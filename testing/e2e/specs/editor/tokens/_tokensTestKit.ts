@@ -1606,6 +1606,44 @@ export async function selectNode(
  * probes on the canvas, so the chrome that follows this call cannot reach any
  * of them.
  */
+/**
+ * The bare canvas colour next to `Rectangle`: one small patch half-way down the
+ * gap between its box and `Shadowed`'s, the node laid out below it.
+ *
+ * A PLACE rather than a majority. `canvasPixel()` reports the dominant colour
+ * of the whole visible canvas rect, and that rect runs under the floating
+ * panels — the Tokens work space, the Layers card and the inspector — so with
+ * those open (and in the dark appearance, where their surface is one flat
+ * colour) the "background" it reports is a panel's surface, not the canvas.
+ * The gap between two fixture shapes is canvas by construction.
+ */
+export async function canvasPixelBelowRectangle(
+  harness: Harness,
+): Promise<CanvasPixel> {
+  const above = await (
+    await harness.editor.node(TOKENS_FIXTURE.rectangle)
+  ).bounds();
+  const below = await (
+    await harness.editor.node(TOKENS_FIXTURE.shadowed)
+  ).bounds();
+  const gapTop = above.y + above.height;
+  const gapBottom = below.y;
+  const left = Math.max(above.x, below.x);
+  const right = Math.min(above.x + above.width, below.x + below.width);
+  if (gapBottom - gapTop < 8 || right - left < 8) {
+    throw new Error(
+      `No bare canvas between ${TOKENS_FIXTURE.rectangle} ${JSON.stringify(above)} and ${TOKENS_FIXTURE.shadowed} ${JSON.stringify(below)}`,
+    );
+  }
+  const middle = (gapTop + gapBottom) / 2;
+  return harness.editor.canvas.rectPixel({
+    x: (left + right) / 2 - 2,
+    y: middle - 1,
+    width: 4,
+    height: 2,
+  });
+}
+
 export async function selectElsewhere(harness: Harness): Promise<void> {
   await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
 }

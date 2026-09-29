@@ -13,6 +13,7 @@ import {
   TOKENS_LIBRARY_CASES,
   UNBOUND,
   applyTokenFromMenu,
+  canvasPixelBelowRectangle,
   expectNoTokenBinding,
   libraryNumberText,
   librarySwatch,
@@ -345,7 +346,7 @@ describe('editor tokens apply targets', () => {
         // A corner handle sits on every corner this case is about to look at,
         // so the chrome moves off before the canvas is read.
         await selectElsewhere(harness);
-        const background = await harness.editor.canvas.canvasPixel();
+        const background = await canvasPixelBelowRectangle(harness);
         const centre = await harness.editor.canvas.nodePixel(
           TOKENS_FIXTURE.rectangle,
           { at: NODE_CENTRE },

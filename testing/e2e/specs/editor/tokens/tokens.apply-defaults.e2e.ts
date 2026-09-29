@@ -10,6 +10,7 @@ import {
   TOKENS_FIXTURE,
   UNBOUND,
   applyToken,
+  canvasPixelBelowRectangle,
   expectNoTokenBinding,
   libraryNumberText,
   libraryPart,
@@ -391,7 +392,7 @@ describe('editor tokens — a left click applies the default property', () => {
       // subject here.
       expectDifferentPixel(
         await harness.editor.canvas.nodePixel(TOKENS_FIXTURE.rectangle),
-        await harness.editor.canvas.canvasPixel(),
+        await canvasPixelBelowRectangle(harness),
         'the resized rectangle must still be painted at its centre',
       );
     });
