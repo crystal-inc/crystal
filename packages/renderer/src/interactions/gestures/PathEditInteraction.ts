@@ -104,9 +104,7 @@ export class PathEditInteraction implements CanvasInteraction {
   }
 
   private commitContourIntent(intent: EditIntent): void {
-    const task = this.context.state.commitEditIntents('Edit path', [
-      intent,
-    ]);
+    const task = this.context.state.commitEditIntents('Edit path', [intent]);
     void this.context.interactionTasks.track(task).catch((error: unknown) => {
       console.error('[PathEditInteraction] path edit failed', error);
     });
