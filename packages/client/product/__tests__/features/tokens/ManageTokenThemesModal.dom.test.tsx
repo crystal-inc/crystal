@@ -32,6 +32,19 @@ const openCreateForm = async (
   await screen.findByLabelText('Theme name');
 };
 
+
+/**
+ * The confirmation, once focus has moved into it — the point a person can
+ * first answer it from the keyboard.
+ */
+async function focusedConfirmation(name: string): Promise<HTMLElement> {
+  const confirmation = await screen.findByRole('dialog', { name });
+  await waitFor(() =>
+    expect(confirmation.contains(document.activeElement)).toBe(true),
+  );
+  return confirmation;
+}
+
 describe('Manage Themes — empty state', () => {
   afterEach(cleanup);
 
@@ -256,6 +269,60 @@ describe('Manage Themes — deleting', () => {
     confirmation = await screen.findByRole('dialog', { name: 'Delete theme' });
     await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(doc.tokenStore.getTokenThemes().has('light')).toBe(false));
+  });
+
+  /**
+   * Both dialogs listen for Escape on the document; one key must put away
+   * only the confirmation on top, never the management dialog under it.
+   */
+  it('puts away only the Theme confirmation on Escape', async () => {
+    const onClose = vi.fn();
+    const { user, doc } = await renderWithDoc(<ManageTokenThemesModal open onClose={onClose} />, {
+      setup: seedMode,
+    });
+    await user.click(screen.getByRole('button', { name: 'Delete theme Light' }));
+    await focusedConfirmation('Delete theme');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete theme' })).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(doc.tokenStore.getTokenThemes().has('light')).toBe(true);
+  });
+
+  /**
+   * Until focus has moved into the confirmation, the key lands on the
+   * management dialog's own element — which must still refuse to close under
+   * an open confirmation.
+   */
+  it('stays open when Escape arrives before focus reaches the confirmation', async () => {
+    const onClose = vi.fn();
+    const { user } = await renderWithDoc(<ManageTokenThemesModal open onClose={onClose} />, {
+      setup: seedMode,
+    });
+    await user.click(screen.getByRole('button', { name: 'Delete theme Light' }));
+    await screen.findByRole('dialog', { name: 'Delete theme' });
+    await user.keyboard('{Escape}');
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('puts away only the Set confirmation inside the Theme form on Escape', async () => {
+    const onClose = vi.fn();
+    const { user, doc } = await renderWithDoc(<ManageTokenThemesModal open onClose={onClose} />, {
+      setup: (workspace) => {
+        seedMode(workspace);
+        workspace.tokenStore.addSet({ id: 'core', name: 'core', tokens: {} });
+      },
+    });
+    await openCreateForm(user);
+    await user.pointer({ keys: '[MouseRight]', target: screen.getByRole('button', { name: 'core' }) });
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    await focusedConfirmation('Delete set');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete set' })).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(doc.tokenStore.getSetOrder()).toContain('core');
   });
 
   it('asks before deleting a Theme group, naming how many Themes go with it', async () => {
