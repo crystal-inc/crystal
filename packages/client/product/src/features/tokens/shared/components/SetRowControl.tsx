@@ -9,9 +9,9 @@ import type { TokenSetStatus } from '@repo/engine/tokens';
  * interaction live here, so every list of Sets draws the same control.
  *
  * The status is one click away in all three of its values: the pill opens a
- * menu listing Enabled, Reference only and Disabled. A surface asking a
- * different question of a Set is a new VARIANT of this union, not a copy of the
- * control.
+ * menu listing Enabled, Reference only and Disabled. A surface that needs
+ * another per-row control adds a variant to this union rather than copying
+ * the control.
  */
 export type SetRowControl = {
   readonly kind: 'status';

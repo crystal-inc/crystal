@@ -20,10 +20,9 @@ interface TokenSetsSectionProps {
  * section owns only the panel's chrome and the question its rows ask.
  *
  * That question is the Set's status in the DOCUMENT — a manual override that
- * clears the active Token Themes. The Token Theme form asks a different one of
- * the same rows, and the two must not be confused: this writes
- * `setTokenSetStatus`, the Token Theme form writes the Token Theme's own
- * `TokenThemeSetConfig`.
+ * clears the active Token Themes. It is not a Theme's membership of the Set,
+ * which the Table's membership pane edits: this writes `setTokenSetStatus`,
+ * that pane writes the Token Theme's own `TokenThemeSetConfig`.
  *
  * A manual status clears every active Token Theme, so while any is active a
  * change asks first (`useSetStatusChange`) rather than switching them off

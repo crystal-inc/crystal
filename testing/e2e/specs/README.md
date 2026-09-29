@@ -329,7 +329,7 @@ deterministic and no model is called.
 The suite a designer's own hands would run: found a Set, write a Token, choose a
 shape, click the Token, look at the canvas.
 
-Eight files, one question each. `authoring` is where a Set is founded and a
+Eleven files, one question each. `authoring` is where a Set is founded and a
 Token of every registered type is written through the real editor — it opens on
 the `tokens` scenario, which seeds four subject nodes and no vocabulary at all.
 Most other files open on `tokens-library`, the same four nodes with a Token of
@@ -346,7 +346,10 @@ thing that makes a narrow type worth having. `sets` proves a Set's status
 decides what its Tokens may do, holding the cascade still. `cascade` moves it:
 which Set a path resolves in when several hold it, what an active Token Theme
 does to the statuses a hand set, and what a deleted Set leaves behind.
-`selection` proves the act belongs to the selection, not to one shape. `table` proves the Table view authors the same document the List shows: a cell edit, a Theme column's edit landing in the Set that supplies it, and the question asked before a hand-set status switches the active Themes off. `edges`
+`selection` proves the act belongs to the selection, not to one shape. `table`
+proves the Table view authors the same document the List shows: a cell edit, a
+Theme column's edit landing in the Set that supplies it, and the question asked
+before a hand-set status switches the active Themes off. `edges`
 holds the fifteen places the model can bend; six of its cases are themselves
 about writing or editing a Token, so they keep driving the real editor, and one —
 switching Theme — needs two Sets sharing one path, which the library

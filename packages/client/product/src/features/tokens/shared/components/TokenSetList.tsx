@@ -25,8 +25,8 @@ import { TokenSetRowMenu } from './TokenSetRowMenu';
 interface TokenSetListProps {
   activeSetId: string | null;
   /**
-   * A row's name was clicked. What that MEANS is the surface's: the panel
-   * selects the Set, the Token Theme form answers its own question about it.
+   * A row's name was clicked. What that MEANS is the surface's: the List
+   * selects the Set, the Table shows it.
    */
   onRowClick: (id: string) => void;
   /**
@@ -63,11 +63,10 @@ interface TokenSetListProps {
  * drag-to-reorder, per-row rename, the row menu, the inline create row and the
  * empty line.
  *
- * Shared by every surface that shows Sets — the Tokens panel and the Token
- * Theme form — because the same rows, the same tree and the same actions have
- * to be available on all of them; two renderings of one list can only ever be
- * LIKELY to agree, and the Token Theme form's private copy had already drifted
- * in typography, spacing, hover and accessible naming.
+ * Shared by every surface that shows Sets — the List view's Sets section and
+ * the Table's Sets column — because the same rows, the same tree and the same
+ * actions have to be available on all of them; two renderings of one list can
+ * only ever be LIKELY to agree.
  *
  * What legitimately differs between surfaces is the QUESTION each row asks
  * (`control`) and what clicking a name means (`onRowClick`). Everything else,
@@ -230,7 +229,7 @@ export function TokenSetList({
          *  search that matches nothing is not an empty document. And a user in
          *  the act of making the first Set is not told there are none. */}
         {setOrder.length === 0 && !create?.isCreating && (
-          <p className='px-2 py-1 text-caption text-[var(--foreground-muted)]'>
+          <p className='px-2 py-1 text-caption text-app-label-muted'>
             No Token Sets yet
           </p>
         )}
