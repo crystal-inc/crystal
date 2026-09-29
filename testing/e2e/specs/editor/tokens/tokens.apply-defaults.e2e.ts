@@ -389,7 +389,9 @@ describe('editor tokens — a left click applies the default property', () => {
       expect(afterBox.height).toBeLessThan(beforeBox.height);
       // Still painted at its new size rather than resized into nothing. Sampled
       // dead centre: the corners this shape now carries a radius on are not the
-      // subject here.
+      // subject here. The selection moves off first: the shrunken Rectangle's
+      // size badge hangs below it, over the gap the background is read from.
+      await selectElsewhere(harness);
       expectDifferentPixel(
         await harness.editor.canvas.nodePixel(TOKENS_FIXTURE.rectangle),
         await canvasPixelBelowRectangle(harness),
