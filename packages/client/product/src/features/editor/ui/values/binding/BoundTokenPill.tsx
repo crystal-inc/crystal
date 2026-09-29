@@ -38,8 +38,10 @@ export function BoundTokenPill({
   return (
     <span
       className={cn(
-        'group/pill inline-flex h-5 min-w-0 max-w-full items-center rounded-md bg-[var(--surface-hover)] text-label font-medium text-foreground',
-        unresolved && 'text-danger',
+        'group/pill inline-flex h-5 min-w-0 max-w-full items-center rounded-md bg-[var(--surface-hover)] text-label font-medium',
+        // One text colour only: `cn` does not merge, and in CSS order
+        // `text-foreground` would override `text-danger`.
+        unresolved ? 'text-danger' : 'text-foreground',
         className,
       )}
       style={unresolved ? UNRESOLVED_EDGE_STYLE : undefined}

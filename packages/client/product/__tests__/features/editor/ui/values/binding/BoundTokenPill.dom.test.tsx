@@ -44,6 +44,8 @@ describe('<BoundTokenPill>', () => {
     const open = screen.getByRole('button', { name: 'Change token for Width' });
     expect(open.textContent).toBe('lg');
     expect(open.getAttribute('title')).toBe('space.lg');
+    expect(open.parentElement!.classList.contains('text-foreground')).toBe(true);
+    expect(open.parentElement!.classList.contains('text-danger')).toBe(false);
 
     await user.click(open);
     expect(handlers.onOpen).toHaveBeenCalledWith(anchorRect);
@@ -56,6 +58,9 @@ describe('<BoundTokenPill>', () => {
     const open = screen.getByRole('button', { name: 'Change token for Width' });
     expect(open.getAttribute('title')).toBe('space.gone — unresolved');
     expect(open.textContent).toBe('gone?');
+    const surface = open.parentElement!;
+    expect(surface.classList.contains('text-danger')).toBe(true);
+    expect(surface.classList.contains('text-foreground')).toBe(false);
   });
 
   it('reserves the detach slot so hovering moves nothing', async () => {
