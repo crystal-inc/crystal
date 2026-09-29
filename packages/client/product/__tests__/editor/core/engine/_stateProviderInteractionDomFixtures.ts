@@ -91,6 +91,8 @@ export function interactionContext(
     textEditing: null,
     worldTransformCache: cache,
     spatialIndex: new SpatialIndex(),
+    // Unbuilt, exactly as buildEngineContext seeds it: nothing trusts the
+    // index until SpatialIndexSystem records the graph and version it indexed.
     insertionIndex: new SpatialIndex(),
     insertionIndexGraph: null,
     insertionIndexVersion: -1,

@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 function readEnv(path) {
   const entries = new Map();
@@ -15,7 +14,7 @@ function readEnv(path) {
   return entries;
 }
 
-const compose = readEnv(process.argv[2] ?? resolve(import.meta.dirname, '.env'));
+const compose = readEnv(process.argv[2] ?? '/etc/crystal/compose.env');
 const api = readEnv(process.argv[3] ?? '/etc/crystal/api.env');
 const failures = [];
 for (const [name, value] of [...compose, ...api]) {
