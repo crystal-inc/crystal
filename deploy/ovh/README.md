@@ -55,7 +55,7 @@ Wymagania hosta:
    abi <abi/4.0>,
    include <tunables/global>
 
-   profile crystal-chromium /var/lib/crystal/.cache/ms-playwright/chromium_headless_shell-*/chrome-linux/headless_shell flags=(unconfined) {
+   profile crystal-chromium /var/lib/crystal/.cache/ms-playwright/chromium_headless_shell-*/chrome-*/{headless_shell,chrome-headless-shell} flags=(unconfined) {
      userns,
      include if exists <local/crystal-chromium>
    }
