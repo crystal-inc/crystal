@@ -1207,6 +1207,44 @@ test('setNumber edits the visible property through ordinary input actions', asyn
   ]);
 });
 
+test('typeValue replaces the text without pressing Enter', async () => {
+  const calls: string[] = [];
+  const editable = editableInput(calls, 'old');
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
+        return [
+          {
+            async getValue() {
+              return editable.value();
+            },
+            async isFocused() {
+              return true;
+            },
+          },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const name = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    editable.input,
+    'Name',
+  );
+
+  await name.typeValue('color.primary');
+
+  assert.deepEqual(calls, ['click', 'press:Meta+a', 'type:color.primary@24']);
+});
+
 test('setValue preserves unit-bearing text through ordinary input actions', async () => {
   const calls: string[] = [];
   const editable = editableInput(calls, 'Auto');

@@ -31,6 +31,13 @@ interface FakeDialogSpec {
   readonly labelledBy?: string;
   readonly ariaLabel?: string;
   readonly controls: readonly FakeControlSpec[];
+  /** `<fieldset>`s inside the dialog, named by their legend. */
+  readonly groups?: readonly FakeGroupSpec[];
+}
+
+interface FakeGroupSpec {
+  readonly legend: string;
+  readonly controls: readonly FakeControlSpec[];
 }
 
 interface FakeScreen {
@@ -82,13 +89,52 @@ function dialogElement(screen: FakeScreen, index: number, spec: FakeDialogSpec) 
       // This screen's fields are named by `aria-label`, not by a wrapping
       // label, so it has nothing to answer the supplementary query with.
       if (isLabelledControlQuery(selector)) return [];
+      if (selector === 'fieldset, [role="group"]') {
+        return (spec.groups ?? []).map((group, slot) =>
+          groupElement(`dialog-${index}`, group, slot),
+        );
+      }
       const name = ariaName(selector);
       assert.ok(name !== null, `unexpected dialog-scoped selector ${selector}`);
-      return spec.controls
+      return [...spec.controls, ...(spec.groups ?? []).flatMap((g) => g.controls)]
         .map((control, slot) => ({ control, slot }))
         .filter(({ control }) => control.name === name)
         .map(({ control, slot }) =>
           controlElement(`dialog-${index}`, control, slot),
+        );
+    },
+  };
+}
+
+function groupElement(where: string, spec: FakeGroupSpec, slot: number) {
+  const id = `${where}::group#${slot}`;
+  return {
+    elementId: id,
+    async getAttribute(): Promise<string | null> {
+      return null;
+    },
+    async getTagName(): Promise<string> {
+      return 'fieldset';
+    },
+    async $$(selector: string) {
+      if (isLabelledControlQuery(selector)) return [];
+      if (selector === 'legend') {
+        return [
+          {
+            elementId: `${id}::legend`,
+            async getProperty(): Promise<string> {
+              return ` ${spec.legend} `;
+            },
+          },
+        ];
+      }
+      const name = ariaName(selector);
+      assert.ok(name !== null, `unexpected group-scoped selector ${selector}`);
+      return spec.controls
+        .map((control, controlSlot) => ({ control, controlSlot }))
+        .filter(({ control }) => control.name === name)
+        .map(({ control, controlSlot }) =>
+          controlElement(id, control, controlSlot),
         );
     },
   };
@@ -372,4 +418,37 @@ test('a profile observing the native tree says so instead of finding no dialog',
     ).property('Width'),
     /WAI-ARIA roles, which automation profile "macos-mac2" does not expose/,
   );
+});
+
+test('a group scope picks the value field a same-named type option would shadow', async () => {
+  const screen = tokenModalScreen({
+    labels: new Map([['title-1', 'New Token']]),
+    dialogs: [
+      {
+        labelledBy: 'title-1',
+        controls: [{ name: 'Color' }],
+        groups: [{ legend: 'Value', controls: [{ name: 'Color', value: '#ff0000' }] }],
+      },
+    ],
+  });
+  installFakeScreen(screen);
+  const modal = tokenModal(screen, 'New Token');
+
+  await assert.rejects(
+    modal.property('Color'),
+    /Expected one property control "Color", found 2/,
+  );
+  const color = await modal.group('Value').property('Color');
+  assert.equal(await color.value(), '#ff0000');
+  await assert.rejects(
+    (async () => (await modal.group('Shadow').property('Color')).value())(),
+    /has groups \["Value"\], not "Shadow"/,
+  );
+});
+
+test('a blank group name is refused before anything is queried', () => {
+  const screen = tokenModalScreen();
+  installFakeScreen(screen);
+
+  assert.throws(() => tokenModal(screen).group(' '), /Dialog group name cannot be empty/);
 });
