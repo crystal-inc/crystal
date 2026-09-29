@@ -12,6 +12,7 @@ import { renderWithDoc } from '../../../../_test-utils';
 import { setTestToken } from '../../../../_tokenTestUtils';
 
 const BRAND = parseTokenId('tok-brand');
+const CASE = parseTokenId('tok-case');
 const LABEL: Record<EditableCellColumn, string> = {
   name: 'Name',
   value: 'Value',
@@ -31,13 +32,20 @@ function seed(doc: WorkspaceDoc) {
     type: 'color',
     value: { type: 'color', source: '#111111ff' },
   });
+  setTestToken(doc.tokenStore, 'core', 'heading.case', {
+    id: CASE,
+    name: 'heading.case',
+    type: 'textCase',
+    value: { type: 'textCase', source: 'none' },
+  });
 }
 
 function Harness(props: {
   column: EditableCellColumn;
   onDone: (move: CellDirection | null) => void;
+  tokenId?: typeof BRAND;
 }) {
-  const lookup = useTokenById(BRAND);
+  const lookup = useTokenById(props.tokenId ?? BRAND);
   return (
     <>
       {lookup.kind === 'Found' ? (
@@ -45,7 +53,7 @@ function Harness(props: {
           token={lookup.token as MaterializedToken}
           setId='core'
           column={props.column}
-          label={`${LABEL[props.column]} of brand.primary`}
+          label={`${LABEL[props.column]} of ${lookup.location.path}`}
           onDone={props.onDone}
         />
       ) : null}
@@ -54,10 +62,13 @@ function Harness(props: {
   );
 }
 
-function render(column: EditableCellColumn, onDone = vi.fn()) {
-  return renderWithDoc(<Harness column={column} onDone={onDone} />, {
-    setup: seed,
-  }).then((result) => ({
+function render(column: EditableCellColumn, onDone = vi.fn(), tokenId = BRAND) {
+  return renderWithDoc(
+    <Harness column={column} onDone={onDone} tokenId={tokenId} />,
+    {
+      setup: seed,
+    },
+  ).then((result) => ({
     ...result,
     onDone,
   }));
@@ -189,6 +200,58 @@ describe('TokenCellEditor', () => {
     expect(doc.tokenStore.getTokenLocation(BRAND)).toMatchObject({
       kind: 'Found',
       location: { path: 'brand.primary' },
+    });
+  });
+
+  describe('a select-authored value', () => {
+    const caseSource = (doc: WorkspaceDoc) =>
+      doc.tokenStore.getToken(CASE)?.value;
+
+    it('opens by keyboard and commits the picked option as one undo step', async () => {
+      const { user, doc, onDone } = await render('value', vi.fn(), CASE);
+      const undoBefore = doc.undo.undoStackLength;
+      const trigger = screen.getByRole('combobox', {
+        name: 'Value of heading.case',
+      });
+      expect(document.activeElement).toBe(trigger);
+
+      await user.keyboard('{Enter}');
+      await screen.findByRole('listbox');
+      expect(onDone).not.toHaveBeenCalled();
+      await user.keyboard('{ArrowDown}');
+      await user.keyboard('{Enter}');
+
+      await waitFor(() =>
+        expect(caseSource(doc)).toEqual({ type: 'textCase', source: 'upper' }),
+      );
+      expect(onDone).toHaveBeenCalledExactlyOnceWith(null);
+      expect(doc.undo.undoStackLength).toBe(undoBefore + 1);
+    });
+
+    it('Escape in the open list closes only the list; on the trigger it cancels', async () => {
+      const { user, doc, onDone } = await render('value', vi.fn(), CASE);
+      const undoBefore = doc.undo.undoStackLength;
+      await user.keyboard('{Enter}');
+      await screen.findByRole('listbox');
+
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+      expect(onDone).not.toHaveBeenCalled();
+
+      screen.getByRole('combobox', { name: 'Value of heading.case' }).focus();
+      await user.keyboard('{Escape}');
+      expect(onDone).toHaveBeenCalledExactlyOnceWith(null);
+      await settle();
+      expect(caseSource(doc)).toEqual({ type: 'textCase', source: 'none' });
+      expect(doc.undo.undoStackLength).toBe(undoBefore);
+    });
+
+    it('Tab on the closed trigger commits and moves', async () => {
+      const { user, onDone } = await render('value', vi.fn(), CASE);
+      await user.keyboard('{Tab}');
+      await waitFor(() =>
+        expect(onDone).toHaveBeenCalledExactlyOnceWith('forward'),
+      );
     });
   });
 });
