@@ -248,15 +248,19 @@ export function ColorInput({
   );
 
   // The value area is the colour's binding control: unbound, its hex opens the
-  // Tokens tab; bound, the Token pill stands in its place. Neither adds width
-  // or moves on hover.
+  // Tokens tab; bound directly, the Token pill stands in its place. A colour
+  // driven by a composite style (Stroke / Shadow style) keeps showing its hex —
+  // the style is named in the section header — and its readout carries the
+  // style path, as every other part of a style does. None adds width or moves
+  // on hover.
+  const pillPath = boundPath !== null && !field.fromComposite ? boundPath : null;
   const valueArea = !hasBinding ? (
     valueText
-  ) : boundPath !== null ? (
+  ) : pillPath !== null ? (
     <BoundTokenPill
-      path={boundPath}
+      path={pillPath}
       openLabel={bindingAccessibleName}
-      openValue={boundPath}
+      openValue={pillPath}
       detachLabel={`Detach token from ${ariaLabel}`}
       onOpen={openTokens}
       onDetach={field.detach}
@@ -266,10 +270,10 @@ export function ColorInput({
     <button
       type='button'
       // The same pair every other bound property publishes: the name says
-      // WHICH property, the value says to what (`unbound` here).
+      // WHICH property, the value says to what (`unbound`, or the style driving it).
       aria-label={bindingAccessibleName}
-      value='unbound'
-      title='Bind token'
+      value={boundPath ?? 'unbound'}
+      title={boundPath === null ? 'Bind token' : `From style ${boundPath}`}
       onClick={(event) => openColorPicker(event.currentTarget, 'tokens')}
       className='flex min-w-0 flex-1 items-center outline-none'
     >
