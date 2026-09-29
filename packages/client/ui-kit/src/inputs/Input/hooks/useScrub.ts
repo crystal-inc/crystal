@@ -9,8 +9,12 @@ import { useMountEffect, useWindowEvent } from '@repo/shared/react';
  */
 export const SCRUB_ACTIVATION_DISTANCE = 4;
 
-/** What a finished press on an activating label turned out to be. */
-export type LabelPress = 'click' | 'scrubbed';
+/**
+ * What a finished press on an activating label turned out to be. Only a
+ * `click` activates: `scrubbed` is the tail of a drag, `cancelled` a press the
+ * user abandoned with Escape before releasing.
+ */
+export type LabelPress = 'click' | 'scrubbed' | 'cancelled';
 
 interface UseScrubOptions {
   value: number;
@@ -57,6 +61,7 @@ export function useScrub({
   const active = useRef(false);
   const pending = useRef<PendingPress | null>(null);
   const scrubbedThisPress = useRef(false);
+  const cancelledThisPress = useRef(false);
   const cancelCallback = useRef(onScrubCancel);
   const scrubStartValue = useRef(value);
   const accumulatedDelta = useRef(0);
@@ -106,6 +111,7 @@ export function useScrub({
     if (active.current || pending.current) return;
     e.preventDefault();
     scrubbedThisPress.current = false;
+    cancelledThisPress.current = false;
     pending.current = {
       element: e.currentTarget as HTMLElement,
       canScrub,
@@ -196,8 +202,12 @@ export function useScrub({
   const handleKey = useCallback(
     (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (pending.current) disarm();
-      else finish(true);
+      if (pending.current) {
+        // The release still fires `click`; remember the abandonment so that
+        // click settles as `cancelled` rather than activating.
+        cancelledThisPress.current = true;
+        disarm();
+      } else finish(true);
     },
     [disarm, finish],
   );
@@ -209,8 +219,11 @@ export function useScrub({
   const resolvePress = useCallback((): LabelPress => {
     disarm();
     const scrubbed = scrubbedThisPress.current;
+    const cancelled = cancelledThisPress.current;
     scrubbedThisPress.current = false;
-    return scrubbed ? 'scrubbed' : 'click';
+    cancelledThisPress.current = false;
+    if (scrubbed) return 'scrubbed';
+    return cancelled ? 'cancelled' : 'click';
   }, [disarm]);
 
   const listening = scrubbing || armed;

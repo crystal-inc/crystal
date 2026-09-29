@@ -41,7 +41,7 @@ export function DragLabel({ children, htmlFor, activation }: DragLabelProps) {
         className={cn('text-foreground-muted', canScrub && 'cursor-ew-resize')}
         onPointerDown={actions.armScrub}
         onClick={(event) => {
-          if (actions.resolvePress() === 'scrubbed') return;
+          if (actions.resolvePress() !== 'click') return;
           activation.onActivate(event.currentTarget);
         }}
       />
