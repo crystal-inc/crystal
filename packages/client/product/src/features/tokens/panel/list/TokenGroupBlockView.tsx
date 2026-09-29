@@ -32,8 +32,8 @@ const MULTI_SET_REASON =
   'This group spans several sets — narrow the Set filter to one set to edit it';
 
 /**
- * One dot-path block of a type Section: an 11px muted sub-heading (with a
- * hover `+` and a right-click group menu) over its wrapping pills. The root
+ * One dot-path block of a type Section: an 11px muted sub-heading (with an
+ * always-visible `+` and a right-click group menu) over its wrapping pills. The root
  * block (`prefix === ''`) has no heading. Group edits need exactly one Set.
  */
 export function TokenGroupBlockView(props: TokenGroupBlockViewProps) {
@@ -79,7 +79,7 @@ export function TokenGroupBlockView(props: TokenGroupBlockViewProps) {
         />
       ) : (
         <ContextMenu>
-          <ContextMenu.Trigger className='group relative mt-1.5 mb-1 flex h-5 items-center'>
+          <ContextMenu.Trigger className='relative mt-1.5 mb-1 flex h-5 items-center'>
             <span
               className='truncate text-caption text-app-label-muted'
               aria-describedby={soleSetId === null ? reasonId : undefined}
@@ -88,7 +88,7 @@ export function TokenGroupBlockView(props: TokenGroupBlockViewProps) {
             </span>
             <SectionAddButton
               label={`Add token in ${block.prefix}`}
-              className='ml-auto opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100'
+              className='ml-auto'
               onClick={(event) =>
                 props.onCreate({
                   type,
