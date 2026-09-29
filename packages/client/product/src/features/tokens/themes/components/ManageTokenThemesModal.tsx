@@ -24,15 +24,15 @@ export function ManageTokenThemesModal({
   open,
   onClose,
 }: ManageTokenThemesModalProps) {
-  const {
-    themes,
-    themeGroups,
-    existingGroupNames,
-    saveTokenTheme,
-    deleteTokenTheme,
-  } = useTokenThemeManagement();
+  const { themes, groups, existingGroupNames, saveTokenTheme } =
+    useTokenThemeManagement();
+  const themeGroups = useMemo(
+    () => new Map(groups.map((group) => [group.id, group])),
+    [groups],
+  );
   const sets = useTokenSets();
-  const { renameTokenThemeGroup, deleteTokenThemeGroup } = useTokenActions();
+  const { renameTokenThemeGroup, deleteTokenThemeGroup, deleteTokenTheme } =
+    useTokenActions();
 
   const [editingTokenThemeId, setEditingTokenThemeId] = useState<string | null>(
     null,
@@ -80,7 +80,7 @@ export function ManageTokenThemesModal({
     const name = themes.get(themeId)?.name ?? themeId;
     const ok = await askToDelete('Delete theme', `Delete theme “${name}”?`);
     if (!ok) return;
-    deleteTokenTheme(themeId);
+    await runNotifiedAction('delete the Theme', () => deleteTokenTheme(themeId));
     if (editingTokenThemeId === themeId) setEditingTokenThemeId(null);
   }
 
