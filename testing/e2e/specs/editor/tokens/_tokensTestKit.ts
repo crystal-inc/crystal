@@ -1584,29 +1584,6 @@ export async function selectNode(
 }
 
 /**
- * Take the editor's chrome OFF the node a probe is about to look at, by
- * choosing a different layer.
- *
- * ANY PIXEL PROBE NEAR A SHAPE'S EDGE NEEDS THIS FIRST. Selecting a node draws
- * the editor's chrome OVER it — an outline along every edge, a handle on every
- * corner and edge midpoint — and the chrome is opaque, so a sample taken there
- * reads the chrome instead of the shape. Measured on the `Rectangle`: all four
- * corner samples came back `(79, 110, 247)`, which is `--selection` to the
- * digit, and the top edge's midpoint came back `(254, 254, 254)`, the white
- * inside of its resize handle. Only a node's INTERIOR is safe while it is
- * selected, which is why the fill cases keep sampling as they are.
- *
- * Choosing a LAYER rather than clicking empty canvas, and `Auto Frame` rather
- * than any layer. Clearing the selection needs a patch of canvas that is empty
- * AND clear of the editor's floating surfaces, and where those surfaces sit
- * depends on the window: a point measured between `Text` and `Auto Frame`
- * landed inside the AI prompt, so the click never reached the canvas and the
- * selection never changed. A layer has a NAME, which no window size moves. Auto
- * Frame is the one the fixture places furthest from the three subjects a spec
- * probes on the canvas, so the chrome that follows this call cannot reach any
- * of them.
- */
-/**
  * The bare canvas colour next to `Rectangle`: one small patch half-way down the
  * gap between its box and `Shadowed`'s, the node laid out below it.
  *
@@ -1644,6 +1621,29 @@ export async function canvasPixelBelowRectangle(
   });
 }
 
+/**
+ * Take the editor's chrome OFF the node a probe is about to look at, by
+ * choosing a different layer.
+ *
+ * ANY PIXEL PROBE NEAR A SHAPE'S EDGE NEEDS THIS FIRST. Selecting a node draws
+ * the editor's chrome OVER it — an outline along every edge, a handle on every
+ * corner and edge midpoint — and the chrome is opaque, so a sample taken there
+ * reads the chrome instead of the shape. Measured on the `Rectangle`: all four
+ * corner samples came back `(79, 110, 247)`, which is `--selection` to the
+ * digit, and the top edge's midpoint came back `(254, 254, 254)`, the white
+ * inside of its resize handle. Only a node's INTERIOR is safe while it is
+ * selected, which is why the fill cases keep sampling as they are.
+ *
+ * Choosing a LAYER rather than clicking empty canvas, and `Auto Frame` rather
+ * than any layer. Clearing the selection needs a patch of canvas that is empty
+ * AND clear of the editor's floating surfaces, and where those surfaces sit
+ * depends on the window: a point measured between `Text` and `Auto Frame`
+ * landed inside the AI prompt, so the click never reached the canvas and the
+ * selection never changed. A layer has a NAME, which no window size moves. Auto
+ * Frame is the one the fixture places furthest from the three subjects a spec
+ * probes on the canvas, so the chrome that follows this call cannot reach any
+ * of them.
+ */
 export async function selectElsewhere(harness: Harness): Promise<void> {
   await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
 }
@@ -1821,6 +1821,17 @@ export async function readTokenApplyOffer(
   } finally {
     await harness.editor.contextMenu.dismiss();
   }
+}
+
+/**
+ * Whether an offer read by {@link readTokenApplyOffer} reaches one target, at
+ * the top level or inside a group.
+ */
+export function offersTarget(
+  offer: readonly TokenApplyPath[],
+  target: string,
+): boolean {
+  return offer.some((path) => path[path.length - 1] === target);
 }
 
 function applyTarget(row: string): string | null {

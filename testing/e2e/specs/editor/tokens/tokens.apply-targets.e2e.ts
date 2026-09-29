@@ -18,6 +18,7 @@ import {
   libraryNumberText,
   librarySwatch,
   libraryTokenOfType,
+  offersTarget,
   prepareTokensLibrary,
   readPropertyValue,
   readTokenApplyOffer,
@@ -206,11 +207,6 @@ async function expectBoundAlone(
 ): Promise<void> {
   await waitForTokenBinding(harness, field, tokenPath);
   expect(await readTokenBinding(harness, witness)).toBe(UNBOUND);
-}
-
-/** Whether an offer reaches one target, at the top level or inside a group. */
-function offersLeaf(offer: readonly TokenApplyPath[], target: string): boolean {
-  return offer.some((path) => path[path.length - 1] === target);
 }
 
 describe('editor tokens apply targets', () => {
@@ -488,10 +484,10 @@ describe('editor tokens apply targets', () => {
         await selectNode(harness, RECTANGLE);
 
         const offer = await readTokenApplyOffer(harness, LENGTH);
-        expect(offersLeaf(offer, 'X')).toBe(false);
+        expect(offersTarget(offer, 'X')).toBe(false);
         // The umbrella still reaches the rectangle's own lengths, so the
         // absence above is about X rather than an empty menu.
-        expect(offersLeaf(offer, 'Width')).toBe(true);
+        expect(offersTarget(offer, 'Width')).toBe(true);
         await expectNoTokenBinding(harness, 'X');
       });
     });
@@ -501,8 +497,8 @@ describe('editor tokens apply targets', () => {
         await selectNode(harness, RECTANGLE);
 
         const offer = await readTokenApplyOffer(harness, COUNT);
-        expect(offersLeaf(offer, 'Y')).toBe(false);
-        expect(offersLeaf(offer, 'Rotation')).toBe(true);
+        expect(offersTarget(offer, 'Y')).toBe(false);
+        expect(offersTarget(offer, 'Rotation')).toBe(true);
         await expectNoTokenBinding(harness, 'Y');
       });
     });

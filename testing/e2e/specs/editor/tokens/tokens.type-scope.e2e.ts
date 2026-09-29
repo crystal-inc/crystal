@@ -5,6 +5,7 @@ import {
   TOKENS_FIXTURE,
   TOKEN_TYPES,
   libraryTokenOfType,
+  offersTarget,
   prepareTokensLibrary,
   readTokenApplyOffer,
   runTokensCase,
@@ -353,14 +354,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
 /** An offer as comparable lines, so a failure reads as two menus side by side. */
 function menuLines(offer: readonly TokenApplyPath[]): readonly string[] {
   return offer.map((path) => path.join(MENU_PATH_SEPARATOR)).sort();
-}
-
-/** Whether the offer reaches one target, at the top level or inside a group. */
-function offersTarget(
-  offer: readonly TokenApplyPath[],
-  target: string,
-): boolean {
-  return offer.some((path) => path[path.length - 1] === target);
 }
 
 describe('editor tokens — what each type offers', () => {
