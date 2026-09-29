@@ -482,7 +482,10 @@ describe('useTokenDraft — create-mode type switching', () => {
     );
     act(() => result.current.setValue({ type: 'color', source: '#ff0000ff' }));
     act(() => result.current.setType('color'));
-    expect(result.current.value).toEqual({ type: 'color', source: '#ff0000ff' });
+    expect(result.current.value).toEqual({
+      type: 'color',
+      source: '#ff0000ff',
+    });
   });
 
   it('clears a previous save error when the type changes', async () => {

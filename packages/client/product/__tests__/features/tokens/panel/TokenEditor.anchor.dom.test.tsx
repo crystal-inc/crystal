@@ -22,9 +22,12 @@ function renderEditor(anchor: DOMRect | null) {
 
 /** The Floating-UI floating element — the dialog itself or a positioned ancestor. */
 function getFloatingContainer(): HTMLElement {
-  let el: HTMLElement | null = screen.getByRole('dialog', { name: 'New Token' });
+  let el: HTMLElement | null = screen.getByRole('dialog', {
+    name: 'New Token',
+  });
   while (el) {
-    if (el.style.position === 'absolute' || el.style.position === 'fixed') return el;
+    if (el.style.position === 'absolute' || el.style.position === 'fixed')
+      return el;
     el = el.parentElement;
   }
   throw new Error('No Floating-UI-positioned container found');

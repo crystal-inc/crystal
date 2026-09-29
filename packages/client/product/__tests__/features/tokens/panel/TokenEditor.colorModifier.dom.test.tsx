@@ -16,7 +16,11 @@ const SET_ID = 'colors';
 const TOKEN_PATH = 'brand';
 const VAR_ID = parseTokenId('var-brand-modifier');
 
-const SEED_MODIFIER: ColorModifier = { type: 'alpha', value: '0.5', space: 'srgb' };
+const SEED_MODIFIER: ColorModifier = {
+  type: 'alpha',
+  value: '0.5',
+  space: 'srgb',
+};
 
 function openModalWithModifier() {
   return renderTokenEditor(
@@ -31,7 +35,11 @@ function openModalWithModifier() {
               id: VAR_ID,
               name: TOKEN_PATH,
               type: 'color',
-              value: { type: 'color', source: '#ff0000ff', modifier: SEED_MODIFIER },
+              value: {
+                type: 'color',
+                source: '#ff0000ff',
+                modifier: SEED_MODIFIER,
+              },
             },
           },
         });
@@ -72,7 +80,9 @@ describe('Token editor — color modifier Amount field', () => {
     await user.type(amount, '0.8');
     await user.keyboard('{Enter}');
 
-    await user.click(screen.getByRole('button', { name: 'Close token editor' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Close token editor' }),
+    );
 
     expect(readModifier(doc)).toEqual({ ...SEED_MODIFIER, value: '0.8' });
   });
@@ -87,9 +97,14 @@ describe('Token editor — color modifier Amount field', () => {
     await user.type(amount, '{{opacity.hover}');
     await user.keyboard('{Enter}');
 
-    await user.click(screen.getByRole('button', { name: 'Close token editor' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Close token editor' }),
+    );
 
-    expect(readModifier(doc)).toEqual({ ...SEED_MODIFIER, value: '{opacity.hover}' });
+    expect(readModifier(doc)).toEqual({
+      ...SEED_MODIFIER,
+      value: '{opacity.hover}',
+    });
   });
 
   it('typing a $reference (DTCG-style) persists the source string verbatim', async () => {
@@ -101,9 +116,14 @@ describe('Token editor — color modifier Amount field', () => {
     await user.type(amount, '$opacity.hover');
     await user.keyboard('{Enter}');
 
-    await user.click(screen.getByRole('button', { name: 'Close token editor' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Close token editor' }),
+    );
 
-    expect(readModifier(doc)).toEqual({ ...SEED_MODIFIER, value: '$opacity.hover' });
+    expect(readModifier(doc)).toEqual({
+      ...SEED_MODIFIER,
+      value: '$opacity.hover',
+    });
   });
 
   it('out-of-range numbers do not commit — modifier in store is unchanged', async () => {
