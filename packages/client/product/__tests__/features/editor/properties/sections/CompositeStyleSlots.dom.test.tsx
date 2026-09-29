@@ -107,6 +107,32 @@ describe('composite style slots on section headers', () => {
     ).toBe('stroke.bold');
   });
 
+  it('a colour driven by the Stroke style shows its hex and names the style, with no pill', async () => {
+    const { doc, user } = await renderSections();
+    await pickStyle(user, 'Stroke style', 'stroke.bold');
+    await waitFor(() =>
+      expect(strokeScalarWidth(node(doc).components.strokes!.strokes[0]!.weight)).toBe(3),
+    );
+
+    const colour = screen.getByRole('button', { name: 'Token binding: Stroke 1 color' });
+    expect(colour.getAttribute('value')).toBe('stroke.bold');
+    expect(colour.getAttribute('title')).toBe('From style stroke.bold');
+    expect(colour.textContent).toBe('#FF0000');
+    expect(screen.queryByRole('button', { name: 'Detach token from Stroke 1 color' })).toBeNull();
+  });
+
+  it('a shadow colour driven by the Shadow style shows its hex, not a pill', async () => {
+    const { doc, user } = await renderSections();
+    await pickStyle(user, 'Shadow style', 'shadow.lg');
+    await waitFor(() => expect(node(doc).components.effects?.effects[0]?.radius).toBe(16));
+
+    await user.click(screen.getByRole('button', { name: 'Effect 1 details' }));
+    const colour = screen.getByRole('button', { name: 'Token binding: Effect 1 color' });
+    expect(colour.getAttribute('value')).toBe('shadow.lg');
+    expect(colour.textContent).toBe('#000000');
+    expect(screen.queryByRole('button', { name: 'Detach token from Effect 1 color' })).toBeNull();
+  });
+
   it('offers no style slot while the node has no shadow and no stroke', async () => {
     await renderSections(false);
     expect(screen.queryByRole('button', { name: 'Token binding: Shadow style' })).toBeNull();
