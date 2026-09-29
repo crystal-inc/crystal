@@ -1,8 +1,38 @@
+import type { CSSProperties } from 'react';
 import { SelectPoint3d, X } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useNodeHasUnresolvedBinding } from '@/features/editor/core/tokens';
 import { UNRESOLVED_EDGE_STYLE } from '@/features/tokens/panel/list/PillPreviewParts';
 import { getLeafName } from '@/features/tokens/shared/domain/pathUtils';
+
+/**
+ * What the pill sits on. `field`: inside a value field that already paints
+ * `--panel-input-bg`, so the pill needs a stronger tint to read. `panel`: on
+ * the panel itself (a section header), where it takes the List pill's
+ * `--panel-input-bg` family (spec §5.2 / §4.3).
+ */
+export type BoundTokenPillSurface = 'field' | 'panel';
+
+/** The pill's own background per surface (theme variables only). */
+const PILL_BACKGROUND_CLASS: Record<BoundTokenPillSurface, string> = {
+  field: 'bg-[color-mix(in_srgb,var(--foreground)_8%,transparent)]',
+  panel: 'bg-[var(--panel-input-bg)]',
+};
+
+/**
+ * The OPAQUE colour the pill paints over its surface, as stacked layers, so the
+ * detach overlay can hide the leaf text beneath it: the pill's tint, over the
+ * field's `--panel-input-bg` (field only), over `--panel-bg`.
+ */
+const layer = (color: string) => `linear-gradient(${color}, ${color})`;
+const OVERLAY_BACKGROUND: Record<BoundTokenPillSurface, string> = {
+  field: [
+    layer('color-mix(in srgb, var(--foreground) 8%, transparent)'),
+    layer('var(--panel-input-bg)'),
+    'var(--panel-bg)',
+  ].join(', '),
+  panel: [layer('var(--panel-input-bg)'), 'var(--panel-bg)'].join(', '),
+};
 
 export interface BoundTokenPillProps {
   readonly path: string;
@@ -13,6 +43,10 @@ export interface BoundTokenPillProps {
   readonly detachLabel: string;
   /** The Token glyph before the leaf name; on unless a caller shows it elsewhere. */
   readonly showGlyph?: boolean;
+  /** Defaults to `field`. */
+  readonly surface?: BoundTokenPillSurface;
+  /** Width cap in CSS px; without it the pill may take its container's width. */
+  readonly maxWidth?: number;
   readonly onOpen: (anchor: DOMRect) => void;
   readonly onDetach: () => void;
   readonly className?: string;
@@ -20,9 +54,10 @@ export interface BoundTokenPillProps {
 
 /**
  * The bound Token in a field's value area (spec §5.2): glyph + leaf name in
- * the List pill's visual family; ✕ detaches. The ✕ slot is always laid out and
- * only its visibility changes, so hovering the pill moves nothing. At h-5 it
- * sits inside an h-7 field without changing the field's size.
+ * the List pill's visual family; ✕ detaches. The ✕ is an overlay at the
+ * trailing edge that fades in on hover or keyboard focus — it reserves no
+ * width, so the leaf never truncates for it and hovering moves nothing. At h-5
+ * the pill sits inside an h-7 field without changing the field's size.
  */
 export function BoundTokenPill({
   path,
@@ -30,21 +65,29 @@ export function BoundTokenPill({
   openValue,
   detachLabel,
   showGlyph = true,
+  surface = 'field',
+  maxWidth,
   onOpen,
   onDetach,
   className,
 }: BoundTokenPillProps) {
   const unresolved = useNodeHasUnresolvedBinding(path);
+  const style: CSSProperties = {
+    ...(unresolved ? UNRESOLVED_EDGE_STYLE : undefined),
+    maxWidth: maxWidth === undefined ? '100%' : `min(100%, ${maxWidth}px)`,
+  };
+  const overlayBackground = { background: OVERLAY_BACKGROUND[surface] };
   return (
     <span
       className={cn(
-        'group/pill inline-flex h-5 min-w-0 max-w-full items-center rounded-md bg-[var(--surface-hover)] text-label font-medium',
+        'group/pill relative inline-flex h-5 min-w-0 items-center rounded-md text-label font-medium',
+        PILL_BACKGROUND_CLASS[surface],
         // One text colour only: `cn` does not merge, and in CSS order
         // `text-foreground` would override `text-danger`.
         unresolved ? 'text-danger' : 'text-foreground',
         className,
       )}
-      style={unresolved ? UNRESOLVED_EDGE_STYLE : undefined}
+      style={style}
     >
       <button
         type='button'
@@ -52,7 +95,7 @@ export function BoundTokenPill({
         value={openValue}
         title={unresolved ? `${path} — unresolved` : path}
         onClick={(event) => onOpen(event.currentTarget.getBoundingClientRect())}
-        className='flex h-full min-w-0 items-center gap-1 rounded-[inherit] pl-1.5 pr-0.5 outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+        className='flex h-full min-w-0 items-center gap-1 rounded-[inherit] px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
       >
         {showGlyph ? (
           <SelectPoint3d aria-hidden='true' size={11} strokeWidth={1.5} className='shrink-0' />
@@ -64,14 +107,23 @@ export function BoundTokenPill({
           </span>
         ) : null}
       </button>
-      <button
-        type='button'
-        aria-label={detachLabel}
-        onClick={onDetach}
-        className='invisible flex h-full w-4 shrink-0 items-center justify-center rounded-[inherit] opacity-70 outline-none hover:opacity-100 focus-visible:visible group-hover/pill:visible'
-      >
-        <X aria-hidden='true' size={10} strokeWidth={1.5} />
-      </button>
+      {/* Overlay, not a slot: opacity (not visibility) keeps it focusable. */}
+      <span className='pointer-events-none absolute inset-y-0 right-0 flex opacity-0 transition-opacity group-hover/pill:opacity-100 group-has-[:focus-visible]/pill:opacity-100'>
+        <span
+          aria-hidden='true'
+          className='w-2 [mask-image:linear-gradient(to_right,transparent,black)]'
+          style={overlayBackground}
+        />
+        <button
+          type='button'
+          aria-label={detachLabel}
+          onClick={onDetach}
+          className='pointer-events-auto flex h-full w-4 items-center justify-center rounded-r-md outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+          style={overlayBackground}
+        >
+          <X aria-hidden='true' size={10} strokeWidth={1.5} className='opacity-70 hover:opacity-100' />
+        </button>
+      </span>
     </span>
   );
 }

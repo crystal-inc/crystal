@@ -63,10 +63,62 @@ describe('<BoundTokenPill>', () => {
     expect(surface.classList.contains('text-foreground')).toBe(false);
   });
 
-  it('reserves the detach slot so hovering moves nothing', async () => {
+  it('overlays the detach control instead of reserving width for it', async () => {
     await renderWithDoc(pill('space.lg'), { setup: seed });
     const detach = screen.getByRole('button', { name: 'Detach token from Width' });
-    expect(detach.className).toContain('invisible');
-    expect(detach.className).toContain('w-4');
+    const overlay = detach.parentElement!;
+    // Out of flow at the trailing edge, so the leaf never truncates for it and
+    // hovering moves nothing; opacity (not visibility) keeps it focusable.
+    expect(overlay.className).toContain('absolute');
+    expect(overlay.className).toContain('right-0');
+    expect(overlay.className).toContain('opacity-0');
+    expect(overlay.className).toContain('group-hover/pill:opacity-100');
+    expect(overlay.className).toContain('group-has-[:focus-visible]/pill:opacity-100');
+    expect(detach.className).not.toContain('invisible');
+    expect(detach.tabIndex).toBe(0);
+  });
+
+  it('shows the glyph by default and omits it on request', async () => {
+    await renderWithDoc(
+      <>
+        {pill('space.lg')}
+        <BoundTokenPill
+          path='space.lg'
+          openLabel='Change token for Height'
+          detachLabel='Detach token from Height'
+          showGlyph={false}
+          onOpen={vi.fn()}
+          onDetach={vi.fn()}
+        />
+      </>,
+      { setup: seed },
+    );
+    expect(screen.getByRole('button', { name: 'Change token for Width' }).querySelector('svg')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Change token for Height' }).querySelector('svg')).toBeNull();
+  });
+
+  it('takes its background from the surface it sits on and honours a width cap', async () => {
+    await renderWithDoc(
+      <>
+        {pill('space.lg')}
+        <BoundTokenPill
+          path='space.lg'
+          openLabel='Token binding: Text style'
+          detachLabel='Detach Text style'
+          surface='panel'
+          maxWidth={120}
+          onOpen={vi.fn()}
+          onDetach={vi.fn()}
+        />
+      </>,
+      { setup: seed },
+    );
+    const field = screen.getByRole('button', { name: 'Change token for Width' }).parentElement!;
+    const panel = screen.getByRole('button', { name: 'Token binding: Text style' }).parentElement!;
+    expect(field.className).toContain('bg-[color-mix(in_srgb,var(--foreground)_8%,transparent)]');
+    expect(panel.className).toContain('bg-[var(--panel-input-bg)]');
+    expect(panel.className).not.toContain('color-mix');
+    expect(panel.style.maxWidth).toBe('min(100%, 120px)');
+    expect(field.style.maxWidth).toBe('100%');
   });
 });

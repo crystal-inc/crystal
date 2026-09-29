@@ -138,6 +138,8 @@ export function PropertyInput({
     boundPath !== null && !field.fromComposite ? (
       <BoundTokenPill
         path={boundPath}
+        // The label slot already shows the pinned glyph.
+        showGlyph={false}
         openLabel={`Change token for ${fieldName}`}
         detachLabel={`Detach token from ${fieldName}`}
         onOpen={field.openPicker}
