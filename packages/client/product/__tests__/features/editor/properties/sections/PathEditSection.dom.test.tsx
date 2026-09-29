@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
-import { PathEditSection } from '@/features/editor/ui/properties/sections';
+import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -24,9 +24,9 @@ afterEach(() => {
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
-describe('PathEditSection', () => {
-  it('writes a contour edit through the real workspace selection and updates the panel', async () => {
-    const rendered = await renderWithDoc(<PathEditSection />, {
+describe('Path edit inspector', () => {
+  it('keeps common properties beside contour controls and writes one contour edit', async () => {
+    const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {
       setup: (doc) => {
         const page = doc.getPages()[0]!;
         page.sceneGraph.addNode({
@@ -69,6 +69,15 @@ describe('PathEditSection', () => {
       },
     });
     const graph = rendered.doc.getPages()[0]!.sceneGraph;
+    expect(screen.getByRole('button', { name: 'Add fill' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Appearance' })).toBeDefined();
+    const fillCount =
+      graph.getNode('editable-path')!.components.fills!.fills.length;
+    await rendered.user.click(screen.getByRole('button', { name: 'Add fill' }));
+    expect(
+      graph.getNode('editable-path')!.components.fills!.fills,
+    ).toHaveLength(fillCount + 1);
+    expect(screen.getByRole('button', { name: 'Open path' })).toBeDefined();
     await rendered.user.click(
       screen.getByRole('button', { name: 'Open path' }),
     );
