@@ -67,6 +67,27 @@ function inputs(graph: SceneGraphLike, selectedIds: Set<string>) {
 }
 
 describe('buildSelectionHitGeometry', () => {
+  it('removes overlapping corner targets while keeping resize along the sides', () => {
+    const graph = makeGraph({ a: makeNode('a', { width: 16, height: 40 }) });
+    const base = inputs(graph, new Set(['a']));
+    const touching = buildSelectionHitGeometry({
+      ...base,
+      viewport: { x: 500, y: -200, scale: 0.5 },
+    });
+    const overlapping = buildSelectionHitGeometry({
+      ...base,
+      viewport: { x: 500, y: -200, scale: 0.49 },
+    });
+    expect(touching.handles).toHaveLength(8);
+    expect(overlapping.handles.map(({ position }) => position)).toEqual([
+      'n',
+      'e',
+      's',
+      'w',
+    ]);
+    expect(overlapping.corners).toHaveLength(4);
+  });
+
   it('returns empty geometry when nothing is selected', () => {
     const graph = makeGraph({ a: makeNode('a') });
     expect(buildSelectionHitGeometry(inputs(graph, new Set()))).toEqual({
@@ -280,7 +301,6 @@ describe('buildSelectionHitGeometry → hitTestHandles (render-agnostic handle g
     expect(hitTestHandles(60, 45, geom)).toBeNull();
   });
 });
-
 
 describe('selection edge resize', () => {
   it.each([

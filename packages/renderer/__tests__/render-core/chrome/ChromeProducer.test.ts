@@ -1186,6 +1186,28 @@ describe('ChromeProducer — hover outline over a selected element', () => {
  * clutter it removed.
  */
 describe('ChromeProducer — chrome a move gets out of the way of', () => {
+  it('updates all corner squares together as zoom crosses their overlap point', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addRect(graph, { x: 10, y: 20, width: 16, height: 40 });
+    let scale = 0.5;
+    const producer = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          selectedIds: new Set([id]),
+          getViewport: () => ({ x: 300, y: -50, scale }),
+        },
+      ),
+    );
+
+    expect(producer.build().selection[0]?.handleMask).toBe(0xff);
+    scale = 0.49;
+    expect(producer.build().selection[0]?.handleMask).toBe(0xf0);
+    scale = 0.5;
+    expect(producer.build().selection[0]?.handleMask).toBe(0xff);
+  });
+
   /**
    * The size badges this frame — the labels a selection contributes.
    *
