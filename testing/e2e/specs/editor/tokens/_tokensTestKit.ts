@@ -2,6 +2,7 @@ import { browser } from '@wdio/globals';
 
 import {
   findAllByAccessibleName,
+  type AccessibleNameSearchRoot,
   findAllElements,
   findAllFormControlsByAccessibleName,
   isRetryableElementLookupError,
@@ -22,6 +23,7 @@ import { selectOptionByValue } from '../../../harness/editor/properties.ts';
 import type { LayerPath } from '../../../harness/editor/layers.ts';
 import type { CanvasPixel } from '../../../harness/editor/visual/canvasPixels.ts';
 import { createHarness, type Harness } from '../../../harness/index.ts';
+import { accessibilityAdapterKey } from '../../../harness/core/runtime/adapters.ts';
 import type { PrepareScenarioOptions } from '../../../harness/core/lifecycle/scenario.ts';
 
 /**
@@ -1050,11 +1052,9 @@ export async function createTokenSet(
       }
     }
     await (await harness.editor.property(NEW_TOKEN_SET_NAME)).setValue(name);
-    await waitForUniqueByAccessibleName(
-      harness.target,
-      harness.automationProfile,
-      name,
-    );
+    // Asked inside the manager: founding the Set narrows the list to it, so
+    // the Set filter outside says the same name.
+    await tokenSetRowControl(harness, name);
   });
 }
 
@@ -1107,7 +1107,7 @@ export function tokenSetRowControl(
   name: string,
 ): Promise<WebdriverIO.Element> {
   requireText(name, 'Token Set name');
-  return namedControl(harness, name);
+  return namedControl(harness, name, tokenSetManagerRoot);
 }
 
 /**
@@ -1384,8 +1384,10 @@ export async function authorToken(
 ): Promise<void> {
   requireText(token.path, 'Token path');
   const form = await openNewTokenForm(harness, token.type);
-  await (await form.property(TOKEN_NAME_FIELD)).setValue(token.path);
-  await authorTokenValue(harness, token);
+  // `typeValue`, not `setValue`: Enter in the editor CREATES the Token, so a
+  // field committed with Enter would submit the form before the rest is in.
+  await (await form.property(TOKEN_NAME_FIELD)).typeValue(token.path);
+  await authorTokenValue(harness, form, token);
   await saveToken(form);
   await tokenChipElement(harness, token.path);
 }
@@ -1480,6 +1482,7 @@ export async function waitForTokenFormAcceptsDraft(
 
 async function authorTokenValue(
   harness: Harness,
+  form: DialogHarness,
   token: TokenSpec,
 ): Promise<void> {
   if (token.type === 'color') {
@@ -1487,7 +1490,7 @@ async function authorTokenValue(
     return;
   }
   if (typeof token.value === 'string') {
-    await setModalField(harness, TOKEN_VALUE_FIELD, token.value);
+    await setModalField(harness, form, TOKEN_VALUE_FIELD, token.value);
     return;
   }
   const parts = Object.entries(token.value);
@@ -1496,8 +1499,11 @@ async function authorTokenValue(
       `Composite Token ${JSON.stringify(token.path)} was given no fields to author`,
     );
   }
+  // A composite's fields are asked for inside its `Value` group: the type grid
+  // beside it offers `Color` and `Font size` too.
+  const value = form.group(TOKEN_VALUE_FIELD);
   for (const [key, source] of parts) {
-    await setModalField(harness, compositeFieldLabel(key), source);
+    await setModalField(harness, value, compositeFieldLabel(key), source);
   }
 }
 
@@ -1539,6 +1545,7 @@ async function authorColorValue(harness: Harness, hex: string): Promise<void> {
  */
 async function setModalField(
   harness: Harness,
+  scope: Pick<DialogHarness, 'property'>,
   name: string,
   value: string,
 ): Promise<void> {
@@ -1547,7 +1554,7 @@ async function setModalField(
     await selectOptionByValue(control, value);
     return;
   }
-  await (await harness.editor.property(name)).setValue(value);
+  await (await scope.property(name)).typeValue(value);
 }
 
 /** Create the Token, once the form accepts its draft. */
@@ -1852,16 +1859,22 @@ export async function waitForPropertyValue(
 async function namedControl(
   harness: Harness,
   name: string,
+  root: () => Promise<
+    AccessibleNameSearchRoot<WebdriverIO.Element>
+  > = async () => browser,
 ): Promise<WebdriverIO.Element> {
   requireText(name, 'control name');
   return waitUntilValue(
     async () => {
       try {
-        const controls = await findAllByAccessibleName(
-          harness.target,
-          harness.automationProfile,
-          name,
-          browser,
+        const controls = await interactiveWhenAmbiguous(
+          harness,
+          await findAllByAccessibleName(
+            harness.target,
+            harness.automationProfile,
+            name,
+            await root(),
+          ),
         );
         if (controls.length > 1) {
           throw new Error(
@@ -1883,6 +1896,89 @@ async function namedControl(
     },
     () => true,
     { description: `one control named ${JSON.stringify(name)}` },
+  );
+}
+
+/** What a person can operate, by tag or by ARIA role. */
+const INTERACTIVE_TAGS = new Set(['button', 'input', 'select', 'textarea']);
+const INTERACTIVE_ROLES = new Set([
+  'button',
+  'checkbox',
+  'combobox',
+  'menuitem',
+  'option',
+  'radio',
+  'switch',
+  'tab',
+  'textbox',
+]);
+
+/**
+ * Keep only the operable matches when a name matched more than one element.
+ *
+ * A segment of the Theme row is a button whose `title` and inner text both say
+ * the Theme's name, so the accessible-name union returns the button AND its
+ * text span — one control, two nodes. Narrowing to what can be operated is the
+ * same rule the harness's property lookup applies; a genuine ambiguity between
+ * two controls survives it. DOM-only: a native tree names controls, not spans.
+ */
+async function interactiveWhenAmbiguous(
+  harness: Harness,
+  elements: readonly WebdriverIO.Element[],
+): Promise<readonly WebdriverIO.Element[]> {
+  if (elements.length <= 1) return elements;
+  if (
+    accessibilityAdapterKey(harness.target, harness.automationProfile) !==
+    'web-aria'
+  ) {
+    return elements;
+  }
+  const operable = await Promise.all(
+    elements.map(async (element) => {
+      const role = await element.getAttribute('role');
+      if (typeof role === 'string') return INTERACTIVE_ROLES.has(role);
+      return INTERACTIVE_TAGS.has((await element.getTagName()).toLowerCase());
+    }),
+  );
+  return elements.filter((_, index) => operable[index] === true);
+}
+
+/**
+ * The open "Manage sets" dialog, as a search root. A Set's name is also what
+ * the Set filter shows once the list is narrowed to it, so a Set ROW is only
+ * unambiguous inside the manager.
+ */
+async function tokenSetManagerRoot(): Promise<WebdriverIO.Element> {
+  return waitUntilValue(
+    async () => {
+      try {
+        const dialogs = await findAllElements<WebdriverIO.Element>(
+          browser,
+          '[role="dialog"]',
+        );
+        const labels = await Promise.all(
+          dialogs.map((dialog) => dialog.getAttribute('aria-label')),
+        );
+        const matches = dialogs.filter(
+          (_, index) => labels[index] === MANAGE_SETS,
+        );
+        const match = matches[0];
+        return matches.length === 1 && match !== undefined
+          ? observedValue(match)
+          : retryableObservation(
+              new Error(
+                `Expected one open ${JSON.stringify(MANAGE_SETS)} dialog, found ${matches.length}`,
+              ),
+            );
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    () => true,
+    { description: `the ${JSON.stringify(MANAGE_SETS)} dialog` },
   );
 }
 
