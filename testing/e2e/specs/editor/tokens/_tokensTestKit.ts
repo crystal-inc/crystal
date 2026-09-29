@@ -1947,6 +1947,97 @@ export async function waitForPropertyValue(
   await (await harness.editor.property(name)).waitForValue(expected);
 }
 
+// ── Binding from the inspector ──────────────────────────────────────────────
+
+const TOKEN_PICKER = 'Token picker';
+const COLOR_PICKER = 'Color picker';
+const DETACH_TOKEN = 'Detach';
+const CREATE_TOKEN_FROM_VALUE = 'Create token from value';
+
+/**
+ * Open a property's Token picker through its label slot — the control that
+ * also reads the binding back, so a spec opens the picker the way it reads.
+ */
+export async function openInspectorTokenPicker(
+  harness: Harness,
+  field: string,
+): Promise<DialogHarness> {
+  await (await harness.editor.property(tokenBindingControl(field))).click();
+  const picker = harness.editor.dialog(TOKEN_PICKER);
+  await picker.waitForOpen();
+  return picker;
+}
+
+/** Bind a property to a Token from its own picker; the picker closes on choice. */
+export async function bindTokenFromInspector(
+  harness: Harness,
+  field: string,
+  path: string,
+): Promise<void> {
+  requireText(path, 'Token path');
+  const picker = await openInspectorTokenPicker(harness, field);
+  await (await picker.property(path)).click();
+  await picker.waitForClosed();
+}
+
+/** Take a Token off a property through its picker's Detach. */
+export async function detachTokenFromInspector(
+  harness: Harness,
+  field: string,
+): Promise<void> {
+  const picker = await openInspectorTokenPicker(harness, field);
+  await (await picker.property(DETACH_TOKEN)).click();
+  await picker.waitForClosed();
+}
+
+/**
+ * The keyboard route to the same picker: click into the field and type `{` as
+ * the first edit. Hands the picker back with its search focused.
+ */
+export async function openInspectorTokenPickerByBrace(
+  harness: Harness,
+  field: string,
+): Promise<DialogHarness> {
+  await harness.input.clickControl(await namedControl(harness, field));
+  await harness.input.keyboard.type('{');
+  const picker = harness.editor.dialog(TOKEN_PICKER);
+  await picker.waitForOpen();
+  return picker;
+}
+
+/**
+ * Right-click a field → "Create token from value", name the Token the editor
+ * opens holding the field's value, and create it; the field is bound to it.
+ */
+export async function createTokenFromField(
+  harness: Harness,
+  field: string,
+  path: string,
+): Promise<void> {
+  requireText(path, 'Token path');
+  await harness.editor.contextMenu.openOn(await namedControl(harness, field));
+  await harness.editor.contextMenu.select([CREATE_TOKEN_FROM_VALUE]);
+  const form = harness.editor.dialog(NEW_TOKEN_DIALOG);
+  await form.waitForOpen();
+  await (await form.property(TOKEN_NAME_FIELD)).typeValue(path);
+  await saveToken(form);
+  await form.waitForClosed();
+}
+
+/** Bind a colour property from the Tokens tab its colour value opens. */
+export async function bindColorTokenFromInspector(
+  harness: Harness,
+  field: string,
+  path: string,
+): Promise<void> {
+  requireText(path, 'Token path');
+  await (await harness.editor.property(tokenBindingControl(field))).click();
+  const picker = harness.editor.dialog(COLOR_PICKER);
+  await picker.waitForOpen();
+  await (await picker.property(path)).click();
+  await picker.waitForClosed();
+}
+
 // ── Shared plumbing ─────────────────────────────────────────────────────────
 
 /**
