@@ -27,6 +27,12 @@ import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import type { BindingTarget } from '@repo/engine/tokens';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
+import {
+  strokeTokenValue,
+  type StrokeLineStyle,
+} from '@/features/editor/core/values/binding';
+import { CompositeTokenSlot } from '@/features/editor/ui/values/binding/CompositeTokenSlot';
+import { useCompositeTokenBinding } from '@/features/editor/ui/values/binding/useCompositeTokenBinding';
 
 /** Per-side stroke-width inputs, ordered + iconed to mirror the padding grid
  *  (top / right / bottom / left → a 2×2 grid). */
@@ -70,6 +76,12 @@ function dashStyleOf(stroke: Stroke): DashStyle {
   return 'custom';
 }
 
+/** The Stroke Token vocabulary for a stroke's dash state; a custom dash reads as dashed. */
+function strokeLineStyle(stroke: Stroke): StrokeLineStyle {
+  const dash = dashStyleOf(stroke);
+  return dash === 'custom' ? 'dashed' : dash;
+}
+
 // The stroke "+" seeds when collapsing a mixed selection — a black solid,
 // matching `useStroke`'s own `newStroke` paint.
 const DEFAULT_STROKE_PAINT: Paint = {
@@ -97,6 +109,21 @@ export function StrokeInputs({
   } = useStroke(selection.targets);
   const nodeId = selection.bindingNodeId ?? '';
 
+  // Spec §5.3 / deviation 2: a Stroke Token drives every stroke, so it binds on
+  // the section header rather than on one row.
+  const firstStroke = strokes[0];
+  const strokeStyle = useCompositeTokenBinding({
+    nodeId: selection.bindingNodeId,
+    property: 'border.all',
+    currentValue: firstStroke
+      ? strokeTokenValue({
+          paint: firstStroke.paint,
+          width: strokeScalarWidth(firstStroke.weight),
+          style: strokeLineStyle(firstStroke),
+        })
+      : null,
+  });
+
   // Keep the Mixed row mounted while its collapse picker is open (see FillInputs).
   const [collapsing, setCollapsing] = useState(false);
   const showMixed = mixed || collapsing;
@@ -109,12 +136,17 @@ export function StrokeInputs({
       empty={!hasContent}
       action={
         selection.targets.length >= 1 ? (
-          <SectionAddButton
-            label={mixed ? 'Replace mixed strokes' : 'Add stroke'}
-            onClick={
-              mixed ? () => collapseTo(DEFAULT_STROKE_PAINT, 1) : addStroke
-            }
-          />
+          <div className='flex items-center gap-1'>
+            {!mixed && strokes.length > 0 && selection.bindingNodeId ? (
+              <CompositeTokenSlot binding={strokeStyle} name='Stroke style' />
+            ) : null}
+            <SectionAddButton
+              label={mixed ? 'Replace mixed strokes' : 'Add stroke'}
+              onClick={
+                mixed ? () => collapseTo(DEFAULT_STROKE_PAINT, 1) : addStroke
+              }
+            />
+          </div>
         ) : null
       }
     >
