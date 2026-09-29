@@ -244,11 +244,13 @@ use std::path::PathBuf;
         let mut surface = shadow_surface(&s, 1.0);
 
         // (99,150): d = 0.5 → Φ(−0.125) = 0.450 → α ≈ 115.
-        assert_px_close(read_px(&mut surface, 99, 150), [0, 0, 0, 115], 8, "near edge");
+        assert_px_close(read_px(&mut surface, 99, 150), [0, 0, 0, 115], 8, "near edge",
+    );
         // (95,150): d = 4.5 → Φ(−1.125) = 0.130 → α ≈ 33. SIGMA
         // DISCRIMINATOR: the σ = 0.577·8 + 0.5 = 5.116 approximation predicts
         // Φ(−0.880) = 0.190 → α ≈ 48 — outside this pin's ±7 band.
-        assert_px_close(read_px(&mut surface, 95, 150), [0, 0, 0, 33], 7, "σ = r/2 falloff");
+        assert_px_close(read_px(&mut surface, 95, 150), [0, 0, 0, 33], 7, "σ = r/2 falloff",
+    );
         // (87,150): d = 12.5 ≈ 3.1σ → essentially zero.
         assert_px_close(read_px(&mut surface, 87, 150), [0, 0, 0, 0], 2, "3σ out");
         // Deep inside the silhouette (≫ 3σ from every edge): full shadow.
@@ -274,7 +276,8 @@ use std::path::PathBuf;
         // corner). Must be exactly empty.
         assert_eq!(read_px(&mut surface, 197, 197), [0, 0, 0, 0], "geometric corner");
         // Mid-edge outset: local x = −2.5 ∈ (−6, 0) → covered.
-        assert_px_close(read_px(&mut surface, 197, 250), [0, 0, 0, 255], 2, "edge outset");
+        assert_px_close(read_px(&mut surface, 197, 250), [0, 0, 0, 255], 2, "edge outset",
+    );
         // Past the 6-unit outset: local x = −6.5 → empty.
         assert_eq!(read_px(&mut surface, 193, 250), [0, 0, 0, 0], "past outset");
         // Body region is full shadow (no blur).
@@ -295,9 +298,11 @@ use std::path::PathBuf;
         // bbox-shaped shadow (TS's polyline/none arm) would cover it too.
         assert_eq!(read_px(&mut surface, 190, 190), [0, 0, 0, 0], "circular outset");
         // Diagonal (188,188): dist ≈ 54.45 ∈ (50, 56) → covered.
-        assert_px_close(read_px(&mut surface, 188, 188), [0, 0, 0, 255], 2, "outset ring");
+        assert_px_close(read_px(&mut surface, 188, 188), [0, 0, 0, 255], 2, "outset ring",
+    );
         // Axis probe (95,150): dist ≈ 54.5 < 56 → covered.
-        assert_px_close(read_px(&mut surface, 95, 150), [0, 0, 0, 255], 2, "axis outset");
+        assert_px_close(read_px(&mut surface, 95, 150), [0, 0, 0, 255], 2, "axis outset",
+    );
         // Axis probe (93,150): dist ≈ 56.5 > 56 → empty.
         assert_eq!(read_px(&mut surface, 93, 150), [0, 0, 0, 0], "past axis outset");
     }
@@ -331,13 +336,16 @@ use std::path::PathBuf;
         let mut surface = shadow_surface(&s, 1.0);
 
         // Mid-edge: 4.5 outside the square, within the 6-unit dilate → covered.
-        assert_px_close(read_px(&mut surface, 95, 130), [0, 0, 0, 255], 6, "dilated edge");
+        assert_px_close(read_px(&mut surface, 95, 130), [0, 0, 0, 255], 6, "dilated edge",
+    );
         // 7.5 outside → past the dilate radius → empty.
-        assert_px_close(read_px(&mut surface, 92, 130), [0, 0, 0, 0], 2, "past dilate");
+        assert_px_close(read_px(&mut surface, 92, 130), [0, 0, 0, 0], 2, "past dilate",
+    );
         // Corner (95,95): Chebyshev (4.5, 4.5) < 6 → covered — documents the
         // BOXY corner the morphological fallback produces (rect-family kinds
         // avoid exactly this via the geometric route).
-        assert_px_close(read_px(&mut surface, 95, 95), [0, 0, 0, 255], 6, "boxy corner");
+        assert_px_close(read_px(&mut surface, 95, 95), [0, 0, 0, 255], 6, "boxy corner",
+    );
     }
 
     // ── (c) stroke-only shapes shadow their stroke geometry (re-baseline) ─
@@ -354,11 +362,13 @@ use std::path::PathBuf;
         let mut surface = shadow_surface(&s, 1.0);
 
         // Translated left band x ∈ [116, 124].
-        assert_px_close(read_px(&mut surface, 118, 150), [0, 0, 0, 255], 2, "ring band");
+        assert_px_close(read_px(&mut surface, 118, 150), [0, 0, 0, 255], 2, "ring band",
+    );
         // RE-BASELINE DISCRIMINATOR: the translated interior is EMPTY.
         assert_eq!(read_px(&mut surface, 170, 150), [0, 0, 0, 0], "interior empty");
         // Translated right band x ∈ [216, 224].
-        assert_px_close(read_px(&mut surface, 218, 150), [0, 0, 0, 255], 2, "right band");
+        assert_px_close(read_px(&mut surface, 218, 150), [0, 0, 0, 255], 2, "right band",
+    );
         // Before the band → empty.
         assert_eq!(read_px(&mut surface, 110, 150), [0, 0, 0, 0], "before band");
     }
@@ -372,7 +382,8 @@ use std::path::PathBuf;
         s.effects = vec![drop_shadow(BLACK, (20.0, 0.0), 0.0, 0.0)];
         let mut surface = shadow_surface(&s, 1.0);
 
-        assert_px_close(read_px(&mut surface, 114, 150), [0, 0, 0, 255], 2, "outside band");
+        assert_px_close(read_px(&mut surface, 114, 150), [0, 0, 0, 255], 2, "outside band",
+    );
         assert_eq!(read_px(&mut surface, 122, 150), [0, 0, 0, 0], "inside outline empty");
     }
 
@@ -410,13 +421,17 @@ use std::path::PathBuf;
 
         // Overlap of A and B (x ∈ [220,260]): B is LATER in the array → on
         // top of A → green.
-        assert_px_close(read_px(&mut surface, 240, 150), [0, 255, 0, 255], 2, "B over A");
+        assert_px_close(read_px(&mut surface, 240, 150), [0, 255, 0, 255], 2, "B over A",
+    );
         // A-only region (x ∈ (260,320]) → blue.
-        assert_px_close(read_px(&mut surface, 280, 150), [0, 0, 255, 255], 2, "A only");
+        assert_px_close(read_px(&mut surface, 280, 150), [0, 0, 255, 255], 2, "A only",
+    );
         // B-only region outside the body (x ∈ (200,220)) → green.
-        assert_px_close(read_px(&mut surface, 210, 150), [0, 255, 0, 255], 2, "B only");
+        assert_px_close(read_px(&mut surface, 210, 150), [0, 255, 0, 255], 2, "B only",
+    );
         // The body paints OVER its shadows.
-        assert_px_close(read_px(&mut surface, 150, 150), [255, 0, 0, 255], 2, "body on top");
+        assert_px_close(read_px(&mut surface, 150, 150), [255, 0, 0, 255], 2, "body on top",
+    );
     }
 
     // ── (d) layer blur: σ = r/2, wraps the node AND its children ─────────
@@ -431,9 +446,11 @@ use std::path::PathBuf;
         pool.upsert(s);
         let mut surface = tile_surface(&pool, (0, 0), &test_viewport());
 
-        assert_px_close(read_px(&mut surface, 99, 150), [255, 0, 0, 115], 8, "near edge");
+        assert_px_close(read_px(&mut surface, 99, 150), [255, 0, 0, 115], 8, "near edge",
+    );
         // Sigma discriminator (see the shadow sigma test): 33 vs 48.
-        assert_px_close(read_px(&mut surface, 95, 150), [255, 0, 0, 33], 7, "σ = r/2");
+        assert_px_close(read_px(&mut surface, 95, 150), [255, 0, 0, 33], 7, "σ = r/2",
+    );
         assert_px_close(read_px(&mut surface, 150, 150), [255, 0, 0, 255], 2, "core");
     }
 
@@ -457,9 +474,11 @@ use std::path::PathBuf;
         // 4.5 px past the child's right edge (world 300): a HARD edge (child
         // excluded from the blur layer) would read 0 here; the blurred edge
         // reads Φ(−1.125) ≈ 33.
-        assert_px_close(read_px(&mut surface, 304, 125), [255, 0, 0, 33], 8, "child blurred");
+        assert_px_close(read_px(&mut surface, 304, 125), [255, 0, 0, 33], 8, "child blurred",
+    );
         // Child core (≥ 5σ from its edges) stays solid.
-        assert_px_close(read_px(&mut surface, 275, 125), [255, 0, 0, 255], 3, "child core");
+        assert_px_close(read_px(&mut surface, 275, 125), [255, 0, 0, 255], 3, "child core",
+    );
     }
 
     // ── (e) Per-effect shadow LOD: perceptible shadow stays, blur never gates ─
@@ -488,10 +507,12 @@ use std::path::PathBuf;
         let vp = Viewport { scale: 0.2, ..test_viewport() };
         let mut surface = tile_surface(&pool, (0, 0), &vp);
         // Shadow-only region below body A: device silhouette (20,28)-(40,48).
-        assert_px_close(read_px(&mut surface, 30, 44), [0, 0, 0, 255], 2, "perceptible shadow stays at 0.2");
+        assert_px_close(read_px(&mut surface, 30, 44), [0, 0, 0, 255], 2, "perceptible shadow stays at 0.2",
+    );
         // The blur STAYS: B device (60,20)-(80,40), σ_dev = 20·0.2 = 4 → 4.5 px left
         // of the edge reads Φ(−1.125) ≈ 33, not 0 (no blur) and not 255.
-        assert_px_close(read_px(&mut surface, 55, 30), [255, 0, 0, 33], 8, "blur never gated");
+        assert_px_close(read_px(&mut surface, 55, 30), [255, 0, 0, 33], 8, "blur never gated",
+    );
     }
 
     // ── (e2) Per-effect shadow LOD: a BIG shadow on a tiny shape survives ────
@@ -515,7 +536,8 @@ use std::path::PathBuf;
         // Body center world (260,260) → device (52,52), ~1.6 px. Probe 12 px above,
         // inside the shadow's grown silhouette (spread 100 world = 20 device px) but
         // clear of the body → solid black shadow core.
-        assert_px_close(read_px(&mut surface, 52, 40), [0, 0, 0, 255], 6, "big shadow survives far zoom-out");
+        assert_px_close(read_px(&mut surface, 52, 40), [0, 0, 0, 255], 6, "big shadow survives far zoom-out",
+    );
     }
 
     #[test]
@@ -584,8 +606,10 @@ use std::path::PathBuf;
         pool.upsert(shadowed);
 
         let mut surface = tile_surface(&pool, (0, 0), &test_viewport());
-        assert_px_close(read_px(&mut surface, 510, 150), [255, 0, 0, 255], 2, "stroke overhang");
-        assert_px_close(read_px(&mut surface, 505, 350), [0, 0, 0, 255], 2, "shadow overhang");
+        assert_px_close(read_px(&mut surface, 510, 150), [255, 0, 0, 255], 2, "stroke overhang",
+    );
+        assert_px_close(read_px(&mut surface, 505, 350), [0, 0, 0, 255], 2, "shadow overhang",
+    );
     }
 
     // ── step 1b: painted_outset (the shared reach function) ──────────────
@@ -712,7 +736,8 @@ use std::path::PathBuf;
         // box edge, between the old +20 reach and the true +28), inside
         // tile (1,0). Under the max it read transparent.
         let mut surface = tile_surface(&pool, (1, 0), &test_viewport());
-        assert_px_close(read_px(&mut surface, 2, 150), [0, 0, 0, 255], 2, "outer band paints");
+        assert_px_close(read_px(&mut surface, 2, 150), [0, 0, 0, 255], 2, "outer band paints",
+    );
     }
 
     #[test]
@@ -763,9 +788,11 @@ use std::path::PathBuf;
         // color_filter SrcOut multiplies it), so today's TS hardcoded 0.5 would
         // read 93 × (0.5/0.8) ≈ 58 here — outside this ±10 band. The honored
         // 0.8 reads ≈ 93.
-        assert_px_close(read_px(&mut surface, 150, 102), [0, 0, 0, 93], 10, "top band α honored");
+        assert_px_close(read_px(&mut surface, 150, 102), [0, 0, 0, 93], 10, "top band α honored",
+    );
         // 2 px deeper (world 104): the Gaussian band falls off → α ≈ 58.
-        assert_px_close(read_px(&mut surface, 150, 104), [0, 0, 0, 58], 8, "Gaussian profile inside");
+        assert_px_close(read_px(&mut surface, 150, 104), [0, 0, 0, 58], 8, "Gaussian profile inside",
+    );
         // Center (local 50,50): copy_alpha ≈ 1 → inverse ≈ 0 → transparent.
         assert_eq!(read_px(&mut surface, 150, 150), [0, 0, 0, 0], "center transparent");
         // OUTSIDE the silhouette (world 95 < 100): SrcIn clips → nothing.
@@ -849,7 +876,8 @@ use std::path::PathBuf;
         assert!(px[0] < 200 && px[0] > 100, "fill darkened by the shadow: {px:?}");
         assert_eq!(px[3], 255, "body keeps full alpha");
         // Center fill is untouched red (shadow ≈ 0 there).
-        assert_px_close(read_px(&mut surface, 150, 150), [255, 0, 0, 255], 3, "center fill intact");
+        assert_px_close(read_px(&mut surface, 150, 150), [255, 0, 0, 255], 3, "center fill intact",
+    );
     }
 
     #[test]
@@ -861,7 +889,8 @@ use std::path::PathBuf;
         let mut s = filled_rect(100.0, 100.0, 100.0, 100.0, RED);
         s.effects = vec![inner_shadow(0x000000FF, (0.0, 2.0), 8.0, 0.0)];
         let mut surface = inner_shadow_over_body_surface(&s, 0, 0.5);
-        assert_px_close(read_px(&mut surface, 150, 102), [0, 0, 0, 64], 8, "world opacity in tint");
+        assert_px_close(read_px(&mut surface, 150, 102), [0, 0, 0, 64], 8, "world opacity in tint",
+    );
     }
 
     #[test]
@@ -882,12 +911,15 @@ use std::path::PathBuf;
 
         // 5 px inside the top edge (world 150,105): inside BOTH bands → B
         // (blue) is array-last → top-most.
-        assert_px_close(read_px(&mut surface, 150, 105), [0, 0, 255, 255], 3, "B over A");
+        assert_px_close(read_px(&mut surface, 150, 105), [0, 0, 255, 255], 3, "B over A",
+    );
         // 20 px inside (world 150,120): inside A (choke 30) but OUTSIDE B
         // (choke 10) → green only.
-        assert_px_close(read_px(&mut surface, 150, 120), [0, 255, 0, 255], 3, "A only");
+        assert_px_close(read_px(&mut surface, 150, 120), [0, 255, 0, 255], 3, "A only",
+    );
         // Center (≫ 30 px from edges) → bare red body, no shadow.
-        assert_px_close(read_px(&mut surface, 150, 150), [255, 0, 0, 255], 3, "body shows in center");
+        assert_px_close(read_px(&mut surface, 150, 150), [255, 0, 0, 255], 3, "body shows in center",
+    );
     }
 
     #[test]
@@ -1258,20 +1290,182 @@ use std::path::PathBuf;
         let mut s = filled_rect(0.0, 0.0, 100.0, 100.0, 0xFFFFFFFF);
         s.effects = vec![layer_blur(10.0)];
         assert!(
-            fused_leaf_blur_sigma(&s, false, f32::INFINITY).is_some(),
+            fused_leaf_blur_sigma(&s, false).is_some(),
             "a plain blurred leaf still fuses",
         );
 
         s.effects = vec![layer_blur(10.0), background_blur(10.0)];
         assert_eq!(
-            fused_leaf_blur_sigma(&s, false, f32::INFINITY),
+            fused_leaf_blur_sigma(&s, false),
             None,
             "adding a backgroundBlur forces the layered route",
         );
     }
 
     #[test]
-    fn only_a_background_blur_occupies_the_behind_body_scope() {
+    fn blur_fusion_requires_one_normal_fill_and_no_other_body_drawables() {
+    let mut node = filled_rect(0.0, 0.0, 100.0, 100.0, 0xFFFFFF80);
+    node.effects = vec![layer_blur(28.0)];
+    assert!(fused_leaf_blur_sigma(&node, false).is_some());
+    node.fills.push(solid_fill(0xFF000080));
+    assert_eq!(
+        fused_leaf_blur_sigma(&node, false),
+        None,
+        "blur must filter the composite of multiple fills"
+    );
+    node.fills.pop();
+    node.fills[0].blend_mode = BlendMode::Multiply;
+    assert_eq!(
+        fused_leaf_blur_sigma(&node, false),
+        None,
+        "fill blend operates inside the isolated blur source"
+    );
+    node.fills[0].blend_mode = BlendMode::Normal;
+    for kind in [Kind::Text, Kind::Image, Kind::Instance] {
+        node.kind = kind;
+        assert_eq!(
+            fused_leaf_blur_sigma(&node, false),
+            None,
+            "fill-mask blur cannot filter additional body drawables: {:?}",
+            node.kind
+        );
+    }
+    node.kind = Kind::Rect;
+    node.fills.push(Fill {
+        visible: false,
+        ..solid_fill(0xFF000080)
+    });
+    assert!(
+        fused_leaf_blur_sigma(&node, false).is_some(),
+        "hidden fills do not contribute a second drawable"
+    );
+}
+
+#[test]
+fn layer_blur_filters_the_fill_composite_before_painting_the_parent() {
+    for kind in [Kind::Rect, Kind::Ellipse] {
+        for alpha in [255_u32, 127] {
+            for (count, blend) in [
+                (2, BlendMode::Normal),
+                (3, BlendMode::Normal),
+                (1, BlendMode::Multiply),
+            ] {
+                let mut node = filled_rect(64.0, 64.0, 96.0, 96.0, 0xEF1F4900 | alpha);
+                node.kind = kind.clone();
+                node.fills = vec![
+                    Fill {
+                        blend_mode: blend,
+                        ..solid_fill(0xEF1F4900 | alpha)
+                    };
+                    count
+                ];
+                node.effects = vec![layer_blur(28.0)];
+                let mut actual = surfaces::raster_n32_premul((256, 256)).unwrap();
+                let mut expected = surfaces::raster_n32_premul((256, 256)).unwrap();
+                for surface in [&mut actual, &mut expected] {
+                    surface.canvas().clear(Color::from_rgb(41, 71, 103));
+                }
+                let paint_node = |canvas: &skia_safe::Canvas, shape: Shape| {
+                    let mut pool = ShapesPool::new();
+                    pool.upsert(shape);
+                    crate::render::paint::try_paint_export_root_slice(
+                        canvas,
+                        &pool,
+                        &Modifiers::new(),
+                        &crate::render::EmptyImageProvider,
+                        &crate::render::EmptyInstanceProvider,
+                        &crate::render::EmptyTextLayoutProvider,
+                        &[1],
+                        &skia_safe::Matrix::new_identity(),
+                        1.0,
+                    )
+                    .unwrap();
+                };
+                paint_node(actual.canvas(), node.clone());
+                node.effects.clear();
+                let mut filter = Paint::default();
+                filter.set_image_filter(skia_safe::image_filters::blur(
+                    (14.0, 14.0),
+                    None,
+                    None,
+                    None,
+                ));
+                expected
+                    .canvas()
+                    .save_layer(&skia_safe::canvas::SaveLayerRec::default().paint(&filter));
+                paint_node(expected.canvas(), node);
+                expected.canvas().restore();
+                for y in [64, 80, 112, 160] {
+                    for x in 32..196 {
+                        let lhs = read_px(&mut actual, x, y);
+                        let rhs = read_px(&mut expected, x, y);
+                        for channel in 0..4 {
+                            assert!(lhs[channel].abs_diff(rhs[channel]) <= 2,
+                                "{kind:?} alpha={alpha} count={count} blend={blend:?} at ({x},{y}): {lhs:?} vs {rhs:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_ancestor_clip_crops_the_filter_result_without_removing_its_input_halo() {
+    use crate::scene::paint_data::GradientStop;
+    let mut pool = ShapesPool::new();
+    pool.upsert(Shape {
+        id: 1,
+        kind: Kind::Frame,
+        w: 64.0,
+        h: 64.0,
+        clip_content: true,
+        ..Shape::default()
+    });
+    let mut child = filled_rect(66.0, 0.0, 32.0, 64.0, 0xFFFFFFFF);
+    child.id = 2;
+    child.parent = 1;
+    // A constant gradient takes the general layer-filter route, so this pins
+    // the behavior the deferred executor must preserve rather than mask fusion.
+    child.fills[0].paint = PaintData::Linear {
+        stops: vec![
+            GradientStop {
+                position: 0.0,
+                rgba: 0xFFFFFFFF,
+            },
+            GradientStop {
+                position: 1.0,
+                rgba: 0xFFFFFFFF,
+            },
+        ],
+        angle: 0.0,
+        transform: None,
+    };
+    child.effects = vec![layer_blur(16.0)];
+    pool.upsert(child);
+    let mut surface = surfaces::raster_n32_premul((128, 128)).unwrap();
+    surface.canvas().clear(Color::TRANSPARENT);
+    crate::render::paint::try_paint_export_root_slice(
+        surface.canvas(),
+        &pool,
+        &Modifiers::new(),
+        &crate::render::EmptyImageProvider,
+        &crate::render::EmptyInstanceProvider,
+        &crate::render::EmptyTextLayoutProvider,
+        &[1],
+        &skia_safe::Matrix::new_identity(),
+        1.0,
+    )
+    .unwrap();
+    let inside = read_px(&mut surface, 60, 32);
+    let outside = read_px(&mut surface, 66, 32);
+    assert!(inside[3] > 20,
+        "the source just beyond the ancestor clip still contributes to an inside blurred pixel: {inside:?}");
+    assert_eq!(outside, [0, 0, 0, 0], "the result must stay clipped");
+}
+
+#[test]
+fn only_a_background_blur_occupies_the_behind_body_scope() {
         // The selectivity guard, asked through the seam the paint walk uses: a
         // layer blur changes the node's OWN pixels and belongs to a different
         // scope, so asking `BehindBody` for it must open nothing.
@@ -1463,6 +1657,18 @@ use std::path::PathBuf;
         let mut node = filled_rect(0.0, 0.0, 100.0, 100.0, 0xFFFFFFFF);
         node.effects = vec![effect_of(kind, 40.0)];
 
+        if kind == EffectKind::Blur {
+            // This matrix tests the image-filter policy. A solid leaf's
+            // geometric mask has no sampling margin; its eligibility and
+            // ancestor/backdrop boundaries have dedicated regression tests.
+            use crate::scene::paint_data::GradientStop;
+            node.fills[0].paint = PaintData::Linear {
+                stops: vec![GradientStop {position: 0.0, rgba: 0xFFFFFFFF},
+                    GradientStop {position: 1.0, rgba: 0xFF0000FF}],
+                angle: 0.0, transform: None,
+            };
+        }
+
         let outset = painted_outset_per_side(&node);
         let mut pool = ShapesPool::new();
         pool.upsert(node.clone());
@@ -1470,6 +1676,7 @@ use std::path::PathBuf;
             &pool,
             &std::collections::HashSet::from([node.id]),
             1.0,
+            &Modifiers::new(),
         );
 
         // Fusion is only ever offered to a leaf carrying ONE layer blur, so the
@@ -1487,7 +1694,7 @@ use std::path::PathBuf;
         EffectPolicy {
             widens_painted_bounds: outset.iter().any(|side| *side > 0.0),
             claims_tile_bleed: bleed > 0,
-            blocks_blur_fusion: fused_leaf_blur_sigma(&fusable, false, f32::INFINITY).is_none(),
+            blocks_blur_fusion: fused_leaf_blur_sigma(&fusable, false).is_none(),
             survives_isolation: !node
                 .effects
                 .iter()

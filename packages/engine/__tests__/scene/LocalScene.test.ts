@@ -586,6 +586,24 @@ describe('LocalScene — queries (effective view)', () => {
     const merged = local.getEffectiveChildEntries(parent.id);
     expect(merged.map((e) => e.id)).toEqual([b.id, c.id, a.id]);
   });
+
+  it('keeps the committed child list during component-only previews, then honors topology changes', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createTestNode('frame');
+    const first = createTestNode('rect');
+    const second = createTestNode('rect');
+    graph.addNode(parent);
+    graph.addNode(first, parent.id);
+    graph.addNode(second, parent.id);
+    const local = new LocalScene(graph);
+    const owner = local.forOwner('child-list-test');
+    owner.overrideNode(first.id, { transform: { x: 70 } });
+    expect(local.getEffectiveChildIds(parent.id)).toBe(graph.getChildIds(parent.id));
+    owner.setHidden(first.id, true);
+    expect(local.getEffectiveChildIds(parent.id)).toEqual([second.id]);
+    owner.clear();
+    expect(local.getEffectiveChildIds(parent.id)).toBe(graph.getChildIds(parent.id));
+  });
 });
 
 function midIndex(a: string, _b: string): string {

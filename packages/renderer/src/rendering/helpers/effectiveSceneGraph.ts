@@ -65,7 +65,7 @@ export function effectiveSceneGraph(
   const getNode = (id: string): BaseNode | undefined =>
     project(localScene.getEffectiveNode(id));
   const getChildIds = (parentId: string | null): readonly string[] =>
-    localScene.getEffectiveChildEntries(parentId).map(({ id }) => id);
+    localScene.getEffectiveChildIds(parentId);
   const getChildren = (parentId: string): BaseNode[] =>
     getChildIds(parentId)
       .map(getNode)

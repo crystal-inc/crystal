@@ -684,6 +684,7 @@ function makeEyedropperContext(): SharedEngineContext {
   return {
     canvas: makeCanvas(),
     state: { setCursor: () => {} },
+    getPlugin: () => undefined,
   } as unknown as SharedEngineContext;
 }
 

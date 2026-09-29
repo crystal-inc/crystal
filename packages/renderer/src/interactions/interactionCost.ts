@@ -17,7 +17,7 @@
 export const INTERACTION_OPS = Object.freeze([
   /** A full read-only projection of the committed scene + the overlay. */
   'effectiveSceneGraph',
-  /** Resolving a raw hit into the node a gesture should act on. */
+  /** Fully resolving a selected or hit target during a routed interaction. */
   'resolveSceneTarget',
   /** Hit-testing a grab handle against the current selection chrome. */
   'hitTestGrab',

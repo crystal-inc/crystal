@@ -64,8 +64,17 @@ pub fn make_context() -> Option<MetalContext> {
 /// RGBA8888 / Premul / TopLeft, `Budgeted::Yes`. Replaces the
 /// `ImageInfo`+`render_target` tail duplicated across `bench.rs:214-230` and the
 /// golden creation sites.
-pub fn offscreen_surface(skia: &mut gpu::DirectContext, width: i32, height: i32) -> Option<Surface> {
-    let image_info = ImageInfo::new((width, height), ColorType::RGBA8888, AlphaType::Premul, None);
+pub fn offscreen_surface(
+    skia: &mut gpu::DirectContext,
+    width: i32,
+    height: i32,
+) -> Option<Surface> {
+    let image_info = ImageInfo::new(
+        (width, height),
+        ColorType::RGBA8888,
+        AlphaType::Premul,
+        None,
+    );
     gpu::surfaces::render_target(
         skia,
         Budgeted::Yes,
@@ -370,6 +379,10 @@ impl TimedOffscreenTarget {
 }
 
 impl crate::native_api::FrameTarget for TimedOffscreenTarget {
+    fn initialize_renderer(&mut self, state: &mut crate::render::RenderState) {
+        configure_renderer(state, self.queue.clone());
+    }
+
     fn begin_frame(
         &mut self,
         _ctx: &mut gpu::DirectContext,
@@ -410,11 +423,7 @@ pub fn offscreen_timed(
 ) -> Option<(gpu::DirectContext, Surface, TimedOffscreenTarget)> {
     let mut metal = make_context()?;
     let surface = offscreen_surface(&mut metal.skia, width, height)?;
-    Some((
-        metal.skia,
-        surface,
-        TimedOffscreenTarget::new(metal.queue),
-    ))
+    Some((metal.skia, surface, TimedOffscreenTarget::new(metal.queue)))
 }
 
 // ───────────────────────── on-screen target (Task 8) ─────────────────────────
@@ -559,6 +568,10 @@ impl LayerTarget {
 }
 
 impl crate::native_api::FrameTarget for LayerTarget {
+    fn initialize_renderer(&mut self, state: &mut crate::render::RenderState) {
+        configure_renderer(state, self.queue.clone());
+    }
+
     fn begin_frame(
         &mut self,
         ctx: &mut gpu::DirectContext,
@@ -659,4 +672,19 @@ impl LayerTarget {
             crate::native_api::FramePresentOutcome::Failed
         }
     }
+}
+
+pub(crate) mod gaussian;
+
+/// Attach native effect execution to the renderer using its actual Skia queue.
+/// Headless drivers and the native host share this initialization recipe.
+pub fn configure_renderer(
+    state: &mut crate::render::RenderState,
+    queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
+) -> bool {
+    let Some(executor) = gaussian::GaussianExecutor::new(queue, state.effect_budget()) else {
+        return false;
+    };
+    state.set_effect_executor(Box::new(executor));
+    true
 }

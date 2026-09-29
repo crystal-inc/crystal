@@ -18,7 +18,13 @@ import {
   type SceneGraphLike,
   type SceneTarget,
 } from '@repo/engine/scene';
-import { canAcceptChildInGraph, hasComponent } from '@repo/engine/nodes';
+import {
+  canReparentNode,
+  canAcceptChildInGraph,
+  hasComponent,
+  normalizeTransformForWrite,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import {
   applyPreparedSiblingReparent,
   maybeAbsorbAfterPlace,
@@ -37,6 +43,8 @@ import {
   isCurrentFlexFlowChild,
   resolveFlexLayout,
 } from '@repo/engine/layout';
+import { reconcileSnapGuides } from '@repo/engine/snapping';
+import type { SnapGuideStore } from '../../../render-core/chrome/SnapGuideStore';
 import type { CanvasModifiers } from '@repo/shared';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { NodeComponentOverride } from '../../../core/PresenceProvider';
@@ -579,8 +587,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   }
 
   private newGestureSession(overlay: OwnedLocalScene): NodeLiveEditSession {
-    // 'presence' carries WORLD-coord overrides and makes `begin` seed the frame
-    // so observers see the gesture before the first sample.
+    // 'presence' carries WORLD-coord overrides once a preview is published.
     return new NodeLiveEditSession({
       presence: this.context.presence,
       state: this.context.state,
@@ -634,6 +641,16 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       const snapDelta = this.snapSession(graph).computeSnap(
         combinedBounds,
         graph,
+        sample.modifiers.axisLock
+          ? {
+              allowedAxes: [
+                Math.abs(worldPoint.x - cursorStartWorld.x) >=
+                Math.abs(worldPoint.y - cursorStartWorld.y)
+                  ? 'x'
+                  : 'y',
+              ],
+            }
+          : undefined,
       );
       targetWorldX += snapDelta.dx;
       targetWorldY += snapDelta.dy;
@@ -651,6 +668,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       : null;
     const parentLayout = parentNode?.components.children?.flexLayout;
     const isFlowChild = isCurrentFlexFlowChild(node);
+    const canReparent = canReparentNode(node);
     const transform = node.components.transform;
     const draggedBounds: Bounds = {
       x: targetWorldX,
@@ -658,11 +676,17 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       width: transform.width,
       height: transform.height,
     };
-    let candidateParentId: string | null | undefined;
+    let candidateParentId: string | null;
     if (parentLayout && isFlowChild) {
       candidateParentId = this.duplicateVisible
         ? node.parentId
-        : this.findDropTarget(draggedBounds, active.excludeIds, lockedCursor);
+        : this.findDropTarget(
+            effectiveGraph,
+            node,
+            draggedBounds,
+            active.excludeIds,
+            lockedCursor,
+          );
       if (candidateParentId === node.parentId) {
         // The locked cursor, not the node's box, picks the insertion slot.
         this.reorderInAutoLayout(
@@ -680,12 +704,18 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       }
       active.reorderIntent = null;
       active.siblingReflow.clear();
+      if (!canReparent) candidateParentId = active.originalParentId;
+    } else if (canReparent) {
+      candidateParentId = this.findDropTarget(
+        effectiveGraph,
+        node,
+        draggedBounds,
+        active.excludeIds,
+        lockedCursor,
+      );
+    } else {
+      candidateParentId = active.originalParentId;
     }
-    candidateParentId ??= this.findDropTarget(
-      draggedBounds,
-      active.excludeIds,
-      lockedCursor,
-    );
 
     // Dwell: entering a frame waits FRAME_ENTER_DELAY, leaving to root is instant.
     const current = active.previewParentId;
@@ -712,7 +742,24 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
     // Emit a WORLD target, skipping a node that has vanished from the scene.
     const setTarget = (id: string, x: number, y: number): void => {
-      if (!graph.getNode(id)) return;
+      const node = graph.getNode(id);
+      if (!node) return;
+      if (!isCurrentFlexFlowChild(node)) {
+        const parentId =
+          id === this.carriedPrimaryId()
+            ? active.previewParentId
+            : node.parentId;
+        const placement = parentPlacement(graph, parentId, (parent) =>
+          autoLayoutWorldAffine(this.context, graph, parent),
+        );
+        const local = normalizeTransformForWrite(
+          node.type,
+          placement.toLocal({ x, y }, node.components.transform),
+        );
+        const world = placement.toWorld(local, node.components.transform);
+        x = world.x;
+        y = world.y;
+      }
       worldTargets.set(id, { x, y });
     };
 
@@ -873,6 +920,34 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       return [{ kind: 'node' as const, id, patch }];
     });
     active.gesture.previewBatch(intents);
+    const store = this.context.getPlugin<SnapGuideStore>('snap');
+    if (!store?.getGuides) return;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let hasRoots = false;
+    for (const id of this.duplicateVisible
+      ? (this.duplicate?.rootIds ?? [])
+      : active.sourceRootIds) {
+      const target = plan.worldTargets.get(id);
+      const node = target ? graph.getNode(id) : null;
+      if (!target || !node) continue;
+      const x2 = target.x + node.components.transform.width;
+      const y2 = target.y + node.components.transform.height;
+      minX = Math.min(minX, target.x, x2);
+      minY = Math.min(minY, target.y, y2);
+      maxX = Math.max(maxX, target.x, x2);
+      maxY = Math.max(maxY, target.y, y2);
+      hasRoots = true;
+    }
+    if (hasRoots)
+      store.setGuides(
+        reconcileSnapGuides(
+          { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+          store.getGuides(),
+        ),
+      );
   }
 
   /** Select the plan's selection, only when it changes. */
@@ -900,6 +975,8 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   }
 
   private findDropTarget(
+    graph: SceneGraphLike,
+    dragged: BaseNode,
     draggedBounds: Bounds,
     excludeIds: Set<string>,
     pointer: Point,
@@ -907,17 +984,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     if (draggedBounds.width * draggedBounds.height <= 0) return null;
     const { isEscapeLocked } = this.context.state.getLocks();
     const nodeId = this.active?.nodeId;
-    // The SOURCE answers `canAcceptChild` in both modes; the copies themselves
-    // are drawn in the searched scene, so they can never be their own target.
-    const dragged = nodeId ? this.effectiveGraph().getNode(nodeId) : null;
     const copies = this.duplicateVisible ? (this.duplicate?.rootIds ?? []) : [];
-    return findCanvasInsertionTarget(this.context, pointer, {
+    return findCanvasInsertionTarget(this.context, graph, pointer, {
       excluded: new Set([...excludeIds, ...copies]),
       draggedBounds,
       overlapThreshold: DROP_OVERLAP_THRESHOLD,
       blocked: (id) => !!nodeId && isEscapeLocked(nodeId, id),
-      accepts: (target, graph) =>
-        !dragged || canAcceptChildInGraph(graph, target, dragged),
+      accepts: (target, graph) => canAcceptChildInGraph(graph, target, dragged),
     });
   }
 
@@ -1128,7 +1201,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const owner = Symbol('node-drag');
     const overlay = this.context.localScene.forOwner(owner);
     const gesture = this.newGestureSession(overlay);
-    gesture.begin(this.multiSelect.getAllDraggedIds());
+    // Arm ownership now, but publish no drag presence while this is still a
+    // click. The first preview after DragTracker's threshold hides the chrome.
+    gesture.begin();
 
     const parentId = node.parentId ?? null;
     this.active = {

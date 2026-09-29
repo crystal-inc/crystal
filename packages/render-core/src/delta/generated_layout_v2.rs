@@ -279,7 +279,8 @@ pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_STATE: usize = 37;
 pub const CHROME_AUTO_LAYOUT_MARK_OFFSET__PAD: usize = 38;
 pub const CHROME_HEADER_SIZE: usize = 40;
 pub const CHROME_SELECTION_RECORD_SIZE: usize = 28;
-pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = 8;
+pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = 16;
+pub const CHROME_SNAP_CONTACT_RECORD_SIZE: usize = 8;
 pub const CHROME_MARQUEE_RECT_SIZE: usize = 16;
 pub const CHROME_HOVER_VERTEX_RECORD_SIZE: usize = 28;
 pub const CHROME_LABEL_RECORD_SIZE: usize = 44;
@@ -324,7 +325,12 @@ pub const CHROME_SELECTION_OFFSET_CONTOURVERTEXCOUNT: usize = 26;
 
 pub const CHROME_SNAP_LINE_OFFSET_AXIS: usize = 0;
 pub const CHROME_SNAP_LINE_OFFSET__PAD: usize = 1;
+pub const CHROME_SNAP_LINE_OFFSET_CONTACTCOUNT: usize = 2;
 pub const CHROME_SNAP_LINE_OFFSET_VALUE: usize = 4;
+pub const CHROME_SNAP_LINE_OFFSET_FROM: usize = 8;
+pub const CHROME_SNAP_LINE_OFFSET_TO: usize = 12;
+pub const CHROME_SNAP_CONTACT_OFFSET_X: usize = 0;
+pub const CHROME_SNAP_CONTACT_OFFSET_Y: usize = 4;
 
 pub const CHROME_MARQUEE_OFFSET_X: usize = 0;
 pub const CHROME_MARQUEE_OFFSET_Y: usize = 4;
@@ -544,7 +550,8 @@ mod tests {
         assert_eq!(CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE, 40);
         assert_eq!(CHROME_AUTO_LAYOUT_MARK_OFFSET_COLOR, 32);
         assert_eq!(CHROME_SELECTION_RECORD_SIZE, 28);
-        assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
+        assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 16);
+        assert_eq!(CHROME_SNAP_CONTACT_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
         assert_eq!(CHROME_HOVER_VERTEX_RECORD_SIZE, 28);
         assert_eq!(CHROME_LABEL_RECORD_SIZE, 44);

@@ -1,6 +1,6 @@
-import { boundsFromPoints, nodeWorldAffine, IDENTITY_AFFINE } from '../geometry';
+import { nodeWorldAffine, IDENTITY_AFFINE } from '../geometry';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import { memberCorners } from './memberCorners';
+import { boundsOfMembers } from './memberCorners';
 import { SELECTION_ORIENTATION_EPSILON_DEG } from './measured';
 import type { Scope, ScopeMember } from './types';
 
@@ -54,7 +54,7 @@ export function resolveScopes(
       bucket.parentId === null
         ? IDENTITY_AFFINE
         : nodeWorldAffine(graph, bucket.parentId),
-    bounds: boundsFromPoints(bucket.members.flatMap(memberCorners)),
+    bounds: boundsOfMembers(bucket.members),
     orientation: commonOrientation(bucket.members, SELECTION_ORIENTATION_EPSILON_DEG),
   }));
 }

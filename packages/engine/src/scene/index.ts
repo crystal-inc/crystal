@@ -4,6 +4,7 @@ export {
   type ChildrenListener,
   type StructureListener,
   type AllListener,
+  type SceneGraphBatchInfo,
 } from './SceneGraph';
 export {
   COLLECTION_KEYS,

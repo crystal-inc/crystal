@@ -209,7 +209,7 @@ describe('delta layout v2', () => {
     // is variable and hand-walked, indexed by each record's *ByteLen.
     expect(CHROME_HEADER_SIZE).toBe(40);
     expect(CHROME_SELECTION_RECORD_SIZE).toBe(28);
-    expect(CHROME_SNAP_LINE_RECORD_SIZE).toBe(8);
+    expect(CHROME_SNAP_LINE_RECORD_SIZE).toBe(16);
     expect(CHROME_MARQUEE_RECT_SIZE).toBe(16);
     expect(CHROME_HOVER_VERTEX_RECORD_SIZE).toBe(28);
     expect(CHROME_LABEL_RECORD_SIZE).toBe(44);

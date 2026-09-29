@@ -82,4 +82,14 @@ describe('<Section>', () => {
     await user.click(screen.getByRole('button', { name: 'Stroke' }));
     expect(screen.queryByText('Stroke controls')).toBeNull();
   });
+
+  it('shows a count after the label without changing the toggle name', () => {
+    render(
+      <Section label='Color' count={7}>
+        <div>chips</div>
+      </Section>,
+    );
+    const toggle = screen.getByRole('button', { name: 'Color' });
+    expect(toggle.textContent).toContain('7');
+  });
 });

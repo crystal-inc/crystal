@@ -129,6 +129,7 @@ vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
 
 vi.mock('@/features/tokens/panel', () => ({
   TokensView: () => <div>Tokens panel</div>,
+  TokensTitlebarActions: () => null,
 }));
 
 vi.mock('@/features/editor/templates/primary/TopBarPages', () => ({

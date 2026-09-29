@@ -85,7 +85,11 @@ import { readEditorExportChannel } from '@/features/editor/core/engine/editorExp
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import { usePerformanceTab } from '@/features/editor/devtools/tabs/performance/usePerformanceTab';
 
-function mountWithContainer(width = 0, height = 0) {
+function mountWithContainer(
+  width = 0,
+  height = 0,
+  controller = new AbortController(),
+) {
   const ref = createRef<HTMLDivElement>();
   const div = document.createElement('div');
   Object.defineProperties(div, {
@@ -94,8 +98,8 @@ function mountWithContainer(width = 0, height = 0) {
   });
   document.body.appendChild(div);
   (ref as { current: HTMLDivElement | null }).current = div;
-  const result = renderHook(() => useCanvasEngine(ref));
-  return { result, div };
+  const result = renderHook(() => useCanvasEngine(ref, controller.signal));
+  return { result, div, controller };
 }
 
 async function recordQualificationViewport() {
@@ -244,9 +248,13 @@ describe('useCanvasEngine — one render-core backend', () => {
 
   it('keeps the newest canvas viewport when a stale engine tears down', async () => {
     const stale = mountWithContainer(300, 150);
-    await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(createRenderCoreEngine).toHaveBeenCalledTimes(1),
+    );
     const current = mountWithContainer(400, 200);
-    await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(createRenderCoreEngine).toHaveBeenCalledTimes(2),
+    );
 
     await expect(recordQualificationViewport()).resolves.toMatchObject({
       deviceWidth: 800,
@@ -332,7 +340,44 @@ describe('useCanvasEngine — one render-core backend', () => {
     expect(createRenderCoreEngine).not.toHaveBeenCalled();
 
     release();
-    await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(createRenderCoreEngine).toHaveBeenCalledTimes(1),
+    );
+  });
+
+  it('cancels a pending native initialization when the workspace exits', async () => {
+    let release = () => {};
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const host = {
+      setCanvasActive: vi.fn(),
+      teardown: vi.fn(),
+      whenReady: () => ready,
+    };
+    clientHost.get.mockReturnValue({
+      renderer: { kind: 'native', createHost: () => host },
+    });
+    const mounted = mountWithContainer();
+    act(() => mounted.controller.abort());
+    release();
+    await act(async () => {
+      await ready;
+    });
+    expect(createRenderCoreEngine).not.toHaveBeenCalled();
+    expect(detachAccessibility).toHaveBeenCalledOnce();
+    expect(host.teardown).toHaveBeenCalledOnce();
+    mounted.result.unmount();
+    expect(host.teardown).toHaveBeenCalledOnce();
+  });
+
+  it('does not start a canvas for an already closed workspace', () => {
+    const controller = new AbortController();
+    controller.abort();
+    const mounted = mountWithContainer(0, 0, controller);
+    expect(loadRenderCore).not.toHaveBeenCalled();
+    expect(attachCanvasAccessibility).not.toHaveBeenCalled();
+    mounted.result.unmount();
   });
 
   it('surfaces a typed FATAL status when the native host cannot prepare', async () => {

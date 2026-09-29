@@ -1,9 +1,12 @@
 import { DesignApprovalModeSelect } from '@/features/design-agent/ui/DesignApprovalModeSelect';
 import { DesignAuthoringModeSelect } from '@/features/design-agent/ui/DesignAuthoringModeSelect';
-import type { AgentModelSummary } from '@repo/api-contracts';
+import type {
+  AgentAvailabilityDiagnostic,
+  AgentModelSummary,
+} from '@repo/api-contracts';
 import { useState } from 'react';
 import { defaultAiTaskModelId } from '@/features/ai-agent/domain/aiTask';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import {
   useAiMode,
   useToolShortcuts,
@@ -42,12 +45,14 @@ import {
 function ToolbarAiChatInput({
   autoFocus,
   availableModels,
+  agentAvailabilityDiagnostics,
   modelId,
   onSelectModel,
   onSubmit,
 }: {
   autoFocus: boolean;
   availableModels: readonly AgentModelSummary[];
+  agentAvailabilityDiagnostics?: readonly AgentAvailabilityDiagnostic[];
   modelId: string;
   onSelectModel(modelId: string): void;
   onSubmit(content: string, modelId?: string): boolean;
@@ -64,20 +69,12 @@ function ToolbarAiChatInput({
         </div>
       }
       actionLeading={
-        <Select
-          aria-label='AI model'
+        <AiModelSelect
           value={modelId}
           onChange={onSelectModel}
-          options={availableModels.map((model) => ({
-            value: model.id,
-            label: model.displayName,
-          }))}
+          models={availableModels}
+          diagnostics={agentAvailabilityDiagnostics}
           disabled={availableModels.length === 0}
-          placeholder='Choose model'
-          appearance='plain'
-          menuSurface='floating'
-          menuMinWidth={280}
-          className='min-w-0 max-w-56 focus-visible:outline-foreground'
         />
       }
       value={value}
@@ -93,6 +90,7 @@ function ToolbarAiChatInput({
 interface PrimaryToolbarProps {
   forceAiOpen?: boolean;
   availableModels?: readonly AgentModelSummary[];
+  agentAvailabilityDiagnostics?: readonly AgentAvailabilityDiagnostic[];
   onSubmitAiPrompt?(content: string, modelId?: string): boolean;
 }
 
@@ -101,6 +99,7 @@ const EMPTY_MODELS: readonly AgentModelSummary[] = [];
 export function PrimaryToolbar({
   forceAiOpen = false,
   availableModels = EMPTY_MODELS,
+  agentAvailabilityDiagnostics,
   onSubmitAiPrompt,
 }: PrimaryToolbarProps) {
   useToolShortcuts();
@@ -117,7 +116,10 @@ export function PrimaryToolbar({
     aiActive || (forceAiOpen && !aiPromptHandedOff && !introDismissed);
   const shouldFocusAiInput = aiActive && !forceAiOpen;
 
-  const submitAiPrompt = (content: string, selectedModelId?: string): boolean => {
+  const submitAiPrompt = (
+    content: string,
+    selectedModelId?: string,
+  ): boolean => {
     const accepted = selectedModelId
       ? onSubmitAiPrompt?.(content, selectedModelId)
       : onSubmitAiPrompt?.(content);
@@ -142,6 +144,7 @@ export function PrimaryToolbar({
             <ToolbarAiChatInput
               autoFocus={shouldFocusAiInput}
               availableModels={availableModels}
+              agentAvailabilityDiagnostics={agentAvailabilityDiagnostics}
               modelId={modelId}
               onSelectModel={setChosenModelId}
               onSubmit={submitAiPrompt}

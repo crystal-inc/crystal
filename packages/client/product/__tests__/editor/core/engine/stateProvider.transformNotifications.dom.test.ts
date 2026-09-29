@@ -86,14 +86,21 @@ describe('CanvasStateProvider transform notifications — real canvas gestures',
       };
     };
     const firstControl = rotationControl();
+    // Count GRAPH snapshots, not every store notification: the provider also
+    // publishes hover changes, and the selection handler refreshes hover at
+    // the pointer once a control gesture settles. Only a notification that
+    // arrives with a new graph version is a published graph snapshot.
     const notifications: number[][] = [];
+    let observedVersion = page.sceneGraph.getVersion();
     const unsubscribe = state.subscribe(() => {
-      const rotations = ['left', 'lower-right'].map(
-        (id) => page.sceneGraph.getNode(id)!.components.transform.rotation,
+      const version = page.sceneGraph.getVersion();
+      if (version === observedVersion) return;
+      observedVersion = version;
+      notifications.push(
+        ['left', 'lower-right'].map(
+          (id) => page.sceneGraph.getNode(id)!.components.transform.rotation,
+        ),
       );
-      if (rotations.some((rotation) => rotation !== 0)) {
-        notifications.push(rotations);
-      }
     });
 
     handler.onPointerDown(pointer('pointerdown', firstControl), context.canvas);

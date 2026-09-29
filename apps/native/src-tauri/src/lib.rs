@@ -12,6 +12,8 @@
 mod build_identity;
 mod commands;
 mod detached_renderer;
+#[cfg(target_os = "macos")]
+mod local_ai;
 #[cfg(debug_assertions)]
 pub mod native_profile_trace;
 mod platform;
@@ -391,6 +393,10 @@ pub fn run() {
                 app.manage(platform::macos::sandbox::PlatformSandboxState::new(
                     &resource_dir,
                 ));
+                app.manage(local_ai::LocalAiProcessState::new(
+                    resource_dir.join("local-ai"),
+                    app_data_dir.join("local-ai"),
+                ));
             }
 
             #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -541,6 +547,32 @@ pub fn run() {
             commands::set_canvas_active,
             commands::set_toolbar_glass_rects,
             commands::host_platform,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_bind_principal,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_device_id,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_public_key,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_sign_challenge,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_discover,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_execute,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_cancel,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_media_chunk,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_acknowledge,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_status,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_canvas_subscribe,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_canvas_respond,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_dispose,
             #[cfg(debug_assertions)]
             commands::profile_trace_start,
             #[cfg(debug_assertions)]
@@ -600,6 +632,8 @@ pub fn run() {
             // remains the backstop, but draining here guarantees the render thread
             // is joined before the event loop tears the process down.
             if let tauri::RunEvent::Exit = event {
+                #[cfg(target_os = "macos")]
+                app_handle.state::<local_ai::LocalAiProcessState>().shutdown();
                 let state = app_handle.state::<AppState>();
                 state.detached_sessions.shutdown_all();
                 let host = state

@@ -1,7 +1,6 @@
 import { useReducer, type CSSProperties } from 'react';
-import { ArrowRight } from '@repo/ui-kit/icons';
-import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { Editor } from '@/features/editor/ui/editor';
+import { TokensTitlebarActions } from '@/features/tokens/panel';
 import { Panel } from '@/shared/panel';
 import {
   AppShell,
@@ -422,22 +421,16 @@ function PrimaryEditorBody({
                                 <h2 className='truncate text-title font-medium text-foreground'>
                                   Tokens
                                 </h2>
-                                {/* Sends the Tokens to the canvas: closes this
-                                 *  panel and records the ask, which is the ONLY
-                                 *  thing that puts the module on the canvas —
-                                 *  pressing it IS asking to see them. Next to the
-                                 *  name because it acts on what the name refers
-                                 *  to, unlike the panel toggle at the far edge. */}
-                                <ToolIconButton
-                                  icon={<ArrowRight aria-hidden='true' />}
-                                  aria-label='Send Tokens to the canvas'
-                                  title='Send Tokens to the canvas'
-                                  onClick={() => {
+                                <div className='flex-1' />
+                                {/* Pinning the Tokens to the canvas closes this
+                                 *  panel and records the ask — the only thing
+                                 *  that puts the module on the canvas. */}
+                                <TokensTitlebarActions
+                                  onPinToCanvas={() => {
                                     revealCanvasTokens();
                                     workSpacePanel.actions.toggle();
                                   }}
                                 />
-                                <div className='flex-1' />
                               </>
                             )}
                             <AppShell.PanelToggle
@@ -543,6 +536,9 @@ function PrimaryEditorBody({
                                 workSpace.updateDraft(activeTask.id, update)
                               }
                               availableModels={availableModels}
+                              agentAvailabilityDiagnostics={
+                                agentAvailabilityDiagnostics
+                              }
                               onSelectModel={(model) =>
                                 workSpace.selectTaskModel(activeTask.id, model)
                               }
@@ -614,6 +610,9 @@ function PrimaryEditorBody({
                               key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
                               forceAiOpen={showEmptyCanvasIntro}
                               availableModels={availableModels}
+                              agentAvailabilityDiagnostics={
+                                agentAvailabilityDiagnostics
+                              }
                               onSubmitAiPrompt={workSpace.createTaskAndSend}
                             />
                           </div>

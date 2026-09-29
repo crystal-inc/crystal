@@ -1,5 +1,6 @@
 import type { ProductComposition } from '@repo/product/composition';
 import { createLocalProductServices } from '@repo/product/createLocalProductServices';
+import { getClientHost } from '@repo/product/platform';
 
 /**
  * The native shell composes the shared product services unchanged: the same
@@ -8,5 +9,7 @@ import { createLocalProductServices } from '@repo/product/createLocalProductServ
  */
 export const nativeProductComposition = {
   screens: {},
-  services: createLocalProductServices(),
+  services: createLocalProductServices({
+    localHost: () => getClientHost().localAi,
+  }),
 } satisfies ProductComposition;

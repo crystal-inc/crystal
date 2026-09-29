@@ -28,6 +28,12 @@ fn renderer(scale: f32, dpr: f32) -> RenderState {
     state
 }
 
+fn compose(state: &mut RenderState) {
+    let images = crate::render::engine::snapshot_variants::ResolvedSnapshots::new();
+    let hashes = crate::render::engine::snapshot_variants::InstancePropsHashes::default();
+    time_compose_passes(state, &images, &hashes, false);
+}
+
 #[test]
 fn presentation_lod_changes_preserve_cached_tiles_and_keep_flags_current() {
     for dpr in [1.0, 2.0] {
@@ -87,11 +93,11 @@ fn label_threshold_updates_composition_without_changing_scene_tiles() {
             text: "Component label".into(),
         });
         let before = state.bake_factors.clone();
-        time_compose_passes(&mut state);
+        compose(&mut state);
         let with_label = state.sample_pixels(0, 0, 256, 256);
         state.viewport.scale = 0.189;
         update_lod_flags(&mut state);
-        time_compose_passes(&mut state);
+        compose(&mut state);
         let without_label = state.sample_pixels(0, 0, 256, 256);
         assert_ne!(
             with_label, without_label,
@@ -101,7 +107,7 @@ fn label_threshold_updates_composition_without_changing_scene_tiles() {
         assert!(state.grid.take_dirty().is_empty());
         state.viewport.scale = 0.219;
         update_lod_flags(&mut state);
-        time_compose_passes(&mut state);
+        compose(&mut state);
         assert_eq!(state.sample_pixels(0, 0, 256, 256), with_label);
     }
 }

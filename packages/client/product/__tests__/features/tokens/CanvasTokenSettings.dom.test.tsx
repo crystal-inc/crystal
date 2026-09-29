@@ -13,7 +13,7 @@
  * user drives it, asserting what the next surface shows rather than a spy.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
 
@@ -67,6 +67,19 @@ async function openSettings(
   await screen.findByRole('button', { name: 'Token sets' });
 }
 
+
+/**
+ * The confirmation, once focus has moved into it — the point a person can
+ * first answer it from the keyboard.
+ */
+async function focusedConfirmation(name: string): Promise<HTMLElement> {
+  const confirmation = await screen.findByRole('dialog', { name });
+  await waitFor(() =>
+    expect(confirmation.contains(document.activeElement)).toBe(true),
+  );
+  return confirmation;
+}
+
 describe('Token Sets beside the canvas', () => {
   afterEach(() => {
     cleanup();
@@ -109,15 +122,18 @@ describe('Token Sets beside the canvas', () => {
 
     await user.click(screen.getByRole('button', { name: 'brand' }));
 
-    // Opening the Tokens panel replaces the module — and it opens on the Set
-    // that was just chosen, so its Tokens are the ones listed.
+    // Opening the Tokens panel replaces the module. The List shows every Set,
+    // and the Set chosen here is the last-used Set new Tokens are written to.
     rerender(<TokensView />);
 
     expect(await screen.findByRole('button', { name: /^accent/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^primary/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /^primary/ })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Add token' }));
+    const editor = await screen.findByRole('dialog', { name: 'New Token' });
     expect(
-      screen.getByRole('button', { name: 'brand', pressed: true }),
-    ).toBeTruthy();
+      within(editor).getByRole('combobox', { name: 'Set' }).textContent,
+    ).toContain('brand');
   });
 
   it('leaves the status control saying only what it always said', async () => {
@@ -169,6 +185,51 @@ describe('Token Sets beside the canvas', () => {
  * card: a blank card is indistinguishable from a broken one, and so is a chip
  * that accepts a click and silently does nothing.
  */
+describe('Token Sets beside the canvas — deleting a Set', () => {
+  afterEach(() => {
+    cleanup();
+    useActiveTokenSetStore.setState({ pickedSetId: null });
+  });
+
+  /**
+   * The confirmation is portalled outside the settings card, so a press in it
+   * is an outside press for the card — which must not put the card (and the
+   * confirmation it owns) away before the answer lands.
+   */
+  it('deletes the Set once confirmed, keeping the card open', async () => {
+    const { user, doc } = await renderModule();
+    await openSettings(user);
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: screen.getByRole('button', { name: 'brand' }),
+    });
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const confirmation = await screen.findByRole('dialog', { name: 'Delete set' });
+    await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(doc.tokenStore.getSet('brand')).toBeUndefined());
+    expect(screen.getByRole('button', { name: 'Token sets' })).toBeTruthy();
+  });
+
+  it('puts away only the confirmation on Escape', async () => {
+    const { user, doc } = await renderModule();
+    await openSettings(user);
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: screen.getByRole('button', { name: 'brand' }),
+    });
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    await focusedConfirmation('Delete set');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Delete set' })).toBeNull(),
+    );
+    expect(screen.getByRole('button', { name: 'Token sets' })).toBeTruthy();
+    expect(doc.tokenStore.getSet('brand')).toBeDefined();
+  });
+});
+
 describe('Token Sets beside the canvas — a Set that cannot be applied', () => {
   afterEach(() => {
     cleanup();

@@ -25,6 +25,10 @@ macOS double-click zoom, and works during sign-in, loading and failure states.
 Keep this policy in `src-tauri/src/platform/macos/windowDrag.js`; screens do not
 need to add a drag overlay for it to work.
 
+On macOS the signed app bundles a private Local AI helper and its own Node runtime. Codex CLI and Claude Code remain installed and signed in on the user's Mac; the backend receives device-scoped assignments and neutral results, never provider CLI credentials or a CLI process. `native dev`, `e2e`, and `release` build the helper from the private server source, package it as a macOS-only resource, and sign the bundled Node before signing the app. Set `CRYSTAL_LOCAL_AI_NODE_BINARY` to a standalone macOS Node 22+ binary for the target architecture when the build machine's `process.execPath` links to Homebrew libraries. The build rejects a nonportable binary. Neither web nor iOS packages this helper.
+
+The helper starts lazily under the current app profile, stores its device key and receipts in that profile's application data, and stops with the app. Provider-owned canvas work calls a loopback-only proxy that relays five typed operations through the authenticated `localAi.canvas` RPC; no server-local CLI or unauthenticated remote canvas route is involved. Disconnects can leave an assignment uncertain, which requires explicit reconciliation rather than a second provider turn.
+
 Workspace previews are the exception that proves where the rule stops. The ownership rule covers the renderer that draws ON SCREEN; the preview renderer deliberately allocates its own detached canvas, so it never touches that surface. This application therefore bakes previews through the same WebGL/WASM offscreen renderer as the browser — its build already prepares that artifact (`prepare:wasm`).
 
 The cost is a second renderer resident alongside Metal while previews are being baked. The fix for that is to bake the OPEN document through the `RenderHost` this application already drives — `Msg::ExportRegion` exists for exactly that — not to leave the application without previews.
@@ -49,8 +53,15 @@ From the repository root:
 pnpm native:dev
 pnpm native:ios
 pnpm native:build:macos
+pnpm native:build:hosted
 pnpm native:build:ios
 ```
+
+`pnpm native:build:hosted` builds the macOS release against the hosted API
+(`https://api.crystal.design`). Its build-time values live in
+`apps/native/hosted.env`; they are not secrets, because every one of them ends
+up in the shipped bundle. `pnpm native:build:macos` without `VITE_API_URL`
+still builds a release that talks to the local dev stack.
 
 `pnpm native:dev` runs one local **dev stack**: the API, the native Vite server
 and a development app. Stacks are numbered by slot, and slot `n` uses API port

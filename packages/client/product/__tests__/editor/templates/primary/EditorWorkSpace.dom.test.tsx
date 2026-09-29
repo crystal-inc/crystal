@@ -324,6 +324,7 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
 // that content is mocked; the real chat surface stays integrated.
 vi.mock('@/features/tokens/panel', () => ({
   TokensView: () => <div>Tokens panel</div>,
+  TokensTitlebarActions: () => null,
 }));
 
 afterEach(() => {

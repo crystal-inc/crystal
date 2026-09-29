@@ -52,9 +52,8 @@ import type { PenPreviewState } from './penChromeTypes';
 import { COMPONENT_SELECTION_COLOR } from '../../config';
 import {
   hoveredNodeId,
+  projectSelectedTargets,
   resolvedInstanceRootTargets,
-  resolvedTargetContexts,
-  resolveSelectedTargets,
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
 import {
@@ -186,6 +185,18 @@ const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> =
 export class ChromeProducer {
   private readonly contourCache = new HoverContourCache();
   private readonly cacheScope = createCacheScope();
+  private readonly utf8Encoder = new TextEncoder();
+  private readonly textBytes = this.cacheScope.boundedMap<string, Uint8Array>(
+    2048,
+  );
+  private readonly encodeText = (text: string): Uint8Array => {
+    const cached = this.textBytes.get(text);
+    if (cached) return cached;
+    const bytes = this.utf8Encoder.encode(text);
+    // One unusually long name must not pin an unbounded blob for this editor.
+    if (bytes.length <= 512) this.textBytes.set(text, bytes);
+    return bytes;
+  };
   private readonly context: SharedEngineContext;
   private readonly measure: (text: string, fontSize: number) => LabelMeasure;
   /**
@@ -196,8 +207,9 @@ export class ChromeProducer {
    */
   private cachedLabels: readonly FlatChromeLabel[] | null = null;
   private readonly labelPreparation: ContainerLabelPreparation;
-  private cachedLabelSource: ReturnType<ContainerLabelPreparation['read']> | null =
-    null;
+  private cachedLabelSource: ReturnType<
+    ContainerLabelPreparation['read']
+  > | null = null;
   /**
    * The viewport scale the cached labels were laid out at. A SCALE change re-runs
    * the layout (ellipsis truncation + the fits-an-ellipsis gate + collision all scale
@@ -276,7 +288,6 @@ export class ChromeProducer {
   build(dirty?: DirtyFlags): FlatChromeState {
     const ctx = this.context;
     const sceneSelection = ctx.state.getSelection();
-    const selectedIds = new Set(selectedNodeIds(sceneSelection));
     const hoveredId = hoveredNodeId(sceneSelection);
     const { dropTargetFrameId } = sceneSelection;
     const graph = ctx.state.getGraph();
@@ -317,6 +328,12 @@ export class ChromeProducer {
      * next frame simply finds nothing in flight.
      */
     const moveActive = local?.kind === 'drag';
+    // The move profile hides every selection control. Keep the destination
+    // highlight below, but do not resolve and project thousands of selected
+    // targets whose records the profile will discard.
+    const selectedIds = moveActive
+      ? new Set<string>()
+      : new Set(selectedNodeIds(sceneSelection));
     // Which selection controls this gesture shows, from the one exhaustive
     // gesture → profile statement. `undefined` for the gestures that change
     // nothing, which is a stated answer there rather than a fall-through here.
@@ -327,12 +344,14 @@ export class ChromeProducer {
       graph: resolvedGraph,
       components: ctx.state.getComponentIndex(),
     };
-    const resolvedTargets = resolveSelectedTargets(sceneSelection, sceneRead);
+    const projection = moveActive
+      ? null
+      : projectSelectedTargets(sceneSelection, sceneRead);
+    const resolvedTargets = projection?.resolvedInstances ?? [];
     const resolvedNodeTargets = resolvedInstanceRootTargets(resolvedTargets);
-    const targetContexts =
-      resolvedTargets.length > 0
-        ? resolvedTargetContexts(resolvedTargets)
-        : undefined;
+    const targetContexts = projection?.contexts.length
+      ? projection.contexts
+      : undefined;
 
     // Semantic layout previews live in LocalScene without Presence. Presence
     // gestures still need the committed graph as their transform-decoding base.
@@ -378,10 +397,12 @@ export class ChromeProducer {
     // `resolvedTargetSelectionChrome` would suggest it honours four controls it
     // does not have.
     const resolvedSelections = selectionOutlineVisible(selectionVisibility)
-      ? resolvedSelectionTargets.map((resolved) =>
+      ? resolvedSelectionTargets.flatMap((resolved) =>
           resolvedTargetSelectionChrome(
             resolved,
             sceneSelection.primaryKey === sceneTargetKey(resolved.target),
+            this.contourCache,
+            graph.getVersion(),
           ),
         )
       : [];
@@ -441,6 +462,7 @@ export class ChromeProducer {
           });
 
     const resolvedCornerTarget =
+      sceneSelection.targets.size === 1 &&
       resolvedTargets.length === 1 &&
       (resolvedTargets[0]!.target.kind === 'instance-layer' ||
         resolvedTargets[0]!.rootInstance !== undefined)
@@ -523,12 +545,11 @@ export class ChromeProducer {
         nodeChangeTouches(dirty, COMPONENT_SET_OUTLINE_RELEVANT_KEYS);
     }
     if (rebuildComponentSetOutlines) {
-      this.cachedComponentSetOutlines =
-        collectComponentSetOutlinesChrome({
-          graph,
-          presence,
-          worldTransformCache: wtc,
-        });
+      this.cachedComponentSetOutlines = collectComponentSetOutlinesChrome({
+        graph,
+        presence,
+        worldTransformCache: wtc,
+      });
     }
     const componentSetOutlines = this.cachedComponentSetOutlines ?? [];
 
@@ -706,7 +727,7 @@ export class ChromeProducer {
 
   /** Build + encode the per-frame chrome buffer for `core.setChrome(bytes)`. */
   serialize(dirty?: DirtyFlags): Uint8Array {
-    return serializeChrome(this.build(dirty));
+    return serializeChrome(this.build(dirty), this.encodeText);
   }
 
   /**

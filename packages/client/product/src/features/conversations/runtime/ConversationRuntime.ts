@@ -6,6 +6,7 @@ import type {
   DeleteConversationSessionResult,
   SendConversationMessageInput,
   SendConversationMessageResult,
+  StopAgentNodeInput,
 } from '@repo/api-contracts';
 import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
 
@@ -28,4 +29,5 @@ export interface ConversationRuntime {
   deleteSession?(
     input: DeleteConversationSessionInput,
   ): Promise<DeleteConversationSessionResult>;
+  stopNode?(input: StopAgentNodeInput): Promise<boolean>;
 }

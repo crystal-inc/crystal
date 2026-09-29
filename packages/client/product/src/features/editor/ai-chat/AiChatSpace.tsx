@@ -9,7 +9,7 @@ import type {
   AgentTranscriptItem,
 } from '@repo/api-contracts';
 import { useMountEffect } from '@repo/shared/react';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import { AlertTriangle, ArrowLeft } from '@repo/ui-kit/icons';
 import {
   availableAiTaskModels,
@@ -66,6 +66,7 @@ export interface AiChatSpaceProps {
   onDraftChange?(update: SetStateAction<AiChatDraft>): void;
   readonly pendingMessages?: readonly PendingAgentMessage[];
   availableModels: readonly AgentModelSummary[];
+  agentAvailabilityDiagnostics?: readonly import('@repo/api-contracts').AgentAvailabilityDiagnostic[];
   onSelectModel(model: string): void;
   onSendMessage(content: string): Promise<boolean> | boolean;
   readonly agentRun?:
@@ -86,6 +87,7 @@ export function AiChatSpace({
   onDraftChange,
   pendingMessages = [],
   availableModels,
+  agentAvailabilityDiagnostics,
   onSelectModel,
   onSendMessage,
   agentRun,
@@ -152,9 +154,14 @@ export function AiChatSpace({
   const stopRunRef = useRef(stopRun);
   const lastGlobalEscapeAtRef = useRef<number | null>(null);
   stopRunRef.current = stopRun;
+  const selectedModelAvailable = availableModels.some(
+    (model) =>
+      model.id === task.selectedModel && model.availability === 'available',
+  );
   const submissionDisabled =
     submissionKind === 'active' ||
     (submissionKind === 'initial' && !runStarted) ||
+    (!runStarted && !selectedModelAvailable) ||
     (!runStarted && task.conversationCanSubmit === false);
   const modelSelectionDisabled =
     availableModels.length === 0 || runStarted || submissionKind !== null;
@@ -526,21 +533,16 @@ export function AiChatSpace({
           onStop={stopRun}
           actionLeading={
             <div className='flex min-w-0 items-center gap-1'>
-              <Select
-                aria-label='AI model'
+              <AiModelSelect
                 value={task.selectedModel}
                 onChange={onSelectModel}
-                options={availableAiTaskModels(task, availableModels).map(
-                  (model) => ({
-                    value: model.id,
-                    label: model.displayName,
-                  }),
-                )}
+                models={availableModels}
+                allowedModelIds={availableAiTaskModels(
+                  task,
+                  availableModels,
+                ).map((model) => model.id)}
+                diagnostics={agentAvailabilityDiagnostics}
                 disabled={modelSelectionDisabled}
-                appearance='plain'
-                menuSurface='floating'
-                menuMinWidth={280}
-                className='min-w-0 max-w-56 focus-visible:outline-foreground'
               />
             </div>
           }

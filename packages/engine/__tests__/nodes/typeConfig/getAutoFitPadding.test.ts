@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { getAutoFitPadding } from '../../../src/nodes/typeConfig/accessors';
+import {
+  getAutoFitPadding,
+  getParentingConfig,
+} from '../../../src/nodes/typeConfig/accessors';
 import { createTestNode } from '../../../src/testing';
 
 describe('getAutoFitPadding', () => {
@@ -19,5 +22,16 @@ describe('getAutoFitPadding', () => {
   it('a plain frame (no auto-fit component) reports the type default 0', () => {
     const node = createTestNode('frame');
     expect(getAutoFitPadding(node)).toBe(0);
+  });
+
+  it('does not constrain variants against an auto-fitting component set', () => {
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: '', variantAxes: [] },
+      componentVariant: { coordinates: {} },
+    });
+    expect(getParentingConfig(set).constrainsChildren).toBe(false);
+    expect(getParentingConfig(createTestNode('frame')).constrainsChildren).toBe(
+      true,
+    );
   });
 });

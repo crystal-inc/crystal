@@ -149,6 +149,7 @@ fn clamp_skew(v: f32) -> f32 {
 #[derive(Clone, Default)]
 pub struct Modifiers {
     revision: u64,
+    translation_group_membership_revision: u64,
     translations: HashMap<u32, (f32, f32)>,
     translation_group: Option<TranslationGroup>,
     boxes: HashMap<u32, BoxOverride>,
@@ -157,8 +158,53 @@ pub struct Modifiers {
 
 #[derive(Clone)]
 struct TranslationGroup {
-    ids: HashSet<u32>,
+    ids: Vec<u32>,
+    membership: TranslationMembership,
     translation: (f32, f32),
+}
+
+#[derive(Clone)]
+enum TranslationMembership {
+    Dense { base: u32, bits: Vec<u64> },
+    Sparse(HashSet<u32>),
+}
+
+impl TranslationMembership {
+    fn new(ids: &[u32]) -> Self {
+        let Some((&first, &last)) = ids.first().zip(ids.last()) else {
+            return Self::Sparse(HashSet::new());
+        };
+        let span = u64::from(last) - u64::from(first) + 1;
+        let words = span.div_ceil(64);
+        // Dense membership is both faster and smaller for the common document
+        // shape where ids in one selection occupy a compact range. Keep a hard
+        // ceiling and a density requirement so imported sparse ids can never
+        // turn one gesture into a large allocation.
+        if span <= ids.len() as u64 * 8 && words <= 16_384 {
+            let mut bits = vec![0u64; words as usize];
+            for &id in ids {
+                let offset = u64::from(id - first);
+                bits[(offset / 64) as usize] |= 1u64 << (offset % 64);
+            }
+            Self::Dense { base: first, bits }
+        } else {
+            Self::Sparse(ids.iter().copied().collect())
+        }
+    }
+
+    #[inline]
+    fn contains(&self, id: u32) -> bool {
+        match self {
+            Self::Dense { base, bits } => {
+                let Some(offset) = id.checked_sub(*base).map(u64::from) else {
+                    return false;
+                };
+                bits.get((offset / 64) as usize)
+                    .is_some_and(|word| word & (1u64 << (offset % 64)) != 0)
+            }
+            Self::Sparse(ids) => ids.contains(&id),
+        }
+    }
 }
 
 impl Modifiers {
@@ -179,16 +225,26 @@ impl Modifiers {
         if ids.is_empty() {
             return false;
         }
-        let ids: HashSet<u32> = ids.iter().copied().collect();
+        let mut ids = ids.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
         let next = TranslationGroup {
+            membership: TranslationMembership::new(&ids),
             ids,
             translation: (tx, ty),
         };
         let changed = self.translation_group.as_ref().is_none_or(|current| {
             current.ids != next.ids || current.translation != next.translation
         });
+        let membership_changed = self
+            .translation_group
+            .as_ref()
+            .is_none_or(|current| current.ids != next.ids);
         self.translation_group = Some(next);
         self.revision = self.revision.wrapping_add(u64::from(changed));
+        self.translation_group_membership_revision = self
+            .translation_group_membership_revision
+            .wrapping_add(u64::from(membership_changed));
         changed
     }
 
@@ -212,12 +268,25 @@ impl Modifiers {
             .map(|group| group.translation)
     }
 
-    pub(crate) fn active_translation_ids(&self) -> Vec<u32> {
-        let mut ids: HashSet<u32> = self.translations.keys().copied().collect();
-        if let Some(group) = &self.translation_group {
-            ids.extend(group.ids.iter().copied());
-        }
-        ids.into_iter().collect()
+    pub(crate) fn translation_group_membership_revision(&self) -> u64 {
+        self.translation_group_membership_revision
+    }
+
+    /// Whether the complete overlay is exactly one translation group. Unlike
+    /// `common_translation_for_roots`, membership may be a strict subset of the
+    /// authored roots; callers must therefore preserve paint order instead of
+    /// translating the committed scene tiles as one unit.
+    pub(crate) fn is_pure_translation_group(&self) -> bool {
+        (self.translations.is_empty() && self.boxes.is_empty() && self.corners.is_empty())
+            && self.translation_group.is_some()
+    }
+
+    pub(crate) fn active_translation_roots(&self) -> impl Iterator<Item = u32> + '_ {
+        self.translations.keys().copied().chain(
+            self.translation_group
+                .iter()
+                .flat_map(|group| group.ids.iter().copied()),
+        )
     }
 
     /// Record a full-box override for `id` (resize / rotate / scale gesture).
@@ -265,7 +334,7 @@ impl Modifiers {
         self.translations.get(&id).copied().unwrap_or_else(|| {
             self.translation_group
                 .as_ref()
-                .filter(|group| group.ids.contains(&id))
+                .filter(|group| group.membership.contains(id))
                 .map_or((0.0, 0.0), |group| group.translation)
         })
     }
@@ -284,7 +353,7 @@ impl Modifiers {
         if let Some(group) = &self.translation_group {
             if !self.translations.is_empty()
                 || group.ids.len() != roots.len()
-                || !roots.iter().all(|id| group.ids.contains(id))
+                || !roots.iter().all(|&id| group.membership.contains(id))
             {
                 return None;
             }
@@ -353,6 +422,7 @@ impl Modifiers {
     /// several overlay kinds appears once. A second `clean()` returns an
     /// empty Vec. Order is unspecified.
     pub fn clean(&mut self) -> Vec<u32> {
+        let had_translation_group = self.translation_group.is_some();
         let ids: HashSet<u32> = self
             .translations
             .keys()
@@ -368,6 +438,9 @@ impl Modifiers {
         if !ids.is_empty() {
             self.revision = self.revision.wrapping_add(1);
         }
+        self.translation_group_membership_revision = self
+            .translation_group_membership_revision
+            .wrapping_add(u64::from(had_translation_group));
         self.translations.clear();
         self.translation_group = None;
         self.boxes.clear();
@@ -557,11 +630,17 @@ mod tests {
     fn shared_translation_group_updates_scalars_without_changing_membership() {
         let mut mods = Modifiers::new();
         assert!(mods.set_translation_group(&[7, 8, 8], 3.0, 4.0));
+        let membership_revision = mods.translation_group_membership_revision();
         assert_eq!(mods.translation(7), (3.0, 4.0));
         assert_eq!(mods.translation(8), (3.0, 4.0));
         assert_eq!(mods.translation(9), (0.0, 0.0));
 
         assert!(mods.update_translation_group(9.0, -2.0));
+        assert_eq!(
+            mods.translation_group_membership_revision(),
+            membership_revision,
+            "scalar pointer updates must retain structural gesture plans"
+        );
         assert_eq!(mods.translation(7), (9.0, -2.0));
         assert_eq!(mods.translation(8), (9.0, -2.0));
         assert!(!mods.update_translation_group(9.0, -2.0));
@@ -569,6 +648,11 @@ mod tests {
         let mut cleaned = mods.clean();
         cleaned.sort_unstable();
         assert_eq!(cleaned, vec![7, 8]);
+        assert_ne!(
+            mods.translation_group_membership_revision(),
+            membership_revision,
+            "gesture end must invalidate retained structural plans"
+        );
         assert!(mods.is_empty());
         assert_eq!(mods.translation(7), (0.0, 0.0));
     }
@@ -579,6 +663,30 @@ mod tests {
         assert!(!mods.set_translation_group(&[], 3.0, 4.0));
         assert!(mods.is_empty());
         assert!(!mods.update_translation_group(5.0, 6.0));
+    }
+
+    #[test]
+    fn compact_translation_group_uses_bounded_dense_membership() {
+        let ids: Vec<u32> = (10_000..20_000).collect();
+        let membership = TranslationMembership::new(&ids);
+        let TranslationMembership::Dense { base, bits } = &membership else {
+            panic!("a compact id range should use dense membership");
+        };
+        assert_eq!(*base, 10_000);
+        assert_eq!(bits.len(), 10_000usize.div_ceil(64));
+        assert!(membership.contains(10_000));
+        assert!(membership.contains(19_999));
+        assert!(!membership.contains(9_999));
+        assert!(!membership.contains(20_000));
+    }
+
+    #[test]
+    fn sparse_translation_group_does_not_allocate_for_its_id_span() {
+        let ids = [1, 1_000_000, u32::MAX];
+        let membership = TranslationMembership::new(&ids);
+        assert!(matches!(membership, TranslationMembership::Sparse(_)));
+        assert!(ids.into_iter().all(|id| membership.contains(id)));
+        assert!(!membership.contains(2));
     }
 
     #[test]

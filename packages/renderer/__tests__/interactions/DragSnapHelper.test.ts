@@ -57,7 +57,7 @@ describe('DragSnapHelper.computeSnap', () => {
     // Left edge 153 snaps to sibling right edge 150 → dx -3.
     expect(delta.dx).toBe(-3);
     expect(delta.dy).toBe(0);
-    expect(setGuides).toHaveBeenCalledWith([
+    expect(setGuides.mock.calls[0]?.[0]).toMatchObject([
       { axis: 'x', value: 150, sourceId: 's1' },
     ]);
   });
@@ -80,6 +80,20 @@ describe('DragSnapHelper.computeSnap', () => {
     const helper = new DragSnapHelper(ctx);
     helper.clearGuides();
     expect(clearGuides).toHaveBeenCalledOnce();
+  });
+});
+
+describe('object snap reach after zoom changes', () => {
+  it('uses the rounded reach at the current zoom without a graph edit', () => {
+    const { graph, ctx } = setup();
+    let scale = 4;
+    ctx.state.getViewport = () => ({ x: 0, y: 0, scale });
+    const session = new DragSnapHelper(ctx).prepare(['moving'], graph);
+    const bounds = { x: 151.8, y: 300, width: 100, height: 100 };
+    expect(session.computeSnap(bounds, graph).dx).toBeCloseTo(-1.8);
+    scale = 1;
+    expect(session.computeSnap({ ...bounds, x: 155.1 }, graph).dx).toBe(0);
+    expect(session.computeSnap({ ...bounds, x: 155 }, graph).dx).toBe(-5);
   });
 });
 

@@ -64,10 +64,8 @@ export function createAiTask(input: {
 export function defaultAiTaskModelId(
   availableModels: readonly AgentModelSummary[],
 ): string | undefined {
-  return (
-    availableModels.find((model) => model.id === 'gpt-5.6-luna')?.id ??
-    availableModels[0]?.id
-  );
+  return availableModels.find((model) => model.availability === 'available')
+    ?.id;
 }
 
 export function selectAiTaskModel(
@@ -89,11 +87,14 @@ export function availableAiTaskModels(
   task: AiTask,
   models: readonly AgentModelSummary[],
 ): readonly AgentModelSummary[] {
-  if (task.messages.length === 0) return models;
+  const available = models.filter(
+    (model) => model.availability === 'available',
+  );
+  if (task.messages.length === 0) return available;
   const family = models.find(
     (model) => model.id === task.selectedModel,
   )?.continuationFamily;
   return family === undefined
-    ? models.filter((model) => model.id === task.selectedModel)
-    : models.filter((model) => model.continuationFamily === family);
+    ? available.filter((model) => model.id === task.selectedModel)
+    : available.filter((model) => model.continuationFamily === family);
 }

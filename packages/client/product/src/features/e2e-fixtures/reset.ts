@@ -19,6 +19,7 @@ import {
   presenceProvider,
 } from '@/features/editor/core/engine/presenceProvider';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
 import { useAiModeStore } from '@/features/editor/core/stores/aiMode';
 import {
   DEFAULT_CANVAS_PREFERENCES,
@@ -122,6 +123,7 @@ async function resetTransientState(
     pendingDrop: null,
   });
   useFrameLockStore.setState({ locks: new Map() });
+  useActiveTokenSetStore.setState(useActiveTokenSetStore.getInitialState());
   useAiModeStore.getState().setAiActive(false);
   useActivePageStore.getState().setActivePageId(rebuilt.activePageId);
   useViewportStore.getState().cancelAnimation();

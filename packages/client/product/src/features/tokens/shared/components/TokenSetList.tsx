@@ -1,9 +1,21 @@
 import { useState } from 'react';
 import { DragProvider } from '@repo/ui-kit/list/drag';
-import { useTokenActions, useTokenSets } from '@/features/editor/core/tokens';
+import {
+  useParticipatingTokenSets,
+  useSetStatuses,
+  useTokenActions,
+  useTokenSets,
+} from '@/features/editor/core/tokens';
+import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { DraggableRow } from '@/shared/components/DraggableRow';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
-import { useTokenSetTree, type UseCreateTokenSet } from '../hooks';
+import {
+  useTokenSetTree,
+  useUsageIndex,
+  type UseCreateTokenSet,
+} from '../hooks';
+import { boundLayerCountForSet } from '../domain/deletionImpact';
+import { countNoun } from '@/shared/utils/countNoun';
 import { InlineRenameInput } from './InlineRenameInput';
 import { SetRow } from './SetRow';
 import type { SetRowControl } from './SetRowControl';
@@ -86,7 +98,36 @@ export function TokenSetList({
   } = useTokenSetTree({ visibleSetIds });
   const [renamingSetId, setRenamingSetId] = useState<string | null>(null);
 
+  const participating = useParticipatingTokenSets();
+  const statuses = useSetStatuses();
+  const usageIndex = useUsageIndex();
+  const { confirm, element: confirmDialog } = useConfirmDialog();
+
+  /** Asks first, stating what goes: the Set's Tokens and the layers bound to
+   *  the paths it wins. Resolves false when the user keeps the Set. */
   const deleteSet = async (setId: string) => {
+    const set = sets.get(setId);
+    const tokenCount = set?.tokens.size ?? 0;
+    const bound = boundLayerCountForSet(setId, {
+      sets,
+      statuses,
+      participating,
+      usage: usageIndex,
+    });
+    const ok = await confirm({
+      title: 'Delete set',
+      message: `Delete set “${set?.name ?? setId}”${
+        tokenCount > 0 ? ` and its ${countNoun(tokenCount, 'token')}` : ''
+      }?${
+        bound > 0
+          ? ` ${countNoun(bound, 'bound layer')} will show broken references.`
+          : ''
+      }`,
+      confirmLabel: 'Delete',
+      cancelLabel: 'Cancel',
+      destructive: true,
+    });
+    if (!ok) return false;
     const deleted = await runNotifiedAction('delete Token Set', () =>
       removeTokenSet(setId),
     );
@@ -97,100 +138,104 @@ export function TokenSetList({
   };
 
   return (
-    <DragProvider
-      onDragStart={drag.handleDragStart}
-      onDragEnd={drag.handleDragEnd}
-    >
-      {visibleNodes.map((node) => {
-        if (node.kind === 'folder') {
+    <>
+      <DragProvider
+        onDragStart={drag.handleDragStart}
+        onDragEnd={drag.handleDragEnd}
+      >
+        {visibleNodes.map((node) => {
+          if (node.kind === 'folder') {
+            return (
+              <TokenSetFolderRow
+                key={`folder:${node.path}`}
+                label={node.label}
+                level={node.level}
+                collapsed={isFolderCollapsed(node.path)}
+                onToggle={() => toggleFolder(node.path)}
+              />
+            );
+          }
+
+          const set = sets.get(node.setId);
+          if (!set) return null;
+
           return (
-            <TokenSetFolderRow
-              key={`folder:${node.path}`}
-              label={node.label}
-              level={node.level}
-              collapsed={isFolderCollapsed(node.path)}
-              onToggle={() => toggleFolder(node.path)}
-            />
-          );
-        }
-
-        const set = sets.get(node.setId);
-        if (!set) return null;
-
-        return (
-          <DraggableRow
-            key={set.id}
-            id={set.id}
-            dataAttribute='data-set-id'
-            insertLineBefore={
-              drag.intent?.type === 'before' && drag.intent.targetId === set.id
-            }
-            insertLineAfter={
-              drag.intent?.type === 'after' && drag.intent.targetId === set.id
-            }
-          >
-            <SetRow
-              name={node.label}
-              level={node.level}
-              selected={set.id === activeSetId}
-              isRenaming={renamingSetId === set.id}
-              onRename={(next) =>
-                runNotifiedAction('rename Token Set', () =>
-                  updateTokenSet(set.id, { name: next }),
-                )
+            <DraggableRow
+              key={set.id}
+              id={set.id}
+              dataAttribute='data-set-id'
+              insertLineBefore={
+                drag.intent?.type === 'before' &&
+                drag.intent.targetId === set.id
               }
-              onRenameDone={() => setRenamingSetId(null)}
-              // Clicking the name never touches the trailing control — the two
-              // are separate targets on the same row.
-              onClick={() => onRowClick(set.id)}
-              badge={badge?.(set.id)}
-              control={control(set.id)}
-              draggable
-              // The menu wraps only the NAME button: a ContextMenu nested
-              // inside another one's trigger is read as a submenu and never
-              // opens, which would make the trailing control's own
-              // "Reference only" entry unreachable.
-              menu={(nameButton) => (
-                <TokenSetRowMenu
-                  context={{
-                    setId: set.id,
-                    index: setOrder.indexOf(set.id),
-                    setCount: sets.size,
-                    startRename: () => setRenamingSetId(set.id),
-                    moveSet: (delta) => moveSet(set.id, delta),
-                    deleteSet: () => deleteSet(set.id),
-                  }}
-                  onDuplicated={onDuplicated}
-                >
-                  {nameButton}
-                </TokenSetRowMenu>
-              )}
-            />
-          </DraggableRow>
-        );
-      })}
+              insertLineAfter={
+                drag.intent?.type === 'after' && drag.intent.targetId === set.id
+              }
+            >
+              <SetRow
+                name={node.label}
+                level={node.level}
+                selected={set.id === activeSetId}
+                isRenaming={renamingSetId === set.id}
+                onRename={(next) =>
+                  runNotifiedAction('rename Token Set', () =>
+                    updateTokenSet(set.id, { name: next }),
+                  )
+                }
+                onRenameDone={() => setRenamingSetId(null)}
+                // Clicking the name never touches the trailing control — the two
+                // are separate targets on the same row.
+                onClick={() => onRowClick(set.id)}
+                badge={badge?.(set.id)}
+                control={control(set.id)}
+                draggable
+                // The menu wraps only the NAME button: a ContextMenu nested
+                // inside another one's trigger is read as a submenu and never
+                // opens, which would make the trailing control's own
+                // "Reference only" entry unreachable.
+                menu={(nameButton) => (
+                  <TokenSetRowMenu
+                    context={{
+                      setId: set.id,
+                      index: setOrder.indexOf(set.id),
+                      setCount: sets.size,
+                      startRename: () => setRenamingSetId(set.id),
+                      moveSet: (delta) => moveSet(set.id, delta),
+                      deleteSet: () => deleteSet(set.id),
+                    }}
+                    onDuplicated={onDuplicated}
+                  >
+                    {nameButton}
+                  </TokenSetRowMenu>
+                )}
+              />
+            </DraggableRow>
+          );
+        })}
 
-      {/* The new Set is named where it will live, at the end of the list it is
-       *  joining. Enter commits, Escape and an empty name abandon it. */}
-      {create?.isCreating && (
-        <InlineRenameInput
-          name=''
-          aria-label='New Token Set name'
-          placeholder='Enter name (use "/" to group)'
-          className='px-2'
-          onCommit={create.commit}
-          onCancel={create.cancel}
-        />
-      )}
+        {/* The new Set is named where it will live, at the end of the list it is
+         *  joining. Enter commits, Escape and an empty name abandon it. */}
+        {create?.isCreating && (
+          <InlineRenameInput
+            name=''
+            aria-label='New Token Set name'
+            placeholder='Enter name (use "/" to group)'
+            className='px-2'
+            onCommit={create.commit}
+            onCancel={create.cancel}
+          />
+        )}
 
-      {/* Read from the document's own Set count, not the filtered listing: a
-       *  search that matches nothing is not an empty document. And a user in
-       *  the act of making the first Set is not told there are none. */}
-      {setOrder.length === 0 && !create?.isCreating && (
-        <p className='px-2 py-1 text-caption text-[var(--foreground-muted)]'>
-          No Token Sets yet
-        </p>
-      )}
-    </DragProvider>
+        {/* Read from the document's own Set count, not the filtered listing: a
+         *  search that matches nothing is not an empty document. And a user in
+         *  the act of making the first Set is not told there are none. */}
+        {setOrder.length === 0 && !create?.isCreating && (
+          <p className='px-2 py-1 text-caption text-[var(--foreground-muted)]'>
+            No Token Sets yet
+          </p>
+        )}
+      </DragProvider>
+      {confirmDialog}
+    </>
   );
 }

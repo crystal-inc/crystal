@@ -3,7 +3,10 @@ import type { SceneGraph } from '../../src/scene';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { setIdGenerator } from '@repo/shared';
-import { getSnapTargets } from '../../src/snapping/getSnapTargets';
+import {
+  getSnapTargets,
+  getSnapTargetsForParent,
+} from '../../src/snapping/getSnapTargets';
 
 let counter = 0;
 beforeEach(() => {
@@ -215,5 +218,35 @@ describe('getSnapTargets', () => {
       );
       expect(getSnapTargets(g, [a.id]).map((t) => t.id)).toEqual([b.id]);
     });
+  });
+});
+
+describe('frame corner target eligibility', () => {
+  it('classifies ordinary axis-aligned frames but not rotated frames', () => {
+    const graph = makeGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 300, rotation: 0 },
+    });
+    graph.addNode(frame);
+    expect(getSnapTargetsForParent(graph, frame.id)[0]?.kind).toBe('frame');
+    graph.updateComponent(frame.id, 'transform', { rotation: 30 });
+    expect(getSnapTargetsForParent(graph, frame.id)[0]?.kind).toBe('object');
+  });
+});
+
+describe('getSnapTargetsForParent', () => {
+  it('offers an empty parent as an alignment target before a node is inserted', () => {
+    const graph = makeGraph();
+    const parent = createNode('frame', {
+      transform: { x: 100, y: 100, width: 400, height: 300, rotation: 0 },
+    });
+    graph.addNode(parent);
+    expect(getSnapTargetsForParent(graph, parent.id)).toEqual([
+      {
+        kind: 'frame',
+        id: parent.id,
+        bounds: { x: 100, y: 100, width: 400, height: 300 },
+      },
+    ]);
   });
 });

@@ -11,6 +11,7 @@ import {
   useResolvedColor,
   useResolvedValue,
 } from '@/features/editor/core/values/hooks';
+import { countNoun } from '@/shared/utils/countNoun';
 
 interface ValuePreviewProps {
   token: Token;
@@ -60,7 +61,7 @@ export function ValuePreview({ token }: ValuePreviewProps) {
     return (
       <span className="text-caption text-[var(--foreground-muted)] truncate max-w-[140px]">
         {Array.isArray(parts)
-          ? `${parts.length} shadow${parts.length === 1 ? '' : 's'}`
+          ? countNoun(parts.length, 'shadow')
           : Object.keys(parts as object).slice(0, 3).join(', ')}
       </span>
     );

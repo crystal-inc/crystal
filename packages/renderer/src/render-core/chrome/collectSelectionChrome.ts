@@ -1,6 +1,7 @@
 /** One shared transform box and shape contours for selected members. */
 import type { HoverContourCache } from './hoverContour';
 import { collectHoverChrome } from './collectHoverChrome';
+import { selectionShapeOutline } from './selectionShapeOutline';
 import { resolvedTargetHoverChrome } from './collectResolvedTargetChrome';
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import { getSelectionCapabilityVisibility } from '@repo/engine/nodes';
@@ -213,8 +214,8 @@ export function collectSelectionChrome(
   // is not the selection, it is the destination, and a gesture that stops
   // describing what it carries still has to say where it is putting it.
   // -- per-node light outlines (multi-selection only) ------------------------
-  // A single selected node IS its scope's box, so outlining it a second time
-  // would just double-stroke one rectangle.
+  // Multi-selection outlines every member. A sole member is handled below,
+  // where its contour is compared with the primary box to avoid double strokes.
   if (drawsIndividualOutlines) {
     for (const id of selectedIds) {
       const node = graph.getNode(id);
@@ -293,7 +294,7 @@ export function collectSelectionChrome(
       targetContexts,
     );
     if (affordances.outline.visible) {
-      selection.push({
+      const primary: FlatChromeSelection = {
         bbox: {
           x: box.x,
           y: box.y,
@@ -307,7 +308,29 @@ export function collectSelectionChrome(
         showHandles: affordances.resize.visible,
         isDropTarget: false,
         handleMask: affordances.resize.handleMask,
-      });
+      };
+      selection.push(primary);
+      if (single) {
+        const id = scope.members[0]!.id;
+        const resolved = resolvedNodeTargets?.get(id);
+        const outline = resolved
+          ? resolvedTargetHoverChrome(
+              resolved,
+              inputs.contourCache,
+              graph.getVersion(),
+            )
+          : collectHoverChrome({
+              hoveredId: id,
+              tool: 'move',
+              graph,
+              presence,
+              worldTransformCache,
+              transformFrame,
+              contourCache: inputs.contourCache,
+            });
+        const shape = selectionShapeOutline(primary, outline);
+        if (shape) selection.push(shape);
+      }
     }
     if (affordances.sizeBadge.visible) {
       // A scope that IS one eligible container is the case where the pair has
