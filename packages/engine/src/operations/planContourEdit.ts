@@ -1,6 +1,9 @@
 import type { BaseNode } from '../nodes/types';
 import { editPathSubPaths, type PathEdit } from '../paths/editing';
-import { createSetStructureIntent, type SetStructureIntent } from './editIntents';
+import {
+  createSetStructureIntent,
+  type SetStructureIntent,
+} from './editIntents';
 
 const PATH_SUBPATHS = {
   kind: 'component-field',
