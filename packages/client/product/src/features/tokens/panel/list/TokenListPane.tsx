@@ -66,8 +66,14 @@ export function TokenListPane({
   const trimmed = query.trim();
   return (
     <>
-      {entries.length === 0 && filterSetId !== null && trimmed === '' ? (
-        <p className={MESSAGE}>This set is empty</p>
+      {entries.length === 0 && trimmed === '' ? (
+        <p className={MESSAGE}>
+          {filterSetId !== null
+            ? 'This set is empty'
+            : // Only mounted when some Set holds Tokens, so an empty effective
+              // list here means none of them apply under the active Themes.
+              'No tokens apply under the active themes — pick a set to see them'}
+        </p>
       ) : null}
       {sections.length === 0 && trimmed !== '' ? (
         <p className={MESSAGE}>{`No tokens match “${trimmed}”`}</p>

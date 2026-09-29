@@ -231,6 +231,20 @@ describe('Tokens panel — List', () => {
     expect(getTestToken(doc.tokenStore, 'core', 'space.md')).toBeDefined();
   });
 
+  it('says so when Tokens exist but none apply under the active Themes', async () => {
+    await renderTokensPanel({
+      setup: (doc) => {
+        seed(doc);
+        doc.tokenStore.setTokenSetStatus('core', 'disabled');
+      },
+    });
+    expect(
+      screen.getByText(
+        'No tokens apply under the active themes — pick a set to see them',
+      ),
+    ).toBeTruthy();
+  });
+
   it('reopens a fresh editor when the same Token is edited again at its remotely moved path', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seed });
     await user.click(screen.getByRole('button', { name: /^md/ }));
