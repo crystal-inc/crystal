@@ -145,7 +145,8 @@ describe('StrokeInputs — width commit', () => {
     const add = screen.getByRole('button', { name: 'Add stroke' });
 
     expect(toggle.querySelector('svg')).toBeTruthy();
-    expect(add.parentElement).toBe(toggle.nextElementSibling);
+    // The header action beside the toggle holds the `+` (next to the Stroke style slot).
+    expect(toggle.nextElementSibling?.contains(add)).toBe(true);
   });
 
   it('keeps position and width primary while more reveals stroke style', async () => {
