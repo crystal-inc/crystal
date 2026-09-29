@@ -10,6 +10,7 @@ import {
   useOverlay,
 } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { useMountEffect } from '@repo/shared/react';
 import {
   useScenePageId,
   useSelectionActions,
@@ -29,7 +30,7 @@ import { useTokenDraft, useUsageCount } from '../../shared/hooks';
 import { defaultCreateSetId } from '../domain/createDefaults';
 import { tokenNameSuggestions } from '../domain/tokenNameSuggestions';
 import { TokenTypeGrid } from './TokenTypeGrid';
-import type { TokenEditorTarget } from './useTokenEditor';
+import type { TokenEditorFlush, TokenEditorTarget } from './useTokenEditor';
 
 /** Editor width (px) — spec §4.5's ~272px anchored card. */
 export const TOKEN_EDITOR_WIDTH = 272;
@@ -44,13 +45,19 @@ const NESTED_MENU_Z_INDEX = 60;
 interface TokenEditorPopoverProps {
   readonly target: TokenEditorTarget;
   readonly onClose: () => void;
+  /**
+   * Hands the controller this editor's flush, so replacing the editor (another
+   * pill, "+ Token", close) settles a pending edit first.
+   */
+  readonly registerFlush?: (flush: TokenEditorFlush) => () => void;
 }
 
 /**
  * The one Token editor (spec §4.5), anchored beside whatever opened it. Create
  * commits on Enter / "Create"; Esc cancels. Edit previews live and commits on
- * close (✕ / Esc / Enter); a failed commit keeps it open, an unsavable draft
- * stays open on Enter and is discarded on ✕ / Esc. Remount per target (`key`).
+ * close (✕ / Esc / Enter) — and when it is replaced or unmounted, through
+ * `draft.flush`; a failed commit keeps it open, an unsavable draft stays open
+ * on Enter and is discarded on ✕ / Esc. Remount per target (`key`).
  *
  * A nested control that consumes a key calls `preventDefault` (Enter) or
  * `stopPropagation` (Escape) so it never also submits or dismisses the editor.
@@ -58,6 +65,7 @@ interface TokenEditorPopoverProps {
 export function TokenEditorPopover({
   target,
   onClose,
+  registerFlush,
 }: TokenEditorPopoverProps) {
   const orderedSets = useOrderedSets();
   const statuses = useSetStatuses();
@@ -103,6 +111,10 @@ export function TokenEditorPopover({
           defaultType: null,
         },
   );
+
+  // `draft.flush` is stable (it reads the draft from refs), so registering it
+  // once per mount is enough.
+  useMountEffect(() => registerFlush?.(draft.flush));
 
   const usage = useUsageCount(target.mode === 'edit' ? target.path : '');
   const usageTotal = usage?.total ?? 0;

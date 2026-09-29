@@ -42,7 +42,7 @@ export function useTokenPillActions(
       },
       unbind: (entry) => void unbindToken(ref(entry)),
       edit: (entry, anchor) =>
-        openEdit({
+        void openEdit({
           setId: entry.setId,
           tokenId: entry.token.id,
           path: entry.token.path,

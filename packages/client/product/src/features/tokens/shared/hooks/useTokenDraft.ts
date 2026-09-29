@@ -101,6 +101,15 @@ export interface TokenDraft {
     setId?: string;
     createFailure?: CreateTokenFailure['error'];
   }>;
+  /**
+   * Settles an EDIT that is still only a preview, because the editor is about
+   * to go without an explicit close (re-targeted, or unmounted with its
+   * panel): a valid pending change is committed, an invalid one is discarded.
+   * Resolves `false` only when the commit failed (the error is shown). Stable
+   * across renders — it reads the latest draft from refs. Create mode has
+   * nothing previewed and resolves `true`.
+   */
+  flush: () => Promise<boolean>;
 }
 
 /**
@@ -212,6 +221,55 @@ export function useTokenDraft(
     liveEditRef.current = null;
   }, []);
 
+  /**
+   * Whether the LATEST draft (refs, not this render) may be committed. Read at
+   * flush time from the store, so it never depends on a stale render.
+   */
+  const isPendingEditCommittable = useCallback((): boolean => {
+    if (editSetId === null || editPath === null || editTokenId === null)
+      return false;
+    const located = doc.tokenStore.getTokenLocation(editTokenId);
+    if (
+      located.kind !== 'Found' ||
+      located.location.setId !== editSetId ||
+      located.location.path !== editPath
+    )
+      return false;
+    const stored = doc.tokenStore.getToken(editTokenId);
+    if (!stored) return false;
+    const draft = draftRef.current;
+    const nextPath = draft.name.trim();
+    const empty = nextPath === '';
+    if (empty) return false;
+    if (
+      nextPath !== editPath &&
+      doc.tokenStore.getTokenAtPath(editSetId, nextPath).kind !== 'Missing'
+    )
+      return false;
+    return (
+      computeValidationError(empty, draft.name, stored.type, draft.value) ===
+      null
+    );
+  }, [doc, editPath, editSetId, editTokenId]);
+
+  const flush = useCallback(async (): Promise<boolean> => {
+    const session = liveEditRef.current;
+    if (!session) return true;
+    if (draftRef.current.dirty.size === 0 || !isPendingEditCommittable()) {
+      cancelLiveEdit();
+      return true;
+    }
+    liveEditRef.current = null;
+    try {
+      await session.commit('Edit token');
+      return true;
+    } catch {
+      session.cancel();
+      setSaveError('Could not save Token');
+      return false;
+    }
+  }, [cancelLiveEdit, isPendingEditCommittable]);
+
   useMountEffect(() => {
     const unsubscribePage = useActivePageStore.subscribe(() =>
       cancelLiveEdit(),
@@ -220,7 +278,9 @@ export function useTokenDraft(
     return () => {
       unsubscribePage();
       unsubscribeScene();
-      cancelLiveEdit();
+      // Unmounting is not "discard": a panel closed or switched with an edit
+      // still previewing keeps that edit when it is valid.
+      void flush();
     };
   });
 
@@ -446,6 +506,7 @@ export function useTokenDraft(
     setType: setDraftType,
     setUpdateConsumers: setDraftUpdateConsumers,
     save,
+    flush,
   };
 }
 
