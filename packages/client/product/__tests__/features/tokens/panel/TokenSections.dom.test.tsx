@@ -129,7 +129,11 @@ describe('TokenSections', () => {
       { setup: seed },
     );
     expect(screen.getByText('brand', { selector: 'span' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Add token in brand' }));
+    const add = screen.getByRole('button', { name: 'Add token in brand' });
+    // Never hover-gated (spec §1): jsdom computes no Tailwind, so the gate
+    // would only show as its class.
+    expect(add.className).not.toMatch(/opacity-0|group-hover/);
+    await user.click(add);
     expect(onCreate).toHaveBeenLastCalledWith(
       expect.objectContaining({ type: 'color', prefix: 'brand' }),
     );
