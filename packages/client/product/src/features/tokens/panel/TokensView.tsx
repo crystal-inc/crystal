@@ -8,7 +8,7 @@ import {
   EDITOR_STORAGE_KEYS,
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
-import { useActiveTokenSet } from '@/features/editor/core/tokens';
+import { useActiveTokenSet, useOrderedSets } from '@/features/editor/core/tokens';
 import { useTokenListActions } from '../shared/hooks';
 import { EditTokenModal } from '../shared/components/EditTokenModal';
 import { ListView } from './views/ListView';
@@ -53,16 +53,16 @@ import { TokensToolsMenu } from './TokensToolsMenu';
  * The maximum keeps the Tokens list — the thing the panel is for — from being
  * squeezed to a sliver.
  *
- * The default is measured rather than felt: 46 for the Token Themes row (its
- * control plus the row's padding), 36 for the Set section's header, 8 for the
- * body's foot, and 28 per Set row. 180 therefore opens on three Sets and the
- * top of a fourth — enough for the documents that have a handful, and the
- * clipped row is what says the list goes on. The Tokens keep the rest, because
- * they are what the panel is for and what a designer scrolls.
+ * An empty document needs only the Theme control, Sets header and empty-state
+ * row. Populated documents start taller to show several Sets. Both remain
+ * resizable and keep a height the user has explicitly saved.
  */
 const TOP_REGION_MIN_HEIGHT = PANEL_RESIZE_HANDLE_THICKNESS;
+const TOP_REGION_EMPTY_HEIGHT = 128;
 const TOP_REGION_DEFAULT_HEIGHT = 180;
 const TOP_REGION_MAX_HEIGHT = 520;
+/** A Set row and the gap to the next one. */
+const SET_ROW_STEP = 32;
 
 /** The gap the Tools pill keeps from the panel's bottom and trailing edges. */
 const TOOLS_INSET = 12;
@@ -79,12 +79,16 @@ const TOOLS_INSET = 12;
 const TOOLS_CLEARANCE = CONTROL_HEIGHT + TOOLS_INSET * 2;
 
 export function TokensView() {
+  const sets = useOrderedSets();
   // The split between "which Set" and "what is in it". `side: 'top'` because
   // the resized region is the upper one: the handle rides its bottom edge and
   // dragging down grows it.
   const topRegion = usePanelController({
     side: 'top',
-    defaultSize: TOP_REGION_DEFAULT_HEIGHT,
+    defaultSize: Math.min(
+      TOP_REGION_DEFAULT_HEIGHT,
+      TOP_REGION_EMPTY_HEIGHT + Math.max(0, sets.length - 1) * SET_ROW_STEP,
+    ),
     minSize: TOP_REGION_MIN_HEIGHT,
     maxSize: TOP_REGION_MAX_HEIGHT,
     persistence: editorPanelPersistence({

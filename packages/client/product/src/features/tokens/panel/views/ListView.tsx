@@ -32,7 +32,7 @@ interface ListViewProps {
  */
 export function ListView({ activeSetId, actions }: ListViewProps) {
   return (
-    <div className='flex flex-col min-h-0'>
+    <div className='flex min-h-0 flex-col px-1 pt-2'>
       <TokenList
         setId={activeSetId}
         onEditToken={actions.startEdit}

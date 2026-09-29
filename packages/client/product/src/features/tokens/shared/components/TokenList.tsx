@@ -309,13 +309,13 @@ export function TokenList({
                  *  reveals it too, or it would be unreachable by keyboard. */}
                 <SectionAddButton
                   label={`Add ${tokenTypeLabel(type)} token`}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                   onClick={(e) =>
                     onCreateToken?.(type, anchorBesideTrigger(e.currentTarget))
                   }
                 />
               </div>
-              {!collapsed && <div className="pb-1">{rows}</div>}
+              {!collapsed && rows && <div className="pb-2">{rows}</div>}
             </div>
           );
         }
