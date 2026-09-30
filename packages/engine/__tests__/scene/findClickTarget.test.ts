@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   createStandaloneSceneGraph,
   createTestNode,
@@ -13,6 +13,20 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(rect);
     expect(findClickTarget(graph, rect.id, new Set())).toBe(rect.id);
+  });
+
+  it('does not scan a large selection to resolve a top-level hit', () => {
+    const graph = createStandaloneSceneGraph();
+    const selected = new Set<string>();
+    for (let i = 0; i < 100; i++) {
+      const id = `root-${i}`;
+      graph.addNode({ ...createNode('rect'), id });
+      selected.add(id);
+    }
+    const read = vi.spyOn(graph, 'getNode');
+    expect(findClickTarget(graph, 'root-50', selected)).toBe('root-50');
+    expect(read.mock.calls.length).toBeLessThan(5);
+    read.mockRestore();
   });
 
   it('returns the frame itself when clicking an empty top-level frame body', () => {

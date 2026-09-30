@@ -1963,6 +1963,38 @@ describe('CanvasNodeDragSession — Move', () => {
     expect(s.presence.current).toBeNull();
   });
 
+  it('publishes one bounded translation for a rigid multi-drag and releases it on finish', async () => {
+    const s = setup({ second: true, select: ['r1', 'r2'] });
+    s.ctx.insertionIndexGraph = s.graph;
+    s.ctx.insertionIndexVersion = s.graph.getVersion();
+    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+
+    session.sample(at(70, 70));
+    const translation = s.presence.current?.rigidTranslation;
+    expect(translation?.sourceGraph).toBe(s.graph);
+    expect(translation).toMatchObject({
+      sourceVersion: s.graph.getVersion(),
+      dx: 20,
+      dy: 20,
+    });
+    expect(translation?.nodeIds).toEqual(new Set(['r1', 'r2']));
+
+    await session.finish();
+    expect(s.presence.current).toBeNull();
+  });
+
+  it('falls back when the committed graph changes during a drag', () => {
+    const s = setup({ second: true, select: ['r1', 'r2'] });
+    s.ctx.insertionIndexGraph = s.graph;
+    s.ctx.insertionIndexVersion = s.graph.getVersion();
+    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+
+    s.graph.updateComponent('r2', 'appearance', { opacity: 0.8 });
+    session.sample(at(70, 70));
+    expect(s.presence.current?.rigidTranslation).toBeUndefined();
+    session.cancel('pointer-cancel');
+  });
+
   it('carries every root of a multi-selection by the primary delta', async () => {
     const s = setup({ second: true, select: ['r1', 'r2'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
