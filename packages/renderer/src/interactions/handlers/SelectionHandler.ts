@@ -412,6 +412,7 @@ export class SelectionHandler extends BaseInputHandler {
       this.context.worldTransformCache,
       this.context.presence.getLocalPresence(),
       this.context.localScene,
+      this.context.spatialIndex,
     );
   }
 

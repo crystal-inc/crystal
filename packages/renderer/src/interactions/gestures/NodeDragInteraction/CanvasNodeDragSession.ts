@@ -47,7 +47,7 @@ import { reconcileSnapGuides } from '@repo/engine/snapping';
 import type { SnapGuideStore } from '../../../render-core/chrome/SnapGuideStore';
 import type { CanvasModifiers } from '@repo/shared';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
-import type { NodeComponentOverride } from '../../../core/PresenceProvider';
+import { buildDragPreview } from './DragPreview';
 import { effectiveSceneGraph } from '../../../rendering/helpers/effectiveSceneGraph';
 import { NodeLiveEditSession } from '../../NodeLiveEditSession';
 import { DragTracker } from '../../helpers/DragTracker';
@@ -169,6 +169,7 @@ interface DuplicateFrame {
   readonly resultBySource: ReadonlyMap<string, string>;
   /** The result roots, in the forest's own order. */
   readonly rootIds: readonly string[];
+  readonly selection: readonly SceneTarget[];
   /** The primary's copy, or the first result root if the primary normalized away. */
   readonly primaryResultId: string;
   /**
@@ -227,6 +228,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private readonly cursor = new DragTracker();
   /** The document and page this gesture is allowed to land in. */
   private readonly beginGraph: SceneGraphLike;
+  private readonly beginGraphVersion: number;
   private readonly beginPageId: string;
   private active: DragActive | null = null;
   /** The copies, once anything has asked for them. Prepared at most once. */
@@ -237,6 +239,8 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private duplicateCommitted = false;
   /** The selection this session has asserted, so it never asserts it twice. */
   private appliedSelectionKey = '';
+  private appliedSelection: readonly SceneTarget[] | null = null;
+  private sourceSelection: readonly SceneTarget[] = [];
   /** Raised before the terminal's synchronous work, so re-entrant samples are ignored. */
   private ended = false;
   private terminal: Promise<NodeDragOutcome> | null = null;
@@ -246,6 +250,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.dropHighlight = new DropHighlight(context);
     this.snap = new DragSnapHelper(context);
     this.beginGraph = context.state.getGraph();
+    this.beginGraphVersion = this.beginGraph.getVersion();
     this.beginPageId = context.state.getActivePageId();
     this.dwell = new DwellTimer(FRAME_ENTER_DELAY, (frameId) =>
       this.enterPreviewParent(frameId),
@@ -543,6 +548,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       overlay: this.context.localScene.forOwner(owner),
       resultBySource,
       rootIds,
+      selection: nodeSceneTargets(rootIds),
       primaryResultId: resultBySource.get(active.nodeId) ?? rootIds[0]!,
       defaultParentByResult: new Map(),
     };
@@ -749,16 +755,24 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
           id === this.carriedPrimaryId()
             ? active.previewParentId
             : node.parentId;
-        const placement = parentPlacement(graph, parentId, (parent) =>
-          autoLayoutWorldAffine(this.context, graph, parent),
-        );
-        const local = normalizeTransformForWrite(
-          node.type,
-          placement.toLocal({ x, y }, node.components.transform),
-        );
-        const world = placement.toWorld(local, node.components.transform);
-        x = world.x;
-        y = world.y;
+        if (parentId === null) {
+          // Root placement is identity. Normalize the very same local x/y
+          // without allocating a placement adapter for every root in a drag.
+          const local = normalizeTransformForWrite(node.type, { x, y });
+          x = local.x;
+          y = local.y;
+        } else {
+          const placement = parentPlacement(graph, parentId, (parent) =>
+            autoLayoutWorldAffine(this.context, graph, parent),
+          );
+          const local = normalizeTransformForWrite(
+            node.type,
+            placement.toLocal({ x, y }, node.components.transform),
+          );
+          const world = placement.toWorld(local, node.components.transform);
+          x = world.x;
+          y = world.y;
+        }
       }
       worldTargets.set(id, { x, y });
     };
@@ -825,7 +839,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       reorder,
       siblingReflow: active.siblingReflow,
       absorptions: terminal ? this.prepareAbsorptions(rootPlacements) : [],
-      carriedRootIds: subject.rootIds,
+      selection:
+        subject.mode === 'Move'
+          ? this.sourceSelection
+          : this.duplicate!.selection,
     });
   }
 
@@ -903,7 +920,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
   /**
    * Publish the plan as presence overrides: the full transform component with
-   * the plan's WORLD x/y (see {@link NodeComponentOverride}).
+   * the plan's WORLD x/y.
    */
   private publishPreview(): void {
     const active = this.active;
@@ -911,15 +928,34 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const graph = this.effectiveGraph();
     const plan = this.buildPlan(active, { terminal: false, graph });
     this.applySelection(plan.selection);
-    const intents = [...plan.worldTargets].flatMap(([id, target]) => {
-      const node = graph.getNode(id);
-      if (!node) return [];
-      const patch: NodeComponentOverride = {
-        transform: { ...node.components.transform, x: target.x, y: target.y },
-      };
-      return [{ kind: 'node' as const, id, patch }];
-    });
-    active.gesture.previewBatch(intents);
+    const indexReady =
+      this.context.state.getGraph() === this.beginGraph &&
+      graph.getVersion() === this.beginGraphVersion &&
+      this.context.insertionIndexGraph === this.beginGraph &&
+      this.context.insertionIndexVersion === this.beginGraphVersion;
+    const rigidSource =
+      plan.mode === 'Move' &&
+      plan.worldTargets.size === this.multiSelect.getAllDraggedIds().length &&
+      active.previewParentId === active.originalParentId &&
+      !plan.reorder &&
+      active.siblingReflow.size === 0 &&
+      indexReady
+        ? {
+            graph: this.beginGraph,
+            version: this.beginGraphVersion,
+            carriedIds: active.excludeIds,
+            primaryId: active.nodeId,
+            primaryStart: {
+              x: active.nodeStartWorldX,
+              y: active.nodeStartWorldY,
+            },
+            otherStarts: this.multiSelect.getStartPositions(),
+            dx: active.lastTargetX - active.nodeStartWorldX,
+            dy: active.lastTargetY - active.nodeStartWorldY,
+          }
+        : undefined;
+    const preview = buildDragPreview(graph, plan, rigidSource);
+    active.gesture.previewBatch(preview.intents, preview.rigidTranslation);
     const store = this.context.getPlugin<SnapGuideStore>('snap');
     if (!store?.getGuides) return;
     let minX = Infinity;
@@ -952,7 +988,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
   /** Select the plan's selection, only when it changes. */
   private applySelection(selection: readonly SceneTarget[]): void {
+    if (selection === this.appliedSelection) return;
     const key = selection.map(sceneTargetKey).join('\0');
+    this.appliedSelection = selection;
     if (key === this.appliedSelectionKey) return;
     this.appliedSelectionKey = key;
     this.context.state.select(selection);
@@ -1173,6 +1211,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.snap.clearGuides();
     this.snapSessions.clear();
     this.multiSelect.clear();
+    this.sourceSelection = [];
+    this.appliedSelection = null;
+    this.appliedSelectionKey = '';
     this.cursor.end();
     this.active = null;
   }
@@ -1226,9 +1267,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     };
 
     // Seeded with the Move selection, so a pure Move never writes a selection.
-    this.appliedSelectionKey = nodeSceneTargets(
+    this.sourceSelection = nodeSceneTargets(
       this.multiSelect.getAllDraggedIds(),
-    )
+    );
+    this.appliedSelection = this.sourceSelection;
+    this.appliedSelectionKey = this.sourceSelection
       .map(sceneTargetKey)
       .join('\0');
 

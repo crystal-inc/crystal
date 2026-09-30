@@ -13,6 +13,7 @@ import type {
   NodeComponentOverride,
   PresenceProvider,
   GestureKind,
+  RigidGestureTranslation,
 } from '../core/PresenceProvider';
 import {
   createAuthoredEditProjectionPublisher,
@@ -57,6 +58,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
   private usedPresence = false;
   private seedNodeIds: readonly string[] | undefined;
   private finalizeCommit: NodeLiveEditFinalize | undefined;
+  private rigidTranslation: RigidGestureTranslation | undefined;
 
   constructor(options: {
     readonly presence: PresenceProvider;
@@ -107,6 +109,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
   }
 
   begin(): void {
+    this.rigidTranslation = undefined;
     this.overrides.clear();
     this.transformSpaces.clear();
     this.usedPresence = false;
@@ -136,6 +139,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
   }
 
   preview(_owner: OverlayOwner, intent: NodeLiveEditIntent): void {
+    this.rigidTranslation = undefined;
     const transformSpaces = new Map(this.transformSpaces);
     this.validateTransformSpace(intent, transformSpaces);
     this.transformSpaces = transformSpaces;
@@ -192,6 +196,10 @@ class NodeLiveEditProjection implements LiveEditProjection<
     this.publishCurrentFrame();
   }
 
+  setRigidTranslation(translation: RigidGestureTranslation | undefined): void {
+    this.rigidTranslation = translation;
+  }
+
   private publishCurrentFrame(): void {
     const snapshot = this.snapshot();
     this.authoredEditPublisher?.publish(snapshot);
@@ -212,6 +220,9 @@ class NodeLiveEditProjection implements LiveEditProjection<
       kind: this.kind,
       nodeIds: [...this.overrides.keys()],
       overrides: this.overrides,
+      ...(this.rigidTranslation
+        ? { rigidTranslation: this.rigidTranslation }
+        : {}),
     };
   }
 
@@ -358,8 +369,16 @@ export class NodeLiveEditSession {
     this.session.preview(intent);
   }
 
-  previewBatch(intents: readonly NodeLiveEditIntent[]): void {
-    this.session.previewBatch(intents);
+  previewBatch(
+    intents: readonly NodeLiveEditIntent[],
+    rigidTranslation?: RigidGestureTranslation,
+  ): void {
+    this.projection.setRigidTranslation(rigidTranslation);
+    try {
+      this.session.previewBatch(intents);
+    } finally {
+      this.projection.setRigidTranslation(undefined);
+    }
   }
 
   commit(label: string, finalize: NodeLiveEditFinalize): Promise<void> {
