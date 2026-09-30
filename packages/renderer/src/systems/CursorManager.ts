@@ -39,18 +39,35 @@ export class CursorManager implements EngineSystem {
   >();
   private readonly loadingImages = new Set<HTMLImageElement>();
   private requestedCursor: string | null = null;
+  private optionDown = false;
+  private unsubscribeOptionDown: (() => void) | null = null;
+  private unsubscribeOptionUp: (() => void) | null = null;
   private destroyed = false;
   private nativeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly cancelNativeRefresh = (): void => {
     if (this.nativeRefreshTimer !== null) clearTimeout(this.nativeRefreshTimer);
     this.nativeRefreshTimer = null;
   };
+  private readonly onOptionKey = (event: KeyboardEvent): void => {
+    if (event.key !== 'Alt') return;
+    this.optionDown = event.altKey;
+    this.update();
+  };
+  private readonly onWindowBlur = (): void => {
+    if (!this.optionDown) return;
+    this.optionDown = false;
+    this.update();
+  };
 
   init(context: SharedEngineContext): void {
     this.context = context;
     this.destroyed = false;
+    this.optionDown = false;
     context.canvas.addEventListener('pointermove', this.cancelNativeRefresh);
     context.canvas.addEventListener('pointerleave', this.cancelNativeRefresh);
+    this.unsubscribeOptionDown = context.keyboard.onKeydown(this.onOptionKey);
+    this.unsubscribeOptionUp = context.keyboard.onKeyup(this.onOptionKey);
+    window.addEventListener('blur', this.onWindowBlur);
     // Start decoding before a pointer can encounter a cursor for the first time.
     for (const cursor of [MAIN_CURSOR, CREATION_CURSOR, DUPLICATE_CURSOR]) {
       this.imageState(cursor);
@@ -78,6 +95,10 @@ export class CursorManager implements EngineSystem {
     }
     if (this.temporaryCursor) {
       this.write(this.temporaryCursor);
+      return;
+    }
+    if (activeTool === 'move' && activeSubTool !== 'hand' && this.optionDown) {
+      this.write(DUPLICATE_CURSOR);
       return;
     }
     this.write(this.getCursorForTool(activeTool, activeSubTool));
@@ -184,6 +205,11 @@ export class CursorManager implements EngineSystem {
       'pointerleave',
       this.cancelNativeRefresh,
     );
+    this.unsubscribeOptionDown?.();
+    this.unsubscribeOptionUp?.();
+    this.unsubscribeOptionDown = null;
+    this.unsubscribeOptionUp = null;
+    window.removeEventListener('blur', this.onWindowBlur);
     this.loadingImages.clear();
   }
 }
