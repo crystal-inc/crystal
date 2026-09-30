@@ -47,6 +47,7 @@ import { reconcileSnapGuides } from '@repo/engine/snapping';
 import type { SnapGuideStore } from '../../../render-core/chrome/SnapGuideStore';
 import type { CanvasModifiers } from '@repo/shared';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
+import { DUPLICATE_CURSOR } from '../../cursors';
 import type { NodeComponentOverride } from '../../../core/PresenceProvider';
 import { effectiveSceneGraph } from '../../../rendering/helpers/effectiveSceneGraph';
 import { NodeLiveEditSession } from '../../NodeLiveEditSession';
@@ -507,10 +508,12 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       if (!frame) return true;
       if (!this.projectDuplicate(frame)) return true;
       this.duplicateVisible = true;
+      this.setDuplicateCursor(true);
     } else {
       // Clears only the copies' owner; Move claims live on another owner.
       this.duplicate?.overlay.clear();
       this.duplicateVisible = false;
+      this.setDuplicateCursor(false);
     }
 
     this.restartPresenceFrame(active);
@@ -1160,6 +1163,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
   /** Release everything the gesture holds. Idempotent; every exit lands here. */
   private release(): void {
+    if (this.duplicateVisible) {
+      this.setDuplicateCursor(false);
+    }
     publishAutoLayoutInsertion(this.context, null);
     // Before the projection goes, so a ghost is never left selected.
     this.restoreSourceSelection();
@@ -1175,6 +1181,15 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.multiSelect.clear();
     this.cursor.end();
     this.active = null;
+  }
+
+  private setDuplicateCursor(active: boolean): void {
+    const manager = this.context.getPlugin<{
+      setTemporary(cursor: string): void;
+      resetTemporary(): void;
+    }>('cursorManager');
+    if (active) manager?.setTemporary(DUPLICATE_CURSOR);
+    else manager?.resetTemporary();
   }
 
   /** Set up the carried state for the press this gesture was armed with. */

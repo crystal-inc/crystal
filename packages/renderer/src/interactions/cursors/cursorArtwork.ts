@@ -1,4 +1,5 @@
 import creationSvg from './assets/creation.svg?raw';
+import duplicateSvg from './assets/duplicate.svg?raw';
 import mainSvg from './assets/main.svg?raw';
 import resizeSvg from './assets/resize.svg?raw';
 import rotateSvg from './assets/rotate.svg?raw';
@@ -8,6 +9,12 @@ export const MAIN_ARTWORK = {
   svg: mainSvg,
   hotspot: { x: 3, y: 3 },
   fallback: 'default',
+} as const;
+
+export const DUPLICATE_ARTWORK = {
+  svg: duplicateSvg,
+  hotspot: MAIN_ARTWORK.hotspot,
+  fallback: MAIN_ARTWORK.fallback,
 } as const;
 
 export const CREATION_ARTWORK = {

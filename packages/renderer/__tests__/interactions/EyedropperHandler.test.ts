@@ -13,6 +13,10 @@ describe('EyedropperHandler cursor', () => {
       state: {
         getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
       },
+      keyboard: {
+        onKeydown: () => () => {},
+        onKeyup: () => () => {},
+      },
       getPlugin: (name: string) =>
         name === 'cursorManager' ? cursorManager : undefined,
     } as unknown as SharedEngineContext;
@@ -28,5 +32,6 @@ describe('EyedropperHandler cursor', () => {
     expect(canvas.style.cursor).toBe('crosshair');
     eyedropper.cancel();
     expect(canvas.style.cursor).toBe(MAIN_CURSOR);
+    cursorManager.destroy();
   });
 });
