@@ -167,26 +167,38 @@ class NodeLiveEditProjection implements LiveEditProjection<
     for (const intent of intents) {
       this.validateTransformSpace(intent, transformSpaces);
     }
-    const previousOverrideIds = [...this.overrides.keys()];
     const nextOverrides = new Map<string, NodeComponentOverride>();
     let routedToPresence = false;
-    this.localScene.batch(() => {
-      for (const id of previousOverrideIds) {
-        this.localScene.releaseOverride(id);
-      }
+    const addIntent = (intent: NodeLiveEditIntent): void => {
+      const previous = nextOverrides.get(intent.id);
+      nextOverrides.set(
+        intent.id,
+        previous ? { ...previous, ...intent.patch } : intent.patch,
+      );
+    };
+    if (this.overlay === 'presence') {
+      // This owner never places component overrides in LocalScene. Releasing
+      // every previous id there would be 10k no-op lookups on each drag sample.
       for (const intent of intents) {
-        const previous = nextOverrides.get(intent.id);
-        nextOverrides.set(
-          intent.id,
-          previous ? { ...previous, ...intent.patch } : intent.patch,
-        );
-        if (this.backendFor(intent.patch) === 'presence') {
-          routedToPresence = true;
-        } else {
-          this.localScene.overrideNode(intent.id, intent.patch);
-        }
+        addIntent(intent);
       }
-    });
+      routedToPresence = true;
+    } else {
+      const previousOverrideIds = [...this.overrides.keys()];
+      this.localScene.batch(() => {
+        for (const id of previousOverrideIds) {
+          this.localScene.releaseOverride(id);
+        }
+        for (const intent of intents) {
+          addIntent(intent);
+          if (this.backendFor(intent.patch) === 'presence') {
+            routedToPresence = true;
+          } else {
+            this.localScene.overrideNode(intent.id, intent.patch);
+          }
+        }
+      });
+    }
     this.overrides = nextOverrides;
     this.transformSpaces = transformSpaces;
 
