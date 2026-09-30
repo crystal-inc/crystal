@@ -1,5 +1,4 @@
 import { createContext, use, type PointerEvent, type ReactNode } from 'react';
-import type { LabelPress } from './hooks/useScrub';
 
 export interface InputContextValue {
   state: {
@@ -16,10 +15,6 @@ export interface InputContextValue {
     onChange: (v: number) => void;
     setEditing: (editing: boolean) => void;
     startScrub: (e: PointerEvent) => void;
-    /** Press on an ACTIVATING label: a scrub only past the drag threshold. */
-    armScrub: (e: PointerEvent) => void;
-    /** From the activating label's click: was that press a click or a scrub? */
-    resolvePress: () => LabelPress;
     commitEdit: (raw: string) => void;
     cancelEdit: () => void;
   };

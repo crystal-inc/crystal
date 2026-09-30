@@ -73,8 +73,6 @@ export function Provider({
     scrubbing,
     displayValue: scrubDisplayValue,
     startScrub: beginScrub,
-    armScrub: armPress,
-    resolvePress,
   } = useScrub({
     value,
     onChange,
@@ -100,13 +98,6 @@ export function Provider({
     [mixed, beginScrub],
   );
 
-  // A mixed field has no value to scrub from, and a read-only one refuses
-  // writes; both may still be CLICKED, so they arm without ever scrubbing.
-  const armScrub = useCallback(
-    (event: PointerEvent) => armPress(event, !mixed && !readOnly),
-    [armPress, mixed, readOnly],
-  );
-
   const commitEdit = useCallback(
     (raw: string) => {
       setEditing(false);
@@ -130,15 +121,7 @@ export function Provider({
       readOnly,
       mixed,
     },
-    actions: {
-      onChange,
-      setEditing,
-      startScrub,
-      armScrub,
-      resolvePress,
-      commitEdit,
-      cancelEdit,
-    },
+    actions: { onChange, setEditing, startScrub, commitEdit, cancelEdit },
     meta: { mixedDetails: mixedDetails ?? null },
   };
 
