@@ -111,7 +111,9 @@ function fullTasks(
   graph: GeometryDependencyIndex | GeometryDependencyGraph,
 ): readonly GeometryQuantityRef[] {
   if (!hasFullTasks(graph)) {
-    throw new Error('Full geometry projection requires a full dependency graph');
+    throw new Error(
+      'Full geometry projection requires a full dependency graph',
+    );
   }
   return graph.tasks;
 }
@@ -217,7 +219,9 @@ export function geometryInvalidationsForDirty(
             dirty.transformPositionOnly?.get(nodeId) === true &&
             graph.getNode(nodeId)?.parentId == null
           ) {
-            add(nodeId, ['final-transform'], 'translation');
+            // Moving a settled root changes world placement, not the local
+            // quantities derived by these stages. Its descendants retain their
+            // local boxes, including Flex, constraints and auto-fit geometry.
             break;
           }
           add(
@@ -822,7 +826,10 @@ export class SceneGeometrySystem implements EngineSystem {
   private version = -1;
   private geometryDeferred = false;
   private readonly cacheScope = createCacheScope();
-  private dependencyGraph: GeometryDependencyGraph | GeometryDependencyIndex | null = null;
+  private dependencyGraph:
+    | GeometryDependencyGraph
+    | GeometryDependencyIndex
+    | null = null;
   private dependencyStructuralVersion: number | undefined;
   private previousContainerSizes = new Map<string, GeometrySize>();
   private constraintTokens = new Map<string, number>();
@@ -874,6 +881,53 @@ export class SceneGeometrySystem implements EngineSystem {
     const hasGeometryDirty = !!dirty && (dirty.nodes.size > 0 || dirty.editing);
     if (!versionChanged && !hasGeometryDirty && !this.geometryDeferred) return;
 
+    const invalidations =
+      this.version < 0 || this.geometryDeferred
+        ? undefined
+        : geometryInvalidationsForDirty(
+            graph,
+            dirty,
+            !dirty?.editing &&
+              !dirty?.tokens &&
+              !dirty?.viewport &&
+              this.diagnostics.length === 0 &&
+              this.dependencyStructuralVersion !== undefined &&
+              this.dependencyStructuralVersion ===
+                graph.getStructuralVersion?.(),
+          );
+    // Geometry dependencies follow topology, text membership, Flex configuration,
+    // and child participation. A transform-only edit changes none of those, so
+    // keep the same graph across drag commits instead of rebuilding every task
+    // and edge for the entire scene. Any imprecise or other component change
+    // fails closed to a fresh graph.
+    const preservesDependencies =
+      this.dependencyGraph !== null &&
+      invalidations !== undefined &&
+      this.dependencyStructuralVersion !== undefined &&
+      this.dependencyStructuralVersion === graph.getStructuralVersion?.() &&
+      !this.geometryDeferred &&
+      dirty !== undefined &&
+      dirty.nodes.size > 0 &&
+      !dirty.nodes.has(ALL_SENTINEL) &&
+      [...dirty.nodes].every((id) => {
+        const touches = dirty.nodeTouches.get(id);
+        return touches?.size === 1 && touches.has('transform');
+      });
+    if (
+      preservesDependencies &&
+      invalidations?.length === 0 &&
+      !dirty?.editing &&
+      !dirty?.tokens &&
+      !dirty?.viewport &&
+      this.diagnostics.length === 0
+    ) {
+      // An empty semantic frontier needs neither a whole-scene container-size
+      // snapshot nor a fixpoint. These edits preserve the remembered sizes and
+      // topology; record the revision so an idle update does not replay them.
+      this.version = graph.getVersion();
+      return;
+    }
+
     const readGraph = this.geometryReadGraph(graph);
     const currentSizes = this.captureContainerSizes(readGraph);
     const rejectedInstanceId = instanceResolutionRejection(readGraph);
@@ -902,36 +956,6 @@ export class SceneGeometrySystem implements EngineSystem {
         previousSizes.set(id, size);
       }
     }
-    const invalidations =
-      this.version < 0 || this.geometryDeferred
-        ? undefined
-        : geometryInvalidationsForDirty(
-            graph,
-            dirty,
-            !dirty?.editing &&
-              !dirty?.tokens &&
-              !dirty?.viewport &&
-              this.dependencyStructuralVersion !== undefined &&
-              this.dependencyStructuralVersion === graph.getStructuralVersion?.(),
-          );
-    // Geometry dependencies follow topology, text membership, Flex configuration,
-    // and child participation. A transform-only edit changes none of those, so
-    // keep the same graph across drag commits instead of rebuilding every task
-    // and edge for the entire scene. Any imprecise or other component change
-    // fails closed to a fresh graph.
-    const preservesDependencies =
-      this.dependencyGraph !== null &&
-      invalidations !== undefined &&
-      this.dependencyStructuralVersion !== undefined &&
-      this.dependencyStructuralVersion === graph.getStructuralVersion?.() &&
-      !this.geometryDeferred &&
-      dirty !== undefined &&
-      dirty.nodes.size > 0 &&
-      !dirty.nodes.has(ALL_SENTINEL) &&
-      [...dirty.nodes].every((id) => {
-        const touches = dirty.nodeTouches.get(id);
-        return touches?.size === 1 && touches.has('transform');
-      });
     if (!preservesDependencies) {
       this.dependencyGraph = buildGeometryDependencyGraph(
         graphGeometryRead(readGraph),
@@ -940,19 +964,23 @@ export class SceneGeometrySystem implements EngineSystem {
       this.dependencyStructuralVersion = graph.getStructuralVersion?.();
     }
     const editingNodeId = this.context.state.getEditingState().nodeId;
-    const result = this.projection.project(graphGeometryRead(readGraph), {
-      ...(invalidations === undefined ? {} : { invalidations }),
-      previousContainerSizes: previousSizes,
-      measureStages: this.measureStages,
-      ...(editingNodeId
-        ? {
-            activeTextCreationProperties: {
-              nodeId: editingNodeId,
-              value: this.context.state.getCreationProperties('text'),
-            },
-          }
-        : {}),
-    }, this.dependencyGraph ?? undefined);
+    const result = this.projection.project(
+      graphGeometryRead(readGraph),
+      {
+        ...(invalidations === undefined ? {} : { invalidations }),
+        previousContainerSizes: previousSizes,
+        measureStages: this.measureStages,
+        ...(editingNodeId
+          ? {
+              activeTextCreationProperties: {
+                nodeId: editingNodeId,
+                value: this.context.state.getCreationProperties('text'),
+              },
+            }
+          : {}),
+      },
+      this.dependencyGraph ?? undefined,
+    );
     // The full task vector is only needed when projecting an entire scene.
     // Incremental planning uses node/order indexes and edges; retaining a
     // million redundant task objects would cost ~48 MiB on a 100k-node scene.
