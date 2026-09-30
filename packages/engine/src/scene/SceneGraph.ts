@@ -37,7 +37,7 @@ import type {
 } from './SceneGraphLike';
 import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import { transact } from '../crdt/transact';
-import { rebuildShadow } from './shadow';
+import { rebuildShadow, rebuildTransactionShadow } from './shadow';
 import {
   buildNodeYMap,
   clearComponent,
@@ -165,12 +165,15 @@ export class SceneGraph {
   getNode(id: string): BaseNode | undefined {
     if (this.requiresLiveTransactionRead()) {
       const yNode = this.yNodes.get(id);
-      return yNode ? (rebuildShadow(yNode) ?? undefined) : undefined;
+      return yNode
+        ? (this.readTransactionNode(id, yNode) ?? undefined)
+        : undefined;
     }
     return this.shadow.get(id);
   }
 
   getNodeLive(id: string): BaseNode | undefined {
+    if (this.requiresLiveTransactionRead()) return this.getNode(id);
     const yNode = this.yNodes.get(id);
     return yNode === undefined
       ? undefined
@@ -181,7 +184,7 @@ export class SceneGraph {
     if (this.requiresLiveTransactionRead()) {
       const nodes = new Map<string, BaseNode>();
       for (const [id, yNode] of this.yNodes) {
-        const node = rebuildShadow(yNode);
+        const node = this.readTransactionNode(id, yNode);
         if (node) nodes.set(id, node);
       }
       return nodes;
@@ -300,6 +303,24 @@ export class SceneGraph {
     // sharing shadow, so it remains the canonical subscriber view. The live
     // path is only for caller code executing before that observer boundary.
     return this.ydoc._transaction != null && !this.isNotifying;
+  }
+
+  private readTransactionNode(
+    id: string,
+    yNode: Y.Map<unknown>,
+  ): BaseNode | null {
+    const transaction = this.ydoc._transaction;
+    if (!transaction) return rebuildShadow(yNode);
+    // Replacement can keep an id while changing every component. The old
+    // shadow is reusable only when the top-level map entry stayed the same.
+    const changes: ReadonlyMap<
+      object,
+      ReadonlySet<string | null>
+    > = transaction.changed;
+    const prev = changes.get(this.yNodes)?.has(id)
+      ? undefined
+      : this.shadow.get(id);
+    return rebuildTransactionShadow(yNode, prev, transaction);
   }
 
   getVersion(): number {
