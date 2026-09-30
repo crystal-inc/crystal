@@ -6,7 +6,6 @@ import {
   Strikethrough,
   List,
   ListOrdered,
-  SelectPoint3d,
 } from '@repo/ui-kit/icons';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
@@ -218,16 +217,6 @@ function textTokenValue(
     ? null
     : ({ type, source: String(value) } as TokenValue);
 }
-
-/** The Font family / weight slot at rest: a permanent muted Token glyph. */
-const MUTED_TOKEN_GLYPH = (
-  <SelectPoint3d
-    aria-hidden='true'
-    size={12}
-    strokeWidth={1.5}
-    className='text-app-label-muted'
-  />
-);
 
 const NO_OVERRIDES: ReadonlySet<TypographyTextField> = new Set();
 
@@ -464,7 +453,7 @@ export function TextInputs({
     >
       <Properties.Stack>
         <Properties.Field>
-          <div className='group relative flex min-w-0 items-center gap-1'>
+          <div className='group group/field relative flex min-w-0 items-center gap-1'>
             <div className='min-w-0 flex-1'>
               <FontPicker
                 value={fontFamilyValue}
@@ -484,9 +473,8 @@ export function TextInputs({
                 nodeId={firstId}
                 target={FONT_FAMILY_TARGET}
                 fieldLabel='Font family'
-                idle={MUTED_TOKEN_GLYPH}
                 currentValue={textTokenValue(FONT_FAMILY_TARGET, fontFamily)}
-                className='w-4'
+                placement='inline'
               />
             )}
             {overrideDot('fontFamily', 'Font family')}
@@ -494,7 +482,7 @@ export function TextInputs({
         </Properties.Field>
         <Properties.Field>
           <Properties.Grid>
-            <div className='group relative flex min-w-0 items-center gap-1'>
+            <div className='group group/field relative flex min-w-0 items-center gap-1'>
               <Select
                 aria-label='Font weight'
                 value={
@@ -518,9 +506,8 @@ export function TextInputs({
                   nodeId={firstId}
                   target={FONT_WEIGHT_TARGET}
                   fieldLabel='Font weight'
-                  idle={MUTED_TOKEN_GLYPH}
                   currentValue={textTokenValue(FONT_WEIGHT_TARGET, fontWeight)}
-                  className='w-4'
+                  placement='inline'
                 />
               )}
               {overrideDot('fontWeight', 'Font weight')}
@@ -588,55 +575,68 @@ export function TextInputs({
         {showAdvanced && (
           <>
             <Properties.Field>
-              <Properties.Row
-                label={
-                  <StandaloneTokenSlot
-                    nodeId={firstId}
-                    target={TEXT_DECORATION_TARGET}
-                    fieldLabel='Text decoration'
-                    idle='Decoration'
-                    currentValue={textTokenValue(
-                      TEXT_DECORATION_TARGET,
-                      textDecoration,
-                    )}
-                  />
-                }
-              >
-                <div className='group flex min-w-0 flex-1 items-center gap-1'>
-                  <ToggleGroup
-                    label='Decoration'
-                    options={DECORATION_OPTIONS}
-                    value={textDecoration}
-                    onChange={(v) => {
-                      mark('textDecoration', v, TEXT_DECORATION_TARGET);
-                    }}
-                  />
-                </div>
-              </Properties.Row>
+              <div className='group/field'>
+                <Properties.Row
+                  label={
+                    <span className='relative flex items-center'>
+                      Decoration
+                      <StandaloneTokenSlot
+                        nodeId={firstId}
+                        target={TEXT_DECORATION_TARGET}
+                        fieldLabel='Text decoration'
+                        currentValue={textTokenValue(
+                          TEXT_DECORATION_TARGET,
+                          textDecoration,
+                        )}
+                        placement='after'
+                      />
+                    </span>
+                  }
+                >
+                  <div className='group flex min-w-0 flex-1 items-center gap-1'>
+                    <ToggleGroup
+                      label='Decoration'
+                      options={DECORATION_OPTIONS}
+                      value={textDecoration}
+                      onChange={(v) => {
+                        mark('textDecoration', v, TEXT_DECORATION_TARGET);
+                      }}
+                    />
+                  </div>
+                </Properties.Row>
+              </div>
             </Properties.Field>
             <Properties.Field>
-              <Properties.Row
-                label={
-                  <StandaloneTokenSlot
-                    nodeId={firstId}
-                    target={TEXT_CASE_TARGET}
-                    fieldLabel='Text case'
-                    idle='Case'
-                    currentValue={textTokenValue(TEXT_CASE_TARGET, textCase)}
-                  />
-                }
-              >
-                <div className='group flex min-w-0 flex-1 items-center gap-1'>
-                  <ToggleGroup
-                    label='Case'
-                    options={CASE_OPTIONS}
-                    value={textCase}
-                    onChange={(v) => {
-                      mark('textCase', v, TEXT_CASE_TARGET);
-                    }}
-                  />
-                </div>
-              </Properties.Row>
+              <div className='group/field'>
+                <Properties.Row
+                  label={
+                    <span className='relative flex items-center'>
+                      Case
+                      <StandaloneTokenSlot
+                        nodeId={firstId}
+                        target={TEXT_CASE_TARGET}
+                        fieldLabel='Text case'
+                        currentValue={textTokenValue(
+                          TEXT_CASE_TARGET,
+                          textCase,
+                        )}
+                        placement='after'
+                      />
+                    </span>
+                  }
+                >
+                  <div className='group flex min-w-0 flex-1 items-center gap-1'>
+                    <ToggleGroup
+                      label='Case'
+                      options={CASE_OPTIONS}
+                      value={textCase}
+                      onChange={(v) => {
+                        mark('textCase', v, TEXT_CASE_TARGET);
+                      }}
+                    />
+                  </div>
+                </Properties.Row>
+              </div>
             </Properties.Field>
             <Properties.Divider />
             <Properties.Field>

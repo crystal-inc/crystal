@@ -14,7 +14,8 @@ export interface BindingSurfaces {
   /** The stage-1 Token editor, used here in create mode only. */
   readonly editor: TokenEditorController;
   /**
-   * The field's label-slot trigger. Focus returns HERE when the create editor
+   * The field's binding control — its Token trigger while unbound, the pill's
+   * open button once bound. Focus returns HERE when the create editor
    * closes — not to the field's text input, which would open in edit mode on
    * the raw `{path}` source instead of showing the new binding's pill.
    */

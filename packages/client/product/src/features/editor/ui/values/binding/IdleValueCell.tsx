@@ -10,6 +10,11 @@ export interface IdleValueCellProps {
   readonly overlay: ReactNode;
   /** The caller's own editing state, for a value cell the Input compound does not own. */
   readonly editing?: boolean;
+  /**
+   * Drawn at the cell's left edge (the field's Token trigger). It reserves no
+   * width: the value is right-aligned, so the left edge is empty space.
+   */
+  readonly leading?: ReactNode;
   /** Carries the cell's minimum width (`min-w-0`, `min-w-8`). */
   readonly className?: string;
   readonly children: ReactNode;
@@ -24,6 +29,7 @@ export interface IdleValueCellProps {
 export function IdleValueCell({
   overlay,
   editing = false,
+  leading,
   className,
   children,
 }: IdleValueCellProps) {
@@ -43,6 +49,7 @@ export function IdleValueCell({
         className,
       )}
     >
+      {leading}
       {children}
       {showOverlay ? (
         <span className='pointer-events-none absolute inset-0 flex items-center justify-end [&>*]:pointer-events-auto'>

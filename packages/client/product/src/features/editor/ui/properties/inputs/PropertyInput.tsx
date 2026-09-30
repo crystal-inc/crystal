@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
-import { SelectPoint3d } from '@repo/ui-kit/icons';
-import { Input, type DragLabelActivation } from '@repo/ui-kit/inputs/Input';
+import { Input } from '@repo/ui-kit/inputs/Input';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { bindingTargetKey, type BindingTarget } from '@repo/engine/tokens';
 import type { SceneTarget } from '@repo/engine/scene';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
@@ -12,6 +12,7 @@ import { formatFieldNumber } from '@/features/editor/core/values/resolve/format'
 import { BoundTokenPill } from '@/features/editor/ui/values/binding/BoundTokenPill';
 import { FieldTokenMenu } from '@/features/editor/ui/values/binding/FieldTokenMenu';
 import { FieldTokenOverlays } from '@/features/editor/ui/values/binding/FieldTokenOverlays';
+import { FieldTokenTrigger } from '@/features/editor/ui/values/binding/FieldTokenTrigger';
 import { IdleValueCell } from '@/features/editor/ui/values/binding/IdleValueCell';
 import { useFieldTokenBinding } from '@/features/editor/ui/values/binding/useFieldTokenBinding';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
@@ -53,10 +54,6 @@ interface PropertyInputProps {
   /** Discard invalid authored text without retaining a diagnostic source. */
   invalidSourcePolicy?: 'retain' | 'discard';
 }
-
-const TOKEN_GLYPH = (
-  <SelectPoint3d aria-hidden='true' size={12} strokeWidth={1.5} />
-);
 
 export function PropertyInput({
   label,
@@ -112,44 +109,46 @@ export function PropertyInput({
     sourceable && (boundPath !== null || showUnboundTokenPicker);
   const anchor = () => root?.getBoundingClientRect() ?? new DOMRect();
 
-  // The label slot IS the binding control (spec §5.1): the Token glyph swaps
-  // in inside the slot's own cell on hover, a click opens the picker, a drag
-  // still scrubs. The value beside it never moves.
-  const activation: DragLabelActivation | undefined = offersBinding
-    ? {
-        ariaLabel: `Token binding: ${fieldName}`,
-        value: boundPath ?? 'unbound',
-        glyph: TOKEN_GLYPH,
-        pinned: boundPath !== null,
-        title:
-          boundPath === null
-            ? 'Bind token'
-            : field.fromComposite
-              ? `From style ${boundPath}`
-              : boundPath,
-        onActivate: () => field.openPicker(anchor()),
-      }
-    : undefined;
-
-  // An atomic binding shows its pill over the idle value; a part of a
-  // composite style keeps showing its number (the style is named in the
-  // section header).
-  const valueOverlay =
-    boundPath !== null && !field.fromComposite ? (
-      <BoundTokenPill
-        path={boundPath}
-        // The label slot already shows the pinned glyph.
-        showGlyph={false}
-        openLabel={`Change token for ${fieldName}`}
-        detachLabel={`Detach token from ${fieldName}`}
-        onOpen={field.openPicker}
-        onDetach={field.detach}
+  // An atomic binding shows its pill over the idle value, and the pill is then
+  // the field's binding readout and control. A part of a composite style keeps
+  // showing its number (the style is named in the section header), so its
+  // trigger stays pinned beside the label. Unbound, the trigger appears beside
+  // the label on hover. The label itself stays the plain scrub handle.
+  //
+  // A labelled field puts the trigger over the empty left edge of its
+  // right-aligned value, reserving no width. A field with no label (a paint's
+  // opacity) is too narrow for that — the value would run under it — so its
+  // trigger keeps a small slot of its own where a label would sit.
+  const labelled = Boolean(label);
+  const pill = boundPath !== null && !field.fromComposite;
+  const valueOverlay = pill ? (
+    <BoundTokenPill
+      path={boundPath}
+      openLabel={`Token binding: ${fieldName}`}
+      openValue={boundPath}
+      openRef={field.triggerRef}
+      detachLabel={`Detach token from ${fieldName}`}
+      onOpen={field.openPicker}
+      onDetach={field.detach}
+    />
+  ) : null;
+  const trigger =
+    offersBinding && !pill ? (
+      <FieldTokenTrigger
+        binding={field}
+        triggerRef={field.triggerRef}
+        fieldLabel={fieldName}
+        pinned={boundPath !== null}
+        placement={labelled ? 'value-start' : 'inline'}
+        className={labelled ? undefined : 'w-3'}
+        anchor={anchor}
       />
     ) : null;
+  const valueLeading = labelled ? trigger : null;
+  const beforeValue = labelled ? null : trigger;
 
-  const plainInputAriaLabel = activation
-    ? (ariaLabel ?? stringLabel)
-    : ariaLabel !== undefined && ariaLabel !== stringLabel
+  const plainInputAriaLabel =
+    ariaLabel !== undefined && ariaLabel !== stringLabel
       ? ariaLabel
       : undefined;
 
@@ -170,20 +169,21 @@ export function PropertyInput({
       displayValueOverride={displayValueOverride}
       onSpecialTextCommit={onSpecialTextCommit}
     >
-      <Input.Root variant={variant} className={className}>
-        {(label || activation) && (
+      <Input.Root variant={variant} className={cn('group/field', className)}>
+        {label && (
           <Input.DragLabel
-            htmlFor={
-              activation || stringLabel === undefined ? undefined : inputId
-            }
-            activation={activation}
-            triggerRef={field.triggerRef}
+            htmlFor={stringLabel === undefined ? undefined : inputId}
           >
             {label}
           </Input.DragLabel>
         )}
-        {valueOverlay ? (
-          <IdleValueCell overlay={valueOverlay} className='min-w-0'>
+        {beforeValue}
+        {valueOverlay || valueLeading ? (
+          <IdleValueCell
+            overlay={valueOverlay}
+            leading={valueLeading}
+            className='min-w-0'
+          >
             <Input.Value id={inputId} aria-label={plainInputAriaLabel} />
           </IdleValueCell>
         ) : (
@@ -216,8 +216,8 @@ export function PropertyInput({
       variant={variant}
       inputId={inputId}
       ariaLabel={ariaLabel}
-      labelActivation={activation}
-      labelTriggerRef={field.triggerRef}
+      valueLeading={valueLeading}
+      beforeValue={beforeValue}
       valueOverlay={valueOverlay}
       onTokenPickerRequest={
         offersBinding ? () => field.openPicker(anchor()) : undefined

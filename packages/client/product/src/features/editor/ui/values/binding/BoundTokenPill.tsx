@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, Ref } from 'react';
 import { SelectPoint3d, X } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useNodeHasUnresolvedBinding } from '@/features/editor/core/tokens';
@@ -46,6 +46,8 @@ export interface BoundTokenPillProps {
   readonly openLabel: string;
   /** Set when the pill IS the field's binding readout (it then carries the path). */
   readonly openValue?: string;
+  /** The open button, e.g. for an editor that returns focus to the field's binding control. */
+  readonly openRef?: Ref<HTMLButtonElement>;
   readonly detachLabel: string;
   /** The Token glyph before the leaf name; on unless a caller shows it elsewhere. */
   readonly showGlyph?: boolean;
@@ -73,6 +75,7 @@ export function BoundTokenPill({
   path,
   openLabel,
   openValue,
+  openRef,
   detachLabel,
   showGlyph = true,
   surface = 'field',
@@ -101,6 +104,7 @@ export function BoundTokenPill({
       style={style}
     >
       <button
+        ref={openRef}
         type='button'
         aria-label={openLabel}
         value={openValue}

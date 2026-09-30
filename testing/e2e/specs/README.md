@@ -355,8 +355,9 @@ about writing or editing a Token, so they keep driving the real editor, and one 
 switching Theme — needs two Sets sharing one path, which the library
 deliberately has none of, so it founds its own.
 
-`inspector` proves a property can be bound from the property itself: its label
-slot opens the picker, typing `{` opens the same picker, a right-click makes a
+`inspector` proves a property can be bound from the property itself: the Token
+trigger beside its label (the label itself stays the scrub handle) opens the
+picker, typing `{` opens the same picker, a right-click makes a
 Token out of the value that is already there, a colour binds from its colour
 picker's Tokens tab, and the Text section's Style slot takes a whole Typography
 Token. The binding readout every other file reads (`Token binding: <field>`) is
@@ -482,7 +483,7 @@ Every `TOK-SCOPE` case also holds that the offer contains no X and no Y: positio
 - `TOK-CASCADE-005` — Two Token Theme Groups are active at once, each deciding its own Sets: with one Group active the Set no active Theme speaks for is off, and switching the second Group on adds its Set without taking the first Group's away.
 - `TOK-SEL-001` — Choosing two layers and clicking a Token once applies it to both: each shows the Token's colour in its fill row and on the canvas, and neither has anything else bound as a side effect.
 - `TOK-SEL-002` — Choosing two layers where the Token fits only one and clicking it once applies it where it fits and passes silently over the rest: the text layer takes the font size, and the rectangle keeps its size with nothing newly bound.
-- `TOK-INSP-001` — Clicking a field's label opens its Token picker, and a Token chosen there binds that field and sets its value.
+- `TOK-INSP-001` — Clicking the Token trigger beside a field's label opens its Token picker, and a Token chosen there binds that field and sets its value; the label itself stays the scrub handle.
 - `TOK-INSP-002` — Detach in the picker unbinds the field and leaves its value where the Token put it.
 - `TOK-INSP-003` — Typing `{` into a field opens the same picker, and a Token found through its search is the one that is then bound.
 - `TOK-INSP-004` — Right-click → "Create token from value" opens the Token editor holding the field's value; creating the Token binds the field to it without changing the value.

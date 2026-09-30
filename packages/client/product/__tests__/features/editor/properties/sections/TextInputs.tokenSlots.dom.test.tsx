@@ -56,18 +56,20 @@ async function pick(user: Awaited<ReturnType<typeof renderText>>['user'], path: 
 }
 
 describe('TextInputs — Token slots', () => {
-  it('Font family binds from its always-visible trailing slot', async () => {
+  it('Font family binds from its hover-revealed trailing trigger', async () => {
     const { doc, user } = await renderText();
     const slot = screen.getByRole('button', { name: 'Token binding: Font family' });
     expect(slot.getAttribute('value')).toBe('unbound');
+    expect(slot.className).toContain('opacity-0');
 
     await user.click(slot);
     await pick(user, 'font.body');
 
     await waitFor(() => expect(entry(doc, 'fontFamily')).toMatchObject({ source: '{font.body}' }));
-    expect(
-      screen.getByRole('button', { name: 'Token binding: Font family' }).getAttribute('value'),
-    ).toBe('font.body');
+    const bound = screen.getByRole('button', { name: 'Token binding: Font family' });
+    expect(bound.getAttribute('value')).toBe('font.body');
+    // No pill stands in for a select's binding, so its trigger stays shown.
+    expect(bound.className).not.toContain('opacity-0');
   });
 
   it('a select\'s slot is reachable by Tab and opens the picker from the keyboard', async () => {
@@ -87,36 +89,42 @@ describe('TextInputs — Token slots', () => {
     expect(await screen.findByRole('dialog', { name: 'Token picker' })).toBeTruthy();
   });
 
-  it('a text field\'s label slot leaves the keyboard to its field', async () => {
+  it('a text field\'s trigger is a tab stop of its own, next to its label', async () => {
     await renderText();
-    expect(screen.getByRole('button', { name: 'Token binding: Line height' }).tabIndex).toBe(-1);
+    const trigger = screen.getByRole('button', { name: 'Token binding: Line height' });
+    expect(trigger.tabIndex).toBe(0);
+    expect(trigger.className).toContain('absolute');
+    expect(screen.getByText('Line').closest('button')).toBeNull();
   });
 
-  it('the Line height label is its slot; a bound line height shows a pill that detaches', async () => {
+  it('a Line height trigger binds; a bound line height shows a pill that detaches', async () => {
     const { doc, user } = await renderText();
-    const slot = screen.getByRole('button', { name: 'Token binding: Line height' });
-    expect(slot.textContent).toContain('Line');
-
-    await user.click(slot);
+    await user.click(screen.getByRole('button', { name: 'Token binding: Line height' }));
     await pick(user, 'space.line');
     await waitFor(() => expect(entry(doc, 'lineHeight')).toMatchObject({ source: '{space.line}' }));
-    expect(
-      screen.getByRole('button', { name: 'Change token for Line height' }).getAttribute('title'),
-    ).toBe('space.line');
+    const pill = screen.getByRole('button', { name: 'Token binding: Line height' });
+    expect(pill.getAttribute('title')).toBe('space.line');
+    expect(pill.getAttribute('value')).toBe('space.line');
+    expect(pill.textContent).toBe('line');
 
     await user.click(screen.getByRole('button', { name: 'Detach token from Line height' }));
     await waitFor(() => expect(entry(doc, 'lineHeight')).toBeUndefined());
   });
 
-  it('Decoration and Case bind from their row labels', async () => {
+  it('Decoration and Case keep their row labels and bind from a trigger beside them', async () => {
     const { user } = await renderText();
     await user.click(screen.getByRole('button', { name: 'Show advanced text options' }));
-    expect(
-      screen.getByRole('button', { name: 'Token binding: Text decoration' }).textContent,
-    ).toContain('Decoration');
-    expect(screen.getByRole('button', { name: 'Token binding: Text case' }).textContent).toContain(
-      'Case',
-    );
+    for (const [label, field] of [
+      ['Decoration', 'Text decoration'],
+      ['Case', 'Text case'],
+    ] as const) {
+      const trigger = screen.getByRole('button', { name: `Token binding: ${field}` });
+      expect(trigger.textContent).not.toContain(label);
+      expect(trigger.className).toContain('absolute');
+      expect(trigger.parentElement?.textContent).toContain(label);
+    }
+    await user.click(screen.getByRole('button', { name: 'Token binding: Text case' }));
+    expect(await screen.findByRole('dialog', { name: 'Token picker' })).toBeTruthy();
   });
 
   it('leaves no binding control collapsed to zero width', async () => {

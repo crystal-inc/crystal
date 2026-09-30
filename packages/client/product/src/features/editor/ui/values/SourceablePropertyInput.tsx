@@ -4,14 +4,10 @@ import {
   useState,
   type ComponentProps,
   type ReactNode,
-  type Ref,
 } from 'react';
 import { flushSync } from 'react-dom';
-import {
-  Input,
-  useInputContext,
-  type DragLabelActivation,
-} from '@repo/ui-kit/inputs/Input';
+import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
+import { cn } from '@repo/ui-kit/utils/cn';
 import {
   asPureReference,
   bindingTargetKey,
@@ -79,10 +75,10 @@ interface SourceablePropertyInputProps {
   /** Stable id supplied by a composing property field. Direct callers get a
    * generated id so a string drag label can still use native label semantics. */
   inputId?: string;
-  /** Makes the label slot the field's Token binding control. */
-  labelActivation?: DragLabelActivation;
-  /** The label slot's button, where the binding's create editor returns focus. */
-  labelTriggerRef?: Ref<HTMLButtonElement>;
+  /** Drawn at the value cell's left edge, just right of the label (the Token trigger). */
+  valueLeading?: ReactNode;
+  /** Drawn between the label and the value cell, taking its own width (a label-less field's trigger). */
+  beforeValue?: ReactNode;
   /** Drawn over the idle value (the bound Token's pill); hidden while editing or scrubbing. */
   valueOverlay?: ReactNode;
   /** Typing `{` as the first edit hands the field to its Token picker. */
@@ -175,8 +171,8 @@ function ScrubAwareValueSourceInput({
  * bound Token's pill, passed in as `valueOverlay` over the idle value, and a
  * plain number shows no glyph.
  *
- * With `labelActivation` the label slot is the field's Token binding control
- * (a click opens the picker, a drag still scrubs), and with
+ * `valueLeading` (the field's Token trigger) sits just right of the label,
+ * over the empty left edge of the right-aligned value, and with
  * `onTokenPickerRequest` typing `{` as the first edit of a focus hands the
  * field to that picker instead of starting a reference by hand.
  *
@@ -207,8 +203,8 @@ export function SourceablePropertyInput({
   variant,
   ariaLabel,
   inputId: suppliedInputId,
-  labelActivation,
-  labelTriggerRef,
+  valueLeading,
+  beforeValue,
   valueOverlay,
   onTokenPickerRequest,
   editBinding,
@@ -221,10 +217,8 @@ export function SourceablePropertyInput({
   const generatedInputId = useId();
   const inputId = suppliedInputId ?? generatedInputId;
   const stringLabel = typeof label === 'string' ? label : undefined;
-  // A button label slot is not a `<label>`, so the input names itself.
-  const inputAriaLabel = labelActivation
-    ? (ariaLabel ?? stringLabel)
-    : ariaLabel !== undefined && ariaLabel !== stringLabel
+  const inputAriaLabel =
+    ariaLabel !== undefined && ariaLabel !== stringLabel
       ? ariaLabel
       : undefined;
   const { begin, preview, end, cancel } = useOwnedLiveEditSession();
@@ -473,23 +467,19 @@ export function SourceablePropertyInput({
         precision={precision}
         mixed={mixed}
       >
-        <Input.Root variant={variant} className={className}>
-          {(label || labelActivation) && (
+        <Input.Root variant={variant} className={cn('group/field', className)}>
+          {label && (
             <Input.DragLabel
-              htmlFor={
-                labelActivation || stringLabel === undefined
-                  ? undefined
-                  : inputId
-              }
-              activation={labelActivation}
-              triggerRef={labelTriggerRef}
+              htmlFor={stringLabel === undefined ? undefined : inputId}
             >
               {label}
             </Input.DragLabel>
           )}
+          {beforeValue}
 
           <IdleValueCell
             overlay={valueOverlay}
+            leading={valueLeading}
             editing={focused}
             className='min-w-8'
           >

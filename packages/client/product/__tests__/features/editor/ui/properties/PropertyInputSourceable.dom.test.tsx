@@ -119,7 +119,7 @@ describe('PropertyInput — sourceable delegation', () => {
     }
   });
 
-  it('names a bindable field\'s input directly and makes its label slot the binding control', async () => {
+  it('a bindable field keeps its native label and adds a separate binding trigger', async () => {
     const { doc } = await renderWithDoc(<div />);
     const { rect } = seedRect(doc, 200);
     cleanup();
@@ -136,11 +136,14 @@ describe('PropertyInput — sourceable delegation', () => {
     );
 
     const input = screen.getByRole('textbox', { name: 'X' }) as HTMLInputElement;
-    expect(input.getAttribute('aria-label')).toBe('X');
+    const label = screen.getByText('X');
+    expect(label.tagName).toBe('LABEL');
+    expect(label.getAttribute('for')).toBe(input.id);
+    expect(input.hasAttribute('aria-label')).toBe(false);
     expect(screen.getAllByRole('textbox', { name: 'X' })).toHaveLength(1);
-    const slot = screen.getByRole('button', { name: 'Token binding: X' });
-    expect(slot.textContent).toContain('X');
-    expect(slot.getAttribute('value')).toBe('unbound');
+    const trigger = screen.getByRole('button', { name: 'Token binding: X' });
+    expect(trigger.textContent).not.toContain('X');
+    expect(trigger.getAttribute('value')).toBe('unbound');
   });
 
   it('routes a sourceable field through SourceablePropertyInput: `25+3` → 28 + stored entry', async () => {
@@ -151,7 +154,7 @@ describe('PropertyInput — sourceable delegation', () => {
     render(<Harness doc={doc} nodeId={rect.id} />);
 
     const input = screen.getByLabelText('Width') as HTMLInputElement;
-    expect(screen.getByRole('button', { name: 'Token binding: Width' }).textContent).toContain('W');
+    expect(screen.getByRole('button', { name: 'Token binding: Width' }).textContent).not.toContain('W');
     expect(input.getAttribute('aria-label')).toBe('Width');
     expect(input.value).toBe('100');
 
@@ -226,7 +229,7 @@ describe('PropertyInput — sourceable delegation', () => {
     // Pill is present (rendered by PropertyInput over the idle value).
     await waitFor(() => {
       expect(
-        screen.getByRole('button', { name: 'Change token for Width' }).getAttribute('title'),
+        screen.getByRole('button', { name: 'Token binding: Width' }).getAttribute('title'),
       ).toContain('base');
     });
     // No `=` glyph alongside the pill — pure reference belongs to the pill only.
@@ -314,10 +317,10 @@ describe('PropertyInput — sourceable delegation', () => {
     const binding = await screen.findByRole('button', {
       name: 'Token binding: Opacity',
     });
+    // Bound, the pill is the field's one binding control and readout.
+    expect(screen.getAllByRole('button', { name: 'Token binding: Opacity' })).toHaveLength(1);
     expect(binding.getAttribute('value')).toBe('card.opacity');
-    expect(
-      screen.getByRole('button', { name: 'Change token for Opacity' }).getAttribute('title'),
-    ).toContain('card.opacity');
+    expect(binding.getAttribute('title')).toContain('card.opacity');
     expect(child.components.valueSources).toBeUndefined();
   });
 
@@ -363,7 +366,6 @@ describe('PropertyInput — sourceable delegation', () => {
 
     await waitFor(() => expect(committed).toBe(12));
     // No token pill / binding control surfaces without a target.
-    expect(screen.queryByRole('button', { name: /^Change token for/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Token binding:/ })).toBeNull();
     void doc;
   });
