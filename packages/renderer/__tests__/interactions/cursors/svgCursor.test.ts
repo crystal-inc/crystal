@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CREATION_CURSOR,
+  DUPLICATE_CURSOR,
   MAIN_CURSOR,
   svgCursorValue,
 } from '../../../src/interactions/cursors';
@@ -23,7 +24,10 @@ describe('svgCursorValue', () => {
       [MAIN_CURSOR, 38, 3, 'default'],
       [CREATION_CURSOR, 36, 9, 'crosshair'],
     ] as const) {
-      const encoded = /^image-set\(url\("data:image\/svg\+xml,([^"]+)"\) 2x\) (\d+) (\d+), ([a-z]+)$/.exec(cursor);
+      const encoded =
+        /^image-set\(url\("data:image\/svg\+xml,([^"]+)"\) 2x\) (\d+) (\d+), ([a-z]+)$/.exec(
+          cursor,
+        );
       expect(encoded).not.toBeNull();
       expect(decodeURIComponent(encoded![1]!)).toContain(
         `width="${size}" height="${size}"`,
@@ -34,6 +38,17 @@ describe('svgCursorValue', () => {
         fallback,
       ]);
     }
+  });
+
+  it('keeps the duplicate cursor at its logical size with the main arrow hotspot', () => {
+    const encoded =
+      /^image-set\(url\("data:image\/svg\+xml,([^"]+)"\) 2x\) 3 3, default$/.exec(
+        DUPLICATE_CURSOR,
+      );
+    expect(encoded).not.toBeNull();
+    expect(decodeURIComponent(encoded![1]!)).toContain(
+      'width="54" height="44"',
+    );
   });
 });
 
