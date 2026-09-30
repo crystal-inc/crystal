@@ -1023,8 +1023,12 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const { isEscapeLocked } = this.context.state.getLocks();
     const nodeId = this.active?.nodeId;
     const copies = this.duplicateVisible ? (this.duplicate?.rootIds ?? []) : [];
+    // The drag's exclusion set already contains every carried root and child.
+    // Only Duplicate needs to add the newly projected copy ids.
+    const excluded =
+      copies.length === 0 ? excludeIds : new Set([...excludeIds, ...copies]);
     return findCanvasInsertionTarget(this.context, graph, pointer, {
-      excluded: new Set([...excludeIds, ...copies]),
+      excluded,
       draggedBounds,
       overlapThreshold: DROP_OVERLAP_THRESHOLD,
       blocked: (id) => !!nodeId && isEscapeLocked(nodeId, id),
