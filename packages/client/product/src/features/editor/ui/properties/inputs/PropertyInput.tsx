@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import { Braces } from '@repo/ui-kit/icons';
 import { Input } from '@repo/ui-kit/inputs/Input';
+import { resizeCursorValue } from '@repo/renderer/cursors';
 import {
   asPureReference,
   bindingTargetKey,
@@ -13,6 +14,8 @@ import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceableP
 import { TokenPicker } from '@/features/tokens/picker/components/TokenPicker';
 import type { NumberEditBinding } from './NumberEditBinding';
 import type { SceneTarget } from '@repo/engine/scene';
+
+const PROPERTY_RESIZE_CURSOR = resizeCursorValue(0);
 
 interface PropertyInputProps {
   label?: ReactNode;
@@ -203,6 +206,7 @@ export function PropertyInput({
           {label && (
             <Input.DragLabel
               htmlFor={stringLabel === undefined ? undefined : inputId}
+              cursor={PROPERTY_RESIZE_CURSOR}
             >
               {label}
             </Input.DragLabel>

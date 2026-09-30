@@ -548,6 +548,10 @@ pub fn run() {
             commands::set_toolbar_glass_rects,
             commands::host_platform,
             #[cfg(target_os = "macos")]
+            platform::macos::cursor::restore_canvas_cursor,
+            #[cfg(target_os = "macos")]
+            platform::macos::cursor::set_canvas_cursor,
+            #[cfg(target_os = "macos")]
             local_ai::local_ai_bind_principal,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_device_id,
