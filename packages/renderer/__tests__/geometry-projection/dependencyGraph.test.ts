@@ -48,7 +48,7 @@ describe('geometry quantity dependency graph', () => {
     expect(geometryInvalidationsForDirty(graph, fillDirty)).toEqual([]);
   });
 
-  it('treats only a root x/y edit as an isolated translation', () => {
+  it('omits only a settled root x/y edit from derived local geometry', () => {
     const graph = createStandaloneSceneGraph();
     const root = createNode('frame');
     root.id = 'root';
@@ -66,9 +66,7 @@ describe('geometry quantity dependency graph', () => {
       editing: false,
     } as unknown as DirtyFlags;
 
-    expect(geometryInvalidationsForDirty(graph, dirty, true)).toEqual([
-      { nodeId: root.id, quantity: 'final-transform', reason: 'translation' },
-    ]);
+    expect(geometryInvalidationsForDirty(graph, dirty, true)).toEqual([]);
     expect(geometryInvalidationsForDirty(graph, dirty, false)).toHaveLength(5);
     transformPositionOnly.set(root.id, false);
     expect(geometryInvalidationsForDirty(graph, dirty, true)).toHaveLength(5);
@@ -177,21 +175,6 @@ describe('geometry quantity dependency graph', () => {
     expect(
       textContentWorklist.some(({ nodeId }) => nodeId === unrelated.id),
     ).toBe(false);
-
-    const translationWorklist = planGeometryWorklist(
-      dependencyGraph,
-      [
-        {
-          nodeId: text.id,
-          quantity: 'final-transform',
-          reason: 'translation',
-        },
-      ],
-      compareCodeUnits,
-    );
-    expect(translationWorklist).toEqual([
-      { nodeId: text.id, quantity: 'final-transform' },
-    ]);
   });
 
   it('canonicalizes duplicate and permuted invalidation facts byte-for-byte', () => {
