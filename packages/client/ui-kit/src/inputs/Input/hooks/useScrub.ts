@@ -2,26 +2,12 @@ import { useState, useRef, useCallback, type PointerEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useMountEffect, useWindowEvent } from '@repo/shared/react';
 
-/**
- * How far (px, both axes summed) a press on an ACTIVATING label travels before
- * it is a scrub rather than a click. The same distance the list drag system
- * uses before a drag starts (`DragManager`'s default `activationDistance`).
- */
-export const SCRUB_ACTIVATION_DISTANCE = 4;
-
-/**
- * What a finished press on an activating label turned out to be. Only a
- * `click` activates: `scrubbed` is the tail of a drag, `cancelled` a press the
- * user abandoned with Escape before releasing.
- */
-export type LabelPress = 'click' | 'scrubbed' | 'cancelled';
-
 interface UseScrubOptions {
   value: number;
   onChange: (v: number) => void;
   clamp: (v: number) => number;
   step: number;
-  /** Fires once when a scrub gesture begins. */
+  /** Fires once when a scrub gesture begins (pointer-down on the drag label). */
   onScrubStart?: () => void;
   /** Fires once when a scrub ends normally (pointer released). Pairs with
    *  `onScrubStart` to bracket the gesture — a batch-on-release write path
@@ -38,14 +24,6 @@ interface ScrubDraft {
   controlledAtStart: number;
 }
 
-/** A press on an activating label that has not yet become a scrub. */
-interface PendingPress {
-  readonly element: HTMLElement;
-  readonly canScrub: boolean;
-  travel: number;
-  delta: number;
-}
-
 export function useScrub({
   value,
   onChange,
@@ -56,12 +34,8 @@ export function useScrub({
   onScrubCancel,
 }: UseScrubOptions) {
   const [scrubbing, setScrubbing] = useState(false);
-  const [armed, setArmed] = useState(false);
   const [draft, setDraft] = useState<ScrubDraft | null>(null);
   const active = useRef(false);
-  const pending = useRef<PendingPress | null>(null);
-  const scrubbedThisPress = useRef(false);
-  const cancelledThisPress = useRef(false);
   const cancelCallback = useRef(onScrubCancel);
   const scrubStartValue = useRef(value);
   const accumulatedDelta = useRef(0);
@@ -79,8 +53,10 @@ export function useScrub({
       ? draft.value
       : value;
 
-  const begin = useCallback(
-    (element: HTMLElement) => {
+  const startScrub = useCallback(
+    (e: PointerEvent) => {
+      if (active.current) return;
+      e.preventDefault();
       scrubStartValue.current = displayValue;
       accumulatedDelta.current = 0;
       cancelCallback.current = onScrubCancel;
@@ -88,47 +64,16 @@ export function useScrub({
       setDraft({ value: displayValue, controlledAtStart: value });
       setScrubbing(true);
       onScrubStart?.();
-      element.requestPointerLock();
+      (e.currentTarget as HTMLElement).requestPointerLock();
     },
     [displayValue, value, onScrubStart, onScrubCancel],
   );
 
-  const startScrub = useCallback(
-    (e: PointerEvent) => {
-      if (active.current) return;
-      e.preventDefault();
-      begin(e.currentTarget as HTMLElement);
-    },
-    [begin],
-  );
-
-  /**
-   * Record a press that becomes a scrub only once it has travelled
-   * `SCRUB_ACTIVATION_DISTANCE`. `canScrub: false` (a mixed or read-only field)
-   * keeps it a press forever, so it can still be clicked.
-   */
-  const armScrub = useCallback((e: PointerEvent, canScrub: boolean) => {
-    if (active.current || pending.current) return;
-    e.preventDefault();
-    scrubbedThisPress.current = false;
-    cancelledThisPress.current = false;
-    pending.current = {
-      element: e.currentTarget as HTMLElement,
-      canScrub,
-      travel: 0,
-      delta: 0,
-    };
-    setArmed(true);
-  }, []);
-
-  const disarm = useCallback(() => {
-    pending.current = null;
-    setArmed(false);
-  }, []);
-
-  const applyDelta = useCallback(
-    (delta: number) => {
-      accumulatedDelta.current += delta;
+  const handleMove = useCallback(
+    (e: MouseEvent) => {
+      if (!active.current) return;
+      const multiplier = e.shiftKey ? 10 : 1;
+      accumulatedDelta.current += e.movementX * step * multiplier;
       const next = clamp(scrubStartValue.current + accumulatedDelta.current);
       // React batches continuous-event updates. Flush only this tiny input
       // subtree before the external preview path does renderer/IPC work, so the
@@ -141,29 +86,7 @@ export function useScrub({
       });
       onChange(next);
     },
-    [clamp, onChange, value],
-  );
-
-  const handleMove = useCallback(
-    (e: MouseEvent) => {
-      const delta = e.movementX * step * (e.shiftKey ? 10 : 1);
-      const press = pending.current;
-      if (press !== null) {
-        press.travel += Math.abs(e.movementX) + Math.abs(e.movementY);
-        press.delta += delta;
-        if (!press.canScrub || press.travel < SCRUB_ACTIVATION_DISTANCE) return;
-        // The press became a drag: start the scrub and spend every pixel it
-        // travelled on the way, so crossing the threshold loses no distance.
-        disarm();
-        scrubbedThisPress.current = true;
-        begin(press.element);
-        applyDelta(press.delta);
-        return;
-      }
-      if (!active.current) return;
-      applyDelta(delta);
-    },
-    [step, disarm, begin, applyDelta],
+    [step, onChange, clamp, value],
   );
 
   // Single teardown for both outcomes: exit pointer lock, drop the scrubbing
@@ -191,46 +114,19 @@ export function useScrub({
     [value, onScrubEnd, onScrubCancel],
   );
 
-  const handleUp = useCallback(() => {
-    if (pending.current) disarm();
-    else finish(false);
-  }, [disarm, finish]);
-  const handleBlur = useCallback(() => {
-    if (pending.current) disarm();
-    else finish(true);
-  }, [disarm, finish]);
+  const handleUp = useCallback(() => finish(false), [finish]);
+  const handleBlur = useCallback(() => finish(true), [finish]);
   const handleKey = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (pending.current) {
-        // The release still fires `click`; remember the abandonment so that
-        // click settles as `cancelled` rather than activating.
-        cancelledThisPress.current = true;
-        disarm();
-      } else finish(true);
+      if (e.key === 'Escape') finish(true);
     },
-    [disarm, finish],
+    [finish],
   );
 
-  /**
-   * Called from the label's `click`: settles the press and says whether it was
-   * a click (activate) or the tail of a scrub (ignore).
-   */
-  const resolvePress = useCallback((): LabelPress => {
-    disarm();
-    const scrubbed = scrubbedThisPress.current;
-    const cancelled = cancelledThisPress.current;
-    scrubbedThisPress.current = false;
-    cancelledThisPress.current = false;
-    if (scrubbed) return 'scrubbed';
-    return cancelled ? 'cancelled' : 'click';
-  }, [disarm]);
-
-  const listening = scrubbing || armed;
-  useWindowEvent('mousemove', handleMove, listening);
-  useWindowEvent('mouseup', handleUp, listening);
-  useWindowEvent('keydown', handleKey, listening);
-  useWindowEvent('blur', handleBlur, listening);
+  useWindowEvent('mousemove', handleMove, scrubbing);
+  useWindowEvent('mouseup', handleUp, scrubbing);
+  useWindowEvent('keydown', handleKey, scrubbing);
+  useWindowEvent('blur', handleBlur, scrubbing);
   useMountEffect(() => () => {
     if (!active.current) return;
     active.current = false;
@@ -238,5 +134,5 @@ export function useScrub({
     cancelCallback.current?.();
   });
 
-  return { scrubbing, displayValue, startScrub, armScrub, resolvePress };
+  return { scrubbing, displayValue, startScrub };
 }
