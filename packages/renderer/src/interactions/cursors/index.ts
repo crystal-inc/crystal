@@ -1,4 +1,5 @@
 export { MAIN_CURSOR } from './mainCursor';
+export { DUPLICATE_CURSOR } from './duplicateCursor';
 export { CREATION_CURSOR } from './creationCursor';
 export {
   ROTATE_CURSOR_STEP_DEG,
