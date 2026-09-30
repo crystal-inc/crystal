@@ -1,41 +1,44 @@
-import type { ReactNode } from 'react';
 import type { BindingTarget, TokenValue } from '@repo/engine/tokens';
 import { FieldTokenOverlays } from './FieldTokenOverlays';
-import { TokenLabelSlot } from './TokenLabelSlot';
+import {
+  FieldTokenTrigger,
+  type FieldTokenTriggerPlacement,
+} from './FieldTokenTrigger';
 import { useFieldTokenBinding } from './useFieldTokenBinding';
 
 interface StandaloneTokenSlotProps {
   readonly nodeId: string | undefined;
   readonly target: BindingTarget;
   readonly fieldLabel: string;
-  readonly idle: ReactNode;
   readonly currentValue: TokenValue | null;
+  readonly placement: FieldTokenTriggerPlacement;
   readonly className?: string;
 }
 
 /**
- * A binding slot for a select or toggle group: the slot and its picker. It is
- * a tab stop, because unlike a text field's label slot there is no field to
- * type `{` into — the slot is the only keyboard route to binding.
+ * The Token trigger and picker for a select or toggle group. There is no pill
+ * and no field to type `{` into, so the trigger stays shown (pinned) while the
+ * Property is bound and is a tab stop throughout; unbound, it is revealed by
+ * hovering the enclosing `group/field`.
  */
 export function StandaloneTokenSlot({
   nodeId,
   target,
   fieldLabel,
-  idle,
   currentValue,
+  placement,
   className,
 }: StandaloneTokenSlotProps) {
   const field = useFieldTokenBinding({ nodeId, target, currentValue });
-  if (!nodeId) return <>{idle}</>;
+  if (!nodeId) return null;
   return (
     <>
-      <TokenLabelSlot
+      <FieldTokenTrigger
         binding={field}
         triggerRef={field.triggerRef}
         fieldLabel={fieldLabel}
-        idle={idle}
-        focusable
+        pinned={field.boundPath !== null}
+        placement={placement}
         className={className}
       />
       <FieldTokenOverlays

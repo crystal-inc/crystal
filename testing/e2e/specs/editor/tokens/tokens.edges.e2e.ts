@@ -699,7 +699,7 @@ describe('editor tokens — edge cases', () => {
       // still names its path and says it no longer resolves.
       expect(await readTokenBinding(harness, 'Width')).toBe(SIZING);
       expect(
-        await readBoundTokenPillTitle(harness, 'Change token for Width'),
+        await readBoundTokenPillTitle(harness, tokenBindingControl('Width')),
       ).toBe(`${SIZING} — unresolved`);
       expect(await readPropertyValue(harness, 'Width')).toBe(
         libraryNumberText(SIZING),

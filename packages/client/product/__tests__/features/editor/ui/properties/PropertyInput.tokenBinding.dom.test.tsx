@@ -98,16 +98,61 @@ describe('PropertyInput — Token binding from the field', () => {
   });
   afterEach(cleanup);
 
-  it('the label slot is the one binding control, showing "W" at rest', async () => {
+  it('the label stays the plain scrub label; a separate hover-revealed trigger is the binding control', async () => {
     const { doc, rect } = await setup();
     renderWidth(doc, rect.id);
     expect(screen.getAllByRole('button', { name: 'Token binding: Width' })).toHaveLength(1);
     expect(slot().getAttribute('value')).toBe('unbound');
-    expect(slot().textContent).toContain('W');
+    // The label is the label: a native <label> for the input, with no button in it.
+    const label = screen.getByText('W');
+    expect(label.tagName).toBe('LABEL');
+    expect(label.closest('button')).toBeNull();
+    expect(slot().textContent).not.toContain('W');
     expect(screen.getByRole('textbox', { name: 'Width' })).toBeTruthy();
   });
 
-  it('clicking the label slot opens the picker and a Token binds the field', async () => {
+  it('the trigger reserves no layout width and is hidden until the field is hovered', async () => {
+    const { doc, rect } = await setup();
+    renderWidth(doc, rect.id);
+    const trigger = slot();
+    // Absolutely positioned over the empty left edge of the right-aligned
+    // value cell, so showing it never moves the value or widens the field.
+    expect(trigger.className).toContain('absolute');
+    const valueCell = trigger.parentElement!;
+    expect(valueCell.className).toContain('relative');
+    expect(valueCell.contains(screen.getByRole('textbox', { name: 'Width' }))).toBe(true);
+    expect(valueCell.previousElementSibling).toBe(screen.getByText('W'));
+    expect(trigger.className).toContain('opacity-0');
+    expect(trigger.className).toContain('group-hover/field:opacity-100');
+    expect(trigger.className).toContain('focus-visible:opacity-100');
+    expect(trigger.closest('.group\\/field')).not.toBeNull();
+    // A tab stop of its own, so binding is reachable from the keyboard.
+    expect(trigger.tabIndex).toBe(0);
+  });
+
+  it('a field with no label keeps its trigger in a small slot of its own, not over the value', async () => {
+    const { doc, rect } = await setup();
+    render(
+      <WorkspaceDocProvider value={doc}>
+        <PropertyInput
+          nodeId={rect.id}
+          target={WIDTH}
+          ariaLabel='Width'
+          value={100}
+          onChange={() => {}}
+        />
+      </WorkspaceDocProvider>,
+    );
+    const trigger = slot();
+    expect(trigger.className).not.toContain('absolute');
+    expect(trigger.className).toContain('w-3');
+    // A flex sibling BEFORE the value cell, not an overlay inside it.
+    expect(
+      trigger.nextElementSibling?.contains(screen.getByRole('textbox', { name: 'Width' })),
+    ).toBe(true);
+  });
+
+  it('clicking the trigger opens the picker; a bound field shows its pill and no trigger', async () => {
     const { doc, rect } = await setup();
     const user = renderWidth(doc, rect.id);
 
@@ -117,29 +162,43 @@ describe('PropertyInput — Token binding from the field', () => {
 
     await waitFor(() => expect(width(doc, rect.id)).toBe(240));
     expect(source(doc, rect.id)).toMatchObject({ source: '{size.lg}' });
-    expect(slot().getAttribute('value')).toBe('size.lg');
-    const pill = screen.getByRole('button', { name: 'Change token for Width' });
+    // The pill is now the field's one binding control and readout.
+    expect(screen.getAllByRole('button', { name: 'Token binding: Width' })).toHaveLength(1);
+    const pill = slot();
+    expect(pill.getAttribute('value')).toBe('size.lg');
     expect(pill.textContent).toBe('lg');
-    // The label slot already shows the pinned glyph; the pill does not repeat it.
-    expect(pill.querySelector('svg')).toBeNull();
+    expect(pill.querySelector('svg')).not.toBeNull();
+    expect(pill.className).not.toContain('absolute');
+    expect(screen.getByText('W').tagName).toBe('LABEL');
     expect(idleTextHidden(screen.getByRole('textbox', { name: 'Width' }))).toBe(true);
     expect(screen.queryByRole('dialog', { name: 'Token picker' })).toBeNull();
   });
 
-  it('dragging the label slot scrubs and does not open the picker', async () => {
+  it('dragging the label scrubs and does not open the picker', async () => {
     const { doc, rect } = await setup();
     renderWidth(doc, rect.id);
+    const label = screen.getByText('W');
 
-    fireEvent.pointerDown(slot());
+    fireEvent.pointerDown(label);
     act(() => {
       window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
       window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
       window.dispatchEvent(new MouseEvent('mouseup'));
     });
-    fireEvent.click(slot());
 
     await waitFor(() => expect(width(doc, rect.id)).toBe(106));
     expect(screen.queryByRole('dialog', { name: 'Token picker' })).toBeNull();
+  });
+
+  it('a plain click on the label does nothing Token-related', async () => {
+    const { doc, rect } = await setup();
+    const user = renderWidth(doc, rect.id);
+
+    await user.click(screen.getByText('W'));
+
+    expect(screen.queryByRole('dialog', { name: 'Token picker' })).toBeNull();
+    expect(source(doc, rect.id)).toBeUndefined();
+    expect(width(doc, rect.id)).toBe(100);
   });
 
   it('typing { as the first edit opens the picker with the search focused', async () => {
@@ -231,7 +290,7 @@ describe('PropertyInput — Token binding from the field', () => {
     expect(width(doc, rect.id)).toBe(100);
   });
 
-  it('after Create token from value, focus returns to the label slot and the field shows the pill', async () => {
+  it('after Create token from value, focus returns to the binding control, now the pill', async () => {
     const { doc, rect } = await setup();
     const user = renderWidth(doc, rect.id);
     const input = screen.getByRole('textbox', { name: 'Width' }) as HTMLInputElement;
@@ -249,7 +308,7 @@ describe('PropertyInput — Token binding from the field', () => {
     // open in edit mode on the raw `{size.custom}` source instead of the pill.
     await waitFor(() => expect(document.activeElement).toBe(slot()));
     expect(slot().getAttribute('value')).toBe('size.custom');
-    expect(screen.getByRole('button', { name: 'Change token for Width' }).textContent).toBe('custom');
+    expect(slot().textContent).toBe('custom');
     expect(input.value).not.toContain('{');
   });
 
@@ -288,6 +347,7 @@ describe('PropertyInput — Token binding from the field', () => {
     await waitFor(() => expect(source(doc, rect.id)).toBeUndefined());
     expect(width(doc, rect.id)).toBe(240);
     expect(slot().getAttribute('value')).toBe('unbound');
+    expect(slot().className).toContain('absolute');
   });
 
   it('clicking the body of a short-named pill opens the picker and leaves the binding alone', async () => {
@@ -300,7 +360,7 @@ describe('PropertyInput — Token binding from the field', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Token picker' })).toBeNull());
     const undoDepth = doc.undo.undoStackLength;
 
-    const open = screen.getByRole('button', { name: 'Change token for Width' });
+    const open = slot();
     expect(open.textContent).toBe('lg');
     await user.click(open);
 
@@ -331,8 +391,9 @@ describe('PropertyInput — Token binding from the field', () => {
       </WorkspaceDocProvider>,
     );
 
-    const pill = await screen.findByRole('button', { name: 'Change token for Width' });
+    const pill = await screen.findByRole('button', { name: 'Token binding: Width' });
     expect(pill.textContent).toBe('lg');
+    expect(pill.getAttribute('value')).toBe('size.lg');
     const input = screen.getByRole('textbox', { name: 'Width' }) as HTMLInputElement;
     expect(input.value).toBe('240');
     expect(idleTextHidden(input)).toBe(true);

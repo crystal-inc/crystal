@@ -63,7 +63,7 @@ describe('editor tokens — binding from the inspector', () => {
     });
   });
 
-  it("TOK-INSP-001 — clicking a field's label opens its picker, and a Token chosen there binds that field", async () => {
+  it("TOK-INSP-001 — clicking the Token trigger beside a field's label opens its picker, and a Token chosen there binds that field", async () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
       await expectUnbound(

@@ -190,7 +190,7 @@ function sizeLimitTokenValue(
  *  empty field is a first-class "no clamp" state, not `0`.
  *
  *  A draft-editor field owns its own `<input>`, so its binding surfaces — the
- *  label slot, the bound Token pill, the right-click menu and the picker —
+ *  Token trigger, the bound Token pill, the right-click menu and the picker —
  *  come from `TokenDraftField`, as for line height and letter spacing. Without
  *  them a Token bound to `layout.minWidth` (right-click reaches all four
  *  whenever the layer is an auto-layout child) is written and then never shown. */

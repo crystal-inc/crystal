@@ -4,14 +4,14 @@ import type { BindingTarget, TokenValue } from '@repo/engine/tokens';
 import { BoundTokenPill } from './BoundTokenPill';
 import { FieldTokenMenu } from './FieldTokenMenu';
 import { FieldTokenOverlays } from './FieldTokenOverlays';
-import { TokenLabelSlot } from './TokenLabelSlot';
+import { FieldTokenTrigger } from './FieldTokenTrigger';
 import { useFieldTokenBinding } from './useFieldTokenBinding';
 
 interface TokenDraftFieldProps {
   readonly nodeId: string | undefined;
   readonly target: BindingTarget | undefined;
   readonly fieldLabel: string;
-  /** The field's own label element; it becomes the slot's resting content. */
+  /** The field's own label element; the Token trigger sits just right of it. */
   readonly label: ReactNode;
   readonly currentValue: TokenValue | null;
   readonly copyText: string | null;
@@ -21,9 +21,9 @@ interface TokenDraftFieldProps {
 
 /**
  * A draft-editor field (its own `<input>`, outside `Input`) with the stage-2
- * binding surfaces: label slot, bound pill over the idle value, right-click
- * menu, picker and create editor. Line height, letter spacing and the layout
- * min/max limits share it.
+ * binding surfaces: a hover-revealed trigger just right of the label, the bound
+ * pill over the idle value, right-click menu, picker and create editor. Line
+ * height, letter spacing and the layout min/max limits share it.
  */
 export function TokenDraftField({
   nodeId,
@@ -47,26 +47,40 @@ export function TokenDraftField({
     );
   }
 
-  const pill = field.boundPath !== null && !field.fromComposite ? field.boundPath : null;
+  const pill =
+    field.boundPath !== null && !field.fromComposite ? field.boundPath : null;
   return (
     <>
       <FieldTokenMenu
         onBind={() => field.openPicker(anchor())}
-        onCreate={field.createFromValue ? () => field.createFromValue?.(anchor()) : null}
+        onCreate={
+          field.createFromValue ? () => field.createFromValue?.(anchor()) : null
+        }
         copyText={copyText}
       >
         <div ref={rowRef}>
-          <InputRow className='group'>
-            <TokenLabelSlot binding={field} triggerRef={field.triggerRef} fieldLabel={fieldLabel} idle={label} />
+          <InputRow className='group group/field'>
+            {label}
             <div className='relative flex min-w-0 flex-1 items-center'>
-              {renderInput(pill === null ? 'peer' : 'peer opacity-0 focus:opacity-100')}
+              {pill === null ? (
+                <FieldTokenTrigger
+                  binding={field}
+                  triggerRef={field.triggerRef}
+                  fieldLabel={fieldLabel}
+                  pinned={field.boundPath !== null}
+                  anchor={anchor}
+                />
+              ) : null}
+              {renderInput(
+                pill === null ? 'peer' : 'peer opacity-0 focus:opacity-100',
+              )}
               {pill === null ? null : (
                 <span className='pointer-events-none absolute inset-0 flex items-center justify-end peer-focus:invisible [&>*]:pointer-events-auto'>
                   <BoundTokenPill
                     path={pill}
-                    // The label slot already shows the pinned glyph.
-                    showGlyph={false}
-                    openLabel={`Change token for ${fieldLabel}`}
+                    openLabel={`Token binding: ${fieldLabel}`}
+                    openValue={pill}
+                    openRef={field.triggerRef}
                     detachLabel={`Detach token from ${fieldLabel}`}
                     onOpen={field.openPicker}
                     onDetach={field.detach}

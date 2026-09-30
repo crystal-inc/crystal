@@ -2262,8 +2262,9 @@ const DETACH_TOKEN = 'Detach';
 const CREATE_TOKEN_FROM_VALUE = 'Create token from value';
 
 /**
- * Open a property's Token picker through its label slot — the control that
- * also reads the binding back, so a spec opens the picker the way it reads.
+ * Open a property's Token picker through its binding control — the Token
+ * trigger beside its label while unbound, its pill once bound — the control
+ * that also reads the binding back, so a spec opens the picker the way it reads.
  */
 export async function openInspectorTokenPicker(
   harness: Harness,
