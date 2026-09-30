@@ -1,21 +1,49 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { CursorManager } from '../../src/systems/CursorManager';
-import { MAIN_CURSOR, resizeCursorValue } from '../../src/interactions/cursors';
+import {
+  DUPLICATE_CURSOR,
+  MAIN_CURSOR,
+  resizeCursorValue,
+} from '../../src/interactions/cursors';
 
 function setup() {
   const canvas = document.createElement('canvas');
   let tool = { activeTool: 'move', activeSubTool: 'move' };
+  const keydownListeners = new Set<(event: KeyboardEvent) => void>();
+  const keyupListeners = new Set<(event: KeyboardEvent) => void>();
   const setCursor = vi.fn();
   const manager = new CursorManager();
   manager.init({
     canvas,
-    state: { getActiveTool: () => tool, setCursor },
+    state: {
+      getActiveTool: () => tool,
+      setCursor,
+    },
+    keyboard: {
+      onKeydown: (listener: (event: KeyboardEvent) => void) => {
+        keydownListeners.add(listener);
+        return () => keydownListeners.delete(listener);
+      },
+      onKeyup: (listener: (event: KeyboardEvent) => void) => {
+        keyupListeners.add(listener);
+        return () => keyupListeners.delete(listener);
+      },
+    },
   } as unknown as SharedEngineContext);
   return {
     canvas,
     manager,
     setCursor,
+    optionKey(down: boolean) {
+      const event = new KeyboardEvent(down ? 'keydown' : 'keyup', {
+        key: 'Alt',
+        altKey: down,
+      });
+      for (const listener of down ? keydownListeners : keyupListeners) {
+        listener(event);
+      }
+    },
     selectTool(activeTool: string, activeSubTool: string) {
       tool = { activeTool, activeSubTool };
       manager.update();
@@ -81,6 +109,35 @@ describe('CursorManager main canvas cursor', () => {
 
     manager.setTemporary('default');
     expect(canvas.style.cursor).toMatch(/^image-set\(.+\) 3 3, default$/);
+  });
+
+  it('shows duplicate immediately when Option is held on the canvas, without moving the pointer', () => {
+    const { canvas, manager, optionKey, selectTool } = setup();
+    manager.update();
+
+    optionKey(true);
+    expect(canvas.style.cursor).toBe(DUPLICATE_CURSOR);
+
+    const resize = resizeCursorValue(0);
+    manager.setTemporary(resize);
+    expect(canvas.style.cursor).toBe(resize);
+    manager.resetTemporary();
+    expect(canvas.style.cursor).toBe(DUPLICATE_CURSOR);
+
+    selectTool('shapes', 'rect');
+    expect(canvas.style.cursor).toMatch(/, crosshair$/);
+    selectTool('move', 'hand');
+    expect(canvas.style.cursor).toBe('grab');
+    selectTool('move', 'move');
+    expect(canvas.style.cursor).toBe(DUPLICATE_CURSOR);
+
+    optionKey(false);
+    expect(canvas.style.cursor).toBe(MAIN_CURSOR);
+
+    optionKey(true);
+    window.dispatchEvent(new Event('blur'));
+    expect(canvas.style.cursor).toBe(MAIN_CURSOR);
+    manager.destroy();
   });
 });
 
@@ -185,7 +242,9 @@ describe('CursorManager image readiness', () => {
       expect(canvas.style.cursor).toBe('crosshair');
 
       complete[1]!();
-      await vi.waitFor(() => expect(canvas.style.cursor).toMatch(/^image-set\(/));
+      await vi.waitFor(() =>
+        expect(canvas.style.cursor).toMatch(/^image-set\(/),
+      );
       expect(canvas.style.cursor).toMatch(/, crosshair$/);
     } finally {
       vi.unstubAllGlobals();
