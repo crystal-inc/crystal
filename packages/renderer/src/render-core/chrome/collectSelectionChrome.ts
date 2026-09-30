@@ -48,7 +48,7 @@ import {
 } from './encodeChrome';
 
 export interface CollectSelectionChromeInputs {
-  selectedIds: Set<string>;
+  selectedIds: ReadonlySet<string>;
   /** Screen scale used to decide whether fixed-size corner squares overlap. */
   viewportScale: number;
   contourCache?: HoverContourCache;

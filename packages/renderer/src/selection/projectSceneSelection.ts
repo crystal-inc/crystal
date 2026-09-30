@@ -58,14 +58,27 @@ export function selectedNodeIdsEligibility(
   );
 }
 
+/**
+ * The selection target map is immutable between selection writes. Its weak
+ * identity owns this projection: hover and chrome can reuse one large set
+ * without retaining a page or document after the selection is replaced.
+ */
+const nodeIdsBySelection = new WeakMap<
+  ReadonlyMap<SceneTargetKey, SceneTarget>,
+  ReadonlySet<string>
+>();
+
 /** Local projection for legacy algorithms that operate on materialized nodes. */
 export function selectedNodeIds(
   selection: RendererSceneSelection,
 ): ReadonlySet<string> {
+  const cached = nodeIdsBySelection.get(selection.targets);
+  if (cached) return cached;
   const ids = new Set<string>();
   for (const target of selection.targets.values()) {
     if (target.kind === 'node') ids.add(target.nodeId);
   }
+  nodeIdsBySelection.set(selection.targets, ids);
   return ids;
 }
 
