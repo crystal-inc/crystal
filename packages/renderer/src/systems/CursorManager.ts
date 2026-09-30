@@ -1,7 +1,14 @@
 // packages/renderer/src/systems/CursorManager.ts
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
-import { CREATION_CURSOR } from '../interactions/cursors';
+import {
+  CREATION_CURSOR,
+  MAIN_CURSOR,
+  ROTATE_CURSOR_STEP_DEG,
+  RESIZE_CURSOR_STEP_DEG,
+  resizeCursorValue,
+  rotateCursorValue,
+} from '../interactions/cursors';
 
 const CREATION_TOOLS = new Set(['frame', 'shapes', 'pen', 'text']);
 
@@ -14,8 +21,8 @@ export class CursorManager implements EngineSystem {
    * not written again.
    *
    * This was harmless while every cursor was a keyword: `update()` runs once a
-   * frame and re-asserting `'ns-resize'` costs nothing. The resize cursor is
-   * now a ~560-character SVG data URI, and assigning `style.cursor` makes the
+   * frame and re-asserting `'ns-resize'` costs nothing. Custom cursors are
+   * SVG data URIs, and assigning `style.cursor` makes the
    * CSS parser read the whole value every time — per frame AND per pointermove,
    * for a string that has not changed. The cache in `arrowPairGlyph` returns
    * one identical string per angle, but identity does not skip the parse; only
@@ -25,9 +32,34 @@ export class CursorManager implements EngineSystem {
    * else can invalidate what this remembers.
    */
   private written: string | null = null;
+  private readonly imageStates = new Map<
+    string,
+    'loading' | 'ready' | 'failed'
+  >();
+  private readonly loadingImages = new Set<HTMLImageElement>();
+  private requestedCursor: string | null = null;
+  private destroyed = false;
+  private nativeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly cancelNativeRefresh = (): void => {
+    if (this.nativeRefreshTimer !== null) clearTimeout(this.nativeRefreshTimer);
+    this.nativeRefreshTimer = null;
+  };
 
   init(context: SharedEngineContext): void {
     this.context = context;
+    this.destroyed = false;
+    context.canvas.addEventListener('pointermove', this.cancelNativeRefresh);
+    context.canvas.addEventListener('pointerleave', this.cancelNativeRefresh);
+    // Start decoding before a pointer can encounter a cursor for the first time.
+    for (const cursor of [MAIN_CURSOR, CREATION_CURSOR]) {
+      this.imageState(cursor);
+    }
+    for (let degrees = 0; degrees < 180; degrees += RESIZE_CURSOR_STEP_DEG) {
+      this.imageState(resizeCursorValue((degrees * Math.PI) / 180));
+    }
+    for (let degrees = 0; degrees < 360; degrees += ROTATE_CURSOR_STEP_DEG) {
+      this.imageState(rotateCursorValue((degrees * Math.PI) / 180));
+    }
   }
 
   update(): void {
@@ -61,9 +93,71 @@ export class CursorManager implements EngineSystem {
   }
 
   private write(cursor: string): void {
-    if (cursor === this.written) return;
-    this.written = cursor;
-    this.context.canvas.style.cursor = cursor;
+    const resolved = cursor === 'default' ? MAIN_CURSOR : cursor;
+    this.requestedCursor = resolved;
+    const state = this.imageState(resolved);
+    const displayed =
+      state === 'ready' ? resolved : this.fallbackCursor(resolved);
+    if (displayed === this.written) return;
+    this.written = displayed;
+    this.context.canvas.style.cursor = displayed;
+    this.cancelNativeRefresh();
+    // WebKit can keep the previous AppKit cursor after a gesture ends while the
+    // pointer is still. Let the host reassert the same artwork after mouse-up.
+    this.nativeRefreshTimer = setTimeout(() => {
+      this.nativeRefreshTimer = null;
+      if (
+        !this.destroyed &&
+        this.written === displayed &&
+        this.context.canvas.matches(':hover')
+      ) {
+        this.context.state.setCursor(displayed);
+      }
+    }, 16);
+  }
+
+  private fallbackCursor(cursor: string): string {
+    const separator = cursor.lastIndexOf(', ');
+    return separator < 0 ? cursor : cursor.slice(separator + 2);
+  }
+
+  private imageState(cursor: string): 'loading' | 'ready' | 'failed' {
+    const existing = this.imageStates.get(cursor);
+    if (existing) return existing;
+    const url = /url\("([^"]+)"\)/.exec(cursor)?.[1];
+    if (!url || typeof Image === 'undefined') {
+      this.imageStates.set(cursor, 'ready');
+      return 'ready';
+    }
+
+    const image = new Image();
+    image.src = url;
+    // Older DOM implementations have no decode(); the CSS cursor remains the
+    // source of truth there. WKWebView supports decode(), which warms the image
+    // before the CSS cursor is assigned.
+    if (typeof image.decode !== 'function') {
+      this.imageStates.set(cursor, 'ready');
+      return 'ready';
+    }
+    this.imageStates.set(cursor, 'loading');
+    this.loadingImages.add(image);
+    void Promise.resolve()
+      .then(() => image.decode())
+      .then(
+        () => this.finishImageLoad(cursor, image, 'ready'),
+        () => this.finishImageLoad(cursor, image, 'failed'),
+      );
+    return 'loading';
+  }
+
+  private finishImageLoad(
+    cursor: string,
+    image: HTMLImageElement,
+    state: 'ready' | 'failed',
+  ): void {
+    this.loadingImages.delete(image);
+    this.imageStates.set(cursor, state);
+    if (!this.destroyed && this.requestedCursor === cursor) this.update();
   }
 
   private getCursorForTool(tool: string, subTool: string): string {
@@ -78,5 +172,11 @@ export class CursorManager implements EngineSystem {
     }
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.destroyed = true;
+    this.cancelNativeRefresh();
+    this.context.canvas.removeEventListener('pointermove', this.cancelNativeRefresh);
+    this.context.canvas.removeEventListener('pointerleave', this.cancelNativeRefresh);
+    this.loadingImages.clear();
+  }
 }

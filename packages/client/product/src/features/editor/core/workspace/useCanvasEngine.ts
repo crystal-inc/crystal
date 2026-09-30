@@ -54,6 +54,7 @@ import {
 import { profilerFrameFromSample } from '@/features/editor/devtools/tabs/performance/profilerReducers';
 import type { WakeSource } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import { getClientHost, type NativeRenderCoreHost } from '@/platform';
+import { isTypingInInput } from '@/shared/utils/keyboard';
 
 /**
  * The minimal engine surface the ancillary wiring depends on.
@@ -134,6 +135,7 @@ export function useCanvasEngine(
     // Hides the native canvas layer again (set_canvas_active wiring).
     // Null on the WASM path.
     let nativeCanvasActiveDispose: (() => void) | null = null;
+    let nativeCursorDispose: (() => void) | null = null;
     // The canvas render-core uses (the WASM path owns a WebGL surface on it; the
     // native path uses it only for input sizing / geometry — no GL). Removed on
     // unmount / fatal.
@@ -214,6 +216,8 @@ export function useCanvasEngine(
       renderCore = null;
       nativeCanvasActiveDispose?.();
       nativeCanvasActiveDispose = null;
+      nativeCursorDispose?.();
+      nativeCursorDispose = null;
       nativeHost?.teardown();
       nativeHost = null;
       glCanvas?.remove();
@@ -360,6 +364,18 @@ export function useCanvasEngine(
       canvas.style.touchAction = 'none';
       container!.appendChild(canvas);
       glCanvas = canvas;
+
+      if (renderer.restoreCursorAfterShortcut) {
+        const restoreAfterKey = (event: KeyboardEvent): void => {
+          if (!canvas.matches(':hover') || isTypingInInput(event.target)) {
+            return;
+          }
+          renderer.restoreCursorAfterShortcut?.();
+        };
+        window.addEventListener('keyup', restoreAfterKey);
+        nativeCursorDispose = () =>
+          window.removeEventListener('keyup', restoreAfterKey);
+      }
 
       let host;
       try {

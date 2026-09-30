@@ -347,6 +347,8 @@ export type RendererHost =
         onReady(): void;
         onHostDead(reason: string): void;
       }): NativeRenderCoreHost;
+      restoreCursorAfterShortcut?(): void;
+      setCanvasCursor?(cursor: string): void;
     };
 
 /**
