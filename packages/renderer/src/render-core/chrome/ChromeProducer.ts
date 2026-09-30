@@ -333,7 +333,7 @@ export class ChromeProducer {
     // targets whose records the profile will discard.
     const selectedIds = moveActive
       ? new Set<string>()
-      : new Set(selectedNodeIds(sceneSelection));
+      : selectedNodeIds(sceneSelection);
     // Which selection controls this gesture shows, from the one exhaustive
     // gesture → profile statement. `undefined` for the gestures that change
     // nothing, which is a stated answer there rather than a fall-through here.
@@ -663,7 +663,7 @@ export class ChromeProducer {
   ): CollectContainerLabelsChromeInputs {
     const ctx = this.context;
     const selection = ctx.state.getSelection();
-    const selectedIds = new Set(selectedNodeIds(selection));
+    const selectedIds = selectedNodeIds(selection);
     const hoveredId = hoveredNodeId(selection);
     const { theme } = ctx.state.getTheme();
     const graph =

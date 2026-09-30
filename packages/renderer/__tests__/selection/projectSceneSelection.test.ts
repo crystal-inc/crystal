@@ -69,6 +69,27 @@ describe('renderer scene selection projection', () => {
     ).toEqual(new Set(['node-a']));
   });
 
+  it('reuses unchanged selection ids and invalidates when the target map changes', () => {
+    const first = nodeTarget('node-a');
+    const targets = new Map([[sceneTargetKey(first), first]]);
+    const selection = {
+      targets,
+      primaryKey: sceneTargetKey(first),
+      hoveredTarget: null,
+      dropTargetFrameId: null,
+    };
+    const ids = selectedNodeIds(selection);
+    expect(selectedNodeIds({ ...selection, hoveredTarget: first })).toBe(ids);
+
+    const second = nodeTarget('node-b');
+    const changed = new Map(targets);
+    changed.set(sceneTargetKey(second), second);
+    expect(selectedNodeIds({ ...selection, targets: changed })).toEqual(
+      new Set(['node-a', 'node-b']),
+    );
+    expect(selectedNodeIds(selection)).toBe(ids);
+  });
+
   it('projects hover only when it addresses a concrete node', () => {
     const node = nodeTarget('node-a');
     const base = {
