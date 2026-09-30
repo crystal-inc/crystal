@@ -3,6 +3,7 @@ import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
 import {
   CREATION_CURSOR,
+  DUPLICATE_CURSOR,
   MAIN_CURSOR,
   ROTATE_CURSOR_STEP_DEG,
   RESIZE_CURSOR_STEP_DEG,
@@ -51,7 +52,7 @@ export class CursorManager implements EngineSystem {
     context.canvas.addEventListener('pointermove', this.cancelNativeRefresh);
     context.canvas.addEventListener('pointerleave', this.cancelNativeRefresh);
     // Start decoding before a pointer can encounter a cursor for the first time.
-    for (const cursor of [MAIN_CURSOR, CREATION_CURSOR]) {
+    for (const cursor of [MAIN_CURSOR, CREATION_CURSOR, DUPLICATE_CURSOR]) {
       this.imageState(cursor);
     }
     for (let degrees = 0; degrees < 180; degrees += RESIZE_CURSOR_STEP_DEG) {
@@ -175,8 +176,14 @@ export class CursorManager implements EngineSystem {
   destroy(): void {
     this.destroyed = true;
     this.cancelNativeRefresh();
-    this.context.canvas.removeEventListener('pointermove', this.cancelNativeRefresh);
-    this.context.canvas.removeEventListener('pointerleave', this.cancelNativeRefresh);
+    this.context.canvas.removeEventListener(
+      'pointermove',
+      this.cancelNativeRefresh,
+    );
+    this.context.canvas.removeEventListener(
+      'pointerleave',
+      this.cancelNativeRefresh,
+    );
     this.loadingImages.clear();
   }
 }
