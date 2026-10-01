@@ -16,7 +16,11 @@ import { sameCanonical as same } from '../model/canonical';
 import type { CrystalAttrs, CrystalThemeGroup } from '../model/types';
 import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from './nodeConversion';
 
-export type ApplyAuthority = { readonly kind: 'user' } | { readonly kind: 'agent'; readonly ownedRoots: ReadonlySet<string> };
+/**
+ * `agent` without `ownedRoots` may change the whole document; with it, only those page roots (and
+ * roots it creates in the same call). Either way an agent never removes a page.
+ */
+export type ApplyAuthority = { readonly kind: 'user' } | { readonly kind: 'agent'; readonly ownedRoots?: ReadonlySet<string> };
 
 export interface ApplyRejection {
   readonly op: CrystalPatchOp;
@@ -136,11 +140,13 @@ class Writer {
     }
   }
 
-  /** Agent authority: the subtree root must be owned or created here. `null` parent = a new root, always allowed. */
+  /** Agent authority: absent roots allow the whole document. `null` parent = a new root, always allowed. */
   owned(graph: SceneGraph, id: string | null): boolean {
     if (this.authority.kind === 'user' || id === null) return true;
+    const owned = this.authority.ownedRoots;
+    if (owned === undefined) return true;
     const root = this.rootOf(graph, id);
-    return this.authority.ownedRoots.has(root) || this.createdRoots.includes(root);
+    return owned.has(root) || this.createdRoots.includes(root);
   }
 
   dispatch(op: CrystalPatchOp): void {
