@@ -35,6 +35,7 @@
   --color-border-elevated: var(--border-elevated);
 
   --color-danger: var(--danger);
+  --color-warning: var(--warning);
 
   --color-canvas-dot: var(--canvas-dot);
   --color-white: var(--white);
@@ -293,6 +294,8 @@
 
   /* Danger / error (toasts, destructive affordances) */
   --danger: #ef4444;
+  /* Warning (degraded or blocked-but-recoverable states) */
+  --warning: #d97706;
 
   /* Canvas */
   --canvas-dot: #d3d3d3;
@@ -506,6 +509,8 @@
 
   /* Danger / error (toasts, destructive affordances) */
   --danger: #f87171;
+  /* Warning (degraded or blocked-but-recoverable states) */
+  --warning: #fbbf24;
 
   /* Canvas */
   --canvas-dot: rgba(255, 255, 255, 0.22);

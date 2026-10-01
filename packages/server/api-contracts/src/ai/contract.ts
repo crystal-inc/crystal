@@ -104,6 +104,42 @@ export const AgentTranscriptItemSchema = z.discriminatedUnion('kind', [
   AgentActivityItemSchema,
 ])
 
+/**
+ * Why a conversation turn did not complete: a closed, non-sensitive vocabulary.
+ * It names the CAUSE a user can act on and never carries provider text, so the
+ * client owns the words it is shown with.
+ *
+ * - `model-timeout` — the conversation model ran out of time.
+ * - `model-failed` — the conversation model failed or returned unusable data.
+ * - `model-unavailable` — the model, its provider or its runtime cannot run now.
+ * - `provider-not-authenticated` — the model's provider is not signed in.
+ * - `cancellation-unconfirmed` — a stop was requested but not confirmed.
+ * - `design-run-failed` — the design run ended without a design.
+ * - `design-run-blocked` — the design run was blocked before it could apply.
+ * - `design-run-needs-context` — the design run needs more direction.
+ * - `design-run-conflict` — the design run met a conflicting canvas change.
+ * - `design-run-refused` — another canvas operation was already active.
+ * - `design-run-unconfirmed` — the design run's result could not be confirmed.
+ * - `internal` — anything else; details stay in server logs.
+ */
+export const ConversationTurnFailureCodeSchema = z.enum([
+  'model-timeout',
+  'model-failed',
+  'model-unavailable',
+  'provider-not-authenticated',
+  'cancellation-unconfirmed',
+  'design-run-failed',
+  'design-run-blocked',
+  'design-run-needs-context',
+  'design-run-conflict',
+  'design-run-refused',
+  'design-run-unconfirmed',
+  'internal',
+])
+export type ConversationTurnFailureCode = z.infer<
+  typeof ConversationTurnFailureCodeSchema
+>
+
 export const AgentRunEventSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('run.opened'),
@@ -140,6 +176,8 @@ export const AgentRunEventSchema = z.discriminatedUnion('kind', [
     kind: z.literal('run.terminal'),
     runId: CrystalIdentitySchema,
     outcome: z.enum(['completed', 'failed', 'interrupted']),
+    /** Why a `failed` run failed, when the provider knows. */
+    failureCode: ConversationTurnFailureCodeSchema.optional(),
   }).strict(),
   z.object({
     kind: z.literal('diagnostic'),
@@ -193,12 +231,14 @@ export const CompleteConversationTurnResultSchema = z.discriminatedUnion(
       .object({
         kind: z.enum(['failed', 'interrupted']),
         continuationReference: OpaqueContinuationReferenceSchema.nullable(),
+        failureCode: ConversationTurnFailureCodeSchema.optional(),
       })
       .strict(),
     z
       .object({
         kind: z.literal('unavailable'),
         continuationReference: OpaqueContinuationReferenceSchema.nullable(),
+        failureCode: ConversationTurnFailureCodeSchema.optional(),
       })
       .strict(),
     z

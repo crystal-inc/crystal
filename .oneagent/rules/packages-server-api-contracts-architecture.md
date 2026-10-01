@@ -22,6 +22,10 @@ by the server. One `apiContract` registry types the RPC client with no codegen.
 | `profile`            | Read and update the signed-in account profile                                 |
 | `canvasAutocomplete` | `.crystal` completions for the canvas ghost and content-free decision reports |
 
+A conversation turn that does not complete names its cause with a closed
+`failureCode` (`ConversationTurnFailureCodeSchema`, also optional on
+`run.terminal`). It never carries provider text; the client owns the words.
+
 `workspace-realtime` is not an RPC namespace: it publishes the workspace socket's
 subprotocol names per session carrier (current and retired), the close codes
 both ends act on, and the author of a document update (`author.ts`: a user, or

@@ -16,6 +16,7 @@ import {
 import { useDesignRun } from './useDesignRun';
 import { designRunCanvasApprovalGate } from './reviewArtifactState';
 import { useDesignRunCommands } from './useDesignRunCommands';
+import { designRunCommandUnavailableReason } from './designRunCommandReasons';
 
 export function revealDesignProposal(bounds: Bounds) {
   const visible = getCanvasVisibleRect();
@@ -213,9 +214,7 @@ function ApprovalActions({
       ? gate.reason
       : !requirementsComplete
         ? 'Confirm the required review items before accepting.'
-        : approveBinding.enabled
-          ? undefined
-          : approveBinding.reason;
+        : designRunCommandUnavailableReason(approveBinding);
     const attempted =
       runApproval?.attempted.includes(interaction.approvalId) ?? false;
     const automatic = runApproval?.mode === 'full' && requirements.length === 0;

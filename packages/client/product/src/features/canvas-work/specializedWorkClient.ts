@@ -6,6 +6,7 @@ import type {
   SpecializedWorkScopeOpenedEvent,
   SpecializedWorkTerminalResult,
 } from '@repo/api-contracts/specialized-work';
+import { devTrace } from '@repo/shared';
 import { apiClient } from '@/shared/api/client';
 
 export interface SpecializedWorkExecutor {
@@ -45,6 +46,31 @@ const apiSpecializedWorkTransport: SpecializedWorkClientTransport = {
 
 const SETTLEMENT_RETRY_DELAY_MS = 100;
 
+/**
+ * Every failure this client retries or converts is recorded, so a connection
+ * that keeps failing is visible in the devtools trace instead of vanishing. A
+ * failure it cannot recover from rejects `runSpecializedWorkClient`, and its
+ * caller tells the user.
+ */
+function traceProblem(
+  stage: 'execute' | 'observe' | 'settle',
+  error: unknown,
+  invocationId?: string,
+): void {
+  devTrace('design-agent.canvas-work-problem', () => ({
+    stage,
+    invocationId: invocationId ?? null,
+    error: error instanceof Error ? error.name : typeof error,
+    code:
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      typeof error.code === 'string'
+        ? error.code
+        : null,
+  }));
+}
+
 function forcedTerminalFor(reason: unknown): SpecializedWorkForcedTerminal {
   return reason === 'failed' ||
     reason === 'cancelled' ||
@@ -78,6 +104,7 @@ async function settleWithRetry(
     try {
       return await transport.settle(capability, result, connection);
     } catch (error) {
+      traceProblem('settle', error, result.invocationId);
       lastError = { value: error };
       await waitToRetry(connection);
     }
@@ -124,12 +151,10 @@ export async function runSpecializedWorkClient(
           if (inFlight.has(request.invocationId)) continue;
           const task = executor
             .execute(request, connection.signal)
-            .catch(
-              (): SpecializedWorkTerminalResult => ({
-                kind: 'failed',
-                invocationId: request.invocationId,
-              }),
-            )
+            .catch((error: unknown): SpecializedWorkTerminalResult => {
+              traceProblem('execute', error, request.invocationId);
+              return { kind: 'failed', invocationId: request.invocationId };
+            })
             .then(async (result) => {
               const accepted = await settleWithRetry(
                 transport,
@@ -157,6 +182,7 @@ export async function runSpecializedWorkClient(
           typeof error === 'object' && error !== null && 'code' in error
             ? error.code
             : null;
+        traceProblem('observe', error);
         if (
           code === 'CANVAS_WORK_ACCESS_DENIED' ||
           code === 'UNAUTHORIZED' ||

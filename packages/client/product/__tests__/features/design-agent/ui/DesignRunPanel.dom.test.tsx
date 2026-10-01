@@ -735,7 +735,7 @@ describe('DesignRunPanel', () => {
       name: 'Approve exact transaction',
     });
     expect(approve.disabled).toBe(true);
-    expect(approve.title).toContain('APPROVAL_BINDING_UNAVAILABLE');
+    expect(approve.title).toBe('This design is not ready to be accepted yet.');
   });
 
   it('shows pending receipt and exact stale rejection without pretending the command applied', async () => {
@@ -1228,7 +1228,7 @@ describe('DesignRunPanel for a crystal run', () => {
           name: 'Resume design run',
         }) as HTMLButtonElement;
         expect(resume.disabled).toBe(true);
-        expect(resume.title).toBe('CHECKPOINT_BINDING_UNAVAILABLE');
+        expect(resume.title).toBe('Wait for the design to finish updating.');
       } finally {
         await session.disposeApplication();
       }

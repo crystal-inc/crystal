@@ -1,4 +1,13 @@
 import {
+  agentFailureMessage,
+  CANVAS_WORK_CONNECTION_FAILED,
+  CANVAS_WORK_FAILURE,
+  GENERIC_DELIVERY_FAILURE,
+  RUN_ENDED_WITHOUT_RESULT,
+} from '@/features/ai-agent/domain/aiNotices';
+import { orpcErrorCode } from '@/shared/api/orpcError';
+import { devTrace } from '@repo/shared';
+import {
   useCallback,
   useReducer,
   useRef,
@@ -574,7 +583,23 @@ export function useAiChatTasks({
               const task = connectCanvasWorkScope(
                 opened,
                 specializedWorkConnection.signal,
-              ).catch(() => undefined);
+              ).catch((error: unknown) => {
+                // The canvas executor could not run or report this turn's
+                // design; the provider turn goes on, but the design result is
+                // unconfirmed and the user is told so.
+                devTrace('design-agent.canvas-work-connection-failed', () => ({
+                  error: error instanceof Error ? error.name : typeof error,
+                  code: orpcErrorCode(error) ?? null,
+                }));
+                if (specializedWorkConnection.signal.aborted) return;
+                agentRuns.observe(taskId, {
+                  kind: 'diagnostic',
+                  runId: opened.scope.rootRunId,
+                  level: 'warning',
+                  code: CANVAS_WORK_CONNECTION_FAILED,
+                  message: CANVAS_WORK_FAILURE,
+                });
+              });
               specializedWorkConnectionTasks.add(task);
               void task.finally(() =>
                 specializedWorkConnectionTasks.delete(task),
@@ -622,10 +647,7 @@ export function useAiChatTasks({
           )
             removePendingMessage(taskId, clientMessageId);
           if (acceptedNewTurn && !sawTerminalEvent) {
-            agentRuns.fail(
-              taskId,
-              'Agent run ended without a terminal lifecycle event.',
-            );
+            agentRuns.fail(taskId, RUN_ENDED_WITHOUT_RESULT);
           }
           resolveLocal();
           return true;
@@ -640,10 +662,10 @@ export function useAiChatTasks({
                     ? {
                         ...message,
                         delivery: 'failed',
-                        error:
-                          error instanceof Error
-                            ? error.message
-                            : 'Queued message could not be sent',
+                        error: agentFailureMessage(
+                          error,
+                          GENERIC_DELIVERY_FAILURE,
+                        ),
                       }
                     : message,
                 ),
@@ -651,12 +673,7 @@ export function useAiChatTasks({
             } else removePendingMessage(taskId, clientMessageId);
           }
           if (acceptedNewTurn) {
-            agentRuns.fail(
-              taskId,
-              error instanceof Error
-                ? error.message
-                : 'Agent run failed. Try again.',
-            );
+            agentRuns.fail(taskId, agentFailureMessage(error));
           }
           if (queued) return false;
           throw error;
@@ -728,7 +745,7 @@ export function useAiChatTasks({
         }));
         agentRuns.fail(
           task.id,
-          error instanceof Error ? error.message : 'Message could not be sent',
+          agentFailureMessage(error, GENERIC_DELIVERY_FAILURE),
         );
       });
       return task.id;
