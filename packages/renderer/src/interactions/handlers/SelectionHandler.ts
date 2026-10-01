@@ -25,7 +25,7 @@ import {
   type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
-import { hasComponent, isTextEditable } from '@repo/engine/nodes';
+import { getInlineEditMode, hasComponent } from '@repo/engine/nodes';
 import { normalizeCanvasModifiers, type CanvasModifiers } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
 import type { InputGesture } from '../../render-core/latency';
@@ -894,11 +894,12 @@ export class SelectionHandler extends BaseInputHandler {
       if (hitTarget.kind === 'instance-layer') return;
 
       const node = graph.getNode(hitTarget.nodeId);
-      if (isTextEditable(node) && textEditing) {
+      const inlineEditMode = getInlineEditMode(node);
+      if (inlineEditMode === 'text' && textEditing) {
         textEditing.enterEditing(hitTarget.nodeId);
         return;
       }
-      if (node && hasComponent(node, 'path')) {
+      if (inlineEditMode === 'contour') {
         this.context.state.setEditingPathId(hitTarget.nodeId);
         return;
       }
