@@ -309,7 +309,8 @@ export class RenderCoreCanvasEngine {
     // They share this single dep, so splitting them further is a change in
     // `RenderCoreGraphBinding`, not here.
     markDirty: () => this.markDirty('resource-push'),
-    markNodesDirty: (nodeIds) => this.markNodesDirty(nodeIds, 'fonts'),
+    markNodesDirty: (nodeIds, source) =>
+      this.markNodesDirty(nodeIds, source ?? 'fonts'),
     resetPushMemory: () => this.viewportPublisher.reset(),
     signalReloadRequired: (code, reason) =>
       this.signalReloadRequired(code, reason),

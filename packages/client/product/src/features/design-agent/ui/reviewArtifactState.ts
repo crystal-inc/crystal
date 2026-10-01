@@ -10,6 +10,14 @@ import type {
 } from '@repo/api-contracts';
 
 /**
+ * A failed review load blocks approval. The failure's own text is an internal
+ * exception message (a transport, schema or verification error), so the gate
+ * states the consequence and the retry instead.
+ */
+const REVIEW_FAILED_REASON =
+  'The review of this design could not be loaded. Retry the review.';
+
+/**
  * The review facts the server publishes as immutable, content-hashed refs.
  *
  * The list is the contract's own closed record, restated here as an ordered
@@ -138,7 +146,7 @@ export function designRunCanvasApprovalGate(
     approvable: false,
     reason:
       reviewState?.status === 'FAILED'
-        ? reviewState.message
+        ? REVIEW_FAILED_REASON
         : presentation?.status === 'STALE'
           ? 'The document changed under this design. Wait for the refreshed preview.'
           : presentation?.status === 'BLOCKED'
@@ -175,7 +183,7 @@ export function designRunApprovalReviewGate(
     approvable: false,
     reason:
       reviewState?.status === 'FAILED'
-        ? reviewState.message
+        ? REVIEW_FAILED_REASON
         : 'Review the verified changes before approving this design.',
   };
 }

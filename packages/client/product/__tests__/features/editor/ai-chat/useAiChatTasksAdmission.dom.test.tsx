@@ -733,7 +733,7 @@ it('shows queued input and retains its delivery error across panel remounts', as
   );
   expect(
     await screen.findByText(
-      'Queued — will send when the current turn finishes',
+      'W kolejce — wiadomość zostanie wysłana po zakończeniu bieżącej odpowiedzi.',
     ),
   ).toBeTruthy();
   await user.type(
@@ -744,7 +744,9 @@ it('shows queued input and retains its delivery error across panel remounts', as
   rejectQueued(new Error('Conversation continuation is unavailable'));
   await user.click(screen.getByRole('button', { name: 'Toggle panel' }));
   expect(
-    await screen.findByText('Conversation continuation is unavailable'),
+    await screen.findByText(
+      'Tej rozmowy nie można kontynuować na tym urządzeniu.',
+    ),
   ).toBeTruthy();
   expect(screen.getByText('Follow up')).toBeTruthy();
   expect(
@@ -830,7 +832,7 @@ it('recovers a queued follow-up after hook recreation without automatically send
   );
   expect(
     await screen.findByText(
-      'Queued — will send when the current turn finishes',
+      'W kolejce — wiadomość zostanie wysłana po zakończeniu bieżącej odpowiedzi.',
     ),
   ).toBeTruthy();
   first.unmount();

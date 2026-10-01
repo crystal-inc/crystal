@@ -10,7 +10,14 @@ import type {
 } from '@repo/api-contracts';
 import { useMountEffect } from '@repo/shared/react';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
-import { AlertTriangle, ArrowLeft } from '@repo/ui-kit/icons';
+import { ArrowLeft } from '@repo/ui-kit/icons';
+import {
+  agentFailureMessage,
+  composerNotices,
+  GENERIC_DELIVERY_FAILURE,
+  QUEUED_MESSAGE_NOTICE,
+  type AgentModelCatalogStatus,
+} from '@/features/ai-agent/domain/aiNotices';
 import {
   availableAiTaskModels,
   type AiTask,
@@ -18,7 +25,7 @@ import {
 import type { LiveAgentRunState } from '@/features/ai-agent/agentRunState';
 import { isAgentNodeTerminal } from '@/features/ai-agent/agentRunProjection';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
-import { AiChatInput } from '@/features/editor/ui/ai';
+import { AiChatInput, AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai';
 import { getClientHost } from '@/platform';
 import type { LocalFileReference } from '@/platform/ClientHost';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
@@ -67,6 +74,9 @@ export interface AiChatSpaceProps {
   readonly pendingMessages?: readonly PendingAgentMessage[];
   availableModels: readonly AgentModelSummary[];
   agentAvailabilityDiagnostics?: readonly import('@repo/api-contracts').AgentAvailabilityDiagnostic[];
+  /** Whether the model catalog loaded; drives the catalog notice. */
+  modelCatalogStatus?: AgentModelCatalogStatus;
+  onReloadModels?(): void;
   onSelectModel(model: string): void;
   onSendMessage(content: string): Promise<boolean> | boolean;
   readonly agentRun?:
@@ -88,6 +98,8 @@ export function AiChatSpace({
   pendingMessages = [],
   availableModels,
   agentAvailabilityDiagnostics,
+  modelCatalogStatus = 'ready',
+  onReloadModels,
   onSelectModel,
   onSendMessage,
   agentRun,
@@ -215,9 +227,32 @@ export function AiChatSpace({
           (message): AgentTranscriptItem => ({ kind: 'message', ...message }),
         )),
   ];
-  const visibleDiagnostics = projection
-    ? projection.diagnostics.filter((diagnostic) => diagnostic.level !== 'info')
-    : [];
+  const retryContent = latestUserMessage(task);
+  const canRetry =
+    retryContent !== undefined &&
+    selectedModelAvailable &&
+    task.conversationCanSubmit !== false &&
+    submissionKind === null &&
+    !runStarted &&
+    !childSelected;
+  const notices = composerNotices({
+    catalog: {
+      status: modelCatalogStatus,
+      models: availableModels,
+      diagnostics: agentAvailabilityDiagnostics ?? [],
+    },
+    selectedModel: { models: availableModels, id: task.selectedModel },
+    runDiagnostics: projection?.diagnostics,
+    runFailure:
+      agentRun?.state.kind === 'failed'
+        ? { message: agentRun.state.message, retryable: canRetry }
+        : null,
+    submissionFailure: submissionError,
+    recoverySaveFailure: recoverySaveError,
+    attachmentNotice: composerDraft?.attachmentNotice,
+    unsupportedAttachments,
+    runInProgress: runStarted,
+  });
 
   useMountEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -309,32 +344,37 @@ export function AiChatSpace({
     );
   };
 
-  const handleSubmit = async (content: string) => {
-    if (attachments.length > 0) return;
+  const submit = async (
+    content: string,
+    origin: 'composer' | 'retry' = 'composer',
+  ) => {
+    const fromComposer = origin === 'composer';
+    if (fromComposer && attachments.length > 0) return;
     const nextSubmissionKind = runStarted ? 'active' : 'initial';
     const submissionId = ++nextSubmissionId.current;
     activeSubmissionId.current = submissionId;
     setSubmissionKind(nextSubmissionKind);
     setSubmissionError(null);
-    setValue('');
+    if (fromComposer) setValue('');
     let restoreSubmittedContent = false;
     let nextSubmissionError: string | null = null;
     try {
       const accepted = await onSendMessage(content);
       if (accepted === false) {
-        restoreSubmittedContent = true;
+        restoreSubmittedContent = fromComposer;
         return;
       }
-      setAttachments((current) => (current === attachments ? [] : current));
+      if (fromComposer)
+        setAttachments((current) => (current === attachments ? [] : current));
       requestAnimationFrame(() => {
         bottomRef.current?.scrollIntoView?.({ block: 'end' });
       });
     } catch (error) {
-      restoreSubmittedContent = true;
-      nextSubmissionError =
-        error instanceof Error
-          ? error.message
-          : 'Conversation could not be saved';
+      restoreSubmittedContent = fromComposer;
+      nextSubmissionError = agentFailureMessage(
+        error,
+        GENERIC_DELIVERY_FAILURE,
+      );
     } finally {
       if (activeSubmissionId.current === submissionId) {
         activeSubmissionId.current = null;
@@ -352,6 +392,31 @@ export function AiChatSpace({
       }
     }
   };
+
+  const handleSubmit = (content: string) => submit(content);
+  // A turn that ENDED badly (persisted as failed / interrupted / unknown)
+  // offers its retry on its own transcript notice — but only the latest turn,
+  // and not while a live failure already offers one in the composer.
+  const lastTurnId = task.messages.at(-1)?.turnId;
+  const latestTurnNotice = task.conversationNotices?.at(-1);
+  const retryNoticeId =
+    canRetry &&
+    agentRun?.state.kind !== 'failed' &&
+    latestTurnNotice !== undefined &&
+    latestTurnNotice.kind !== 'pending' &&
+    lastTurnId !== undefined &&
+    task.messages.find(
+      (message) => message.id === latestTurnNotice.afterMessageId,
+    )?.turnId === lastTurnId
+      ? latestTurnNotice.id
+      : undefined;
+  const retryLatestTurn = () => {
+    if (retryContent === undefined) return;
+    agentRun?.reset();
+    void submit(retryContent, 'retry');
+  };
+  const retryTurn =
+    agentRun?.state.kind === 'failed' && canRetry ? retryLatestTurn : undefined;
 
   return (
     <section
@@ -382,10 +447,12 @@ export function AiChatSpace({
               message:
                 message.delivery === 'failed' ||
                 message.delivery === 'recovered'
-                  ? (message.error ?? 'Message could not be sent')
-                  : 'Queued — will send when the current turn finishes',
+                  ? (message.error ?? GENERIC_DELIVERY_FAILURE)
+                  : QUEUED_MESSAGE_NOTICE,
             })),
         ]}
+        retryNoticeId={retryNoticeId}
+        onRetryTurn={retryLatestTurn}
         nodeLabel={(nodeId) => projection?.nodes[nodeId]?.label ?? 'Agent'}
         onOpenNode={setSelectedNodeId}
         onReviewPendingMessage={onReviewPendingMessage}
@@ -449,74 +516,16 @@ export function AiChatSpace({
             </button>
           </div>
         ) : null}
-        {visibleDiagnostics.length > 0 ? (
-          <div
-            role='status'
-            aria-label='Agent diagnostics'
-            className='mb-3 space-y-2 px-2 text-label leading-5 text-app-label-muted'
-          >
-            {visibleDiagnostics.map((diagnostic, index) => (
-              <p
-                key={`${diagnostic.level}:${diagnostic.code}:${index}`}
-                className='flex items-start gap-2'
-              >
-                <AlertTriangle
-                  aria-hidden='true'
-                  size={13}
-                  className={
-                    diagnostic.level === 'error'
-                      ? 'mt-0.5 shrink-0 text-danger'
-                      : 'mt-0.5 shrink-0'
-                  }
-                />
-                <span>{diagnostic.message}</span>
-              </p>
-            ))}
-          </div>
-        ) : null}
-        {agentRun?.state.kind === 'failed' ? (
-          <div
-            role='alert'
-            className='mb-3 flex items-start justify-between gap-3 px-2 text-label leading-5 text-app-label-muted'
-          >
-            <span>{agentRun.state.message}</span>
-            <button
-              type='button'
-              className='text-foreground underline'
-              onClick={agentRun.reset}
-            >
-              Try again
-            </button>
-          </div>
-        ) : null}
-        {submissionError ? (
-          <p role='alert' className='pb-3 text-label leading-5 text-danger'>
-            {submissionError}
-          </p>
-        ) : null}
-        {recoverySaveError ? (
-          <p role='alert' className='pb-3 text-label leading-5 text-danger'>
-            {recoverySaveError}
-          </p>
-        ) : null}
-        {composerDraft?.attachmentNotice ? (
-          <p
-            role='status'
-            className='pb-3 text-label leading-5 text-foreground-muted'
-          >
-            {composerDraft.attachmentNotice}
-          </p>
-        ) : null}
-        {unsupportedAttachments ? (
-          <p
-            id='editor-ai-chat-attachment-notice'
-            role='status'
-            className='pb-3 text-label leading-5 text-foreground-muted'
-          >
-            Attachments cannot be sent in this chat yet. Remove them to send
-            your message.
-          </p>
-        ) : null}
+        <AiNotices
+          scope='editor-ai-chat-notice'
+          className='mb-3'
+          notices={notices}
+          handlers={{
+            'retry-turn': retryTurn,
+            'reload-models': onReloadModels,
+            dismiss: agentRun?.reset,
+          }}
+        />
         <AiChatInput
           id='editor-ai-chat-composer'
           attachmentActions={
@@ -553,7 +562,10 @@ export function AiChatSpace({
           }
           descriptionId={
             unsupportedAttachments
-              ? 'editor-ai-chat-attachment-notice'
+              ? aiNoticeDomId(
+                  'editor-ai-chat-notice',
+                  'attachments:unsupported',
+                )
               : undefined
           }
           attachments={attachments}

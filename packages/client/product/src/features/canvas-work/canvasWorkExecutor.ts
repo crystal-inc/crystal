@@ -1,3 +1,4 @@
+import { devTrace } from '@repo/shared';
 import type {
   SpecializedWorkExecutionRequest,
   SpecializedWorkForcedTerminal,
@@ -176,11 +177,20 @@ export function createCanvasWorkExecutor(
       })
       .then(
         (outcome) => mapOutcome(request.invocationId, outcome),
-        () =>
-          ({
+        (error: unknown) => {
+          // A run that threw has no outcome to report, and it may already
+          // have started a design run, so the terminal carries no failure
+          // evidence: the server reads the run's own record, and without one
+          // the conversation reports the design as unconfirmed.
+          devTrace('design-agent.canvas-work-execute-failed', () => ({
+            invocationId: request.invocationId,
+            error: error instanceof Error ? error.name : typeof error,
+          }));
+          return {
             kind: 'failed',
             invocationId: request.invocationId,
-          }) satisfies SpecializedWorkTerminalResult,
+          } satisfies SpecializedWorkTerminalResult;
+        },
       )
       .then((terminal) => {
         if (active?.request.invocationId === request.invocationId) {

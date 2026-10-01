@@ -167,11 +167,11 @@ const textIntrinsicStage: GeometryStage = {
         // written from it would be wrong in a way nothing downstream could
         // attribute, and a thrown frame is cheaper to find than that.
         if (error instanceof TextLayoutMetricsError) {
-          // Once the aggregate pass ceiling is crossed, stop before flattening
-          // any remaining nodes. The admitted prefix may still commit, while
-          // every remaining box stays untouched and the projection result
-          // carries the typed limit diagnostic created by the shared ledger.
-          if (error.kind === 'measurement-limit-exceeded') break;
+          // Past the aggregate pass ceiling every remaining node is deferred
+          // by the ledger without being flattened, so walking on stays O(1)
+          // per node. The admitted prefix may still commit; every deferred
+          // box stays untouched and is named on the typed limit diagnostic,
+          // which is how a caller knows what a later pass still owes.
           continue;
         }
         throw error;
@@ -228,7 +228,14 @@ export function projectAutoLayout(
       if (wantsBaseline) {
         for (const child of children) {
           if (!isCurrentFlexFlowChild(child)) continue;
-          if (textMeasurementAdmission?.exhausted) break;
+          if (textMeasurementAdmission?.exhausted) {
+            // Same deferral the sizing stage records, taken here before the
+            // baseline oracle is asked: the row is laid out with what was
+            // admitted, and a later pass owes the rest.
+            if (hasComponent(child, 'text'))
+              textMeasurementAdmission.defer(child.id);
+            continue;
+          }
           const activeProperties =
             activeTextCreationProperties?.nodeId === child.id
               ? activeTextCreationProperties.value

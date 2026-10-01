@@ -6,6 +6,7 @@ import type {
   DesignRunCommandIntentV2,
 } from '../runtime/designRunSession';
 import type { DesignRunPartialAcceptanceV2 } from './types';
+import { designRunCommandUnavailableReason } from './designRunCommandReasons';
 
 export interface DesignRunCandidatesProps {
   view: DesignRunViewStateV2;
@@ -143,7 +144,7 @@ export function DesignRunCandidates({
                     key={candidateId}
                     type='button'
                     disabled={disabled || !binding.enabled}
-                    title={binding.enabled ? undefined : binding.reason}
+                    title={designRunCommandUnavailableReason(binding)}
                     onClick={() => dispatch(intent)}
                     className='rounded border border-app-line px-2 py-1 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50'
                     aria-label={`Select option ${candidateIndex + 1}`}
@@ -165,7 +166,7 @@ export function DesignRunCandidates({
               <button
                 type='button'
                 disabled={disabled || !binding.enabled}
-                title={binding.enabled ? undefined : binding.reason}
+                title={designRunCommandUnavailableReason(binding)}
                 onClick={() => dispatch(intent)}
                 className='rounded bg-foreground px-2 py-1 text-app-surface focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50'
                 aria-label='Accept all candidate operations'
@@ -225,7 +226,7 @@ export function DesignRunCandidates({
                         acceptedOperationIds: closure.operationIds,
                         acceptedPatchHash: patch.acceptedPatchHash,
                       });
-                      return binding.enabled ? undefined : binding.reason;
+                      return designRunCommandUnavailableReason(binding);
                     })()
               }
               disabled={

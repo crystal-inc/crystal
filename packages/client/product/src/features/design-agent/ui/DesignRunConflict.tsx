@@ -7,6 +7,7 @@ import type {
   DesignRunConflictResolutionV2,
   DesignRunConflictReviewV2,
 } from './types';
+import { designRunCommandUnavailableReason } from './designRunCommandReasons';
 
 export interface DesignRunConflictProps {
   conflict: DesignRunConflictReviewV2 | undefined;
@@ -109,9 +110,9 @@ export function DesignRunConflict({
                   disabled || intent === null || binding?.enabled === false
                 }
                 title={
-                  binding === null || binding.enabled
+                  binding === null
                     ? undefined
-                    : binding.reason
+                    : designRunCommandUnavailableReason(binding)
                 }
                 aria-label={RESOLUTION_LABELS[resolution]}
                 onClick={() => {

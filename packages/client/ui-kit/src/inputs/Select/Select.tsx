@@ -254,6 +254,26 @@ export function Select(props: SelectProps): JSX.Element {
               </div>
             );
           }
+          if (item.kind === 'note') {
+            return (
+              <div
+                key={item.key}
+                style={{
+                  paddingLeft:
+                    (menuSurface === 'floating' ? 10 : INDENT_BASE) +
+                    item.depth * INDENT_STEP,
+                }}
+                className={cn(
+                  'pr-3 py-1 text-caption leading-4 select-none',
+                  menuSurface === 'floating'
+                    ? 'text-app-inverted-foreground/60'
+                    : 'text-foreground-muted',
+                )}
+              >
+                {item.text}
+              </div>
+            );
+          }
           const isSelected = selected.has(item.value);
           const active = activeIndex === item.navIndex;
           return (

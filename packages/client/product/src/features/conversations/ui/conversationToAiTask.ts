@@ -3,6 +3,7 @@ import type {
   AiConversationNotice,
   AiTask,
 } from '@/features/ai-agent/domain/aiTask';
+import { conversationTurnMessage } from '@/features/ai-agent/domain/aiNotices';
 import {
   canSubmitConversationTurn,
   type Conversation,
@@ -66,11 +67,13 @@ export function conversationToAiTask(
               )
             : lastEntry.id,
         kind: turn.status,
-        message:
+        message: conversationTurnMessage(
+          turn.status,
           turn.error ??
-          (turn.status === 'pending'
-            ? 'Crystal could not confirm how this turn ended'
-            : 'This turn did not complete'),
+            (turn.status === 'pending'
+              ? 'Crystal could not confirm how this turn ended'
+              : undefined),
+        ),
       });
     }
   }
