@@ -37,9 +37,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.0.0
         with:
           node-version: 24
+          package-manager-cache: false
       - name: Scoped dispatch token
         id: release-token
         uses: actions/create-github-app-token@v3
