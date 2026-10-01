@@ -94,6 +94,16 @@ test('composeServerEnv binds the server to loopback even when .env.example binds
   assert.equal(compose().BIND_ADDRESS, '127.0.0.1');
 });
 
+test('composeServerEnv serves the deterministic agent model and keeps the agent offline', () => {
+  const env = compose();
+  assert.equal(env.AGENT_E2E_SCRIPTED_MODEL, 'true');
+  assert.equal(env.AGENT_WORKER_ENABLED, 'true');
+  assert.equal(env.CRYSTAL_AGENT_LOOK, 'false');
+  assert.equal(env.CRYSTAL_CRITIC_ENABLED, 'false');
+  // The server refuses the scripted model off loopback; the stack already binds loopback.
+  assert.equal(env.BIND_ADDRESS, '127.0.0.1');
+});
+
 test('composeServerEnv admits the packaged native app as a bearer origin', () => {
   // The E2E macOS build loads from tauri://localhost. The server hands tokens in a response
   // body only to an origin listed here, so without it the native app could never sign in.
@@ -122,6 +132,10 @@ test('composeServerEnv result matches exactly, key for key', () => {
   const env = compose();
   assert.deepStrictEqual(env, {
     NODE_ENV: 'production',
+    AGENT_E2E_SCRIPTED_MODEL: 'true',
+    AGENT_WORKER_ENABLED: 'true',
+    CRYSTAL_AGENT_LOOK: 'false',
+    CRYSTAL_CRITIC_ENABLED: 'false',
     FOO: 'bar',
     PORT: '3021',
     BIND_ADDRESS: '127.0.0.1',
