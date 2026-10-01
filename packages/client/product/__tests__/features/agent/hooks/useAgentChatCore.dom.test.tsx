@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AgentSessionSummary } from '@repo/api-contracts';
+import type { AgentSessionModelOption, AgentSessionSummary } from '@repo/api-contracts';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { useAgentChatCore, type UseAgentChatInput } from '@/features/agent/hooks/useAgentChatCore';
 import { createFakeAgentSessionService, SCRIPTED_MODEL } from '../_fakeAgentSessionService';
@@ -25,8 +25,8 @@ const session = (sessionId: string): AgentSessionSummary => ({
   title: 'Existing task', lastTurn: null, createdAt: new Date(0).toISOString(),
 });
 
-function setup(override: Partial<UseAgentChatInput> = {}, sessions: readonly AgentSessionSummary[] = []) {
-  const fake = createFakeAgentSessionService({ sessions });
+function setup(override: Partial<UseAgentChatInput> = {}, sessions: readonly AgentSessionSummary[] = [], models?: readonly AgentSessionModelOption[]) {
+  const fake = createFakeAgentSessionService({ sessions, ...(models ? { models } : {}) });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onOpenSession = vi.fn();
   const onNewChat = vi.fn();
@@ -36,8 +36,8 @@ function setup(override: Partial<UseAgentChatInput> = {}, sessions: readonly Age
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}><AgentSessionProvider service={fake.service}>{children}</AgentSessionProvider></QueryClientProvider>
   );
-  const hook = renderHook(() => useAgentChatCore(input), { wrapper });
-  return { ...hook, fake, client, onOpenSession, onNewChat };
+  const hook = renderHook(({ value }: { value: UseAgentChatInput }) => useAgentChatCore(value), { initialProps: { value: input }, wrapper });
+  return { ...hook, fake, client, input, onOpenSession, onNewChat };
 }
 
 describe('useAgentChatCore', () => {
@@ -63,6 +63,20 @@ describe('useAgentChatCore', () => {
     act(() => h.result.current.actions.setDraft('new edit'));
     await act(async () => { resolveSend({ turnId: 't1' }); await sent; });
     expect(h.result.current.state.draft).toBe('new edit');
+    h.fake.service.dispose();
+  });
+
+  it('keeps the newly pinned model selected while the session list refresh is pending', async () => {
+    const secondModel = { ...SCRIPTED_MODEL, id: 'crystal:second', displayName: 'Second model' };
+    const h = setup({ draftModelId: secondModel.id }, [], [SCRIPTED_MODEL, secondModel]);
+    await waitFor(() => expect(h.result.current.state.selectedModelId).toBe(secondModel.id));
+    let resolveSessions!: (sessions: readonly AgentSessionSummary[]) => void;
+    vi.mocked(h.fake.service.listSessions).mockImplementationOnce(() => new Promise((resolve) => { resolveSessions = resolve; }));
+    await act(async () => { expect(await h.result.current.actions.send('Make a card')).toBe(true); });
+    act(() => h.rerender({ value: { ...h.input, sessionId: 's1', draftModelId: null } }));
+    expect(h.result.current.state.selectedModelId).toBe(secondModel.id);
+    await act(async () => { resolveSessions([{ ...session('s1'), model: { id: secondModel.id, executionLocation: 'crystal' } }]); });
+    expect(h.result.current.state.selectedModelId).toBe(secondModel.id);
     h.fake.service.dispose();
   });
 

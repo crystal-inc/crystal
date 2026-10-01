@@ -52,6 +52,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const [draft, setDraft] = useState(input.initialDraft ?? '');
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
+  const newlyOpenedSession = useRef<{ sessionId: string; modelId: string } | null>(null);
   const [submissionError, setSubmissionError] = useState<string | null>(input.initialError ?? null);
 
   const turns = buildAgentChatView(snapshot);
@@ -62,6 +63,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const available = models.filter((model) => model.availability === 'available');
   const session = sessionsQuery.data?.find((candidate) => candidate.sessionId === input.sessionId) ?? null;
   const selectedModelId = session?.model.id ??
+    (newlyOpenedSession.current?.sessionId === input.sessionId ? newlyOpenedSession.current.modelId : undefined) ??
     (input.draftModelId !== null && available.some((model) => model.id === input.draftModelId)
       ? input.draftModelId : (available[0]?.id ?? ''));
   const latest = turns.at(-1) ?? null;
@@ -86,6 +88,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         const started = await startAgentChat(service, {
           documentId: input.documentId, model, text: trimmed, editorContext: editorContext(),
         });
+        newlyOpenedSession.current = { sessionId: started.sessionId, modelId: model.id };
         refreshSessions();
         input.onOpenSession(started.sessionId);
       } else {
