@@ -1,0 +1,209 @@
+import { eventIterator, oc } from '@orpc/contract'
+import { z } from 'zod'
+import { LocalAiIdSchema } from '../local-ai/id'
+import { AiAvailabilityDiagnosticCodeSchema, AiExecutionLocationSchema, AiOfferingIdSchema } from '../local-ai/offering'
+
+/**
+ * The unified design agent (`/rpc/agent/*`): sessions on one document, turns the server runs, and the
+ * per-session event log the chat is a view of. This module is the ONE statement of the wire
+ * vocabulary — the server's agent domain imports these schemas instead of restating them. Events
+ * carry codes, ids, counts and names the model or the user wrote; the client owns every word.
+ */
+
+/** No ':' — a turn id is the run segment of the `crystal:<turnId>:<toolCallId>` command ids its writes carry. */
+export const AGENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
+export const AgentSessionIdSchema = z.string().regex(AGENT_ID_PATTERN)
+export const AgentTurnIdSchema = z.string().regex(AGENT_ID_PATTERN)
+/** A staged-upload id scoped to the caller and document; the service checks its active ticket. */
+export const AgentAttachmentIdSchema = z.string().regex(/^staged-[0-9a-f-]{36}$/)
+export const AgentLookAssetRefSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/)
+
+export const AGENT_MESSAGE_MAX_CHARS = 20_000
+export const AGENT_MAX_ATTACHMENTS = 8
+export const AGENT_MAX_SELECTED_IDS = 256
+
+const DocumentIdSchema = z.string().trim().min(1).max(512)
+const NodeIdSchema = z.string().min(1).max(512)
+const ModelIdSchema = z.string().trim().min(1).max(256)
+const Step = z.number().int().min(0)
+const Count = z.number().int().min(0)
+const ToolName = z.string().min(1).max(64)
+const ToolCallId = z.string().min(1).max(512)
+const Subject = z.string().max(200).nullable()
+const Lint = z.object({ errorCount: Count, warningCount: Count }).strict()
+
+/** The caller's connected device, as `localAi.connect` established it. */
+export const AgentDeviceRefSchema = z.object({ deviceId: LocalAiIdSchema, connectionId: LocalAiIdSchema }).strict()
+export type AgentDeviceRef = z.infer<typeof AgentDeviceRefSchema>
+
+/** What a new session is pinned to. A device model runs on the user's own CLI through their Mac. */
+export const AgentSessionModelChoiceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('crystal'), modelId: ModelIdSchema }).strict(),
+  z.object({ kind: z.literal('device'), offeringId: AiOfferingIdSchema, device: AgentDeviceRefSchema }).strict(),
+])
+export type AgentSessionModelChoice = z.infer<typeof AgentSessionModelChoiceSchema>
+
+export const AgentSessionModelOptionSchema = z
+  .object({
+    id: ModelIdSchema,
+    displayName: z.string().min(1).max(200),
+    executionLocation: AiExecutionLocationSchema,
+    availability: z.enum(['available', 'unavailable']),
+    unavailableReason: AiAvailabilityDiagnosticCodeSchema.optional(),
+    vision: z.boolean(),
+  })
+  .strict()
+export type AgentSessionModelOption = z.infer<typeof AgentSessionModelOptionSchema>
+
+export const AgentTurnStatusSchema = z.enum(['queued', 'running', 'completed', 'failed', 'cancelled'])
+export type AgentTurnStatus = z.infer<typeof AgentTurnStatusSchema>
+
+/** One session in a document's list. `title` is the user's first message, shortened. */
+export const AgentSessionSummarySchema = z
+  .object({
+    sessionId: AgentSessionIdSchema,
+    documentId: DocumentIdSchema,
+    model: z.object({ id: ModelIdSchema, executionLocation: AiExecutionLocationSchema }).strict(),
+    title: z.string().max(80).nullable(),
+    lastTurn: z.object({ turnId: AgentTurnIdSchema, status: AgentTurnStatusSchema }).strict().nullable(),
+    createdAt: z.string().min(1).max(64),
+  })
+  .strict()
+export type AgentSessionSummary = z.infer<typeof AgentSessionSummarySchema>
+
+/** Where the user is: focus for the agent, never a restriction (it may change the whole document). */
+export const AgentEditorContextSchema = z
+  .object({ pageId: NodeIdSchema.nullable(), selectedIds: z.array(NodeIdSchema).max(AGENT_MAX_SELECTED_IDS) })
+  .strict()
+export type AgentEditorContext = z.infer<typeof AgentEditorContextSchema>
+
+export const AgentSendMessageInputSchema = z
+  .object({
+    sessionId: AgentSessionIdSchema,
+    text: z.string().trim().min(1).max(AGENT_MESSAGE_MAX_CHARS),
+    attachmentIds: z.array(AgentAttachmentIdSchema).max(AGENT_MAX_ATTACHMENTS).default([]),
+    editorContext: AgentEditorContextSchema,
+  })
+  .strict()
+export type AgentSendMessageInput = z.input<typeof AgentSendMessageInputSchema>
+
+/** Why a turn ended `failed`. Closed: the client's catalogue owns the words. */
+export const AGENT_TURN_FAILURE_CODES = [
+  'model-unavailable',
+  'device-not-bound',
+  'device-unreachable',
+  'model-rate-limited',
+  'model-overloaded',
+  'model-refused',
+  'model-context-too-long',
+  'model-output-truncated',
+  'model-failed',
+  'deadline-exceeded',
+  'step-limit',
+  'token-budget',
+  'no-progress',
+  'document-unavailable',
+  'retries-exhausted',
+  'internal',
+] as const
+export const AgentTurnFailureCodeSchema = z.enum(AGENT_TURN_FAILURE_CODES)
+export type AgentTurnFailureCode = (typeof AGENT_TURN_FAILURE_CODES)[number]
+
+/** Non-fatal facts the chat may show where they happened (a review step skipped, …). */
+export const AGENT_SESSION_NOTICE_CODES = [
+  'lint-unavailable',
+  'look-unavailable',
+  'critic-unavailable',
+  'review-bounded',
+  'output-truncated',
+  'history-compacted',
+] as const
+export const AgentSessionNoticeCodeSchema = z.enum(AGENT_SESSION_NOTICE_CODES)
+export type AgentSessionNoticeCode = (typeof AGENT_SESSION_NOTICE_CODES)[number]
+
+/** The closed event vocabulary (spec §8 + `turn.queued`, which carries the user's own message). */
+export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('turn.queued'),
+      ordinal: z.number().int().min(1),
+      text: z.string().max(AGENT_MESSAGE_MAX_CHARS),
+      attachmentIds: z.array(AgentAttachmentIdSchema).max(AGENT_MAX_ATTACHMENTS),
+    })
+    .strict(),
+  z.object({ kind: z.literal('turn.started'), ordinal: z.number().int().min(1) }).strict(),
+  z.object({ kind: z.literal('turn.completed') }).strict(),
+  z.object({ kind: z.literal('turn.failed'), code: AgentTurnFailureCodeSchema }).strict(),
+  z.object({ kind: z.literal('turn.cancelled') }).strict(),
+  z.object({ kind: z.literal('message.delta'), step: Step, attempt: z.number().int().min(1), delta: z.string().max(65_536) }).strict(),
+  z.object({ kind: z.literal('message.completed'), step: Step, text: z.string().max(200_000) }).strict(),
+  z.object({ kind: z.literal('tool.started'), step: Step, toolCallId: ToolCallId, name: ToolName, subject: Subject, count: Count }).strict(),
+  z
+    .object({
+      kind: z.literal('tool.completed'),
+      toolCallId: ToolCallId,
+      name: ToolName,
+      subject: Subject,
+      count: Count,
+      changedIds: z.array(NodeIdSchema).max(4096),
+      lint: Lint.nullable(),
+    })
+    .strict(),
+  z.object({ kind: z.literal('tool.failed'), toolCallId: ToolCallId, name: ToolName, code: z.string().regex(/^[a-z][a-z0-9-]{1,63}$/) }).strict(),
+  z.object({ kind: z.literal('look.image'), toolCallId: ToolCallId, assetRef: AgentLookAssetRefSchema }).strict(),
+  z.object({ kind: z.literal('review.lint'), round: z.number().int().min(1), errorCount: Count, warningCount: Count }).strict(),
+  z
+    .object({
+      kind: z.literal('review.critique'),
+      round: z.number().int().min(1),
+      overall: z.number().min(1).max(10),
+      scores: z.record(z.string().max(32), z.number().min(1).max(10)),
+      fixes: z.array(z.object({ target: z.string().max(200), fix: z.string().max(400) }).strict()).max(3),
+    })
+    .strict(),
+  z.object({ kind: z.literal('agent.spawned'), childSessionId: AgentSessionIdSchema, frameId: NodeIdSchema }).strict(),
+  z.object({ kind: z.literal('agent.completed'), childSessionId: AgentSessionIdSchema }).strict(),
+  z.object({ kind: z.literal('notice'), code: AgentSessionNoticeCodeSchema, severity: z.enum(['info', 'warning', 'error']) }).strict(),
+])
+export type AgentSessionEventPayload = z.infer<typeof AgentSessionEventPayloadSchema>
+export type AgentSessionEventKind = AgentSessionEventPayload['kind']
+
+/** One entry of a root session's log: `seq` is gapless and monotonic; children log with `sessionPath`. */
+export const AgentSessionEventSchema = z
+  .object({
+    seq: z.number().int().min(1),
+    turnId: AgentTurnIdSchema.nullable(),
+    sessionPath: z.array(AgentSessionIdSchema).max(4),
+    payload: AgentSessionEventPayloadSchema,
+    createdAt: z.string().min(1).max(64),
+  })
+  .strict()
+export type AgentSessionEvent = z.infer<typeof AgentSessionEventSchema>
+
+export const AgentLookImageSchema = z
+  .object({ mediaType: z.enum(['image/png', 'image/jpeg']), base64: z.string().min(1).max(16_000_000) })
+  .strict()
+export type AgentLookImage = z.infer<typeof AgentLookImageSchema>
+
+export const agentContract = {
+  createSession: oc
+    .input(z.object({ documentId: DocumentIdSchema, model: AgentSessionModelChoiceSchema.optional() }).strict())
+    .output(AgentSessionSummarySchema),
+  listSessions: oc
+    .input(z.object({ documentId: DocumentIdSchema }).strict())
+    .output(z.object({ sessions: z.array(AgentSessionSummarySchema).max(200) }).strict()),
+  sendMessage: oc.input(AgentSendMessageInputSchema).output(z.object({ turnId: AgentTurnIdSchema }).strict()),
+  /** Every event after `sinceSeq`, then live ones until the caller aborts; resume with the last `seq` seen. */
+  events: oc
+    .input(z.object({ sessionId: AgentSessionIdSchema, sinceSeq: z.number().int().min(0) }).strict())
+    .output(eventIterator(AgentSessionEventSchema)),
+  cancelTurn: oc
+    .input(z.object({ turnId: AgentTurnIdSchema }).strict())
+    .output(z.object({ result: z.enum(['requested', 'already-ended']) }).strict()),
+  listModels: oc
+    .input(z.object({ device: AgentDeviceRefSchema.optional() }).strict())
+    .output(z.object({ models: z.array(AgentSessionModelOptionSchema).max(200) }).strict()),
+  readLookImage: oc
+    .input(z.object({ sessionId: AgentSessionIdSchema, assetRef: AgentLookAssetRefSchema }).strict())
+    .output(AgentLookImageSchema),
+}
