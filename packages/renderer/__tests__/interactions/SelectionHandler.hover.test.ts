@@ -992,15 +992,15 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
       session.cancel();
     }
   });
-  it('refreshes hover after the current spacing drag sample moves the child', () => {
-    const { frame, child, h, handler, canvas } = layoutFixture();
+  it('updates the spacing preview without hovering another element during the edit', () => {
+    const { child, h, handler, canvas } = layoutFixture();
     try {
       handler.onPointerDown(down(50, 20), canvas);
       handler.onPointerMove(move(90, 20), canvas);
       expect(
         h.ctx.localScene.getEffectiveNode(child.id)?.components.transform.x,
       ).toBe(100);
-      expect(h.selection.hoveredId).toBe(frame.id);
+      expect(h.selection.hoveredId).toBeNull();
     } finally {
       handler.destroy();
     }
