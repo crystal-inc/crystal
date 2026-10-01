@@ -1,0 +1,90 @@
+import type {
+  AgentAvailabilityDiagnostic,
+  AgentEditorContext,
+  AgentLookImage,
+  AgentSessionModelOption,
+  AgentSessionSummary,
+} from '@repo/api-contracts';
+import {
+  LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
+  type AiDeviceConnection,
+} from '@/features/ai-agent/aiExecutionService';
+import type { ApiClient } from '@/shared/api/client';
+import { orpcErrorCode } from '@/shared/api/orpcError';
+import { createAgentTimelineRegistry, type AgentTimelineRegistry } from './agentTimelineRegistry';
+
+export interface AgentModelCatalog {
+  readonly models: readonly AgentSessionModelOption[];
+  readonly diagnostics: readonly AgentAvailabilityDiagnostic[];
+}
+
+export interface AgentSessionService {
+  listModels(): Promise<AgentModelCatalog>;
+  listSessions(documentId: string): Promise<readonly AgentSessionSummary[]>;
+  createSession(input: Readonly<{ documentId: string; model: AgentSessionModelOption }>): Promise<AgentSessionSummary>;
+  sendMessage(input: Readonly<{ sessionId: string; text: string; editorContext: AgentEditorContext }>): Promise<Readonly<{ turnId: string }>>;
+  cancelTurn(turnId: string): Promise<'requested' | 'already-ended'>;
+  readLookImage(input: Readonly<{ sessionId: string; assetRef: string }>): Promise<AgentLookImage>;
+  readonly timelines: AgentTimelineRegistry;
+  dispose(): void;
+}
+
+export interface AgentSessionServiceDependencies {
+  readonly api: Pick<ApiClient, 'agent'>;
+  connectDevice(): Promise<AiDeviceConnection>;
+  readonly graceMs?: number;
+  readonly reconnectDelaysMs?: readonly number[];
+}
+
+/**
+ * The product's one client of the `agent` contract. Sessions are server state (no IndexedDB): this
+ * lists, creates and drives them, and owns the live event streams the chat renders.
+ */
+export function createAgentSessionService(deps: AgentSessionServiceDependencies): AgentSessionService {
+  const timelines = createAgentTimelineRegistry({
+    open: (sessionId) => (sinceSeq, signal) => deps.api.agent.events({ sessionId, sinceSeq }, { signal }),
+    ...(deps.graceMs === undefined ? {} : { graceMs: deps.graceMs }),
+    ...(deps.reconnectDelaysMs ? { reconnectDelaysMs: deps.reconnectDelaysMs } : {}),
+  });
+  const crystalOnly = async (diagnostic: AgentAvailabilityDiagnostic): Promise<AgentModelCatalog> => ({
+    models: (await deps.api.agent.listModels({})).models,
+    diagnostics: [diagnostic],
+  });
+  return {
+    async listModels() {
+      const device = await deps.connectDevice();
+      if (device.kind === 'unavailable') return crystalOnly(device.diagnostic);
+      try {
+        const { models } = await deps.api.agent.listModels({ device: { deviceId: device.deviceId, connectionId: device.connectionId } });
+        return { models, diagnostics: [] };
+      } catch (error) {
+        if (orpcErrorCode(error) !== 'AGENT_MODEL_UNAVAILABLE') throw error;
+        return crystalOnly(LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC);
+      }
+    },
+    listSessions: async (documentId) => (await deps.api.agent.listSessions({ documentId })).sessions,
+    async createSession({ documentId, model }) {
+      if (model.executionLocation === 'crystal') return deps.api.agent.createSession({ documentId, model: { kind: 'crystal', modelId: model.id } });
+      const device = await deps.connectDevice();
+      if (device.kind === 'unavailable') throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+      return deps.api.agent.createSession({
+        documentId,
+        model: { kind: 'device', offeringId: model.id, device: { deviceId: device.deviceId, connectionId: device.connectionId } },
+      });
+    },
+    async sendMessage({ sessionId, text, editorContext }) {
+      const { turnId } = await deps.api.agent.sendMessage({
+        sessionId,
+        text,
+        attachmentIds: [],
+        editorContext: { pageId: editorContext.pageId, selectedIds: [...editorContext.selectedIds] },
+      });
+      timelines.notePending(sessionId, { turnId, text });
+      return { turnId };
+    },
+    cancelTurn: async (turnId) => (await deps.api.agent.cancelTurn({ turnId })).result,
+    readLookImage: ({ sessionId, assetRef }) => deps.api.agent.readLookImage({ sessionId, assetRef }),
+    timelines,
+    dispose: () => timelines.dispose(),
+  };
+}

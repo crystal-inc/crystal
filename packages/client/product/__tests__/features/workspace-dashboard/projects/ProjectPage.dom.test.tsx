@@ -140,6 +140,7 @@ function renderProject(catalog: WorkspaceCatalog, id = projectId) {
         services: {
           auth: signedInProductAuth(),
           conversations: localServices.conversations,
+          agent: localServices.agent,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,

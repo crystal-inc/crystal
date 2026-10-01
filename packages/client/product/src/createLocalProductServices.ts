@@ -6,6 +6,7 @@ import { createConversationApplication } from './features/conversations/applicat
 import { IndexedDbConversationRepository } from './features/conversations/repository/IndexedDbConversationRepository';
 import { createRoutedConversationRuntime } from './features/conversations/runtime/RoutedConversationRuntime';
 import { createAiExecutionService } from './features/ai-agent/aiExecutionService';
+import { createAgentSessionService } from './features/agent/application/agentSessionService';
 import { apiClient } from './shared/api/client';
 import type { LocalAiHost } from './platform';
 import { browserAuthSession } from './features/auth/authSession';
@@ -85,6 +86,10 @@ export function createLocalProductServices(
       queryOptions: localQueryOptions,
     },
     aiExecution,
+    agent: createAgentSessionService({
+      api: apiClient,
+      connectDevice: () => aiExecution.connectDevice(),
+    }),
     workspaceCatalog: {
       createWorkspaceCatalog: createConfiguredWorkspaceCatalog,
       queryOptions: localQueryOptions,

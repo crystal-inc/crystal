@@ -35,6 +35,7 @@ function renderProduct(path: string) {
         services: {
           auth: signedInProductAuth(),
           conversations: localServices.conversations,
+          agent: localServices.agent,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
