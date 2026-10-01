@@ -1,4 +1,5 @@
 import type {
+  AgentAvailabilityDiagnostic,
   AgentModelDiscovery,
   AgentModelSummary,
   CompleteConversationTurnInput,
@@ -21,7 +22,24 @@ type Binding =
   | { kind: 'crystal' }
   | { kind: 'device'; deviceId: string; connectionId: string };
 
+/** Whether this device's local AI is usable now, and the connection the server addresses it by. */
+export type AiDeviceConnection =
+  | Readonly<{ kind: 'connected'; deviceId: string; connectionId: string }>
+  | Readonly<{ kind: 'unavailable'; diagnostic: AgentAvailabilityDiagnostic }>;
+
+export const LOCAL_AI_DEVICE_REQUIRED_DIAGNOSTIC: AgentAvailabilityDiagnostic =
+  {
+    code: 'agent.device-required',
+    message: 'Local AI requires the macOS app.',
+  };
+export const LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC: AgentAvailabilityDiagnostic =
+  {
+    code: 'agent.device-disconnected',
+    message: 'Local AI is unavailable on this device.',
+  };
+
 export interface AiExecutionService {
+  connectDevice(): Promise<AiDeviceConnection>;
   discover(): Promise<AgentModelDiscovery>;
   completeTurn(
     input: CompleteConversationTurnInput,
@@ -123,6 +141,32 @@ export function createAiExecutionService({
     return binding;
   }
   const service: AiExecutionService = {
+    async connectDevice() {
+      if (disposed) throw new Error('AI_EXECUTION_DISPOSED');
+      if (!localHost?.())
+        return {
+          kind: 'unavailable',
+          diagnostic: LOCAL_AI_DEVICE_REQUIRED_DIAGNOSTIC,
+        };
+      try {
+        const live = (await deviceConnection()).current();
+        return live
+          ? {
+              kind: 'connected',
+              deviceId: live.deviceId,
+              connectionId: live.connectionId,
+            }
+          : {
+              kind: 'unavailable',
+              diagnostic: LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
+            };
+      } catch {
+        return {
+          kind: 'unavailable',
+          diagnostic: LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
+        };
+      }
+    },
     async discover() {
       if (disposed) throw new Error('AI_EXECUTION_DISPOSED');
       const captured = generation;
@@ -135,15 +179,14 @@ export function createAiExecutionService({
           ...crystal,
           diagnostics: [
             ...crystal.diagnostics,
-            {
-              code: 'agent.device-required',
-              message: 'Local AI requires the macOS app.',
-            },
+            LOCAL_AI_DEVICE_REQUIRED_DIAGNOSTIC,
           ],
         };
       }
       try {
-        await deviceConnection();
+        const device = await service.connectDevice();
+        if (device.kind === 'unavailable')
+          throw new Error(device.diagnostic.code);
         const local = await host.discover();
         if (captured !== generation) throw new Error('AI_SESSION_CHANGED');
         latestModels = [...local.models, ...crystal.models];
@@ -158,10 +201,7 @@ export function createAiExecutionService({
           ...crystal,
           diagnostics: [
             ...crystal.diagnostics,
-            {
-              code: 'agent.device-disconnected',
-              message: 'Local AI is unavailable on this device.',
-            },
+            LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
           ],
         };
       }
