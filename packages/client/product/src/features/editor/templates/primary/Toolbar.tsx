@@ -13,7 +13,11 @@ import {
   useActiveTool,
 } from '@/features/editor/core/hooks';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
-import { AiChatInput } from '@/features/editor/ui/ai';
+import { AiChatInput, AiNotices } from '@/features/editor/ui/ai';
+import {
+  composerNotices,
+  type AgentModelCatalogStatus,
+} from '@/features/ai-agent/domain/aiNotices';
 import { Toolbar } from '@/features/editor/ui/toolbar';
 import {
   MoveTool,
@@ -46,6 +50,8 @@ function ToolbarAiChatInput({
   autoFocus,
   availableModels,
   agentAvailabilityDiagnostics,
+  modelCatalogStatus,
+  onReloadModels,
   modelId,
   onSelectModel,
   onSubmit,
@@ -53,37 +59,54 @@ function ToolbarAiChatInput({
   autoFocus: boolean;
   availableModels: readonly AgentModelSummary[];
   agentAvailabilityDiagnostics?: readonly AgentAvailabilityDiagnostic[];
+  modelCatalogStatus: AgentModelCatalogStatus;
+  onReloadModels?(): void;
   modelId: string;
   onSelectModel(modelId: string): void;
   onSubmit(content: string, modelId?: string): boolean;
 }) {
   const [value, setValue] = useState('');
+  const notices = composerNotices({
+    catalog: {
+      status: modelCatalogStatus,
+      models: availableModels,
+      diagnostics: agentAvailabilityDiagnostics ?? [],
+    },
+  });
 
   return (
-    <AiChatInput
-      id='editor-ai-prompt'
-      attachmentActions={
-        <div className='flex items-center gap-1'>
-          <DesignAuthoringModeSelect />
-          <DesignApprovalModeSelect />
-        </div>
-      }
-      actionLeading={
-        <AiModelSelect
-          value={modelId}
-          onChange={onSelectModel}
-          models={availableModels}
-          diagnostics={agentAvailabilityDiagnostics}
-          disabled={availableModels.length === 0}
-        />
-      }
-      value={value}
-      onValueChange={setValue}
-      onSubmit={(content) => {
-        if (onSubmit(content, modelId || undefined)) setValue('');
-      }}
-      autoFocus={autoFocus}
-    />
+    <>
+      <AiNotices
+        scope='editor-ai-prompt-notice'
+        className='rounded-[10px] bg-app-surface py-2 shadow-sm'
+        notices={notices}
+        handlers={{ 'reload-models': onReloadModels }}
+      />
+      <AiChatInput
+        id='editor-ai-prompt'
+        attachmentActions={
+          <div className='flex items-center gap-1'>
+            <DesignAuthoringModeSelect />
+            <DesignApprovalModeSelect />
+          </div>
+        }
+        actionLeading={
+          <AiModelSelect
+            value={modelId}
+            onChange={onSelectModel}
+            models={availableModels}
+            diagnostics={agentAvailabilityDiagnostics}
+            disabled={availableModels.length === 0}
+          />
+        }
+        value={value}
+        onValueChange={setValue}
+        onSubmit={(content) => {
+          if (onSubmit(content, modelId || undefined)) setValue('');
+        }}
+        autoFocus={autoFocus}
+      />
+    </>
   );
 }
 
@@ -91,6 +114,8 @@ interface PrimaryToolbarProps {
   forceAiOpen?: boolean;
   availableModels?: readonly AgentModelSummary[];
   agentAvailabilityDiagnostics?: readonly AgentAvailabilityDiagnostic[];
+  modelCatalogStatus?: AgentModelCatalogStatus;
+  onReloadModels?(): void;
   onSubmitAiPrompt?(content: string, modelId?: string): boolean;
 }
 
@@ -100,6 +125,8 @@ export function PrimaryToolbar({
   forceAiOpen = false,
   availableModels = EMPTY_MODELS,
   agentAvailabilityDiagnostics,
+  modelCatalogStatus = 'ready',
+  onReloadModels,
   onSubmitAiPrompt,
 }: PrimaryToolbarProps) {
   useToolShortcuts();
@@ -145,6 +172,8 @@ export function PrimaryToolbar({
               autoFocus={shouldFocusAiInput}
               availableModels={availableModels}
               agentAvailabilityDiagnostics={agentAvailabilityDiagnostics}
+              modelCatalogStatus={modelCatalogStatus}
+              onReloadModels={onReloadModels}
               modelId={modelId}
               onSelectModel={setChosenModelId}
               onSubmit={submitAiPrompt}

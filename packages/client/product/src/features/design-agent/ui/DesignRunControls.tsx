@@ -11,6 +11,7 @@ import type {
 } from '../runtime/designRunSession';
 import { designRunApprovalReviewGate } from './reviewArtifactState';
 import type { DesignRunReviewDataV2, DesignRunReviewStateV2 } from './types';
+import { designRunCommandUnavailableReason } from './designRunCommandReasons';
 
 export interface DesignRunControlsProps {
   view: DesignRunViewStateV2;
@@ -152,7 +153,7 @@ export function DesignRunControls({
 
   const bindingReason = (intent: DesignRunCommandIntentV2) => {
     const result = availability(intent);
-    return result.enabled ? undefined : result.reason;
+    return designRunCommandUnavailableReason(result);
   };
 
   return (

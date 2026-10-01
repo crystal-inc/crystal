@@ -86,6 +86,7 @@ import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/Ren
 import { EditorLoadingSkeleton } from './EditorLoadingSkeleton';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
+import type { AgentModelCatalogStatus } from '@/features/ai-agent/domain/aiNotices';
 import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
 import {
   useEditorConversationPersistence,
@@ -243,7 +244,15 @@ function PrimaryEditorBody({
     ...conversationPersistence,
     canvasTargetId: activePageId,
   });
-  const { data: modelDiscovery } = useAvailableAgentModels();
+  const modelQuery = useAvailableAgentModels();
+  const modelDiscovery = modelQuery.data;
+  const modelCatalogStatus: AgentModelCatalogStatus = modelDiscovery
+    ? 'ready'
+    : modelQuery.isError
+      ? 'error'
+      : 'loading';
+  // Stable across renders (a TanStack observer method).
+  const reloadModels = modelQuery.refetch;
   const availableModels = modelDiscovery?.models ?? EMPTY_AGENT_MODELS;
   const agentAvailabilityDiagnostics =
     modelDiscovery?.diagnostics ?? EMPTY_AGENT_DIAGNOSTICS;
@@ -297,6 +306,8 @@ function PrimaryEditorBody({
     toggle: workSpacePanel.actions.toggle,
     availableModels,
     agentAvailabilityDiagnostics,
+    modelCatalogStatus,
+    reloadModels,
     conversationPersistence: persistedConversations,
     connectCanvasWorkScope: canvasWork.connectScope,
     steerCanvasWork: canvasWork.steerOwnedBy,
@@ -539,6 +550,8 @@ function PrimaryEditorBody({
                               agentAvailabilityDiagnostics={
                                 agentAvailabilityDiagnostics
                               }
+                              modelCatalogStatus={modelCatalogStatus}
+                              onReloadModels={reloadModels}
                               onSelectModel={(model) =>
                                 workSpace.selectTaskModel(activeTask.id, model)
                               }
@@ -613,6 +626,8 @@ function PrimaryEditorBody({
                               agentAvailabilityDiagnostics={
                                 agentAvailabilityDiagnostics
                               }
+                              modelCatalogStatus={modelCatalogStatus}
+                              onReloadModels={reloadModels}
                               onSubmitAiPrompt={workSpace.createTaskAndSend}
                             />
                           </div>

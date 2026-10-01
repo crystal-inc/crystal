@@ -96,12 +96,20 @@ export interface GeometryCoreProjectionDiagnostic {
   /**
    * The deterministic ordered prefix whose documents fit may commit. The
    * first rejected node and every later text node keep their existing boxes;
-   * this diagnostic makes that partial readiness explicit to callers.
+   * this diagnostic makes that partial readiness explicit to callers, and
+   * `deferredIds` names the part of it a later projection can still settle.
    */
   readonly maxBytes?: number;
   readonly admittedBytes?: number;
   readonly firstRejectedNodeId?: string;
   readonly firstRejectedBytes?: number;
+  /**
+   * Every node whose measurement fit the per-request limit but not what was
+   * left of the pass, in code-unit order: the boxes a later projection still
+   * owes. A node too large for any single request is not listed — no pass
+   * could ever admit it.
+   */
+  readonly deferredIds?: readonly string[];
 }
 
 export type GeometryProjectionDiagnostic = GeometryCoreProjectionDiagnostic;

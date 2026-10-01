@@ -13,6 +13,7 @@ import {
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
 import { Layers } from '@/features/editor/ui/layers';
+import { AiNotices } from '@/features/editor/ui/ai';
 import { TaskNameInput } from '@/features/editor/ui/tasks/TaskNameInput';
 import {
   AppShell,
@@ -574,23 +575,15 @@ function SidebarHomeViewContent() {
               New task
             </span>
           </button>
-          {!workSpace.canCreateTask &&
-          workSpace.agentAvailabilityDiagnostics.length > 0 ? (
-            <div
-              role='status'
-              aria-label='Agent availability'
-              className='max-w-44 text-section-label leading-tight text-foreground-secondary'
-            >
-              {workSpace.agentAvailabilityDiagnostics.map(
-                (diagnostic, index) => (
-                  <p key={`${diagnostic.code}:${index}`}>
-                    {diagnostic.message}
-                  </p>
-                ),
-              )}
-            </div>
-          ) : null}
         </div>
+        {workSpace.modelCatalogNotice ? (
+          <AiNotices
+            scope='workspace-actions-notice'
+            className='pointer-events-auto w-72 max-w-full shrink-0 rounded-[10px] bg-app-surface py-2 shadow-sm'
+            notices={[workSpace.modelCatalogNotice]}
+            handlers={{ 'reload-models': workSpace.reloadModels }}
+          />
+        ) : null}
 
         {hasTasks ? (
           // Never shrinks, so the column's give-way order is unchanged; the

@@ -13,6 +13,11 @@ import type {
 } from '@repo/api-contracts';
 import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
+import {
+  modelCatalogNotice,
+  type AgentModelCatalogStatus,
+  type AiNotice,
+} from '@/features/ai-agent/domain/aiNotices';
 import type { EditorConversationPersistence } from '@/features/conversations';
 import {
   useAiChatTasks,
@@ -20,6 +25,8 @@ import {
   type AiChatDraft,
 } from '@/features/editor/ai-chat/useAiChatTasks';
 import type { ConversationAgentRun } from '@/features/editor/ai-chat/useConversationAgentRuns';
+
+const noop = () => undefined;
 
 const EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS: readonly AgentAvailabilityDiagnostic[] =
   [];
@@ -40,6 +47,9 @@ export interface WorkSpaceValue {
   reviewPendingMessage(taskId: string, messageId: string): void;
   readonly canCreateTask: boolean;
   readonly agentAvailabilityDiagnostics: readonly AgentAvailabilityDiagnostic[];
+  /** Why no task can be started right now, or `null` while one can. */
+  readonly modelCatalogNotice: AiNotice | null;
+  reloadModels(): void;
   createTask(): string | null;
   createTaskAndSend(content: string, modelId?: string): boolean;
   selectTask(taskId: string): void;
@@ -61,6 +71,8 @@ interface WorkSpacePanelControls {
   readonly open: boolean;
   readonly availableModels: readonly AgentModelSummary[];
   readonly agentAvailabilityDiagnostics?: readonly AgentAvailabilityDiagnostic[];
+  readonly modelCatalogStatus?: AgentModelCatalogStatus;
+  readonly reloadModels?: () => void;
   toggle(): void;
   readonly conversationPersistence?: EditorConversationPersistence;
   readonly steerCanvasWork?: SteerCanvasWork;
@@ -77,6 +89,8 @@ export function useWorkSpaceValue({
   toggle,
   availableModels,
   agentAvailabilityDiagnostics = EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS,
+  modelCatalogStatus = 'ready',
+  reloadModels = noop,
   conversationPersistence,
   connectCanvasWorkScope,
   steerCanvasWork,
@@ -151,6 +165,19 @@ export function useWorkSpaceValue({
     [chatTasks],
   );
 
+  const catalogNotice = useMemo(
+    () =>
+      modelCatalogNotice({
+        status: modelCatalogStatus,
+        models: availableModels,
+        diagnostics: agentAvailabilityDiagnostics,
+      }),
+    [modelCatalogStatus, availableModels, agentAvailabilityDiagnostics],
+  );
+  const canCreateTask = availableModels.some(
+    (model) => model.availability === 'available',
+  );
+
   const reset = useCallback(() => {
     chatTasks.reset();
     setView({ kind: 'tokens' });
@@ -163,8 +190,10 @@ export function useWorkSpaceValue({
       tasks: chatTasks.tasks,
       recoverySaveError: chatTasks.recoverySaveError,
       reviewPendingMessage: chatTasks.reviewPendingMessage,
-      canCreateTask: availableModels.length > 0,
+      canCreateTask,
       agentAvailabilityDiagnostics,
+      modelCatalogNotice: catalogNotice,
+      reloadModels,
       createTask,
       createTaskAndSend,
       selectTask,
@@ -184,8 +213,10 @@ export function useWorkSpaceValue({
       open,
       view,
       chatTasks,
-      availableModels.length,
+      canCreateTask,
       agentAvailabilityDiagnostics,
+      catalogNotice,
+      reloadModels,
       createTask,
       createTaskAndSend,
       selectTask,

@@ -27,6 +27,7 @@ export {
   type SceneGeometryRuntimeV1,
 } from "./reflowProtocol";
 export { createDefaultGeometryStages } from "../systems/sceneGeometry/defaultStages";
+export { MAX_TEXT_MEASUREMENT_BYTES_PER_PASS } from "../systems/SceneGeometryProjection";
 export { resolveTextFirstLineBaseline } from "./resolveTextFirstLineBaseline";
 export type { GeometryStage } from "../systems/sceneGeometry/types";
 export type {

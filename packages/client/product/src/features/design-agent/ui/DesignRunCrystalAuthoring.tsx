@@ -7,13 +7,7 @@ import type {
 } from '../runtime/designRunSession';
 import { DesignRunOwnership } from './DesignRunOwnership';
 import { DesignRunTimeline } from './DesignRunTimeline';
-
-const GRANT_BLOCKED: Partial<
-  Record<NonNullable<DesignRunCommandAvailabilityV2['reason']>, string>
-> = {
-  OWNERSHIP_LIMIT_REACHED:
-    'The agent can own at most 256 frames. Select fewer frames to hand over.',
-};
+import { designRunCommandReason } from './designRunCommandReasons';
 
 /**
  * A crystal run writes straight into the document, so in place of candidates
@@ -46,7 +40,7 @@ export function DesignRunCrystalAuthoring({
     authoring.candidateRootIds.length === 0 ? null : availability(grant);
   const blockedReason =
     binding !== null && !binding.enabled
-      ? (GRANT_BLOCKED[binding.reason] ?? null)
+      ? designRunCommandReason(binding.reason)
       : null;
   return (
     <>

@@ -1,4 +1,5 @@
 import { DesignRunProgress } from './DesignRunProgress';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { designRunActivityMessage } from './designRunActivity';
 import { useDesignRunConversationOwner } from '../runtime/designRunConversationOwnership';
 import { useDesignApprovalMode } from './designApprovalMode';
@@ -14,6 +15,7 @@ import { useDesignRunCommands } from './useDesignRunCommands';
 import { revealDesignProposal } from './DesignRunCanvasReview';
 import { DesignRunCrystalAuthoring } from './DesignRunCrystalAuthoring';
 import type { DesignRunViewStateV2 } from '../runtime/designRunReducer';
+import { designRunCommandUnavailableReason } from './designRunCommandReasons';
 
 /** The document's pending design, reviewed inside the AI conversation. */
 export function DesignRunConversationReview({
@@ -62,17 +64,20 @@ function BoundDesignRunConversationReview({
   if (state.phase === 'FAILED' || state.connectionStatus === 'FATAL') {
     return (
       <Frame label='Design run connection'>
-        <p className='text-title leading-6 text-foreground'>
-          {view?.activeCheckpoint?.liveApplication
-            ? 'The AI connection needs attention. Saved layers remain in the document.'
-            : 'The AI connection needs attention.'}
-        </p>
-        <Button
-          variant='ghost'
-          onClick={() => void panel.session.restore().catch(() => undefined)}
+        <InlineNotice
+          severity='warning'
+          className='basis-full'
+          action={{
+            label: 'Reconnect',
+            // A failed reconnect lands back in this same state, which keeps
+            // the notice and its action on screen.
+            onClick: () => void panel.session.restore().catch(() => undefined),
+          }}
         >
-          Reconnect
-        </Button>
+          {view?.activeCheckpoint?.liveApplication
+            ? 'The connection to the design run was lost. Saved layers remain in the document.'
+            : 'The connection to the design run was lost.'}
+        </InlineNotice>
       </Frame>
     );
   }
@@ -142,7 +147,7 @@ function BoundDesignRunConversationReview({
                 key={candidateId}
                 variant='ghost'
                 disabled={commands.commandDisabled || !binding.enabled}
-                title={binding.enabled ? undefined : binding.reason}
+                title={designRunCommandUnavailableReason(binding)}
                 aria-label={`Choose option ${index + 1}`}
                 onClick={() => void commands.dispatch(intent)}
               >
@@ -350,12 +355,9 @@ function Frame({
       >
         {children}
         {failure ? (
-          <p
-            role='alert'
-            className='basis-full text-label leading-5 text-danger'
-          >
+          <InlineNotice severity='error' className='basis-full'>
             {failure}
-          </p>
+          </InlineNotice>
         ) : null}
       </section>
     </div>
