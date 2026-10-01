@@ -1,0 +1,74 @@
+import type { AgentSessionEvent, AgentSessionEventPayload } from '@repo/api-contracts';
+import { describe, expect, it } from 'vitest';
+import { activeAgentTurn, EMPTY_AGENT_TIMELINE, foldAgentEvents } from '@/features/agent/domain/agentTimeline';
+
+const event = (seq: number, payload: AgentSessionEventPayload, turnId: string | null = 't1', sessionPath: string[] = []): AgentSessionEvent => ({ seq, turnId, sessionPath, payload, createdAt: '2026-10-01T10:00:00Z' });
+const fold = (...events: AgentSessionEvent[]) => foldAgentEvents(EMPTY_AGENT_TIMELINE, events);
+const asset = `sha256:${'a'.repeat(64)}`;
+
+describe('agent timeline', () => {
+  it('builds a turn with text, tool cards, and review', () => {
+    const running = fold(
+      event(1, { kind: 'turn.queued', ordinal: 1, text: 'Make a hero', attachmentIds: [] }),
+      event(2, { kind: 'turn.started', ordinal: 1 }),
+      event(3, { kind: 'tool.started', step: 0, toolCallId: 'r', name: 'read', subject: null, count: 0 }),
+      event(4, { kind: 'message.delta', step: 1, attempt: 1, delta: 'Hel' }),
+      event(5, { kind: 'message.delta', step: 1, attempt: 1, delta: 'lo' }),
+      event(6, { kind: 'tool.started', step: 2, toolCallId: 'e', name: 'edit', subject: null, count: 1 }),
+    );
+    expect(activeAgentTurn(running)?.turnId).toBe('t1');
+    expect(running.turns[0]).toMatchObject({ ordinal: 1, userText: 'Make a hero', phase: 'running', items: [{ kind: 'tool' }, { kind: 'text', text: 'Hello', final: false }, { kind: 'tool', status: 'running' }] });
+    const done = foldAgentEvents(running, [
+      event(7, { kind: 'tool.completed', toolCallId: 'e', name: 'edit', subject: 'Hero', count: 2, changedIds: ['hero'], lint: { errorCount: 0, warningCount: 1 } }),
+      event(8, { kind: 'review.lint', round: 1, errorCount: 0, warningCount: 1 }),
+      event(9, { kind: 'review.critique', round: 1, overall: 7.5, scores: { hierarchy: 8 }, fixes: [{ target: 'Hero', fix: 'More air.' }] }),
+      event(10, { kind: 'turn.completed' }),
+    ]);
+    expect(activeAgentTurn(done)).toBeNull();
+    expect(done.turns[0]).toMatchObject({ phase: 'completed', items: [{ kind: 'tool' }, { kind: 'text', final: true }, { kind: 'tool', status: 'completed', subject: 'Hero', count: 2, changedIds: ['hero'] }], review: { lint: [{ round: 1, errorCount: 0, warningCount: 1 }], critiques: [{ overall: 7.5 }] } });
+  });
+
+  it('replaces a retried text step and freezes completed text', () => {
+    const timeline = fold(
+      event(1, { kind: 'message.delta', step: 2, attempt: 1, delta: 'Hel' }),
+      event(2, { kind: 'message.delta', step: 2, attempt: 1, delta: 'lo wor' }),
+      event(3, { kind: 'message.delta', step: 2, attempt: 2, delta: 'Hello' }),
+      event(4, { kind: 'message.delta', step: 2, attempt: 1, delta: ' stale' }),
+      event(5, { kind: 'message.delta', step: 2, attempt: 2, delta: ' world' }),
+      event(6, { kind: 'message.completed', step: 2, text: 'Hello world!' }),
+      event(7, { kind: 'message.delta', step: 2, attempt: 3, delta: 'late' }),
+    );
+    expect(timeline.turns[0]?.items).toEqual([{ kind: 'text', step: 2, attempt: 2, text: 'Hello world!', final: true }]);
+  });
+
+  it('ignores replayed events by sequence', () => {
+    const events = [event(1, { kind: 'turn.started', ordinal: 1 }), event(2, { kind: 'message.delta', step: 0, attempt: 1, delta: 'x' })];
+    const once = fold(...events);
+    expect(foldAgentEvents(once, events)).toBe(once);
+  });
+
+  it('records failures and cancellations and keeps terminal text frozen', () => {
+    const failed = fold(event(1, { kind: 'turn.started', ordinal: 1 }), event(2, { kind: 'message.delta', step: 0, attempt: 1, delta: 'x' }), event(3, { kind: 'turn.failed', code: 'model-overloaded' }), event(4, { kind: 'message.delta', step: 0, attempt: 2, delta: 'late' }), event(5, { kind: 'message.completed', step: 1, text: 'also late' }));
+    expect(failed.turns[0]).toMatchObject({ phase: 'failed', failureCode: 'model-overloaded', items: [{ text: 'x', final: true }] });
+    expect(fold(event(1, { kind: 'turn.started', ordinal: 1 }, 't2'), event(2, { kind: 'turn.cancelled' }, 't2')).turns[0]).toMatchObject({ phase: 'cancelled', failureCode: null });
+  });
+
+  it('attaches look images to one card and creates an orphan card', () => {
+    const timeline = fold(event(1, { kind: 'tool.started', step: 3, toolCallId: 'l', name: 'look', subject: null, count: 0 }), event(2, { kind: 'look.image', toolCallId: 'l', assetRef: asset }), event(3, { kind: 'look.image', toolCallId: 'l', assetRef: asset }), event(4, { kind: 'look.image', toolCallId: 'orphan', assetRef: asset }));
+    expect(timeline.turns[0]?.items).toEqual([expect.objectContaining({ toolCallId: 'l', lookAssetRefs: [asset] }), expect.objectContaining({ toolCallId: 'orphan', name: 'look', status: 'completed', lookAssetRefs: [asset] })]);
+  });
+
+  it('nests child events and preserves them when spawn arrives later', () => {
+    const timeline = fold(event(1, { kind: 'tool.started', step: 1, toolCallId: 'ce', name: 'edit', subject: null, count: 1 }, 't1', ['c1']), event(2, { kind: 'agent.spawned', childSessionId: 'c1', frameId: 'f1' }), event(3, { kind: 'turn.completed' }, 't1', ['c1']), event(4, { kind: 'notice', code: 'history-compacted', severity: 'info' }));
+    expect(timeline.turns[0]?.items).toEqual([expect.objectContaining({ kind: 'child', childSessionId: 'c1', frameId: 'f1', done: true, items: [expect.objectContaining({ toolCallId: 'ce' })] }), expect.objectContaining({ kind: 'notice', code: 'history-compacted' })]);
+  });
+
+  it('routes nested descendants and freezes their text on root completion', () => {
+    const timeline = fold(event(1, { kind: 'message.delta', step: 0, attempt: 1, delta: 'nested' }, 't1', ['c1', 'c2']), event(2, { kind: 'turn.completed' }));
+    expect(timeline.turns[0]?.items).toMatchObject([{ kind: 'child', items: [{ kind: 'child', items: [{ kind: 'text', text: 'nested', final: true }] }] }]);
+  });
+
+  it('advances the cursor without creating a turn for session events', () => {
+    expect(fold(event(1, { kind: 'turn.completed' }, null))).toEqual({ lastSeq: 1, turns: [] });
+  });
+});
