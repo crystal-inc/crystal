@@ -14,6 +14,9 @@ async function publishRelease(): Promise<void> {
   );
   const directory = resolve(process.env.CRYSTAL_RELEASE_OUTPUT ?? '');
   const repository = process.env.CRYSTAL_RELEASE_REPOSITORY ?? '';
+  const commit = process.env.CRYSTAL_SOURCE_SHA ?? '';
+  if (!/^[a-f0-9]{40}$/u.test(commit))
+    throw new Error('Expected application source commit is missing');
   if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/u.test(repository))
     throw new Error('Invalid release repository');
   if (!process.env.CRYSTAL_RELEASE_OUTPUT || !process.env.GH_TOKEN)
@@ -33,7 +36,7 @@ async function publishRelease(): Promise<void> {
       !('architecture' in metadata) ||
       metadata.architecture !== arch ||
       !('commit' in metadata) ||
-      metadata.commit !== process.env.GITHUB_SHA
+      metadata.commit !== commit
     )
       throw new Error(`Signed build metadata is invalid for ${arch}`);
     const { installer, updater } = releaseFileNames(version, arch);

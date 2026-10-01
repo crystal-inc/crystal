@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   mkdir,
   mkdtemp,
@@ -55,6 +55,14 @@ export async function distributeMacos(): Promise<void> {
   const arch: MacosReleaseArchitecture =
     process.arch === 'arm64' ? 'aarch64' : 'x86_64';
   const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+  // GITHUB_SHA belongs to the distribution repository on public CI.
+  // Record the actual checked-out application commit instead.
+  const commit = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+  }).trim();
+  if (!/^[a-f0-9]{40}$/u.test(commit))
+    throw new Error('Release source must have a complete Git commit SHA');
   const nativeRoot = join(repoRoot, 'apps/native');
   const tauriRoot = join(nativeRoot, 'src-tauri');
   const output = resolve(requiredEnv('CRYSTAL_RELEASE_OUTPUT'));
@@ -186,7 +194,7 @@ export async function distributeMacos(): Promise<void> {
       ]);
     await writeFile(
       join(output, `build-${arch}.json`),
-      `${JSON.stringify({ version, architecture: arch, signed, commit: process.env.GITHUB_SHA ?? null }, null, 2)}\n`,
+      `${JSON.stringify({ version, architecture: arch, signed, commit }, null, 2)}\n`,
     );
   } finally {
     await rm(staging, { recursive: true, force: true });

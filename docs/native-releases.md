@@ -1,83 +1,100 @@
-# Native macOS releases
+# Native macOS builds and distribution
 
-`.github/workflows/native-release.yml` builds Crystal for Apple Silicon and Intel.
-It reuses the local native lifecycle, prepares the private Local AI executor and
-portable Node, typechecks/builds the frontend, compiles the native shell with its
-locked dependency graph, and packages a DMG and `.app.tar.gz` for each architecture.
-This pipeline does not yet install app-owned Codex/Claude CLIs or enable updates
-in the client; those are separate application changes.
+## Where builds run
 
-## Running the pipeline
+The heavy macOS pipeline lives in `crystal-inc/crystal-releases`, on standard
+Apple Silicon and Intel GitHub runners. Its public workflow is
+`.github/workflows/build-macos.yml`. It fetches one private Crystal commit and
+only its pinned `crystal-server` submodule, then reuses
+`apps/native/scripts/distributeMacos.ts` to build and verify the app and DMG.
 
-Internal pull requests touching release tooling, native bundle configuration or the
-release workflow run `build`. Other client changes can be checked with a manual
-`build` before release. Fork pull requests cannot read the private helper source.
-Build artifacts remain in the private Crystal repository for seven days.
+The private `.github/workflows/native-release.yml` only requests that build:
 
-After this workflow is available on the default branch, open Actions → Native
-macOS release → Run workflow. Choose a stable version without `v`, e.g. `0.1.0`:
+- Internal pull requests touching native release tooling or bundle configuration.
+- Pushes to `main`.
+- Manual requests with a version such as `0.1.0`.
 
-- `build`: test packages with ad-hoc signatures, without Apple credentials or
-  public releases. These are development artifacts, not public installers.
-- `draft`: Developer ID signatures with hardened runtime, Apple notarization and
-  stapling, then a signed updater archive. Both architectures must pass before
-  publishing a draft to `crystal-inc/crystal-releases`.
+Fork and Dependabot pull requests cannot request builds with the App credentials.
+A green private dispatch job confirms the request was accepted, **not** that the
+macOS build passed. The public workflow is the source of build results. Automatic
+requests build test artifacts only; they never publish releases or update clients.
 
-The release remains a draft until its owner publishes it in GitHub. The pipeline
-never deploys the backend, edits the private source on main, or publishes private
-Git history. If the distribution repository is empty, it creates only a minimal
-public README there before creating the first release tag.
+## First manual test
 
-## Configuration in private `crystal-inc/crystal`
+In `crystal-releases`, open **Actions → Build macOS installers → Run workflow**.
+Choose the source branch or exact commit and a stable version without `v`.
+Before this source PR is merged, choose `codex/native-release-ci`; afterwards
+`main` is the default. The request is resolved to one SHA before either macOS job.
 
-Repository Actions variables:
+Each successful job exposes a seven-day `crystal-macos-*` artifact containing
+only its DMG and `SHA256SUMS`. The packages use ad-hoc signatures and do not
+require an Apple membership. They are not Apple-notarized, so macOS may require
+explicit approval in Privacy & Security. Test them on the matching architecture.
 
-| Name                            | Value                                                |
-| ------------------------------- | ---------------------------------------------------- |
-| `CRYSTAL_RELEASE_BOT_CLIENT_ID` | Client ID of the release publisher GitHub App        |
-| `APPLE_SIGNING_IDENTITY`        | Full `Developer ID Application: … (TEAMID)` identity |
-| `APPLE_TEAM_ID`                 | Apple Developer team ID                              |
+Private checkout messages, dependency output, test output and compiler diagnostics
+are suppressed in public logs. Failures identify the stage and exit code; reproduce
+that stage in the private source repository for detailed diagnostics. Public caches
+contain only the public Emscripten SDK and the pinned Tauri CLI, never source,
+Cargo targets or project WASM output. The uploader allows only the prepared DMG
+and checksum; raw build metadata and unsigned updater archives are not uploaded.
 
-Repository Actions secrets:
+## GitHub App configuration
 
-| Name                                 | Value                                                                     |
-| ------------------------------------ | ------------------------------------------------------------------------- |
-| `CRYSTAL_RELEASE_BOT_PRIVATE_KEY`    | Entire PEM private key of the release publisher                           |
-| `APPLE_CERTIFICATE`                  | Base64-encoded Developer ID Application `.p12`, including its private key |
-| `APPLE_CERTIFICATE_PASSWORD`         | Password used to export that `.p12`                                       |
-| `APPLE_ID`                           | Apple account email used for notarization                                 |
-| `APPLE_PASSWORD`                     | Apple app-specific password, not the normal account password              |
-| `TAURI_SIGNING_PRIVATE_KEY`          | Private updater key generated by `cargo tauri signer generate`            |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Updater key password, empty only if intentionally generated without one   |
+One GitHub App is installed on `crystal-inc/crystal`, `crystal-inc/crystal-server`
+and `crystal-inc/crystal-releases`, with Contents write and Metadata read.
+In **both** `crystal` and `crystal-releases`, configure:
 
-The existing `GLAZE_SYNC_BOT_APP_ID` and `GLAZE_SYNC_BOT_APP_PRIVATE_KEY` read only
-the pinned `crystal-server` submodule, without recursively entering the repository
-cycle. The release publisher is a separate installation, limited to
-`crystal-releases`, with Contents write and Metadata read. Each token is scoped to
-one repository and revoked at the end of its job. Apple signing uses an ephemeral
-runner keychain, removed even if packaging fails.
+| Kind     | Name                              | Value                      |
+| -------- | --------------------------------- | -------------------------- |
+| Variable | `CRYSTAL_RELEASE_BOT_CLIENT_ID`   | The App's Client ID        |
+| Secret   | `CRYSTAL_RELEASE_BOT_PRIVATE_KEY` | The entire PEM private key |
 
-The hosted frontend configuration comes from `apps/native/hosted.env`.
+Source fetching requests Contents **read** restricted to the two source repositories.
+Dispatch requests Contents **write** restricted to `crystal-releases`. Tokens are
+revoked at job completion. The PEM itself can mint write tokens for all three
+installed repositories; runtime token restrictions do not narrow the App's powers.
+The existing `GLAZE_SYNC_BOT_*` secrets remain for the other private workflows.
 
-## Distribution format
+## Prepared signing and updater tooling
 
-Public assets are explicitly allowlisted: two DMGs, two updater archives, their
-updater signatures, `latest.json`, and `SHA256SUMS`. CI build metadata and source
-files are not uploaded to the public release.
+The application packaging script still supports two modes, selected with
+`CRYSTAL_RELEASE_MODE`:
 
-`latest.json` contains Tauri-compatible platform URLs and signatures, plus
-`schemaVersion: 1`, `installationPolicy: { kind: 'automatic' }`, SHA-256 hashes and
-sizes. It is created only with complete artifacts for both architectures. The
-shared `static-http` source model accepts any HTTPS storage base URL; today's
-publisher composes GitHub URLs. Future storage adapters and manual update policies
-are not implemented. The future client must reject unknown schema/policy values
-rather than silently installing them automatically.
+- `build`: verified ad-hoc app, DMG and unsigned app archive.
+- `draft`: Developer ID signing, hardened runtime, notarization/stapling and a
+  Tauri-signed updater archive. This mode is not exposed by the current public workflow.
 
-Updater signatures are separate from Apple's signing certificate. The client will
-need the matching updater public key embedded before public automatic updates can
-be enabled. Never generate a new updater key for each release.
+Both require `CRYSTAL_RELEASE_VERSION` and `CRYSTAL_RELEASE_OUTPUT`. They use the
+hosted frontend configuration from `apps/native/hosted.env`. Build metadata records
+the actual application Git commit, independently of the distribution workflow's SHA.
 
-## Local verification
+The existing `publishRelease.ts` entry point accepts **only** complete signed builds
+for both architectures. It requires `CRYSTAL_SOURCE_SHA` identifying their application
+commit, `CRYSTAL_RELEASE_REPOSITORY`, `CRYSTAL_RELEASE_VERSION`,
+`CRYSTAL_RELEASE_OUTPUT` and a scoped `GH_TOKEN`. It creates a draft, never publishes
+it. The public workflow does not invoke it at this stage.
+
+When Apple signing is enabled later, the signing job will need:
+
+| Kind     | Name                                     |
+| -------- | ---------------------------------------- |
+| Variable | `APPLE_SIGNING_IDENTITY`                 |
+| Variable | `APPLE_TEAM_ID`                          |
+| Secret   | `APPLE_CERTIFICATE` (base64 `.p12`)      |
+| Secret   | `APPLE_CERTIFICATE_PASSWORD`             |
+| Secret   | `APPLE_ID`                               |
+| Secret   | `APPLE_PASSWORD` (app-specific password) |
+| Secret   | `TAURI_SIGNING_PRIVATE_KEY`              |
+| Secret   | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`     |
+
+Updater signatures are independent of Apple's certificate. Use one stable updater
+key pair and embed its public key in the client before enabling automatic updates.
+The prepared `latest.json` schema has `installationPolicy: { kind: 'automatic' }`
+and a `static-http` storage source, so its URLs can later point to another HTTPS
+storage provider. Latest/stable channels, public release publication, client updates
+and app-owned provider CLI installation are separate, not-yet-enabled steps.
+
+## Verification
 
 ```sh
 pnpm --filter native exec vitest run --config vitest.release.config.ts
@@ -85,6 +102,7 @@ pnpm --filter native exec tsc -p tsconfig.node.json --noEmit
 actionlint .github/workflows/native-release.yml
 ```
 
-Some older actionlint action catalogs do not know the `client-id` input of
-`actions/create-github-app-token@v3`. Validate it against that action's published
-`action.yml` rather than replacing it with a personal access token.
+The public distribution repository's dependency-free tests run with
+`node --test scripts/*.test.mjs`. Older actionlint catalogs incorrectly require
+`app-id` and reject `client-id` for `actions/create-github-app-token@v3`; compare
+those specific findings against the action's current published `action.yml`.
