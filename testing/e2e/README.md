@@ -161,6 +161,16 @@ project â€” that one runs under a fixed name other worktrees keep live data in â
 torn down in `onComplete`, pass or fail, so containers and the server process never outlive
 a run.
 
+The stack enables the unified agent's real `/rpc/agent/*` route and turn worker.
+`composeServerEnv` sets `AGENT_WORKER_ENABLED=true`,
+`AGENT_E2E_SCRIPTED_MODEL=true`, `CRYSTAL_AGENT_LOOK=false` and
+`CRYSTAL_CRITIC_ENABLED=false`. The deterministic `crystal:e2e:scripted` model
+streams an `edit` tool call and a final answer through the normal agent service,
+document command path and event stream; it needs no external model credentials,
+renderer or device. The server rejects `AGENT_E2E_SCRIPTED_MODEL=true` unless
+`BIND_ADDRESS=127.0.0.1`, which this stack sets. These runs still use the real
+session, document membership and stream liveness checks.
+
 The run's test account is created the way a person creates one: `POST
 /auth/password/register` (email + display name, no password), a real confirmation mail
 collected from the stack's own Mailpit, then `POST /auth/password/confirm` with a token
