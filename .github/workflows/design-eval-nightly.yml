@@ -90,6 +90,10 @@ jobs:
           set -euo pipefail
           bash scripts/ensure-links.sh
           test -f apps/server/package.json || { echo "✗ apps/server is not populated"; exit 1; }
+          test -f apps/server/scripts/design-eval/main.ts || {
+            echo "::error::Pinned crystal-server commit has no design-eval CLI. Bump the crystal-server submodule before running this workflow."
+            exit 1
+          }
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -173,9 +177,19 @@ jobs:
             echo "No previous successful nightly: running without a baseline."
             exit 0
           fi
+          artifact_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100" \
+            --jq '[.artifacts[] | select(.name == "design-eval-results" and .expired == false) | .id][0] // empty')
+          if [ -z "$artifact_id" ]; then
+            echo "Previous successful nightly has no retained design-eval-results artifact: running without a baseline."
+            exit 0
+          fi
           gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name design-eval-results --dir "$RUNNER_TEMP/baseline"
           results=$(find "$RUNNER_TEMP/baseline" -name results.json -print -quit)
-          if [ -n "$results" ]; then echo "BASELINE=$(dirname "$results")" >> "$GITHUB_ENV"; fi
+          if [ -n "$results" ]; then
+            echo "BASELINE=$(dirname "$results")" >> "$GITHUB_ENV"
+          else
+            echo "Previous artifact has no results.json: running without a baseline."
+          fi
 
       - name: Run the eval
         env:
