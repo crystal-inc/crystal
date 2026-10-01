@@ -23,6 +23,24 @@ function value(): AgentChatContextValue {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('AgentChat compounds', () => {
+  it('keeps streamed text and tool status available to the live log', () => {
+    const chat = value();
+    const turn: AgentChatContextValue['state']['turns'][number] = {
+      turnId: 't1', userText: 'Build a card', pending: false, phase: 'running', outcome: null, review: null,
+      items: [
+        { kind: 'text', key: 'text:1', text: 'Working on the card', streaming: true },
+        { kind: 'tool', key: 'tool:1', label: 'Edycja: Card', statusLabel: 'W trakcie', status: 'running', detail: null, changedIds: [], lookAssetRefs: [] },
+      ],
+    };
+    render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [turn] } }}><AgentChat.Timeline /></AgentChat.Provider>);
+    const log = screen.getByRole('log', { name: 'Rozmowa z agentem' });
+    expect(log.getAttribute('aria-live')).toBe('polite');
+    for (const text of ['Working on the card', 'W trakcie']) {
+      const node = within(log).getByText(text);
+      expect(node.closest('[aria-busy="true"]')).toBeNull();
+    }
+  });
+
   it('renders a turn with a tool, nested child, review and look thumbnail', () => {
     const chat = value();
     const turn: AgentChatContextValue['state']['turns'][number] = {

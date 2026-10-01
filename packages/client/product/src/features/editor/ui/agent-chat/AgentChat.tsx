@@ -46,9 +46,8 @@ function Timeline() {
 
 function Turn({ turn }: { turn: AgentChatTurnView }) {
   const { actions, meta } = useAgentChatContext();
-  const working = turn.phase === 'queued' || turn.phase === 'running';
   return (
-    <article aria-busy={working} className='flex flex-col gap-2'>
+    <article className='flex flex-col gap-2'>
       {turn.userText !== null ? <p className='max-w-[85%] self-end whitespace-pre-wrap rounded-[12px] bg-app-control-hover px-3 py-2 text-title text-foreground'>{turn.userText}</p> : null}
       {turn.items.map((item) => <Item key={item.key} item={item} />)}
       {turn.review ? <ReviewCard review={turn.review} /> : null}
@@ -61,7 +60,7 @@ function Turn({ turn }: { turn: AgentChatTurnView }) {
 function Item({ item }: { item: AgentChatItemView }) {
   switch (item.kind) {
     case 'text':
-      return <div aria-busy={item.streaming}><AiChatMessageContent content={item.text} /></div>;
+      return <div><AiChatMessageContent content={item.text} /></div>;
     case 'tool':
       return <ToolCard item={item} />;
     case 'notice':
@@ -82,7 +81,7 @@ function ToolCard({ item }: { item: Extract<AgentChatItemView, { kind: 'tool' }>
   const { actions, meta } = useAgentChatContext();
   return (
     <div className='flex flex-col gap-1'>
-      <details aria-label={item.label} aria-busy={item.status === 'running'} className='rounded-[10px] border border-[var(--panel-separator)] px-3 py-2'>
+      <details aria-label={item.label} className='rounded-[10px] border border-[var(--panel-separator)] px-3 py-2'>
         <summary className='flex cursor-pointer items-center gap-2 text-label text-foreground-secondary focus-visible:outline-2 focus-visible:outline-foreground'>
           <span className='truncate'>{item.label}</span><span className='ml-auto shrink-0'>{item.statusLabel}</span>
         </summary>
