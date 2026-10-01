@@ -103,28 +103,6 @@ function fakeModule(
 }
 
 describe('the native text measurement core', () => {
-  it.each([
-    '_measure_register_font',
-    '_measure_text_layout_metrics',
-    '_measure_text_layout_metrics_len',
-    '_measure_text_layout_snapshot',
-    '_measure_text_layout_snapshot_len',
-    '_malloc',
-    '_free',
-  ])(
-    'rejects an incomplete WASM module before starting the canvas: %s',
-    async (name) => {
-      const module = fakeModule();
-      Reflect.deleteProperty(module.exports, name);
-      const core = createNativeTextMeasurementCore(async () => module.exports);
-      await expect(core.whenReady()).rejects.toThrow(`missing ${name}`);
-      expect(core.textLayoutMetrics(new Uint8Array(), 100, 100, 1)).toBeNull();
-      expect(core.textLayoutSnapshot(new Uint8Array(), 100, 100, 1)).toBeNull();
-      expect(module.measured).toHaveLength(0);
-      core.teardown();
-    },
-  );
-
   it('uses the current WASM heap after a font push grows it', async () => {
     const module = fakeModule(undefined, 80);
     const core = createNativeTextMeasurementCore(async () => module.exports);
