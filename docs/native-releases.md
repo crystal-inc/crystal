@@ -34,9 +34,18 @@ explicit approval in Privacy & Security. Test them on the matching architecture.
 Private checkout messages, dependency output, test output and compiler diagnostics
 are suppressed in public logs. Failures identify the stage and exit code; reproduce
 that stage in the private source repository for detailed diagnostics. Public caches
-contain only the public Emscripten SDK and the pinned Tauri CLI, never source,
-Cargo targets or project WASM output. The uploader allows only the prepared DMG
-and checksum; raw build metadata and unsigned updater archives are not uploaded.
+contain the Emscripten SDK, pinned Tauri CLI, public Rust toolchain, crates.io
+package archives and public npm registry packages. Keys include architecture,
+tool versions or dependency lock fingerprints. A missing cache falls back to
+installation; cached packages still go through version and integrity checks.
+
+The pnpm store is populated in isolation using only the lockfile and public npm
+registry, with scripts disabled. It is saved before installing or building private
+workspaces. File/Git/URL resolutions and patched packages disable that cache.
+Private source, node_modules, Cargo targets, extracted crate sources, Git
+dependencies and project WASM are excluded from cache paths. The uploader allows
+only the prepared DMG and checksum; raw build metadata and unsigned updater
+archives are not uploaded.
 
 ## GitHub App configuration
 
