@@ -18,6 +18,9 @@ import type { AiConversationNotice } from './aiTask';
 
 export type AiNoticeSeverity = 'info' | 'warning' | 'error';
 
+/** Display state of a tool call in the unified agent's event timeline. */
+export type AgentToolCardStatus = 'running' | 'completed' | 'failed';
+
 /** A follow-up the surface showing the notice can bind to a handler. */
 export type AiNoticeAction = 'retry-turn' | 'reload-models' | 'dismiss';
 
