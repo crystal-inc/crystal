@@ -1,4 +1,5 @@
 import { captureContract } from './capture/contract';
+import { agentContract } from './agent/contract';
 import { aiContract } from './ai/contract';
 import { localAiContract } from './local-ai/contract';
 import { specializedWorkContract } from './specialized-work/contract';
@@ -9,6 +10,7 @@ import { profileContract } from './profile/contract';
 export * from './web-import/layer-tree';
 export * from './capture/diagnostics';
 export * from './capture/contract';
+export * from './agent/contract';
 export * from './frontier-run/v2';
 export * from './plugin-network/contract';
 export * from './ai/contract';
@@ -26,12 +28,13 @@ export * from './workspace-realtime/author';
  * (namespaced, `main/router.ts`) and the web client is typed off (a single client off the whole
  * contract). Grows by feature, one entry each:
  *
- *   export const apiContract = { capture: captureContract, ai: aiContract, documents: documentsContract }
+ *   export const apiContract = { agent: agentContract, capture: captureContract, ai: aiContract }
  *
  * `frontierRun` is the frozen authenticated v2 design-run contract; the legacy draft/accept/commit
  * surface is deliberately not published here.
  */
 type ApiContract = {
+  agent: typeof agentContract;
   ai: typeof aiContract;
   localAi: typeof localAiContract;
   specializedWork: typeof specializedWorkContract;
@@ -42,6 +45,7 @@ type ApiContract = {
 };
 
 export const apiContract: ApiContract = {
+  agent: agentContract,
   ai: aiContract,
   localAi: localAiContract,
   specializedWork: specializedWorkContract,
