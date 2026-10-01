@@ -109,7 +109,7 @@ function applyItem(items: readonly AgentTimelineItem[], payload: AgentSessionEve
       return text.final ? items : replaceAt(items, index, { ...text, text: payload.text, final: true });
     }
     case 'tool.started':
-      return upsertTool(items, payload.toolCallId, () => newTool(payload.toolCallId, payload.name), (tool) => tool);
+      return upsertTool(items, payload.toolCallId, () => newTool(payload.toolCallId, payload.name), (tool) => ({ ...tool, name: payload.name, subject: payload.subject, count: payload.count }));
     case 'tool.completed':
       return upsertTool(items, payload.toolCallId, () => newTool(payload.toolCallId, payload.name), (tool) => ({ ...tool, status: 'completed', subject: payload.subject, count: payload.count, changedIds: payload.changedIds, lint: payload.lint }));
     case 'tool.failed':
