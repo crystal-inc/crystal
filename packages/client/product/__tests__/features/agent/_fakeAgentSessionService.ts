@@ -27,6 +27,7 @@ export function createFakeAgentSessionService(
   const wakers = new Map<string, Set<() => void>>();
   let models = options.models ?? [SCRIPTED_MODEL];
   let sessions: AgentSessionSummary[] = [...(options.sessions ?? [])];
+  const usedSessionIds = new Set(sessions.map((session) => session.sessionId));
   let ids = 0;
   const timelines = createAgentTimelineRegistry({
     graceMs: 0,
@@ -51,8 +52,13 @@ export function createFakeAgentSessionService(
     listModels: vi.fn(async () => ({ models, diagnostics: [] })),
     listSessions: vi.fn(async (documentId: string) => sessions.filter((session) => session.documentId === documentId)),
     createSession: vi.fn(async ({ documentId, model }) => {
+      let sessionId: string;
+      do {
+        sessionId = `s${++ids}`;
+      } while (usedSessionIds.has(sessionId));
+      usedSessionIds.add(sessionId);
       const summary: AgentSessionSummary = {
-        sessionId: `s${++ids}`,
+        sessionId,
         documentId,
         model: { id: model.id, executionLocation: model.executionLocation },
         title: null,
@@ -87,6 +93,7 @@ export function createFakeAgentSessionService(
     },
     setSessions(next: readonly AgentSessionSummary[]) {
       sessions = [...next];
+      for (const session of next) usedSessionIds.add(session.sessionId);
     },
   };
 }
