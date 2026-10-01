@@ -53,6 +53,16 @@ describe('agent timeline', () => {
     expect(fold(event(1, { kind: 'turn.started', ordinal: 1 }, 't2'), event(2, { kind: 'turn.cancelled' }, 't2')).turns[0]).toMatchObject({ phase: 'cancelled', failureCode: null });
   });
 
+  it('keeps a failed tool card’s subject and count from its start event', () => {
+    const timeline = fold(
+      event(1, { kind: 'tool.started', step: 0, toolCallId: 'edit-1', name: 'edit', subject: 'Hero frame', count: 3 }),
+      event(2, { kind: 'tool.failed', toolCallId: 'edit-1', name: 'edit', code: 'document-moved' }),
+    );
+    expect(timeline.turns[0]?.items).toEqual([
+      expect.objectContaining({ kind: 'tool', toolCallId: 'edit-1', status: 'failed', subject: 'Hero frame', count: 3 }),
+    ]);
+  });
+
   it('attaches look images to one card and creates an orphan card', () => {
     const timeline = fold(event(1, { kind: 'tool.started', step: 3, toolCallId: 'l', name: 'look', subject: null, count: 0 }), event(2, { kind: 'look.image', toolCallId: 'l', assetRef: asset }), event(3, { kind: 'look.image', toolCallId: 'l', assetRef: asset }), event(4, { kind: 'look.image', toolCallId: 'orphan', assetRef: asset }));
     expect(timeline.turns[0]?.items).toEqual([expect.objectContaining({ toolCallId: 'l', lookAssetRefs: [asset] }), expect.objectContaining({ toolCallId: 'orphan', name: 'look', status: 'completed', lookAssetRefs: [asset] })]);
