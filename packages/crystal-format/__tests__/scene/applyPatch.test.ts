@@ -13,6 +13,31 @@ afterEach(async () => {
   await doc?.destroy();
 });
 
+describe('agent authority over the whole document', () => {
+  it('lets an agent without ownedRoots edit any existing subtree', async () => {
+    const { page, model } = await open('ap-whole-1');
+    await applyPatch(doc, diff(model, withNode(model, node('theirs', page, null, 'frame'))), { label: 'user' });
+    const base = fromWorkspace(doc);
+    const target = withNode(base, node('child', page, 'theirs'));
+    const result = await applyPatch(doc, diff(base, target), { label: 'Agent', authority: { kind: 'agent' } });
+    expect(result.rejected).toEqual([]);
+    expect(fromWorkspace(doc).nodes.get('child')?.parentId).toBe('theirs');
+  });
+
+  it('still refuses a page removal by an agent, applying the rest', async () => {
+    const { page, model } = await open('ap-whole-2');
+    const result = await applyPatch(
+      doc,
+      [{ op: 'page', action: 'remove', id: page }, { op: 'add', node: node('kept', page, null), index: 0 }],
+      { label: 'Agent', authority: { kind: 'agent' } },
+    );
+    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([[page, 'not-allowed']]);
+    expect(result.applied).toBe(1);
+    expect(doc.getPage(page)).toBeDefined();
+    void model;
+  });
+});
+
 const node = (id: string, pageId: string, parentId: string | null, type: CrystalNode['type'] = 'rect', extra: Record<string, unknown> = {}): CrystalNode => ({
   id,
   type,
