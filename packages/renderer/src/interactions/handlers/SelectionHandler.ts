@@ -1302,6 +1302,7 @@ export class SelectionHandler extends BaseInputHandler {
         this.settleNodeDragRelease(event, deferred, guardedEntry),
         event,
         canvas,
+        interaction,
       );
     }
 
@@ -1320,13 +1321,14 @@ export class SelectionHandler extends BaseInputHandler {
       deferred,
       guardedEntry,
     });
-    return this.refreshAfterRelease(task, event, canvas);
+    return this.refreshAfterRelease(task, event, canvas, interaction);
   }
 
   private refreshAfterRelease(
     task: void | Promise<void>,
     event: PointerEvent,
     canvas: HTMLCanvasElement,
+    interaction: CanvasInteraction | null,
   ): void | Promise<void> {
     const terminal = this.trackTerminalTask(task);
     if (event.type === 'pointercancel') return terminal;
@@ -1340,8 +1342,23 @@ export class SelectionHandler extends BaseInputHandler {
       if (this.disposed || this.isHoverSuppressed) return;
       const point = this.lastHoverPoint;
       if (!point) return;
-      const currentRect = canvas.getBoundingClientRect();
       const modifiers = this.lastHoverEvent ?? event;
+      // Only a released control needs to re-hit its resize/rotate cursor.
+      // Other edits restore scene hover without re-running control geometry.
+      if (!interaction || !this.controlInteractions.includes(interaction)) {
+        this.updateHover(
+          point.canvasX,
+          point.canvasY,
+          screenToWorld(
+            point.canvasX,
+            point.canvasY,
+            this.context.state.getViewport(),
+          ),
+          normalizeCanvasModifiers(modifiers).primary,
+        );
+        return;
+      }
+      const currentRect = canvas.getBoundingClientRect();
       this.onPointerMove(
         new PointerEvent('pointermove', {
           clientX: currentRect.left + point.canvasX,

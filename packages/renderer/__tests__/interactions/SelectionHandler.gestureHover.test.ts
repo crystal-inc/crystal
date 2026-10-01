@@ -7,9 +7,42 @@ import {
   buildSelectionHitGeometry,
 } from '../../src/interactions/helpers/selectionHitGeometry';
 import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
+import {
+  beginInteractionOps,
+  drainInteractionOps,
+  isInteractionCostRecording,
+  setInteractionCostRecording,
+} from '../../src/interactions/interactionCost';
 import { down, makeCanvas, makeHarness, move, up } from './_selectionHarness';
 
 describe('scene hover while a selection gesture owns the pointer', () => {
+  it('restores click hover without deriving control geometry again', async () => {
+    const graph = createStandaloneSceneGraph();
+    const selected = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    graph.addNode(selected);
+    const h = makeHarness(graph);
+    h.selection.selectedIds = new Set([selected.id]);
+    const handler = new SelectionHandler();
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+    const wasRecording = isInteractionCostRecording();
+    try {
+      handler.onPointerDown(down(50, 50), canvas);
+      setInteractionCostRecording(true);
+      beginInteractionOps();
+      await handler.onPointerUp(up(50, 50), canvas);
+      const ops = drainInteractionOps();
+      expect(h.selection.hoveredId).toBe(selected.id);
+      // Same release cost as before hover suppression: click settlement + hover.
+      expect(ops.effectiveSceneGraph ?? 0).toBeLessThanOrEqual(3);
+    } finally {
+      setInteractionCostRecording(wasRecording);
+      handler.destroy();
+    }
+  });
+
   it('does not restore a released click after the pointer leaves the canvas', async () => {
     const graph = createStandaloneSceneGraph();
     const selected = createNode('rect', {
