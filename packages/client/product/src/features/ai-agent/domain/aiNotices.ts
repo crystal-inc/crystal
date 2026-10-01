@@ -1,6 +1,8 @@
 import type {
   AgentAvailabilityDiagnostic,
   AgentModelSummary,
+  AgentSessionNoticeCode,
+  AgentTurnFailureCode,
   ConversationTurnFailureCode,
 } from '@repo/api-contracts';
 import { orpcErrorCode } from '@/shared/api/orpcError';
@@ -178,6 +180,11 @@ const TRANSPORT_MESSAGES: Readonly<Record<string, string>> = {
   BAD_GATEWAY: 'Serwer Crystal jest chwilowo niedostępny.',
   SERVICE_UNAVAILABLE: 'Serwer Crystal jest chwilowo niedostępny.',
   GATEWAY_TIMEOUT: 'Serwer Crystal nie odpowiedział na czas.',
+  AGENT_TURN_ACTIVE: 'Poprzednia odpowiedź jeszcze się nie zakończyła.',
+  AGENT_NOT_FOUND: 'Ta rozmowa już nie istnieje.',
+  AGENT_ACCESS_DENIED: 'Nie możesz zlecać agentowi pracy w tym dokumencie.',
+  AGENT_MODEL_UNAVAILABLE: 'Ten model AI jest teraz niedostępny.',
+  AGENT_INPUT_INVALID: 'Tej wiadomości nie można wysłać — jest pusta albo za długa.',
 };
 
 /**
@@ -491,3 +498,226 @@ export function composerNotices({
     return true;
   });
 }
+
+// --- Agent sessions ---------------------------------------------------------
+
+/** `count` with the Polish plural form for it: one, few (2–4, not 12–14), many. */
+export function polishCount(
+  count: number,
+  forms: readonly [one: string, few: string, many: string],
+): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  const form =
+    count === 1
+      ? forms[0]
+      : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)
+        ? forms[1]
+        : forms[2];
+  return `${count} ${form}`;
+}
+
+const LAYER_FORMS = ['warstwa', 'warstwy', 'warstw'] as const;
+const ERROR_FORMS = ['błąd', 'błędy', 'błędów'] as const;
+const WARNING_FORMS = ['ostrzeżenie', 'ostrzeżenia', 'ostrzeżeń'] as const;
+
+export const AGENT_TOOL_STATUS_LABELS: Readonly<
+  Record<AgentToolCardStatus, string>
+> = {
+  running: 'w toku',
+  completed: 'gotowe',
+  failed: 'nie powiodło się',
+};
+
+/** A tool card's one-line title, from the event's structured facts. */
+export function agentToolCardLabel({
+  name,
+  subject,
+  count,
+  status,
+}: Readonly<{
+  name: string;
+  subject: string | null;
+  count: number;
+  status: AgentToolCardStatus;
+}>): string {
+  switch (name) {
+    case 'read':
+      return subject ? `Czytanie: ${subject}` : 'Czytanie strony';
+    case 'edit': {
+      const head = subject ? `Edycja: ${subject}` : 'Edycja';
+      return status === 'completed' && count > 0
+        ? `${head} · ${polishCount(count, LAYER_FORMS)}`
+        : head;
+    }
+    case 'look':
+      return subject ? `Podgląd: ${subject}` : 'Podgląd';
+    case 'guide':
+      return subject ? `Wiedza: ${subject}` : 'Wiedza';
+    default:
+      return subject ? `${name}: ${subject}` : name;
+  }
+}
+
+/** What a card says under its title: the lint of what it changed, or that it failed. */
+export function agentToolCardDetail({
+  status,
+  lint,
+}: Readonly<{
+  status: AgentToolCardStatus;
+  lint: Readonly<{ errorCount: number; warningCount: number }> | null;
+}>): string | null {
+  if (status === 'failed') return 'Nie powiodło się.';
+  if (!lint) return null;
+  const parts = [
+    ...(lint.errorCount > 0 ? [polishCount(lint.errorCount, ERROR_FORMS)] : []),
+    ...(lint.warningCount > 0
+      ? [polishCount(lint.warningCount, WARNING_FORMS)]
+      : []),
+  ];
+  return parts.length === 0
+    ? 'Sprawdzenie: bez uwag'
+    : `Sprawdzenie: ${parts.join(' · ')}`;
+}
+
+/** Why an agent turn ended `failed`, by the contract's closed code. */
+const AGENT_TURN_FAILURE_MESSAGES: Readonly<
+  Record<AgentTurnFailureCode, string>
+> = {
+  'model-unavailable': 'Ten model AI jest teraz niedostępny.',
+  'device-not-bound':
+    'Ta rozmowa nie jest już połączona z modelem na tym urządzeniu. Rozpocznij nową rozmowę.',
+  'device-unreachable': 'Nie udało się połączyć z lokalnym AI na Twoim Macu.',
+  'model-rate-limited':
+    'Model AI otrzymał zbyt wiele zapytań. Spróbuj ponownie za chwilę.',
+  'model-overloaded': 'Model AI jest przeciążony. Spróbuj ponownie za chwilę.',
+  'model-refused': 'Model AI odmówił wykonania tej prośby.',
+  'model-context-too-long':
+    'Ta rozmowa jest za długa dla tego modelu. Rozpocznij nową rozmowę.',
+  'model-output-truncated':
+    'Odpowiedź modelu AI była za długa i została ucięta. Spróbuj podzielić prośbę.',
+  'model-failed': 'Model AI zwrócił błąd i nie ukończył odpowiedzi.',
+  'deadline-exceeded': 'Agent nie zdążył w limicie czasu tej tury.',
+  'step-limit': 'Agent wykonał maksymalną liczbę kroków w tej turze.',
+  'token-budget': 'Agent wyczerpał budżet tej tury.',
+  'no-progress': 'Agent przestał robić postępy i zakończył turę.',
+  'document-unavailable': 'Dokument był niedostępny dla agenta.',
+  'retries-exhausted': 'Agent nie ukończył tej tury mimo kilku prób.',
+  internal: 'Serwer Crystal napotkał błąd podczas tej odpowiedzi.',
+};
+
+export function agentTurnFailureNotice(code: AgentTurnFailureCode): AiNotice {
+  return {
+    id: `agent-turn:${code}`,
+    severity: 'error',
+    message: AGENT_TURN_FAILURE_MESSAGES[code],
+    action: 'retry-turn',
+  };
+}
+
+export const AGENT_TURN_CANCELLED_NOTICE: AiNotice = {
+  id: 'agent-turn:cancelled',
+  severity: 'info',
+  message: 'Zatrzymano agenta. Zmiany wprowadzone do tej pory zostały.',
+  action: 'retry-turn',
+};
+
+const AGENT_SESSION_NOTICE_MESSAGES: Readonly<
+  Record<AgentSessionNoticeCode, string>
+> = {
+  'lint-unavailable': 'Nie udało się sprawdzić projektu — pominięto lint.',
+  'look-unavailable': 'Nie udało się wyrenderować podglądu projektu.',
+  'critic-unavailable': 'Pominięto ocenę projektu.',
+  'review-bounded': 'Przegląd zakończono po limicie rund poprawek.',
+  'output-truncated': 'Odpowiedź modelu została ucięta; agent kontynuuje.',
+  'history-compacted': 'Starsze tury streszczono, aby rozmowa się zmieściła.',
+};
+
+export function agentSessionNotice(
+  code: AgentSessionNoticeCode,
+  severity: AiNoticeSeverity,
+  key: string,
+): AiNotice {
+  return {
+    id: `agent-notice:${key}`,
+    severity,
+    message: AGENT_SESSION_NOTICE_MESSAGES[code],
+  };
+}
+
+export const AGENT_REVIEW_TITLE = 'Przegląd projektu';
+
+/** The critic's rubric, in its order. An unknown criterion is not shown. */
+export const AGENT_CRITIC_CRITERION_LABELS: Readonly<Record<string, string>> =
+  {
+    hierarchy: 'Hierarchia',
+    spacing: 'Odstępy',
+    alignment: 'Wyrównanie',
+    typography: 'Typografia',
+    color: 'Kolor',
+    fidelity: 'Zgodność z prośbą',
+    originality: 'Oryginalność',
+    polish: 'Dopracowanie',
+  };
+
+export function agentReviewLintLine(
+  lint: Readonly<{ errorCount: number; warningCount: number }>,
+): string {
+  if (lint.errorCount === 0 && lint.warningCount === 0) return 'Lint: bez błędów';
+  const parts = [
+    ...(lint.errorCount > 0 ? [polishCount(lint.errorCount, ERROR_FORMS)] : []),
+    ...(lint.warningCount > 0
+      ? [polishCount(lint.warningCount, WARNING_FORMS)]
+      : []),
+  ];
+  return `Lint: ${parts.join(' · ')}`;
+}
+
+export function agentReviewScoreLine(overall: number): string {
+  return `Ocena projektu: ${overall.toLocaleString('pl-PL', { maximumFractionDigits: 1 })}/10`;
+}
+
+export function agentChildCardLabel(index: number): string {
+  return `Agent pomocniczy ${index + 1}`;
+}
+
+/** What an Undo turn that could not undo everything says; `null` when it undid the whole turn. */
+export function agentUndoNotice(
+  result: Readonly<{ undone: number; remaining: number }>,
+): AiNotice | null {
+  if (result.remaining > 0)
+    return {
+      id: 'agent-undo:partial',
+      severity: 'info',
+      message:
+        'Cofnięto część tury — pozostałe zmiany leżą pod Twoimi późniejszymi edycjami.',
+    };
+  if (result.undone === 0)
+    return {
+      id: 'agent-undo:none',
+      severity: 'info',
+      message: 'Tej tury nie da się już cofnąć w tej karcie.',
+    };
+  return null;
+}
+
+export const AGENT_STREAM_RECONNECTING_NOTICE: AiNotice = {
+  id: 'agent-stream:reconnecting',
+  severity: 'info',
+  message: 'Ponowne łączenie z agentem…',
+};
+
+export const AGENT_STREAM_CLOSED_NOTICE: AiNotice = {
+  id: 'agent-stream:closed',
+  severity: 'error',
+  message: 'Nie można już śledzić tej rozmowy. Odśwież stronę.',
+};
+
+export const AGENT_TURN_ACTION_LABELS = {
+  undo: 'Cofnij turę',
+  retry: 'Ponów',
+  selectLayers: 'Zaznacz zmienione warstwy',
+} as const;
+
+export const AGENT_SESSION_UNTITLED = 'Nowa rozmowa';
+export const AGENT_LOOK_IMAGE_ALT = 'Podgląd projektu';
