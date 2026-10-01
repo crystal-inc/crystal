@@ -112,6 +112,6 @@ actionlint .github/workflows/native-release.yml
 ```
 
 The public distribution repository's dependency-free tests run with
-`node --test scripts/*.test.mjs`. Older actionlint catalogs incorrectly require
+`npm test`. Older actionlint catalogs incorrectly require
 `app-id` and reject `client-id` for `actions/create-github-app-token@v3`; compare
 those specific findings against the action's current published `action.yml`.
