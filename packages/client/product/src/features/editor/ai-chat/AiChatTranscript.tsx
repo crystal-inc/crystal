@@ -21,7 +21,7 @@ import { AiAttachmentPreview } from '@/features/editor/ui/ai/AiAttachmentPreview
 import { AgentRunTimingRow } from './AgentRunTimingRow';
 import { AiAgentActivityCard } from './AiAgentActivityCard';
 import { AiFlowTimingRow } from './AiFlowTimingRow';
-import { AiChatMessageContent } from './AiChatMessageContent';
+import { AiChatMessageContent } from '@/features/editor/ui/ai/AiChatMessageContent';
 import { AiChatCompletion } from './AiChatCompletion';
 
 const PROGRESS_WHITESPACE = /\s+/g;

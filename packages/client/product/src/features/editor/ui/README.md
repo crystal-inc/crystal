@@ -5,6 +5,21 @@ containers and install editor runtime hooks without owning domain state.
 
 ## Families
 
+### Agent chat (`ui/agent-chat/`)
+
+An agent session's event stream. The view model supplies wording and the provider supplies actions; these components arrange and display them.
+
+| Component | Use when |
+|-----------|----------|
+| `AgentChat.Provider` | Supply `{ state, actions, meta }` and a look image renderer |
+| `AgentChat.Timeline` | Display turns with newest content kept in view |
+| `AgentChat.Turn` | Display a user's request, items, review, outcome, and actions |
+| `AgentChat.ToolCard` | Display a collapsible tool step and changed layer selection |
+| `AgentChat.LookThumbnail` | Show a look render or loading placeholder |
+| `AgentChat.ReviewCard` | Display review lines, scores, and fixes |
+| `AgentChat.TurnActions` | Show available actions for a turn |
+| `AgentChat.Composer` | Display notices, prompt, and model picker |
+
 ### Editor (`ui/editor/`)
 
 Editor runtime and canvas/content structure. `AppShell` owns viewport shell
