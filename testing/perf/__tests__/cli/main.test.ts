@@ -15,12 +15,31 @@ const CWD = resolve(import.meta.dirname, '../..');
  * successful run would silently fail for the wrong reason. `spawnSync` returns
  * `{ stdout, stderr, status }` uniformly either way.
  */
-function runCli(args: string[]): { status: number; stdout: string; stderr: string } {
-  const result = spawnSync('pnpm', ['exec', 'tsx', 'cli/main.ts', ...args], {
-    cwd: CWD,
-    encoding: 'utf8',
-  });
-  return { status: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
+function runCli(args: string[]): {
+  status: number;
+  stdout: string;
+  stderr: string;
+} {
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      '--import',
+      './cli/rawSvgLoader.mjs',
+      'cli/main.ts',
+      ...args,
+    ],
+    {
+      cwd: CWD,
+      encoding: 'utf8',
+    },
+  );
+  return {
+    status: result.status ?? 1,
+    stdout: result.stdout,
+    stderr: result.stderr,
+  };
 }
 
 describe('cli', () => {

@@ -449,6 +449,9 @@ export function resolveFlexLayout(
   const mainContainerSizing = horizontal
     ? state.container.sizing.horizontal
     : state.container.sizing.vertical;
+  const crossContainerSizing = horizontal
+    ? state.container.sizing.vertical
+    : state.container.sizing.horizontal;
   const mainContainerBounds = containerAxisBounds(state, horizontal);
   const mainHardMinimum = horizontal ? hardMinimum.width : hardMinimum.height;
   const resolvedFixedMainSize = resolveContainerAxisSize(
@@ -522,13 +525,24 @@ export function resolveFlexLayout(
         (sum, item) => sum + reservationMainSize(item, horizontal),
         0,
       ) + explicitGapTotal;
+    // Fill consumes the resolved cross extent; its previous allocation is not
+    // an intrinsic input to Hug. Including it feeds rotated Fill back into
+    // the parent measurement and makes repeated projections keep resizing.
+    const intrinsicLine =
+      crossContainerSizing === 'hug'
+        ? line.filter(({ item }) =>
+            horizontal
+              ? item.sizing.vertical !== 'fill'
+              : item.sizing.horizontal !== 'fill',
+          )
+        : line;
     const baselineMetrics =
       alignment.cross === 'baseline'
-        ? baselineLineExtent(line, horizontal)
+        ? baselineLineExtent(intrinsicLine, horizontal)
         : undefined;
     const crossExtent = baselineMetrics
       ? baselineMetrics.extent
-      : line.reduce(
+      : intrinsicLine.reduce(
           (extent, item) =>
             Math.max(extent, reservationCrossSize(item, horizontal)),
           0,

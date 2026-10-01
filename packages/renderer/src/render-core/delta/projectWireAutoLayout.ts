@@ -188,7 +188,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     (node) => node.components.children?.flexLayout !== undefined,
   );
   for (let pass = 0; pass < 16; pass += 1) {
-    let changed = false;
+    const beforePass = new Map(nodes);
     for (const sourceContainer of [...containers].reverse()) {
       const container = effective(
         effectiveNode(sourceContainer.id) ?? sourceContainer,
@@ -229,7 +229,6 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
       };
       if (!sameGeometry(container, nextContainer)) {
         nodes.set(container.id, nextContainer);
-        changed = true;
       }
       for (const [childId, geometry] of result.items) {
         const child = nodes.get(childId);
@@ -243,10 +242,17 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
         };
         if (sameGeometry(child, nextChild)) continue;
         nodes.set(childId, nextChild);
-        changed = true;
       }
     }
-    if (!changed) {
+    // A nested Hug container can shrink before its parent assigns Fill again.
+    // Convergence concerns the complete pass, not those intermediate sizes.
+    if (
+      beforePass.size === nodes.size &&
+      [...nodes].every(([id, node]) => {
+        const before = beforePass.get(id);
+        return before !== undefined && sameGeometry(before, node);
+      })
+    ) {
       return {
         nodes,
         graph: projectionGraph,
