@@ -102,6 +102,24 @@ function adaptForSharedChannels(exports: RenderCoreTextMeasurementExports): {
   font: Parameters<typeof pushFont>[0];
   metrics: Parameters<typeof createRenderCoreTextLayoutMetricsTransport>[0];
 } {
+  // Validate once at boot, before wrappers hide missing Emscripten exports.
+  // A partial module must fail readiness, not interrupt every canvas frame.
+  const required = [
+    '_measure_register_font',
+    '_measure_text_layout_metrics',
+    '_measure_text_layout_metrics_len',
+    '_measure_text_layout_snapshot',
+    '_measure_text_layout_snapshot_len',
+    '_malloc',
+    '_free',
+  ] as const satisfies readonly (keyof RenderCoreTextMeasurementExports)[];
+  for (const name of required) {
+    if (typeof exports[name] !== 'function') {
+      throw new Error(
+        `Text measurement WASM is missing ${name}. Rebuild render-core WASM.`,
+      );
+    }
+  }
   const heap = {
     _malloc: (n: number) => exports._malloc(n),
     _free: (p: number) => exports._free(p),
