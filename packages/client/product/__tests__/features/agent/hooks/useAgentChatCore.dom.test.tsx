@@ -37,7 +37,7 @@ function setup(override: Partial<UseAgentChatInput> = {}, sessions: readonly Age
     <QueryClientProvider client={client}><AgentSessionProvider service={fake.service}>{children}</AgentSessionProvider></QueryClientProvider>
   );
   const hook = renderHook(({ value }: { value: UseAgentChatInput }) => useAgentChatCore(value), { initialProps: { value: input }, wrapper });
-  return { ...hook, fake, client, input, onOpenSession, onNewChat };
+  return { ...hook, fake, client, input, wrapper, onOpenSession, onNewChat };
 }
 
 describe('useAgentChatCore', () => {
@@ -66,17 +66,18 @@ describe('useAgentChatCore', () => {
     h.fake.service.dispose();
   });
 
-  it('keeps the newly pinned model selected while the session list refresh is pending', async () => {
+  it('keeps the newly pinned model selected after the draft remounts as a session while its list refresh is pending', async () => {
     const secondModel = { ...SCRIPTED_MODEL, id: 'crystal:second', displayName: 'Second model' };
     const h = setup({ draftModelId: secondModel.id }, [], [SCRIPTED_MODEL, secondModel]);
     await waitFor(() => expect(h.result.current.state.selectedModelId).toBe(secondModel.id));
     let resolveSessions!: (sessions: readonly AgentSessionSummary[]) => void;
     vi.mocked(h.fake.service.listSessions).mockImplementationOnce(() => new Promise((resolve) => { resolveSessions = resolve; }));
     await act(async () => { expect(await h.result.current.actions.send('Make a card')).toBe(true); });
-    act(() => h.rerender({ value: { ...h.input, sessionId: 's1', draftModelId: null } }));
-    expect(h.result.current.state.selectedModelId).toBe(secondModel.id);
+    h.unmount();
+    const opened = renderHook(() => useAgentChatCore({ ...h.input, sessionId: 's1', draftModelId: null }), { wrapper: h.wrapper });
+    expect(opened.result.current.state.selectedModelId).toBe(secondModel.id);
     await act(async () => { resolveSessions([{ ...session('s1'), model: { id: secondModel.id, executionLocation: 'crystal' } }]); });
-    expect(h.result.current.state.selectedModelId).toBe(secondModel.id);
+    expect(opened.result.current.state.selectedModelId).toBe(secondModel.id);
     h.fake.service.dispose();
   });
 
