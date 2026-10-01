@@ -1,0 +1,92 @@
+import type {
+  AgentSessionEvent,
+  AgentSessionEventPayload,
+  AgentSessionModelOption,
+  AgentSessionSummary,
+} from '@repo/api-contracts';
+import { vi } from 'vitest';
+import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
+import { createAgentTimelineRegistry } from '@/features/agent/application/agentTimelineRegistry';
+
+export const SCRIPTED_MODEL: AgentSessionModelOption = {
+  id: 'crystal:e2e:scripted',
+  displayName: 'Skrypt E2E',
+  executionLocation: 'crystal',
+  availability: 'available',
+  vision: false,
+};
+
+/**
+ * An in-memory `agent` backend for DOM tests: real timeline registry and stream, events pushed by
+ * the test with `emit`. Every RPC method is a `vi.fn` so a test can assert or override it.
+ */
+export function createFakeAgentSessionService(
+  options: { models?: readonly AgentSessionModelOption[]; sessions?: readonly AgentSessionSummary[] } = {},
+) {
+  const logs = new Map<string, AgentSessionEvent[]>();
+  const wakers = new Map<string, Set<() => void>>();
+  let models = options.models ?? [SCRIPTED_MODEL];
+  let sessions: AgentSessionSummary[] = [...(options.sessions ?? [])];
+  let ids = 0;
+  const timelines = createAgentTimelineRegistry({
+    graceMs: 0,
+    open: (sessionId) => async (sinceSeq, signal) =>
+      (async function* () {
+        let cursor = sinceSeq;
+        while (!signal.aborted) {
+          for (const event of (logs.get(sessionId) ?? []).filter((candidate) => candidate.seq > cursor)) {
+            cursor = event.seq;
+            yield event;
+          }
+          await new Promise<void>((resolve) => {
+            const set = wakers.get(sessionId) ?? new Set<() => void>();
+            set.add(resolve);
+            wakers.set(sessionId, set);
+            signal.addEventListener('abort', () => resolve(), { once: true });
+          });
+        }
+      })(),
+  });
+  const service: AgentSessionService = {
+    listModels: vi.fn(async () => ({ models, diagnostics: [] })),
+    listSessions: vi.fn(async (documentId: string) => sessions.filter((session) => session.documentId === documentId)),
+    createSession: vi.fn(async ({ documentId, model }) => {
+      const summary: AgentSessionSummary = {
+        sessionId: `s${++ids}`,
+        documentId,
+        model: { id: model.id, executionLocation: model.executionLocation },
+        title: null,
+        lastTurn: null,
+        createdAt: new Date(0).toISOString(),
+      };
+      sessions = [summary, ...sessions];
+      return summary;
+    }),
+    sendMessage: vi.fn(async ({ sessionId, text }) => {
+      const turnId = `t${++ids}`;
+      timelines.notePending(sessionId, { turnId, text });
+      return { turnId };
+    }),
+    cancelTurn: vi.fn(async () => 'requested' as const),
+    readLookImage: vi.fn(async () => ({ mediaType: 'image/png' as const, base64: 'iVBORw0KGgo=' })),
+    timelines,
+    dispose: () => timelines.dispose(),
+  };
+  return {
+    service,
+    emit(sessionId: string, turnId: string | null, ...payloads: AgentSessionEventPayload[]) {
+      const log = logs.get(sessionId) ?? [];
+      for (const payload of payloads) log.push({ seq: log.length + 1, turnId, sessionPath: [], payload, createdAt: new Date(0).toISOString() });
+      logs.set(sessionId, log);
+      const set = wakers.get(sessionId);
+      wakers.delete(sessionId);
+      set?.forEach((wake) => wake());
+    },
+    setModels(next: readonly AgentSessionModelOption[]) {
+      models = next;
+    },
+    setSessions(next: readonly AgentSessionSummary[]) {
+      sessions = [...next];
+    },
+  };
+}

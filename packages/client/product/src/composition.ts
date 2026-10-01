@@ -14,6 +14,7 @@ import type { DesignRunProductRuntimeV2 } from './features/design-agent/composit
 import type { BrowserAuthSession } from './features/auth/authSession';
 import type { PasswordAuthApi } from './features/auth/api/passwordAuthApi';
 import type { AiExecutionService } from './features/ai-agent/aiExecutionService';
+import type { AgentSessionService } from './features/agent/application/agentSessionService';
 
 export type { ConversationService } from './features/conversations/service';
 export type {
@@ -73,6 +74,8 @@ export interface ProductServices {
   workspacePreview: WorkspacePreviewService;
   conversations: ConversationService;
   aiExecution?: AiExecutionService;
+  /** The unified agent's sessions and their live event streams. */
+  agent: AgentSessionService;
   /**
    * Present only after authenticated v2 composition has supplied every frozen
    * client dependency. Absence is fail-closed: design generation is

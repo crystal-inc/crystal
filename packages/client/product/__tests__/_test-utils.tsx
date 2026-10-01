@@ -31,6 +31,9 @@ import {
 } from '@/features/conversations';
 import type { WorkspaceCatalogService } from '@/composition';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
+import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
+import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import { createFakeAgentSessionService } from './features/agent/_fakeAgentSessionService';
 
 export interface RenderWithDocResult {
   doc: WorkspaceDoc;
@@ -69,6 +72,7 @@ export interface RenderWithDocOptions extends Omit<RenderOptions, 'wrapper'> {
 export interface RenderWithProductDataOptions extends RenderWithDocOptions {
   queryClient?: QueryClient;
   conversationService?: ConversationService;
+  agentService?: AgentSessionService;
   workspaceCatalogService?: WorkspaceCatalogService;
 }
 
@@ -137,6 +141,7 @@ export async function renderWithProductData(
         retry: false,
       },
     } satisfies ConversationService);
+  const agentService = options?.agentService ?? createFakeAgentSessionService().service;
   if (queryClient.getQueryState(conversationQueryKeys.all) === undefined) {
     queryClient.setQueryData(conversationQueryKeys.all, []);
   }
@@ -150,9 +155,11 @@ export async function renderWithProductData(
     );
     return (
       <QueryClientProvider client={queryClient}>
-        <ConversationProvider service={conversationService}>
-          {withWorkspaceCatalog}
-        </ConversationProvider>
+        <AgentSessionProvider service={agentService}>
+          <ConversationProvider service={conversationService}>
+            {withWorkspaceCatalog}
+          </ConversationProvider>
+        </AgentSessionProvider>
       </QueryClientProvider>
     );
   };
@@ -160,6 +167,7 @@ export async function renderWithProductData(
   if (docOptions) {
     delete docOptions.queryClient;
     delete docOptions.conversationService;
+    delete docOptions.agentService;
     delete docOptions.workspaceCatalogService;
   }
   const view = await renderWithDoc(wrap(ui), docOptions);

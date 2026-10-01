@@ -1,0 +1,71 @@
+import { ORPCError } from '@orpc/client';
+import type { AgentSessionModelOption } from '@repo/api-contracts';
+import { describe, expect, it, vi } from 'vitest';
+import type { AiDeviceConnection } from '@/features/ai-agent/aiExecutionService';
+import { createAgentSessionService } from '@/features/agent/application/agentSessionService';
+import { startAgentChat } from '@/features/agent/application/startAgentChat';
+import type { ApiClient } from '@/shared/api/client';
+
+const crystal: AgentSessionModelOption = { id: 'crystal:e2e:scripted', displayName: 'Skrypt E2E', executionLocation: 'crystal', availability: 'available', vision: false };
+const device: AgentSessionModelOption = { id: 'device:codex:x', displayName: 'Codex', executionLocation: 'device', availability: 'available', vision: false };
+const summary = { sessionId: 's1', documentId: 'd1', model: { id: crystal.id, executionLocation: 'crystal' as const }, title: null, lastTurn: null, createdAt: '2026-10-01T10:00:00.000Z' };
+const connected: AiDeviceConnection = { kind: 'connected', deviceId: 'mac', connectionId: 'c1' };
+const editorContext = { pageId: 'p1', selectedIds: ['n1'] };
+
+function setup(connection: AiDeviceConnection = connected) {
+  const agent = {
+    listModels: vi.fn(async (input: { device?: { deviceId: string; connectionId: string } }) => ({ models: input.device ? [device, crystal] : [crystal] })),
+    listSessions: vi.fn(async () => ({ sessions: [summary] })),
+    createSession: vi.fn(async () => summary),
+    sendMessage: vi.fn(async () => ({ turnId: 't1' })),
+    cancelTurn: vi.fn(async () => ({ result: 'requested' as const })),
+    readLookImage: vi.fn(async () => ({ mediaType: 'image/png' as const, base64: 'x' })),
+    events: vi.fn(),
+  };
+  const service = createAgentSessionService({ api: { agent } as unknown as Pick<ApiClient, 'agent'>, connectDevice: async () => connection });
+  return { agent, service };
+}
+
+describe('agent session service', () => {
+  it('lists device models through the live connection', async () => {
+    const { agent, service } = setup();
+    await expect(service.listModels()).resolves.toEqual({ models: [device, crystal], diagnostics: [] });
+    expect(agent.listModels).toHaveBeenCalledWith({ device: { deviceId: 'mac', connectionId: 'c1' } });
+  });
+
+  it('says why device models are missing', async () => {
+    const diagnostic = { code: 'agent.device-required' as const, message: 'Local AI requires the macOS app.' };
+    const { service } = setup({ kind: 'unavailable', diagnostic });
+    await expect(service.listModels()).resolves.toEqual({ models: [crystal], diagnostics: [diagnostic] });
+  });
+
+  it('falls back to Crystal models when the device went away while listing', async () => {
+    const { agent, service } = setup();
+    agent.listModels.mockImplementationOnce(async () => {
+      throw new ORPCError('AGENT_MODEL_UNAVAILABLE', { status: 409 });
+    });
+    const catalog = await service.listModels();
+    expect(catalog.models).toEqual([crystal]);
+    expect(catalog.diagnostics.map((item) => item.code)).toEqual(['agent.device-disconnected']);
+  });
+
+  it('pins a device session to the live connection and a Crystal session to its id', async () => {
+    const { agent, service } = setup();
+    await service.createSession({ documentId: 'd1', model: device });
+    await service.createSession({ documentId: 'd1', model: crystal });
+    expect(agent.createSession.mock.calls).toEqual([
+      [{ documentId: 'd1', model: { kind: 'device', offeringId: 'device:codex:x', device: { deviceId: 'mac', connectionId: 'c1' } } }],
+      [{ documentId: 'd1', model: { kind: 'crystal', modelId: 'crystal:e2e:scripted' } }],
+    ]);
+    const offline = setup({ kind: 'unavailable', diagnostic: { code: 'agent.device-disconnected', message: 'x' } });
+    await expect(offline.service.createSession({ documentId: 'd1', model: device })).rejects.toThrow('LOCAL_AI_DEVICE_DISCONNECTED');
+  });
+
+  it('starts a chat as one operation and shows its message while it is queued', async () => {
+    const { agent, service } = setup();
+    await expect(startAgentChat(service, { documentId: 'd1', model: crystal, text: 'Make a hero', editorContext })).resolves.toEqual({ sessionId: 's1', turnId: 't1' });
+    expect(agent.sendMessage).toHaveBeenCalledWith({ sessionId: 's1', text: 'Make a hero', attachmentIds: [], editorContext });
+    expect(service.timelines.getSnapshot('s1').pending).toEqual([{ turnId: 't1', text: 'Make a hero' }]);
+    service.dispose();
+  });
+});

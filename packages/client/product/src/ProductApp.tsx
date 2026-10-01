@@ -81,6 +81,7 @@ import {
 } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
 import { ConversationProvider } from '@/features/conversations';
+import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { acquireDesignRunApplication } from '@/features/design-agent/composition/designRunApplicationLifecycle';
 import { DesignRunApplicationProvider } from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
 import { AuthBoundary, AuthServicesProvider } from '@/features/auth';
@@ -318,22 +319,24 @@ function ProductRuntime({ composition }: ProductAppProps) {
   // cannot work without them say so themselves (see `WorkspaceDashboard`).
   const product = (
     <ReactProfilerBoundary id='product'>
-      <ConversationProvider service={composition.services.conversations}>
-        <WorkspaceCatalogProvider
-          service={composition.services.workspaceCatalog}
-        >
-          <DesignRunApplicationProvider
-            runtime={designAgent}
-            authSession={auth.session}
+      <AgentSessionProvider service={composition.services.agent}>
+        <ConversationProvider service={composition.services.conversations}>
+          <WorkspaceCatalogProvider
+            service={composition.services.workspaceCatalog}
           >
-            <WorkspacePreviewRuntimeProvider
-              service={composition.services.workspacePreview}
+            <DesignRunApplicationProvider
+              runtime={designAgent}
+              authSession={auth.session}
             >
-              {routes}
-            </WorkspacePreviewRuntimeProvider>
-          </DesignRunApplicationProvider>
-        </WorkspaceCatalogProvider>
-      </ConversationProvider>
+              <WorkspacePreviewRuntimeProvider
+                service={composition.services.workspacePreview}
+              >
+                {routes}
+              </WorkspacePreviewRuntimeProvider>
+            </DesignRunApplicationProvider>
+          </WorkspaceCatalogProvider>
+        </ConversationProvider>
+      </AgentSessionProvider>
     </ReactProfilerBoundary>
   );
 

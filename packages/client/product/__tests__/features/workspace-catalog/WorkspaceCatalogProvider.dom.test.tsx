@@ -222,6 +222,7 @@ describe('WorkspaceCatalogProvider', () => {
           services: {
             auth: signedInProductAuth(),
             conversations: createLocalProductServices().conversations,
+            agent: createLocalProductServices().agent,
             workspaceCatalog: createService(createWorkspaceCatalog),
             workspacePreview: createLocalProductServices().workspacePreview,
           },
