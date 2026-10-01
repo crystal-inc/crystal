@@ -80,6 +80,7 @@ interface NativeLifecycleDeps extends NativeWorktreeProfileDeps {
   readonly signingIdentities?: () => string;
   readonly writeFile?: (path: string, content: string) => void;
   readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly release?: Readonly<{ version: string; outputDirectory: string }>;
   readonly worktreeLabel?: () => string;
   readonly waitForDevServer?: (origin: string) => Promise<void>;
   readonly run: (step: NativeProcessStep) => Promise<void>;
@@ -415,11 +416,13 @@ export async function runNativeLifecycle(
       canonicalNativeIdentifier(repoRoot, readFile),
       deps,
     );
-    const appBundlePath = join(
-      resolve(deps.tmpDirectory ?? tmpdir(), 'crystal-release-app-bundles'),
-      profile.workspaceDigest,
-      'Crystal.app',
-    );
+    const appBundlePath = deps.release
+      ? join(resolve(deps.release.outputDirectory), 'Crystal.app')
+      : join(
+          resolve(deps.tmpDirectory ?? tmpdir(), 'crystal-release-app-bundles'),
+          profile.workspaceDigest,
+          'Crystal.app',
+        );
 
     // An explicit VITE_API_URL (a real release) passes through untouched;
     // a local release build talks to the local dev stack.
@@ -437,7 +440,20 @@ export async function runNativeLifecycle(
     remove(releaseBundlePath);
     await deps.run({
       command: 'cargo',
-      args: ['tauri', 'build', '--no-sign'],
+      args: [
+        'tauri',
+        'build',
+        '--no-sign',
+        ...(deps.release
+          ? [
+              '--ci',
+              '--config',
+              JSON.stringify({ version: deps.release.version }),
+              '--',
+              '--locked',
+            ]
+          : []),
+      ],
       cwd: tauriRoot,
     });
     await publishSignedArtifact(releaseBundlePath, appBundlePath);

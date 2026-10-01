@@ -1,0 +1,13 @@
+import { defineConfig } from 'vitest/config';
+
+// Release tooling has no renderer dependency; keep its checks runnable before WASM is built.
+export default defineConfig({
+  test: {
+    environment: 'node',
+    include: [
+      '__tests__/nativeLifecycle.test.ts',
+      '__tests__/prepareLocalAi.test.ts',
+      '__tests__/releaseManifest.test.ts',
+    ],
+  },
+});

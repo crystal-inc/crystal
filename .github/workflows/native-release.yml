@@ -1,0 +1,222 @@
+name: Native macOS release
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/native-release.yml
+      - apps/native/scripts/**
+      - apps/native/src-tauri/tauri*.conf.json
+      - apps/native/src-tauri/Cargo.*
+      - apps/native/src-tauri/entitlements/**
+      - apps/native/hosted.env
+      - apps/native/vitest.release.config.ts
+      - apps/native/__tests__/releaseManifest.test.ts
+      - pnpm-lock.yaml
+      - .gitmodules
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable release version (without v)
+        required: true
+        default: '0.1.0'
+        type: string
+      mode:
+        description: Build privately or prepare a signed draft in crystal-releases
+        required: true
+        default: build
+        type: choice
+        options: [build, draft]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-release-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  RUSTUP_TOOLCHAIN: 1.96.0
+  EMSDK_VERSION: 6.0.0
+  TAURI_CLI_VERSION: 2.11.4
+  CRYSTAL_RELEASE_VERSION: ${{ inputs.version || '0.1.0' }}
+  CRYSTAL_RELEASE_MODE: ${{ inputs.mode || 'build' }}
+
+jobs:
+  build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            arch: aarch64
+          - runner: macos-26-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - name: Set artifact directory
+        run: echo "CRYSTAL_RELEASE_OUTPUT=$RUNNER_TEMP/crystal-release" >> "$GITHUB_ENV"
+      - name: Checkout private Crystal source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Validate requested version
+        run: |
+          if [[ ! "$CRYSTAL_RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Version must be a stable SemVer without v"
+            exit 1
+          fi
+
+      - name: Read-only token for private helper source
+        id: server-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
+          private-key: ${{ secrets.GLAZE_SYNC_BOT_APP_PRIVATE_KEY }}
+          owner: crystal-inc
+          repositories: crystal-server
+          permission-contents: read
+
+      - name: Initialize only the pinned server submodule
+        env:
+          SERVER_TOKEN: ${{ steps.server-token.outputs.token }}
+        run: |
+          git config submodule.recurse false
+          git -c "url.https://x-access-token:${SERVER_TOKEN}@github.com/.insteadOf=git@github.com:" submodule update --init .private/crystal-server
+          bash scripts/ensure-links.sh
+          test -f apps/server/package.json
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+      - name: Setup portable Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install pinned Rust and Tauri CLI
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rust-src --target wasm32-unknown-emscripten
+          cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked
+
+      - name: Cache emsdk
+        id: emsdk
+        uses: actions/cache@v4
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ runner.os }}-${{ runner.arch }}-${{ env.EMSDK_VERSION }}
+      - name: Install emsdk
+        if: steps.emsdk.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          "$HOME/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$HOME/emsdk/emsdk" activate "$EMSDK_VERSION"
+      - name: Activate emsdk
+        run: echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            packages/render-core
+            apps/native/src-tauri
+            packages/plugins/plugin-runtime-native
+          cache-on-failure: true
+      - name: Cache fingerprinted WASM
+        uses: actions/cache@v4
+        with:
+          path: packages/render-core/dist
+          key: native-wasm-${{ runner.os }}-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ env.EMSDK_VERSION }}-${{ hashFiles('packages/render-core/Cargo.*', 'packages/render-core/build.rs', 'packages/render-core/rust-toolchain.toml', 'packages/render-core/scripts/**', 'packages/render-core/src/**', 'packages/render-core/vendor/**') }}
+
+      - name: Check native lifecycle and release metadata
+        working-directory: apps/native
+        run: pnpm exec vitest run --config vitest.release.config.ts
+
+      - name: Import Developer ID certificate
+        if: env.CRYSTAL_RELEASE_MODE == 'draft'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          test -n "$APPLE_CERTIFICATE" && test -n "$APPLE_CERTIFICATE_PASSWORD"
+          certificate="$RUNNER_TEMP/crystal-signing.p12"
+          keychain="$RUNNER_TEMP/crystal-signing.keychain-db"
+          keychain_password=$(openssl rand -hex 32)
+          echo "::add-mask::$keychain_password"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$certificate"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$certificate" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$keychain_password" "$keychain"
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          rm -f "$certificate"
+
+      - name: Build, verify and package Crystal
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node --env-file=apps/native/hosted.env --import tsx apps/native/scripts/distributeMacos.ts
+
+      - name: Store only packaged private build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: crystal-macos-${{ matrix.arch }}
+          path: ${{ env.CRYSTAL_RELEASE_OUTPUT }}/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Remove signing material
+        if: always() && env.CRYSTAL_RELEASE_MODE == 'draft'
+        run: |
+          rm -f "$RUNNER_TEMP/crystal-signing.p12"
+          if [ -f "$RUNNER_TEMP/crystal-signing.keychain-db" ]; then
+            security delete-keychain "$RUNNER_TEMP/crystal-signing.keychain-db"
+          fi
+
+  publish:
+    name: Prepare public release draft
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'draft'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CRYSTAL_RELEASE_REPOSITORY: crystal-inc/crystal-releases
+    steps:
+      - name: Set artifact directory
+        run: echo "CRYSTAL_RELEASE_OUTPUT=$RUNNER_TEMP/crystal-release" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: crystal-macos-*
+          path: ${{ env.CRYSTAL_RELEASE_OUTPUT }}
+          merge-multiple: true
+      - name: Scoped release publisher token
+        id: release-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.CRYSTAL_RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.CRYSTAL_RELEASE_BOT_PRIVATE_KEY }}
+          owner: crystal-inc
+          repositories: crystal-releases
+          permission-contents: write
+      - name: Prepare manifest and draft (explicit asset allowlist)
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+        run: node apps/native/scripts/publishRelease.ts
