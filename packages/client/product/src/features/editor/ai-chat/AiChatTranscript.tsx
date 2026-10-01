@@ -4,6 +4,11 @@ import type { AgentTranscriptItem } from '@repo/api-contracts';
 import { ChevronDown } from '@repo/ui-kit/icons';
 import './AiChatTranscript.css';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
+import {
+  AI_NOTICE_ACTION_LABELS,
+  conversationTurnSeverity,
+} from '@/features/ai-agent/domain/aiNotices';
 import type {
   AiChatMessage,
   AiConversationNotice,
@@ -88,6 +93,9 @@ export interface AiChatTranscriptProps {
   }>;
   completed?: boolean;
   notices?: readonly AiConversationNotice[];
+  /** The notice that carries the retry affordance, when one makes sense. */
+  retryNoticeId?: string;
+  onRetryTurn?(): void;
   localMessages?: readonly AiChatMessage[];
   endRef?: Ref<HTMLDivElement>;
   review?: ReactNode;
@@ -106,6 +114,8 @@ export function AiChatTranscript({
   runTiming,
   completed = runTiming?.status === 'completed',
   notices = [],
+  retryNoticeId,
+  onRetryTurn,
   localMessages = [],
   endRef,
   review,
@@ -206,14 +216,25 @@ export function AiChatTranscript({
           </div>
           {appendTiming ? timingRow : null}
           {noticesByMessageId.get(item.id)?.map((notice) => (
-            <p
+            <div
               key={notice.id}
-              role={notice.kind === 'pending' ? 'status' : 'alert'}
               data-conversation-status={notice.kind}
-              className='ml-7 max-w-full whitespace-pre-wrap text-label leading-5 text-app-label-muted'
+              className='max-w-full'
             >
-              {notice.message}
-            </p>
+              <InlineNotice
+                severity={conversationTurnSeverity(notice.kind)}
+                action={
+                  notice.id === retryNoticeId && onRetryTurn
+                    ? {
+                        label: AI_NOTICE_ACTION_LABELS['retry-turn'],
+                        onClick: onRetryTurn,
+                      }
+                    : undefined
+                }
+              >
+                {notice.message}
+              </InlineNotice>
+            </div>
           ))}
           {recoverableMessageIds.includes(item.id) && onReviewPendingMessage ? (
             <button

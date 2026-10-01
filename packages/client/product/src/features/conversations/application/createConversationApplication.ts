@@ -9,6 +9,7 @@ import {
   conversationHasNonterminalTurn,
   type Conversation,
 } from '../domain/conversation';
+import { turnFailureRecord } from '@/features/ai-agent/domain/aiNotices';
 import type { ConversationRepository } from '../repository/ConversationRepository';
 import type {
   CompleteConversationTurnInput,
@@ -507,7 +508,9 @@ export function createConversationApplication(
           case 'failed':
             return {
               status: 'failed' as const,
-              error: 'The agent could not complete this turn',
+              error: result.failureCode
+                ? turnFailureRecord(result.failureCode)
+                : 'The agent could not complete this turn',
             };
           case 'interrupted':
             return {
@@ -517,7 +520,9 @@ export function createConversationApplication(
           case 'unavailable':
             return {
               status: 'failed' as const,
-              error: 'The agent is currently unavailable',
+              error: result.failureCode
+                ? turnFailureRecord(result.failureCode)
+                : 'The agent is currently unavailable',
             };
           case 'continuation-unavailable':
             return {

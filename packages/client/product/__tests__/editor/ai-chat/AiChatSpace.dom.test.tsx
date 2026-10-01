@@ -251,7 +251,7 @@ describe('AiChatSpace', () => {
       document.getElementById(input.getAttribute('aria-describedby') ?? '')
         ?.textContent,
     ).toBe(
-      'Attachments cannot be sent in this chat yet. Remove them to send your message.',
+      'Załączników nie można jeszcze wysyłać w tym czacie. Usuń je, aby wysłać wiadomość.',
     );
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await user.click(input);
@@ -763,7 +763,7 @@ describe('AiChatSpace', () => {
     );
 
     expect(screen.getByRole('status').textContent).toBe(
-      'Crystal could not confirm how this turn ended',
+      'Nie udało się potwierdzić, jak zakończyła się ta odpowiedź.',
     );
     expect(
       screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
@@ -781,7 +781,8 @@ describe('AiChatSpace', () => {
         status: 'failed',
         error: 'The agent could not complete this turn',
       }),
-      message: 'The agent could not complete this turn',
+      message: 'Agent nie ukończył tej odpowiedzi.',
+      role: 'alert',
       disabled: false,
     },
     {
@@ -790,7 +791,8 @@ describe('AiChatSpace', () => {
         status: 'unknown',
         error: 'Crystal could not confirm how this turn ended',
       }),
-      message: 'Crystal could not confirm how this turn ended',
+      message: 'Nie udało się potwierdzić, jak zakończyła się ta odpowiedź.',
+      role: 'status',
       disabled: true,
     },
     {
@@ -800,15 +802,16 @@ describe('AiChatSpace', () => {
         lifecycle: 'unavailable',
         error: 'The native conversation is unavailable',
       }),
-      message: 'The native conversation is unavailable',
+      message: 'Tej rozmowy nie można już kontynuować u tego dostawcy.',
+      role: 'alert',
       disabled: true,
     },
   ])(
     'restores a $name turn without changing its retry truth',
-    async ({ task, message }) => {
+    async ({ task, message, role }) => {
       await renderWithDoc(<Harness initialTask={task} />);
 
-      expect(screen.getByRole('alert').textContent).toBe(message);
+      expect(screen.getByRole(role).textContent).toContain(message);
       expect(
         screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
           .disabled,
@@ -903,7 +906,8 @@ describe('AiChatSpace', () => {
       />,
     );
 
-    expect(screen.getByRole('alert').textContent).toBe(
+    // A specific stored cause is kept verbatim; an interruption is a warning.
+    expect(screen.getByRole('status').textContent).toContain(
       'The provider connection closed unexpectedly',
     );
   });
@@ -912,10 +916,11 @@ describe('AiChatSpace', () => {
     {
       status: 'failed' as const,
       message: 'The agent could not complete this turn',
+      shown: 'Agent nie ukończył tej odpowiedzi.',
     },
   ])(
     'keeps an earlier $status turn visible after a later successful turn',
-    async ({ status, message }) => {
+    async ({ status, message, shown }) => {
       const task = conversationToAiTask({
         version: 1,
         id: 'reopened-chat',
@@ -969,10 +974,12 @@ describe('AiChatSpace', () => {
 
       const transcript = screen.getByRole('log', { name: 'Conversation' });
       const notice = within(transcript).getByRole('alert');
-      expect(notice.textContent).toBe(message);
-      expect(notice.previousElementSibling?.textContent).toBe(
-        'Persisted prompt',
-      );
+      // An earlier turn is history: no retry on it.
+      expect(notice.textContent).toBe(shown);
+      expect(
+        notice.closest('[data-conversation-status]')?.previousElementSibling
+          ?.textContent,
+      ).toBe('Persisted prompt');
       expect(
         notice.compareDocumentPosition(
           within(transcript).getByText('Retry safely'),
@@ -1461,9 +1468,9 @@ describe('AiChatSpace', () => {
     const warning = screen.getByText(
       'The provider connection was briefly interrupted.',
     );
-    expect(
-      warning.closest('[aria-label="Agent diagnostics"]')?.className,
-    ).not.toMatch(/bg-app-control-hover|rounded/);
+    expect(warning.closest('[role="status"]')?.className).not.toMatch(
+      /bg-app-control-hover|rounded/,
+    );
   });
 
   it('renders a provider failure as a transparent inline alert', async () => {
@@ -1490,7 +1497,11 @@ describe('AiChatSpace', () => {
     expect(alert.classList).not.toContain('bg-app-control-hover');
     expect(alert.className).not.toMatch(/rounded/);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    // Nothing to resend (no user message), so the failure can only be dismissed.
+    expect(
+      screen.queryByRole('button', { name: 'Spróbuj ponownie' }),
+    ).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Zamknij' }));
     expect(reset).toHaveBeenCalledOnce();
   });
 
@@ -2382,8 +2393,9 @@ describe('AiChatSpace', () => {
     await user.type(input, 'Keep this prompt');
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
+    // An unrecognised exception is never shown verbatim.
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'Conversation storage is unavailable',
+      'Nie udało się wysłać wiadomości.',
     );
     expect(input.value).toBe('Keep this prompt');
     expect(input.disabled).toBe(false);

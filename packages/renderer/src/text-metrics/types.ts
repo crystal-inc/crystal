@@ -100,12 +100,35 @@ export interface TextLayoutMetricsProvider {
 
 /**
  * One admission ledger shared by every text measurement attempted during one
- * synchronous Scene Geometry fixpoint pass. Cached requests are charged too:
- * flattening, encoding and comparing their bytes is still main-thread work.
+ * synchronous Scene Geometry projection, across all of its fixpoint passes.
+ * A request that flattens and encodes is charged even when its bytes turn out
+ * to match a cached answer — that is still main-thread work. Re-reading a
+ * document already answered for the same unchanged component value does no
+ * such work and is not charged.
  */
 export interface TextMeasurementAdmission {
   readonly exhausted: boolean;
+  /**
+   * Charge one request's encoded bytes, or throw `measurement-limit-exceeded`.
+   * A request that fits the per-request limit but not what is left of the
+   * pass is DEFERRED by the ledger: it is ready to be measured, just not now.
+   * A request that alone exceeds the per-request limit is not deferred — no
+   * later pass could ever admit it.
+   */
   admit(nodeId: string, encodedBytes: number): void;
+  /**
+   * Record that `nodeId` needed a measurement after the ledger was exhausted,
+   * without flattening its document to find out how large it is. The node
+   * keeps its box this pass and belongs to the tail a later pass must settle.
+   */
+  defer(nodeId: string): void;
+  /**
+   * Report a request already known — from an earlier, charged attempt on the
+   * same unchanged document — to exceed the per-request limit. Nothing is
+   * flattened for it, so nothing is charged and the ledger is not exhausted:
+   * the refusal stays visible without stopping every node read after it.
+   */
+  refuse(nodeId: string, encodedBytes: number): void;
 }
 
 /**

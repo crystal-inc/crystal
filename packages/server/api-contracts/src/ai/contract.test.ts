@@ -252,6 +252,31 @@ describe('provider-neutral conversation turn contract', () => {
   })
 })
 
+describe('conversation turn failure codes', () => {
+  it('carries a closed failure cause and refuses free text', () => {
+    expect(CompleteConversationTurnResultSchema.parse({
+      kind: 'failed',
+      continuationReference: null,
+      failureCode: 'design-run-failed',
+    })).toEqual({
+      kind: 'failed',
+      continuationReference: null,
+      failureCode: 'design-run-failed',
+    })
+    expect(CompleteConversationTurnResultSchema.safeParse({
+      kind: 'failed',
+      continuationReference: null,
+      failureCode: 'Gemini said: quota exceeded for project 123',
+    }).success).toBe(false)
+    expect(ConversationTurnEventSchema.parse({
+      kind: 'run.terminal',
+      runId: 'run-1',
+      outcome: 'failed',
+      failureCode: 'model-timeout',
+    })).toMatchObject({ failureCode: 'model-timeout' })
+  })
+})
+
 describe('provider-neutral conversation deletion contract', () => {
   it('routes only the persisted model, workspace, and opaque continuation', () => {
     expect(DeleteConversationSessionInputSchema.parse({

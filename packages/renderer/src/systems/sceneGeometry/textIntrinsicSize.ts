@@ -8,11 +8,13 @@ import type { FlatTextEmptyParagraphStyle } from '../../render-core/readback/fla
 import { logicalToPhysical } from '../../shapes/text/logicalToPhysical';
 import type { WritingMode } from '../../shapes/text/types';
 import { createTextLayoutMetricsRequest } from '../../text-metrics';
-import type {
-  TextMeasurementAdmission,
-  TextLayoutMetrics,
-  TextLayoutMetricsProvider,
-  TextLayoutMetricsRequest,
+import {
+  MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+  TextLayoutMetricsError,
+  type TextMeasurementAdmission,
+  type TextLayoutMetrics,
+  type TextLayoutMetricsProvider,
+  type TextLayoutMetricsRequest,
 } from '../../text-metrics/types';
 
 /** The only writing mode currently implemented by the text pipeline. */
@@ -56,14 +58,31 @@ function layoutConstraintHeight(
   return textTruncation === 'ending' ? boxHeight : Number.POSITIVE_INFINITY;
 }
 
-/** One node's last measurement, and the exact request it answered. */
-interface CacheEntry {
-  readonly document: Uint8Array;
-  readonly constraintWidth: number;
-  readonly constraintHeight: number;
+/**
+ * One node's last outcome: a measurement and the exact request it answered,
+ * or a refusal because the document alone exceeds the per-request limit.
+ */
+type CacheEntry = {
+  /**
+   * The component value the outcome was reached from. `SceneGraph` rebuilds a
+   * node's `text` slot whenever anything inside its document changes and
+   * shares the unchanged slot by reference otherwise, so meeting the SAME
+   * value again proves the document is the one already encoded.
+   */
+  readonly text: TextComponent;
+  readonly emptyParagraphStyle: FlatTextEmptyParagraphStyle | undefined;
+  /** The last revision a provider was asked about; `-1` before any. */
   readonly revision: number;
-  readonly metrics: TextLayoutMetrics;
-}
+} & (
+  | {
+      readonly kind: 'measured';
+      readonly document: Uint8Array;
+      readonly constraintWidth: number;
+      readonly constraintHeight: number;
+      readonly metrics: TextLayoutMetrics;
+    }
+  | { readonly kind: 'refused'; readonly encodedBytes: number }
+);
 
 /** One synchronous pass may ask first for sizing and then for the same baseline. */
 interface PassCacheEntry {
@@ -335,7 +354,6 @@ export function measureTextIntrinsic(
   ) {
     return samePass.metrics;
   }
-
   const rememberForPass = (metrics: TextLayoutMetrics): TextLayoutMetrics => {
     passCache?.set(nodeId, {
       provider,
@@ -352,26 +370,99 @@ export function measureTextIntrinsic(
     return metrics;
   };
 
+  // A settled node re-read unchanged — the frame after its box was written,
+  // or a sibling re-laid-out beside it — costs nothing to confirm: no
+  // flatten, no encode, so nothing to charge. This is what lets a pass spend
+  // its budget on text that still NEEDS measuring. Mid-transaction the shadow
+  // can lag a document edit, and the answer then describes the shadow's own
+  // view; the edit touches `text` when the transaction lands, which rebuilds
+  // the slot and misses here next frame.
+  const unchangedDocument =
+    previous !== undefined &&
+    previous.text === text &&
+    sameEmptyParagraphStyle(previous.emptyParagraphStyle, emptyParagraphStyle);
+  if (unchangedDocument && previous.kind === 'refused') {
+    // Too large for any single request, and still the same document: report
+    // it without re-flattening, and without exhausting the ledger for every
+    // node read after it (a layout re-reads all of a container's children).
+    admission?.refuse(nodeId, previous.encodedBytes);
+    throw new TextLayoutMetricsError(
+      `${previous.encodedBytes} document bytes exceeds the synchronous ${MAX_SYNC_TEXT_MEASUREMENT_BYTES}-byte limit for node ${nodeId}`,
+      'measurement-limit-exceeded',
+    );
+  }
+  if (
+    unchangedDocument &&
+    previous.kind === 'measured' &&
+    previous.constraintWidth === constraintWidth &&
+    previous.constraintHeight === constraintHeight
+  ) {
+    return rememberForPass(previous.metrics);
+  }
+
+  // An exhausted pass admits nothing more. Record the node as deferred before
+  // flattening a byte of it: the rest of the pass stays O(1) per node, and
+  // the caller learns exactly which boxes a later pass still owes.
+  if (admission?.exhausted) {
+    admission.defer(nodeId);
+    throw new TextLayoutMetricsError(
+      `the measurement pass is exhausted; node ${nodeId} is deferred`,
+      'measurement-limit-exceeded',
+    );
+  }
+
   // Flatten and encode FIRST, then compare: the document is what actually
   // decides whether the answer can have changed, and it is only knowable once
   // encoded. The encode is linear in the document; the layout it guards is not.
   // The revision is settled afterwards — it is not part of the encoded bytes.
-  const probe = createTextLayoutMetricsRequest(
-    {
-      nodeId,
-      revision: 0,
-      text,
-      boxWidth: transform.width,
-      boxHeight: transform.height,
-      ...(emptyParagraphStyle ? { emptyParagraphStyle } : {}),
-      internFont: (family, weight, italic) =>
-        provider.internFont(family, weight, italic),
-    },
-    admission,
-  );
+  // The bytes the request charged, so a per-request refusal can be told
+  // apart from the pass running out: only the former is worth remembering.
+  let chargedBytes = 0;
+  let probe: TextLayoutMetricsRequest;
+  try {
+    probe = createTextLayoutMetricsRequest(
+      {
+        nodeId,
+        revision: 0,
+        text,
+        boxWidth: transform.width,
+        boxHeight: transform.height,
+        ...(emptyParagraphStyle ? { emptyParagraphStyle } : {}),
+        internFont: (family, weight, italic) =>
+          provider.internFont(family, weight, italic),
+      },
+      {
+        get exhausted() {
+          return admission?.exhausted ?? false;
+        },
+        admit(id, encodedBytes) {
+          chargedBytes = encodedBytes;
+          admission?.admit(id, encodedBytes);
+        },
+        defer: (id) => admission?.defer(id),
+        refuse: (id, encodedBytes) => admission?.refuse(id, encodedBytes),
+      },
+    );
+  } catch (error) {
+    if (
+      error instanceof TextLayoutMetricsError &&
+      error.kind === 'measurement-limit-exceeded' &&
+      chargedBytes > MAX_SYNC_TEXT_MEASUREMENT_BYTES
+    ) {
+      if (cache.size >= MAX_CACHED_NODES) cache.clear();
+      cache.set(nodeId, {
+        kind: 'refused',
+        text,
+        emptyParagraphStyle,
+        revision: previous?.revision ?? -1,
+        encodedBytes: chargedBytes,
+      });
+    }
+    throw error;
+  }
 
   if (
-    previous &&
+    previous?.kind === 'measured' &&
     previous.constraintWidth === constraintWidth &&
     previous.constraintHeight === constraintHeight &&
     sameBytes(previous.document, probe.document)
@@ -390,6 +481,9 @@ export function measureTextIntrinsic(
 
   if (cache.size >= MAX_CACHED_NODES) cache.clear();
   cache.set(nodeId, {
+    kind: 'measured',
+    text,
+    emptyParagraphStyle,
     document: request.document,
     constraintWidth,
     constraintHeight,
