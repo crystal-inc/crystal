@@ -254,19 +254,14 @@ describe('mutation boundary architecture invariant', () => {
       (e) => /\batomicWithBinaryResources\s*\(/.test(e.code),
       [
         'packages/workspace/src/atomic/atomicWithBinaryResources.ts',
-        'packages/client/product/src/features/live-draft/applyDraftCandidate.ts',
       ],
     );
     expect(wrapperCallers).toEqual([]);
 
-    // The candidate executor stages the resources an accepted commit introduces
-    // inside the WorkspaceActionRunner atomic it already runs under; staging
-    // refuses to write outside an active atomic, so rollback stays owned.
     const stagingCallers = violators(
       (e) => /\.stageBinaryResourcesForAtomic\s*\(/.test(e.code),
       [
         'packages/workspace/src/atomic/atomicWithBinaryResources.ts',
-        'packages/workspace/src/operations/candidate/applyCandidateOperations.ts',
       ],
     );
     expect(stagingCallers).toEqual([]);

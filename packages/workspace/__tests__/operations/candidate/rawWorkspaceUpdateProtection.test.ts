@@ -5,12 +5,11 @@ import {
   SERVER_WRITE_ONLY_WORKSPACE_ROOTS,
 } from '../../../src/doc/workspaceRoots';
 import {
-  designAgentCommitLedgerFor,
   inspectRawWorkspaceUpdateProtection,
-} from '../../../src/operations/candidate/designAgentCommitLedger';
+} from '../../../src/operations/candidate/rawWorkspaceUpdateProtection';
 import { WorkspaceTesting } from '../../../src/testing';
 
-describe('design agent commit ledger', () => {
+describe('raw workspace update protection', () => {
   it('keeps the 8 MiB raw update default and allows an explicit seed limit', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: 'design-agent-large-seed-inspection',
@@ -50,11 +49,6 @@ describe('design agent commit ledger', () => {
       expect(workspace.ydoc.share.get(DESIGN_AGENT_COMMITS)).toBeInstanceOf(
         Y.Map,
       );
-      expect(
-        designAgentCommitLedgerFor(workspace).readReceipt({
-          transactionId: 'missing-transaction',
-        }),
-      ).toBeNull();
 
       const hydrated = await WorkspaceTesting.openFromUpdate(
         { workspaceId: workspace.getWorkspaceId() },
@@ -64,11 +58,6 @@ describe('design agent commit ledger', () => {
         expect(hydrated.ydoc.share.get(DESIGN_AGENT_COMMITS)).toBeInstanceOf(
           Y.Map,
         );
-        expect(
-          designAgentCommitLedgerFor(hydrated).readReceipt({
-            idempotencyKey: 'missing-key',
-          }),
-        ).toBeNull();
       } finally {
         await hydrated.destroy();
       }
