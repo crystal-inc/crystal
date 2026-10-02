@@ -2,9 +2,9 @@ import { uniformValue, perCornerValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import type { WebImportLayerTree } from '@repo/api-contracts';
-import { type BaseNode } from '@repo/engine/nodes';
-import { convertWebLayers } from '@/features/web-import/convert/convertWebLayers';
-import { SAMPLE_ASSET_DATA_URL, SAMPLE_ASSET_ID, sampleTree } from './fixtures/sampleTree';
+import { textFragmentToPmJson, type BaseNode } from '@repo/engine/nodes';
+import { convertWebLayers } from '../../src/web-import/convertWebLayers';
+import { SAMPLE_ASSET_DATA_URL, SAMPLE_ASSET_ID, sampleTree } from '../../src/web-import/testing';
 
 function byName(nodes: BaseNode[], name: string): BaseNode {
   const node = nodes.find((n) => n.name === name);
@@ -18,6 +18,13 @@ const SAMPLE_SVG_MARKUP =
 const SAMPLE_SVG_DATA_URL = `data:image/svg+xml,${encodeURIComponent(SAMPLE_SVG_MARKUP)}`;
 
 describe('convertWebLayers', () => {
+  it('threads the injected font resolver into captured text', async () => {
+    const { nodes } = await convertWebLayers(sampleTree, { resolveFontFamily: () => 'Lora' });
+    const text = byName(nodes, 'Greeting').components.text;
+    expect(text).toBeDefined();
+    expect(JSON.stringify(textFragmentToPmJson(text!.doc))).toContain('"value":"Lora"');
+  });
+
   it('returns the root id as the only top-level node', async () => {
     const { nodes, rootIds } = await convertWebLayers(sampleTree);
     expect(rootIds).toHaveLength(1);
@@ -52,7 +59,7 @@ describe('convertWebLayers', () => {
     const { nodes } = await convertWebLayers(sampleTree);
     const fills = byName(nodes, 'Root frame').components.fills?.fills ?? [];
     expect(fills).toHaveLength(1);
-    expect(fills[0].paint).toEqual({ type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } });
+    expect(fills[0]!.paint).toEqual({ type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } });
   });
 
   it('resolves the image asset src onto the image node', async () => {

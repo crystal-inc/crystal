@@ -1,6 +1,6 @@
 import { uniformValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
-import { convertFills, convertStrokes, hasImageFill } from '@/features/web-import/convert/convertPaint';
+import { convertFills, convertStrokes, hasImageFill } from '../../src/web-import/convertPaint';
 
 describe('convertFills', () => {
   it('converts a solid fill to an engine fill with a solid paint', () => {
@@ -24,7 +24,7 @@ describe('convertFills', () => {
       { type: 'image', assetId: 'asset-1' },
     ]);
     expect(fills).toHaveLength(1);
-    expect(fills[0].paint).toEqual({ type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } });
+    expect(fills[0]!.paint).toEqual({ type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } });
   });
 
   it('returns an empty array for an empty fill list', () => {

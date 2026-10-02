@@ -18,6 +18,9 @@ import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { resolveImageSrc, isImportAssetWithinCap, MAX_IMPORT_ASSET_BYTES } from './convertImage';
 import { appendSvgVectorNodes, isSvgDataUrl, decodeSvgDataUrl } from './convertSvg';
+import type { FontFamilyResolver } from './fontFamily';
+
+export type ConvertWebLayersOptions = Readonly<{ resolveFontFamily?: FontFamilyResolver }>;
 
 export interface ConvertResult {
   nodes: BaseNode[];
@@ -61,6 +64,7 @@ async function processNode(
   assets: readonly WebImportAsset[],
   nodes: BaseNode[],
   warnings: ImportWarning[],
+  options: ConvertWebLayersOptions,
 ): Promise<string> {
   // Inline `<svg>` element → editable vectors via the engine's SVG importer (the
   // same decoder behind drag-drop + clipboard). Replaces the whole node with the
@@ -186,7 +190,7 @@ async function processNode(
   }
 
   if (layer.kind === 'text') {
-    node.components.text = convertText(layer);
+    node.components.text = convertText(layer, options.resolveFontFamily);
   }
 
   // Image src resolution, for both an image ELEMENT (`kind: 'image'`) and a
@@ -238,7 +242,7 @@ async function processNode(
       // nearest parent, so only the failing child's subtree is dropped; siblings
       // and already-pushed ancestors survive.
       try {
-        await processNode(child, node.id, assets, nodes, warnings);
+        await processNode(child, node.id, assets, nodes, warnings, options);
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
         warnings.push({
@@ -261,7 +265,7 @@ async function processNode(
  * Async because SVG layers are decoded to vector geometry through the engine's
  * `parseSvg` importer.
  */
-export async function convertWebLayers(tree: WebImportLayerTree): Promise<ConvertResult> {
+export async function convertWebLayers(tree: WebImportLayerTree, options: ConvertWebLayersOptions = {}): Promise<ConvertResult> {
   const nodes: BaseNode[] = [];
   const warnings: ImportWarning[] = [];
   // Root-level never-crash net: per-child failures are already contained in
@@ -271,7 +275,7 @@ export async function convertWebLayers(tree: WebImportLayerTree): Promise<Conver
   // aborting the whole import with an unhandled throw.
   const rootIds: string[] = [];
   try {
-    rootIds.push(await processNode(tree.root, null, tree.assets, nodes, warnings));
+    rootIds.push(await processNode(tree.root, null, tree.assets, nodes, warnings, options));
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     warnings.push({

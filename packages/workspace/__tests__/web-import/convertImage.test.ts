@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { resolveImageSrc } from '@/features/web-import/convert/convertImage';
-import { SAMPLE_ASSET_DATA_URL, SAMPLE_ASSET_ID, sampleTree } from './fixtures/sampleTree';
+import { resolveImageSrc } from '../../src/web-import/convertImage';
+import { SAMPLE_ASSET_DATA_URL, SAMPLE_ASSET_ID, sampleTree } from '../../src/web-import/testing';
 
 describe('resolveImageSrc', () => {
   it('resolves an asset id to its data URL', () => {

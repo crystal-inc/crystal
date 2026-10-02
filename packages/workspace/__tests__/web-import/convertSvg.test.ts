@@ -5,7 +5,7 @@ import {
   appendSvgVectorNodes,
   decodeSvgDataUrl,
   isSvgDataUrl,
-} from '@/features/web-import/convert/convertSvg';
+} from '../../src/web-import/convertSvg';
 
 const MARKUP = '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M0 0 L24 24"/></svg>';
 

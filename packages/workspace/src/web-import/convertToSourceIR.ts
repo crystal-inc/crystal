@@ -33,7 +33,7 @@
 import type { WebImportLayerTree } from '@repo/api-contracts';
 import type { ImportWarning, SourceImportIR } from '@repo/engine/import';
 import { stageImageNodeAssets } from '@repo/engine/import';
-import { convertWebLayers } from './convertWebLayers';
+import { convertWebLayers, type ConvertWebLayersOptions } from './convertWebLayers';
 
 /** Fresh-import workspaces keep their seeded default page name. */
 const WEB_IMPORT_PAGE_NAME = 'Page 1';
@@ -42,8 +42,9 @@ const ASSET_WARNING_FEATURE = 'asset';
 
 export async function convertWebLayersToSourceIR(
   tree: WebImportLayerTree,
+  options: ConvertWebLayersOptions = {},
 ): Promise<SourceImportIR> {
-  const { nodes, rootIds, warnings } = await convertWebLayers(tree);
+  const { nodes, rootIds, warnings } = await convertWebLayers(tree, options);
   // Start from the converter's typed diagnostics; asset-staging failures below
   // append to the SAME list so every loss surfaces through one channel.
   const allWarnings: ImportWarning[] = [...warnings];

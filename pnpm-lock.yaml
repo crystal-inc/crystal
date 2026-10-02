@@ -439,6 +439,9 @@ importers:
       '@orpc/zod':
         specifier: catalog:orpc
         version: 1.14.4(@opentelemetry/api@1.9.1)(@orpc/contract@1.14.4(@opentelemetry/api@1.9.1))(@orpc/server@1.14.4(@opentelemetry/api@1.9.1)(fastify@5.8.5)(ws@8.21.0))(fastify@5.8.5)(ws@8.21.0)(zod@3.25.76)
+      '@phosphor-icons/core':
+        specifier: 2.1.1
+        version: 2.1.1
       '@repo/api-contracts':
         specifier: workspace:*
         version: link:../../packages/server/api-contracts
@@ -1324,9 +1327,15 @@ importers:
       '@crystal/plugin-runtime':
         specifier: workspace:*
         version: link:../plugins/plugin-runtime
+      '@repo/api-contracts':
+        specifier: workspace:*
+        version: link:../server/api-contracts
       '@repo/engine':
         specifier: workspace:*
         version: link:../engine
+      '@repo/paint':
+        specifier: workspace:*
+        version: link:../paint
       '@repo/shared':
         specifier: workspace:*
         version: link:../shared
@@ -2977,6 +2986,9 @@ packages:
 
   '@penpot/plugin-types@1.4.2':
     resolution: {integrity: sha512-O8wU6RSYE8bIVU7g8cSTYi32ppxs3R13dq7X3Nn9tmDaJjBOKOBpVLuoRPIp3fJC65fv8/7om0sdrtFoL5v19g==}
+
+  '@phosphor-icons/core@2.1.1':
+    resolution: {integrity: sha512-v4ARvrip4qBCImOE5rmPUylOEK4iiED9ZyKjcvzuezqMaiRASCHKcRIuvvxL/twvLpkfnEODCOJp5dM4eZilxQ==}
 
   '@pinojs/redact@0.4.0':
     resolution: {integrity: sha512-k2ENnmBugE/rzQfEcdWHcCY+/FM3VLzH9cYEsbdsoqrvzAKRhUZeRNhAZvB8OitQJ1TBed3yqWtdjzS6wJKBwg==}
@@ -10835,6 +10847,8 @@ snapshots:
   '@paper-design/shaders@0.0.80': {}
 
   '@penpot/plugin-types@1.4.2': {}
+
+  '@phosphor-icons/core@2.1.1': {}
 
   '@pinojs/redact@0.4.0': {}
 

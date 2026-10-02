@@ -5,7 +5,7 @@ import {
   importWebPage,
   normalizeImportUrl,
 } from '@/features/web-import/core/importWebPage';
-import { sampleTree } from '../convert/fixtures/sampleTree';
+import { sampleTree } from '@repo/workspace/web-import/testing';
 import {
   createFakeWorkspaceCatalog,
   fakeProjectId,

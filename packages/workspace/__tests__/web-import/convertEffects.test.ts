@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convertEffects } from '@/features/web-import/convert/convertEffects';
+import { convertEffects } from '../../src/web-import/convertEffects';
 
 describe('convertEffects', () => {
   it('maps a drop-shadow to an engine dropShadow effect', () => {
