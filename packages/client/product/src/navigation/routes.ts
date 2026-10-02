@@ -1,5 +1,7 @@
 import type { ProjectId } from '@repo/workspace';
 
+export type SettingsSection = 'profile' | 'account' | 'appearance';
+
 export type Route =
   | { screen: 'dashboard' }
   | { screen: 'project'; projectId: ProjectId }
@@ -23,7 +25,17 @@ export type Route =
   | { screen: 'confirm'; token: string | null }
   | { screen: 'forgot-password' }
   | { screen: 'reset-password'; token: string | null }
-  | { screen: 'profile' };
+  | { screen: 'profile' }
+  | {
+      screen: 'settings';
+      section: SettingsSection;
+      returnTo?: SettingsReturnRoute;
+    };
+
+export type SettingsReturnRoute = Extract<
+  Route,
+  { screen: 'dashboard' | 'project' | 'editor' }
+>;
 
 export type AuthRoute = Extract<
   Route,
@@ -38,14 +50,16 @@ export type AuthRoute = Extract<
   }
 >;
 
-const AUTH_SCREENS: ReadonlySet<Route['screen']> = new Set<AuthRoute['screen']>([
-  'sign-in',
-  'sign-up',
-  'check-inbox',
-  'confirm',
-  'forgot-password',
-  'reset-password',
-]);
+const AUTH_SCREENS: ReadonlySet<Route['screen']> = new Set<AuthRoute['screen']>(
+  [
+    'sign-in',
+    'sign-up',
+    'check-inbox',
+    'confirm',
+    'forgot-password',
+    'reset-password',
+  ],
+);
 
 /**
  * The screens that exist only for a visitor WITHOUT a session. `profile` is not one of them: it
@@ -94,6 +108,10 @@ const routePatterns: RoutePattern[] = [
   exact('/auth/forgot-password', { screen: 'forgot-password' }),
   withToken('/auth/reset', 'reset-password'),
   exact('/profile', { screen: 'profile' }),
+  exact('/settings', { screen: 'settings', section: 'profile' }),
+  exact('/settings/profile', { screen: 'settings', section: 'profile' }),
+  exact('/settings/account', { screen: 'settings', section: 'account' }),
+  exact('/settings/appearance', { screen: 'settings', section: 'appearance' }),
   {
     match: (path) => {
       const match = path.match(/^\/spike-tiling\/(.+)$/);
@@ -185,6 +203,8 @@ export function routeToPath(route: Route): string {
       return tokenPath('/auth/reset', route.token);
     case 'profile':
       return '/profile';
+    case 'settings':
+      return `/settings/${route.section}`;
   }
 
   return assertNeverRoute(route);

@@ -8,6 +8,7 @@ export interface UseProfileResult {
   readonly error: unknown;
   readonly save: (update: ProfileUpdate) => Promise<Profile>;
   readonly isSaving: boolean;
+  readonly refetch: () => Promise<unknown>;
 }
 
 /**
@@ -17,17 +18,16 @@ export interface UseProfileResult {
  * no id to pass here — and no way for this client to edit someone else's profile by naming one.
  *
  * The update answers with the profile as the server STORED it (a locale comes back canonical,
- * `pl-pl` as `pl-PL`), and that answer is written straight into the `get` cache, so the screen
- * shows what the server kept rather than what was typed.
+ * `pl-pl` as `pl-PL`). Refetch the current profile after a write: another profile operation may
+ * have committed since this response was created, so it must not overwrite the query cache.
  */
 export function useProfile(): UseProfileResult {
   const queryClient = useQueryClient();
-  const query = useQuery(orpc.profile.get.queryOptions());
+  const query = useProfileData();
   const mutation = useMutation({
     ...orpc.profile.update.mutationOptions(),
-    onSuccess: (profile) => {
-      queryClient.setQueryData(orpc.profile.get.queryKey(), profile);
-    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: orpc.profile.get.queryKey() }),
   });
 
   return {
@@ -36,5 +36,10 @@ export function useProfile(): UseProfileResult {
     error: query.error,
     save: mutation.mutateAsync,
     isSaving: mutation.isPending,
+    refetch: query.refetch,
   };
+}
+
+export function useProfileData() {
+  return useQuery(orpc.profile.get.queryOptions());
 }
