@@ -13,6 +13,9 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useSceneGraph: () => null,
   useSelectionActions: () => ({ setSelection: vi.fn() }),
 }));
+vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
+  useWorkspaceDoc: () => ({ getPages: () => [] }),
+}));
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -35,6 +38,13 @@ function setup() {
 }
 
 describe('useAgentChat durable Undo', () => {
+  it('explains when a child frame is no longer in the document', () => {
+    const h = setup();
+    const hook = h.mount();
+    act(() => hook.result.current.actions.zoomToFrame('deleted-frame'));
+    expect(hook.result.current.state.notices).toContainEqual(expect.objectContaining({ id: 'agent-frame:gone' }));
+    h.fake.service.dispose();
+  });
   it('refreshes server eligibility when a streamed turn becomes terminal', async () => {
     const h = setup();
     h.setUndoable([]);

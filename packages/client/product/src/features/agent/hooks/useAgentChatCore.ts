@@ -37,7 +37,7 @@ export interface UseAgentChatInput {
 
 export interface AgentChatCoreValue {
   readonly state: AgentChatState;
-  readonly actions: Omit<AgentChatActions, 'undoTurn'>;
+  readonly actions: Omit<AgentChatActions, 'undoTurn' | 'zoomToFrame'>;
   readonly meta: Omit<AgentChatMeta, 'undoableTurnIds'>;
 }
 

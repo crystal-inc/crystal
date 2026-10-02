@@ -84,7 +84,19 @@ describe('agent timeline', () => {
 
   it('nests child events and preserves them when spawn arrives later', () => {
     const timeline = fold(event(1, { kind: 'tool.started', step: 1, toolCallId: 'ce', name: 'edit', subject: null, count: 1 }, 't1', ['c1']), event(2, { kind: 'agent.spawned', childSessionId: 'c1', childTurnId: 'ct1', toolCallId: 'spawn-1', index: 0, frameId: 'f1', name: null, brief: 'Build the card', modelId: 'crystal:test' }), event(3, { kind: 'turn.completed' }, 't1', ['c1']), event(4, { kind: 'notice', code: 'history-compacted', severity: 'info' }));
-    expect(timeline.turns[0]?.items).toEqual([expect.objectContaining({ kind: 'child', childSessionId: 'c1', frameId: 'f1', done: true, items: [expect.objectContaining({ toolCallId: 'ce' })] }), expect.objectContaining({ kind: 'notice', code: 'history-compacted' })]);
+    expect(timeline.turns[0]?.items).toEqual([expect.objectContaining({ kind: 'child', childSessionId: 'c1', frameId: 'f1', status: 'completed', toolCallId: 'spawn-1', brief: 'Build the card', items: [expect.objectContaining({ toolCallId: 'ce' })] }), expect.objectContaining({ kind: 'notice', code: 'history-compacted' })]);
+  });
+
+  it('routes a durable child turn id into its parent card after replay', () => {
+    const timeline = fold(
+      event(1, { kind: 'turn.started', ordinal: 1 }, 'parent'),
+      event(2, { kind: 'agent.spawned', childSessionId: 'child-session', childTurnId: 'child-turn', toolCallId: 'spawn', index: 0, frameId: 'frame', name: null, brief: 'Variant', modelId: 'crystal:test' }, 'parent'),
+      event(3, { kind: 'message.completed', step: 1, text: 'Wariant gotowy' }, 'child-turn', ['child-session']),
+      event(4, { kind: 'turn.completed' }, 'child-turn', ['child-session']),
+      event(5, { kind: 'agent.completed', childSessionId: 'child-session', childTurnId: 'child-turn', frameId: 'frame', status: 'completed', code: null, overall: 8 }, 'parent'),
+    );
+    expect(timeline.turns).toHaveLength(1);
+    expect(timeline.turns[0]).toMatchObject({ turnId: 'parent', items: [{ kind: 'child', status: 'completed', overall: 8, items: [{ kind: 'text', text: 'Wariant gotowy' }] }] });
   });
 
   it('routes nested descendants and freezes their text on root completion', () => {
