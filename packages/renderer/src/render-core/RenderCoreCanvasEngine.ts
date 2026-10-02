@@ -574,8 +574,8 @@ export class RenderCoreCanvasEngine {
 
   private onPointerLeave = (): void => {
     this.context
-      ?.getPlugin<{ clearAutoLayoutPointer?(): void }>('selection')
-      ?.clearAutoLayoutPointer?.();
+      ?.getPlugin<{ clearPointerHover?(): void }>('selection')
+      ?.clearPointerHover?.();
     const state = this.context?.state;
     if (state && state.getSelection().hoveredTarget !== null) {
       state.setHovered(null);
