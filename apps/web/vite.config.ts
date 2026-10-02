@@ -12,7 +12,7 @@ import { currentDevStack } from '../../scripts/dev-stack.ts';
 
 export default defineConfig({
   server: {
-    host: '127.0.0.1',
+    host: 'localhost',
     port: currentDevStack().webPort,
     strictPort: true,
   },
