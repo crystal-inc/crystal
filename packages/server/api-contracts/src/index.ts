@@ -1,7 +1,6 @@
 import { captureContract } from './capture/contract';
 import { agentContract } from './agent/contract';
 import { localAiContract } from './local-ai/contract';
-import { frontierRunContractV2 } from './frontier-run/v2/contract';
 import { canvasAutocompleteContract } from './canvas-autocomplete/contract';
 import { profileContract } from './profile/contract';
 
@@ -9,7 +8,6 @@ export * from './web-import/layer-tree';
 export * from './capture/diagnostics';
 export * from './capture/contract';
 export * from './agent/contract';
-export * from './frontier-run/v2';
 export * from './plugin-network/contract';
 export * from './local-ai/discovery';
 export * from './local-ai/offering';
@@ -27,14 +25,11 @@ export * from './workspace-realtime/author';
  *
  *   export const apiContract = { agent: agentContract, capture: captureContract }
  *
- * `frontierRun` is the frozen authenticated v2 design-run contract; the legacy draft/accept/commit
- * surface is deliberately not published here.
  */
 type ApiContract = {
   agent: typeof agentContract;
   localAi: typeof localAiContract;
   capture: typeof captureContract;
-  frontierRun: typeof frontierRunContractV2;
   canvasAutocomplete: typeof canvasAutocompleteContract;
   profile: typeof profileContract;
 };
@@ -43,7 +38,6 @@ export const apiContract: ApiContract = {
   agent: agentContract,
   localAi: localAiContract,
   capture: captureContract,
-  frontierRun: frontierRunContractV2,
   canvasAutocomplete: canvasAutocompleteContract,
   profile: profileContract,
 };

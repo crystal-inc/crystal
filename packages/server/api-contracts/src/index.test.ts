@@ -7,7 +7,6 @@ describe('public API contract', () => {
       'agent',
       'canvasAutocomplete',
       'capture',
-      'frontierRun',
       'localAi',
       'profile',
     ]);
