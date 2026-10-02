@@ -16,8 +16,10 @@ The private `.github/workflows/native-release.yml` only requests that build:
 
 Fork and Dependabot pull requests cannot request builds with the App credentials.
 A green private dispatch job confirms the request was accepted, **not** that the
-macOS build passed. The public workflow is the source of build results. Automatic
-requests build test artifacts only; they never publish releases or update clients.
+macOS build passed. The public workflow is the source of build results. Internal
+PRs and manual requests create test artifacts. Pushes to `main` create a nightly
+release after both architectures succeed. Publishing installers does not enable
+client updates.
 
 ## Tooling ownership
 
@@ -31,6 +33,9 @@ Native tooling lives under `apps/native/scripts`:
 
 The public distribution repository keeps its request validation, private checkout,
 log filtering, dependency cache and upload allowlist under `scripts/ci/`.
+`scripts/release/` owns channel rules, artifact verification and publication. Its
+internal CLI separates those rules from the GitHub storage adapter; another
+storage adapter can preserve the same build and channel records.
 The manual installer design tools live beside the assets in
 `apps/native/src-tauri/dmg/tools/`; CI uses the prepared template directly.
 
@@ -61,6 +66,49 @@ Private source, node_modules, Cargo targets, extracted crate sources, Git
 dependencies and project WASM are excluded from cache paths. The uploader allows
 only the prepared DMG and checksum; raw build metadata is not uploaded.
 Installer-only builds do not generate updater archives.
+
+## Release channels and promotion
+
+- **nightly**: automatically published after a successful build requested by a
+  push to private `main`. There is no scheduled nightly rebuild.
+- **latest**: manually selects a verified nightly build.
+- **stable**: manually selects a verified latest build by default. Selecting
+  nightly as its source explicitly skips latest.
+
+In the public repository, use **Actions → Promote Crystal release → Run workflow**.
+Choose `target` (`latest` or `stable`). `stable_source` defaults to `latest` and
+can be changed to `nightly`; it is ignored when the target is latest. Leave
+`build_id` empty to select the current build in that source channel, or enter the
+numeric ID from a historical channel release. GitHub's form uses a static choice
+for the source and a text field for the build; it cannot populate a dependent
+build dropdown. Promotion never rebuilds or changes the app version.
+
+Nightly versions use the major/minor in the pinned source `tauri.conf.json` and
+replace the patch with the public build workflow's run number, for example
+`0.1.124`. Test runs also consume run numbers, so gaps are expected. Channel names
+are separate from versions: the exact installer and version remain unchanged
+through promotion. The build ID is GitHub's global run ID, not the version patch;
+release tags use `nightly-<build_id>`, `latest-<build_id>` and `stable-<build_id>`.
+Manual test builds keep the version supplied in their form.
+
+Each published channel release contains only the two installers, `SHA256SUMS`,
+`build.json` and `channel.json`. The build record identifies the source commit,
+version, architecture filenames, sizes and SHA-256 hashes. The channel record
+identifies the source channel and actor. Promotion checks provenance and the
+actual bytes before uploading, then checks GitHub's uploaded asset digests before
+publishing. Published artifacts are never overwritten; interrupted draft uploads
+can resume only if existing assets match the same verified bytes.
+
+`channels/nightly.json`, `channels/latest.json` and `channels/stable.json` in the
+public repository point to the current build for each channel. Updating those
+small files retains previous releases and their metadata. Publication and
+promotion share one concurrency group; a slow older nightly cannot move its
+pointer backwards. Stable releases receive GitHub's **Latest** badge. The Crystal
+latest channel is a prerelease and has its own pointer.
+
+Publication and promotion use the job's `GITHUB_TOKEN` with Contents write;
+no additional App credentials or secrets are needed. Automatic client updates,
+Tauri updater signing and staged rollouts remain disabled.
 
 ## Installer appearance
 
@@ -149,8 +197,9 @@ Updater signatures are independent of Apple's certificate. Use one stable update
 key pair and embed its public key in the client before enabling automatic updates.
 The prepared `latest.json` schema has `installationPolicy: { kind: 'automatic' }`
 and a `static-http` storage source, so its URLs can later point to another HTTPS
-storage provider. Latest/stable channels, public release publication, client updates
-and app-owned provider CLI installation are separate, not-yet-enabled steps.
+storage provider. Installer channels and public release publication are separate
+from this updater manifest. Client updates and app-owned provider CLI installation
+are not enabled yet.
 
 ## Verification
 

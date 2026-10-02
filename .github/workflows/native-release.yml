@@ -55,12 +55,15 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
           RELEASE_VERSION: ${{ inputs.version || '0.1.0' }}
+          SOURCE_EVENT: ${{ github.event_name }}
+          SOURCE_REF: ${{ github.ref }}
         run: |
           node --input-type=module <<'NODE'
           import { appendFile, readFile } from 'node:fs/promises';
           const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
           const sha = event.pull_request?.head.sha ?? process.env.GITHUB_SHA;
           const version = process.env.RELEASE_VERSION;
+          const buildKind = process.env.SOURCE_EVENT === 'push' && process.env.SOURCE_REF === 'refs/heads/main' ? 'nightly' : 'test';
           if (!/^[a-f0-9]{40}$/.test(sha ?? '') || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version ?? ''))
             throw new Error('Invalid source commit or version');
           const buildKey = event.pull_request ? `pr-${event.number}` :
@@ -76,6 +79,7 @@ jobs:
               event_type: 'crystal-native-build',
               client_payload: {
                 source_repository: 'crystal-inc/crystal',
+                build_kind: buildKind,
                 source_sha: sha,
                 version,
                 build_key: buildKey,
