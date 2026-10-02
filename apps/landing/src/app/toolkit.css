@@ -1,7 +1,7 @@
 .toolkit-section {
   position: relative;
-  /* Bring both the features and the following CTA 300px closer to collaboration. */
-  margin-top: -300px;
+  /* Keep the features close while leaving room below collaboration. */
+  margin-top: -220px;
   display: flex;
   flex-direction: column;
   justify-content: center;
