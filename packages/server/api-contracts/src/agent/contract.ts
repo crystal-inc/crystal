@@ -29,6 +29,7 @@ const ModelIdSchema = z.string().trim().min(1).max(256)
 const Step = z.number().int().min(0)
 const Count = z.number().int().min(0)
 const UndoCount = Count.max(1_000_000)
+const PositiveUndoCount = UndoCount.min(1)
 const ToolName = z.string().min(1).max(64)
 const ToolCallId = z.string().min(1).max(512)
 const Subject = z.string().max(200).nullable()
@@ -61,11 +62,14 @@ export const AgentTurnStatusSchema = z.enum(['queued', 'running', 'completed', '
 export type AgentTurnStatus = z.infer<typeof AgentTurnStatusSchema>
 
 /** Undo is a separate result, never a terminal execution status. Counts describe inverse patch operations. */
-export const AgentUndoTurnResultSchema = z.object({
-  result: z.enum(['undone', 'partial', 'conflict', 'already-undone', 'no-writes']),
-  reverted: UndoCount,
-  skipped: UndoCount,
-}).strict()
+export const AgentUndoTurnResultSchema = z.discriminatedUnion('result', [
+  z.object({ result: z.literal('undone'), reverted: PositiveUndoCount, skipped: z.literal(0) }).strict(),
+  z.object({ result: z.literal('partial'), reverted: PositiveUndoCount, skipped: PositiveUndoCount }).strict(),
+  z.object({ result: z.literal('conflict'), reverted: z.literal(0), skipped: PositiveUndoCount }).strict(),
+  /** A retry reports the counts saved in a full or partial receipt. */
+  z.object({ result: z.literal('already-undone'), reverted: PositiveUndoCount, skipped: UndoCount }).strict(),
+  z.object({ result: z.literal('no-writes'), reverted: z.literal(0), skipped: z.literal(0) }).strict(),
+])
 export type AgentUndoTurnResult = z.infer<typeof AgentUndoTurnResultSchema>
 
 export const AgentUndoReceiptResultSchema = z.enum(['undone', 'partial'])
@@ -177,7 +181,11 @@ export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('agent.spawned'), childSessionId: AgentSessionIdSchema, frameId: NodeIdSchema }).strict(),
   z.object({ kind: z.literal('agent.completed'), childSessionId: AgentSessionIdSchema }).strict(),
   z.object({ kind: z.literal('notice'), code: AgentSessionNoticeCodeSchema, severity: z.enum(['info', 'warning', 'error']) }).strict(),
-])
+]).superRefine((payload, context) => {
+  if (payload.kind !== 'turn.undone') return
+  const result = AgentUndoTurnResultSchema.safeParse({ result: payload.result, reverted: payload.reverted, skipped: payload.skipped })
+  if (!result.success) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Undo receipt counts must match the result' })
+})
 export type AgentSessionEventPayload = z.infer<typeof AgentSessionEventPayloadSchema>
 export type AgentSessionEventKind = AgentSessionEventPayload['kind']
 

@@ -56,8 +56,8 @@ describe('agent event vocabulary', () => {
   })
 
   it('accepts only bounded durable undo receipt events', () => {
-    for (const result of ['undone', 'partial']) {
-      const payload = { kind: 'turn.undone', result, reverted: 2, skipped: 1 }
+    for (const counts of [{ result: 'undone', reverted: 2, skipped: 0 }, { result: 'partial', reverted: 2, skipped: 1 }]) {
+      const payload = { kind: 'turn.undone', ...counts }
       expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload)
     }
     for (const result of ['conflict', 'already-undone', 'no-writes']) {
@@ -66,6 +66,9 @@ describe('agent event vocabulary', () => {
     expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result: 'undone', reverted: -1, skipped: 0 }).success).toBe(false)
     expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result: 'undone', reverted: 1_000_001, skipped: 0 }).success).toBe(false)
     expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result: 'undone', reverted: 1, skipped: 0, message: 'Done' }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result: 'undone', reverted: 1, skipped: 1 }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result: 'partial', reverted: 0, skipped: 1 }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result: 'partial', reverted: 1, skipped: 0 }).success).toBe(false)
   })
 })
 
@@ -94,14 +97,29 @@ describe('agent procedures', () => {
     if (!input || !output) throw new Error('undoTurn must declare input and output schemas')
     expect(input.parse({ turnId: 'turn-1' })).toEqual({ turnId: 'turn-1' })
     expect(input.safeParse({ turnId: 'bad:turn' }).success).toBe(false)
-    for (const result of ['undone', 'partial', 'conflict', 'already-undone', 'no-writes']) {
-      const value = { result, reverted: 2, skipped: 1 }
+    for (const value of [
+      { result: 'undone', reverted: 2, skipped: 0 },
+      { result: 'partial', reverted: 2, skipped: 1 },
+      { result: 'conflict', reverted: 0, skipped: 1 },
+      { result: 'already-undone', reverted: 2, skipped: 1 },
+      { result: 'already-undone', reverted: 2, skipped: 0 },
+      { result: 'no-writes', reverted: 0, skipped: 0 },
+    ]) {
       expect(output.parse(value)).toEqual(value)
     }
     expect(output.safeParse({ result: 'failed', reverted: 0, skipped: 0 }).success).toBe(false)
     expect(output.safeParse({ result: 'undone', reverted: -1, skipped: 0 }).success).toBe(false)
     expect(output.safeParse({ result: 'undone', reverted: 1, skipped: 1_000_001 }).success).toBe(false)
     expect(output.safeParse({ result: 'undone', reverted: 1, skipped: 0, message: 'Done' }).success).toBe(false)
+    expect(output.safeParse({ result: 'undone', reverted: 1, skipped: 1 }).success).toBe(false)
+    expect(output.safeParse({ result: 'undone', reverted: 0, skipped: 0 }).success).toBe(false)
+    expect(output.safeParse({ result: 'partial', reverted: 1, skipped: 0 }).success).toBe(false)
+    expect(output.safeParse({ result: 'partial', reverted: 0, skipped: 1 }).success).toBe(false)
+    expect(output.safeParse({ result: 'conflict', reverted: 1, skipped: 1 }).success).toBe(false)
+    expect(output.safeParse({ result: 'conflict', reverted: 0, skipped: 0 }).success).toBe(false)
+    expect(output.safeParse({ result: 'already-undone', reverted: 0, skipped: 1 }).success).toBe(false)
+    expect(output.safeParse({ result: 'no-writes', reverted: 1, skipped: 0 }).success).toBe(false)
+    expect(output.safeParse({ result: 'no-writes', reverted: 0, skipped: 1 }).success).toBe(false)
     expect(AgentTurnStatusSchema.safeParse('undone').success).toBe(false)
   })
 
