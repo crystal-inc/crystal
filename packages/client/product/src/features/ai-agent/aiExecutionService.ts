@@ -1,7 +1,4 @@
-import type {
-  AgentAvailabilityDiagnostic,
-  AgentModelDiscovery,
-} from '@repo/api-contracts';
+import type { AgentAvailabilityDiagnostic } from '@repo/api-contracts';
 import type { LocalAiHost } from '@/platform';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type { ApiClient } from '@/shared/api/client';
@@ -28,11 +25,10 @@ export const LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC: AgentAvailabilityDiagnosti
 
 export interface AiExecutionService {
   connectDevice(): Promise<AiDeviceConnection>;
-  discover(): Promise<AgentModelDiscovery>;
   dispose(): Promise<void>;
 }
 
-/** Application-lifetime device connection and model discovery for agent sessions. */
+/** Application-lifetime device connection for agent sessions. */
 export function createAiExecutionService({
   localHost,
   session,
@@ -46,7 +42,6 @@ export function createAiExecutionService({
   let principalKey: string | null = null;
   let credential: string | null = null;
   let disposed = false;
-  let generation = 0;
   let retiring: Promise<void> = Promise.resolve();
   const currentPrincipal = () => {
     const snapshot = session.getSnapshot();
@@ -55,7 +50,6 @@ export function createAiExecutionService({
       : null;
   };
   const retire = (): Promise<void> => {
-    generation += 1;
     const old = connection;
     connection = null;
     principalKey = null;
@@ -117,42 +111,6 @@ export function createAiExecutionService({
         return {
           kind: 'unavailable',
           diagnostic: LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
-        };
-      }
-    },
-    async discover() {
-      if (disposed) throw new Error('AI_EXECUTION_DISPOSED');
-      const captured = generation;
-      const crystal = await api.ai.listModels();
-      if (captured !== generation) throw new Error('AI_SESSION_CHANGED');
-      const host = localHost?.();
-      if (!host) {
-        return {
-          ...crystal,
-          diagnostics: [
-            ...crystal.diagnostics,
-            LOCAL_AI_DEVICE_REQUIRED_DIAGNOSTIC,
-          ],
-        };
-      }
-      try {
-        const device = await service.connectDevice();
-        if (device.kind === 'unavailable')
-          throw new Error(device.diagnostic.code);
-        const local = await host.discover();
-        if (captured !== generation) throw new Error('AI_SESSION_CHANGED');
-        return {
-          models: [...local.models, ...crystal.models],
-          diagnostics: [...local.diagnostics, ...crystal.diagnostics],
-        };
-      } catch {
-        if (captured !== generation) throw new Error('AI_SESSION_CHANGED');
-        return {
-          ...crystal,
-          diagnostics: [
-            ...crystal.diagnostics,
-            LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
-          ],
         };
       }
     },

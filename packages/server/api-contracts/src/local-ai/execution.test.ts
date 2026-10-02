@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  LocalAiDeviceFrameSchema,
   LocalAiCommandSchema,
   LocalAiEnvelopeSchema,
   LocalAiEventSchema,
@@ -11,7 +10,7 @@ const command = {
   kind: 'session.open',
   workspaceId: 'workspace-1',
   continuity: { kind: 'new' },
-  interaction: 'live-run',
+  interaction: 'bounded-turn',
 };
 describe('local AI execution boundary', () => {
   it('rejects arbitrary executable and credential fields', () => {
@@ -59,12 +58,15 @@ describe('local AI execution boundary', () => {
     };
     expect(LocalAiEnvelopeSchema.safeParse(frame).success).toBe(false);
   });
-  it('preserves neutral conversation event shapes', () => {
-    const event = {
+  it('rejects conversation events and commands while retaining bounded turns', () => {
+    expect(LocalAiEventSchema.safeParse({
       kind: 'semantic-event',
       event: { kind: 'run.opened', runId: 'run-1', rootNodeId: 'root-1' },
-    };
-    expect(LocalAiEventSchema.parse(event)).toEqual(event);
+    }).success).toBe(false);
+    expect(LocalAiCommandSchema.safeParse({ ...command, interaction: 'live-run' }).success).toBe(false);
+    expect(LocalAiCommandSchema.safeParse({ kind: 'session.open-run' }).success).toBe(false);
+    expect(LocalAiCommandSchema.safeParse({ kind: 'node.stop' }).success).toBe(false);
+    expect(LocalAiCommandSchema.safeParse({ kind: 'node.send-message' }).success).toBe(false);
     expect(
       LocalAiEventSchema.safeParse({
         kind: 'bounded-event',
@@ -118,16 +120,6 @@ describe('local AI execution boundary', () => {
   });
 });
 
-it('announces the proven connection before device-scoped conversation requests', () => {
-  expect(
-    LocalAiDeviceFrameSchema.parse({
-      kind: 'connected',
-      connectionId: 'c',
-      generation: 1,
-    }),
-  ).toEqual({ kind: 'connected', connectionId: 'c', generation: 1 });
-});
-
 it('preserves the absence of a durable continuation before the first provider turn', () => {
   expect(
     LocalAiEventSchema.safeParse({
@@ -138,30 +130,13 @@ it('preserves the absence of a durable continuation before the first provider tu
   ).toBe(true);
 });
 
-it('requires exactly one bounded canvas response result or refusal', () => {
+it('rejects canvas relay frames', () => {
   const frame = { version: 1, requestId: 'canvas', sequence: 0 } as const;
-  expect(
-    LocalAiEnvelopeSchema.safeParse({
-      ...frame,
-      payload: { kind: 'canvas-response', result: { kind: 'accepted' } },
-    }).success,
-  ).toBe(true);
-  expect(
-    LocalAiEnvelopeSchema.safeParse({
-      ...frame,
-      payload: { kind: 'canvas-response', error: 'UNAVAILABLE' },
-    }).success,
-  ).toBe(true);
+  expect(LocalAiEnvelopeSchema.safeParse({ ...frame, payload: { kind: 'canvas-request', request: {} } }).success).toBe(false);
   expect(
     LocalAiEnvelopeSchema.safeParse({
       ...frame,
       payload: { kind: 'canvas-response' },
-    }).success,
-  ).toBe(false);
-  expect(
-    LocalAiEnvelopeSchema.safeParse({
-      ...frame,
-      payload: { kind: 'canvas-response', result: {}, error: 'UNAVAILABLE' },
     }).success,
   ).toBe(false);
 });

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { AgentModelSummarySchema } from '../ai/contract';
+import { AgentModelSummarySchema } from './discovery';
 it('same runtime model has distinct device/crystal offers', () => {
   const device = AgentModelSummarySchema.parse({
     id: 'device:codex:model',
