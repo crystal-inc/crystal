@@ -1,15 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process';
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildMacosDmg } from './buildMacosDmg.ts';
 import { runNativeLifecycle, type NativeProcessStep } from './native.ts';
 import { refreshLocalAiManifest } from './refreshLocalAiManifest.ts';
 import {
@@ -142,25 +136,12 @@ export async function distributeMacos(): Promise<void> {
         app,
       ]);
     }
-    // A dedicated directory avoids putting the notarization ZIP or any CI input in the DMG.
-    const dmgSource = await mkdtemp(join(tmpdir(), 'crystal-dmg-'));
-    try {
-      await execute('/usr/bin/ditto', [app, join(dmgSource, 'Crystal.app')]);
-      await symlink('/Applications', join(dmgSource, 'Applications'));
-      await execute('hdiutil', [
-        'create',
-        '-volname',
-        'Crystal',
-        '-srcfolder',
-        dmgSource,
-        '-format',
-        'UDZO',
-        '-ov',
-        join(output, installer),
-      ]);
-    } finally {
-      await rm(dmgSource, { recursive: true, force: true });
-    }
+    await buildMacosDmg({
+      repoRoot,
+      app,
+      output: join(output, installer),
+      run,
+    });
     if (signed) {
       await execute('codesign', [
         '--sign',

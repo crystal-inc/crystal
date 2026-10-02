@@ -8,6 +8,7 @@ on:
       - apps/native/src-tauri/tauri*.conf.json
       - apps/native/src-tauri/Cargo.*
       - apps/native/src-tauri/entitlements/**
+      - apps/native/src-tauri/dmg/**
       - apps/native/hosted.env
       - apps/native/vitest.release.config.ts
       - apps/native/__tests__/releaseManifest.test.ts

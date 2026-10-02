@@ -47,6 +47,29 @@ dependencies and project WASM are excluded from cache paths. The uploader allows
 only the prepared DMG and checksum; raw build metadata and unsigned updater
 archives are not uploaded.
 
+## Installer appearance
+
+`apps/native/src-tauri/dmg/template.dmg` is the committed empty installer shell:
+it already contains the Retina background, Applications link and Finder layout.
+`buildMacosDmg.ts` copies that template, expands it to fit the app, inserts the
+final signed/stapled `Crystal.app`, verifies its signature, and compresses the
+result. CI does not render artwork, prepare Retina images, install Python tools
+or automate Finder. The window is 720×480 points with native icons and labels.
+
+To change the design, update `apps/native/src-tauri/dmg/background.tiff` locally
+and regenerate the template before committing both assets. Python 3.10+ is needed
+only for that one-time design step:
+
+```bash
+python3 -m venv /tmp/crystal-dmg-tools
+/tmp/crystal-dmg-tools/bin/python -m pip install --require-hashes --only-binary=:all: -r apps/native/scripts/macos-dmg/requirements.txt
+/tmp/crystal-dmg-tools/bin/python apps/native/scripts/macos-dmg/create-template.py apps/native/src-tauri/dmg/background.tiff /tmp/crystal-dmg-template.dmg
+cp /tmp/crystal-dmg-template.dmg apps/native/src-tauri/dmg/template.dmg
+```
+
+The generator pins every public wheel with its SHA-256 hash. Code signing and
+notarization remain in `distributeMacos.ts`, around the packaging step.
+
 ## GitHub App configuration
 
 One GitHub App is installed on `crystal-inc/crystal`, `crystal-inc/crystal-server`
