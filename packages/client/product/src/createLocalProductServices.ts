@@ -11,7 +11,6 @@ import { apiClient } from './shared/api/client';
 import type { LocalAiHost } from './platform';
 import { browserAuthSession } from './features/auth/authSession';
 import { passwordAuthApi } from './features/auth/api/passwordAuthApi';
-import { createEditorDesignAgentRuntime } from './features/design-agent/composition/createDesignAgentRuntime';
 import { env } from './env';
 import { createLocalDocumentSync } from './features/editor/core/workspace/documentSync/createLocalDocumentSync';
 import { createHostedCatalogTransport } from './features/workspace-catalog/hostedCatalogTransport';
@@ -63,11 +62,6 @@ export function createLocalProductServices(
     // Every host runs the same authenticated product: the session gates it, and the password
     // endpoints are handed over beside it so both always reach the same server.
     auth: { session: browserAuthSession, api: passwordAuthApi },
-    // Server-run design generation rides the same session: the runtime is a read-and-request
-    // surface over it, and it is what makes the agent's canvas work a durable design run.
-    designAgent: createEditorDesignAgentRuntime({
-      session: browserAuthSession,
-    }),
     createDocumentSync:
       env.VITE_LOCAL_DOCUMENT_CONNECTION === 'true'
         ? (session) =>

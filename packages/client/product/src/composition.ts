@@ -10,7 +10,6 @@ import type {
   ProductMutationOptions,
   ProductQueryOptions,
 } from './shared/types/productDataOptions';
-import type { DesignRunProductRuntimeV2 } from './features/design-agent/composition/DesignRunWorkspaceProvider';
 import type { BrowserAuthSession } from './features/auth/authSession';
 import type { PasswordAuthApi } from './features/auth/api/passwordAuthApi';
 import type { AiExecutionService } from './features/ai-agent/aiExecutionService';
@@ -76,12 +75,6 @@ export interface ProductServices {
   aiExecution?: AiExecutionService;
   /** The unified agent's sessions and their live event streams. */
   agent: AgentSessionService;
-  /**
-   * Present only after authenticated v2 composition has supplied every frozen
-   * client dependency. Absence is fail-closed: design generation is
-   * unavailable, and nothing substitutes a local design runtime for it.
-   */
-  designAgent?: DesignRunProductRuntimeV2;
 }
 
 /**

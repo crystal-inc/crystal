@@ -110,12 +110,6 @@ describe('production bundle targets', () => {
     );
   });
 
-  it('runs the common Conversation and canvas vertical in production mode', () => {
-    expect(packageJson.scripts['test:production-conversation-flow']).toBe(
-      'NODE_ENV=production vitest run --mode production __tests__/features/canvas-work/canvasWorkDescriptorIntegration.test.ts',
-    );
-  });
-
   it('uses the generalized development-boundary script', () => {
     expect(existsSync(scriptPath)).toBe(true);
     expect(

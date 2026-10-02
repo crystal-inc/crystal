@@ -23,11 +23,6 @@ vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
 vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
   WorkspaceSurfaceProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
-vi.mock('@/features/design-agent/composition/DesignRunWorkspaceProvider', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/design-agent/composition/DesignRunWorkspaceProvider')>()),
-  useDesignRunWorkspacePanel: () => null,
-}));
-vi.mock('@/features/design-agent/ui/DesignRunCanvasReview', () => ({ DesignRunCanvasReview: () => null }));
 vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({ CanvasAutocomplete: () => null }));
 vi.mock('@/features/editor/core/hooks', () => ({
   useDisableBrowserZoom: () => undefined,

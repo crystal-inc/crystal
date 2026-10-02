@@ -8,7 +8,6 @@
     "./bench": "./src/features/editor/bench/buildBenchScene.ts",
     "./composition": "./src/composition.ts",
     "./createLocalProductServices": "./src/createLocalProductServices.ts",
-    "./design-agent": "./src/features/design-agent/index.ts",
     "./editor-engine": "./src/features/editor/core/engine/index.ts",
     "./platform": "./src/platform/index.ts",
     "./styles.css": "./src/styles/index.css",
@@ -19,7 +18,6 @@
     "check-types": "tsc --noEmit",
     "test": "vitest run",
     "test:production-bundles": "tsx scripts/assert-production-dev-boundaries.ts",
-    "test:production-conversation-flow": "NODE_ENV=production vitest run --mode production __tests__/features/canvas-work/canvasWorkDescriptorIntegration.test.ts",
     "test:watch": "vitest --watch"
   },
   "dependencies": {

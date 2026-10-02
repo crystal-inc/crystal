@@ -28,17 +28,14 @@ import {
   WEB_CHROMIUM_PROFILE,
 } from '../../harness/core/runtime/automationProfile.ts';
 import { MACOS_TARGET, WEB_TARGET } from '../../harness/core/runtime/target.ts';
-import { DESIGN_AGENT_FIXTURE_SCENARIOS } from '../../harness/design-agent/fixtureControl.ts';
 import {
   AGENT_SPECS,
   ALL_PRODUCT_SPECS,
   AUTH_SPECS,
   AUTOCOMPLETE_SPECS,
-  DESIGN_AGENT_SPECS,
   FILE_SPECS,
   FRAME_SPEC,
   NATIVE_GATES,
-  LIVE_AI_SPEC,
   TRANSFORM_SPECS,
 } from './_expectedProductSpecs.ts';
 
@@ -49,7 +46,6 @@ function flattenEntries(entries: readonly (string | string[])[]): string[] {
 test('the public taxonomy includes the editor domains and isolated renderer parity', () => {
   assert.deepEqual(PRIMARY_SUITE_NAMES, [
     'editor',
-    'design-agent',
     'renderer',
     'auth',
   ]);
@@ -67,13 +63,11 @@ test('the public taxonomy includes the editor domains and isolated renderer pari
     'creation',
     'smoke',
     'tokens',
-    'design-agent',
     'renderer',
     'auth',
   ]);
   assert.deepEqual(FULL_SUITE_MEMBERS, [
     'editor',
-    'design-agent',
     'renderer',
     'auth',
   ]);
@@ -98,14 +92,6 @@ test('the public taxonomy includes the editor domains and isolated renderer pari
     expectedRed: false,
     execution: 'isolated',
   });
-  assert.deepEqual(PRIMARY_SUITES['design-agent'], {
-    dir: 'specs/design-agent',
-    platforms: ['web'],
-    requires: ['webPageExecution'],
-    cost: 'expensive',
-    expectedRed: false,
-    execution: 'isolated',
-  });
 });
 
 test('discovery equals the intentionally retained product specs', () => {
@@ -114,9 +100,7 @@ test('discovery equals the intentionally retained product specs', () => {
 
 test('every discovered spec belongs to exactly one real primary suite', () => {
   for (const spec of discoverSpecs()) {
-    const expected = spec.startsWith('specs/design-agent/')
-      ? 'design-agent'
-      : spec.startsWith('specs/renderer/')
+    const expected = spec.startsWith('specs/renderer/')
         ? 'renderer'
         : spec.startsWith('specs/auth/')
           ? 'auth'
@@ -125,40 +109,8 @@ test('every discovered spec belongs to exactly one real primary suite', () => {
   }
 });
 
-test('design-agent is a closed web-only suite with exactly the frozen U7 specs', () => {
-  assert.deepEqual(
-    resolveSpecSelection(
-      { kind: 'suites', names: ['design-agent'] },
-      WEB_TARGET,
-    ),
-    DESIGN_AGENT_SPECS,
-  );
-  assert.throws(
-    () =>
-      resolveSpecSelection(
-        { kind: 'suites', names: ['design-agent'] },
-        MACOS_TARGET,
-      ),
-    /design-agent.*no available specs.*macos-metal/i,
-  );
-});
-
-test('every frozen design-agent scenario is registered without skip or environment bypass', () => {
-  const source = DESIGN_AGENT_SPECS.map((spec) =>
-    readFileSync(resolve(E2E_SPECS_DIR, '..', spec), 'utf8'),
-  ).join('\n');
-
-  for (const scenario of DESIGN_AGENT_FIXTURE_SCENARIOS) {
-    assert.match(source, new RegExp(`['"]${scenario}['"]`), scenario);
-  }
-  assert.doesNotMatch(
-    source,
-    /\b(?:describe|it)\.(?:only|skip)\b|\b(?:xdescribe|xit)\b|\bthis\.skip\b|process\.env/,
-  );
-});
-
 test('creation profile metadata and explicit native gates are registered', () => {
-  assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES, LIVE_AI_SPEC]);
+  assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES]);
   assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), [
     'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts',
     'specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts',
@@ -171,7 +123,6 @@ test('creation profile metadata and explicit native gates are registered', () =>
     'specs/editor/creation/create-star.e2e.ts',
     'specs/editor/creation/frame-held-capture.e2e.ts',
     ...NATIVE_GATES,
-    LIVE_AI_SPEC,
     'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
     'specs/auth/sign-up-journey.e2e.ts',
     ...TRANSFORM_SPECS,
@@ -246,16 +197,9 @@ test('retained product specs do not import product internals', () => {
   }
 });
 
-test('design-agent specs bring their own session; every other spec uses the E2E account', () => {
+test('every retained spec uses the E2E account', () => {
   for (const spec of discoverSpecs()) {
-    const ownSession =
-      spec.startsWith('specs/design-agent/') ||
-      spec.startsWith('specs/editor/design-agent/');
-    assert.equal(
-      pageSessionForSpec(spec),
-      ownSession ? 'own' : 'e2e-account',
-      spec,
-    );
+    assert.equal(pageSessionForSpec(spec), 'e2e-account', spec);
   }
 });
 
