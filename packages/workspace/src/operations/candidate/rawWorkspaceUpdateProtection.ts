@@ -309,4 +309,3 @@ export function inspectRawWorkspaceUpdateProtection(
     clone.destroy();
   }
 }
-
