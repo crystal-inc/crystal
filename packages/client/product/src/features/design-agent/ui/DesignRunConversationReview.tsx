@@ -12,6 +12,8 @@ import { useDesignRun } from './useDesignRun';
 import { projectDesignRunSurface } from './designRunSurface';
 import { useDesignRunCommands } from './useDesignRunCommands';
 import { revealDesignProposal } from './DesignRunCanvasReview';
+import { DesignRunCrystalAuthoring } from './DesignRunCrystalAuthoring';
+import type { DesignRunViewStateV2 } from '../runtime/designRunReducer';
 
 /** The document's pending design, reviewed inside the AI conversation. */
 export function DesignRunConversationReview({
@@ -105,6 +107,7 @@ function BoundDesignRunConversationReview({
           embedded={embedded}
           ended
         />
+        <CrystalRunBlock panel={panel} view={view} commands={commands} />
       </Frame>
     );
   }
@@ -275,7 +278,36 @@ function BoundDesignRunConversationReview({
           ) : null
         }
       />
+      <CrystalRunBlock panel={panel} view={view} commands={commands} />
     </Frame>
+  );
+}
+
+/**
+ * A crystal run writes straight into the document: the conversation shows the
+ * steps it wrote, the frames it may write to, and the way to undo it — the
+ * same block as the run panel. A candidate run shows none of it.
+ */
+function CrystalRunBlock({
+  panel,
+  view,
+  commands,
+}: Readonly<{
+  panel: DesignRunWorkspacePanelV2;
+  view: DesignRunViewStateV2;
+  commands: ReturnType<typeof useDesignRunCommands>;
+}>) {
+  if (view.authoring !== 'crystal') return null;
+  return (
+    <div className='min-w-0 basis-full space-y-3'>
+      <DesignRunCrystalAuthoring
+        view={view}
+        grantAllowed={commands.allowed.has('GRANT_OWNERSHIP')}
+        disabled={commands.commandDisabled}
+        dispatch={commands.dispatch}
+        availability={panel.session.commandAvailability}
+      />
+    </div>
   );
 }
 

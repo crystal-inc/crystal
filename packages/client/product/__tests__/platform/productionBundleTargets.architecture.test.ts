@@ -15,6 +15,8 @@ const packageJson = JSON.parse(
   readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
 ) as { scripts: Record<string, string> };
 const expectedForbiddenMarkers = [
+  '__resetForMeasurement',
+  '__resetThemeCacheForMeasurement',
   'CRYSTAL_DEV_AI_EXPERIMENTS',
   'v1-autocomplete-local',
   '[ai-devPanel]',
@@ -39,6 +41,7 @@ const expectedForbiddenMarkers = [
   'Refresh E2E editor probe',
   'Apply E2E viewport',
   'E2E pending clipboard precondition',
+  'E2E autocomplete completion',
   'profiler-trace-v2',
   'CanvasTraceRecorder',
   'ts.native.queue-timing',

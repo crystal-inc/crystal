@@ -4,10 +4,12 @@ import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import {
   AUTO_FITTING_COMPONENTS,
   COMPONENT_CONFIG,
+  COMPONENTS_WITHOUT_CHILD_CONSTRAINTS,
   COMPONENTS_SUPPRESSING_HOVER_OVERRIDE,
   COMPONENTS_WITH_HOVER_OVERRIDE,
   COMPONENTS_WITH_VALIDATORS,
   INERT_COMPONENTS,
+  NON_REPARENTABLE_COMPONENTS,
   PARENT_RESTRICTING_COMPONENTS,
 } from './componentRegistry';
 import { NODE_TYPE_DEFINITIONS } from './nodeDefinitions';
@@ -47,7 +49,21 @@ export function getHitTestConfig(node: BaseNode): HitTestConfig {
 }
 
 export function getParentingConfig(node: BaseNode): ParentingConfig {
-  return NODE_TYPE_DEFINITIONS[node.type].parenting;
+  const config = NODE_TYPE_DEFINITIONS[node.type].parenting;
+  if (!config.constrainsChildren) return config;
+  for (const key of COMPONENTS_WITHOUT_CHILD_CONSTRAINTS) {
+    if (hasComponent(node, key))
+      return { ...config, constrainsChildren: false };
+  }
+  return config;
+}
+
+/** Whether a move may change this node's parent; a variant stays in its set. */
+export function canReparentNode(node: BaseNode): boolean {
+  for (const key of NON_REPARENTABLE_COMPONENTS) {
+    if (hasComponent(node, key)) return false;
+  }
+  return true;
 }
 
 export function getGeometryConfig(node: BaseNode): GeometryConfig {
@@ -150,7 +166,8 @@ export function snapshotCreationPropertiesForType(
 export function snapshotCreationPropertiesForNode(
   node: BaseNode,
 ): NodeCreationPropertySnapshot | null {
-  const propertyMemory = NODE_TYPE_DEFINITIONS[node.type].creation.propertyMemory;
+  const propertyMemory =
+    NODE_TYPE_DEFINITIONS[node.type].creation.propertyMemory;
   if (
     propertyMemory === null ||
     propertyMemory.capture.kind !== 'node-snapshot'
@@ -213,8 +230,10 @@ export function getParentingConfigByType(type: NodeType): ParentingConfig {
  *     - `'label-only'`  → always label (sections at any depth).
  *     - `'body-when-empty'` (frames):
  *         - no children          → body (empty container, leaf-like).
- *         - top-level + children → label-only (outermost container body acts
- *           as workspace background — users select via the name label).
+ *         - top-level + children + Auto Layout → body (the frame's spacing
+ *           remains a surface for hover and selection).
+ *         - top-level + children otherwise → label-only (outermost container
+ *           body acts as workspace background — users select via the name label).
  *         - nested + children    → body (nested frames are drilled into via
  *           their body, mirroring step-by-step navigation through scope).
  *
@@ -246,6 +265,7 @@ export function getHoverBehavior(
   if (cfg === 'label-only') return 'label-only';
   // 'body-when-empty'
   if (graph.getChildIds(node.id).length === 0) return 'body';
+  if (node.components.children?.flexLayout) return 'body';
   return node.parentId === null ? 'label-only' : 'body';
 }
 
@@ -354,6 +374,20 @@ export function getAutoFitPadding(node: BaseNode): number {
  */
 export function isTextEditable(node: BaseNode | null | undefined): boolean {
   return !!node && getEditingConfig(node).textEditable;
+}
+
+/** The existing inline editor a node can enter on its second click.
+ *
+ * Contour editing currently requires authored path data. Parametric shapes
+ * stay in ordinary selection until their preview and write semantics support
+ * editing vertices without discarding shape-specific appearance.
+ */
+export function getInlineEditMode(
+  node: BaseNode | null | undefined,
+): 'text' | 'contour' | null {
+  if (!node) return null;
+  if (isTextEditable(node)) return 'text';
+  return hasComponent(node, 'path') ? 'contour' : null;
 }
 
 /**

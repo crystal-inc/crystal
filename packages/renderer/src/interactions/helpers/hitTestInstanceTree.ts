@@ -1,8 +1,5 @@
 import type { Point } from '@repo/engine/geometry';
-import {
-  getHitTestConfig,
-  isInertContainer,
-} from '@repo/engine/nodes';
+import { getHitTestConfig, isInertContainer } from '@repo/engine/nodes';
 import {
   nodeClipContainsPoint,
   nodeBoxDistance,
@@ -51,7 +48,7 @@ function survivesClips(
  * unit outside its own outline. Measuring to the CLIPPED region would mean
  * intersecting the contour with the clip, which nothing here does yet.
  */
-function layerDistance(
+export function instanceLayerHitDistance(
   target: ResolvedSceneTarget,
   worldPoint: Point,
   outlineTolerance: number,
@@ -112,7 +109,7 @@ export function hitTestInstanceTree(
   let nearestDistance = Infinity;
   for (let index = tree.layers.length - 1; index >= 0; index--) {
     const target = tree.layers[index]!;
-    const distance = layerDistance(
+    const distance = instanceLayerHitDistance(
       target,
       worldPoint,
       outlineTolerance,
@@ -134,6 +131,8 @@ export function resolveInstanceClickTarget(
   hit: ResolvedSceneTarget,
   selectedKeys: ReadonlySet<SceneTargetKey>,
 ): SceneTarget {
+  if (selectedKeys.has(sceneTargetKey(hit.target))) return hit.target;
+
   const byKey = new Map(
     tree.layers.map((layer) => [sceneTargetKey(layer.target), layer]),
   );

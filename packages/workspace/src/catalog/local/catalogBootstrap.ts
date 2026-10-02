@@ -49,12 +49,13 @@ interface CatalogBootstrap {
 export function createBootstrap(
   generateId: () => string,
   at: number,
+  ids?: { userId: string; teamId: string; projectId: string; workspaceId: string },
 ): CatalogBootstrap {
-  const userId = requireGeneratedId(generateId(), 'User') as UserId;
-  const teamId = requireGeneratedId(generateId(), 'Team') as TeamId;
-  const projectId = requireGeneratedId(generateId(), 'Project') as ProjectId;
+  const userId = requireGeneratedId(ids?.userId ?? generateId(), 'User') as UserId;
+  const teamId = requireGeneratedId(ids?.teamId ?? generateId(), 'Team') as TeamId;
+  const projectId = requireGeneratedId(ids?.projectId ?? generateId(), 'Project') as ProjectId;
   const workspaceId = requireGeneratedId(
-    generateId(),
+    ids?.workspaceId ?? generateId(),
     'Workspace',
   ) as WorkspaceId;
   return {

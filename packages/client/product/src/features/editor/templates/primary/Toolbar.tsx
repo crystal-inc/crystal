@@ -1,5 +1,12 @@
 import { DesignApprovalModeSelect } from '@/features/design-agent/ui/DesignApprovalModeSelect';
+import { DesignAuthoringModeSelect } from '@/features/design-agent/ui/DesignAuthoringModeSelect';
+import type {
+  AgentAvailabilityDiagnostic,
+  AgentModelSummary,
+} from '@repo/api-contracts';
 import { useState } from 'react';
+import { defaultAiTaskModelId } from '@/features/ai-agent/domain/aiTask';
+import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import {
   useAiMode,
   useToolShortcuts,
@@ -37,21 +44,43 @@ import {
 
 function ToolbarAiChatInput({
   autoFocus,
+  availableModels,
+  agentAvailabilityDiagnostics,
+  modelId,
+  onSelectModel,
   onSubmit,
 }: {
   autoFocus: boolean;
-  onSubmit(content: string): boolean;
+  availableModels: readonly AgentModelSummary[];
+  agentAvailabilityDiagnostics?: readonly AgentAvailabilityDiagnostic[];
+  modelId: string;
+  onSelectModel(modelId: string): void;
+  onSubmit(content: string, modelId?: string): boolean;
 }) {
   const [value, setValue] = useState('');
 
   return (
     <AiChatInput
       id='editor-ai-prompt'
-      attachmentActions={<DesignApprovalModeSelect />}
+      attachmentActions={
+        <div className='flex items-center gap-1'>
+          <DesignAuthoringModeSelect />
+          <DesignApprovalModeSelect />
+        </div>
+      }
+      actionLeading={
+        <AiModelSelect
+          value={modelId}
+          onChange={onSelectModel}
+          models={availableModels}
+          diagnostics={agentAvailabilityDiagnostics}
+          disabled={availableModels.length === 0}
+        />
+      }
       value={value}
       onValueChange={setValue}
       onSubmit={(content) => {
-        if (onSubmit(content)) setValue('');
+        if (onSubmit(content, modelId || undefined)) setValue('');
       }}
       autoFocus={autoFocus}
     />
@@ -60,30 +89,51 @@ function ToolbarAiChatInput({
 
 interface PrimaryToolbarProps {
   forceAiOpen?: boolean;
-  onSubmitAiPrompt?(content: string): boolean;
+  availableModels?: readonly AgentModelSummary[];
+  agentAvailabilityDiagnostics?: readonly AgentAvailabilityDiagnostic[];
+  onSubmitAiPrompt?(content: string, modelId?: string): boolean;
 }
+
+const EMPTY_MODELS: readonly AgentModelSummary[] = [];
 
 export function PrimaryToolbar({
   forceAiOpen = false,
+  availableModels = EMPTY_MODELS,
+  agentAvailabilityDiagnostics,
   onSubmitAiPrompt,
 }: PrimaryToolbarProps) {
   useToolShortcuts();
   const { activeTool, setTool } = useActiveTool();
   const { aiActive, toggleAi } = useAiMode();
   const [aiPromptHandedOff, setAiPromptHandedOff] = useState(false);
-  const aiOpen = aiActive || (forceAiOpen && !aiPromptHandedOff);
+  const [introDismissed, setIntroDismissed] = useState(false);
+  const [chosenModelId, setChosenModelId] = useState<string | null>(null);
+  const modelId =
+    availableModels.find((model) => model.id === chosenModelId)?.id ??
+    defaultAiTaskModelId(availableModels) ??
+    '';
+  const aiOpen =
+    aiActive || (forceAiOpen && !aiPromptHandedOff && !introDismissed);
   const shouldFocusAiInput = aiActive && !forceAiOpen;
 
-  const submitAiPrompt = (content: string): boolean => {
-    if (!onSubmitAiPrompt?.(content)) return false;
+  const submitAiPrompt = (
+    content: string,
+    selectedModelId?: string,
+  ): boolean => {
+    const accepted = selectedModelId
+      ? onSubmitAiPrompt?.(content, selectedModelId)
+      : onSubmitAiPrompt?.(content);
+    if (!accepted) return false;
     setAiPromptHandedOff(true);
     if (aiActive) toggleAi();
     return true;
   };
 
   const toggleAiOpen = () => {
-    if (forceAiOpen) return;
-    toggleAi();
+    if (aiOpen) {
+      if (forceAiOpen) setIntroDismissed(true);
+      if (aiActive) toggleAi();
+    } else toggleAi();
   };
 
   return (
@@ -93,6 +143,10 @@ export function PrimaryToolbar({
           {aiOpen ? (
             <ToolbarAiChatInput
               autoFocus={shouldFocusAiInput}
+              availableModels={availableModels}
+              agentAvailabilityDiagnostics={agentAvailabilityDiagnostics}
+              modelId={modelId}
+              onSelectModel={setChosenModelId}
               onSubmit={submitAiPrompt}
             />
           ) : null}

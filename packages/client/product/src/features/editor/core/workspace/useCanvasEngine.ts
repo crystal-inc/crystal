@@ -54,11 +54,13 @@ import {
 import { profilerFrameFromSample } from '@/features/editor/devtools/tabs/performance/profilerReducers';
 import type { WakeSource } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import { getClientHost, type NativeRenderCoreHost } from '@/platform';
+import { isTypingInInput } from '@/shared/utils/keyboard';
 
 /**
  * The minimal engine surface the ancillary wiring depends on.
  */
 interface LiveEngine {
+  readonly autoLayoutPreview: RenderCoreCanvasEngine['autoLayoutPreview'];
   markDirty(source?: WakeSource): void;
   getLocalScene(): ReturnType<RenderCoreCanvasEngine['getLocalScene']>;
   getExportChannel(): ReturnType<RenderCoreCanvasEngine['getExportChannel']>;
@@ -74,10 +76,11 @@ let nextCanvasEngineId = 1;
 
 export function useCanvasEngine(
   containerRef: RefObject<HTMLDivElement | null>,
+  workspaceSignal: AbortSignal,
 ): void {
   useMountEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || workspaceSignal.aborted) return;
     const renderer = getClientHost().renderer;
 
     let cancelled = false;
@@ -132,6 +135,7 @@ export function useCanvasEngine(
     // Hides the native canvas layer again (set_canvas_active wiring).
     // Null on the WASM path.
     let nativeCanvasActiveDispose: (() => void) | null = null;
+    let nativeCursorDispose: (() => void) | null = null;
     // The canvas render-core uses (the WASM path owns a WebGL surface on it; the
     // native path uses it only for input sizing / geometry — no GL). Removed on
     // unmount / fatal.
@@ -212,6 +216,8 @@ export function useCanvasEngine(
       renderCore = null;
       nativeCanvasActiveDispose?.();
       nativeCanvasActiveDispose = null;
+      nativeCursorDispose?.();
+      nativeCursorDispose = null;
       nativeHost?.teardown();
       nativeHost = null;
       glCanvas?.remove();
@@ -227,6 +233,7 @@ export function useCanvasEngine(
     function publishResetPort(live: LiveEngine): void {
       const port: CanvasEngineResetPort = {
         id: `canvas-engine-${nextCanvasEngineId++}`,
+        autoLayoutPreview: live.autoLayoutPreview,
         beginReset: () => live.beginReset(),
         endReset: () => live.endReset(),
         resync: () => live.markDirty(),
@@ -358,6 +365,18 @@ export function useCanvasEngine(
       container!.appendChild(canvas);
       glCanvas = canvas;
 
+      if (renderer.restoreCursorAfterShortcut) {
+        const restoreAfterKey = (event: KeyboardEvent): void => {
+          if (!canvas.matches(':hover') || isTypingInInput(event.target)) {
+            return;
+          }
+          renderer.restoreCursorAfterShortcut?.();
+        };
+        window.addEventListener('keyup', restoreAfterKey);
+        nativeCursorDispose = () =>
+          window.removeEventListener('keyup', restoreAfterKey);
+      }
+
       let host;
       try {
         host = renderer.createHost({
@@ -416,6 +435,17 @@ export function useCanvasEngine(
       }
     }
 
+    // The parent workspace unmounts before its canvas child. Stop every
+    // document consumer while the scene and current doc are still published.
+    const dispose = (): void => {
+      if (cancelled) return;
+      cancelled = true;
+      detachAccessibility();
+      resizeObserver.disconnect();
+      teardownCurrentEngine();
+    };
+    workspaceSignal.addEventListener('abort', dispose, { once: true });
+
     if (renderer.kind === 'native') {
       mountNative();
     } else {
@@ -423,10 +453,8 @@ export function useCanvasEngine(
     }
 
     return () => {
-      cancelled = true;
-      detachAccessibility();
-      resizeObserver.disconnect();
-      teardownCurrentEngine();
+      workspaceSignal.removeEventListener('abort', dispose);
+      dispose();
     };
   });
 }

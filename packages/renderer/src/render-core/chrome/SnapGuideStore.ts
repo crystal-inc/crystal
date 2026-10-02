@@ -1,4 +1,9 @@
-import type { SnapLine } from '@repo/engine/snapping';
+import {
+  getSnapTarget,
+  type SnapLine,
+  type SnapTarget,
+} from '@repo/engine/snapping';
+import { createCacheScope } from '@repo/shared';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { EngineSystem } from '../../systems/SystemLayer';
 
@@ -17,36 +22,84 @@ export class SnapGuideStore implements EngineSystem {
   readonly name = 'snap';
   private guides: SnapLine[] = [];
   private context: SharedEngineContext | null = null;
+  private graph: ReturnType<SharedEngineContext['state']['getGraph']> | null =
+    null;
+  private graphVersion = -1;
+  // Owned by this store, bounded by current guide sources; refreshed on publish,
+  // revalidated on graph identity/version changes, released on clear/destroy.
+  private readonly sourceSnapshots = createCacheScope();
+  private readonly targets = this.sourceSnapshots.map<
+    string,
+    SnapTarget | null
+  >();
 
   init(context: SharedEngineContext): void {
     this.context = context;
   }
 
   /**
-   * No per-frame work — guides are pushed imperatively by the snap math via
-   * `setGuides` / `clearGuides`. Registered in the systems layer purely so the
-   * engine's plugin map resolves `getPlugin('snap')` to this store.
+   * Validate published sources when the graph changes, even if the pointer
+   * stays still. Stable frames only compare graph identity and version.
    */
-  update(): void {}
+  update(): void {
+    this.validateTargets();
+  }
+
+  private validateTargets(): void {
+    if (!this.context || this.guides.length === 0) return;
+    const graph = this.context.state.getGraph();
+    if (graph === this.graph && graph.getVersion() === this.graphVersion)
+      return;
+    if (
+      graph !== this.graph ||
+      [...this.targets].some(([id, prior]) => {
+        const current = getSnapTarget(graph, id);
+        return (
+          !prior ||
+          !current ||
+          prior.kind !== current.kind ||
+          (['x', 'y', 'width', 'height'] as const).some(
+            (key) => prior.bounds[key] !== current.bounds[key],
+          )
+        );
+      })
+    )
+      this.clearGuides();
+    this.graphVersion = graph.getVersion();
+  }
 
   setGuides(guides: SnapLine[]): void {
     this.guides = guides;
+    this.graph = this.context?.state.getGraph() ?? null;
+    this.graphVersion = this.graph?.getVersion() ?? -1;
+    this.sourceSnapshots.clear();
+    for (const guide of guides) {
+      if (this.targets.has(guide.sourceId)) continue;
+      this.targets.set(
+        guide.sourceId,
+        this.graph ? getSnapTarget(this.graph, guide.sourceId) : null,
+      );
+    }
     this.context?.requestRender();
   }
 
   clearGuides(): void {
     if (this.guides.length === 0) return;
     this.guides = [];
+    this.sourceSnapshots.clear();
     this.context?.requestRender();
   }
 
   /** The current snap guides — read by `ChromeProducer` each frame. */
   getGuides(): readonly SnapLine[] {
+    this.validateTargets();
     return this.guides;
   }
 
   destroy(): void {
     this.guides = [];
     this.context = null;
+    this.graph = null;
+    this.sourceSnapshots.dispose();
   }
 }

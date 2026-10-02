@@ -1,4 +1,5 @@
 import { DesignApprovalModeSelect } from '@/features/design-agent/ui/DesignApprovalModeSelect';
+import { DesignAuthoringModeSelect } from '@/features/design-agent/ui/DesignAuthoringModeSelect';
 import { DesignRunConversationReview } from '@/features/design-agent/ui/DesignRunConversationReview';
 import { useDesignRunWorkspacePanel } from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
 import { useDesignRunConversationBinding } from '@/features/design-agent/runtime/designRunConversationOwnership';
@@ -8,7 +9,7 @@ import type {
   AgentTranscriptItem,
 } from '@repo/api-contracts';
 import { useMountEffect } from '@repo/shared/react';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import { AlertTriangle, ArrowLeft } from '@repo/ui-kit/icons';
 import {
   availableAiTaskModels,
@@ -61,10 +62,11 @@ export interface AiChatSpaceProps {
   task: AiTask;
   recoverySaveError?: string | null;
   onReviewPendingMessage?(messageId: string): void;
-  draft?: AiChatDraft;
+  composerDraft?: AiChatDraft;
   onDraftChange?(update: SetStateAction<AiChatDraft>): void;
   readonly pendingMessages?: readonly PendingAgentMessage[];
   availableModels: readonly AgentModelSummary[];
+  agentAvailabilityDiagnostics?: readonly import('@repo/api-contracts').AgentAvailabilityDiagnostic[];
   onSelectModel(model: string): void;
   onSendMessage(content: string): Promise<boolean> | boolean;
   readonly agentRun?:
@@ -81,10 +83,11 @@ export function AiChatSpace({
   task,
   recoverySaveError,
   onReviewPendingMessage,
-  draft,
+  composerDraft,
   onDraftChange,
   pendingMessages = [],
   availableModels,
+  agentAvailabilityDiagnostics,
   onSelectModel,
   onSendMessage,
   agentRun,
@@ -93,7 +96,7 @@ export function AiChatSpace({
     text: '',
     attachments: [],
   });
-  const { text: value, attachments } = draft ?? localDraft;
+  const { text: value, attachments } = composerDraft ?? localDraft;
   const unsupportedAttachments = attachments.length > 0;
   const updateDraft = onDraftChange ?? setLocalDraft;
   const setValue = (update: SetStateAction<string>) =>
@@ -151,9 +154,14 @@ export function AiChatSpace({
   const stopRunRef = useRef(stopRun);
   const lastGlobalEscapeAtRef = useRef<number | null>(null);
   stopRunRef.current = stopRun;
+  const selectedModelAvailable = availableModels.some(
+    (model) =>
+      model.id === task.selectedModel && model.availability === 'available',
+  );
   const submissionDisabled =
     submissionKind === 'active' ||
     (submissionKind === 'initial' && !runStarted) ||
+    (!runStarted && !selectedModelAvailable) ||
     (!runStarted && task.conversationCanSubmit === false);
   const modelSelectionDisabled =
     availableModels.length === 0 || runStarted || submissionKind !== null;
@@ -491,12 +499,12 @@ export function AiChatSpace({
             {recoverySaveError}
           </p>
         ) : null}
-        {draft?.attachmentNotice ? (
+        {composerDraft?.attachmentNotice ? (
           <p
             role='status'
             className='pb-3 text-label leading-5 text-foreground-muted'
           >
-            {draft.attachmentNotice}
+            {composerDraft.attachmentNotice}
           </p>
         ) : null}
         {unsupportedAttachments ? (
@@ -512,9 +520,10 @@ export function AiChatSpace({
         <AiChatInput
           id='editor-ai-chat-composer'
           attachmentActions={
-            <DesignApprovalModeSelect
-              disabled={runStarted || submissionKind !== null || childSelected}
-            />
+            <div className='flex items-center gap-1'>
+              <DesignAuthoringModeSelect />
+              <DesignApprovalModeSelect />
+            </div>
           }
           value={value}
           previousValue={latestUserMessage(task)}
@@ -524,21 +533,16 @@ export function AiChatSpace({
           onStop={stopRun}
           actionLeading={
             <div className='flex min-w-0 items-center gap-1'>
-              <Select
-                aria-label='AI model'
+              <AiModelSelect
                 value={task.selectedModel}
                 onChange={onSelectModel}
-                options={availableAiTaskModels(task, availableModels).map(
-                  (model) => ({
-                    value: model.id,
-                    label: model.displayName,
-                  }),
-                )}
+                models={availableModels}
+                allowedModelIds={availableAiTaskModels(
+                  task,
+                  availableModels,
+                ).map((model) => model.id)}
+                diagnostics={agentAvailabilityDiagnostics}
                 disabled={modelSelectionDisabled}
-                appearance='plain'
-                menuSurface='floating'
-                menuMinWidth={280}
-                className='min-w-0 max-w-56 focus-visible:outline-foreground'
               />
             </div>
           }
@@ -564,7 +568,7 @@ export function AiChatSpace({
         <div
           role='status'
           aria-label='Drop files to attach'
-          className='pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-[var(--app-ink)] bg-[var(--app-surface-bg)]'
+          className='pointer-events-none absolute inset-2 z-[70] flex items-center justify-center rounded-xl border-2 border-dashed border-[var(--app-ink)] bg-[var(--app-surface-bg)]'
         >
           <span className='rounded-[12px] bg-app-inverted px-4 py-2 text-title font-medium text-app-inverted-foreground'>
             Drop files to attach

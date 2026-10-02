@@ -17,6 +17,7 @@ export const EDITOR_STORAGE_KEYS = {
   canvasAccessibility: 'canvasAccessibility',
   chatRecovery: 'chatRecovery',
   designApprovalMode: 'designApprovalMode',
+  designAuthoringMode: 'designAuthoringMode',
   sidebarView: 'sidebarView',
   sidebarWidth: 'panel:sidebar:width',
   sidebarTasksWidth: 'panel:sidebar:tasks:width',
@@ -29,9 +30,12 @@ export const EDITOR_STORAGE_KEYS = {
   workSpaceWidth: 'panel:workSpace:width',
   /** Whether the reader dismissed the canvas-side Tokens module. */
   canvasTokensRequested: 'canvasTokensRequested',
-  /** Height of the Token Themes + Sets region above the Tokens list. */
-  tokensTopHeight: 'panel:tokens:top:height',
   canvasPreferences: 'canvasPreferences',
+  /**
+   * Read-once legacy key: the retired autocomplete mode (`off | local | jev`).
+   * Nothing writes it any more; `canvasPreferences` reads it once to migrate
+   * the setting and then removes it.
+   */
   canvasAutocomplete: 'canvasAutocomplete',
   /** User-defined frame sizes shown in the "Create Frame" inspector's Custom group. */
   customFramePresets: 'customFramePresets',

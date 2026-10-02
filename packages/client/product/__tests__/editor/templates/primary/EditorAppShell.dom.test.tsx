@@ -46,6 +46,11 @@ vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
 }));
 
+// Shell tests use a minimal document fixture and do not exercise suggestions.
+vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
+  CanvasAutocomplete: () => null,
+}));
+
 vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
   // This file is about where the shell puts its chrome. The Tokens module reads
   // the Token store, which these tests deliberately do not stand up.
@@ -124,6 +129,7 @@ vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
 
 vi.mock('@/features/tokens/panel', () => ({
   TokensView: () => <div>Tokens panel</div>,
+  TokensTitlebarActions: () => null,
 }));
 
 vi.mock('@/features/editor/templates/primary/TopBarPages', () => ({

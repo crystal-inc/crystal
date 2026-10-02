@@ -1,10 +1,22 @@
 import {
+  arbitrateAutoLayoutHit,
+  type AutoLayoutCompetitor,
+} from '../helpers/autoLayoutCanvasHit';
+import { AutoLayoutSpacingInteraction } from '../gestures/AutoLayoutSpacingInteraction';
+import {
+  resolveAutoLayoutCanvasState,
+  type AutoLayoutPointer,
+  type AutoLayoutCanvasHit,
+  type AutoLayoutCanvasState,
+} from '../../render-core/chrome/autoLayoutCanvasState';
+import {
   screenDistanceToWorld,
   screenToWorld,
   type Point,
 } from '@repo/engine/geometry';
 import {
   findClickTarget,
+  nodeHitDistance,
   nodeSceneTarget,
   resolveInstanceTree,
   sceneTargetKey,
@@ -13,7 +25,9 @@ import {
   type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
-import { hasComponent, isTextEditable } from '@repo/engine/nodes';
+import { getInlineEditMode, hasComponent } from '@repo/engine/nodes';
+import { normalizeCanvasModifiers, type CanvasModifiers } from '@repo/shared';
+import { isModifierKeyEvent } from '../../shortcuts/matching';
 import type { InputGesture } from '../../render-core/latency';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
@@ -21,12 +35,16 @@ import {
   BaseInputHandler,
   type EscapeContext,
   type EscapeResolution,
+  type InteractionCancelReason,
 } from '../InteractionLayer';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { PathEditInteraction } from '../gestures/PathEditInteraction';
 import { CornerRadiusInteraction } from '../gestures/CornerRadiusInteraction';
 import { TransformInteraction } from '../gestures/TransformInteraction';
 import { NodeDragInteraction } from '../gestures/NodeDragInteraction/_NodeDragInteraction';
+import { DwellTimer } from '../helpers/DwellTimer';
+import { releasedAsClick } from '../gestures/NodeDragInteraction/CanvasNodeDragSession';
+import type { NodeDragOrigin } from '../gestures/NodeDragInteraction/NodeDragOrigin';
 import {
   MarqueeInteraction,
   type MarqueeState,
@@ -34,6 +52,7 @@ import {
 import { hitTestGrab } from '../helpers/hitTestGrab';
 import {
   hitTestInstanceTree,
+  instanceLayerHitDistance,
   resolveInstanceClickTarget,
 } from '../helpers/hitTestInstanceTree';
 import { resolveGuardedBodyTarget } from '../helpers/parentEntryGuard';
@@ -51,7 +70,7 @@ import { SelectionRotationSession } from '../SelectionRotationSession';
 import {
   instanceEffectiveHitBox,
   resolvedInstanceRootTargets,
-  resolveSelectedTargets,
+  resolveSelectedInstanceTargets,
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
 import {
@@ -83,6 +102,17 @@ interface InstanceBodyHit {
   readonly target: SceneTarget;
 }
 
+/** How long the pointer rests in one spacing band before its chrome reveals. */
+const AUTO_LAYOUT_VISUAL_DWELL_MS = 40;
+
+/** What a primary-modifier press targets: the raw hit, past the drill and guard. */
+function primaryTarget(
+  rawId: string,
+  instanceHit: InstanceBodyHit | null,
+): SceneTarget {
+  return instanceHit?.raw.target ?? nodeSceneTarget(rawId);
+}
+
 /**
  * SelectionHandler — selection input dispatch.
  *
@@ -101,10 +131,17 @@ interface InstanceBodyHit {
  * a multi-selection collapse the selection and drag that member alone —
  * destroying the far commoner gesture to serve the rarer one.
  *
- * Shift / Alt state machine for hit-node interactions:
- * - alt-click   → select(rawHitId), drill past component-set wrappers
+ * The ONLY pointing adapter: which element a press is on, what it selects and
+ * what a drag carries are resolved here once and handed to `NodeDragInteraction`
+ * as a `NodeDragOrigin`.
+ *
+ * Modifier state machine for hit-node interactions:
+ * - primary-click (Cmd on Apple, Ctrl elsewhere)
+ *               → select(rawHitId), drill past component-set wrappers
  *                 (single-step, identical to double-click but on a single
- *                 click with alt held)
+ *                 click with the modifier held), and arm the move on it
+ * - Option/Alt  → not a selection modifier: it turns the Move into a
+ *                 Duplicate; the press selects and grabs as an unmodified one
  * - shift-click → defer toggle to pointerup
  * - shift-drag on an already-selected node → drag that node with Shift
  *                                             modifier semantics
@@ -115,6 +152,195 @@ interface InstanceBodyHit {
  */
 export class SelectionHandler extends BaseInputHandler {
   readonly name = 'selection';
+  private cornerInteraction!: CornerRadiusInteraction;
+  private spacingInteraction!: AutoLayoutSpacingInteraction;
+  private autoLayoutCanvasPoint: Point | null = null;
+  private autoLayoutPointerRelevant = false;
+  private autoLayoutSelectionKey: SceneTargetKey | null = null;
+  private autoLayoutToolIsMove = false;
+  private autoLayoutViewportKey = '';
+  private autoLayoutVisualHitKey: string | null = null;
+  /** Time spent inside one spacing band, keyed by frame and handle. */
+  private readonly autoLayoutVisualDwell = new DwellTimer(
+    AUTO_LAYOUT_VISUAL_DWELL_MS,
+    (key) => {
+      if (
+        this.autoLayoutSelectionKey !== this.currentAutoLayoutSelectionKey() ||
+        !this.autoLayoutToolIsMove ||
+        this.spacingInteraction?.activeHit ||
+        this.autoLayoutViewportKey !== this.currentAutoLayoutViewportKey()
+      )
+        return;
+      const hit = this.autoLayoutPointer?.target;
+      if (!hit || key !== `${hit.frameId}/${hit.handle.id}`) return;
+      this.autoLayoutVisualHitKey = key;
+      this.context.requestRender();
+    },
+  );
+
+  get autoLayoutPointer(): AutoLayoutPointer | null {
+    const canvasPoint = this.autoLayoutCanvasPoint;
+    const context = this.context;
+    const worldPoint = canvasPoint
+      ? screenToWorld(canvasPoint.x, canvasPoint.y, context.state.getViewport())
+      : null;
+    const readTarget = (): AutoLayoutCanvasHit | null => {
+      if (!worldPoint || !canvasPoint) return null;
+      const active = this.spacingInteraction?.activeHit;
+      if (active)
+        return (
+          resolveAutoLayoutCanvasState(context, worldPoint, false, active)
+            ?.hit ?? null
+        );
+      const hit = resolveAutoLayoutCanvasState(context, worldPoint)?.hit;
+      return hit &&
+        this.resolveSpacingWinner(hit, worldPoint, canvasPoint) === 'spacing'
+        ? hit
+        : null;
+    };
+    const readVisualTarget = (): AutoLayoutCanvasHit | null => {
+      if (
+        !this.autoLayoutVisualHitKey ||
+        !this.autoLayoutToolIsMove ||
+        context.state.getActiveTool().activeTool !== 'move' ||
+        this.autoLayoutViewportKey !== this.currentAutoLayoutViewportKey()
+      )
+        return null;
+      const hit = readTarget();
+      return hit &&
+        this.autoLayoutVisualHitKey === `${hit.frameId}/${hit.handle.id}` &&
+        this.autoLayoutSelectionKey === this.currentAutoLayoutSelectionKey()
+        ? hit
+        : null;
+    };
+    return worldPoint
+      ? {
+          worldPoint,
+          activeHit: this.spacingInteraction?.activeHit,
+          get target() {
+            return readTarget();
+          },
+          get visualTarget() {
+            return readVisualTarget();
+          },
+        }
+      : null;
+  }
+
+  clearAutoLayoutPointer(): void {
+    this.autoLayoutVisualDwell.cancel();
+    this.autoLayoutVisualHitKey = null;
+    if (this.autoLayoutCanvasPoint === null) return;
+    this.autoLayoutCanvasPoint = null;
+    this.autoLayoutPointerRelevant = false;
+    this.context.requestRender();
+  }
+
+  clearPointerHover(): void {
+    this.lastHoverPoint = null;
+    this.lastHoverEvent = null;
+    this.clearAutoLayoutPointer();
+    this.setHoverTarget(null);
+  }
+
+  private updateAutoLayoutPointer(point: Point, force = false): void {
+    const selectionKey = this.currentAutoLayoutSelectionKey();
+    const toolIsMove = this.context.state.getActiveTool().activeTool === 'move';
+    const viewportKey = this.currentAutoLayoutViewportKey();
+    const contextChanged =
+      selectionKey !== this.autoLayoutSelectionKey ||
+      toolIsMove !== this.autoLayoutToolIsMove ||
+      viewportKey !== this.autoLayoutViewportKey;
+    this.autoLayoutSelectionKey = selectionKey;
+    this.autoLayoutToolIsMove = toolIsMove;
+    this.autoLayoutViewportKey = viewportKey;
+    const previous = this.autoLayoutCanvasPoint;
+    if (
+      !force &&
+      !contextChanged &&
+      previous?.x === point.x &&
+      previous.y === point.y
+    )
+      return;
+    this.autoLayoutCanvasPoint = point;
+    // The wake gate reads only candidate components. Layout and instance-tree
+    // resolution belong to the collector or an explicit target read, not every
+    // pointer event. The previous flag lets leaving the frame erase its chrome.
+    const relevant = this.isAutoLayoutPointerRelevant();
+    // The timer belongs to a specific band, not a pointer position. Movement
+    // within that band preserves both the countdown and a revealed visual.
+    const hit =
+      relevant &&
+      this.autoLayoutSelectionKey &&
+      !this.spacingInteraction?.activeHit
+        ? this.autoLayoutPointer?.target
+        : null;
+    const hitKey = hit ? `${hit.frameId}/${hit.handle.id}` : null;
+    const staysInRevealedHit =
+      !contextChanged &&
+      hitKey !== null &&
+      this.autoLayoutVisualHitKey === hitKey;
+    if (!staysInRevealedHit) {
+      this.autoLayoutVisualHitKey = null;
+      if (contextChanged || this.autoLayoutVisualDwell.pending !== hitKey) {
+        this.autoLayoutVisualDwell.cancel();
+        if (hitKey) this.autoLayoutVisualDwell.schedule(hitKey);
+      }
+    }
+    if (relevant || this.autoLayoutPointerRelevant)
+      this.context.requestRender();
+    this.autoLayoutPointerRelevant = relevant;
+  }
+
+  private isAutoLayoutPointerRelevant(): boolean {
+    const { state } = this.context;
+    const selection = state.getSelection();
+    if (
+      state.getActiveTool().activeTool !== 'move' ||
+      selection.targets.size > 1
+    )
+      return false;
+    const candidates = [...selection.targets.values(), selection.hoveredTarget];
+    return candidates.some((target) => {
+      if (!target) return false;
+      if (target.kind === 'instance-layer') return true;
+      const node = this.context.localScene.getEffectiveNode(target.nodeId);
+      return Boolean(
+        node?.components.children?.flexLayout || node?.components.instance,
+      );
+    });
+  }
+
+  private currentAutoLayoutSelectionKey(): SceneTargetKey | null {
+    const targets = this.context.state.getSelection().targets;
+    return targets.size === 1
+      ? sceneTargetKey(targets.values().next().value!)
+      : null;
+  }
+
+  private currentAutoLayoutViewportKey(): string {
+    const { x, y, scale } = this.context.state.getViewport();
+    return `${x}/${y}/${scale}`;
+  }
+
+  private syncAutoLayoutSelection(): void {
+    const key = this.currentAutoLayoutSelectionKey();
+    const toolIsMove = this.context.state.getActiveTool().activeTool === 'move';
+    const viewportKey = this.currentAutoLayoutViewportKey();
+    if (
+      key === this.autoLayoutSelectionKey &&
+      toolIsMove === this.autoLayoutToolIsMove &&
+      viewportKey === this.autoLayoutViewportKey
+    )
+      return;
+    this.autoLayoutSelectionKey = key;
+    this.autoLayoutToolIsMove = toolIsMove;
+    this.autoLayoutViewportKey = viewportKey;
+    this.autoLayoutVisualHitKey = null;
+    this.autoLayoutVisualDwell.cancel();
+    if (this.autoLayoutCanvasPoint)
+      this.updateAutoLayoutPointer(this.autoLayoutCanvasPoint, true);
+  }
 
   /**
    * This handler performs TWO measured gestures, and which one is running is a
@@ -137,11 +363,6 @@ export class SelectionHandler extends BaseInputHandler {
    * handle sitting on the box's own edge is a resize and not a drag of the box.
    */
   private controlInteractions: CanvasInteraction[] = [];
-  /**
-   * What the press means once no control claimed it and it fell outside every
-   * selection box: grab the element under it, or rubber-band from empty canvas.
-   */
-  private canvasInteractions: CanvasInteraction[] = [];
   private activeInteraction: CanvasInteraction | null = null;
   /**
    * One selection gesture may be persisting after its pointer stream ended.
@@ -150,9 +371,14 @@ export class SelectionHandler extends BaseInputHandler {
    * the long-lived TransformInteraction's captured terminal state.
    */
   private terminalTask: Promise<void> | null = null;
+  private disposed = false;
   private transformInteraction!: TransformInteraction;
   private rotationSession!: SelectionRotationSession;
   private unsubscribeRotationSession: (() => void) | null = null;
+  private unsubscribeModifierKeys: (() => void) | null = null;
+  /** Where hover was last asked, so a modifier key can re-ask it without a move. */
+  private lastHoverPoint: { canvasX: number; canvasY: number } | null = null;
+  private lastHoverEvent: PointerEvent | KeyboardEvent | null = null;
   private marqueeInteraction!: MarqueeInteraction;
   private nodeDrag!: NodeDragInteraction;
   private lastPointerDownTime = 0;
@@ -193,6 +419,7 @@ export class SelectionHandler extends BaseInputHandler {
       this.context.state.getGraph(),
       this.context.worldTransformCache,
       this.context.presence.getLocalPresence(),
+      this.context.localScene,
     );
   }
 
@@ -206,32 +433,84 @@ export class SelectionHandler extends BaseInputHandler {
 
   init(context: SharedEngineContext): void {
     super.init(context);
+    this.autoLayoutSelectionKey = this.currentAutoLayoutSelectionKey();
+    this.autoLayoutToolIsMove =
+      context.state.getActiveTool().activeTool === 'move';
+    this.autoLayoutViewportKey = this.currentAutoLayoutViewportKey();
     this.rotationSession = new SelectionRotationSession();
-    const observeRotationSession = () =>
+    const observeRotationSession = () => {
       this.rotationSession.observeSelection(
         context.state.getGraph(),
         new Set(selectedNodeIds(context.state.getSelection())),
       );
+      this.syncAutoLayoutSelection();
+    };
     observeRotationSession();
     this.unsubscribeRotationSession = context.state.subscribe(
       observeRotationSession,
     );
+    const onModifierKey = (e: KeyboardEvent) => {
+      if (!isModifierKeyEvent(e) || this.lastHoverPoint === null) return;
+      this.lastHoverEvent = e;
+      const { canvasX, canvasY } = this.lastHoverPoint;
+      this.updateHover(
+        canvasX,
+        canvasY,
+        screenToWorld(canvasX, canvasY, context.state.getViewport()),
+        normalizeCanvasModifiers(e).primary,
+      );
+    };
+    const offKeydown = context.keyboard.onKeydown(onModifierKey);
+    const offKeyup = context.keyboard.onKeyup(onModifierKey);
+    this.unsubscribeModifierKeys = () => {
+      offKeydown();
+      offKeyup();
+    };
     this.marqueeInteraction = new MarqueeInteraction(context);
     this.transformInteraction = new TransformInteraction(
       context,
       this.rotationSession,
     );
     this.nodeDrag = new NodeDragInteraction(context);
+    this.cornerInteraction = new CornerRadiusInteraction(context);
+    this.spacingInteraction = new AutoLayoutSpacingInteraction(
+      context,
+      (task) => {
+        const terminal = this.trackTerminalTask(task)!;
+        void context.interactionTasks.track(
+          terminal.then(() => {
+            const point = this.lastHoverPoint;
+            if (this.disposed || this.isHoverSuppressed || !point) return;
+            this.updateHover(
+              point.canvasX,
+              point.canvasY,
+              screenToWorld(
+                point.canvasX,
+                point.canvasY,
+                context.state.getViewport(),
+              ),
+              this.lastHoverEvent
+                ? normalizeCanvasModifiers(this.lastHoverEvent).primary
+                : false,
+            );
+          }),
+        );
+      },
+    );
     this.controlInteractions = [
       new PathEditInteraction(context),
-      new CornerRadiusInteraction(context),
+      this.cornerInteraction,
       this.transformInteraction,
     ];
-    this.canvasInteractions = [this.nodeDrag, this.marqueeInteraction];
   }
 
   private get interactions(): CanvasInteraction[] {
-    return [...this.controlInteractions, ...this.canvasInteractions];
+    return [
+      this.spacingInteraction,
+      ...this.controlInteractions,
+      this.nodeDrag,
+      this.marqueeInteraction,
+    ];
   }
 
   canHandle(event: PointerEvent, _canvas: HTMLCanvasElement): boolean {
@@ -277,8 +556,108 @@ export class SelectionHandler extends BaseInputHandler {
     };
   }
 
+  /** The spacing knob a press here would pick, with the arbitration it wins or loses. */
+  private spacingPressAt(
+    worldPoint: Point,
+    canvasPoint: Point,
+    bodyId?: string | null,
+    scene?: ReturnType<SelectionHandler['pointingScene']>,
+  ): { state: AutoLayoutCanvasState; winner: AutoLayoutCompetitor } | null {
+    const state = resolveAutoLayoutCanvasState(this.context, worldPoint);
+    if (!state?.editHit) return null;
+    return {
+      state,
+      winner: this.resolveSpacingWinner(
+        state.editHit,
+        worldPoint,
+        canvasPoint,
+        bodyId,
+        scene,
+      ),
+    };
+  }
+
+  private resolveSpacingWinner(
+    spacingHit: AutoLayoutCanvasHit,
+    worldPoint: Point,
+    canvasPoint: Point,
+    bodyId?: string | null,
+    scene = this.pointingScene(),
+  ): AutoLayoutCompetitor {
+    const viewport = this.context.state.getViewport();
+    const selectedIds = selectedNodeIds(this.context.state.getSelection());
+    const rawHitId =
+      bodyId === undefined
+        ? hitTestGrab(
+            scene.graph,
+            worldPoint,
+            viewport,
+            this.context.spatialIndex,
+            selectedIds,
+            this.instanceEffectiveBox(),
+            scene.unindexed,
+          )
+        : bodyId;
+    const labels = this.context.getPlugin<{
+      hitTestLabel(x: number, y: number): string | null;
+      hitTestLabelDistance?(x: number, y: number): number | null;
+    }>('containerLabels');
+    const { x, y } = canvasPoint;
+    const candidates: Array<{
+      kind: AutoLayoutCompetitor;
+      distancePx: number;
+    }> = [];
+    const transform = this.transformInteraction.hitDistance(x, y);
+    const corner = this.cornerInteraction.hitDistance(x, y);
+    if (transform !== null)
+      candidates.push({ kind: 'transform', distancePx: transform });
+    if (corner !== null)
+      candidates.push({ kind: 'corner', distancePx: corner });
+    if (labels?.hitTestLabel(x, y))
+      candidates.push({
+        kind: 'label',
+        distancePx: labels.hitTestLabelDistance?.(x, y) ?? 0,
+      });
+    // A broad-phase instance id stands for every virtual descendant. Compare
+    // exact scene targets before excluding the active frame's own body.
+    const instanceBody = this.resolveInstanceBodyHit(rawHitId, worldPoint);
+    if (
+      instanceBody &&
+      sceneTargetKey(instanceBody.raw.target) !==
+        sceneTargetKey(spacingHit.target)
+    ) {
+      candidates.push({
+        kind: 'body',
+        distancePx:
+          instanceLayerHitDistance(
+            instanceBody.raw,
+            worldPoint,
+            SLICE_OUTLINE_HIT_PX / viewport.scale,
+            GRAB_HIT_PADDING / viewport.scale,
+          ) * viewport.scale,
+      });
+    } else if (!instanceBody && rawHitId && rawHitId !== spacingHit.frameId)
+      candidates.push({
+        kind: 'body',
+        distancePx:
+          nodeHitDistance(
+            scene.graph,
+            rawHitId,
+            worldPoint,
+            SLICE_OUTLINE_HIT_PX / viewport.scale,
+            selectedIds,
+            GRAB_HIT_PADDING / viewport.scale,
+            this.instanceEffectiveBox(),
+          ) * viewport.scale,
+      });
+    return arbitrateAutoLayoutHit(spacingHit, candidates);
+  }
+
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
     if (this.terminalTask !== null) return;
+    // Pressing the canvas settles an open inline spacing value; the press
+    // only dismisses it, since its commit gates the rest of this stream.
+    if (this.spacingInteraction.settleInput()) return;
     // A new press supersedes whatever the previous one had earned but never
     // collected, so an abandoned stream can never settle onto this one.
     this.pendingGuardedEntry = null;
@@ -287,18 +666,20 @@ export class SelectionHandler extends BaseInputHandler {
     const canvasX = event.clientX - canvasRect.left;
     const canvasY = event.clientY - canvasRect.top;
     const worldPoint = screenToWorld(canvasX, canvasY, viewport);
+    const modifiers = normalizeCanvasModifiers(event);
 
     const textEditing = this.context.textEditing;
     const editingState = this.context.state.getEditingState();
 
     // 1. Label hit (screen-space) — clicking a container's name label always
-    //    selects that container, regardless of drill scope. This is the only
-    //    way to select a top-level frame or any section (their bodies are
-    //    label-only).
+    //    selects that container, regardless of drill scope. Sections and
+    //    ordinary top-level frames with children have label-only bodies;
+    //    Auto Layout frames also offer their body as a selection surface.
     const labels = this.context.getPlugin<{
       hitTestLabel(x: number, y: number): string | null;
+      hitTestLabelDistance?(x: number, y: number): number | null;
     }>('containerLabels');
-    const labelHitId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
+    let labelHitId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
 
     // 2. Body grab resolver (world-space, deepest visible). Every element is
     //    grabbable from within GRAB_HIT_PADDING of the shape it draws; the
@@ -317,6 +698,53 @@ export class SelectionHandler extends BaseInputHandler {
       this.instanceEffectiveBox(),
       unindexed,
     );
+
+    // Arbitrate only when a visible AL control overlaps the press. Other
+    // selections retain the established control/label dispatch untouched.
+    const spacingPress = this.isAutoLayoutPointerRelevant()
+      ? this.spacingPressAt(worldPoint, { x: canvasX, y: canvasY }, rawHitId, {
+          graph,
+          unindexed,
+        })
+      : null;
+    const spacingHit = spacingPress?.state.editHit;
+    let spacingWinner: AutoLayoutCompetitor | null = null;
+    const pressedLabelId = labelHitId;
+    if (spacingPress && spacingHit) {
+      spacingWinner = spacingPress.winner;
+      if (spacingWinner !== 'label') labelHitId = null;
+      const interaction =
+        spacingWinner === 'spacing'
+          ? this.spacingInteraction
+          : spacingWinner === 'corner'
+            ? this.cornerInteraction
+            : spacingWinner === 'transform'
+              ? this.transformInteraction
+              : null;
+      const started =
+        interaction === this.spacingInteraction
+          ? this.spacingInteraction.onResolvedPointerDown(
+              event,
+              worldPoint,
+              spacingPress.state,
+            )
+          : interaction?.onPointerDown(event, worldPoint, canvasRect);
+      if (started && interaction) {
+        if (interaction === this.spacingInteraction) {
+          this.autoLayoutVisualDwell.cancel();
+          this.autoLayoutVisualHitKey = null;
+        }
+        this.updateAutoLayoutPointer({ x: canvasX, y: canvasY });
+        this.activeInteraction = interaction;
+        return;
+      }
+      // A spacing control that declined the press leaves it to the ordinary
+      // label, control and body dispatch below.
+      if (spacingWinner === 'spacing') {
+        spacingWinner = null;
+        labelHitId = pressedLabelId;
+      }
+    }
 
     // 3. Label hit short-circuits drill: clicking a container's name label
     //    selects that container directly. The only way to select a top-level
@@ -342,17 +770,15 @@ export class SelectionHandler extends BaseInputHandler {
       // click stays a pure select (a zero-move drag commits nothing); a drag
       // moves the container — label and body share one drag path.
       if (this.context.state.getActiveTool().activeTool === 'move') {
-        if (this.nodeDrag.beginDragFor(event, labelHitId, worldPoint)) {
-          this.activeInteraction = this.nodeDrag;
-        }
+        this.armDrag(labelHitId, worldPoint);
       }
       return;
     }
 
     // Controls are painted above the selected body, so they own the press
-    // before body-level modifier semantics (Alt drill / Shift toggle). This is
-    // also what lets a resize begin with either modifier already held.
-    for (const interaction of this.controlInteractions) {
+    // before body-level modifier semantics (the primary drill / Shift toggle).
+    // This is also what lets a resize begin with either modifier already held.
+    for (const interaction of spacingWinner ? [] : this.controlInteractions) {
       if (interaction.onPointerDown(event, worldPoint, canvasRect)) {
         this.activeInteraction = interaction;
         return;
@@ -366,7 +792,9 @@ export class SelectionHandler extends BaseInputHandler {
       : null;
     const instanceHit =
       rawHitId !== null &&
-      (event.altKey || selectedIds.has(rawHitId) || ordinaryHitId === rawHitId)
+      (modifiers.primary ||
+        selectedIds.has(rawHitId) ||
+        ordinaryHitId === rawHitId)
         ? this.resolveInstanceBodyHit(rawHitId, worldPoint)
         : null;
     const drilledTarget =
@@ -381,7 +809,11 @@ export class SelectionHandler extends BaseInputHandler {
     const guarded =
       drilledTarget === null
         ? null
-        : resolveGuardedBodyTarget(drilledTarget, drawnSceneRead(this.context));
+        : resolveGuardedBodyTarget(
+            drilledTarget,
+            drawnSceneRead(this.context),
+            this.context.state.getSelection().targets,
+          );
     const hitTarget = guarded?.target ?? null;
     const hitNodeId = hitTarget?.kind === 'node' ? hitTarget.nodeId : null;
     const hitKey = hitTarget === null ? null : sceneTargetKey(hitTarget);
@@ -400,13 +832,18 @@ export class SelectionHandler extends BaseInputHandler {
     this.lastPointerDownTime = now;
     this.lastPointerDownTargetKey = hitKey;
 
-    // Alt-click bypasses the drill gate: selects whatever the raw hit was,
-    // including containers with children. This is the explicit "select this
-    // container itself" escape hatch (also reachable via the label).
-    if (event.altKey && rawHitId && this.clickCount === 1) {
-      this.context.state.select([
-        instanceHit?.raw.target ?? nodeSceneTarget(rawHitId),
-      ]);
+    // The primary modifier bypasses the drill gate and selects the raw hit. It
+    // must also arm the move on it, or holding the modifier turns every drag
+    // into a click.
+    if (modifiers.primary && rawHitId && this.clickCount === 1) {
+      const deepTarget = primaryTarget(rawHitId, instanceHit);
+      this.context.state.select([deepTarget]);
+      if (
+        deepTarget.kind === 'node' &&
+        this.context.state.getActiveTool().activeTool === 'move'
+      ) {
+        this.armDrag(deepTarget.nodeId, worldPoint);
+      }
       return;
     }
 
@@ -463,17 +900,12 @@ export class SelectionHandler extends BaseInputHandler {
     //
     // It also requires the parent to ALREADY hold the selection, which is what
     // a first click leaves behind — by this guard, or by the ordinary drill
-    // that bubbles to a group or an instance root. Without it an Alt press,
-    // which bypasses to the child and still advances the counter, would leave
-    // the very next ordinary click looking like the second half of a pair.
+    // that bubbles to a group or an instance root. Without it a primary-
+    // modifier press, which bypasses to the child and still advances the
+    // counter, would leave the next ordinary click looking like a pair's second.
     //
-    // Together those two say that entering the child ENDS the pair: the child
-    // now holds the selection, so a third click is an ordinary click on a
-    // covering child again and takes the parent, and a fourth enters once more.
-    // Alternating is the rule applied consistently rather than a special case —
-    // every ordinary click takes the parent, including one that lands on the
-    // child it just entered, which is also how the selection box behaves.
-    // Pinned by "hands a third click back to the parent".
+    // Entering the child ends the pair. The selected-aware guard then keeps
+    // subsequent ordinary clicks on that child instead of returning its parent.
     if (
       this.clickCount >= 2 &&
       guarded?.guardedChild != null &&
@@ -488,11 +920,12 @@ export class SelectionHandler extends BaseInputHandler {
       if (hitTarget.kind === 'instance-layer') return;
 
       const node = graph.getNode(hitTarget.nodeId);
-      if (isTextEditable(node) && textEditing) {
+      const inlineEditMode = getInlineEditMode(node);
+      if (inlineEditMode === 'text' && textEditing) {
         textEditing.enterEditing(hitTarget.nodeId);
         return;
       }
-      if (node && hasComponent(node, 'path')) {
+      if (inlineEditMode === 'contour') {
         this.context.state.setEditingPathId(hitTarget.nodeId);
         return;
       }
@@ -508,34 +941,88 @@ export class SelectionHandler extends BaseInputHandler {
 
     // The selection box's interior: arm the move WITHOUT touching the selection
     // and leave what the press means to the release.
-    if (this.tryGrabSelectionBox(event, worldPoint, { labelHitId, hitNodeId }))
+    if (
+      this.tryGrabSelectionBox(worldPoint, modifiers, {
+        labelHitId,
+        hitNodeId,
+      })
+    )
       return;
 
     // A guarded press no selection box claimed. The parent is what this press
-    // selects AND what any drag out of it must move, so both are settled here:
-    // falling through to the canvas interactions would let NodeDragInteraction
-    // resolve the body a second time and drill straight back into the child the
-    // guard exists to keep behind a double click.
+    // selects AND what any drag out of it must move, so both are settled here
+    // rather than left to the body grab below, which would drill straight back
+    // into the child the guard exists to keep behind a double click.
     if (guarded?.guardedChild != null && hitTarget !== null) {
       this.context.state.select([hitTarget]);
       if (
         hitNodeId !== null &&
-        this.context.state.getActiveTool().activeTool === 'move' &&
-        this.nodeDrag.beginDragFor(event, hitNodeId, worldPoint)
+        this.context.state.getActiveTool().activeTool === 'move'
       ) {
-        this.activeInteraction = this.nodeDrag;
+        this.armDrag(hitNodeId, worldPoint);
       }
       return;
     }
 
-    // Neither a control nor the selection — grab the element under the pointer,
-    // or rubber-band from empty canvas.
-    for (const interaction of this.canvasInteractions) {
-      if (interaction.onPointerDown(event, worldPoint, canvasRect)) {
-        this.activeInteraction = interaction;
-        return;
-      }
+    // Neither a control nor the selection — grab the element under the pointer…
+    if (this.tryGrabBody(rawHitId, worldPoint, modifiers)) return;
+
+    // …or rubber-band from empty canvas.
+    if (this.marqueeInteraction.onPointerDown(event, worldPoint, canvasRect)) {
+      this.activeInteraction = this.marqueeInteraction;
     }
+  }
+
+  /**
+   * Arm the move on an already-resolved node. Roots are read after this press's
+   * selection writes, so the gesture carries the selection the user sees.
+   */
+  private armDrag(primaryId: string, anchorWorld: Point): boolean {
+    const origin: NodeDragOrigin = {
+      primaryId,
+      rootIds: [...selectedNodeIds(this.context.state.getSelection())],
+      anchorWorld,
+    };
+    if (!this.nodeDrag.beginDragFor(origin)) return false;
+    this.activeInteraction = this.nodeDrag;
+    return true;
+  }
+
+  /**
+   * Resolve the hit to what a press GRABS, then select and arm it. Returns false
+   * when it resolved to nothing, so the marquee takes the press.
+   */
+  private tryGrabBody(
+    rawHitId: string | null,
+    worldPoint: Point,
+    modifiers: CanvasModifiers,
+  ): boolean {
+    if (rawHitId === null) return false;
+    const state = this.context.state;
+    if (state.getActiveTool().activeTool !== 'move') return false;
+
+    // Re-read the selection: a double-click that fell through to here has
+    // already changed it, and the drill scope is a function of what is selected.
+    const { graph } = this.pointingScene();
+    const selectedIds = selectedNodeIds(state.getSelection());
+
+    // A selected node is grabbed as itself, not drilled into. Its interior was
+    // claimed by the selection-box grab; what arrives here is the forgiven reach.
+    const nodeId = selectedIds.has(rawHitId)
+      ? rawHitId
+      : findClickTarget(graph, rawHitId, selectedIds);
+    if (nodeId === null) return false;
+
+    // Shift only reaches here for a hit the guarded branch above left unclaimed
+    // (it returns for every `hitTarget`), and it keeps its toggle meaning.
+    if (modifiers.axisLock) {
+      state.toggleSelect(nodeSceneTarget(nodeId));
+    } else if (!selectedIds.has(nodeId)) {
+      state.select([nodeSceneTarget(nodeId)]);
+    }
+
+    if (!graph.getNode(nodeId)) return false;
+    return this.armDrag(nodeId, worldPoint);
   }
 
   /**
@@ -565,11 +1052,11 @@ export class SelectionHandler extends BaseInputHandler {
    * there it drags like anything else.
    */
   private tryGrabSelectionBox(
-    event: PointerEvent,
     worldPoint: Point,
+    modifiers: CanvasModifiers,
     hits: DeferredBoxClick,
   ): boolean {
-    if (event.shiftKey) return false;
+    if (modifiers.axisLock) return false;
     if (this.context.state.getActiveTool().activeTool !== 'move') return false;
 
     const selectedIds = new Set(
@@ -580,7 +1067,7 @@ export class SelectionHandler extends BaseInputHandler {
     // The very derivation the chrome draws and the handles ride, so the surface
     // the user can grab is the box the user can see.
     const selection = this.context.state.getSelection();
-    const resolvedTargets = resolveSelectedTargets(
+    const resolvedTargets = resolveSelectedInstanceTargets(
       selection,
       drawnSceneRead(this.context),
     );
@@ -600,18 +1087,25 @@ export class SelectionHandler extends BaseInputHandler {
         : (scopes[scopeIndex]!.scope.members[0]?.id ?? null);
     if (grabbed === null) return false;
 
-    if (!this.nodeDrag.beginDragFor(event, grabbed, worldPoint)) return false;
+    if (!this.armDrag(grabbed, worldPoint)) return false;
     this.deferredBoxClick = hits;
-    this.activeInteraction = this.nodeDrag;
     return true;
   }
 
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
+    this.lastHoverEvent = event;
     const canvasRect = canvas.getBoundingClientRect();
     const viewport = this.context.state.getViewport();
     const canvasX = event.clientX - canvasRect.left;
     const canvasY = event.clientY - canvasRect.top;
     const worldPoint = screenToWorld(canvasX, canvasY, viewport);
+
+    this.updateHover(
+      canvasX,
+      canvasY,
+      worldPoint,
+      normalizeCanvasModifiers(event).primary,
+    );
 
     // Pending shift-click on a hit node: if the pointer moves past the drag
     // threshold, cancel the toggle. An already-selected node becomes a
@@ -632,10 +1126,8 @@ export class SelectionHandler extends BaseInputHandler {
         this.clearPendingShiftState();
 
         if (dragTargetId !== null) {
-          if (this.nodeDrag.beginDragFor(event, dragTargetId, startPoint)) {
-            this.activeInteraction = this.nodeDrag;
-            this.nodeDrag.onPointerMove(event, worldPoint, canvasRect);
-          }
+          const armed = this.armDrag(dragTargetId, startPoint);
+          if (armed) this.nodeDrag.onPointerMove(event, worldPoint, canvasRect);
           return;
         }
 
@@ -647,21 +1139,21 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
-    // Hover update — runs alongside gesture dispatch. Suppressed only during
-    // marquee (cursor is "selecting empty space", not pointing at anything).
-    const isMarquee = this.activeInteraction === this.marqueeInteraction;
-    if (isMarquee) {
-      if (this.context.state.getSelection().hoveredTarget !== null) {
-        this.context.state.setHovered(null);
-      }
-    } else {
-      this.updateHover(canvasX, canvasY, worldPoint);
-    }
-
     if (this.activeInteraction) {
       this.activeInteraction.onPointerMove(event, worldPoint, canvasRect);
       return;
     }
+    // The cursor promises what a press here does, so it asks the press's own
+    // arbitration; a winning knob keeps the controls beneath it silent. Knobs
+    // exist only past the cheap relevance gate, so an idle move pays nothing.
+    const spacingPress = this.autoLayoutPointerRelevant
+      ? this.spacingPressAt(worldPoint, { x: canvasX, y: canvasY })
+      : null;
+    const spacingWins = spacingPress?.winner === 'spacing';
+    this.spacingInteraction.updateHoverCursor(
+      spacingWins ? spacingPress.state : null,
+    );
+    if (spacingWins) return;
     for (const interaction of this.interactions) {
       interaction.onHover?.(event, canvasRect);
     }
@@ -671,8 +1163,17 @@ export class SelectionHandler extends BaseInputHandler {
     canvasX: number,
     canvasY: number,
     worldPoint: { x: number; y: number },
+    primary: boolean,
   ): void {
     const state = this.context.state;
+    this.lastHoverPoint = { canvasX, canvasY };
+    if (this.isHoverSuppressed) {
+      // Keep the spacing control being edited; other idle pointer chrome goes.
+      if (!this.spacingInteraction?.activeHit) this.clearAutoLayoutPointer();
+      this.setHoverTarget(null);
+      return;
+    }
+    this.updateAutoLayoutPointer({ x: canvasX, y: canvasY });
 
     // Skip hover entirely when the user is in a non-move tool — creation,
     // pen, pencil all have their own preview UX. Reads activeTool through
@@ -723,9 +1224,15 @@ export class SelectionHandler extends BaseInputHandler {
       ? findClickTarget(graph, rawId, selectedIds)
       : null;
     const instanceHit =
-      rawId !== null && (selectedIds.has(rawId) || ordinaryId === rawId)
+      rawId !== null &&
+      (primary || selectedIds.has(rawId) || ordinaryId === rawId)
         ? this.resolveInstanceBodyHit(rawId, worldPoint)
         : null;
+    // The primary modifier skips the drill and the guard, exactly as its press does.
+    if (primary && rawId !== null) {
+      this.setHoverTarget(primaryTarget(rawId, instanceHit));
+      return;
+    }
     const drilled =
       instanceHit?.target ??
       (ordinaryId === null ? null : nodeSceneTarget(ordinaryId));
@@ -738,17 +1245,24 @@ export class SelectionHandler extends BaseInputHandler {
     const next =
       drilled === null
         ? null
-        : resolveGuardedBodyTarget(drilled, drawnSceneRead(this.context))
-            .target;
+        : resolveGuardedBodyTarget(
+            drilled,
+            drawnSceneRead(this.context),
+            state.getSelection().targets,
+          ).target;
+    this.setHoverTarget(next);
+  }
+
+  /** Publish a hover target only when it differs from the current one. */
+  private setHoverTarget(next: SceneTarget | null): void {
+    const state = this.context.state;
     const current = state.getSelection().hoveredTarget;
     const unchanged =
       (current === null && next === null) ||
       (current !== null &&
         next !== null &&
         sceneTargetKey(current) === sceneTargetKey(next));
-    if (!unchanged) {
-      state.setHovered(next);
-    }
+    if (!unchanged) state.setHovered(next);
   }
 
   onPointerUp(
@@ -777,44 +1291,147 @@ export class SelectionHandler extends BaseInputHandler {
     this.deferredBoxClick = null;
     const guardedEntry = this.pendingGuardedEntry;
     this.pendingGuardedEntry = null;
-    // Read BEFORE the gesture terminates — its terminal path ends the tracker,
-    // and with it the record of whether the pointer ever travelled.
-    const becameDrag = this.nodeDrag.hasMovedPastThreshold;
 
     const interaction = this.activeInteraction;
     this.activeInteraction = null;
-    const task = interaction?.onPointerUp(event);
 
-    // Both settlements below are owed to a press that turned out to be a plain
-    // CLICK — it never travelled and was not cancelled. The gesture is released
-    // FIRST so the selection it was measured against only changes once nothing
-    // is reading it.
-    const completedClick = !becameDrag && event.type !== 'pointercancel';
-    if (completedClick && guardedEntry !== null) {
+    // Whether a drag release was a click is the gesture's own answer (see
+    // `releasedAsClick`); a sub-threshold nudge still commits a Move yet is a click.
+    if (interaction === this.nodeDrag) {
+      return this.refreshAfterRelease(
+        this.settleNodeDragRelease(event, deferred, guardedEntry),
+        event,
+        canvas,
+        interaction,
+      );
+    }
+
+    const task = interaction?.onPointerUp(event);
+    if (interaction === this.spacingInteraction) {
+      const canvasRect = canvas.getBoundingClientRect();
+      this.resumeAutoLayoutReveal({
+        x: event.clientX - canvasRect.left,
+        y: event.clientY - canvasRect.top,
+      });
+    }
+    // A plain press or a control gesture (transform, spacing, corner, marquee):
+    // none owes a travel check, so only a cancellation stops `settleClick` from
+    // settling what the press left pending.
+    this.settleClick(event.type !== 'pointercancel', {
+      deferred,
+      guardedEntry,
+    });
+    return this.refreshAfterRelease(task, event, canvas, interaction);
+  }
+
+  private refreshAfterRelease(
+    task: void | Promise<void>,
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+    interaction: CanvasInteraction | null,
+  ): void | Promise<void> {
+    const terminal = this.trackTerminalTask(task);
+    if (event.type === 'pointercancel') return terminal;
+    this.lastHoverEvent = event;
+    const rect = canvas.getBoundingClientRect();
+    this.lastHoverPoint = {
+      canvasX: event.clientX - rect.left,
+      canvasY: event.clientY - rect.top,
+    };
+    const refresh = () => {
+      if (this.disposed || this.isHoverSuppressed) return;
+      const point = this.lastHoverPoint;
+      if (!point) return;
+      const modifiers = this.lastHoverEvent ?? event;
+      // Only a released control needs to re-hit its resize/rotate cursor.
+      // Other edits restore scene hover without re-running control geometry.
+      if (!interaction || !this.controlInteractions.includes(interaction)) {
+        this.updateHover(
+          point.canvasX,
+          point.canvasY,
+          screenToWorld(
+            point.canvasX,
+            point.canvasY,
+            this.context.state.getViewport(),
+          ),
+          normalizeCanvasModifiers(modifiers).primary,
+        );
+        return;
+      }
+      const currentRect = canvas.getBoundingClientRect();
+      this.onPointerMove(
+        new PointerEvent('pointermove', {
+          clientX: currentRect.left + point.canvasX,
+          clientY: currentRect.top + point.canvasY,
+          ctrlKey: modifiers.ctrlKey,
+          metaKey: modifiers.metaKey,
+          shiftKey: modifiers.shiftKey,
+          altKey: modifiers.altKey,
+        }),
+        canvas,
+      );
+    };
+    // The terminal barrier must be released before resolving idle hover.
+    if (terminal) return terminal.then(refresh);
+    refresh();
+  }
+
+  /**
+   * Land the drag, THEN settle the selection: `finish` resolves once the commit
+   * has landed and its claims are gone, so nothing still reads the selection.
+   */
+  private async settleNodeDragRelease(
+    event: PointerEvent,
+    deferred: DeferredBoxClick | null,
+    guardedEntry: SceneTarget | null,
+  ): Promise<void> {
+    const outcome = await this.nodeDrag.finish(event);
+    const completedClick = releasedAsClick(outcome);
+    if (!completedClick && event.type === 'pointerup') {
+      // A moved node is a drag, even if its next press arrives within the
+      // double-click window. Keep the clock anchored to completed clicks only;
+      // otherwise a fast second drag can drill into one selected member.
+      this.clickCount = 0;
+      this.lastPointerDownTargetKey = null;
+      this.lastPointerDownTime = 0;
+    }
+    this.settleClick(completedClick, {
+      deferred,
+      guardedEntry,
+    });
+  }
+
+  /**
+   * Both settlements below are owed to a press that turned out to be a plain
+   * CLICK — it never travelled and was not cancelled.
+   */
+  private settleClick(
+    completedClick: boolean,
+    pending: {
+      deferred: DeferredBoxClick | null;
+      guardedEntry: SceneTarget | null;
+    },
+  ): void {
+    if (!completedClick) return;
+    if (pending.guardedEntry !== null) {
       // The second click of a guarded pair, now complete: enter the child. It
       // outranks the deferred box click, which would re-select the parent this
       // press was already sitting on.
-      this.context.state.select([guardedEntry]);
-    } else if (completedClick && deferred !== null) {
-      this.applyDeferredBoxClick(deferred);
+      this.context.state.select([pending.guardedEntry]);
+    } else if (pending.deferred !== null) {
+      this.applyDeferredBoxClick(pending.deferred);
     }
+  }
 
-    // WHAT THE POINTER IS OVER IS A FUNCTION OF WHAT IS SELECTED — the drill
-    // scope opens as the selection moves, so a click that changes the selection
-    // changes the hover answer for a pointer that never moved. Clicking a group
-    // enters it, and the very same point now points at the child inside.
-    //
-    // Only `pointermove` re-derives hover, so until this ran the outline
-    // appeared a nudge late: the user clicked, saw nothing, and had to jiggle
-    // the mouse to be shown what the click had already made reachable. Asking
-    // again here, from the release's own coordinates, lands the click and the
-    // highlight together.
-    //
-    // Gated on the same completed click as the settlements above. A drag is
-    // excluded deliberately: its commit can still be in flight, so hover
-    // resolved now would read geometry the release has not finished moving.
-    if (completedClick) this.refreshHoverInPlace(event, canvas);
-    return this.trackTerminalTask(task);
+  /**
+   * A finished spacing edit re-arms the band reveal where the pointer rests;
+   * the unchanged point would otherwise short-circuit the pointer update.
+   */
+  private resumeAutoLayoutReveal(
+    point: Point | null = this.autoLayoutCanvasPoint,
+  ): void {
+    if (point && !this.spacingInteraction.activeHit)
+      this.updateAutoLayoutPointer(point, true);
   }
 
   /** Re-derive hover for a pointer that has not moved, at its current position. */
@@ -829,6 +1446,7 @@ export class SelectionHandler extends BaseInputHandler {
       canvasX,
       canvasY,
       screenToWorld(canvasX, canvasY, this.context.state.getViewport()),
+      normalizeCanvasModifiers(event).primary,
     );
   }
 
@@ -880,6 +1498,11 @@ export class SelectionHandler extends BaseInputHandler {
     }
     const interaction = this.activeInteraction;
     this.activeInteraction = null;
+    if (!interaction && this.spacingInteraction.activeHit) {
+      this.spacingInteraction.cancel();
+      this.resumeAutoLayoutReveal();
+      return { handled: true, releasePointer: false };
+    }
     if (!interaction) return { handled: false, releasePointer: false };
     const cancellationEvent = new PointerEvent('pointercancel', {
       pointerId: pointerEvent.pointerId,
@@ -896,11 +1519,11 @@ export class SelectionHandler extends BaseInputHandler {
       button: pointerEvent.button,
       buttons: 0,
     });
-    return {
-      handled: true,
-      releasePointer: true,
-      task: this.trackTerminalTask(interaction.onPointerUp(cancellationEvent)),
-    };
+    const task = this.trackTerminalTask(
+      interaction.onPointerUp(cancellationEvent),
+    );
+    if (interaction === this.spacingInteraction) this.resumeAutoLayoutReveal();
+    return { handled: true, releasePointer: true, task };
   }
 
   private clearPendingShiftState(): void {
@@ -909,8 +1532,38 @@ export class SelectionHandler extends BaseInputHandler {
     this.pendingShiftDragTargetId = null;
   }
 
+  /**
+   * Cancel a drag directly with the layer's cause: the base path drops the cause
+   * and does nothing without a pointer event, leaving a preview (and duplicate
+   * ghosts) behind. Pending click settlements are dropped, not applied.
+   */
+  onCancel(
+    reason: InteractionCancelReason,
+    event?: PointerEvent,
+    canvas?: HTMLCanvasElement,
+  ): void | Promise<void> {
+    if (this.activeInteraction === this.nodeDrag) {
+      this.activeInteraction = null;
+      this.deferredBoxClick = null;
+      this.pendingGuardedEntry = null;
+      this.nodeDrag.cancel(reason);
+      return;
+    }
+    return super.onCancel(reason, event, canvas);
+  }
+
   get marquee(): MarqueeState | null {
     return this.marqueeInteraction?.getState() ?? null;
+  }
+
+  /** A captured edit owns pointing until its commit or cancellation settles. */
+  get isHoverSuppressed(): boolean {
+    return (
+      this.activeInteraction !== null ||
+      this.terminalTask !== null ||
+      this.pendingShiftToggleTarget !== null ||
+      this.spacingInteraction?.activeHit != null
+    );
   }
 
   get isTransforming(): boolean {
@@ -918,8 +1571,14 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   destroy(): void {
+    this.disposed = true;
+    this.autoLayoutCanvasPoint = null;
+    this.autoLayoutVisualDwell.cancel();
+    this.autoLayoutVisualHitKey = null;
     this.unsubscribeRotationSession?.();
     this.unsubscribeRotationSession = null;
+    this.unsubscribeModifierKeys?.();
+    this.unsubscribeModifierKeys = null;
     this.rotationSession?.destroy();
     this.interactions.forEach((i) => i.destroy());
     this.activeInteraction = null;

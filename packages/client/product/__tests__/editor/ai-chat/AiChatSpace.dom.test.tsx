@@ -9,6 +9,8 @@ import {
   type Conversation,
 } from '@/features/conversations';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
+import { useDesignApprovalMode } from '@/features/design-agent/ui/designApprovalMode';
+import { useDesignAuthoringMode } from '@/features/design-agent/ui/designAuthoringMode';
 import { renderWithDoc } from '../../_test-utils';
 import {
   agentNode,
@@ -42,16 +44,22 @@ const AVAILABLE_MODELS = [
   {
     id: 'claude-sonnet',
     displayName: 'Claude Sonnet',
+    executionLocation: 'crystal' as const,
+    availability: 'available' as const,
     continuationFamily: 'claude',
   },
   {
     id: 'claude-opus',
     displayName: 'Claude Opus',
+    executionLocation: 'crystal' as const,
+    availability: 'available' as const,
     continuationFamily: 'claude',
   },
   {
     id: 'gpt-5.6-terra',
     displayName: 'GPT-5.6 Terra',
+    executionLocation: 'crystal' as const,
+    availability: 'available' as const,
     continuationFamily: 'codex',
   },
 ] as const;
@@ -187,7 +195,7 @@ function AttachedDraftHarness({
       task={INITIAL_TASK}
       availableModels={AVAILABLE_MODELS}
       onSelectModel={vi.fn()}
-      draft={draft}
+      composerDraft={draft}
       onDraftChange={setDraft}
       {...props}
     />
@@ -690,10 +698,8 @@ describe('AiChatSpace', () => {
     });
     const send = within(composer).getByRole('button', { name: 'Send' });
 
-    expect(Array.from(actions.children)).toEqual([
-      modelSelect.parentElement,
-      send,
-    ]);
+    expect(actions.children[0]?.contains(modelSelect)).toBe(true);
+    expect(actions.children[1]).toBe(send);
     expect(
       screen.getByRole('combobox', { name: 'Design approval mode' }),
     ).toBeTruthy();
@@ -705,6 +711,39 @@ describe('AiChatSpace', () => {
         .querySelector('svg')
         ?.classList.contains('text-app-label-muted'),
     ).toBe(true);
+  });
+
+  it('lets the user choose authoring and approval for the next request while an agent is running', async () => {
+    useDesignAuthoringMode.setState({ preferred: 'AUTO' });
+    useDesignApprovalMode.setState({ preferred: 'accept', runs: {} });
+    const { user } = await renderWithDoc(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={runningAgentRun('root', {
+          root: agentNode({ id: 'root', parentId: null, label: 'Root' }),
+        })}
+      />,
+    );
+
+    const authoring = screen.getByRole('combobox', {
+      name: 'Design authoring mode',
+    });
+    const approval = screen.getByRole('combobox', {
+      name: 'Design approval mode',
+    });
+    expect(authoring.getAttribute('aria-disabled')).toBeNull();
+    expect(approval.getAttribute('aria-disabled')).toBeNull();
+    await user.click(authoring);
+    await user.click(screen.getByRole('option', { name: 'One design author' }));
+    await user.click(approval);
+    await user.click(screen.getByRole('option', { name: 'Full' }));
+    expect(useDesignAuthoringMode.getState().preferred).toBe('SINGLE');
+    expect(useDesignApprovalMode.getState().preferred).toBe('full');
+    useDesignAuthoringMode.setState({ preferred: 'AUTO' });
+    useDesignApprovalMode.setState({ preferred: 'accept', runs: {} });
   });
 
   it('changes the selected model after a message exists', async () => {
@@ -957,6 +996,26 @@ describe('AiChatSpace', () => {
     expect(
       screen.getByRole('combobox', { name: 'AI model' }).textContent,
     ).toContain('Claude Opus');
+  });
+
+  it('shows an old backend conversation without letting its saved model continue through another offer', async () => {
+    await renderWithDoc(
+      <Harness
+        initialTask={{ ...INITIAL_TASK, selectedModel: 'gpt-5.6-luna' }}
+      />,
+    );
+
+    expect(screen.getByText('Make the toolbar tighter')).toBeTruthy();
+    expect(screen.getByText('I adjusted the spacing.')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain(
+      'Rozpocznij nową rozmowę',
+    );
+    await userEvent
+      .setup()
+      .type(screen.getByRole('textbox', { name: 'Ask AI' }), 'Continue');
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+    ).toBe(true);
   });
 
   it('is chat only and exposes no draft progress region', async () => {

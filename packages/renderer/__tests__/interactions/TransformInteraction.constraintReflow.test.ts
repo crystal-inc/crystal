@@ -417,9 +417,9 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     const p = getPresence()!;
     // The frame's own box still resizes…
     expect(p.overrides.get('af')!.transform!.width).toBe(200);
-    // …but the auto-layout frame's child gets NO constraint override
-    // (the auto-layout projection stage owns those children).
-    expect(p.overrides.get('ac')).toBeUndefined();
+    // …but its child is placed by the auto-layout reflow, not its constraint
+    // (a `max` constraint would have moved it to x = 160).
+    expect(p.overrides.get('ac')!.transform).toMatchObject({ x: 10, y: 10 });
   });
 });
 
@@ -521,5 +521,60 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
     expect(committed.width).toBe(23);
     expect(preview.width).toBe(committed.width);
     expect(preview.x).toBe(committed.x);
+  });
+});
+
+/** Cmd on Apple, Ctrl elsewhere: set both so the test is platform-independent. */
+function primaryPtr(type: string, screenX: number, screenY: number): PointerEvent {
+  return { ...ptr(type, screenX, screenY), metaKey: true, ctrlKey: true } as PointerEvent;
+}
+
+describe('TransformInteraction — the primary modifier ignores constraints (Figma Cmd-resize)', () => {
+  it('resizes the frame alone and the system does not reflow the children afterwards', async () => {
+    const graph = createStandaloneSceneGraph();
+    seedFrame(graph);
+    addChild(
+      graph,
+      'a',
+      'f',
+      { x: 60, y: 10, width: 20, height: 20 },
+      { horizontal: 'max', vertical: 'min' },
+    );
+    const { ctx, commit } = makeCtx(graph, new Set(['f']));
+    const constraints = new SceneGeometrySystem();
+    constraints.init(ctx);
+    constraints.update(emptyDirty());
+
+    const t = new TransformInteraction(ctx);
+    t.onPointerDown(ptr('pointerdown', 100, 50), { x: 100, y: 50 }, RECT);
+    t.onPointerMove(primaryPtr('pointermove', 200, 50), { x: 200, y: 50 }, RECT);
+    await t.onPointerUp(primaryPtr('pointerup', 200, 50));
+
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(graph.getNode('f')?.components.transform.width).toBe(200);
+    expect(graph.getNode('a')?.components.transform.x).toBe(60);
+    constraints.update(emptyDirty());
+    expect(graph.getNode('a')?.components.transform.x).toBe(60);
+  });
+
+  it('puts an already reflowed child back when the modifier is pressed mid-drag', () => {
+    const graph = createStandaloneSceneGraph();
+    seedFrame(graph);
+    addChild(
+      graph,
+      'a',
+      'f',
+      { x: 60, y: 10, width: 20, height: 20 },
+      { horizontal: 'max', vertical: 'min' },
+    );
+    const { ctx, getPresence } = makeCtx(graph, new Set(['f']));
+    const t = new TransformInteraction(ctx);
+
+    resizeFrameWide(t);
+    expect(getPresence()!.overrides.get('a')!.transform!.x).toBe(160);
+
+    t.onPointerMove(primaryPtr('pointermove', 200, 50), { x: 200, y: 50 }, RECT);
+    expect(getPresence()!.overrides.get('f')!.transform!.width).toBe(200);
+    expect(getPresence()!.overrides.get('a')!.transform!.x).toBe(60);
   });
 });

@@ -164,9 +164,14 @@ describe('TransformInputs flip buttons', () => {
     }
     expect(notifications).toBe(1);
     expect(doc.undo.undoStackLength).toBe(historyBefore + 1);
-    await act(async () => { doc.undo.undo(); });
-    for (const id of ['a', 'b']) expect(transformOf(doc, id)).toEqual(before.get(id));
-    await act(async () => { doc.undo.redo(); });
+    await act(async () => {
+      doc.undo.undo();
+    });
+    for (const id of ['a', 'b'])
+      expect(transformOf(doc, id)).toEqual(before.get(id));
+    await act(async () => {
+      doc.undo.redo();
+    });
     for (const id of ['a', 'b'] as const) {
       expect(transformOf(doc, id).y).toBeCloseTo(expectedY[id], 8);
     }

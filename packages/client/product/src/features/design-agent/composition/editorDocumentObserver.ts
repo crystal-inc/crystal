@@ -3,6 +3,7 @@ import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { sceneSelectionTargets } from '@/features/editor/core/selection/sceneSelection';
+import { selectionPageRootIds } from '@/features/editor/core/selection/selectionPageRoots';
 import type {
   CanonicalRendererSnapshotV2,
   CanonicalRendererStoreV2,
@@ -39,6 +40,10 @@ export function createEditorDocumentObserver(): DesignRunDocumentObserverV2 {
 
     const protectedEntityIds: string[] = [];
     const destinations: DesignRunDestinationOptionV2[] = [];
+    // A crystal run owns the page roots the selection lives under, in page
+    // order — selecting a heading hands the run the frame it sits in.
+    const ownedRootIds =
+      graph === null ? [] : selectionPageRootIds(graph, selectedEntityIds);
     if (graph !== null) {
       for (const [nodeId, node] of graph.getAllNodes()) {
         if (node.components.appearance.locked) protectedEntityIds.push(nodeId);
@@ -75,6 +80,7 @@ export function createEditorDocumentObserver(): DesignRunDocumentObserverV2 {
         entityIds: EMPTY_STRINGS as string[],
       }),
       selectedEntityIds: Object.freeze(selectedEntityIds),
+      ownedRootIds: Object.freeze(ownedRootIds),
       gestureInputs: Object.freeze([]),
       references: Object.freeze([]),
       protectedEntityIds: Object.freeze(protectedEntityIds),

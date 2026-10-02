@@ -158,7 +158,9 @@ export function AiChatTranscript({
           <div
             data-transcript-item-kind='message'
             data-transcript-item-id={item.id}
-            data-message-role={item.role}
+            data-message-role={
+              item.role === 'user' && item.content ? undefined : item.role
+            }
             className={
               item.role === 'user'
                 ? 'ml-auto min-w-0 max-w-[86%] text-title leading-6 text-foreground'
@@ -191,7 +193,10 @@ export function AiChatTranscript({
             ) : null}
             {item.content ? (
               item.role === 'user' ? (
-                <div className='whitespace-pre-wrap break-words rounded-[12px] bg-[var(--panel-input-bg)] px-4 py-2.5'>
+                <div
+                  data-message-role='user'
+                  className='ml-auto whitespace-pre-wrap break-words rounded-[12px] bg-[var(--panel-input-bg)] px-4 py-2.5 text-title leading-6 text-foreground'
+                >
                   {item.content}
                 </div>
               ) : (
@@ -399,9 +404,9 @@ export function AiChatTranscript({
       // cannot copy out is worth less than the stray drag-selection the rule
       // prevents. The transcript is the whole of the exception: the composer is
       // already a text field, and everything outside this panel stays locked.
-      // Keep this stacking context below portaled menus so the transcript
-      // cannot intercept pointer events over their options.
-      className='relative z-0 min-h-0 flex-1 select-text selection:bg-foreground/15 selection:text-foreground'
+      // Keep selectable text above the panel's resize target. The work-space
+      // slot contains this stacking context so portaled menus stay above it.
+      className='relative z-[60] min-h-0 flex-1 select-text selection:bg-foreground/15 selection:text-foreground'
     >
       <div className='flex min-h-full flex-col gap-5 px-5 pb-6 pt-7'>
         {runTiming && lastUserMessageIndex < 0 ? timingRow : null}

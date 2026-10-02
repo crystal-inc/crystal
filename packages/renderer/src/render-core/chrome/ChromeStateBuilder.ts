@@ -1,5 +1,6 @@
 import type { SnapLine } from '@repo/engine/snapping';
 import type {
+  FlatAutoLayoutMark,
   FlatChromeCursor,
   FlatChromeHover,
   FlatChromeLabel,
@@ -12,6 +13,7 @@ import type {
   FlatPenGuide,
   FlatRemoteSelection,
 } from './encodeChrome';
+import { projectSnapLines } from './projectSnapLines';
 import type { CollectedSelectionChrome } from './collectSelectionChrome';
 
 /**
@@ -41,6 +43,8 @@ export interface MarqueeDragWorld {
 }
 
 export interface ChromeStateInputs {
+  autoLayoutMarks?: readonly FlatAutoLayoutMark[];
+  autoLayoutLabels?: readonly FlatChromeLabel[];
   /**
    * Precomputed selection chrome (selection records + one shared size badge) from `collectSelectionChrome`. `null` when nothing is selected.
    */
@@ -143,14 +147,13 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
   if (inputs.selection) labels.push(...inputs.selection.sizeBadges);
   if (inputs.containerLabels) labels.push(...inputs.containerLabels);
   // Measurement distance numbers (7c.2) ride the same label-draw path (red color).
+  if (inputs.autoLayoutLabels) labels.push(...inputs.autoLayoutLabels);
   if (inputs.measureLabels) labels.push(...inputs.measureLabels);
 
   return {
+    autoLayoutMarks: inputs.autoLayoutMarks ? [...inputs.autoLayoutMarks] : [],
     selection: inputs.selection?.selection ?? [],
-    snapLines: inputs.snapLines.map((line) => ({
-      axis: line.axis === 'x' ? 0 : 1,
-      value: line.value,
-    })),
+    snapLines: projectSnapLines(inputs.snapLines),
     marquee:
       inputs.marquee !== null
         ? {

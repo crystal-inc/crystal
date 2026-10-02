@@ -19,12 +19,18 @@ import type { SceneGraph } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { TokensView } from '@/features/tokens/panel';
+import { ManageSetsDialog } from '@/features/tokens/panel/manage/ManageSetsDialog';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
 import { renderWithDoc } from '../../_test-utils';
 import { setTestToken } from '../../_tokenTestUtils';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useActiveTokenSetStore.setState(useActiveTokenSetStore.getInitialState());
+  useSelectionStore.setState(useSelectionStore.getInitialState());
+});
 
 /** The composite fields the registry declares for one composite Token type. */
 function registryFields(type: 'typography' | 'shadow' | 'stroke') {
@@ -35,9 +41,9 @@ function registryFields(type: 'typography' | 'shadow' | 'stroke') {
   return summary.value.fields;
 }
 
-/** The Value group of an open create/edit dialog. */
+/** The Value group of the open Token editor. */
 async function valueGroup() {
-  const dialog = await screen.findByRole('dialog');
+  const dialog = await screen.findByRole('dialog', { name: /Token$/ });
   return within(dialog).getByRole('group', { name: 'Value' });
 }
 
@@ -49,7 +55,8 @@ async function valueGroup() {
  */
 function fieldControl(scope: HTMLElement, field: TokenCompositeField) {
   return within(scope).getByLabelText(
-    (text) => text.replace(/\s+/g, '').toLowerCase() === field.key.toLowerCase(),
+    (text) =>
+      text.replace(/\s+/g, '').toLowerCase() === field.key.toLowerCase(),
   );
 }
 
@@ -137,6 +144,46 @@ function seedOneSet(doc: WorkspaceDoc) {
   });
 }
 
+/**
+ * Open the create editor from "Add token" and pick `type` in its grid, opening
+ * "More" when the type is not one of the common few.
+ */
+async function openCreate(
+  user: Awaited<ReturnType<typeof renderPanel>>['user'],
+  type: string,
+) {
+  await user.click(screen.getByRole('button', { name: 'Add token' }));
+  const dialog = await screen.findByRole('dialog', { name: 'New Token' });
+  if (within(dialog).queryByRole('radio', { name: type }) === null) {
+    await user.click(within(dialog).getByRole('button', { name: 'More' }));
+  }
+  await user.click(within(dialog).getByRole('radio', { name: type }));
+  return dialog;
+}
+
+/** Open the edit editor on the pill whose leaf matches `leaf`. */
+async function openEdit(
+  user: Awaited<ReturnType<typeof renderPanel>>['user'],
+  leaf: RegExp,
+) {
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: await screen.findByRole('button', { name: leaf }),
+  });
+  await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+  return screen.findByRole('dialog', { name: 'Edit Token' });
+}
+
+/** Close an open edit editor; closing commits its live draft. */
+async function closeEditor(
+  user: Awaited<ReturnType<typeof renderPanel>>['user'],
+  dialog: HTMLElement,
+) {
+  await user.click(
+    within(dialog).getByRole('button', { name: 'Close token editor' }),
+  );
+}
+
 function renderPanel(setup: (doc: WorkspaceDoc) => void = seedOneSet) {
   // The composite cases fill a dozen registry fields between them, and every
   // keystroke re-renders the draft — so the per-key wait, not the assertions,
@@ -155,13 +202,18 @@ describe('Tokens panel — Token Set commands that reach past the list', () => {
    * any non-empty Set produced a toast and nothing else.
    */
   it('duplicates a non-empty Token Set through the canonical command', async () => {
-    const { user, doc } = await renderPanel();
+    const { user, doc } = await renderWithDoc(
+      <ManageSetsDialog open anchor={{ x: 0, y: 0 }} onClose={() => {}} />,
+      { setup: seedOneSet },
+    );
 
     await user.pointer({
       keys: '[MouseRight]',
       target: screen.getByRole('button', { name: 'core' }),
     });
-    await user.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Duplicate' }),
+    );
 
     await waitFor(() =>
       expect(
@@ -179,8 +231,9 @@ describe('Tokens panel — Token Set commands that reach past the list', () => {
     for (const token of copy?.tokens.values() ?? []) {
       expect(token.setId).toBe(copy?.id);
     }
-    // And the copy becomes the Set the panel is showing.
+    // And the copy becomes the Set the list is narrowed to.
     expect(screen.getByRole('button', { name: 'core copy' })).toBeTruthy();
+    expect(useActiveTokenSetStore.getState().filterSetId).toBe(copy?.id);
   });
 });
 
@@ -192,28 +245,36 @@ describe('Tokens panel — Set status propagation', () => {
    * AND re-materialize every layer bound to it, in the same action.
    */
   it('re-resolves bound layers when a Set status is changed by hand', async () => {
-    const { user, doc } = await renderPanel((workspace) => {
-      workspace.tokenStore.addSet({
-        id: 'core',
-        name: 'core',
-        tokens: {},
-      });
-      workspace.tokenStore.addSet({
-        id: 'brand',
-        name: 'brand',
-        tokens: {},
-      });
-      setTestToken(workspace.tokenStore, 'core', 'size.card', {
-        name: 'size.card',
-        type: 'sizing',
-        value: { type: 'sizing', source: '102' },
-      });
-      setTestToken(workspace.tokenStore, 'brand', 'size.card', {
-        name: 'size.card',
-        type: 'sizing',
-        value: { type: 'sizing', source: '200' },
-      });
-    });
+    const { user, doc } = await renderWithDoc(
+      <>
+        <TokensView />
+        <ManageSetsDialog open anchor={{ x: 0, y: 0 }} onClose={() => {}} />
+      </>,
+      {
+        setup: (workspace) => {
+          workspace.tokenStore.addSet({
+            id: 'core',
+            name: 'core',
+            tokens: {},
+          });
+          workspace.tokenStore.addSet({
+            id: 'brand',
+            name: 'brand',
+            tokens: {},
+          });
+          setTestToken(workspace.tokenStore, 'core', 'size.card', {
+            name: 'size.card',
+            type: 'sizing',
+            value: { type: 'sizing', source: '102' },
+          });
+          setTestToken(workspace.tokenStore, 'brand', 'size.card', {
+            name: 'size.card',
+            type: 'sizing',
+            value: { type: 'sizing', source: '200' },
+          });
+        },
+      },
+    );
 
     const page = doc.getPages()[0]!;
     attachSceneGraph(page.sceneGraph);
@@ -226,10 +287,10 @@ describe('Tokens panel — Set status propagation', () => {
     });
 
     // `brand` is later in the cascade, so its Token is the one that binds.
-    await user.click(
-      screen.getByRole('button', { name: 'brand' }),
-    );
-    await user.click(await screen.findByRole('button', { name: /^card/ }));
+    await user.click(screen.getByRole('combobox', { name: 'Set filter' }));
+    await user.click(await screen.findByRole('option', { name: 'brand' }));
+    const list = within(screen.getByRole('region', { name: 'Tokens' }));
+    await user.click(await list.findByRole('button', { name: /^card/ }));
     await waitFor(() =>
       expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(
         200,
@@ -238,7 +299,9 @@ describe('Tokens panel — Set status propagation', () => {
 
     // Disabling `brand` hands `size.card` back to `core` — and the bound layer
     // has to follow in the same action.
-    const brandStatus = screen
+    const brandStatus = within(
+      screen.getByRole('dialog', { name: 'Manage sets' }),
+    )
       .getAllByRole('button', { name: /^Set status:/ })
       .at(-1)!;
     await user.click(brandStatus);
@@ -249,7 +312,6 @@ describe('Tokens panel — Set status propagation', () => {
       ),
     );
   });
-
 });
 
 describe('Tokens panel — composite value editors', () => {
@@ -265,9 +327,7 @@ describe('Tokens panel — composite value editors', () => {
   it('offers every typography field the registry declares', async () => {
     const { user } = await renderPanel();
 
-    await user.click(
-      screen.getByRole('button', { name: 'Add Typography token' }),
-    );
+    await openCreate(user, 'Typography');
     const field = await compositeFields('typography');
 
     const fields = registryFields('typography');
@@ -284,9 +344,7 @@ describe('Tokens panel — composite value editors', () => {
   it('offers every box shadow field the registry declares', async () => {
     const { user } = await renderPanel();
 
-    await user.click(
-      screen.getByRole('button', { name: 'Add Shadow token' }),
-    );
+    await openCreate(user, 'Shadow');
     const field = await compositeFields('shadow');
 
     const fields = registryFields('shadow');
@@ -304,14 +362,15 @@ describe('Tokens panel — composite value editors', () => {
   it('does not persist optional typography parts the author never filled in', async () => {
     const { user, doc } = await renderPanel();
 
-    await user.click(
-      screen.getByRole('button', { name: 'Add Typography token' }),
-    );
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await openCreate(user, 'Typography');
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('type.plain');
-    await fillFields(user, await compositeFields('typography'), TYPOGRAPHY_REQUIRED);
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await fillFields(
+      user,
+      await compositeFields('typography'),
+      TYPOGRAPHY_REQUIRED,
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
     await waitFor(() => expect(readParts(doc, 'type.plain')).toBeTruthy());
     const parts = readParts(doc, 'type.plain') ?? {};
@@ -334,10 +393,7 @@ describe('Tokens panel — composite value editors', () => {
   it('round-trips a composite colour part’s alpha', async () => {
     const { user, doc } = await renderPanel();
 
-    await user.click(
-      screen.getByRole('button', { name: 'Add Shadow token' }),
-    );
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await openCreate(user, 'Shadow');
     const field = await compositeFields('shadow');
 
     // The registry default is already translucent, so the control must SHOW the
@@ -351,7 +407,7 @@ describe('Tokens panel — composite value editors', () => {
     await user.clear(field('color'));
     await user.type(field('color'), '#ff000080');
     await fillFields(user, field, SHADOW_REQUIRED_NUMBERS);
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
     await waitFor(() => expect(readParts(doc, 'shadow.card')).toBeTruthy());
     expect(readParts(doc, 'shadow.card')).toMatchObject({
@@ -367,10 +423,7 @@ describe('Tokens panel — composite value editors', () => {
   it('adds and removes multi-shadow entries', async () => {
     const { user, doc } = await renderPanel();
 
-    await user.click(
-      screen.getByRole('button', { name: 'Add Shadow token' }),
-    );
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await openCreate(user, 'Shadow');
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('shadow.stack');
 
@@ -378,11 +431,15 @@ describe('Tokens panel — composite value editors', () => {
     // added below start from the registry defaults, because adding one is a
     // deliberate act on a form already being filled in. Fill the seed before
     // adding any, while its controls are still the only ones on screen.
-    await fillFields(user, await compositeFields('shadow'), SHADOW_REQUIRED_NUMBERS);
+    await fillFields(
+      user,
+      await compositeFields('shadow'),
+      SHADOW_REQUIRED_NUMBERS,
+    );
 
     await user.click(within(dialog).getByRole('button', { name: /Add entry/ }));
     await user.click(within(dialog).getByRole('button', { name: /Add entry/ }));
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
     await waitFor(() => expect(readParts(doc, 'shadow.stack')).toBeTruthy());
     const stacked = readParts(doc, 'shadow.stack');
@@ -391,16 +448,11 @@ describe('Tokens panel — composite value editors', () => {
 
     // Removing one leaves the rest — and dropping to a single entry stores the
     // object form the value model uses for `one`.
-    await user.pointer({
-      keys: '[MouseRight]',
-      target: await screen.findByRole('button', { name: /^stack/ }),
-    });
-    await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
-    const editDialog = await screen.findByRole('dialog');
+    const editDialog = await openEdit(user, /^stack/);
     await user.click(
       within(editDialog).getByRole('button', { name: 'Remove entry 3' }),
     );
-    await user.click(within(editDialog).getByRole('button', { name: 'Save' }));
+    await closeEditor(user, editDialog);
 
     await waitFor(() => expect(readParts(doc, 'shadow.stack')).toHaveLength(2));
   });
@@ -412,10 +464,7 @@ describe('Tokens panel — composite value editors', () => {
   it('creates and then updates a complete Typography Token without losing parts', async () => {
     const { user, doc } = await renderPanel();
 
-    await user.click(
-      screen.getByRole('button', { name: 'Add Typography token' }),
-    );
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await openCreate(user, 'Typography');
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('type.heading');
 
@@ -439,7 +488,7 @@ describe('Tokens panel — composite value editors', () => {
     await user.type(byKey('paragraphIndent'), '12');
     await user.selectOptions(byKey('textCase'), 'upper');
     await user.selectOptions(byKey('textDecoration'), 'underline');
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
     await waitFor(() => expect(readParts(doc, 'type.heading')).toBeTruthy());
     expect(readParts(doc, 'type.heading')).toEqual({
@@ -456,16 +505,13 @@ describe('Tokens panel — composite value editors', () => {
 
     // UPDATE — reopen the Token and change one required part. Every other
     // part, optional ones and units included, has to survive that write.
-    // The row's accessible name is the leaf segment concatenated with its
-    // value preview, with no separator — so anchor on the leaf, don't bound it.
-    const row = await screen.findByRole('button', { name: /^heading/ });
-    await user.pointer({ keys: '[MouseRight]', target: row });
-    await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
-    const editDialog = await screen.findByRole('dialog');
+    // The pill's accessible name is the leaf segment followed by its preview,
+    // so anchor on the leaf, don't bound it.
+    const editDialog = await openEdit(user, /^heading/);
     const editField = await compositeFields('typography');
     await user.clear(editField('fontSize'));
     await user.type(editField('fontSize'), '32');
-    await user.click(within(editDialog).getByRole('button', { name: 'Save' }));
+    await closeEditor(user, editDialog);
 
     await waitFor(() =>
       expect(readParts(doc, 'type.heading')).toMatchObject({ fontSize: '32' }),
@@ -501,10 +547,7 @@ describe('Tokens panel — composite value editors', () => {
     page.sceneGraph.addNode(text);
 
     // Author every optional part the registry declares.
-    await user.click(
-      screen.getByRole('button', { name: 'Add Typography token' }),
-    );
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await openCreate(user, 'Typography');
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('type.display');
     const fields = registryFields('typography');
@@ -523,7 +566,7 @@ describe('Tokens panel — composite value editors', () => {
     await user.type(field('paragraphIndent'), '12');
     await user.selectOptions(field('textCase'), 'upper');
     await user.selectOptions(field('textDecoration'), 'underline');
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(readParts(doc, 'type.display')).toBeTruthy());
 
     // Apply it to the selected text layer.
@@ -534,7 +577,8 @@ describe('Tokens panel — composite value editors', () => {
 
     const sources = () =>
       Object.keys(
-        page.sceneGraph.getNode(text.id)?.components.valueSources?.sources ?? {},
+        page.sceneGraph.getNode(text.id)?.components.valueSources?.sources ??
+          {},
       ).sort();
     await waitFor(() => expect(sources().length).toBeGreaterThan(0));
     // Every declared field became its own Property leg — all nine.
@@ -551,14 +595,11 @@ describe('Tokens panel — composite value editors', () => {
     });
 
     // UPDATE the Token; the bound layer follows, still complete.
-    const row = await screen.findByRole('button', { name: /^display/ });
-    await user.pointer({ keys: '[MouseRight]', target: row });
-    await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
-    const editDialog = await screen.findByRole('dialog');
+    const editDialog = await openEdit(user, /^display/);
     const editField = await compositeFields('typography');
     await user.clear(editField('paragraphIndent'));
     await user.type(editField('paragraphIndent'), '24');
-    await user.click(within(editDialog).getByRole('button', { name: 'Save' }));
+    await closeEditor(user, editDialog);
 
     await waitFor(() =>
       expect(readParts(doc, 'type.display')).toMatchObject({

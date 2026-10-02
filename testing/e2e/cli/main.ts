@@ -76,7 +76,7 @@ export async function runMain(
 ): Promise<number> {
   try {
     if (argv.includes("--help") || argv.includes("-h")) {
-      stdout.write(await renderE2EHelp(target));
+      stdout.write(renderE2EHelp(target));
       processState.exitCode = 0;
       return 0;
     }

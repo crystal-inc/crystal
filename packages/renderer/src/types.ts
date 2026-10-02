@@ -221,7 +221,7 @@ export interface CanvasStateProvider {
   setEditingPathId(id: string | null): void;
 
   // Component operations
-  createComponentFromSelection(): void;
+  createComponentFromSelection(): void | Promise<unknown>;
   createInstance(
     componentSetId: string,
     position: { x: number; y: number },
@@ -287,6 +287,8 @@ export interface DirtyFlags {
    * resync.
    */
   readonly nodeTouches: Map<string, Set<keyof NodeComponents>>;
+  /** True only if every observed transform field was x/y across this flush. */
+  readonly transformPositionOnly?: ReadonlyMap<string, boolean>;
   readonly viewport: boolean;
   readonly selection: boolean;
   readonly background: boolean;

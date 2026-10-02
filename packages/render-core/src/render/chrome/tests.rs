@@ -1,10 +1,11 @@
 use super::consts::{
-    COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD, COMPONENT_SET_OUTLINE_DASH_WORLD,
-    COMPONENT_SET_OUTLINE_GAP_WORLD, COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX,
-    HOVER_STROKE_PX, MEASURE_MAGENTA, SNAP_RED,
+    AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD,
+    COMPONENT_SET_OUTLINE_DASH_WORLD, COMPONENT_SET_OUTLINE_GAP_WORLD,
+    COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX, HOVER_STROKE_PX, MEASURE_MAGENTA, SNAP_RED, SNAP_GUIDE_RED,
 };
 use super::handles::corner_handle_world_position;
 use super::*;
+use super::project::world_to_device;
 use crate::scene::chrome_state::{
     ChromeBox, ChromeContourVertex, ChromeCornerHandles, ChromeLabel, ChromeLabelAlign,
 };
@@ -1987,5 +1988,429 @@ fn coincident_members_do_not_double_blend_the_same_translucent_accent() {
             one,
             "coincident member coverage must not accumulate opacity, component={component}"
         );
+    }
+}
+
+#[test]
+fn auto_layout_paints_blue_padding_pink_gap_and_dashed_inner_boundary_only_when_present() {
+    use crate::scene::chrome_state::{ChromeAutoLayoutMark, ChromeAutoLayoutMarkKind as Kind};
+    let mut chrome = ChromeState::default();
+    let render = |chrome: &ChromeState| {
+        let mut surface = skia_safe::surfaces::raster_n32_premul((160, 100)).unwrap();
+        surface.canvas().clear(Color::WHITE);
+        paint_chrome(
+            surface.canvas(),
+            chrome,
+            &vp(1.0, 1.0),
+            &FontStore::new(),
+            false,
+        );
+        surface.image_snapshot()
+    };
+    assert_eq!(pixel_at(&render(&chrome), 30, 40), [255; 4]);
+    assert_eq!(pixel_at(&render(&chrome), 22, 10), [255; 4]);
+    chrome.auto_layout_marks = vec![
+        ChromeAutoLayoutMark {
+            kind: Kind::PaddingHandle,
+            points: [(20.0, 40.0), (40.0, 40.0), (20.0, 40.0), (40.0, 40.0)],
+            color: 0x0d99ffff,
+            emphasized: true,
+        },
+        ChromeAutoLayoutMark {
+            kind: Kind::GapHandle,
+            points: [(70.0, 30.0), (70.0, 50.0), (70.0, 30.0), (70.0, 50.0)],
+            color: 0xff55aaff,
+            emphasized: true,
+        },
+        // Deliberately last: bands must paint beneath handles, regardless of wire order.
+        ChromeAutoLayoutMark {
+            kind: Kind::GapBand,
+            points: [(60.0, 20.0), (80.0, 20.0), (80.0, 60.0), (60.0, 60.0)],
+            color: 0xff55aa88,
+            emphasized: false,
+        },
+        ChromeAutoLayoutMark {
+            kind: Kind::ContentDash,
+            points: [(10.0, 10.0), (140.0, 10.0), (140.0, 80.0), (10.0, 80.0)],
+            color: 0x0d99ffff,
+            emphasized: true,
+        },
+        ChromeAutoLayoutMark {
+            kind: Kind::InsertionSlot,
+            points: [(100.0, 30.0), (100.0, 60.0), (100.0, 30.0), (100.0, 60.0)],
+            color: 0x0d99ffff,
+            emphasized: true,
+        },
+    ];
+    let image = render(&chrome);
+    assert_eq!(pixel_at(&image, 30, 40), [13, 153, 255, 255]);
+    assert_eq!(pixel_at(&image, 70, 40), [255, 85, 170, 255]);
+    assert_eq!(pixel_at(&image, 100, 45), [13, 153, 255, 255]);
+    assert_ne!(pixel_at(&image, 65, 25), [255; 4]);
+    let edge: Vec<_> = (20..130).map(|x| pixel_at(&image, x, 10)).collect();
+    assert!(edge.iter().any(|p| *p == [255; 4]), "dash gaps");
+    assert!(edge.iter().any(|p| p[0] < 255), "dash ink");
+    assert_eq!(pixel_at(&image, 30, 0), [255; 4], "no outer boundary");
+}
+
+#[test]
+fn auto_layout_content_dash_stroke_is_subpixel_and_scales_with_dpr_only() {
+    use crate::scene::chrome_state::{ChromeAutoLayoutMark, ChromeAutoLayoutMarkKind as Kind};
+    assert_eq!(AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, 0.7);
+    for dpr in [1.0, 2.0] {
+        let mut measured = Vec::new();
+        for scale in [1.0, 2.0] {
+            let mut surface = skia_safe::surfaces::raster_n32_premul((256, 256)).unwrap();
+            surface.canvas().clear(Color::WHITE);
+            let chrome = ChromeState {
+                auto_layout_marks: vec![ChromeAutoLayoutMark {
+                    kind: Kind::ContentDash,
+                    points: [(10.0, 20.0), (60.0, 20.0), (60.0, 60.0), (10.0, 60.0)],
+                    color: 0x0d99ffff,
+                    emphasized: true,
+                }],
+                ..ChromeState::default()
+            };
+            paint_chrome(
+                surface.canvas(),
+                &chrome,
+                &vp(scale, dpr),
+                &FontStore::new(),
+                false,
+            );
+            let image = surface.image_snapshot();
+            let edge_y = (20.0 * scale * dpr) as i32;
+            let dash_x = (10.0 * scale * dpr + 2.0 * dpr) as i32;
+            // Summed ink coverage across the horizontal edge approximates the
+            // physical stroke width, including the two antialiased edge pixels.
+            let coverage: f32 = (edge_y - 3..=edge_y + 3)
+                .map(|y| (255.0 - pixel_at(&image, dash_x, y)[0] as f32) / (255.0 - 13.0))
+                .sum();
+            assert!(
+                (coverage - AUTO_LAYOUT_CONTENT_DASH_STROKE_PX * dpr).abs() < 0.15,
+                "dash width at dpr={dpr}, scale={scale}: {coverage}"
+            );
+            measured.push(coverage);
+        }
+        assert!(
+            (measured[0] - measured[1]).abs() < 0.08,
+            "zoom must not thicken the dash"
+        );
+    }
+}
+
+#[test]
+fn auto_layout_handle_size_and_insertion_stroke_follow_dpr_never_zoom() {
+    use crate::scene::chrome_state::{ChromeAutoLayoutMark, ChromeAutoLayoutMarkKind as Kind};
+    for dpr in [1.0, 2.0] {
+        for scale in [0.5, 1.0, 4.0] {
+            for kind in [Kind::GapHandle, Kind::PaddingHandle, Kind::InsertionSlot] {
+                let mut surface = skia_safe::surfaces::raster_n32_premul((256, 256)).unwrap();
+                surface.canvas().clear(Color::WHITE);
+                let chrome = ChromeState {
+                    auto_layout_marks: vec![ChromeAutoLayoutMark {
+                        kind,
+                        points: [(10.0, 20.0), (30.0, 20.0), (10.0, 20.0), (30.0, 20.0)],
+                        color: 0x0d99ffff,
+                        emphasized: true,
+                    }],
+                    ..ChromeState::default()
+                };
+                paint_chrome(
+                    surface.canvas(),
+                    &chrome,
+                    &vp(scale, dpr),
+                    &FontStore::new(),
+                    false,
+                );
+                let (x0, y0, x1, y1) = painted_bounds(&surface.image_snapshot());
+                let width = x1 - x0 + 1;
+                let height = y1 - y0 + 1;
+                match kind {
+                    Kind::InsertionSlot => assert_eq!(height, (2.0 * dpr) as i32),
+                    Kind::GapHandle => {
+                        assert_eq!(width, if dpr == 1.0 { 14 } else { 26 });
+                        assert_eq!(height, if dpr == 1.0 { 4 } else { 6 });
+                    }
+                    Kind::PaddingHandle => {
+                        assert_eq!(height, if dpr == 1.0 { 14 } else { 26 });
+                        assert_eq!(width, if dpr == 1.0 { 4 } else { 6 });
+                    }
+                    _ => unreachable!(),
+                }
+                assert!(((x0 + x1 + 1) as f32 * 0.5 - 20.0 * scale * dpr).abs() < 0.01);
+                assert!(((y0 + y1 + 1) as f32 * 0.5 - 20.0 * scale * dpr).abs() < 0.01);
+            }
+        }
+    }
+}
+
+#[test]
+fn auto_layout_emphasis_and_transformed_quad_are_visible() {
+    use crate::scene::chrome_state::{ChromeAutoLayoutMark, ChromeAutoLayoutMarkKind as Kind};
+    let render = |emphasized| {
+        let mut surface = skia_safe::surfaces::raster_n32_premul((100, 100)).unwrap();
+        surface.canvas().clear(Color::WHITE);
+        let chrome = ChromeState {
+            auto_layout_marks: vec![ChromeAutoLayoutMark {
+                kind: Kind::GapBand,
+                points: [(10.0, 10.0), (40.0, 20.0), (50.0, 40.0), (20.0, 30.0)],
+                color: 0xff55aaff,
+                emphasized,
+            }],
+            ..ChromeState::default()
+        };
+        let mut viewport = vp(2.0, 1.0);
+        viewport.tx = -5.0;
+        paint_chrome(
+            surface.canvas(),
+            &chrome,
+            &viewport,
+            &FontStore::new(),
+            false,
+        );
+        surface.image_snapshot()
+    };
+    let strong = render(true);
+    let quiet = render(false);
+    let strong_pixel = pixel_at(&strong, 50, 50);
+    assert!(strong_pixel[1] < strong_pixel[2] && strong_pixel[2] < strong_pixel[0]);
+    assert!(pixel_at(&quiet, 50, 50)[1] > strong_pixel[1]);
+    assert!(pixel_at(&quiet, 50, 50)[1] < 255);
+    assert_eq!(pixel_at(&strong, 80, 25), [255; 4], "quad is not its AABB");
+}
+
+#[test]
+fn auto_layout_bands_hatch_in_supplied_color_inside_quad_at_stable_css_spacing() {
+    use crate::scene::chrome_state::{ChromeAutoLayoutMark, ChromeAutoLayoutMarkKind as Kind};
+    for color in [0x0d99ffff, 0xff55aaff] {
+        for dpr in [1.0, 2.0] {
+            for scale in [0.5, 1.0, 4.0] {
+                let mut surface = skia_safe::surfaces::raster_n32_premul((160, 160)).unwrap();
+                surface.canvas().clear(Color::WHITE);
+                let chrome = ChromeState {
+                    auto_layout_marks: vec![ChromeAutoLayoutMark {
+                        kind: Kind::GapBand,
+                        points: [(10.0, 10.0), (60.0, 20.0), (70.0, 60.0), (20.0, 50.0)]
+                            .map(|(x, y)| (x / scale, y / scale)),
+                        color,
+                        emphasized: true,
+                    }],
+                    ..ChromeState::default()
+                };
+                paint_chrome(
+                    surface.canvas(),
+                    &chrome,
+                    &vp(scale, dpr),
+                    &FontStore::new(),
+                    false,
+                );
+                let image = surface.image_snapshot();
+                let step = dpr as i32;
+                let row: Vec<_> = (30 * step..42 * step)
+                    .map(|x| pixel_at(&image, x, 35 * step))
+                    .collect();
+                assert!(
+                    row.windows(2).any(|pair| pair[0] != pair[1]),
+                    "band must contain stripes"
+                );
+                for x in 30 * step..36 * step {
+                    let pixel = pixel_at(&image, x, 35 * step);
+                    for repeated in [
+                        pixel_at(&image, x + 6 * step, 35 * step),
+                        pixel_at(&image, x + step, 34 * step),
+                    ] {
+                        // Raster edge coverage can vary slightly between parallel lines.
+                        assert!(pixel.iter().zip(repeated).all(|(a, b)| a.abs_diff(b) <= 12));
+                    }
+                }
+                let ink = row.iter().min_by_key(|pixel| pixel[1]).unwrap();
+                if color == 0x0d99ffff {
+                    assert!(ink[0] < ink[1] && ink[1] < ink[2], "blue stripes");
+                } else {
+                    assert!(ink[1] < ink[2] && ink[2] < ink[0], "pink stripes");
+                }
+                assert_eq!(
+                    pixel_at(&image, 60 * step, 12 * step),
+                    [255; 4],
+                    "clip to quad, not AABB"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn auto_layout_short_handles_have_white_backing_over_dark_content() {
+    use crate::scene::chrome_state::{ChromeAutoLayoutMark, ChromeAutoLayoutMarkKind as Kind};
+    for kind in [Kind::GapHandle, Kind::PaddingHandle] {
+        for dpr in [1.0, 2.0] {
+            for scale in [0.5, 1.0, 4.0] {
+                let mut surface = skia_safe::surfaces::raster_n32_premul((256, 256)).unwrap();
+                surface.canvas().clear(Color::BLACK);
+                let chrome = ChromeState {
+                    auto_layout_marks: vec![ChromeAutoLayoutMark {
+                        kind,
+                        points: [(10.0, 20.0), (30.0, 20.0), (10.0, 20.0), (30.0, 20.0)],
+                        color: 0xff55aaff,
+                        emphasized: true,
+                    }],
+                    ..ChromeState::default()
+                };
+                paint_chrome(
+                    surface.canvas(),
+                    &chrome,
+                    &vp(scale, dpr),
+                    &FontStore::new(),
+                    false,
+                );
+                let image = surface.image_snapshot();
+                let center = (20.0 * scale * dpr) as i32;
+                assert_eq!(pixel_at(&image, center, center), [255, 85, 170, 255]);
+                let rim_offset = (2.0 * dpr) as i32;
+                let rim = if kind == Kind::GapHandle {
+                    pixel_at(&image, center, center + rim_offset)
+                } else {
+                    pixel_at(&image, center + rim_offset, center)
+                };
+                assert!(
+                    rim[0] >= 100 && rim[0] == rim[1] && rim[1] == rim[2],
+                    "white rim: {rim:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn auto_layout_one_pixel_gap_seam_stays_continuous() {
+    use crate::scene::chrome_state::{ChromeAutoLayoutMark, ChromeAutoLayoutMarkKind as Kind};
+    let mut surface = skia_safe::surfaces::raster_n32_premul((100, 100)).unwrap();
+    surface.canvas().clear(Color::WHITE);
+    let chrome = ChromeState {
+        auto_layout_marks: vec![ChromeAutoLayoutMark {
+            kind: Kind::GapBand,
+            points: [(50.0, 20.0), (50.0, 80.0), (51.0, 80.0), (51.0, 20.0)],
+            color: 0xf24eabff,
+            emphasized: false,
+        }],
+        ..ChromeState::default()
+    };
+    paint_chrome(
+        surface.canvas(),
+        &chrome,
+        &vp(1.0, 1.0),
+        &FontStore::new(),
+        false,
+    );
+    let image = surface.image_snapshot();
+    let shades: Vec<_> = (25..75).map(|y| pixel_at(&image, 50, y)[1]).collect();
+    let min = *shades.iter().min().unwrap();
+    let max = *shades.iter().max().unwrap();
+    assert!(
+        max < 255 && max - min <= 8,
+        "seam must remain continuous: {min}..{max}"
+    );
+}
+
+#[test]
+fn snap_segments_are_bounded_and_contact_size_is_zoom_invariant() {
+    use crate::scene::chrome_state::SnapLine;
+    for scale in [1.0f32, 4.0] {
+        let mut surface = skia_safe::surfaces::raster_n32_premul((256, 256)).unwrap();
+        surface.canvas().clear(Color::WHITE);
+        let line = SnapLine {
+            axis: 0,
+            value: 100.0 / scale,
+            from: 40.0 / scale,
+            to: 180.0 / scale,
+            contacts: vec![
+                (100.0 / scale, 40.0 / scale),
+                (100.0 / scale, 180.0 / scale),
+            ],
+        };
+        super::snap_guides::draw_snap_lines(surface.canvas(), &[line.clone()], &vp(scale, 1.0));
+        super::snap_guides::draw_snap_contacts(surface.canvas(), &[line], &vp(scale, 1.0));
+        let image = surface.image_snapshot();
+        assert_eq!(pixel_at(&image, 100, 10), [255, 255, 255, 255]);
+        assert_eq!(pixel_at(&image, 100, 210), [255, 255, 255, 255]);
+        assert_ne!(pixel_at(&image, 100, 100), [255, 255, 255, 255]);
+        for y in [40, 180] {
+            assert_ne!(pixel_at(&image, 101, y + 1), [255, 255, 255, 255]);
+            assert_eq!(pixel_at(&image, 104, y + 4), [255, 255, 255, 255]);
+        }
+    }
+}
+
+#[test]
+fn snap_contacts_paint_above_the_moving_selection_handles() {
+    use crate::scene::chrome_state::{ChromeSelection, SnapLine};
+    let mut surface = skia_safe::surfaces::raster_n32_premul((256, 256)).unwrap();
+    surface.canvas().clear(Color::WHITE);
+    let chrome = ChromeState {
+        selection: vec![ChromeSelection {
+            contour: Vec::new(),
+            bbox: ChromeBox {
+                x: 100.0,
+                y: 40.0,
+                w: 80.0,
+                h: 140.0,
+                rotation: 0.0,
+                skew: 0.0,
+            },
+            uses_component_accent: false,
+            is_primary: true,
+            show_handles: true,
+            is_drop_target: false,
+            handle_mask: 255,
+        }],
+        snap_lines: vec![SnapLine {
+            axis: 0,
+            value: 100.0,
+            from: 20.0,
+            to: 220.0,
+            contacts: vec![(100.0, 40.0), (100.0, 180.0)],
+        }],
+        ..ChromeState::default()
+    };
+    paint_chrome(
+        surface.canvas(),
+        &chrome,
+        &vp(1.0, 1.0),
+        &FontStore::new(),
+        false,
+    );
+    let pixel = pixel_at(&surface.image_snapshot(), 100, 40);
+    assert!(
+        pixel[0] > 200 && pixel[1] < 160,
+        "contact must remain red above the white handle: {pixel:?}"
+    );
+}
+
+#[test]
+fn selection_draws_corner_squares_without_edge_midpoint_squares() {
+    for dpr in [1.0f32, 2.0] {
+        let mut surface = skia_safe::surfaces::raster_n32_premul((256, 256)).unwrap();
+        surface.canvas().clear(Color::BLACK);
+        let corners = [
+            (20.0 * dpr, 20.0 * dpr),
+            (100.0 * dpr, 20.0 * dpr),
+            (100.0 * dpr, 100.0 * dpr),
+            (20.0 * dpr, 100.0 * dpr),
+        ];
+        super::selection::draw_handles(surface.canvas(), &corners, 255, Color::BLUE, dpr);
+        let image = surface.image_snapshot();
+        for (x, y) in [(20, 20), (100, 20), (100, 100), (20, 100)] {
+            assert_eq!(
+                pixel_at(&image, (x as f32 * dpr) as i32, (y as f32 * dpr) as i32),
+                [255, 255, 255, 255]
+            );
+        }
+        for (x, y) in [(60, 20), (100, 60), (60, 100), (20, 60)] {
+            assert_eq!(
+                pixel_at(&image, (x as f32 * dpr) as i32, (y as f32 * dpr) as i32),
+                [0, 0, 0, 255]
+            );
+        }
     }
 }

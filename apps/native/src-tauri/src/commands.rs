@@ -423,6 +423,18 @@ fn with_host<T>(
     f(&host).map_err(|_| "host dead".to_string())
 }
 
+/// Registrations wait for a render-thread acknowledgement. Keep that wait off
+/// the UI thread, just like frame commits and renderer read-backs.
+async fn with_blocking_host<T: Send + 'static>(
+    state: &AppState,
+    f: impl FnOnce(&RenderHost) -> Result<T, HostDead> + Send + 'static,
+) -> Result<T, String> {
+    let host = clone_host(state)?;
+    tauri::async_runtime::spawn_blocking(move || f(&host).map_err(|_| "host dead".to_string()))
+        .await
+        .map_err(|_| "host dead".to_string())?
+}
+
 /// Actual on-screen Full-frame completion, read without forcing or blocking a render.
 #[tauri::command]
 pub async fn read_presentation_state(
@@ -531,7 +543,7 @@ pub fn set_phantom_check(state: State<AppState>, on: bool) -> Result<(), String>
 // here would kill the ENTIRE native path over one malformed font/asset. Warn and
 // return `Ok(())` — a missing glyph/image is a far smaller failure than dropping
 // to WASM for the whole session. (A well-formed registration whose HOST is dead
-// still surfaces `Err("host dead")` via `with_host` — that latch is intended.)
+// still surfaces `Err("host dead")` — that latch is intended.)
 //
 // A NON-raw body is different: it is a transport regression, not a content
 // problem, so `raw_body(&request)?` propagates `Err` and latches dead (loud +
@@ -539,7 +551,7 @@ pub fn set_phantom_check(state: State<AppState>, on: bool) -> Result<(), String>
 
 /// `register_font` — 20-byte header `[family_id, face_id, weight, style, flags]` ++ TTF bytes.
 #[tauri::command]
-pub fn register_font(state: State<AppState>, request: Request<'_>) -> Result<(), String> {
+pub async fn register_font(state: State<'_, AppState>, request: Request<'_>) -> Result<(), String> {
     log_first_command("register_font");
     let body = raw_body(&request)?;
     let Some((family_id, face_id, weight, style, flags, rest)) = parse_font_header(&body) else {
@@ -547,14 +559,18 @@ pub fn register_font(state: State<AppState>, request: Request<'_>) -> Result<(),
         return Ok(());
     };
     let bytes = rest.to_vec();
-    with_host(state.inner(), |host| {
+    with_blocking_host(state.inner(), move |host| {
         host.register_font(family_id, face_id, bytes, weight, style, flags)
     })
+    .await
 }
 
 /// `register_asset` — 4-byte header `[id]` ++ encoded (PNG/JPEG/…) bytes.
 #[tauri::command]
-pub fn register_asset(state: State<AppState>, request: Request<'_>) -> Result<(), String> {
+pub async fn register_asset(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<(), String> {
     log_first_command("register_asset");
     let body = raw_body(&request)?;
     let Some((id, rest)) = parse_asset_header(&body) else {
@@ -562,12 +578,15 @@ pub fn register_asset(state: State<AppState>, request: Request<'_>) -> Result<()
         return Ok(());
     };
     let bytes = rest.to_vec();
-    with_host(state.inner(), |host| host.register_asset(id, bytes))
+    with_blocking_host(state.inner(), move |host| host.register_asset(id, bytes)).await
 }
 
 /// `register_asset_rgba` — 12-byte header `[id, w, h]` ++ raw RGBA bytes.
 #[tauri::command]
-pub fn register_asset_rgba(state: State<AppState>, request: Request<'_>) -> Result<(), String> {
+pub async fn register_asset_rgba(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<(), String> {
     log_first_command("register_asset_rgba");
     let body = raw_body(&request)?;
     let Some((id, w, h, rest)) = parse_rgba_header(&body) else {
@@ -575,9 +594,10 @@ pub fn register_asset_rgba(state: State<AppState>, request: Request<'_>) -> Resu
         return Ok(());
     };
     let bytes = rest.to_vec();
-    with_host(state.inner(), |host| {
+    with_blocking_host(state.inner(), move |host| {
         host.register_asset_rgba(id, bytes, w, h)
     })
+    .await
 }
 
 // ── value read-backs ─────────────────────────────────────────────────────────
@@ -1005,6 +1025,20 @@ pub fn host_platform() -> &'static str {
         "ios"
     } else {
         "other"
+    }
+}
+
+/// A read-only snapshot also covers updates completed before the webview subscribed.
+#[tauri::command]
+pub fn app_update_ready(app: tauri::AppHandle) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::macos::app_updates::ready(&app)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        None
     }
 }
 
@@ -1467,17 +1501,18 @@ mod tests {
     }
 
     /// Run one registration exactly the way its command does — through
-    /// `with_host` — on a thread, so the caller can observe whether it returns
-    /// before the render thread has acknowledged.
+    /// the command's async forwarding. Its first poll must yield on the calling
+    /// thread while acknowledgement and host-death propagation remain intact.
     #[cfg(target_os = "macos")]
     fn spawn_gated_registration(
         kind: RegistrationCase,
         state: Arc<AppState>,
         id: u32,
     ) -> std::thread::JoinHandle<Result<(), String>> {
-        std::thread::spawn(move || match kind {
-            RegistrationCase::Font => with_host(&state, |host| {
-                host.register_font(
+        use std::future::Future;
+        let mut registration = Box::pin(async move {
+            with_blocking_host(&state, move |host| match kind {
+                RegistrationCase::Font => host.register_font(
                     id,
                     id,
                     include_bytes!(
@@ -1487,15 +1522,18 @@ mod tests {
                     400,
                     0,
                     0,
-                )
-            }),
-            RegistrationCase::EncodedAsset => with_host(&state, |host| {
-                host.register_asset(id, vec![137, 80, 78, 71])
-            }),
-            RegistrationCase::Rgba => with_host(&state, |host| {
-                host.register_asset_rgba(id, vec![255, 0, 0, 255], 1, 1)
-            }),
-        })
+                ),
+                RegistrationCase::EncodedAsset => host.register_asset(id, vec![137, 80, 78, 71]),
+                RegistrationCase::Rgba => host.register_asset_rgba(id, vec![255, 0, 0, 255], 1, 1),
+            })
+            .await
+        });
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(
+            registration.as_mut().poll(&mut context).is_pending(),
+            "registration must yield without waiting on the calling thread"
+        );
+        std::thread::spawn(move || tauri::async_runtime::block_on(registration))
     }
 
     #[cfg(target_os = "macos")]

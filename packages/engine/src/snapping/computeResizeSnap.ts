@@ -1,6 +1,12 @@
 import type { Bounds } from '../geometry/types';
-import type { SnapLine, SnapTarget, FreeEdges, ResizeSnapResult, ResizeCandidate, XKey, YKey } from './types';
-import { X_TARGET_KEYS, Y_TARGET_KEYS } from './constants';
+import type {
+  SnapTarget,
+  FreeEdges,
+  ResizeSnapResult,
+  SnapConstraints,
+} from './types';
+import { resolveSnapCandidates } from './resolveSnapCandidates';
+import { collectSnapRelations } from './collectSnapRelations';
 import { getSnapPoints } from './getSnapPoints';
 
 export function computeResizeSnap(
@@ -8,71 +14,17 @@ export function computeResizeSnap(
   freeEdges: FreeEdges,
   targets: SnapTarget[],
   threshold: number,
+  coupling: 'free' | 'uniform' = 'free',
+  minimumSize?: SnapConstraints['minimumSize'],
 ): ResizeSnapResult {
-  if (targets.length === 0) {
-    return { bounds: { ...resizedBounds }, guides: [] };
-  }
-
   const movingPts = getSnapPoints(resizedBounds);
-
-  // Determine which keys to check per axis
-  const xKeys: XKey[] = [];
-  if (freeEdges.right) xKeys.push('right');
-  if (freeEdges.left) xKeys.push('left');
-  if (freeEdges.left && freeEdges.right) xKeys.push('centerX');
-
-  const yKeys: YKey[] = [];
-  if (freeEdges.bottom) yKeys.push('bottom');
-  if (freeEdges.top) yKeys.push('top');
-  if (freeEdges.top && freeEdges.bottom) yKeys.push('centerY');
-
-  const candidates: ResizeCandidate[] = [];
-
-  for (const target of targets) {
-    const tPts = getSnapPoints(target.bounds);
-
-    for (const mk of xKeys) {
-      for (const tk of X_TARGET_KEYS) {
-        const delta = Math.abs(movingPts[mk] - tPts[tk]);
-        if (delta <= threshold) {
-          candidates.push({
-            axis: 'x',
-            value: tPts[tk],
-            delta,
-            movingKey: mk,
-            sourceId: target.id,
-          });
-        }
-      }
-    }
-
-    for (const mk of yKeys) {
-      for (const tk of Y_TARGET_KEYS) {
-        const delta = Math.abs(movingPts[mk] - tPts[tk]);
-        if (delta <= threshold) {
-          candidates.push({
-            axis: 'y',
-            value: tPts[tk],
-            delta,
-            movingKey: mk,
-            sourceId: target.id,
-          });
-        }
-      }
-    }
-  }
-
-  let bestX: ResizeCandidate | null = null;
-  let bestY: ResizeCandidate | null = null;
-
-  for (const c of candidates) {
-    if (c.axis === 'x' && (bestX === null || c.delta < bestX.delta)) {
-      bestX = c;
-    }
-    if (c.axis === 'y' && (bestY === null || c.delta < bestY.delta)) {
-      bestY = c;
-    }
-  }
+  const decision = resolveSnapCandidates(resizedBounds, targets, threshold, {
+    freeEdges,
+    resizeCoupling: coupling,
+    minimumSize,
+  });
+  const bestX = decision.matches.find((m) => m.axis === 'x') ?? null;
+  const bestY = decision.matches.find((m) => m.axis === 'y') ?? null;
 
   const bounds: Bounds = { ...resizedBounds };
   const bothX = freeEdges.left && freeEdges.right;
@@ -124,34 +76,5 @@ export function computeResizeSnap(
     }
   }
 
-  // Collect guides
-  const guides: SnapLine[] = [];
-
-  if (bestX !== null) {
-    const seen = new Set<string>();
-    for (const c of candidates) {
-      if (c.axis === 'x' && c.delta === bestX.delta && c.movingKey === bestX.movingKey) {
-        const key = `${c.value}:${c.sourceId}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          guides.push({ axis: 'x', value: c.value, sourceId: c.sourceId });
-        }
-      }
-    }
-  }
-
-  if (bestY !== null) {
-    const seen = new Set<string>();
-    for (const c of candidates) {
-      if (c.axis === 'y' && c.delta === bestY.delta && c.movingKey === bestY.movingKey) {
-        const key = `${c.value}:${c.sourceId}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          guides.push({ axis: 'y', value: c.value, sourceId: c.sourceId });
-        }
-      }
-    }
-  }
-
-  return { bounds, guides };
+  return { bounds, guides: collectSnapRelations(bounds, targets, decision) };
 }

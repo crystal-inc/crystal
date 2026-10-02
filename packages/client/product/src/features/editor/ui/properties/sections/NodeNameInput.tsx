@@ -15,7 +15,7 @@ import { PropertyInput } from '../inputs';
 import { valueOrFallback } from '@/features/editor/core/utils/mixed';
 
 const COORDINATE_INPUT_CLASSNAME =
-  'h-5 w-14 gap-0.5 !px-0 hover:bg-surface-hover focus-within:bg-surface-hover [&_input]:!text-left [&_input]:text-caption [&_input]:font-[350] [&_input]:text-foreground-subtle hover:[&_input]:text-foreground-secondary focus-within:[&_input]:text-foreground-secondary';
+  'coordinate-input !h-5 !gap-0.5 !px-1 !text-caption cursor-text [&_input]:!text-left [&_input]:text-caption [&_input]:font-[350] [&_input]:text-foreground-subtle focus-within:[&_input]:text-foreground-secondary';
 
 /** Selected-node header — a compact panel header with a leading 24×24 icon,
  *  name, coordinates, and a trailing create-component action. */
@@ -45,7 +45,9 @@ export function NodeNameInput({
     <div className='flex shrink-0 items-center gap-3 px-3 py-2.5'>
       <ShapePreview type={nodeType} />
 
-      <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
+      <div
+        className={`flex min-w-0 flex-1 flex-col gap-0 ${exists ? 'translate-y-0.5' : ''}`}
+      >
         <PropertyDecisionBoundary
           availability={selection.property(PROPERTY_TARGET.name)}
         >
@@ -65,14 +67,14 @@ export function NodeNameInput({
               type='button'
               aria-label='Rename selected layer'
               onClick={handleStartEdit}
-              className="relative w-full min-w-0 cursor-text truncate text-left text-section-label font-medium text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-foreground-muted/20 after:opacity-0 after:content-[''] hover:after:opacity-100 focus-visible:after:opacity-100"
+              className="relative w-full min-w-0 cursor-text truncate text-left text-section-label font-medium leading-tight text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-foreground-muted/20 after:opacity-0 after:content-[''] hover:after:opacity-100 focus-visible:after:opacity-100"
             >
               {nodeName}
             </button>
           )}
         </PropertyDecisionBoundary>
         {exists && (
-          <div className='flex min-w-0 items-center gap-2'>
+          <div className='-ml-1 -mt-0.5 flex min-w-0 items-center gap-1'>
             <PropertyDecisionBoundary
               availability={selection.property(PROPERTY_TARGET.transform.x)}
             >
@@ -86,6 +88,7 @@ export function NodeNameInput({
                 }
                 label='X'
                 showUnboundTokenPicker={false}
+                invalidSourcePolicy='discard'
                 value={valueOrFallback<number>(x, 0)}
                 onChange={setX}
                 readOnly={positionReadOnly}
@@ -106,6 +109,7 @@ export function NodeNameInput({
                 }
                 label='Y'
                 showUnboundTokenPicker={false}
+                invalidSourcePolicy='discard'
                 value={valueOrFallback<number>(y, 0)}
                 onChange={setY}
                 readOnly={positionReadOnly}
@@ -174,7 +178,7 @@ function NameInput({
       type='text'
       aria-label='Node name'
       {...bindings}
-      className='min-w-0 bg-transparent border-none text-section-label font-medium text-foreground focus:outline-none'
+      className='min-w-0 bg-transparent border-none text-section-label font-medium leading-tight text-foreground focus:outline-none'
     />
   );
 }

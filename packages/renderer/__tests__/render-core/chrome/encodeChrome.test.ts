@@ -1,3 +1,7 @@
+import {
+  readAutoLayoutMarks,
+  readChromeLabels,
+} from './invariants/_chromeWireReader';
 import { describe, it, expect } from 'vitest';
 import {
   encodeChrome,
@@ -24,6 +28,7 @@ import {
   CHROME_LAYOUT_GRID_OFFSETS,
   CHROME_LAYOUT_GRID_RECORD_SIZE,
   CHROME_MARQUEE_RECT_SIZE,
+  CHROME_MARQUEE_OFFSETS,
   CHROME_MEASURE_LINE_FLAGS,
   CHROME_MEASURE_LINE_OFFSETS,
   CHROME_MEASURE_LINE_RECORD_SIZE,
@@ -57,8 +62,8 @@ function fullState(): FlatChromeState {
       },
     ],
     snapLines: [
-      { axis: 0, value: 12.5 },
-      { axis: 1, value: 42 },
+      { axis: 0, value: 12.5, from: 0, to: 500, contacts: [] },
+      { axis: 1, value: 42, from: 0, to: 500, contacts: [] },
     ],
     marquee: { x: 5, y: 6, w: 7, h: 8 },
     // A hover CONTOUR of two rings — a curved outer one and a straight inner
@@ -197,6 +202,7 @@ function fullState(): FlatChromeState {
       { x: 400, y: 410, w: 20, h: 200, color: 0xff000033 },
       { x: 440, y: 410, w: 20, h: 200, color: 0xff000033 },
     ],
+    autoLayoutMarks: [],
     componentSetOutlines: [{ x: 11, y: 12, w: 130, h: 90 }],
     selectionColor: 0x0d99ffff,
     componentSelectionColor: COMPONENT_SELECTION_COLOR,
@@ -213,6 +219,23 @@ describe('encodeChrome', () => {
     const view = new DataView(buf);
     const end = encodeChrome(view, 0, state);
     expect(end).toBe(measureChrome(state));
+  });
+
+  it('writes identical bytes when sizing and writing reuse encoded text', () => {
+    const state = fullState();
+    const cache = new Map<string, Uint8Array>();
+    let encodes = 0;
+    const textBytes = (text: string): Uint8Array => {
+      const hit = cache.get(text);
+      if (hit) return hit;
+      encodes += 1;
+      const bytes = utf8.encode(text);
+      cache.set(text, bytes);
+      return bytes;
+    };
+    expect(serializeChrome(state, textBytes)).toEqual(serializeChrome(state));
+    expect(serializeChrome(state, textBytes)).toEqual(serializeChrome(state));
+    expect(encodes).toBe(new Set([...state.labels.map((label) => label.text), ...state.cursors.map((cursor) => cursor.name)]).size);
   });
 
   it('header carries counts, flags, theme, and colors', () => {
@@ -594,6 +617,7 @@ describe('encodeChrome', () => {
       remoteSelections: [],
       penGuides: [],
       layoutGrids: [],
+      autoLayoutMarks: [],
       componentSetOutlines: [],
       selectionColor: 0,
       componentSelectionColor: 0,
@@ -629,4 +653,63 @@ it('writes selected member contours with the hover vertex encoding before the ne
     before.subarray(hoverAt, hoverAt + extra),
   );
   expect(after.subarray(at + extra)).toEqual(before.subarray(at));
+});
+
+describe('auto layout mark transport', () => {
+  it('preserves all five kinds, world corners, signed coordinates, RGBA, emphasis and order before the text blob', () => {
+    const kinds = [
+      'content-dash',
+      'gap-band',
+      'gap-handle',
+      'padding-handle',
+      'insertion-slot',
+    ] as const;
+    const marks = kinds.map((kind, i) => ({
+      kind,
+      points: [
+        { x: -10.5, y: 20 },
+        { x: 5, y: -7.25 },
+        { x: 9, y: 11 },
+        { x: -3, y: 8 },
+      ] as const,
+      color: i % 2 ? 0xff55aa88 : 0x0d99ffff,
+      state: i % 2 ? ('quiet' as const) : ('emphasized' as const),
+    }));
+    const state = { ...fullState(), autoLayoutMarks: marks };
+    const bytes = serializeChrome(state);
+    expect(readAutoLayoutMarks(bytes)).toEqual(marks);
+    expect(readChromeLabels(bytes).labels).toEqual(state.labels);
+    expect(readChromeLabels(bytes).endOffset).toBe(bytes.byteLength);
+  });
+
+  it('encodes an empty mark group without disturbing existing chrome', () => {
+    const state = { ...fullState(), autoLayoutMarks: [] };
+    expect(readAutoLayoutMarks(serializeChrome(state))).toEqual([]);
+  });
+});
+
+it('accounts for contact payload separately from the line header', () => {
+  const state = fullState();
+  const original = measureChrome(state);
+  state.snapLines[0] = {
+    ...state.snapLines[0]!,
+    from: 20,
+    to: 80,
+    contacts: [
+      { x: 12.5, y: 20 },
+      { x: 12.5, y: 80 },
+    ],
+  };
+  expect(measureChrome(state)).toBe(original + 16);
+  const bytes = serializeChrome(state);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const at = CHROME_HEADER_SIZE + CHROME_SELECTION_RECORD_SIZE;
+  expect(view.getUint16(at + CHROME_SNAP_LINE_OFFSETS.contactCount, true)).toBe(
+    2,
+  );
+  expect(view.getFloat32(at + CHROME_SNAP_LINE_OFFSETS.from, true)).toBe(20);
+  expect(view.getFloat32(at + CHROME_SNAP_LINE_RECORD_SIZE, true)).toBe(12.5);
+  expect(view.getFloat32(at + CHROME_SNAP_LINE_RECORD_SIZE + 4, true)).toBe(20);
+  const marquee = at + 2 * CHROME_SNAP_LINE_RECORD_SIZE + 16;
+  expect(view.getFloat32(marquee + CHROME_MARQUEE_OFFSETS.x, true)).toBe(5);
 });

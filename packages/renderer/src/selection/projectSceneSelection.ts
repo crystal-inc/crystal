@@ -86,21 +86,55 @@ export function selectionHasInstanceLayers(
   return false;
 }
 
-/** Resolve the exact selected targets once for target-aware renderer consumers. */
-export function resolveSelectedTargets(
+export interface SelectedTargetProjection {
+  /** Every existing selected target, in selection order, for property policy. */
+  readonly contexts: readonly EditTargetContext[];
+  /** Targets whose instance geometry must be projected for canvas consumers. */
+  readonly resolvedInstances: readonly ResolvedSceneTarget[];
+}
+
+/**
+ * Project selection properties without calculating world geometry for ordinary
+ * concrete nodes. Instance roots and virtual layers still use the canonical
+ * resolver so their effective variant properties and placement stay intact.
+ */
+function projectSelectedTargetsInner(
   selection: RendererSceneSelection,
-  input: {
-    readonly pageId: string;
-    readonly graph: SceneGraphLike;
-    readonly components: ComponentIndexReader;
-  },
-): ResolvedSceneTarget[] {
-  const resolved: ResolvedSceneTarget[] = [];
+  input: RendererSceneRead,
+  withContexts: boolean,
+): SelectedTargetProjection {
+  const contexts: EditTargetContext[] = [];
+  const resolvedInstances: ResolvedSceneTarget[] = [];
   for (const target of selection.targets.values()) {
+    if (target.kind === 'node') {
+      const node = input.graph.getNode(target.nodeId);
+      if (!node) continue;
+      if (!hasComponent(node, 'instance')) {
+        if (withContexts) contexts.push({ target, node });
+        continue;
+      }
+    }
     const value = countedResolveSceneTarget({ ...input, target });
-    if (value) resolved.push(value);
+    if (!value) continue;
+    resolvedInstances.push(value);
+    if (withContexts) contexts.push({ target, node: value.node });
   }
-  return resolved;
+  return { contexts, resolvedInstances };
+}
+
+export function projectSelectedTargets(
+  selection: RendererSceneSelection,
+  input: RendererSceneRead,
+): SelectedTargetProjection {
+  return projectSelectedTargetsInner(selection, input, true);
+}
+
+/** Geometry-only callers do not allocate property contexts for every node. */
+export function resolveSelectedInstanceTargets(
+  selection: RendererSceneSelection,
+  input: RendererSceneRead,
+): readonly ResolvedSceneTarget[] {
+  return projectSelectedTargetsInner(selection, input, false).resolvedInstances;
 }
 
 /** Effective instance roots keyed by their concrete selected node id. */
@@ -116,22 +150,28 @@ export function resolvedInstanceRootTargets(
   return roots;
 }
 
+/** Only instance roots need the full effective-target resolver. */
+function resolveInstanceRoot(
+  input: RendererSceneRead,
+  nodeId: string,
+): ResolvedSceneTarget | undefined {
+  const node = input.graph.getNode(nodeId);
+  if (node === undefined || !hasComponent(node, 'instance')) return undefined;
+  const resolved = countedResolveSceneTarget({
+    ...input,
+    target: { kind: 'node', nodeId },
+  });
+  return resolved?.rootInstance === undefined ? undefined : resolved;
+}
+
 /** Add canonical effective instance geometry to any node-bounds consumer. */
 export function instanceAwareNodeBounds(
   input: RendererSceneRead,
   fallback: (nodeId: string) => Bounds,
 ): (nodeId: string) => Bounds {
   return (nodeId) => {
-    const node = input.graph.getNode(nodeId);
-    if (node === undefined || !hasComponent(node, 'instance'))
-      return fallback(nodeId);
-    const resolved = countedResolveSceneTarget({
-      ...input,
-      target: { kind: 'node', nodeId },
-    });
-    return resolved?.rootInstance === undefined
-      ? fallback(nodeId)
-      : resolvedTargetVisualBounds(resolved);
+    const resolved = resolveInstanceRoot(input, nodeId);
+    return resolved === undefined ? fallback(nodeId) : resolvedTargetVisualBounds(resolved);
   };
 }
 
@@ -152,22 +192,7 @@ export function instanceAwareNodeBounds(
 export function instanceEffectiveHitBox(
   input: RendererSceneRead,
 ): (nodeId: string) => EffectiveNodeBox | null {
-  return (nodeId) => {
-    const resolved = countedResolveSceneTarget({
-      ...input,
-      target: { kind: 'node', nodeId },
-    });
-    return resolved === undefined || resolved.rootInstance === undefined
-      ? null
-      : resolved;
-  };
-}
-
-/** Domain-policy contexts projected from an already resolved selection. */
-export function resolvedTargetContexts(
-  targets: readonly ResolvedSceneTarget[],
-): EditTargetContext[] {
-  return targets.map(({ target, node }) => ({ target, node }));
+  return (nodeId) => resolveInstanceRoot(input, nodeId) ?? null;
 }
 
 /** Local projection for hover chrome that currently draws concrete nodes. */

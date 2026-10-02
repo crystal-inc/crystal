@@ -47,7 +47,7 @@ describe('native platform resolution', () => {
     expect(tauriDependency).toContain('"protocol-asset"');
   });
 
-  it('allows the 48px webview titlebar to start native window dragging', () => {
+  it('allows native window dragging in normal and E2E builds', () => {
     const capability = JSON.parse(
       readFileSync(
         join(process.cwd(), 'src-tauri/capabilities/default.json'),
@@ -58,6 +58,12 @@ describe('native platform resolution', () => {
     expect(capability.permissions).toContain(
       'core:window:allow-start-dragging',
     );
+    const e2e = JSON.parse(readFileSync(
+      join(process.cwd(), 'src-tauri/tauri.e2e.conf.json'), 'utf8',
+    ));
+    for (const scopedCapability of e2e.app.security.capabilities) {
+      expect(scopedCapability.permissions).toContain('core:window:allow-start-dragging');
+    }
   });
 
   it('allows files selected by the native dialog to be read lazily', () => {

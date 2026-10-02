@@ -10,7 +10,8 @@
     "dev:macos": "vite",
     "predev:ios": "pnpm prepare:wasm",
     "dev:ios": "vite",
-    "native": "node --import tsx scripts/native.ts",
+    "native": "node --import tsx scripts/build/native.ts",
+    "prepare:local-ai": "node --import tsx scripts/build/localAi.ts",
     "dev:native": "pnpm native dev",
     "build:native": "pnpm build:macos",
     "build:e2e:native": "pnpm native e2e",
@@ -20,6 +21,7 @@
     "prebuild:macos": "pnpm prepare:wasm",
     "build:frontend": "tsc -b && vite build",
     "build:macos": "pnpm native release",
+    "build:macos:hosted": "node --env-file=hosted.env --import tsx scripts/build/native.ts release",
     "prebuild:ios": "pnpm prepare:wasm",
     "build:ios": "tsc -b && vite build",
     "lint": "eslint . --max-warnings 0",
@@ -30,15 +32,19 @@
     "test:ios": "vitest run",
     "check-types": "pnpm check-types:macos",
     "check-types:macos": "tsc -b --noEmit",
-    "check-types:ios": "tsc -b --noEmit"
+    "check-types:ios": "tsc -b --noEmit",
+    "release:package": "node --env-file=hosted.env --import tsx scripts/release/cli.ts package",
+    "release:draft": "node --import tsx scripts/release/cli.ts draft"
   },
   "dependencies": {
+    "@repo/api-contracts": "workspace:^",
     "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "@repo/product": "workspace:*",
     "@repo/render-core": "workspace:*",
     "@repo/renderer": "workspace:*",
     "@repo/shared": "workspace:*",
+    "@repo/ui-kit": "workspace:^",
     "@tauri-apps/api": "^2.11.1",
     "@tauri-apps/plugin-deep-link": "^2.4.10",
     "@tauri-apps/plugin-dialog": "^2.7.1",
@@ -61,12 +67,15 @@
     "@vitejs/plugin-react": "catalog:vite-8",
     "@wdio/tauri-plugin": "1.2.0",
     "babel-plugin-react-compiler": "catalog:react-19",
+    "commander": "14.0.3",
     "eslint": "catalog:eslint-9",
     "fast-check": "catalog:testing",
     "jsdom": "catalog:testing",
     "tailwindcss": "catalog:tailwind-4",
     "typescript": "catalog:typescript-5",
     "vite": "catalog:vite-8",
-    "vitest": "catalog:testing"
+    "vitest": "catalog:testing",
+    "zod": "catalog:",
+    "tsx": "catalog:"
   }
 }

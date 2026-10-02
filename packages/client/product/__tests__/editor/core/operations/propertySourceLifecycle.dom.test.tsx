@@ -19,6 +19,7 @@ import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { setValueSource } from '@/features/editor/core/operations/values';
 import { useTokenPicker } from '@/features/editor/core/values/hooks/useTokenPicker';
 import { useApplyToken } from '@/features/tokens/shared/hooks/useApplyToken';
+import { useUnbindToken } from '@/features/tokens/shared/hooks/useUnbindToken';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import { addTestSet } from '../../../_tokenTestUtils';
@@ -44,6 +45,63 @@ afterEach(() => {
   useSelectionStore.getState().clearSelection();
   useActivePageStore.getState().setActivePageId(null);
 });
+
+async function seedInstanceOpacity() {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `instance-descendant-apply-${crypto.randomUUID()}`,
+  });
+  setCurrentDoc(doc);
+  addTestSet(doc.tokenStore, {
+    id: 'tokens',
+    name: 'Tokens',
+    tokens: {
+      'card.opacity': {
+        name: 'card.opacity',
+        type: 'opacity',
+        value: { type: 'opacity', source: '0.4' },
+      },
+    },
+  });
+  const page = doc.getPages()[0]!;
+  const graph = page.sceneGraph;
+  const detachGraph = attachSceneGraph(graph);
+  useActivePageStore.getState().setActivePageId(page.id);
+  const layerId = componentLayerId('card-layer');
+  const componentSet = createNode('frame', {
+    componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+  });
+  componentSet.id = 'set';
+  const variant = createNode('frame', {
+    componentVariant: { coordinates: {} },
+  });
+  variant.id = 'variant';
+  const child = createNode('rect', {
+    componentLayer: { id: layerId },
+    appearance: { opacity: 1, visible: true },
+  });
+  child.id = 'component-child';
+  const instance = createNode('frame', {
+    instance: { componentSetId: componentSet.id, variantId: variant.id },
+    instanceOverrides: { properties: [] },
+  });
+  instance.id = 'instance-a';
+  await doc.atomic('Seed component instance', () => {
+    graph.addNode(componentSet);
+    graph.addNode(variant, componentSet.id);
+    graph.addNode(child, variant.id);
+    graph.addNode(instance);
+  });
+  const sceneTarget = {
+    kind: 'instance-layer',
+    instanceId: instance.id,
+    layerPath: [layerId],
+  } as const;
+  useSelectionStore.getState().setSelection([sceneTarget]);
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+  );
+  return { doc, page, graph, layerId, child, instance, sceneTarget, wrapper, detachGraph };
+}
 
 describe('Sizing Property-source public lifecycle', () => {
   it('exposes only canonical Theme actions on the Product action seam', () => {
@@ -221,7 +279,7 @@ describe('Sizing Property-source public lifecycle', () => {
       applied: 0,
       skipped: 1,
       total: 1,
-      toggledOff: false,
+      alreadyApplied: false,
     });
     expect(
       page.sceneGraph.getNode(card.id)?.components.transform.rotation,
@@ -246,7 +304,7 @@ describe('Sizing Property-source public lifecycle', () => {
       applied: 1,
       skipped: 0,
       total: 1,
-      toggledOff: false,
+      alreadyApplied: false,
     });
     expect(
       page.sceneGraph.getNode(card.id)?.components.transform,
@@ -262,59 +320,8 @@ describe('Sizing Property-source public lifecycle', () => {
   });
 
   it('applies a Token to the exact selected instance descendant', async () => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: `instance-descendant-apply-${crypto.randomUUID()}`,
-    });
-    setCurrentDoc(doc);
-    addTestSet(doc.tokenStore, {
-      id: 'tokens',
-      name: 'Tokens',
-      tokens: {
-        'card.opacity': {
-          name: 'card.opacity',
-          type: 'opacity',
-          value: { type: 'opacity', source: '0.4' },
-        },
-      },
-    });
-    const page = doc.getPages()[0]!;
-    const graph = page.sceneGraph;
-    const detachGraph = attachSceneGraph(graph);
-    useActivePageStore.getState().setActivePageId(page.id);
-    const layerId = componentLayerId('card-layer');
-    const componentSet = createNode('frame', {
-      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
-    });
-    componentSet.id = 'set';
-    const variant = createNode('frame', {
-      componentVariant: { coordinates: {} },
-    });
-    variant.id = 'variant';
-    const child = createNode('rect', {
-      componentLayer: { id: layerId },
-      appearance: { opacity: 1, visible: true },
-    });
-    child.id = 'component-child';
-    const instance = createNode('frame', {
-      instance: { componentSetId: componentSet.id, variantId: variant.id },
-      instanceOverrides: { properties: [] },
-    });
-    instance.id = 'instance-a';
-    await doc.atomic('Seed component instance', () => {
-      graph.addNode(componentSet);
-      graph.addNode(variant, componentSet.id);
-      graph.addNode(child, variant.id);
-      graph.addNode(instance);
-    });
-    const sceneTarget = {
-      kind: 'instance-layer',
-      instanceId: instance.id,
-      layerPath: [layerId],
-    } as const;
-    useSelectionStore.getState().setSelection([sceneTarget]);
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
-    );
+    const { doc, page, graph, layerId, child, instance, sceneTarget, wrapper, detachGraph } =
+      await seedInstanceOpacity();
     const apply = renderHook(() => useApplyToken(), { wrapper });
 
     let result: Awaited<ReturnType<typeof apply.result.current>>;
@@ -329,7 +336,7 @@ describe('Sizing Property-source public lifecycle', () => {
       applied: 1,
       skipped: 0,
       total: 1,
-      toggledOff: false,
+      alreadyApplied: false,
     });
     expect(
       doc.valueSourceIndex.getSource({
@@ -351,13 +358,16 @@ describe('Sizing Property-source public lifecycle', () => {
     ).toMatchObject({ kind: 'value', value: 0.4 });
     expect(graph.getNode(child.id)!.components.appearance.opacity).toBe(1);
 
+    const unbind = renderHook(() => useUnbindToken(), { wrapper });
+    let removed: Awaited<ReturnType<typeof unbind.result.current>>;
     await act(async () => {
-      result = await apply.result.current(
+      removed = await unbind.result.current(
         { name: 'card.opacity', type: 'opacity' },
         { target: () => ({ kind: 'appearance', field: 'opacity' }) },
       );
     });
-    expect(result!).toMatchObject({ applied: 1, toggledOff: true });
+    expect(removed!).toEqual({ removed: 1, total: 1 });
+    unbind.unmount();
     expect(
       doc.valueSourceIndex.getSource({
         pageId: page.id,
@@ -367,6 +377,132 @@ describe('Sizing Property-source public lifecycle', () => {
     ).toBeUndefined();
 
     apply.unmount();
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
+  it('applying the same Token twice leaves it bound and writes nothing the second time', async () => {
+    const { doc, page, sceneTarget, wrapper, detachGraph } = await seedInstanceOpacity();
+    const apply = renderHook(() => useApplyToken(), { wrapper });
+    const opacity = { target: () => ({ kind: 'appearance', field: 'opacity' }) as const };
+
+    let first: Awaited<ReturnType<typeof apply.result.current>>;
+    await act(async () => {
+      first = await apply.result.current({ name: 'card.opacity', type: 'opacity' }, opacity);
+    });
+    expect(first!).toMatchObject({ applied: 1, alreadyApplied: false });
+    const stackAfterFirst = doc.undo.undoStackLength;
+
+    let yjsUpdates = 0;
+    const countUpdate = () => {
+      yjsUpdates += 1;
+    };
+    doc.ydoc.on('update', countUpdate);
+    let second: Awaited<ReturnType<typeof apply.result.current>>;
+    await act(async () => {
+      second = await apply.result.current({ name: 'card.opacity', type: 'opacity' }, opacity);
+    });
+    doc.ydoc.off('update', countUpdate);
+    expect(yjsUpdates).toBe(0);
+    expect(second!).toEqual({ applied: 0, skipped: 0, total: 1, alreadyApplied: true });
+    expect(doc.undo.undoStackLength).toBe(stackAfterFirst);
+    expect(
+      doc.valueSourceIndex.getSource({
+        pageId: page.id,
+        sceneTarget,
+        bindingTarget: { kind: 'appearance', field: 'opacity' },
+      }),
+    ).toEqual({ source: '{card.opacity}' });
+
+    apply.unmount();
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
+  it('unbinding one Token from a node selection leaves every other Token bound and writes nothing when none carries it', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `node-unbind-${crypto.randomUUID()}`,
+    });
+    setCurrentDoc(doc);
+    addTestSet(doc.tokenStore, {
+      id: 'tokens',
+      name: 'Tokens',
+      tokens: {
+        'fade.a': {
+          name: 'fade.a',
+          type: 'opacity',
+          value: { type: 'opacity', source: '0.4' },
+        },
+        'fade.b': {
+          name: 'fade.b',
+          type: 'opacity',
+          value: { type: 'opacity', source: '0.6' },
+        },
+      },
+    });
+    const page = doc.getPages()[0]!;
+    const detachGraph = attachSceneGraph(page.sceneGraph);
+    useActivePageStore.getState().setActivePageId(page.id);
+    const first = createNode('rect', {});
+    first.id = 'fade-a-card';
+    const second = createNode('rect', {});
+    second.id = 'fade-b-card';
+    await doc.atomic('Add cards', () => {
+      page.sceneGraph.addNode(first);
+      page.sceneGraph.addNode(second);
+    });
+    const opacity = { kind: 'appearance', field: 'opacity' } as const;
+    for (const [nodeId, text] of [
+      [first.id, '{fade.a}'],
+      [second.id, '{fade.b}'],
+    ] as const) {
+      expect(await setValueSource({ nodeId, target: opacity, text })).toMatchObject({
+        ok: true,
+      });
+    }
+    const sourceOn = (nodeId: string) =>
+      doc.valueSourceIndex.getSource({
+        pageId: page.id,
+        sceneTarget: nodeSceneTarget(nodeId),
+        bindingTarget: opacity,
+      });
+    useSelectionStore
+      .getState()
+      .setSelection([nodeSceneTarget(first.id), nodeSceneTarget(second.id)]);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+    );
+    const unbind = renderHook(() => useUnbindToken(), { wrapper });
+
+    let removed: Awaited<ReturnType<typeof unbind.result.current>>;
+    await act(async () => {
+      removed = await unbind.result.current({ name: 'fade.a', type: 'opacity' });
+    });
+    expect(removed!).toEqual({ removed: 1, total: 2 });
+    expect(sourceOn(first.id)).toBeUndefined();
+    expect(sourceOn(second.id)).toEqual({ source: '{fade.b}' });
+    expect(doc.undo.peekUndoLabel()).toBe('Unbind fade.a');
+
+    // Nothing on the selection carries fade.a any more: the second node's
+    // fade.b binding sits on the very key a blind removal would clear.
+    const stackBefore = doc.undo.undoStackLength;
+    let yjsUpdates = 0;
+    const countUpdate = () => {
+      yjsUpdates += 1;
+    };
+    doc.ydoc.on('update', countUpdate);
+    await act(async () => {
+      removed = await unbind.result.current({ name: 'fade.a', type: 'opacity' });
+    });
+    doc.ydoc.off('update', countUpdate);
+    expect(removed!).toEqual({ removed: 0, total: 2 });
+    expect(yjsUpdates).toBe(0);
+    expect(doc.undo.undoStackLength).toBe(stackBefore);
+    expect(sourceOn(second.id)).toEqual({ source: '{fade.b}' });
+
+    unbind.unmount();
     detachGraph();
     setCurrentDoc(null);
     await doc.destroy();
@@ -433,7 +569,7 @@ describe('Sizing Property-source public lifecycle', () => {
         applied: 0,
         skipped: 1,
         total: 1,
-        toggledOff: false,
+        alreadyApplied: false,
       });
       const node = page.sceneGraph.getNode(card.id);
       expect(node?.components.fills?.fills[0]?.paint, status).toEqual(
@@ -1007,7 +1143,7 @@ describe('Sizing Property-source public lifecycle', () => {
       applied: 1,
       skipped: 0,
       total: 1,
-      toggledOff: false,
+      alreadyApplied: false,
     });
     expect(
       page.sceneGraph.getNode(card.id)!.components.effects!.effects,
@@ -1025,13 +1161,16 @@ describe('Sizing Property-source public lifecycle', () => {
       page.sceneGraph.replaceCollectionItems(card.id, 'effects', []),
     );
 
+    const unbind = renderHook(() => useUnbindToken(), { wrapper });
+    let removed: Awaited<ReturnType<typeof unbind.result.current>>;
     await act(async () => {
-      result = await apply.result.current({
+      removed = await unbind.result.current({
         name: 'shadow.card',
         type: 'shadow',
       });
     });
-    expect(result!).toMatchObject({ applied: 1, toggledOff: true });
+    expect(removed!).toEqual({ removed: 1, total: 1 });
+    unbind.unmount();
     expect(
       page.sceneGraph.getNode(card.id)!.components.valueSources,
     ).toBeUndefined();

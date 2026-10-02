@@ -221,12 +221,12 @@ describe('projectSelectionHandleControls', () => {
       hoveredId: null,
     });
 
-    for (const slug of [
-      'top-left',
-      'top-right',
-      'bottom-right',
-      'bottom-left',
-    ]) {
+    for (const [slug, position] of [
+      ['top-left', 'nw'],
+      ['top-right', 'ne'],
+      ['bottom-right', 'se'],
+      ['bottom-left', 'sw'],
+    ] as const) {
       const resize = byKey.get(`${id}:resize:${slug}`)!;
       const rotation = byKey.get(`${id}:rotation:${slug}`)!;
       const centerX = rotation.screenBounds.x + rotation.screenBounds.width / 2;
@@ -235,6 +235,7 @@ describe('projectSelectionHandleControls', () => {
 
       expect(hitTestHandles(centerX, centerY, geometry)).toEqual({
         type: 'rotate',
+        position,
         scopeIndex: 0,
       });
       expect(rotation.screenBounds).not.toEqual(resize.screenBounds);
@@ -1168,9 +1169,7 @@ describe('projectScopeSelectionHandleControls', () => {
     // Two boxes × (8 resize + 4 rotation).
     expect(controls).toHaveLength(12);
     expect(new Set(controls.map((c) => c.ownerId))).toEqual(
-      new Set([
-        `${COMBINED_SELECTION_OWNER_ID}:0`,
-      ]),
+      new Set([`${COMBINED_SELECTION_OWNER_ID}:0`]),
     );
     expect(new Set(controls.map((c) => c.key)).size).toBe(12);
 
@@ -1283,7 +1282,10 @@ describe('projectScopeSelectionHandleControls', () => {
       editingNodeId: null,
       hoveredId: null,
     });
-    for (const slug of ['top-left', 'bottom-right']) {
+    for (const [slug, position] of [
+      ['top-left', 'nw'],
+      ['bottom-right', 'se'],
+    ] as const) {
       const rotation = byKey.get(`selection:0:rotation:${slug}`)!;
       const resize = byKey.get(`selection:0:resize:${slug}`)!;
       const centerX = rotation.screenBounds.x + rotation.screenBounds.width / 2;
@@ -1291,6 +1293,7 @@ describe('projectScopeSelectionHandleControls', () => {
         rotation.screenBounds.y + rotation.screenBounds.height / 2;
       expect(hitTestHandles(centerX, centerY, geometry)).toEqual({
         type: 'rotate',
+        position,
         scopeIndex: 0,
       });
       expect(rotation.screenBounds).not.toEqual(resize.screenBounds);
@@ -1357,11 +1360,11 @@ describe('projectScopeSelectionHandleControls', () => {
     expect(controls).toEqual([]);
   });
 
-  it('emits the full handle set for a FINITE zero-area union (matches the collector)', () => {
+  it('hides overlapping corner controls for a finite zero-area union', () => {
     const graph = createStandaloneSceneGraph();
     // Two zero-width members at the same x → union is finite-origin but zero-area
-    // on the width axis ({x, y, 0, h}). render-core's `collectSelectionChrome`
-    // guards finite-origin ONLY (ALL_HANDLES_MASK), so the mirror must too.
+    // on the width axis ({x, y, 0, h}). The frame remains drawable, but its
+    // coincident corner squares and controls are hidden together.
     const a = createNode('rect', {
       transform: { x: 10, y: 0, width: 0, height: 50, rotation: 0 },
     });
@@ -1384,26 +1387,22 @@ describe('projectScopeSelectionHandleControls', () => {
       viewport,
       HANDLE,
     );
-    expect(controls.filter((c) => c.kind === 'resize-handle')).toHaveLength(8);
+    expect(controls.filter((c) => c.kind === 'resize-handle')).toHaveLength(4);
     expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(
       4,
     );
-    expect(controls).toHaveLength(12);
+    expect(controls).toHaveLength(8);
     for (const control of controls) {
       expect(control.ownerId).toBe(`${COMBINED_SELECTION_OWNER_ID}:0`);
     }
 
-    // Handles anchor on the collapsed AABB corners (top-left / bottom-right).
-    const byKey = new Map(controls.map((c) => [c.key, c] as const));
-    expectCenteredOn(
-      byKey.get('selection:0:resize:top-left')!,
-      { x: bounds.x, y: bounds.y },
-      viewport,
-    );
-    expectCenteredOn(
-      byKey.get('selection:0:resize:bottom-right')!,
-      { x: bounds.x + bounds.width, y: bounds.y + bounds.height },
-      viewport,
-    );
+    expect(
+      controls.filter((c) => c.kind === 'resize-handle').map((c) => c.key),
+    ).toEqual([
+      'selection:0:resize:top',
+      'selection:0:resize:right',
+      'selection:0:resize:bottom',
+      'selection:0:resize:left',
+    ]);
   });
 });

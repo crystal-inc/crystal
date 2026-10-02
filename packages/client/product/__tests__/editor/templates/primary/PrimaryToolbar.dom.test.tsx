@@ -1,8 +1,10 @@
 import { useReducer, type ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
+import type { AgentModelSummary } from '@repo/api-contracts';
 import userEvent from '@testing-library/user-event';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
+import { useDesignAuthoringMode } from '@/features/design-agent/ui/designAuthoringMode';
 import { useAiModeStore } from '@/features/editor/core/stores/aiMode';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { Toolbar } from '@/features/editor/ui/toolbar';
@@ -37,8 +39,24 @@ function ResettablePrimaryToolbar({
 
 const ToolbarWithCanvasSubmit = PrimaryToolbar as ComponentType<{
   forceAiOpen?: boolean;
-  onSubmitAiPrompt?(content: string): boolean;
+  availableModels?: readonly AgentModelSummary[];
+  onSubmitAiPrompt?(content: string, modelId?: string): boolean;
 }>;
+
+const START_MODELS: readonly AgentModelSummary[] = [
+  {
+    id: 'gpt-5.6-luna',
+    displayName: 'GPT-5.6 Luna',
+    executionLocation: 'crystal' as const,
+    availability: 'available' as const,
+  },
+  {
+    id: 'gpt-6-sol',
+    displayName: 'GPT-6 Sol',
+    executionLocation: 'crystal' as const,
+    availability: 'available' as const,
+  },
+];
 
 function selectionBubbles(container: HTMLElement) {
   return container.querySelectorAll('[data-toolbar-selection-bubble]');
@@ -52,6 +70,7 @@ function menuGroup(label: string) {
 
 beforeEach(() => {
   useAiModeStore.setState({ aiActive: false });
+  useDesignAuthoringMode.setState({ preferred: 'AUTO' });
   useToolStore.setState({
     activeTool: 'move',
     activeSubTools: {
@@ -131,6 +150,60 @@ describe('PrimaryToolbar', () => {
 
     view.rerender(<PrimaryToolbar forceAiOpen={false} />);
     expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
+  });
+
+  it('offers authoring and approval choices in the empty-canvas prompt', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryToolbar forceAiOpen />);
+
+    const authoring = screen.getByRole('combobox', {
+      name: 'Design authoring mode',
+    });
+    expect(
+      screen.getByRole('combobox', { name: 'Design approval mode' }),
+    ).toBeTruthy();
+    await user.click(authoring);
+    await user.click(screen.getByRole('option', { name: 'One design author' }));
+    expect(useDesignAuthoringMode.getState().preferred).toBe('SINGLE');
+  });
+
+  it('uses the selected model for the first canvas prompt', async () => {
+    const user = userEvent.setup();
+    const onSubmitAiPrompt = vi.fn(() => true);
+    render(
+      <ToolbarWithCanvasSubmit
+        forceAiOpen
+        availableModels={START_MODELS}
+        onSubmitAiPrompt={onSubmitAiPrompt}
+      />,
+    );
+
+    const model = screen.getByRole('combobox', { name: 'AI model' });
+    expect(model.textContent).toContain('GPT-5.6 Luna');
+    await user.click(model);
+    await user.click(screen.getByRole('option', { name: 'GPT-6 Sol' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Build a dashboard',
+    );
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(onSubmitAiPrompt).toHaveBeenCalledWith(
+      'Build a dashboard',
+      'gpt-6-sol',
+    );
+  });
+
+  it('lets the user close and reopen the forced prompt on an empty canvas', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryToolbar forceAiOpen />);
+
+    const crystal = screen.getByRole('button', { name: 'Crystal' });
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+    await user.click(crystal);
+    expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
+    expect(crystal.getAttribute('aria-pressed')).toBe('false');
+    await user.click(crystal);
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
   });
 
   it('shows the empty-page AI prompt without taking focus from the canvas entry surface', () => {

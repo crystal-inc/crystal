@@ -125,7 +125,11 @@ src/
 │   ├── unwrapContainer.ts     — unwrapContainer (promote children, remove node)
 │   ├── absorbOverlappingNodes.ts — absorbOverlappingNodes, maybeAbsorbAfterPlace
 │   ├── convertNodeType.ts     — convertNodeType, canConvertNodeType (in-place type flip)
-│   ├── duplicateNodes.ts      — duplicateNodes (variant → instance, else deep clone)
+│   ├── duplicateNodes.ts      — prepareDuplicateForest → PreparedDuplicateForest
+│   │                            (roots / nodeIds / project / materialize): one
+│   │                            all-or-nothing forest of copies, prepared once and
+│   │                            then previewed or written (variant → instance,
+│   │                            else deep clone)
 │   ├── insertAtWorldPoint.ts  — insertAtWorldPoint (uses resolveDropPoint internally)
 │   ├── alignNodes.ts          — alignNodes (start / center / end on either axis)
 │   └── distributeNodes.ts     — distributeNodes (equal spacing on either axis)
@@ -903,7 +907,7 @@ translate(-pivot)`, a rigid-body turn. `pivot` is required: the gesture owner
   turn trims to position and angle afterwards, because re-emitting a size that
   changed by 1e-14 rescales a polyline's points.
 
-- **`snapResizeCorrection(placements, freeEdges, targets, threshold)`** — given
+- **`snapResizeCorrection(placements, freeEdges, targets, threshold, coupling?)`** — given
   where the gesture's matrices land the selection, the correction that puts that
   box on nearby targets, in WORLD space, plus the guides to draw. The caller
   composes it on the LEFT of each scope's matrix, so **snapping corrects the
@@ -914,7 +918,9 @@ translate(-pivot)`, a rigid-body turn. `pivot` is required: the gesture owner
   so it returns the identity unless every box it would land on is
   world-axis-aligned — a turned or sheared member would be SHEARED by it. That
   precondition replaces two `rotation !== 0` bail-outs which stated the same rule
-  as guards keeping wrong arithmetic out of sight.
+  as guards keeping wrong arithmetic out of sight. Under `coupling: 'uniform'`
+  (Shift) only the nearer axis's snap is honoured, as one factor on both axes
+  about the resize's own anchor, so a proportional resize still snaps.
 
   This is the one place the module reads `@repo/engine/snapping`, and the
   direction is one-way: snapping owns target computation and knows nothing about
@@ -977,7 +983,7 @@ changing an expectation needs a fresh measurement, not a patched digit.
 Folding scale into this pipeline changed two behaviours, and no probe in the
 audit covers either. They are recorded here rather than presented as decisions:
 
-- **Which axis a diagonal Cmd-drag takes its factor from.** The scale gesture
+- **Which axis a diagonal scale drag takes its factor from.** The scale gesture
   used to blend both — `(w + h + dx + dy) / (w + h)` — and now takes the axis
   pushed hardest in ratio terms, which is what `coupling: 'uniform'` has always
   meant for Shift on a resize. Identical on an edge handle; a different feel on a
@@ -1124,6 +1130,7 @@ import {
   maybeAbsorbAfterPlace,
   convertNodeType,
   canConvertNodeType,
+  prepareDuplicateForest,
 } from '@repo/engine/operations';
 
 // Reparent a node while keeping its visual world position.
@@ -1165,7 +1172,39 @@ maybeAbsorbAfterPlace(graph, nodeId)
 // runs the same predicate without mutating, so UI can hide the action.
 convertNodeType(graph, id, newType)         // → boolean
 canConvertNodeType(graph, id, newType)      // → boolean
+
+// Snapshot a copy of every requested source WITHOUT touching the graph, then
+// decide later what to do with it. Sources normalize to their ancestor-minimal
+// roots (asking for a frame and something inside it asks for ONE copy); a
+// variant sitting directly in its ComponentSet becomes an INSTANCE of that set,
+// and everything else a deep clone whose references to the copied forest follow
+// the copies while references outside it stay put.
+prepareDuplicateForest(graph, sourceIds)
+  // → { ok: true, prepared: PreparedDuplicateForest } | { ok: false, error }
 ```
+
+**ALL-OR-NOTHING, at every step.** One failing root fails the whole request and
+prepares nothing; both terminal acts preflight every source fingerprint and every
+placement before writing their first node, so a forest never lands half-applied.
+A `DuplicateForestFailure` is one of `missing-source`, `invalid-root-set`,
+`singular-placement`, `stale-source` or `already-materialized`.
+
+```ts
+prepared.roots; // readonly { sourceId, resultId }[] — normalized source order
+prepared.nodeIds; // every id a terminal writes, in insertion order (ids only)
+prepared.project(overlay, placement, options?); // draw it as LocalScene ghosts
+prepared.materialize(graph, placement); // write it, as one batch
+```
+
+Preparation happens ONCE and the forest is immutable, which is what makes a
+gesture's copies stable: the ids the user sees selected are the ids the terminal
+writes. `project` may run as often as a preview needs; `materialize` is one-shot
+and answers `already-materialized` on a second call. A `DuplicateRootPlacement`
+overrides where one result root lands (`parentId` / `index` / `transform`) —
+keyed by RESULT id, since a gesture places the copy, not the source — and the
+caller owes it a `canAcceptChildInGraph` check, exactly as every other insertion
+path does. Omitting a placement is always safe: the copy then lands under the
+source's own parent.
 
 ## Layout (`@repo/engine/layout`)
 
@@ -1210,9 +1249,18 @@ pinned over the whole plane by
 Pre-computed snap targets (frame edges, guide lines, other nodes) and a matcher that returns the closest snap for a moving bounding box.
 
 ```ts
-getSnapTargets(graph, excludeIds); // returns cached targets; skips inert containers
+getSnapTargets(graph, anchorIds, excludeIds?); // skips inert containers
 computeSnap(movingBounds, targets, threshold, modifiers);
 ```
+
+`getSnapTargets` takes TWO id sets because they answer two questions.
+`anchorIds` says where to LOOK — each anchor is walked for its own siblings and
+its own parent. `excludeIds` says what is DISQUALIFIED once found, and defaults
+to the anchors. A MOVE passes one list: it looks around the nodes it carries,
+and cannot land on them. A DUPLICATE passes the SOURCE ids and an EMPTY exclude
+set — the copies are preview ghosts with no entry in the graph, so nothing needs
+excluding, and the sources become ordinary targets so a copy can be lined up
+against the original it was made from.
 
 ## Text (`@repo/engine/nodes` — text subsystem)
 

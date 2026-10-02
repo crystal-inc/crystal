@@ -76,7 +76,9 @@ export function AppShellWorkSpace({
   return (
     <section
       aria-label={ariaLabel}
-      className='app-shell-panel-enter relative min-h-0 shrink-0 overflow-visible pointer-events-auto'
+      // Content and resize affordances share a local stacking order, while
+      // portaled menus remain above the entire slot.
+      className='app-shell-panel-enter relative isolate min-h-0 shrink-0 overflow-visible pointer-events-auto'
       // No background of its own: the framed variant's gutter must show the
       // shell through it, while the flush surface paints the whole slot. A
       // framed gutter comes OUT of the panel's width rather than being added to

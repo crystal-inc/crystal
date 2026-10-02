@@ -21,6 +21,7 @@ import {
   type SceneTarget,
 } from '@repo/engine/scene';
 import type { SceneGraph } from '@repo/workspace';
+import { hasComponent } from '@repo/engine/nodes';
 import { useSelectionStore } from '../stores/selection';
 import { useEditingStore } from '../stores/editing';
 import {
@@ -40,18 +41,18 @@ export interface SelectionPruningScope {
   readonly isSelectionScope?: () => boolean;
 }
 
-function targetResolves(
-  scope: SelectionPruningScope,
-  target: SceneTarget,
-): boolean {
-  return (
-    resolveSceneTarget({
-      pageId: scope.pageId,
-      graph: scope.sceneGraph,
-      components: scope.components,
-      target,
-    }) !== undefined
-  );
+function targetResolves(scope: SelectionPruningScope, target: SceneTarget): boolean {
+  if (target.kind === 'node') {
+    const node = scope.sceneGraph.getNode(target.nodeId);
+    if (node === undefined) return false;
+    if (!hasComponent(node, 'instance')) return true;
+  }
+  return resolveSceneTarget({
+    pageId: scope.pageId,
+    graph: scope.sceneGraph,
+    components: scope.components,
+    target,
+  }) !== undefined;
 }
 
 function reconcileExactTargets(
@@ -112,11 +113,15 @@ export function attachSelectionPruning(
     },
   );
   let structuralVersion = scope.sceneGraph.getStructuralVersion();
-  const graphUnsubscribe = scope.sceneGraph.subscribeAll(() => {
+  const graphUnsubscribe = scope.sceneGraph.subscribeAll((_dirtyIds, batch) => {
     if (scope.isSelectionScope?.() === false) return;
     const nextVersion = scope.sceneGraph.getStructuralVersion();
     const hierarchyChanged = nextVersion !== structuralVersion;
     structuralVersion = nextVersion;
+    // Position, size, rotation and skew cannot make an exact target disappear.
+    // Avoid resolving every selected node (including its world affine) on each
+    // drag update; structural and other component changes still reconcile.
+    if (!hierarchyChanged && batch.transformOnly) return;
     reconcileExactTargets(scope, hierarchyChanged);
   });
   return () => {

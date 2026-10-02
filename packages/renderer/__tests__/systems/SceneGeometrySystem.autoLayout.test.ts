@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
@@ -68,6 +68,97 @@ const SYSTEM_LAYOUT: FlexLayout = {
   ...DEFAULT_FLEX_LAYOUT,
   sizing: { horizontal: 'fixed', vertical: 'fixed' },
 };
+
+describe('SceneGeometrySystem dependency graph lifecycle', () => {
+  it('reuses dependencies for transform writes and rebuilds after a topology change', () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame');
+    frame.id = 'frame';
+    g.addNode(frame);
+    const readChildren = vi.spyOn(g, 'getChildIds');
+    const system = new SceneGeometrySystem(
+      new SceneGeometryProjection({
+        stages: [{ name: 'no-op', project: () => new Map() }],
+      }),
+    );
+    system.init(makeContext(g));
+    system.update(emptyDirty());
+    const initialReads = readChildren.mock.calls.length;
+    expect(initialReads).toBeGreaterThan(0);
+
+    g.updateComponent(frame.id, 'transform', { x: 10 });
+    const moved = emptyDirty();
+    moved.nodes.add(frame.id);
+    moved.nodeTouches.set(frame.id, new Set(['transform']));
+    system.update(moved);
+    expect(readChildren.mock.calls.length).toBe(initialReads);
+
+    const child = createNode('rect');
+    g.addNode(child, frame.id);
+    const added = emptyDirty();
+    added.nodes.add(child.id);
+    system.update(added);
+    expect(readChildren.mock.calls.length).toBeGreaterThan(initialReads);
+    const afterAddition = readChildren.mock.calls.length;
+
+    g.updateComponent(frame.id, 'children', { flexLayout: SYSTEM_LAYOUT });
+    const layout = emptyDirty();
+    layout.nodes.add(frame.id);
+    layout.nodeTouches.set(frame.id, new Set(['children']));
+    system.update(layout);
+    expect(readChildren.mock.calls.length).toBeGreaterThan(afterAddition);
+
+    const other = createNode('frame');
+    other.id = 'other';
+    g.addNode(other);
+    g.batchUpdate(() => {
+      g.moveNode(child.id, other.id);
+      g.updateComponent(child.id, 'transform', { x: 20 });
+    });
+    const beforeReparentProjection = readChildren.mock.calls.length;
+    const reparented = emptyDirty();
+    reparented.nodes.add(child.id);
+    reparented.nodeTouches.set(child.id, new Set(['transform']));
+    system.update(reparented);
+    expect(readChildren.mock.calls.length).toBeGreaterThan(
+      beforeReparentProjection,
+    );
+    system.destroy();
+  });
+
+  it('still reflows a fill child when a cached frame graph sees a width change', () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0 },
+      children: { clipContent: false, flexLayout: SYSTEM_LAYOUT },
+    });
+    frame.id = 'frame';
+    g.addNode(frame);
+    const child = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 20, rotation: 0 },
+      layoutChild: {
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
+      },
+    });
+    child.id = 'child';
+    g.addNode(child, frame.id);
+    const system = new SceneGeometrySystem();
+    system.init(makeContext(g));
+    system.update(emptyDirty());
+    const before = g.getNode(child.id)!.components.transform.width;
+
+    g.updateComponent(frame.id, 'transform', { width: 300 });
+    const resized = emptyDirty();
+    resized.nodes.add(frame.id);
+    resized.nodeTouches.set(frame.id, new Set(['transform']));
+    system.update(resized);
+
+    expect(g.getNode(child.id)!.components.transform.width).toBeGreaterThan(before);
+    system.destroy();
+  });
+});
 
 describe('SceneGeometrySystem — slice children', () => {
   it('does not relocate slice nodes inside an auto-layout frame', () => {

@@ -518,7 +518,6 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
           ua: navigator.userAgent,
           dpr,
           date: new Date().toISOString(),
-          commit: import.meta.env.VITE_COMMIT ?? 'unknown',
         },
         openTimeMs: 0,
         scenarios: { idle, pan, zoom, drag },

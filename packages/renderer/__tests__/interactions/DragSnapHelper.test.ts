@@ -1,14 +1,10 @@
 /**
- * DragSnapHelper + the Ctrl/Cmd snap-bypass.
- *
- * The helper computes the snap-corrected delta for a drag and feeds the
- * resulting guides to the snap-guide store (the chrome pass
- * reads via `getGuides()`). The bypass itself lives in `NodeDragInteraction`'s
- * `onPointerMove` (`if (!hasMod(e))`), so we pin the gate's contract directly:
- * with the mod modifier held the snap compute is skipped and guides cleared.
+ * DragSnapHelper computes the snap-corrected drag delta and feeds its guides to
+ * the snap-guide store. The drag skips it while `modifiers.snapBypass` (physical
+ * Control) is held; the modifier semantics are pinned below.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { hasMod } from '@repo/shared';
+import { normalizeCanvasModifiers } from '@repo/shared';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { CanvasStateProvider } from '../../src/types';
@@ -61,7 +57,7 @@ describe('DragSnapHelper.computeSnap', () => {
     // Left edge 153 snaps to sibling right edge 150 → dx -3.
     expect(delta.dx).toBe(-3);
     expect(delta.dy).toBe(0);
-    expect(setGuides).toHaveBeenCalledWith([
+    expect(setGuides.mock.calls[0]?.[0]).toMatchObject([
       { axis: 'x', value: 150, sourceId: 's1' },
     ]);
   });
@@ -87,18 +83,39 @@ describe('DragSnapHelper.computeSnap', () => {
   });
 });
 
-describe('drag snap-bypass gate (Ctrl/Cmd)', () => {
-  // NodeDragInteraction.onPointerMove gates the snap compute on `!hasMod(e)`.
-  // Pin the modifier semantics the gate relies on: mod held → bypass.
-  it('hasMod true (Ctrl) → drag bypasses snap', () => {
-    expect(hasMod({ metaKey: false, ctrlKey: true })).toBe(true);
+describe('object snap reach after zoom changes', () => {
+  it('uses the rounded reach at the current zoom without a graph edit', () => {
+    const { graph, ctx } = setup();
+    let scale = 4;
+    ctx.state.getViewport = () => ({ x: 0, y: 0, scale });
+    const session = new DragSnapHelper(ctx).prepare(['moving'], graph);
+    const bounds = { x: 151.8, y: 300, width: 100, height: 100 };
+    expect(session.computeSnap(bounds, graph).dx).toBeCloseTo(-1.8);
+    scale = 1;
+    expect(session.computeSnap({ ...bounds, x: 155.1 }, graph).dx).toBe(0);
+    expect(session.computeSnap({ ...bounds, x: 155 }, graph).dx).toBe(-5);
+  });
+});
+
+describe('drag snap-bypass modifier', () => {
+  const mods = (keys: { metaKey?: boolean; ctrlKey?: boolean }) =>
+    normalizeCanvasModifiers({
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      ...keys,
+    }).snapBypass;
+
+  it('Control bypasses snapping', () => {
+    expect(mods({ ctrlKey: true })).toBe(true);
   });
 
-  it('hasMod true (Cmd) → drag bypasses snap', () => {
-    expect(hasMod({ metaKey: true, ctrlKey: false })).toBe(true);
+  it('Cmd does not bypass snapping', () => {
+    expect(mods({ metaKey: true })).toBe(false);
   });
 
-  it('hasMod false → drag snaps normally', () => {
-    expect(hasMod({ metaKey: false, ctrlKey: false })).toBe(false);
+  it('no modifier snaps normally', () => {
+    expect(mods({})).toBe(false);
   });
 });

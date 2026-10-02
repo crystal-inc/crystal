@@ -137,15 +137,12 @@ function recordingQualification(
     value !== undefined && Number.isFinite(value) && value > 0
       ? value
       : 'unknown';
-  const buildIdentity = import.meta.env.VITE_COMMIT ?? 'unknown';
   const tsRouting = TRACE_PROBES['ts-routing'] as TraceProbeId;
   const inputToPresent = TRACE_PROBES['input-to-present'] as TraceProbeId;
   const enabledProbes =
     backend === 'render-core' ? [tsRouting, inputToPresent] : [tsRouting];
   return Object.freeze({
     buildMode: import.meta.env.PROD ? 'production' : 'development',
-    buildIdentity,
-    gitIdentity: import.meta.env.VITE_COMMIT ?? 'unknown',
     viewport: Object.freeze({
       deviceWidth: positiveOrUnknown(viewport?.deviceWidth),
       deviceHeight: positiveOrUnknown(viewport?.deviceHeight),
@@ -411,7 +408,7 @@ export function usePerformanceTab(
       void profileRecorder.start({
         startedAtUnixMs: Date.now(),
         platform: 'webcontent',
-        build: qualification.buildIdentity,
+        build: qualification.buildMode,
         qualification,
       });
     },

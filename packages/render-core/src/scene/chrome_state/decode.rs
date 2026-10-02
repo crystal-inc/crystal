@@ -1,5 +1,17 @@
 use crate::delta::generated_layout_v2::CHROME_SELECTION_OFFSET_CONTOURVERTEXCOUNT;
 use crate::delta::generated_layout_v2::{
+    CHROME_AUTO_LAYOUT_MARK_KIND_CONTENT_DASH, CHROME_AUTO_LAYOUT_MARK_KIND_GAP_BAND,
+    CHROME_AUTO_LAYOUT_MARK_KIND_GAP_HANDLE, CHROME_AUTO_LAYOUT_MARK_KIND_INSERTION_SLOT,
+    CHROME_AUTO_LAYOUT_MARK_KIND_PADDING_HANDLE, CHROME_AUTO_LAYOUT_MARK_OFFSET_COLOR,
+    CHROME_AUTO_LAYOUT_MARK_OFFSET_KIND, CHROME_AUTO_LAYOUT_MARK_OFFSET_STATE,
+    CHROME_AUTO_LAYOUT_MARK_OFFSET_X1, CHROME_AUTO_LAYOUT_MARK_OFFSET_X2,
+    CHROME_AUTO_LAYOUT_MARK_OFFSET_X3, CHROME_AUTO_LAYOUT_MARK_OFFSET_X4,
+    CHROME_AUTO_LAYOUT_MARK_OFFSET_Y1, CHROME_AUTO_LAYOUT_MARK_OFFSET_Y2,
+    CHROME_AUTO_LAYOUT_MARK_OFFSET_Y3, CHROME_AUTO_LAYOUT_MARK_OFFSET_Y4,
+    CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE, CHROME_AUTO_LAYOUT_MARK_STATE_EMPHASIZED,
+    CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT,
+};
+use crate::delta::generated_layout_v2::{
     CHROME_COMPONENT_SET_OUTLINE_OFFSET_H, CHROME_COMPONENT_SET_OUTLINE_OFFSET_W,
     CHROME_COMPONENT_SET_OUTLINE_OFFSET_X, CHROME_COMPONENT_SET_OUTLINE_OFFSET_Y,
     CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE, CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT,
@@ -53,7 +65,10 @@ use crate::delta::generated_layout_v2::{
     CHROME_SELECTION_OFFSET_H, CHROME_SELECTION_OFFSET_HANDLEMASK,
     CHROME_SELECTION_OFFSET_ROTATION, CHROME_SELECTION_OFFSET_SKEW, CHROME_SELECTION_OFFSET_W,
     CHROME_SELECTION_OFFSET_X, CHROME_SELECTION_OFFSET_Y, CHROME_SELECTION_RECORD_SIZE,
-    CHROME_SNAP_LINE_OFFSET_AXIS, CHROME_SNAP_LINE_OFFSET_VALUE, CHROME_SNAP_LINE_RECORD_SIZE,
+    CHROME_SNAP_CONTACT_OFFSET_X, CHROME_SNAP_CONTACT_OFFSET_Y, CHROME_SNAP_CONTACT_RECORD_SIZE,
+    CHROME_SNAP_LINE_OFFSET_AXIS, CHROME_SNAP_LINE_OFFSET_CONTACTCOUNT,
+    CHROME_SNAP_LINE_OFFSET_FROM, CHROME_SNAP_LINE_OFFSET_TO, CHROME_SNAP_LINE_OFFSET_VALUE,
+    CHROME_SNAP_LINE_RECORD_SIZE,
 };
 
 use super::super::apply_delta_v2::{Cursor, DeltaError};
@@ -286,9 +301,23 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     state.snap_lines.reserve(snap_line_count);
     for _ in 0..snap_line_count {
         let rec = c.take(CHROME_SNAP_LINE_RECORD_SIZE)?;
+        let count = u16_at(rec, CHROME_SNAP_LINE_OFFSET_CONTACTCOUNT) as usize;
+        let payload = c.take(count * CHROME_SNAP_CONTACT_RECORD_SIZE)?;
+        let contacts = payload
+            .chunks_exact(CHROME_SNAP_CONTACT_RECORD_SIZE)
+            .map(|point| {
+                (
+                    f32_at(point, CHROME_SNAP_CONTACT_OFFSET_X),
+                    f32_at(point, CHROME_SNAP_CONTACT_OFFSET_Y),
+                )
+            })
+            .collect();
         state.snap_lines.push(SnapLine {
             axis: rec[CHROME_SNAP_LINE_OFFSET_AXIS],
             value: f32_at(rec, CHROME_SNAP_LINE_OFFSET_VALUE),
+            from: f32_at(rec, CHROME_SNAP_LINE_OFFSET_FROM),
+            to: f32_at(rec, CHROME_SNAP_LINE_OFFSET_TO),
+            contacts,
         });
     }
 
@@ -480,6 +509,49 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
             rotation: 0.0,
             skew: 0.0,
         });
+    }
+
+    // Unknown kinds and non-finite world geometry are discarded after consuming
+    // the entire record, preserving later marks and the trailing label blob.
+    let mark_count = u16_at(buf, CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT) as usize;
+    state.auto_layout_marks.reserve(mark_count);
+    for _ in 0..mark_count {
+        let rec = c.take(CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE)?;
+        let kind = match rec[CHROME_AUTO_LAYOUT_MARK_OFFSET_KIND] {
+            CHROME_AUTO_LAYOUT_MARK_KIND_CONTENT_DASH => ChromeAutoLayoutMarkKind::ContentDash,
+            CHROME_AUTO_LAYOUT_MARK_KIND_GAP_BAND => ChromeAutoLayoutMarkKind::GapBand,
+            CHROME_AUTO_LAYOUT_MARK_KIND_GAP_HANDLE => ChromeAutoLayoutMarkKind::GapHandle,
+            CHROME_AUTO_LAYOUT_MARK_KIND_PADDING_HANDLE => ChromeAutoLayoutMarkKind::PaddingHandle,
+            CHROME_AUTO_LAYOUT_MARK_KIND_INSERTION_SLOT => ChromeAutoLayoutMarkKind::InsertionSlot,
+            _ => continue,
+        };
+        let points = [
+            (
+                f32_at(rec, CHROME_AUTO_LAYOUT_MARK_OFFSET_X1),
+                f32_at(rec, CHROME_AUTO_LAYOUT_MARK_OFFSET_Y1),
+            ),
+            (
+                f32_at(rec, CHROME_AUTO_LAYOUT_MARK_OFFSET_X2),
+                f32_at(rec, CHROME_AUTO_LAYOUT_MARK_OFFSET_Y2),
+            ),
+            (
+                f32_at(rec, CHROME_AUTO_LAYOUT_MARK_OFFSET_X3),
+                f32_at(rec, CHROME_AUTO_LAYOUT_MARK_OFFSET_Y3),
+            ),
+            (
+                f32_at(rec, CHROME_AUTO_LAYOUT_MARK_OFFSET_X4),
+                f32_at(rec, CHROME_AUTO_LAYOUT_MARK_OFFSET_Y4),
+            ),
+        ];
+        if points.iter().all(|(x, y)| x.is_finite() && y.is_finite()) {
+            state.auto_layout_marks.push(ChromeAutoLayoutMark {
+                points,
+                kind,
+                color: u32_at(rec, CHROME_AUTO_LAYOUT_MARK_OFFSET_COLOR),
+                emphasized: rec[CHROME_AUTO_LAYOUT_MARK_OFFSET_STATE]
+                    == CHROME_AUTO_LAYOUT_MARK_STATE_EMPHASIZED,
+            });
+        }
     }
 
     // -- trailing UTF-8 blob: label texts then cursor names, in record order

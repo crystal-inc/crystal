@@ -42,6 +42,8 @@ export type BenchSceneId =
   | 'rects-50k'
   | 'text-5k'
   | 'effects-2k'
+  | 'effects-layered-1k'
+  | 'effects-backdrop-500'
   | 'instances-1k'
   | 'flat-100k'
   | 'real-file'
@@ -451,6 +453,60 @@ function buildEffects(graph: SceneGraph, count: number, seed = 3): void {
           transform: place(i),
           fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
           effects: { effects: [effect] },
+        }),
+        null,
+      );
+    }
+  });
+}
+
+/** Multi-fill sources take the isolated Gaussian route; large radii expose
+ * readiness and zoom-settle work that effects-2k's solid, lightly blurred
+ * rectangles cannot measure. */
+function buildLayeredEffects(graph: SceneGraph, count: number): void {
+  graph.batchUpdate(() => {
+    for (let i = 0; i < count; i++) {
+      graph.addNode(
+        createBenchNode('rect', {
+          transform: place(i),
+          fills: {
+            fills: [
+              solidFill({ r: 0.12, g: 0.35, b: 0.82, a: 1 }),
+              solidFill({ r: 1, g: 0.18, b: 0.32, a: 0.35 }),
+            ],
+          },
+          effects: { effects: [{ type: 'blur', visible: true, radius: i % 2 ? 64 : 32 }] },
+        }),
+        null,
+      );
+    }
+  });
+}
+
+/** Real backdrop sampling: two contrasting siblings sit underneath each
+ * translucent pane. All three are roots so the paint order is unambiguous. */
+function buildBackdropEffects(graph: SceneGraph, count: number): void {
+  const frost: Effect = { type: 'backgroundBlur', visible: true, radius: 40 };
+  graph.batchUpdate(() => {
+    for (let i = 0; i < count; i++) {
+      const { x, y } = place(i);
+      for (const [dx, color] of [
+        [0, { r: 0.08, g: 0.26, b: 0.95, a: 1 }],
+        [50, { r: 0.98, g: 0.15, b: 0.22, a: 1 }],
+      ] as const) {
+        graph.addNode(
+          createBenchNode('rect', {
+            transform: { x: x + dx, y, width: 50, height: 100 },
+            fills: { fills: [solidFill(color)] },
+          }),
+          null,
+        );
+      }
+      graph.addNode(
+        createBenchNode('rect', {
+          transform: { x: x + 10, y: y + 10, width: 80, height: 80 },
+          fills: { fills: [solidFill({ r: 1, g: 1, b: 1, a: 0.2 })] },
+          effects: { effects: [frost] },
         }),
         null,
       );
@@ -994,6 +1050,8 @@ export const BENCH_SCENES: Record<BenchSceneId, (graph: SceneGraph) => void> = {
   'flat-2k': (g) => buildRects(g, 2000),
   'text-5k': (g) => buildText(g, 5000),
   'effects-2k': (g) => buildEffects(g, 2000),
+  'effects-layered-1k': (g) => buildLayeredEffects(g, 1000),
+  'effects-backdrop-500': (g) => buildBackdropEffects(g, 500),
   'instances-1k': (g) => buildInstances(g),
   'flat-100k': (g) => buildRects(g, 100000),
   'real-file': (g) => buildRealFile(g),

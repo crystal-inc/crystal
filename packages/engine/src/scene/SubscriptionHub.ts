@@ -10,7 +10,7 @@ import type { BaseNode } from '../nodes/types';
 import type { NodeListener, ChildrenListener, StructureListener, AllListener } from './SceneGraph';
 import type { ObserverBatch } from './observerBatch';
 import { getOrCreateSet } from '../utils/collection';
-import { safeEmit } from '../crdt/observerDispatch';
+import { safeCall, safeEmit } from '../crdt/observerDispatch';
 
 export class SubscriptionHub {
   private readonly nodeListeners = new Map<string, Set<NodeListener>>();
@@ -79,7 +79,11 @@ export class SubscriptionHub {
       );
     }
 
-    safeEmit(this.allListeners, dirty, '[SceneGraph] all-subscriber failed');
+    if (this.allListeners.size === 0) return;
+    const info = { transformOnly: batch.transformOnly };
+    for (const listener of [...this.allListeners]) {
+      safeCall('[SceneGraph] all-subscriber failed', () => listener(dirty, info));
+    }
   }
 
   clear(): void {

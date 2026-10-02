@@ -3,7 +3,7 @@ import {
   isDesignRunVerified,
 } from './verification';
 import { z } from 'zod';
-import { RunCommandKindSchema } from './commands';
+import { RUN_COMMAND_KINDS, RunCommandKindSchema } from './commands';
 import { ReviewArtifactRefsSchema } from './review';
 import {
   IdSchema,
@@ -177,7 +177,7 @@ export const ChangedCanonicalVersionTruthSchema = z
   })
   .strict();
 
-const LookupCanonicalVersionTruthSchema = z
+export const LookupCanonicalVersionTruthSchema = z
   .object({
     kind: z.literal('LOOKUP'),
     authoritativeLookupReceiptId: IdSchema,
@@ -213,6 +213,30 @@ export const CanonicalVersionTruthSchema = z.union([
   UnchangedCanonicalVersionTruthSchema,
   UnknownCanonicalVersionTruthSchema,
 ]);
+
+/**
+ * A crystal-authoring run wrote its patches straight into the document, one
+ * `PATCH_APPLIED` at a time, so there is no single authoritative commit to
+ * name — the canonical version is established by lookup.
+ */
+const CrystalAppliedRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('CRYSTAL_APPLIED'),
+    canonicalVersionTruth: LookupCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(true),
+    payload: z
+      .object({
+        kind: z.literal('CRYSTAL_APPLICATION'),
+        createdRootIds: z.array(IdSchema).max(256),
+        steps: z.number().int().min(1).max(10_000),
+        lastAppliedServerSequence: SequenceSchema,
+        stateHash: Sha256Schema,
+        stopReason: z.enum(['completed', 'cancelled', 'failed']),
+      })
+      .strict(),
+  })
+  .strict();
 
 const DesignCommitOutcomePayloadSchema = z
   .object({
@@ -553,6 +577,7 @@ const bridgePartialOutcome = (
 
 export const RunOutcomeSchema = z.union([
   LiveAppliedRunOutcomeSchema,
+  CrystalAppliedRunOutcomeSchema,
   DesignCommittedRunOutcomeSchema,
   NonDesignCommittedRunOutcomeSchema,
   PreviewReadyRunOutcomeSchema,
@@ -696,6 +721,43 @@ const StatusChangedEventPayloadSchema = z
   })
   .strict();
 
+/** One `.crystal` patch a crystal-authoring run wrote to the document. */
+const PatchAppliedEventPayloadSchema = z
+  .object({
+    kind: z.literal('PATCH_APPLIED'),
+    stepId: IdSchema,
+    toolCallId: IdSchema,
+    tool: z.enum(['insert', 'replace', 'remove']),
+    label: z.string().min(1).max(80),
+    affectedIds: z.array(IdSchema).max(4096),
+    createdRootIds: z.array(IdSchema).max(256),
+    serverSequence: SequenceSchema,
+    stateHash: Sha256Schema,
+    overriddenByUser: z
+      .array(
+        z
+          .object({ nodeId: IdSchema, attr: z.string().min(1).max(64) })
+          .strict(),
+      )
+      .max(256),
+  })
+  .strict();
+export type PatchAppliedEventPayloadV1 = z.infer<
+  typeof PatchAppliedEventPayloadSchema
+>;
+
+/** The page roots a crystal-authoring run may write, after a change. */
+const OwnershipChangedEventPayloadSchema = z
+  .object({
+    kind: z.literal('OWNERSHIP_CHANGED'),
+    ownedRootIds: z.array(IdSchema).max(256),
+    cause: z.enum(['START', 'GRANT', 'CREATED']),
+  })
+  .strict();
+export type OwnershipChangedEventPayloadV1 = z.infer<
+  typeof OwnershipChangedEventPayloadSchema
+>;
+
 const SemanticCheckpointReadyEventPayloadSchema = z
   .object({
     kind: z.literal('SEMANTIC_CHECKPOINT_READY'),
@@ -836,7 +898,9 @@ const RunTerminatedEventPayloadSchema = z
 const ReviewStatePublishedEventPayloadSchema = z
   .object({
     kind: z.literal('REVIEW_STATE_PUBLISHED'),
-    allowedCommands: z.array(RunCommandKindSchema).max(16),
+    allowedCommands: z
+      .array(RunCommandKindSchema)
+      .max(RUN_COMMAND_KINDS.length),
     reviewArtifacts: ReviewArtifactRefsSchema.nullable(),
   })
   .strict();
@@ -844,6 +908,8 @@ const ReviewStatePublishedEventPayloadSchema = z
 export const ReplayableRunEventPayloadSchema = z.discriminatedUnion('kind', [
   ReviewStatePublishedEventPayloadSchema,
   StatusChangedEventPayloadSchema,
+  PatchAppliedEventPayloadSchema,
+  OwnershipChangedEventPayloadSchema,
   SemanticCheckpointReadyEventPayloadSchema,
   CandidateSetReadyEventPayloadSchema,
   SelectionRequiredEventPayloadSchema,

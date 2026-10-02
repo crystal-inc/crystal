@@ -17,8 +17,8 @@
     "start:vinext": "wrangler dev --config dist/server/wrangler.json",
     "deploy:vinext": "vinext-cloudflare deploy --config dist/server/wrangler.json",
     "verify:seo": "node scripts/verify-seo.mjs",
-    "verify:cloudflare": "node scripts/verify-cloudflare-config.mjs",
-    "verify:cloudflare:built": "node scripts/verify-cloudflare-config.mjs --built"
+    "verify:cloudflare": "node scripts/verify-cloudflare-config.js",
+    "verify:cloudflare:built": "node scripts/verify-cloudflare-config.js --built"
   },
   "engines": {
     "node": ">=22.0.0"

@@ -19,6 +19,7 @@ import {
   presenceProvider,
 } from '@/features/editor/core/engine/presenceProvider';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
 import { useAiModeStore } from '@/features/editor/core/stores/aiMode';
 import {
   DEFAULT_CANVAS_PREFERENCES,
@@ -51,6 +52,7 @@ import {
   type RebuiltE2EScenario,
 } from './scenarioWorkspace';
 import { clearE2EExternalClipboardPayload } from './externalClipboardTransport';
+import { clearE2EAutocompleteCompletion } from './autocompleteTransport';
 import { resetE2EEditorStorageBaseline } from './editorStorageBaseline';
 import { surfaceViewportForReservedCanvas } from './viewportCoordinates';
 
@@ -121,6 +123,7 @@ async function resetTransientState(
     pendingDrop: null,
   });
   useFrameLockStore.setState({ locks: new Map() });
+  useActiveTokenSetStore.setState(useActiveTokenSetStore.getInitialState());
   useAiModeStore.getState().setAiActive(false);
   useActivePageStore.getState().setActivePageId(rebuilt.activePageId);
   useViewportStore.getState().cancelAnimation();
@@ -133,6 +136,7 @@ async function resetTransientState(
   clearLocalPresence();
   setInternalClipboard([]);
   clearE2EExternalClipboardPayload();
+  clearE2EAutocompleteCompletion();
   doc.undo.clear();
   resetE2EEditorToolbarTransientState();
   await nextFrame();

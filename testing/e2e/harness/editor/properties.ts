@@ -50,6 +50,14 @@ export interface PropertyControl {
   ): Promise<void>;
   /** Replace an editable value while preserving units and other syntax. */
   setValue(value: string): Promise<void>;
+  /**
+   * Replace an editable value WITHOUT pressing Enter afterwards.
+   *
+   * For a field inside a form whose Enter submits the whole form: typing the
+   * first of several fields must not commit the form before the rest are in.
+   * The form's own control (a Create / Save / close button) commits it.
+   */
+  typeValue(value: string): Promise<void>;
   /** Replace the numeric value using the same focus/edit/commit flow as a user. */
   setNumber(value: number): Promise<void>;
 }
@@ -116,6 +124,36 @@ const PROPERTY_VALUE_REPLACEMENT = {
   'macos-w3c': 'explicit-clear',
   'appium-touch': 'explicit-clear',
 } as const satisfies Record<InputAdapterKey, 'selection' | 'explicit-clear'>;
+
+/**
+ * Empty the focused text field so the next typing replaces its value. Native
+ * macOS key injection inserts at the caret without replacing a selection, so
+ * those adapters delete the text explicitly after selecting it.
+ */
+export async function clearFocusedField(
+  input: Pick<Input, 'keyboard'>,
+  adapter: InputAdapterKey,
+  read: () => Promise<string>,
+  observe: () => Promise<WaitObservation<string>>,
+  description: string,
+): Promise<void> {
+  await input.keyboard.press('Meta+a');
+  if (PROPERTY_VALUE_REPLACEMENT[adapter] !== 'explicit-clear') return;
+  await input.keyboard.press('Backspace');
+  const remainder = await read();
+  if (remainder.length === 0) return;
+  const characterCount = [...remainder].length;
+  await input.keyboard.pressSequence(
+    [
+      ...Array.from({ length: characterCount }, () => 'ArrowRight'),
+      ...Array.from({ length: characterCount }, () => 'Backspace'),
+    ],
+    { intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS },
+  );
+  await waitUntilValue(observe, (visible) => visible.length === 0, {
+    description: `${description} to clear before replacement`,
+  });
+}
 
 async function filterWebInteractiveElements(
   elements: readonly WebdriverIO.Element[],
@@ -542,7 +580,7 @@ export async function createPropertyControl(
     }
   };
 
-  const setValue = async (value: string): Promise<void> => {
+  const replaceText = async (value: string): Promise<void> => {
     if (value.length === 0) {
       throw new Error('Property value cannot be empty');
     }
@@ -558,35 +596,20 @@ export async function createPropertyControl(
       activateForEditing,
       scope,
     );
-    await input.keyboard.press('Meta+a');
-    const replacement =
-      PROPERTY_VALUE_REPLACEMENT[
-        inputAdapterKey(target, automationProfile, 'pointer')
-      ];
-    if (replacement === 'explicit-clear') {
-      await input.keyboard.press('Backspace');
-      const remainder = await readValue(target, automationProfile, name, scope);
-      if (remainder.length > 0) {
-        const characterCount = [...remainder].length;
-        await input.keyboard.pressSequence(
-          [
-            ...Array.from({ length: characterCount }, () => 'ArrowRight'),
-            ...Array.from({ length: characterCount }, () => 'Backspace'),
-          ],
-          { intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS },
-        );
-        await waitUntilValue(
-          () => observeValue(target, automationProfile, name, scope),
-          (visible) => visible.length === 0,
-          {
-            description: `property ${JSON.stringify(name)} to clear before replacement`,
-          },
-        );
-      }
-    }
+    await clearFocusedField(
+      input,
+      inputAdapterKey(target, automationProfile, 'pointer'),
+      () => readValue(target, automationProfile, name, scope),
+      () => observeValue(target, automationProfile, name, scope),
+      `property ${JSON.stringify(name)}`,
+    );
     await input.keyboard.type(value, {
       intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS,
     });
+  };
+
+  const setValue = async (value: string): Promise<void> => {
+    await replaceText(value);
     await input.keyboard.press('Enter');
   };
 
@@ -816,6 +839,7 @@ export async function createPropertyControl(
       }
     },
     setValue,
+    typeValue: replaceText,
     async setNumber(value: number): Promise<void> {
       if (!Number.isFinite(value)) {
         throw new Error('Property numeric value must be finite');

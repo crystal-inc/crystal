@@ -215,10 +215,13 @@ interface SchemaV2 {
   chromeTheme: Record<string, number>;
   snapAxes: Record<string, number>;
   chromeLabelAlign: Record<string, number>;
+  chromeAutoLayoutMarkKind: Record<string, number>;
+  chromeAutoLayoutMarkState: Record<string, number>;
   chromeLayout: {
     chromeHeader: Field[];
     selectionRecord: Field[];
     snapLineRecord: Field[];
+    snapContactRecord: Field[];
     marqueeRect: Field[];
     hoverVertexRecord: Field[];
     labelRecord: Field[];
@@ -230,6 +233,7 @@ interface SchemaV2 {
     penGuideRecord: Field[];
     layoutGridRecord: Field[];
     componentSetOutlineRecord: Field[];
+    autoLayoutMarkRecord: Field[];
   };
   textLayout: {
     containerHeader: Field[];
@@ -279,6 +283,7 @@ const TEXT_SPAN_RECORD_SIZE = textSpanRecord.size;
 const chromeHeader = layout(schemaV2.chromeLayout.chromeHeader);
 const chromeSelectionRecord = layout(schemaV2.chromeLayout.selectionRecord);
 const chromeSnapLineRecord = layout(schemaV2.chromeLayout.snapLineRecord);
+const chromeSnapContactRecord = layout(schemaV2.chromeLayout.snapContactRecord);
 const chromeMarqueeRect = layout(schemaV2.chromeLayout.marqueeRect);
 const chromeHoverVertexRecord = layout(schemaV2.chromeLayout.hoverVertexRecord);
 const chromeLabelRecord = layout(schemaV2.chromeLayout.labelRecord);
@@ -293,9 +298,13 @@ const chromeComponentSetOutlineRecord = layout(
   schemaV2.chromeLayout.componentSetOutlineRecord,
 );
 
+const chromeAutoLayoutMarkRecord = layout(schemaV2.chromeLayout.autoLayoutMarkRecord);
+const CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE = chromeAutoLayoutMarkRecord.size;
+
 const CHROME_HEADER_SIZE = chromeHeader.size;
 const CHROME_SELECTION_RECORD_SIZE = chromeSelectionRecord.size;
 const CHROME_SNAP_LINE_RECORD_SIZE = chromeSnapLineRecord.size;
+const CHROME_SNAP_CONTACT_RECORD_SIZE = chromeSnapContactRecord.size;
 const CHROME_MARQUEE_RECT_SIZE = chromeMarqueeRect.size;
 const CHROME_HOVER_VERTEX_RECORD_SIZE = chromeHoverVertexRecord.size;
 const CHROME_LABEL_RECORD_SIZE = chromeLabelRecord.size;
@@ -399,6 +408,7 @@ function emitTsV2(): string {
   const chromeHeaderOffsets = chromeOffsetsBlock(chromeHeader);
   const chromeSelectionOffsets = chromeOffsetsBlock(chromeSelectionRecord);
   const chromeSnapLineOffsets = chromeOffsetsBlock(chromeSnapLineRecord);
+  const chromeSnapContactOffsets = chromeOffsetsBlock(chromeSnapContactRecord);
   const chromeMarqueeOffsets = chromeOffsetsBlock(chromeMarqueeRect);
   const chromeHoverVertexOffsets = chromeOffsetsBlock(chromeHoverVertexRecord);
   const chromeLabelOffsets = chromeOffsetsBlock(chromeLabelRecord);
@@ -412,6 +422,8 @@ function emitTsV2(): string {
   const chromeComponentSetOutlineOffsets = chromeOffsetsBlock(
     chromeComponentSetOutlineRecord,
   );
+
+  const chromeAutoLayoutMarkOffsets = chromeOffsetsBlock(chromeAutoLayoutMarkRecord);
 
   const chromeHeaderFlagConsts = tsFlagConsts(
     "CHROME_HEADER",
@@ -602,12 +614,23 @@ ${tsDictEntries(schemaV2.chromeLabelAlign)}
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
 // records, penGuideCount pen-guide records, layoutGridCount layout-grid records,
-// componentSetOutlineCount Component Set outline records, then ONE trailing
+// componentSetOutlineCount Component Set outline records, auto-layout mark records, then ONE trailing
 // UTF-8 blob the label/cursor records index into by *ByteLen. Every record group
 // after the cursors carries no blob content and sits before that trailing blob.
+export const CHROME_AUTO_LAYOUT_MARK_KINDS = {
+${tsDictEntries(schemaV2.chromeAutoLayoutMarkKind)}
+} as const;
+export const CHROME_AUTO_LAYOUT_MARK_STATES = {
+${tsDictEntries(schemaV2.chromeAutoLayoutMarkState)}
+} as const;
+export const CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE = ${CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE};
+export const CHROME_AUTO_LAYOUT_MARK_OFFSETS = {
+${chromeAutoLayoutMarkOffsets}
+} as const;
 export const CHROME_HEADER_SIZE = ${CHROME_HEADER_SIZE};
 export const CHROME_SELECTION_RECORD_SIZE = ${CHROME_SELECTION_RECORD_SIZE};
 export const CHROME_SNAP_LINE_RECORD_SIZE = ${CHROME_SNAP_LINE_RECORD_SIZE};
+export const CHROME_SNAP_CONTACT_RECORD_SIZE = ${CHROME_SNAP_CONTACT_RECORD_SIZE};
 export const CHROME_MARQUEE_RECT_SIZE = ${CHROME_MARQUEE_RECT_SIZE};
 export const CHROME_HOVER_VERTEX_RECORD_SIZE = ${CHROME_HOVER_VERTEX_RECORD_SIZE};
 export const CHROME_LABEL_RECORD_SIZE = ${CHROME_LABEL_RECORD_SIZE};
@@ -626,6 +649,10 @@ ${chromeHeaderOffsets}
 
 export const CHROME_SELECTION_OFFSETS = {
 ${chromeSelectionOffsets}
+} as const;
+
+export const CHROME_SNAP_CONTACT_OFFSETS = {
+${chromeSnapContactOffsets}
 } as const;
 
 export const CHROME_SNAP_LINE_OFFSETS = {
@@ -784,6 +811,7 @@ function emitRustV2(): string {
     "SELECTION",
     chromeSelectionRecord,
   );
+  const chromeSnapContactOffsetConsts = chromeOffsetConsts("SNAP_CONTACT", chromeSnapContactRecord);
   const chromeSnapLineOffsetConsts = chromeOffsetConsts(
     "SNAP_LINE",
     chromeSnapLineRecord,
@@ -823,6 +851,8 @@ function emitRustV2(): string {
     "COMPONENT_SET_OUTLINE",
     chromeComponentSetOutlineRecord,
   );
+
+  const chromeAutoLayoutMarkOffsetConsts = chromeOffsetConsts("AUTO_LAYOUT_MARK", chromeAutoLayoutMarkRecord);
 
   const chromeHeaderFlagConsts = rustFlagConsts(
     "CHROME_HEADER",
@@ -954,12 +984,17 @@ ${rustDictConsts("CHROME_LABEL_ALIGN", schemaV2.chromeLabelAlign, "u8")}
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
 // records, penGuideCount pen-guide records, layoutGridCount layout-grid records,
-// componentSetOutlineCount Component Set outline records, then ONE trailing
+// componentSetOutlineCount Component Set outline records, auto-layout mark records, then ONE trailing
 // UTF-8 blob the label/cursor records index into by *ByteLen. Every record group
 // after the cursors carries no blob content and sits before that trailing blob.
+${rustDictConsts("CHROME_AUTO_LAYOUT_MARK_KIND", schemaV2.chromeAutoLayoutMarkKind, "u8")}
+${rustDictConsts("CHROME_AUTO_LAYOUT_MARK_STATE", schemaV2.chromeAutoLayoutMarkState, "u8")}
+pub const CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE: usize = ${CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE};
+${chromeAutoLayoutMarkOffsetConsts}
 pub const CHROME_HEADER_SIZE: usize = ${CHROME_HEADER_SIZE};
 pub const CHROME_SELECTION_RECORD_SIZE: usize = ${CHROME_SELECTION_RECORD_SIZE};
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = ${CHROME_SNAP_LINE_RECORD_SIZE};
+pub const CHROME_SNAP_CONTACT_RECORD_SIZE: usize = ${CHROME_SNAP_CONTACT_RECORD_SIZE};
 pub const CHROME_MARQUEE_RECT_SIZE: usize = ${CHROME_MARQUEE_RECT_SIZE};
 pub const CHROME_HOVER_VERTEX_RECORD_SIZE: usize = ${CHROME_HOVER_VERTEX_RECORD_SIZE};
 pub const CHROME_LABEL_RECORD_SIZE: usize = ${CHROME_LABEL_RECORD_SIZE};
@@ -977,6 +1012,7 @@ ${chromeHeaderOffsetConsts}
 ${chromeSelectionOffsetConsts}
 
 ${chromeSnapLineOffsetConsts}
+${chromeSnapContactOffsetConsts}
 
 ${chromeMarqueeOffsetConsts}
 
@@ -1093,9 +1129,13 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
-        assert_eq!(CHROME_HEADER_SIZE, 36);
+        assert_eq!(CHROME_HEADER_SIZE, 40);
+        assert_eq!(CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT, 36);
+        assert_eq!(CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE, 40);
+        assert_eq!(CHROME_AUTO_LAYOUT_MARK_OFFSET_COLOR, 32);
         assert_eq!(CHROME_SELECTION_RECORD_SIZE, 28);
-        assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
+        assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 16);
+        assert_eq!(CHROME_SNAP_CONTACT_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
         assert_eq!(CHROME_HOVER_VERTEX_RECORD_SIZE, 28);
         assert_eq!(CHROME_LABEL_RECORD_SIZE, 44);

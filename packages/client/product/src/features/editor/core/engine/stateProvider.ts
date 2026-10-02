@@ -35,6 +35,7 @@ import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasP
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
 import { createCurrentCreationPropertyCapture } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
+import { getClientHost } from '@/platform';
 
 import { cssToRgb24, cssToRgba32 } from '@repo/paint';
 
@@ -44,15 +45,38 @@ const cachedThemeResult = themeCacheScope.slot<ReturnType<
   CanvasStateProvider['getTheme']
 > | null>(null);
 
+// Vite replaces the text of a <style> element on CSS HMR. The theme memo must
+// be dropped then, rather than reading computed CSS on every canvas frame.
+// `?.`: the headless perf CLI imports this under plain tsx, where Vite's env is absent.
+if (
+  import.meta.env?.DEV &&
+  typeof document !== 'undefined' &&
+  typeof MutationObserver !== 'undefined'
+) {
+  const stylesheetObserver = new MutationObserver((mutations) => {
+    if (
+      mutations.some(
+        (mutation) =>
+          mutation.target instanceof HTMLStyleElement ||
+          [...mutation.addedNodes, ...mutation.removedNodes].some(
+            (node) => node instanceof HTMLStyleElement,
+          ),
+      )
+    ) {
+      themeCacheScope.clear();
+    }
+  });
+  stylesheetObserver.observe(document.head, { childList: true, subtree: true });
+  import.meta.hot?.dispose(() => stylesheetObserver.disconnect());
+}
+
 /**
  * Drop the memo above. Module-scoped, so it outlives any provider instance.
  *
- * Its cache key is `theme|pattern|color`, but the value it stores is also built
- * from `getComputedStyle(document.documentElement)` (`--canvas-dot`,
- * `--selection`), which the key does NOT cover. A process that tears one editor
- * down and stands another up — the `@repo/perf` harness measuring two runs —
- * can therefore be served colors resolved against the previous run's document,
- * and those colors ride the chrome wire and the background push.
+ * Its cache key is `theme|pattern|color`, but the value also comes from
+ * `getComputedStyle(document.documentElement)`. CSS HMR invalidates the memo
+ * above; a measurement harness that tears down one document and creates the
+ * next still needs to reset it explicitly.
  *
  * Measurement-only, and internal to this package: reached through
  * `__resetForMeasurement` in the `./testing` subpath, never by product code.
@@ -154,8 +178,10 @@ export function createStateProvider(): AppCanvasStateProvider {
       const dotColorRaw =
         style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
       const dotColor = cssToRgb24(dotColorRaw);
-      const selectionRaw =
-        style.getPropertyValue('--selection').trim() || '#2196F3';
+      const selectionRaw = style.getPropertyValue('--selection').trim();
+      if (!selectionRaw) {
+        throw new Error('Missing required --selection canvas color token');
+      }
       const canvasColor = resolveWorkSurfaceColor(canvasBg.color, theme);
       const background = cssToRgb24(canvasColor);
       // Accent colors ride the render-core chrome wire, which is 0xRRGGBBAA
@@ -302,8 +328,11 @@ export function createStateProvider(): AppCanvasStateProvider {
     setActiveTool: (tool) => useToolStore.getState().setTool(tool as ToolId),
     setActiveSubTool: (tool, subTool) =>
       useToolStore.getState().setSubTool(tool as ToolId, subTool),
-    setCursor: () => {
-      // Canvas manages cursor directly via CSS on the canvas element.
+    setCursor: (cursor) => {
+      const renderer = getClientHost().renderer;
+      if (renderer.kind === 'native' && cursor) {
+        renderer.setCanvasCursor?.(cursor);
+      }
     },
     setLock: (nodeId, frameId, kind) =>
       useFrameLockStore.getState().setLock(nodeId, frameId, kind),
@@ -368,16 +397,22 @@ export function createStateProvider(): AppCanvasStateProvider {
     // presence.subscribe) so the wake wiring stays in the renderer and we avoid
     // double-firing the same notification through two channels.
     subscribe: (listener) => {
+      // Parent bootstrap cleanup detaches the graph before React cleans up
+      // the canvas children. Renderer listeners require a live graph, so
+      // teardown store writes must not wake them during that window.
+      const notify = () => {
+        if (useSceneStore.getState().graph !== null) listener();
+      };
       const unsubs = [
-        useSceneStore.subscribe(listener),
-        useSelectionStore.subscribe(listener),
-        useViewportStore.subscribe(listener),
-        useToolStore.subscribe(listener),
-        useAppThemeStore.subscribe(listener),
-        useFrameLockStore.subscribe(listener),
-        useActivePageStore.subscribe(listener),
-        useEditingStore.subscribe(listener),
-        useCanvasPreferencesStore.subscribe(listener),
+        useSceneStore.subscribe(notify),
+        useSelectionStore.subscribe(notify),
+        useViewportStore.subscribe(notify),
+        useToolStore.subscribe(notify),
+        useAppThemeStore.subscribe(notify),
+        useFrameLockStore.subscribe(notify),
+        useActivePageStore.subscribe(notify),
+        useEditingStore.subscribe(notify),
+        useCanvasPreferencesStore.subscribe(notify),
       ];
       return () => unsubs.forEach((u) => u());
     },

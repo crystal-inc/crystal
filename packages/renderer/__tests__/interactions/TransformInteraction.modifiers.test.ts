@@ -1,3 +1,4 @@
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 /**
  * TransformInteraction — modifier behaviors on resize / rotate.
  *
@@ -58,6 +59,9 @@ function setup() {
 
   const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
+    commit: async (_label: string, fn: (scene: typeof graph) => void) => {
+      fn(graph);
+    },
     getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
@@ -130,6 +134,91 @@ function ptr(
 }
 
 describe('TransformInteraction resize modifiers', () => {
+  it('Alt double click gives an in-flow child Fill and fixes its Hug parent', () => {
+    const { ctx, graph } = setup();
+    const parent = {
+      ...createNode('frame', {
+        transform: { width: 320, height: 200 },
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'hug', vertical: 'fixed' },
+          },
+        },
+      }),
+      id: 'parent',
+    };
+    graph.addNode(parent);
+    graph.moveNode('a', 'parent');
+    const t = new TransformInteraction(ctx);
+    const event = {
+      ...ptr('pointerdown', 200, 90, { altKey: true }),
+      detail: 2,
+    } as PointerEvent;
+    expect(t.onPointerDown(event, { x: 200, y: 90 }, RECT)).toBe(true);
+    expect(graph.getNode('a')?.components.layoutChild?.sizing.horizontal).toBe(
+      'fill',
+    );
+    expect(
+      graph.getNode('parent')?.components.children?.flexLayout?.sizing
+        .horizontal,
+    ).toBe('fixed');
+  });
+
+  it('Alt double click leaves a top-level auto-layout frame unchanged', () => {
+    const { ctx, graph } = setup();
+    graph.updateNode('a', { type: 'frame' });
+    graph.updateComponent('a', 'children', { flexLayout: DEFAULT_FLEX_LAYOUT });
+    const before = graph.getVersion();
+    const t = new TransformInteraction(ctx);
+    t.onPointerDown(
+      {
+        ...ptr('pointerdown', 200, 90, { altKey: true }),
+        detail: 2,
+      } as PointerEvent,
+      { x: 200, y: 90 },
+      RECT,
+    );
+    expect(graph.getVersion()).toBe(before);
+  });
+
+  it.each(['absolute', 'wrapped-cross', 'locked'] as const)(
+    'rejects %s Fill gestures',
+    (kind) => {
+      const { ctx, graph } = setup();
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { width: 320, height: 200 },
+          children: {
+            flexLayout: {
+              ...DEFAULT_FLEX_LAYOUT,
+              wrap: kind === 'wrapped-cross',
+            },
+          },
+          appearance: { locked: kind === 'locked' },
+        }),
+        id: 'parent',
+      });
+      graph.moveNode('a', 'parent');
+      if (kind === 'absolute')
+        graph.updateComponent('a', 'layoutChild', {
+          participation: 'absolute',
+        });
+      const vertical = kind === 'wrapped-cross';
+      const point = vertical ? { x: 150, y: 130 } : { x: 200, y: 90 };
+      const before = graph.getVersion();
+      new TransformInteraction(ctx).onPointerDown(
+        {
+          ...ptr('pointerdown', point.x, point.y, { altKey: true }),
+          detail: 2,
+        } as PointerEvent,
+        point,
+        RECT,
+      );
+      expect(graph.getVersion()).toBe(before);
+    },
+  );
+
   it('Shift constrains aspect ratio (proportional resize from se corner)', () => {
     const { ctx, getPresence } = setup();
     const t = new TransformInteraction(ctx);

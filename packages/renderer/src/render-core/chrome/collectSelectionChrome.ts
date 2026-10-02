@@ -1,6 +1,7 @@
 /** One shared transform box and shape contours for selected members. */
 import type { HoverContourCache } from './hoverContour';
 import { collectHoverChrome } from './collectHoverChrome';
+import { selectionShapeOutline } from './selectionShapeOutline';
 import { resolvedTargetHoverChrome } from './collectResolvedTargetChrome';
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import { getSelectionCapabilityVisibility } from '@repo/engine/nodes';
@@ -19,11 +20,17 @@ import {
   eligibleForLabel,
 } from '../../rendering/helpers/containerLabelLayout';
 import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
-import type { ChromeWorldBox } from '../../rendering/helpers/selectionGeometry';
+import {
+  maskOverlappingCornerHandles,
+  rotatedScreenCorners,
+  screenBoxFromWorld,
+  type ChromeWorldBox,
+} from '../../rendering/helpers/selectionGeometry';
 import { selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes';
 import { resolvedTargetSelectionBox } from '../../selection/resolvedSelectionGeometry';
 import {
   COMPONENT_SELECTION_COLOR,
+  CONTAINER_LABEL_ACTIVE_COLOR,
   SIZE_BADGE_FONT_PX,
   SIZE_BADGE_GAP_PX,
 } from '../../config';
@@ -42,13 +49,13 @@ import {
 
 export interface CollectSelectionChromeInputs {
   selectedIds: Set<string>;
+  /** Screen scale used to decide whether fixed-size corner squares overlap. */
+  viewportScale: number;
   contourCache?: HoverContourCache;
   dropTargetFrameId: string | null;
   graph: SceneGraphLike;
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;
-  /** Theme selection accent in 0xRRGGBBAA straight wire format. */
-  selectionColor: number;
   editingNodeId?: string | null;
   hoveredId?: string | null;
   /** Complete semantic selection; scopes use its capability intersection. */
@@ -96,7 +103,6 @@ function badgeText(width: number, height: number): string {
 function sizeBadge(
   box: ChromeWorldBox,
   named: boolean,
-  selectionColor: number,
   usesComponentAccent: boolean,
 ): FlatChromeLabel | null {
   const request: BoxLabelPlacementRequest = {
@@ -117,7 +123,7 @@ function sizeBadge(
   // being the one label whose colour is chosen somewhere else.
   const rgb = usesComponentAccent
     ? COMPONENT_SELECTION_COLOR >>> 8
-    : selectionColor >>> 8;
+    : CONTAINER_LABEL_ACTIVE_COLOR;
 
   return {
     ...labelPlacementFields(placement),
@@ -134,11 +140,11 @@ export function collectSelectionChrome(
 ): CollectedSelectionChrome {
   const {
     selectedIds,
+    viewportScale,
     dropTargetFrameId,
     graph,
     presence,
     worldTransformCache,
-    selectionColor,
     editingNodeId = null,
     hoveredId = null,
     targetContexts,
@@ -216,8 +222,8 @@ export function collectSelectionChrome(
   // is not the selection, it is the destination, and a gesture that stops
   // describing what it carries still has to say where it is putting it.
   // -- per-node light outlines (multi-selection only) ------------------------
-  // A single selected node IS its scope's box, so outlining it a second time
-  // would just double-stroke one rectangle.
+  // Multi-selection outlines every member. A sole member is handled below,
+  // where its contour is compared with the primary box to avoid double strokes.
   if (drawsIndividualOutlines) {
     for (const id of selectedIds) {
       const node = graph.getNode(id);
@@ -296,7 +302,15 @@ export function collectSelectionChrome(
       targetContexts,
     );
     if (affordances.outline.visible) {
-      selection.push({
+      const handleMask = affordances.resize.visible
+        ? maskOverlappingCornerHandles(
+            affordances.resize.handleMask,
+            rotatedScreenCorners(
+              screenBoxFromWorld(box, { x: 0, y: 0, scale: viewportScale }),
+            ),
+          )
+        : affordances.resize.handleMask;
+      const primary: FlatChromeSelection = {
         bbox: {
           x: box.x,
           y: box.y,
@@ -309,15 +323,37 @@ export function collectSelectionChrome(
         isPrimary: true,
         showHandles: affordances.resize.visible,
         isDropTarget: false,
-        handleMask: affordances.resize.handleMask,
-      });
+        handleMask,
+      };
+      selection.push(primary);
+      if (single) {
+        const id = scope.members[0]!.id;
+        const resolved = resolvedNodeTargets?.get(id);
+        const outline = resolved
+          ? resolvedTargetHoverChrome(
+              resolved,
+              inputs.contourCache,
+              graph.getVersion(),
+            )
+          : collectHoverChrome({
+              hoveredId: id,
+              tool: 'move',
+              graph,
+              presence,
+              worldTransformCache,
+              transformFrame,
+              contourCache: inputs.contourCache,
+            });
+        const shape = selectionShapeOutline(primary, outline);
+        if (shape) selection.push(shape);
+      }
     }
     if (affordances.sizeBadge.visible) {
       // A scope that IS one eligible container is the case where the pair has
       // to face each other. Eligibility alone decides it: a name hidden by the
       // LOD gate or dropped by collision is still the edge the badge is not on.
       const named = soleNode ? eligibleForLabel(soleNode, graph) : false;
-      const badge = sizeBadge(box, named, selectionColor, combinedAccent);
+      const badge = sizeBadge(box, named, combinedAccent);
       if (badge) sizeBadges.push(badge);
     }
   }

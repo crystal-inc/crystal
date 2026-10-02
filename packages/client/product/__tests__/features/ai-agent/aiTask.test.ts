@@ -10,26 +10,35 @@ const models = [
   {
     id: 'claude-sonnet',
     displayName: 'Claude Sonnet',
+    executionLocation: 'crystal' as const,
+    availability: 'available' as const,
     continuationFamily: 'claude',
   },
   {
     id: 'claude-opus',
     displayName: 'Claude Opus',
+    executionLocation: 'crystal' as const,
+    availability: 'available' as const,
     continuationFamily: 'claude',
   },
 ];
 
 describe('AI task model selection', () => {
-  it('defaults new conversations to GPT-5.6 Luna regardless of catalogue order', () => {
+  it('uses the first available offer in catalogue order', () => {
     expect(
       createAiTask({
         id: 'task-luna',
         availableModels: [
           ...models,
-          { id: 'gpt-5.6-luna', displayName: 'GPT-5.6 Luna' },
+          {
+            id: 'gpt-5.6-luna',
+            displayName: 'GPT-5.6 Luna',
+            executionLocation: 'crystal' as const,
+            availability: 'available' as const,
+          },
         ],
       })?.selectedModel,
-    ).toBe('gpt-5.6-luna');
+    ).toBe('claude-sonnet');
   });
 
   it('creates a task with the first available model and refuses creation without one', () => {
@@ -71,12 +80,22 @@ it('allows compatible model changes in a saved conversation and keeps other prov
     {
       id: 'gpt-5.6-luna',
       displayName: 'Luna',
+      executionLocation: 'crystal' as const,
+      availability: 'available' as const,
       continuationFamily: 'codex-cli',
     },
-    { id: 'gpt-5.6-sol', displayName: 'Sol', continuationFamily: 'codex-cli' },
+    {
+      id: 'gpt-5.6-sol',
+      displayName: 'Sol',
+      executionLocation: 'crystal' as const,
+      availability: 'available' as const,
+      continuationFamily: 'codex-cli',
+    },
     {
       id: 'claude-sonnet',
       displayName: 'Sonnet',
+      executionLocation: 'crystal' as const,
+      availability: 'available' as const,
       continuationFamily: 'claude-code',
     },
   ];
@@ -112,7 +131,12 @@ it('does not pass a saved thread to another provider when its model or family is
     ],
   };
   expect(availableAiTaskModels(task, models)).toEqual([]);
-  const unknown = { id: task.selectedModel, displayName: 'Luna' };
+  const unknown = {
+    id: task.selectedModel,
+    displayName: 'Luna',
+    executionLocation: 'crystal' as const,
+    availability: 'available' as const,
+  };
   expect(availableAiTaskModels(task, [...models, unknown])).toEqual([unknown]);
   expect(selectAiTaskModel(task, 'claude-sonnet', models)).toBe(task);
 });

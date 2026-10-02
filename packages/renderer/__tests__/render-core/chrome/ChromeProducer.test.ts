@@ -1,3 +1,18 @@
+import { LayoutLiveEditSession } from '../../../src/systems/SceneGeometryProjection';
+import { autoLayoutCanvasPreviewStore } from '../../../src/systems/AutoLayoutCanvasPreviewStore';
+import { collectAutoLayoutCanvasChrome } from '../../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
+import {
+  chooseAutoLayoutInsertion,
+  publishAutoLayoutInsertion,
+} from '../../../src/render-core/chrome/AutoLayoutInsertionPreview';
+import {
+  DEFAULT_FLEX_LAYOUT,
+  DEFAULT_FLEX_ITEM_LAYOUT,
+} from '@repo/engine/layout';
+import {
+  resolveAutoLayoutCanvasState,
+  type AutoLayoutPointer,
+} from '../../../src/render-core/chrome/autoLayoutCanvasState';
 import { ContainerLabelPreparation } from '../../../src/render-core/chrome/ContainerLabelPreparation';
 import type { ComponentIndexChange } from '@repo/engine/scene';
 /**
@@ -31,9 +46,15 @@ import {
 } from '@repo/engine/scene';
 import {
   createTestNode,
+  createTestComponentIndex,
   createStandaloneSceneGraph,
 } from '@repo/engine/testing';
-import { getDisplayConfig, type NodeComponents } from '@repo/engine/nodes';
+import {
+  componentFieldTarget,
+  getDisplayConfig,
+  type NodeComponents,
+} from '@repo/engine/nodes';
+import { createSetPropertyIntent } from '@repo/engine/operations';
 import type { SnapLine } from '@repo/engine/snapping';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import type { DirtyFlags } from '../../../src/types';
@@ -81,7 +102,9 @@ import {
 import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
 
 interface Plugins {
+  autoLayoutPointer?: AutoLayoutPointer | null;
   marquee?: MarqueeState | null;
+  isHoverSuppressed?: boolean;
   snapGuides?: readonly SnapLine[];
   pen?: PenPreviewState | null;
 }
@@ -106,6 +129,7 @@ interface ContextOptions {
   dropTargetFrameId?: string | null;
   /** A complete selection, for the targets `nodeSelection` cannot express. */
   selection?: RendererSceneSelection;
+  editingPathId?: string | null;
 }
 
 const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
@@ -146,13 +170,17 @@ function makeContext(
       activeSubTool: opts.activeTool ?? 'move',
     }),
     getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff }),
-    getEditingPathId: () => null,
+    getEditingPathId: () => opts.editingPathId ?? null,
     getEditingState: () => ({ nodeId: null }),
   } as unknown as CanvasStateProvider;
 
   // The fork's plugin set: 'selection' is the SelectionHandler (marquee getter),
   // 'snap' is the SnapGuideStore (getGuides), 'pen-creation' is the handler.
-  const selection = { marquee: plugins.marquee ?? null };
+  const selection = {
+    marquee: plugins.marquee ?? null,
+    isHoverSuppressed: plugins.isHoverSuppressed ?? false,
+    autoLayoutPointer: plugins.autoLayoutPointer ?? null,
+  };
   const snap = { getGuides: () => plugins.snapGuides ?? [] };
   const penHandler = { getPenPreviewState: () => plugins.pen ?? null };
 
@@ -176,13 +204,682 @@ function makeContext(
     textEditing: null,
     worldTransformCache: new WorldTransformCache(),
     spatialIndex: new SpatialIndex(),
+    insertionIndex: new SpatialIndex(),
+    insertionIndexGraph: null,
+    insertionIndexVersion: -1,
     localScene: new LocalScene(graph),
     interactionTasks: new InteractionTaskScope(),
     lodFlags: opts.lodFlags ?? { ...FULL_DETAIL },
   };
 }
 
+describe('ChromeProducer — path edit projection', () => {
+  it('draws the projected anchor while a vertex drag previews an uncommitted path', () => {
+    const graph = createStandaloneSceneGraph();
+    const path = createTestNode('path', {
+      transform: { x: 100, y: 200, width: 100, height: 100, rotation: 0 },
+      path: {
+        fillRule: 'nonzero',
+        subPaths: [
+          {
+            closed: false,
+            vertices: [
+              {
+                x: 0,
+                y: 0,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    graph.addNode(path);
+    const context = makeContext({}, { graph, editingPathId: path.id });
+    const producer = new ChromeProducer(context);
+    expect(producer.build().pathVertices[0]).toMatchObject({
+      ax: 100,
+      ay: 200,
+    });
+
+    const owner = context.localScene.forOwner('vertex-drag');
+    owner.overrideNode(path.id, {
+      path: {
+        subPaths: [
+          {
+            closed: false,
+            vertices: [
+              {
+                x: 30,
+                y: 40,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(
+      graph.getNode(path.id)!.components.path!.subPaths[0]!.vertices[0],
+    ).toMatchObject({
+      x: 0,
+      y: 0,
+    });
+    expect(producer.build().pathVertices[0]).toMatchObject({
+      ax: 130,
+      ay: 240,
+    });
+
+    owner.clear();
+    expect(producer.build().pathVertices[0]).toMatchObject({
+      ax: 100,
+      ay: 200,
+    });
+
+    const transformOwner = context.localScene.forOwner('transform-preview');
+    transformOwner.overrideNode(path.id, {
+      transform: { x: 150, y: 250, width: 100, height: 100, rotation: 0 },
+    });
+    expect(producer.build().pathVertices[0]).toMatchObject({
+      ax: 150,
+      ay: 250,
+    });
+    transformOwner.clear();
+    expect(producer.build().pathVertices[0]).toMatchObject({
+      ax: 100,
+      ay: 200,
+    });
+  });
+});
+
+describe('ChromeProducer — live Auto Layout selection', () => {
+  it.each(['padding', 'gap'] as const)(
+    'updates the selected Hug frame width during and after a %s preview',
+    async (field) => {
+      const graph = createStandaloneSceneGraph();
+      const frame = createTestNode('frame', {
+        transform: { width: 100, height: 20 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'hug', vertical: 'fixed' },
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            distribution: { mode: 'packed', gap: 0 },
+          },
+        },
+      });
+      graph.addNode(frame);
+      const childCount = field === 'gap' ? 2 : 1;
+      const childWidth = 100 / childCount;
+      for (let index = 0; index < childCount; index++) {
+        graph.addNode(
+          createTestNode('rect', {
+            transform: { x: index * childWidth, width: childWidth, height: 20 },
+          }),
+          frame.id,
+        );
+      }
+      const context = makeContext(
+        {},
+        { graph, selectedIds: new Set([frame.id]) },
+      );
+      context.state.commit = async (_label, action) => {
+        await action(graph, {
+          getPageIds: () => ['page'],
+          scene: () => graph,
+        });
+      };
+      const producer = new ChromeProducer(context);
+      const session = new LayoutLiveEditSession({
+        state: context.state,
+        localScene: context.localScene,
+      });
+      try {
+        expect(producer.build().selection[0]?.bbox.w).toBe(100);
+        session.begin();
+        const target = nodeSceneTarget(frame.id);
+        const intent =
+          field === 'padding'
+            ? createSetPropertyIntent(
+                target,
+                componentFieldTarget('children', [
+                  'flexLayout',
+                  'padding',
+                  'right',
+                ] as const),
+                20,
+              )
+            : createSetPropertyIntent(
+                target,
+                componentFieldTarget('children', [
+                  'flexLayout',
+                  'distribution',
+                  'gap',
+                ] as const),
+                20,
+              );
+        session.preview([intent]);
+        expect(
+          context.localScene.getEffectiveNode(frame.id)?.components.transform
+            .width,
+        ).toBe(120);
+        expect
+          .soft(
+            producer.build().selection[0]?.bbox.w,
+            'live preview selection width',
+          )
+          .toBe(120);
+        await session.commit(`Edit ${field}`);
+        expect(graph.getNode(frame.id)?.components.transform.width).toBe(120);
+        expect(context.localScene.isEmpty()).toBe(true);
+        expect(
+          producer.build().selection[0]?.bbox.w,
+          'committed selection width',
+        ).toBe(120);
+      } finally {
+        session.cancel();
+        producer.dispose();
+      }
+    },
+  );
+});
+
+describe('ChromeProducer — live Auto Layout hover', () => {
+  it('tracks a hovered child through gap preview revisions and commit', async () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { x: 100, y: 40, width: 100, height: 20 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'hug', vertical: 'fixed' },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          distribution: { mode: 'packed', gap: 0 },
+        },
+      },
+    });
+    const first = createTestNode('rect', {
+      transform: { width: 50, height: 20 },
+    });
+    const hovered = createTestNode('rect', {
+      transform: { x: 50, width: 50, height: 20 },
+    });
+    graph.addNode(frame);
+    graph.addNode(first, frame.id);
+    graph.addNode(hovered, frame.id);
+    const context = makeContext({}, { graph, hoveredId: hovered.id });
+    context.state.commit = async (_label, action) => {
+      await action(graph, { getPageIds: () => ['page'], scene: () => graph });
+    };
+    const producer = new ChromeProducer(context);
+    const session = new LayoutLiveEditSession({
+      state: context.state,
+      localScene: context.localScene,
+    });
+    try {
+      // Warm both caches with the committed position before the preview moves it.
+      expect(hoverAnchors(producer.build())).toEqual([
+        { x: 150, y: 40 },
+        { x: 200, y: 40 },
+        { x: 200, y: 60 },
+        { x: 150, y: 60 },
+      ]);
+      const revision = graph.getVersion();
+      session.begin();
+      for (const gap of [30, 10]) {
+        session.preview([
+          createSetPropertyIntent(
+            nodeSceneTarget(frame.id),
+            componentFieldTarget('children', [
+              'flexLayout',
+              'distribution',
+              'gap',
+            ] as const),
+            gap,
+          ),
+        ]);
+        expect(context.presence.getLocalPresence()).toBeNull();
+        expect(graph.getVersion()).toBe(revision);
+        expect(
+          context.localScene.getEffectiveNode(hovered.id)?.components.transform
+            .x,
+        ).toBe(50 + gap);
+        expect
+          .soft(hoverAnchors(producer.build()), `gap ${gap} preview`)
+          .toEqual([
+            { x: 150 + gap, y: 40 },
+            { x: 200 + gap, y: 40 },
+            { x: 200 + gap, y: 60 },
+            { x: 150 + gap, y: 60 },
+          ]);
+      }
+      await session.commit('Edit gap');
+      expect(context.localScene.isEmpty()).toBe(true);
+      expect(graph.getNode(hovered.id)?.components.transform.x).toBe(60);
+      expect(hoverAnchors(producer.build())).toEqual([
+        { x: 160, y: 40 },
+        { x: 210, y: 40 },
+        { x: 210, y: 60 },
+        { x: 160, y: 60 },
+      ]);
+    } finally {
+      session.cancel();
+      producer.dispose();
+    }
+  });
+});
+
 describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
+  it('previews Fill and min/max boundaries without changing the scene', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createTestNode('frame', {
+      transform: { width: 320, height: 120 },
+      children: {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'hug', vertical: 'fixed' },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
+      },
+    });
+    const child = createTestNode('rect', {
+      transform: { width: 100, height: 20 },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        bounds: { horizontal: { max: 400 }, vertical: {} },
+      },
+    });
+    graph.addNode(parent);
+    graph.addNode(child, parent.id);
+    const context = makeContext(
+      {},
+      { graph, selectedIds: new Set([child.id]) },
+    );
+    const store = autoLayoutCanvasPreviewStore(context);
+    const producer = new ChromeProducer(context);
+    const version = graph.getVersion();
+    store.setPreview({
+      target: { kind: 'node', nodeId: child.id },
+      axis: 'horizontal',
+      kind: 'child-sizing',
+      value: 'fill',
+    });
+    const preview = producer.build();
+    expect(preview.labels).toContainEqual(
+      expect.objectContaining({ text: '320' }),
+    );
+    expect(preview.autoLayoutMarks).toContainEqual(
+      expect.objectContaining({
+        kind: 'content-dash',
+        points: [
+          { x: 0, y: 0 },
+          { x: 320, y: 0 },
+          { x: 320, y: 20 },
+          { x: 0, y: 20 },
+        ],
+      }),
+    );
+    expect(graph.getNode(child.id)?.components.transform.width).toBe(100);
+    expect(graph.getVersion()).toBe(version);
+    store.setPreview({
+      target: { kind: 'node', nodeId: child.id },
+      axis: 'horizontal',
+      kind: 'bound',
+      bound: 'max',
+    });
+    expect(producer.build().labels).toContainEqual(
+      expect.objectContaining({ text: 'Max 400' }),
+    );
+    store.clearPreview();
+    expect(producer.build().autoLayoutMarks).toEqual([
+      {
+        kind: 'content-dash',
+        points: [
+          { x: 0, y: 0 },
+          { x: 320, y: 0 },
+          { x: 320, y: 120 },
+          { x: 0, y: 120 },
+        ],
+        color: context.state.getTheme().selectionColor,
+        state: 'emphasized',
+      },
+    ]);
+  });
+
+  it('keeps the preview boundary but hides its label when an existing canvas label occupies it', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { width: 100, height: 80 },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        bounds: { horizontal: { min: 80 }, vertical: {} },
+      },
+    });
+    graph.addNode(frame);
+    const context = makeContext(
+      {},
+      { graph, selectedIds: new Set([frame.id]) },
+    );
+    autoLayoutCanvasPreviewStore(context).setPreview({
+      target: { kind: 'node', nodeId: frame.id },
+      kind: 'bound',
+      axis: 'horizontal',
+      bound: 'min',
+    });
+    const occupied: FlatChromeLabel = {
+      anchorX: 40,
+      anchorY: 0,
+      tangentX: 1,
+      tangentY: 0,
+      normalX: 0,
+      normalY: -1,
+      gapPx: 8,
+      fontSize: 11,
+      color: 0x000000ff,
+      align: 'center',
+      text: 'Frame name',
+    };
+    const inputs = { context, pointer: null, occupiedLabels: [occupied] };
+    const chrome = collectAutoLayoutCanvasChrome(inputs);
+    expect(chrome.marks).toContainEqual(
+      expect.objectContaining({ kind: 'content-dash' }),
+    );
+    expect(chrome.labels.map((label) => label.text)).not.toContain('Min 80');
+  });
+
+  it('uses existing selected-frame name labels when suppressing a colliding preview badge', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = {
+      ...createTestNode('frame', {
+        transform: { width: 100, height: 80 },
+        children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+        layoutChild: {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          bounds: { horizontal: { min: 80 }, vertical: {} },
+        },
+      }),
+      name: 'A very long Auto Layout frame name',
+    };
+    graph.addNode(frame);
+    const context = makeContext(
+      {},
+      { graph, selectedIds: new Set([frame.id]) },
+    );
+    autoLayoutCanvasPreviewStore(context).setPreview({
+      target: { kind: 'node', nodeId: frame.id },
+      kind: 'bound',
+      axis: 'horizontal',
+      bound: 'min',
+    });
+    const chrome = new ChromeProducer(context).build();
+    expect(chrome.labels.some((label) => label.text.startsWith('A very'))).toBe(
+      true,
+    );
+    expect(chrome.labels.some((label) => label.text === 'Min 80')).toBe(false);
+    expect(chrome.autoLayoutMarks).toContainEqual(
+      expect.objectContaining({ kind: 'content-dash' }),
+    );
+  });
+
+  it('clears a sizing preview when selection changes, including multi-selection', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    graph.addNode(frame);
+    const selectedIds = new Set([frame.id]);
+    const context = makeContext({}, { graph, selectedIds });
+    const store = autoLayoutCanvasPreviewStore(context);
+    store.setPreview({
+      target: { kind: 'node', nodeId: frame.id },
+      axis: 'horizontal',
+      kind: 'container-sizing',
+      value: 'hug',
+    });
+    expect(store.resolve()).toHaveLength(1);
+    selectedIds.add('other');
+    expect(store.resolve()).toEqual([]);
+    selectedIds.delete('other');
+    expect(store.resolve()).toEqual([]);
+  });
+
+  it('maps a minimum boundary through a rotated ancestor without moving the scene', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createTestNode('frame', {
+      transform: { x: 50, y: 30, rotation: 90, width: 300, height: 200 },
+    });
+    const child = createTestNode('rect', {
+      transform: { x: 10, y: 20, width: 100, height: 40 },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        bounds: { horizontal: { min: 70 }, vertical: {} },
+      },
+    });
+    graph.addNode(parent);
+    graph.addNode(child, parent.id);
+    const context = makeContext(
+      {},
+      { graph, selectedIds: new Set([child.id]) },
+    );
+    const store = autoLayoutCanvasPreviewStore(context);
+    store.setPreview({
+      target: { kind: 'node', nodeId: child.id },
+      axis: 'horizontal',
+      kind: 'bound',
+      bound: 'min',
+    });
+    const preview = store.resolve()[0]!;
+    expect(preview.label).toBe('Min 70');
+    expect(
+      Math.hypot(
+        preview.points[1].x - preview.points[0].x,
+        preview.points[1].y - preview.points[0].y,
+      ),
+    ).toBeCloseTo(70);
+    expect(preview.points[1].x).toBeCloseTo(preview.points[0].x);
+    expect(graph.getNode(child.id)?.components.transform.width).toBe(100);
+    graph.updateComponent(parent.id, 'appearance', { locked: true });
+    expect(store.resolve()).toEqual([]);
+  });
+
+  it('previews all authored limits and omits absent bounds', () => {
+    const graph = createStandaloneSceneGraph();
+    const child = createTestNode('rect', {
+      transform: { width: 100, height: 40 },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        bounds: { horizontal: { min: 70, max: 300 }, vertical: { max: 60 } },
+      },
+    });
+    graph.addNode(child);
+    const context = makeContext(
+      {},
+      { graph, selectedIds: new Set([child.id]) },
+    );
+    const store = autoLayoutCanvasPreviewStore(context);
+    store.setPreview({
+      target: { kind: 'node', nodeId: child.id },
+      kind: 'bounds',
+    });
+    expect(store.resolve().map((item) => item.label)).toEqual([
+      'Min 70',
+      'Max 300',
+      'Max 60',
+    ]);
+    graph.updateComponent(child.id, 'layoutChild', {
+      bounds: { horizontal: {}, vertical: {} },
+    });
+    expect(store.resolve()).toEqual([]);
+  });
+
+  it('respects restricted instance sizing and previews authored occurrence bounds without mutation', () => {
+    const graph = createStandaloneSceneGraph();
+    const layerId = componentLayerId('child');
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    const variant = {
+      ...createTestNode('frame', {
+        transform: { width: 200, height: 100 },
+        componentVariant: { coordinates: {} },
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          },
+        },
+      }),
+      id: 'variant',
+    };
+    const child = createTestNode('rect', {
+      transform: { width: 40, height: 20 },
+      componentLayer: { id: layerId },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        bounds: { horizontal: { min: 70 }, vertical: {} },
+      },
+    });
+    const instance = createTestNode('frame', {
+      transform: { x: 300, y: 100, width: 200, height: 100 },
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(child, variant.id);
+    graph.addNode(instance);
+    const target = {
+      kind: 'instance-layer',
+      instanceId: instance.id,
+      layerPath: [layerId],
+    } as const;
+    const context = makeContext(
+      {},
+      {
+        graph,
+        componentIndex: createTestComponentIndex(graph, 'page'),
+        selection: targetSelection([target]),
+      },
+    );
+    const store = autoLayoutCanvasPreviewStore(context);
+    const before = graph.getVersion();
+    store.setPreview({
+      target,
+      kind: 'child-sizing',
+      axis: 'horizontal',
+      value: 'fill',
+    });
+    expect(store.resolve()).toEqual([]);
+    store.setPreview({
+      target,
+      kind: 'bound',
+      axis: 'horizontal',
+      bound: 'min',
+    });
+    const preview = store.resolve()[0]!;
+    expect(preview.label).toBe('Min 70');
+    expect(preview.points).toEqual([
+      { x: 300, y: 100 },
+      { x: 370, y: 100 },
+      { x: 370, y: 120 },
+      { x: 300, y: 120 },
+    ]);
+    expect(graph.getVersion()).toBe(before);
+    expect(
+      graph.getNode(child.id)?.components.layoutChild?.sizing.horizontal,
+    ).toBe('fixed');
+    expect(
+      graph.getNode(instance.id)?.components.instanceOverrides?.properties,
+    ).toEqual([]);
+  });
+
+  it('emits the published insertion slot with a creation tool and no spacing pointer', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { width: 200, height: 120 },
+      children: {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          padding: { top: 10, right: 20, bottom: 30, left: 40 },
+        },
+      },
+    });
+    graph.addNode(frame);
+    const context = makeContext({}, { graph, activeTool: 'shapes' });
+    publishAutoLayoutInsertion(
+      context,
+      chooseAutoLayoutInsertion(context, frame.id, { x: 50, y: 50 }),
+    );
+    const producer = new ChromeProducer(context);
+    expect(producer.build().autoLayoutMarks).toEqual([
+      {
+        kind: 'insertion-slot',
+        points: [
+          { x: 40, y: 10 },
+          { x: 40, y: 90 },
+          { x: 40, y: 10 },
+          { x: 40, y: 90 },
+        ],
+        color: context.state.getTheme().selectionColor,
+        state: 'emphasized',
+      },
+    ]);
+    publishAutoLayoutInsertion(context, null);
+    expect(producer.build().autoLayoutMarks).toEqual([]);
+  });
+
+  it('chooses a Wrap row end segment after that row, not at the next row start', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { width: 140, height: 120 },
+      children: {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          wrap: true,
+          padding: { top: 10, right: 10, bottom: 10, left: 10 },
+          distribution: { mode: 'packed', gap: 20 },
+          counterAxis: { mode: 'auto', gap: 30 },
+        },
+      },
+    });
+    graph.addNode(frame);
+    for (const [x, y] of [
+      [10, 10],
+      [70, 10],
+      [10, 60],
+      [70, 60],
+    ] as const) {
+      graph.addNode(
+        createTestNode('rect', { transform: { x, y, width: 40, height: 20 } }),
+        frame.id,
+      );
+    }
+    const context = makeContext({}, { graph, activeTool: 'shapes' });
+    const rowEnd = chooseAutoLayoutInsertion(context, frame.id, {
+      x: 125,
+      y: 20,
+    });
+    expect(rowEnd).toMatchObject({ flowSlot: 2, structuralIndex: 2 });
+    expect(rowEnd?.segment).toEqual([
+      { x: 110, y: 10 },
+      { x: 110, y: 30 },
+    ]);
+    expect(
+      chooseAutoLayoutInsertion(context, frame.id, { x: 15, y: 70 })?.segment,
+    ).toEqual([
+      { x: 10, y: 60 },
+      { x: 10, y: 80 },
+    ]);
+  });
+
   it('emits no transient chrome when no gesture is active', () => {
     const chrome = new ChromeProducer(makeContext()).build();
     expect(chrome.marquee).toBeNull();
@@ -202,15 +899,15 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
 
   it('includes the active snap guides on the chrome state', () => {
     const guides: SnapLine[] = [
-      { axis: 'x', value: 100, sourceId: 's1' },
-      { axis: 'y', value: 250, sourceId: 's2' },
+      { axis: 'x', value: 100, sourceId: 's1', from: 0, to: 500, contacts: [] },
+      { axis: 'y', value: 250, sourceId: 's2', from: 0, to: 500, contacts: [] },
     ];
     const chrome = new ChromeProducer(
       makeContext({ snapGuides: guides }),
     ).build();
     expect(chrome.snapLines).toEqual([
-      { axis: 0, value: 100 },
-      { axis: 1, value: 250 },
+      { axis: 0, value: 100, from: 0, to: 500, contacts: [] },
+      { axis: 1, value: 250, from: 0, to: 500, contacts: [] },
     ]);
   });
 
@@ -351,28 +1048,8 @@ describe('ChromeProducer — hover outline over a selected element', () => {
     ]);
   });
 
-  /**
-   * ...and it follows a gesture the same way the plain path does. The hit test
-   * asks about the scene as DRAWN, so an instance it hands back mid-gesture is
-   * the one at its gestured geometry; an outline still measured from the
-   * committed document would be drawn around empty canvas, which is the very
-   * detachment the plain rectangle used to suffer.
-   *
-   * The gesture here is a RESIZE rather than the move it was first written as,
-   * because a move no longer draws a hover outline at all (see "chrome a move
-   * gets out of the way of" below) and there would be nothing left to read
-   * through `build()`. What is being pinned is the producer wiring — that the
-   * resolved-hover path resolves its target against the scene as DRAWN.
-   *
-   * A resize is NOT the same transport as a drag, so this does not stand in for
-   * the drag case: presence x/y are true world positions for a drag and
-   * parent-local plus the committed parent offset for a box gesture, decoded by
-   * different branches of `effectiveTransform`. The drag half is pinned in the
-   * test below, under the collectors rather than through `build()`, so it
-   * survives this ticket hiding the outline and would still be there if this
-   * ticket were reverted.
-   */
-  it('follows a resized instance to the size the gesture is holding it at', () => {
+  // Instance hover uses a separate collector but obeys the same gesture gate.
+  it('suppresses the resolved instance hover path during resize', () => {
     const graph = createStandaloneSceneGraph();
     const instance = createTestNode('frame', {
       transform: { x: 10, y: 20, width: 80, height: 40, rotation: 0 },
@@ -397,12 +1074,7 @@ describe('ChromeProducer — hover outline over a selected element', () => {
       ),
     ).build();
 
-    expect(hoverAnchors(chrome)).toEqual([
-      { x: 10, y: 20 },
-      { x: 170, y: 20 },
-      { x: 170, y: 100 },
-      { x: 10, y: 100 },
-    ]);
+    expect(chrome.hover).toBeNull();
   });
 
   /**
@@ -486,11 +1158,32 @@ describe('ChromeProducer — hover outline over a selected element', () => {
  * which is the whole reason the screen is being watched during a drag — so they
  * stay, untouched.
  *
- * A move ONLY. A resize or a rotate is performed BY one of those handles, and a
- * handle that vanished under the cursor holding it would be worse than the
- * clutter it removed.
+ * Selection controls disappear only during a move. Resize and rotate keep
+ * their controls; hover outlines are suppressed during every active edit.
  */
 describe('ChromeProducer — chrome a move gets out of the way of', () => {
+  it('updates all corner squares together as zoom crosses their overlap point', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addRect(graph, { x: 10, y: 20, width: 16, height: 40 });
+    let scale = 0.5;
+    const producer = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          selectedIds: new Set([id]),
+          getViewport: () => ({ x: 300, y: -50, scale }),
+        },
+      ),
+    );
+
+    expect(producer.build().selection[0]?.handleMask).toBe(0xff);
+    scale = 0.49;
+    expect(producer.build().selection[0]?.handleMask).toBe(0xf0);
+    scale = 0.5;
+    expect(producer.build().selection[0]?.handleMask).toBe(0xff);
+  });
+
   /**
    * The size badges this frame — the labels a selection contributes.
    *
@@ -545,11 +1238,53 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     expect(chrome.hover).toBeNull();
   });
 
+  it('suppresses hover while a local-scene edit owns input, even without presence', () => {
+    const { graph, id } = selectedRect();
+    const chrome = new ChromeProducer(
+      makeContext(
+        { isHoverSuppressed: true },
+        { graph, selectedIds: new Set([id]), hoveredId: id },
+      ),
+    ).build();
+    expect(chrome.hover).toBeNull();
+    expect(chrome.selection).toHaveLength(1);
+  });
+
+  it.each([
+    'drag',
+    'resize',
+    'rotate',
+    'scale',
+    'creation',
+    'corner-radius',
+    'local-transform',
+  ] as const)(
+    'suppresses stale hover during a %s preview and restores it after release',
+    (kind) => {
+      const { graph, id } = selectedRect();
+      const opts: ContextOptions = {
+        graph,
+        selectedIds: new Set([id]),
+        hoveredId: id,
+        localPresence: {
+          gestureId: 'hover-test',
+          kind,
+          nodeIds: [id],
+          overrides: new Map(),
+        },
+      };
+      const producer = new ChromeProducer(makeContext({}, opts));
+      expect(producer.build().hover).toBeNull();
+      opts.localPresence = null;
+      expect(producer.build().hover).not.toBeNull();
+    },
+  );
+
   it('keeps the snap guides on screen throughout the move', () => {
     const { graph, id } = selectedRect();
     const guides: SnapLine[] = [
-      { axis: 'x', value: 100, sourceId: 's1' },
-      { axis: 'y', value: 250, sourceId: 's2' },
+      { axis: 'x', value: 100, sourceId: 's1', from: 0, to: 500, contacts: [] },
+      { axis: 'y', value: 250, sourceId: 's2', from: 0, to: 500, contacts: [] },
     ];
 
     const chrome = new ChromeProducer(
@@ -564,8 +1299,8 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     ).build();
 
     expect(chrome.snapLines).toEqual([
-      { axis: 0, value: 100 },
-      { axis: 1, value: 250 },
+      { axis: 0, value: 100, from: 0, to: 500, contacts: [] },
+      { axis: 1, value: 250, from: 0, to: 500, contacts: [] },
     ]);
   });
 
@@ -639,7 +1374,7 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
       // reporting the size the element had before it started would be worse
       // than no badge at all.
       expect(sizeBadges(chrome)[0]!.text).toBe('160 × 80');
-      expect(chrome.hover).not.toBeNull();
+      expect(chrome.hover).toBeNull();
     },
   );
 
@@ -1556,7 +2291,6 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
       selectedIds: new Set<string>(),
       hoveredId: null,
       theme: 'light',
-      selectionColor: 0x0d99ffff,
       lodFlags: { ...FULL_DETAIL },
       measure,
     });
@@ -2125,5 +2859,77 @@ describe('ContainerLabelPreparation source lifetime', () => {
     opts.localPresence = null;
     expect(preparation.read().labels).toEqual(initial.labels);
     preparation.dispose();
+  });
+});
+
+describe('ChromeProducer — contextual Auto Layout', () => {
+  it('reads live pointer chrome and removes it after pointer leave', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { width: 240, height: 120 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        },
+      },
+    });
+    graph.addNode(frame);
+    let pointer: AutoLayoutPointer | null = {
+      worldPoint: { x: 120, y: 5 },
+      target: null,
+    };
+    const context = makeContext(
+      {},
+      { graph, selectedIds: new Set([frame.id]) },
+    );
+    const original = context.getPlugin;
+    context.getPlugin = <T>(name: string): T | undefined =>
+      name === 'selection'
+        ? ({
+            get autoLayoutPointer() {
+              return pointer;
+            },
+          } as T)
+        : original<T>(name);
+    const producer = new ChromeProducer(context);
+    expect(
+      producer
+        .build()
+        .autoLayoutMarks.filter((mark) => mark.kind === 'padding-handle'),
+    ).toHaveLength(4);
+    // An explicit null target means spacing lost hover arbitration, so the
+    // quiet controls have no number. Publish the real winning hit next, just
+    // as SelectionHandler does, before expecting the hovered padding label.
+    expect(
+      producer.build().autoLayoutMarks.every((mark) => mark.state === 'quiet'),
+    ).toBe(true);
+    expect(producer.build().labels.some((label) => label.text === '10')).toBe(
+      false,
+    );
+    pointer = {
+      ...pointer,
+      target:
+        resolveAutoLayoutCanvasState(context, pointer.worldPoint)?.hit ?? null,
+      visualTarget: null,
+    };
+    expect(pointer.target?.handle.id).toBe('padding:top');
+    expect(
+      producer.build().autoLayoutMarks.every((mark) => mark.state === 'quiet'),
+    ).toBe(true);
+    expect(producer.build().labels.some((label) => label.text === '10')).toBe(
+      false,
+    );
+    pointer = { ...pointer, visualTarget: pointer.target };
+    expect(producer.build().labels.some((label) => label.text === '10')).toBe(
+      true,
+    );
+    pointer = { ...pointer, visualTarget: null, activeHit: pointer.target };
+    expect(producer.build().labels.some((label) => label.text === '10')).toBe(
+      true,
+    );
+    pointer = null;
+    expect(producer.build().autoLayoutMarks).toEqual([]);
   });
 });

@@ -70,6 +70,9 @@ pub struct ChromeSelection {
 pub struct SnapLine {
     pub axis: u8,
     pub value: f32,
+    pub from: f32,
+    pub to: f32,
+    pub contacts: Vec<(f32, f32)>,
 }
 
 /// Where a label sits along the tangent it reads along: at the anchor, centred
@@ -246,6 +249,26 @@ pub struct ChromeLayoutGrid {
     pub color: u32,
 }
 
+/// World-space geometry. Quads use all four corners; linear marks use the first
+/// two segment endpoints (repeated in the spare points). Handles are centred at
+/// their segment midpoint; their visual size is CSS pixels, independent of zoom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChromeAutoLayoutMarkKind {
+    ContentDash,
+    GapBand,
+    GapHandle,
+    PaddingHandle,
+    InsertionSlot,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeAutoLayoutMark {
+    pub points: [(f32, f32); 4],
+    pub color: u32,
+    pub kind: ChromeAutoLayoutMarkKind,
+    pub emphasized: bool,
+}
+
 /// The full decoded chrome snapshot for one frame. `Default` is empty chrome
 /// (nothing to draw) — the cleared state when an empty/zero-len push arrives.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -287,6 +310,7 @@ pub struct ChromeState {
     pub layout_grids: Vec<ChromeLayoutGrid>,
     /// Persistent dashed wrappers for Component Sets with at least two variants.
     pub component_set_outlines: Vec<ChromeBox>,
+    pub auto_layout_marks: Vec<ChromeAutoLayoutMark>,
     /// Theme selection accent color (RGBA), straight from the header.
     pub selection_color: u32,
     /// Component-family selection accent color (RGBA), straight from the header.

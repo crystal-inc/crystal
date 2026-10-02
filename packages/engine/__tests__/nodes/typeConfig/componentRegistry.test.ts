@@ -13,6 +13,8 @@ describe('COMPONENT_CONFIG', () => {
       inertContainer: false,
       autoFitsToChildren: false,
       autoFitPadding: 0,
+      constrainsChildren: true,
+      reparentable: true,
       acceptsChildren: 'any',
       validate: null,
       hoverBehaviorOverride: null,
@@ -39,6 +41,7 @@ describe('COMPONENT_CONFIG', () => {
   it('componentSet is inert, auto-fits to children, and has a validate enforcing own-variants restriction', () => {
     expect(COMPONENT_CONFIG.componentSet.inertContainer).toBe(true);
     expect(COMPONENT_CONFIG.componentSet.autoFitsToChildren).toBe(true);
+    expect(COMPONENT_CONFIG.componentSet.constrainsChildren).toBe(false);
     expect(typeof COMPONENT_CONFIG.componentSet.validate).toBe('function');
   });
 
@@ -52,6 +55,7 @@ describe('COMPONENT_CONFIG', () => {
 
   it('componentVariant has a validate enforcing its componentSet parent', () => {
     expect(typeof COMPONENT_CONFIG.componentVariant.validate).toBe('function');
+    expect(COMPONENT_CONFIG.componentVariant.reparentable).toBe(false);
   });
 });
 

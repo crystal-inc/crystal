@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
  * Headless Playwright gate for the render-core editor (Task 9e.2b).
  *
  * Runs the REAL editor against the forked Skia/Rust/WASM renderer
- * (`VITE_RENDER_CORE=1`) and asserts that committing gestures mutate the
+ * and asserts that committing gestures mutate the
  * live document — a permanent automated proof the fork is editor-ready
  * before the default flip.
  *
@@ -121,8 +121,5 @@ export default defineConfig({
     command: `pnpm --filter web exec vite --mode e2e --host ${HOST} --port ${port} --strictPort`,
     url: baseUrl,
     timeout: 120_000,
-    env: {
-      VITE_RENDER_CORE: '1',
-    },
   },
 });

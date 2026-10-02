@@ -25,6 +25,7 @@ struct Key {
     scene: u64,
     grid: u64,
     modifiers: u64,
+    modifier_mode: u8,
     visible: TileRange,
     interest: TileRange,
     factor: f32,
@@ -131,21 +132,25 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
     let vp = state.bake_viewport();
     let (visible, interest) = visible_interest_rects(&vp);
     let compositor_only = state.compositor_translation.is_some();
+    let direct_translation = state.direct_modifier_paint;
     let committed_modifiers = Modifiers::new();
     // A compositor-only translation changes where already-rasterized pixels land,
     // not which images, text, variants, or styles those pixels need. The translated
     // source viewport above still rebuilds this plan when a new tile range enters;
     // the two scalar pointer coordinates must not invalidate the resource graph on
     // every frame.
-    let raster_modifier_revision = if compositor_only {
-        0
+    let (modifier_mode, raster_modifier_revision) = if compositor_only {
+        (1, 0)
+    } else if direct_translation {
+        (2, state.modifiers.translation_group_membership_revision())
     } else {
-        state.modifiers.revision()
+        (0, state.modifiers.revision())
     };
     let key = Key {
         grid: state.grid.membership_revision(),
         scene: state.pool.scene_revision(),
         modifiers: raster_modifier_revision,
+        modifier_mode,
         visible,
         interest,
         factor: vp.factor(),
@@ -185,9 +190,21 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                 &state.pool,
                 range_world(interest, vp.factor()),
                 vp.factor(),
+                &state.modifiers,
             )
             .candidates
         };
+        if state.direct_modifier_paint {
+            // The grid stores committed geometry, while the direct gesture pass
+            // can move a selected subtree into the viewport without rewriting
+            // that index. Admit those subtrees to the same resource plan used by
+            // paint so text, images and instances cannot lag behind geometry.
+            super::admit_active_translation_subtrees(
+                &state.pool,
+                &state.modifiers,
+                &mut needs.candidates,
+            );
+        }
         #[cfg(debug_assertions)]
         let visibility_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::ResourceVisibility,

@@ -12,8 +12,8 @@ export function DesignApprovalModeSelect({
       className='flex shrink-0 items-center gap-0.5 text-foreground-secondary'
       title={
         mode === 'full'
-          ? 'Save design changes to canvas as they are created'
-          : 'Review on canvas before adding to layers'
+          ? 'Next design run: save changes to canvas as they are created'
+          : 'Next design run: review on canvas before adding to layers'
       }
     >
       <Select

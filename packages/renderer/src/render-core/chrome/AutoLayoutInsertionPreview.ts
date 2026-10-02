@@ -1,0 +1,419 @@
+import {
+  invertAffine,
+  mapAffinePoint,
+  overlapsFrame,
+  type Bounds,
+  type Point,
+} from '@repo/engine/geometry';
+import {
+  canonicalizeFlexState,
+  createRuntimeFlexState,
+  isCurrentFlexFlowChild,
+  resolveFlexLayout,
+  resolveTransformedFlowReservation,
+  type FlexLayoutResolution,
+} from '@repo/engine/layout';
+import {
+  getParentingConfig,
+  isInertContainer,
+  type BaseNode,
+} from '@repo/engine/nodes';
+import { getSnapTarget } from '@repo/engine/snapping';
+import type { SceneGraphLike } from '@repo/engine/scene';
+import type { SharedEngineContext } from '../../core/EnginePlugin';
+import {
+  createEffectiveTransformFrame,
+  projectAuthoredEditNode,
+  resolveEffectiveWorldAffine,
+} from '../../core/effectiveTransform';
+import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
+import {
+  autoLayoutSlotBefore,
+  classifyAutoLayoutLines,
+  resolveAutoLayoutInsertionSlot,
+  resolveAutoLayoutStructuralIndex,
+} from '../../rendering/helpers/autoLayoutInsertion';
+import {
+  insertionSegment,
+  type AutoLayoutCanvasInput,
+  type AutoLayoutCanvasSegment,
+} from './autoLayoutCanvasGeometry';
+import { insertionIndexBounds } from '../../rendering/helpers/insertionTargetBounds';
+
+export interface AutoLayoutInsertionPreview {
+  readonly parentId: string;
+  readonly flowSlot: number;
+  readonly structuralIndex: number;
+  readonly segment: AutoLayoutCanvasSegment;
+}
+
+// Context lifetime bounds this transient channel; gestures own its terminal clear.
+// Chrome reads the exact published decision without running insertion policy.
+const previews = new WeakMap<SharedEngineContext, AutoLayoutInsertionPreview>();
+export function publishAutoLayoutInsertion(
+  context: SharedEngineContext,
+  preview: AutoLayoutInsertionPreview | null,
+): void {
+  if (preview) previews.set(context, preview);
+  else if (!previews.delete(context)) return;
+  context.requestRender();
+}
+export function readAutoLayoutInsertion(
+  context: SharedEngineContext,
+): AutoLayoutInsertionPreview | null {
+  const preview = previews.get(context);
+  return preview &&
+    canInsertAutoLayoutChild(
+      effectiveSceneGraph(context.state.getGraph(), context.localScene),
+      preview.parentId,
+    )
+    ? preview
+    : null;
+}
+
+export function canInsertAutoLayoutChild(
+  graph: SceneGraphLike,
+  parentId: string,
+): boolean {
+  const node = graph.getNode(parentId);
+  return (
+    !!node?.components.children?.flexLayout &&
+    [node, ...graph.getAncestors(parentId)].every(
+      (ancestor) =>
+        ancestor.components.appearance.visible &&
+        !ancestor.components.appearance.locked &&
+        !ancestor.components.instance,
+    )
+  );
+}
+
+export function autoLayoutWorldAffine(
+  context: SharedEngineContext,
+  graph: SceneGraphLike,
+  parentId: string,
+) {
+  return resolveEffectiveWorldAffine(
+    graph,
+    context.worldTransformCache,
+    parentId,
+    createEffectiveTransformFrame(context.presence.getLocalPresence()),
+  );
+}
+
+interface CanvasInsertionTargetOptions {
+  readonly pointTolerance?: number;
+  readonly excluded?: ReadonlySet<string>;
+  readonly draggedBounds?: Bounds;
+  readonly overlapThreshold?: number;
+  readonly accepts?: (node: BaseNode, graph: SceneGraphLike) => boolean;
+  readonly blocked?: (id: string) => boolean;
+}
+
+/** Query possible containers spatially, then retain the original depth/stack
+ * traversal and exact geometry policy among those candidates. */
+export function findCanvasInsertionTarget(
+  context: SharedEngineContext,
+  graph: SceneGraphLike,
+  point: Point,
+  options: CanvasInsertionTargetOptions = {},
+): string | null {
+  const index =
+    context.insertionIndexGraph === context.state.getGraph() &&
+    context.insertionIndexVersion === graph.getVersion()
+      ? context.insertionIndex
+      : null;
+  const pointWindow = {
+    x: point.x - (options.pointTolerance ?? 0),
+    y: point.y - (options.pointTolerance ?? 0),
+    width: 2 * (options.pointTolerance ?? 0),
+    height: 2 * (options.pointTolerance ?? 0),
+  };
+  // Both questions matter: ordinary containers use overlap with the dragged
+  // box, whereas Auto Layout uses the pointer even during a multi-node drag.
+  const candidates = index
+    ? new Set([
+        ...index.search(pointWindow),
+        ...(options.draggedBounds ? index.search(options.draggedBounds) : []),
+      ])
+    : null;
+  if (candidates) {
+    const overlaps = (bounds: Bounds, query: Bounds): boolean =>
+      bounds.x <= query.x + query.width &&
+      bounds.x + bounds.width >= query.x &&
+      bounds.y <= query.y + query.height &&
+      bounds.y + bounds.height >= query.y;
+    const presence = context.presence.getLocalPresence();
+    const liveRoots = new Set([
+      ...context.localScene.overriddenIds(),
+      ...context.localScene.reparentedIds(),
+      ...context.localScene.ghostIds(),
+      ...(presence?.overrides.keys() ?? []),
+    ]);
+    const seen = new Set<string>();
+    const visitLive = (id: string): void => {
+      if (seen.has(id) || options.excluded?.has(id)) return;
+      seen.add(id);
+      const node = graph.getNode(id);
+      if (!node) return;
+      if (getParentingConfig(node).acceptsChildren) {
+        const bounds = insertionIndexBounds(graph, id);
+        if (
+          overlaps(bounds, pointWindow) ||
+          (options.draggedBounds && overlaps(bounds, options.draggedBounds)) ||
+          presence?.overrides.has(id)
+        )
+          candidates.add(id);
+      }
+      for (const child of graph.getChildIds(id)) visitLive(child);
+    };
+    for (const id of liveRoots) visitLive(id);
+  }
+  const path = candidates === null ? null : new Set<string>();
+  if (path && candidates) {
+    for (const id of candidates) {
+      let current: string | null = id;
+      while (current && !path.has(current)) {
+        const node = graph.getNode(current);
+        if (!node) break;
+        path.add(current);
+        current = node.parentId;
+      }
+    }
+  }
+  if (path?.size === 0) return null;
+  const visit = (
+    id: string,
+    parentX: number,
+    parentY: number,
+  ): string | null => {
+    if (path && !path.has(id)) return null;
+    const node = graph.getNode(id);
+    if (
+      !node ||
+      options.excluded?.has(id) ||
+      options.blocked?.(id) ||
+      !node.components.appearance.visible ||
+      node.components.appearance.locked ||
+      node.components.instance
+    )
+      return null;
+    const { x, y, width, height } = node.components.transform;
+    const worldX = parentX + x;
+    const worldY = parentY + y;
+    for (const child of [...graph.getChildIds(id)].reverse()) {
+      const found = visit(child, worldX, worldY);
+      if (found) return found;
+    }
+    if (
+      !getParentingConfig(node).acceptsChildren ||
+      options.accepts?.(node, graph) === false
+    )
+      return null;
+    if (!options.draggedBounds && isInertContainer(node)) return null;
+    if (!node.components.children?.flexLayout) {
+      const tolerance =
+        getSnapTarget(graph, id)?.kind === 'frame'
+          ? (options.pointTolerance ?? 0)
+          : 0;
+      const hit = options.draggedBounds
+        ? overlapsFrame(
+            options.draggedBounds,
+            { x: worldX, y: worldY, width, height },
+            options.overlapThreshold ?? 0,
+          )
+        : point.x >= worldX - tolerance &&
+          point.y >= worldY - tolerance &&
+          point.x <= worldX + width + tolerance &&
+          point.y <= worldY + height + tolerance;
+      return hit ? id : null;
+    }
+    try {
+      const local = mapAffinePoint(
+        invertAffine(autoLayoutWorldAffine(context, graph, id)),
+        point,
+      );
+      return local.x >= 0 &&
+        local.y >= 0 &&
+        local.x <= width &&
+        local.y <= height
+        ? id
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const roots = graph.getRootIds();
+  for (const root of [...roots].reverse()) {
+    const found = visit(root, 0, 0);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** A solved child order to project instead of the drawn one, e.g. a drag's
+ * reflow with the carried items already in their slot. */
+export interface AutoLayoutInsertionLayout {
+  readonly children: readonly BaseNode[];
+  readonly resolution: FlexLayoutResolution;
+}
+
+/**
+ * The parent's canvas input for insertion. By default it solves the drawn
+ * children only for Wrap membership and excludes dragged reservations AFTER
+ * that read; an explicit `layout` supplies both order and flow positions.
+ */
+export function autoLayoutInsertionInput(
+  context: SharedEngineContext,
+  parentId: string,
+  {
+    excluded = new Set(),
+    layout,
+  }: {
+    readonly pointTolerance?: number;
+    readonly excluded?: ReadonlySet<string>;
+    readonly layout?: AutoLayoutInsertionLayout;
+  } = {},
+): AutoLayoutCanvasInput | null {
+  const graph = effectiveSceneGraph(
+    context.state.getGraph(),
+    context.localScene,
+  );
+  if (!canInsertAutoLayoutChild(graph, parentId)) return null;
+  const presence = context.presence.getLocalPresence();
+  const frame = createEffectiveTransformFrame(presence);
+  const node = projectAuthoredEditNode(
+    graph,
+    context.worldTransformCache,
+    graph.getNode(parentId)!,
+    presence,
+    frame,
+  );
+  const children =
+    layout?.children ??
+    graph.getChildIds(parentId).flatMap((id) => {
+      const child = graph.getNode(id);
+      return child
+        ? [
+            excluded.has(id)
+              ? child
+              : projectAuthoredEditNode(
+                  graph,
+                  context.worldTransformCache,
+                  child,
+                  presence,
+                  frame,
+                ),
+          ]
+        : [];
+    });
+  const resolved = layout?.resolution ?? solveDrawnLayout(node, children);
+  if (!resolved) return null;
+  const flow = children.filter(isCurrentFlexFlowChild);
+  let offset = 0;
+  const lineItemCounts = resolved.stats.lines
+    .map((line) => {
+      const count = flow
+        .slice(offset, offset + line.itemCount)
+        .filter((child) => !excluded.has(child.id)).length;
+      offset += line.itemCount;
+      return count;
+    })
+    .filter((count) => count > 0);
+  return {
+    node,
+    worldAffine: resolveEffectiveWorldAffine(
+      graph,
+      context.worldTransformCache,
+      parentId,
+      frame,
+    ),
+    items: flow
+      .filter((child) => !excluded.has(child.id))
+      .map((child) => ({
+        id: child.id,
+        ...resolveTransformedFlowReservation(
+          (layout ? resolved.items.get(child.id) : undefined) ??
+            child.components.transform,
+        ),
+      })),
+    lineItemCounts,
+  };
+}
+
+function solveDrawnLayout(
+  node: BaseNode,
+  children: readonly BaseNode[],
+): FlexLayoutResolution | null {
+  const authored = createRuntimeFlexState(node, children, {
+    surface: 'canvas-insertion',
+    revision: 'crystal-flex-1',
+  });
+  if (!authored) return null;
+  const canonical = canonicalizeFlexState(authored);
+  if (canonical.diagnostics.length || canonical.truncatedDiagnosticCount)
+    return null;
+  const resolved = resolveFlexLayout(canonical.state);
+  return resolved.diagnostics.length ? null : resolved;
+}
+
+export function chooseAutoLayoutInsertion(
+  context: SharedEngineContext,
+  parentId: string,
+  point: Point,
+  excluded: ReadonlySet<string> = new Set(),
+) {
+  const input = autoLayoutInsertionInput(context, parentId, { excluded });
+  if (!input) return null;
+  let local: Point;
+  try {
+    local = mapAffinePoint(invertAffine(input.worldAffine), point);
+  } catch {
+    return null;
+  }
+  const layout = input.node.components.children!.flexLayout!;
+  const slot = resolveAutoLayoutInsertionSlot(
+    input.items,
+    local.x,
+    local.y,
+    layout.direction,
+    layout.wrap,
+    input.lineItemCounts,
+  );
+  const graph = effectiveSceneGraph(
+    context.state.getGraph(),
+    context.localScene,
+  );
+  const structuralIndex = resolveAutoLayoutStructuralIndex(
+    graph.getChildIds(parentId).filter((id) => !excluded.has(id)),
+    input.items.map(({ id }) => id),
+    slot.index,
+  );
+  const segment = insertionSegment(input, slot);
+  return segment
+    ? { parentId, flowSlot: slot.index, structuralIndex, segment }
+    : null;
+}
+
+/**
+ * Re-project a decided insertion onto a layout that already holds the carried
+ * items at `decision.flowSlot`: the seam directly before them, on their line.
+ */
+export function carriedAutoLayoutInsertion(
+  input: AutoLayoutCanvasInput,
+  decision: AutoLayoutInsertionPreview,
+  structuralIndex: number,
+): AutoLayoutInsertionPreview | null {
+  const layout = input.node.components.children?.flexLayout;
+  if (!layout) return null;
+  const lines = classifyAutoLayoutLines(
+    input.items,
+    layout.direction,
+    layout.wrap,
+    input.lineItemCounts,
+  );
+  const segment = insertionSegment(
+    input,
+    autoLayoutSlotBefore(lines, decision.flowSlot),
+  );
+  return segment ? { ...decision, structuralIndex, segment } : null;
+}

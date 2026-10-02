@@ -261,8 +261,7 @@ impl RenderHost {
     where
         F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
     {
-        let hook: Arc<dyn Fn() + Send + Sync> =
-            Arc::new(move || gate.block_after_registration());
+        let hook: Arc<dyn Fn() + Send + Sync> = Arc::new(move || gate.block_after_registration());
         Self::spawn_inner(
             build,
             config,
@@ -304,10 +303,10 @@ impl RenderHost {
                 let BuiltTarget {
                     ctx,
                     screen,
-                    target,
+                    mut target,
                     resize,
                 } = built;
-                let state = match config.budget {
+                let mut state = match config.budget {
                     Some(budget) => crate::render::RenderState::with_budget(
                         ctx.clone(),
                         screen,
@@ -316,6 +315,7 @@ impl RenderHost {
                     ),
                     None => crate::render::RenderState::new(ctx.clone(), screen, config.viewport),
                 };
+                target.initialize_renderer(&mut state);
                 {
                     let mut control = control_state(&thread_control);
                     control.thread_alive = true;
@@ -484,7 +484,9 @@ impl RenderHost {
         let receiver = {
             let mut tickets = lock_presentations(&self.presentations);
             let index = tickets.waiting.iter().position(|(id, _)| *id == ticket);
-            index.and_then(|index| tickets.waiting.remove(index)).map(|(_, rx)| rx)
+            index
+                .and_then(|index| tickets.waiting.remove(index))
+                .map(|(_, rx)| rx)
         };
         let reply = match receiver {
             Some(receiver) => receiver.recv().map_err(|_| {
@@ -853,9 +855,7 @@ impl RenderHost {
     }
 }
 
-fn lock_presentations(
-    tickets: &Mutex<PresentationTickets>,
-) -> MutexGuard<'_, PresentationTickets> {
+fn lock_presentations(tickets: &Mutex<PresentationTickets>) -> MutexGuard<'_, PresentationTickets> {
     tickets.lock().unwrap_or_else(|error| error.into_inner())
 }
 

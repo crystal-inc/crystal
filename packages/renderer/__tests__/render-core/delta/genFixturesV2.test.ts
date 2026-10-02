@@ -1084,8 +1084,17 @@ function buildChromeState(): FlatChromeState {
       },
     ],
     snapLines: [
-      { axis: 0, value: 12.5 },
-      { axis: 1, value: 42 },
+      {
+        axis: 0,
+        value: 12.5,
+        from: 20,
+        to: 80,
+        contacts: [
+          { x: 12.5, y: 20 },
+          { x: 12.5, y: 80 },
+        ],
+      },
+      { axis: 1, value: 42, from: 0, to: 500, contacts: [] },
     ],
     marquee: { x: 5, y: 6, w: 7, h: 8 },
     // A populated hover CONTOUR — exercises the variable-length hover group
@@ -1248,6 +1257,25 @@ function buildChromeState(): FlatChromeState {
       { x: 400, y: 410, w: 20, h: 200, color: 0xff000033 },
       { x: 440, y: 410, w: 20, h: 200, color: 0xff000033 },
     ],
+    autoLayoutMarks: (
+      [
+        'content-dash',
+        'gap-band',
+        'gap-handle',
+        'padding-handle',
+        'insertion-slot',
+      ] as const
+    ).map((kind, index) => ({
+      kind,
+      points: [
+        { x: -10.5, y: 20 },
+        { x: 5, y: -7.25 },
+        { x: 9, y: 11 },
+        { x: -3, y: 8 },
+      ],
+      color: index % 2 ? 0xff55aa88 : 0x0d99ffff,
+      state: index % 2 ? 'quiet' : 'emphasized',
+    })),
     componentSetOutlines: [{ x: 11, y: 12, w: 130, h: 90 }],
     selectionColor: 0x0d99ffff,
     componentSelectionColor: 0x7b61ffff,

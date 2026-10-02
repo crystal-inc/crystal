@@ -85,7 +85,7 @@ import {
 
 describe('delta layout v2', () => {
   it('pins core layout constants', () => {
-    expect(DELTA_V2_VERSION).toBe(10);
+    expect(DELTA_V2_VERSION).toBe(11);
     expect(HEADER_SIZE).toBe(12);
     expect(RECORD_TAG_V2_SIZE).toBe(8); // op u8 + pad3 + bodyLen u32
     // The CORE record size is the TS↔Rust layout contract: the Rust reader
@@ -207,9 +207,9 @@ describe('delta layout v2', () => {
     expect(SNAP_AXES).toEqual({ x: 0, y: 1 });
     // Fixed-record sizes — the trailing UTF-8 blob (label texts + cursor names)
     // is variable and hand-walked, indexed by each record's *ByteLen.
-    expect(CHROME_HEADER_SIZE).toBe(36);
+    expect(CHROME_HEADER_SIZE).toBe(40);
     expect(CHROME_SELECTION_RECORD_SIZE).toBe(28);
-    expect(CHROME_SNAP_LINE_RECORD_SIZE).toBe(8);
+    expect(CHROME_SNAP_LINE_RECORD_SIZE).toBe(16);
     expect(CHROME_MARQUEE_RECT_SIZE).toBe(16);
     expect(CHROME_HOVER_VERTEX_RECORD_SIZE).toBe(28);
     expect(CHROME_LABEL_RECORD_SIZE).toBe(44);

@@ -1,4 +1,4 @@
-import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { open, save } from '@tauri-apps/plugin-dialog';
@@ -25,6 +25,7 @@ import {
 } from '@repo/renderer/render-core/trace';
 import { createNativeProfileRecordingHost } from './profileRecording';
 import { createProviderSignIn } from './providerSignIn';
+import { createNativeLocalAiHost } from './localAiHost';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { applyNativePlatformClass } from './nativePlatformClass';
@@ -171,8 +172,8 @@ const CREDENTIALS_PLUGIN = 'plugin:crystal-credentials';
  * pair instead, so the session is a bearer token and its refresh token lives in the Keychain.
  *
  * A bare Vite preview over `http://` is an ordinary browser origin and uses cookies. The
- * bundled `native:dev` app uses `tauri://localhost` and the bearer carrier, so provider pages
- * open in the system browser and return through its worktree-specific deep link.
+ * signed `native:dev` app keeps `tauri://localhost` while Vite serves its modules, so provider pages
+ * open in the system browser and return through its slot-specific deep link.
  */
 function createSessionCarrier(
   documentLocation: Pick<Location, 'protocol'>,
@@ -196,6 +197,7 @@ function createSessionCarrier(
 }
 
 interface CreateNativeHostOptions {
+  readonly enableLocalAi?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
   /** Where the document was served from; the webview's own location unless a test says otherwise. */
   readonly documentLocation?: Pick<Location, 'protocol'>;
@@ -245,6 +247,25 @@ export function createNativeHost(
     },
     renderer: {
       kind: 'native',
+      setCanvasCursor: (cursor) => {
+        if (!document.documentElement.classList.contains('native-macos')) return;
+        const custom = /^image-set\(url\("data:image\/svg\+xml,([^"]+)"\) 2x\) (\d+) (\d+), ([\w-]+)$/.exec(cursor);
+        if (cursor.startsWith('image-set(') && !custom) return;
+        void invoke('set_canvas_cursor', {
+          svg: custom ? decodeURIComponent(custom[1]!) : null,
+          hotspotX: custom ? Number(custom[2]) : 0,
+          hotspotY: custom ? Number(custom[3]) : 0,
+          keyword: custom ? custom[4] : cursor,
+        }).catch((error: unknown) => {
+          console.error('[native cursor] Could not update pointer', error);
+        });
+      },
+      restoreCursorAfterShortcut: () => {
+        if (!document.documentElement.classList.contains('native-macos')) return;
+        void invoke('restore_canvas_cursor').catch((error: unknown) => {
+          console.error('[native cursor] Could not restore pointer', error);
+        });
+      },
       createHost: ({ onReady, onHostDead }) =>
         createTauriRenderCoreHost({
           invoke: (command, args) =>
@@ -275,6 +296,14 @@ export function createNativeHost(
     sessionCarrier: createSessionCarrier(
       options.documentLocation ?? window.location,
     ),
+    ...(options.enableLocalAi
+      ? {
+          localAi: createNativeLocalAiHost(
+            (command, args) => invoke(command, args),
+            (onmessage) => new Channel<unknown>(onmessage),
+          ),
+        }
+      : {}),
     toolbarGlass: createToolbarGlassHost(),
     ...(profileRecording === undefined ? {} : { profileRecording }),
     ...(trace === null

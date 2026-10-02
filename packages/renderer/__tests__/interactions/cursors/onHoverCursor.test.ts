@@ -14,6 +14,9 @@ import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../../src/interactions/gestures/TransformInteraction';
 import { resizeCursorForWorldBox } from '../../../src/interactions/cursors/resizeCursor';
+import { rotateCursorForWorldBox } from '../../../src/interactions/cursors/rotateCursor';
+import { rotatedScreenCorners } from '../../../src/rendering/helpers/selectionGeometry';
+import { rotationControlScreenPoint } from '../../../src/interactions/helpers/chromeHitTest';
 import { nodeSelection } from '../../_sceneSelection';
 import { testCanvasStateProvider } from '../_testCanvasStateProvider';
 
@@ -21,7 +24,28 @@ const RECT = { left: 0, top: 0 } as DOMRect;
 const VIEWPORT = { x: 0, y: 0, scale: 1 };
 
 function hoverAt(x: number, y: number): PointerEvent {
-  return { clientX: x, clientY: y, type: 'pointermove' } as unknown as PointerEvent;
+  return {
+    clientX: x,
+    clientY: y,
+    type: 'pointermove',
+  } as unknown as PointerEvent;
+}
+
+function dragAt(
+  type: string,
+  x: number,
+  y: number,
+  shiftKey = false,
+): PointerEvent {
+  return {
+    clientX: x,
+    clientY: y,
+    shiftKey,
+    altKey: false,
+    metaKey: false,
+    ctrlKey: false,
+    type,
+  } as unknown as PointerEvent;
 }
 
 interface NodeSpec {
@@ -72,7 +96,8 @@ function setup(specs: readonly NodeSpec[]) {
     keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
     worldTransformCache: new WorldTransformCache(),
     presence: { getLocalPresence: () => null, setLocalPresence: () => {} },
-    getPlugin: (name: string) => (name === 'cursorManager' ? cursorManager : undefined),
+    getPlugin: (name: string) =>
+      name === 'cursorManager' ? cursorManager : undefined,
   } as unknown as SharedEngineContext;
 
   return {
@@ -133,21 +158,129 @@ function setupScopes() {
     presence: { getLocalPresence: () => null, setLocalPresence: () => {} },
     getPlugin: (name: string) =>
       name === 'cursorManager'
-        ? { setTemporary: (c: string) => cursors.push(c), resetTemporary: () => {} }
+        ? {
+            setTemporary: (c: string) => cursors.push(c),
+            resetTemporary: () => {},
+          }
         : undefined,
   } as unknown as SharedEngineContext;
 
-  return { interaction: new TransformInteraction(ctx), lastCursor: () => cursors.at(-1) };
+  return {
+    interaction: new TransformInteraction(ctx),
+    lastCursor: () => cursors.at(-1),
+  };
 }
 
 describe('TransformInteraction.onHover — resize cursor', () => {
+  it('keeps the rotate cursor aligned with the live box during a drag', () => {
+    const box = { x: 100, y: 50, width: 100, height: 80, rotation: 0, skew: 0 };
+    const { interaction, lastCursor } = setup([
+      { id: 'a', x: box.x, y: box.y, width: box.width, height: box.height },
+    ]);
+    const corner = { x: box.x, y: box.y };
+    const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const radius = Math.hypot(corner.x - center.x, corner.y - center.y);
+    const grab = rotationControlScreenPoint({
+      pos: corner,
+      outX: (corner.x - center.x) / radius,
+      outY: (corner.y - center.y) / radius,
+    });
+    interaction.onHover(hoverAt(grab.x, grab.y), RECT);
+    expect(lastCursor()).toBe(rotateCursorForWorldBox('nw', box, VIEWPORT));
+    expect(
+      interaction.onPointerDown(
+        dragAt('pointerdown', grab.x, grab.y),
+        grab,
+        RECT,
+      ),
+    ).toBe(true);
+
+    const startAngle = Math.atan2(grab.y - center.y, grab.x - center.x);
+    const distance = Math.hypot(grab.x - center.x, grab.y - center.y);
+    const targetAfter = (degrees: number) => {
+      const turn = (degrees * Math.PI) / 180;
+      return {
+        x: center.x + Math.cos(startAngle + turn) * distance,
+        y: center.y + Math.sin(startAngle + turn) * distance,
+      };
+    };
+    const target = targetAfter(40);
+    interaction.onPointerMove(
+      dragAt('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
+    expect(lastCursor()).toBe(
+      rotateCursorForWorldBox('nw', { ...box, rotation: 40 }, VIEWPORT),
+    );
+    const snappedTarget = targetAfter(13);
+    interaction.onPointerMove(
+      dragAt('pointermove', snappedTarget.x, snappedTarget.y, true),
+      snappedTarget,
+      RECT,
+    );
+    expect(lastCursor()).toBe(
+      rotateCursorForWorldBox('nw', { ...box, rotation: 15 }, VIEWPORT),
+    );
+    interaction.destroy();
+  });
+
+  it('turns the rotate cursor with both the hovered corner and the box', () => {
+    const cursorsAt = (rotation: number) => {
+      const { interaction, lastCursor } = setup([
+        { id: 'a', x: 100, y: 50, width: 100, height: 80, rotation },
+      ]);
+      const center = { x: 150, y: 90 };
+      return rotatedScreenCorners({
+        x: 100,
+        y: 50,
+        w: 100,
+        h: 80,
+        rotation,
+        skew: 0,
+      }).map((pos) => {
+        const dx = pos.x - center.x;
+        const dy = pos.y - center.y;
+        const distance = Math.hypot(dx, dy);
+        const point = rotationControlScreenPoint({
+          pos,
+          outX: dx / distance,
+          outY: dy / distance,
+        });
+        interaction.onHover(hoverAt(point.x, point.y), RECT);
+        return lastCursor();
+      });
+    };
+
+    const upright = cursorsAt(0);
+    expect(new Set(upright).size).toBe(4);
+    expect(cursorsAt(40)[0]).not.toBe(upright[0]);
+  });
+
+  it('uses a drawn rotate cursor at an off-corner rotation control', () => {
+    const { interaction, lastCursor } = setup([
+      { id: 'a', x: 100, y: 50, width: 100, height: 80 },
+    ]);
+    interaction.onHover(hoverAt(93, 43), RECT);
+    expect(lastCursor()).toBe(
+      rotateCursorForWorldBox(
+        'nw',
+        { x: 100, y: 50, width: 100, height: 80, rotation: 0, skew: 0 },
+        VIEWPORT,
+      ),
+    );
+    expect(lastCursor()).toMatch(
+      /^image-set\(url\("data:image\/svg\+xml,.+"\) 2x\) 14 14, alias$/,
+    );
+  });
+
   it('hands the drawn cursor to the cursor manager, not a bare keyword', () => {
     // A 100×80 rect at (100,50); its `e` handle midpoint is world/screen (200,90).
     const { interaction, lastCursor } = setup([
       { id: 'a', x: 100, y: 50, width: 100, height: 80 },
     ]);
     interaction.onHover(hoverAt(200, 90), RECT);
-    expect(lastCursor()).toMatch(/^url\("data:image\/svg\+xml,/);
+    expect(lastCursor()).toMatch(/^image-set\(url\("data:image\/svg\+xml,/);
     expect(lastCursor()).toBe(
       resizeCursorForWorldBox(
         'e',
@@ -158,7 +291,9 @@ describe('TransformInteraction.onHover — resize cursor', () => {
   });
 
   it('turns the cursor with the element, which is the whole point', () => {
-    const upright = setup([{ id: 'a', x: 100, y: 50, width: 100, height: 100 }]);
+    const upright = setup([
+      { id: 'a', x: 100, y: 50, width: 100, height: 100 },
+    ]);
     upright.interaction.onHover(hoverAt(200, 100), RECT);
     const flat = upright.lastCursor();
 
@@ -175,21 +310,32 @@ describe('TransformInteraction.onHover — resize cursor', () => {
     };
     turned.interaction.onHover(hoverAt(handle.x, handle.y), RECT);
 
-    expect(turned.lastCursor()).toMatch(/^url\("data:image\/svg\+xml,/);
+    expect(turned.lastCursor()).toMatch(/^image-set\(url\("data:image\/svg\+xml,/);
     expect(turned.lastCursor()).not.toBe(flat);
   });
 
-  it('exposes the shared frame handle and no obsolete member-box handle', () => {
+  it('exposes the shared frame edge and no obsolete member-box handle', () => {
     const { interaction, lastCursor } = setupScopes();
     // A is (0,0)..(100,100). B is a rotated square centred at (650,450).
-    const halfExtent = 50 * (Math.cos(35 * Math.PI / 180) + Math.sin(35 * Math.PI / 180));
+    const halfExtent =
+      50 * (Math.cos((35 * Math.PI) / 180) + Math.sin((35 * Math.PI) / 180));
     const box = {
-      x: 0, y: 0, width: 650 + halfExtent, height: 450 + halfExtent,
-      rotation: 0, skew: 0,
+      x: 0,
+      y: 0,
+      width: 650 + halfExtent,
+      height: 450 + halfExtent,
+      rotation: 0,
+      skew: 0,
     };
     // The old B-only east control sits inside the shared frame's edge.
-    interaction.onHover(hoverAt(box.width, 450), RECT);
+    const rad = (35 * Math.PI) / 180;
+    interaction.onHover(
+      hoverAt(650 + 50 * Math.cos(rad), 450 + 50 * Math.sin(rad)),
+      RECT,
+    );
     expect(lastCursor()).toBeUndefined();
+    interaction.onHover(hoverAt(box.width, 450), RECT);
+    expect(lastCursor()).toBe(resizeCursorForWorldBox('e', box, VIEWPORT));
     interaction.onHover(hoverAt(box.width, box.height / 2), RECT);
     expect(lastCursor()).toBe(resizeCursorForWorldBox('e', box, VIEWPORT));
   });
@@ -199,10 +345,26 @@ describe('TransformInteraction.onHover — resize cursor', () => {
       { id: 'a', x: 100, y: 50, width: 100, height: 80 },
     ]);
     interaction.onHover(hoverAt(200, 90), RECT);
-    expect(lastCursor()).toMatch(/^url\(/);
+    expect(lastCursor()).toMatch(/^image-set\(/);
 
     // Dead centre of the rect — no handle, so the temporary cursor is dropped.
     interaction.onHover(hoverAt(150, 90), RECT);
     expect(resetCount()).toBe(1);
   });
+});
+
+it('uses the resize cursor and arbitration distance along the whole edge', () => {
+  const { interaction, lastCursor } = setup([
+    { id: 'a', x: 100, y: 50, width: 100, height: 80 },
+  ]);
+  interaction.onHover(hoverAt(200, 70), RECT);
+  expect(lastCursor()).toBe(
+    resizeCursorForWorldBox(
+      'e',
+      { x: 100, y: 50, width: 100, height: 80, rotation: 0, skew: 0 },
+      VIEWPORT,
+    ),
+  );
+  expect(interaction.hitDistance(200, 70)).toBe(0);
+  expect(interaction.hitDistance(203, 70)).toBe(3);
 });
