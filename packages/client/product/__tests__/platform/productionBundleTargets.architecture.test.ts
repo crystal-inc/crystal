@@ -73,8 +73,8 @@ const expectedForbiddenMarkers = [
   'apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/src/lib.rs',
 ] as const;
 const expectedProductFlowMarkers = [
-  'Canvas work',
-  'Working on the canvas',
+  'Rozmowa z agentem',
+  'Cofnij turę',
 ] as const;
 const hasMainGuard = source.includes('if (isMainModule(import.meta.url))');
 
@@ -139,7 +139,7 @@ describe('production bundle targets', () => {
     expect(boundary?.forbiddenMarkers).toEqual(expectedForbiddenMarkers);
   });
 
-  it('requires the unified Conversation canvas surface in release bundles', () => {
+  it('requires the unified agent chat in release bundles', () => {
     expect(boundary?.requiredProductFlowMarkers).toEqual(
       expectedProductFlowMarkers,
     );
@@ -170,7 +170,7 @@ describe('production bundle targets', () => {
     });
   });
 
-  it('rejects a release bundle missing the Conversation canvas surface', async () => {
+  it('rejects a release bundle missing the agent chat', async () => {
     expect(boundary?.assertEmittedJavaScriptContainsProductFlow).toBeTypeOf(
       'function',
     );
@@ -188,7 +188,7 @@ describe('production bundle targets', () => {
           directory,
         ),
       ).rejects.toThrow(
-        `fixture production bundle is missing Conversation canvas marker: ${expectedProductFlowMarkers[1]}`,
+        `fixture production bundle is missing agent chat marker: ${expectedProductFlowMarkers[1]}`,
       );
     });
   });

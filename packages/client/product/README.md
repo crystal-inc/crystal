@@ -135,6 +135,7 @@ src/
 ```
 editor                — the canvas editor (by far the largest; see below)
 ai-agent              — the agent surface and its transport
+agent                 — unified agent sessions, event timeline and chat hooks
 auth                  — the auth boundary, sign-in/sign-up/recovery screens, account menu
 profile               — the signed-in account's profile
 text-editor           — ProseMirror text editing surface
@@ -185,6 +186,26 @@ core/                 — the editor's domain layer (no JSX)
 ```
 
 ## The design agent under the AI panel
+
+The editor's active AI work space uses the unified `agent` API. A draft has no
+session until its first message; that message pins a model. The sidebar lists
+server sessions for the open document, and the chat folds a resumable event
+stream into messages, tool cards and reviews. Reopening the page or another
+tab replays the same event log; these sessions do not use the IndexedDB
+conversation store.
+
+`features/agent` owns the RPC service, event reducer, stream registry and
+`useAgentChat`. `features/editor/ui/agent-chat` supplies the visual compounds,
+and `templates/primary/AgentChatPanel` connects them to the editor. A completed
+turn with server eligibility offers **Cofnij turę**. The server replays that
+turn's writes, applies one safe compensation and records a receipt. Reloads and
+other tabs see the same result. If a later edit overlaps, the server preserves
+that edit and reports the skipped changes; a full conflict leaves the turn
+eligible to retry.
+
+The legacy design-run workflow described below remains in the repository until
+the unified-agent removal phase; the primary editor no longer starts it from
+the AI work space.
 
 The AI panel is a conversation and stays one. When the agent runtime delegates
 canvas work to the client, an editor composed with a design runtime executes

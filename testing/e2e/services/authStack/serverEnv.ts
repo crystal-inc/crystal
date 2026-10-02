@@ -106,6 +106,7 @@ export function composeServerEnv(
     // stack holding an account with a known password must not be reachable from the local
     // network while a run lasts.
     BIND_ADDRESS: '127.0.0.1',
+    LOCAL_DOCUMENT_PROVISIONING_TENANT_ID: 'e2e-tenant',
     // The web origin doubles as the CORS/CSRF allow-list entry and the auth mail-link host —
     // one value, so the stack can never mail a link to an origin it also refuses at the door.
     CORS_ORIGINS: webOrigin,

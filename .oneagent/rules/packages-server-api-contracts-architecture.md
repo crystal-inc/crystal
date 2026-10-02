@@ -14,6 +14,7 @@ by the server. One `apiContract` registry types the RPC client with no codegen.
 
 | Namespace            | Responsibility                                                                |
 | -------------------- | ----------------------------------------------------------------------------- |
+| `agent`              | Document-scoped design sessions, turns, models, event stream and durable Undo  |
 | `ai`                 | Conversation turns, model discovery and native agent controls                 |
 | `localAi`            | Proven device connections, fenced execution receipts and device conversations |
 | `specializedWork`    | Capability-scoped canvas delegation and evidence-backed results               |
@@ -25,6 +26,24 @@ by the server. One `apiContract` registry types the RPC client with no codegen.
 A conversation turn that does not complete names its cause with a closed
 `failureCode` (`ConversationTurnFailureCodeSchema`, also optional on
 `run.terminal`). It never carries provider text; the client owns the words.
+
+`agent` is mounted at `/rpc/agent/*`. It creates and lists document sessions,
+sends and cancels turns, lists available models, streams session events, reads
+authorized look images, and lists and undoes eligible turns. Its event payloads use the closed
+`AgentSessionEventPayloadSchema` vocabulary: `turn.queued`, `turn.started`,
+`turn.completed`, `turn.failed`, `turn.cancelled`, `message.delta`,
+`message.completed`, `tool.started`, `tool.completed`, `tool.failed`,
+`look.image`, `review.lint`, `review.critique`, `agent.spawned`,
+`agent.completed`, `turn.undone` and `notice`. Each root session has a gapless, increasing
+`seq`; `events` resumes after `sinceSeq`, and child entries carry `sessionPath`.
+Failure and notice codes are closed as well, so the client can choose its own
+wording without parsing model text.
+
+`listUndoableTurns` reads server eligibility. `undoTurn` applies one durable
+compensation to the document and records a receipt, so the same turn cannot be
+undone twice across reloads or tabs. The result distinguishes a full undo,
+partial undo, conflict and an already consumed receipt. Later user edits win
+over overlapping agent changes; unrelated changes can still be reverted.
 
 `workspace-realtime` is not an RPC namespace: it publishes the workspace socket's
 subprotocol names per session carrier (current and retired), the close codes
@@ -50,6 +69,7 @@ outcome. The snapshot carries `authoring`, `ownedRootIds` and
 
 ```text
 src/
+├── agent/               — sessions, turns, models and closed event vocabulary
 ├── ai/                  — native conversations and agent execution
 ├── local-ai/            — explicit offerings, closed device commands and execution fences
 ├── specialized-work/    — scoped invocation, result evidence and transport limits

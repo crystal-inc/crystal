@@ -1,17 +1,13 @@
-import { useState } from 'react';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderWithDoc } from '../../../_test-utils';
+import { renderWithProductData } from '../../../_test-utils';
+import { WorkSpaceHarness } from './_workSpaceHarness';
 import { Sidebar } from '@/features/editor/templates/primary/Sidebar';
 import {
   attachSceneGraph,
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
 import { LEFT_PANEL_CONTENT_INSET } from '@/shared/app-shell';
-import {
-  WorkSpaceContext,
-  useWorkSpaceValue,
-} from '@/features/editor/templates/primary/WorkSpaceContext';
 
 vi.mock('@/features/editor/templates/primary/PrimaryNavContext', () => ({
   usePrimaryNav: () => ({ view: 'file', setView: vi.fn() }),
@@ -24,29 +20,11 @@ afterEach(() => {
 });
 
 function SidebarHarness() {
-  const [open, setOpen] = useState(false);
-  const value = useWorkSpaceValue({
-    open,
-    toggle: () => setOpen((current) => !current),
-    availableModels: [
-      {
-        id: 'claude-sonnet',
-        displayName: 'Claude Sonnet',
-        executionLocation: 'crystal' as const,
-        availability: 'available' as const,
-      },
-    ],
-  });
-
-  return (
-    <WorkSpaceContext value={value}>
-      <Sidebar />
-    </WorkSpaceContext>
-  );
+  return <WorkSpaceHarness><Sidebar /></WorkSpaceHarness>;
 }
 
 function renderSidebar() {
-  return renderWithDoc(<SidebarHarness />, {
+  return renderWithProductData(<SidebarHarness />, {
     setup: (doc) => {
       attachSceneGraph(doc.getPages()[0].sceneGraph);
     },

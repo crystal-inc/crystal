@@ -199,6 +199,10 @@ export const SPEC_PROFILE_DOMAINS = [
     dir: 'specs/editor/autocomplete',
     automationProfiles: ['web-chromium'],
   },
+  {
+    dir: 'specs/editor/agent',
+    automationProfiles: ['web-chromium'],
+  },
 ] as const satisfies readonly SpecProfileDomain[];
 
 /**
@@ -292,6 +296,9 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   },
   // Same reason: its domain runs only on `web-chromium`.
   'specs/editor/autocomplete/tab-accepts-ghost.e2e.ts': {
+    platforms: ['web'],
+  },
+  'specs/editor/agent/agent-turn.e2e.ts': {
     platforms: ['web'],
   },
 };

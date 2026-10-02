@@ -30,6 +30,7 @@ import {
 import { MACOS_TARGET, WEB_TARGET } from '../../harness/core/runtime/target.ts';
 import { DESIGN_AGENT_FIXTURE_SCENARIOS } from '../../harness/design-agent/fixtureControl.ts';
 import {
+  AGENT_SPECS,
   ALL_PRODUCT_SPECS,
   AUTH_SPECS,
   AUTOCOMPLETE_SPECS,
@@ -177,6 +178,7 @@ test('creation profile metadata and explicit native gates are registered', () =>
     'specs/editor/auto-layout/auto-layout.conformance.e2e.ts',
     ...FILE_SPECS,
     ...AUTOCOMPLETE_SPECS,
+    ...AGENT_SPECS,
   ]);
 
   const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);

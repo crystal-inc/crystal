@@ -20,7 +20,7 @@ export function useAgentChat(input: UseAgentChatInput): AgentChatValue {
   const service = useAgentSessionService();
   const queryClient = useQueryClient();
   const pending = useRef(new Set<string>());
-  const [undoNotice, setUndoNotice] = useState<AiNotice | null>(null);
+  const [undoNotice, setUndoNotice] = useState<{ sessionId: string; notice: AiNotice } | null>(null);
 
   const undoTurn = async (turnId: string): Promise<void> => {
     if (input.sessionId === null || pending.current.has(turnId) || !undoableTurnIds.has(turnId)) return;
@@ -32,17 +32,18 @@ export function useAgentChat(input: UseAgentChatInput): AgentChatValue {
         queryClient.setQueriesData<readonly string[]>({ queryKey: agentQueryKeys.undoableTurns(input.sessionId) },
           (current) => current?.filter((id) => id !== turnId));
       }
-      setUndoNotice(agentServerUndoNotice(result));
+      setUndoNotice({ sessionId: input.sessionId, notice: agentServerUndoNotice(result) });
       await queryClient.invalidateQueries({ queryKey: agentQueryKeys.undoableTurns(input.sessionId) });
     } catch {
-      setUndoNotice(AGENT_UNDO_FAILED_NOTICE);
+      setUndoNotice({ sessionId: input.sessionId, notice: AGENT_UNDO_FAILED_NOTICE });
     } finally {
       pending.current.delete(turnId);
     }
   };
 
   return {
-    state: { ...core.state, notices: undoNotice ? [...core.state.notices, undoNotice] : core.state.notices },
+    state: { ...core.state, notices: undoNotice?.sessionId === input.sessionId
+      ? [...core.state.notices, undoNotice.notice] : core.state.notices },
     actions: {
       ...core.actions,
       undoTurn,

@@ -19,6 +19,8 @@ import {
   createConversationApplication,
   InMemoryConversationRepository,
 } from '@/features/conversations';
+import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import { createFakeAgentSessionService } from '../../../features/agent/_fakeAgentSessionService';
 
 const bootstrap = vi.hoisted(() => ({
   current: {
@@ -98,6 +100,9 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useInspectorContent: () => inspectorContent.current,
   usePages: () => ({ pages: [], activePageId: null }),
   useSceneRootIds: () => [],
+  useSelectedIds: () => [],
+  useSelectionActions: () => ({ setSelection: vi.fn() }),
+  useSceneGraph: () => null,
   useCanvasTokensRequested: () => false,
   useCanvasTokensActions: () => ({ reveal: vi.fn(), dismiss: vi.fn() }),
   useWorkspaceSyncStatus: () => null,
@@ -145,13 +150,14 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
 }));
 
 function PrimaryLayout({ workspaceId }: { workspaceId: string }) {
-  const [{ queryClient, service }] = useState(() => {
+  const [{ queryClient, service, agentService }] = useState(() => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
     queryClient.setQueryData(conversationQueryKeys.all, []);
     return {
       queryClient,
+      agentService: createFakeAgentSessionService().service,
       service: {
         application: createConversationApplication(
           new InMemoryConversationRepository(),
@@ -168,9 +174,11 @@ function PrimaryLayout({ workspaceId }: { workspaceId: string }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ConversationProvider service={service}>
-        <PrimaryLayoutView workspaceId={workspaceId} />
-      </ConversationProvider>
+      <AgentSessionProvider service={agentService}>
+        <ConversationProvider service={service}>
+          <PrimaryLayoutView workspaceId={workspaceId} />
+        </ConversationProvider>
+      </AgentSessionProvider>
     </QueryClientProvider>
   );
 }
