@@ -27,6 +27,7 @@ export function connectProductTour(
   );
   let frame = 0;
   let painted = false;
+  let entryPending = false;
   let returnAnimation: Animation | undefined;
   let state = getProductTourState(0);
   const storyTop = () => story.getBoundingClientRect().top + window.scrollY;
@@ -39,6 +40,10 @@ export function connectProductTour(
       (window.scrollY - storyTop()) / window.innerHeight,
     );
     const expansion = next.expansion;
+    // Native scrolling may enter the tour before a gesture is intercepted.
+    // That gesture still owns entry, rather than advancing the first scene.
+    if (!state.expansion && next.active) entryPending = true;
+    else if (!next.active) entryPending = false;
     // Geometry has two endpoints. CSS runs the complete transition on its own;
     // further scroll events never scrub or restart its progress.
     if (painted) panel.dataset.motionReady = 'true';
@@ -136,6 +141,7 @@ export function connectProductTour(
   };
   const goToStep = (step: ProductTourStep) => {
     jump(storyTop() + getProductTourStepProgress(step) * window.innerHeight);
+    entryPending = false;
   };
   const exit = (focus = true) => {
     const destination = document.getElementById('after-tour');
@@ -187,7 +193,8 @@ export function connectProductTour(
     // Read the actual position so a scrollbar drag or anchor jump never leaves
     // gesture navigation using a stale React render.
     paint();
-    if (state.active) {
+    if (entryPending && direction > 0) goToStep(0);
+    else if (state.active) {
       const step = state.step + direction;
       if (step < 0) jump(storyTop());
       else if (step > 2) exit(false);
@@ -201,6 +208,7 @@ export function connectProductTour(
   let wheelDelta = 0;
   let previousWheelDelta = 0;
   let wheelTrough = Infinity;
+  let wheelPeak = 0;
   const settleWheel = () => {
     window.clearTimeout(wheelUnlock);
     wheelUnlock = window.setTimeout(
@@ -235,13 +243,21 @@ export function connectProductTour(
     const renewedIntent =
       Math.abs(delta) >= 6 &&
       (Math.sign(previousWheelDelta) !== direction ||
-        Math.abs(delta) >= wheelTrough * 1.8);
+        (wheelTrough <= wheelPeak * 0.5 &&
+          Math.abs(delta) >= wheelTrough * 1.8));
     if (wheelLocked && Date.now() - lastJump >= 550 && renewedIntent) {
       wheelLocked = false;
       wheelDelta = 0;
     }
     previousWheelDelta = delta;
-    if (wheelLocked) wheelTrough = Math.min(wheelTrough, Math.abs(delta));
+    if (wheelLocked) {
+      // A strong swipe often ramps up for longer than the scene animation.
+      // Look for acceleration only after it has decayed from its own peak.
+      if (Math.abs(delta) > wheelPeak) {
+        wheelPeak = Math.abs(delta);
+        wheelTrough = wheelPeak;
+      } else wheelTrough = Math.min(wheelTrough, Math.abs(delta));
+    }
     if (!wheelLocked && !canNavigate(direction)) return;
     // Let upward scrolling leave the hero normally.
     if (!wheelLocked && direction < 0 && window.scrollY <= storyTop()) return;
@@ -253,6 +269,7 @@ export function connectProductTour(
     if (Math.abs(wheelDelta) < 12) return;
     wheelLocked = true;
     wheelTrough = Math.abs(delta);
+    wheelPeak = Math.abs(delta);
     lastJump = Date.now();
     settleWheel();
     advance(direction);

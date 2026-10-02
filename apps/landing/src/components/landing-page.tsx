@@ -2,7 +2,6 @@ import type { JSX } from 'react';
 import { Footer } from './footer';
 import { Hero } from './hero';
 import { Navigation } from './navigation';
-import { ProductQuestions } from './product-questions';
 import { TeamworkSection } from './teamwork-section';
 import { ToolkitSection } from './toolkit-section';
 import { WaitlistTrigger } from './waitlist';
@@ -21,7 +20,6 @@ export function LandingPage(): JSX.Element {
         </div>
         <TeamworkSection />
         <ToolkitSection />
-        <ProductQuestions />
         <section
           className='landing-continuation landing-container'
           data-section='continuation'
