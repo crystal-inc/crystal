@@ -33,6 +33,12 @@ try {
 const legacyMinio = [...compose.keys()].filter((name) => name.startsWith('MINIO_'));
 if (legacyMinio.length)
   failures.push(`MinIO was replaced by Garage; remove ${legacyMinio.join(', ')} and set the GARAGE_* and S3_APP_* values (README, "Magazyn obiektów (Garage)")`);
+
+const retired = [...api.keys()].filter((name) =>
+  /^DESIGN_AGENT_(START_POLICY_JSON|CANDIDATE_|ANTHROPIC_TRANSPORT_JSON|OPENAI_TRANSPORT_JSON|OUTBOX_|DECISION_CIRCUIT_TRIP_THRESHOLD|ROLLBACK_GRANT_TTL_MS)/.test(name) ||
+  ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'CRYSTAL_CRITIC_MAX_ROUNDS'].includes(name));
+if (retired.length)
+  failures.push(`The design-run system was removed; delete ${retired.join(', ')} from api.env (Claude and GPT run only through the macOS app)`);
 function requireFormat(name, pattern, description) {
   const value = compose.get(name);
   if (value === undefined) failures.push(`Set ${name} (${description})`);
