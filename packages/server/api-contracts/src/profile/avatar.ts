@@ -20,9 +20,11 @@ export const ImageCropSchema = z
   .refine((crop) => crop.x + crop.width <= 100 && crop.y + crop.height <= 100);
 export type ImageCrop = z.infer<typeof ImageCropSchema>;
 
+const AvatarOperationIdSchema = z.string().uuid().toLowerCase();
+
 export const PrepareAvatarInputSchema = z
   .object({
-    operationId: z.string().uuid(),
+    operationId: AvatarOperationIdSchema,
     byteLength: z
       .number()
       .int()
@@ -33,7 +35,7 @@ export const PrepareAvatarInputSchema = z
   .strict();
 export type PrepareAvatarInput = z.infer<typeof PrepareAvatarInputSchema>;
 export const AvatarUploadTicketSchema = z.object({
-  operationId: z.string().uuid(),
+  operationId: AvatarOperationIdSchema,
   uploadId: z.string(),
   url: z.string(),
   capabilities: z.object({
@@ -49,7 +51,9 @@ export const AvatarOperationStatusSchema = z.discriminatedUnion('state', [
   z.object({ state: z.enum(['cancelled', 'expired', 'rejected']) }),
 ]);
 export type AvatarOperationStatus = z.infer<typeof AvatarOperationStatusSchema>;
-const operationInput = z.object({ operationId: z.string().uuid() }).strict();
+const operationInput = z
+  .object({ operationId: AvatarOperationIdSchema })
+  .strict();
 export const avatarContract = {
   prepare: oc.input(PrepareAvatarInputSchema).output(AvatarUploadTicketSchema),
   finalize: oc

@@ -39,20 +39,26 @@ export function ImageCropDialog({
         Change profile photo
       </h2>
       <div
+        inert={editingDisabled}
         className={`relative h-72 overflow-hidden rounded-lg bg-app-control ${editingDisabled ? 'pointer-events-none' : ''}`}
       >
         <Cropper
           image={sourceUrl}
           crop={position}
-          onCropChange={setPosition}
+          onCropChange={(position) => {
+            if (!editingDisabled) setPosition(position);
+          }}
           zoom={zoom}
-          onZoomChange={setZoom}
+          onZoomChange={(zoom) => {
+            if (!editingDisabled) setZoom(zoom);
+          }}
           aspect={1}
           cropShape='round'
           showGrid={false}
           minZoom={1}
           maxZoom={3}
           onCropAreaChange={(area) => {
+            if (editingDisabled) return;
             // Clamp only floating-point overshoot at the displayed image boundary.
             const x = Math.max(0, Math.min(100, area.x)),
               y = Math.max(0, Math.min(100, area.y));

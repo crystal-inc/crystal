@@ -1,3 +1,4 @@
+import { ORPCError } from '@orpc/client';
 import { webcrypto } from 'node:crypto';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -170,4 +171,35 @@ it('preserves uncertainty when cancellation races publication and allows a statu
     await saving;
   });
   expect(h.result.current.state.stage).toBe('idle');
+});
+
+it('closes a confirmed absent operation after failed preparation and permits a new photo', async () => {
+  io.prepare.mockRejectedValue(new Error('request never arrived'));
+  io.cancel.mockRejectedValue(
+    new ORPCError('AVATAR_NOT_FOUND', { status: 404 }),
+  );
+  const h = setup();
+  await act(() => h.result.current.changePhoto());
+  await act(() => h.result.current.confirm(crop));
+  expect(h.result.current.state.stage).toBe('error');
+  await act(() => h.result.current.cancel());
+  expect(h.result.current.state.stage).toBe('idle');
+  await act(() => h.result.current.changePhoto());
+  expect(h.result.current.state.stage).toBe('cropping');
+});
+it('retries an incomplete source using the same operation and ticket', async () => {
+  io.finalize.mockRejectedValueOnce(
+    new ORPCError('AVATAR_UPLOAD_INCOMPLETE', { status: 409 }),
+  );
+  const h = setup();
+  await act(() => h.result.current.changePhoto());
+  await act(() => h.result.current.confirm(crop));
+  expect(h.result.current.state).toMatchObject({
+    stage: 'error',
+    retryable: true,
+  });
+  await act(() => h.result.current.confirm(crop));
+  expect(h.result.current.state.stage).toBe('idle');
+  expect(io.prepare).toHaveBeenCalledTimes(1);
+  expect(io.upload).toHaveBeenCalledTimes(2);
 });
