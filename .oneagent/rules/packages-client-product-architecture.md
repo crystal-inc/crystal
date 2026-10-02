@@ -195,8 +195,15 @@ conversation store.
 
 `features/agent` owns the RPC service, event reducer, stream registry and
 `useAgentChat`. `features/editor/ui/agent-chat` supplies the visual compounds,
-and `templates/primary/AgentChatPanel` connects them to the editor. A completed
-turn with server eligibility offers **Cofnij turę**. The server replays that
+and `templates/primary/AgentChatPanel` connects them to the editor.
+
+The composer attaches files from the picker or native drop and links through
+**Attach link**. `AgentSessionService.sendMessage` uploads files for the session
+when the message is sent (`features/agent/application/uploadAgentAttachments`,
+tus), then sends the attachment IDs. For a text-only device model, the composer
+warns that attached images cannot be viewed.
+
+A completed turn with server eligibility offers **Cofnij turę**. The server replays that
 turn's writes, applies one safe compensation and records a receipt. Reloads and
 other tabs see the same result. If a later edit overlaps, the server preserves
 that edit and reports the skipped changes; a full conflict leaves the turn
@@ -208,11 +215,13 @@ The end-of-turn review reports lint and visual feedback when available. The
 client sends the current page and selection as context; the agent may edit the
 whole document but cannot remove a page.
 
-**Cofnij turę** calls the server's durable `undoTurn` endpoint. The server
-compensates the selected turn's safe changes and records a receipt. The result
-is shared across reloads and tabs. A later overlapping edit is preserved;
-unrelated changes from the turn can still be undone. Canvas autocomplete remains
-a separate Crystal-provided feature.
+A `spawn_agents` card groups its child tasks in task order. Each child card shows
+its brief, status, final score when available and its own activity. **Przybliż
+do ramki** opens the page holding the child's frame and focuses it through
+`features/editor/core/operations/viewport/zoomToNodes`; a deleted frame gets a
+short notice. Replayed child events use `sessionPath` to join their parent card.
+
+Canvas autocomplete remains a separate Crystal-provided feature.
 
 ## Behind one auth boundary
 
