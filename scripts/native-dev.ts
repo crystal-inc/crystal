@@ -31,7 +31,7 @@ function stopNativeApp(): Promise<void> {
     const quit = spawn(
       'swift',
       [
-        resolve(root, 'apps/native/scripts/quit-worktree-app.swift'),
+        resolve(root, 'apps/native/scripts/dev/quit-worktree-app.swift'),
         nativeAppIdentifier,
         '--force',
       ],

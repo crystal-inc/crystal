@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
-import { nativeDevOrigin, nativeDevServer } from './scripts/devFrontend';
+import { nativeDevOrigin, nativeDevServer } from './scripts/dev/devFrontend';
 // Bundle this TypeScript helper with the config instead of externalizing it to Node.
 import {
   e2eBuildFlagPlugin,

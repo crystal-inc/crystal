@@ -1,0 +1,94 @@
+name: Request native macOS build
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/native-release.yml
+      - apps/native/scripts/**
+      - '!apps/native/scripts/**/*.md'
+      - apps/native/src-tauri/tauri*.conf.json
+      - apps/native/src-tauri/Cargo.*
+      - apps/native/src-tauri/entitlements/**
+      - apps/native/src-tauri/dmg/**
+      - apps/native/hosted.env
+      - apps/native/vitest.release.config.ts
+      - apps/native/__tests__/releaseManifest.test.ts
+      - pnpm-lock.yaml
+      - .gitmodules
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Test installer version (without v)
+        required: true
+        default: '0.1.0'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-request-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  request:
+    name: Request build in crystal-releases
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Scoped dispatch token
+        id: release-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.CRYSTAL_RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.CRYSTAL_RELEASE_BOT_PRIVATE_KEY }}
+          owner: crystal-inc
+          repositories: crystal-releases
+          permission-contents: write
+      - name: Request immutable source build
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+          RELEASE_VERSION: ${{ inputs.version || '0.1.0' }}
+          SOURCE_EVENT: ${{ github.event_name }}
+          SOURCE_REF: ${{ github.ref }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFile, readFile } from 'node:fs/promises';
+          const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
+          const sha = event.pull_request?.head.sha ?? process.env.GITHUB_SHA;
+          const version = process.env.RELEASE_VERSION;
+          const buildKind = process.env.SOURCE_EVENT === 'push' && process.env.SOURCE_REF === 'refs/heads/main' ? 'nightly' : 'test';
+          if (!/^[a-f0-9]{40}$/.test(sha ?? '') || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version ?? ''))
+            throw new Error('Invalid source commit or version');
+          const buildKey = event.pull_request ? `pr-${event.number}` :
+            process.env.GITHUB_EVENT_NAME === 'push' ? 'main' : `manual-${process.env.GITHUB_RUN_ID}`;
+          const response = await fetch('https://api.github.com/repos/crystal-inc/crystal-releases/dispatches', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${process.env.GH_TOKEN}`,
+              Accept: 'application/vnd.github+json',
+              'X-GitHub-Api-Version': '2026-03-10',
+            },
+            body: JSON.stringify({
+              event_type: 'crystal-native-build',
+              client_payload: {
+                source_repository: 'crystal-inc/crystal',
+                build_kind: buildKind,
+                source_sha: sha,
+                version,
+                build_key: buildKey,
+              },
+            }),
+          });
+          if (response.status !== 204)
+            throw new Error(`Build dispatch failed (HTTP ${response.status})`);
+          await appendFile(process.env.GITHUB_STEP_SUMMARY,
+            'Build requested in [crystal-releases](https://github.com/crystal-inc/crystal-releases/actions/workflows/build-macos.yml).\n\nThis check confirms dispatch only. Inspect the public workflow for build results and DMGs.\n');
+          NODE
