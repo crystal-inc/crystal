@@ -48,6 +48,9 @@ src/
 │   ├── createWorkspaceFromNativeSnapshot.ts — validated hydration into an ephemeral document
 │   └── tokenSetResourceShape.ts — portable path-keyed ⇄ canonical identity-keyed mapping
 │
+├── web-import/               — @repo/workspace/web-import: captured web layers → SourceImportIR
+│                               with an injected font resolver; shared by product import and agent URL attachments
+│
 ├── undo/Undo.ts              — Y.UndoManager wrapper with labeled stack items
 └── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
 ```

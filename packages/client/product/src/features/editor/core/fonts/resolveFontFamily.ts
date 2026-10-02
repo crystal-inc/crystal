@@ -1,14 +1,8 @@
+import { createCatalogFontResolver } from '@repo/workspace/web-import';
 import { FONT_LIST } from './fontList';
 
 /** The family every importer falls back to when the requested font isn't in the catalog. */
 export const DEFAULT_IMPORT_FONT_FAMILY = 'Inter';
-
-/** lowercased family → canonical family, for every font this app can actually load + render. The
- *  font manifest is built from `FONT_LIST`, so a family outside it has no loadable face — those map
- *  to the default. */
-const AVAILABLE_FAMILIES: ReadonlyMap<string, string> = new Map(
-  FONT_LIST.map((f) => [f.family.toLowerCase(), f.family]),
-);
 
 /**
  * Resolve an imported `font-family` to a family this app can render.
@@ -22,13 +16,7 @@ const AVAILABLE_FAMILIES: ReadonlyMap<string, string> = new Map(
  * don't ship renders in Inter instead of a broken/unloadable reference, with no warning (font
  * substitution on import is expected, not a fidelity loss worth surfacing).
  */
-export function resolveAvailableFontFamily(family: string | null | undefined): string {
-  if (!family) return DEFAULT_IMPORT_FONT_FAMILY;
-  for (const raw of family.split(',')) {
-    const name = raw.trim().replace(/^["']|["']$/g, '').trim();
-    if (!name) continue;
-    const canonical = AVAILABLE_FAMILIES.get(name.toLowerCase());
-    if (canonical) return canonical;
-  }
-  return DEFAULT_IMPORT_FONT_FAMILY;
-}
+export const resolveAvailableFontFamily = createCatalogFontResolver(
+  FONT_LIST.map((font) => font.family),
+  DEFAULT_IMPORT_FONT_FAMILY,
+);

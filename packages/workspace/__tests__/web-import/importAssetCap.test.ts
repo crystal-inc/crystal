@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WebImportLayerTree } from '@repo/api-contracts';
-import { convertWebLayers } from '@/features/web-import/convert/convertWebLayers';
-import { MAX_IMPORT_ASSET_BYTES } from '@/features/web-import/convert/convertImage';
+import { convertWebLayers } from '../../src/web-import/convertWebLayers';
+import { MAX_IMPORT_ASSET_BYTES } from '../../src/web-import/convertImage';
 
 /**
  * Oversized imported image assets must FAIL GRACEFULLY — dropped + reported as a

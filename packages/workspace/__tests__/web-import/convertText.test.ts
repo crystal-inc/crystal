@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { textFragmentToPmJson } from '@repo/engine/nodes';
 import type { WebImportLayerNode } from '@repo/api-contracts';
-import { convertText } from '@/features/web-import/convert/convertText';
+import { convertText } from '../../src/web-import/convertText';
 
 type WebTextNode = Extract<WebImportLayerNode, { kind: 'text' }>;
 

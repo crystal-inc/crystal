@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mapKind } from '@/features/web-import/convert/mapKind';
+import { mapKind } from '../../src/web-import/mapKind';
 
 describe('mapKind', () => {
   it('maps frame to frame', () => {

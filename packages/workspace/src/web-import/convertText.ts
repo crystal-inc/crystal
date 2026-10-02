@@ -6,7 +6,7 @@ import {
   DEFAULT_TEXT_FONT_SIZE,
   type TextComponent,
 } from '@repo/engine/nodes';
-import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
+import { firstFontFamily, type FontFamilyResolver } from './fontFamily';
 
 type WebTextNode = Extract<WebImportLayerNode, { kind: 'text' }>;
 
@@ -72,10 +72,9 @@ function resolveAutoResize(
  * paragraph attrs. Anything absent falls back to the engine's schema defaults.
  * Color is captured as normalized RGBA but the engine stores it as a hex
  * `color` mark. The captured `font-family` (often a CSS stack or a system font)
- * is resolved to a family this app can render — anything we don't ship maps to
- * Inter, silently (see `resolveAvailableFontFamily`).
+ * is resolved by the injected resolver (the product passes its font catalogue).
  */
-export function convertText(node: WebTextNode): TextComponent {
+export function convertText(node: WebTextNode, resolveFontFamily: FontFamilyResolver = firstFontFamily): TextComponent {
   const { characters, fontFamily, color, fontWeight, fontStyle, lineHeight, letterSpacing, textAlign, textCase, textDecoration } =
     node.text;
   const fontSize =
@@ -84,7 +83,7 @@ export function convertText(node: WebTextNode): TextComponent {
 
   const marks: { type: string; attrs: { value: unknown; tokenRef: null } }[] = [
     { type: 'fontSize', attrs: { value: fontSize, tokenRef: null } },
-    { type: 'fontFamily', attrs: { value: resolveAvailableFontFamily(fontFamily), tokenRef: null } },
+    { type: 'fontFamily', attrs: { value: resolveFontFamily(fontFamily), tokenRef: null } },
     { type: 'color', attrs: { value: colorHex, tokenRef: null } },
   ];
   // Weight + italic recovered by the capture's computed-style pass (the extractor drops them);

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { WebImportLayerTree } from '@repo/api-contracts';
-import { WorkspaceTesting } from '@repo/workspace/testing';
-import { finalizeSourceImport } from '@repo/workspace/operations';
-import { convertWebLayersToSourceIR } from '@/features/web-import/convert/convertToSourceIR';
+import { WorkspaceTesting } from '../../src/testing';
+import { finalizeSourceImport } from '../../src/operations';
+import { convertWebLayersToSourceIR } from '../../src/web-import/convertToSourceIR';
 import { computeImageHash } from '@repo/shared';
-import { sampleTree, SAMPLE_ASSET_DATA_URL } from './fixtures/sampleTree';
+import { sampleTree, SAMPLE_ASSET_DATA_URL } from '../../src/web-import/testing';
 
 /** Decode a base64 `data:` URL body to raw bytes (mirrors the converter's decode). */
 function dataUrlBytes(dataUrl: string): Uint8Array {

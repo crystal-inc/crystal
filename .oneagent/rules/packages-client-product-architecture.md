@@ -152,7 +152,7 @@ workspace-preview     — offscreen preview baking (has its own README)
 workspace-surface     — the WorkspaceSurface implementation
 figma-import          — .fig file import
 crystal-file          — .crystal export and import
-web-import            — captured web page → design tree conversion
+web-import            — the "import web page" flow (capture → @repo/workspace/web-import → new workspace)
 canvas-autocomplete   — the canvas ghost: a .crystal window around the selection,
                         voted model completions previewed in LocalScene, Tab to
                         apply as one undo entry, Esc to dismiss (has its own README)

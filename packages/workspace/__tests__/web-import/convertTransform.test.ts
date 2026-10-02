@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convertTransform } from '@/features/web-import/convert/convertTransform';
+import { convertTransform } from '../../src/web-import/convertTransform';
 
 describe('convertTransform', () => {
   it('maps a layer rect to a parent-relative engine transform with no rotation', () => {
