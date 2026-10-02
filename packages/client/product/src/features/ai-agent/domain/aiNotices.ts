@@ -192,6 +192,16 @@ const TRANSPORT_MESSAGES: Readonly<Record<string, string>> = {
  * for conditions a user can meet.
  */
 const KNOWN_FAILURES: Readonly<Record<string, string>> = {
+  ATTACHMENT_UPLOAD_UNREADABLE: 'Nie udało się odczytać załącznika. Dodaj go ponownie.',
+  ATTACHMENT_UPLOAD_TOO_LARGE: 'Załącznik jest za duży (limit 10 MB).',
+  ATTACHMENT_UPLOAD_UNSUPPORTED: 'Tego typu pliku nie można załączyć.',
+  'AGENT_ATTACHMENT_REJECTED:unsupported-media-type': 'Tego typu pliku nie można załączyć.',
+  'AGENT_ATTACHMENT_REJECTED:too-large': 'Załącznik jest za duży (limit 10 MB).',
+  'AGENT_ATTACHMENT_REJECTED:media-type-mismatch': 'Zawartość pliku nie zgadza się z jego typem.',
+  'AGENT_ATTACHMENT_REJECTED:upload-unavailable': 'Nie udało się wysłać załącznika. Spróbuj ponownie.',
+  'AGENT_ATTACHMENT_REJECTED:invalid-url': 'Ten link nie jest poprawnym adresem http(s).',
+  'AGENT_ATTACHMENT_REJECTED:too-many': 'Do jednej wiadomości można dołączyć najwyżej 8 załączników.',
+  'AGENT_ATTACHMENT_REJECTED:unknown-attachment': 'Załącznik nie jest już dostępny. Dodaj go ponownie.',
   LOCAL_AI_DEVICE_REQUIRED: AVAILABILITY_MESSAGES['agent.device-required'],
   LOCAL_AI_DEVICE_DISCONNECTED:
     AVAILABILITY_MESSAGES['agent.device-disconnected'],
@@ -247,11 +257,13 @@ export function composerNotices({
   selectedModel,
   submissionFailure,
   runInProgress = false,
+  imageAttachmentsInvisible = false,
 }: Readonly<{
   catalog?: Parameters<typeof modelCatalogNotice>[0];
   selectedModel?: Readonly<{ models: readonly AgentModelSummary[]; id: string }>;
   submissionFailure?: string | null;
   runInProgress?: boolean;
+  imageAttachmentsInvisible?: boolean;
 }>): readonly AiNotice[] {
   const notices: AiNotice[] = [];
   const catalogNotice = catalog ? modelCatalogNotice(catalog) : null;
@@ -266,6 +278,7 @@ export function composerNotices({
       severity: 'error',
       message: submissionFailure,
     });
+  if (imageAttachmentsInvisible) notices.push({ id: 'attachments:not-visible', severity: 'info', message: 'Ten model nie widzi obrazów — załączone obrazy zna tylko z nazwy.' });
   const seen = new Set<string>();
   return notices.filter((notice) => {
     if (seen.has(notice.message)) return false;
@@ -329,6 +342,11 @@ export function agentToolCardLabel({
       return subject ? `Podgląd: ${subject}` : 'Podgląd';
     case 'guide':
       return subject ? `Wiedza: ${subject}` : 'Wiedza';
+    case 'search_icons': return 'Szukanie ikon';
+    case 'place_icon': return subject ? `Ikona: ${subject}` : 'Ikona';
+    case 'search_images': return 'Szukanie zdjęć (Pexels)';
+    case 'place_image': return subject ? `Zdjęcie: ${subject}` : 'Zdjęcie';
+    case 'read_attachment': return 'Czytanie załącznika';
     default:
       return subject ? `${name}: ${subject}` : name;
   }

@@ -1,0 +1,15 @@
+import { describe, expect, it } from 'vitest';
+import { attachmentFromLink, attachmentFromPickedFile, mergeAttachments, normalizeLinkInput } from '@/features/agent/domain/agentAttachments';
+
+describe('agent attachments', () => {
+  it('builds file and link chips and deduplicates them by path or URL', () => {
+    const file = attachmentFromPickedFile({ name: 'ref.png', localReference: { path: '/tmp/ref.png', name: 'ref.png', previewUrl: 'asset://ref' }, toFile: async () => new File([], 'ref.png') });
+    expect(file).toMatchObject({ name: 'ref.png', kind: 'image', path: '/tmp/ref.png', previewUrl: 'asset://ref' });
+    const link = attachmentFromLink('https://stripe.com/pricing');
+    expect(link).toMatchObject({ kind: 'link', name: 'stripe.com/pricing', url: 'https://stripe.com/pricing' });
+    expect(mergeAttachments([file, link], [{ ...file, id: 'other' }, { ...link, id: 'again' }])).toEqual([file, link]);
+    expect(normalizeLinkInput(' stripe.com ')).toBe('https://stripe.com/');
+    expect(normalizeLinkInput('ftp://x')).toBeNull();
+    expect(normalizeLinkInput('javascript:alert(1)')).toBeNull();
+  });
+});

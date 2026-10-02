@@ -30,7 +30,7 @@ describe('agent copy', () => {
     expect(agentToolCardLabel({ name: 'edit', subject: null, count: 2, status: 'running' })).toBe('Edycja');
     expect(agentToolCardLabel({ name: 'look', subject: null, count: 0, status: 'completed' })).toBe('Podgląd');
     expect(agentToolCardLabel({ name: 'guide', subject: 'layout', count: 0, status: 'completed' })).toBe('Wiedza: layout');
-    expect(agentToolCardLabel({ name: 'place_icon', subject: 'arrow-right', count: 1, status: 'completed' })).toBe('place_icon: arrow-right');
+    expect(agentToolCardLabel({ name: 'place_icon', subject: 'arrow-right', count: 1, status: 'completed' })).toBe('Ikona: arrow-right');
   });
 
   it('details lint and failure without raw codes', () => {

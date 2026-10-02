@@ -26,6 +26,7 @@ export interface AgentToolItem {
   readonly changedIds: readonly string[];
   readonly lint: Readonly<{ errorCount: number; warningCount: number }> | null;
   readonly lookAssetRefs: readonly string[];
+  readonly photoAttribution: Readonly<{ credit: string; pageUrl: string }> | null;
 }
 export interface AgentNoticeItem {
   readonly kind: 'notice';
@@ -86,7 +87,7 @@ function freezeText(items: readonly AgentTimelineItem[]): readonly AgentTimeline
 }
 
 function newTool(toolCallId: string, name: string): AgentToolItem {
-  return { kind: 'tool', toolCallId, name, subject: null, count: 0, status: 'running', changedIds: [], lint: null, lookAssetRefs: [] };
+  return { kind: 'tool', toolCallId, name, subject: null, count: 0, status: 'running', changedIds: [], lint: null, lookAssetRefs: [], photoAttribution: null };
 }
 
 function upsertTool(items: readonly AgentTimelineItem[], toolCallId: string, create: () => AgentToolItem, update: (tool: AgentToolItem) => AgentToolItem): readonly AgentTimelineItem[] {
@@ -112,7 +113,7 @@ function applyItem(items: readonly AgentTimelineItem[], payload: AgentSessionEve
     case 'tool.started':
       return upsertTool(items, payload.toolCallId, () => newTool(payload.toolCallId, payload.name), (tool) => ({ ...tool, name: payload.name, subject: payload.subject, count: payload.count }));
     case 'tool.completed':
-      return upsertTool(items, payload.toolCallId, () => newTool(payload.toolCallId, payload.name), (tool) => ({ ...tool, status: 'completed', subject: payload.subject, count: payload.count, changedIds: payload.changedIds, lint: payload.lint }));
+      return upsertTool(items, payload.toolCallId, () => newTool(payload.toolCallId, payload.name), (tool) => ({ ...tool, status: 'completed', subject: payload.subject, count: payload.count, changedIds: payload.changedIds, lint: payload.lint, photoAttribution: payload.photoAttribution ?? null }));
     case 'tool.failed':
       return upsertTool(items, payload.toolCallId, () => newTool(payload.toolCallId, payload.name), (tool) => ({ ...tool, status: 'failed' }));
     case 'look.image':

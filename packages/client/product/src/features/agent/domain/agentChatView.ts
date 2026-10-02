@@ -1,4 +1,6 @@
 import type { AgentAvailabilityDiagnostic, AgentSessionModelOption } from '@repo/api-contracts';
+import type { PickedFile } from '@/platform';
+import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import {
   AGENT_CRITIC_CRITERION_LABELS,
   AGENT_TOOL_STATUS_LABELS,
@@ -27,6 +29,8 @@ export type AgentChatItemView =
       detail: string | null;
       changedIds: readonly string[];
       lookAssetRefs: readonly string[];
+      name: string;
+      photoAttribution: Readonly<{ credit: string; pageUrl: string }> | null;
     }>
   | Readonly<{ kind: 'notice'; key: string; notice: AiNotice }>
   | Readonly<{ kind: 'child'; key: string; label: string; statusLabel: string; done: boolean; items: readonly AgentChatItemView[] }>;
@@ -56,11 +60,16 @@ export interface AgentChatState {
   readonly running: boolean;
   readonly sending: boolean;
   readonly draft: string;
+  readonly attachments: readonly AiAttachmentRef[];
   readonly notices: readonly AiNotice[];
   readonly title: string | null;
 }
 export interface AgentChatActions {
   setDraft(text: string): void;
+  addAttachments(): Promise<void>;
+  addPickedFiles(files: readonly PickedFile[]): void;
+  attachLink(url: string): void;
+  removeAttachment(attachmentId: string): void;
   send(text: string): Promise<boolean>;
   stop(): void;
   undoTurn(turnId: string): Promise<void>;
@@ -97,6 +106,8 @@ function itemViews(items: readonly AgentTimelineItem[], turnId: string, prefix: 
           detail: agentToolCardDetail(item),
           changedIds: item.changedIds,
           lookAssetRefs: item.lookAssetRefs,
+          name: item.name,
+          photoAttribution: item.photoAttribution,
         };
       case 'notice':
         return { kind: 'notice', key: `${prefix}notice:${item.seq}`, notice: agentSessionNotice(item.code, item.severity, `${turnId}:${item.seq}`) };

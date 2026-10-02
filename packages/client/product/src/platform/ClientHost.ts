@@ -88,6 +88,7 @@ export type LocalFileDragEvent =
       readonly type: 'drop';
       readonly position: LocalFileDragPosition;
       readonly files: readonly LocalFileReference[];
+      readonly picked?: readonly PickedFile[];
     }
   | { readonly type: 'leave' };
 
