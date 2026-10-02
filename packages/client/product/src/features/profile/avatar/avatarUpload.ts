@@ -70,6 +70,7 @@ export async function uploadAvatar(
     getAuthorization: deps.getAuthorization,
     signal,
   });
+  signal.throwIfAborted();
   deps.onStage?.('finalizing');
   try {
     const status = await deps.api.finalize(

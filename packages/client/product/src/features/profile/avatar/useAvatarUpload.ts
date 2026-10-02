@@ -35,7 +35,8 @@ function photoError(error: unknown): { error: string; retryable: boolean } {
   if (
     error instanceof ORPCError &&
     error.status < 500 &&
-    error.code !== 'AVATAR_BUSY'
+    error.code !== 'AVATAR_BUSY' &&
+    error.code !== 'AVATAR_UPLOAD_INCOMPLETE'
   ) {
     return {
       error:
@@ -232,12 +233,16 @@ export function useAvatarUpload() {
           { signal: value.controller.signal },
         );
       } catch (error) {
-        if (!(error instanceof ORPCError) || error.code !== 'AVATAR_BUSY')
-          throw error;
-        result = await apiClient.profile.avatar.status(
-          { operationId: value.attempt.operationId },
-          { signal: value.controller.signal },
-        );
+        if (error instanceof ORPCError && error.code === 'AVATAR_NOT_FOUND') {
+          // A lost prepare response may leave no operation. The aborted transfer
+          // cannot finalize it; confirmed absence is safe to abandon.
+          result = { state: 'cancelled' };
+        } else if (error instanceof ORPCError && error.code === 'AVATAR_BUSY') {
+          result = await apiClient.profile.avatar.status(
+            { operationId: value.attempt.operationId },
+            { signal: value.controller.signal },
+          );
+        } else throw error;
       }
       await finish(value, result);
     } catch (error) {
