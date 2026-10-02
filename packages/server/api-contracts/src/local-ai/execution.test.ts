@@ -1,15 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import {
+  LocalAiAssignmentSchema,
+  LocalAiDeviceFrameSchema,
+  LocalAiPublicationSchema,
   LocalAiCommandSchema,
   LocalAiEnvelopeSchema,
   LocalAiEventSchema,
   LOCAL_AI_LIMITS,
 } from './execution';
 
+it('carries bounded text turns only', () => {
+  const fence = { assignmentId: 'a1', connectionId: 'c1', generation: 1 };
+  const base = { fence, principalId: 'u1', deviceId: 'd1', offeringId: 'device:codex-cli:gpt-5.6-sol' };
+  const open = { kind: 'session.open', workspaceId: 'agent', continuity: { kind: 'ephemeral' }, interaction: 'bounded-turn' };
+  expect(LocalAiAssignmentSchema.safeParse({ ...base, command: open }).success).toBe(true);
+  for (const command of [
+    { ...open, continuity: { kind: 'resume', reference: 'r1' } },
+    { kind: 'session.delete', workspaceId: 'agent', continuationReference: 'r1' },
+    { kind: 'inference.run', prompt: 'p', instruction: 'i', outputSchema: null, outputKind: 'json' },
+  ]) expect(LocalAiAssignmentSchema.safeParse({ ...base, command }).success).toBe(false);
+  expect(LocalAiDeviceFrameSchema.safeParse({ kind: 'media-chunk', chunk: {} }).success).toBe(false);
+  expect(LocalAiPublicationSchema.safeParse({ fence, sequence: 1, event: { kind: 'json-result', document: {} } }).success).toBe(false);
+});
+
 const command = {
   kind: 'session.open',
   workspaceId: 'workspace-1',
-  continuity: { kind: 'new' },
+  continuity: { kind: 'ephemeral' },
   interaction: 'bounded-turn',
 };
 describe('local AI execution boundary', () => {
@@ -45,14 +62,15 @@ describe('local AI execution boundary', () => {
       requestId: 'req',
       sequence: 0,
       payload: {
-        kind: 'publication',
-        publication: {
-          fence: { assignmentId: 'a', connectionId: 'c', generation: 1 },
-          sequence: 1,
-          event: {
-            kind: 'json-result',
-            document: { text: '😀'.repeat(LOCAL_AI_LIMITS.envelopeBytes / 4) },
-          },
+        kind: 'discovered',
+        discovery: {
+          models: [{
+            id: 'device:codex-cli:gpt-5.6-sol',
+            executionLocation: 'device',
+            availability: 'available',
+            displayName: '😀'.repeat(LOCAL_AI_LIMITS.envelopeBytes / 4),
+          }],
+          diagnostics: [],
         },
       },
     };
@@ -78,19 +96,13 @@ describe('local AI execution boundary', () => {
       }).success,
     ).toBe(false);
   });
-  it('bounds emitted text by bytes rather than JavaScript string length', () => {
-    expect(
-      LocalAiEventSchema.safeParse({
-        kind: 'text-chunk',
-        text: '😀'.repeat(16_384),
-      }).success,
-    ).toBe(true);
-    expect(
-      LocalAiEventSchema.safeParse({
-        kind: 'text-chunk',
-        text: '😀'.repeat(16_385),
-      }).success,
-    ).toBe(false);
+  it('bounds emitted turn deltas by bytes rather than JavaScript string length', () => {
+    expect(LocalAiEventSchema.safeParse({
+      kind: 'bounded-event', event: { kind: 'message.delta', delta: '😀'.repeat(16_384) },
+    }).success).toBe(true);
+    expect(LocalAiEventSchema.safeParse({
+      kind: 'bounded-event', event: { kind: 'message.delta', delta: '😀'.repeat(16_385) },
+    }).success).toBe(false);
   });
   it('keeps supported turn settings while excluding AbortSignal', () => {
     const turn = {

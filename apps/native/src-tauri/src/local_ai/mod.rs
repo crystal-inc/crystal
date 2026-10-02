@@ -60,12 +60,6 @@ pub async fn local_ai_cancel(fence: Value, state: State<'_, LocalAiProcessState>
 }
 
 #[tauri::command]
-pub async fn local_ai_media_chunk(chunk: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
-    expect_kind(&state, json!({"kind":"media-chunk","chunk":chunk}), "ok").await?;
-    Ok(())
-}
-
-#[tauri::command]
 pub async fn local_ai_acknowledge(fence: Value, sequence: u64, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     expect_kind(&state, json!({"kind":"acknowledge","fence":fence,"sequence":sequence}), "ok").await?;
     Ok(())

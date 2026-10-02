@@ -566,7 +566,6 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             local_ai::local_ai_cancel,
             #[cfg(target_os = "macos")]
-            local_ai::local_ai_media_chunk,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_acknowledge,
             #[cfg(target_os = "macos")]
