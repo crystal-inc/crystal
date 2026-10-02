@@ -59,6 +59,7 @@ export interface AgentTimelineTurn {
   readonly failureCode: AgentTurnFailureCode | null;
   readonly items: readonly AgentTimelineItem[];
   readonly review: AgentReview;
+  readonly undone: Readonly<{ result: 'undone' | 'partial'; reverted: number; skipped: number; seq: number }> | null;
 }
 export interface AgentTimeline {
   readonly lastSeq: number;
@@ -157,6 +158,8 @@ function applyToTurn(turn: AgentTimelineTurn, payload: AgentSessionEventPayload,
       return { ...turn, phase: 'failed', failureCode: payload.code, items: freezeText(turn.items) };
     case 'turn.cancelled':
       return { ...turn, phase: 'cancelled', items: freezeText(turn.items) };
+    case 'turn.undone':
+      return { ...turn, undone: { result: payload.result, reverted: payload.reverted, skipped: payload.skipped, seq } };
     case 'review.lint':
       return { ...turn, review: { ...turn.review, lint: [...turn.review.lint, { round: payload.round, errorCount: payload.errorCount, warningCount: payload.warningCount }] } };
     case 'review.critique':
@@ -167,7 +170,7 @@ function applyToTurn(turn: AgentTimelineTurn, payload: AgentSessionEventPayload,
 }
 
 function newTurn(turnId: string): AgentTimelineTurn {
-  return { turnId, ordinal: null, userText: null, attachmentIds: [], phase: 'queued', failureCode: null, items: [], review: EMPTY_REVIEW };
+  return { turnId, ordinal: null, userText: null, attachmentIds: [], phase: 'queued', failureCode: null, items: [], review: EMPTY_REVIEW, undone: null };
 }
 
 export function foldAgentEvent(timeline: AgentTimeline, event: AgentSessionEvent): AgentTimeline {
