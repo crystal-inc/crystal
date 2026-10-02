@@ -24,6 +24,10 @@ by the server. The `apiContract` registry types the RPC client without codegen.
 sends and cancels turns, lists available models, streams session events, reads
 authorized look images, and lists and undoes eligible turns. Each root session
 has a gapless, increasing event sequence; `events` resumes after `sinceSeq`.
+Subagent events share the root log with `sessionPath: [childSessionId]`.
+`agent.spawned` records the child IDs, parent `spawn_agents` tool call, task index,
+frame, name, brief and model; `agent.completed` records status, failure code and
+critic score.
 
 `listUndoableTurns` reads server eligibility. `undoTurn` applies one durable
 compensation to the document and records a receipt, so the same turn cannot be

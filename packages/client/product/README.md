@@ -208,11 +208,13 @@ The end-of-turn review reports lint and visual feedback when available. The
 client sends the current page and selection as context; the agent may edit the
 whole document but cannot remove a page.
 
-**Cofnij turę** calls the server's durable `undoTurn` endpoint. The server
-compensates the selected turn's safe changes and records a receipt. The result
-is shared across reloads and tabs. A later overlapping edit is preserved;
-unrelated changes from the turn can still be undone. Canvas autocomplete remains
-a separate Crystal-provided feature.
+A `spawn_agents` card groups its child tasks in task order. Each child card shows
+its brief, status, final score when available and its own activity. **Przybliż
+do ramki** opens the page holding the child's frame and focuses it through
+`features/editor/core/operations/viewport/zoomToNodes`; a deleted frame gets a
+short notice. Replayed child events use `sessionPath` to join their parent card.
+
+Canvas autocomplete remains a separate Crystal-provided feature.
 
 ## Behind one auth boundary
 
