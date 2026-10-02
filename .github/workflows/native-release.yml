@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/native-release.yml
       - apps/native/scripts/**
+      - '!apps/native/scripts/**/*.md'
       - apps/native/src-tauri/tauri*.conf.json
       - apps/native/src-tauri/Cargo.*
       - apps/native/src-tauri/entitlements/**
