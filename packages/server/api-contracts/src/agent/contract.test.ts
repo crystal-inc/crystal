@@ -30,8 +30,13 @@ describe('agent event vocabulary', () => {
     { kind: 'look.image', toolCallId: 'c2', assetRef: asset },
     { kind: 'review.lint', round: 1, errorCount: 2, warningCount: 0 },
     { kind: 'review.critique', round: 1, overall: 6.5, scores: { hierarchy: 7 }, fixes: [{ target: 'title', fix: 'Bigger.' }] },
-    { kind: 'agent.spawned', childSessionId: 'child-1', frameId: 'f1' },
-    { kind: 'agent.completed', childSessionId: 'child-1' },
+    {
+      kind: 'agent.spawned', childSessionId: 'sub-1', childTurnId: 'subt-1', toolCallId: 'agent:t1:step:1', index: 0,
+      frameId: 'agent-frame-1', name: 'Calm', brief: 'Landing page for a tea shop. Direction: calm, airy, lots of white space.',
+      modelId: 'crystal:google-vertex:gemini-2.5-pro',
+    },
+    { kind: 'agent.completed', childSessionId: 'sub-1', childTurnId: 'subt-1', frameId: 'agent-frame-1', status: 'completed', code: null, overall: 7.5 },
+    { kind: 'agent.completed', childSessionId: 'sub-2', childTurnId: 'subt-2', frameId: 'agent-frame-2', status: 'failed', code: 'step-limit', overall: null },
     { kind: 'notice', code: 'critic-unavailable', severity: 'warning' },
   ])('accepts $kind', (payload) => {
     expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload)
@@ -42,6 +47,11 @@ describe('agent event vocabulary', () => {
     expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.failed', code: 'Something broke' }).success).toBe(false)
     expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.completed', message: 'Done!' }).success).toBe(false)
     expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'notice', code: 'turn-undone', severity: 'info' }).success).toBe(false)
+  })
+
+  it('refuses an open child status and a spawned event without its frame', () => {
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'agent.completed', childSessionId: 's', childTurnId: 't', frameId: 'f', status: 'exploded', code: null, overall: null }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'agent.spawned', childSessionId: 's', childTurnId: 't', toolCallId: 'c', index: 0, name: null, brief: 'x', modelId: 'm' }).success).toBe(false)
   })
 
   it('keeps every code kebab-case and closed', () => {
