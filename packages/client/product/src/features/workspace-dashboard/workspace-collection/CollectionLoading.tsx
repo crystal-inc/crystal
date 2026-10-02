@@ -1,7 +1,4 @@
-import {
-  DEFAULT_WORK_SURFACE_COLOR,
-  resolveWorkSurfaceColor,
-} from '@/shared/work-surface';
+import { workspacePreviewBackgroundColor } from '@/features/workspace-preview/workspacePreviewBackground';
 import { APP_CORNER_CLASS } from '@/shared/app-shell';
 import { useAppThemeStore } from '@/shared/stores/theme';
 
@@ -27,10 +24,7 @@ export function CollectionLoading({
             <div
               className={`aspect-[4/3] animate-pulse ${APP_CORNER_CLASS} motion-reduce:animate-none`}
               style={{
-                backgroundColor: resolveWorkSurfaceColor(
-                  DEFAULT_WORK_SURFACE_COLOR,
-                  theme,
-                ),
+                backgroundColor: workspacePreviewBackgroundColor(theme),
               }}
             />
             <div className='mt-2 h-3.5 w-2/3 animate-pulse rounded-[6px] bg-app-surface motion-reduce:animate-none' />

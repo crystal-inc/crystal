@@ -1,4 +1,21 @@
 import { configure } from '@testing-library/dom';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+// DOM tests do not load the app's stylesheet automatically. Give canvas code
+// the same selection token as the running product without duplicating its
+// value here; individual theme tests can still override it with a later style.
+const productStyles = readFileSync(
+  resolve(process.cwd(), 'src/styles/index.css'),
+  'utf8',
+);
+const selectionToken = productStyles.match(/--selection:\s*([^;]+);/)?.[1];
+if (!selectionToken) {
+  throw new Error('Product stylesheet is missing --selection');
+}
+const canvasTheme = document.createElement('style');
+canvasTheme.textContent = `:root { --selection: ${selectionToken}; }`;
+document.head.append(canvasTheme);
 
 /**
  * How long a `findBy*` waits for something to appear.

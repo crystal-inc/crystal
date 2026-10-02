@@ -43,6 +43,7 @@ export class RecentChanges {
    * consumer calls.
    */
   private pendingTouchedComponents = new Map<string, Set<keyof NodeComponents>>();
+  private pendingTransformPositionOnly = new Map<string, boolean>();
 
   /** Record `id` as changed in the current batch AND in the cross-batch
    *  accumulator (every NodeOp records here). */
@@ -58,6 +59,20 @@ export class RecentChanges {
     if (!prefixes || prefixes.size === 0) return;
     const acc = getOrCreateSet(this.pendingTouchedComponents, id);
     for (const p of prefixes) acc.add(p);
+  }
+
+  recordTransformPositionOnly(id: string, positionOnly: boolean | undefined): void {
+    if (positionOnly === undefined) return;
+    this.pendingTransformPositionOnly.set(
+      id,
+      (this.pendingTransformPositionOnly.get(id) ?? true) && positionOnly,
+    );
+  }
+
+  drainTransformPositionOnly(): ReadonlyMap<string, boolean> {
+    const out = this.pendingTransformPositionOnly;
+    this.pendingTransformPositionOnly = new Map();
+    return out;
   }
 
   /** The live per-batch dirty set (the reference, not a copy) — `fanOut` reads
@@ -77,8 +92,8 @@ export class RecentChanges {
    * `DirtyTracker`, which runs on the next rAF tick) sees every mutation
    * even if several batches fired between polls.
    *
-   * Side effect: also clears the touched-components accumulator (see
-   * `drainTouchedComponents`).
+   * Side effect: also clears the touched-component and precise transform
+   * accumulators (see their drain methods).
    */
   drainChangedNodeIds(): ReadonlySet<string> {
     const out = this.pendingChangedNodeIds;
@@ -89,6 +104,7 @@ export class RecentChanges {
     if (this.pendingTouchedComponents.size > 0) {
       this.pendingTouchedComponents = new Map();
     }
+    this.pendingTransformPositionOnly = new Map();
     return out;
   }
 

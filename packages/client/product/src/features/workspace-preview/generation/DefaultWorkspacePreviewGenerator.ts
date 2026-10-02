@@ -3,10 +3,7 @@ import type {
   WorkspacePreviewManifest,
   WorkspacePreviewRepository,
 } from '@repo/workspace';
-import {
-  DEFAULT_WORK_SURFACE_COLOR,
-  resolveWorkSurfaceColor,
-} from '@/shared/work-surface';
+import { workspacePreviewBackgroundColor } from '../workspacePreviewBackground';
 import type { Theme } from '@/shared/types/theme';
 import {
   WORKSPACE_PREVIEW_FILL_RATIO,
@@ -132,7 +129,7 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
         height: WORKSPACE_PREVIEW_HEIGHT,
         fillRatio: WORKSPACE_PREVIEW_FILL_RATIO,
         maxScale: WORKSPACE_PREVIEW_MAX_SCALE,
-        background: resolveWorkSurfaceColor(DEFAULT_WORK_SURFACE_COLOR, theme),
+        background: workspacePreviewBackgroundColor(theme),
       });
       const committed = await this.options.repository.commitGeneration({
         lease,

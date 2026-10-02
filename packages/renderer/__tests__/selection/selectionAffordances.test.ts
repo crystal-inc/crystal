@@ -128,12 +128,12 @@ describe('resolveSelectionAffordances', () => {
     const viewport = { x: 0, y: 0, scale: 1 };
 
     const drawing = collectSelectionChrome({
+      viewportScale: 1,
       selectedIds,
       dropTargetFrameId: null,
       graph,
       presence,
       worldTransformCache,
-      selectionColor: 0x3b82f6ff,
       targetContexts: targets,
     });
     const hit = buildSelectionHitGeometry({
@@ -194,12 +194,12 @@ describe('resolveSelectionAffordances', () => {
     const worldTransformCache = new WorldTransformCache();
 
     const drawing = collectSelectionChrome({
+      viewportScale: 1,
       selectedIds,
       dropTargetFrameId: null,
       graph,
       presence,
       worldTransformCache,
-      selectionColor: 0x3b82f6ff,
     });
     const hit = buildSelectionHitGeometry({
       selectedIds,
@@ -269,12 +269,12 @@ describe('resolveSelectionAffordances', () => {
     const viewport = { x: 0, y: 0, scale: 1 };
 
     const drawing = collectSelectionChrome({
+      viewportScale: 1,
       selectedIds,
       dropTargetFrameId: null,
       graph,
       presence,
       worldTransformCache,
-      selectionColor: 0x3b82f6ff,
       editingNodeId: text.id,
     });
     const hit = buildSelectionHitGeometry({

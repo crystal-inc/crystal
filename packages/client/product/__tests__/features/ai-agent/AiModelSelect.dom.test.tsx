@@ -1,0 +1,96 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { AgentModelSummary } from '@repo/api-contracts';
+import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
+
+afterEach(cleanup);
+
+const models: AgentModelSummary[] = [
+  {
+    id: 'local',
+    displayName: 'Same name',
+    executionLocation: 'device',
+    availability: 'available',
+  },
+  {
+    id: 'crystal',
+    displayName: 'Same name',
+    executionLocation: 'crystal',
+    availability: 'available',
+  },
+  {
+    id: 'missing-cli',
+    displayName: 'Missing CLI',
+    executionLocation: 'device',
+    availability: 'unavailable',
+    unavailableReason: 'agent.executable-missing',
+  },
+];
+
+it('groups equal display names by execution location and keeps unavailable selections visible', () => {
+  const onChange = vi.fn();
+  render(
+    <AiModelSelect models={models} value='missing-cli' onChange={onChange} />,
+  );
+  expect(screen.getByRole('status').textContent).toContain('Zainstaluj CLI');
+  fireEvent.click(screen.getByRole('combobox', { name: 'AI model' }));
+  const list = screen.getByRole('listbox');
+  expect(within(list).getByText('Na tym urządzeniu')).toBeTruthy();
+  expect(within(list).getByText('AI Crystal')).toBeTruthy();
+  expect(
+    within(list).getAllByRole('option', { name: 'Same name' }),
+  ).toHaveLength(2);
+  expect(
+    within(list).queryByRole('option', { name: 'Missing CLI' }),
+  ).toBeNull();
+  fireEvent.click(
+    within(list).getAllByRole('option', { name: 'Same name' })[1]!,
+  );
+  expect(onChange).toHaveBeenCalledWith('crystal');
+});
+
+it('explains when a web or iOS host cannot execute local AI', () => {
+  render(
+    <AiModelSelect
+      models={[models[1]!]}
+      value='crystal'
+      onChange={() => undefined}
+      diagnostics={[
+        { code: 'agent.device-required', message: 'Device required' },
+      ]}
+    />,
+  );
+  expect(screen.getByRole('status').textContent).toContain('macOS');
+  fireEvent.click(screen.getByRole('combobox', { name: 'AI model' }));
+  expect(
+    within(screen.getByRole('listbox')).getByText('Na tym urządzeniu'),
+  ).toBeTruthy();
+  expect(
+    within(screen.getByRole('listbox')).getByText('AI Crystal'),
+  ).toBeTruthy();
+});
+
+it.each([
+  ['agent.executable-missing', 'Zainstaluj CLI'],
+  ['agent.provider-not-authenticated', 'Zaloguj się'],
+  ['agent.unsupported-version', 'Zaktualizuj'],
+] as const)(
+  'shows local %s diagnostics while Crystal AI remains selected',
+  (code, message) => {
+    render(
+      <AiModelSelect
+        models={[models[1]!]}
+        value='crystal'
+        onChange={() => undefined}
+        diagnostics={[{ code, message: 'Unavailable' }]}
+      />,
+    );
+    expect(screen.getByRole('status').textContent).toContain(message);
+  },
+);

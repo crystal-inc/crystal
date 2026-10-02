@@ -1,4 +1,10 @@
 import { sha256Async } from '@repo/shared';
+import {
+  decodeAuthorHeader,
+  REALTIME_AUTHOR_HEADER,
+  RealtimeAuthorSchema,
+  type RealtimeAuthor,
+} from '@repo/api-contracts';
 import { z } from 'zod';
 import type { AuthorizedFetch } from '@/features/auth/authorizedFetch';
 import { parseRetryAfter } from './retryAfter';
@@ -28,6 +34,8 @@ const replayItemSchema = z
       .string()
       .max(4 * Math.ceil(MAX_PAGE_INLINE_BYTES / 3))
       .nullable(),
+    /** Absent from an older server, and on a binary row whose header carries it instead. */
+    author: RealtimeAuthorSchema.optional(),
   })
   .strict();
 
@@ -53,7 +61,11 @@ export type CanonicalUpdate = Readonly<{
   update: Uint8Array;
   updateHash: string;
   stateHash: string;
+  /** Who wrote the row; absent means a user author. */
+  author?: RealtimeAuthor;
 }>;
+
+type VerifiedRow = Readonly<{ bytes: Uint8Array; author?: RealtimeAuthor }>;
 
 export type ReadCanonicalUpdatesInput = Readonly<{
   /** Realtime or HTTP endpoint; only its origin is used. */
@@ -266,7 +278,7 @@ async function fetchValidatedPage(
 async function fetchVerifiedBinaryUpdate(
   input: ReadCanonicalUpdatesInput,
   item: ReplayItem,
-): Promise<Uint8Array> {
+): Promise<VerifiedRow> {
   const url = documentUrl(input, `/${item.serverSeq}`);
   url.searchParams.set('generation', String(input.generation));
   const response = await request(input, url);
@@ -276,7 +288,13 @@ async function fetchVerifiedBinaryUpdate(
   const buffer = await transport(input.signal, 'body', () =>
     response.arrayBuffer(),
   );
-  return verifyBytes(item, new Uint8Array(buffer));
+  const header = response.headers.get(REALTIME_AUTHOR_HEADER);
+  return {
+    bytes: await verifyBytes(item, new Uint8Array(buffer)),
+    // The page item's author wins; the row's header is the fallback.
+    author:
+      item.author ?? (header === null ? undefined : decodeAuthorHeader(header)),
+  };
 }
 
 async function decodeAndVerifyInlineUpdate(
@@ -305,18 +323,25 @@ export async function* readCanonicalUpdates(
     input.signal.throwIfAborted();
     const page = await fetchValidatedPage(input, cursor);
     for (const item of page.items) {
-      const update =
+      const row: VerifiedRow =
         item.update === null
           ? await fetchVerifiedBinaryUpdate(input, item)
-          : await decodeAndVerifyInlineUpdate({ ...item, update: item.update });
+          : {
+              bytes: await decodeAndVerifyInlineUpdate({
+                ...item,
+                update: item.update,
+              }),
+              author: item.author,
+            };
       input.signal.throwIfAborted();
       yield {
         generation: item.generation,
         serverSeq: item.serverSeq,
         updateId: item.updateId,
-        update,
+        update: row.bytes,
         updateHash: item.updateHash,
         stateHash: item.stateHash,
+        ...(row.author === undefined ? {} : { author: row.author }),
       };
       cursor = item.serverSeq;
     }

@@ -5,33 +5,48 @@ by the server. One `apiContract` registry types the RPC client with no codegen.
 
 ## Product surfaces
 
-| Namespace         | Responsibility                                                   |
-| ----------------- | ---------------------------------------------------------------- |
-| `ai`              | Conversation turns, model discovery and native agent controls    |
-| `specializedWork` | Capability-scoped canvas delegation and evidence-backed results  |
-| `frontierRun`     | Durable design runs: admission, observation, review and commands |
-| `capture`         | Web page capture into an editable layer tree                     |
-| `profile`         | Read and update the signed-in account profile                    |
+| Namespace            | Responsibility                                                                |
+| -------------------- | ----------------------------------------------------------------------------- |
+| `ai`                 | Conversation turns, model discovery and native agent controls                 |
+| `localAi`            | Proven device connections, fenced execution receipts and device conversations |
+| `specializedWork`    | Capability-scoped canvas delegation and evidence-backed results               |
+| `frontierRun`        | Durable design runs: admission, observation, review and commands              |
+| `capture`            | Web page capture into an editable layer tree                                  |
+| `profile`            | Read and update the signed-in account profile                                 |
+| `canvasAutocomplete` | `.crystal` completions for the canvas ghost and content-free decision reports |
 
 `workspace-realtime` is not an RPC namespace: it publishes the workspace socket's
-subprotocol names per session carrier (current and retired) and the close codes
-both ends act on.
+subprotocol names per session carrier (current and retired), the close codes
+both ends act on, and the author of a document update (`author.ts`: a user, or
+an agent run acting on behalf of one, carried in `X-Document-Author`). Only the
+author vocabulary is shared; the full realtime frame schemas still live on each
+side.
 
 `frontierRun` exposes the v2 protocol. Retired draft, attended and development
 route contracts are not published. Canvas generation has one durable server
 execution path; no client-side candidate writer or legacy completion terminal
 belongs in this package.
 
+A run's `authoring` is `candidate` (the default) or `crystal`. A crystal run
+writes `.crystal` patches straight into the live document, inside the page
+roots it owns (`ownedRootIds`, at most 256; `GRANT_OWNERSHIP` hands it more).
+Each write is a durable `PATCH_APPLIED` event, ownership changes are
+`OWNERSHIP_CHANGED`, and a run that wrote ends with the `CRYSTAL_APPLIED`
+outcome. The snapshot carries `authoring`, `ownedRootIds` and
+`lastAppliedServerSequence`.
+
 ## Structure
 
 ```text
 src/
 ├── ai/                  — native conversations and agent execution
+├── local-ai/            — explicit offerings, closed device commands and execution fences
 ├── specialized-work/    — scoped invocation, result evidence and transport limits
 ├── frontier-run/v2/     — requests, events, snapshots, artifacts and commands
 ├── capture/             — capture contract and diagnostics
 ├── profile/             — signed-in account profile contract
-├── workspace-realtime/  — workspace socket subprotocols and close codes
+├── canvas-autocomplete/ — bounded complete request/response and closed decision/rejection reports
+├── workspace-realtime/  — workspace socket subprotocols, close codes and update author
 ├── web-import/          — normalized editable layer tree vocabulary
 ├── plugin-network/      — broker claims and network request/response vocabulary
 └── index.ts             — public exports and namespaced RPC registry
@@ -60,3 +75,11 @@ The server mounts namespaced procedures under `/rpc/<namespace>/<procedure>`;
 pnpm --filter @repo/api-contracts test
 pnpm --filter @repo/api-contracts check-types
 ```
+
+Model summaries declare `executionLocation` (`device` or `crystal`) and explicit
+availability. Offering IDs are opaque catalog keys. Devices accept only the
+closed local-AI command vocabulary; CLI paths, shell arguments and account
+credentials are outside the wire protocol. Protocol version 1 bounds envelopes
+to 8 MiB and emitted text chunks to 64 KiB of UTF-8. Device result publication
+uses assignment fences and monotonic sequences; acknowledgments represent
+durable downstream acceptance.

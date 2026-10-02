@@ -5,7 +5,7 @@
   "type": "module",
   "license": "Apache-2.0",
   "bin": {
-    "uplug": "./bin/uplug.mjs"
+    "uplug": "./bin/uplug.js"
   },
   "exports": {
     ".": "./src/index.ts",

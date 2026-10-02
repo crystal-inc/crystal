@@ -3928,3 +3928,146 @@ fn ordered_tile_tree_preserves_pixels_after_reorder_reparent_and_remove() {
     pool.remove(child);
     check(&pool);
 }
+
+
+#[test]
+fn layer_blur_source_preserves_child_effects_clips_and_opacity_without_scene_mutation() {
+    use crate::render::{EmptyImageProvider, EmptyInstanceProvider, EmptyTextLayoutProvider};
+    use skia_safe::Matrix;
+    fn pixels(mut surface: Surface) -> Vec<u8> {
+        let info = skia_safe::ImageInfo::new((256, 256), skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Premul, None);
+        let mut bytes = vec![0; 256 * 256 * 4];
+        assert!(surface.read_pixels(&info, &mut bytes, 256 * 4, (0, 0)));
+        bytes
+    }
+    let effect = |kind, radius| Effect {kind, radius, visible: true,
+        blend_mode: BlendMode::Normal, rgba: 0x112233A0, offset: (2.0, 3.0),
+        spread: 0.0};
+    for (children, leaf) in [(1, false), (2, false), (10000, false), (0, true)] {
+        let mut pool = ShapesPool::new();
+        let mut root = frame(1, ROOT_PARENT, 35.375, 25.625, 150.0, 160.0, 0xFF334499);
+        root.opacity = 0.57;
+        root.blend_mode = BlendMode::Multiply;
+        root.clip_content = true;
+        root.corner_radius = [13.25; 4];
+        root.effects = vec![effect(EffectKind::Blur, 28.0), effect(EffectKind::InnerShadow, 6.0)];
+        if leaf { root.fills.extend(solid_fills(0x3399FF77)); }
+        pool.upsert(root.clone());
+        for index in 0..children {
+            let mut child = rect(index + 2, 1, (index % 100) as f32 * 1.5 - 8.0,
+                (index / 100) as f32 * 1.6 - 7.0, 15.0, 12.0, 0x2277CCBB);
+            child.opacity = 0.61;
+            if index < 2 { child.effects.push(effect(EffectKind::Blur, 4.0)); }
+            pool.upsert(child);
+        }
+        // Independent reference: replace just the root through the existing
+        // source view, preserving authored sibling order and all descendants.
+        let mut control_root = root.clone();
+        control_root.effects.retain(|effect| effect.kind != EffectKind::Blur);
+        control_root.blend_mode = BlendMode::Normal;
+        // A multi-drawable group's opacity lives outside its source. A leaf
+        // keeps the original per-drawable opacity inside it.
+        if !leaf { control_root.opacity = 1.0; }
+        let control = super::group::WithSubstitutedShape {
+            inner: &pool, id: 1, shape: &control_root,
+        };
+        let mut expected = surfaces::raster_n32_premul((256, 256)).unwrap();
+        let mut source = surfaces::raster_n32_premul((256, 256)).unwrap();
+        for surface in [&mut expected, &mut source] { surface.canvas().clear(skia_safe::Color::TRANSPARENT); }
+        let modifiers = Modifiers::new();
+        try_paint_export_root_slice(expected.canvas(), &control, &modifiers,
+            &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
+            &[1], &Matrix::new_identity(), 1.0).unwrap();
+        let composition = try_paint_layer_blur_source(source.canvas(), &pool, &modifiers,
+            &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
+            1, &Matrix::new_identity(), 1.0).unwrap().unwrap();
+        assert!((composition.alpha_f() - if leaf { 1.0 } else { 0.57 }).abs() < 0.0001);
+        assert_eq!(composition.as_blend_mode(), Some(skia_safe::BlendMode::Multiply));
+        let before = pixels(expected);
+        let after = pixels(source);
+        let max = before.iter().zip(after).map(|(a,b)| a.abs_diff(b)).max().unwrap();
+        assert_eq!(max, 0, "children={children} leaf={leaf}: source scope changed input pixels");
+        assert_eq!(pool.get(1).unwrap().effects.len(), 2, "source capture must not edit authored effects");
+        assert_eq!(pool.get(1).unwrap().opacity, 0.57);
+    }
+}
+
+#[test]
+fn nested_backdrop_reads_prior_siblings_but_not_later_siblings() {
+    use crate::render::{EmptyImageProvider, EmptyInstanceProvider, EmptyTextLayoutProvider};
+    use skia_safe::Matrix;
+
+    fn sample(with_prior: bool, with_later: bool) -> [u8; 4] {
+        let mut pool = ShapesPool::new();
+        pool.upsert(rect(1, 0, 0.0, 0.0, 64.0, 128.0, 0x123CC8FF));
+        pool.upsert(rect(2, 0, 64.0, 0.0, 64.0, 128.0, 0xE68C1EFF));
+
+        // Opacity and clipping keep this frame one non-sliceable paint scope.
+        // A future backdrop-prefix planner must stop inside it, immediately
+        // before node 5, without losing the frame's active layer and clip.
+        let mut group = frame(3, 0, 0.0, 0.0, 128.0, 128.0, 0);
+        group.opacity = 0.7;
+        group.clip_content = true;
+        pool.upsert(group);
+        if with_prior {
+            pool.upsert(rect(4, 3, 50.0, 32.0, 24.0, 64.0, 0xFF0000FF));
+        }
+        let mut pane = rect(5, 3, 40.0, 32.0, 48.0, 64.0, 0xFFFFFF33);
+        pane.effects.push(Effect {
+            kind: EffectKind::BackgroundBlur,
+            blend_mode: BlendMode::Normal,
+            visible: true,
+            rgba: 0,
+            offset: (0.0, 0.0),
+            radius: 20.0,
+            spread: 0.0,
+        });
+        pool.upsert(pane);
+        if with_later {
+            // Outside the pane, but within the blur kernel's reach. It must
+            // never enter the pane's already-painted backdrop source.
+            pool.upsert(rect(6, 3, 90.0, 32.0, 20.0, 64.0, 0x00FF00FF));
+        }
+
+        let mut surface = surfaces::raster_n32_premul((128, 128)).unwrap();
+        surface.canvas().clear(skia_safe::Color::TRANSPARENT);
+        try_paint_export_root_slice(
+            surface.canvas(),
+            &pool,
+            &Modifiers::new(),
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &EmptyTextLayoutProvider,
+            &[1, 2, 3],
+            &Matrix::new_identity(),
+            1.0,
+        )
+        .unwrap();
+        let info = skia_safe::ImageInfo::new(
+            (128, 128),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Premul,
+            None,
+        );
+        let mut pixels = vec![0; 128 * 128 * 4];
+        assert!(surface.read_pixels(&info, &mut pixels, 128 * 4, (0, 0)));
+        let offset = (64 * 128 + 82) * 4;
+        pixels[offset..offset + 4].try_into().unwrap()
+    }
+
+    let prior_and_later = sample(true, true);
+    let prior_only = sample(true, false);
+    let neither = sample(false, false);
+    assert_eq!(
+        prior_and_later, prior_only,
+        "a later sibling outside the pane must not change its backdrop pixels"
+    );
+    assert!(
+        prior_only[..3]
+            .iter()
+            .zip(&neither[..3])
+            .any(|(a, b)| a.abs_diff(*b) > 5),
+        "a prior sibling must contribute to the nested pane's blurred backdrop"
+    );
+}

@@ -3,7 +3,9 @@ import {
   canonicalLinearSegment,
   mapAffinePoint,
   nodeLocalAffine,
+  transformAffine,
   SpatialIndex,
+  WorldTransformCache,
   type Point,
 } from '@repo/engine/geometry';
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
@@ -25,6 +27,11 @@ import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
 } from '@repo/engine/layout';
+import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
+import { collectAutoLayoutCanvasChrome } from '../../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
+import { readAutoLayoutInsertion } from '../../../src/render-core/chrome/AutoLayoutInsertionPreview';
+import { SnapGuideStore } from '../../../src/render-core/chrome/SnapGuideStore';
+import { resolveCreationStart } from '../../../src/interactions/helpers/resolveCreationStart';
 import { CreationHandler } from '../../../src/interactions/handlers/CreationHandler';
 import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
 import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
@@ -112,6 +119,7 @@ function makeHarness(options: HarnessOptions = {}) {
 
   const state = {
     getActiveTool: () => active,
+    getTheme: () => ({ theme: 'light', selectionColor: 0x0d99ffff }),
     getViewport: () => viewport,
     getGraph: () => activeGraph,
     getSelection: () => nodeSelection(selectedIds),
@@ -140,20 +148,48 @@ function makeHarness(options: HarnessOptions = {}) {
   const enterEditing = vi.fn();
   const textEditing = { enterEditing, exitEditing: vi.fn() };
 
+  const keydowns = new Set<(event: KeyboardEvent) => void>();
+  const keyups = new Set<(event: KeyboardEvent) => void>();
+  const keyboard = {
+    onKeydown: (fn: (event: KeyboardEvent) => void) => {
+      keydowns.add(fn);
+      return () => keydowns.delete(fn);
+    },
+    onKeyup: (fn: (event: KeyboardEvent) => void) => {
+      keyups.add(fn);
+      return () => keyups.delete(fn);
+    },
+  };
+  const snapGuideStore = new SnapGuideStore();
   const ctx = {
+    getPlugin: <T>(name: string): T | undefined =>
+      name === 'snap' ? (snapGuideStore as T) : undefined,
     canvas: document.createElement('canvas'),
     state,
     presence,
     localScene,
     spatialIndex,
+    worldTransformCache: new WorldTransformCache(),
+    requestRender: vi.fn(),
+    keyboard,
     textEditing,
     interactionTasks: new InteractionTaskScope(),
   };
+  snapGuideStore.init(ctx as unknown as SharedEngineContext);
   const handler = new CreationHandler(options.nodeFactory);
   handler.init(ctx as never);
 
   return {
+    snapGuideStore,
+    emitKey: (type: 'keydown' | 'keyup', ctrlKey: boolean) => {
+      const event = new KeyboardEvent(type, { key: 'Control', ctrlKey });
+      for (const listener of type === 'keydown' ? keydowns : keyups)
+        listener(event);
+    },
+    keydowns,
+    keyups,
     handler,
+    context: ctx as unknown as SharedEngineContext,
     graph,
     otherGraph,
     localScene,
@@ -817,6 +853,227 @@ describe('CreationHandler — authored viewport-box creation', () => {
     },
   );
 
+  it.each([
+    {
+      direction: 'horizontal' as const,
+      wrap: false,
+      rotation: 0,
+      skew: 0,
+      point: { x: 70, y: 50 },
+      slot: 1,
+    },
+    {
+      direction: 'vertical' as const,
+      wrap: false,
+      rotation: 0,
+      skew: 0,
+      point: { x: 50, y: 70 },
+      slot: 1,
+    },
+    {
+      direction: 'horizontal' as const,
+      wrap: true,
+      rotation: 0,
+      skew: 0,
+      point: { x: 20, y: 120 },
+      slot: 2,
+    },
+    {
+      direction: 'horizontal' as const,
+      wrap: false,
+      rotation: 90,
+      skew: 20,
+      point: { x: 70, y: 50 },
+      slot: 1,
+    },
+  ])(
+    'click creation commits the shown $direction Wrap=$wrap rotation=$rotation pointer slot',
+    async ({ direction, wrap, rotation, skew, point, slot }) => {
+      const parent = createNode('frame', {
+        transform: {
+          x: 500,
+          y: 100,
+          width: wrap ? 220 : 400,
+          height: 400,
+          rotation,
+          skew,
+        },
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction,
+            wrap,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            distribution: { mode: 'packed', gap: 10 },
+          },
+        },
+      });
+      h.graph.addNode(parent);
+      for (let i = 0; i < 3; i++)
+        h.graph.addNode(
+          {
+            ...createNode('rect', {
+              transform: {
+                x: direction === 'vertical' ? 0 : wrap && i === 2 ? 0 : i * 110,
+                y:
+                  direction === 'vertical'
+                    ? i * 110
+                    : wrap && i === 2
+                      ? 110
+                      : 0,
+                width: 100,
+                height: 100,
+              },
+            }),
+            id: `child-${i}`,
+          },
+          parent.id,
+        );
+      const world = mapAffinePoint(
+        transformAffine(parent.components.transform),
+        point,
+      );
+      h.handler.onPointerDown(down(world.x, world.y), canvas);
+      const marker = readAutoLayoutInsertion(h.context)!;
+      expect(marker).toMatchObject({
+        parentId: parent.id,
+        flowSlot: slot,
+        structuralIndex: slot,
+      });
+      expect(
+        collectAutoLayoutCanvasChrome({ context: h.context, pointer: null })
+          .marks,
+      ).toContainEqual(
+        expect.objectContaining({ kind: 'insertion-slot', color: 0x0d99ffff }),
+      );
+      await h.handler.onPointerUp(up(world.x, world.y), canvas);
+      const created = h.graph
+        .getChildren(parent.id)
+        .find((node) => !node.id.startsWith('child-'))!;
+      expect(created).toBeDefined();
+      expect(h.graph.getChildIds(parent.id)[marker.structuralIndex]).toBe(
+        created.id,
+      );
+      expect(readAutoLayoutInsertion(h.context)).toBeNull();
+    },
+  );
+
+  it('shows the empty content-box slot and clears it on pre-threshold cancellation', async () => {
+    const parent = createNode('frame', {
+      transform: { width: 300, height: 200 },
+      children: {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          padding: { top: 10, right: 20, bottom: 30, left: 40 },
+        },
+      },
+    });
+    h.graph.addNode(parent);
+    h.handler.onPointerDown(down(50, 50), canvas);
+    expect(readAutoLayoutInsertion(h.context)).toMatchObject({
+      flowSlot: 0,
+      structuralIndex: 0,
+      segment: [
+        { x: 40, y: 10 },
+        { x: 40, y: 170 },
+      ],
+    });
+    await h.handler.onPointerUp(new PointerEvent('pointercancel'), canvas);
+    expect(readAutoLayoutInsertion(h.context)).toBeNull();
+    expect(h.graph.getChildIds(parent.id)).toEqual([]);
+  });
+
+  it.each<{
+    rule: string;
+    accepted: boolean;
+    type?: NodeType;
+    patch?: Partial<BaseNode['components']>;
+  }>([
+    { rule: 'no restriction', accepted: true },
+    { rule: 'section-only parent types', accepted: false, type: 'section' },
+    {
+      rule: 'variant component',
+      accepted: false,
+      patch: { componentVariant: { coordinates: {} } },
+    },
+  ])(
+    'previews and commits under one placement rule ($rule)',
+    async ({ accepted, type: madeType, patch }) => {
+      const nodeFactory: typeof createNode = (type, init, options = {}) => {
+        const node = madeType
+          ? createNode(madeType, init)
+          : createNode(type, init, options);
+        return { ...node, components: { ...node.components, ...patch } };
+      };
+      const local = makeHarness({ nodeFactory });
+      const parent = createNode('frame', {
+        transform: { width: 300, height: 200 },
+        children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+      });
+      local.graph.addNode(parent);
+      local.handler.onPointerDown(down(50, 50), canvas);
+      expect(readAutoLayoutInsertion(local.context)?.parentId ?? null).toBe(
+        accepted ? parent.id : null,
+      );
+      await local.handler.onPointerUp(up(50, 50), canvas);
+      const created = [...local.graph.getAllNodes().values()].find(
+        (node) => node.id !== parent.id,
+      )!;
+      expect(created.parentId).toBe(accepted ? parent.id : null);
+    },
+  );
+
+  it.each(['lock', 'instance'] as const)(
+    'does not show creation insertion inside a %s',
+    async (restriction) => {
+      const parent = createNode('frame', {
+        transform: { width: 300, height: 200 },
+        children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+        ...(restriction === 'lock'
+          ? { appearance: { locked: true } }
+          : { instance: { componentSetId: 'set', variantId: 'variant' } }),
+      });
+      h.graph.addNode(parent);
+      h.handler.onPointerDown(down(50, 50), canvas);
+      expect(readAutoLayoutInsertion(h.context)).toBeNull();
+      h.handler.onPointerMove(move(70, 70), canvas);
+      expect(readAutoLayoutInsertion(h.context)).toBeNull();
+      await h.handler.onPointerUp(up(70, 70), canvas);
+      expect(h.graph.getChildIds(parent.id)).toEqual([]);
+    },
+  );
+
+  it.each([
+    { placement: 'nested', drag: false },
+    { placement: 'nested', drag: true },
+    { placement: 'foreground', drag: false },
+    { placement: 'foreground', drag: true },
+  ])(
+    'creates in the $placement ordinary frame over Auto Layout (drag=$drag)',
+    async ({ placement, drag }) => {
+      const parent = createNode('frame', {
+        transform: { width: 400, height: 300 },
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          },
+        },
+      });
+      const ordinary = createNode('frame', {
+        transform: { x: 30, y: 30, width: 200, height: 200 },
+      });
+      h.graph.addNode(parent);
+      h.graph.addNode(ordinary, placement === 'nested' ? parent.id : undefined);
+      h.handler.onPointerDown(down(80, 80), canvas);
+      expect(readAutoLayoutInsertion(h.context)).toBeNull();
+      if (drag) h.handler.onPointerMove(move(110, 110), canvas);
+      await h.handler.onPointerUp(up(drag ? 110 : 80, drag ? 110 : 80), canvas);
+      expect(h.graph.getChildren(ordinary.id)).toHaveLength(1);
+      expect(readAutoLayoutInsertion(h.context)).toBeNull();
+    },
+  );
+
   it('uses normal auto-layout insertion without fill suppression or sibling capture', async () => {
     const autoLayout = {
       ...createNode('frame', {
@@ -836,17 +1093,34 @@ describe('CreationHandler — authored viewport-box creation', () => {
     h.setTool('frame');
 
     h.handler.onPointerDown(down(10, 10), canvas);
+    const marker = readAutoLayoutInsertion(h.context);
+    expect(marker).toMatchObject({
+      parentId: autoLayout.id,
+      flowSlot: 0,
+      structuralIndex: 0,
+    });
+    expect(
+      collectAutoLayoutCanvasChrome({ context: h.context, pointer: null })
+        .marks,
+    ).toContainEqual(expect.objectContaining({ kind: 'insertion-slot' }));
     h.handler.onPointerMove(move(100, 100), canvas);
 
     const created = h.graph
       .getChildren(autoLayout.id)
       .find((node) => node.id !== sibling.id)!;
     expect(created.type).toBe('frame');
+    expect(h.graph.getChildIds(autoLayout.id)[marker!.structuralIndex]).toBe(
+      created.id,
+    );
+    // The node itself now shows the slot; the pre-placement line is withdrawn.
+    expect(readAutoLayoutInsertion(h.context)).toBeNull();
     expect(
       h.localScene.getEffectiveNode(created.id)?.components.fills?.fills,
     ).toHaveLength(1);
 
     await h.handler.onPointerUp(up(100, 100), canvas);
+
+    expect(readAutoLayoutInsertion(h.context)).toBeNull();
 
     // Pointer-down was before the first child's midpoint, so the new child is
     // inserted at the spatial slot rather than appended.
@@ -856,6 +1130,51 @@ describe('CreationHandler — authored viewport-box creation', () => {
     ]);
     expect(h.graph.getNode(sibling.id)?.parentId).toBe(autoLayout.id);
     expect(h.graph.getChildren(created.id)).toEqual([]);
+  });
+
+  it('withdraws a center-aligned insertion line once the drawn node is in flow', async () => {
+    const parent = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 300, height: 100, rotation: 0 },
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            alignment: { horizontal: 'center', vertical: 'center' },
+          },
+        },
+      }),
+      id: 'centered-parent',
+    };
+    const sibling = {
+      ...createNode('rect', {
+        transform: { x: 130, y: 30, width: 40, height: 40, rotation: 0 },
+      }),
+      id: 'centered-sibling',
+    };
+    h.graph.addNode(parent);
+    h.graph.addNode(sibling, parent.id);
+    h.setTool('frame');
+
+    h.handler.onPointerDown(down(200, 50), canvas);
+    expect(readAutoLayoutInsertion(h.context)).toMatchObject({
+      parentId: parent.id,
+      flowSlot: 1,
+    });
+    h.handler.onPointerMove(move(240, 80), canvas);
+
+    const created = h.graph
+      .getChildren(parent.id)
+      .find((node) => node.id !== sibling.id)!;
+    expect(h.graph.getChildIds(parent.id)).toEqual([sibling.id, created.id]);
+    expect(readAutoLayoutInsertion(h.context)).toBeNull();
+    expect(
+      collectAutoLayoutCanvasChrome({ context: h.context, pointer: null })
+        .marks,
+    ).not.toContainEqual(expect.objectContaining({ kind: 'insertion-slot' }));
+
+    await h.handler.onPointerUp(up(240, 80), canvas);
+    expect(readAutoLayoutInsertion(h.context)).toBeNull();
   });
 
   it.each([
@@ -923,21 +1242,35 @@ describe('CreationHandler — authored viewport-box creation', () => {
         id,
       });
       h.graph.addNode(parent);
-      h.graph.addNode(child('absolute-before', 240, { absolute: true }), parent.id);
+      h.graph.addNode(
+        child('absolute-before', 240, { absolute: true }),
+        parent.id,
+      );
       h.graph.addNode(child('flow-a', 20), parent.id);
-      h.graph.addNode(child('hidden-between', 70, { visible: false }), parent.id);
+      h.graph.addNode(
+        child('hidden-between', 70, { visible: false }),
+        parent.id,
+      );
       h.graph.addNode(child('flow-b', 120), parent.id);
-      h.graph.addNode(child('absolute-after', 260, { absolute: true }), parent.id);
+      h.graph.addNode(
+        child('absolute-after', 260, { absolute: true }),
+        parent.id,
+      );
       h.setTool('frame');
 
       h.handler.onPointerDown(down(pointerX, 100), canvas);
+      const marker = readAutoLayoutInsertion(h.context)!;
       h.handler.onPointerMove(move(pointerX + 20, 120), canvas);
 
       const created = h.graph
         .getChildren(parent.id)
         .find((node) => !expected.includes(node.id))!;
       expect(created).toBeDefined();
+      expect(marker.structuralIndex).toBe(expected.indexOf('created'));
       await h.handler.onPointerUp(up(pointerX + 20, 120), canvas);
+      expect(h.graph.getChildIds(parent.id)[marker.structuralIndex]).toBe(
+        created.id,
+      );
       expect(h.graph.getChildIds(parent.id)).toEqual(
         expected.map((id) => (id === 'created' ? created.id : id)),
       );
@@ -1939,5 +2272,427 @@ describe('CreationHandler — radial shapes (polygon / star)', () => {
     expect(nodes[0]!.type).toBe('star');
     expect(nodes[0]!.components.radialShape).toMatchObject({ pointCount: 5 });
     expect(nodes[0]!.components.radialShape!.innerRatio).toBeCloseTo(0.382, 5);
+  });
+});
+
+describe('CreationHandler — alignment while drawing', () => {
+  it('snaps the growing edges and publishes guides, then settles the same geometry', async () => {
+    const h = makeHarness();
+    const target = createNode('rect', {
+      transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0 },
+    });
+    h.graph.addNode(target);
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    await h.handler.onPointerMove(move(197, 98), canvas);
+    const created = [...h.graph.getAllNodes().values()].find(
+      (node) => node.id !== target.id,
+    )!;
+    expect(
+      h.presence.getLocalPresence()?.overrides.get(created.id)?.transform,
+    ).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 190,
+      height: 90,
+    });
+    expect(h.snapGuideStore.getGuides()).toMatchObject(
+      expect.arrayContaining([
+        expect.objectContaining({ axis: 'x', value: 200, sourceId: target.id }),
+        expect.objectContaining({ axis: 'y', value: 100, sourceId: target.id }),
+      ]),
+    );
+
+    await h.handler.onPointerUp(up(197, 98), canvas);
+    expect(h.graph.getNode(created.id)?.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 190,
+      height: 90,
+    });
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
+  });
+});
+
+describe('CreationHandler — drawing alignment boundaries', () => {
+  function setup() {
+    const h = makeHarness();
+    const target = createNode('rect', {
+      transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0 },
+    });
+    h.graph.addNode(target);
+    return { ...h, target, canvas: canvasWithRect() };
+  }
+
+  it.each([
+    ['shapes', 'ellipse'],
+    ['shapes', 'polygon'],
+    ['shapes', 'star'],
+    ['frame', ''],
+    ['text', ''],
+  ])(
+    'aligns a new %s/%s through the shared creation handler',
+    async (tool, subTool) => {
+      const h = setup();
+      h.setTool(tool, subTool);
+      h.handler.onPointerDown(down(10, 10), h.canvas);
+      await h.handler.onPointerMove(move(197, 98), h.canvas);
+      await h.handler.onPointerUp(up(197, 98), h.canvas);
+      const created = [...h.graph.getAllNodes().values()].find(
+        (node) => node.id !== h.target.id,
+      )!;
+      expect(created.components.transform).toMatchObject({
+        x: 10,
+        y: 10,
+        width: 190,
+        height: 90,
+      });
+    },
+  );
+
+  it('aligns the moving corner when drawing upwards and leftwards', async () => {
+    const h = setup();
+    h.handler.onPointerDown(down(300, 300), h.canvas);
+    await h.handler.onPointerMove(move(102, 103), h.canvas);
+    await h.handler.onPointerUp(up(102, 103), h.canvas);
+    const created = [...h.graph.getAllNodes().values()].find(
+      (node) => node.id !== h.target.id,
+    )!;
+    expect(created.components.transform).toMatchObject({
+      x: 100,
+      y: 100,
+      width: 200,
+      height: 200,
+    });
+  });
+
+  it.each(['line', 'arrow'])(
+    'aligns the endpoint of a %s rather than its rotated bounding box',
+    async (subTool) => {
+      const h = setup();
+      h.setTool('shapes', subTool);
+      h.handler.onPointerDown(down(10, 10), h.canvas);
+      await h.handler.onPointerMove(move(197, 98), h.canvas);
+      await h.handler.onPointerUp(up(197, 98), h.canvas);
+      const created = [...h.graph.getAllNodes().values()].find(
+        (node) => node.id !== h.target.id,
+      )!;
+      const point = created.components.points!.points[1]!;
+      const end = mapAffinePoint(nodeLocalAffine(created), {
+        x: point[0],
+        y: point[1],
+      });
+      expect(end.x).toBeCloseTo(200, 10);
+      expect(end.y).toBeCloseTo(100, 10);
+    },
+  );
+
+  it.each([true, false])(
+    'reacts to stationary Control transitions, final bypass=%s',
+    async (bypass) => {
+      const h = setup();
+      h.handler.onPointerDown(down(10, 10), h.canvas);
+      await h.handler.onPointerMove(move(197, 98), h.canvas);
+      h.emitKey('keydown', true);
+      const created = [...h.graph.getAllNodes().values()].find(
+        (n) => n.id !== h.target.id,
+      )!;
+      expect(h.snapGuideStore.getGuides()).toEqual([]);
+      expect(
+        h.presence.getLocalPresence()?.overrides.get(created.id)?.transform,
+      ).toMatchObject({ width: 187, height: 88 });
+      if (!bypass) {
+        h.emitKey('keyup', false);
+        expect(h.snapGuideStore.getGuides()).not.toEqual([]);
+      }
+      await h.handler.onPointerUp(up(197, 98), h.canvas);
+      expect(h.graph.getNode(created.id)?.components.transform).toMatchObject({
+        width: bypass ? 187 : 190,
+        height: bypass ? 88 : 90,
+      });
+      expect(h.keydowns.size).toBe(0);
+      expect(h.keyups.size).toBe(0);
+    },
+  );
+
+  it.each(['remove', 'move'] as const)(
+    'invalidates stationary feedback when a target changes: %s',
+    async (change) => {
+      const h = setup();
+      h.handler.onPointerDown(down(10, 10), h.canvas);
+      await h.handler.onPointerMove(move(197, 98), h.canvas);
+      expect(h.snapGuideStore.getGuides()).not.toEqual([]);
+      if (change === 'remove') h.graph.removeNode(h.target.id);
+      else h.graph.updateComponent(h.target.id, 'transform', { x: 400 });
+      h.snapGuideStore.update();
+      expect(h.snapGuideStore.getGuides()).toEqual([]);
+      await h.handler.onPointerUp(up(197, 98), h.canvas);
+    },
+  );
+
+  it('clears guides and uses raw geometry with Control, then resumes snapping', async () => {
+    const h = setup();
+    h.handler.onPointerDown(down(10, 10), h.canvas);
+    await h.handler.onPointerMove(move(197, 98), h.canvas);
+    expect(h.snapGuideStore.getGuides()).not.toEqual([]);
+    await h.handler.onPointerMove(
+      new PointerEvent('pointermove', {
+        clientX: 197,
+        clientY: 98,
+        ctrlKey: true,
+      }),
+      h.canvas,
+    );
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
+    const created = [...h.graph.getAllNodes().values()].find(
+      (node) => node.id !== h.target.id,
+    )!;
+    expect(
+      h.presence.getLocalPresence()?.overrides.get(created.id)?.transform,
+    ).toMatchObject({ width: 187, height: 88 });
+    await h.handler.onPointerMove(move(197, 98), h.canvas);
+    expect(
+      h.presence.getLocalPresence()?.overrides.get(created.id)?.transform,
+    ).toMatchObject({ width: 190, height: 90 });
+    await h.handler.onCancel('lost-capture', up(197, 98), h.canvas);
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
+  });
+
+  it('uses the screen-space threshold at high zoom and never snaps to itself', async () => {
+    const h = setup();
+    h.setViewport({ x: 0, y: 0, scale: 4 });
+    h.handler.onPointerDown(down(40, 40), h.canvas);
+    await h.handler.onPointerMove(move(788, 391), h.canvas);
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
+    await h.handler.onPointerMove(move(796, 396), h.canvas);
+    expect(h.snapGuideStore.getGuides()).toMatchObject(
+      expect.arrayContaining([
+        expect.objectContaining({
+          axis: 'x',
+          value: 200,
+          sourceId: h.target.id,
+        }),
+        expect.objectContaining({
+          axis: 'y',
+          value: 100,
+          sourceId: h.target.id,
+        }),
+      ]),
+    );
+    await h.handler.onPointerMove(move(720, 320), h.canvas);
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
+    await h.handler.onPointerUp(up(720, 320), h.canvas);
+  });
+
+  it('refreshes targets when a sibling changes during drawing', async () => {
+    const h = setup();
+    h.handler.onPointerDown(down(10, 10), h.canvas);
+    await h.handler.onPointerMove(move(197, 98), h.canvas);
+    h.graph.updateComponent(h.target.id, 'transform', { x: 300, y: 300 });
+    await h.handler.onPointerMove(move(197, 98), h.canvas);
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
+    await h.handler.onPointerMove(move(397, 298), h.canvas);
+    expect(h.snapGuideStore.getGuides()).toMatchObject(
+      expect.arrayContaining([
+        expect.objectContaining({
+          axis: 'x',
+          value: 400,
+          sourceId: h.target.id,
+        }),
+        expect.objectContaining({
+          axis: 'y',
+          value: 300,
+          sourceId: h.target.id,
+        }),
+      ]),
+    );
+    await h.handler.onPointerUp(up(397, 298), h.canvas);
+  });
+
+  it('aligns to a parent frame in world coordinates while committing parent-local coordinates', async () => {
+    const h = makeHarness();
+    const parent = createNode('frame', {
+      transform: { x: 300, y: 200, width: 400, height: 300, rotation: 0 },
+    });
+    h.graph.addNode(parent);
+    reconcileSpatialIndex(
+      h.graph,
+      h.context.spatialIndex,
+      new Set(['__all__']),
+    );
+    const canvas = canvasWithRect();
+    h.handler.onPointerDown(down(350, 250), canvas);
+    await h.handler.onPointerMove(move(497, 348), canvas);
+    expect(h.snapGuideStore.getGuides()).toMatchObject(
+      expect.arrayContaining([
+        expect.objectContaining({ axis: 'x', value: 500, sourceId: parent.id }),
+        expect.objectContaining({ axis: 'y', value: 350, sourceId: parent.id }),
+      ]),
+    );
+    await h.handler.onPointerUp(up(497, 348), canvas);
+    expect(
+      h.graph.getChildren(parent.id)[0]?.components.transform,
+    ).toMatchObject({
+      x: 50,
+      y: 50,
+      width: 150,
+      height: 100,
+    });
+  });
+});
+
+describe('creation start snapping', () => {
+  it.each([
+    [100, 100],
+    [3, 0],
+  ])(
+    'qualifies outside parent and corner priority despite a closer protruding sibling at y%s',
+    (startY, expectedY) => {
+      const h = makeHarness();
+      const frame = createNode('frame', {
+        transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+      });
+      h.graph.addNode(frame);
+      const sibling = createNode('rect', {
+        transform: { x: -4, y: startY, width: 30, height: 30, rotation: 0 },
+      });
+      h.graph.addNode(sibling, frame.id);
+      expect(
+        resolveCreationStart(
+          h.context,
+          { x: -4, y: startY },
+          createNode('rect'),
+          false,
+        ),
+      ).toMatchObject({
+        anchor: { x: 0, y: expectedY },
+        parentId: frame.id,
+        guides: expect.arrayContaining([
+          expect.objectContaining({ axis: 'x', value: 0, sourceId: frame.id }),
+        ]),
+      });
+    },
+  );
+
+  it.each([
+    [1, -4, -3, 0, 0, true],
+    [1, -4, 100, 0, 100, true],
+    [1, -6, 100, -6, 100, false],
+    [4, -2, 100, 0, 100, true],
+    [4, -2.01, 100, -2.01, 100, false],
+  ])(
+    'resolves start and parent at scale%s raw(%s,%s)',
+    async (scale, x, y, expectedX, expectedY, child) => {
+      const h = makeHarness();
+      const canvas = canvasWithRect();
+      const frame = createNode('frame', {
+        transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+      });
+      h.graph.addNode(frame);
+      h.setViewport({ x: 0, y: 0, scale });
+      h.handler.onPointerDown(down(x * scale, y * scale), canvas);
+      expect(h.snapGuideStore.getGuides()).toEqual([]);
+      await h.handler.onPointerMove(move(200 * scale, 150 * scale), canvas);
+      const created = [...h.graph.getAllNodes().values()].find(
+        (n) => n.id !== frame.id,
+      )!;
+      expect(created.parentId).toBe(child ? frame.id : null);
+      const live = h.presence
+        .getLocalPresence()
+        ?.overrides.get(created.id)?.transform;
+      expect(live?.x).toBeCloseTo(Math.round(expectedX), 8);
+      expect(live?.y).toBeCloseTo(expectedY, 8);
+      expect(h.commit).toHaveBeenCalledTimes(1);
+      await h.handler.onPointerUp(up(200 * scale, 150 * scale), canvas);
+      expect(created.components.transform.x).toBeCloseTo(
+        Math.round(expectedX),
+        8,
+      );
+      expect(h.snapGuideStore.getGuides()).toEqual([]);
+    },
+  );
+  it.each(['hidden', 'locked'])(
+    'does not adopt a %s frame from outside',
+    async (state) => {
+      const h = makeHarness(),
+        canvas = canvasWithRect();
+      const frame = createNode('frame', {
+        transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+      });
+      h.graph.addNode(frame);
+      h.graph.updateComponent(
+        frame.id,
+        'appearance',
+        state === 'hidden' ? { visible: false } : { locked: true },
+      );
+      h.handler.onPointerDown(down(-4, 100), canvas);
+      await h.handler.onPointerMove(move(200, 150), canvas);
+      const created = [...h.graph.getAllNodes().values()].find(
+        (n) => n.id !== frame.id,
+      )!;
+      expect(created.parentId).toBe(null);
+      await h.handler.onPointerUp(up(200, 150), canvas);
+    },
+  );
+  it('retains anchored guides through reverse drawing and clears on release', async () => {
+    const h = makeHarness(),
+      canvas = canvasWithRect();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+    });
+    h.graph.addNode(frame);
+    h.handler.onPointerDown(down(-4, -3), canvas);
+    await h.handler.onPointerMove(move(-100, -80), canvas);
+    expect(h.snapGuideStore.getGuides()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ axis: 'x', value: 0 }),
+        expect.objectContaining({ axis: 'y', value: 0 }),
+      ]),
+    );
+    await h.handler.onPointerUp(up(-100, -80), canvas);
+    expect(h.snapGuideStore.getGuides()).toEqual([]);
+  });
+});
+
+describe('resolveCreationStart eligibility', () => {
+  it('preserves a raw outside anchor before the node write policy rounds it', () => {
+    const h = makeHarness();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+    });
+    h.graph.addNode(frame);
+    h.setViewport({ x: 0, y: 0, scale: 4 });
+    expect(
+      resolveCreationStart(
+        h.context,
+        { x: -2.01, y: 100 },
+        createNode('rect'),
+        false,
+      ),
+    ).toMatchObject({ anchor: { x: -2.01, y: 100 }, parentId: null });
+  });
+  it('preserves root-only insertion and bypass', () => {
+    const h = makeHarness();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+    });
+    h.graph.addNode(frame);
+    expect(
+      resolveCreationStart(
+        h.context,
+        { x: -4, y: 100 },
+        createNode('rect'),
+        true,
+      ),
+    ).toMatchObject({ anchor: { x: -4, y: 100 }, parentId: null, guides: [] });
+    expect(
+      resolveCreationStart(
+        h.context,
+        { x: -4, y: 100 },
+        createNode('slice'),
+        false,
+      ).parentId,
+    ).toBe(null);
   });
 });

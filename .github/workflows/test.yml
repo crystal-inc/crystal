@@ -2,6 +2,7 @@ name: test
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
 
@@ -14,6 +15,7 @@ permissions:
 
 jobs:
   unit:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -79,3 +81,55 @@ jobs:
       - name: Lint @repo/perf
         if: steps.scope.outputs.run == 'true'
         run: pnpm --filter @repo/perf lint
+
+  # The ordinary counter host does not execute filters. Exercise the portable
+  # Skia effect paths and Gaussian planning on CPU; Metal pixel/perf checks
+  # remain local until a GPU-capable macOS runner is available.
+  effects:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout crystal
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 0
+
+      - name: Skip unless render-core, its WASM adapters or this workflow changed
+        id: scope
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            RANGE="origin/$BASE_REF...HEAD"
+          elif git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            RANGE="${BEFORE}...HEAD"
+          else
+            RANGE=""
+          fi
+          run=true
+          if [ -n "$RANGE" ]; then
+            if CHANGED=$(git diff --name-only "$RANGE"); then
+              grep -qE '^(packages/render-core/|packages/renderer/src/render-core/readback/|apps/(web|native)/src/host/|\.github/workflows/test\.yml$)' <<< "$CHANGED" || run=false
+            else
+              echo "::warning title=Effect test scope undetermined::git diff $RANGE failed — running the tests"
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Install native Skia link dependencies
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfreetype-dev libfontconfig1-dev
+
+      - name: Test portable effects and Gaussian planning
+        if: steps.scope.outputs.run == 'true'
+        run: 'cargo test --manifest-path packages/render-core/Cargo.toml --locked --lib render::effects::'
+
+      - name: Check WASM exports against Rust and host adapters
+        if: steps.scope.outputs.run == 'true'
+        run: 'cargo test --manifest-path packages/render-core/Cargo.toml --locked --test wasm_exports_consistency'

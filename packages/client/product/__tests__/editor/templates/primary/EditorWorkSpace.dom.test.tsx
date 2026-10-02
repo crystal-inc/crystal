@@ -151,6 +151,11 @@ vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
 }));
 
+// Shell tests use a minimal document fixture and do not exercise suggestions.
+vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
+  CanvasAutocomplete: () => null,
+}));
+
 vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
   useAvailableAgentModels: () => ({
     data: {
@@ -319,6 +324,7 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
 // that content is mocked; the real chat surface stays integrated.
 vi.mock('@/features/tokens/panel', () => ({
   TokensView: () => <div>Tokens panel</div>,
+  TokensTitlebarActions: () => null,
 }));
 
 afterEach(() => {

@@ -291,6 +291,9 @@ importers:
 
   apps/native:
     dependencies:
+      '@repo/api-contracts':
+        specifier: workspace:^
+        version: link:../../packages/server/api-contracts
       '@repo/engine':
         specifier: workspace:*
         version: link:../../packages/engine
@@ -309,6 +312,9 @@ importers:
       '@repo/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@repo/ui-kit':
+        specifier: workspace:^
+        version: link:../../packages/client/ui-kit
       '@tauri-apps/api':
         specifier: ^2.11.1
         version: 2.11.1
@@ -370,6 +376,9 @@ importers:
       babel-plugin-react-compiler:
         specifier: catalog:react-19
         version: 1.0.0
+      commander:
+        specifier: 14.0.3
+        version: 14.0.3
       eslint:
         specifier: catalog:eslint-9
         version: 9.39.4(jiti@2.7.0)
@@ -382,6 +391,9 @@ importers:
       tailwindcss:
         specifier: catalog:tailwind-4
         version: 4.2.1
+      tsx:
+        specifier: 'catalog:'
+        version: 4.23.1
       typescript:
         specifier: catalog:typescript-5
         version: 5.9.3
@@ -391,6 +403,9 @@ importers:
       vitest:
         specifier: catalog:testing
         version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(happy-dom@20.9.0)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.0)
+      zod:
+        specifier: 'catalog:'
+        version: 3.25.76
 
   apps/server:
     dependencies:
@@ -436,6 +451,9 @@ importers:
       '@repo/api-contracts':
         specifier: workspace:*
         version: link:../../packages/server/api-contracts
+      '@repo/crystal-format':
+        specifier: workspace:*
+        version: link:../../packages/crystal-format
       '@repo/engine':
         specifier: workspace:*
         version: link:../../packages/engine
@@ -472,6 +490,9 @@ importers:
       ipaddr.js:
         specifier: ^2.4.0
         version: 2.4.0
+      jose:
+        specifier: 6.2.12
+        version: 6.2.12
       nodemailer:
         specifier: 9.1.0
         version: 9.1.0
@@ -487,6 +508,9 @@ importers:
       redis:
         specifier: 6.2.1
         version: 6.2.1(@opentelemetry/api@1.9.1)
+      tsx:
+        specifier: ^4.22.3
+        version: 4.22.3
       y-protocols:
         specifier: 1.0.7
         version: 1.0.7(yjs@13.6.30)
@@ -527,15 +551,15 @@ importers:
       '@types/ws':
         specifier: 8.18.1
         version: 8.18.1
+      esbuild:
+        specifier: 0.27.4
+        version: 0.27.4
       eslint:
         specifier: catalog:eslint-9
         version: 9.39.4(jiti@2.7.0)
       pino-pretty:
         specifier: ^13.1.1
         version: 13.1.3
-      tsx:
-        specifier: ^4.22.3
-        version: 4.22.3
       typescript:
         specifier: catalog:typescript-5
         version: 5.9.3
@@ -663,6 +687,9 @@ importers:
       '@repo/api-contracts':
         specifier: workspace:*
         version: link:../../server/api-contracts
+      '@repo/crystal-format':
+        specifier: workspace:*
+        version: link:../../crystal-format
       '@repo/engine':
         specifier: workspace:*
         version: link:../../engine
@@ -905,6 +932,52 @@ importers:
       vitest:
         specifier: catalog:testing
         version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.15)(@vitest/browser@3.2.4)(happy-dom@20.9.0)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.0)
+
+  packages/crystal-format:
+    dependencies:
+      '@repo/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@repo/paint':
+        specifier: workspace:*
+        version: link:../paint
+      '@repo/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@repo/workspace':
+        specifier: workspace:*
+        version: link:../workspace
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
+      yjs:
+        specifier: 'catalog:'
+        version: 13.6.30
+    devDependencies:
+      '@fast-check/vitest':
+        specifier: catalog:testing
+        version: 0.3.0(vitest@3.2.4)
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../tooling/eslint-config
+      '@repo/typescript-config':
+        specifier: workspace:*
+        version: link:../tooling/typescript-config
+      eslint:
+        specifier: catalog:eslint-9
+        version: 9.39.4(jiti@2.7.0)
+      fake-indexeddb:
+        specifier: ^6.0.0
+        version: 6.2.5
+      fast-check:
+        specifier: catalog:testing
+        version: 4.7.0
+      typescript:
+        specifier: catalog:typescript-5
+        version: 5.9.3
+      vitest:
+        specifier: catalog:testing
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(happy-dom@20.9.0)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.0)
 
   packages/engine:
     dependencies:
@@ -1357,9 +1430,9 @@ importers:
       '@wdio/visual-service':
         specifier: 10.0.1
         version: 10.0.1(webdriverio@9.29.1)
-      citty:
-        specifier: 0.2.2
-        version: 0.2.2
+      commander:
+        specifier: 14.0.3
+        version: 14.0.3
       fast-png:
         specifier: 8.0.0
         version: 8.0.0
@@ -4859,9 +4932,6 @@ packages:
     resolution: {integrity: sha512-77PSwercCZU2Fc4sX94eF8k8Pxte6JAwL4/ICZLFjJLqegs7kCuAsqqj/70NQF6TvDpgFjkubQB2FW2ZZddvQg==}
     engines: {node: '>=8'}
 
-  citty@0.2.2:
-    resolution: {integrity: sha512-+6vJA3L98yv+IdfKGZHBNiGW5KHn22e/JwID0Strsz8h4S/csAu/OuICwxrg44k5MRiZHWIo8XXuJgQTriRP4w==}
-
   cli-width@4.1.0:
     resolution: {integrity: sha512-ouuZd4/dm2Sw5Gmqy6bGyNNNe1qt9RpmxveLSO7KcgsTnU7RXfsw+/bukWGo1abgBiMAic068rclZsO4IWmmxQ==}
     engines: {node: '>= 12'}
@@ -6417,8 +6487,8 @@ packages:
     resolution: {integrity: sha512-OpKFkVr4hU5ivd1ZCjZfHvVpWekraJvcePcMusBmgBmCVQK5JiRCA+4TT1vAUTLqGD9MkhqFwO0l3QspvlZgzw==}
     engines: {node: '>=18.0.0'}
 
-  jose@6.2.9:
-    resolution: {integrity: sha512-XrchZOFZUl/T3vTwRe8XK+cJrGtMF4th1ARnDfwbBXFKThGhlsxEE4Zu03AD/bjJSt/9jT/mxrOCkJWOg77aPA==}
+  jose@6.2.12:
+    resolution: {integrity: sha512-9NiFmJEex0sy2Dk58j2UGBSHgUs2ypF9eZSu4L6vjOX3Dp96Sw1F3uL+H+D1sx02jZZdzUT0HgvCy59CuvXcWw==}
 
   joycon@3.1.1:
     resolution: {integrity: sha512-34wB/Y7MW7bzjKRjUKTa46I2Z7eV62Rkhva+KkopW7Qvv/OSWBqvkSY7vusOPrNuZcUG3tApvdVgNB8POj3SPw==}
@@ -10353,7 +10423,7 @@ snapshots:
       express: 5.2.1
       express-rate-limit: 8.6.2(express@5.2.1)
       hono: 4.13.3
-      jose: 6.2.9
+      jose: 6.2.12
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
       raw-body: 3.0.2
@@ -12883,8 +12953,6 @@ snapshots:
 
   ci-info@4.4.0: {}
 
-  citty@0.2.2: {}
-
   cli-width@4.1.0: {}
 
   client-only@0.0.1: {}
@@ -14798,8 +14866,7 @@ snapshots:
     dependencies:
       fractional-indexing: 3.2.0
 
-  jose@6.2.9:
-    optional: true
+  jose@6.2.12: {}
 
   joycon@3.1.1: {}
 

@@ -8,9 +8,14 @@ import {
   e2eBuildFlagPlugin,
   viteExtensions,
 } from '../../packages/tooling/platform-resolution/src/index';
+import { currentDevStack } from '../../scripts/dev-stack.ts';
 
 export default defineConfig({
-  server: { host: '127.0.0.1' },
+  server: {
+    host: '127.0.0.1',
+    port: currentDevStack().webPort,
+    strictPort: true,
+  },
   resolve: {
     dedupe: ['react', 'react-dom'],
     alias: {
@@ -25,7 +30,11 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
   ],
-  optimizeDeps: { include: ['kiwi-schema', 'pako', 'jszip'] },
+  optimizeDeps: {
+    include: ['kiwi-schema', 'pako', 'jszip'],
+    // Keep the module beside its WASM, which it resolves using import.meta.url.
+    exclude: ['harfbuzzjs'],
+  },
   build: {
     rollupOptions: {
       output: {

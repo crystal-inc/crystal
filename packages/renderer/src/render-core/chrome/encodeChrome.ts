@@ -1,4 +1,9 @@
+import type { AutoLayoutCanvasQuad } from './autoLayoutCanvasGeometry';
 import {
+  CHROME_AUTO_LAYOUT_MARK_KINDS,
+  CHROME_AUTO_LAYOUT_MARK_STATES,
+  CHROME_AUTO_LAYOUT_MARK_OFFSETS,
+  CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE,
   CHROME_COMPONENT_SET_OUTLINE_OFFSETS,
   CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE,
   CHROME_CORNER_HANDLE_OFFSETS,
@@ -34,6 +39,8 @@ import {
   CHROME_SELECTION_RECORD_SIZE,
   CHROME_SNAP_LINE_OFFSETS,
   CHROME_SNAP_LINE_RECORD_SIZE,
+  CHROME_SNAP_CONTACT_RECORD_SIZE,
+  CHROME_SNAP_CONTACT_OFFSETS,
   CHROME_THEMES,
 } from '../generated/deltaLayoutV2';
 import { assertU16Count } from '../delta/encodeSections';
@@ -58,14 +65,14 @@ import type {
  * `pathVertexCount` path-vertex records, `measureLineCount` measure-line records,
  * `remoteSelectionCount` remote-selection records, `penGuideCount` pen-guide
  * records, `layoutGridCount` layout-grid records, `componentSetOutlineCount`
- * Component Set outline records, then ONE trailing UTF-8 blob
+ * Component Set outline records, auto-layout mark records, then ONE trailing UTF-8 blob
  * holding each label's text then each cursor's name in record order (slice = its
  * `textByteLen` / `nameByteLen`). Corner-handle, path-vertex, measure-line,
- * remote-selection, pen-guide, layout-grid, and Component Set outline records
+ * remote-selection, pen-guide, layout-grid, Component Set outline and Auto Layout records
  * carry NO blob content —
  * they sit after the cursors, before the blob (corner handles, then path
  * vertices, then measure lines, then remote selections, then pen guides, then
- * layout grids, then Component Set outlines).
+ * layout grids, then Component Set outlines, then Auto Layout marks).
  *
  * Two-pass like the section encoders: `measureChrome` sizes the buffer, then
  * `encodeChrome` writes it and returns the END offset. All multi-byte values are
@@ -168,6 +175,9 @@ export interface FlatChromeSelection {
 export interface FlatChromeSnapLine {
   axis: 0 | 1;
   value: number;
+  from: number;
+  to: number;
+  contacts: readonly { x: number; y: number }[];
 }
 
 /** A plain axis-aligned world-space rectangle. */
@@ -406,6 +416,17 @@ export interface FlatLayoutGrid {
   color: number;
 }
 
+/** Auto Layout chrome in WORLD space. Content-dash/gap-band use four corners.
+ * Linear kinds use points[0..1] as segment ENDPOINTS, repeated in points[2..3].
+ * Rust projects the segment and derives its midpoint for the constant CSS-pixel
+ * handle. Labels (including signed values and Auto) use FlatChromeLabel. */
+export interface FlatAutoLayoutMark {
+  kind: keyof typeof CHROME_AUTO_LAYOUT_MARK_KINDS;
+  points: AutoLayoutCanvasQuad;
+  color: number;
+  state: keyof typeof CHROME_AUTO_LAYOUT_MARK_STATES;
+}
+
 /** The full chrome snapshot for one frame — mirrors the Rust `ChromeState`. */
 export interface FlatChromeState {
   selection: FlatChromeSelection[];
@@ -430,6 +451,7 @@ export interface FlatChromeState {
   layoutGrids: FlatLayoutGrid[];
   /** Persistent dashed wrappers for Component Sets with at least two variants. */
   componentSetOutlines: FlatChromeRect[];
+  autoLayoutMarks: FlatAutoLayoutMark[];
   /** Theme selection accent color, 0xRRGGBBAA straight. */
   selectionColor: number;
   /** Component-family selection accent color, 0xRRGGBBAA straight. */
@@ -463,17 +485,23 @@ function writeContour(
 
 const utf8Encoder = new TextEncoder();
 
-function utf8ByteLength(text: string): number {
-  return utf8Encoder.encode(text).length;
-}
+/** One byte source for both sizing and writing the chrome text blob. */
+export type ChromeTextBytes = (text: string) => Uint8Array;
+const encodeTextBytes: ChromeTextBytes = (text) => utf8Encoder.encode(text);
 
 /** Total byte size of the chrome buffer for `state` (header + records + blob). */
-export function measureChrome(state: FlatChromeState): number {
+export function measureChrome(
+  state: FlatChromeState,
+  textBytes: ChromeTextBytes = encodeTextBytes,
+): number {
   let size = CHROME_HEADER_SIZE;
+  size += state.autoLayoutMarks.length * CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE;
   size += state.selection.length * CHROME_SELECTION_RECORD_SIZE;
   for (const selection of state.selection)
     size += (selection.contour?.length ?? 0) * CHROME_HOVER_VERTEX_RECORD_SIZE;
   size += state.snapLines.length * CHROME_SNAP_LINE_RECORD_SIZE;
+  for (const line of state.snapLines)
+    size += line.contacts.length * CHROME_SNAP_CONTACT_RECORD_SIZE;
   if (state.marquee !== null) size += CHROME_MARQUEE_RECT_SIZE;
   if (state.hover !== null)
     size += state.hover.contour.length * CHROME_HOVER_VERTEX_RECORD_SIZE;
@@ -488,8 +516,8 @@ export function measureChrome(state: FlatChromeState): number {
   size +=
     state.componentSetOutlines.length *
     CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE;
-  for (const label of state.labels) size += utf8ByteLength(label.text);
-  for (const cursor of state.cursors) size += utf8ByteLength(cursor.name);
+  for (const label of state.labels) size += textBytes(label.text).length;
+  for (const cursor of state.cursors) size += textBytes(cursor.name).length;
   return size;
 }
 
@@ -502,6 +530,7 @@ export function encodeChrome(
   view: DataView,
   off: number,
   state: FlatChromeState,
+  textBytes: ChromeTextBytes = encodeTextBytes,
 ): number {
   const start = off;
 
@@ -569,6 +598,11 @@ export function encodeChrome(
     assertU16Count(state.hover?.contour.length ?? 0, 'chrome hover vertex'),
     true,
   );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.autoLayoutMarkCount,
+    assertU16Count(state.autoLayoutMarks.length, 'chrome auto layout mark'),
+    true,
+  );
   let flags = 0;
   if (state.marquee !== null) flags |= CHROME_HEADER_FLAGS.HAS_MARQUEE;
   if (state.hover !== null) flags |= CHROME_HEADER_FLAGS.HAS_HOVER;
@@ -624,9 +658,20 @@ export function encodeChrome(
   // -- snap line records -------------------------------------------------
   for (const line of state.snapLines) {
     view.setUint8(off + CHROME_SNAP_LINE_OFFSETS.axis, line.axis);
-    // _pad u8x3 @1 stays zero.
+    view.setUint16(
+      off + CHROME_SNAP_LINE_OFFSETS.contactCount,
+      assertU16Count(line.contacts.length, 'snap contacts'),
+      true,
+    );
+    view.setFloat32(off + CHROME_SNAP_LINE_OFFSETS.from, line.from, true);
+    view.setFloat32(off + CHROME_SNAP_LINE_OFFSETS.to, line.to, true);
     view.setFloat32(off + CHROME_SNAP_LINE_OFFSETS.value, line.value, true);
     off += CHROME_SNAP_LINE_RECORD_SIZE;
+    for (const point of line.contacts) {
+      view.setFloat32(off + CHROME_SNAP_CONTACT_OFFSETS.x, point.x, true);
+      view.setFloat32(off + CHROME_SNAP_CONTACT_OFFSETS.y, point.y, true);
+      off += CHROME_SNAP_CONTACT_RECORD_SIZE;
+    }
   }
 
   // -- marquee rect (gated on flag) — axis-aligned, no rotation field ----
@@ -647,6 +692,7 @@ export function encodeChrome(
   // accumulate at the tail (the same scheme as the text section).
   let blobOff =
     off +
+    state.autoLayoutMarks.length * CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE +
     state.labels.length * CHROME_LABEL_RECORD_SIZE +
     state.cursors.length * CHROME_CURSOR_RECORD_SIZE +
     state.cornerHandles.length * CHROME_CORNER_HANDLE_RECORD_SIZE +
@@ -657,9 +703,14 @@ export function encodeChrome(
     state.layoutGrids.length * CHROME_LAYOUT_GRID_RECORD_SIZE +
     state.componentSetOutlines.length *
       CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE;
+  const outputBytes = new Uint8Array(
+    view.buffer,
+    view.byteOffset,
+    view.byteLength,
+  );
 
   for (const label of state.labels) {
-    const bytes = utf8Encoder.encode(label.text);
+    const bytes = textBytes(label.text);
     view.setFloat32(off + CHROME_LABEL_OFFSETS.anchorX, label.anchorX, true);
     view.setFloat32(off + CHROME_LABEL_OFFSETS.anchorY, label.anchorY, true);
     view.setFloat32(off + CHROME_LABEL_OFFSETS.tangentX, label.tangentX, true);
@@ -692,14 +743,13 @@ export function encodeChrome(
     );
     // _pad2 u16 @42 stays zero.
     off += CHROME_LABEL_RECORD_SIZE;
-    for (let i = 0; i < bytes.length; i++)
-      view.setUint8(blobOff + i, bytes[i] as number);
+    outputBytes.set(bytes, blobOff);
     blobOff += bytes.length;
   }
 
   // -- cursor records (name goes in the trailing blob) -------------------
   for (const cursor of state.cursors) {
-    const bytes = utf8Encoder.encode(cursor.name);
+    const bytes = textBytes(cursor.name);
     view.setFloat32(off + CHROME_CURSOR_OFFSETS.x, cursor.x, true);
     view.setFloat32(off + CHROME_CURSOR_OFFSETS.y, cursor.y, true);
     view.setUint32(off + CHROME_CURSOR_OFFSETS.color, cursor.color >>> 0, true);
@@ -710,8 +760,7 @@ export function encodeChrome(
     );
     // _pad u16 @14 stays zero.
     off += CHROME_CURSOR_RECORD_SIZE;
-    for (let i = 0; i < bytes.length; i++)
-      view.setUint8(blobOff + i, bytes[i] as number);
+    outputBytes.set(bytes, blobOff);
     blobOff += bytes.length;
   }
 
@@ -813,7 +862,7 @@ export function encodeChrome(
     off += CHROME_LAYOUT_GRID_RECORD_SIZE;
   }
 
-  // -- Component Set outline records (last no-blob group) ----------------
+  // -- Component Set outline records ----------------
   for (const outline of state.componentSetOutlines) {
     view.setFloat32(
       off + CHROME_COMPONENT_SET_OUTLINE_OFFSETS.x,
@@ -838,17 +887,43 @@ export function encodeChrome(
     off += CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE;
   }
 
+  // -- Auto Layout marks (last no-blob group) ----------------------------
+  for (const mark of state.autoLayoutMarks) {
+    const offsets = CHROME_AUTO_LAYOUT_MARK_OFFSETS;
+    const coordinates = [
+      [offsets.x1, offsets.y1],
+      [offsets.x2, offsets.y2],
+      [offsets.x3, offsets.y3],
+      [offsets.x4, offsets.y4],
+    ] as const;
+    for (const [index, point] of mark.points.entries()) {
+      const pair = coordinates[index]!;
+      view.setFloat32(off + pair[0], point.x, true);
+      view.setFloat32(off + pair[1], point.y, true);
+    }
+    view.setUint32(off + offsets.color, mark.color >>> 0, true);
+    view.setUint8(off + offsets.kind, CHROME_AUTO_LAYOUT_MARK_KINDS[mark.kind]);
+    view.setUint8(
+      off + offsets.state,
+      CHROME_AUTO_LAYOUT_MARK_STATES[mark.state],
+    );
+    off += CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE;
+  }
+
   // `blobOff` is now at the end of the buffer (= start + measureChrome).
   void start;
   return blobOff;
 }
 
 /** Allocate + encode a chrome buffer for `state`, returning the bytes. */
-export function serializeChrome(state: FlatChromeState): Uint8Array {
-  const size = measureChrome(state);
+export function serializeChrome(
+  state: FlatChromeState,
+  textBytes: ChromeTextBytes = encodeTextBytes,
+): Uint8Array {
+  const size = measureChrome(state, textBytes);
   const buf = new ArrayBuffer(size);
   const view = new DataView(buf);
-  const end = encodeChrome(view, 0, state);
+  const end = encodeChrome(view, 0, state, textBytes);
   if (end !== size) {
     throw new Error(`chrome encode wrote ${end} bytes, expected ${size}`);
   }

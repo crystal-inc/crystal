@@ -28,7 +28,7 @@ describe('EditorCanvasRoot', () => {
     try {
       await Promise.all([
         import('@/features/e2e-fixtures/E2EBridge'),
-        import('@/features/e2e-fixtures/frontier-render/FrontierRenderE2EBridge'),
+        import('@/features/e2e-fixtures/candidate-render/CandidateRenderE2EBridge'),
       ]);
     } finally {
       vi.unstubAllEnvs();

@@ -44,9 +44,14 @@ export const NATIVE_GATES = [
   'specs/editor/creation/native-pointer.gate.e2e.ts',
 ] as const;
 
-export const LIVE_AI_SPEC = "specs/editor/design-agent/live-prompt-to-commit.e2e.ts";
+export const OPTION_DRAG_DUPLICATION_SPEC =
+  'specs/editor/transforms/option-drag-duplication.e2e.ts';
+
+export const LIVE_AI_SPEC =
+  'specs/editor/design-agent/live-prompt-to-commit.e2e.ts';
 
 export const TRANSFORM_SPECS = [
+  OPTION_DRAG_DUPLICATION_SPEC,
   'specs/editor/transforms/selection-transforms.e2e.ts',
 ] as const;
 
@@ -65,6 +70,14 @@ export const TOKENS_SPECS = [
   'specs/editor/tokens/tokens.selection.e2e.ts',
   'specs/editor/tokens/tokens.sets.e2e.ts',
   'specs/editor/tokens/tokens.type-scope.e2e.ts',
+] as const;
+
+export const FILE_SPECS = [
+  'specs/editor/file/crystal-round-trip.e2e.ts',
+] as const;
+
+export const AUTOCOMPLETE_SPECS = [
+  'specs/editor/autocomplete/tab-accepts-ghost.e2e.ts',
 ] as const;
 
 export const RENDERER_SPECS = [
@@ -88,6 +101,8 @@ export const ORDINARY_PRODUCT_SPECS = [
   ...COMPONENT_OVERRIDE_SPECS,
   ...TRANSFORM_SPECS,
   ...TOKENS_SPECS,
+  ...FILE_SPECS,
+  ...AUTOCOMPLETE_SPECS,
 ].toSorted();
 
 export const ALL_PRODUCT_SPECS = [

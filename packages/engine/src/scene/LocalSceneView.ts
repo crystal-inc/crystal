@@ -77,6 +77,8 @@ export interface LocalSceneView {
   getEffectiveChildEntries(
     parentId: NodeId | null,
   ): readonly LocalSceneChildEntry[];
+  /** Child identities without materializing projected nodes or indices. */
+  getEffectiveChildIds(parentId: NodeId | null): readonly NodeId[];
   getEffectiveChildrenExcluding(
     parentId: NodeId | null,
     owner: OverlayOwner,

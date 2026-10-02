@@ -178,11 +178,17 @@ export type DesignRunReviewDataV2 = Readonly<{
  * arbitrary local default. Published recommendations and unambiguous lawful choices may prefill these fields.
  */
 export type DesignRunStartInputV2 = Readonly<{
+  authoringMode?: RunRequestV1['authoringMode'];
   canvasInvocation?: RunRequestV1['canvasInvocation'];
   /** Original canvas-work target, checked again at admission. */
   logicalPageId?: string;
   requestedModel?: string;
   applicationMode?: RunRequestV1['applicationMode'];
+  /**
+   * `crystal`: the run writes `.crystal` patches into the page roots the
+   * selection lives under. Absent: a candidate run.
+   */
+  authoring?: RunRequestV1['authoring'];
   prompt: string;
   evidenceIds: readonly string[];
   destination: RunDestinationV1;

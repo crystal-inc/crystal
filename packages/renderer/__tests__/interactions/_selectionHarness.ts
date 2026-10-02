@@ -16,6 +16,7 @@ import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
+import { isApplePlatformUA } from '@repo/shared';
 import {
   emptyComponentIndex,
   nodeIdsFromTargets,
@@ -34,6 +35,9 @@ export interface TestHarness {
   setActiveTool: (tool: string) => void;
   setLabelHit: (id: string | null) => void;
   setPresence: (presence: GesturePresence | null) => void;
+  /** Deliver a key event to every handler subscribed through `ctx.keyboard`. */
+  keydown: (e: KeyboardEvent) => void;
+  keyup: (e: KeyboardEvent) => void;
 }
 
 export function makeHarness(
@@ -47,6 +51,8 @@ export function makeHarness(
   let activeTool = 'move';
   let labelHit: string | null = null;
   let localPresence: GesturePresence | null = null;
+  const keydownListeners = new Set<(e: KeyboardEvent) => void>();
+  const keyupListeners = new Set<(e: KeyboardEvent) => void>();
 
   const containerLabelsPlugin = {
     hitTestLabel(_x: number, _y: number): string | null {
@@ -131,7 +137,16 @@ export function makeHarness(
       getRemotePresences: () => new Map(),
       subscribe: () => () => {},
     },
-    keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
+    keyboard: {
+      onKeydown: (listener: (e: KeyboardEvent) => void) => {
+        keydownListeners.add(listener);
+        return () => keydownListeners.delete(listener);
+      },
+      onKeyup: (listener: (e: KeyboardEvent) => void) => {
+        keyupListeners.add(listener);
+        return () => keyupListeners.delete(listener);
+      },
+    },
     worldTransformCache: new WorldTransformCache(),
     spatialIndex,
     textEditing: null,
@@ -145,6 +160,12 @@ export function makeHarness(
   return {
     ctx: ctx as unknown as SharedEngineContext,
     selection,
+    keydown: (e: KeyboardEvent) => {
+      for (const listener of [...keydownListeners]) listener(e);
+    },
+    keyup: (e: KeyboardEvent) => {
+      for (const listener of [...keyupListeners]) listener(e);
+    },
     setActiveTool: (t: string) => {
       activeTool = t;
     },
@@ -181,13 +202,23 @@ export function down(x: number, y: number): PointerEvent {
   return new PointerEvent('pointerdown', { clientX: x, clientY: y, button: 0 });
 }
 
-export function altDown(x: number, y: number): PointerEvent {
+/** A press holding the deep-select modifier: Cmd on Apple, Ctrl elsewhere. */
+export function primaryDown(x: number, y: number): PointerEvent {
   return new PointerEvent('pointerdown', {
     clientX: x,
     clientY: y,
     button: 0,
-    altKey: true,
+    ...(isApplePlatformUA(navigator.userAgent)
+      ? { metaKey: true }
+      : { ctrlKey: true }),
   });
+}
+
+/** The platform primary modifier (Cmd on Apple, Ctrl elsewhere) as event flags. */
+export function primaryFlags(): { metaKey?: boolean; ctrlKey?: boolean } {
+  return isApplePlatformUA(navigator.userAgent)
+    ? { metaKey: true }
+    : { ctrlKey: true };
 }
 
 export function up(x: number, y: number): PointerEvent {

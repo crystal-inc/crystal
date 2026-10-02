@@ -6,15 +6,11 @@
  * Usage:
  *
  *   const { display, error, bindings } = useDraftEditor({
- *     external: layout,
- *     format: (l) => paddingsToShorthand(l),
- *     parse: (s) => {
- *       const r = parseCssShorthand(s);
- *       return 'values' in r
- *         ? { ok: true, value: expandShorthandToSides(r.values) }
- *         : { ok: false, error: r.error };
- *     },
- *     onCommit: (sides) => patchLayout({ paddingTop: sides.top, ... }),
+ *     external: color,
+ *     parse: (s) => /^#[0-9a-f]{6}$/i.test(s)
+ *       ? { ok: true, value: s }
+ *       : { ok: false, error: 'Invalid hex color' },
+ *     onCommit: setColor,
  *   });
  *
  *   <input
@@ -111,8 +107,11 @@ export function useDraftEditor<TExternal, TParsed = string>(
     if (draft === null) return;
     const result = parse
       ? parse(draft)
-      // Default parser for the `TParsed = string` case — passes the draft through.
-      : ({ ok: true, value: draft as unknown as TParsed } as ParseResult<TParsed>);
+      : // Default parser for the `TParsed = string` case — passes the draft through.
+        ({
+          ok: true,
+          value: draft as unknown as TParsed,
+        } as ParseResult<TParsed>);
     if (result.ok) {
       onCommit(result.value);
       setDraft(null);

@@ -4,6 +4,7 @@
 // `ContextMenu` carry. Disable it for this file.
 /* eslint-disable react-hooks/refs */
 import { useRef, useState, type JSX, type ReactNode } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import { Check, ChevronDown } from '../../icons';
 import { cn } from '../../utils/cn';
 import { FloatingContainer } from '../../containers/FloatingContainer';
@@ -29,6 +30,8 @@ import { type SelectNode, flattenSelect, findSelectPath } from './types';
 interface SelectBaseProps {
   /** Flat options, or nested `{ label, options }` groups for a tree. */
   options: SelectNode[];
+  /** Transient option hover / keyboard focus; null on dismissal or selection. */
+  onOptionActivity?: (value: string | null) => void;
   className?: string;
   /** Visual treatment for the trigger. The menu surface stays unchanged. */
   appearance?: 'surface' | 'plain';
@@ -123,6 +126,13 @@ export function Select(props: SelectProps): JSX.Element {
     'aria-label': ariaLabel,
   } = props;
   const [open, setOpen] = useState(false);
+  const activityRef = useRef(props.onOptionActivity);
+  activityRef.current = props.onOptionActivity;
+  useMountEffect(() => () => activityRef.current?.(null));
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    if (!next) props.onOptionActivity?.(null);
+  };
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
   const { items, leafValues, leafLabels } = flattenSelect(options);
@@ -145,7 +155,7 @@ export function Select(props: SelectProps): JSX.Element {
 
   const { refs, floatingStyles, context } = useFloating({
     open,
-    onOpenChange: setOpen,
+    onOpenChange: changeOpen,
     placement: 'bottom-start',
     whileElementsMounted: autoUpdate,
     middleware: [
@@ -216,8 +226,9 @@ export function Select(props: SelectProps): JSX.Element {
       props.onToggle(next);
       return;
     }
+    props.onOptionActivity?.(null);
     props.onChange(next);
-    setOpen(false);
+    changeOpen(false);
   };
 
   const menuItems =
@@ -255,7 +266,12 @@ export function Select(props: SelectProps): JSX.Element {
                 listRef.current[item.navIndex] = node;
               }}
               tabIndex={active ? 0 : -1}
-              {...getItemProps({ onClick: () => choose(item.value) })}
+              {...getItemProps({
+                onClick: () => choose(item.value),
+                onMouseEnter: () => props.onOptionActivity?.(item.value),
+                onMouseLeave: () => props.onOptionActivity?.(null),
+                onFocus: () => props.onOptionActivity?.(item.value),
+              })}
               style={{
                 paddingLeft:
                   (menuSurface === 'floating' ? 10 : INDENT_BASE) +

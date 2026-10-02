@@ -1,28 +1,55 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
+import { nativeDevOrigin, nativeDevServer } from './scripts/dev/devFrontend';
 // Bundle this TypeScript helper with the config instead of externalizing it to Node.
 import {
   e2eBuildFlagPlugin,
   viteExtensions,
   type PlatformTarget,
 } from '../../packages/tooling/platform-resolution/src/index';
+import {
+  currentDevStack,
+  nativeDevAuthScheme,
+} from '../../scripts/dev-stack.ts';
 
+const devStack = currentDevStack();
 export const nativePlatformTarget: PlatformTarget = { host: 'tauri' };
-export const nativeDevServer = {
-  host: 'localhost',
-  port: 5172,
-  strictPort: true,
-} as const;
+export { nativeDevServer };
 const nativeDevAuthority = `${nativeDevServer.host}:${nativeDevServer.port}`;
 const workspaceRoot = resolve(__dirname, '../..');
+
+/** Browser preview talks to its own origin (the proxy below) and to local documents. */
+export const browserPreviewEnv = {
+  VITE_API_URL: devStack.nativeOrigin,
+  VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+} as const;
+
+// Defaults only for `vite` dev serving: process env and .env files still win,
+// and builds (native.ts passes its own env) never see them.
+function browserPreviewEnvPlugin(): Plugin {
+  return {
+    name: 'crystal-native-browser-preview-env',
+    config(config, { command, mode }) {
+      if (command !== 'serve' || mode !== 'development') return;
+      const loaded = loadEnv(mode, config.envDir || __dirname, 'VITE_');
+      for (const [key, value] of Object.entries(browserPreviewEnv)) {
+        if (loaded[key] === undefined) process.env[key] = value;
+      }
+    },
+  };
+}
 
 export default defineConfig({
   server: {
     ...nativeDevServer,
+    // The signed dev app keeps its native document origin and loads modules
+    // from Vite. Restrict cross-origin asset access to that app and this preview.
+    origin: nativeDevOrigin,
+    cors: { origin: [nativeDevOrigin, 'tauri://localhost'] },
     fs: {
       // Worktrees link node_modules and render-core/dist to the main checkout.
       // Vite checks real paths, including the WASM URL emitted by Emscripten.
@@ -35,7 +62,7 @@ export default defineConfig({
     // Keep auth on the app origin, including the callback's relative redirect.
     proxy: {
       '/auth': {
-        target: 'http://localhost:3011',
+        target: devStack.apiOrigin,
         configure(proxy) {
           proxy.on('proxyReq', (proxyRequest, request) => {
             // Same-origin GET fetches omit Origin. Supply it only with the browser's
@@ -60,8 +87,8 @@ export default defineConfig({
           });
         },
       },
-      '/rpc': { target: 'http://localhost:3011' },
-      '/realtime': { target: 'http://localhost:3011', ws: true },
+      '/rpc': { target: devStack.apiOrigin },
+      '/realtime': { target: devStack.apiOrigin, ws: true },
     },
   },
   resolve: {
@@ -73,12 +100,31 @@ export default defineConfig({
     extensions: viteExtensions(nativePlatformTarget),
   },
   plugins: [
+    browserPreviewEnvPlugin(),
+    {
+      name: 'crystal:native-dev-profile',
+      config(_config, { command }) {
+        if (command !== 'serve') return;
+        return {
+          define: {
+            'import.meta.env.VITE_NATIVE_AUTH_SCHEME': JSON.stringify(
+              nativeDevAuthScheme(devStack),
+            ),
+          },
+        };
+      },
+    },
     e2eBuildFlagPlugin(),
     tailwindcss(),
     react(),
     babel({ presets: [reactCompilerPreset()] }),
   ],
-  optimizeDeps: { include: ['kiwi-schema', 'pako', 'jszip'] },
+  optimizeDeps: {
+    include: ['kiwi-schema', 'pako', 'jszip'],
+    // HarfBuzz resolves its WASM beside import.meta.url. Prebundling moves the
+    // module into Vite's cache without moving that binary.
+    exclude: ['harfbuzzjs'],
+  },
   build: {
     rollupOptions: {
       output: {

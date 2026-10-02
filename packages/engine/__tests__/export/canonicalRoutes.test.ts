@@ -70,7 +70,7 @@ describe('canonical SVG serializer route', () => {
     expect(typeof serializeNodeToSvg).toBe('function');
   });
 
-  it('keeps SVG markup in the document serializer and the UI cursor glyph', () => {
+  it('keeps SVG markup in the document serializer and UI cursor glyphs', () => {
     const emitters = SCANNED_SRC_DIRS.flatMap(sourceFiles)
       .filter((file) => readFileSync(file, 'utf8').includes(SVG_DOC_NAMESPACE))
       .map((file) => relative(REPO_ROOT, file).replaceAll('\\', '/'));
@@ -80,6 +80,8 @@ describe('canonical SVG serializer route', () => {
     expect(emitters).toEqual([
       'packages/engine/src/svg-export/serialize.ts',
       'packages/renderer/src/interactions/cursors/arrowPairGlyph.ts',
+      'packages/renderer/src/interactions/cursors/creationCursor.ts',
+      'packages/renderer/src/interactions/cursors/rotateCursor.ts',
     ]);
   });
 

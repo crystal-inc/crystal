@@ -17,6 +17,11 @@ export interface LocalWorkspaceCatalogOptions {
   dbName?: string;
   generateId?: () => string;
   generatePreviewLeaseNamespace?: () => string;
+  bootstrapIds?: { userId: string; teamId: string; projectId: string; workspaceId: string };
+  remote?: {
+    pull(): Promise<Uint8Array>;
+    push(update: Uint8Array): Promise<Uint8Array>;
+  };
 }
 
 export interface CatalogResource {
@@ -27,6 +32,7 @@ export interface CatalogResource {
   readonly visitMaxima: Map<string, WorkspaceVisit>;
   readonly generateId: () => string;
   readonly generatePreviewLeaseNamespace: () => string;
+  flushRemote(): Promise<void>;
   release(): Promise<void>;
 }
 
@@ -38,6 +44,7 @@ interface PooledCatalogResource {
   readonly visitMaxima: Map<string, WorkspaceVisit>;
   readonly generateId: () => string;
   readonly generatePreviewLeaseNamespace: () => string;
+  flushRemote(): Promise<void>;
   teardown(): Promise<void>;
 }
 
@@ -50,6 +57,8 @@ export async function acquireCatalogResource(
       dbName,
       options.generateId ?? defaultGenerateId,
       options.generatePreviewLeaseNamespace ?? createPreviewLeaseNamespace,
+      options.bootstrapIds,
+      options.remote,
     ),
   );
   return {
@@ -68,6 +77,8 @@ async function buildCatalogResource(
   dbName: string,
   generateId: () => string,
   generatePreviewLeaseNamespace: () => string,
+  bootstrapIds?: LocalWorkspaceCatalogOptions['bootstrapIds'],
+  remote?: LocalWorkspaceCatalogOptions['remote'],
 ): Promise<PooledCatalogResource> {
   const ydoc = new Y.Doc();
   let persistence: Persistence;
@@ -81,14 +92,54 @@ async function buildCatalogResource(
   let sync: ReturnType<typeof createCatalogSync> | undefined;
   try {
     await persistence.whenSynced();
+    if (remote) {
+      const state = await remote.pull();
+      if (state.length) Y.applyUpdate(ydoc, state, REMOTE_SYNC_ORIGIN);
+    }
     const roots = getCatalogRoots(ydoc);
     const bootstrap = await persistence
       .customValues()
       .getOrCreate(BOOTSTRAP_CUSTOM_KEY, () =>
-        createBootstrap(generateId, Date.now()),
+        createBootstrap(generateId, Date.now(), bootstrapIds),
       );
     sync = createCatalogSync(dbName, ydoc);
     applyBootstrap(ydoc, roots, decodeBootstrap(bootstrap));
+    // Full-state pushes make retries idempotent and merge writes from other devices.
+    // An authenticated remote catalog must acknowledge its initial state before
+    // collection screens can present it as durable.
+    let remotePending = false;
+    let remoteFlush = Promise.resolve();
+    const pushRemote = async () => {
+      if (!remote) return;
+      remotePending = true;
+      const run = remoteFlush.then(async () => {
+        if (!remotePending) return;
+        remotePending = false;
+        try {
+          const state = await remote.push(Y.encodeStateAsUpdate(ydoc));
+          if (state.length) Y.applyUpdate(ydoc, state, REMOTE_SYNC_ORIGIN);
+        } catch (error) {
+          remotePending = true;
+          throw error;
+        }
+      });
+      remoteFlush = run.catch(() => undefined);
+      await run;
+    };
+    if (remote) await pushRemote();
+    const pushOnChange = (_update: Uint8Array, origin: unknown) => {
+      if (!remote || origin === REMOTE_SYNC_ORIGIN) return;
+      void pushRemote().catch(() => undefined);
+    };
+    ydoc.on('update', pushOnChange);
+    const polling = remote
+      ? setInterval(() => {
+          void remote.pull().then((state) => {
+            if (state.length) Y.applyUpdate(ydoc, state, REMOTE_SYNC_ORIGIN);
+            if (remotePending) return pushRemote();
+          }).catch(() => undefined);
+        }, 5_000)
+      : undefined;
 
     const listeners = new Set<() => void>();
     const visitMaxima = new Map<string, WorkspaceVisit>();
@@ -117,10 +168,14 @@ async function buildCatalogResource(
       visitMaxima,
       generateId,
       generatePreviewLeaseNamespace,
+      flushRemote: pushRemote,
       async teardown() {
         if (destroyed) return;
         destroyed = true;
         activeResourcesForTests.delete(dbName);
+        clearInterval(polling);
+        ydoc.off('update', pushOnChange);
+        await remoteFlush;
         observedRoots.forEach((root) => root.unobserveDeep(notify));
         ydoc.off('afterTransaction', reconcileVisits);
         listeners.clear();

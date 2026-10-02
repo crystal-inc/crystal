@@ -18,6 +18,7 @@ import {
 } from '@/features/design-agent/runtime/designRunRuntime';
 import type { DesignRunGatewayV2 } from '@/features/design-agent/transport/designRunGateway';
 import type { DesignRunStartInputV2 } from '@/features/design-agent/ui/types';
+import { useDesignAuthoringMode } from '@/features/design-agent/ui/designAuthoringMode';
 import { digest, snapshot } from './_eventFixtures';
 
 const SCOPE = Object.freeze({
@@ -204,6 +205,7 @@ function runtimeInput(
       getSnapshot: () => ({
         requestedScope: { mode: 'GREENFIELD', entityIds: [] },
         selectedEntityIds: [],
+        ownedRootIds: [],
         gestureInputs: [],
         references: [],
         protectedEntityIds: [],
@@ -452,6 +454,67 @@ describe('design run product runtime fail-closed start', () => {
       serverSequence: 12,
       stateHash: digest('a'),
     });
+  });
+
+  it('hands a crystal start the roots the selection lives under, and leaves an unmarked start a candidate run', async () => {
+    const onPageWithSelection = (): DesignRunRuntimeInputV2 => {
+      const input = runtimeInput();
+      const observe = input.documentObserver.getSnapshot;
+      return {
+        ...input,
+        documentObserver: {
+          ...input.documentObserver,
+          getSnapshot: (scope) => ({
+            ...observe(scope),
+            logicalPageId: 'page-1',
+            ownedRootIds: ['hero', 'footer'],
+          }),
+        },
+      };
+    };
+
+    const crystal = onPageWithSelection();
+    await bind(crystal).binding.start({ ...startInput, authoring: 'crystal' });
+    expect(vi.mocked(crystal.gateway.start).mock.calls[0]?.[0]).toMatchObject({
+      authoring: 'crystal',
+      ownedRootIds: ['hero', 'footer'],
+      logicalPageId: 'page-1',
+    });
+
+    const candidate = onPageWithSelection();
+    await bind(candidate).binding.start(startInput);
+    expect(vi.mocked(candidate.gateway.start).mock.calls[0]?.[0]).toMatchObject(
+      { authoring: 'candidate', ownedRootIds: [] },
+    );
+  });
+
+  it('records single-agent authoring with one direction in the accepted request', async () => {
+    const singlePolicy = policy({ diversityOptions: ['NONE', 'MEDIUM'] });
+    const input = runtimeInput({}, { policies: [singlePolicy, singlePolicy] });
+    const { binding } = bind(input);
+
+    await binding.start({ ...startInput, authoringMode: 'SINGLE' });
+
+    const request = vi.mocked(input.gateway.start).mock.calls[0]?.[0];
+    expect(request?.authoringMode).toBe('SINGLE');
+    expect(request?.requestedDiversity).toBe('NONE');
+  });
+
+  it('uses the authoring choice saved in the chat for a new run', async () => {
+    const singlePolicy = policy({ diversityOptions: ['NONE', 'MEDIUM'] });
+    const input = runtimeInput({}, { policies: [singlePolicy, singlePolicy] });
+    const { binding } = bind(input);
+    useDesignAuthoringMode.getState().choose('SINGLE');
+
+    try {
+      await binding.start(startInput);
+
+      const request = vi.mocked(input.gateway.start).mock.calls[0]?.[0];
+      expect(request?.authoringMode).toBe('SINGLE');
+      expect(request?.requestedDiversity).toBe('NONE');
+    } finally {
+      useDesignAuthoringMode.getState().choose('AUTO');
+    }
   });
 });
 

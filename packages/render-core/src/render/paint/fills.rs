@@ -4,11 +4,11 @@
 
 use skia_safe::Canvas;
 
-use crate::render::geometry::silhouette_lod;
+use crate::render::geometry::{body_is_stroke_only, silhouette_lod};
 use crate::render::images::{draw_image_fill, ImageDraw, ImageProvider};
 use crate::render::paints::{apply_user_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
-use crate::scene::shape::{Kind, Shape};
+use crate::scene::shape::Shape;
 
 /// Draw every VISIBLE fill of one shape into `canvas` (whose matrix already
 /// carries the tile transform AND the shape's world matrix) in LOCAL space.
@@ -53,15 +53,14 @@ pub(super) fn draw_shape_fills(
     anti_alias: bool,
     path_simplify_area: f32,
     // LEAF-SOLID LAYER-BLUR FUSION (see the walk's gate): for a leaf whose
-    // fills are ALL solid (no strokes, no shadows), a layer blur equals a
-    // MASK blur of the silhouette times the constant color — mathematically
-    // EXACT by linearity (blur(c·α) = c·blur(α)) — so the blur rides the fill
-    // paint as a mask filter instead of a per-shape save_layer offscreen (the
-    // measured ~250 ms per-layer floor on dense fields), and the rect family
-    // hits Ganesh's analytic nine-patch exactly like the shadows.
-    body_mask_blur_sigma: Option<f32>,
+    // only drawable is one normal solid fill (no strokes, no shadows), a layer
+    // blur equals a blur of silhouette coverage times its constant color
+    // (blur(c·α) = c·blur(α)). It rides the fill paint instead of opening a
+    // per-shape save_layer; the effect helper chooses the mask filter while
+    // Skia can represent its sigma and an image filter for wider blurs.
+    body_fused_blur_sigma: Option<f32>,
 ) {
-    if matches!(s.kind, Kind::Line | Kind::Arrow) {
+    if body_is_stroke_only(&s.kind) {
         return; // stroke-only kinds — see the doc note above
     }
     if !s.fills.iter().any(|f| f.visible) {
@@ -88,22 +87,22 @@ pub(super) fn draw_shape_fills(
                 &path,
                 fill.blend_mode,
             );
-            crate::metrics::with_paint(|p| {
-                p.image_draws = p.image_draws.saturating_add(1)
-            });
+            crate::metrics::with_paint(|p| p.image_draws = p.image_draws.saturating_add(1));
             continue;
         }
-        let mut paint =
-            skia_paint(&fill.paint, fill.opacity, eff.w, eff.h, flatten_gradients, anti_alias);
+        let mut paint = skia_paint(
+            &fill.paint,
+            fill.opacity,
+            eff.w,
+            eff.h,
+            flatten_gradients,
+            anti_alias,
+        );
         apply_user_blend(&mut paint, fill.blend_mode);
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
-        if let Some(sigma) = body_mask_blur_sigma {
-            paint.set_mask_filter(skia_safe::MaskFilter::blur(
-                skia_safe::BlurStyle::Normal,
-                sigma,
-                None,
-            ));
-            // The fused mask blur IS a live filter evaluation — keep the
+        if let Some(sigma) = body_fused_blur_sigma {
+            crate::render::effects::apply_solid_blur(canvas, &mut paint, sigma);
+            // The fused blur IS a live filter evaluation — keep the
             // re-filter volume metric (`effect_rebakes`) meaningful across the
             // layered and fused routes.
             crate::metrics::bump_effect_rebakes(1);
@@ -134,9 +133,8 @@ mod tests {
     use super::*;
     use crate::render::blend::{linear_burn_ref, premul, premul_bytes, quantize8};
     use crate::scene::paint_data::{BlendMode, Fill, Paint as PaintData};
-    use skia_safe::{
-        surfaces, AlphaType, Color4f, ColorType, ImageInfo, Paint, Rect, Surface,
-    };
+    use crate::scene::shape::Kind;
+    use skia_safe::{surfaces, AlphaType, Color4f, ColorType, ImageInfo, Paint, Rect, Surface};
 
     const W: i32 = 8;
 
@@ -171,14 +169,23 @@ mod tests {
         let image = surface.image_snapshot();
         let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Premul, None);
         let mut px = [0u8; 4];
-        assert!(image.read_pixels(&info, &mut px, 4, (x, y), skia_safe::image::CachingHint::Allow));
+        assert!(image.read_pixels(
+            &info,
+            &mut px,
+            4,
+            (x, y),
+            skia_safe::image::CachingHint::Allow
+        ));
         px
     }
 
     fn assert_close(got: [u8; 4], want: [u8; 4], ctx: &str) {
         for (i, (&g, &w)) in got.iter().zip(want.iter()).enumerate() {
             let d = (g as i16 - w as i16).abs();
-            assert!(d <= 2, "{ctx}: channel {i} differs by {d} (got {got:?}, want {want:?})");
+            assert!(
+                d <= 2,
+                "{ctx}: channel {i} differs by {d} (got {got:?}, want {want:?})"
+            );
         }
     }
 
@@ -196,7 +203,7 @@ mod tests {
         let shape = linear_burn_rect(pack(src_u));
         let eff = EffectiveLocal::from_shape(&shape);
         // world_opacity 1, no LOD flatten, AA off (clean center pixel), no
-        // path-simplify, no fused mask blur.
+        // path-simplify, no fused fill blur.
         draw_shape_fills(
             surface.canvas(),
             &shape,
@@ -220,10 +227,18 @@ mod tests {
         // (1) SIGNATURE: mid-grey fill over mid-grey backdrop → pure black
         //     (0.5 + 0.5 − 1 = 0 per channel). Proves the fill pass routes the
         //     blend through `apply_user_blend` → the custom blender.
-        check_fill_case("mid-grey-over-mid-grey-black", [0.5, 0.5, 0.5, 1.0], [0.5, 0.5, 0.5, 1.0]);
+        check_fill_case(
+            "mid-grey-over-mid-grey-black",
+            [0.5, 0.5, 0.5, 1.0],
+            [0.5, 0.5, 0.5, 1.0],
+        );
 
         // (2) opaque-over-opaque with a channel that clamps to 0 (G) and one
         //     that survives (B): the per-channel `max(0, a + b − 1)` darkening.
-        check_fill_case("opaque-over-opaque", [0.5, 0.5, 0.9, 1.0], [0.75, 0.5, 0.25, 1.0]);
+        check_fill_case(
+            "opaque-over-opaque",
+            [0.5, 0.5, 0.9, 1.0],
+            [0.75, 0.5, 0.25, 1.0],
+        );
     }
 }

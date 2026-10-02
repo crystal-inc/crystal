@@ -25,7 +25,7 @@ function manifest(
   return {
     workspaceId,
     preset: 'workspace-card-v1',
-    rendererVersion: '3:dark',
+    rendererVersion: '6:dark',
     width: 960,
     height: 600,
     targetRevision: 'revision-1',
@@ -119,7 +119,7 @@ describe('useWorkspacePreview', () => {
 
   it('repairs a cached preview baked with the previous canvas background', async () => {
     const repository = {
-      getManifest: vi.fn(async () => manifest({ rendererVersion: '1' })),
+      getManifest: vi.fn(async () => manifest({ rendererVersion: '5:dark' })),
       readAsset: vi.fn(async () => ({
         bytes: new Uint8Array([1]),
         mimeType: 'image/jpeg' as const,

@@ -8,3 +8,4 @@ export * from './layoutGrid';
 export * from './parentOwnedTransformFields';
 export * from './stacking';
 export * from './flex';
+export * from './autoLayoutSizingPolicy';

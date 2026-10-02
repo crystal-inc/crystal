@@ -186,6 +186,19 @@ export const SPEC_PROFILE_DOMAINS = [
     dir: AUTH_SPECS_DIR,
     automationProfiles: ['web-chromium', 'macos-embedded', 'macos-mac2'],
   },
+  // A file journey crosses the host's file transport: a hidden upload input
+  // and a browser download here. The macOS open panel and save panel are
+  // different transports, so the domain stays web-only until they are driven.
+  {
+    dir: 'specs/editor/file',
+    automationProfiles: ['web-chromium'],
+  },
+  // Drives a fake provider through the E2E bridge's DOM controls and reads the
+  // layer tree; web only in v1.
+  {
+    dir: 'specs/editor/autocomplete',
+    automationProfiles: ['web-chromium'],
+  },
 ] as const satisfies readonly SpecProfileDomain[];
 
 /**
@@ -261,11 +274,25 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   'specs/auth/sign-up-journey.e2e.ts': {
     platforms: ['web'],
   },
+  // Aims at and samples a node's own geometry mid-drag, which the macOS
+  // accessibility bridge does not always report correctly.
+  'specs/editor/transforms/option-drag-duplication.e2e.ts': {
+    automationProfiles: WEB_OR_EMBEDDED_PROFILES,
+  },
   'specs/editor/transforms/selection-transforms.e2e.ts': {
     automationProfiles: WEB_OR_EMBEDDED_PROFILES,
   },
   'specs/editor/auto-layout/auto-layout.conformance.e2e.ts': {
     automationProfiles: WEB_OR_EMBEDDED_PROFILES,
+  },
+  // Its domain runs only on `web-chromium` (see `SPEC_PROFILE_DOMAINS`), so on
+  // macOS it has no profile at all: it is web-only, not unassigned.
+  'specs/editor/file/crystal-round-trip.e2e.ts': {
+    platforms: ['web'],
+  },
+  // Same reason: its domain runs only on `web-chromium`.
+  'specs/editor/autocomplete/tab-accepts-ghost.e2e.ts': {
+    platforms: ['web'],
   },
 };
 

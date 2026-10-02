@@ -3,9 +3,10 @@
 //! world-projected while their stroke and markers remain screen-stable.
 
 use super::consts::{
-    COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD, COMPONENT_SET_OUTLINE_DASH_WORLD,
-    COMPONENT_SET_OUTLINE_GAP_WORLD, COMPONENT_SET_OUTLINE_STROKE_WORLD,
-    EQUAL_MARK_GAP_PX, EQUAL_MARK_HALF_PX, HAIRLINE_PX, MEASURE_MAGENTA, MEASURE_TICK_PX, SNAP_RED,
+    AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD,
+    COMPONENT_SET_OUTLINE_DASH_WORLD, COMPONENT_SET_OUTLINE_GAP_WORLD,
+    COMPONENT_SET_OUTLINE_STROKE_WORLD, EQUAL_MARK_GAP_PX, EQUAL_MARK_HALF_PX, HAIRLINE_PX,
+    MEASURE_MAGENTA, MEASURE_TICK_PX, SNAP_RED,
 };
 use super::project::world_to_device;
 use crate::render::primitives::{draw_dashed_rounded_rect, DashedRoundedRect};
@@ -137,4 +138,118 @@ pub(super) fn draw_measure_lines(
             }
         }
     }
+}
+
+/// Transient Auto Layout marks sit above selection. Fill every band before any
+/// line/handle so wire ordering cannot cover a handle with a translucent band.
+/// Geometry is projected once; stroke widths, dashes and handles scale by DPR.
+pub(super) fn draw_auto_layout_marks(
+    canvas: &Canvas,
+    marks: &[crate::scene::chrome_state::ChromeAutoLayoutMark],
+    vp: &Viewport,
+    dpr: f32,
+) {
+    use crate::scene::chrome_state::ChromeAutoLayoutMarkKind as Kind;
+    for bands in [true, false] {
+        for mark in marks {
+            if (mark.kind == Kind::GapBand) != bands {
+                continue;
+            }
+            let points = mark.points.map(|(x, y)| world_to_device(x, y, vp));
+            let mut paint = Paint::default();
+            paint.set_anti_alias(true);
+            paint.set_color(rgba_color(mark.color));
+            if !mark.emphasized {
+                paint.set_alpha_f(paint.alpha_f() * 0.45);
+            }
+            let mut path = skia_safe::PathBuilder::new();
+            if matches!(mark.kind, Kind::GapBand | Kind::ContentDash) {
+                path.move_to(points[0]);
+                for point in &points[1..] {
+                    path.line_to(*point);
+                }
+                path.close();
+                if mark.kind == Kind::ContentDash {
+                    paint.set_style(PaintStyle::Stroke);
+                    paint.set_stroke_width(AUTO_LAYOUT_CONTENT_DASH_STROKE_PX * dpr);
+                    paint
+                        .set_path_effect(skia_safe::PathEffect::dash(&[4.0 * dpr, 3.0 * dpr], 0.0));
+                }
+                let path = path.detach();
+                if mark.kind == Kind::GapBand {
+                    let first_edge = (points[1].0 - points[0].0).hypot(points[1].1 - points[0].1);
+                    let second_edge = (points[2].0 - points[1].0).hypot(points[2].1 - points[1].1);
+                    // A one-pixel signed/zero-gap seam needs a continuous line;
+                    // hatching it would turn the only visible pixel into dots.
+                    if first_edge.min(second_edge) <= 2.0 * dpr {
+                        canvas.draw_path(&path, &paint);
+                    } else {
+                        draw_auto_layout_hatch(canvas, &path, &paint, dpr);
+                    }
+                } else {
+                    canvas.draw_path(&path, &paint);
+                }
+                continue;
+            }
+            paint.set_style(PaintStyle::Stroke);
+            if mark.kind == Kind::InsertionSlot {
+                paint.set_stroke_width(2.0 * dpr);
+                canvas.draw_line(points[0], points[1], &paint);
+                continue;
+            }
+            let midpoint = (
+                (points[0].0 + points[1].0) * 0.5,
+                (points[0].1 + points[1].1) * 0.5,
+            );
+            let (dx, dy) = (points[1].0 - points[0].0, points[1].1 - points[0].1);
+            let length = dx.hypot(dy);
+            let (mut ux, mut uy) = if length > f32::EPSILON {
+                (dx / length, dy / length)
+            } else {
+                (1.0, 0.0)
+            };
+            if mark.kind == Kind::PaddingHandle {
+                (ux, uy) = (-uy, ux);
+            }
+            let half = 5.0 * dpr;
+            paint.set_stroke_width(3.0 * dpr);
+            paint.set_stroke_cap(skia_safe::paint::Cap::Round);
+            let start = (midpoint.0 - ux * half, midpoint.1 - uy * half);
+            let end = (midpoint.0 + ux * half, midpoint.1 + uy * half);
+            let mut backing = paint.clone();
+            backing.set_color(Color::WHITE);
+            backing.set_alpha_f(paint.alpha_f());
+            backing.set_stroke_width(5.0 * dpr);
+            canvas.draw_line(start, end, &backing);
+            canvas.draw_line(start, end, &paint);
+        }
+    }
+}
+
+/// Hatch spacing is screen-stable and clipped to the projected quad. Limit the
+/// stripe walk to the visible clip so a large offscreen band stays cheap.
+fn draw_auto_layout_hatch(canvas: &Canvas, path: &skia_safe::Path, paint: &Paint, dpr: f32) {
+    let mut wash = paint.clone();
+    wash.set_alpha_f(paint.alpha_f() * 0.12);
+    canvas.draw_path(path, &wash);
+
+    canvas.save();
+    canvas.clip_path(path, skia_safe::ClipOp::Intersect, true);
+    if let Some(bounds) = canvas.local_clip_bounds() {
+        let spacing = 6.0 * dpr;
+        let first = ((bounds.left() + bounds.top()) / spacing).floor() as i32;
+        let last = ((bounds.right() + bounds.bottom()) / spacing).ceil() as i32;
+        let mut stripe = paint.clone();
+        stripe.set_style(PaintStyle::Stroke);
+        stripe.set_stroke_width(dpr);
+        for index in first..=last {
+            let intercept = index as f32 * spacing;
+            canvas.draw_line(
+                (intercept - bounds.bottom(), bounds.bottom()),
+                (intercept - bounds.top(), bounds.top()),
+                &stripe,
+            );
+        }
+    }
+    canvas.restore();
 }

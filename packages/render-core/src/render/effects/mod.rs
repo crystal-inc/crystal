@@ -4,10 +4,12 @@
 // paints outside the tile pipeline, so a tile bake, a variant snapshot and an
 // offscreen export all resolve effects identically.
 //
-// SIGMA: a shadow/blur `radius` maps to a Gaussian σ of **radius / 2** — the
-// standard SVG mapping (`feGaussianBlur stdDeviation = radius / 2`). A
-// hand-fitted approximation such as σ = 0.577·r + 0.5 FAILS our shadow
-// goldens — do NOT "fix" the math to that.
+// SIGMA: Crystal currently stores an authored effect `radius` and maps it to
+// Gaussian σ = radius / 2. This is the CSS box-shadow blur-radius convention,
+// not the unit of CSS `filter: blur()` or SVG `feGaussianBlur stdDeviation`,
+// both of which specify σ directly. Audit the model/import/export convention
+// before changing authored values; browser comparisons must match σ, not just
+// the displayed number. Do not substitute a hand-fitted radius conversion.
 //
 // SHADOW DRAW APPROACH: each drop shadow paints the SPREAD-ADJUSTED silhouette
 // directly, filled with the effect color, with a Gaussian-blur IMAGE FILTER on
@@ -82,29 +84,31 @@
 
 mod apply;
 mod backdrop;
-mod registry;
 mod blur;
 mod drop_shadow;
 mod inner_shadow;
 mod reach;
+mod registry;
 
 #[cfg(test)]
 mod tests;
 
 pub use apply::{draw_effects_at, push_effect_layers_at};
-pub use registry::{
-    blocks_blur_fusion, claims_bleed_margin, definition_for_kind, degrades_in_pdf,
-    hidden_without_shadows, reach_contribution,
-    requires_live_backdrop, requires_pdf_raster, shadows_text_glyphs, wraps_subtree,
-    BleedContribution, EffectApplication, EffectDefinition, EffectScope, LodGate, PdfEmission,
-    ReachContribution, SnapshotFidelity,
-};
+pub(crate) use blur::apply_solid_blur;
 pub use blur::{fused_leaf_blur_sigma, push_layer_blurs};
 pub use drop_shadow::draw_drop_shadows;
 pub use inner_shadow::draw_inner_shadows;
+pub(crate) use inner_shadow::warm_inner_shadow_shaders;
 pub use reach::{
     body_painted_outset_per_side, painted_outset, painted_outset_per_side,
     subtree_effect_outset_per_side,
+};
+pub(crate) use reach::filter_sample_reach;
+pub use registry::{
+    blocks_blur_fusion, claims_bleed_margin, definition_for_kind, degrades_in_pdf,
+    hidden_without_shadows, reach_contribution, requires_live_backdrop, requires_pdf_raster,
+    shadows_text_glyphs, wraps_subtree, BleedContribution, EffectApplication, EffectDefinition,
+    EffectScope, LodGate, PdfEmission, ReachContribution, SnapshotFidelity,
 };
 
 /// Gaussian σ for a shadow/blur `radius` (see the module SIGMA note —
@@ -117,3 +121,9 @@ pub use reach::{
 fn shadow_sigma(radius: f32) -> f32 {
     radius * 0.5
 }
+
+pub(crate) mod gaussian;
+
+pub(crate) mod executor;
+
+pub(crate) use blur::single_layer_sigma;

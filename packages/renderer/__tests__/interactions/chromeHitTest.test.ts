@@ -24,11 +24,21 @@ function geometry(): SelectionHitGeometry {
   const h = 60;
   const cx = x + w / 2;
   const cy = y + h / 2;
-  const corner = (px: number, py: number) => {
+  const corner = (
+    px: number,
+    py: number,
+    position: 'nw' | 'ne' | 'se' | 'sw',
+  ) => {
     const dx = px - cx;
     const dy = py - cy;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
-    return { pos: { x: px, y: py }, outX: dx / len, outY: dy / len, scopeIndex: 0 };
+    return {
+      pos: { x: px, y: py },
+      outX: dx / len,
+      outY: dy / len,
+      position,
+      scopeIndex: 0,
+    };
   };
   return {
     handles: [
@@ -38,10 +48,10 @@ function geometry(): SelectionHitGeometry {
       { position: 'sw', screenX: x, screenY: y + h, scopeIndex: 0 },
     ],
     corners: [
-      corner(x, y),
-      corner(x + w, y),
-      corner(x + w, y + h),
-      corner(x, y + h),
+      corner(x, y, 'nw'),
+      corner(x + w, y, 'ne'),
+      corner(x + w, y + h, 'se'),
+      corner(x, y + h, 'sw'),
     ],
     scopes: [],
   };
@@ -64,7 +74,7 @@ describe('hitTestHandles', () => {
     const offset = SELECTION_HANDLE_SIZE / 2 + SELECTION_ROTATE_ZONE / 2;
     const d = offset / Math.SQRT2;
     const hit = hitTestHandles(10 - d, 10 - d, geometry());
-    expect(hit).toEqual({ type: 'rotate', scopeIndex: 0 });
+    expect(hit).toEqual({ type: 'rotate', position: 'nw', scopeIndex: 0 });
   });
 
   it('prefers a handle hit over the rotate arc', () => {
@@ -74,7 +84,9 @@ describe('hitTestHandles', () => {
   });
 
   it('returns null with no handles and no corners', () => {
-    expect(hitTestHandles(0, 0, { handles: [], corners: [], scopes: [] })).toBeNull();
+    expect(
+      hitTestHandles(0, 0, { handles: [], corners: [], scopes: [] }),
+    ).toBeNull();
   });
 });
 
@@ -95,10 +107,26 @@ describe('cornerHandleScreenPositions', () => {
     });
     expect(handles).toHaveLength(4);
     // TL (0,0) → inset (+30,+30); BR (100,100) → inset (-30,-30); etc.
-    expect(handles[0]).toMatchObject({ cornerIndex: 0, screenX: 30, screenY: 30 });
-    expect(handles[1]).toMatchObject({ cornerIndex: 1, screenX: 70, screenY: 30 });
-    expect(handles[2]).toMatchObject({ cornerIndex: 2, screenX: 70, screenY: 70 });
-    expect(handles[3]).toMatchObject({ cornerIndex: 3, screenX: 30, screenY: 70 });
+    expect(handles[0]).toMatchObject({
+      cornerIndex: 0,
+      screenX: 30,
+      screenY: 30,
+    });
+    expect(handles[1]).toMatchObject({
+      cornerIndex: 1,
+      screenX: 70,
+      screenY: 30,
+    });
+    expect(handles[2]).toMatchObject({
+      cornerIndex: 2,
+      screenX: 70,
+      screenY: 70,
+    });
+    expect(handles[3]).toMatchObject({
+      cornerIndex: 3,
+      screenX: 30,
+      screenY: 70,
+    });
   });
 
   it('floors the inset at 16 screen px for a near-zero radius', () => {

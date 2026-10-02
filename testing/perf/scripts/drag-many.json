@@ -15,24 +15,27 @@
       "phase": "setup",
       "from": [50, 50],
       "to": [644, 644],
-      "steps": 40
+      "steps": 40,
+      "expectSelectionCount": 49
     },
     {
       "kind": "pointer",
       "phase": "cold",
       "from": [344, 344],
       "to": [374, 374],
-      "steps": 20
+      "steps": 20,
+      "expectSelectionCount": 49
     },
-    { "kind": "settle", "phase": "cold-settle", "maxFrames": 600 },
+    { "kind": "settle", "phase": "cold-settle", "maxFrames": 600, "expectSelectionCount": 49 },
     {
       "kind": "pointer",
       "phase": "warm",
       "from": [374, 374],
       "to": [344, 344],
-      "steps": 20
+      "steps": 20,
+      "expectSelectionCount": 49
     },
-    { "kind": "settle", "phase": "warm-settle", "maxFrames": 600 },
+    { "kind": "settle", "phase": "warm-settle", "maxFrames": 600, "expectSelectionCount": 49 },
     { "kind": "idle", "phase": "idle", "frames": 30 }
   ]
 }

@@ -376,14 +376,16 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
   });
 
   it.each([
-    { mode: 'resize', mod: false, expectedLabel: 'Resize' },
-    { mode: 'scale', mod: true, expectedLabel: 'Scale' },
-  ])(
+    { mode: 'resize', type: 'rect', expectedLabel: 'Resize' },
+    // A group scales on a plain handle drag.
+    { mode: 'scale', type: 'group', expectedLabel: 'Scale' },
+  ] as const)(
     'an out-and-back $mode preserves commit semantics without capturing properties',
-    async ({ mod, expectedLabel }) => {
+    async ({ type, expectedLabel }) => {
+      const mod = false;
       const graph = createStandaloneSceneGraph();
       graph.addNode({
-        ...createNode('rect', {
+        ...createNode(type, {
           transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
         }),
         id: 'a',
@@ -670,5 +672,29 @@ describe('TransformInteraction commit — transform write precision policy', () 
 
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
     expect(graph.getNode('rect')!.components.transform.width).toBe(125);
+  });
+});
+
+
+describe('TransformInteraction commit — entire selection edges', () => {
+  it.each([
+    { grab: [200, 70], end: [250, 70], want: { x: 100, y: 50, width: 150, height: 80 } },
+    { grab: [100, 70], end: [50, 70], want: { x: 50, y: 50, width: 150, height: 80 } },
+    { grab: [130, 50], end: [130, 20], want: { x: 100, y: 20, width: 100, height: 110 } },
+    { grab: [170, 130], end: [170, 170], want: { x: 100, y: 50, width: 100, height: 120 } },
+  ])('commits edge resize away from a midpoint at $grab', async ({ grab, end, want }) => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('rect', {
+      transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
+    }), id: 'a' });
+    const { ctx, commits } = makeCtx(graph, new Set(['a']));
+    const interaction = new TransformInteraction(ctx);
+    const from = { x: grab[0]!, y: grab[1]! };
+    const to = { x: end[0]!, y: end[1]! };
+    expect(interaction.onPointerDown(ptr('pointerdown', from.x, from.y), from, RECT)).toBe(true);
+    interaction.onPointerMove(ptr('pointermove', to.x, to.y), to, RECT);
+    await interaction.onPointerUp(ptr('pointerup', to.x, to.y));
+    expect(graph.getNode('a')!.components.transform).toMatchObject(want);
+    expect(commits).toEqual(['Resize']);
   });
 });

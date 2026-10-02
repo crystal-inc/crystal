@@ -17,11 +17,11 @@ Deeper background for a group lives in a README beside its specs — currently
 The [live native gate](editor/design-agent/README.md) uses isolated local services,
 a real test account and the deployed provider. It is excluded from ordinary suites.
 
-| test | what it checks |
-| --- | --- |
-| `LIVE-AI-001 — create rect delegates and persists a native design through reload` | the normal Full-mode AI composer delegates to a real provider; a completed LIVE application has visible canonical layers and native presentation before and after reload |
-| `LIVE-AI-002 — a Netflix-like app delegates and persists a complete composed design through reload` | the same real path creates a composed design with at least ten layers; a saved partial result cannot pass |
-| `LIVE-AI-003 — cancelling real delegated work records cancellation without claiming completion` | normal cancellation produces either an uncommitted cancellation or an honestly cancelled LIVE application retaining earlier saved work |
+| test                                                                                                | what it checks                                                                                                                                                           |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `LIVE-AI-001 — create rect delegates and persists a native design through reload`                   | the normal Full-mode AI composer delegates to a real provider; a completed LIVE application has visible canonical layers and native presentation before and after reload |
+| `LIVE-AI-002 — a Netflix-like app delegates and persists a complete composed design through reload` | the same real path creates a composed design with at least ten layers; a saved partial result cannot pass                                                                |
+| `LIVE-AI-003 — cancelling real delegated work records cancellation without claiming completion`     | normal cancellation produces either an uncommitted cancellation or an honestly cancelled LIVE application retaining earlier saved work                                   |
 
 ## editor / creation — making a shape
 
@@ -74,23 +74,28 @@ the app — rather than product behaviour.
 
 ## editor / auto-layout — current Flex contract
 
-Ten independently reset flows cover the current Auto Layout contract on both
+Twelve independently reset flows cover the current Auto Layout contract on both
 `web-chromium` and `macos-embedded`. Each flow groups related transitions so the
 suite keeps runtime short while every normative row still owns one executable
-`evidence(...)` observation.
+`evidence(...)` observation. Row spacing, canvas stacking, stroke inclusion and
+text-baseline alignment are hidden from the panel for now; their rows are held
+by engine and renderer tests instead.
 
-| test                                                           | what it checks                                                                                                                                         |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `F1 — create, wrap, and insert`                                | creating and toggling Auto Layout, inserting a freshly drawn child, visibility and absolute participation preserve the expected hierarchy and geometry |
-| `F2 — structure, clipboard, and persistence`                   | structural edits, copy/paste, undo/redo and reload retain canonical Flex state without duplicating or reordering children                              |
-| `F3 — axes, alignment, and spacing`                            | direction, physical alignment, distribution, padding and gap controls produce the same settled positions before and after axis changes                 |
-| `F4 — sizing and layout box`                                   | Fixed, Hug, Fill, min/max bounds, asymmetric padding and stroke inclusion resolve to finite deterministic layout boxes                                 |
-| `F5 — responsive canvas behavior`                              | resizing, wrapping, overflow, absolute children and live insertion update paint, hit testing and child placement together                              |
-| `F5b — responsive paint, transform, stacking, and reparenting` | transforms, stacking order, clipping, reparenting and scaling preserve paint and semantic geometry through undo and reload                             |
-| `F6 — text and nested reflow`                                  | auto-width, auto-height and fixed text edits remeasure nested Hug/Fill layouts and settle identically on web and native                                |
-| `F7 — component and instance authority`                        | components and instances participate in Auto Layout while main-component authority and occurrence geometry remain intact                               |
-| `F8 — tokens and modes`                                        | binding, editing, switching and removing layout Tokens reflow once and remain one coherent history operation                                           |
-| `F9 — atomic multi-selection`                                  | mixed selections expose honest mixed values and apply shared container and child edits atomically to every compatible target                           |
+| test                                                              | what it checks                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `F1 — create, wrap, and insert`                                   | creating and toggling Auto Layout, inserting a freshly drawn child, visibility and absolute participation preserve the expected hierarchy and geometry                                                                                                                                                                                                |
+| `F2 — structure, clipboard, and persistence`                      | structural edits, copy/paste, undo/redo and reload retain canonical Flex state without duplicating or reordering children                                                                                                                                                                                                                             |
+| `F3 — axes, alignment, and spacing`                               | direction, physical alignment, a Fixed gap or Auto spacing (Between / Around / Evenly), padding and gap controls produce the same settled positions before and after axis changes                                                                                                                                                                     |
+| `F4 — sizing and layout box`                                      | Fixed, Hug, Fill, min/max bounds, asymmetric padding and stroke inclusion resolve to finite deterministic layout boxes                                                                                                                                                                                                                                |
+| `F5 — responsive canvas behavior`                                 | resizing, wrapping, overflow, absolute children and live insertion update paint, hit testing and child placement together                                                                                                                                                                                                                             |
+| `F5b — responsive paint, transform, stacking, and reparenting`    | transforms, default last-on-top stacking, clipping and reparenting preserve paint and semantic geometry through undo and reload                                                                                                                                                                                                                       |
+| `F5b scale — the Scale tool scales Auto Layout lengths` (skipped) | with the Scale tool (K), a corner drag halves the frame, its gap, padding and subtree in one undo step, and survives reload — skipped until the tool exists                                                                                                                                                                                           |
+| `F6 — text and nested reflow`                                     | auto-width, auto-height and fixed text edits remeasure nested Hug/Fill layouts and settle identically on web and native                                                                                                                                                                                                                               |
+| `F7 — component and instance authority`                           | components and instances participate in Auto Layout while main-component authority and occurrence geometry remain intact                                                                                                                                                                                                                              |
+| `F8 — tokens and modes`                                           | binding, editing, switching and removing layout Tokens reflow once and remain one coherent history operation                                                                                                                                                                                                                                          |
+| `F9 — atomic multi-selection`                                     | mixed selections expose honest mixed values and apply shared container and child edits atomically to every compatible target                                                                                                                                                                                                                          |
+| `F10 — canvas spacing handles`                                    | dragging a padding or gap knob on the canvas edits that spacing live (Shift snaps to tens, Alt mirrors the opposite side, Alt+Shift edits all four), Escape restores, one drag is one undo, clicking a knob opens a value field that Enter or a canvas press commits and Escape cancels, Auto gaps offer no knob, and hovering a gap reveals its band |
+| `F11 — panel spacing, alignment, sizing and live reflow`          | typing Auto in Gap spreads children and Fixed restores them (also for several frames at once), Auto alignment offers only cross-axis choices and keeps the main axis, Hug and Fill show and fit, Fill is withheld where it cannot apply, and resizing a wrapping frame or a grouped child reflows its siblings while the pointer is still held        |
 
 ---
 
@@ -282,8 +287,40 @@ reads the same public document bounds while delivering native pointer events
 and keyboard modifiers; no native dialogs, file imports, or pixel comparisons
 are involved.
 
+`option-drag-duplication` owns a third: carrying a copy out from under the
+pointer with Option held.
+
 Exact radial live-vs-commit geometry belongs to render-core. Transform E2E owns
-only these two public lifecycle journeys.
+only these public lifecycle journeys.
+
+| test                                                                                                          | what it checks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DUP-DRAG-001 — Option-drag copies an ordinary node and an existing instance, and one Undo removes each copy` | a held Option turns one drag into a copy that is VISIBLE at the destination while the pointer is still down — sampled from the canvas mid-gesture, because every other observation here reads the committed document and so stayed true through a regression that left the copy invisible for the whole drag — and that then lands at the requested delta and ends up selected; an existing instance copies as an instance of the same variant; and each copy leaves in ONE Undo, which only holds if the gesture wrote one history entry |
+
+---
+
+## editor / file — a design leaving and re-entering as .crystal
+
+Web only: the journey crosses the browser's file transport — a hidden upload
+input on the way in and a download on the way out. The committed input is
+`fixtures/documents/round-trip.crystal`, written by
+`scripts/writeCrystalFixture.ts`.
+
+| test | what it checks |
+| --- | --- |
+| `FILE-CRYSTAL-001 — a committed .crystal imports as a new workspace whose layers are selectable, and Export .crystal writes a file of that name` | importing the file from the project page opens it as a new workspace named after the file, a layer inside it can be selected, and Export .crystal from the editor's crumbs downloads a `.crystal` container under the workspace's name |
+
+---
+
+## editor / autocomplete — a suggestion becoming a layer
+
+Web only: the provider is replaced through the E2E bridge's hidden controls with
+one that answers every request with a staged reply, so the suggestion is
+deterministic and no model is called.
+
+| test | what it checks |
+| --- | --- |
+| `AUTO-001 — a staged completion appears as a ghost and Tab commits it as a sibling` | a staged provider reply is previewed as a ghost after creating a rectangle, and Tab commits it as the next sibling with its own name, selected and listed above the rectangle in the layers panel |
 
 ---
 
@@ -293,13 +330,13 @@ The suite a designer's own hands would run: found a Set, write a Token, choose a
 shape, click the Token, look at the canvas.
 
 Eight files, one question each. `authoring` is where a Set is founded and a
-Token of every registered type is written through the real modal — it opens on
+Token of every registered type is written through the real editor — it opens on
 the `tokens` scenario, which seeds four subject nodes and no vocabulary at all.
 Most other files open on `tokens-library`, the same four nodes with a Token of
 each type, a reference, a modifier, an expression and three Sets — one per
 status — already in the document. That split is why a spec about applying can
 fail about applying: when each of them wrote its own vocabulary first, a broken
-modal failed five files at a step none of them was about.
+form failed five files at a step none of them was about.
 
 `apply-targets` proves every property a Token can reach is reachable BY NAME
 through the right-click menu. `apply-defaults` proves a plain click lands on the
@@ -311,7 +348,7 @@ which Set a path resolves in when several hold it, what an active Token Theme
 does to the statuses a hand set, and what a deleted Set leaves behind.
 `selection` proves the act belongs to the selection, not to one shape. `edges`
 holds the fifteen places the model can bend; six of its cases are themselves
-about writing or editing a Token, so they keep driving the real modal, and one —
+about writing or editing a Token, so they keep driving the real editor, and one —
 switching Theme — needs two Sets sharing one path, which the library
 deliberately has none of, so it founds its own.
 
@@ -325,24 +362,24 @@ Composites (`typography`, `shadow`, `stroke`) and `border.width` appear only in
 which never emits a composite or a `border` target, so those four travel the
 left-click road exclusively. A lane, not a gap.
 
-- `TOK-AUTH-001` — Founding a Token Set through the panel's own `+` puts it on the list and leaves it switched on: a Set nobody has turned off is one whose Tokens can be used.
-- `TOK-AUTH-002` — A Color Token can be written through the modal: its `+` opens a form that accepts a colour, typed as hex into the picker the swatch opens, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-003` — A Number Token can be written through the modal: its `+` opens a form that accepts a plain count, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-004` — A Dimension Token can be written through the modal: its `+` opens a form that accepts a length, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-005` — A Opacity Token can be written through the modal: its `+` opens a form that accepts a ratio, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-006` — A Sizing Token can be written through the modal: its `+` opens a form that accepts a size, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-007` — A Spacing Token can be written through the modal: its `+` opens a form that accepts a gap, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-008` — A Border radius Token can be written through the modal: its `+` opens a form that accepts a corner, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-009` — A Stroke width Token can be written through the modal: its `+` opens a form that accepts an outline thickness, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-010` — A Font size Token can be written through the modal: its `+` opens a form that accepts a type size, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-011` — A Letter spacing Token can be written through the modal: its `+` opens a form that accepts a tracking, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-012` — A Font family Token can be written through the modal: its `+` opens a form that accepts a family name, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-013` — A Font weight Token can be written through the modal: its `+` opens a form that accepts a weight, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-014` — A Text case Token can be written through the modal: its `+` opens a form that accepts a case, chosen from the enumerated list the registry declares, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-015` — A Text decoration Token can be written through the modal: its `+` opens a form that accepts a decoration, chosen the same way, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-016` — A Typography Token can be written through the modal: its `+` opens a form that accepts a whole text style, one control per registry field, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-017` — A Shadow Token can be written through the modal: its `+` opens a form that accepts a whole shadow, including its eight-digit colour, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
-- `TOK-AUTH-018` — A Stroke Token can be written through the modal: its `+` opens a form that accepts a whole border — colour, width and style together, saving puts a chip in the tree at the dotted path that was typed, and the chip reports the value it was given.
+- `TOK-AUTH-001` — Founding a Token Set inside **Manage sets** (the panel's `⋯` menu) puts it on the list and leaves it switched on: a Set nobody has turned off is one whose Tokens can be used.
+- `TOK-AUTH-002` — A Color Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a colour, typed as hex into the picker the swatch opens, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-003` — A Number Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a plain count, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-004` — A Dimension Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a length, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-005` — A Opacity Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a ratio, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-006` — A Sizing Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a size, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-007` — A Spacing Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a gap, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-008` — A Border radius Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a corner, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-009` — A Stroke width Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts an outline thickness, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-010` — A Font size Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a type size, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-011` — A Letter spacing Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a tracking, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-012` — A Font family Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a family name, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-013` — A Font weight Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a weight, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-014` — A Text case Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a case, chosen from the enumerated list the registry declares, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-015` — A Text decoration Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a decoration, chosen the same way, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-016` — A Typography Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a whole text style, one control per registry field, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-017` — A Shadow Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a whole shadow, including its eight-digit colour, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
+- `TOK-AUTH-018` — A Stroke Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a whole border — colour, width and style together, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
 - `TOK-AUTH-019` — A Token cannot be written onto a path its Set already holds: the form will not commit a name that is taken, and it is the name it is refusing — a free path makes the same draft commit-able — so the path keeps the one Token it had.
 - `TOK-AUTH-020` — A Token cannot be written without a name: a complete value is not enough to commit one, and typing a name is what makes the same draft commit-able.
 - `TOK-AUTH-021` — A Token cannot be written without a value: a new Token opens holding nothing at all — no zero standing in for a number nobody chose — so a name alone will not commit it, and giving it a value is what makes the same draft commit-able.
@@ -359,8 +396,8 @@ left-click road exclusively. A lane, not a gap.
 - `TOK-TARGET-010` — A number Token chosen for the bottom-left corner binds that corner and leaves the dimension Token on the bottom-right corner where it was.
 - `TOK-TARGET-011` — A dimension Token chosen under Sizing → Width binds the width and leaves the height unbound.
 - `TOK-TARGET-012` — A number Token chosen under Sizing → Height binds the height and leaves the dimension Token on the width where it was.
-- `TOK-TARGET-013` — A dimension Token chosen for X binds the horizontal position and leaves Y unbound.
-- `TOK-TARGET-014` — A number Token chosen for Y binds the vertical position and leaves the dimension Token on X where it was.
+- `TOK-TARGET-013` — Position is never a Token target: a dimension Token's menu on a rectangle offers its lengths (Width among them) but no X, and X publishes no Token binding.
+- `TOK-TARGET-014` — The same boundary for the other umbrella and axis: a number Token's menu offers Rotation but no Y, and Y publishes no Token binding.
 - `TOK-TARGET-015` — A number Token chosen for Rotation turns the rectangle to the Token's angle.
 - `TOK-TARGET-016` — An opacity Token chosen for the layer opacity binds the layer itself, and the fill opacity bound earlier stays bound.
 - `TOK-TARGET-017` — A dimension Token chosen under Spacing → Gap binds the gap between children.
@@ -388,13 +425,13 @@ left-click road exclusively. A lane, not a gap.
 - `TOK-TARGET-039` — A colour Token chosen for Shadow Color colours the shadow.
 - `TOK-DEF-001` — Clicking a colour Token paints the layer's FIRST fill; the second fill and the stroke keep the colours they had, and the canvas shows the Token's colour composited under the 20% white fill above it.
 - `TOK-DEF-002` — Clicking a border-radius Token rounds all four corners at once and does not touch the layer's size; the rounded corner really repaints on canvas.
-- `TOK-DEF-003` — Clicking a sizing Token sets BOTH width and height from the one Token, and does not move the layer; the seeded size is smaller than the shape, so the box the renderer reports really shrinks and the shape is still painted inside it.
+- `TOK-DEF-003` — Clicking a sizing Token sets BOTH width and height from the one Token, and does not move the layer — X keeps its value and, being no Token target, publishes no binding; the seeded size is smaller than the shape, so the box the renderer reports really shrinks and the shape is still painted inside it.
 - `TOK-DEF-004` — Clicking a stroke-width Token sets the width of EVERY stroke on the layer, not just the first, and leaves stroke opacity alone.
 - `TOK-DEF-005` — Clicking a stroke Token writes the whole border — its colour and its width together — and leaves stroke opacity alone.
 - `TOK-DEF-006` — Clicking an opacity Token dims the whole layer, not one of its fills.
-- `TOK-DEF-007` — Clicking a number Token sets the layer's width, and never its position.
-- `TOK-DEF-008` — Clicking a dimension Token sets the layer's width, and never its position.
-- `TOK-DEF-009` — Clicking a spacing Token on an auto-layout frame sets the gap between its children, not the frame's own position or size.
+- `TOK-DEF-007` — Clicking a number Token sets the layer's width, and never its position: Y keeps its value and publishes no Token binding.
+- `TOK-DEF-008` — Clicking a dimension Token sets the layer's width, and never its position: Y keeps its value and publishes no Token binding.
+- `TOK-DEF-009` — Clicking a spacing Token on an auto-layout frame sets the gap between its children, not the frame's own size, and the frame's X keeps its value with no Token binding.
 - `TOK-DEF-010` — Clicking a shadow Token writes the whole drop shadow — colour, both offsets, blur and spread — and does not touch the layer's size.
 - `TOK-DEF-011` — Clicking a font-size Token sets the text size, not its line height.
 - `TOK-DEF-012` — Clicking a letter-spacing Token sets the space between glyphs, not the space between lines.
@@ -403,13 +440,16 @@ left-click road exclusively. A lane, not a gap.
 - `TOK-DEF-015` — Clicking a text-case Token sets the case, and leaves decoration as it was.
 - `TOK-DEF-016` — Clicking a text-decoration Token sets the decoration, and does not reach the line height.
 - `TOK-DEF-017` — Clicking a typography Token writes every text field at once, taking over even the fields that already named a Token of their own.
-- `TOK-DEF-018` — Clicking a spacing Token on a layer with NO auto-layout applies nothing: there is no distance between children to set, so the layer keeps its bindings and does not slide sideways.
+- `TOK-DEF-018` — Clicking a spacing Token on a layer with NO auto-layout applies nothing: there is no distance between children to set, so the layer does not move — X and Y keep their values and publish no Token binding.
+
+Every `TOK-SCOPE` case also holds that the offer contains no X and no Y: position is never a Token target.
+
 - `TOK-SCOPE-001` — A colour Token offers every paint slot the shape has — each of its two fills separately, and its stroke — and never an opacity.
-- `TOK-SCOPE-002` — A number Token offers every numeric property of an auto-layout frame — its size, its gap and paddings, its corners, its position, its rotation and the opacities — grouped under Sizing / Spacing / Border radius so thirty entries stay readable.
-- `TOK-SCOPE-003` — A dimension Token offers the same lengths on that frame but neither its rotation nor any opacity: an angle and a ratio are not lengths.
+- `TOK-SCOPE-002` — A number Token offers every numeric property of an auto-layout frame — its size, its gap and paddings, its corners, its rotation and the opacities, but never its position — grouped under Sizing / Spacing / Border radius so the entries stay readable.
+- `TOK-SCOPE-003` — A dimension Token offers the same lengths on that frame but neither its rotation nor any opacity: an angle and a ratio are not lengths, and position is no Token target at all.
 - `TOK-SCOPE-004` — An opacity Token offers the layer's own opacity and one per paint slot, and refuses the width the same shape offers a dimension Token.
-- `TOK-SCOPE-005` — A sizing Token offers a laid-out item's width, height and its four min/max bounds, and refuses the position the same item offers a dimension Token.
-- `TOK-SCOPE-006` — A spacing Token offers a frame's gap, its four paddings and its position, and refuses the width the same frame offers a dimension Token.
+- `TOK-SCOPE-005` — A sizing Token offers a laid-out item's width, height and its four min/max bounds, and refuses the corner radius the same item offers a dimension Token.
+- `TOK-SCOPE-006` — A spacing Token offers a frame's gaps and its four paddings, and refuses the width the same frame offers a dimension Token.
 - `TOK-SCOPE-007` — A border-radius Token offers the shared corner plus the four individual ones, and refuses the width the same shape offers a dimension Token.
 - `TOK-SCOPE-008` — A stroke-width Token offers the stroke's own width, and refuses the shape's width — two lengths on one shape, and the type means only one of them.
 - `TOK-SCOPE-009` — A font-size Token offers the font size alone, and refuses the line height the same text offers a dimension Token.
@@ -422,17 +462,17 @@ left-click road exclusively. A lane, not a gap.
 - `TOK-SCOPE-016` — A shadow Token offers no single property to choose between: it is the whole shadow, applied by one left click.
 - `TOK-SCOPE-017` — A stroke Token offers no single property to choose between: it is the whole border, applied by one left click.
 - `TOK-SET-001` — A Token in an enabled Set can be put on a property: clicking it with a rectangle chosen paints the rectangle's fill in the Token's colour, in the fill row and on the canvas.
-- `TOK-SET-002` — A Token in a disabled Set can go nowhere: its chip is still listed and still clickable, and clicking it leaves the chosen layer's fill exactly as it was.
+- `TOK-SET-002` — A Token in a disabled Set can go nowhere: narrowed to its Set the pill is listed, dimmed and inert, and clicking it leaves the chosen layer's fill exactly as it was.
 - `TOK-SET-003` — A Token in a reference-only Set cannot be put on a property directly, for the same reason and with the same outcome: the fill does not change.
 - `TOK-SET-004` — But a reference-only Set still lends its Tokens to other Tokens: an enabled colour Token whose whole value is a reference into that Set applies, the fill reports the referenced colour, and the canvas shows it — which is what makes reference-only a different thing from disabled rather than a broken version of it.
 - `TOK-CASCADE-001` — With one path held by two enabled Sets, a layer gets the LATER Set's Token: a chip names a path and never a Set, so clicking the earlier Set's chip still lands the later Set's colour, in the fill row and on the canvas.
 - `TOK-CASCADE-002` — Reordering the Sets changes what the same untouched binding is worth: nothing is applied again and nothing is edited — the two Sets swap places and the layer repaints, because the last Set in the cascade is the one the path resolves in.
 - `TOK-CASCADE-003` — Deleting a Set leaves the layers it drove showing what it last gave them: the binding stays visible, naming a Token that is no longer there, and the shape keeps the paint and the size it was given — a break a designer can see and repair, not a silent revert.
-- `TOK-CASCADE-004` — An active Token Theme overrides the Set statuses set by hand: a Set switched off by hand refuses its Tokens, and a Theme that includes that Set puts them back in use — the row itself now reads Enabled, though nobody touched it.
+- `TOK-CASCADE-004` — An active Token Theme overrides the Set statuses set by hand: a Set switched off by hand refuses its Tokens, and a Theme that includes that Set puts them back in use — the row inside Manage sets now reads Enabled, though nobody touched it.
 - `TOK-CASCADE-005` — Two Token Theme Groups are active at once, each deciding its own Sets: with one Group active the Set no active Theme speaks for is off, and switching the second Group on adds its Set without taking the first Group's away.
 - `TOK-SEL-001` — Choosing two layers and clicking a Token once applies it to both: each shows the Token's colour in its fill row and on the canvas, and neither has anything else bound as a side effect.
 - `TOK-SEL-002` — Choosing two layers where the Token fits only one and clicking it once applies it where it fits and passes silently over the rest: the text layer takes the font size, and the rectangle keeps its size with nothing newly bound.
-- `TOK-EDGE-001` — applying the same Token to the same property a second time unbinds it: one gesture both takes a decision and reverses it; the chosen fill moves while its sibling fill and the stroke do not, and unbinding releases the property while leaving the value it last wrote.
+- `TOK-EDGE-001` — applying the same Token to the same property a second time leaves it bound, and the pill's ✕ unbinds it: the chosen fill moves while its sibling fill and the stroke do not; the second click changes nothing; ✕ releases the property while leaving the colour it last wrote.
 - `TOK-EDGE-002` — a partly bound fan-out binds what is missing instead of unbinding what is there: a type that fans out to two properties, with one already bound, completes the pair rather than reading it as "already applied" and undoing it.
 - `TOK-EDGE-003` — a second Token applied to the same property replaces the first: a property answers to one Token at a time, and the newer one wins.
 - `TOK-EDGE-004` — typing a value by hand releases the property from its Token: writing a number is how a designer says "not this Token any more"; the Token itself is untouched.
@@ -458,9 +498,9 @@ application in once, before any spec: the web page with its own cookie request, 
 packaged macOS app through the product's own sign-in, which keeps the session in the
 Keychain. Design-agent specs bring their own stack and are not signed in.
 
-| test | what it checks |
-| --- | --- |
-| `survives the cheap scenario reset` | the session the application signed in with is still valid after a cold boot and a cheap scenario reset, so resetting between tests never signs the user out. The product itself proves it by refreshing the session from what it kept — the cookie jar on web, the Keychain behind the packaged macOS app — and the server answering with a session |
+| test                                                                     | what it checks                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `survives the cheap scenario reset`                                      | the session the application signed in with is still valid after a cold boot and a cheap scenario reset, so resetting between tests never signs the user out. The product itself proves it by refreshing the session from what it kept — the cookie jar on web, the Keychain behind the packaged macOS app — and the server answering with a session                                                            |
 | `takes a new account from sign-up to sign-out through the UI` (web only) | a visitor with no session signs up with an address and a name, opens the link the server actually mailed, chooses a password and lands in the product as that account; a display name changed on the profile is still there after a reload; signing out draws the sign-in screen and the chosen password opens the product again. Afterwards the run's own account is signed back in for the specs that follow |
 
 ## design-agent — a prompt reaching the document, and everything that can stop it

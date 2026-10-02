@@ -26,13 +26,16 @@ export {
   type ReversibleSiblingReparent,
 } from './reparentSiblings';
 export { convertNodeType, canConvertNodeType } from './convertNodeType';
+export { planContourEdit, type PlannedContourEdit } from './planContourEdit';
 export { permitsInstanceRootLayoutOverride } from './instanceLayoutAuthority';
 export { shouldCleanupNode, maybeCleanupNode } from './cleanup';
 export {
-  addPreparedDuplicateNodes,
-  duplicateNodes,
-  prepareDuplicateNodes,
-  type PreparedDuplicateNodes,
+  prepareDuplicateForest,
+  PreparedDuplicateForest,
+  type DuplicateForestFailure,
+  type DuplicateForestPlacement,
+  type DuplicateForestRoot,
+  type DuplicateRootPlacement,
 } from './duplicateNodes';
 export {
   insertAtWorldPoint,

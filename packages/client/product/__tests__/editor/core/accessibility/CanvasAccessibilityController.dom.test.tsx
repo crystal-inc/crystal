@@ -127,6 +127,7 @@ function makeProvider(
   let hoveredTarget: SceneTarget | null = null;
   let editingId: string | null = null;
   let editingPathId: string | null = null;
+  let activeTool = 'move';
   let listener: (() => void) | null = null;
   const unsubscribe = vi.fn(() => {
     listener = null;
@@ -152,7 +153,7 @@ function makeProvider(
       selectionStart: null,
       selectionEnd: null,
     }),
-    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+    getActiveTool: () => ({ activeTool, activeSubTool: activeTool }),
     getEditingPathId: () => editingPathId,
     subscribe,
   };
@@ -179,6 +180,9 @@ function makeProvider(
     },
     setEditingPathId: (next: string | null) => {
       editingPathId = next;
+    },
+    setActiveTool: (next: string) => {
+      activeTool = next;
     },
   };
 }
@@ -710,6 +714,52 @@ describe('CanvasAccessibilityController', () => {
 
     state.setHovered('selected');
     state.notify();
+
+    expect(setControls).toHaveBeenCalledTimes(1);
+  });
+
+  it('reprojects contextual controls when the active tool changes', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('selected'));
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    new CanvasAccessibilityController(host, state.provider).start();
+    state.setSelection(new Set(['selected']));
+    state.notify();
+    const setControls = vi.spyOn(
+      SpatialMirrorDom.prototype,
+      'setContextualControls',
+    );
+
+    state.notify();
+    expect(setControls).not.toHaveBeenCalled();
+    state.setActiveTool('frame');
+    state.notify();
+
+    expect(setControls).toHaveBeenCalledTimes(1);
+  });
+
+  it('reprojects contextual controls when a child of the selection changes', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('parent', 'frame'));
+    graph.addNode(sceneNode('child'), 'parent');
+    graph.addNode(sceneNode('unrelated'));
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    new CanvasAccessibilityController(host, state.provider).start();
+    state.setSelection(new Set(['parent']));
+    state.notify();
+    flushFrame();
+    const setControls = vi.spyOn(
+      SpatialMirrorDom.prototype,
+      'setContextualControls',
+    );
+
+    graph.updateComponent('unrelated', 'transform', { x: 5 });
+    flushFrame();
+    expect(setControls).not.toHaveBeenCalled();
+    graph.updateComponent('child', 'transform', { x: 5 });
+    flushFrame();
 
     expect(setControls).toHaveBeenCalledTimes(1);
   });

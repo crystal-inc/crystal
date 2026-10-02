@@ -125,4 +125,21 @@ describe('<Input.Value> editing commit lifecycle', () => {
     unmount();
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it.each(['{Enter}', '{Escape}'])(
+    'releases focus when %s leaves editing, so canvas shortcuts work again',
+    async (key) => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      renderInput(onChange);
+      const input = screen.getByLabelText<HTMLInputElement>('X');
+      await user.click(input);
+      expect(document.activeElement).toBe(input);
+      await user.keyboard(`7${key}`);
+      expect(document.activeElement).not.toBe(
+        screen.getByLabelText<HTMLInputElement>('X'),
+      );
+      expect(onChange).toHaveBeenCalledTimes(key === '{Enter}' ? 1 : 0);
+    },
+  );
 });

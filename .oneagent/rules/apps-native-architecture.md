@@ -13,9 +13,21 @@ The independent Tauri composition root for Crystal on macOS and iOS. It installs
 
 `src/host/createNativeHost.ts` owns Tauri navigation/history, native file saves, native renderer transport, and viewport policy. All `@tauri-apps/*` JavaScript dependencies and imports belong to this application, never to the shared product or web app.
 
-The packaged app (document served from `tauri://`) carries the session as a bearer token: the refresh token lives in the Keychain (`tauri-plugin-crystal-credentials`), and provider sign-in runs in the system browser (`tauri-plugin-opener`) and returns through a deep link (`tauri-plugin-deep-link`). The release scheme is `crystal-auth://`; `native:dev` uses a separate `crystal-auth-dev-<digest>://` scheme for each worktree. A bare Vite preview at `http://localhost:5172` uses browser cookies. The E2E config replaces the app's capability list, so a permission a new plugin needs is granted in both `capabilities/default.json` and `tauri.e2e.conf.json`.
+The packaged app (document served from `tauri://`) carries the session as a bearer token: the refresh token lives in the Keychain (`tauri-plugin-crystal-credentials`), and provider sign-in runs in the system browser (`tauri-plugin-opener`) and returns through a deep link (`tauri-plugin-deep-link`). The release scheme is `crystal-auth://`; `native:dev` uses a separate `crystal-auth-dev-s<slot>://` scheme for each dev-stack slot. A bare Vite preview (`pnpm --filter native dev:macos`, `http://localhost:5172` on slot 0) uses browser cookies and talks to its own origin, which proxies `/auth`, `/rpc` and `/realtime` to the slot's API. The E2E config replaces the app's capability list, so a permission a new plugin needs is granted in both `capabilities/default.json` and `tauri.e2e.conf.json`.
 
 `src-tauri/` is the native Rust application. It owns Tauri commands, native renderer integration, plugin services, and Apple-specific integration. It is built and run by the Tauri CLI; it is not a shared package.
+
+On macOS the shell installs window dragging at document start, independently of
+React and the current screen. The top 42 CSS pixels are always a window drag
+area, except for interactive controls. A taller `AppShell.TopBar` extends that
+area to its full height. The handler preserves controls, page-tab dragging and
+macOS double-click zoom, and works during sign-in, loading and failure states.
+Keep this policy in `src-tauri/src/platform/macos/windowDrag.js`; screens do not
+need to add a drag overlay for it to work.
+
+On macOS the signed app bundles a private Local AI helper and its own Node runtime. Codex CLI and Claude Code remain installed and signed in on the user's Mac; the backend receives device-scoped assignments and neutral results, never provider CLI credentials or a CLI process. `native dev`, `e2e`, and `release` build the helper from the private server source, package it as a macOS-only resource, and sign the bundled Node before signing the app. The hosted dev command runs without the local AI helper. Set `CRYSTAL_LOCAL_AI_NODE_BINARY` to a standalone macOS Node 22+ binary for the target architecture when the build machine's `process.execPath` links to Homebrew libraries. The build rejects a nonportable binary. Neither web nor iOS packages this helper.
+
+The helper starts lazily under the current app profile, stores its device key and receipts in that profile's application data, and stops with the app. Provider-owned canvas work calls a loopback-only proxy that relays five typed operations through the authenticated `localAi.canvas` RPC; no server-local CLI or unauthenticated remote canvas route is involved. Disconnects can leave an assignment uncertain, which requires explicit reconciliation rather than a second provider turn.
 
 Workspace previews are the exception that proves where the rule stops. The ownership rule covers the renderer that draws ON SCREEN; the preview renderer deliberately allocates its own detached canvas, so it never touches that surface. This application therefore bakes previews through the same WebGL/WASM offscreen renderer as the browser — its build already prepares that artifact (`prepare:wasm`).
 
@@ -39,27 +51,70 @@ From the repository root:
 
 ```bash
 pnpm native:dev
+pnpm native:dev:hosted
 pnpm native:ios
 pnpm native:build:macos
+pnpm native:build:hosted
 pnpm native:build:ios
 ```
 
-`pnpm native:dev` derives a persistent macOS development profile from the
-current Git worktree. The checked-in `com.crystal.design` identity remains the
-release identity; each dev worktree receives
-`com.crystal.design.dev.w<digest>` so its IndexedDB, localStorage, and Tauri
-application data cannot overlap another worktree or the normal Crystal profile.
-On macOS, `native:dev` builds a debug `.app`, installs it as
-`/Applications/Crystal Dev <digest>.app`, and opens it. This lets macOS deliver
-the browser's OAuth callback to the running development app. Frontend changes
-require restarting `native:dev` to rebuild the bundle. The launcher signs and
-verifies a staged app before replacing the installed one; it first asks the
-running app from this worktree to quit. If Crystal cannot quit, close it and
-rerun the command. The local API must be
-running on port 3011; use the repository root command, which starts it first.
-Native E2E builds reuse that exact worktree profile, while their WebView remains
-incognito. The single `native` lifecycle script selects `dev`, `e2e`, or
-`release`; use the package commands instead of invoking Cargo/Tauri directly.
+`pnpm native:build:hosted` builds the macOS release against the hosted API
+(`https://api.crystal.design`). Its build-time values live in
+`apps/native/hosted.env`; they are not secrets, because every one of them ends
+up in the shipped bundle. `pnpm native:build:macos` without `VITE_API_URL`
+still builds a release that talks to the local dev stack.
+
+`pnpm native:dev:hosted` runs the native development app with hot reload against
+the same hosted API, using `apps/native/hosted.env`. It starts Vite and the native
+app without starting the local API or Docker services. Local AI is disabled in
+this mode, so the private helper does not need to be built or bundled. The hosted
+server returns provider sign-in to `crystal-auth://callback`, so this dev mode registers that
+scheme too. If a release Crystal app is installed, macOS may route that callback
+to the other app; close the release app while testing provider sign-in.
+
+`pnpm native:dev` runs one local **dev stack**: the API, the native Vite server
+and a development app. Stacks are numbered by slot, and slot `n` uses API port
+`3011 + 100n` and native Vite port `5172 + 100n` (slot 0 is 3011/5172). The
+launcher picks the first slot whose ports are free and prints it, for example
+`[native:dev] slot 1 · API :3111 · frontend :5272 · app "Crystal 3111"`;
+`pnpm native:dev --slot 1` forces a slot and fails if its ports are busy. So a
+second worktree runs beside the first without configuration. (Two stacks of one
+worktree share its Cargo build directory: start the second once the first app
+has opened.) `scripts/dev-stack.ts` owns these values and hands the chosen stack
+to every child process.
+
+The development app's identity follows the slot. The checked-in
+`com.crystal.design` identity remains the release identity; slot `n` receives
+`com.crystal.design.dev.s<n>` so its IndexedDB, localStorage, Keychain entry
+and Tauri application data cannot overlap another stack or the normal Crystal
+profile. On macOS, `native:dev` builds a debug `.app`, installs it as
+`/Applications/Crystal <API port>.app` (`Crystal 3011.app` on slot 0; the release app stays `Crystal.app`),
+and opens it; the Dock, app switcher and menu bar show that name, and the window
+title adds the branch (or worktree folder) it was built from. This lets macOS
+deliver the browser's OAuth callback to the running development app. Its HTML
+stays at `tauri://localhost`, preserving bearer authentication, Keychain access
+and native permissions, while JavaScript and styles load from Vite at the
+selected slot's native frontend port. React and CSS changes hot reload without
+rebuilding or restarting the app. The launcher embeds only the development
+HTML entry using [Vite's external HTML integration](https://vite.dev/guide/backend-integration)
+and waits for that slot's Vite server before opening the app. Restart
+`native:dev` after changes to Rust, native configuration or the HTML entry. Vite
+runs in development mode, so editor devtools (`Cmd+Shift+P`) and native profiling
+remain available. Release and E2E builds retain their production frontend. The launcher
+signs and verifies a staged app before replacing the installed one; it first
+asks the running app of this slot to quit. If Crystal cannot quit, close it and
+rerun the command. Ctrl+C in the terminal stops the API, frontend and this
+slot's Crystal app, including an app opened through macOS LaunchServices. Other
+dev slots and shared Docker services remain running. Always start it from the
+repository root, which starts the API first. Stacks share one set of local services (database, object storage,
+identity provider, mail), so do not run two branches with diverging migrations
+side by side.
+
+Native E2E builds keep a per-worktree profile (`com.crystal.design.dev.w<digest>`)
+independent of any slot, while their WebView remains incognito. The single
+`native` lifecycle script selects `dev`, `e2e`, or `release`; use the package
+commands instead of invoking Cargo/Tauri directly. A `release` build bakes the
+`VITE_API_URL` it is given; without one it points at the local dev stack.
 
 Each macOS developer sets up their **own** local signing identity once. In
 **Keychain Access**, select the **login** keychain, then open **Certificate
@@ -79,6 +134,36 @@ once when switching identities; choose **Always Allow** only after confirming
 the request is for this app. Use a distribution identity for shipped builds,
 never this local certificate.
 
+### Previewing a native dev app
+
+Every `pnpm native:dev` prints the slot it runs on, for example
+`[native:dev] slot 1 · API :3111 · frontend :5272 · app "Crystal 3111"`. That
+slot's app is `/Applications/Crystal <API port>.app` with bundle ID
+`com.crystal.design.dev.s<slot>`; its executable and process carry the same
+`Crystal <API port>` name, and the window title adds the branch it was built
+from. In desktop automation select that bundle ID or app path, never the bare
+name `Crystal`, which is also the E2E and release executable.
+
+A slot is not tied to a worktree: whichever worktree last ran `native:dev` on
+it owns the installed app. To confirm which source a running app came from,
+check its window title, or find the launcher serving its API port:
+
+```bash
+lsof -nP -iTCP:3111 -sTCP:LISTEN   # the slot's API port
+lsof -a -p PID -d cwd              # PID of the launcher's server process
+```
+
+Reuse a running app you have matched; if it is absent, start `pnpm native:dev`
+rather than asking automation to open the app, which would run it without its
+stack. To close a stale app, quit only that bundle ID and leave other slots
+running. The E2E build is separate: it keeps the worktree identifier
+`com.crystal.design.dev.w<digest>` under `$TMPDIR/crystal-e2e-app-bundles/`.
+
+When attaching the desktop app to an already-running Vite server, run
+`pnpm --filter native prepare:wasm` first. Starting only the native process
+does not run Vite's `predev:macos` hook, so its WASM asset can otherwise remain
+stale.
+
 Endpoint commands:
 
 ```bash
@@ -95,6 +180,9 @@ pnpm --filter native test:ios
 pnpm --filter native check-types:macos
 pnpm --filter native check-types:ios
 ```
+
+`src-tauri/tauri.conf.json`'s `devUrl` (slot 0's `http://localhost:5172`) is
+read only by `pnpm --filter native dev:ios:tauri`, which therefore runs on slot 0.
 
 The E2E variant is a release-profile Tauri build with explicit test-only
 features and permissions. The release variant uses the canonical product

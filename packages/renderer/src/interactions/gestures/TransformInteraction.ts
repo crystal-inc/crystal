@@ -1,24 +1,35 @@
 import {
-  getParentWorldOffset,
-  screenDistanceToWorld,
-} from '@repo/engine/geometry';
+  resizeControlDistance,
+  rotationControlScreenPoint,
+} from '../helpers/chromeHitTest';
+import { getParentWorldOffset, boundsFromPoints } from '@repo/engine/geometry';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
 import {
   carrySubtrees,
   isSingleElementSelection,
   resolveScopes,
 } from '@repo/engine/selection';
-import { getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
+import {
+  getSnapTargets,
+  getObjectSnapThreshold,
+  reconcileSnapGuides,
+  type SnapLine,
+} from '@repo/engine/snapping';
 import {
   getGeometryConfig,
   getParentingConfig,
   hasComponent,
   normalizeTransformForWrite,
+  type BaseNode,
   type PointsComponent,
   type TransformComponent,
 } from '@repo/engine/nodes';
 import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  canFillAutoLayoutAxis,
+  childFillFixesParent,
   clampLayoutChildSize,
+  containerHugFixesFillChildren,
   getNodeAutoLayout,
   hasAutoLayout,
   getNodeConstraints,
@@ -30,6 +41,7 @@ import {
   type ConstraintChildInput,
   type ConstraintPatch,
   type FlexItemLayout,
+  type FlexLayout,
 } from '@repo/engine/layout';
 import {
   FLEX_ITEM_BOUND_BINDING_TARGETS,
@@ -51,10 +63,15 @@ import {
   type SelectionHitGeometry,
 } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
-import { resizeCursorForWorldBox } from '../cursors/resizeCursor';
+import {
+  resizeCursorForWorldBox,
+  rotateCursorAngleForWorldBox,
+  rotateCursorForWorldBox,
+  rotateCursorValue,
+} from '../cursors';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
-import { hasMod } from '@repo/shared';
+import { normalizeCanvasModifiers } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
 import { markConstraintSizesCommitted } from '../constraintCommitCoordinator';
 import { resizeSelectionScopes } from './resizeSelectionScopes';
@@ -67,13 +84,20 @@ import {
 } from '../SelectionRotationSession';
 import {
   hoveredNodeId,
+  projectSelectedTargets,
   resolvedInstanceRootTargets,
-  resolvedTargetContexts,
-  resolveSelectedTargets,
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 import { DOUBLE_CLICK_THRESHOLD } from '../../config';
+import type { NodeComponentOverride } from '../../core/PresenceProvider';
+import {
+  SceneGeometryProjection,
+  projectCommitGeometry,
+  type GeometrySize,
+  type SceneGeometryPlan,
+} from '../../systems/SceneGeometryProjection';
+import { isCurrentFlexFractionalTransform } from '../../systems/sceneGeometry/types';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
 
@@ -154,6 +178,8 @@ interface TransformState {
   rotationPlacements: readonly RotationScopePlacement[];
   /** Which placement supplied the handle that anchors cursor angle and snap. */
   rotationAnchorIndex: number;
+  /** Cursor direction at grab time; the gesture's snapped delta turns it live. */
+  rotationCursorStartAngle: number | null;
   /** The stable world pivot of the grabbed scope, absent for non-rotation modes. */
   rotatePivot: Point | null;
   /** Selection epoch captured at rotate pointerdown, absent for other modes. */
@@ -187,6 +213,8 @@ interface TransformState {
   /** Final resolved child patches + frame sizes from the last pointermove. */
   lastConstraintPatches: Map<string, ConstraintPatch>;
   lastConstraintSizes: Map<string, { width: number; height: number }>;
+  /** Ids the last frame previewed only because the layout reflow moved them. */
+  reflowIds: ReadonlySet<string>;
   /** Stable identity of a side-handle click that may begin a double-click. */
   sideHandleClickKey: string | null;
 }
@@ -301,8 +329,102 @@ function selectedSizeChangesGraph(
   return false;
 }
 
+/**
+ * What a box gesture writes BESIDE the transform: the sizing it takes over, the
+ * text resize mode it locks, and the lengths a semantic scale rescales. Shared
+ * by the live reflow preview and the commit so the two cannot disagree.
+ */
+interface GestureOwnershipWrites {
+  readonly children?: { flexLayout: FlexLayout };
+  readonly layoutChild?: Partial<FlexItemLayout>;
+  readonly text?: { autoResize: 'fixed' };
+  /** Value sources the rescaled lengths replace. */
+  readonly clearedBindingKeys: readonly string[];
+}
+
+function gestureOwnershipWrites(
+  graph: SceneGraphLike,
+  node: BaseNode,
+  partial: Partial<TransformComponent>,
+  mode: TransformMode,
+): GestureOwnershipWrites {
+  // Only a constraint-less container's (group's) box drag scales now.
+  const scaleFactor =
+    mode === 'scale'
+      ? semanticScaleFactor(node.components.transform, partial)
+      : null;
+  let children: GestureOwnershipWrites['children'];
+  let layoutChild: GestureOwnershipWrites['layoutChild'];
+  const clearedBindingKeys: string[] = [];
+  // A scope patch carries the full box, so ownership follows the axes it moved.
+  const changed = (field: 'width' | 'height'): boolean =>
+    partial[field] !== undefined &&
+    partial[field] !== node.components.transform[field];
+
+  const layout = getNodeAutoLayout(node);
+  if (layout && scaleFactor !== null) {
+    children = { flexLayout: scaleFlexLayoutLengths(layout, scaleFactor) };
+    clearedBindingKeys.push(...FLEX_LAYOUT_SCALE_BINDING_KEYS);
+  } else if (layout && mode === 'resize') {
+    // A manual resize fixes the resized axes, or projection would hug the size
+    // back. Semantic Scale keeps the sizing mode and scales lengths instead.
+    const sizing = { ...layout.sizing };
+    if (changed('width')) sizing.horizontal = 'fixed';
+    if (changed('height')) sizing.vertical = 'fixed';
+    if (
+      sizing.horizontal !== layout.sizing.horizontal ||
+      sizing.vertical !== layout.sizing.vertical
+    ) {
+      children = { flexLayout: { ...layout, sizing } };
+    }
+  }
+
+  // A direct resize takes ownership of a Fill child axis, so projection
+  // cannot snap the new outer size back.
+  const item = node.components.layoutChild;
+  const parentOwned = parentOwnedTransformFields(graph, node.id);
+  if (item && scaleFactor !== null) {
+    layoutChild = { bounds: scaleFlexItemBounds(item, scaleFactor) };
+    clearedBindingKeys.push(...FLEX_ITEM_BOUND_SCALE_BINDING_KEYS);
+  } else if (item && parentOwned.size > 0 && mode === 'resize') {
+    const parent = graph.getParent(node.id);
+    if (parent && getNodeAutoLayout(parent)) {
+      const sizing: FlexItemLayout['sizing'] = { ...item.sizing };
+      if (changed('width') && parentOwned.has('width')) {
+        sizing.horizontal = 'fixed';
+      }
+      if (changed('height') && parentOwned.has('height')) {
+        sizing.vertical = 'fixed';
+      }
+      if (
+        sizing.horizontal !== item.sizing.horizontal ||
+        sizing.vertical !== item.sizing.vertical
+      ) {
+        layoutChild = { sizing };
+      }
+    }
+  }
+
+  // Any manual dimension change on a text node locks autoResize to 'fixed'.
+  const text =
+    mode === 'resize' &&
+    hasComponent(node, 'text') &&
+    (changed('width') || changed('height')) &&
+    node.components.text.autoResize !== 'fixed'
+      ? { autoResize: 'fixed' as const }
+      : undefined;
+
+  return {
+    ...(children && { children }),
+    ...(layoutChild && { layoutChild }),
+    ...(text && { text }),
+    clearedBindingKeys,
+  };
+}
+
 export class TransformInteraction implements CanvasInteraction {
   private state: TransformState | null = null;
+  private readonly geometry = new SceneGeometryProjection();
   private lastCompletedSideHandleClick: { key: string; at: number } | null =
     null;
   private cursorSet = false;
@@ -312,9 +434,9 @@ export class TransformInteraction implements CanvasInteraction {
   isActive = false;
 
   private readonly onKeyChange = (e: KeyboardEvent) => {
-    // shift/alt drive the transform math; mod (Ctrl/Cmd) toggles the snap
-    // bypass — all three must re-run applyTransform so the live preview + snap
-    // guides update the instant the user presses or releases the modifier.
+    // Shift/Alt drive the transform math, physical Control bypasses snapping
+    // and the primary modifier ignores constraints — each must re-run
+    // applyTransform so the preview and guides update on press AND release.
     // Keyed on the physical modifier KEY (press AND release) rather than the
     // held state: on a Shift/Alt keyUP the matching e.shiftKey/e.altKey flag is
     // already false, so a held-state check would miss the release and the
@@ -351,7 +473,7 @@ export class TransformInteraction implements CanvasInteraction {
     const hoveredId = hoveredNodeId(selection);
     if (selectedIds.size === 0)
       return { hit: null, geometry: EMPTY_HIT_GEOMETRY };
-    const resolvedTargets = resolveSelectedTargets(selection, {
+    const projection = projectSelectedTargets(selection, {
       pageId: this.context.state.getActivePageId(),
       graph: effectiveSceneGraph(
         this.context.state.getGraph(),
@@ -359,7 +481,6 @@ export class TransformInteraction implements CanvasInteraction {
       ),
       components: this.context.state.getComponentIndex(),
     });
-    const targetContexts = resolvedTargetContexts(resolvedTargets);
     const geometry = buildSelectionHitGeometry({
       selectedIds,
       graph: this.context.state.getGraph(),
@@ -368,12 +489,34 @@ export class TransformInteraction implements CanvasInteraction {
       viewport: this.context.state.getViewport(),
       editingNodeId: this.context.state.getEditingState().nodeId,
       hoveredId,
-      targetContexts,
-      resolvedNodeTargets: resolvedInstanceRootTargets(resolvedTargets),
+      targetContexts: projection.contexts,
+      resolvedNodeTargets: resolvedInstanceRootTargets(
+        projection.resolvedInstances,
+      ),
     });
     // The geometry travels WITH the hit: it carries the scopes the boxes were
     // measured from, and `hit.scopeIndex` points into exactly that array.
     return { hit: hitTestHandles(screenX, screenY, geometry), geometry };
+  }
+
+  hitDistance(screenX: number, screenY: number): number | null {
+    const { hit, geometry } = this.hitTestSelectionHandles(screenX, screenY);
+    if (!hit) return null;
+    if (hit.type === 'handle') {
+      const handle = geometry.handles.find(
+        (item) =>
+          item.position === hit.position && item.scopeIndex === hit.scopeIndex,
+      )!;
+      return resizeControlDistance(screenX, screenY, handle);
+    }
+    return Math.min(
+      ...geometry.corners
+        .filter((corner) => corner.scopeIndex === hit.scopeIndex)
+        .map((corner) => {
+          const point = rotationControlScreenPoint(corner);
+          return Math.hypot(screenX - point.x, screenY - point.y);
+        }),
+    );
   }
 
   private getCursorManager() {
@@ -428,6 +571,60 @@ export class TransformInteraction implements CanvasInteraction {
       const field =
         hit.position === 'e' || hit.position === 'w' ? 'width' : 'height';
       const axis = field === 'width' ? 'horizontal' : 'vertical';
+      if (e.altKey) {
+        const parent = node ? graph.getParent(id) : null;
+        const parentLayout = parent ? getNodeAutoLayout(parent) : null;
+        if (
+          !node ||
+          !parent ||
+          !canFillAutoLayoutAxis(node, parentLayout, axis) ||
+          [node, ...graph.getAncestors(id)].some(
+            (n) =>
+              n.components.appearance.locked ||
+              !n.components.appearance.visible,
+          )
+        )
+          return true;
+        void this.context.state.commit('Resize to Fill', (commitGraph) => {
+          const current = commitGraph.getNode(id);
+          const currentParent = commitGraph.getParent(id);
+          const currentLayout = currentParent
+            ? getNodeAutoLayout(currentParent)
+            : null;
+          if (
+            !current ||
+            !currentParent ||
+            !currentLayout ||
+            !canFillAutoLayoutAxis(current, currentLayout, axis)
+          )
+            return;
+          const item =
+            current.components.layoutChild ?? DEFAULT_FLEX_ITEM_LAYOUT;
+          if (
+            childFillFixesParent(
+              current,
+              currentLayout,
+              commitGraph
+                .getChildren(currentParent.id)
+                .filter(isCurrentFlexFlowChild),
+              axis,
+              'fill',
+            )
+          ) {
+            commitGraph.updateComponent(currentParent.id, 'children', {
+              flexLayout: {
+                ...currentLayout,
+                sizing: { ...currentLayout.sizing, [axis]: 'fixed' },
+              },
+            });
+          }
+          commitGraph.updateComponent(id, 'layoutChild', {
+            ...item,
+            sizing: { ...item.sizing, [axis]: 'fill' },
+          });
+        });
+        return true;
+      }
       if (node && layout) {
         if (layout.sizing[axis] !== 'hug') {
           void this.context.state.commit('Resize to Hug', (commitGraph) => {
@@ -444,7 +641,7 @@ export class TransformInteraction implements CanvasInteraction {
             const nextLayout = {
               ...currentLayout,
               sizing: { ...currentLayout.sizing, [axis]: 'hug' as const },
-              ...(currentLayout.direction === axis && flowChildren.length > 0
+              ...(currentLayout.direction === axis
                 ? {
                     distribution: {
                       ...currentLayout.distribution,
@@ -456,6 +653,10 @@ export class TransformInteraction implements CanvasInteraction {
             commitGraph.updateComponent(id, 'children', {
               flexLayout: nextLayout,
             });
+            if (
+              !containerHugFixesFillChildren(currentLayout, flowChildren, axis)
+            )
+              return;
             for (const child of flowChildren) {
               const item = child.components.layoutChild;
               if (!item || item.sizing[axis] !== 'fill') continue;
@@ -491,6 +692,7 @@ export class TransformInteraction implements CanvasInteraction {
     }
     let rotationPlacements: readonly RotationScopePlacement[] = [];
     let rotationAnchorIndex = -1;
+    let rotationCursorStartAngle: number | null = null;
     let rotatePivot: Point | null = null;
     let rotationEpoch: number | null = null;
     let rotationCommitToken: RotationCommitToken | null = null;
@@ -511,6 +713,11 @@ export class TransformInteraction implements CanvasInteraction {
       }
       rotationPlacements = rotationStart.placements;
       rotationAnchorIndex = hit.scopeIndex;
+      rotationCursorStartAngle = rotateCursorAngleForWorldBox(
+        hit.position,
+        geometry.scopes[hit.scopeIndex]!.box,
+        this.context.state.getViewport(),
+      );
       rotatePivot = rotationStart.anchorWorldPivot;
       rotationEpoch = rotationStart.epoch;
       rotationCommitToken = rotationStart.commitToken;
@@ -519,7 +726,7 @@ export class TransformInteraction implements CanvasInteraction {
         worldPoint.x - rotatePivot.x,
       );
     } else {
-      mode = hasMod(e) ? 'scale' : 'resize';
+      mode = 'resize';
       // A single constraint-less container (group) SCALES its contents on a
       // plain box-drag: it has no per-child constraints, so a "resize" of its
       // box means "scale the whole subtree". Data-driven: reads the flag, never
@@ -620,6 +827,7 @@ export class TransformInteraction implements CanvasInteraction {
       scopeBoxes,
       rotationPlacements,
       rotationAnchorIndex,
+      rotationCursorStartAngle,
       rotatePivot,
       rotationEpoch,
       rotationCommitToken,
@@ -631,10 +839,17 @@ export class TransformInteraction implements CanvasInteraction {
       constraintFrames,
       lastConstraintPatches: new Map(),
       lastConstraintSizes: new Map(),
+      reflowIds: new Set(),
       sideHandleClickKey,
     };
     this.lastWorldPoint = worldPoint;
     this.isActive = true;
+    if (rotationCursorStartAngle !== null) {
+      this.getCursorManager()?.setTemporary(
+        rotateCursorValue(rotationCursorStartAngle),
+      );
+      this.cursorSet = true;
+    }
     this.unsubKeyDown = this.context.keyboard.onKeydown(this.onKeyChange);
     this.unsubKeyUp = this.context.keyboard.onKeyup(this.onKeyChange);
     return true;
@@ -666,16 +881,18 @@ export class TransformInteraction implements CanvasInteraction {
       scopeBoxes,
       rotationPlacements,
       rotationAnchorIndex,
+      rotationCursorStartAngle,
       rotatePivot,
       startAngle,
     } = this.state;
     const worldPoint = this.lastWorldPoint;
     const shift = e.shiftKey;
     const alt = e.altKey;
-    // Ctrl (Cmd on macOS) temporarily disables snapping for this frame — the
-    // resize math runs un-snapped and the guides are cleared. Mirrors the drag
-    // path's `!hasMod(e)` bypass in NodeDragInteraction.
-    const snapBypass = hasMod(e);
+    const modifiers = normalizeCanvasModifiers(e);
+    // Physical Control skips snapping, as in a move; Cmd (Ctrl elsewhere)
+    // resizes a frame without reflowing its children by their constraints.
+    const snapBypass = modifiers.snapBypass;
+    const ignoreConstraints = modifiers.primary;
 
     const delta: Point = {
       x: worldPoint.x - startWorldCursor.x,
@@ -684,16 +901,12 @@ export class TransformInteraction implements CanvasInteraction {
 
     const graph = this.context.state.getGraph();
     let updates: Map<string, Partial<TransformComponent>>;
+    let snapFeedback: SnapLine[] = [];
 
     if ((mode === 'resize' || mode === 'scale') && handle) {
-      // SNAPPING IS AN INPUT, NOT A REWRITE. It used to run after the fact,
-      // lifting the finished patches into world space and rescaling them about a
-      // corner; now it hands the gesture a correction the matrix takes on the
-      // left, so the box a guide catches is placed by the same composition the
-      // drag is. Shift and the mod-key bypass switch it off by not asking for
-      // it, and a SCALE never snaps.
-      const snapGuideStore = this.context.getPlugin<SnapGuideStore>('snap');
-      const snapping = mode === 'resize' && !shift && !snapBypass;
+      // Snapping is a correction composed onto the gesture's matrix. Under Shift
+      // it stays proportional; the Control bypass and a scale skip it.
+      const snapping = mode === 'resize' && !snapBypass;
       const result = resizeSelectionScopes(
         scopeBoxes,
         handle,
@@ -702,16 +915,14 @@ export class TransformInteraction implements CanvasInteraction {
         snapping
           ? {
               targets: getSnapTargets(graph, [...selectedIds]),
-              threshold: screenDistanceToWorld(
-                SNAP_THRESHOLD,
+              threshold: getObjectSnapThreshold(
                 this.context.state.getViewport(),
               ),
             }
           : null,
       );
       updates = result.updates;
-      if (result.guides.length > 0) snapGuideStore?.setGuides(result.guides);
-      else snapGuideStore?.clearGuides();
+      snapFeedback = result.guides;
     } else if (
       mode === 'rotate' &&
       rotatePivot !== null &&
@@ -719,7 +930,7 @@ export class TransformInteraction implements CanvasInteraction {
     ) {
       const anchorPlacement = rotationPlacements[rotationAnchorIndex];
       if (!anchorPlacement) return;
-      updates = rotateSelectionScopes(
+      const rotation = rotateSelectionScopes(
         rotationPlacements,
         anchorPlacement.scope,
         rotatePivot,
@@ -727,6 +938,15 @@ export class TransformInteraction implements CanvasInteraction {
         worldPoint,
         shift,
       );
+      updates = rotation.updates;
+      if (rotationCursorStartAngle !== null) {
+        this.getCursorManager()?.setTemporary(
+          rotateCursorValue(
+            rotationCursorStartAngle + (rotation.deltaDeg * Math.PI) / 180,
+          ),
+        );
+        this.cursorSet = true;
+      }
     } else {
       return;
     }
@@ -781,7 +1001,22 @@ export class TransformInteraction implements CanvasInteraction {
       string,
       { width: number; height: number }
     >();
-    if (this.state.constraintFrames) {
+    // Children previously reflowed this gesture go back to their committed box.
+    const constraintResetIds = new Set<string>();
+    if (this.state.constraintFrames && ignoreConstraints) {
+      for (const rootId of selectedIds) {
+        const rootUpdate = normalizedUpdates.get(rootId);
+        const rootSnap = this.state.constraintFrames.get(rootId);
+        if (!rootUpdate || !rootSnap) continue;
+        constraintSizes.set(rootId, {
+          width: rootUpdate.width ?? rootSnap.oldSize.width,
+          height: rootUpdate.height ?? rootSnap.oldSize.height,
+        });
+        for (const child of rootSnap.children) {
+          if (!selectedIds.has(child.id)) constraintResetIds.add(child.id);
+        }
+      }
+    } else if (this.state.constraintFrames) {
       const frames = this.state.constraintFrames;
       const cascade = (
         frameId: string,
@@ -847,6 +1082,32 @@ export class TransformInteraction implements CanvasInteraction {
         constraintChildIds.add(id);
       }
     }
+    for (const id of constraintResetIds) {
+      if (!presenceSource.has(id)) presenceSource.set(id, {});
+    }
+
+    // --- Layout reflow ---
+    // Preview what `SceneGeometrySystem` writes after the commit; a derived box
+    // supersedes the gesture patch here as it does in the document.
+    const reflow =
+      mode === 'rotate'
+        ? null
+        : this.projectLayoutReflow(
+            graph,
+            mode,
+            normalizedUpdates,
+            constraintPatches,
+            constraintSizes,
+          );
+    const previewIds = new Set<string>(presenceSource.keys());
+    const reflowIds = new Set<string>();
+    for (const id of reflow?.keys() ?? []) {
+      if (!previewIds.has(id)) reflowIds.add(id);
+      previewIds.add(id);
+    }
+    // A node the reflow no longer moves is reset to its committed box.
+    for (const id of this.state.reflowIds) previewIds.add(id);
+    this.state.reflowIds = reflowIds;
 
     const pointUpdates = new Map<string, PointsComponent>();
     for (const [id, partial] of presenceSource) {
@@ -879,19 +1140,24 @@ export class TransformInteraction implements CanvasInteraction {
     // decode back to local and apply the complete parent affine; the commit keeps
     // writing the original parent-local patch without conversion.
     const gesture = this.state.gesture;
-    for (const [id, rawPartial] of presenceSource) {
+    const feedbackPoints: Point[] = [];
+    for (const id of previewIds) {
       const node = graph.getNode(id);
       if (!node) continue;
 
-      // A constraint child commits through `SceneGeometrySystem` →
-      // `SceneGraph.updateComponent('transform', …)`, which applies the node's
-      // transform precision policy. Its raw `resolveConstraints` patch must go
-      // through that same policy here, or a fractional resolved size could jump
-      // on release. Normalizing the LOCAL patch before lifting x/y makes preview
-      // and commit identical. The frame box + group descendants are normalized.
-      const partial = constraintChildIds.has(id)
-        ? normalizeTransformForWrite(node.type, rawPartial)
-        : rawPartial;
+      // Constraint children and reflowed boxes commit through the precision
+      // policy (flex fractions excepted); normalize them so preview == commit.
+      const derived = reflow?.get(id);
+      const rawPartial: Partial<TransformComponent> =
+        derived?.transform ?? presenceSource.get(id) ?? {};
+      const partial =
+        derived?.transform !== undefined
+          ? isCurrentFlexFractionalTransform(derived)
+            ? rawPartial
+            : normalizeTransformForWrite(node.type, rawPartial)
+          : constraintChildIds.has(id)
+            ? normalizeTransformForWrite(node.type, rawPartial)
+            : rawPartial;
 
       const offset = getParentWorldOffset(graph, node.parentId);
 
@@ -926,6 +1192,15 @@ export class TransformInteraction implements CanvasInteraction {
         transform.flipHorizontal = partial.flipHorizontal;
       }
 
+      if (selectedIds.has(id))
+        feedbackPoints.push(
+          { x: transform.x, y: transform.y },
+          {
+            x: transform.x + transform.width,
+            y: transform.y + transform.height,
+          },
+        );
+
       // Preview on the presence overlay (the gesture's `kind` stamps the frame).
       // The committed graph is NEVER touched mid-drag. Constraint children ride
       // presence alongside the transformed nodes and are committed with them, in
@@ -941,6 +1216,68 @@ export class TransformInteraction implements CanvasInteraction {
         },
       });
     }
+    const store = this.context.getPlugin<SnapGuideStore>('snap');
+    const guides = feedbackPoints.length
+      ? reconcileSnapGuides(boundsFromPoints(feedbackPoints), snapFeedback)
+      : [];
+    if (guides.length) store?.setGuides(guides);
+    else store?.clearGuides();
+  }
+
+  /**
+   * The commit's writes run through the system's projection. Per pointermove:
+   * one fixpoint over the patched subtrees + ancestors, within their top-level trees.
+   */
+  private projectLayoutReflow(
+    graph: SceneGraphLike,
+    mode: TransformMode,
+    updates: ReadonlyMap<string, Partial<TransformComponent>>,
+    constraintPatches: ReadonlyMap<string, ConstraintPatch>,
+    constraintSizes: ReadonlyMap<string, GeometrySize>,
+  ): SceneGeometryPlan | null {
+    const source = new Map<string, NodeComponentOverride>();
+    // The system reflows constraint children from the pre-commit size, unless
+    // the commit already wrote that reflow.
+    const previousSizes = new Map<string, GeometrySize>();
+    const add = (
+      node: BaseNode,
+      partial: Partial<TransformComponent>,
+      writes: Omit<GestureOwnershipWrites, 'clearedBindingKeys'> = {},
+    ): void => {
+      const committed = node.components.transform;
+      // Partial components; geometry reads merge them like `updateComponent`.
+      source.set(node.id, {
+        ...(writes as NodeComponentOverride),
+        transform: { ...committed, ...partial },
+      });
+      if (getParentingConfig(node).acceptsChildren) {
+        previousSizes.set(
+          node.id,
+          constraintSizes.get(node.id) ?? {
+            width: committed.width,
+            height: committed.height,
+          },
+        );
+      }
+    };
+    for (const [id, partial] of updates) {
+      const node = graph.getNode(id);
+      if (!node) continue;
+      const { clearedBindingKeys: _cleared, ...writes } =
+        gestureOwnershipWrites(graph, node, partial, mode);
+      add(node, partial, writes);
+    }
+    for (const [id, patch] of constraintPatches) {
+      const node = graph.getNode(id);
+      if (!node || updates.has(id)) continue;
+      add(node, normalizeTransformForWrite(node.type, patch));
+    }
+    return projectCommitGeometry(
+      this.geometry,
+      this.context.state,
+      source,
+      previousSizes,
+    );
   }
 
   async onPointerUp(e: PointerEvent): Promise<void> {
@@ -1046,99 +1383,26 @@ export class TransformInteraction implements CanvasInteraction {
                 ? [bindingTargetKey({ kind: 'transform', field })]
                 : [],
             );
-            const scaleFactor =
-              mode === 'scale'
-                ? semanticScaleFactor(node.components.transform, localPartial)
-                : null;
+            const writes = gestureOwnershipWrites(
+              graph,
+              node,
+              localPartial,
+              mode,
+            );
             graph.updateComponent(id, 'transform', localPartial);
             clearValueSourceEntries(graph, id, changedBindingKeys);
             const points = lastPointUpdates.get(id);
             if (points) graph.updateComponent(id, 'points', points);
-
-            const layout = getNodeAutoLayout(node);
-            if (layout && scaleFactor !== null) {
-              graph.updateComponent(id, 'children', {
-                flexLayout: scaleFlexLayoutLengths(layout, scaleFactor),
-              });
-              clearValueSourceEntries(
-                graph,
-                id,
-                FLEX_LAYOUT_SCALE_BINDING_KEYS,
-              );
-            } else if (layout && mode === 'resize') {
-              // Manual resize of an auto-layout frame switches the affected
-              // axes to 'fixed' — otherwise the next auto-layout projection
-              // would hug the size back and ignore the user's drag. Semantic
-              // Scale preserves the authored sizing mode and scales its
-              // physical lengths instead.
-              const sizing = { ...layout.sizing };
-              if (partial.width !== undefined) sizing.horizontal = 'fixed';
-              if (partial.height !== undefined) sizing.vertical = 'fixed';
-              if (
-                sizing.horizontal !== layout.sizing.horizontal ||
-                sizing.vertical !== layout.sizing.vertical
-              ) {
-                graph.updateComponent(id, 'children', {
-                  flexLayout: { ...layout, sizing },
-                });
-              }
+            // The sizing ownership, text mode lock and rescaled lengths the
+            // preview already projected, in this gesture's single atomic.
+            if (writes.children) {
+              graph.updateComponent(id, 'children', writes.children);
             }
-
-            // A direct resize takes ownership of a Fill child axis. Persist the
-            // new outer size and its Fixed sizing transition in this gesture's
-            // single atomic receipt so projection cannot snap it back.
-            const parentOwned = parentOwnedTransformFields(graph, id);
-            if (node.components.layoutChild && scaleFactor !== null) {
-              graph.updateComponent(id, 'layoutChild', {
-                bounds: scaleFlexItemBounds(
-                  node.components.layoutChild,
-                  scaleFactor,
-                ),
-              });
-              clearValueSourceEntries(
-                graph,
-                id,
-                FLEX_ITEM_BOUND_SCALE_BINDING_KEYS,
-              );
-            } else if (
-              node.components.layoutChild &&
-              parentOwned.size > 0 &&
-              mode === 'resize'
-            ) {
-              const parent = graph.getParent(id);
-              const parentLayout = parent ? getNodeAutoLayout(parent) : null;
-              if (parentLayout) {
-                const item = node.components.layoutChild;
-                const sizing: FlexItemLayout['sizing'] = { ...item.sizing };
-                if (partial.width !== undefined && parentOwned.has('width')) {
-                  sizing.horizontal = 'fixed';
-                }
-                if (partial.height !== undefined && parentOwned.has('height')) {
-                  sizing.vertical = 'fixed';
-                }
-                if (
-                  sizing.horizontal !== item.sizing.horizontal ||
-                  sizing.vertical !== item.sizing.vertical
-                ) {
-                  graph.updateComponent(id, 'layoutChild', { sizing });
-                }
-              }
+            if (writes.layoutChild) {
+              graph.updateComponent(id, 'layoutChild', writes.layoutChild);
             }
-
-            // Manual edge drag on a text node forces autoResize to 'fixed' —
-            // matches the rule that any manual dimension change locks the
-            // resize mode. Applies whenever the dimensions actually moved
-            // (width/height in the partial) and the node isn't already
-            // fixed. Lands inside the same atomic as the transform write so
-            // one undo step reverts both.
-            if (
-              mode === 'resize' &&
-              hasComponent(node, 'text') &&
-              (partial.width !== undefined || partial.height !== undefined) &&
-              node.components.text.autoResize !== 'fixed'
-            ) {
-              graph.updateComponent(id, 'text', { autoResize: 'fixed' });
-            }
+            if (writes.text) graph.updateComponent(id, 'text', writes.text);
+            clearValueSourceEntries(graph, id, writes.clearedBindingKeys);
           }
 
           // Constraint children previewed during the drag land in the SAME atomic
@@ -1239,7 +1503,14 @@ export class TransformInteraction implements CanvasInteraction {
       );
       this.cursorSet = true;
     } else if (hit?.type === 'rotate') {
-      cursorManager?.setTemporary('alias');
+      const { box } = geometry.scopes[hit.scopeIndex]!;
+      cursorManager?.setTemporary(
+        rotateCursorForWorldBox(
+          hit.position,
+          box,
+          this.context.state.getViewport(),
+        ),
+      );
       this.cursorSet = true;
     } else if (this.cursorSet) {
       cursorManager?.resetTemporary();

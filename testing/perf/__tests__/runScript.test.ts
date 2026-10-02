@@ -9,6 +9,25 @@ afterEach(async () => {
 });
 
 describe('runScript', () => {
+  it('rejects a script that silently changed its selection instead of comparing its smaller work counts', async () => {
+    booted = await bootEditor({ workspaceId: 'selection-contract', width: 1200, height: 800, dpr: 1 });
+    const script = {
+      id: 'selection-contract',
+      scene: 'mixed-1k',
+      steps: [{ kind: 'idle' as const, phase: 'idle', frames: 1, expectSelectionCount: 0 }],
+    };
+    await expect(runScript(booted, script)).resolves.toEqual([{ phase: 'idle', executed: true }]);
+    script.steps[0]!.expectSelectionCount = 1;
+    await expect(runScript(booted, script)).rejects.toThrow(
+      'scenario selection-contract phase idle: expected 1 selected targets, got 0',
+    );
+    // Cross-scene overrides reuse the pointer script for an exploratory
+    // workload; its canonical scene's expected selection size does not apply.
+    await expect(runScript(booted, script, 'mixed-4506')).resolves.toEqual([
+      { phase: 'idle', executed: true },
+    ]);
+  });
+
   it('dispatches one pointer sequence and reports each phase once', async () => {
     booted = await bootEditor({ workspaceId: 'script', width: 1200, height: 800, dpr: 1 });
     const outcomes = await runScript(booted, {

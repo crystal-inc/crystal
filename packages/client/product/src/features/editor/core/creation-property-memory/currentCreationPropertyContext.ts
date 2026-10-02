@@ -1,4 +1,4 @@
-import type { BaseNode } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
   resolveSceneTarget,
   type ComponentIndexReader,
@@ -65,6 +65,17 @@ export function creationPropertyNodes(
 ): readonly BaseNode[] {
   const nodes: BaseNode[] = [];
   for (const target of targets) {
+    if (target.kind === 'node') {
+      const node = context.graph.getNode(target.nodeId);
+      if (!node) continue;
+      // Ordinary concrete targets already are their effective property source.
+      // Resolving them would also calculate world geometry and ancestor clips,
+      // neither of which participates in creation-property capture.
+      if (context.resolution === null || !hasComponent(node, 'instance')) {
+        nodes.push(node);
+        continue;
+      }
+    }
     if (context.resolution) {
       const resolved = resolveSceneTarget({
         pageId: context.resolution.pageId,
@@ -73,11 +84,6 @@ export function creationPropertyNodes(
         target,
       });
       if (resolved) nodes.push(resolved.node);
-      continue;
-    }
-    if (target.kind === 'node') {
-      const node = context.graph.getNode(target.nodeId);
-      if (node) nodes.push(node);
     }
   }
   return nodes;

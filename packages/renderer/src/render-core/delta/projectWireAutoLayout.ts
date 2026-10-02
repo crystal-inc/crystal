@@ -3,6 +3,7 @@ import {
   resolveInstanceTreeResult,
   type LocalScene,
   type SceneGraph,
+  type SceneGraphLike,
 } from '@repo/engine/scene';
 import {
   canonicalizeFlexState,
@@ -25,24 +26,26 @@ function sameGeometry(left: BaseNode, right: BaseNode): boolean {
 
 /** Resolve instance roots, then settle any enclosing physical Flex islands for
  * one wire batch without persisting derived geometry into the document. */
-export interface WireAutoLayoutProjection {
+export interface WireAutoLayoutProjection<
+  Graph extends SceneGraphLike = SceneGraph,
+> {
   readonly nodes: ReadonlyMap<string, BaseNode>;
   /** Effective graph used by occurrence section collection for this batch. */
-  readonly graph: SceneGraph;
+  readonly graph: Graph;
   /** Component reader whose active-page source nodes use the effective view. */
   readonly resolution: InstanceOverrideResolutionContext | undefined;
 }
 
-export function projectWireAutoLayout(
+export function projectWireAutoLayout<Graph extends SceneGraphLike>(
   inputNodes: readonly BaseNode[],
-  graph: SceneGraph,
+  graph: Graph,
   resolution: InstanceOverrideResolutionContext | undefined,
   effectiveScene?: Pick<
     LocalScene,
     'getEffectiveNode' | 'getEffectiveParentId' | 'getEffectiveChildEntries'
   >,
   textProjection?: InstanceTextLayoutProjection,
-): WireAutoLayoutProjection {
+): WireAutoLayoutProjection<Graph> {
   const inputById = new Map(inputNodes.map((node) => [node.id, node]));
   const effectiveNode = (id: string): BaseNode | undefined => {
     const node =
@@ -185,7 +188,7 @@ export function projectWireAutoLayout(
     (node) => node.components.children?.flexLayout !== undefined,
   );
   for (let pass = 0; pass < 16; pass += 1) {
-    let changed = false;
+    const beforePass = new Map(nodes);
     for (const sourceContainer of [...containers].reverse()) {
       const container = effective(
         effectiveNode(sourceContainer.id) ?? sourceContainer,
@@ -226,7 +229,6 @@ export function projectWireAutoLayout(
       };
       if (!sameGeometry(container, nextContainer)) {
         nodes.set(container.id, nextContainer);
-        changed = true;
       }
       for (const [childId, geometry] of result.items) {
         const child = nodes.get(childId);
@@ -240,10 +242,17 @@ export function projectWireAutoLayout(
         };
         if (sameGeometry(child, nextChild)) continue;
         nodes.set(childId, nextChild);
-        changed = true;
       }
     }
-    if (!changed) {
+    // A nested Hug container can shrink before its parent assigns Fill again.
+    // Convergence concerns the complete pass, not those intermediate sizes.
+    if (
+      beforePass.size === nodes.size &&
+      [...nodes].every(([id, node]) => {
+        const before = beforePass.get(id);
+        return before !== undefined && sameGeometry(before, node);
+      })
+    ) {
       return {
         nodes,
         graph: projectionGraph,

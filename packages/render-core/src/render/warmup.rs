@@ -148,7 +148,15 @@ pub fn warm_families(canvas: &skia_safe::Canvas, fonts: &FontStore) -> u32 {
         warmed += 1;
     }
 
-    // 5. Image blit — the texture sampling shader. A tiny 2×2 raster image drawn
+    // 5. Analytic rectangle and rounded-rectangle inner-shadow shaders.
+    // Runtime effects compile their GPU pipeline lazily at flush; exercising
+    // both here prevents the first
+    // inner-shadow drag from paying that compilation cost.
+    if crate::render::effects::warm_inner_shadow_shaders(canvas) {
+        warmed += 1;
+    }
+
+    // 6. Image blit — the texture sampling shader. A tiny 2×2 raster image drawn
     //    into the scratch exercises the same `draw_image` texture program the real
     //    image nodes use.
     if let Some(img) = tiny_image() {
@@ -156,7 +164,7 @@ pub fn warm_families(canvas: &skia_safe::Canvas, fonts: &FontStore) -> u32 {
         warmed += 1;
     }
 
-    // 6. Anti-aliased STROKED path — the AA path renderer (a distinct pipeline
+    // 7. Anti-aliased STROKED path — the AA path renderer (a distinct pipeline
     //    from rect fills). A short open bezier with a stroke paint.
     {
         let mut pb = skia_safe::PathBuilder::new();
@@ -171,7 +179,7 @@ pub fn warm_families(canvas: &skia_safe::Canvas, fonts: &FontStore) -> u32 {
         warmed += 1;
     }
 
-    // 7. Text run — the glyph/text shader. The cheapest glyph draw available: a
+    // 8. Text run — the glyph/text shader. The cheapest glyph draw available: a
     //    one-off `SkFont` from the bundled Inter typeface + `draw_str` (no full
     //    SkParagraph layout needed to compile the glyph program). Skipped if the
     //    store has no bundled typeface (e.g. a `FontStore::new()` with no fonts).
@@ -210,7 +218,7 @@ mod tests {
         surface.canvas().clear(Color::TRANSPARENT);
         let fonts = FontStore::with_bundled();
         let warmed = warm_families(surface.canvas(), &fonts);
-        assert_eq!(warmed, 7, "all 7 common shape families warmed");
+        assert_eq!(warmed, 8, "all 8 common shape families warmed");
     }
 
     /// Best-effort text family: a FontStore with no bundled typeface skips the
@@ -222,6 +230,6 @@ mod tests {
         surface.canvas().clear(Color::TRANSPARENT);
         let fonts = FontStore::new(); // no bundled Inter typeface
         let warmed = warm_families(surface.canvas(), &fonts);
-        assert_eq!(warmed, 6, "6 families warm; the text family is skipped");
+        assert_eq!(warmed, 7, "7 families warm; the text family is skipped");
     }
 }

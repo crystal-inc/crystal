@@ -12,6 +12,8 @@
 mod build_identity;
 mod commands;
 mod detached_renderer;
+#[cfg(target_os = "macos")]
+mod local_ai;
 #[cfg(debug_assertions)]
 pub mod native_profile_trace;
 mod platform;
@@ -118,18 +120,28 @@ where
     test,
     all(target_os = "macos", any(debug_assertions, feature = "e2e-runtime"))
 ))]
-fn validate_worktree_identifier(actual_identifier: &str) -> Result<(), String> {
-    let expected_identifier = format!(
-        "{}.dev.w{}",
-        build_identity::CANONICAL_APP_BUNDLE_ID,
-        build_identity::WORKSPACE_DIGEST
-    );
-    if actual_identifier == expected_identifier {
+fn validate_runtime_identifier(actual_identifier: &str, e2e: bool) -> Result<(), String> {
+    let canonical = build_identity::CANONICAL_APP_BUNDLE_ID;
+    // E2E builds belong to their worktree; a dev build belongs to its dev-stack slot.
+    let accepted = if e2e {
+        actual_identifier == format!("{canonical}.dev.w{}", build_identity::WORKSPACE_DIGEST)
+    } else {
+        actual_identifier
+            .strip_prefix(&format!("{canonical}.dev.s"))
+            .is_some_and(|slot| !slot.is_empty() && slot.bytes().all(|byte| byte.is_ascii_digit()))
+    };
+    if accepted {
         return Ok(());
     }
+    let expected = if e2e {
+        format!("{canonical}.dev.w{}", build_identity::WORKSPACE_DIGEST)
+    } else {
+        format!("{canonical}.dev.s<slot>")
+    };
     Err(format!(
-        "Native macOS worktree runtime requires the isolated identifier {expected_identifier:?}, got \
-         {actual_identifier:?}. Use the package.json native lifecycle command instead of Cargo/Tauri directly."
+        "Native macOS {} runtime requires the isolated identifier {expected:?}, got \
+         {actual_identifier:?}. Use the package.json native lifecycle command instead of Cargo/Tauri directly.",
+        if e2e { "E2E" } else { "development" }
     ))
 }
 
@@ -170,35 +182,48 @@ fn bundled_resource_dir(executable: &Path) -> Result<PathBuf, String> {
 mod native_bundle_profile_tests {
     use std::path::{Path, PathBuf};
 
-    use super::{bundled_resource_dir, validate_worktree_identifier};
+    use super::{bundled_resource_dir, validate_runtime_identifier};
+
+    fn canonical() -> &'static str {
+        crate::build_identity::CANONICAL_APP_BUNDLE_ID
+    }
 
     #[test]
-    fn accepts_the_exact_worktree_identifier() {
+    fn accepts_a_dev_stack_slot_identifier_for_development() {
+        for slot in ["0", "1", "19"] {
+            let identifier = format!("{}.dev.s{slot}", canonical());
+            assert_eq!(validate_runtime_identifier(&identifier, false), Ok(()));
+        }
+    }
+
+    #[test]
+    fn accepts_only_this_worktree_identifier_for_e2e() {
         let expected = format!(
             "{}.dev.w{}",
-            crate::build_identity::CANONICAL_APP_BUNDLE_ID,
+            canonical(),
             crate::build_identity::WORKSPACE_DIGEST
         );
-
-        assert_eq!(validate_worktree_identifier(&expected), Ok(()));
+        assert_eq!(validate_runtime_identifier(&expected, true), Ok(()));
+        let other = format!("{}.dev.w000000000000", canonical());
+        assert!(validate_runtime_identifier(&other, true).is_err());
+        let slot = format!("{}.dev.s0", canonical());
+        assert!(validate_runtime_identifier(&slot, true).is_err());
     }
 
     #[test]
     fn rejects_the_canonical_product_identifier() {
-        let error = validate_worktree_identifier(crate::build_identity::CANONICAL_APP_BUNDLE_ID)
-            .unwrap_err();
-
-        assert!(error.contains("package.json native lifecycle"));
+        for e2e in [false, true] {
+            let error = validate_runtime_identifier(canonical(), e2e).unwrap_err();
+            assert!(error.contains("package.json native lifecycle"));
+        }
     }
 
     #[test]
-    fn rejects_an_identifier_from_another_worktree() {
-        let identifier = format!(
-            "{}.dev.w000000000000",
-            crate::build_identity::CANONICAL_APP_BUNDLE_ID
-        );
-
-        assert!(validate_worktree_identifier(&identifier).is_err());
+    fn rejects_a_malformed_slot_identifier_for_development() {
+        for suffix in ["s", "sx", "s1a", "w0123456789ab"] {
+            let identifier = format!("{}.dev.{suffix}", canonical());
+            assert!(validate_runtime_identifier(&identifier, false).is_err());
+        }
     }
 
     #[test]
@@ -280,7 +305,7 @@ pub fn run() {
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
     #[cfg(all(target_os = "macos", any(debug_assertions, feature = "e2e-runtime")))]
-    validate_worktree_identifier(&context.config().identifier)
+    validate_runtime_identifier(&context.config().identifier, cfg!(feature = "e2e-runtime"))
         .unwrap_or_else(|message| panic!("{message}"));
     #[cfg(feature = "e2e-runtime")]
     for window in &mut context.config_mut().app.windows {
@@ -290,6 +315,12 @@ pub fn run() {
     }
 
     let builder = tauri::Builder::default();
+    // macOS window movement belongs to the shell, including before the product
+    // mounts and when loading/auth/failure screens replace the editor chrome.
+    #[cfg(target_os = "macos")]
+    let builder = builder.append_invoke_initialization_script(include_str!(
+        "platform/macos/windowDrag.js"
+    ));
     #[cfg(feature = "e2e-runtime")]
     let builder = builder
         .plugin(tauri_plugin_wdio::init())
@@ -298,6 +329,11 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_crystal_e2e_runtime::init());
     #[cfg(debug_assertions)]
     let builder = builder.plugin(tauri_plugin_crystal_dev_profile::init());
+
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(platform::macos::app_updates::UpdateState::default());
 
     builder
         // Native file export (save dialog + fs write) for the native ClientHost.
@@ -361,6 +397,10 @@ pub fn run() {
                 })?;
                 app.manage(platform::macos::sandbox::PlatformSandboxState::new(
                     &resource_dir,
+                ));
+                app.manage(local_ai::LocalAiProcessState::new(
+                    resource_dir.join("local-ai"),
+                    app_data_dir.join("local-ai"),
                 ));
             }
 
@@ -492,6 +532,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            commands::app_update_ready,
             commands::frame_commit,
             commands::frame_presentation,
             commands::read_presentation_state,
@@ -512,6 +553,36 @@ pub fn run() {
             commands::set_canvas_active,
             commands::set_toolbar_glass_rects,
             commands::host_platform,
+            #[cfg(target_os = "macos")]
+            platform::macos::cursor::restore_canvas_cursor,
+            #[cfg(target_os = "macos")]
+            platform::macos::cursor::set_canvas_cursor,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_bind_principal,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_device_id,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_public_key,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_sign_challenge,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_discover,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_execute,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_cancel,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_media_chunk,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_acknowledge,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_status,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_canvas_subscribe,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_canvas_respond,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_dispose,
             #[cfg(debug_assertions)]
             commands::profile_trace_start,
             #[cfg(debug_assertions)]
@@ -542,6 +613,10 @@ pub fn run() {
         .build(context)
         .expect("error while building tauri application")
         .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if matches!(event, tauri::RunEvent::Ready) {
+                platform::macos::app_updates::start(app_handle);
+            }
             // Tauri applies its configured development icon during its own
             // Ready handling. Reapply the appearance-aware fallback afterward
             // in development and pre-macOS 26 releases. Newer release bundles
@@ -571,6 +646,8 @@ pub fn run() {
             // remains the backstop, but draining here guarantees the render thread
             // is joined before the event loop tears the process down.
             if let tauri::RunEvent::Exit = event {
+                #[cfg(target_os = "macos")]
+                app_handle.state::<local_ai::LocalAiProcessState>().shutdown();
                 let state = app_handle.state::<AppState>();
                 state.detached_sessions.shutdown_all();
                 let host = state

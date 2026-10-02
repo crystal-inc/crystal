@@ -1,4 +1,5 @@
 import {
+  CRYSTAL_RESUME_CHECKPOINT_BINDING,
   CommandReceiptSchema,
   ResumableRunLocatorResultSchema,
   RunAcceptedSchema,
@@ -11,6 +12,8 @@ import {
   type RunCommandV1,
   type StartRunInputV1,
 } from '@repo/api-contracts';
+import { publishAgentStepLabel } from '@/features/editor/core/workspace/agentStepLabels';
+import { orpcErrorCode } from '@/shared/api/orpcError';
 import type { DesignRunDependenciesV2 } from './designRunDependencies';
 import type {
   DesignRunConnectionStatusV2,
@@ -21,6 +24,14 @@ import {
   type DesignRunCheckpointViewV2,
   type DesignRunViewStateV2,
 } from './designRunReducer';
+
+/** Server answers that no run of this principal can reach the document. */
+const LOCATOR_REFUSALS: ReadonlySet<string> = new Set([
+  'DESIGN_RUN_AUTHENTICATION_REQUIRED',
+  'FORBIDDEN',
+  'NOT_FOUND',
+  'UNAUTHORIZED',
+]);
 
 export type DesignRunDocumentScopeV2 = Readonly<{
   workspaceId: string;
@@ -80,7 +91,8 @@ export type DesignRunCommandIntentV2 =
       kind: 'REQUEST_ROLLBACK';
       requestedEntityIds: readonly string[];
       reason: string;
-    }>;
+    }>
+  | Readonly<{ kind: 'GRANT_OWNERSHIP'; rootIds: readonly string[] }>;
 
 export type DesignRunCommandBindingReasonV2 =
   | 'RUN_UNAVAILABLE'
@@ -90,7 +102,16 @@ export type DesignRunCommandBindingReasonV2 =
   | 'APPROVAL_BINDING_UNAVAILABLE'
   | 'AUTHORITY_GRANT_UNAVAILABLE'
   | 'CONFLICT_BINDING_UNAVAILABLE'
-  | 'AUTHORITATIVE_COMMIT_UNAVAILABLE';
+  | 'AUTHORITATIVE_COMMIT_UNAVAILABLE'
+  /** Only a crystal-authoring run owns page roots. */
+  | 'CRYSTAL_AUTHORING_UNAVAILABLE'
+  /** The run has ended, or is committing or reconciling, and writes no more. */
+  | 'RUN_NOT_WRITING'
+  /** The grant would take the run past the frames one run may own. */
+  | 'OWNERSHIP_LIMIT_REACHED';
+
+/** How many page roots one crystal run may own (the contract's `ownedRootIds` bound). */
+export const MAX_RUN_OWNED_ROOTS = 256;
 
 export type DesignRunCommandAvailabilityV2 =
   | Readonly<{ enabled: true; reason: null }>
@@ -211,6 +232,12 @@ function availabilityFor(
 
   switch (intent.kind) {
     case 'RESUME':
+      // A crystal run writes straight into the document and has no checkpoint
+      // to name; the server restarts its agent from the journal.
+      if (view.authoring === 'crystal') return ENABLED;
+      return view.activeCheckpoint === null
+        ? disabled('CHECKPOINT_BINDING_UNAVAILABLE')
+        : ENABLED;
     case 'TAKE_OVER':
     case 'ACCEPT_ALL':
     case 'ACCEPT_PARTIAL':
@@ -256,6 +283,20 @@ function availabilityFor(
     case 'RECONNECT':
     case 'CANONICAL_DEPENDENCY_CHANGED':
       return ENABLED;
+    case 'GRANT_OWNERSHIP':
+      if (view.authoring !== 'crystal')
+        return disabled('CRYSTAL_AUTHORING_UNAVAILABLE');
+      if (
+        view.outcome !== null ||
+        view.status === 'COMMITTING' ||
+        view.status === 'RECONCILING'
+      )
+        return disabled('RUN_NOT_WRITING');
+      // The server refuses the whole grant past the bound; say so before sending it.
+      return new Set([...view.ownedRootIds, ...intent.rootIds]).size >
+        MAX_RUN_OWNED_ROOTS
+        ? disabled('OWNERSHIP_LIMIT_REACHED')
+        : ENABLED;
     default:
       return assertNever(intent);
   }
@@ -341,7 +382,9 @@ async function buildCommand(
       candidate = {
         ...common,
         kind: intent.kind,
-        ...checkpointOnlyBinding(active!),
+        ...(view.authoring === 'crystal'
+          ? CRYSTAL_RESUME_CHECKPOINT_BINDING
+          : checkpointOnlyBinding(active!)),
       };
       break;
     case 'RECONNECT':
@@ -477,6 +520,13 @@ async function buildCommand(
         reason: intent.reason,
       };
       break;
+    case 'GRANT_OWNERSHIP':
+      candidate = {
+        ...common,
+        kind: intent.kind,
+        rootIds: [...intent.rootIds],
+      };
+      break;
     default:
       return assertNever(intent);
   }
@@ -527,12 +577,16 @@ function createSession(
   let applicationMode: 'LIVE' | 'REVIEW' | null = null;
   let liveApplicationObserved = false;
   let terminalObserved = false;
+  // The server refused the locator for a session that never requested a run.
+  let locatorRefused = false;
   let releaseAutomaticGeometry: (() => void) | null = null;
 
   const reconcileAutomaticGeometry = () => {
     // Transport failure cannot prove that an admitted run stopped writing.
     // An unknown restored run stays protected until its mode or terminal truth arrives.
+    // A server refusal is not a transport failure: no run of ours can write here.
     const suspended =
+      !locatorRefused &&
       (liveApplicationObserved || applicationMode !== 'REVIEW') &&
       !terminalObserved &&
       state.phase !== 'IDLE' &&
@@ -594,6 +648,7 @@ function createSession(
     attachment = owner;
     liveApplicationObserved = false;
     terminalObserved = false;
+    locatorRefused = false;
     commands.clear();
     dispatches.clear();
     receipts.clear();
@@ -667,7 +722,22 @@ function createSession(
       gateway: dependencies.gateway,
       initialSnapshot,
       connectionId,
-      onReplayableEvent: dependencies.projection.applyReplayableEvent,
+      onReplayableEvent: (event, nextState, signal) => {
+        // The realtime client labels the undo entry of an agent-authored row
+        // from here, so the label is published before anything else observes
+        // the step.
+        if (event.payload.kind === 'PATCH_APPLIED')
+          publishAgentStepLabel(
+            scope.documentId,
+            event.payload.serverSequence,
+            event.payload.label,
+          );
+        return dependencies.projection.applyReplayableEvent(
+          event,
+          nextState,
+          signal,
+        );
+      },
       onSnapshot: async (snapshot, signal) => {
         if (current(owner)) observeSnapshotMode(snapshot);
         await dependencies.projection.reconcileSnapshot(snapshot, signal);
@@ -900,14 +970,21 @@ function createSession(
       publish({ phase: 'LOCATING', failure: null });
       restorePromise = (async () => {
         try {
-          const raw = await dependencies.gateway.locateResumable(
-            {
-              schemaVersion: 1,
-              workspaceId: scope.workspaceId,
-              documentId: scope.documentId,
-            },
-            owner.signal,
-          );
+          const raw = await dependencies.gateway
+            .locateResumable(
+              {
+                schemaVersion: 1,
+                workspaceId: scope.workspaceId,
+                documentId: scope.documentId,
+              },
+              owner.signal,
+            )
+            .catch((error: unknown) => {
+              locatorRefused =
+                state.requestId === null &&
+                LOCATOR_REFUSALS.has(orpcErrorCode(error) ?? '');
+              throw error;
+            });
           requireOwner(owner);
           const result = ResumableRunLocatorResultSchema.parse(raw);
           if (result.kind === 'NONE') {

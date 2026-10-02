@@ -27,30 +27,31 @@ mod labels;
 mod overlays;
 mod project;
 mod selection;
+mod snap_guides;
 
 #[cfg(test)]
 mod tests;
 
 use consts::{
     DROP_TARGET_STROKE_MUL, HAIRLINE_PX, HOVER_STROKE_PX, MARQUEE_FILL_ALPHA, SECONDARY_BOX_ALPHA,
-    SNAP_GUIDE_RED,
 };
 use handles::{draw_corner_handles, draw_path_edit_vertices, draw_pen_guides};
 use labels::{draw_cursors, draw_labels};
-use overlays::{draw_component_set_outlines, draw_layout_grids, draw_measure_lines};
+use overlays::{
+    draw_auto_layout_marks, draw_component_set_outlines, draw_layout_grids, draw_measure_lines,
+};
 use project::{
     append_contour_device_path, contour_device_path, device_corners, stroke_corner_quad,
-    world_to_device,
 };
 use selection::{draw_handles, draw_remote_selection};
 
 // Re-exported for path stability: consumers reach these at
 // `crate::render::chrome::{paint_chrome, selection_draw_plan,
 // MAX_SECONDARY_SELECTION_BOXES}` exactly as before the folderization.
-pub use selection::{MAX_SECONDARY_SELECTION_BOXES, selection_draw_plan};
+pub use selection::{selection_draw_plan, MAX_SECONDARY_SELECTION_BOXES};
 
-use crate::render::Viewport;
 use crate::render::paints::rgba_color;
+use crate::render::Viewport;
 use crate::scene::chrome_state::ChromeState;
 use crate::text::fonts::FontStore;
 use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
@@ -58,24 +59,36 @@ use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 /// Paint the full chrome over the already-composited content. Interaction sizes
 /// are in DEVICE px (`* dpr`) so they stay crisp and constant at any zoom. Draws
 /// in back-to-front order: layout grids → snap lines → marquee → hover → selection
-/// (+ handles) → remote selections → labels → cursors. Layout-grid bands and
+/// (+ handles) → snap contacts → remote selections → Auto Layout marks → labels → cursors. Layout-grid bands and
 /// persistent Component Set wrappers are world-scaled; interaction affordances
 /// are constant device px. A non-finite-or-zero `dpr` is clamped
 /// to 1. `show_labels` is the held LOD flag (8c.1): when false (far zoom-out,
 /// below `LOD_MIN_LABEL`) the container-label pass is skipped.
 pub fn paint_chrome(
-    canvas: &Canvas, chrome: &ChromeState, viewport: &Viewport,
-    fonts: &FontStore, show_labels: bool,
+    canvas: &Canvas,
+    chrome: &ChromeState,
+    viewport: &Viewport,
+    fonts: &FontStore,
+    show_labels: bool,
 ) {
-    paint_chrome_with_strokes(canvas, chrome, viewport, fonts, show_labels,
-        crate::render::coverage::draw_strokes);
+    paint_chrome_with_strokes(
+        canvas,
+        chrome,
+        viewport,
+        fonts,
+        show_labels,
+        crate::render::coverage::draw_strokes,
+    );
 }
 
 /// Preserve the chrome paint order while the owning renderer chooses how to
 /// rasterize prepared stroke batches. Geometry is projected exactly once.
 pub(crate) fn paint_chrome_with_strokes(
-    canvas: &Canvas, chrome: &ChromeState, viewport: &Viewport,
-    fonts: &FontStore, show_labels: bool,
+    canvas: &Canvas,
+    chrome: &ChromeState,
+    viewport: &Viewport,
+    fonts: &FontStore,
+    show_labels: bool,
     mut draw_strokes: impl FnMut(&Canvas, &[crate::render::coverage::StrokeBatch]),
 ) {
     let dpr = if viewport.dpr.is_finite() && viewport.dpr > 0.0 {
@@ -107,24 +120,7 @@ pub(crate) fn paint_chrome_with_strokes(
         );
     }
 
-    // ── SNAP LINES (red, span the whole screen) ─────────────────────────
-    if !chrome.snap_lines.is_empty() {
-        let mut snap = Paint::default();
-        snap.set_anti_alias(true);
-        snap.set_style(PaintStyle::Stroke);
-        snap.set_color(Color::from(SNAP_GUIDE_RED));
-        snap.set_stroke_width(hairline);
-        for line in &chrome.snap_lines {
-            // axis 0 = vertical line at world x = value; 1 = horizontal at world y.
-            if line.axis == 0 {
-                let (sx, _) = world_to_device(line.value, 0.0, viewport);
-                canvas.draw_line((sx, 0.0), (sx, viewport.surface_h), &snap);
-            } else {
-                let (_, sy) = world_to_device(0.0, line.value, viewport);
-                canvas.draw_line((0.0, sy), (viewport.surface_w, sy), &snap);
-            }
-        }
-    }
+    snap_guides::draw_snap_lines(canvas, &chrome.snap_lines, viewport);
 
     // ── MARQUEE (fill α + stroke, axis-aligned) ─────────────────────────
     if let Some(m) = &chrome.marquee {
@@ -186,10 +182,13 @@ pub(crate) fn paint_chrome_with_strokes(
         append_contour_device_path(path, &sel.contour, viewport);
     }
     use crate::render::coverage::StrokeBatch;
-    draw_strokes(canvas, &[
-        StrokeBatch::new(ordinary.detach(), selection_color, hairline),
-        StrokeBatch::new(component.detach(), component_selection_color, hairline),
-    ]);
+    draw_strokes(
+        canvas,
+        &[
+            StrokeBatch::new(ordinary.detach(), selection_color, hairline),
+            StrokeBatch::new(component.detach(), component_selection_color, hairline),
+        ],
+    );
     for &idx in &plan {
         let sel = &chrome.selection[idx];
 
@@ -231,6 +230,9 @@ pub(crate) fn paint_chrome_with_strokes(
         }
     }
 
+    // Contacts ride the moving box and must remain visible above its handles.
+    snap_guides::draw_snap_contacts(canvas, &chrome.snap_lines, viewport);
+
     // ── REMOTE SELECTIONS (each peer's box in their own color) ──────────
     for remote in &chrome.remote_selections {
         draw_remote_selection(canvas, remote, viewport, dpr);
@@ -266,6 +268,8 @@ pub(crate) fn paint_chrome_with_strokes(
         draw_measure_lines(canvas, &chrome.measure_lines, viewport, dpr);
     }
 
+    draw_auto_layout_marks(canvas, &chrome.auto_layout_marks, viewport, dpr);
+
     // ── LABELS (names + size badges, on the edge each was placed against) ──
     // LOD GATE (8c.1): below LOD_MIN_LABEL the held `show_labels` flag is off, so
     // container labels are not drawn below the threshold. The flag is computed with hysteresis upstream
@@ -293,7 +297,12 @@ fn draw_contour(
 }
 
 fn draw_contour_path(canvas: &Canvas, path: &skia_safe::Path, color: Color, dpr: f32) {
-    crate::render::coverage::draw_strokes(canvas, &[
-        crate::render::coverage::StrokeBatch::new(path.clone(), color, HOVER_STROKE_PX * dpr),
-    ]);
+    crate::render::coverage::draw_strokes(
+        canvas,
+        &[crate::render::coverage::StrokeBatch::new(
+            path.clone(),
+            color,
+            HOVER_STROKE_PX * dpr,
+        )],
+    );
 }

@@ -2,14 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { computeMeasurements } from '../../src/snapping/computeMeasurements';
 import type { SnapTarget } from '../../src/snapping/types';
 
-const target = (id: string, x: number, y: number, width: number, height: number): SnapTarget => ({
+const target = (
+  id: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): SnapTarget => ({
+  kind: 'object',
   id,
   bounds: { x, y, width, height },
 });
 
 describe('computeMeasurements', () => {
   it('returns nothing with no targets', () => {
-    expect(computeMeasurements({ x: 0, y: 0, width: 10, height: 10 }, [])).toEqual([]);
+    expect(
+      computeMeasurements({ x: 0, y: 0, width: 10, height: 10 }, []),
+    ).toEqual([]);
   });
 
   it('measures the gap to a sibling on the left (opposite edges)', () => {
@@ -31,7 +40,9 @@ describe('computeMeasurements', () => {
   it('measures the gap to a sibling on the right', () => {
     const moving = { x: 0, y: 0, width: 50, height: 50 };
     const targets = [target('sib', 80, 0, 20, 50)]; // left=80
-    const right = computeMeasurements(moving, targets).find((m) => m.side === 'right');
+    const right = computeMeasurements(moving, targets).find(
+      (m) => m.side === 'right',
+    );
     expect(right).toBeDefined();
     expect(right!.distance).toBe(30); // 80 - 50
     expect(right!.x1).toBe(50);
@@ -61,7 +72,9 @@ describe('computeMeasurements', () => {
       target('far', 0, 0, 20, 50), // right=20, gap 80
       target('near', 0, 0, 70, 50), // right=70, gap 30 (nearer)
     ];
-    const left = computeMeasurements(moving, targets).find((m) => m.side === 'left')!;
+    const left = computeMeasurements(moving, targets).find(
+      (m) => m.side === 'left',
+    )!;
     expect(left.targetId).toBe('near');
     expect(left.distance).toBe(30);
   });

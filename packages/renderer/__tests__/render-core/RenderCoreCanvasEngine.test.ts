@@ -1,3 +1,4 @@
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 // packages/renderer/__tests__/render-core/RenderCoreCanvasEngine.test.ts
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -741,6 +742,71 @@ describe('RenderCoreCanvasEngine', () => {
       applies.every((c) => c.kind === 'applyDeltas' && c.bulk === false),
     ).toBe(true);
 
+    engine.destroy();
+  });
+
+  it('renders a page with nested Hug/Fill layout and continues updating its viewport', () => {
+    const nextGraph = createStandaloneSceneGraph();
+    const parent = createNode('frame', {
+      transform: { x: 0, y: 0, width: 300, height: 100, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        },
+      },
+    });
+    const child = createNode('frame', {
+      transform: { x: 0, y: 0, width: 50, height: 20, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'hug', vertical: 'fixed' },
+        },
+      },
+      layoutChild: {
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
+      },
+    });
+    nextGraph.addNode(parent);
+    nextGraph.addNode(child, parent.id);
+    nextGraph.addNode(
+      createNode('rect', {
+        transform: { x: 0, y: 0, width: 50, height: 20, rotation: 0 },
+      }),
+      child.id,
+    );
+
+    const { core, calls } = recordingCore();
+    const state = makeStateProvider(seedGraph());
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(new SceneGeometrySystem());
+    engine.init(document.createElement('div'), state.provider, makePresence());
+    flushFrames(2);
+    calls.length = 0;
+
+    state.setGraph(nextGraph);
+    state.fire();
+    expect(() => flushFrames(2)).not.toThrow();
+    expect(calls).toContainEqual(
+      expect.objectContaining({ kind: 'applyDeltas', bulk: true }),
+    );
+    expect(calls).toContainEqual(expect.objectContaining({ kind: 'render' }));
+    expect(rafQueue).toHaveLength(0);
+
+    calls.length = 0;
+    state.provider.setViewport({ scale: 2 });
+    state.fire();
+    flushFrames(2);
+    expect(calls).toContainEqual(
+      expect.objectContaining({ kind: 'setViewport', scale: 2 }),
+    );
+    expect(calls).toContainEqual(expect.objectContaining({ kind: 'render' }));
+    expect(rafQueue).toHaveLength(0);
     engine.destroy();
   });
 
@@ -2747,4 +2813,48 @@ describe('per-frame push deduplication — the change still gets through', () =>
 
     engine.destroy();
   });
+});
+
+it('clears and repaints Auto Layout pointer chrome when the canvas is left without a hovered node', () => {
+  const graph = createStandaloneSceneGraph();
+  const frame = createNode('frame', {
+    transform: { width: 240, height: 120 },
+    children: {
+      clipContent: false,
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      },
+    },
+  });
+  graph.addNode(frame);
+  const { provider } = makeStateProvider(graph);
+  provider.getSelection = () => nodeSelection(new Set([frame.id]));
+  const { core } = recordingCore();
+  const markCounts: number[] = [];
+  core.setChrome = (bytes) =>
+    markCounts.push(
+      new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint16(
+        CHROME_HEADER_OFFSETS.autoLayoutMarkCount,
+        true,
+      ),
+    );
+  const canvas = makeCanvas();
+  const engine = new RenderCoreCanvasEngine(core, canvas);
+  const handler = new SelectionHandler();
+  engine.systems.register(new SpatialIndexSystem());
+  engine.interactions.register(handler);
+  engine.init(document.createElement('div'), provider, makePresence());
+  flushFrames(5);
+  handler.onPointerMove(
+    new MouseEvent('pointermove', { clientX: 120, clientY: 5 }) as PointerEvent,
+    canvas,
+  );
+  flushFrames(5);
+  expect(markCounts.at(-1)).toBe(4);
+  canvas.dispatchEvent(new Event('pointerleave'));
+  flushFrames(5);
+  expect(handler.autoLayoutPointer).toBeNull();
+  expect(markCounts.at(-1)).toBe(0);
+  engine.destroy();
 });

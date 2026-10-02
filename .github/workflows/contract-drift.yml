@@ -103,6 +103,7 @@ name: Contract drift
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main]
 
 concurrency:
@@ -114,6 +115,7 @@ permissions:
 
 jobs:
   pinned-server-typecheck:
+    if: github.event.pull_request.draft == false
     name: Pinned server typechecks against these contracts
     runs-on: ubuntu-latest
     steps:

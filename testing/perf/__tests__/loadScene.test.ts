@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WorkspaceDoc } from '@repo/workspace';
 import { createNode } from '@repo/engine/nodes';
 import { loadScene } from '../src/scene/loadScene';
+import { generateScene } from '../src/scene/generateScene';
 import { bootEditor } from '../src/boot/bootEditor';
 
 describe('loadScene', () => {
@@ -19,6 +20,27 @@ describe('loadScene', () => {
     }
     expect(counts[0]).toBe(counts[1]);
     expect(counts[0]).toBe(1506);
+  });
+
+  it('preserves root and nested sibling order when loading in one transaction', async () => {
+    const source = await generateScene('mixed-1506');
+    const target = await WorkspaceDoc.createEphemeral({
+      workspaceId: 'scene-order',
+      workspaceName: 'scene-order',
+      clientId: 1,
+    });
+    try {
+      await loadScene(target, 'mixed-1506');
+      const sourceGraph = source.page.sceneGraph;
+      const targetGraph = target.getPages()[0]!.sceneGraph;
+      expect(targetGraph.getRootIds()).toEqual(sourceGraph.getRootIds());
+      for (const id of sourceGraph.getAllNodes().keys()) {
+        expect(targetGraph.getChildIds(id)).toEqual(sourceGraph.getChildIds(id));
+      }
+    } finally {
+      await target.destroy();
+      await source.doc.destroy();
+    }
   });
 
   /**

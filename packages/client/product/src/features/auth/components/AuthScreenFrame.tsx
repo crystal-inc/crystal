@@ -1,24 +1,37 @@
 import type { ReactNode } from 'react';
+import { CrystalMark } from '@/shared/components/CrystalMark';
 
 /**
- * The one frame every auth screen sits in: a centred card on the product background. It holds
+ * The one frame every auth screen sits in: an open layout with a shared neutral palette. It holds
  * no behaviour, so each screen stays a form plus its own wiring and the seven of them cannot
  * drift apart in how they look.
  */
 export function AuthScreenFrame({
   title,
+  description,
   children,
 }: {
   readonly title: string;
+  readonly description?: string;
   readonly children: ReactNode;
 }) {
   return (
     <main
       aria-label={title}
-      className='min-h-screen bg-bg flex items-center justify-center px-6'
+      className='auth-screen flex min-h-dvh items-center justify-center bg-app-shell px-6 py-12 text-app-ink'
     >
-      <section className='flex w-full max-w-sm flex-col gap-4 rounded-2xl border border-border bg-surface p-8 shadow-lg'>
-        <h1 className='text-heading text-foreground'>{title}</h1>
+      <section className='flex w-full max-w-[360px] flex-col gap-6'>
+        <header className='mb-2 flex flex-col items-center gap-3 text-center'>
+          <CrystalMark solid className='mb-3 size-12 text-app-ink' />
+          <h1 className='font-display text-display leading-tight font-medium tracking-tight'>
+            {title}
+          </h1>
+          {description ? (
+            <p className='text-title leading-relaxed text-app-menu'>
+              {description}
+            </p>
+          ) : null}
+        </header>
         {children}
       </section>
     </main>
@@ -31,6 +44,7 @@ export function AuthTextField({
   onChange,
   type = 'text',
   autoComplete,
+  placeholder,
   disabled,
   minLength,
   maxLength,
@@ -41,6 +55,7 @@ export function AuthTextField({
   readonly onChange: (value: string) => void;
   readonly type?: 'text' | 'email' | 'password';
   readonly autoComplete?: string;
+  readonly placeholder?: string;
   readonly disabled?: boolean;
   readonly minLength?: number;
   readonly maxLength?: number;
@@ -48,18 +63,19 @@ export function AuthTextField({
 }) {
   // Wrapping the input in its label is what gives it an accessible name without an id.
   return (
-    <label className='flex flex-col gap-1 text-label text-foreground-muted'>
+    <label className='flex flex-col gap-2 text-label font-medium text-app-menu'>
       <span>{label}</span>
       <input
         type={type}
         required={required}
         autoComplete={autoComplete}
+        placeholder={placeholder}
         minLength={minLength}
         maxLength={maxLength}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled}
-        className='h-9 rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 text-title text-foreground outline-none transition-colors focus:border-primary disabled:opacity-50'
+        className='h-10 rounded-md border border-border bg-app-control px-3 text-title font-normal text-app-ink outline-none transition-colors placeholder:text-app-label-muted focus:border-app-ink/60 disabled:opacity-50'
       />
     </label>
   );

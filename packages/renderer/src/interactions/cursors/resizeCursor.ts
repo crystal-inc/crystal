@@ -19,11 +19,8 @@
  */
 import type { HandlePosition, Point } from '@repo/engine/geometry';
 import { resizeCursorValue } from './arrowPairGlyph';
-import {
-  rotatedScreenCorners,
-  screenBoxFromWorld,
-  type ChromeWorldBox,
-} from '../../rendering/helpers/selectionGeometry';
+import { boxHorizontalAngleRad, cursorBoxCorners } from './cursorOrientation';
+import type { ChromeWorldBox } from '../../rendering/helpers/selectionGeometry';
 
 /**
  * Where each handle's axis sits relative to the box's own horizontal, in eighths
@@ -75,10 +72,7 @@ export function resizeCursorAngleRad(
   position: HandlePosition,
   corners: readonly [Point, Point, Point, Point],
 ): number {
-  const nw = corners[0]!;
-  const ne = corners[1]!;
-  const horizontal = Math.atan2(ne.y - nw.y, ne.x - nw.x);
-  return horizontal + HANDLE_OFFSET_RAD[position];
+  return boxHorizontalAngleRad(corners) + HANDLE_OFFSET_RAD[position];
 }
 
 /**
@@ -123,8 +117,5 @@ export function resizeCursorForWorldBox(
   box: ChromeWorldBox,
   viewport: { x: number; y: number; scale: number },
 ): string {
-  return resizeCursorFor(
-    position,
-    rotatedScreenCorners(screenBoxFromWorld(box, viewport)),
-  );
+  return resizeCursorFor(position, cursorBoxCorners(box, viewport));
 }

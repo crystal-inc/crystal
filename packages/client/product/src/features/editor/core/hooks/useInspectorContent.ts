@@ -12,7 +12,8 @@ import { useActiveTool } from './useTool';
  * NOTE: "inspector" here means the WHOLE properties panel — not to be confused
  * with the `SelectionInspector` component, which is only the `'selection'` arm.
  *
- *   - 'path'          — a path is being edited (vertex editor)
+ *   - 'path'          — a path is being edited (selection properties plus
+ *                       vertex controls)
  *   - 'frame-presets' — the frame tool is active AND on its Frame sub-tool
  *                       (preset sizes)
  *   - 'selection'     — one or more nodes selected

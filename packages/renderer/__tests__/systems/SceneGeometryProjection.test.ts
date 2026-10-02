@@ -159,6 +159,28 @@ describe('LayoutLiveEditSession', () => {
     expect(localScene.isEmpty()).toBe(true);
   });
 
+  it('survives store notifications before its first preview and after a no-op one', async () => {
+    const { graph, frame, second, localScene, state, commit, notify } = setup();
+    const session = new LayoutLiveEditSession({
+      state,
+      localScene,
+      owner: Symbol('layout'),
+    });
+    session.begin();
+    // A hover change lands between the press and the first drag sample.
+    notify();
+    session.preview([setLayoutGap(frame.id, 8)]);
+    notify();
+    session.preview([setLayoutGap(frame.id, 20)]);
+
+    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(
+      30,
+    );
+    await session.commit('Edit gap');
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(graph.getNode(second.id)?.components.transform.x).toBe(30);
+  });
+
   it('recomputes from the latest canonical node and preserves a remote sibling-field update', async () => {
     const { graph, frame, first, localScene, state, notify } = setup();
     const session = new LayoutLiveEditSession({
@@ -452,5 +474,69 @@ describe('LayoutLiveEditSession', () => {
       graph.getNode(children[1]!.id)?.components.layoutChild?.participation,
     ).toBe('absolute');
     expect(graph.getNode(children[2]!.id)?.components.transform.y).toBe(10);
+  });
+  it.each([
+    [undefined, 20, 30],
+    ['replace' as const, 8, 18],
+  ])(
+    'keeps default panel accumulation and supports complete preview replacement (%s)',
+    async (previewMode, expectedGap, expectedChildX) => {
+      const { graph, frame, second, localScene, state } = setup();
+      const session = new LayoutLiveEditSession({
+        state,
+        localScene,
+        previewMode,
+      });
+      session.begin();
+      session.preview([setLayoutGap(frame.id, 20)]);
+      session.preview([
+        createSetPropertyIntent(
+          { kind: 'node', nodeId: frame.id },
+          {
+            kind: 'component-field',
+            component: 'children',
+            path: ['flexLayout', 'padding', 'top'],
+          },
+          4,
+        ),
+      ]);
+      expect(
+        localScene.getEffectiveNode(frame.id)!.components.children!.flexLayout!
+          .distribution.gap,
+      ).toBe(expectedGap);
+      expect(
+        localScene.getEffectiveNode(second.id)!.components.transform.x,
+      ).toBe(expectedChildX);
+      await session.commit('Layout');
+      expect(
+        graph.getNode(frame.id)!.components.children!.flexLayout!.distribution
+          .gap,
+      ).toBe(expectedGap);
+      expect(
+        graph.getNode(frame.id)!.components.children!.flexLayout!.padding.top,
+      ).toBe(4);
+    },
+  );
+
+  it('removes source and derived previews when the replacement set becomes empty', async () => {
+    const { graph, frame, second, localScene, state } = setup();
+    const session = new LayoutLiveEditSession({
+      state,
+      localScene,
+      previewMode: 'replace',
+    });
+    session.begin();
+    session.preview([setLayoutGap(frame.id, 20)]);
+    expect(localScene.getEffectiveNode(second.id)!.components.transform.x).toBe(
+      30,
+    );
+    session.preview([]);
+    expect(localScene.isEmpty()).toBe(true);
+    await session.commit('Layout');
+    expect(
+      graph.getNode(frame.id)!.components.children!.flexLayout!.distribution
+        .gap,
+    ).toBe(8);
+    expect(graph.getNode(second.id)!.components.transform.x).toBe(18);
   });
 });

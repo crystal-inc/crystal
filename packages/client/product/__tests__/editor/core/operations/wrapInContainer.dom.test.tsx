@@ -187,7 +187,7 @@ describe('Cmd/Ctrl+Alt+G — wrap selection in a frame', () => {
   /**
    * `ctrlKey` covers Windows/Linux, `metaKey` covers Apple — `matchesShortcut`
    * reads whichever its platform check selects, so setting both makes the test
-   * platform-independent (the pattern `useDuplicateKeyboard.dom.test` uses).
+   * platform-independent.
    */
   function pressWrapInFrame(): KeyboardEvent {
     const event = new KeyboardEvent('keydown', {

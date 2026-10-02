@@ -27,8 +27,13 @@ export type AuthoritativeWorkspaceHeadV1 = Readonly<{
  * locally invented budget.
  */
 export type DesignRunRequestSnapshotV1 = Readonly<{
+  authoringMode?: RunRequestV1['authoringMode'];
   requestedModel?: string;
   applicationMode?: RunRequestV1['applicationMode'];
+  /** Absent: a candidate run, as every request before crystal authoring was. */
+  authoring?: RunRequestV1['authoring'];
+  /** Page roots handed to a crystal run at start. */
+  ownedRootIds?: readonly string[];
   requestId: string;
   canvasInvocation?: RunRequestV1['canvasInvocation'];
   workspaceId: string;
@@ -126,6 +131,9 @@ export function buildRunRequest(
   }
 
   return RunRequestSchema.parse({
+    ...(snapshot.authoringMode === undefined || snapshot.authoringMode === 'AUTO'
+      ? {}
+      : { authoringMode: snapshot.authoringMode }),
     ...(snapshot.applicationMode === undefined
       ? {}
       : { applicationMode: snapshot.applicationMode }),
@@ -171,5 +179,11 @@ export function buildRunRequest(
     budget: policy.budget,
     clientCapabilities: snapshot.clientCapabilities,
     policyDefaultsHash: policy.policyDefaultsHash,
+    ...(snapshot.authoring === undefined
+      ? {}
+      : { authoring: snapshot.authoring }),
+    ...(snapshot.ownedRootIds === undefined
+      ? {}
+      : { ownedRootIds: [...snapshot.ownedRootIds] }),
   });
 }

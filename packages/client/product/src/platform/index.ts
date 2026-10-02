@@ -4,6 +4,7 @@ export type {
   FileHost,
   LocalFileDragEvent,
   LocalFileReference,
+  LocalAiHost,
   NativeRenderCoreHost,
   NavigationHost,
   NativeInvokeTimingSample,
