@@ -51,9 +51,9 @@ for (const path of ['/', '/waitlist', '/privacy', '/terms'])
         data.some((x) => x['@type'] === 'WebSite' && x.name === 'Crystal'),
       );
       for (const phrase of [
-        'What is Crystal?',
-        'What is design autocomplete?',
-        'What happens when I join the waitlist?',
+        'Less repetition. More imagination.',
+        'Everything you need to design.',
+        'Your next idea starts here.',
       ])
         assert(
           doc.querySelector('main').textContent.includes(phrase),
