@@ -7,8 +7,6 @@ import type {
 } from '@repo/api-contracts';
 import { orpcErrorCode } from '@/shared/api/orpcError';
 
-type ConversationNoticeKind = 'pending' | 'failed' | 'interrupted' | 'unknown';
-
 /**
  * The AI surface's ONE message catalog and relevance policy.
  *
@@ -200,27 +198,9 @@ const KNOWN_FAILURES: Readonly<Record<string, string>> = {
   LOCAL_AI_CONNECT_FAILED: 'Nie udało się połączyć z lokalnym AI.',
   LOCAL_AI_LOGIN_REQUIRED: 'Zaloguj się ponownie, aby użyć lokalnego AI.',
   LOCAL_AI_SESSION_CHANGED: 'Sesja zmieniła się w trakcie odpowiedzi.',
-  AI_SESSION_CHANGED: 'Sesja zmieniła się w trakcie odpowiedzi.',
   AI_EXECUTION_UNAVAILABLE: 'AI nie jest dostępne w tym edytorze.',
-  'Conversation runtime is unavailable': 'AI nie jest dostępne w tym edytorze.',
-  'Canvas target unavailable': 'Brak strony, na której agent mógłby pracować.',
-  'Conversation continuation is unavailable':
-    AVAILABILITY_MESSAGES['agent.continuation-unavailable'],
-  'Conversation already has a nonterminal turn':
-    'Poprzednia odpowiedź jeszcze się nie zakończyła.',
-  'Conversation is being deleted': 'Ta rozmowa jest usuwana.',
-  'Conversation no longer exists': 'Ta rozmowa już nie istnieje.',
   'Message was cancelled': 'Wysyłanie zostało anulowane.',
-  'Queued message was cancelled': 'Wysyłanie zostało anulowane.',
-  'Canvas work could not accept the message. Try again.':
-    'Agent pracujący na kanwie nie przyjął wiadomości.',
-  'Crystal could not confirm whether the message was sent':
-    'Nie udało się potwierdzić, czy wiadomość została wysłana.',
 };
-
-/** A turn whose stream closed without saying how it ended. */
-export const RUN_ENDED_WITHOUT_RESULT =
-  'Odpowiedź agenta urwała się przed zakończeniem.';
 
 const OFFLINE_MESSAGE =
   'Brak połączenia z serwerem Crystal. Sprawdź połączenie z internetem.';
@@ -249,163 +229,13 @@ export function agentFailureMessage(
   )
     return OFFLINE_MESSAGE;
   if (error instanceof Error) {
-    const known =
-      KNOWN_FAILURES[error.message] ??
-      (error.message.startsWith('Conversation not found')
-        ? KNOWN_FAILURES['Conversation no longer exists']
-        : undefined);
+    const known = KNOWN_FAILURES[error.message];
     if (known) return known;
   }
   return fallback;
 }
 
-// --- Turn failure causes --------------------------------------------------
-
-/**
- * Why a turn did not complete, by the server's closed failure code. Every code
- * the contract names has words here, so the compiler refuses a new code that
- * nobody explained.
- */
-const TURN_FAILURE_MESSAGES = {
-  'model-timeout': 'Model AI nie odpowiedział na czas. Spróbuj ponownie.',
-  'model-failed': 'Model AI zwrócił błąd i nie ukończył odpowiedzi.',
-  'model-unavailable': 'Ten model AI jest teraz niedostępny.',
-  'provider-not-authenticated': 'Dostawca tego modelu AI nie jest zalogowany.',
-  'cancellation-unconfirmed':
-    'Nie udało się potwierdzić zatrzymania agenta. Mógł jeszcze pracować.',
-  'design-run-failed': 'Projekt nie powstał — agent projektowy zakończył pracę błędem.',
-  'design-run-blocked':
-    'Agent projektowy został zablokowany, zanim zmienił kanwę.',
-  'design-run-needs-context':
-    'Agent projektowy potrzebuje dokładniejszych wskazówek, żeby to zaprojektować.',
-  'design-run-conflict':
-    'Agent projektowy zatrzymał się na sprzecznej zmianie na kanwie.',
-  'design-run-refused':
-    'Na kanwie trwa już inna praca agenta. Poczekaj, aż się zakończy.',
-  'design-run-unconfirmed':
-    'Nie udało się potwierdzić wyniku pracy na kanwie. Sprawdź kanwę.',
-  internal: 'Serwer Crystal napotkał błąd podczas tej odpowiedzi.',
-} as const satisfies Readonly<Record<string, string>>;
-
-type ConversationTurnFailureCode = keyof typeof TURN_FAILURE_MESSAGES;
-
-const TURN_FAILURE_PREFIX = 'turn-failure:';
-
-function isTurnFailureCode(
-  value: string,
-): value is ConversationTurnFailureCode {
-  return Object.hasOwn(TURN_FAILURE_MESSAGES, value);
-}
-
-/** The sentence for a turn's failure cause. */
-export function turnFailureMessage(code: ConversationTurnFailureCode): string {
-  return TURN_FAILURE_MESSAGES[code];
-}
-
-/**
- * What a turn stores for its failure cause: the stable code, never words, so a
- * stored conversation is re-worded by whatever catalogue reads it later.
- */
-export function turnFailureRecord(code: ConversationTurnFailureCode): string {
-  return `${TURN_FAILURE_PREFIX}${code}`;
-}
-
-// --- Canvas work ------------------------------------------------------------
-
-/** Canvas work the client could not run or report for a turn. */
-export const CANVAS_WORK_FAILURE =
-  'Nie udało się połączyć z pracą na kanwie. Wynik projektu może być niepotwierdzony.';
-/** The run diagnostic code the client records for {@link CANVAS_WORK_FAILURE}. */
-export const CANVAS_WORK_CONNECTION_FAILED = 'client.canvas-work-failed';
-
-/** Live run diagnostics, mapped from stable codes without showing raw text. */
-const RUN_DIAGNOSTIC_MESSAGES: Readonly<Record<string, string>> = {
-  'google-vertex.timeout': TURN_FAILURE_MESSAGES['model-timeout'],
-  'google-vertex.turn-failed': TURN_FAILURE_MESSAGES['model-failed'],
-  'agent.cancellation-unconfirmed':
-    TURN_FAILURE_MESSAGES['cancellation-unconfirmed'],
-  'agent.canvas-result-reconciliation-failed':
-    TURN_FAILURE_MESSAGES['design-run-unconfirmed'],
-  'agent.session-cleanup-failed':
-    'Odpowiedź zapisano, ale nie udało się zamknąć sesji dostawcy AI.',
-  [CANVAS_WORK_CONNECTION_FAILED]: CANVAS_WORK_FAILURE,
-};
-const UNKNOWN_RUN_DIAGNOSTIC = 'Wystąpił błąd podczas pracy agenta.';
-
-// --- Conversation history -------------------------------------------------
-
-/** A follow-up message waiting for the running turn to finish. */
-export const QUEUED_MESSAGE_NOTICE =
-  'W kolejce — wiadomość zostanie wysłana po zakończeniu bieżącej odpowiedzi.';
-
-/** The terminal-status sentences the conversation application persists. */
-const TURN_STATUS_MESSAGES: Readonly<Record<string, string>> = {
-  'The agent could not complete this turn':
-    'Agent nie ukończył tej odpowiedzi.',
-  'The agent turn was interrupted': 'Odpowiedź agenta została przerwana.',
-  'The agent is currently unavailable': 'Agent był wtedy niedostępny.',
-  'The native conversation is unavailable':
-    'Tej rozmowy nie można już kontynuować u tego dostawcy.',
-  'Crystal could not confirm how this turn ended':
-    'Nie udało się potwierdzić, jak zakończyła się ta odpowiedź.',
-  'This turn did not complete': 'Ta odpowiedź się nie zakończyła.',
-};
-
-const TURN_STATUS_FALLBACK: Readonly<
-  Record<ConversationNoticeKind, string>
-> = {
-  pending: 'Oczekiwanie na odpowiedź agenta…',
-  failed: 'Agent nie ukończył tej odpowiedzi.',
-  interrupted: 'Odpowiedź agenta została przerwana.',
-  unknown: 'Nie udało się potwierdzić, jak zakończyła się ta odpowiedź.',
-};
-
-/**
- * The sentence a stored turn status is shown with in the transcript. The
- * client's own terminal sentences are translated; any other stored text is a
- * specific, already human-readable cause recorded with the turn and is kept.
- */
-export function conversationTurnMessage(
-  kind: ConversationNoticeKind,
-  storedError: string | undefined,
-): string {
-  if (storedError === undefined || storedError.trim() === '')
-    return TURN_STATUS_FALLBACK[kind];
-  if (storedError.startsWith(TURN_FAILURE_PREFIX)) {
-    const code = storedError.slice(TURN_FAILURE_PREFIX.length);
-    return isTurnFailureCode(code)
-      ? TURN_FAILURE_MESSAGES[code]
-      : TURN_STATUS_FALLBACK[kind];
-  }
-  return TURN_STATUS_MESSAGES[storedError] ?? storedError;
-}
-
-/** How loudly a stored turn status reads in the transcript. */
-export function conversationTurnSeverity(
-  kind: ConversationNoticeKind,
-): AiNoticeSeverity {
-  switch (kind) {
-    case 'pending':
-      return 'info';
-    case 'unknown':
-    case 'interrupted':
-      return 'warning';
-    case 'failed':
-      return 'error';
-  }
-}
-
 // --- Composer -------------------------------------------------------------
-
-/** The unsent-draft recovery store's own (English) sentences. */
-const RECOVERY_MESSAGES: Readonly<Record<string, string>> = {
-  'Saved draft recovery data could not be read.':
-    'Nie udało się odczytać zapisanych szkiców.',
-  'Draft recovery storage is full. Keep this tab open or copy your unsent messages.':
-    'Brak miejsca na zapis szkiców. Nie zamykaj tej karty albo skopiuj niewysłane wiadomości.',
-  'Draft changes could not be saved on this device. Keep this tab open or copy your unsent messages.':
-    'Nie udało się zapisać szkiców na tym urządzeniu. Nie zamykaj tej karty albo skopiuj niewysłane wiadomości.',
-};
 
 /**
  * Everything the composer area shows, in reading order, most severe first
@@ -415,33 +245,12 @@ const RECOVERY_MESSAGES: Readonly<Record<string, string>> = {
 export function composerNotices({
   catalog,
   selectedModel,
-  runDiagnostics = [],
-  runFailure,
   submissionFailure,
-  recoverySaveFailure,
-  attachmentNotice,
-  unsupportedAttachments = false,
   runInProgress = false,
 }: Readonly<{
   catalog?: Parameters<typeof modelCatalogNotice>[0];
-  /** The conversation's bound model. Omitted when no conversation exists. */
-  selectedModel?: Readonly<{
-    models: readonly AgentModelSummary[];
-    id: string;
-  }>;
-  runDiagnostics?: ReadonlyArray<
-    Readonly<{ level: AiNoticeSeverity; code: string; message: string }>
-  >;
-  /**
-   * A turn that failed while in flight (already a readable sentence), and
-   * whether it can be sent again; otherwise the notice can only be dismissed.
-   */
-  runFailure?: Readonly<{ message: string; retryable: boolean }> | null;
+  selectedModel?: Readonly<{ models: readonly AgentModelSummary[]; id: string }>;
   submissionFailure?: string | null;
-  recoverySaveFailure?: string | null;
-  attachmentNotice?: string | null;
-  unsupportedAttachments?: boolean;
-  /** A running turn already has its model; availability is moot until it ends. */
   runInProgress?: boolean;
 }>): readonly AiNotice[] {
   const notices: AiNotice[] = [];
@@ -451,46 +260,11 @@ export function composerNotices({
     const notice = selectedModelNotice(selectedModel.models, selectedModel.id);
     if (notice) notices.push(notice);
   }
-  runDiagnostics.forEach((diagnostic, index) => {
-    if (diagnostic.level === 'info') return;
-    notices.push({
-      id: `run:${diagnostic.code}:${index}`,
-      severity: diagnostic.level,
-      message:
-        RUN_DIAGNOSTIC_MESSAGES[diagnostic.code] ?? UNKNOWN_RUN_DIAGNOSTIC,
-    });
-  });
-  if (runFailure)
-    notices.push({
-      id: 'run:failed',
-      severity: 'error',
-      message: runFailure.message,
-      action: runFailure.retryable ? 'retry-turn' : 'dismiss',
-    });
   if (submissionFailure)
     notices.push({
       id: 'submission:failed',
       severity: 'error',
       message: submissionFailure,
-    });
-  if (recoverySaveFailure)
-    notices.push({
-      id: 'recovery:failed',
-      severity: 'error',
-      message: RECOVERY_MESSAGES[recoverySaveFailure] ?? recoverySaveFailure,
-    });
-  if (attachmentNotice)
-    notices.push({
-      id: 'attachments:notice',
-      severity: 'info',
-      message: attachmentNotice,
-    });
-  if (unsupportedAttachments)
-    notices.push({
-      id: 'attachments:unsupported',
-      severity: 'info',
-      message:
-        'Załączników nie można jeszcze wysyłać w tym czacie. Usuń je, aby wysłać wiadomość.',
     });
   const seen = new Set<string>();
   return notices.filter((notice) => {

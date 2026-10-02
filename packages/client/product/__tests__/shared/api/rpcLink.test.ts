@@ -60,7 +60,7 @@ describe('authenticated product RPC link', () => {
     });
 
     await expect(
-      link.call(['frontierRun', 'snapshot'], { runId: 'run-1' }, { context: {} }),
+      link.call(['agent', 'listSessions'], { runId: 'run-1' }, { context: {} }),
     ).rejects.toBe(transportFailure);
 
     const sent = fetch.mock.calls[0]![0];
@@ -93,7 +93,7 @@ describe('authenticated product RPC link', () => {
     });
 
     await expect(
-      link.call(['frontierRun', 'snapshot'], {}, { context: {} }),
+      link.call(['agent', 'listSessions'], {}, { context: {} }),
     ).rejects.toThrow('retried with Bearer access-new');
     expect(invalidate).not.toHaveBeenCalled();
   });
@@ -120,7 +120,7 @@ describe('authenticated product RPC link', () => {
     });
     await expect(
       link.call(
-        ['frontierRun', 'snapshot'],
+        ['agent', 'listSessions'],
         { runId: 'run-1' },
         { context: {} },
       ),
@@ -146,7 +146,7 @@ describe('authenticated product RPC link', () => {
       }),
       fetch,
     });
-    const pending = link.call(['frontierRun', 'snapshot'], {}, { context: {} });
+    const pending = link.call(['agent', 'listSessions'], {}, { context: {} });
     const rejected = expect(pending).rejects.toThrow('captured');
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fetch).not.toHaveBeenCalled();
@@ -176,11 +176,11 @@ describe('authenticated product RPC link', () => {
     });
 
     await expect(
-      link.call(['frontierRun', 'events'], { runId: 'run-1' }, { context: {} }),
+      link.call(['agent', 'events'], { runId: 'run-1' }, { context: {} }),
     ).rejects.toBe(transportFailure);
     await expect(
       link.call(
-        ['frontierRun', 'snapshot'],
+        ['agent', 'listSessions'],
         { runId: 'run-1' },
         { context: {} },
       ),
@@ -212,7 +212,7 @@ describe('authenticated product RPC link', () => {
     });
 
     await expect(
-      link.call(['frontierRun', 'start'], {}, { context: {} }),
+      link.call(['agent', 'sendMessage'], {}, { context: {} }),
     ).rejects.toBeInstanceOf(RequestAuthenticationUnavailableError);
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -229,7 +229,7 @@ describe('authenticated product RPC link', () => {
     });
 
     await expect(
-      link.call(['frontierRun', 'snapshot'], {}, { context: {} }),
+      link.call(['agent', 'listSessions'], {}, { context: {} }),
     ).rejects.toBeDefined();
     expect(invalidate).toHaveBeenCalledOnce();
   });
@@ -280,7 +280,7 @@ describe('a bearer session behind the RPC link', () => {
           body: await request.text(),
         }),
     });
-    const call = () => link.call(['frontierRun', 'snapshot'], {}, { context: {} });
+    const call = () => link.call(['agent', 'listSessions'], {}, { context: {} });
     const refreshes = () =>
       server.received.filter((entry) => entry === 'POST /auth/native/refresh').length;
     return {
