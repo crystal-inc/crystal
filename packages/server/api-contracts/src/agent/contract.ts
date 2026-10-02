@@ -2,6 +2,7 @@ import { eventIterator, oc } from '@orpc/contract'
 import { z } from 'zod'
 import { LocalAiIdSchema } from '../local-ai/id'
 import { AiAvailabilityDiagnosticCodeSchema, AiExecutionLocationSchema, AiOfferingIdSchema } from '../local-ai/offering'
+import { agentAttachmentProcedures } from './attachments'
 
 /**
  * The unified design agent (`/rpc/agent/*`): sessions on one document, turns the server runs, and the
@@ -14,8 +15,8 @@ import { AiAvailabilityDiagnosticCodeSchema, AiExecutionLocationSchema, AiOfferi
 export const AGENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
 export const AgentSessionIdSchema = z.string().regex(AGENT_ID_PATTERN)
 export const AgentTurnIdSchema = z.string().regex(AGENT_ID_PATTERN)
-/** A staged-upload id scoped to the caller and document; the service checks its active ticket. */
-export const AgentAttachmentIdSchema = z.string().regex(/^staged-[0-9a-f-]{36}$/)
+/** An attachment of this session, created by completing an upload or attaching a URL. */
+export const AgentAttachmentIdSchema = z.string().regex(AGENT_ID_PATTERN)
 export const AgentLookAssetRefSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/)
 
 export const AGENT_MESSAGE_MAX_CHARS = 20_000
@@ -133,6 +134,8 @@ export const AGENT_SESSION_NOTICE_CODES = [
   'review-bounded',
   'output-truncated',
   'history-compacted',
+  'attachments-not-visible',
+  'attachment-unavailable',
 ] as const
 export const AgentSessionNoticeCodeSchema = z.enum(AGENT_SESSION_NOTICE_CODES)
 export type AgentSessionNoticeCode = (typeof AGENT_SESSION_NOTICE_CODES)[number]
@@ -164,6 +167,10 @@ export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
       count: Count,
       changedIds: z.array(NodeIdSchema).max(4096),
       lint: Lint.nullable(),
+      photoAttribution: z.object({
+        credit: z.string().min(1).max(200),
+        pageUrl: z.string().url().max(2048).refine((value) => new URL(value).protocol === 'https:'),
+      }).strict().optional(),
     })
     .strict(),
   z.object({ kind: z.literal('tool.failed'), toolCallId: ToolCallId, name: ToolName, code: z.string().regex(/^[a-z][a-z0-9-]{1,63}$/) }).strict(),
@@ -207,6 +214,7 @@ export const AgentLookImageSchema = z
 export type AgentLookImage = z.infer<typeof AgentLookImageSchema>
 
 export const agentContract = {
+  ...agentAttachmentProcedures,
   createSession: oc
     .input(z.object({ documentId: DocumentIdSchema, model: AgentSessionModelChoiceSchema.optional() }).strict())
     .output(AgentSessionSummarySchema),

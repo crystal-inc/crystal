@@ -30,6 +30,10 @@ compensation to the document and records a receipt, so the same turn cannot be
 undone twice across reloads or tabs. Later user edits win over overlapping
 agent changes; unrelated changes can still be reverted.
 
+Attachments use `prepareAttachmentUpload` (a staged tus upload ticket),
+`completeAttachmentUpload`, and `attachUrl`. A message accepts up to 8 attachments;
+uploads are limited to 10 MiB each and to the declared media types.
+
 `workspace-realtime` exports socket subprotocols, close codes and update-author
 vocabulary. It is not an RPC namespace. `plugin-network` exports shared broker
 vocabulary and is not mounted in `apiContract`.
@@ -38,7 +42,7 @@ vocabulary and is not mounted in `apiContract`.
 
 ```text
 src/
-├── agent/               — sessions, turns, models and events
+├── agent/               — sessions, turns, models, events and attachments
 ├── local-ai/            — device offerings and bounded execution
 ├── capture/             — capture contract and diagnostics
 ├── profile/             — account profile contract
