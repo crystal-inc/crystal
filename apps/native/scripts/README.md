@@ -8,17 +8,27 @@ targets the hosted Crystal backend.
 
 ## Build requests
 
-| Trigger                                                   | Result                                                 |
-| --------------------------------------------------------- | ------------------------------------------------------ |
-| Internal PR affecting native packaging or release tooling | Test installers                                        |
-| Manual build request                                      | Test installers for the selected source and version    |
-| Push to private `main`                                    | Nightly release after both architecture builds succeed |
+| Trigger                                            | Result                                                                         |
+| -------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Daily schedule at 03:17 Europe/Warsaw              | Nightly from the current private `main` after both architecture builds succeed |
+| Manual private request, nightly selected (default) | Nightly from `main`                                                            |
+| Manual request, test selected                      | Test installers for the selected source and version                            |
 
-Fork and Dependabot PRs cannot request builds with the release App credentials.
+PRs and pushes do not request native builds. Scheduled runs use the default
+branch, and nightly requests require `main`. Both scheduled and manual nightly
+requests share a build key, so a newer request can cancel an older build in progress.
+The schedule can run later when GitHub Actions is busy, following
+[GitHub scheduling behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+
 A successful request means the public pipeline accepted it; it does not mean the
 app compiled. Check the public pipeline for the build result.
 
-For a manual test, open **Actions → Build macOS installers → Run workflow** in
+For a manual nightly, open **Actions → Request native macOS build → Run workflow**
+in `crystal`, use `main` and keep nightly selected. Its version is assigned by
+the public build; the test version input is ignored. Select test instead to build
+installers without publishing a nightly.
+
+For a manual test, you can also open **Actions → Build macOS installers → Run workflow** in
 `crystal-releases`. Select a trusted source branch, tag or commit and a numeric
 version without `v`. Successful architecture jobs provide a DMG, a signed
 updater archive, its signature and SHA-256 checksums as temporary artifacts,
@@ -26,7 +36,7 @@ retained for seven days.
 
 ## Channels and promotion
 
-- **nightly** follows successful builds from `main`; it has no scheduled rebuild.
+- **nightly** follows successful daily or manually requested builds from `main`.
 - **latest** manually selects an existing nightly build.
 - **stable** manually selects an existing latest build by default. Choosing
   nightly as the source explicitly skips the latest stage.
