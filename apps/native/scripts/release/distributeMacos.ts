@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildMacosDmg } from './buildMacosDmg.ts';
-import { runNativeLifecycle, type NativeProcessStep } from './native.ts';
-import { refreshLocalAiManifest } from './refreshLocalAiManifest.ts';
+import { runNativeLifecycle, type NativeProcessStep } from '../build/native.ts';
+import { refreshLocalAiManifest } from '../build/refreshLocalAiManifest.ts';
 import {
   releaseFileNames,
   requireReleaseVersion,

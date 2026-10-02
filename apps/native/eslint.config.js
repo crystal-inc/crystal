@@ -6,8 +6,8 @@ export default [
   {
     // These release entrypoints run directly in CI, outside Turbo's task cache.
     files: [
-      'scripts/build/distributeMacos.ts',
-      'scripts/build/publishRelease.ts',
+      'scripts/release/distributeMacos.ts',
+      'scripts/ci/publishRelease.ts',
     ],
     rules: { 'turbo/no-undeclared-env-vars': 'off' },
   },

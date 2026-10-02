@@ -6,7 +6,7 @@ import {
   createReleaseManifest,
   releaseFileNames,
   requireReleaseVersion,
-} from './releaseManifest.ts';
+} from '../release/releaseManifest.ts';
 
 async function publishRelease(): Promise<void> {
   const version = requireReleaseVersion(

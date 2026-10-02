@@ -233,7 +233,7 @@ describe('native lifecycle', () => {
     expect(steps).toContainEqual({
       command: 'swift',
       args: [
-        '/workspace/crystal/apps/native/scripts/quit-worktree-app.swift',
+        '/workspace/crystal/apps/native/scripts/dev/quit-worktree-app.swift',
         'com.crystal.design.dev.s1',
       ],
       cwd: '/workspace/crystal/apps/native/src-tauri',

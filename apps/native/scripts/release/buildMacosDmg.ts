@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { NativeProcessStep } from './native.ts';
+import type { NativeProcessStep } from '../build/native.ts';
 
 export async function buildMacosDmg({
   repoRoot,

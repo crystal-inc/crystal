@@ -6,7 +6,7 @@ The heavy macOS pipeline lives in `crystal-inc/crystal-releases`, on standard
 Apple Silicon and Intel GitHub runners. Its public workflow is
 `.github/workflows/build-macos.yml`. It fetches one private Crystal commit and
 only its pinned `crystal-server` submodule, then reuses
-`apps/native/scripts/build/distributeMacos.ts` to build and verify the app and DMG.
+`apps/native/scripts/release/distributeMacos.ts` to build and verify the app and DMG.
 
 The private `.github/workflows/native-release.yml` only requests that build:
 
@@ -18,6 +18,21 @@ Fork and Dependabot pull requests cannot request builds with the App credentials
 A green private dispatch job confirms the request was accepted, **not** that the
 macOS build passed. The public workflow is the source of build results. Automatic
 requests build test artifacts only; they never publish releases or update clients.
+
+## Tooling ownership
+
+Native tooling lives under `apps/native/scripts`:
+
+- `dev/`: Vite development document and shutting down the exact worktree app.
+- `build/`: shared app lifecycle and local AI resource preparation, used by dev,
+  E2E and release builds.
+- `release/`: installer packaging and release artifact/manifest format.
+- `ci/`: GitHub draft publication tooling, not invoked by the current workflow.
+
+The public distribution repository keeps its request validation, private checkout,
+log filtering, dependency cache and upload allowlist under `scripts/ci/`.
+The manual installer design tools live beside the assets in
+`apps/native/src-tauri/dmg/tools/`; CI uses the prepared template directly.
 
 ## First manual test
 
@@ -62,8 +77,8 @@ only for that one-time design step:
 
 ```bash
 python3 -m venv /tmp/crystal-dmg-tools
-/tmp/crystal-dmg-tools/bin/python -m pip install --require-hashes --only-binary=:all: -r apps/native/scripts/build/macos-dmg/requirements.txt
-/tmp/crystal-dmg-tools/bin/python apps/native/scripts/build/macos-dmg/create-template.py apps/native/src-tauri/dmg/background.tiff /tmp/crystal-dmg-template.dmg
+/tmp/crystal-dmg-tools/bin/python -m pip install --require-hashes --only-binary=:all: -r apps/native/src-tauri/dmg/tools/requirements.txt
+/tmp/crystal-dmg-tools/bin/python apps/native/src-tauri/dmg/tools/create-template.py apps/native/src-tauri/dmg/background.tiff /tmp/crystal-dmg-template.dmg
 cp /tmp/crystal-dmg-template.dmg apps/native/src-tauri/dmg/template.dmg
 ```
 
@@ -100,7 +115,7 @@ Both require `CRYSTAL_RELEASE_VERSION` and `CRYSTAL_RELEASE_OUTPUT`. They use th
 hosted frontend configuration from `apps/native/hosted.env`. Build metadata records
 the actual application Git commit, independently of the distribution workflow's SHA.
 
-The existing `publishRelease.ts` entry point accepts **only** complete signed builds
+The existing `apps/native/scripts/ci/publishRelease.ts` entry point accepts **only** complete signed builds
 for both architectures. It requires `CRYSTAL_SOURCE_SHA` identifying their application
 commit, `CRYSTAL_RELEASE_REPOSITORY`, `CRYSTAL_RELEASE_VERSION`,
 `CRYSTAL_RELEASE_OUTPUT` and a scoped `GH_TOKEN`. It creates a draft, never publishes

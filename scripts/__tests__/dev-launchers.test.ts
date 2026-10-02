@@ -69,7 +69,7 @@ for (const mode of ['native', 'web'] as const) {
       await writeFile(join(root, 'scripts/ensure-links.sh'), 'exit 0\n');
       if (mode === 'native') {
         await mkdir(join(root, 'apps/native/src-tauri'), { recursive: true });
-        await mkdir(join(root, 'apps/native/scripts'), { recursive: true });
+        await mkdir(join(root, 'apps/native/scripts/dev'), { recursive: true });
         await writeFile(
           join(root, 'apps/native/src-tauri/tauri.conf.json'),
           JSON.stringify({
@@ -77,8 +77,8 @@ for (const mode of ['native', 'web'] as const) {
           }),
         );
         await copyFile(
-          new URL('../apps/native/scripts/quit-worktree-app.swift', source),
-          join(root, 'apps/native/scripts/quit-worktree-app.swift'),
+          new URL('../apps/native/scripts/dev/quit-worktree-app.swift', source),
+          join(root, 'apps/native/scripts/dev/quit-worktree-app.swift'),
         );
       }
       // Real processes model the private shell's set -m watcher groups and

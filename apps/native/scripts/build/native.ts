@@ -19,7 +19,10 @@ import {
   nativeDevIdentifier,
   type DevStack,
 } from '../../../../scripts/dev-stack.ts';
-import { createNativeDevHtml, waitForNativeDevServer } from '../devFrontend.ts';
+import {
+  createNativeDevHtml,
+  waitForNativeDevServer,
+} from '../dev/devFrontend.ts';
 
 const CANONICAL_IDENTIFIER_PATTERN = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/u;
 const DEV_SIGNING_IDENTITY = 'Crystal Local Development';
@@ -624,7 +627,7 @@ export async function runNativeLifecycle(
     await deps.run({
       command: 'swift',
       args: [
-        join(nativeRoot, 'scripts', 'quit-worktree-app.swift'),
+        join(nativeRoot, 'scripts', 'dev', 'quit-worktree-app.swift'),
         profile.identifier,
       ],
       cwd: tauriRoot,

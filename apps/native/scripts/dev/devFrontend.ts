@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import react from '@vitejs/plugin-react';
-import { currentDevStack } from '../../../scripts/dev-stack.ts';
+import { currentDevStack } from '../../../../scripts/dev-stack.ts';
 
 export const nativeDevServer = {
   host: 'localhost',
