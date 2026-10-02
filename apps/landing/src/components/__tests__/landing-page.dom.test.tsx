@@ -46,7 +46,7 @@ describe('LandingPage', () => {
 
     expect(
       sections.map((section) => section.getAttribute('data-section')),
-    ).toEqual(['hero', 'teamwork', 'toolkit', 'questions', 'continuation']);
+    ).toEqual(['hero', 'teamwork', 'toolkit', 'continuation']);
     expect(
       container.querySelector('#after-tour')?.getAttribute('data-section'),
     ).toBe('teamwork');
