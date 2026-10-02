@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useAgentSessionService } from '../context/AgentSessionContext';
-import type { AgentTimeline } from '../domain/agentTimeline';
+import { isTerminalPhase, type AgentTimeline } from '../domain/agentTimeline';
 import { agentQueryKeys } from './queryKeys';
 
 /** Server eligibility survives a remount; replayed undo events hide stale query results immediately. */
@@ -8,8 +8,9 @@ export function useAgentUndoableTurns(sessionId: string | null, timeline: AgentT
   const service = useAgentSessionService();
   const undone = timeline.turns.filter((turn) => turn.undone !== null);
   const lastUndoSeq = undone.reduce((latest, turn) => Math.max(latest, turn.undone?.seq ?? 0), 0);
+  const terminalTurnIds = timeline.turns.filter((turn) => isTerminalPhase(turn.phase)).map((turn) => turn.turnId).join(':');
   const query = useQuery({
-    queryKey: [...agentQueryKeys.undoableTurns(sessionId ?? ''), lastUndoSeq],
+    queryKey: [...agentQueryKeys.undoableTurns(sessionId ?? ''), terminalTurnIds, lastUndoSeq],
     queryFn: () => service.listUndoableTurns(sessionId!),
     enabled: sessionId !== null,
   });

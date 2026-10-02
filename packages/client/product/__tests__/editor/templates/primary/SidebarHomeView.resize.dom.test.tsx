@@ -20,17 +20,16 @@
  * is" is covered rather than reasoned about. Where nothing is reported, the
  * hook's documented seed stands in, and the arithmetic is stated against it.
  */
-import { useState } from 'react';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { createFakeAgentSessionService, SCRIPTED_MODEL } from '../../../features/agent/_fakeAgentSessionService';
+import { WorkSpaceHarness } from './_workSpaceHarness';
 import type userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
-import {
-  WorkSpaceContext,
-  useWorkSpaceValue,
-} from '@/features/editor/templates/primary/WorkSpaceContext';
 import {
   attachSceneGraph,
   useSceneStore,
@@ -42,7 +41,7 @@ import {
   EDITOR_STORAGE_KEYS,
   editorStorage,
 } from '@/features/editor/core/storage/editorStorage';
-import { renderWithDoc } from '../../../_test-utils';
+import { renderWithProductData } from '../../../_test-utils';
 import { addTestSet, setTestToken } from '../../../_tokenTestUtils';
 
 /** Tasks seeds at its ceiling, so a 40px drag down lands here. */
@@ -66,30 +65,21 @@ const DRAG_DELTA = 40;
 const COLUMN_BOTTOM_INSET = 80;
 const MODULE_MIN_HEIGHT = 68;
 
-function SidebarHarness() {
-  const [open, setOpen] = useState(false);
-  const value = useWorkSpaceValue({
-    open,
-    toggle: () => setOpen((current) => !current),
-    availableModels: [
-      {
-        id: 'claude-sonnet',
-        displayName: 'Claude Sonnet',
-        executionLocation: 'crystal' as const,
-        availability: 'available' as const,
-      },
-    ],
-  });
-
+function SidebarHarness({ fake }: { fake: ReturnType<typeof createFakeAgentSessionService> }) {
+  const doc = useWorkspaceDoc();
+  const queryClient = useQueryClient();
   return (
-    <WorkSpaceContext value={value}>
-      <>
-        <SidebarHomeView />
-        <button type='button' onClick={value.createTask}>
-          Seed saved task
-        </button>
-      </>
-    </WorkSpaceContext>
+    <WorkSpaceHarness>
+      <SidebarHomeView />
+      <button type='button' onClick={() => {
+        fake.setSessions([{
+          sessionId: 'seed-session', documentId: doc.id,
+          model: { id: SCRIPTED_MODEL.id, executionLocation: 'crystal' },
+          title: 'Saved task', lastTurn: null, createdAt: new Date(0).toISOString(),
+        }]);
+        void queryClient.invalidateQueries();
+      }}>Seed saved task</button>
+    </WorkSpaceHarness>
   );
 }
 
@@ -111,7 +101,9 @@ function seedTokens(doc: WorkspaceDoc): void {
 
 /** The view over a page holding a layer, so the Layers module is on screen. */
 function renderView(options?: { tokens?: boolean }) {
-  return renderWithDoc(<SidebarHarness />, {
+  const fake = createFakeAgentSessionService();
+  return renderWithProductData(<SidebarHarness fake={fake} />, {
+    agentService: fake.service,
     setup: (doc) => {
       const page = doc.getPages()[0];
       attachSceneGraph(page!.sceneGraph);
@@ -208,6 +200,7 @@ async function addTask(
   user: ReturnType<typeof userEvent.setup>,
 ): Promise<void> {
   await user.click(screen.getByRole('button', { name: 'Seed saved task' }));
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Tasks' })).toBeTruthy());
 }
 
 /**
@@ -833,7 +826,9 @@ describe('SidebarHomeView — module heights', () => {
 
     // The same workspace, arrived at again — and then the window shrinks under
     // it until there is less room below the module than it was left at.
-    const reopened = await renderWithDoc(<SidebarHarness />, {
+    const fake = createFakeAgentSessionService();
+    const reopened = await renderWithProductData(<SidebarHarness fake={fake} />, {
+      agentService: fake.service,
       workspaceId: doc.id,
       setup: (reopenedDoc) => {
         const page = reopenedDoc.getPages()[0];
@@ -1230,7 +1225,9 @@ describe('SidebarHomeView — module heights', () => {
     cleanup();
     useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 
-    const reopened = await renderWithDoc(<SidebarHarness />, {
+    const fake = createFakeAgentSessionService();
+    const reopened = await renderWithProductData(<SidebarHarness fake={fake} />, {
+      agentService: fake.service,
       workspaceId: doc.id,
       setup: (reopenedDoc) => {
         const page = reopenedDoc.getPages()[0];

@@ -84,6 +84,7 @@ test('composeServerEnv overrides the auth stack endpoints, port, and web origin'
   assert.equal(env.AUTH_APP_CONFIRM_URL, `${WEB_ORIGIN}/auth/confirm`);
   assert.equal(env.AUTH_APP_RESET_URL, `${WEB_ORIGIN}/auth/reset`);
   assert.equal(env.NODE_ENV, 'production');
+  assert.equal(env.LOCAL_DOCUMENT_PROVISIONING_TENANT_ID, 'e2e-tenant');
 });
 
 test('composeServerEnv binds the server to loopback even when .env.example binds every interface', () => {
@@ -139,6 +140,7 @@ test('composeServerEnv result matches exactly, key for key', () => {
     FOO: 'bar',
     PORT: '3021',
     BIND_ADDRESS: '127.0.0.1',
+    LOCAL_DOCUMENT_PROVISIONING_TENANT_ID: 'e2e-tenant',
     CORS_ORIGINS: WEB_ORIGIN,
     DATABASE_URL: ENDPOINTS.databaseUrl,
     REDIS_URL: ENDPOINTS.redisUrl,

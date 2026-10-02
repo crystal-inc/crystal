@@ -35,6 +35,19 @@ function setup() {
 }
 
 describe('useAgentChat durable Undo', () => {
+  it('refreshes server eligibility when a streamed turn becomes terminal', async () => {
+    const h = setup();
+    h.setUndoable([]);
+    const hook = h.mount();
+    await waitFor(() => expect(h.fake.service.listUndoableTurns).toHaveBeenCalledTimes(1));
+    h.fake.emit('s1', 't1', { kind: 'turn.queued', ordinal: 1, text: 'Dodaj kartę', attachmentIds: [] });
+    h.setUndoable(['t1']);
+    h.fake.emit('s1', 't1', { kind: 'turn.completed' });
+    await waitFor(() => expect(hook.result.current.meta.undoableTurnIds.has('t1')).toBe(true));
+    expect(h.fake.service.listUndoableTurns).toHaveBeenCalledTimes(2);
+    h.fake.service.dispose();
+  });
+
   it('loads server eligibility again after a remount', async () => {
     const h = setup();
     const first = h.mount();

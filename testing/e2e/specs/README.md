@@ -12,6 +12,15 @@ Deeper background for a group lives in a README beside its specs — currently
 
 ---
 
+## editor / agent — durable design turns (web)
+
+The auth stack serves a deterministic agent model on loopback. The test drives the real session,
+event stream, document writes and realtime canvas without an external model.
+
+| test | what it checks |
+| --- | --- |
+| `AGENT-TURN-001 — streams a design and undoes its layers after reload and in another tab` | the turn writes editable layers; after reload, Undo removes the turn's writes in both open tabs and the other tab loses the Undo action |
+
 ## editor / design-agent — real provider to native canvas (explicit-only)
 
 The [live native gate](editor/design-agent/README.md) uses isolated local services,
