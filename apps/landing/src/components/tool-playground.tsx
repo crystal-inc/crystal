@@ -17,7 +17,7 @@ const SELECTION = '#2F5BFF';
 /** Default shape fill — the empty-canvas watermark tint. */
 const SHAPE_FILL = '#F2F3F5';
 
-/** The saturated end of the hero gradient (mesh + intro mark stops). */
+/** The saturated end of the hero gradient (cursor mesh palette). */
 const PARTICLE_COLORS = [
   '#F79D6B',
   '#FDA191',
@@ -105,7 +105,7 @@ function GradientGlyph({
   hotspot: { x: number; y: number };
   rotation?: number;
   /** Mount the live shader copy only once the cursor has actually appeared —
-      a WebGL init at page load would land inside the intro's formation. */
+      a WebGL context is unnecessary before the first interaction. */
   live: boolean;
 }): JSX.Element {
   const d = GLYPH_PATHS[shape];
@@ -870,21 +870,6 @@ function entryAngle(x: number, y: number, width: number, height: number): number
   return nearest.angle;
 }
 
-/**
- * The hero's gradient band height, resolved by the CSS itself: a probe with
- * `height: var(--band-height)` measures whatever globals.css currently says,
- * so this never drifts from the stylesheet's clamp()s.
- */
-function measureBandHeight(): number {
-  const probe = document.createElement('div');
-  probe.style.cssText =
-    'position:absolute;visibility:hidden;height:var(--band-height)';
-  document.body.appendChild(probe);
-  const height = probe.getBoundingClientRect().height;
-  probe.remove();
-  return height;
-}
-
 function makeBurst(
   id: number,
   x: number,
@@ -982,6 +967,7 @@ export function ToolPlayground(): JSX.Element {
         name: entry.build?.done ? ELEMENT_NAMES[entry.build.kind] : undefined,
       }));
       syncEditorPanels(doc, named, selectedId, SHAPE_FILL);
+
     };
     apply();
     const frame = embedFrame();
@@ -1097,12 +1083,19 @@ export function ToolPlayground(): JSX.Element {
     burstTimersRef.current.add(timer);
   };
 
-  /** The cursor crossing INTO the tool: gradient colors (white on the band).
+  /** The cursor crossing INTO the tool: gradient colors (white over the preview background).
       Fires on the WINDOW boundary; moving deeper into the canvas (a child)
       does not re-fire enter/leave. */
   const handleToolEnter = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const previewBounds = boundaryRef.current
+      ?.closest('[data-hero-visual]')
+      ?.getBoundingClientRect();
     const overGradient =
-      event.clientY >= window.innerHeight - measureBandHeight();
+      previewBounds !== undefined &&
+      event.clientX >= previewBounds.left &&
+      event.clientX <= previewBounds.right &&
+      event.clientY >= previewBounds.top &&
+      event.clientY <= previewBounds.bottom;
     spawnBurst(
       event,
       overGradient ? PARTICLE_COLORS_ON_GRADIENT : PARTICLE_COLORS,
