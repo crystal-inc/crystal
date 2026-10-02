@@ -1,26 +1,19 @@
 name: Request native macOS build
 
 on:
-  pull_request:
-    paths:
-      - .github/workflows/native-release.yml
-      - apps/native/scripts/**
-      - '!apps/native/scripts/**/*.md'
-      - apps/native/src-tauri/tauri*.conf.json
-      - apps/native/src-tauri/Cargo.*
-      - apps/native/src-tauri/entitlements/**
-      - apps/native/src-tauri/dmg/**
-      - apps/native/hosted.env
-      - apps/native/vitest.release.config.ts
-      - apps/native/__tests__/releaseManifest.test.ts
-      - pnpm-lock.yaml
-      - .gitmodules
-  push:
-    branches: [main]
+  schedule:
+    - cron: '17 3 * * *'
+      timezone: Europe/Warsaw
   workflow_dispatch:
     inputs:
+      build_kind:
+        description: Publish nightly from main or build test installers
+        required: true
+        default: nightly
+        type: choice
+        options: [nightly, test]
       version:
-        description: Test installer version (without v)
+        description: Test installer version (ignored for nightly)
         required: true
         default: '0.1.0'
         type: string
@@ -29,13 +22,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-request-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  group: native-request-${{ inputs.build_kind || 'nightly' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   request:
     name: Request build in crystal-releases
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -56,19 +48,21 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
           RELEASE_VERSION: ${{ inputs.version || '0.1.0' }}
-          SOURCE_EVENT: ${{ github.event_name }}
+          BUILD_KIND: ${{ inputs.build_kind || 'nightly' }}
           SOURCE_REF: ${{ github.ref }}
         run: |
           node --input-type=module <<'NODE'
-          import { appendFile, readFile } from 'node:fs/promises';
-          const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
-          const sha = event.pull_request?.head.sha ?? process.env.GITHUB_SHA;
-          const version = process.env.RELEASE_VERSION;
-          const buildKind = process.env.SOURCE_EVENT === 'push' && process.env.SOURCE_REF === 'refs/heads/main' ? 'nightly' : 'test';
+          import { appendFile } from 'node:fs/promises';
+          const sha = process.env.GITHUB_SHA;
+          const buildKind = process.env.BUILD_KIND;
+          const version = buildKind === 'test' ? process.env.RELEASE_VERSION : '0.1.0';
+          if (!['nightly', 'test'].includes(buildKind))
+            throw new Error('Invalid build kind');
+          if (buildKind === 'nightly' && process.env.SOURCE_REF !== 'refs/heads/main')
+            throw new Error('Nightly builds must use main');
           if (!/^[a-f0-9]{40}$/.test(sha ?? '') || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version ?? ''))
             throw new Error('Invalid source commit or version');
-          const buildKey = event.pull_request ? `pr-${event.number}` :
-            process.env.GITHUB_EVENT_NAME === 'push' ? 'main' : `manual-${process.env.GITHUB_RUN_ID}`;
+          const buildKey = buildKind === 'nightly' ? 'nightly-main' : `manual-${process.env.GITHUB_RUN_ID}`;
           const response = await fetch('https://api.github.com/repos/crystal-inc/crystal-releases/dispatches', {
             method: 'POST',
             headers: {
