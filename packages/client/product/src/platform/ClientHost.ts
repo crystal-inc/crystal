@@ -12,7 +12,6 @@ import type {
   LocalAiAssignment,
   LocalAiAssignmentFence,
   LocalAiAssignmentStatus,
-  LocalAiCanvasRequest,
   LocalAiMediaChunk,
   LocalAiPublication,
 } from '@repo/api-contracts';
@@ -32,9 +31,6 @@ export interface LocalAiHost {
   status(
     fence: LocalAiAssignmentFence,
   ): Promise<LocalAiAssignmentStatus | null>;
-  onCanvasRequest(
-    handler: (request: LocalAiCanvasRequest) => Promise<unknown>,
-  ): () => void;
   dispose(): Promise<void>;
 }
 
