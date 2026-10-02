@@ -4,7 +4,6 @@
 @import './teamwork.css';
 @import './tour-demo.css';
 @import './tour-canvas.css';
-@import './product-questions.css';
 
 /* The hero's editor chrome is built from the REAL `@repo/ui-kit` components;
    Tailwind must scan their sources for utility classes... */

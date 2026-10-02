@@ -291,6 +291,39 @@ describe('ProductTour', () => {
     expect(scrollPosition).toBe(0);
   });
 
+  it.each([240, 1240])(
+    'keeps the first scene when native scrolling reaches %ipx before the first intercepted wheel event',
+    (position) => {
+      renderTour();
+      // The browser can scroll before the wheel listener takes over the gesture.
+      scrollToPosition(position);
+      act(() => {
+        fireEvent.wheel(window, { deltaY: 180, cancelable: true });
+      });
+      expect(scrollPosition).toBe(120);
+      expect(
+        screen
+          .getByRole('button', { name: 'Agents' })
+          .getAttribute('aria-current'),
+      ).toBe('step');
+      act(() => vi.advanceTimersByTime(700));
+      fireEvent.wheel(window, { deltaY: 80, cancelable: true });
+      expect(scrollPosition).toBe(1120);
+    },
+  );
+
+  it('does not count a sustained accelerating swipe as a second gesture', () => {
+    renderTour();
+    for (const deltaY of [12, 24, 40, 60, 80, 100, 140, 180, 200]) {
+      act(() => {
+        fireEvent.wheel(window, { deltaY, cancelable: true });
+        vi.advanceTimersByTime(80);
+      });
+    }
+    expect(scrollPosition).toBe(120);
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
+  });
+
   it('accepts a new trackpad swipe during a long momentum tail without skipping scenes', () => {
     renderTour();
     const wheel = (deltaY: number, elapsed = 60) => {
