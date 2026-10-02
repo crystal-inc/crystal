@@ -55,6 +55,16 @@ describe('agent event vocabulary', () => {
     expect(AgentSessionEventSchema.safeParse({ ...record, seq: 0 }).success).toBe(false)
   })
 
+  it('carries a photo credit and link on a completed tool card', () => {
+    const payload = {
+      kind: 'tool.completed', toolCallId: 'c1', name: 'place_image', subject: 'Coffee photo',
+      count: 1, changedIds: ['photo'], lint: null,
+      photoAttribution: { credit: 'Photo by Ana Example on Pexels', pageUrl: 'https://www.pexels.com/photo/1/' },
+    }
+    expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload)
+    expect(AgentSessionEventPayloadSchema.safeParse({ ...payload, photoAttribution: { ...payload.photoAttribution, pageUrl: 'http://example.com/' } }).success).toBe(false)
+  })
+
   it('accepts only bounded durable undo receipt events', () => {
     for (const counts of [{ result: 'undone', reverted: 2, skipped: 0 }, { result: 'partial', reverted: 2, skipped: 1 }]) {
       const payload = { kind: 'turn.undone', ...counts }
@@ -75,8 +85,9 @@ describe('agent event vocabulary', () => {
 describe('agent procedures', () => {
   it('exposes the exact agent procedure namespace', () => {
     expect(Object.keys(agentContract).sort()).toEqual([
-      'cancelTurn', 'createSession', 'events', 'listModels', 'listSessions',
-      'listUndoableTurns', 'readLookImage', 'sendMessage', 'undoTurn',
+      'attachUrl', 'cancelTurn', 'completeAttachmentUpload', 'createSession', 'events',
+      'listModels', 'listSessions', 'listUndoableTurns', 'prepareAttachmentUpload',
+      'readLookImage', 'sendMessage', 'undoTurn',
     ])
   })
 
@@ -133,7 +144,7 @@ describe('agent procedures', () => {
     expect(parsed).toEqual({ sessionId: 's1', text: 'Make a hero', attachmentIds: [], editorContext: { pageId: 'p1', selectedIds: [] } })
     expect(AgentSendMessageInputSchema.safeParse({ ...parsed, text: '   ' }).success).toBe(false)
     expect(AgentSendMessageInputSchema.safeParse({ ...parsed, text: 'x'.repeat(20_001) }).success).toBe(false)
-    expect(AgentSendMessageInputSchema.safeParse({ ...parsed, attachmentIds: ['not-an-upload'] }).success).toBe(false)
+    expect(AgentSendMessageInputSchema.safeParse({ ...parsed, attachmentIds: ['a:b'] }).success).toBe(false)
   })
 
   it('names a device model by offering and connection, a Crystal model by id', () => {

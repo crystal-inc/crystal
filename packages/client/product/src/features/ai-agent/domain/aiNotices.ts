@@ -406,6 +406,8 @@ const AGENT_SESSION_NOTICE_MESSAGES: Readonly<
   'review-bounded': 'Przegląd zakończono po limicie rund poprawek.',
   'output-truncated': 'Odpowiedź modelu została ucięta; agent kontynuuje.',
   'history-compacted': 'Starsze tury streszczono, aby rozmowa się zmieściła.',
+  'attachments-not-visible': 'Ten model nie widzi obrazów — załączone obrazy zna tylko z nazwy.',
+  'attachment-unavailable': 'Jeden z załączników nie jest już dostępny.',
 };
 
 export function agentSessionNotice(
