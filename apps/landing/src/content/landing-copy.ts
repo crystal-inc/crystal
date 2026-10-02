@@ -7,7 +7,7 @@ function deepFreeze<T extends object>(value: T): T {
 
 export const landingCopy = deepFreeze({
   brandName: 'Crystal',
-  metadataTitle: 'Crystal — AI UI Design Tool & Collaborative Editor',
+  metadataTitle: 'Crystal | AI UI Design Tool & Collaborative Editor',
   metadataDescription:
     'Design interfaces with AI agents, design autocomplete, and a collaborative canvas. Explore Crystal’s UI design editor and join the waitlist for early access.',
   navigationLabel: 'Main navigation',
