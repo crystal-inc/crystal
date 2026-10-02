@@ -13,6 +13,7 @@ import {
 import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
 
 const execFile = promisify(execFileCallback);
 
@@ -37,19 +38,21 @@ async function inspectNode(nodeBinary: string): Promise<NodeInspection> {
     ]),
     execFile('/usr/bin/otool', ['-L', nodeBinary]),
   ]);
-  const runtime = JSON.parse(node.stdout) as {
-    version?: string;
-    arch?: string;
-    platform?: string;
-  };
+  const runtime = z
+    .object({
+      version: z.string(),
+      arch: z.string(),
+      platform: z.string(),
+    })
+    .parse(JSON.parse(node.stdout));
   const dependencies = links.stdout
     .split('\n')
     .slice(1)
     .map((line) => line.trim())
     .filter(Boolean);
   return {
-    version: runtime.version ?? '',
-    arch: runtime.arch ?? '',
+    version: runtime.version,
+    arch: runtime.arch,
     portable:
       runtime.platform === 'darwin' &&
       dependencies.every(
@@ -132,9 +135,28 @@ export async function prepareLocalAi(
   return manifest;
 }
 
+export async function refreshLocalAiManifest(appBundle: string): Promise<void> {
+  const root = join(appBundle, 'Contents', 'Resources', 'local-ai');
+  const manifestPath = join(root, 'manifest.json');
+  const result = z
+    .object({
+      assets: z
+        .record(z.string())
+        .refine((assets) => Boolean(assets['bin/node'])),
+    })
+    .passthrough()
+    .safeParse(JSON.parse(await readFile(manifestPath, 'utf8')));
+  if (!result.success) throw new Error('LOCAL_AI_ARTIFACT_INVALID');
+  const manifest = result.data;
+  manifest.assets['bin/node'] = `sha256:${createHash('sha256')
+    .update(await readFile(join(root, 'bin', 'node')))
+    .digest('hex')}`;
+  await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
+}
+
 const scriptPath = fileURLToPath(import.meta.url);
 if (process.argv[1] && resolve(process.argv[1]) === scriptPath) {
-  const repoRoot = resolve(scriptPath, '..', '..', '..', '..');
+  const repoRoot = resolve(scriptPath, '..', '..', '..', '..', '..');
   const artifactDirectory = join(
     repoRoot,
     '.private',
