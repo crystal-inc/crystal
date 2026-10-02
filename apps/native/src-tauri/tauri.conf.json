@@ -43,7 +43,12 @@
     },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM3MUVFOUQ1Q0NDM0VCQwpSV1M4UHN4Y25lNXhBMlB1d0V3Z3d1aW9PdWcrc0VUQTh4emNuWURnKzYySEhKNlZyeU1PWHNCOQo=",
+      "signals": {
+        "kind": "server-sent-events",
+        "url": "https://api.crystal.design/app-updates/events"
+      },
       "endpoints": [
+        "https://api.crystal.design/app-updates/manifest",
         "https://raw.githubusercontent.com/crystal-inc/crystal-releases/main/channels/stable.json"
       ]
     }

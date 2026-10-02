@@ -99,14 +99,35 @@ and reopen Crystal. There is no restart button or automatic restart.
 Updates require a writable installed app location. The client skips read-only
 locations, including a mounted installer, rather than requesting administrator
 access in the background. Failed checks and downloads leave the running app
-usable and can retry at the next eligible launch.
+usable. A release signal or reconnect retries immediately; startup-only checks
+retry at the next eligible launch.
 
-The client uses the configured manifest URL rather than a GitHub API or token.
+Release builds keep a server-sent events connection open for the lifetime of the
+application, including before sign-in. A new stable signal bypasses the startup
+cooldown and immediately starts the same signed background update. One native
+worker serializes downloads and ignores versions already installed or ready.
+Connections retry with bounded backoff; a reconnect receives the current stable,
+covering releases missed while offline or while downloading another update.
+
+Stable promotion notifies the backend only after publishing assets and the stable
+pointer. GitHub Actions uses a short-lived OIDC identity restricted to the public
+repository, its main branch and promotion workflow. The backend reads the pointer
+centrally, persists it in Redis and broadcasts a version hint. CI checks that the
+backend acknowledges exactly the published pointer; notification failures can be
+retried without changing release artifacts. Latest and nightly do not notify
+stable clients.
+
+Clients read the backend's uncached manifest first, with the configured GitHub
+manifest as an outage fallback. Only signed downloads can replace the app; a
+signal itself does not authorize installation. Changing artifact hosting does
+not change this signal protocol.
+
+The client uses configured URLs rather than a GitHub API or token.
 Distribution hosting can change independently of its update logic. Existing
 clients must receive a configuration change before the old endpoint is retired.
 
-Realtime release signals, staged rollouts, manually approved updates and
-app-managed provider CLI installation are not enabled.
+Staged rollouts, manually approved updates and app-managed provider CLI
+installation are not enabled.
 
 ## Credentials and source privacy
 
@@ -125,6 +146,10 @@ Tokens are revoked when their jobs finish. These runtime restrictions do not
 reduce the permissions available to someone holding the App's private key.
 Publication and promotion use the public job's `GITHUB_TOKEN` with Contents
 write; no additional publication token is needed.
+
+Stable notifications use the public variable `CRYSTAL_RELEASE_NOTIFY_URL` and
+the notification job's `id-token: write` permission. They need no permanent secret
+or token in the distributed app.
 
 Only `crystal-releases` also needs `TAURI_SIGNING_PRIVATE_KEY` (the complete
 encrypted updater key) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. They are
