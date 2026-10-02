@@ -41,6 +41,16 @@ function setup(override: Partial<UseAgentChatInput> = {}, sessions: readonly Age
 }
 
 describe('useAgentChatCore', () => {
+  it('sends a draft link with the first message and clears it only after acceptance', async () => {
+    const h = setup({ initialDraft: 'Like this page' });
+    await waitFor(() => expect(h.result.current.state.models).toHaveLength(1));
+    act(() => h.result.current.actions.attachLink('https://stripe.com/pricing'));
+    expect(h.result.current.state.attachments).toEqual([expect.objectContaining({ kind: 'link', url: 'https://stripe.com/pricing' })]);
+    await act(async () => { expect(await h.result.current.actions.send('Like this page')).toBe(true); });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledWith({ sessionId: 's1', text: 'Like this page', editorContext: { pageId: 'page-1', selectedIds: ['exists'] }, attachments: [expect.objectContaining({ url: 'https://stripe.com/pricing' })] });
+    expect(h.result.current.state.attachments).toEqual([]);
+    h.fake.service.dispose();
+  });
   it('creates a session with the draft model and editor context on first send', async () => {
     const h = setup({ initialDraft: 'Make a card' });
     await waitFor(() => expect(h.result.current.state.models).toHaveLength(1));
@@ -63,6 +73,19 @@ describe('useAgentChatCore', () => {
     act(() => h.result.current.actions.setDraft('new edit'));
     await act(async () => { resolveSend({ turnId: 't1' }); await sent; });
     expect(h.result.current.state.draft).toBe('new edit');
+    h.fake.service.dispose();
+  });
+
+  it('keeps attachments added while an earlier message is pending', async () => {
+    let resolveSend!: (value: { turnId: string }) => void;
+    const h = setup({ sessionId: 's-existing', initialDraft: 'first' }, [session('s-existing')]);
+    act(() => h.result.current.actions.attachLink('https://first.example/'));
+    vi.mocked(h.fake.service.sendMessage).mockImplementationOnce(() => new Promise((resolve) => { resolveSend = resolve; }));
+    let sent!: Promise<boolean>;
+    act(() => { sent = h.result.current.actions.send('first'); });
+    act(() => h.result.current.actions.attachLink('https://second.example/'));
+    await act(async () => { resolveSend({ turnId: 't1' }); await sent; });
+    expect(h.result.current.state.attachments.map((item) => item.url)).toEqual(['https://first.example/', 'https://second.example/']);
     h.fake.service.dispose();
   });
 

@@ -7,6 +7,11 @@ const fold = (...events: AgentSessionEvent[]) => foldAgentEvents(EMPTY_AGENT_TIM
 const asset = `sha256:${'a'.repeat(64)}`;
 
 describe('agent timeline', () => {
+  it('preserves the photo attribution from a completed image tool', () => {
+    const photoAttribution = { credit: 'Photo by Ana Example on Pexels', pageUrl: 'https://www.pexels.com/photo/1/' };
+    const timeline = fold(event(1, { kind: 'tool.completed', toolCallId: 'p', name: 'place_image', subject: 'Sunlit studio', count: 1, changedIds: ['image-1'], lint: null, photoAttribution }));
+    expect(timeline.turns[0]?.items).toEqual([expect.objectContaining({ name: 'place_image', photoAttribution })]);
+  });
   it('builds a turn with text, tool cards, and review', () => {
     const running = fold(
       event(1, { kind: 'turn.queued', ordinal: 1, text: 'Make a hero', attachmentIds: [] }),
@@ -78,7 +83,7 @@ describe('agent timeline', () => {
   });
 
   it('nests child events and preserves them when spawn arrives later', () => {
-    const timeline = fold(event(1, { kind: 'tool.started', step: 1, toolCallId: 'ce', name: 'edit', subject: null, count: 1 }, 't1', ['c1']), event(2, { kind: 'agent.spawned', childSessionId: 'c1', frameId: 'f1' }), event(3, { kind: 'turn.completed' }, 't1', ['c1']), event(4, { kind: 'notice', code: 'history-compacted', severity: 'info' }));
+    const timeline = fold(event(1, { kind: 'tool.started', step: 1, toolCallId: 'ce', name: 'edit', subject: null, count: 1 }, 't1', ['c1']), event(2, { kind: 'agent.spawned', childSessionId: 'c1', childTurnId: 'ct1', toolCallId: 'spawn-1', index: 0, frameId: 'f1', name: null, brief: 'Build the card', modelId: 'crystal:test' }), event(3, { kind: 'turn.completed' }, 't1', ['c1']), event(4, { kind: 'notice', code: 'history-compacted', severity: 'info' }));
     expect(timeline.turns[0]?.items).toEqual([expect.objectContaining({ kind: 'child', childSessionId: 'c1', frameId: 'f1', done: true, items: [expect.objectContaining({ toolCallId: 'ce' })] }), expect.objectContaining({ kind: 'notice', code: 'history-compacted' })]);
   });
 

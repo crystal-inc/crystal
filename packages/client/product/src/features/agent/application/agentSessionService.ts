@@ -11,7 +11,11 @@ import {
   type AiDeviceConnection,
 } from '@/features/ai-agent/aiExecutionService';
 import type { ApiClient } from '@/shared/api/client';
+import type { RequestAuthorization } from '@/features/auth/authSession';
+import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
+import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
 import { orpcErrorCode } from '@/shared/api/orpcError';
+import { uploadAgentAttachments } from './uploadAgentAttachments';
 import { createAgentTimelineRegistry, type AgentTimelineRegistry } from './agentTimelineRegistry';
 
 export interface AgentModelCatalog {
@@ -23,7 +27,7 @@ export interface AgentSessionService {
   listModels(): Promise<AgentModelCatalog>;
   listSessions(documentId: string): Promise<readonly AgentSessionSummary[]>;
   createSession(input: Readonly<{ documentId: string; model: AgentSessionModelOption }>): Promise<AgentSessionSummary>;
-  sendMessage(input: Readonly<{ sessionId: string; text: string; editorContext: AgentEditorContext }>): Promise<Readonly<{ turnId: string }>>;
+  sendMessage(input: Readonly<{ sessionId: string; text: string; editorContext: AgentEditorContext; attachments?: readonly AiAttachmentRef[] }>): Promise<Readonly<{ turnId: string }>>;
   cancelTurn(turnId: string): Promise<'requested' | 'already-ended'>;
   listUndoableTurns(sessionId: string): Promise<readonly string[]>;
   undoTurn(turnId: string): Promise<AgentUndoTurnResult>;
@@ -35,6 +39,9 @@ export interface AgentSessionService {
 export interface AgentSessionServiceDependencies {
   readonly api: Pick<ApiClient, 'agent'>;
   connectDevice(): Promise<AiDeviceConnection>;
+  readonly uploadBaseUrl: string;
+  getAuthorization(): Promise<RequestAuthorization>;
+  readonly upload?: typeof uploadStagedBytes;
   readonly graceMs?: number;
   readonly reconnectDelaysMs?: readonly number[];
 }
@@ -75,11 +82,16 @@ export function createAgentSessionService(deps: AgentSessionServiceDependencies)
         model: { kind: 'device', offeringId: model.id, device: { deviceId: device.deviceId, connectionId: device.connectionId } },
       });
     },
-    async sendMessage({ sessionId, text, editorContext }) {
+    async sendMessage({ sessionId, text, editorContext, attachments = [] }) {
+      const attachmentIds = attachments.length === 0 ? [] : await uploadAgentAttachments({
+        sessionId, attachments, gateway: deps.api.agent, baseUrl: deps.uploadBaseUrl,
+        getAuthorization: deps.getAuthorization,
+        ...(deps.upload ? { upload: deps.upload } : {}),
+      });
       const { turnId } = await deps.api.agent.sendMessage({
         sessionId,
         text,
-        attachmentIds: [],
+        attachmentIds: [...attachmentIds],
         editorContext: { pageId: editorContext.pageId, selectedIds: [...editorContext.selectedIds] },
       });
       timelines.notePending(sessionId, { turnId, text });

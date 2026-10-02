@@ -22,13 +22,21 @@ function setup(connection: AiDeviceConnection = connected) {
     listUndoableTurns: vi.fn(async () => ({ turnIds: ['t1'] })),
     undoTurn: vi.fn(async () => ({ result: 'partial' as const, reverted: 1, skipped: 2 })),
     readLookImage: vi.fn(async () => ({ mediaType: 'image/png' as const, base64: 'x' })),
+    attachUrl: vi.fn(async () => ({ attachmentId: 'att-1', kind: 'url' as const, name: 'stripe.com/pricing', mediaType: null, byteLength: 0, url: 'https://stripe.com/pricing', width: null, height: null })),
     events: vi.fn(),
   };
-  const service = createAgentSessionService({ api: { agent } as unknown as Pick<ApiClient, 'agent'>, connectDevice: async () => connection });
+  const service = createAgentSessionService({ api: { agent } as unknown as Pick<ApiClient, 'agent'>, connectDevice: async () => connection, uploadBaseUrl: 'https://api.crystal.design', getAuthorization: async () => ({ credential: 'c', credentials: 'include', headers: {} }) });
   return { agent, service };
 }
 
 describe('agent session service', () => {
+  it('attaches links before sending the message', async () => {
+    const { agent, service } = setup();
+    await service.sendMessage({ sessionId: 's1', text: 'Like this', editorContext, attachments: [{ id: 'x', name: 'stripe.com/pricing', kind: 'link', url: 'https://stripe.com/pricing' }] });
+    expect(agent.attachUrl).toHaveBeenCalledWith({ sessionId: 's1', url: 'https://stripe.com/pricing' });
+    expect(agent.sendMessage).toHaveBeenCalledWith({ sessionId: 's1', text: 'Like this', attachmentIds: ['att-1'], editorContext });
+    service.dispose();
+  });
   it('lists device models through the live connection', async () => {
     const { agent, service } = setup();
     await expect(service.listModels()).resolves.toEqual({ models: [device, crystal], diagnostics: [] });

@@ -1,12 +1,13 @@
 import type { AgentEditorContext, AgentSessionModelOption } from '@repo/api-contracts';
 import type { AgentSessionService } from './agentSessionService';
+import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
 /** A new chat: its session pinned to `model`, then its first message — what "New task" + Send means. */
 export async function startAgentChat(
   service: AgentSessionService,
-  input: Readonly<{ documentId: string; model: AgentSessionModelOption; text: string; editorContext: AgentEditorContext }>,
+  input: Readonly<{ documentId: string; model: AgentSessionModelOption; text: string; editorContext: AgentEditorContext; attachments?: readonly AiAttachmentRef[] }>,
 ): Promise<Readonly<{ sessionId: string; turnId: string }>> {
   const session = await service.createSession({ documentId: input.documentId, model: input.model });
-  const { turnId } = await service.sendMessage({ sessionId: session.sessionId, text: input.text, editorContext: input.editorContext });
+  const { turnId } = await service.sendMessage({ sessionId: session.sessionId, text: input.text, editorContext: input.editorContext, ...(input.attachments?.length ? { attachments: input.attachments } : {}) });
   return { sessionId: session.sessionId, turnId };
 }

@@ -188,8 +188,15 @@ conversation store.
 
 `features/agent` owns the RPC service, event reducer, stream registry and
 `useAgentChat`. `features/editor/ui/agent-chat` supplies the visual compounds,
-and `templates/primary/AgentChatPanel` connects them to the editor. A completed
-turn with server eligibility offers **Cofnij turę**. The server replays that
+and `templates/primary/AgentChatPanel` connects them to the editor.
+
+The composer attaches files from the picker or native drop and links through
+**Attach link**. `AgentSessionService.sendMessage` uploads files for the session
+when the message is sent (`features/agent/application/uploadAgentAttachments`,
+tus), then sends the attachment IDs. For a text-only device model, the composer
+warns that attached images cannot be viewed.
+
+A completed turn with server eligibility offers **Cofnij turę**. The server replays that
 turn's writes, applies one safe compensation and records a receipt. Reloads and
 other tabs see the same result. If a later edit overlaps, the server preserves
 that edit and reports the skipped changes; a full conflict leaves the turn

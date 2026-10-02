@@ -12,7 +12,7 @@ import type {
   AgentChatValue,
   AgentReviewView,
 } from '@/features/agent/domain/agentChatView';
-import { AiChatInput, AiNotices } from '@/features/editor/ui/ai';
+import { AiChatInput, AiNotices, AttachLinkControl } from '@/features/editor/ui/ai';
 import { AiChatMessageContent } from '@/features/editor/ui/ai/AiChatMessageContent';
 
 /** Layout for an agent session; data and behavior come through the provider. */
@@ -77,8 +77,16 @@ function Item({ item }: { item: AgentChatItemView }) {
   }
 }
 
+function pexelsPhotoUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' && (url.hostname === 'pexels.com' || url.hostname === 'www.pexels.com') && url.pathname.startsWith('/photo/') ? url.href : null;
+  } catch { return null; }
+}
+
 function ToolCard({ item }: { item: Extract<AgentChatItemView, { kind: 'tool' }> }) {
   const { actions, meta } = useAgentChatContext();
+  const photoUrl = item.photoAttribution ? pexelsPhotoUrl(item.photoAttribution.pageUrl) : null;
   return (
     <div className='flex flex-col gap-1'>
       <details aria-label={item.label} className='rounded-[10px] border border-[var(--panel-separator)] px-3 py-2'>
@@ -86,6 +94,8 @@ function ToolCard({ item }: { item: Extract<AgentChatItemView, { kind: 'tool' }>
           <span className='truncate'>{item.label}</span><span className='ml-auto shrink-0'>{item.statusLabel}</span>
         </summary>
         {item.detail ? <p className='mt-1 text-label text-foreground-secondary'>{item.detail}</p> : null}
+        {item.name === 'search_images' ? <a href='https://www.pexels.com/' target='_blank' rel='noopener noreferrer' className='mt-1 text-label text-foreground underline-offset-2 hover:underline'>Pexels</a> : null}
+        {item.name === 'place_image' && item.photoAttribution && photoUrl ? <a href={photoUrl} target='_blank' rel='noopener noreferrer' className='mt-1 text-label text-foreground underline-offset-2 hover:underline'>{item.photoAttribution.credit}</a> : null}
         {item.changedIds.length > 0 ? <button type='button' aria-label={`${AGENT_TURN_ACTION_LABELS.selectLayers}: ${item.label}`} className='mt-1 text-label text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground' onClick={() => actions.selectLayers(item.changedIds)}>{AGENT_TURN_ACTION_LABELS.selectLayers}</button> : null}
       </details>
       {item.lookAssetRefs.length > 0 ? <div className='flex flex-wrap gap-2'>{item.lookAssetRefs.map((assetRef) => <Fragment key={assetRef}>{meta.renderLookImage(assetRef)}</Fragment>)}</div> : null}
@@ -130,6 +140,10 @@ function Composer() {
         onStop={actions.stop}
         cancelOnDoubleEscape={state.running}
         submitDisabled={state.sending || state.selectedModelId === ''}
+        attachments={state.attachments}
+        onAddAttachments={() => void actions.addAttachments()}
+        onRemoveAttachment={actions.removeAttachment}
+        attachmentActions={<AttachLinkControl onAttach={actions.attachLink} />}
         actionLeading={<div className='flex min-w-0 items-center gap-1'><AiModelSelect value={state.selectedModelId} onChange={actions.selectModel} models={state.models} diagnostics={state.diagnostics} disabled={state.modelLocked} /></div>}
         autoFocus
       />

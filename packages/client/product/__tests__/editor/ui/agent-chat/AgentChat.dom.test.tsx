@@ -5,6 +5,7 @@ import { AgentChat, type AgentChatContextValue } from '@/features/editor/ui/agen
 
 const actions: AgentChatContextValue['actions'] = {
   setDraft: vi.fn(), send: vi.fn(async () => true), stop: vi.fn(),
+  addAttachments: vi.fn(async () => {}), addPickedFiles: vi.fn(), attachLink: vi.fn(), removeAttachment: vi.fn(),
   undoTurn: vi.fn(async () => {}), retryTurn: vi.fn(async () => true),
   selectModel: vi.fn(), selectLayers: vi.fn(), reloadModels: vi.fn(), dismissNotice: vi.fn(),
 };
@@ -13,7 +14,7 @@ function value(): AgentChatContextValue {
   return {
     state: {
       turns: [], models: [], diagnostics: [], selectedModelId: '', modelLocked: false,
-      running: false, sending: false, draft: '', notices: [], title: null,
+      running: false, sending: false, draft: '', attachments: [], notices: [], title: null,
     },
     actions,
     meta: { sessionId: 's1', retryableTurnId: null, undoableTurnIds: new Set(), renderLookImage: (ref) => <span>{ref}</span> },
@@ -23,13 +24,46 @@ function value(): AgentChatContextValue {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('AgentChat compounds', () => {
+  it('offers link attachment from the composer and shows its chip', async () => {
+    const user = userEvent.setup();
+    const chat = value();
+    const link = { id: 'link-1', name: 'stripe.com/pricing', kind: 'link' as const, url: 'https://stripe.com/pricing' };
+    render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, selectedModelId: 'crystal:test', attachments: [link] } }}><AgentChat.Composer /></AgentChat.Provider>);
+    expect(screen.getByText('stripe.com/pricing')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Attach link' }));
+    await user.type(screen.getByLabelText('Link'), 'pexels.com');
+    await user.click(screen.getByRole('button', { name: 'Attach' }));
+    expect(actions.attachLink).toHaveBeenCalledWith('https://pexels.com/');
+    await user.click(screen.getByRole('button', { name: 'Remove stripe.com/pricing' }));
+    expect(actions.removeAttachment).toHaveBeenCalledWith('link-1');
+  });
+  it('links the photographer and Pexels with safe external-link attributes', () => {
+    const chat = value();
+    const photo = { credit: 'Photo by Ana Example on Pexels', pageUrl: 'https://www.pexels.com/photo/1/' };
+    const base = { kind: 'tool' as const, key: 'photo', name: 'place_image', photoAttribution: photo, label: 'Zdjęcie: Sunlit studio', statusLabel: 'gotowe', status: 'completed' as const, detail: null, changedIds: [], lookAssetRefs: [] };
+    const turn: AgentChatContextValue['state']['turns'][number] = { turnId: 't1', userText: null, pending: false, phase: 'completed', outcome: null, review: null, items: [base, { ...base, key: 'search', name: 'search_images', photoAttribution: null, label: 'Szukanie zdjęć (Pexels)' }] };
+    render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [turn] } }}><AgentChat.Timeline /></AgentChat.Provider>);
+    const credit = screen.getByRole('link', { name: photo.credit });
+    expect(credit.getAttribute('href')).toBe(photo.pageUrl);
+    expect(credit.getAttribute('target')).toBe('_blank');
+    expect(credit.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(screen.getByRole('link', { name: 'Pexels' }).getAttribute('href')).toBe('https://www.pexels.com/');
+  });
+
+  it('does not turn an unrelated URL into a Pexels photo credit link', () => {
+    const chat = value();
+    const item = { kind: 'tool' as const, key: 'photo', name: 'place_image', photoAttribution: { credit: 'Photo by Someone', pageUrl: 'https://example.com/photo/1/' }, label: 'Zdjęcie: Test', statusLabel: 'gotowe', status: 'completed' as const, detail: null, changedIds: [], lookAssetRefs: [] };
+    const turn: AgentChatContextValue['state']['turns'][number] = { turnId: 't1', userText: null, pending: false, phase: 'completed', outcome: null, review: null, items: [item] };
+    render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [turn] } }}><AgentChat.Timeline /></AgentChat.Provider>);
+    expect(screen.queryByRole('link', { name: item.photoAttribution.credit })).toBeNull();
+  });
   it('keeps streamed text and tool status available to the live log', () => {
     const chat = value();
     const turn: AgentChatContextValue['state']['turns'][number] = {
       turnId: 't1', userText: 'Build a card', pending: false, phase: 'running', outcome: null, review: null,
       items: [
         { kind: 'text', key: 'text:1', text: 'Working on the card', streaming: true },
-        { kind: 'tool', key: 'tool:1', label: 'Edycja: Card', statusLabel: 'W trakcie', status: 'running', detail: null, changedIds: [], lookAssetRefs: [] },
+        { kind: 'tool', key: 'tool:1', name: 'edit', photoAttribution: null, label: 'Edycja: Card', statusLabel: 'W trakcie', status: 'running', detail: null, changedIds: [], lookAssetRefs: [] },
       ],
     };
     render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [turn] } }}><AgentChat.Timeline /></AgentChat.Provider>);
@@ -46,7 +80,7 @@ describe('AgentChat compounds', () => {
     const turn: AgentChatContextValue['state']['turns'][number] = {
       turnId: 't1', userText: 'Make a hero', pending: false, phase: 'completed', outcome: null,
       items: [
-        { kind: 'tool', key: 'tool:e', label: 'Edycja: Hero · 2 warstwy', statusLabel: 'Gotowe', status: 'completed', detail: 'Sprawdzenie: 1 ostrzeżenie', changedIds: ['hero'], lookAssetRefs: ['asset-1'] },
+        { kind: 'tool', key: 'tool:e', name: 'edit', photoAttribution: null, label: 'Edycja: Hero · 2 warstwy', statusLabel: 'Gotowe', status: 'completed', detail: 'Sprawdzenie: 1 ostrzeżenie', changedIds: ['hero'], lookAssetRefs: ['asset-1'] },
         { kind: 'child', key: 'child:c', label: 'Agent 1', statusLabel: 'Gotowe', done: true, items: [{ kind: 'text', key: 'text:c', text: 'Dodałem kartę.', streaming: false }] },
       ],
       review: { lines: ['Ocena projektu: 7,5/10'], scores: [{ label: 'Hierarchia', score: 8 }], fixes: [{ target: 'Hero', fix: 'More air.' }] },
@@ -67,7 +101,7 @@ describe('AgentChat compounds', () => {
     const chat = value();
     const turn: AgentChatContextValue['state']['turns'][number] = {
       turnId: 't1', userText: null, pending: false, phase: 'completed', outcome: null, review: null,
-      items: [{ kind: 'tool', key: 'tool:e', label: 'Edycja: Hero', statusLabel: 'Gotowe', status: 'completed', detail: null, changedIds: ['hero'], lookAssetRefs: [] }],
+      items: [{ kind: 'tool', key: 'tool:e', name: 'edit', photoAttribution: null, label: 'Edycja: Hero', statusLabel: 'Gotowe', status: 'completed', detail: null, changedIds: ['hero'], lookAssetRefs: [] }],
     };
     const view = render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [turn] } }}><AgentChat.Timeline /></AgentChat.Provider>);
     expect(screen.queryByRole('button', { name: 'Cofnij turę' })).toBeNull();
