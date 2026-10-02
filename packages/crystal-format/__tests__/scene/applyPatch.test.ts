@@ -14,7 +14,7 @@ afterEach(async () => {
 });
 
 describe('agent authority over the whole document', () => {
-  it('lets an agent without ownedRoots edit any existing subtree', async () => {
+  it('lets an agent edit any existing subtree', async () => {
     const { page, model } = await open('ap-whole-1');
     await applyPatch(doc, diff(model, withNode(model, node('theirs', page, null, 'frame'))), { label: 'user' });
     const base = fromWorkspace(doc);
@@ -96,25 +96,6 @@ describe('applyPatch', () => {
     expect(after.nodes.has('sec')).toBe(false);
   });
 
-  it("enforces agent ownership per page root and extends it with roots the agent creates", async () => {
-    const { page, model } = await open('ap-3');
-    let seeded = withNode(model, node('user', page, null, 'frame'));
-    seeded = withNode(seeded, node('mine', page, null, 'frame'));
-    await applyPatch(doc, diff(model, seeded), { label: 'seed' });
-    const base = fromWorkspace(doc);
-    let target = withNode(base, node('u1', page, 'user')); // inside the user's frame → rejected
-    target = withNode(target, node('m1', page, 'mine')); // inside the owned frame → ok
-    target = withNode(target, node('new', page, null, 'frame')); // new root → ok, becomes owned
-    target = withNode(target, node('n1', page, 'new')); // inside the new root → ok
-    const result = await applyPatch(doc, diff(base, target), { label: 'agent', authority: { kind: 'agent', ownedRoots: new Set(['mine']) } });
-    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([['u1', 'not-owned']]);
-    expect(result.createdRootIds).toEqual(['new']);
-    const after = fromWorkspace(doc);
-    expect(after.nodes.has('u1')).toBe(false);
-    expect(after.nodes.has('m1')).toBe(true);
-    expect(childrenOf(after, 'node:new')).toEqual(['n1']);
-  });
-
   it('clamps out-of-range indices and moves a subtree across pages', async () => {
     const { page, model } = await open('ap-4');
     let target: CrystalDocument = { ...model, pages: [...model.pages, { id: 'two', name: 'Two' }] };
@@ -188,7 +169,7 @@ describe('applyPatch', () => {
 
   it('rejects a page removal by an agent, and reports an unknown page rename', async () => {
     const { page } = await open('ap-8');
-    const result = await applyPatch(doc, [{ op: 'page', action: 'remove', id: page }], { label: 'agent removes page', authority: { kind: 'agent', ownedRoots: new Set() } });
+    const result = await applyPatch(doc, [{ op: 'page', action: 'remove', id: page }], { label: 'agent removes page', authority: { kind: 'agent' } });
     expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([[page, 'not-allowed']]);
     expect(doc.getPage(page)).toBeDefined();
 
@@ -329,7 +310,7 @@ describe('applyPatch', () => {
     expect(childrenOf(fromWorkspace(doc), 'page:two')).toEqual(['x', 'y']);
   });
 
-  it('lets an agent keep owning a node it moves to become a new page root', async () => {
+  it('lets an agent add to a node moved to become a page root', async () => {
     const { page, model } = await open('ap-16');
     let seeded = withNode(model, node('mine', page, null, 'frame'));
     seeded = withNode(seeded, node('child', page, 'mine', 'frame'));
@@ -340,7 +321,7 @@ describe('applyPatch', () => {
         { op: 'move', id: 'child', pageId: page, parentId: null, index: 0 },
         { op: 'add', node: node('grandchild', page, 'child'), index: 0 },
       ],
-      { label: 'agent', authority: { kind: 'agent', ownedRoots: new Set(['mine']) } },
+      { label: 'agent', authority: { kind: 'agent' } },
     );
     expect(result.rejected).toEqual([]);
     const after = fromWorkspace(doc);
@@ -572,7 +553,7 @@ describe('applyPatch', () => {
     expect(fromWorkspace(doc).tokenSets.map((s) => s.id)).toEqual(['first', 'a', 'b']);
   });
 
-  it('agent authority owns a root it creates in the same call and may edit inside it', async () => {
+  it('reports a root an agent creates and permits edits inside it', async () => {
     const { page } = await open('ap-agent-created-root');
     const result = await applyPatch(
       doc,
@@ -581,7 +562,7 @@ describe('applyPatch', () => {
         { op: 'add', node: { id: 'title', type: 'rect', pageId: page, parentId: 'hero', attrs: { name: 'T', x: 0, y: 0, w: 10, h: 10 }, text: null }, index: 0 },
         { op: 'set', id: 'title', attrs: { x: 5 }, unset: [] },
       ],
-      { label: 'Agent', authority: { kind: 'agent', ownedRoots: new Set() } },
+      { label: 'Agent', authority: { kind: 'agent' } },
     );
     expect(result.rejected).toEqual([]);
     expect(result.createdRootIds).toEqual(['hero']);
