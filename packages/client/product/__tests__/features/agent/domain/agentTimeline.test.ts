@@ -53,6 +53,15 @@ describe('agent timeline', () => {
     expect(fold(event(1, { kind: 'turn.started', ordinal: 1 }, 't2'), event(2, { kind: 'turn.cancelled' }, 't2')).turns[0]).toMatchObject({ phase: 'cancelled', failureCode: null });
   });
 
+  it('records a replayed Undo result without changing the execution phase', () => {
+    const timeline = fold(
+      event(1, { kind: 'turn.completed' }),
+      event(2, { kind: 'turn.undone', result: 'partial', reverted: 2, skipped: 1 }),
+    );
+    expect(timeline.turns[0]).toMatchObject({ phase: 'completed', undone: { result: 'partial', reverted: 2, skipped: 1, seq: 2 } });
+    expect(foldAgentEvents(timeline, [event(2, { kind: 'turn.undone', result: 'partial', reverted: 2, skipped: 1 })])).toBe(timeline);
+  });
+
   it('keeps a failed tool card’s subject and count from its start event', () => {
     const timeline = fold(
       event(1, { kind: 'tool.started', step: 0, toolCallId: 'edit-1', name: 'edit', subject: 'Hero frame', count: 3 }),

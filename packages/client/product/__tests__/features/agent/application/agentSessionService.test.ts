@@ -19,6 +19,8 @@ function setup(connection: AiDeviceConnection = connected) {
     createSession: vi.fn(async () => summary),
     sendMessage: vi.fn(async () => ({ turnId: 't1' })),
     cancelTurn: vi.fn(async () => ({ result: 'requested' as const })),
+    listUndoableTurns: vi.fn(async () => ({ turnIds: ['t1'] })),
+    undoTurn: vi.fn(async () => ({ result: 'partial' as const, reverted: 1, skipped: 2 })),
     readLookImage: vi.fn(async () => ({ mediaType: 'image/png' as const, base64: 'x' })),
     events: vi.fn(),
   };
@@ -66,6 +68,15 @@ describe('agent session service', () => {
     await expect(startAgentChat(service, { documentId: 'd1', model: crystal, text: 'Make a hero', editorContext })).resolves.toEqual({ sessionId: 's1', turnId: 't1' });
     expect(agent.sendMessage).toHaveBeenCalledWith({ sessionId: 's1', text: 'Make a hero', attachmentIds: [], editorContext });
     expect(service.timelines.getSnapshot('s1').pending).toEqual([{ turnId: 't1', text: 'Make a hero' }]);
+    service.dispose();
+  });
+
+  it('forwards durable Undo eligibility and returns the server result', async () => {
+    const { agent, service } = setup();
+    await expect(service.listUndoableTurns('s1')).resolves.toEqual(['t1']);
+    await expect(service.undoTurn('t1')).resolves.toEqual({ result: 'partial', reverted: 1, skipped: 2 });
+    expect(agent.listUndoableTurns).toHaveBeenCalledWith({ sessionId: 's1' });
+    expect(agent.undoTurn).toHaveBeenCalledWith({ turnId: 't1' });
     service.dispose();
   });
 });

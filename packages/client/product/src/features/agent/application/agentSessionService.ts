@@ -4,6 +4,7 @@ import type {
   AgentLookImage,
   AgentSessionModelOption,
   AgentSessionSummary,
+  AgentUndoTurnResult,
 } from '@repo/api-contracts';
 import {
   LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
@@ -24,6 +25,8 @@ export interface AgentSessionService {
   createSession(input: Readonly<{ documentId: string; model: AgentSessionModelOption }>): Promise<AgentSessionSummary>;
   sendMessage(input: Readonly<{ sessionId: string; text: string; editorContext: AgentEditorContext }>): Promise<Readonly<{ turnId: string }>>;
   cancelTurn(turnId: string): Promise<'requested' | 'already-ended'>;
+  listUndoableTurns(sessionId: string): Promise<readonly string[]>;
+  undoTurn(turnId: string): Promise<AgentUndoTurnResult>;
   readLookImage(input: Readonly<{ sessionId: string; assetRef: string }>): Promise<AgentLookImage>;
   readonly timelines: AgentTimelineRegistry;
   dispose(): void;
@@ -83,6 +86,8 @@ export function createAgentSessionService(deps: AgentSessionServiceDependencies)
       return { turnId };
     },
     cancelTurn: async (turnId) => (await deps.api.agent.cancelTurn({ turnId })).result,
+    listUndoableTurns: async (sessionId) => (await deps.api.agent.listUndoableTurns({ sessionId })).turnIds,
+    undoTurn: (turnId) => deps.api.agent.undoTurn({ turnId }),
     readLookImage: ({ sessionId, assetRef }) => deps.api.agent.readLookImage({ sessionId, assetRef }),
     timelines,
     dispose: () => timelines.dispose(),

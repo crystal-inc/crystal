@@ -3,6 +3,7 @@ import type {
   AgentModelSummary,
   AgentSessionNoticeCode,
   AgentTurnFailureCode,
+  AgentUndoTurnResult,
   ConversationTurnFailureCode,
 } from '@repo/api-contracts';
 import { orpcErrorCode } from '@/shared/api/orpcError';
@@ -700,6 +701,29 @@ export function agentUndoNotice(
     };
   return null;
 }
+
+/** Server Undo describes inverse patch operations, never layers or a tab-local stack. */
+export function agentServerUndoNotice(result: Readonly<{ result: AgentUndoTurnResult['result']; reverted: number; skipped: number }>): AiNotice {
+  switch (result.result) {
+    case 'undone':
+      return { id: 'agent-undo:undone', severity: 'info', message: 'Cofnięto zmiany tej tury.' };
+    case 'partial':
+      return { id: 'agent-undo:partial', severity: 'warning', message: 'Cofnięto część zmian. Pozostałe kolidują z późniejszymi edycjami.' };
+    case 'conflict':
+      return { id: 'agent-undo:conflict', severity: 'warning', message: 'Nie cofnięto zmian, ponieważ kolidują z późniejszymi edycjami. Możesz spróbować ponownie.' };
+    case 'already-undone':
+      return { id: 'agent-undo:already-undone', severity: 'info', message: 'Zmiany tej tury zostały już cofnięte.' };
+    case 'no-writes':
+      return { id: 'agent-undo:no-writes', severity: 'info', message: 'Ta tura nie wprowadziła zmian do dokumentu.' };
+  }
+}
+
+export const AGENT_UNDO_FAILED_NOTICE: AiNotice = {
+  id: 'agent-undo:failed',
+  severity: 'error',
+  message: 'Nie udało się cofnąć tury. Spróbuj ponownie.',
+  action: 'dismiss',
+};
 
 export const AGENT_STREAM_RECONNECTING_NOTICE: AiNotice = {
   id: 'agent-stream:reconnecting',
