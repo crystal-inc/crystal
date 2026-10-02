@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { prepareLocalAi } from '../scripts/prepareLocalAi';
-import { refreshLocalAiManifest } from '../scripts/refreshLocalAiManifest';
+import { prepareLocalAi } from '../scripts/build/prepareLocalAi';
+import { refreshLocalAiManifest } from '../scripts/build/refreshLocalAiManifest';
 
 it('copies only executor assets and a validated portable Node, with hashes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'crystal-local-ai-test-'));

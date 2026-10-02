@@ -48,7 +48,10 @@ export async function distributeMacos(): Promise<void> {
   const signed = mode === 'draft';
   const arch: MacosReleaseArchitecture =
     process.arch === 'arm64' ? 'aarch64' : 'x86_64';
-  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+  const repoRoot = resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    '../../../..',
+  );
   // GITHUB_SHA belongs to the distribution repository on public CI.
   // Record the actual checked-out application commit instead.
   const commit = execFileSync('git', ['rev-parse', 'HEAD'], {

@@ -7,7 +7,7 @@ import {
   createReleaseManifest,
   releaseFileNames,
   requireReleaseVersion,
-} from '../scripts/releaseManifest';
+} from '../scripts/build/releaseManifest';
 
 const directories: string[] = [];
 afterEach(async () => {

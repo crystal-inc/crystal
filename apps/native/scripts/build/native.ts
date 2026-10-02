@@ -18,8 +18,8 @@ import {
   nativeDevAuthScheme,
   nativeDevIdentifier,
   type DevStack,
-} from '../../../scripts/dev-stack.ts';
-import { createNativeDevHtml, waitForNativeDevServer } from './devFrontend.ts';
+} from '../../../../scripts/dev-stack.ts';
+import { createNativeDevHtml, waitForNativeDevServer } from '../devFrontend.ts';
 
 const CANONICAL_IDENTIFIER_PATTERN = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/u;
 const DEV_SIGNING_IDENTITY = 'Crystal Local Development';
@@ -321,6 +321,7 @@ async function signMacosApp(
           'apps',
           'native',
           'scripts',
+          'build',
           'refreshLocalAiManifest.ts',
         ),
         appBundlePath,
@@ -687,7 +688,7 @@ const isMain =
   process.argv[1] !== undefined && resolve(process.argv[1]) === scriptPath;
 
 if (isMain) {
-  const repoRoot = resolve(dirname(scriptPath), '..', '..', '..');
+  const repoRoot = resolve(dirname(scriptPath), '..', '..', '..', '..');
   runNativeLifecycle(parseNativeLifecycleMode(process.argv.slice(2)), {
     repoRoot,
     run: runNativeProcess,

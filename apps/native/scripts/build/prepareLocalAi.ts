@@ -134,7 +134,7 @@ export async function prepareLocalAi(
 
 const scriptPath = fileURLToPath(import.meta.url);
 if (process.argv[1] && resolve(process.argv[1]) === scriptPath) {
-  const repoRoot = resolve(scriptPath, '..', '..', '..', '..');
+  const repoRoot = resolve(scriptPath, '..', '..', '..', '..', '..');
   const artifactDirectory = join(
     repoRoot,
     '.private',

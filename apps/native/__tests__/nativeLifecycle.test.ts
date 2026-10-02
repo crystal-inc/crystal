@@ -9,7 +9,7 @@ import {
   resolveNativeE2EArtifact,
   runNativeLifecycle,
   type NativeProcessStep,
-} from '../scripts/native.ts';
+} from '../scripts/build/native.ts';
 
 const nativeIndexHtml =
   '<html><head></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>';
@@ -474,7 +474,7 @@ describe('native lifecycle', () => {
         args: [
           '--import',
           'tsx',
-          '/workspace/crystal/apps/native/scripts/refreshLocalAiManifest.ts',
+          '/workspace/crystal/apps/native/scripts/build/refreshLocalAiManifest.ts',
           '/tmp/crystal-release-app-bundles/898c3b4ab794/Crystal.app',
         ],
         cwd: '/workspace/crystal/apps/native/src-tauri',

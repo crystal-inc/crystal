@@ -6,7 +6,7 @@ The heavy macOS pipeline lives in `crystal-inc/crystal-releases`, on standard
 Apple Silicon and Intel GitHub runners. Its public workflow is
 `.github/workflows/build-macos.yml`. It fetches one private Crystal commit and
 only its pinned `crystal-server` submodule, then reuses
-`apps/native/scripts/distributeMacos.ts` to build and verify the app and DMG.
+`apps/native/scripts/build/distributeMacos.ts` to build and verify the app and DMG.
 
 The private `.github/workflows/native-release.yml` only requests that build:
 
@@ -62,8 +62,8 @@ only for that one-time design step:
 
 ```bash
 python3 -m venv /tmp/crystal-dmg-tools
-/tmp/crystal-dmg-tools/bin/python -m pip install --require-hashes --only-binary=:all: -r apps/native/scripts/macos-dmg/requirements.txt
-/tmp/crystal-dmg-tools/bin/python apps/native/scripts/macos-dmg/create-template.py apps/native/src-tauri/dmg/background.tiff /tmp/crystal-dmg-template.dmg
+/tmp/crystal-dmg-tools/bin/python -m pip install --require-hashes --only-binary=:all: -r apps/native/scripts/build/macos-dmg/requirements.txt
+/tmp/crystal-dmg-tools/bin/python apps/native/scripts/build/macos-dmg/create-template.py apps/native/src-tauri/dmg/background.tiff /tmp/crystal-dmg-template.dmg
 cp /tmp/crystal-dmg-template.dmg apps/native/src-tauri/dmg/template.dmg
 ```
 
