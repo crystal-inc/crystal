@@ -1028,6 +1028,20 @@ pub fn host_platform() -> &'static str {
     }
 }
 
+/// A read-only snapshot also covers updates completed before the webview subscribed.
+#[tauri::command]
+pub fn app_update_ready(app: tauri::AppHandle) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::macos::app_updates::ready(&app)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
