@@ -27,12 +27,7 @@ import {
   useOptionalWorkspaceDoc,
   useWorkspaceDoc,
 } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import {
-  DesignRunWorkspaceProvider,
-  useDesignRunWorkspacePanel,
-} from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
 import { CanvasAutocomplete } from '@/features/canvas-autocomplete/CanvasAutocomplete';
-import { DesignRunCanvasReview } from '@/features/design-agent/ui/DesignRunCanvasReview';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import {
   useCanvasTokensActions,
@@ -165,25 +160,14 @@ export function PrimaryLayout({
       <RequireWorkspacePreviewRuntime>
         <WorkspacePreviewLifecycle workspace={boot.doc} />
       </RequireWorkspacePreviewRuntime>
-      {/*
-        The document's design-run session. Bound per open document and above
-        the editor body, so a run outlives panel switches and remounts; without
-        a composed runtime it publishes no panel and AI canvas work reports unavailable.
-      */}
-      <DesignRunWorkspaceProvider
-        key={JSON.stringify([workspaceId, boot.doc.id])}
-        workspaceId={workspaceId}
-        documentId={boot.doc.id}
-      >
-        <ReactProfilerBoundary id='editor'>
-          <PrimaryEditor
-            conversationId={conversationId}
-            back={back}
-            forward={forward}
-            returnToDashboard={() => navigate({ screen: 'dashboard' })}
-          />
-        </ReactProfilerBoundary>
-      </DesignRunWorkspaceProvider>
+      <ReactProfilerBoundary id='editor'>
+        <PrimaryEditor
+          conversationId={conversationId}
+          back={back}
+          forward={forward}
+          returnToDashboard={() => navigate({ screen: 'dashboard' })}
+        />
+      </ReactProfilerBoundary>
     </WorkspaceSurfaceProvider>
   );
   return realtimeDocument === null ? (
@@ -261,7 +245,6 @@ function PrimaryEditorBody({
   const canvasViewportRef = usePublishCanvasViewportRect(
     workSpacePanel.state.collapsed ? 0 : workSpacePanel.state.size,
   );
-  const designRunPanel = useDesignRunWorkspacePanel();
   // The space's own panel context is scoped to the work row. Chrome that lives
   // outside it (the left panel's nav) toggles the space through this value.
   const workSpace = useWorkSpaceValue({
@@ -279,7 +262,6 @@ function PrimaryEditorBody({
     0,
   );
   usePublishEditorTransientStateResetPort({
-    resetCanvasWork: async () => undefined,
     resetWorkspace: workSpace.reset,
     resetPanel: workSpacePanel.actions.reset,
     resetToolbarTransientState,
@@ -287,9 +269,7 @@ function PrimaryEditorBody({
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
-    activePage?.emptyCanvasIntroPending === true &&
-    rootIds.length === 0 &&
-    designRunPanel?.checkpointPresentation?.status !== 'PROJECTED';
+    activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
   const closeWorkSpaceLabel = chatView ? 'Close AI chat' : 'Close Tokens';
   const workSpaceTitlebarEnterStyle: AppShellPanelEnterStyle = {
     width: workSpacePanel.state.size,
@@ -606,7 +586,6 @@ function PrimaryEditorBody({
                 outrank the empty-canvas mark (z-10) — from inside the canvas's
                 own `z-0` layer no z-index could. */}
             <CanvasAutocomplete />
-            <DesignRunCanvasReview />
             <RendererFatalOverlay onBack={returnToDashboard} />
           </AppShell.Frame>
         </WorkSpaceContext>

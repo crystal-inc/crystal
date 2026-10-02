@@ -82,8 +82,6 @@ import {
 import { getClientHost } from '@/platform';
 import { ConversationProvider } from '@/features/conversations';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
-import { acquireDesignRunApplication } from '@/features/design-agent/composition/designRunApplicationLifecycle';
-import { DesignRunApplicationProvider } from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
 import { AuthBoundary, AuthServicesProvider } from '@/features/auth';
 import { ProfileScreen } from '@/features/profile';
 import { env } from '@/env';
@@ -293,15 +291,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
 
   useMountEffect(() => getClientHost().configureViewport(document));
 
-  // The design-agent runtime is acquired for the product's lifetime, bound to
-  // the session every composition supplies. A host without the runtime runs
-  // without design generation — the editor says so.
-  const { auth, designAgent = null } = composition.services;
-  useMountEffect(() =>
-    designAgent
-      ? acquireDesignRunApplication(designAgent, auth.session)
-      : undefined,
-  );
+  const { auth } = composition.services;
 
   const routes = (
     <>
@@ -324,16 +314,11 @@ function ProductRuntime({ composition }: ProductAppProps) {
           <WorkspaceCatalogProvider
             service={composition.services.workspaceCatalog}
           >
-            <DesignRunApplicationProvider
-              runtime={designAgent}
-              authSession={auth.session}
+            <WorkspacePreviewRuntimeProvider
+              service={composition.services.workspacePreview}
             >
-              <WorkspacePreviewRuntimeProvider
-                service={composition.services.workspacePreview}
-              >
-                {routes}
-              </WorkspacePreviewRuntimeProvider>
-            </DesignRunApplicationProvider>
+              {routes}
+            </WorkspacePreviewRuntimeProvider>
           </WorkspaceCatalogProvider>
         </ConversationProvider>
       </AgentSessionProvider>

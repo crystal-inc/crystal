@@ -1,8 +1,3 @@
-import { DesignApprovalModeSelect } from '@/features/design-agent/ui/DesignApprovalModeSelect';
-import { DesignAuthoringModeSelect } from '@/features/design-agent/ui/DesignAuthoringModeSelect';
-import { DesignRunConversationReview } from '@/features/design-agent/ui/DesignRunConversationReview';
-import { useDesignRunWorkspacePanel } from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
-import { useDesignRunConversationBinding } from '@/features/design-agent/runtime/designRunConversationOwnership';
 import { useRef, useState, type SetStateAction } from 'react';
 import type {
   AgentModelSummary,
@@ -35,7 +30,6 @@ import type { PendingAgentMessage, AiChatDraft } from './useAiChatTasks';
 
 import {
   mergeChatTranscript,
-  designReviewAnchor,
   anchorConversationNotices,
 } from './chatTimeline';
 
@@ -142,17 +136,6 @@ export function AiChatSpace({
       ? agentRun.state.projection
       : null;
   const rootNode = projection?.nodes[projection.rootNodeId];
-  const designPanel = useDesignRunWorkspacePanel();
-  const designBinding = useDesignRunConversationBinding(
-    designPanel?.session ?? null,
-  );
-  // The durable design card is the progress surface for this conversation run.
-  // Native coordinator metadata can arrive later or be absent on older hosts.
-  const hasDesignProgress =
-    designBinding !== null &&
-    projection !== null &&
-    designBinding.conversationId === task.id &&
-    designBinding.rootRunId === projection.runId;
   const selectedNode =
     projection?.nodes[selectedNodeId ?? projection.rootNodeId] ?? rootNode;
   const parentNode = selectedNode?.parentId
@@ -482,18 +465,6 @@ export function AiChatSpace({
                 ? { timing: agentRun.state.timing, status: 'stopped' }
                 : undefined
         }
-        reviewBeforeItemId={designReviewAnchor(
-          transcriptItems,
-          task.messages,
-          hasDesignProgress ? rootNode : undefined,
-          designBinding?.startedAt,
-        )}
-        review={
-          !childSelected && designBinding?.conversationId === task.id ? (
-            <DesignRunConversationReview conversationId={task.id} />
-          ) : null
-        }
-        hideAgentActivity={!childSelected && hasDesignProgress}
         endRef={bottomRef}
       />
       <div className='shrink-0 px-3 pb-3 pt-3'>
@@ -528,12 +499,6 @@ export function AiChatSpace({
         />
         <AiChatInput
           id='editor-ai-chat-composer'
-          attachmentActions={
-            <div className='flex items-center gap-1'>
-              <DesignAuthoringModeSelect />
-              <DesignApprovalModeSelect />
-            </div>
-          }
           value={value}
           previousValue={latestUserMessage(task)}
           onValueChange={setValue}

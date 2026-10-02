@@ -47,9 +47,6 @@ export const NATIVE_GATES = [
 export const OPTION_DRAG_DUPLICATION_SPEC =
   'specs/editor/transforms/option-drag-duplication.e2e.ts';
 
-export const LIVE_AI_SPEC =
-  'specs/editor/design-agent/live-prompt-to-commit.e2e.ts';
-
 export const TRANSFORM_SPECS = [
   OPTION_DRAG_DUPLICATION_SPEC,
   'specs/editor/transforms/selection-transforms.e2e.ts',
@@ -88,12 +85,6 @@ export const RENDERER_SPECS = [
   'specs/renderer/candidate-render.exact-png.e2e.ts',
 ] as const;
 
-export const DESIGN_AGENT_SPECS = [
-  'specs/design-agent/commit-rollback.e2e.ts',
-  'specs/design-agent/prompt-to-design.e2e.ts',
-  'specs/design-agent/reconnect-control.e2e.ts',
-] as const;
-
 export const AUTH_SPECS = [
   'specs/auth/session-survives-reset.e2e.ts',
   'specs/auth/sign-up-journey.e2e.ts',
@@ -113,8 +104,6 @@ export const ORDINARY_PRODUCT_SPECS = [
 export const ALL_PRODUCT_SPECS = [
   ...ORDINARY_PRODUCT_SPECS,
   ...NATIVE_GATES,
-  LIVE_AI_SPEC,
-  ...DESIGN_AGENT_SPECS,
   ...RENDERER_SPECS,
   ...AUTH_SPECS,
 ].toSorted();

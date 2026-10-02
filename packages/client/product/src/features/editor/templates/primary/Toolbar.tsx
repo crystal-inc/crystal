@@ -1,5 +1,3 @@
-import { DesignApprovalModeSelect } from '@/features/design-agent/ui/DesignApprovalModeSelect';
-import { DesignAuthoringModeSelect } from '@/features/design-agent/ui/DesignAuthoringModeSelect';
 import type {
   AgentAvailabilityDiagnostic,
   AgentModelSummary,
@@ -84,12 +82,6 @@ function ToolbarAiChatInput({
       />
       <AiChatInput
         id='editor-ai-prompt'
-        attachmentActions={
-          <div className='flex items-center gap-1'>
-            <DesignAuthoringModeSelect />
-            <DesignApprovalModeSelect />
-          </div>
-        }
         actionLeading={
           <AiModelSelect
             value={modelId}
