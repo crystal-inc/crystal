@@ -60,4 +60,12 @@ describe('removed legacy surface (unified agent, phase 5)', () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it('the editor core no longer knows design-agent commit receipts', () => {
+    const core = join(PRODUCT, 'src/features/editor/core/workspace');
+    const offenders = [...sourceFiles(core)].filter((file) =>
+      /DesignAgentCommitReceipt|lastDesignAgentReceipt/.test(readFileSync(file, 'utf8')),
+    );
+    expect(offenders.map((file) => relative(PRODUCT, file))).toEqual([]);
+  });
 });

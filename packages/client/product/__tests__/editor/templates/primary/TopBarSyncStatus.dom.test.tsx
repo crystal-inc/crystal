@@ -109,7 +109,6 @@ describe('TopBarSyncStatus', () => {
         generation: 1,
         serverSequence: 1,
         stateHash: `sha256:${'a'.repeat(64)}`,
-        lastDesignAgentReceipt: null,
       }),
     );
     expect(screen.getByRole('status')).toBe(region);
