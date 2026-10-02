@@ -185,8 +185,31 @@ export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
       fixes: z.array(z.object({ target: z.string().max(200), fix: z.string().max(400) }).strict()).max(3),
     })
     .strict(),
-  z.object({ kind: z.literal('agent.spawned'), childSessionId: AgentSessionIdSchema, frameId: NodeIdSchema }).strict(),
-  z.object({ kind: z.literal('agent.completed'), childSessionId: AgentSessionIdSchema }).strict(),
+  z
+    .object({
+      kind: z.literal('agent.spawned'),
+      childSessionId: AgentSessionIdSchema,
+      childTurnId: AgentTurnIdSchema,
+      /** The parent's host tool-call id, so its tool card can show the child. */
+      toolCallId: ToolCallId,
+      index: z.number().int().min(0).max(63),
+      frameId: NodeIdSchema,
+      name: z.string().max(80).nullable(),
+      brief: z.string().min(1).max(8_000),
+      modelId: z.string().min(1).max(200),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('agent.completed'),
+      childSessionId: AgentSessionIdSchema,
+      childTurnId: AgentTurnIdSchema,
+      frameId: NodeIdSchema,
+      status: z.enum(['completed', 'failed', 'cancelled']),
+      code: AgentTurnFailureCodeSchema.nullable(),
+      overall: z.number().min(1).max(10).nullable(),
+    })
+    .strict(),
   z.object({ kind: z.literal('notice'), code: AgentSessionNoticeCodeSchema, severity: z.enum(['info', 'warning', 'error']) }).strict(),
 ]).superRefine((payload, context) => {
   if (payload.kind !== 'turn.undone') return
