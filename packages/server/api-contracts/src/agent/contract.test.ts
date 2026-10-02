@@ -9,6 +9,8 @@ import {
   AgentSessionModelOptionSchema,
   AgentSessionSummarySchema,
   AgentTurnIdSchema,
+  AgentTurnStatusSchema,
+  agentContract,
 } from './contract'
 
 const asset = `sha256:${'a'.repeat(64)}`
@@ -52,9 +54,57 @@ describe('agent event vocabulary', () => {
     expect(AgentSessionEventSchema.parse(record)).toEqual(record)
     expect(AgentSessionEventSchema.safeParse({ ...record, seq: 0 }).success).toBe(false)
   })
+
+  it('accepts only bounded durable undo receipt events', () => {
+    for (const result of ['undone', 'partial']) {
+      const payload = { kind: 'turn.undone', result, reverted: 2, skipped: 1 }
+      expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload)
+    }
+    for (const result of ['conflict', 'already-undone', 'no-writes']) {
+      expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result, reverted: 0, skipped: 1 }).success).toBe(false)
+    }
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result: 'undone', reverted: -1, skipped: 0 }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result: 'undone', reverted: 1_000_001, skipped: 0 }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result: 'undone', reverted: 1, skipped: 0, message: 'Done' }).success).toBe(false)
+  })
 })
 
 describe('agent procedures', () => {
+  it('exposes the exact agent procedure namespace', () => {
+    expect(Object.keys(agentContract).sort()).toEqual([
+      'cancelTurn', 'createSession', 'events', 'listModels', 'listSessions',
+      'listUndoableTurns', 'readLookImage', 'sendMessage', 'undoTurn',
+    ])
+  })
+
+  it('lists bounded undoable turn ids for a session', () => {
+    const input = agentContract.listUndoableTurns['~orpc'].inputSchema
+    const output = agentContract.listUndoableTurns['~orpc'].outputSchema
+    if (!input || !output) throw new Error('listUndoableTurns must declare input and output schemas')
+    expect(input.parse({ sessionId: 'session-1' })).toEqual({ sessionId: 'session-1' })
+    expect(input.safeParse({ sessionId: 'bad:session' }).success).toBe(false)
+    expect(output.parse({ turnIds: ['turn-1', 'turn-2'] })).toEqual({ turnIds: ['turn-1', 'turn-2'] })
+    expect(output.safeParse({ turnIds: ['bad:turn'] }).success).toBe(false)
+    expect(output.safeParse({ turnIds: Array.from({ length: 10_001 }, (_, i) => `t${i}`) }).success).toBe(false)
+  })
+
+  it('accepts only closed and bounded undo turn results', () => {
+    const input = agentContract.undoTurn['~orpc'].inputSchema
+    const output = agentContract.undoTurn['~orpc'].outputSchema
+    if (!input || !output) throw new Error('undoTurn must declare input and output schemas')
+    expect(input.parse({ turnId: 'turn-1' })).toEqual({ turnId: 'turn-1' })
+    expect(input.safeParse({ turnId: 'bad:turn' }).success).toBe(false)
+    for (const result of ['undone', 'partial', 'conflict', 'already-undone', 'no-writes']) {
+      const value = { result, reverted: 2, skipped: 1 }
+      expect(output.parse(value)).toEqual(value)
+    }
+    expect(output.safeParse({ result: 'failed', reverted: 0, skipped: 0 }).success).toBe(false)
+    expect(output.safeParse({ result: 'undone', reverted: -1, skipped: 0 }).success).toBe(false)
+    expect(output.safeParse({ result: 'undone', reverted: 1, skipped: 1_000_001 }).success).toBe(false)
+    expect(output.safeParse({ result: 'undone', reverted: 1, skipped: 0, message: 'Done' }).success).toBe(false)
+    expect(AgentTurnStatusSchema.safeParse('undone').success).toBe(false)
+  })
+
   it('refuses a turn id that could split a command id', () => {
     expect(AgentTurnIdSchema.safeParse('a:b').success).toBe(false)
     expect(AgentTurnIdSchema.safeParse('3f2a-x_1').success).toBe(true)
