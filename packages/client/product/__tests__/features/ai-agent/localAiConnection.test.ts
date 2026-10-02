@@ -48,8 +48,8 @@ it('claims once, acknowledges only after a server receipt, and retires the helpe
     discover: async () => ({ models: [], diagnostics: [] }),
     execute,
     acknowledge,
-    onCanvasRequest: () => () => undefined,
   } as unknown as LocalAiHost;
+  expect('onCanvasRequest' in host).toBe(false);
   const session = {
     getSnapshot: () => ({
       status: 'authenticated',

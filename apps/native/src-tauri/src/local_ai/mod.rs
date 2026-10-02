@@ -77,16 +77,6 @@ pub async fn local_ai_status(fence: Value, state: State<'_, LocalAiProcessState>
 }
 
 #[tauri::command]
-pub fn local_ai_canvas_subscribe(channel: Channel<Value>, state: State<'_, LocalAiProcessState>) {
-    state.subscribe_canvas(channel);
-}
-
-#[tauri::command]
-pub fn local_ai_canvas_respond(request_id: String, result: Option<Value>, error: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
-    state.canvas_response(request_id, result, error)
-}
-
-#[tauri::command]
 pub fn local_ai_dispose(state: State<'_, LocalAiProcessState>) {
     state.shutdown();
 }

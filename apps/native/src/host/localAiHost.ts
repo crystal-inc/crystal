@@ -2,7 +2,6 @@ import {
   AgentModelDiscoverySchema,
   LocalAiAssignmentSchema,
   LocalAiAssignmentStatusSchema,
-  LocalAiCanvasRequestSchema,
   LocalAiEnvelopeSchema,
   LocalAiIdSchema,
   LocalAiMediaChunkSchema,
@@ -26,12 +25,6 @@ export function createNativeLocalAiHost(
   channel: ChannelFactory,
 ): LocalAiHost {
   let disposed = false;
-  let canvasHandler:
-    | ((
-        request: import('@repo/api-contracts').LocalAiCanvasRequest,
-      ) => Promise<unknown>)
-    | null = null;
-  let canvasSubscribed = false;
   const available = () => {
     if (disposed) throw nativeError('DISPOSED');
   };
@@ -163,46 +156,9 @@ export function createNativeLocalAiHost(
       const value = await invoke('local_ai_status', { fence });
       return LocalAiAssignmentStatusSchema.nullable().parse(value);
     },
-    onCanvasRequest(handler) {
-      available();
-      canvasHandler = handler;
-      if (!canvasSubscribed) {
-        canvasSubscribed = true;
-        const events = channel((value) => {
-          const frame = value as { requestId?: unknown; request?: unknown };
-          const requestId =
-            typeof frame?.requestId === 'string' ? frame.requestId : null;
-          if (!requestId || !canvasHandler) return;
-          void Promise.resolve()
-            .then(async () => {
-              const request = LocalAiCanvasRequestSchema.parse(frame.request);
-              return canvasHandler!(request);
-            })
-            .then(
-              (result) =>
-                invoke('local_ai_canvas_respond', { requestId, result }),
-              () =>
-                invoke('local_ai_canvas_respond', {
-                  requestId,
-                  error: 'UNAVAILABLE',
-                }),
-            )
-            .catch(() => undefined);
-        });
-        void invoke('local_ai_canvas_subscribe', { channel: events }).catch(
-          () => {
-            canvasSubscribed = false;
-          },
-        );
-      }
-      return () => {
-        if (canvasHandler === handler) canvasHandler = null;
-      };
-    },
     async dispose() {
       if (disposed) return;
       disposed = true;
-      canvasHandler = null;
       await invoke('local_ai_dispose');
     },
   };

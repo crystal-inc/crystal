@@ -29,7 +29,6 @@ export function createLocalAiConnection({
     null;
   let controller: AbortController | null = null;
   let processing: Promise<void> | null = null;
-  let removeCanvas: (() => void) | null = null;
   const owned = new Map<string, Promise<void>>();
 
   const samePrincipal = (userId: string, sessionId: string): boolean => {
@@ -135,17 +134,6 @@ export function createLocalAiConnection({
             throw new Error('LOCAL_AI_CONNECT_FAILED');
           const binding = { deviceId, connectionId: connected.connectionId };
           active = binding;
-          const unsubscribeCanvas = host.onCanvasRequest(async (request) => {
-            if (
-              !active ||
-              request.deviceId !== active.deviceId ||
-              request.connectionId !== active.connectionId ||
-              !samePrincipal(userId, sessionId)
-            )
-              throw new Error('LOCAL_AI_STALE_CANVAS_REQUEST');
-            return api.localAi.canvas(request);
-          });
-          removeCanvas = unsubscribeCanvas;
           processing = (async () => {
             try {
               while (!abort.signal.aborted) {
@@ -166,10 +154,6 @@ export function createLocalAiConnection({
             } finally {
               if (controller === abort) controller = null;
               if (active === binding) active = null;
-              if (removeCanvas === unsubscribeCanvas) {
-                removeCanvas();
-                removeCanvas = null;
-              }
               await Promise.allSettled(owned.values());
             }
           })();
@@ -179,8 +163,6 @@ export function createLocalAiConnection({
           controller?.abort();
           controller = null;
           active = null;
-          removeCanvas?.();
-          removeCanvas = null;
           await host.bindPrincipal(null).catch(() => undefined);
           boundUser = null;
           throw error;
@@ -197,8 +179,6 @@ export function createLocalAiConnection({
       disposed = true;
       controller?.abort();
       active = null;
-      removeCanvas?.();
-      removeCanvas = null;
       await host.bindPrincipal(null).catch(() => undefined);
       await Promise.allSettled(
         [opening, processing, ...owned.values()].filter(
