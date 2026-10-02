@@ -7,7 +7,8 @@ import type {
   ConversationTurnFailureCode,
 } from '@repo/api-contracts';
 import { orpcErrorCode } from '@/shared/api/orpcError';
-import type { AiConversationNotice } from './aiTask';
+
+type ConversationNoticeKind = 'pending' | 'failed' | 'interrupted' | 'unknown';
 
 /**
  * The AI surface's ONE message catalog and relevance policy.
@@ -352,7 +353,7 @@ const TURN_STATUS_MESSAGES: Readonly<Record<string, string>> = {
 };
 
 const TURN_STATUS_FALLBACK: Readonly<
-  Record<AiConversationNotice['kind'], string>
+  Record<ConversationNoticeKind, string>
 > = {
   pending: 'Oczekiwanie na odpowiedź agenta…',
   failed: 'Agent nie ukończył tej odpowiedzi.',
@@ -366,7 +367,7 @@ const TURN_STATUS_FALLBACK: Readonly<
  * specific, already human-readable cause recorded with the turn and is kept.
  */
 export function conversationTurnMessage(
-  kind: AiConversationNotice['kind'],
+  kind: ConversationNoticeKind,
   storedError: string | undefined,
 ): string {
   if (storedError === undefined || storedError.trim() === '')
@@ -382,7 +383,7 @@ export function conversationTurnMessage(
 
 /** How loudly a stored turn status reads in the transcript. */
 export function conversationTurnSeverity(
-  kind: AiConversationNotice['kind'],
+  kind: ConversationNoticeKind,
 ): AiNoticeSeverity {
   switch (kind) {
     case 'pending':

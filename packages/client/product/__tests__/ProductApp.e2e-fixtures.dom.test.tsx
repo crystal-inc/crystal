@@ -56,7 +56,6 @@ describe('ProductApp E2E fixture composition', () => {
           screens: {},
           services: {
             auth: signedInProductAuth(),
-            conversations: localServices.conversations,
             agent: localServices.agent,
             workspaceCatalog: {
               ...localServices.workspaceCatalog,
@@ -97,7 +96,6 @@ describe('ProductApp E2E fixture composition', () => {
               }),
               api: createPasswordAuthApi({ baseUrl: BASE_URL, fetch: server.fetch }),
             },
-            conversations: localServices.conversations,
             agent: localServices.agent,
             workspaceCatalog: localServices.workspaceCatalog,
             workspacePreview: localServices.workspacePreview,
@@ -135,7 +133,6 @@ describe('ProductApp E2E fixture composition', () => {
               }),
               api: createPasswordAuthApi({ baseUrl: BASE_URL, fetch: server.fetch }),
             },
-            conversations: localServices.conversations,
             agent: localServices.agent,
             workspaceCatalog: localServices.workspaceCatalog,
             workspacePreview: localServices.workspacePreview,

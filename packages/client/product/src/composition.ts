@@ -5,7 +5,6 @@ import type {
   WorkspacePreviewRenderer,
   WorkspacePreviewSource,
 } from './features/workspace-preview/generation/types';
-import type { ConversationService } from './features/conversations/service';
 import type {
   ProductMutationOptions,
   ProductQueryOptions,
@@ -15,7 +14,6 @@ import type { PasswordAuthApi } from './features/auth/api/passwordAuthApi';
 import type { AiExecutionService } from './features/ai-agent/aiExecutionService';
 import type { AgentSessionService } from './features/agent/application/agentSessionService';
 
-export type { ConversationService } from './features/conversations/service';
 export type {
   ProductMutationOptions,
   ProductQueryOptions,
@@ -71,7 +69,6 @@ export interface ProductServices {
   createDocumentSync?: DocumentSyncFactory;
   workspaceCatalog: WorkspaceCatalogService;
   workspacePreview: WorkspacePreviewService;
-  conversations: ConversationService;
   aiExecution?: AiExecutionService;
   /** The unified agent's sessions and their live event streams. */
   agent: AgentSessionService;

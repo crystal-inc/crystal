@@ -80,7 +80,6 @@ import {
   WorkspacePreviewRuntimeProvider,
 } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
-import { ConversationProvider } from '@/features/conversations';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { AuthBoundary, AuthServicesProvider } from '@/features/auth';
 import { ProfileScreen } from '@/features/profile';
@@ -310,17 +309,15 @@ function ProductRuntime({ composition }: ProductAppProps) {
   const product = (
     <ReactProfilerBoundary id='product'>
       <AgentSessionProvider service={composition.services.agent}>
-        <ConversationProvider service={composition.services.conversations}>
-          <WorkspaceCatalogProvider
-            service={composition.services.workspaceCatalog}
+        <WorkspaceCatalogProvider
+          service={composition.services.workspaceCatalog}
+        >
+          <WorkspacePreviewRuntimeProvider
+            service={composition.services.workspacePreview}
           >
-            <WorkspacePreviewRuntimeProvider
-              service={composition.services.workspacePreview}
-            >
-              {routes}
-            </WorkspacePreviewRuntimeProvider>
-          </WorkspaceCatalogProvider>
-        </ConversationProvider>
+            {routes}
+          </WorkspacePreviewRuntimeProvider>
+        </WorkspaceCatalogProvider>
       </AgentSessionProvider>
     </ReactProfilerBoundary>
   );

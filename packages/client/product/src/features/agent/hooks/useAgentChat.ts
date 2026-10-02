@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import {
   AGENT_UNDO_FAILED_NOTICE,
@@ -7,7 +6,7 @@ import {
 } from '@/features/ai-agent/domain/aiNotices';
 import { useAgentSessionService } from '../context/AgentSessionContext';
 import type { AgentChatValue } from '../domain/agentChatView';
-import { agentQueryKeys } from '../queries/queryKeys';
+import { useAgentQueryCache } from '../queries/useAgentQueryCache';
 import { useAgentUndoableTurns } from '../queries/useAgentUndoableTurns';
 import { useAgentChatCore, type UseAgentChatInput } from './useAgentChatCore';
 import { useAgentTimeline } from './useAgentTimeline';
@@ -18,7 +17,7 @@ export function useAgentChat(input: UseAgentChatInput): AgentChatValue {
   const snapshot = useAgentTimeline(input.sessionId);
   const undoableTurnIds = useAgentUndoableTurns(input.sessionId, snapshot.timeline);
   const service = useAgentSessionService();
-  const queryClient = useQueryClient();
+  const queryCache = useAgentQueryCache();
   const pending = useRef(new Set<string>());
   const [undoNotice, setUndoNotice] = useState<{ sessionId: string; notice: AiNotice } | null>(null);
 
@@ -29,11 +28,10 @@ export function useAgentChat(input: UseAgentChatInput): AgentChatValue {
     try {
       const result = await service.undoTurn(turnId);
       if (result.result !== 'conflict') {
-        queryClient.setQueriesData<readonly string[]>({ queryKey: agentQueryKeys.undoableTurns(input.sessionId) },
-          (current) => current?.filter((id) => id !== turnId));
+        queryCache.removeUndoableTurn(input.sessionId, turnId);
       }
       setUndoNotice({ sessionId: input.sessionId, notice: agentServerUndoNotice(result) });
-      await queryClient.invalidateQueries({ queryKey: agentQueryKeys.undoableTurns(input.sessionId) });
+      await queryCache.refreshUndoableTurns(input.sessionId);
     } catch {
       setUndoNotice({ sessionId: input.sessionId, notice: AGENT_UNDO_FAILED_NOTICE });
     } finally {

@@ -3,7 +3,6 @@ import type {
   AgentModelSummary,
 } from '@repo/api-contracts';
 import { useState } from 'react';
-import { defaultAiTaskModelId } from '@/features/ai-agent/domain/aiTask';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import {
   useAiMode,
@@ -129,7 +128,7 @@ export function PrimaryToolbar({
   const [chosenModelId, setChosenModelId] = useState<string | null>(null);
   const modelId =
     availableModels.find((model) => model.id === chosenModelId)?.id ??
-    defaultAiTaskModelId(availableModels) ??
+    availableModels.find((model) => model.availability === 'available')?.id ??
     '';
   const aiOpen =
     aiActive || (forceAiOpen && !aiPromptHandedOff && !introDismissed);

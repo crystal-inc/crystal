@@ -2,9 +2,6 @@ import { createLocalWorkspaceCatalog } from '@repo/workspace';
 import type { ProductServices } from './composition';
 import { createWorkspacePreviewRenderer } from './features/workspace-preview/generation/previewRenderer';
 import { createWorkspacePreviewSource } from './features/workspace-preview/generation/workspacePreviewSource';
-import { createConversationApplication } from './features/conversations/application/createConversationApplication';
-import { IndexedDbConversationRepository } from './features/conversations/repository/IndexedDbConversationRepository';
-import { createRoutedConversationRuntime } from './features/conversations/runtime/RoutedConversationRuntime';
 import { createAiExecutionService } from './features/ai-agent/aiExecutionService';
 import { createAgentSessionService } from './features/agent/application/agentSessionService';
 import { apiClient } from './shared/api/client';
@@ -13,7 +10,7 @@ import { browserAuthSession } from './features/auth/authSession';
 import { passwordAuthApi } from './features/auth/api/passwordAuthApi';
 import { env } from './env';
 import { createLocalDocumentSync } from './features/editor/core/workspace/documentSync/createLocalDocumentSync';
-import { createHostedCatalogTransport } from './features/workspace-catalog/hostedCatalogTransport';
+import { createHostedCatalogTransport } from './features/workspace-catalog';
 
 async function createConfiguredWorkspaceCatalog() {
   if (env.VITE_HOSTED_WORKSPACE_CATALOG !== 'true')
@@ -46,7 +43,6 @@ export function createLocalProductServices(
     session: browserAuthSession,
     api: apiClient,
   });
-  const conversationRuntime = createRoutedConversationRuntime(aiExecution);
   const localQueryOptions = {
     networkMode: 'always',
     staleTime: Infinity,
@@ -70,15 +66,6 @@ export function createLocalProductServices(
               session,
             })
         : undefined,
-    conversations: {
-      application: createConversationApplication(
-        new IndexedDbConversationRepository(),
-        { runtime: conversationRuntime },
-      ),
-      runtime: conversationRuntime,
-      aiExecution,
-      queryOptions: localQueryOptions,
-    },
     aiExecution,
     agent: createAgentSessionService({
       api: apiClient,

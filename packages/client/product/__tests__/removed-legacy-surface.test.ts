@@ -12,6 +12,8 @@ const REMOVED: readonly Readonly<{ path: string; specifiers: readonly string[] }
   { path: 'src/features/editor/devtools/tabs/design-run', specifiers: ['tabs/design-run'] },
   { path: '../../../testing/e2e/harness/design-agent', specifiers: ['harness/design-agent'] },
   { path: '../../../testing/e2e/specs/editor/design-agent', specifiers: ['specs/editor/design-agent'] },
+  { path: 'src/features/conversations', specifiers: ['features/conversations'] },
+  { path: 'src/features/editor/ai-chat', specifiers: ['features/editor/ai-chat'] },
 ];
 
 const ROOTS = [
