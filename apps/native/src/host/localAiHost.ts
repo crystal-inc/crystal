@@ -4,7 +4,6 @@ import {
   LocalAiAssignmentStatusSchema,
   LocalAiEnvelopeSchema,
   LocalAiIdSchema,
-  LocalAiMediaChunkSchema,
 } from '@repo/api-contracts';
 import type { LocalAiHost } from '@repo/product/platform';
 
@@ -138,12 +137,6 @@ export function createNativeLocalAiHost(
         signal.removeEventListener('abort', cancel);
         if (!ended) cancel();
       }
-    },
-    async receiveMedia(chunk) {
-      available();
-      await invoke('local_ai_media_chunk', {
-        chunk: LocalAiMediaChunkSchema.parse(chunk),
-      });
     },
     async acknowledge(fence, sequence) {
       available();

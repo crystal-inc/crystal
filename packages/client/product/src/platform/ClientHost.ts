@@ -12,7 +12,6 @@ import type {
   LocalAiAssignment,
   LocalAiAssignmentFence,
   LocalAiAssignmentStatus,
-  LocalAiMediaChunk,
   LocalAiPublication,
 } from '@repo/api-contracts';
 
@@ -26,7 +25,6 @@ export interface LocalAiHost {
     assignment: LocalAiAssignment,
     signal: AbortSignal,
   ): AsyncIterable<LocalAiPublication>;
-  receiveMedia(chunk: LocalAiMediaChunk): Promise<void>;
   acknowledge(fence: LocalAiAssignmentFence, sequence: number): Promise<void>;
   status(
     fence: LocalAiAssignmentFence,

@@ -140,8 +140,6 @@ export function createLocalAiConnection({
                 const nextFrame = await iterator.next();
                 if (nextFrame.done) break;
                 const frame = LocalAiDeviceFrameSchema.parse(nextFrame.value);
-                if (frame.kind === 'media-chunk')
-                  await host.receiveMedia(frame.chunk);
                 if (frame.kind === 'assignment') {
                   void executeAssignment(
                     frame.assignment,
