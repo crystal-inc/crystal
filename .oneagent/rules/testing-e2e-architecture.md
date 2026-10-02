@@ -33,7 +33,6 @@ full
 │   ├── creation
 │   │   └── smoke
 │   └── tokens
-├── design-agent
 ├── renderer
 └── auth
 ```
@@ -194,14 +193,9 @@ anything other than this real session. A test-only shortcut would leave a code p
 shipped server that skips the same checks a stolen credential would skip, so the sign-in a
 spec observes has to be the one a real user gets.
 
-Not every spec wants this. A spec under `specs/editor/design-agent/` or
-`specs/design-agent/` brings its own server stack and its own sign-in and navigates to that
-stack's own origin — see `pageSessionForSpec` in `config/suites.ts`. Signing the harness's
-page in for those would be actively harmful (a `localhost` session cookie is scoped to the
-host, not the port, so it would ride along to their stack too), so the harness does not do
-it: `specEntriesNeedE2EAccount` checks every spec in the run and only starts the auth stack
-when at least one of them is actually served by the static E2E server. A run selecting only
-own-session specs needs no Docker for this stack at all.
+`specEntriesNeedE2EAccount` starts the auth stack only when a selected spec is
+served by the static E2E server. Each such spec uses the same real sign-in path
+as a user.
 
 ### The packaged macOS app
 

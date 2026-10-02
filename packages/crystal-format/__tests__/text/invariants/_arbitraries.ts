@@ -304,13 +304,13 @@ export const documentArb: fc.Arbitrary<CrystalDocument> = fc
 
 /**
  * Restricts a mutation to part of the document, so two mutations of the same base can be
- * DISJOINT: `ownedRoots` are the page roots whose subtrees it may edit (it never adds,
+ * DISJOINT: `scopeRoots` are the page roots whose subtrees it may edit (it never adds,
  * removes, moves or reorders a page root itself, and never touches pages), and
  * `ownedTokenSets` the sets whose tokens it may edit (it never adds, removes or reorders
  * sets, and never touches themes).
  */
 export interface MutationScope {
-  readonly ownedRoots: ReadonlySet<string>;
+  readonly scopeRoots: ReadonlySet<string>;
   readonly ownedTokenSets: ReadonlySet<string>;
 }
 
@@ -400,7 +400,7 @@ function editAttrs(node: CrystalNode, edit: Edit): CrystalAttrs {
 
 function applyEdit(doc: CrystalDocument, edit: Edit, options: MutationOptions, serial: number): CrystalDocument {
   const scope = options.scope;
-  const inScope = (id: string): boolean => !scope || scope.ownedRoots.has(rootOf(doc, id));
+  const inScope = (id: string): boolean => !scope || scope.scopeRoots.has(rootOf(doc, id));
   const nodes = [...doc.nodes.values()].filter((n) => inScope(n.id));
   // Structural edits in a scope never touch a page root (the root list is shared).
   const movable = nodes.filter((n) => !scope || n.parentId !== null);
@@ -520,7 +520,7 @@ export function disjointScopes(a: CrystalDocument): readonly [MutationScope, Mut
   const roots = a.pages.flatMap((page) => childrenOf(a, parentKey(page.id, null)));
   const sets = a.tokenSets.map((s) => s.id);
   const half = (parity: number): MutationScope => ({
-    ownedRoots: new Set(roots.filter((_, i) => i % 2 === parity)),
+    scopeRoots: new Set(roots.filter((_, i) => i % 2 === parity)),
     ownedTokenSets: new Set(sets.filter((_, i) => i % 2 === parity)),
   });
   return [half(0), half(1)];

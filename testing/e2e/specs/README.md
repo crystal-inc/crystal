@@ -494,7 +494,7 @@ Once per run the harness starts an isolated API server, creates an account the r
 way (register, confirmation mail, confirm with a password), and each worker signs the
 application in once, before any spec: the web page with its own cookie request, the
 packaged macOS app through the product's own sign-in, which keeps the session in the
-Keychain. Design-agent specs bring their own stack and are not signed in.
+Keychain.
 
 | test                                                                     | what it checks                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
