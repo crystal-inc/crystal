@@ -6,7 +6,7 @@ The heavy macOS pipeline lives in `crystal-inc/crystal-releases`, on standard
 Apple Silicon and Intel GitHub runners. Its public workflow is
 `.github/workflows/build-macos.yml`. It fetches one private Crystal commit and
 only its pinned `crystal-server` submodule, then reuses
-`apps/native/scripts/release/distributeMacos.ts` to build and verify the app and DMG.
+`pnpm --dir apps/native release:package` to build and verify the app and DMG.
 
 The private `.github/workflows/native-release.yml` only requests that build:
 
@@ -59,8 +59,8 @@ registry, with scripts disabled. It is saved before installing or building priva
 workspaces. File/Git/URL resolutions and patched packages disable that cache.
 Private source, node_modules, Cargo targets, extracted crate sources, Git
 dependencies and project WASM are excluded from cache paths. The uploader allows
-only the prepared DMG and checksum; raw build metadata and unsigned updater
-archives are not uploaded.
+only the prepared DMG and checksum; raw build metadata is not uploaded.
+Installer-only builds do not generate updater archives.
 
 ## Installer appearance
 
@@ -104,22 +104,33 @@ The existing `GLAZE_SYNC_BOT_*` secrets remain for the other private workflows.
 
 ## Prepared signing and updater tooling
 
-The application packaging script still supports two modes, selected with
-`CRYSTAL_RELEASE_MODE`:
+The internal CLI runs directly from the repository through `tsx`; nothing is
+published to npm. TypeScript is checked separately before running the scripts.
 
-- `build`: verified ad-hoc app, DMG and unsigned app archive.
-- `draft`: Developer ID signing, hardened runtime, notarization/stapling and a
-  Tauri-signed updater archive. This mode is not exposed by the current public workflow.
+```bash
+pnpm --dir apps/native release:package
+pnpm --dir apps/native release:package --app-signing developer-id --updater-signing signed
+pnpm --dir apps/native release:draft
+```
 
-Both require `CRYSTAL_RELEASE_VERSION` and `CRYSTAL_RELEASE_OUTPUT`. They use the
-hosted frontend configuration from `apps/native/hosted.env`. Build metadata records
-the actual application Git commit, independently of the distribution workflow's SHA.
+Packaging defaults to an ad-hoc signed app and DMG. `--app-signing developer-id`
+adds hardened runtime and Apple notarization/stapling. Independently,
+`--updater-signing signed` creates and signs an updater archive with the Tauri key.
+The current public workflow uses only the default installer build.
 
-The existing `apps/native/scripts/ci/publishRelease.ts` entry point accepts **only** complete signed builds
-for both architectures. It requires `CRYSTAL_SOURCE_SHA` identifying their application
-commit, `CRYSTAL_RELEASE_REPOSITORY`, `CRYSTAL_RELEASE_VERSION`,
-`CRYSTAL_RELEASE_OUTPUT` and a scoped `GH_TOKEN`. It creates a draft, never publishes
-it. The public workflow does not invoke it at this stage.
+Packaging requires `CRYSTAL_RELEASE_VERSION` and `CRYSTAL_RELEASE_OUTPUT`, and
+loads the hosted frontend configuration from `apps/native/hosted.env`. Metadata
+records the actual application Git commit plus both signing choices.
+
+`release:draft` validates updater-signed builds for both architectures with Zod,
+then creates a GitHub draft. It requires `CRYSTAL_SOURCE_SHA` identifying their
+application commit, `CRYSTAL_RELEASE_REPOSITORY`, `CRYSTAL_RELEASE_VERSION`,
+`CRYSTAL_RELEASE_OUTPUT` and a scoped `GH_TOKEN`. It never publishes the draft;
+the public workflow does not invoke it.
+
+Public preparation uses `npm run ci -- request|cache|artifacts`. The few shell
+scripts handle private checkout, log suppression and isolated package fetching.
+CI tooling is installed from its own pinned lockfile before private dependencies.
 
 When Apple signing is enabled later, the signing job will need:
 
@@ -149,7 +160,8 @@ pnpm --filter native exec tsc -p tsconfig.node.json --noEmit
 actionlint .github/workflows/native-release.yml
 ```
 
-The public distribution repository's dependency-free tests run with
-`npm test`. Older actionlint catalogs incorrectly require
+In the public distribution repository, install the pinned tooling with
+`npm ci --ignore-scripts`, then run `npm run check-types` and `npm test`.
+Older actionlint catalogs incorrectly require
 `app-id` and reject `client-id` for `actions/create-github-app-token@v3`; compare
 those specific findings against the action's current published `action.yml`.

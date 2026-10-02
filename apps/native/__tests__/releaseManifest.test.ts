@@ -7,6 +7,7 @@ import {
   createReleaseManifest,
   releaseFileNames,
   requireReleaseVersion,
+  requireUpdaterBuild,
 } from '../scripts/release/releaseManifest';
 
 const directories: string[] = [];
@@ -103,3 +104,41 @@ it.each(['v1.2.3', '1.2', '01.2.3', '1.2.3-beta.1', '1.2.3/path', '1.2.3\n'])(
     expect(() => requireReleaseVersion(version)).toThrow('stable SemVer');
   },
 );
+
+const expectedBuild = {
+  version: '1.2.3',
+  architecture: 'aarch64' as const,
+  commit: 'a'.repeat(40),
+};
+const updaterBuild = {
+  ...expectedBuild,
+  appSigning: 'adhoc',
+  updaterSigning: 'signed',
+};
+
+it('accepts an authenticated updater independently of the Apple certificate', () => {
+  expect(requireUpdaterBuild(updaterBuild, expectedBuild)).toEqual(
+    updaterBuild,
+  );
+  expect(
+    requireUpdaterBuild(
+      { ...updaterBuild, appSigning: 'developer-id' },
+      expectedBuild,
+    ).appSigning,
+  ).toBe('developer-id');
+});
+
+it.each([
+  null,
+  [],
+  {},
+  { ...updaterBuild, version: '1.2.4' },
+  { ...updaterBuild, architecture: 'x86_64' },
+  { ...updaterBuild, commit: 'b'.repeat(40) },
+  { ...updaterBuild, updaterSigning: 'unsigned' },
+  { ...updaterBuild, appSigning: 'unknown' },
+])('rejects mismatched or unauthenticated build metadata %#', (metadata) => {
+  expect(() => requireUpdaterBuild(metadata, expectedBuild)).toThrow(
+    'metadata is invalid',
+  );
+});

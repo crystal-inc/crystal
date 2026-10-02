@@ -6,6 +6,7 @@ export default defineConfig({
     environment: 'node',
     include: [
       '__tests__/nativeLifecycle.test.ts',
+      '__tests__/macosSigning.test.ts',
       '__tests__/prepareLocalAi.test.ts',
       '__tests__/releaseManifest.test.ts',
     ],

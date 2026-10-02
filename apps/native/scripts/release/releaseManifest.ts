@@ -1,29 +1,64 @@
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { z } from 'zod';
 
+export const macosArchitectures = ['aarch64', 'x86_64'] as const;
+export const releaseVersionSchema = z
+  .string()
+  .regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u)
+  .refine((value) => value.trim() === value);
+export const commitSchema = z
+  .string()
+  .length(40)
+  .regex(/^[a-f0-9]{40}$/u);
+export const buildMetadataSchema = z.object({
+  version: releaseVersionSchema,
+  architecture: z.enum(macosArchitectures),
+  commit: commitSchema,
+  appSigning: z.enum(['adhoc', 'developer-id']),
+  updaterSigning: z.enum(['unsigned', 'signed']),
+});
+export type BuildMetadata = Readonly<z.infer<typeof buildMetadataSchema>>;
+export type MacosReleaseArchitecture = BuildMetadata['architecture'];
 export type ReleaseInstallationPolicy = Readonly<{ kind: 'automatic' }>;
 export type ReleaseSource = Readonly<{ kind: 'static-http'; baseUrl: string }>;
-export type MacosReleaseArchitecture = 'aarch64' | 'x86_64';
 
 export function requireReleaseVersion(value: string): string {
-  // Stable releases only. Prerelease channels are not part of this pipeline.
-  if (
-    value.trim() !== value ||
-    !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(value)
-  )
+  const result = releaseVersionSchema.safeParse(value);
+  if (!result.success) {
     throw new Error(
       'Release version must be a stable SemVer, for example 0.1.0',
     );
-  return value;
+  }
+  return result.data;
+}
+
+export function requireUpdaterBuild(
+  value: unknown,
+  expected: Pick<BuildMetadata, 'version' | 'architecture' | 'commit'>,
+): BuildMetadata {
+  const result = buildMetadataSchema
+    .extend({
+      version: z.literal(expected.version),
+      architecture: z.literal(expected.architecture),
+      commit: z.literal(expected.commit),
+      updaterSigning: z.literal('signed'),
+    })
+    .safeParse(value);
+  if (!result.success) {
+    throw new Error(
+      `Updater build metadata is invalid for ${expected.architecture}`,
+    );
+  }
+  return result.data;
 }
 
 export function releaseFileNames(
   version: string,
   arch: MacosReleaseArchitecture,
 ) {
-  requireReleaseVersion(version);
-  const stem = `Crystal_${version}_darwin-${arch}`;
+  const stem = `Crystal_${requireReleaseVersion(version)}_darwin-${arch}`;
   return { installer: `${stem}.dmg`, updater: `${stem}.app.tar.gz` };
 }
 
@@ -54,20 +89,22 @@ export async function createReleaseManifest(
     baseUrl.password ||
     baseUrl.search ||
     baseUrl.hash
-  )
+  ) {
     throw new Error(
       'Release storage must have an HTTPS base URL without credentials, query or fragment',
     );
+  }
   const platforms: Record<string, ReleasePlatform> = {};
-  for (const arch of ['aarch64', 'x86_64'] as const) {
+  for (const arch of macosArchitectures) {
     const { installer, updater } = releaseFileNames(version, arch);
     const [bytes, signature, installerBytes] = await Promise.all([
       readFile(join(directory, updater)),
       readFile(join(directory, `${updater}.sig`), 'utf8'),
       readFile(join(directory, installer)),
     ]);
-    if (!bytes.length || !installerBytes.length || !signature.trim())
+    if (!bytes.length || !installerBytes.length || !signature.trim()) {
       throw new Error(`Release artifacts are incomplete for ${arch}`);
+    }
     platforms[`darwin-${arch}`] = {
       url: new URL(updater, `${baseUrl.href.replace(/\/$/u, '')}/`).href,
       signature: signature.trim(),

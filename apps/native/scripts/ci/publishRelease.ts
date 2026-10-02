@@ -6,9 +6,11 @@ import {
   createReleaseManifest,
   releaseFileNames,
   requireReleaseVersion,
+  macosArchitectures,
+  requireUpdaterBuild,
 } from '../release/releaseManifest.ts';
 
-async function publishRelease(): Promise<void> {
+export async function publishRelease(): Promise<void> {
   const version = requireReleaseVersion(
     process.env.CRYSTAL_RELEASE_VERSION ?? '',
   );
@@ -22,23 +24,11 @@ async function publishRelease(): Promise<void> {
   if (!process.env.CRYSTAL_RELEASE_OUTPUT || !process.env.GH_TOKEN)
     throw new Error('Release publishing configuration is incomplete');
   const files: string[] = [];
-  for (const arch of ['aarch64', 'x86_64'] as const) {
+  for (const arch of macosArchitectures) {
     const metadata: unknown = JSON.parse(
       await readFile(join(directory, `build-${arch}.json`), 'utf8'),
     );
-    if (
-      !metadata ||
-      typeof metadata !== 'object' ||
-      !('signed' in metadata) ||
-      metadata.signed !== true ||
-      !('version' in metadata) ||
-      metadata.version !== version ||
-      !('architecture' in metadata) ||
-      metadata.architecture !== arch ||
-      !('commit' in metadata) ||
-      metadata.commit !== commit
-    )
-      throw new Error(`Signed build metadata is invalid for ${arch}`);
+    requireUpdaterBuild(metadata, { version, architecture: arch, commit });
     const { installer, updater } = releaseFileNames(version, arch);
     files.push(installer, updater, `${updater}.sig`);
   }
@@ -63,40 +53,10 @@ async function publishRelease(): Promise<void> {
       input,
       stdio: ['pipe', 'pipe', 'inherit'],
     });
-  // The distribution repository starts empty. Initialize only its own public
-  // README; never copy a commit, source archive, or history from the private repo.
-  if (
-    gh([
-      'repo',
-      'view',
-      repository,
-      '--json',
-      'isEmpty',
-      '--jq',
-      '.isEmpty',
-    ]).trim() === 'true'
-  ) {
-    gh(
-      [
-        'api',
-        '--method',
-        'PUT',
-        `repos/${repository}/contents/README.md`,
-        '--input',
-        '-',
-      ],
-      JSON.stringify({
-        message: 'Initialize Crystal release repository',
-        content: Buffer.from(
-          '# Crystal releases\n\nOfficial Crystal installers and application updates.\n',
-        ).toString('base64'),
-      }),
-    );
-  }
   const body = join(directory, 'release-notes.md');
   await writeFile(
     body,
-    `Crystal ${version} for macOS (Apple Silicon and Intel).\n\nSigned and notarized installers.\n`,
+    `Crystal ${version} for macOS (Apple Silicon and Intel).\n\nAuthenticated application updates.\n`,
   );
   // No --clobber: a version identifies one immutable set of release artifacts.
   process.stdout.write(
@@ -115,8 +75,3 @@ async function publishRelease(): Promise<void> {
     ]),
   );
 }
-
-publishRelease().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-});

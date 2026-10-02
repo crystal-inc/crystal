@@ -11,7 +11,7 @@
     "predev:ios": "pnpm prepare:wasm",
     "dev:ios": "vite",
     "native": "node --import tsx scripts/build/native.ts",
-    "prepare:local-ai": "node --import tsx scripts/build/prepareLocalAi.ts",
+    "prepare:local-ai": "node --import tsx scripts/build/localAi.ts",
     "dev:native": "pnpm native dev",
     "build:native": "pnpm build:macos",
     "build:e2e:native": "pnpm native e2e",
@@ -32,7 +32,9 @@
     "test:ios": "vitest run",
     "check-types": "pnpm check-types:macos",
     "check-types:macos": "tsc -b --noEmit",
-    "check-types:ios": "tsc -b --noEmit"
+    "check-types:ios": "tsc -b --noEmit",
+    "release:package": "node --env-file=hosted.env --import tsx scripts/release/cli.ts package",
+    "release:draft": "node --import tsx scripts/release/cli.ts draft"
   },
   "dependencies": {
     "@repo/api-contracts": "workspace:^",
@@ -70,6 +72,8 @@
     "tailwindcss": "catalog:tailwind-4",
     "typescript": "catalog:typescript-5",
     "vite": "catalog:vite-8",
-    "vitest": "catalog:testing"
+    "vitest": "catalog:testing",
+    "zod": "catalog:",
+    "tsx": "catalog:"
   }
 }

@@ -1,36 +1,22 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildMacosDmg } from './buildMacosDmg.ts';
-import { runNativeLifecycle, type NativeProcessStep } from '../build/native.ts';
-import { refreshLocalAiManifest } from '../build/refreshLocalAiManifest.ts';
+import {
+  runNativeLifecycle,
+  runNativeProcess as run,
+} from '../build/native.ts';
+import type { MacosAppSigning } from '../build/macosSigning.ts';
+import { z } from 'zod';
 import {
   releaseFileNames,
   requireReleaseVersion,
   type MacosReleaseArchitecture,
+  buildMetadataSchema,
+  commitSchema,
 } from './releaseManifest.ts';
-
-function run(step: NativeProcessStep): Promise<void> {
-  return new Promise((resolveStep, reject) => {
-    const child = spawn(step.command, step.args, {
-      cwd: step.cwd,
-      env: { ...process.env, ...step.env },
-      stdio: 'inherit',
-    });
-    child.once('error', reject);
-    child.once('exit', (code, signal) => {
-      if (code === 0 && signal === null) resolveStep();
-      else
-        reject(
-          new Error(
-            `${step.command} failed (exit ${String(code)}, signal ${String(signal)})`,
-          ),
-        );
-    });
-  });
-}
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -38,14 +24,38 @@ function requiredEnv(name: string): string {
   return value;
 }
 
-export async function distributeMacos(): Promise<void> {
+export const packagingOptionsSchema = z.object({
+  appSigning: z.enum(['adhoc', 'developer-id']).default('adhoc'),
+  updaterSigning: z.enum(['unsigned', 'signed']).default('unsigned'),
+});
+export type PackagingOptions = z.infer<typeof packagingOptionsSchema>;
+
+function appSigningConfiguration(
+  kind: PackagingOptions['appSigning'],
+): MacosAppSigning {
+  switch (kind) {
+    case 'adhoc':
+      return { kind };
+    case 'developer-id': {
+      const identity = requiredEnv('APPLE_SIGNING_IDENTITY');
+      if (!identity.startsWith('Developer ID Application:'))
+        throw new Error('A Developer ID Application identity is required');
+      for (const name of ['APPLE_ID', 'APPLE_PASSWORD', 'APPLE_TEAM_ID'])
+        requiredEnv(name);
+      return { kind, identity };
+    }
+  }
+}
+
+export async function distributeMacos(
+  options: PackagingOptions,
+): Promise<void> {
   if (process.platform !== 'darwin' || !['arm64', 'x64'].includes(process.arch))
     throw new Error('macOS release must be built on a matching macOS runner');
   const version = requireReleaseVersion(requiredEnv('CRYSTAL_RELEASE_VERSION'));
-  const mode = requiredEnv('CRYSTAL_RELEASE_MODE');
-  if (mode !== 'build' && mode !== 'draft')
-    throw new Error('Unknown release mode');
-  const signed = mode === 'draft';
+  const signing = appSigningConfiguration(options.appSigning);
+  if (options.updaterSigning === 'signed')
+    requiredEnv('TAURI_SIGNING_PRIVATE_KEY');
   const arch: MacosReleaseArchitecture =
     process.arch === 'arm64' ? 'aarch64' : 'x86_64';
   const repoRoot = resolve(
@@ -58,23 +68,11 @@ export async function distributeMacos(): Promise<void> {
     cwd: repoRoot,
     encoding: 'utf8',
   }).trim();
-  if (!/^[a-f0-9]{40}$/u.test(commit))
+  if (!commitSchema.safeParse(commit).success)
     throw new Error('Release source must have a complete Git commit SHA');
   const nativeRoot = join(repoRoot, 'apps/native');
   const tauriRoot = join(nativeRoot, 'src-tauri');
   const output = resolve(requiredEnv('CRYSTAL_RELEASE_OUTPUT'));
-  const identity = signed ? requiredEnv('APPLE_SIGNING_IDENTITY') : '-';
-  if (signed) {
-    if (!identity.startsWith('Developer ID Application:'))
-      throw new Error('A Developer ID Application identity is required');
-    for (const name of [
-      'APPLE_ID',
-      'APPLE_PASSWORD',
-      'APPLE_TEAM_ID',
-      'TAURI_SIGNING_PRIVATE_KEY',
-    ])
-      requiredEnv(name);
-  }
   await mkdir(output, { recursive: true });
   // Keep .app staging outside the upload directory: only the explicit packages leave CI.
   const staging = await mkdtemp(join(tmpdir(), 'crystal-distribution-'));
@@ -87,7 +85,7 @@ export async function distributeMacos(): Promise<void> {
       repoRoot,
       run,
       env: process.env,
-      release: { version, outputDirectory: staging },
+      release: { version, outputDirectory: staging, signing },
     });
     const infoPlist = await readFile(join(app, 'Contents/Info.plist'), 'utf8');
     if (!infoPlist.includes('<string>com.crystal.design</string>'))
@@ -95,33 +93,7 @@ export async function distributeMacos(): Promise<void> {
     // The release identity and version must match both packaged architectures.
     if (!infoPlist.includes(`<string>${version}</string>`))
       throw new Error('Unexpected release bundle version');
-    if (signed) {
-      const signing = [
-        '--force',
-        '--sign',
-        identity,
-        '--options',
-        'runtime',
-        '--timestamp',
-      ];
-      await execute('codesign', [
-        ...signing,
-        '--entitlements',
-        join(
-          repoRoot,
-          'packages/plugins/plugin-runtime-native/macos/plugin-host.entitlements',
-        ),
-        join(app, 'Contents/XPCServices/CrystalPluginHost.xpc'),
-      ]);
-      await execute('codesign', [
-        ...signing,
-        '--entitlements',
-        join(nativeRoot, 'src-tauri/entitlements/node.plist'),
-        join(app, 'Contents/Resources/local-ai/bin/node'),
-      ]);
-      await refreshLocalAiManifest(app);
-      await execute('codesign', [...signing, app]);
-      await execute('codesign', ['--verify', '--deep', '--strict', app]);
+    if (signing.kind === 'developer-id') {
       // Signing can change Node's bytes. Exercise the final, signed private runtime.
       await execute(join(app, 'Contents/Resources/local-ai/bin/node'), [
         '--version',
@@ -145,10 +117,10 @@ export async function distributeMacos(): Promise<void> {
       output: join(output, installer),
       run,
     });
-    if (signed) {
+    if (signing.kind === 'developer-id') {
       await execute('codesign', [
         '--sign',
-        identity,
+        signing.identity,
         '--timestamp',
         join(output, installer),
       ]);
@@ -161,24 +133,32 @@ export async function distributeMacos(): Promise<void> {
       '-e',
       'const f = new Function("return 42"); if (f() !== 42) process.exit(1)',
     ]);
-    // Archive only after the app's final signature and stapled ticket are ready.
-    await execute('/usr/bin/tar', [
-      '-czf',
-      join(output, updater),
-      '-C',
-      staging,
-      'Crystal.app',
-    ]);
-    if (signed)
+    if (options.updaterSigning === 'signed') {
+      // Archive only after the app's final signature and stapled ticket are ready.
+      await execute('/usr/bin/tar', [
+        '-czf',
+        join(output, updater),
+        '-C',
+        staging,
+        'Crystal.app',
+      ]);
       await execute('cargo', [
         'tauri',
         'signer',
         'sign',
         join(output, updater),
       ]);
+    }
+    const metadata = buildMetadataSchema.parse({
+      version,
+      architecture: arch,
+      commit,
+      appSigning: options.appSigning,
+      updaterSigning: options.updaterSigning,
+    });
     await writeFile(
       join(output, `build-${arch}.json`),
-      `${JSON.stringify({ version, architecture: arch, signed, commit }, null, 2)}\n`,
+      `${JSON.stringify(metadata, null, 2)}\n`,
     );
   } finally {
     await rm(staging, { recursive: true, force: true });
@@ -203,14 +183,4 @@ async function notarize(
     '--timeout',
     '30m',
   ]);
-}
-
-if (
-  process.argv[1] &&
-  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
-  distributeMacos().catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-  });
 }
