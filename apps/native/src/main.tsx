@@ -8,6 +8,7 @@ import { nanoid } from 'nanoid';
 import { createNativeHost } from './host/createNativeHost';
 import { invoke } from '@tauri-apps/api/core';
 import { nativeProductComposition } from './productComposition';
+import { subscribeAppUpdateNotice } from './host/appUpdateNotice';
 
 setIdGenerator(() => nanoid());
 
@@ -25,6 +26,18 @@ async function startNativeApp(): Promise<void> {
     }),
   );
   import.meta.hot?.dispose(cleanupHost);
+
+  if (
+    platform === 'macos' &&
+    import.meta.env.PROD &&
+    import.meta.env.MODE !== 'e2e'
+  ) {
+    void subscribeAppUpdateNotice()
+      .then((cleanup) => import.meta.hot?.dispose(cleanup))
+      .catch((error: unknown) =>
+        console.warn('[crystal-native] update notice unavailable', error),
+      );
+  }
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

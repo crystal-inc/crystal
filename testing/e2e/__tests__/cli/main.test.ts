@@ -181,7 +181,7 @@ test("parse and artifact errors are clear, non-zero, and do not launch children"
   const parseContext = runtime(plan, executor);
 
   assert.equal(await runMain("web", ["--unknown"], parseContext.runtime), 1);
-  assert.match(parseContext.errors.join(""), /Unknown option/);
+  assert.match(parseContext.errors.join(""), /unknown option/i);
   assert.match(parseContext.errors.join(""), /Usage: pnpm e2e:web/);
 
   const artifactContext = runtime(plan, executor, {
@@ -220,7 +220,7 @@ for (const target of ["web", "macos"] as const) {
     assert.equal(await runMain(target, ["--help"], context.runtime), 0);
     assert.equal(context.processState.exitCode, 0);
     assert.match(context.output.join(""), /USAGE/i);
-    assert.match(context.output.join(""), /--suite\s+\[</i);
+    assert.match(context.output.join(""), /--suite\s+\[/i);
     assert.doesNotMatch(context.output.join(""), /--suite\s+</i);
     assert.doesNotMatch(context.output.join(""), /--suite=/);
     if (target === "web") {

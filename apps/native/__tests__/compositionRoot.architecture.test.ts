@@ -124,7 +124,7 @@ describe('native composition root', () => {
 
   it('routes native macOS dev, E2E, and release through one lifecycle script', () => {
     expect(packageJson.scripts.native).toBe(
-      'node --import tsx scripts/native.ts',
+      'node --import tsx scripts/build/native.ts',
     );
     expect(packageJson.scripts['dev:native']).toBe('pnpm native dev');
     expect(packageJson.scripts['build:native']).toBe('pnpm build:macos');
