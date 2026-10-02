@@ -9,6 +9,7 @@ export default defineConfig({
       '__tests__/macosSigning.test.ts',
       '__tests__/prepareLocalAi.test.ts',
       '__tests__/releaseManifest.test.ts',
+      '__tests__/releaseCli.test.ts',
       '__tests__/updaterSigning.test.ts',
     ],
   },
