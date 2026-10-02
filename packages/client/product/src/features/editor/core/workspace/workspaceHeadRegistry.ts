@@ -1,11 +1,9 @@
 import type {
   AuthoritativeWorkspaceHeadV1,
-  DesignAgentReceiptMatchV1,
   WorkspaceHeadSnapshotV1,
   WorkspaceHeadStore,
 } from './workspaceHead';
 import { WorkspaceHeadUnavailableError } from './workspaceHead';
-import type { DesignAgentCommitReceiptV1 } from '@repo/workspace';
 
 /**
  * Application-lifetime access to the collaboration head of an open document.
@@ -36,7 +34,6 @@ function unpublishedSnapshot(documentId: string): WorkspaceHeadSnapshotV1 {
     stateHash: null,
     connectivity: 'connecting' as const,
     syncFailure: null,
-    lastDesignAgentReceipt: null,
   });
 }
 
@@ -78,18 +75,6 @@ export function createWorkspaceHeadRegistry(): WorkspaceHeadRegistry {
             throw new WorkspaceHeadUnavailableError(documentId);
           }
           return live.requireAuthoritativeHead();
-        },
-        waitForDesignAgentReceipt(
-          match: DesignAgentReceiptMatchV1,
-          signal: AbortSignal,
-        ): Promise<DesignAgentCommitReceiptV1> {
-          const live = published.get(documentId);
-          if (live === undefined) {
-            return Promise.reject(
-              new WorkspaceHeadUnavailableError(documentId),
-            );
-          }
-          return live.waitForDesignAgentReceipt(match, signal);
         },
       });
       facades.set(documentId, facade);
