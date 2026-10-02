@@ -10,6 +10,7 @@ import type { CollectionItem, CollectionKey, SceneGraph } from '@repo/engine/sce
 import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { opNodeId, type CrystalPatch, type CrystalPatchOp } from '../diff/patch';
+import { writeScopeAllows } from '../diff/writeScope';
 import { reorderedSiblings, unmovedIds } from '../diff/reorder';
 import { ATTR_SPECS, attrsFromComponents, componentsFromAttrs } from '../model/attrs';
 import { sameCanonical as same } from '../model/canonical';
@@ -19,7 +20,7 @@ import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from './nodeConversi
 /**
  * An agent may change the whole document but may never remove a page.
  */
-export type ApplyAuthority = { readonly kind: 'user' } | { readonly kind: 'agent' };
+export type ApplyAuthority = { readonly kind: 'user' } | { readonly kind: 'agent'; readonly scopeRootId?: string };
 
 export interface ApplyRejection {
   readonly op: CrystalPatchOp;
@@ -32,7 +33,8 @@ export interface ApplyRejection {
     | 'invalid-attrs'
     | 'id-collision'
     | 'engine-error'
-    | 'not-allowed';
+    | 'not-allowed'
+    | 'outside-scope';
   readonly message: string;
 }
 
@@ -55,6 +57,23 @@ const PLACEMENT_COMPONENTS = new Set<keyof NodeComponents>(['instance', 'compone
 function collectionItemsOf<K extends CollectionKey>(components: NodeComponents, key: K): readonly CollectionItem<K>[] {
   const container = components[key] as { readonly [P in K]?: readonly CollectionItem<K>[] } | undefined;
   return container?.[key] ?? [];
+}
+
+function opSubjectId(op: CrystalPatchOp): string | undefined {
+  const node = opNodeId(op);
+  if (node !== null) return node;
+  switch (op.op) {
+    case 'page':
+      return op.id;
+    case 'tokenSet':
+      return op.action === 'add' ? op.set.id : op.action === 'reorder' ? undefined : op.id;
+    case 'token':
+      return op.setId;
+    case 'reorder':
+      return op.parentId ?? undefined;
+    default:
+      return undefined;
+  }
 }
 
 /**
@@ -129,7 +148,17 @@ class Writer {
     return undefined;
   }
 
+  readonly parentOf = (id: string): string | null | undefined => this.locate(id)?.node.parentId;
+
+  private scopeRoot(): string | null {
+    return this.authority.kind === 'agent' && this.authority.scopeRootId !== undefined ? this.authority.scopeRootId : null;
+  }
+
   dispatch(op: CrystalPatchOp): void {
+    const scopeRoot = this.scopeRoot();
+    if (scopeRoot !== null && !writeScopeAllows(op, scopeRoot, this.parentOf)) {
+      return this.reject(op, 'outside-scope', `outside the frame "${scopeRoot}" this agent may write in`, opSubjectId(op));
+    }
     switch (op.op) {
       case 'baseFontSize':
         this.workspace.tokenStore.setBaseFontSize(op.value);
@@ -362,6 +391,7 @@ class Writer {
    * `engine-error` and skips the final rename outright.
    */
   prepareTokenSetRenames(patch: CrystalPatch): void {
+    if (this.scopeRoot() !== null) return;
     const store = this.workspace.tokenStore;
     for (const op of patch) {
       if (op.op !== 'tokenSet' || op.action !== 'update' || op.name === undefined) continue;
