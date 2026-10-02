@@ -83,9 +83,30 @@ before it can be uploaded. A mismatched private key fails packaging. Signatures
 and archives remain unchanged during promotion; only manifest download URLs
 change. The app configuration points to the stable manifest.
 
-Automatic client checks, installation and the restart notice are not enabled
-yet. Staged rollouts and app-managed provider CLI installation are also not
-enabled.
+## Automatic app updates
+
+Installed macOS release builds check the stable manifest in the background at
+startup. A persisted six-hour cooldown prevents repeated launches from making
+repeated requests; it is not a periodic timer. A changed installed version checks
+again. Development and E2E apps do not update themselves.
+
+Only an explicit automatic installation policy enables background installation.
+The client downloads over HTTPS, verifies the updater signature with its bundled
+public key, and replaces the installed app without interrupting the running
+session. Once installation finishes, a persistent notice asks the user to quit
+and reopen Crystal. There is no restart button or automatic restart.
+
+Updates require a writable installed app location. The client skips read-only
+locations, including a mounted installer, rather than requesting administrator
+access in the background. Failed checks and downloads leave the running app
+usable and can retry at the next eligible launch.
+
+The client uses the configured manifest URL rather than a GitHub API or token.
+Distribution hosting can change independently of its update logic. Existing
+clients must receive a configuration change before the old endpoint is retired.
+
+Realtime release signals, staged rollouts, manually approved updates and
+app-managed provider CLI installation are not enabled.
 
 ## Credentials and source privacy
 

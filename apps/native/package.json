@@ -44,6 +44,7 @@
     "@repo/render-core": "workspace:*",
     "@repo/renderer": "workspace:*",
     "@repo/shared": "workspace:*",
+    "@repo/ui-kit": "workspace:^",
     "@tauri-apps/api": "^2.11.1",
     "@tauri-apps/plugin-deep-link": "^2.4.10",
     "@tauri-apps/plugin-dialog": "^2.7.1",
