@@ -6,6 +6,7 @@ import type {
   AgentUndoTurnResult,
 } from '@repo/api-contracts';
 import { orpcErrorCode } from '@/shared/api/orpcError';
+import type { AgentSubagentStatus } from '@/features/agent/domain/agentTimeline';
 
 /**
  * The AI surface's ONE message catalog and relevance policy.
@@ -317,6 +318,21 @@ export const AGENT_TOOL_STATUS_LABELS: Readonly<
   failed: 'nie powiodło się',
 };
 
+export const AGENT_SUBAGENT_STATUS_LABELS: Readonly<Record<AgentSubagentStatus, string>> = {
+  running: 'Pracuje…',
+  completed: 'Gotowe',
+  failed: 'Nie powiodło się',
+  cancelled: 'Zatrzymano',
+};
+
+export const AGENT_ZOOM_FRAME_LABEL = 'Przybliż do ramki';
+export const AGENT_SUBAGENTS_LIST_LABEL = 'Podagenci';
+export const AGENT_FRAME_GONE_NOTICE: AiNotice = {
+  id: 'agent-frame:gone',
+  severity: 'info',
+  message: 'Tej ramki nie ma już w dokumencie.',
+};
+
 /** A tool card's one-line title, from the event's structured facts. */
 export function agentToolCardLabel({
   name,
@@ -347,6 +363,7 @@ export function agentToolCardLabel({
     case 'search_images': return 'Szukanie zdjęć (Pexels)';
     case 'place_image': return subject ? `Zdjęcie: ${subject}` : 'Zdjęcie';
     case 'read_attachment': return 'Czytanie załącznika';
+    case 'spawn_agents': return 'Agenci pomocniczy';
     default:
       return subject ? `${name}: ${subject}` : name;
   }
@@ -535,6 +552,7 @@ export const AGENT_TURN_ACTION_LABELS = {
   undo: 'Cofnij turę',
   retry: 'Ponów',
   selectLayers: 'Zaznacz zmienione warstwy',
+  zoomToFrame: AGENT_ZOOM_FRAME_LABEL,
 } as const;
 
 export const AGENT_SESSION_UNTITLED = 'Nowa rozmowa';

@@ -1,9 +1,12 @@
 import { useRef, useState } from 'react';
 import {
+  AGENT_FRAME_GONE_NOTICE,
   AGENT_UNDO_FAILED_NOTICE,
   agentServerUndoNotice,
   type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
+import { zoomToNodes } from '@/features/editor/core/operations/viewport/zoomToNodes';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useAgentSessionService } from '../context/AgentSessionContext';
 import type { AgentChatValue } from '../domain/agentChatView';
 import { useAgentQueryCache } from '../queries/useAgentQueryCache';
@@ -18,34 +21,44 @@ export function useAgentChat(input: UseAgentChatInput): AgentChatValue {
   const undoableTurnIds = useAgentUndoableTurns(input.sessionId, snapshot.timeline);
   const service = useAgentSessionService();
   const queryCache = useAgentQueryCache();
+  const doc = useWorkspaceDoc();
   const pending = useRef(new Set<string>());
-  const [undoNotice, setUndoNotice] = useState<{ sessionId: string; notice: AiNotice } | null>(null);
+  const [actionNotice, setActionNotice] = useState<{ sessionId: string; notice: AiNotice } | null>(null);
 
   const undoTurn = async (turnId: string): Promise<void> => {
     if (input.sessionId === null || pending.current.has(turnId) || !undoableTurnIds.has(turnId)) return;
     pending.current.add(turnId);
-    setUndoNotice(null);
+    setActionNotice(null);
     try {
       const result = await service.undoTurn(turnId);
       if (result.result !== 'conflict') {
         queryCache.removeUndoableTurn(input.sessionId, turnId);
       }
-      setUndoNotice({ sessionId: input.sessionId, notice: agentServerUndoNotice(result) });
+      setActionNotice({ sessionId: input.sessionId, notice: agentServerUndoNotice(result) });
       await queryCache.refreshUndoableTurns(input.sessionId);
     } catch {
-      setUndoNotice({ sessionId: input.sessionId, notice: AGENT_UNDO_FAILED_NOTICE });
+      setActionNotice({ sessionId: input.sessionId, notice: AGENT_UNDO_FAILED_NOTICE });
     } finally {
       pending.current.delete(turnId);
     }
   };
 
+  const zoomToFrame = (frameId: string): void => {
+    if (!zoomToNodes(doc, [frameId])) {
+      if (input.sessionId !== null) setActionNotice({ sessionId: input.sessionId, notice: AGENT_FRAME_GONE_NOTICE });
+      return;
+    }
+    setActionNotice(null);
+  };
+
   return {
-    state: { ...core.state, notices: undoNotice?.sessionId === input.sessionId
-      ? [...core.state.notices, undoNotice.notice] : core.state.notices },
+    state: { ...core.state, notices: actionNotice?.sessionId === input.sessionId
+      ? [...core.state.notices, actionNotice.notice] : core.state.notices },
     actions: {
       ...core.actions,
       undoTurn,
-      dismissNotice() { setUndoNotice(null); core.actions.dismissNotice(); },
+      zoomToFrame,
+      dismissNotice() { setActionNotice(null); core.actions.dismissNotice(); },
     },
     meta: { ...core.meta, undoableTurnIds },
   };

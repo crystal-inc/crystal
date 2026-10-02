@@ -80,15 +80,21 @@ export function createFakeAgentSessionService(
     timelines,
     dispose: () => timelines.dispose(),
   };
+  const emitAtPath = (sessionId: string, turnId: string | null, sessionPath: readonly string[], payloads: readonly AgentSessionEventPayload[]) => {
+    const log = logs.get(sessionId) ?? [];
+    for (const payload of payloads) log.push({ seq: log.length + 1, turnId, sessionPath: [...sessionPath], payload, createdAt: new Date(0).toISOString() });
+    logs.set(sessionId, log);
+    const set = wakers.get(sessionId);
+    wakers.delete(sessionId);
+    set?.forEach((wake) => wake());
+  };
   return {
     service,
     emit(sessionId: string, turnId: string | null, ...payloads: AgentSessionEventPayload[]) {
-      const log = logs.get(sessionId) ?? [];
-      for (const payload of payloads) log.push({ seq: log.length + 1, turnId, sessionPath: [], payload, createdAt: new Date(0).toISOString() });
-      logs.set(sessionId, log);
-      const set = wakers.get(sessionId);
-      wakers.delete(sessionId);
-      set?.forEach((wake) => wake());
+      emitAtPath(sessionId, turnId, [], payloads);
+    },
+    emitChild(sessionId: string, turnId: string | null, sessionPath: readonly string[], ...payloads: AgentSessionEventPayload[]) {
+      emitAtPath(sessionId, turnId, sessionPath, payloads);
     },
     setModels(next: readonly AgentSessionModelOption[]) {
       models = next;

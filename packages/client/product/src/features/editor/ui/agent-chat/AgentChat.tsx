@@ -2,7 +2,9 @@ import { createContext, Fragment, use, type ReactNode } from 'react';
 import {
   AGENT_LOOK_IMAGE_ALT,
   AGENT_REVIEW_TITLE,
+  AGENT_SUBAGENTS_LIST_LABEL,
   AGENT_TURN_ACTION_LABELS,
+  AGENT_ZOOM_FRAME_LABEL,
 } from '@/features/ai-agent/domain/aiNotices';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import type {
@@ -66,15 +68,24 @@ function Item({ item }: { item: AgentChatItemView }) {
     case 'notice':
       return <AiNotices scope={`agent-item-${item.key.replace(/[^a-zA-Z0-9-]/g, '-')}`} notices={[item.notice]} />;
     case 'child':
-      return (
-        <details aria-label={item.label} className='rounded-[10px] border border-[var(--panel-separator)] px-3 py-2'>
-          <summary className='flex cursor-pointer items-center gap-2 text-label text-foreground-secondary focus-visible:outline-2 focus-visible:outline-foreground'>
-            <span className='truncate'>{item.label}</span><span className='ml-auto shrink-0'>{item.statusLabel}</span>
-          </summary>
-          <div className='mt-2 flex flex-col gap-2'>{item.items.map((child) => <Item key={child.key} item={child} />)}</div>
-        </details>
-      );
+      return <ChildCard item={item} />;
   }
+}
+
+function ChildCard({ item }: { item: Extract<AgentChatItemView, { kind: 'child' }> }) {
+  const { actions } = useAgentChatContext();
+  return (
+    <details aria-label={item.label} className='rounded-[10px] border border-[var(--panel-separator)] px-3 py-2'>
+      <summary className='flex cursor-pointer items-center gap-2 text-label text-foreground-secondary focus-visible:outline-2 focus-visible:outline-foreground'>
+        <span className='truncate'>{item.label}</span>
+        {item.scoreLabel ? <span className='ml-auto shrink-0'>{item.scoreLabel}</span> : null}
+        <span className='shrink-0'>{item.statusLabel}</span>
+      </summary>
+      {item.brief ? <p className='mt-2 text-label text-foreground-secondary'>{item.brief}</p> : null}
+      {item.frameId ? <button type='button' aria-label={`${AGENT_ZOOM_FRAME_LABEL}: ${item.label}`} className='mt-1 text-label text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground' onClick={() => actions.zoomToFrame(item.frameId!)}>{AGENT_ZOOM_FRAME_LABEL}</button> : null}
+      <div className='mt-2 flex flex-col gap-2'>{item.items.map((child) => <Item key={child.key} item={child} />)}</div>
+    </details>
+  );
 }
 
 function pexelsPhotoUrl(raw: string): string | null {
@@ -98,6 +109,7 @@ function ToolCard({ item }: { item: Extract<AgentChatItemView, { kind: 'tool' }>
         {item.name === 'place_image' && item.photoAttribution && photoUrl ? <a href={photoUrl} target='_blank' rel='noopener noreferrer' className='mt-1 text-label text-foreground underline-offset-2 hover:underline'>{item.photoAttribution.credit}</a> : null}
         {item.changedIds.length > 0 ? <button type='button' aria-label={`${AGENT_TURN_ACTION_LABELS.selectLayers}: ${item.label}`} className='mt-1 text-label text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground' onClick={() => actions.selectLayers(item.changedIds)}>{AGENT_TURN_ACTION_LABELS.selectLayers}</button> : null}
       </details>
+      {item.subagents.length > 0 ? <ul aria-label={AGENT_SUBAGENTS_LIST_LABEL} className='flex flex-col gap-2'>{item.subagents.map((child) => <li key={child.key}><Item item={child} /></li>)}</ul> : null}
       {item.lookAssetRefs.length > 0 ? <div className='flex flex-wrap gap-2'>{item.lookAssetRefs.map((assetRef) => <Fragment key={assetRef}>{meta.renderLookImage(assetRef)}</Fragment>)}</div> : null}
     </div>
   );

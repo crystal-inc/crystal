@@ -4,6 +4,7 @@ import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment'
 import {
   AGENT_CRITIC_CRITERION_LABELS,
   AGENT_TOOL_STATUS_LABELS,
+  AGENT_SUBAGENT_STATUS_LABELS,
   AGENT_TURN_CANCELLED_NOTICE,
   agentChildCardLabel,
   agentReviewLintLine,
@@ -31,9 +32,10 @@ export type AgentChatItemView =
       lookAssetRefs: readonly string[];
       name: string;
       photoAttribution: Readonly<{ credit: string; pageUrl: string }> | null;
+      subagents: readonly Extract<AgentChatItemView, { kind: 'child' }>[];
     }>
   | Readonly<{ kind: 'notice'; key: string; notice: AiNotice }>
-  | Readonly<{ kind: 'child'; key: string; label: string; statusLabel: string; done: boolean; items: readonly AgentChatItemView[] }>;
+  | Readonly<{ kind: 'child'; key: string; label: string; statusLabel: string; done: boolean; childSessionId: string; frameId: string | null; brief: string | null; scoreLabel: string | null; items: readonly AgentChatItemView[] }>;
 
 export interface AgentReviewView {
   readonly lines: readonly string[];
@@ -76,6 +78,7 @@ export interface AgentChatActions {
   retryTurn(turnId: string): Promise<boolean>;
   selectModel(modelId: string): void;
   selectLayers(ids: readonly string[]): void;
+  zoomToFrame(frameId: string): void;
   reloadModels(): void;
   dismissNotice(): void;
 }
@@ -91,13 +94,32 @@ export interface AgentChatValue {
 }
 
 function itemViews(items: readonly AgentTimelineItem[], turnId: string, prefix: string): readonly AgentChatItemView[] {
-  let children = 0;
-  return items.map((item): AgentChatItemView => {
+  const childPositions = new Map(items.filter((item) => item.kind === 'child').map((item, index) => [item.childSessionId, index]));
+  const attached = new Map<string, Extract<AgentTimelineItem, { kind: 'child' }>[]>();
+  for (const item of items) {
+    if (item.kind !== 'child' || item.toolCallId === null || !items.some((candidate) => candidate.kind === 'tool' && candidate.toolCallId === item.toolCallId)) continue;
+    const list = attached.get(item.toolCallId) ?? [];
+    list.push(item);
+    attached.set(item.toolCallId, list);
+  }
+  const childView = (item: Extract<AgentTimelineItem, { kind: 'child' }>): Extract<AgentChatItemView, { kind: 'child' }> => ({
+    kind: 'child',
+    key: `${prefix}child:${item.childSessionId}`,
+    label: item.name ?? agentChildCardLabel(item.index ?? childPositions.get(item.childSessionId) ?? 0),
+    statusLabel: AGENT_SUBAGENT_STATUS_LABELS[item.status],
+    done: item.done,
+    childSessionId: item.childSessionId,
+    frameId: item.frameId,
+    brief: item.brief,
+    scoreLabel: item.overall === null ? null : agentReviewScoreLine(item.overall),
+    items: itemViews(item.items, turnId, `${prefix}${item.childSessionId}/`),
+  });
+  return items.flatMap((item): AgentChatItemView[] => {
     switch (item.kind) {
       case 'text':
-        return { kind: 'text', key: `${prefix}text:${item.step}`, text: item.text, streaming: !item.final };
+        return [{ kind: 'text', key: `${prefix}text:${item.step}`, text: item.text, streaming: !item.final }];
       case 'tool':
-        return {
+        return [{
           kind: 'tool',
           key: `${prefix}tool:${item.toolCallId}`,
           label: agentToolCardLabel(item),
@@ -108,19 +130,12 @@ function itemViews(items: readonly AgentTimelineItem[], turnId: string, prefix: 
           lookAssetRefs: item.lookAssetRefs,
           name: item.name,
           photoAttribution: item.photoAttribution,
-        };
+          subagents: (attached.get(item.toolCallId) ?? []).sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).map(childView),
+        }];
       case 'notice':
-        return { kind: 'notice', key: `${prefix}notice:${item.seq}`, notice: agentSessionNotice(item.code, item.severity, `${turnId}:${item.seq}`) };
+        return [{ kind: 'notice', key: `${prefix}notice:${item.seq}`, notice: agentSessionNotice(item.code, item.severity, `${turnId}:${item.seq}`) }];
       case 'child': {
-        const index = children++;
-        return {
-          kind: 'child',
-          key: `${prefix}child:${item.childSessionId}`,
-          label: agentChildCardLabel(index),
-          statusLabel: AGENT_TOOL_STATUS_LABELS[item.done ? 'completed' : 'running'],
-          done: item.done,
-          items: itemViews(item.items, turnId, `${prefix}${item.childSessionId}/`),
-        };
+        return item.toolCallId !== null && attached.get(item.toolCallId)?.includes(item) ? [] : [childView(item)];
       }
     }
   });
