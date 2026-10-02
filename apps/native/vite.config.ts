@@ -46,6 +46,12 @@ function browserPreviewEnvPlugin(): Plugin {
 export default defineConfig({
   server: {
     ...nativeDevServer,
+    // FSEvents misses edits in macOS worktrees; Node's event watcher also
+    // invalidates shared modules without polling the filesystem.
+    watch: {
+      useFsEvents: false,
+      ignored: ['**/src-tauri/target/**'],
+    },
     // The signed dev app keeps its native document origin and loads modules
     // from Vite. Restrict cross-origin asset access to that app and this preview.
     origin: nativeDevOrigin,

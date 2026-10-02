@@ -512,8 +512,10 @@ function useAvailableItemFocus(level: MenuLevelValue, end: MenuItemFocusEnd) {
 function Content({
   children,
   initialFocus,
+  className,
 }: {
   children: ReactNode;
+  className?: string;
   /**
    * Native right-click preserves trigger focus by default. A
    * keyboard-triggered surface can focus its first available compound action
@@ -558,7 +560,7 @@ function Content({
             radius={MENU_SURFACE_RADIUS}
             data-context-menu-content
             data-context-menu-portal=""
-            className={cn('z-50 flex min-w-40 flex-col gap-0.5 outline-none', MENU_SURFACE_PADDING_CLASS_NAME)}
+            className={cn('z-50 flex min-w-40 flex-col gap-0.5 outline-none', MENU_SURFACE_PADDING_CLASS_NAME, className)}
             style={level.floatingStyles}
             {...floatingProps}
           >
@@ -569,7 +571,7 @@ function Content({
             ref={setFloating}
             data-context-menu-content
             data-context-menu-portal=""
-            className="z-50 min-w-[160px] py-1 rounded-lg outline-none"
+            className={cn('z-50 min-w-[160px] py-1 rounded-lg outline-none', className)}
             style={{ ...level.floatingStyles, ...MENU_SURFACE_STYLE }}
             {...floatingProps}
           >
@@ -660,7 +662,7 @@ interface ItemProps {
   /**
    * Keep this a string. The typeahead label is derived from
    * `typeof children === 'string'`, so a composed child element would silently
-   * disable menu typeahead — which is why the shortcut is a slot, not a child.
+   * disable menu typeahead — which is why icons and shortcuts have their own slots.
    */
   children: ReactNode;
   onSelect: () => void;
@@ -673,6 +675,8 @@ interface ItemProps {
    * modifier glyphs out as text.
    */
   shortcut?: ReactNode;
+  /** Decorative glyph, excluded from the accessible name and typeahead label. */
+  icon?: ReactNode;
 }
 
 function Item({
@@ -681,6 +685,7 @@ function Item({
   destructive,
   disabled,
   shortcut,
+  icon,
 }: ItemProps): JSX.Element {
   const level = useMenuLevel();
   const tree = useFloatingTree();
@@ -706,6 +711,11 @@ function Item({
         },
       })}
     >
+      {icon && (
+        <span aria-hidden="true" className="flex size-3.5 shrink-0 items-center justify-center [&>svg]:size-full">
+          {icon}
+        </span>
+      )}
       {children}
       {shortcut !== undefined && (
         <span
