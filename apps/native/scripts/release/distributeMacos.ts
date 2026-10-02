@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildMacosDmg } from './buildMacosDmg.ts';
+import { signUpdaterArchive } from './updaterSigning.ts';
 import {
   runNativeLifecycle,
   runNativeProcess as run,
@@ -72,6 +73,20 @@ export async function distributeMacos(
     throw new Error('Release source must have a complete Git commit SHA');
   const nativeRoot = join(repoRoot, 'apps/native');
   const tauriRoot = join(nativeRoot, 'src-tauri');
+  const updaterConfig =
+    options.updaterSigning === 'signed'
+      ? z
+          .object({
+            plugins: z.object({
+              updater: z.object({ pubkey: z.string().min(1) }),
+            }),
+          })
+          .parse(
+            JSON.parse(
+              await readFile(join(tauriRoot, 'tauri.conf.json'), 'utf8'),
+            ),
+          ).plugins.updater
+      : undefined;
   const output = resolve(requiredEnv('CRYSTAL_RELEASE_OUTPUT'));
   await mkdir(output, { recursive: true });
   // Keep .app staging outside the upload directory: only the explicit packages leave CI.
@@ -133,7 +148,7 @@ export async function distributeMacos(
       '-e',
       'const f = new Function("return 42"); if (f() !== 42) process.exit(1)',
     ]);
-    if (options.updaterSigning === 'signed') {
+    if (updaterConfig) {
       // Archive only after the app's final signature and stapled ticket are ready.
       await execute('/usr/bin/tar', [
         '-czf',
@@ -142,12 +157,11 @@ export async function distributeMacos(
         staging,
         'Crystal.app',
       ]);
-      await execute('cargo', [
-        'tauri',
-        'signer',
-        'sign',
-        join(output, updater),
-      ]);
+      await signUpdaterArchive({
+        archive: join(output, updater),
+        publicKey: updaterConfig.pubkey,
+        run,
+      });
     }
     const metadata = buildMetadataSchema.parse({
       version,
