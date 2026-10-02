@@ -5,9 +5,7 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {
-    ".": "./src/index.ts",
-    "./specialized-work": "./src/specialized-work/contract.ts",
-    "./specialized-work/transport": "./src/specialized-work/transport.js"
+    ".": "./src/index.ts"
   },
   "scripts": {
     "test": "vitest run",

@@ -1,8 +1,6 @@
 import { captureContract } from './capture/contract';
 import { agentContract } from './agent/contract';
-import { aiContract } from './ai/contract';
 import { localAiContract } from './local-ai/contract';
-import { specializedWorkContract } from './specialized-work/contract';
 import { frontierRunContractV2 } from './frontier-run/v2/contract';
 import { canvasAutocompleteContract } from './canvas-autocomplete/contract';
 import { profileContract } from './profile/contract';
@@ -13,11 +11,10 @@ export * from './capture/contract';
 export * from './agent/contract';
 export * from './frontier-run/v2';
 export * from './plugin-network/contract';
-export * from './ai/contract';
+export * from './local-ai/discovery';
 export * from './local-ai/offering';
 export * from './local-ai/execution';
 export * from './local-ai/contract';
-export * from './local-ai/canvas';
 export * from './canvas-autocomplete/contract';
 export * from './profile/contract';
 export * from './workspace-realtime/protocol';
@@ -28,16 +25,14 @@ export * from './workspace-realtime/author';
  * (namespaced, `main/router.ts`) and the web client is typed off (a single client off the whole
  * contract). Grows by feature, one entry each:
  *
- *   export const apiContract = { agent: agentContract, capture: captureContract, ai: aiContract }
+ *   export const apiContract = { agent: agentContract, capture: captureContract }
  *
  * `frontierRun` is the frozen authenticated v2 design-run contract; the legacy draft/accept/commit
  * surface is deliberately not published here.
  */
 type ApiContract = {
   agent: typeof agentContract;
-  ai: typeof aiContract;
   localAi: typeof localAiContract;
-  specializedWork: typeof specializedWorkContract;
   capture: typeof captureContract;
   frontierRun: typeof frontierRunContractV2;
   canvasAutocomplete: typeof canvasAutocompleteContract;
@@ -46,17 +41,9 @@ type ApiContract = {
 
 export const apiContract: ApiContract = {
   agent: agentContract,
-  ai: aiContract,
   localAi: localAiContract,
-  specializedWork: specializedWorkContract,
   capture: captureContract,
   frontierRun: frontierRunContractV2,
   canvasAutocomplete: canvasAutocompleteContract,
   profile: profileContract,
 };
-
-export {
-  boundCanvasWorkReport,
-  canvasWorkVerificationReport,
-  type CanvasWorkReport,
-} from './specialized-work/contract';

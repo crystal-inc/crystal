@@ -1,16 +1,7 @@
 import { z } from 'zod';
-import {
-  AgentModelDiscoverySchema,
-  AgentRunEventSchema,
-  DeleteConversationSessionResultSchema,
-  SendConversationMessageInputSchema,
-  SendConversationMessageResultSchema,
-  StopAgentNodeInputSchema,
-} from '../ai/contract';
-import { SpecializedWorkInvocationCapabilitySchema } from '../specialized-work/contract';
+import { AgentModelDiscoverySchema } from './discovery';
 import { CHECKPOINT_OBSERVATION_LIMITS } from '../frontier-run/v2/checkpoint-observation';
 import { AiOfferingIdSchema } from './offering';
-import { LocalAiCanvasRequestSchema } from './canvas';
 import { LocalAiIdSchema } from './id';
 
 export { LocalAiIdSchema } from './id';
@@ -125,7 +116,7 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
           .object({ kind: z.literal('resume'), reference: LocalAiIdSchema })
           .strict(),
       ]),
-      interaction: z.enum(['bounded-turn', 'live-run']),
+      interaction: z.literal('bounded-turn'),
       displayName: LocalAiIdSchema.optional(),
     })
     .strict(),
@@ -134,17 +125,6 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
       kind: z.literal('session.run-turn'),
       sessionHandle: LocalAiIdSchema,
       turn: LocalAiTurnSchema,
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal('session.open-run'),
-      sessionHandle: LocalAiIdSchema,
-      runId: LocalAiIdSchema,
-      rootNodeId: LocalAiIdSchema,
-      rootTurnId: LocalAiIdSchema,
-      prompt: text,
-      specializedWorkCapability: SpecializedWorkInvocationCapabilitySchema,
     })
     .strict(),
   z
@@ -158,20 +138,6 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
       kind: z.literal('session.delete'),
       workspaceId: LocalAiIdSchema,
       continuationReference: LocalAiIdSchema,
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal('node.stop'),
-      sessionHandle: LocalAiIdSchema,
-      input: StopAgentNodeInputSchema,
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal('node.send-message'),
-      sessionHandle: LocalAiIdSchema,
-      input: SendConversationMessageInputSchema,
     })
     .strict(),
   z
@@ -249,9 +215,6 @@ export const LocalAiEventSchema = z.discriminatedUnion('kind', [
     })
     .strict(),
   z
-    .object({ kind: z.literal('semantic-event'), event: AgentRunEventSchema })
-    .strict(),
-  z
     .object({
       kind: z.literal('bounded-event'),
       event: LocalAiBoundedEventSchema,
@@ -275,8 +238,7 @@ export const LocalAiEventSchema = z.discriminatedUnion('kind', [
       kind: z.literal('control-result'),
       result: z.union([
         z.boolean(),
-        SendConversationMessageResultSchema,
-        DeleteConversationSessionResultSchema,
+        z.object({ kind: z.literal('deleted') }).strict(),
       ]),
     })
     .strict(),
@@ -462,19 +424,6 @@ export const LocalAiEnvelopeSchema = z
         })
         .strict(),
       z.object({ kind: z.literal('dispose') }).strict(),
-      z
-        .object({
-          kind: z.literal('canvas-request'),
-          request: LocalAiCanvasRequestSchema,
-        })
-        .strict(),
-      z
-        .object({
-          kind: z.literal('canvas-response'),
-          result: z.unknown().optional(),
-          error: z.literal('UNAVAILABLE').optional(),
-        })
-        .strict(),
       z.object({ kind: z.literal('ok') }).strict(),
       z
         .object({
@@ -491,15 +440,6 @@ export const LocalAiEnvelopeSchema = z
   })
   .strict()
   .superRefine((value, context) => {
-    if (
-      value.payload.kind === 'canvas-response' &&
-      (value.payload.result === undefined) ===
-        (value.payload.error === undefined)
-    )
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Canvas response requires one result or error',
-      });
     if (
       new TextEncoder().encode(JSON.stringify(value)).byteLength >
       LOCAL_AI_LIMITS.envelopeBytes

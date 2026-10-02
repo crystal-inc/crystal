@@ -4,7 +4,6 @@ import type {
   AgentSessionNoticeCode,
   AgentTurnFailureCode,
   AgentUndoTurnResult,
-  ConversationTurnFailureCode,
 } from '@repo/api-contracts';
 import { orpcErrorCode } from '@/shared/api/orpcError';
 
@@ -267,9 +266,7 @@ export function agentFailureMessage(
  * the contract names has words here, so the compiler refuses a new code that
  * nobody explained.
  */
-const TURN_FAILURE_MESSAGES: Readonly<
-  Record<ConversationTurnFailureCode, string>
-> = {
+const TURN_FAILURE_MESSAGES = {
   'model-timeout': 'Model AI nie odpowiedział na czas. Spróbuj ponownie.',
   'model-failed': 'Model AI zwrócił błąd i nie ukończył odpowiedzi.',
   'model-unavailable': 'Ten model AI jest teraz niedostępny.',
@@ -288,7 +285,9 @@ const TURN_FAILURE_MESSAGES: Readonly<
   'design-run-unconfirmed':
     'Nie udało się potwierdzić wyniku pracy na kanwie. Sprawdź kanwę.',
   internal: 'Serwer Crystal napotkał błąd podczas tej odpowiedzi.',
-};
+} as const satisfies Readonly<Record<string, string>>;
+
+type ConversationTurnFailureCode = keyof typeof TURN_FAILURE_MESSAGES;
 
 const TURN_FAILURE_PREFIX = 'turn-failure:';
 
