@@ -35,6 +35,69 @@ fn settle(s: &mut RenderState) {
 }
 
 #[test]
+fn aligned_auto_width_text_keeps_live_hover_drag_and_zoom_after_page_reset() {
+    use crate::scene::paint_data::{AutoResize, TextAlign};
+    let mut state = fresh();
+    state.set_background(0x00ffffff, 0, 1);
+    state.set_fast_mode(false);
+    let (pool, fonts) = super::text_nodes::testing::five_text_nodes();
+    for align in [TextAlign::Center, TextAlign::Right] {
+        let mut shape = pool.get(1).unwrap().clone();
+        shape.x = 100.;
+        shape.y = 100.;
+        shape.rotation = 30.;
+        let text = shape.text.as_mut().unwrap();
+        text.auto_resize = AutoResize::AutoBoth;
+        text.paragraphs[0].align = align;
+        // Fail before indexing if the old sentinel-alignment bug returns, rather
+        // than letting a regression test allocate billions of spatial cells.
+        let cached = crate::render::text::layout_text(&fonts, text, f32::MAX, shape.h, 1, None);
+        let extent =
+            crate::render::text::text_paint_extent(Some(text), shape.w, shape.h, Some(&cached));
+        assert!(extent.iter().all(|v| v.abs() < 1000.), "{extent:?}");
+
+        state.pool.clear();
+        state.text_layout.clear();
+        state.pool.upsert(shape);
+        state.set_viewport(0., 0., 1., 2400., 1600., 2.);
+        tiles::reindex_grid(&mut state);
+        settle(&mut state);
+        let read = |s: &mut RenderState| s.sample_pixels(0, 0, 1000, 800);
+        let initial = read(&mut state);
+        assert!(
+            initial.chunks_exact(4).any(|p| p[0] < 100),
+            "text must paint"
+        );
+
+        state.chrome.hover = crate::testing::hover_box_contour(100., 100., 200., 100., 30.);
+        state.chrome.selection_color = 0x0D99FFFF;
+        state.render(16., &InstantClock::new());
+        assert_ne!(
+            read(&mut state),
+            initial,
+            "hover must appear in the next frame"
+        );
+        state.chrome.hover.clear();
+        state.set_modifier_group(&[1], 20., 0.);
+        state.render(16., &InstantClock::new());
+        let dragged = read(&mut state);
+        assert_ne!(dragged, initial, "drag must paint before pointerup");
+        state.update_modifier_group(40., 0.);
+        state.render(16., &InstantClock::new());
+        let next_drag = read(&mut state);
+        assert_ne!(next_drag, dragged, "each drag update must paint");
+        state.set_viewport(0., 0., 0.8, 2400., 1600., 2.);
+        state.render(16., &InstantClock::new());
+        assert_ne!(
+            read(&mut state),
+            next_drag,
+            "zoom must paint in the next frame"
+        );
+        state.clean_modifiers();
+    }
+}
+
+#[test]
 fn targeted_read_mutation_equivalence() {
     fn populate() -> RenderState {
         let mut s = fresh();
