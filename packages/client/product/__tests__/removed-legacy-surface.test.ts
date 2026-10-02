@@ -68,4 +68,13 @@ describe('removed legacy surface (unified agent, phase 5)', () => {
     );
     expect(offenders.map((file) => relative(PRODUCT, file))).toEqual([]);
   });
+
+  it('@repo/workspace exports nothing only the removed design-run system used', () => {
+    const workspaceSrc = join(REPO, 'packages/workspace/src');
+    const candidateBarrel = join(workspaceSrc, 'operations/candidate/index.ts');
+    const barrels = readFileSync(join(workspaceSrc, 'index.ts'), 'utf8') + (existsSync(candidateBarrel) ? readFileSync(candidateBarrel, 'utf8') : '');
+    for (const name of ['commitDesignAgentTransaction', 'readDesignAgentCommitReceipt', 'parseDesignAgentCommitReceipt', 'applyLiveDesignCheckpoint', 'liveDesignNodeId']) {
+      expect(barrels, name).not.toMatch(new RegExp(`\\b${name}\\b`));
+    }
+  });
 });
