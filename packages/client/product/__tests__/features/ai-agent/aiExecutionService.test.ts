@@ -1,183 +1,29 @@
-import { expect, it, vi } from 'vitest';
-import type {
-  AgentModelSummary,
-  ConversationTurnEvent,
-} from '@repo/api-contracts';
-import type { LocalAiHost } from '@/platform';
-import type { BrowserAuthSession } from '@/features/auth/authSession';
-import type { ApiClient } from '@/shared/api/client';
+import { describe, expect, it, vi } from 'vitest';
 import { createAiExecutionService } from '@/features/ai-agent/aiExecutionService';
+import type { ApiClient } from '@/shared/api/client';
+import type { BrowserAuthSession } from '@/features/auth/authSession';
 
-const local: AgentModelSummary = {
-  id: 'device:codex:x',
-  displayName: 'Same model',
-  executionLocation: 'device',
-  availability: 'available',
-  continuationFamily: 'device:d:codex-cli',
-  deviceModel: {
-    adapterId: 'codex-cli',
-    runtimeModelId: 'x',
-    capabilities: {
-      streaming: true,
-      tools: true,
-      structuredOutput: true,
-      vision: false,
-    },
-  },
+const crystal = {
+  models: [{ id: 'crystal:google-vertex:gemini-2.5-pro', displayName: 'Gemini 2.5 Pro', executionLocation: 'crystal' as const, availability: 'available' as const }],
+  diagnostics: [],
 };
-const crystal: AgentModelSummary = {
-  id: 'crystal:vertex:x',
-  displayName: 'Same model',
-  executionLocation: 'crystal',
-  availability: 'available',
-  continuationFamily: 'crystal:vertex:v1',
-};
-const turn = (selectedModel: string) => ({
-  conversationId: 'conversation',
-  conversationTitle: 'Title',
-  workspaceId: 'document',
-  canvasTargetId: 'page',
-  turnId: 'turn',
-  selectedModel,
-  continuationReference: null,
-  text: 'Hello',
-});
+const session = {
+  getSnapshot: () => ({ status: 'authenticated', principal: { userId: 'u1', sessionId: 's1' } }),
+  subscribe: () => () => undefined,
+} as unknown as BrowserAuthSession;
 
-it('routes same-named offers separately and keeps live controls bound to the originating connection', async () => {
-  const bindPrincipal = vi.fn(async (_value: string | null) => undefined);
-  const host = {
-    bindPrincipal,
-    deviceId: async () => 'd',
-    publicKey: async () => 'key',
-    signDeviceChallenge: async () => 'signature',
-    discover: async () => ({ models: [local], diagnostics: [] }),
-    onCanvasRequest: () => () => undefined,
-  } as unknown as LocalAiHost;
-  let credential = 'token';
-  const auth = { changed: null as (() => void) | null };
-  const session = {
-    getSnapshot: () => ({
-      status: 'authenticated',
-      principal: { userId: 'user', sessionId: 'session' },
-    }),
-    requireRequestAuthorization: () => ({ credential }),
-    subscribe: (listener: () => void) => {
-      auth.changed = listener;
-      return () => {
-        auth.changed = null;
-      };
-    },
-  } as unknown as BrowserAuthSession;
-  let releaseLocal!: () => void;
-  const localGate = new Promise<void>((resolve) => {
-    releaseLocal = resolve;
+describe('AiExecutionService (agent era)', () => {
+  it('offers the device connection, discovery and disposal only', () => {
+    const service = createAiExecutionService({ session, api: {} as ApiClient });
+    expect(Object.keys(service).sort()).toEqual(['connectDevice', 'discover', 'dispose']);
   });
-  const localTurn = vi.fn(async (_input: unknown) =>
-    (async function* (): AsyncIterable<ConversationTurnEvent> {
-      yield { kind: 'run.opened', runId: 'local-run', rootNodeId: 'root' };
-      await localGate;
-      yield { kind: 'unavailable', continuationReference: null };
-    })(),
-  );
-  const crystalTurn = vi.fn(async () =>
-    (async function* (): AsyncIterable<ConversationTurnEvent> {
-      yield { kind: 'run.opened', runId: 'crystal-run', rootNodeId: 'root' };
-      yield { kind: 'unavailable', continuationReference: null };
-    })(),
-  );
-  const localStop = vi.fn(async () => true);
-  const crystalStop = vi.fn(async () => true);
-  const api = {
-    ai: {
-      listModels: async () => ({ models: [crystal], diagnostics: [] }),
-      completeConversationTurn: crystalTurn,
-      stopNode: crystalStop,
-    },
-    localAi: {
-      deviceChallenge: async () => ({
-        challengeId: 'challenge',
-        bytes: 'bytes',
-        expiresAtMs: 1,
-      }),
-      connect: async (_input: unknown, options: { signal: AbortSignal }) =>
-        (async function* () {
-          yield {
-            kind: 'connected',
-            connectionId: 'connection',
-            generation: 1,
-          };
-          await new Promise<void>((resolve) =>
-            options.signal.addEventListener('abort', () => resolve(), {
-              once: true,
-            }),
-          );
-        })(),
-      completeConversationTurn: localTurn,
-      stopNode: localStop,
-    },
-  } as unknown as ApiClient;
-  const service = createAiExecutionService({
-    localHost: () => host,
-    session,
-    api,
+
+  it('reports the device as required where the host has no local AI', async () => {
+    const listModels = vi.fn(async () => crystal);
+    const api = { agent: { listModels }, ai: { listModels } } as unknown as ApiClient;
+    const service = createAiExecutionService({ session, api });
+    const discovery = await service.discover();
+    expect(discovery.models.map((model) => model.id)).toEqual(['crystal:google-vertex:gemini-2.5-pro']);
+    expect(discovery.diagnostics.map((diagnostic) => diagnostic.code)).toContain('agent.device-required');
   });
-  try {
-    expect(
-      (await service.discover()).models.map((model) => [
-        model.id,
-        model.displayName,
-      ]),
-    ).toEqual([
-      [local.id, 'Same model'],
-      [crystal.id, 'Same model'],
-    ]);
-    const localEvents = (await service.completeTurn(turn(local.id)))[
-      Symbol.asyncIterator
-    ]();
-    expect((await localEvents.next()).value).toMatchObject({
-      kind: 'run.opened',
-      runId: 'local-run',
-    });
-    expect(await service.stopNode({ runId: 'local-run', nodeId: 'root' })).toBe(
-      true,
-    );
-    expect(localStop).toHaveBeenCalledWith({
-      deviceId: 'd',
-      connectionId: 'connection',
-      input: { runId: 'local-run', nodeId: 'root' },
-    });
-    const crystalEvents = (await service.completeTurn(turn(crystal.id)))[
-      Symbol.asyncIterator
-    ]();
-    expect((await crystalEvents.next()).value).toMatchObject({
-      kind: 'run.opened',
-      runId: 'crystal-run',
-    });
-    expect(
-      await service.stopNode({ runId: 'crystal-run', nodeId: 'root' }),
-    ).toBe(true);
-    expect(crystalStop).toHaveBeenCalledWith({
-      runId: 'crystal-run',
-      nodeId: 'root',
-    });
-    expect(localTurn.mock.calls[0]?.[0]).toMatchObject({
-      deviceId: 'd',
-      connectionId: 'connection',
-      turn: { documentId: 'document', selectedModel: local.id },
-    });
-    expect(crystalTurn).toHaveBeenCalled();
-    credential = 'rotated';
-    auth.changed?.();
-    await vi.waitFor(() => expect(bindPrincipal).toHaveBeenCalledWith(null));
-    expect(await service.stopNode({ runId: 'local-run', nodeId: 'root' })).toBe(
-      false,
-    );
-    releaseLocal();
-    await localEvents.return?.();
-    await crystalEvents.return?.();
-  } finally {
-    releaseLocal();
-    await service.dispose();
-  }
-  expect(bindPrincipal).toHaveBeenCalledWith(null);
 });

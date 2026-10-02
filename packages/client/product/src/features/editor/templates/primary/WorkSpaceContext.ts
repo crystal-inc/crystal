@@ -1,5 +1,4 @@
 import { AGENT_MAX_SELECTED_IDS } from '@repo/api-contracts';
-import { useQueryClient } from '@tanstack/react-query';
 import { createContext, use, useMemo, useRef, useState } from 'react';
 import {
   AGENT_SESSION_UNTITLED,
@@ -11,7 +10,7 @@ import {
 } from '@/features/ai-agent/domain/aiNotices';
 import { startAgentChat } from '@/features/agent/application/startAgentChat';
 import { useAgentSessionService } from '@/features/agent/context/AgentSessionContext';
-import { agentQueryKeys } from '@/features/agent/queries/queryKeys';
+import { useAgentQueryCache } from '@/features/agent/queries/useAgentQueryCache';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
 import { usePages, useSelectedIds } from '@/features/editor/core/hooks';
@@ -65,7 +64,7 @@ export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
 
 export function useWorkSpaceValue({ open, toggle, documentId, initialSessionId }: WorkSpacePanelControls): WorkSpaceValue {
   const service = useAgentSessionService();
-  const queryClient = useQueryClient();
+  const queryCache = useAgentQueryCache();
   const modelsQuery = useAgentModels();
   const sessionsQuery = useAgentSessions(documentId);
   const { activePageId } = usePages();
@@ -129,7 +128,7 @@ export function useWorkSpaceValue({ open, toggle, documentId, initialSessionId }
           editorContext: { pageId: activePageId ?? null, selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS) },
         }).then(
           ({ sessionId }) => {
-            void queryClient.invalidateQueries({ queryKey: agentQueryKeys.sessions(documentId) });
+            void queryCache.refreshSessions(documentId);
             setView((current) => current.kind === 'new-chat' && viewGeneration.current === generation
               ? { kind: 'chat', sessionId } : current);
           },
@@ -156,7 +155,7 @@ export function useWorkSpaceValue({ open, toggle, documentId, initialSessionId }
         setView({ kind: 'tokens' });
       },
     };
-  }, [open, toggle, view, documentId, catalog, catalogFailed, refetchModels, listed, service, queryClient, activePageId, selectedIds]);
+  }, [open, toggle, view, documentId, catalog, catalogFailed, refetchModels, listed, service, queryCache, activePageId, selectedIds]);
 }
 
 export function useWorkSpace(): WorkSpaceValue {

@@ -222,7 +222,6 @@ function renderRoute(
         screens: { editor: editorScreen },
         services: {
           auth: signedInProductAuth(),
-          conversations: localServices.conversations,
           agent: localServices.agent,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,

@@ -55,7 +55,6 @@ function renderProduct(path: string, server: FakeAuthServer) {
             }),
             api: createPasswordAuthApi({ baseUrl: BASE_URL, fetch: server.fetch }),
           },
-          conversations: local.conversations,
           agent: local.agent,
           workspaceCatalog: {
             ...local.workspaceCatalog,

@@ -13,12 +13,6 @@ import { PrimaryLayout as PrimaryLayoutView } from '@/features/editor/templates/
 import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
 import { APP_SHELL_STORAGE_KEYS } from '@/shared/app-shell';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import {
-  ConversationProvider,
-  conversationQueryKeys,
-  createConversationApplication,
-  InMemoryConversationRepository,
-} from '@/features/conversations';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { createFakeAgentSessionService } from '../../../features/agent/_fakeAgentSessionService';
 
@@ -150,34 +144,20 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
 }));
 
 function PrimaryLayout({ workspaceId }: { workspaceId: string }) {
-  const [{ queryClient, service, agentService }] = useState(() => {
+  const [{ queryClient, agentService }] = useState(() => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    queryClient.setQueryData(conversationQueryKeys.all, []);
     return {
       queryClient,
       agentService: createFakeAgentSessionService().service,
-      service: {
-        application: createConversationApplication(
-          new InMemoryConversationRepository(),
-        ),
-        queryOptions: {
-          networkMode: 'always' as const,
-          staleTime: Infinity,
-          refetchOnWindowFocus: false,
-          retry: false,
-        },
-      },
     };
   });
 
   return (
     <QueryClientProvider client={queryClient}>
       <AgentSessionProvider service={agentService}>
-        <ConversationProvider service={service}>
-          <PrimaryLayoutView workspaceId={workspaceId} />
-        </ConversationProvider>
+        <PrimaryLayoutView workspaceId={workspaceId} />
       </AgentSessionProvider>
     </QueryClientProvider>
   );

@@ -1,6 +1,5 @@
 import { AGENT_MAX_SELECTED_IDS } from '@repo/api-contracts';
 import { nodeSceneTargets } from '@repo/engine/scene';
-import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import {
   AGENT_STREAM_CLOSED_NOTICE,
@@ -16,7 +15,7 @@ import { startAgentChat } from '../application/startAgentChat';
 import { useAgentSessionService } from '../context/AgentSessionContext';
 import { buildAgentChatView, type AgentChatActions, type AgentChatMeta, type AgentChatState } from '../domain/agentChatView';
 import { activeAgentTurn } from '../domain/agentTimeline';
-import { agentQueryKeys } from '../queries/queryKeys';
+import { useAgentQueryCache } from '../queries/useAgentQueryCache';
 import { useAgentModels } from '../queries/useAgentModels';
 import { useAgentSessions } from '../queries/useAgentSessions';
 import { useAgentTimeline } from './useAgentTimeline';
@@ -38,14 +37,10 @@ export interface AgentChatCoreValue {
   readonly meta: Omit<AgentChatMeta, 'undoableTurnIds'>;
 }
 
-/** The actual choice used to create a session, available before its refreshed list entry arrives. */
-const openedSessionModelKey = (documentId: string, sessionId: string) =>
-  ['agent', 'opened-session-model', documentId, sessionId] as const;
-
 /** Session and draft chat behavior shared by any editor-specific Undo strategy. */
 export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const service = useAgentSessionService();
-  const queryClient = useQueryClient();
+  const queryCache = useAgentQueryCache();
   const modelsQuery = useAgentModels();
   const sessionsQuery = useAgentSessions(input.documentId);
   const snapshot = useAgentTimeline(input.sessionId);
@@ -66,7 +61,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const available = models.filter((model) => model.availability === 'available');
   const session = sessionsQuery.data?.find((candidate) => candidate.sessionId === input.sessionId) ?? null;
   const selectedModelId = session?.model.id ??
-    (input.sessionId === null ? undefined : queryClient.getQueryData<string>(openedSessionModelKey(input.documentId, input.sessionId))) ??
+    (input.sessionId === null ? undefined : queryCache.openedSessionModel(input.documentId, input.sessionId)) ??
     (input.draftModelId !== null && available.some((model) => model.id === input.draftModelId)
       ? input.draftModelId : (available[0]?.id ?? ''));
   const latest = turns.at(-1) ?? null;
@@ -76,7 +71,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     ? latest.turnId : null;
 
   const editorContext = () => ({ pageId: activePageId || null, selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS) });
-  const refreshSessions = () => void queryClient.invalidateQueries({ queryKey: agentQueryKeys.sessions(input.documentId) });
+  const refreshSessions = () => void queryCache.refreshSessions(input.documentId);
 
   const deliver = async (text: string): Promise<boolean> => {
     const trimmed = text.trim();
@@ -91,7 +86,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         const started = await startAgentChat(service, {
           documentId: input.documentId, model, text: trimmed, editorContext: editorContext(),
         });
-        queryClient.setQueryData(openedSessionModelKey(input.documentId, started.sessionId), model.id);
+        queryCache.rememberOpenedSessionModel(input.documentId, started.sessionId, model.id);
         refreshSessions();
         input.onOpenSession(started.sessionId);
       } else {
