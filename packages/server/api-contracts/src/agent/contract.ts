@@ -21,12 +21,14 @@ export const AgentLookAssetRefSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/)
 export const AGENT_MESSAGE_MAX_CHARS = 20_000
 export const AGENT_MAX_ATTACHMENTS = 8
 export const AGENT_MAX_SELECTED_IDS = 256
+export const AGENT_MAX_UNDOABLE_TURNS = 10_000
 
 const DocumentIdSchema = z.string().trim().min(1).max(512)
 const NodeIdSchema = z.string().min(1).max(512)
 const ModelIdSchema = z.string().trim().min(1).max(256)
 const Step = z.number().int().min(0)
 const Count = z.number().int().min(0)
+const UndoCount = Count.max(1_000_000)
 const ToolName = z.string().min(1).max(64)
 const ToolCallId = z.string().min(1).max(512)
 const Subject = z.string().max(200).nullable()
@@ -57,6 +59,16 @@ export type AgentSessionModelOption = z.infer<typeof AgentSessionModelOptionSche
 
 export const AgentTurnStatusSchema = z.enum(['queued', 'running', 'completed', 'failed', 'cancelled'])
 export type AgentTurnStatus = z.infer<typeof AgentTurnStatusSchema>
+
+/** Undo is a separate result, never a terminal execution status. Counts describe inverse patch operations. */
+export const AgentUndoTurnResultSchema = z.object({
+  result: z.enum(['undone', 'partial', 'conflict', 'already-undone', 'no-writes']),
+  reverted: UndoCount,
+  skipped: UndoCount,
+}).strict()
+export type AgentUndoTurnResult = z.infer<typeof AgentUndoTurnResultSchema>
+
+export const AgentUndoReceiptResultSchema = z.enum(['undone', 'partial'])
 
 /** One session in a document's list. `title` is the user's first message, shortened. */
 export const AgentSessionSummarySchema = z
@@ -135,6 +147,7 @@ export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('turn.completed') }).strict(),
   z.object({ kind: z.literal('turn.failed'), code: AgentTurnFailureCodeSchema }).strict(),
   z.object({ kind: z.literal('turn.cancelled') }).strict(),
+  z.object({ kind: z.literal('turn.undone'), result: AgentUndoReceiptResultSchema, reverted: UndoCount, skipped: UndoCount }).strict(),
   z.object({ kind: z.literal('message.delta'), step: Step, attempt: z.number().int().min(1), delta: z.string().max(65_536) }).strict(),
   z.object({ kind: z.literal('message.completed'), step: Step, text: z.string().max(200_000) }).strict(),
   z.object({ kind: z.literal('tool.started'), step: Step, toolCallId: ToolCallId, name: ToolName, subject: Subject, count: Count }).strict(),
@@ -200,6 +213,12 @@ export const agentContract = {
   cancelTurn: oc
     .input(z.object({ turnId: AgentTurnIdSchema }).strict())
     .output(z.object({ result: z.enum(['requested', 'already-ended']) }).strict()),
+  listUndoableTurns: oc
+    .input(z.object({ sessionId: AgentSessionIdSchema }).strict())
+    .output(z.object({ turnIds: z.array(AgentTurnIdSchema).max(AGENT_MAX_UNDOABLE_TURNS) }).strict()),
+  undoTurn: oc
+    .input(z.object({ turnId: AgentTurnIdSchema }).strict())
+    .output(AgentUndoTurnResultSchema),
   listModels: oc
     .input(z.object({ device: AgentDeviceRefSchema.optional() }).strict())
     .output(z.object({ models: z.array(AgentSessionModelOptionSchema).max(200) }).strict()),
