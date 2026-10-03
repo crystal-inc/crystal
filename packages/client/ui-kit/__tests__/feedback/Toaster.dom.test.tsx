@@ -4,6 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { Toaster } from '../../src/feedback/Toaster';
 import { notify, clearAllToasts } from '../../src/feedback/notify';
 
+// Interaction tests do not need to wait for spring animations.
+vi.mock('framer-motion', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('framer-motion')>()),
+  useReducedMotion: () => true,
+}));
+
 afterEach(() => {
   clearAllToasts();
   cleanup();
@@ -12,18 +18,23 @@ afterEach(() => {
 describe('<Toaster> + notify()', () => {
   it('renders and dismisses a corner notification as an accessible status region', async () => {
     const user = userEvent.setup();
+    const action = vi.fn(() => false);
     render(<Toaster />);
     act(() => {
       notify('Update ready', {
         durationMs: 0,
         placement: 'bottom-right',
         dismissible: true,
+        button: { text: 'Restart now', action },
       });
     });
     const status = await screen.findByRole('status');
     expect(status.textContent).toContain('Update ready');
     expect(status.className).toContain('rounded-md');
     expect(status.parentElement?.className).toContain('right-4');
+    await user.click(screen.getByRole('button', { name: 'Restart now' }));
+    expect(action).toHaveBeenCalledOnce();
+    expect(screen.getByRole('status')).toBe(status);
     await user.click(
       screen.getByRole('button', { name: 'Dismiss notification' }),
     );

@@ -6,6 +6,23 @@ import { notify, type ToastHandle } from '@repo/ui-kit/feedback/notify';
 export async function subscribeAppUpdateNotice(): Promise<() => void> {
   let shownVersion: string | null = null;
   let notice: ToastHandle | undefined;
+  let restarting = false;
+  const restart = (): false => {
+    if (!restarting) {
+      restarting = true;
+      void invoke('app_update_restart')
+        .catch((error: unknown) => {
+          console.warn('[crystal-native] restart unavailable', error);
+          notify('Couldn’t restart. Close and reopen the app to update.', {
+            error: true,
+          });
+        })
+        .finally(() => {
+          restarting = false;
+        });
+    }
+    return false;
+  };
   const show = (version: string | null): void => {
     if (version === null || version === shownVersion) return;
     shownVersion = version;
@@ -14,6 +31,7 @@ export async function subscribeAppUpdateNotice(): Promise<() => void> {
       durationMs: 0,
       placement: 'bottom-right',
       dismissible: true,
+      button: { text: 'Restart now', action: restart },
     });
   };
   const unlisten = await listen<string>(

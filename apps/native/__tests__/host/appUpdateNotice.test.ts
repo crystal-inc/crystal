@@ -1,9 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { EventCallback, UnlistenFn } from '@tauri-apps/api/event';
+import type { ToastOptions } from '@repo/ui-kit/feedback/notify';
 import { subscribeAppUpdateNotice } from '../../src/host/appUpdateNotice';
 
 const bridge = vi.hoisted(() => ({
-  invoke: vi.fn<() => Promise<string | null>>(),
+  invoke: vi.fn<(command: string) => Promise<string | null>>(),
   listen:
     vi.fn<
       (event: string, callback: EventCallback<string>) => Promise<UnlistenFn>
@@ -43,7 +44,12 @@ it('presents a completed update once whether it arrives before or during subscri
     });
     expect(bridge.notify).toHaveBeenCalledExactlyOnceWith(
       'Update ready. Restart the app to use the new version.',
-      { durationMs: 0, placement: 'bottom-right', dismissible: true },
+      {
+        durationMs: 0,
+        placement: 'bottom-right',
+        dismissible: true,
+        button: { text: 'Restart now', action: expect.any(Function) },
+      },
     );
     cleanup();
   }
@@ -69,5 +75,38 @@ it('replaces the previous update notice without repeating the same version', asy
   }
   expect(bridge.dismiss).toHaveBeenCalledOnce();
   expect(bridge.notify).toHaveBeenCalledTimes(2);
+  cleanup();
+});
+
+it('requests one restart at a time and preserves the notice when restart fails', async () => {
+  bridge.invoke.mockResolvedValueOnce('0.1.2');
+  const cleanup = await subscribeAppUpdateNotice();
+  const options: ToastOptions = bridge.notify.mock.lastCall![1];
+  let fail!: (reason: Error) => void;
+  bridge.invoke.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  expect(options.button!.action()).toBe(false);
+  expect(options.button!.action()).toBe(false);
+  expect(bridge.invoke.mock.calls).toEqual([
+    ['app_update_ready'],
+    ['app_update_restart'],
+  ]);
+  fail(new Error('bridge unavailable'));
+  await vi.waitFor(() =>
+    expect(bridge.notify).toHaveBeenLastCalledWith(
+      'Couldn’t restart. Close and reopen the app to update.',
+      { error: true },
+    ),
+  );
+  bridge.invoke.mockResolvedValueOnce(null);
+  options.button!.action();
+  await vi.waitFor(() => expect(bridge.invoke).toHaveBeenCalledTimes(3));
+  expect(bridge.dismiss).not.toHaveBeenCalled();
+  warning.mockRestore();
   cleanup();
 });
