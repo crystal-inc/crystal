@@ -55,7 +55,9 @@ use skia_safe::{
 };
 
 use crate::render::arrows::draw_polyline_arrowheads;
-use crate::render::geometry::{bezier_path, budgeted_corner_radii, rrect_with_radii, silhouette};
+use crate::render::geometry::{
+    bezier_path, budgeted_corner_radii, rrect_with_radii, silhouette, silhouette_is_closed,
+};
 use crate::render::paints::{apply_user_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::{ArrowheadKind, BlendMode, StrokeCap, StrokePosition};
@@ -309,37 +311,6 @@ fn rect_family_rings(shape: &Shape, eff: &EffectiveLocal, width: f32) -> Option<
         outer_radii,
     );
     Some((outer, inner))
-}
-
-/// Whether the shape's silhouette is a closed contour. Rect family, ellipse,
-/// polygon, and star are closed by construction; line/arrow polylines are open;
-/// an authored bezier path is closed iff it has sub-paths and ALL of them are
-/// closed (documented simplification — see the module's OPEN PATHS note).
-/// `pub(crate)`: the drop-shadow stroke-ring builder (`render/effects.rs`,
-/// C.1) applies the same open-contour degradation rule.
-pub(crate) fn silhouette_is_closed(shape: &Shape) -> bool {
-    match shape.kind {
-        // Instance (C.7) has no own strokes on the wire; closed is the harmless
-        // default for the exhaustiveness arm.
-        Kind::Rect
-        | Kind::Frame
-        | Kind::Section
-        | Kind::Image
-        | Kind::Slice
-        | Kind::Instance
-        | Kind::Ellipse
-        // Text (phase 5) has no own strokes on the wire; closed is the harmless
-        // default for the exhaustiveness arm. Group (body-less pass-through)
-        // also carries no strokes — same harmless default.
-        | Kind::Text
-        | Kind::Group => true,
-        Kind::Line | Kind::Arrow => false,
-        Kind::Polygon | Kind::Star => true,
-        Kind::Path => shape
-            .path
-            .as_ref()
-            .is_some_and(|p| !p.sub_paths.is_empty() && p.sub_paths.iter().all(|sp| sp.closed)),
-    }
 }
 
 #[cfg(test)]

@@ -376,6 +376,20 @@ export function isTextEditable(node: BaseNode | null | undefined): boolean {
   return !!node && getEditingConfig(node).textEditable;
 }
 
+/** The existing inline editor a node can enter on its second click.
+ *
+ * Contour editing currently requires authored path data. Parametric shapes
+ * stay in ordinary selection until their preview and write semantics support
+ * editing vertices without discarding shape-specific appearance.
+ */
+export function getInlineEditMode(
+  node: BaseNode | null | undefined,
+): 'text' | 'contour' | null {
+  if (!node) return null;
+  if (isTextEditable(node)) return 'text';
+  return hasComponent(node, 'path') ? 'contour' : null;
+}
+
 /**
  * Presentation-only capability visibility supplied by the node-type policy.
  * Missing keys retain the renderer's default visibility and never change

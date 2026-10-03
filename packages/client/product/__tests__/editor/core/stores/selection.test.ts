@@ -34,9 +34,9 @@ describe('selection text-property capture ownership', () => {
     useSelectionStore.getState().setSelection([target]);
 
     expect(captureCurrentCreationProperties).toHaveBeenCalledOnce();
-    expect([
-      ...captureCurrentCreationProperties.mock.calls[0]![0],
-    ]).toEqual([target]);
+    expect([...captureCurrentCreationProperties.mock.calls[0]![0]]).toEqual([
+      target,
+    ]);
   });
 
   it('keeps exact instance-layer identity when capturing text properties', () => {
@@ -73,5 +73,29 @@ describe('selection text-property capture ownership', () => {
     useSelectionStore.getState().setHovered(target);
 
     expect(useSelectionStore.getState().hoveredTarget).toEqual(target);
+  });
+
+  it('keeps contour editing only while its node remains the sole selection', () => {
+    const path = nodeTarget('path-a');
+    const other = nodeTarget('rect-b');
+    const store = useSelectionStore.getState();
+
+    store.select(path);
+    store.setEditingPathId(path.nodeId);
+    store.setSelection([path]);
+    expect(useSelectionStore.getState().editingPathId).toBe(path.nodeId);
+
+    store.toggleSelect(other);
+    expect(useSelectionStore.getState().editingPathId).toBeNull();
+
+    store.setSelection([path]);
+    store.setEditingPathId(path.nodeId);
+    store.clearSelection();
+    expect(useSelectionStore.getState().editingPathId).toBeNull();
+
+    store.setSelection([path]);
+    store.setEditingPathId(path.nodeId);
+    store.restoreSelection({ targets: [other], primaryKey: null });
+    expect(useSelectionStore.getState().editingPathId).toBeNull();
   });
 });

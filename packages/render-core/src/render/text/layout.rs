@@ -268,7 +268,7 @@ fn build_stroke_paragraphs(
         let (_, available_width) = paragraph_inset(src, box_w);
         let mut paragraph =
             build_paragraph(fonts, src, available_width, max_lines, Some(&transform));
-        paragraph.layout(available_width);
+        layout_paragraph(&mut paragraph, available_width);
         out.push(paragraph);
     }
     out
@@ -352,6 +352,16 @@ fn paragraph_inset(para: &TextParagraph, box_w: f32) -> (f32, f32) {
     (indent + li, avail)
 }
 
+/// The unbounded constraint measures intrinsic width; it is never a paint box.
+/// Center/right alignment at f32::MAX otherwise puts finite glyph coordinates
+/// around 1e38, which expands the spatial index to billions of tiles.
+fn layout_paragraph(paragraph: &mut Paragraph, width: f32) {
+    paragraph.layout(width);
+    if width == f32::MAX {
+        paragraph.layout(paragraph.max_intrinsic_width().ceil().max(1.0));
+    }
+}
+
 /// Build + lay out ONE paragraph at constraint width derived from `box_w`,
 /// capping it at `max_lines` (with an ellipsis on the last visible line) when
 /// `Some`. Derives the x origin, list marker, and decoration overlays. The
@@ -374,7 +384,7 @@ fn lay_out_paragraph(
         InlineSpacingEdges::default()
     };
     let mut paragraph = build_paragraph(fonts, para, avail, max_lines, None);
-    paragraph.layout(avail);
+    layout_paragraph(&mut paragraph, avail);
 
     // D5: measure the self-painted offset-underline segments against THIS layout.
     let mut overlays = Vec::new();

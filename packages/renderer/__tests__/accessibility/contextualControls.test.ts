@@ -221,12 +221,12 @@ describe('projectSelectionHandleControls', () => {
       hoveredId: null,
     });
 
-    for (const slug of [
-      'top-left',
-      'top-right',
-      'bottom-right',
-      'bottom-left',
-    ]) {
+    for (const [slug, position] of [
+      ['top-left', 'nw'],
+      ['top-right', 'ne'],
+      ['bottom-right', 'se'],
+      ['bottom-left', 'sw'],
+    ] as const) {
       const resize = byKey.get(`${id}:resize:${slug}`)!;
       const rotation = byKey.get(`${id}:rotation:${slug}`)!;
       const centerX = rotation.screenBounds.x + rotation.screenBounds.width / 2;
@@ -235,6 +235,7 @@ describe('projectSelectionHandleControls', () => {
 
       expect(hitTestHandles(centerX, centerY, geometry)).toEqual({
         type: 'rotate',
+        position,
         scopeIndex: 0,
       });
       expect(rotation.screenBounds).not.toEqual(resize.screenBounds);
@@ -1168,9 +1169,7 @@ describe('projectScopeSelectionHandleControls', () => {
     // Two boxes × (8 resize + 4 rotation).
     expect(controls).toHaveLength(12);
     expect(new Set(controls.map((c) => c.ownerId))).toEqual(
-      new Set([
-        `${COMBINED_SELECTION_OWNER_ID}:0`,
-      ]),
+      new Set([`${COMBINED_SELECTION_OWNER_ID}:0`]),
     );
     expect(new Set(controls.map((c) => c.key)).size).toBe(12);
 
@@ -1283,7 +1282,10 @@ describe('projectScopeSelectionHandleControls', () => {
       editingNodeId: null,
       hoveredId: null,
     });
-    for (const slug of ['top-left', 'bottom-right']) {
+    for (const [slug, position] of [
+      ['top-left', 'nw'],
+      ['bottom-right', 'se'],
+    ] as const) {
       const rotation = byKey.get(`selection:0:rotation:${slug}`)!;
       const resize = byKey.get(`selection:0:resize:${slug}`)!;
       const centerX = rotation.screenBounds.x + rotation.screenBounds.width / 2;
@@ -1291,6 +1293,7 @@ describe('projectScopeSelectionHandleControls', () => {
         rotation.screenBounds.y + rotation.screenBounds.height / 2;
       expect(hitTestHandles(centerX, centerY, geometry)).toEqual({
         type: 'rotate',
+        position,
         scopeIndex: 0,
       });
       expect(rotation.screenBounds).not.toEqual(resize.screenBounds);

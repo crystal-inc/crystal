@@ -8,9 +8,11 @@ use skia_safe::{
     RRect, Rect,
 };
 
-use crate::render::geometry::{budgeted_corner_radii, ellipse_path, rounded_rect_path, silhouette};
+use crate::render::geometry::{
+    body_is_stroke_only, budgeted_corner_radii, ellipse_path, rounded_rect_path, silhouette,
+    silhouette_is_closed,
+};
 use crate::render::paints::{apply_user_blend, unpack_color4f};
-use crate::render::strokes::silhouette_is_closed;
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::{EffectKind, StrokePosition};
 use crate::scene::shape::{Kind, Shape};
@@ -47,7 +49,7 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
     // Line/arrow suppress fills entirely (B.5 — stroke-only kinds), so any
     // fill data they carry casts nothing.
     let has_visible_fill =
-        !matches!(shape.kind, Kind::Line | Kind::Arrow) && shape.fills.iter().any(|f| f.visible);
+        !body_is_stroke_only(&shape.kind) && shape.fills.iter().any(|f| f.visible);
 
     if has_visible_fill {
         return match shape.kind {
