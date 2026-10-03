@@ -324,7 +324,76 @@ describe('ProductTour', () => {
     expect(window.scrollTo).toHaveBeenCalledTimes(1);
   });
 
-  it('accepts a new trackpad swipe during a long momentum tail without skipping scenes', () => {
+  it.each(['Agents', 'Autocomplete', 'Integrations'])(
+    'keeps %s selected through irregular momentum, including late spikes',
+    (scene) => {
+      renderTour();
+      const wheel = (deltaY: number) => {
+        act(() => {
+          fireEvent.wheel(window, { deltaY, cancelable: true });
+          vi.advanceTimersByTime(60);
+        });
+      };
+      wheel(80);
+      if (scene !== 'Agents') {
+        act(() => vi.advanceTimersByTime(700));
+        wheel(80);
+      }
+      if (scene === 'Integrations') {
+        act(() => vi.advanceTimersByTime(700));
+        wheel(80);
+      }
+      for (const delta of [
+        60, 42, 28, 16, 8, 4, 2, 1, 0.5, 26, 18, 9, -14, 12,
+      ]) {
+        wheel(delta);
+      }
+      expect(
+        screen
+          .getByRole('button', { name: scene })
+          .getAttribute('aria-current'),
+      ).toBe('step');
+    },
+  );
+
+  it('keeps diagonal momentum in the same gesture until the whole stream settles', () => {
+    renderTour();
+    fireEvent.wheel(window, { deltaY: 80, cancelable: true });
+    for (let index = 0; index < 12; index++) {
+      act(() => {
+        vi.advanceTimersByTime(60);
+        fireEvent.wheel(window, { deltaX: 30, deltaY: 2, cancelable: true });
+      });
+    }
+    fireEvent.wheel(window, { deltaY: 60, cancelable: true });
+    expect(scrollPosition).toBe(120);
+  });
+
+  it('accepts sustained new swipes while momentum is still arriving', () => {
+    renderTour();
+    const wheel = (deltaY: number, elapsed = 16) => {
+      act(() => {
+        vi.advanceTimersByTime(elapsed);
+        fireEvent.wheel(window, { deltaY, cancelable: true });
+      });
+    };
+    const tail = () => {
+      for (const delta of [32, 24, 18, 12, 8, 5, 3, 2, 1, 0.5])
+        wheel(delta, 60);
+    };
+    wheel(40);
+    tail();
+    for (const delta of [40, 32, 24]) wheel(delta);
+    expect(scrollPosition).toBe(1120);
+    tail();
+    for (const delta of [2, 3, 4, 6, 8, 12, 16]) wheel(delta);
+    expect(scrollPosition).toBe(2990);
+    tail();
+    for (const delta of [-40, -32, -24]) wheel(delta);
+    expect(scrollPosition).toBe(1120);
+  });
+
+  it('accepts new trackpad swipes after momentum settles, in both directions', () => {
     renderTour();
     const wheel = (deltaY: number, elapsed = 60) => {
       act(() => {
@@ -338,6 +407,7 @@ describe('ProductTour', () => {
     };
     tail();
     expect(window.scrollTo).toHaveBeenCalledTimes(1);
+    act(() => vi.advanceTimersByTime(260));
     wheel(40);
     expect(
       screen
@@ -346,6 +416,7 @@ describe('ProductTour', () => {
     ).toBe('step');
     tail();
     expect(window.scrollTo).toHaveBeenCalledTimes(2);
+    act(() => vi.advanceTimersByTime(260));
     for (const delta of [2, 3, 4, 6, 8, 12]) wheel(delta, 16);
     expect(
       screen
@@ -353,6 +424,7 @@ describe('ProductTour', () => {
         .getAttribute('aria-current'),
     ).toBe('step');
     tail();
+    act(() => vi.advanceTimersByTime(260));
     wheel(-40);
     expect(
       screen
