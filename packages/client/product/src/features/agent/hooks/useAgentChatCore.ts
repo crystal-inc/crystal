@@ -11,6 +11,7 @@ import {
   type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
 import { usePages, useSceneGraph, useSelectedIds, useSelectionActions } from '@/features/editor/core/hooks';
+import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import type { PickedFile } from '@/platform';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import { startAgentChat } from '../application/startAgentChat';
@@ -44,6 +45,7 @@ export interface AgentChatCoreValue {
 /** Session and draft chat behavior shared by any editor-specific Undo strategy. */
 export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const service = useAgentSessionService();
+  const documentSync = useDocumentSync();
   const queryCache = useAgentQueryCache();
   const modelsQuery = useAgentModels();
   const sessionsQuery = useAgentSessions(input.documentId);
@@ -82,7 +84,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     setAttachments((current) => mergeAttachments(current, files.map(attachmentFromPickedFile)));
   };
 
-  const deliver = async (text: string, selectedAttachments: readonly AiAttachmentRef[] = attachments): Promise<boolean> => {
+  const deliver = async (text: string, selectedAttachments: readonly AiAttachmentRef[] = attachments, existingAttachmentIds: readonly string[] = []): Promise<boolean> => {
     const trimmed = text.trim();
     if (trimmed.length === 0 || sendingRef.current) return false;
     sendingRef.current = true;
@@ -92,6 +94,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       if (input.sessionId === null) {
         const model = available.find((candidate) => candidate.id === selectedModelId);
         if (!model) throw new Error('AI_EXECUTION_UNAVAILABLE');
+        await documentSync?.waitForReady(input.documentId);
         const started = await startAgentChat(service, {
           documentId: input.documentId, model, text: trimmed, editorContext: editorContext(),
           ...(selectedAttachments.length ? { attachments: selectedAttachments } : {}),
@@ -100,7 +103,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         refreshSessions();
         input.onOpenSession(started.sessionId);
       } else {
-        await service.sendMessage({ sessionId: input.sessionId, text: trimmed, editorContext: editorContext(), ...(selectedAttachments.length ? { attachments: selectedAttachments } : {}) });
+        await service.sendMessage({ documentId: input.documentId, sessionId: input.sessionId, text: trimmed, editorContext: editorContext(), ...(selectedAttachments.length ? { attachments: selectedAttachments } : {}), ...(existingAttachmentIds.length ? { attachmentIds: existingAttachmentIds } : {}) });
         refreshSessions();
       }
       return true;
@@ -155,7 +158,8 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       },
       retryTurn(turnId) {
         const turn = turns.find((candidate) => candidate.turnId === turnId);
-        return turn?.userText ? deliver(turn.userText, []) : Promise.resolve(false);
+        const attachmentIds = snapshot.timeline.turns.find((candidate) => candidate.turnId === turnId)?.attachmentIds ?? [];
+        return turn?.userText ? deliver(turn.userText, [], attachmentIds) : Promise.resolve(false);
       },
       selectModel(modelId) {
         if (modelId !== selectedModelId) input.onNewChat(modelId);

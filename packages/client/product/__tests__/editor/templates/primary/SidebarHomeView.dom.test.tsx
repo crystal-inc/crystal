@@ -1,12 +1,19 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
 import { renderWithProductData } from '../../../_test-utils';
 import { createFakeAgentSessionService, SCRIPTED_MODEL } from '../../../features/agent/_fakeAgentSessionService';
+import { agentQueryKeys } from '@/features/agent/queries/queryKeys';
 import { WorkSpaceHarness, WorkSpaceProbe } from './_workSpaceHarness';
+
+// Sidebar rendering is exercised without a document-sync runtime. The readiness
+// barrier itself is covered by WorkSpaceContext.dom.test.tsx.
+vi.mock('@/features/editor/core/workspace/documentSync/DocumentSyncProvider', () => ({
+  useDocumentSync: () => null,
+}));
 
 function Harness() {
   return <WorkSpaceHarness><SidebarHomeView /><WorkSpaceProbe /></WorkSpaceHarness>;
@@ -47,13 +54,16 @@ describe('editor sidebar', () => {
 
   it('lists document sessions and opens the selected one', async () => {
     const { doc, fake, queryClient, user } = await renderView({ layers: true });
+    await waitFor(() => expect(fake.service.listSessions).toHaveBeenCalledWith(doc.id));
     fake.setSessions([{
       sessionId: 's1', documentId: doc.id,
       model: { id: SCRIPTED_MODEL.id, executionLocation: 'crystal' },
       title: 'Make a hero', lastTurn: { turnId: 't1', status: 'running' },
       createdAt: new Date(0).toISOString(),
     }]);
-    await act(() => queryClient.invalidateQueries());
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: agentQueryKeys.sessions(doc.id) });
+    });
     const row = await screen.findByRole('button', { name: 'Make a hero' });
     expect(row.querySelector('[data-ai-flow-task-loading]')).toBeTruthy();
     await user.click(row);

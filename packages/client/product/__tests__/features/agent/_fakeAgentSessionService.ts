@@ -10,7 +10,7 @@ import { createAgentTimelineRegistry } from '@/features/agent/application/agentT
 
 export const SCRIPTED_MODEL: AgentSessionModelOption = {
   id: 'crystal:e2e:scripted',
-  displayName: 'Skrypt E2E',
+  displayName: 'E2E scripted model',
   executionLocation: 'crystal',
   availability: 'available',
   vision: false,

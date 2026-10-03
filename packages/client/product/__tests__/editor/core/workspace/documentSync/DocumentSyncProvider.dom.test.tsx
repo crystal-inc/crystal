@@ -328,6 +328,28 @@ it('keeps a frozen seed uploading across dashboard navigation and starts realtim
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
+it('waits for a missing document to be seeded before releasing agent creation', async () => {
+  const f = await fixture();
+  f.probe.mockResolvedValue({ status: 'missing' });
+  let finish!: () => void;
+  f.upload.mockImplementation(
+    () => new Promise((resolve) => {
+      finish = () => resolve({ uploadId: 'ticket' });
+    }),
+  );
+  render(<f.App />);
+  await waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
+  const runtime = f.createDocumentSync.mock.results[0]!.value;
+  let ready = false;
+  const waiting = runtime.waitForReady(f.doc.id).then(() => { ready = true; });
+  await act(async () => { await Promise.resolve(); });
+  expect(ready).toBe(false);
+  await act(async () => finish());
+  await waiting;
+  expect(ready).toBe(true);
+  expect(f.commit).toHaveBeenCalledOnce();
+});
+
 it('renders offline and connects on recovery without losing local edits', async () => {
   const f = await fixture();
   const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);

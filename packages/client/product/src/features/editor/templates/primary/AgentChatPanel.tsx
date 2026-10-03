@@ -43,7 +43,7 @@ export function AgentChatPanel(input: UseAgentChatInput) {
     return () => { active = false; unsubscribe?.(); };
   });
   return (
-    <section ref={panelRef} aria-label='AI conversation' className='relative flex min-h-0 flex-1 flex-col'>
+    <section ref={panelRef} aria-label='AI conversation' className='relative flex min-h-0 flex-1 flex-col bg-app-surface'>
       <AgentChat.Provider value={{
         ...chat,
         meta: {
@@ -51,8 +51,10 @@ export function AgentChatPanel(input: UseAgentChatInput) {
           renderLookImage: (assetRef) => <LookImage sessionId={input.sessionId} assetRef={assetRef} />,
         },
       }}>
-        <AgentChat.Timeline />
-        <AgentChat.Composer />
+        <AgentChat.Timeline key={input.sessionId ?? 'draft'} />
+        <div className='shrink-0 px-3 pb-3 pt-3'>
+          <AgentChat.Composer />
+        </div>
       </AgentChat.Provider>
       {dropActive ? <div role='status' aria-label='Drop files to attach' className='pointer-events-none absolute inset-2 z-[70] flex items-center justify-center rounded-xl border-2 border-dashed border-foreground bg-app-surface-bg'><span className='rounded-[12px] bg-app-inverted px-4 py-2 text-title font-medium text-app-inverted-foreground'>Drop files to attach</span></div> : null}
     </section>

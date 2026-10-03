@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentChat, type AgentChatContextValue } from '@/features/editor/ui/agent-chat';
@@ -21,21 +21,85 @@ function value(): AgentChatContextValue {
   };
 }
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
 
 describe('AgentChat compounds', () => {
+  it('shows a live run timer and freezes its duration when the turn completes', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-01T10:00:03.000Z'));
+    const chat = value();
+    const turn: AgentChatContextValue['state']['turns'][number] = {
+      turnId: 't1', userText: 'Make a hero', attachmentCount: 0, pending: false, phase: 'running', outcome: null, review: null, items: [],
+      timing: { startedAtMs: Date.parse('2026-10-01T10:00:03.000Z'), endedAtMs: null },
+    };
+    const view = render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [turn] } }}><AgentChat.Timeline /></AgentChat.Provider>);
+    expect(screen.getByRole('timer').textContent).toContain('Working for 0s');
+    act(() => vi.advanceTimersByTime(65_000));
+    expect(screen.getByRole('timer').textContent).toContain('Working for 1m 5s');
+    const done = { ...turn, phase: 'completed' as const, timing: { startedAtMs: Date.parse('2026-10-01T10:00:03.000Z'), endedAtMs: Date.parse('2026-10-01T10:01:08.000Z') } };
+    view.rerender(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [done] } }}><AgentChat.Timeline /></AgentChat.Provider>);
+    expect(screen.getByRole('timer').textContent).toContain('Worked for 1m 5s');
+    act(() => vi.advanceTimersByTime(15_000));
+    expect(screen.getByRole('timer').textContent).toContain('Worked for 1m 5s');
+  });
+  it('shows queue progress and the final elapsed time for a stopped run', () => {
+    const chat = value();
+    const queued: AgentChatContextValue['state']['turns'][number] = {
+      turnId: 't1', userText: 'Make a hero', attachmentCount: 0, pending: true, phase: 'queued', timing: null, outcome: null, review: null, items: [],
+    };
+    const view = render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [queued] } }}><AgentChat.Timeline /></AgentChat.Provider>);
+    expect(screen.getByRole('status').textContent).toContain('Starting…');
+    view.rerender(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [{ ...queued, pending: false }] } }}><AgentChat.Timeline /></AgentChat.Provider>);
+    expect(screen.getByRole('status').textContent).toContain('Queued');
+    const failed = { ...queued, pending: false, phase: 'failed' as const, timing: { startedAtMs: Date.parse('2026-10-01T10:00:03.000Z'), endedAtMs: Date.parse('2026-10-01T10:00:08.000Z') } };
+    view.rerender(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [failed] } }}><AgentChat.Timeline /></AgentChat.Provider>);
+    expect(screen.getByRole('timer').textContent).toContain('Stopped after 5s');
+  });
+  it('keeps live activity visible and folds completed tool activity behind the familiar disclosure', async () => {
+    const user = userEvent.setup();
+    const chat = value();
+    const tool = { kind: 'tool' as const, key: 'tool:read', name: 'read', label: 'Reading page', statusLabel: 'Completed', status: 'completed' as const, detail: null, changedIds: [], lookAssetRefs: [], photoAttribution: null, subagents: [] };
+    const running: AgentChatContextValue['state']['turns'][number] = {
+      turnId: 't1', userText: 'Make a hero', attachmentCount: 0, pending: false, phase: 'running', timing: null, outcome: null, review: null,
+      items: [tool, { kind: 'text', key: 'text:1', text: 'I am building it.', streaming: true }],
+    };
+    const view = render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [running] } }}><AgentChat.Timeline /></AgentChat.Provider>);
+    expect(screen.queryByText('Activity')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Reading page' })).toBeTruthy();
+    const completed = { ...running, phase: 'completed' as const };
+    view.rerender(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [completed] } }}><AgentChat.Timeline /></AgentChat.Provider>);
+    const activity = screen.getByText('Activity').closest('details');
+    expect(activity?.open).toBe(false);
+    await user.click(screen.getByText('Activity'));
+    expect(activity?.open).toBe(true);
+    expect(within(activity!).getByRole('group', { name: 'Reading page' })).toBeTruthy();
+  });
+  it('keeps a short conversation at the top with the familiar activity rail and completion marker', () => {
+    const chat = value();
+    const turn: AgentChatContextValue['state']['turns'][number] = {
+      turnId: 't1', userText: 'Create a landing page', attachmentCount: 2, pending: false, phase: 'completed', timing: null, outcome: null, review: null,
+      items: [{ kind: 'text', key: 'text:1', text: 'The page is ready.', streaming: false }],
+    };
+    render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [turn] } }}><AgentChat.Timeline /></AgentChat.Provider>);
+    const log = screen.getByRole('log', { name: 'Agent conversation' });
+    expect(log.className).not.toContain('flex-col-reverse');
+    expect(log.querySelector('.activity-dot')).not.toBeNull();
+    expect(within(log).getByText('2 attachments')).toBeTruthy();
+    expect(within(log).getByRole('status', { name: 'Response complete' })).toBeTruthy();
+    expect(log.querySelector('[data-agent-turn="t1"]')).not.toBeNull();
+  });
   it('nests child cards in their spawn tool and opens the selected frame', async () => {
     const user = userEvent.setup();
     const chat = value();
-    const child = { kind: 'child' as const, key: 'child:c1', label: 'Calm', statusLabel: 'gotowe', done: true, childSessionId: 'c1', frameId: 'variant-calm', brief: 'Spokojny układ', scoreLabel: 'Ocena: 7,5/10', items: [{ kind: 'text' as const, key: 'text:c1', text: 'Gotowe.', streaming: false }] };
-    const turn: AgentChatContextValue['state']['turns'][number] = { turnId: 't1', userText: null, pending: false, phase: 'completed', review: null, outcome: null, items: [{ kind: 'tool', key: 'spawn', name: 'spawn_agents', label: 'Agenci pomocniczy', statusLabel: 'gotowe', status: 'completed', detail: null, changedIds: [], lookAssetRefs: [], photoAttribution: null, subagents: [child] }] };
+    const child = { kind: 'child' as const, key: 'child:c1', label: 'Calm', statusLabel: 'Completed', done: true, childSessionId: 'c1', frameId: 'variant-calm', brief: 'Calm layout', scoreLabel: 'Score: 7.5/10', items: [{ kind: 'text' as const, key: 'text:c1', text: 'Completed.', streaming: false }] };
+    const turn: AgentChatContextValue['state']['turns'][number] = { turnId: 't1', userText: null, attachmentCount: 0, pending: false, phase: 'completed', timing: null, review: null, outcome: null, items: [{ kind: 'tool', key: 'spawn', name: 'spawn_agents', label: 'Subagents', statusLabel: 'Completed', status: 'completed', detail: null, changedIds: [], lookAssetRefs: [], photoAttribution: null, subagents: [child] }] };
     render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [turn] } }}><AgentChat.Timeline /></AgentChat.Provider>);
-    const list = screen.getByRole('list', { name: 'Podagenci' });
+    const list = screen.getByRole('list', { name: 'Subagents' });
     const card = within(list).getByRole('group', { name: 'Calm' });
-    expect(card.textContent).toContain('Spokojny układ');
-    expect(card.textContent).toContain('Ocena: 7,5/10');
-    expect(card.textContent).toContain('gotowe');
-    await user.click(within(card).getByRole('button', { name: 'Przybliż do ramki: Calm' }));
+    expect(card.textContent).toContain('Calm layout');
+    expect(card.textContent).toContain('Score: 7.5/10');
+    expect(card.textContent).toContain('Completed');
+    await user.click(within(card).getByRole('button', { name: 'Zoom to frame: Calm' }));
     expect(actions.zoomToFrame).toHaveBeenCalledWith('variant-calm');
   });
   it('offers link attachment from the composer and shows its chip', async () => {
@@ -54,8 +118,8 @@ describe('AgentChat compounds', () => {
   it('links the photographer and Pexels with safe external-link attributes', () => {
     const chat = value();
     const photo = { credit: 'Photo by Ana Example on Pexels', pageUrl: 'https://www.pexels.com/photo/1/' };
-    const base = { kind: 'tool' as const, key: 'photo', name: 'place_image', photoAttribution: photo, label: 'Zdjęcie: Sunlit studio', statusLabel: 'gotowe', status: 'completed' as const, detail: null, changedIds: [], lookAssetRefs: [], subagents: [] };
-    const turn: AgentChatContextValue['state']['turns'][number] = { turnId: 't1', userText: null, pending: false, phase: 'completed', outcome: null, review: null, items: [base, { ...base, key: 'search', name: 'search_images', photoAttribution: null, label: 'Szukanie zdjęć (Pexels)' }] };
+    const base = { kind: 'tool' as const, key: 'photo', name: 'place_image', photoAttribution: photo, label: 'Photo: Sunlit studio', statusLabel: 'Completed', status: 'completed' as const, detail: null, changedIds: [], lookAssetRefs: [], subagents: [] };
+    const turn: AgentChatContextValue['state']['turns'][number] = { turnId: 't1', userText: null, attachmentCount: 0, pending: false, phase: 'completed', timing: null, outcome: null, review: null, items: [base, { ...base, key: 'search', name: 'search_images', photoAttribution: null, label: 'Searching photos (Pexels)' }] };
     render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [turn] } }}><AgentChat.Timeline /></AgentChat.Provider>);
     const credit = screen.getByRole('link', { name: photo.credit });
     expect(credit.getAttribute('href')).toBe(photo.pageUrl);
@@ -66,24 +130,24 @@ describe('AgentChat compounds', () => {
 
   it('does not turn an unrelated URL into a Pexels photo credit link', () => {
     const chat = value();
-    const item = { kind: 'tool' as const, key: 'photo', name: 'place_image', photoAttribution: { credit: 'Photo by Someone', pageUrl: 'https://example.com/photo/1/' }, label: 'Zdjęcie: Test', statusLabel: 'gotowe', status: 'completed' as const, detail: null, changedIds: [], lookAssetRefs: [], subagents: [] };
-    const turn: AgentChatContextValue['state']['turns'][number] = { turnId: 't1', userText: null, pending: false, phase: 'completed', outcome: null, review: null, items: [item] };
+    const item = { kind: 'tool' as const, key: 'photo', name: 'place_image', photoAttribution: { credit: 'Photo by Someone', pageUrl: 'https://example.com/photo/1/' }, label: 'Photo: Test', statusLabel: 'Completed', status: 'completed' as const, detail: null, changedIds: [], lookAssetRefs: [], subagents: [] };
+    const turn: AgentChatContextValue['state']['turns'][number] = { turnId: 't1', userText: null, attachmentCount: 0, pending: false, phase: 'completed', timing: null, outcome: null, review: null, items: [item] };
     render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [turn] } }}><AgentChat.Timeline /></AgentChat.Provider>);
     expect(screen.queryByRole('link', { name: item.photoAttribution.credit })).toBeNull();
   });
   it('keeps streamed text and tool status available to the live log', () => {
     const chat = value();
     const turn: AgentChatContextValue['state']['turns'][number] = {
-      turnId: 't1', userText: 'Build a card', pending: false, phase: 'running', outcome: null, review: null,
+      turnId: 't1', userText: 'Build a card', attachmentCount: 0, pending: false, phase: 'running', timing: null, outcome: null, review: null,
       items: [
         { kind: 'text', key: 'text:1', text: 'Working on the card', streaming: true },
-        { kind: 'tool', key: 'tool:1', name: 'edit', photoAttribution: null, label: 'Edycja: Card', statusLabel: 'W trakcie', status: 'running', detail: null, changedIds: [], lookAssetRefs: [], subagents: [] },
+        { kind: 'tool', key: 'tool:1', name: 'edit', photoAttribution: null, label: 'Editing: Card', statusLabel: 'Running', status: 'running', detail: null, changedIds: [], lookAssetRefs: [], subagents: [] },
       ],
     };
     render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [turn] } }}><AgentChat.Timeline /></AgentChat.Provider>);
-    const log = screen.getByRole('log', { name: 'Rozmowa z agentem' });
+    const log = screen.getByRole('log', { name: 'Agent conversation' });
     expect(log.getAttribute('aria-live')).toBe('polite');
-    for (const text of ['Working on the card', 'W trakcie']) {
+    for (const text of ['Working on the card', 'Running']) {
       const node = within(log).getByText(text);
       expect(node.closest('[aria-busy="true"]')).toBeNull();
     }
@@ -93,25 +157,25 @@ describe('AgentChat compounds', () => {
     const user = userEvent.setup();
     const chat = value();
     const turn: AgentChatContextValue['state']['turns'][number] = {
-      turnId: 't1', userText: 'Make a hero', pending: false, phase: 'completed', outcome: null,
+      turnId: 't1', userText: 'Make a hero', attachmentCount: 0, pending: false, phase: 'completed', timing: null, outcome: null,
       items: [
-        { kind: 'tool', key: 'tool:e', name: 'edit', photoAttribution: null, label: 'Edycja: Hero · 2 warstwy', statusLabel: 'Gotowe', status: 'completed', detail: 'Sprawdzenie: 1 ostrzeżenie', changedIds: ['hero'], lookAssetRefs: ['asset-1'], subagents: [] },
-        { kind: 'child', key: 'child:c', label: 'Agent 1', statusLabel: 'Gotowe', done: true, childSessionId: 'c', frameId: 'f1', brief: 'Zrób kartę', scoreLabel: 'Ocena: 8/10', items: [{ kind: 'text', key: 'text:c', text: 'Dodałem kartę.', streaming: false }] },
+        { kind: 'tool', key: 'tool:e', name: 'edit', photoAttribution: null, label: 'Editing: Hero · 2 layers', statusLabel: 'Completed', status: 'completed', detail: 'Check: 1 warning', changedIds: ['hero'], lookAssetRefs: ['asset-1'], subagents: [] },
+        { kind: 'child', key: 'child:c', label: 'Agent 1', statusLabel: 'Completed', done: true, childSessionId: 'c', frameId: 'f1', brief: 'Build a card', scoreLabel: 'Score: 8/10', items: [{ kind: 'text', key: 'text:c', text: 'I added a card.', streaming: false }] },
       ],
-      review: { lines: ['Ocena projektu: 7,5/10'], scores: [{ label: 'Hierarchia', score: 8 }], fixes: [{ target: 'Hero', fix: 'More air.' }] },
+      review: { lines: ['Design score: 7.5/10'], scores: [{ label: 'Hierarchy', score: 8 }], fixes: [{ target: 'Hero', fix: 'More air.' }] },
     };
     render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [turn] } }}><AgentChat.Timeline /></AgentChat.Provider>);
     expect(screen.getByText('Make a hero')).toBeTruthy();
-    const tool = screen.getByRole('group', { name: 'Edycja: Hero · 2 warstwy' });
-    expect(within(tool).getByText('Sprawdzenie: 1 ostrzeżenie')).toBeTruthy();
+    const tool = screen.getByRole('group', { name: 'Editing: Hero · 2 layers' });
+    expect(within(tool).getByText('Check: 1 warning')).toBeTruthy();
     expect(screen.getByText('asset-1')).toBeTruthy();
-    expect(screen.getByText('Dodałem kartę.')).toBeTruthy();
-    expect(screen.getByText('Zrób kartę')).toBeTruthy();
-    expect(screen.getByText('Ocena: 8/10')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Przybliż do ramki: Agent 1' }));
+    expect(screen.getByText('I added a card.')).toBeTruthy();
+    expect(screen.getByText('Build a card')).toBeTruthy();
+    expect(screen.getByText('Score: 8/10')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Zoom to frame: Agent 1' }));
     expect(actions.zoomToFrame).toHaveBeenCalledWith('f1');
-    const review = screen.getByRole('region', { name: 'Przegląd projektu' });
-    expect(within(review).getByText('Ocena projektu: 7,5/10')).toBeTruthy();
+    const review = screen.getByRole('region', { name: 'Design review' });
+    expect(within(review).getByText('Design score: 7.5/10')).toBeTruthy();
     expect(within(review).getByText('Hero').parentElement?.textContent).toBe('Hero: More air.');
   });
 
@@ -119,38 +183,38 @@ describe('AgentChat compounds', () => {
     const user = userEvent.setup();
     const chat = value();
     const turn: AgentChatContextValue['state']['turns'][number] = {
-      turnId: 't1', userText: null, pending: false, phase: 'completed', outcome: null, review: null,
-      items: [{ kind: 'tool', key: 'tool:e', name: 'edit', photoAttribution: null, label: 'Edycja: Hero', statusLabel: 'Gotowe', status: 'completed', detail: null, changedIds: ['hero'], lookAssetRefs: [], subagents: [] }],
+      turnId: 't1', userText: null, attachmentCount: 0, pending: false, phase: 'completed', timing: null, outcome: null, review: null,
+      items: [{ kind: 'tool', key: 'tool:e', name: 'edit', photoAttribution: null, label: 'Editing: Hero', statusLabel: 'Completed', status: 'completed', detail: null, changedIds: ['hero'], lookAssetRefs: [], subagents: [] }],
     };
     const view = render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [turn] } }}><AgentChat.Timeline /></AgentChat.Provider>);
-    expect(screen.queryByRole('button', { name: 'Cofnij turę' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Zaznacz zmienione warstwy: Edycja: Hero' }));
+    expect(screen.queryByRole('button', { name: 'Undo turn' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Select changed layers: Editing: Hero' }));
     expect(actions.selectLayers).toHaveBeenCalledWith(['hero']);
     view.rerender(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns: [turn] }, meta: { ...chat.meta, undoableTurnIds: new Set(['t1']) } }}><AgentChat.Timeline /></AgentChat.Provider>);
-    await user.click(screen.getByRole('button', { name: 'Cofnij turę' }));
+    await user.click(screen.getByRole('button', { name: 'Undo turn' }));
     expect(actions.undoTurn).toHaveBeenCalledWith('t1');
   });
 
   it('shows a loading thumbnail and later its image', () => {
     const view = render(<AgentChat.LookThumbnail src={null} />);
-    expect(screen.getByRole('img', { name: 'Podgląd projektu' }).getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('img', { name: 'Design preview' }).getAttribute('aria-busy')).toBe('true');
     view.rerender(<AgentChat.LookThumbnail src='data:image/png;base64,iVBORw0KGgo=' />);
-    expect((screen.getByRole('img', { name: 'Podgląd projektu' }) as HTMLImageElement).getAttribute('src')).toBe('data:image/png;base64,iVBORw0KGgo=');
+    expect((screen.getByRole('img', { name: 'Design preview' }) as HTMLImageElement).getAttribute('src')).toBe('data:image/png;base64,iVBORw0KGgo=');
   });
 
   it('offers retry only when the outcome belongs to the retryable turn', async () => {
     const user = userEvent.setup();
     const chat = value();
     const turn: AgentChatContextValue['state']['turns'][number] = {
-      turnId: 't1', userText: 'Try again', pending: false, phase: 'failed', items: [], review: null,
+      turnId: 't1', userText: 'Try again', attachmentCount: 0, pending: false, phase: 'failed', timing: null, items: [], review: null,
       outcome: { id: 'failed', severity: 'error', message: 'Model unavailable', action: 'retry-turn' },
     };
     const state = { ...chat.state, turns: [turn] };
     const view = render(<AgentChat.Provider value={{ ...chat, state }}><AgentChat.Timeline /></AgentChat.Provider>);
     expect(screen.getByText('Model unavailable')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Spróbuj ponownie' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     view.rerender(<AgentChat.Provider value={{ ...chat, state, meta: { ...chat.meta, retryableTurnId: 't1' } }}><AgentChat.Timeline /></AgentChat.Provider>);
-    await user.click(screen.getByRole('button', { name: 'Spróbuj ponownie' }));
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(actions.retryTurn).toHaveBeenCalledWith('t1');
   });
 });

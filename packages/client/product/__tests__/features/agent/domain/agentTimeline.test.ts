@@ -2,11 +2,23 @@ import type { AgentSessionEvent, AgentSessionEventPayload } from '@repo/api-cont
 import { describe, expect, it } from 'vitest';
 import { activeAgentTurn, EMPTY_AGENT_TIMELINE, foldAgentEvents } from '@/features/agent/domain/agentTimeline';
 
-const event = (seq: number, payload: AgentSessionEventPayload, turnId: string | null = 't1', sessionPath: string[] = []): AgentSessionEvent => ({ seq, turnId, sessionPath, payload, createdAt: '2026-10-01T10:00:00Z' });
+const event = (seq: number, payload: AgentSessionEventPayload, turnId: string | null = 't1', sessionPath: string[] = [], createdAt = '2026-10-01T10:00:00Z'): AgentSessionEvent => ({ seq, turnId, sessionPath, payload, createdAt });
 const fold = (...events: AgentSessionEvent[]) => foldAgentEvents(EMPTY_AGENT_TIMELINE, events);
 const asset = `sha256:${'a'.repeat(64)}`;
 
 describe('agent timeline', () => {
+  it('retains run start and terminal timestamps from the durable event log', () => {
+    const startedAt = '2026-10-01T10:00:03.000Z';
+    const endedAt = '2026-10-01T10:01:08.000Z';
+    const running = fold(
+      event(1, { kind: 'turn.queued', ordinal: 1, text: 'Make a hero', attachmentIds: [] }),
+      event(2, { kind: 'turn.started', ordinal: 1 }, 't1', [], startedAt),
+    );
+    expect(running.turns[0]).toMatchObject({ startedAtMs: Date.parse(startedAt), endedAtMs: null });
+    const completed = foldAgentEvents(running, [event(3, { kind: 'turn.completed' }, 't1', [], endedAt)]);
+    expect(completed.turns[0]).toMatchObject({ startedAtMs: Date.parse(startedAt), endedAtMs: Date.parse(endedAt) });
+    expect(foldAgentEvents(completed, [event(3, { kind: 'turn.completed' }, 't1', [], endedAt)])).toBe(completed);
+  });
   it('preserves the photo attribution from a completed image tool', () => {
     const photoAttribution = { credit: 'Photo by Ana Example on Pexels', pageUrl: 'https://www.pexels.com/photo/1/' };
     const timeline = fold(event(1, { kind: 'tool.completed', toolCallId: 'p', name: 'place_image', subject: 'Sunlit studio', count: 1, changedIds: ['image-1'], lint: null, photoAttribution }));

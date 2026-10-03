@@ -14,6 +14,7 @@ import { useAgentQueryCache } from '@/features/agent/queries/useAgentQueryCache'
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
 import { usePages, useSelectedIds } from '@/features/editor/core/hooks';
+import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 
 /**
  * What the work space shows: the Tokens panel, one agent session, or a draft — a chat that has no
@@ -64,6 +65,7 @@ export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
 
 export function useWorkSpaceValue({ open, toggle, documentId, initialSessionId }: WorkSpacePanelControls): WorkSpaceValue {
   const service = useAgentSessionService();
+  const documentSync = useDocumentSync();
   const queryCache = useAgentQueryCache();
   const modelsQuery = useAgentModels();
   const sessionsQuery = useAgentSessions(documentId);
@@ -121,12 +123,15 @@ export function useWorkSpaceValue({ open, toggle, documentId, initialSessionId }
         const generation = ++viewGeneration.current;
         setView({ kind: 'new-chat', modelId: model.id });
         ensureOpen();
-        startAgentChat(service, {
-          documentId,
-          model,
-          text,
-          editorContext: { pageId: activePageId ?? null, selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS) },
-        }).then(
+        void (async () => {
+          await documentSync?.waitForReady(documentId);
+          return startAgentChat(service, {
+            documentId,
+            model,
+            text,
+            editorContext: { pageId: activePageId ?? null, selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS) },
+          });
+        })().then(
           ({ sessionId }) => {
             void queryCache.refreshSessions(documentId);
             setView((current) => current.kind === 'new-chat' && viewGeneration.current === generation
@@ -155,7 +160,7 @@ export function useWorkSpaceValue({ open, toggle, documentId, initialSessionId }
         setView({ kind: 'tokens' });
       },
     };
-  }, [open, toggle, view, documentId, catalog, catalogFailed, refetchModels, listed, service, queryCache, activePageId, selectedIds]);
+  }, [open, toggle, view, documentId, catalog, catalogFailed, refetchModels, listed, service, documentSync, queryCache, activePageId, selectedIds]);
 }
 
 export function useWorkSpace(): WorkSpaceValue {

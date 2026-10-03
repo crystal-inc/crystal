@@ -230,6 +230,15 @@ export function createWdioConfig(
 
   return {
     runner: 'local',
+    // Undici calculates the byte length of WebDriver JSON bodies itself. Keeping
+    // WebdriverIO's eager header breaks requests when another package installed
+    // a newer Undici global dispatcher (the local ChromeDriver session fails
+    // with UND_ERR_INVALID_ARG before any spec starts).
+    transformRequest: (requestOptions) => {
+      if (requestOptions.headers instanceof Headers)
+        requestOptions.headers.delete('Content-Length');
+      return requestOptions;
+    },
     framework: 'mocha',
     // Resettable specs share one app boot in this worker and use the visible
     // test-build reset between independently reported `it(...)` cases.

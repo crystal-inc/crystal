@@ -46,8 +46,10 @@ export interface AgentReviewView {
 export interface AgentChatTurnView {
   readonly turnId: string;
   readonly userText: string | null;
+  readonly attachmentCount: number;
   readonly pending: boolean;
   readonly phase: AgentTurnPhase;
+  readonly timing: Readonly<{ startedAtMs: number; endedAtMs: number | null }> | null;
   readonly items: readonly AgentChatItemView[];
   readonly review: AgentReviewView | null;
   readonly outcome: AiNotice | null;
@@ -171,8 +173,12 @@ export function buildAgentChatView(
     (turn): AgentChatTurnView => ({
       turnId: turn.turnId,
       userText: turn.userText ?? pendingText.get(turn.turnId) ?? null,
+      attachmentCount: turn.attachmentIds.length,
       pending: false,
       phase: turn.phase,
+      timing: turn.startedAtMs !== null && (turn.phase === 'running' || turn.endedAtMs !== null)
+        ? { startedAtMs: turn.startedAtMs, endedAtMs: turn.endedAtMs }
+        : null,
       items: itemViews(turn.items, turn.turnId, ''),
       review: reviewView(turn.review),
       outcome: outcome(turn),
@@ -181,6 +187,6 @@ export function buildAgentChatView(
   const known = new Set(input.timeline.turns.map((turn) => turn.turnId));
   const waiting = input.pending
     .filter((turn) => !known.has(turn.turnId))
-    .map((turn): AgentChatTurnView => ({ turnId: turn.turnId, userText: turn.text, pending: true, phase: 'queued', items: [], review: null, outcome: null }));
+    .map((turn): AgentChatTurnView => ({ turnId: turn.turnId, userText: turn.text, attachmentCount: 0, pending: true, phase: 'queued', timing: null, items: [], review: null, outcome: null }));
   return [...logged, ...waiting];
 }

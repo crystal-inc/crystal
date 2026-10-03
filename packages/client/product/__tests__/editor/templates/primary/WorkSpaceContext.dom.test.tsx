@@ -5,9 +5,17 @@ import { renderWithProductData } from '../../../_test-utils';
 import { createFakeAgentSessionService, SCRIPTED_MODEL } from '../../../features/agent/_fakeAgentSessionService';
 import { WorkSpaceHarness, WorkSpaceProbe } from './_workSpaceHarness';
 
+const documentSync = vi.hoisted(() => ({
+  current: null as null | { waitForReady(documentId: string): Promise<void> },
+}));
+vi.mock('@/features/editor/core/workspace/documentSync/DocumentSyncProvider', () => ({
+  useDocumentSync: () => documentSync.current,
+}));
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  documentSync.current = null;
 });
 
 const view = () => screen.getByRole('status', { name: 'Workspace view' }).textContent;
@@ -46,6 +54,39 @@ describe('work space value', () => {
     expect(fake.service.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's1', text: 'Build a pricing page' }));
   });
 
+  it('holds a canvas prompt until the document sync has finished', async () => {
+    let release!: () => void;
+    const waitForReady = vi.fn(() => new Promise<void>((resolve) => { release = resolve; }));
+    documentSync.current = { waitForReady };
+    const { user, fake, doc } = await render();
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Can create chat' }).textContent).toBe('true'));
+    await user.click(screen.getByRole('button', { name: 'Probe start chat' }));
+    expect(waitForReady).toHaveBeenCalledWith(doc.id);
+    expect(fake.service.createSession).not.toHaveBeenCalled();
+    await act(async () => release());
+    await waitFor(() => expect(fake.service.createSession).toHaveBeenCalledOnce());
+  });
+
+  it('does not list chats before a persisted local document is available on the server', async () => {
+    let release!: () => void;
+    let ready = false;
+    const waitForReady = vi.fn(() => new Promise<void>((resolve) => {
+      release = () => { ready = true; resolve(); };
+    }));
+    documentSync.current = { waitForReady };
+    const fake = createFakeAgentSessionService();
+    fake.service.listSessions = vi.fn(async () => {
+      if (!ready) throw Object.assign(new Error('AGENT_NOT_FOUND'), { code: 'AGENT_NOT_FOUND' });
+      return [];
+    });
+
+    const { doc } = await render(fake);
+    expect(waitForReady).toHaveBeenCalledWith(doc.id);
+    expect(fake.service.listSessions).not.toHaveBeenCalled();
+    await act(async () => release());
+    await waitFor(() => expect(fake.service.listSessions).toHaveBeenCalledOnce());
+  });
+
   it('restores the prompt in its draft when the server refuses it', async () => {
     const fake = createFakeAgentSessionService();
     fake.service.createSession = vi.fn(async () => {
@@ -55,7 +96,7 @@ describe('work space value', () => {
     await waitFor(() => expect(screen.getByRole('status', { name: 'Can create chat' }).textContent).toBe('true'));
     await user.click(screen.getByRole('button', { name: 'Probe start chat' }));
     await waitFor(() => expect(screen.getByRole('status', { name: 'Draft text' }).textContent).toBe('Build a pricing page'));
-    expect(screen.getByRole('status', { name: 'Draft error' }).textContent).toBe('Brak połączenia z serwerem Crystal. Sprawdź połączenie z internetem.');
+    expect(screen.getByRole('status', { name: 'Draft error' }).textContent).toBe('Cannot connect to the Crystal server. Check your internet connection.');
   });
 
   it('opens on the session a deep link names', async () => {
