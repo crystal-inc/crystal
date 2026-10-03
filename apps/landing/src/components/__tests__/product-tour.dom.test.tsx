@@ -369,6 +369,30 @@ describe('ProductTour', () => {
     expect(scrollPosition).toBe(120);
   });
 
+  it('accepts sustained new swipes while momentum is still arriving', () => {
+    renderTour();
+    const wheel = (deltaY: number, elapsed = 16) => {
+      act(() => {
+        vi.advanceTimersByTime(elapsed);
+        fireEvent.wheel(window, { deltaY, cancelable: true });
+      });
+    };
+    const tail = () => {
+      for (const delta of [32, 24, 18, 12, 8, 5, 3, 2, 1, 0.5])
+        wheel(delta, 60);
+    };
+    wheel(40);
+    tail();
+    for (const delta of [40, 32, 24]) wheel(delta);
+    expect(scrollPosition).toBe(1120);
+    tail();
+    for (const delta of [2, 3, 4, 6, 8, 12, 16]) wheel(delta);
+    expect(scrollPosition).toBe(2990);
+    tail();
+    for (const delta of [-40, -32, -24]) wheel(delta);
+    expect(scrollPosition).toBe(1120);
+  });
+
   it('accepts new trackpad swipes after momentum settles, in both directions', () => {
     renderTour();
     const wheel = (deltaY: number, elapsed = 60) => {
