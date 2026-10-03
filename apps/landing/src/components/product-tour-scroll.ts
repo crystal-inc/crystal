@@ -206,30 +206,75 @@ export function connectProductTour(
   let wheelUnlock = 0;
   let lastJump = 0;
   let wheelDelta = 0;
-  let previousWheelDelta = 0;
-  let wheelTrough = Infinity;
   let wheelPeak = 0;
+  let wheelTrough = Infinity;
+  let wheelRenewal:
+    | {
+        direction: number;
+        threshold: number;
+        count: number;
+        distance: number;
+        startedAt: number;
+        lastAt: number;
+      }
+    | undefined;
+  const readNewSwipe = (delta: number) => {
+    const now = Date.now();
+    const magnitude = Math.abs(delta);
+    const direction = Math.sign(delta);
+    if (wheelRenewal) {
+      if (
+        direction !== wheelRenewal.direction ||
+        magnitude < wheelRenewal.threshold ||
+        now - wheelRenewal.lastAt > 100
+      )
+        wheelRenewal = undefined;
+      else {
+        wheelRenewal.count++;
+        wheelRenewal.distance += magnitude;
+        wheelRenewal.lastAt = now;
+      }
+    }
+    // Require a decayed tail followed by sustained input, not one late spike.
+    // The threshold stays fixed while confirming so gentle swipes can build up.
+    if (
+      !wheelRenewal &&
+      wheelTrough <= wheelPeak * 0.5 &&
+      magnitude >= Math.max(6, wheelTrough * 2.5)
+    ) {
+      wheelRenewal = {
+        direction,
+        threshold: Math.max(6, magnitude * 0.5),
+        count: 1,
+        distance: magnitude,
+        startedAt: now,
+        lastAt: now,
+      };
+    }
+    if (!wheelRenewal) {
+      if (magnitude > wheelPeak) wheelPeak = wheelTrough = magnitude;
+      else wheelTrough = Math.min(wheelTrough, magnitude);
+    }
+    return wheelRenewal &&
+      wheelRenewal.count >= 3 &&
+      wheelRenewal.distance >= 30 &&
+      now - wheelRenewal.startedAt >= 24
+      ? wheelRenewal
+      : undefined;
+  };
   const settleWheel = () => {
     window.clearTimeout(wheelUnlock);
     wheelUnlock = window.setTimeout(
       () => {
         wheelLocked = false;
         wheelDelta = 0;
-        previousWheelDelta = 0;
+        wheelRenewal = undefined;
       },
-      Math.max(180, 550 - (Date.now() - lastJump)),
+      Math.max(240, 550 - (Date.now() - lastJump)),
     );
   };
   const handleWheel = (event: WheelEvent) => {
-    if (
-      event.ctrlKey ||
-      event.metaKey ||
-      isControl(event.target) ||
-      Math.abs(event.deltaX) > Math.abs(event.deltaY) ||
-      !event.deltaY
-    )
-      return;
-    const direction = Math.sign(event.deltaY);
+    if (event.ctrlKey || event.metaKey || isControl(event.target)) return;
     const delta =
       event.deltaY *
       (event.deltaMode === 1
@@ -237,39 +282,34 @@ export function connectProductTour(
         : event.deltaMode === 2
           ? window.innerHeight
           : 1);
-    // Trackpad momentum can keep arriving while the next swipe starts. Once
-    // the scene has settled, renewed acceleration or reversal is fresh intent;
-    // a decaying tail must still stay locked to its original scene.
-    const renewedIntent =
-      Math.abs(delta) >= 6 &&
-      (Math.sign(previousWheelDelta) !== direction ||
-        (wheelTrough <= wheelPeak * 0.5 &&
-          Math.abs(delta) >= wheelTrough * 1.8));
-    if (wheelLocked && Date.now() - lastJump >= 550 && renewedIntent) {
+    // Keep diagonal momentum inside the current gesture too. Ignoring its
+    // horizontal portion would make a continuing swipe look like a pause.
+    if (wheelLocked && (event.deltaX || event.deltaY)) {
+      event.preventDefault();
+      settleWheel();
+      if (Math.abs(event.deltaX) > Math.abs(event.deltaY) || !delta) {
+        wheelRenewal = undefined;
+        return;
+      }
+      const newSwipe = readNewSwipe(delta);
+      if (Date.now() - lastJump < 550 || !newSwipe) return;
       wheelLocked = false;
-      wheelDelta = 0;
+      wheelDelta = newSwipe.distance * Math.sign(delta);
     }
-    previousWheelDelta = delta;
-    if (wheelLocked) {
-      // A strong swipe often ramps up for longer than the scene animation.
-      // Look for acceleration only after it has decayed from its own peak.
-      if (Math.abs(delta) > wheelPeak) {
-        wheelPeak = Math.abs(delta);
-        wheelTrough = wheelPeak;
-      } else wheelTrough = Math.min(wheelTrough, Math.abs(delta));
-    }
-    if (!wheelLocked && !canNavigate(direction)) return;
+    if (Math.abs(event.deltaX) > Math.abs(event.deltaY) || !event.deltaY)
+      return;
+    const direction = Math.sign(event.deltaY);
+    if (!canNavigate(direction)) return;
     // Let upward scrolling leave the hero normally.
-    if (!wheelLocked && direction < 0 && window.scrollY <= storyTop()) return;
+    if (direction < 0 && window.scrollY <= storyTop()) return;
     event.preventDefault();
     settleWheel();
-    if (wheelLocked) return;
     wheelDelta =
       Math.sign(wheelDelta) === direction ? wheelDelta + delta : delta;
     if (Math.abs(wheelDelta) < 12) return;
     wheelLocked = true;
-    wheelTrough = Math.abs(delta);
-    wheelPeak = Math.abs(delta);
+    wheelPeak = wheelTrough = Math.abs(delta);
+    wheelRenewal = undefined;
     lastJump = Date.now();
     settleWheel();
     advance(direction);
