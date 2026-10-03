@@ -10,13 +10,24 @@ afterEach(() => {
 });
 
 describe('<Toaster> + notify()', () => {
-  it('renders a pushed toast as an accessible status region', async () => {
+  it('renders and dismisses a corner notification as an accessible status region', async () => {
+    const user = userEvent.setup();
     render(<Toaster />);
     act(() => {
-      notify('Saved', { durationMs: 0 });
+      notify('Update ready', {
+        durationMs: 0,
+        placement: 'bottom-right',
+        dismissible: true,
+      });
     });
     const status = await screen.findByRole('status');
-    expect(status.textContent).toContain('Saved');
+    expect(status.textContent).toContain('Update ready');
+    expect(status.className).toContain('rounded-md');
+    expect(status.parentElement?.className).toContain('right-4');
+    await user.click(
+      screen.getByRole('button', { name: 'Dismiss notification' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
   });
 
   it('dismiss() from the handle removes the toast', async () => {
@@ -39,7 +50,9 @@ describe('<Toaster> + notify()', () => {
       notify('Transient', { durationMs: 30 });
     });
     expect(await screen.findByText('Transient')).toBeTruthy();
-    await waitFor(() => expect(screen.queryByText('Transient')).toBeNull(), { timeout: 2000 });
+    await waitFor(() => expect(screen.queryByText('Transient')).toBeNull(), {
+      timeout: 2000,
+    });
   });
 
   it('a button toast fires its action and dismisses on click', async () => {
