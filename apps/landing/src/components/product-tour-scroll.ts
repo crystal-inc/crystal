@@ -206,28 +206,26 @@ export function connectProductTour(
   let wheelUnlock = 0;
   let lastJump = 0;
   let wheelDelta = 0;
-  let previousWheelDelta = 0;
-  let wheelTrough = Infinity;
-  let wheelPeak = 0;
   const settleWheel = () => {
     window.clearTimeout(wheelUnlock);
     wheelUnlock = window.setTimeout(
       () => {
         wheelLocked = false;
         wheelDelta = 0;
-        previousWheelDelta = 0;
       },
-      Math.max(180, 550 - (Date.now() - lastJump)),
+      Math.max(240, 550 - (Date.now() - lastJump)),
     );
   };
   const handleWheel = (event: WheelEvent) => {
-    if (
-      event.ctrlKey ||
-      event.metaKey ||
-      isControl(event.target) ||
-      Math.abs(event.deltaX) > Math.abs(event.deltaY) ||
-      !event.deltaY
-    )
+    if (event.ctrlKey || event.metaKey || isControl(event.target)) return;
+    // Keep diagonal momentum inside the current gesture too. Ignoring its
+    // horizontal portion would make a continuing swipe look like a pause.
+    if (wheelLocked && (event.deltaX || event.deltaY)) {
+      event.preventDefault();
+      settleWheel();
+      return;
+    }
+    if (Math.abs(event.deltaX) > Math.abs(event.deltaY) || !event.deltaY)
       return;
     const direction = Math.sign(event.deltaY);
     const delta =
@@ -237,39 +235,18 @@ export function connectProductTour(
         : event.deltaMode === 2
           ? window.innerHeight
           : 1);
-    // Trackpad momentum can keep arriving while the next swipe starts. Once
-    // the scene has settled, renewed acceleration or reversal is fresh intent;
-    // a decaying tail must still stay locked to its original scene.
-    const renewedIntent =
-      Math.abs(delta) >= 6 &&
-      (Math.sign(previousWheelDelta) !== direction ||
-        (wheelTrough <= wheelPeak * 0.5 &&
-          Math.abs(delta) >= wheelTrough * 1.8));
-    if (wheelLocked && Date.now() - lastJump >= 550 && renewedIntent) {
-      wheelLocked = false;
-      wheelDelta = 0;
-    }
-    previousWheelDelta = delta;
-    if (wheelLocked) {
-      // A strong swipe often ramps up for longer than the scene animation.
-      // Look for acceleration only after it has decayed from its own peak.
-      if (Math.abs(delta) > wheelPeak) {
-        wheelPeak = Math.abs(delta);
-        wheelTrough = wheelPeak;
-      } else wheelTrough = Math.min(wheelTrough, Math.abs(delta));
-    }
-    if (!wheelLocked && !canNavigate(direction)) return;
+    // Wheel events do not identify physical trackpad gestures. Momentum can
+    // spike or reverse, so only a quiet interval releases the scene lock.
+    // Every event in the stream extends that interval, even after animation.
+    if (!canNavigate(direction)) return;
     // Let upward scrolling leave the hero normally.
-    if (!wheelLocked && direction < 0 && window.scrollY <= storyTop()) return;
+    if (direction < 0 && window.scrollY <= storyTop()) return;
     event.preventDefault();
     settleWheel();
-    if (wheelLocked) return;
     wheelDelta =
       Math.sign(wheelDelta) === direction ? wheelDelta + delta : delta;
     if (Math.abs(wheelDelta) < 12) return;
     wheelLocked = true;
-    wheelTrough = Math.abs(delta);
-    wheelPeak = Math.abs(delta);
     lastJump = Date.now();
     settleWheel();
     advance(direction);
