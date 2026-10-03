@@ -1,14 +1,14 @@
 import { ORPCError } from '@orpc/client';
-import type { AgentSessionModelOption } from '@repo/api-contracts';
+import type { AgentSessionModelOption, AgentSessionSummary } from '@repo/api-contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AiDeviceConnection } from '@/features/ai-agent/aiExecutionService';
 import { createAgentSessionService } from '@/features/agent/application/agentSessionService';
 import { startAgentChat } from '@/features/agent/application/startAgentChat';
 import type { ApiClient } from '@/shared/api/client';
 
-const crystal: AgentSessionModelOption = { id: 'crystal:e2e:scripted', displayName: 'Skrypt E2E', executionLocation: 'crystal', availability: 'available', vision: false };
+const crystal: AgentSessionModelOption = { id: 'crystal:e2e:scripted', displayName: 'E2E scripted model', executionLocation: 'crystal', availability: 'available', vision: false };
 const device: AgentSessionModelOption = { id: 'device:codex:x', displayName: 'Codex', executionLocation: 'device', availability: 'available', vision: false };
-const summary = { sessionId: 's1', documentId: 'd1', model: { id: crystal.id, executionLocation: 'crystal' as const }, title: null, lastTurn: null, createdAt: '2026-10-01T10:00:00.000Z' };
+const summary: AgentSessionSummary = { sessionId: 's1', documentId: 'd1', model: { id: crystal.id, executionLocation: 'crystal' }, title: null, lastTurn: null, createdAt: '2026-10-01T10:00:00.000Z' };
 const connected: AiDeviceConnection = { kind: 'connected', deviceId: 'mac', connectionId: 'c1' };
 const editorContext = { pageId: 'p1', selectedIds: ['n1'] };
 
@@ -16,6 +16,7 @@ function setup(connection: AiDeviceConnection = connected) {
   const agent = {
     listModels: vi.fn(async (input: { device?: { deviceId: string; connectionId: string } }) => ({ models: input.device ? [device, crystal] : [crystal] })),
     listSessions: vi.fn(async () => ({ sessions: [summary] })),
+    rebindSession: vi.fn(async () => ({ connected: true })),
     createSession: vi.fn(async () => summary),
     sendMessage: vi.fn(async () => ({ turnId: 't1' })),
     cancelTurn: vi.fn(async () => ({ result: 'requested' as const })),
@@ -32,7 +33,7 @@ function setup(connection: AiDeviceConnection = connected) {
 describe('agent session service', () => {
   it('attaches links before sending the message', async () => {
     const { agent, service } = setup();
-    await service.sendMessage({ sessionId: 's1', text: 'Like this', editorContext, attachments: [{ id: 'x', name: 'stripe.com/pricing', kind: 'link', url: 'https://stripe.com/pricing' }] });
+    await service.sendMessage({ documentId: 'd1', sessionId: 's1', text: 'Like this', editorContext, attachments: [{ id: 'x', name: 'stripe.com/pricing', kind: 'link', url: 'https://stripe.com/pricing' }] });
     expect(agent.attachUrl).toHaveBeenCalledWith({ sessionId: 's1', url: 'https://stripe.com/pricing' });
     expect(agent.sendMessage).toHaveBeenCalledWith({ sessionId: 's1', text: 'Like this', attachmentIds: ['att-1'], editorContext });
     service.dispose();
@@ -69,6 +70,15 @@ describe('agent session service', () => {
     ]);
     const offline = setup({ kind: 'unavailable', diagnostic: { code: 'agent.device-disconnected', message: 'x' } });
     await expect(offline.service.createSession({ documentId: 'd1', model: device })).rejects.toThrow('LOCAL_AI_DEVICE_DISCONNECTED');
+  });
+
+  it('rebinds an existing device conversation before its next message', async () => {
+    const { agent, service } = setup();
+    agent.listSessions.mockResolvedValueOnce({ sessions: [{ ...summary, model: { id: device.id, executionLocation: 'device' as const } }] });
+    await service.sendMessage({ documentId: 'd1', sessionId: 's1', text: 'Continue', editorContext });
+    expect(agent.rebindSession).toHaveBeenCalledWith({ sessionId: 's1', device: { deviceId: 'mac', connectionId: 'c1' } });
+    expect(agent.rebindSession.mock.invocationCallOrder[0]).toBeLessThan(agent.sendMessage.mock.invocationCallOrder[0]!);
+    service.dispose();
   });
 
   it('starts a chat as one operation and shows its message while it is queued', async () => {

@@ -65,6 +65,8 @@ export interface AgentTimelineTurn {
   readonly userText: string | null;
   readonly attachmentIds: readonly string[];
   readonly phase: AgentTurnPhase;
+  readonly startedAtMs: number | null;
+  readonly endedAtMs: number | null;
   readonly failureCode: AgentTurnFailureCode | null;
   readonly items: readonly AgentTimelineItem[];
   readonly review: AgentReview;
@@ -159,19 +161,24 @@ function applyToChild(items: readonly AgentTimelineItem[], path: readonly string
   return index < 0 ? [...items, next] : replaceAt(items, index, next);
 }
 
-function applyToTurn(turn: AgentTimelineTurn, payload: AgentSessionEventPayload, seq: number): AgentTimelineTurn {
+function eventTimeMs(createdAt: string): number | null {
+  const parsed = Date.parse(createdAt);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function applyToTurn(turn: AgentTimelineTurn, payload: AgentSessionEventPayload, seq: number, createdAt: string): AgentTimelineTurn {
   if (isTerminalPhase(turn.phase) && (payload.kind === 'message.delta' || payload.kind === 'message.completed')) return turn;
   switch (payload.kind) {
     case 'turn.queued':
       return { ...turn, ordinal: payload.ordinal, userText: payload.text, attachmentIds: payload.attachmentIds };
     case 'turn.started':
-      return { ...turn, ordinal: payload.ordinal, phase: isTerminalPhase(turn.phase) ? turn.phase : 'running' };
+      return { ...turn, ordinal: payload.ordinal, phase: isTerminalPhase(turn.phase) ? turn.phase : 'running', startedAtMs: turn.startedAtMs ?? eventTimeMs(createdAt) };
     case 'turn.completed':
-      return { ...turn, phase: 'completed', items: freezeText(turn.items) };
+      return { ...turn, phase: 'completed', endedAtMs: eventTimeMs(createdAt), items: freezeText(turn.items) };
     case 'turn.failed':
-      return { ...turn, phase: 'failed', failureCode: payload.code, items: freezeText(turn.items) };
+      return { ...turn, phase: 'failed', endedAtMs: eventTimeMs(createdAt), failureCode: payload.code, items: freezeText(turn.items) };
     case 'turn.cancelled':
-      return { ...turn, phase: 'cancelled', items: freezeText(turn.items) };
+      return { ...turn, phase: 'cancelled', endedAtMs: eventTimeMs(createdAt), items: freezeText(turn.items) };
     case 'turn.undone':
       return { ...turn, undone: { result: payload.result, reverted: payload.reverted, skipped: payload.skipped, seq } };
     case 'review.lint':
@@ -184,7 +191,7 @@ function applyToTurn(turn: AgentTimelineTurn, payload: AgentSessionEventPayload,
 }
 
 function newTurn(turnId: string): AgentTimelineTurn {
-  return { turnId, ordinal: null, userText: null, attachmentIds: [], phase: 'queued', failureCode: null, items: [], review: EMPTY_REVIEW, undone: null };
+  return { turnId, ordinal: null, userText: null, attachmentIds: [], phase: 'queued', startedAtMs: null, endedAtMs: null, failureCode: null, items: [], review: EMPTY_REVIEW, undone: null };
 }
 
 export function foldAgentEvent(timeline: AgentTimeline, event: AgentSessionEvent): AgentTimeline {
@@ -199,7 +206,7 @@ export function foldAgentEvent(timeline: AgentTimeline, event: AgentSessionEvent
     : timeline.turns.findIndex((turn) => containsChild(turn.items, childSessionId));
   const current = index < 0 ? newTurn(event.turnId) : timeline.turns[index];
   const updated = event.sessionPath.length === 0
-    ? applyToTurn(current, event.payload, event.seq)
+    ? applyToTurn(current, event.payload, event.seq, event.createdAt)
     : { ...current, items: applyToChild(current.items, event.sessionPath, event.payload, event.seq) };
   return { lastSeq: event.seq, turns: index < 0 ? [...timeline.turns, updated] : replaceAt(timeline.turns, index, updated) };
 }

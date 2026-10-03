@@ -51,7 +51,7 @@ export function AiModelSelect({
     ...(localModelsExpected(models, diagnostics)
       ? [
           {
-            label: 'Na tym urządzeniu',
+            label: 'On this device',
             options: local.map(toOption),
             ...(localNote ? { note: localNote } : {}),
           },
@@ -73,8 +73,8 @@ export function AiModelSelect({
       disabled={disabled || selectable.length === 0}
       placeholder={
         value === ''
-          ? 'Wybierz model'
-          : (selected?.displayName ?? 'Model niedostępny')
+          ? 'Choose a model'
+          : (selected?.displayName ?? 'Model unavailable')
       }
       appearance='plain'
       menuSurface='floating'

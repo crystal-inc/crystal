@@ -73,8 +73,8 @@ const expectedForbiddenMarkers = [
   'apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/src/lib.rs',
 ] as const;
 const expectedProductFlowMarkers = [
-  'Rozmowa z agentem',
-  'Cofnij turę',
+  'Agent conversation',
+  'Undo turn',
 ] as const;
 const hasMainGuard = source.includes('if (isMainModule(import.meta.url))');
 

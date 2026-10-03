@@ -36,24 +36,24 @@ export interface AiNotice {
 
 export const AI_NOTICE_ACTION_LABELS: Readonly<Record<AiNoticeAction, string>> =
   {
-    'retry-turn': 'Spróbuj ponownie',
-    'reload-models': 'Wczytaj ponownie',
-    dismiss: 'Zamknij',
+    'retry-turn': 'Try again',
+    'reload-models': 'Reload',
+    dismiss: 'Dismiss',
   };
 
 type AvailabilityCode = NonNullable<AgentModelSummary['unavailableReason']>;
 
 const AVAILABILITY_MESSAGES: Readonly<Record<AvailabilityCode, string>> = {
-  'agent.executable-missing': 'Zainstaluj CLI tego dostawcy na tym urządzeniu.',
+  'agent.executable-missing': 'Install this provider’s CLI on this device.',
   'agent.provider-not-authenticated':
-    'Zaloguj się w lokalnym CLI tego dostawcy.',
+    'Sign in to this provider’s local CLI.',
   'agent.process-startup-failed':
-    'Nie udało się uruchomić lokalnego CLI tego dostawcy.',
-  'agent.unsupported-version': 'Zaktualizuj lokalne CLI tego dostawcy.',
-  'agent.device-required': 'Lokalne AI wymaga aplikacji Crystal na macOS.',
-  'agent.device-disconnected': 'Lokalne AI jest teraz niedostępne.',
+    'Could not start this provider’s local CLI.',
+  'agent.unsupported-version': 'Update this provider’s local CLI.',
+  'agent.device-required': 'Local AI requires the Crystal macOS app.',
+  'agent.device-disconnected': 'Local AI is currently unavailable.',
   'agent.continuation-unavailable':
-    'Tej rozmowy nie można kontynuować na tym urządzeniu.',
+    'This conversation cannot continue on this device.',
 };
 
 /** Why a model (or local AI as a whole) cannot be used. */
@@ -61,7 +61,7 @@ export function availabilityMessage(
   code: AvailabilityCode | undefined,
 ): string {
   return code === undefined
-    ? 'Ten model jest obecnie niedostępny.'
+    ? 'This model is currently unavailable.'
     : AVAILABILITY_MESSAGES[code];
 }
 
@@ -100,7 +100,7 @@ export function localModelsNote(
     diagnostics.find((diagnostic) => DEVICE_CODES.has(diagnostic.code))?.code ??
     local.find((model) => model.unavailableReason)?.unavailableReason;
   if (code === 'agent.device-required')
-    return 'Dostępne w aplikacji Crystal na macOS.';
+    return 'Available in the Crystal macOS app.';
   return code === undefined ? null : availabilityMessage(code);
 }
 
@@ -118,13 +118,13 @@ export function selectedModelNotice(
     return {
       id: 'model:missing',
       severity: 'warning',
-      message: 'Ten model nie jest już dostępny. Rozpocznij nową rozmowę.',
+      message: 'This model is no longer available. Start a new conversation.',
     };
   if (model.availability === 'available') return null;
   return {
     id: `model:${model.unavailableReason ?? 'unavailable'}`,
     severity: 'warning',
-    message: `${model.displayName} jest niedostępny. ${availabilityMessage(
+    message: `${model.displayName} is unavailable. ${availabilityMessage(
       model.unavailableReason,
     )}`,
   };
@@ -149,7 +149,7 @@ export function modelCatalogNotice({
     return {
       id: 'catalog:error',
       severity: 'error',
-      message: 'Nie udało się wczytać modeli AI.',
+      message: 'Could not load AI models.',
       action: 'reload-models',
     };
   if (status !== 'ready') return null;
@@ -164,27 +164,27 @@ export function modelCatalogNotice({
     severity: 'warning',
     message:
       reason === undefined
-        ? 'Żaden model AI nie jest teraz dostępny.'
-        : `Żaden model AI nie jest teraz dostępny. ${availabilityMessage(reason)}`,
+        ? 'No AI models are currently available.'
+        : `No AI models are currently available. ${availabilityMessage(reason)}`,
   };
 }
 
 // --- Failures -------------------------------------------------------------
 
 const TRANSPORT_MESSAGES: Readonly<Record<string, string>> = {
-  UNAUTHORIZED: 'Sesja wygasła. Zaloguj się ponownie.',
-  FORBIDDEN: 'Nie masz dostępu do tego modelu AI.',
-  TOO_MANY_REQUESTS: 'Zbyt wiele zapytań. Odczekaj chwilę i spróbuj ponownie.',
-  TIMEOUT: 'Serwer Crystal nie odpowiedział na czas.',
-  INTERNAL_SERVER_ERROR: 'Serwer Crystal napotkał błąd.',
-  BAD_GATEWAY: 'Serwer Crystal jest chwilowo niedostępny.',
-  SERVICE_UNAVAILABLE: 'Serwer Crystal jest chwilowo niedostępny.',
-  GATEWAY_TIMEOUT: 'Serwer Crystal nie odpowiedział na czas.',
-  AGENT_TURN_ACTIVE: 'Poprzednia odpowiedź jeszcze się nie zakończyła.',
-  AGENT_NOT_FOUND: 'Ta rozmowa już nie istnieje.',
-  AGENT_ACCESS_DENIED: 'Nie możesz zlecać agentowi pracy w tym dokumencie.',
-  AGENT_MODEL_UNAVAILABLE: 'Ten model AI jest teraz niedostępny.',
-  AGENT_INPUT_INVALID: 'Tej wiadomości nie można wysłać — jest pusta albo za długa.',
+  UNAUTHORIZED: 'Your session expired. Sign in again.',
+  FORBIDDEN: 'You do not have access to this AI model.',
+  TOO_MANY_REQUESTS: 'Too many requests. Wait a moment and try again.',
+  TIMEOUT: 'The Crystal server did not respond in time.',
+  INTERNAL_SERVER_ERROR: 'The Crystal server encountered an error.',
+  BAD_GATEWAY: 'The Crystal server is temporarily unavailable.',
+  SERVICE_UNAVAILABLE: 'The Crystal server is temporarily unavailable.',
+  GATEWAY_TIMEOUT: 'The Crystal server did not respond in time.',
+  AGENT_TURN_ACTIVE: 'The previous response is still in progress.',
+  AGENT_NOT_FOUND: 'This conversation no longer exists.',
+  AGENT_ACCESS_DENIED: 'You cannot ask the agent to work on this document.',
+  AGENT_MODEL_UNAVAILABLE: 'This AI model is currently unavailable.',
+  AGENT_INPUT_INVALID: 'This message cannot be sent because it is empty or too long.',
 };
 
 /**
@@ -193,30 +193,31 @@ const TRANSPORT_MESSAGES: Readonly<Record<string, string>> = {
  * for conditions a user can meet.
  */
 const KNOWN_FAILURES: Readonly<Record<string, string>> = {
-  ATTACHMENT_UPLOAD_UNREADABLE: 'Nie udało się odczytać załącznika. Dodaj go ponownie.',
-  ATTACHMENT_UPLOAD_TOO_LARGE: 'Załącznik jest za duży (limit 10 MB).',
-  ATTACHMENT_UPLOAD_UNSUPPORTED: 'Tego typu pliku nie można załączyć.',
-  'AGENT_ATTACHMENT_REJECTED:unsupported-media-type': 'Tego typu pliku nie można załączyć.',
-  'AGENT_ATTACHMENT_REJECTED:too-large': 'Załącznik jest za duży (limit 10 MB).',
-  'AGENT_ATTACHMENT_REJECTED:media-type-mismatch': 'Zawartość pliku nie zgadza się z jego typem.',
-  'AGENT_ATTACHMENT_REJECTED:upload-unavailable': 'Nie udało się wysłać załącznika. Spróbuj ponownie.',
-  'AGENT_ATTACHMENT_REJECTED:invalid-url': 'Ten link nie jest poprawnym adresem http(s).',
-  'AGENT_ATTACHMENT_REJECTED:too-many': 'Do jednej wiadomości można dołączyć najwyżej 8 załączników.',
-  'AGENT_ATTACHMENT_REJECTED:unknown-attachment': 'Załącznik nie jest już dostępny. Dodaj go ponownie.',
+  ATTACHMENT_UPLOAD_UNREADABLE: 'Could not read the attachment. Add it again.',
+  ATTACHMENT_UPLOAD_TOO_LARGE: 'The attachment is too large (10 MB limit).',
+  ATTACHMENT_UPLOAD_UNSUPPORTED: 'This file type cannot be attached.',
+  'AGENT_ATTACHMENT_REJECTED:unsupported-media-type': 'This file type cannot be attached.',
+  'AGENT_ATTACHMENT_REJECTED:too-large': 'The attachment is too large (10 MB limit).',
+  'AGENT_ATTACHMENT_REJECTED:media-type-mismatch': 'The file content does not match its type.',
+  'AGENT_ATTACHMENT_REJECTED:upload-unavailable': 'Could not upload the attachment. Try again.',
+  'AGENT_ATTACHMENT_REJECTED:invalid-url': 'This link must be a valid http(s) URL.',
+  'AGENT_ATTACHMENT_REJECTED:too-many': 'You can add up to 8 attachments to one message.',
+  'AGENT_ATTACHMENT_REJECTED:unknown-attachment': 'The attachment is no longer available. Add it again.',
   LOCAL_AI_DEVICE_REQUIRED: AVAILABILITY_MESSAGES['agent.device-required'],
   LOCAL_AI_DEVICE_DISCONNECTED:
     AVAILABILITY_MESSAGES['agent.device-disconnected'],
-  LOCAL_AI_CONNECT_FAILED: 'Nie udało się połączyć z lokalnym AI.',
-  LOCAL_AI_LOGIN_REQUIRED: 'Zaloguj się ponownie, aby użyć lokalnego AI.',
-  LOCAL_AI_SESSION_CHANGED: 'Sesja zmieniła się w trakcie odpowiedzi.',
-  AI_EXECUTION_UNAVAILABLE: 'AI nie jest dostępne w tym edytorze.',
-  'Message was cancelled': 'Wysyłanie zostało anulowane.',
+  LOCAL_AI_CONNECT_FAILED: 'Could not connect to local AI.',
+  LOCAL_AI_LOGIN_REQUIRED: 'Sign in again to use local AI.',
+  LOCAL_AI_SESSION_CHANGED: 'The session changed during the response.',
+  AI_EXECUTION_UNAVAILABLE: 'AI is not available in this editor.',
+  DOCUMENT_SYNC_PENDING: 'This document is still syncing. Please try again.',
+  'Message was cancelled': 'Sending was cancelled.',
 };
 
 const OFFLINE_MESSAGE =
-  'Brak połączenia z serwerem Crystal. Sprawdź połączenie z internetem.';
-export const GENERIC_TURN_FAILURE = 'Nie udało się ukończyć odpowiedzi agenta.';
-export const GENERIC_DELIVERY_FAILURE = 'Nie udało się wysłać wiadomości.';
+  'Cannot connect to the Crystal server. Check your internet connection.';
+export const GENERIC_TURN_FAILURE = 'The agent could not complete its response.';
+export const GENERIC_DELIVERY_FAILURE = 'Could not send the message.';
 
 /**
  * A human-readable sentence for anything a turn, a delivery or a model
@@ -279,7 +280,7 @@ export function composerNotices({
       severity: 'error',
       message: submissionFailure,
     });
-  if (imageAttachmentsInvisible) notices.push({ id: 'attachments:not-visible', severity: 'info', message: 'Ten model nie widzi obrazów — załączone obrazy zna tylko z nazwy.' });
+  if (imageAttachmentsInvisible) notices.push({ id: 'attachments:not-visible', severity: 'info', message: 'This model cannot view images; it can only see their attachment names.' });
   const seen = new Set<string>();
   return notices.filter((notice) => {
     if (seen.has(notice.message)) return false;
@@ -290,47 +291,39 @@ export function composerNotices({
 
 // --- Agent sessions ---------------------------------------------------------
 
-/** `count` with the Polish plural form for it: one, few (2–4, not 12–14), many. */
-export function polishCount(
+/** Count a noun using English singular and plural forms. */
+export function countWithNoun(
   count: number,
-  forms: readonly [one: string, few: string, many: string],
+  forms: readonly [singular: string, plural: string],
 ): string {
-  const mod10 = count % 10;
-  const mod100 = count % 100;
-  const form =
-    count === 1
-      ? forms[0]
-      : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)
-        ? forms[1]
-        : forms[2];
-  return `${count} ${form}`;
+  return `${count} ${count === 1 ? forms[0] : forms[1]}`;
 }
 
-const LAYER_FORMS = ['warstwa', 'warstwy', 'warstw'] as const;
-const ERROR_FORMS = ['błąd', 'błędy', 'błędów'] as const;
-const WARNING_FORMS = ['ostrzeżenie', 'ostrzeżenia', 'ostrzeżeń'] as const;
+const LAYER_FORMS = ['layer', 'layers'] as const;
+const ERROR_FORMS = ['error', 'errors'] as const;
+const WARNING_FORMS = ['warning', 'warnings'] as const;
 
 export const AGENT_TOOL_STATUS_LABELS: Readonly<
   Record<AgentToolCardStatus, string>
 > = {
-  running: 'w toku',
-  completed: 'gotowe',
-  failed: 'nie powiodło się',
+  running: 'Running',
+  completed: 'Completed',
+  failed: 'Failed',
 };
 
 export const AGENT_SUBAGENT_STATUS_LABELS: Readonly<Record<AgentSubagentStatus, string>> = {
-  running: 'Pracuje…',
-  completed: 'Gotowe',
-  failed: 'Nie powiodło się',
-  cancelled: 'Zatrzymano',
+  running: 'Working…',
+  completed: 'Completed',
+  failed: 'Failed',
+  cancelled: 'Stopped',
 };
 
-export const AGENT_ZOOM_FRAME_LABEL = 'Przybliż do ramki';
-export const AGENT_SUBAGENTS_LIST_LABEL = 'Podagenci';
+export const AGENT_ZOOM_FRAME_LABEL = 'Zoom to frame';
+export const AGENT_SUBAGENTS_LIST_LABEL = 'Subagents';
 export const AGENT_FRAME_GONE_NOTICE: AiNotice = {
   id: 'agent-frame:gone',
   severity: 'info',
-  message: 'Tej ramki nie ma już w dokumencie.',
+  message: 'This frame is no longer in the document.',
 };
 
 /** A tool card's one-line title, from the event's structured facts. */
@@ -347,23 +340,23 @@ export function agentToolCardLabel({
 }>): string {
   switch (name) {
     case 'read':
-      return subject ? `Czytanie: ${subject}` : 'Czytanie strony';
+      return subject ? `Reading: ${subject}` : 'Reading page';
     case 'edit': {
-      const head = subject ? `Edycja: ${subject}` : 'Edycja';
+      const head = subject ? `Editing: ${subject}` : 'Editing';
       return status === 'completed' && count > 0
-        ? `${head} · ${polishCount(count, LAYER_FORMS)}`
+        ? `${head} · ${countWithNoun(count, LAYER_FORMS)}`
         : head;
     }
     case 'look':
-      return subject ? `Podgląd: ${subject}` : 'Podgląd';
+      return subject ? `Preview: ${subject}` : 'Preview';
     case 'guide':
-      return subject ? `Wiedza: ${subject}` : 'Wiedza';
-    case 'search_icons': return 'Szukanie ikon';
-    case 'place_icon': return subject ? `Ikona: ${subject}` : 'Ikona';
-    case 'search_images': return 'Szukanie zdjęć (Pexels)';
-    case 'place_image': return subject ? `Zdjęcie: ${subject}` : 'Zdjęcie';
-    case 'read_attachment': return 'Czytanie załącznika';
-    case 'spawn_agents': return 'Agenci pomocniczy';
+      return subject ? `Guidance: ${subject}` : 'Guidance';
+    case 'search_icons': return 'Searching icons';
+    case 'place_icon': return subject ? `Icon: ${subject}` : 'Icon';
+    case 'search_images': return 'Searching photos (Pexels)';
+    case 'place_image': return subject ? `Photo: ${subject}` : 'Photo';
+    case 'read_attachment': return 'Reading attachment';
+    case 'spawn_agents': return 'Subagents';
     default:
       return subject ? `${name}: ${subject}` : name;
   }
@@ -377,43 +370,43 @@ export function agentToolCardDetail({
   status: AgentToolCardStatus;
   lint: Readonly<{ errorCount: number; warningCount: number }> | null;
 }>): string | null {
-  if (status === 'failed') return 'Nie powiodło się.';
+  if (status === 'failed') return 'Failed.';
   if (!lint) return null;
   const parts = [
-    ...(lint.errorCount > 0 ? [polishCount(lint.errorCount, ERROR_FORMS)] : []),
+    ...(lint.errorCount > 0 ? [countWithNoun(lint.errorCount, ERROR_FORMS)] : []),
     ...(lint.warningCount > 0
-      ? [polishCount(lint.warningCount, WARNING_FORMS)]
+      ? [countWithNoun(lint.warningCount, WARNING_FORMS)]
       : []),
   ];
   return parts.length === 0
-    ? 'Sprawdzenie: bez uwag'
-    : `Sprawdzenie: ${parts.join(' · ')}`;
+    ? 'Check: no issues'
+    : `Check: ${parts.join(' · ')}`;
 }
 
 /** Why an agent turn ended `failed`, by the contract's closed code. */
 const AGENT_TURN_FAILURE_MESSAGES: Readonly<
   Record<AgentTurnFailureCode, string>
 > = {
-  'model-unavailable': 'Ten model AI jest teraz niedostępny.',
+  'model-unavailable': 'This AI model is currently unavailable.',
   'device-not-bound':
-    'Ta rozmowa nie jest już połączona z modelem na tym urządzeniu. Rozpocznij nową rozmowę.',
-  'device-unreachable': 'Nie udało się połączyć z lokalnym AI na Twoim Macu.',
+    'This conversation lost its connection to the model on this device. Reconnect and try again.',
+  'device-unreachable': 'Could not connect to local AI on your Mac.',
   'model-rate-limited':
-    'Model AI otrzymał zbyt wiele zapytań. Spróbuj ponownie za chwilę.',
-  'model-overloaded': 'Model AI jest przeciążony. Spróbuj ponownie za chwilę.',
-  'model-refused': 'Model AI odmówił wykonania tej prośby.',
+    'The AI model received too many requests. Try again shortly.',
+  'model-overloaded': 'The AI model is overloaded. Try again shortly.',
+  'model-refused': 'The AI model declined this request.',
   'model-context-too-long':
-    'Ta rozmowa jest za długa dla tego modelu. Rozpocznij nową rozmowę.',
+    'This conversation is too long for this model. Start a new conversation.',
   'model-output-truncated':
-    'Odpowiedź modelu AI była za długa i została ucięta. Spróbuj podzielić prośbę.',
-  'model-failed': 'Model AI zwrócił błąd i nie ukończył odpowiedzi.',
-  'deadline-exceeded': 'Agent nie zdążył w limicie czasu tej tury.',
-  'step-limit': 'Agent wykonał maksymalną liczbę kroków w tej turze.',
-  'token-budget': 'Agent wyczerpał budżet tej tury.',
-  'no-progress': 'Agent przestał robić postępy i zakończył turę.',
-  'document-unavailable': 'Dokument był niedostępny dla agenta.',
-  'retries-exhausted': 'Agent nie ukończył tej tury mimo kilku prób.',
-  internal: 'Serwer Crystal napotkał błąd podczas tej odpowiedzi.',
+    'The AI model’s response was too long and was truncated. Try splitting your request.',
+  'model-failed': 'The AI model returned an error and did not complete its response.',
+  'deadline-exceeded': 'The agent ran out of time for this turn.',
+  'step-limit': 'The agent reached the step limit for this turn.',
+  'token-budget': 'The agent used the full budget for this turn.',
+  'no-progress': 'The agent stopped making progress and ended the turn.',
+  'document-unavailable': 'The document was unavailable to the agent.',
+  'retries-exhausted': 'The agent could not complete this turn after several attempts.',
+  internal: 'The Crystal server encountered an error during this response.',
 };
 
 export function agentTurnFailureNotice(code: AgentTurnFailureCode): AiNotice {
@@ -428,21 +421,21 @@ export function agentTurnFailureNotice(code: AgentTurnFailureCode): AiNotice {
 export const AGENT_TURN_CANCELLED_NOTICE: AiNotice = {
   id: 'agent-turn:cancelled',
   severity: 'info',
-  message: 'Zatrzymano agenta. Zmiany wprowadzone do tej pory zostały.',
+  message: 'The agent was stopped. Changes made so far remain.',
   action: 'retry-turn',
 };
 
 const AGENT_SESSION_NOTICE_MESSAGES: Readonly<
   Record<AgentSessionNoticeCode, string>
 > = {
-  'lint-unavailable': 'Nie udało się sprawdzić projektu — pominięto lint.',
-  'look-unavailable': 'Nie udało się wyrenderować podglądu projektu.',
-  'critic-unavailable': 'Pominięto ocenę projektu.',
-  'review-bounded': 'Przegląd zakończono po limicie rund poprawek.',
-  'output-truncated': 'Odpowiedź modelu została ucięta; agent kontynuuje.',
-  'history-compacted': 'Starsze tury streszczono, aby rozmowa się zmieściła.',
-  'attachments-not-visible': 'Ten model nie widzi obrazów — załączone obrazy zna tylko z nazwy.',
-  'attachment-unavailable': 'Jeden z załączników nie jest już dostępny.',
+  'lint-unavailable': 'Could not check the design; lint was skipped.',
+  'look-unavailable': 'Could not render the design preview.',
+  'critic-unavailable': 'The design review was skipped.',
+  'review-bounded': 'The review stopped after reaching the revision limit.',
+  'output-truncated': 'The model response was truncated; the agent is continuing.',
+  'history-compacted': 'Older turns were summarized to fit the conversation.',
+  'attachments-not-visible': 'This model cannot view images; it can only see their attachment names.',
+  'attachment-unavailable': 'An attachment is no longer available.',
 };
 
 export function agentSessionNotice(
@@ -457,40 +450,40 @@ export function agentSessionNotice(
   };
 }
 
-export const AGENT_REVIEW_TITLE = 'Przegląd projektu';
+export const AGENT_REVIEW_TITLE = 'Design review';
 
 /** The critic's rubric, in its order. An unknown criterion is not shown. */
 export const AGENT_CRITIC_CRITERION_LABELS: Readonly<Record<string, string>> =
   {
-    hierarchy: 'Hierarchia',
-    spacing: 'Odstępy',
-    alignment: 'Wyrównanie',
-    typography: 'Typografia',
-    color: 'Kolor',
-    fidelity: 'Zgodność z prośbą',
-    originality: 'Oryginalność',
-    polish: 'Dopracowanie',
+    hierarchy: 'Hierarchy',
+    spacing: 'Spacing',
+    alignment: 'Alignment',
+    typography: 'Typography',
+    color: 'Color',
+    fidelity: 'Request fidelity',
+    originality: 'Originality',
+    polish: 'Polish',
   };
 
 export function agentReviewLintLine(
   lint: Readonly<{ errorCount: number; warningCount: number }>,
 ): string {
-  if (lint.errorCount === 0 && lint.warningCount === 0) return 'Lint: bez błędów';
+  if (lint.errorCount === 0 && lint.warningCount === 0) return 'Lint: no errors';
   const parts = [
-    ...(lint.errorCount > 0 ? [polishCount(lint.errorCount, ERROR_FORMS)] : []),
+    ...(lint.errorCount > 0 ? [countWithNoun(lint.errorCount, ERROR_FORMS)] : []),
     ...(lint.warningCount > 0
-      ? [polishCount(lint.warningCount, WARNING_FORMS)]
+      ? [countWithNoun(lint.warningCount, WARNING_FORMS)]
       : []),
   ];
   return `Lint: ${parts.join(' · ')}`;
 }
 
 export function agentReviewScoreLine(overall: number): string {
-  return `Ocena projektu: ${overall.toLocaleString('pl-PL', { maximumFractionDigits: 1 })}/10`;
+  return `Design score: ${overall.toLocaleString('en-US', { maximumFractionDigits: 1 })}/10`;
 }
 
 export function agentChildCardLabel(index: number): string {
-  return `Agent pomocniczy ${index + 1}`;
+  return `Subagent ${index + 1}`;
 }
 
 /** What an Undo turn that could not undo everything says; `null` when it undid the whole turn. */
@@ -502,13 +495,13 @@ export function agentUndoNotice(
       id: 'agent-undo:partial',
       severity: 'info',
       message:
-        'Cofnięto część tury — pozostałe zmiany leżą pod Twoimi późniejszymi edycjami.',
+        'Part of this turn was undone. The remaining changes conflict with your later edits.',
     };
   if (result.undone === 0)
     return {
       id: 'agent-undo:none',
       severity: 'info',
-      message: 'Tej tury nie da się już cofnąć w tej karcie.',
+      message: 'This turn can no longer be undone in this tab.',
     };
   return null;
 }
@@ -517,43 +510,43 @@ export function agentUndoNotice(
 export function agentServerUndoNotice(result: Readonly<{ result: AgentUndoTurnResult['result']; reverted: number; skipped: number }>): AiNotice {
   switch (result.result) {
     case 'undone':
-      return { id: 'agent-undo:undone', severity: 'info', message: 'Cofnięto zmiany tej tury.' };
+      return { id: 'agent-undo:undone', severity: 'info', message: 'Changes from this turn were undone.' };
     case 'partial':
-      return { id: 'agent-undo:partial', severity: 'warning', message: 'Cofnięto część zmian. Pozostałe kolidują z późniejszymi edycjami.' };
+      return { id: 'agent-undo:partial', severity: 'warning', message: 'Some changes were undone. The rest conflict with later edits.' };
     case 'conflict':
-      return { id: 'agent-undo:conflict', severity: 'warning', message: 'Nie cofnięto zmian, ponieważ kolidują z późniejszymi edycjami. Możesz spróbować ponownie.' };
+      return { id: 'agent-undo:conflict', severity: 'warning', message: 'The changes could not be undone because they conflict with later edits. You can try again.' };
     case 'already-undone':
-      return { id: 'agent-undo:already-undone', severity: 'info', message: 'Zmiany tej tury zostały już cofnięte.' };
+      return { id: 'agent-undo:already-undone', severity: 'info', message: 'Changes from this turn were already undone.' };
     case 'no-writes':
-      return { id: 'agent-undo:no-writes', severity: 'info', message: 'Ta tura nie wprowadziła zmian do dokumentu.' };
+      return { id: 'agent-undo:no-writes', severity: 'info', message: 'This turn made no changes to the document.' };
   }
 }
 
 export const AGENT_UNDO_FAILED_NOTICE: AiNotice = {
   id: 'agent-undo:failed',
   severity: 'error',
-  message: 'Nie udało się cofnąć tury. Spróbuj ponownie.',
+  message: 'Could not undo this turn. Try again.',
   action: 'dismiss',
 };
 
 export const AGENT_STREAM_RECONNECTING_NOTICE: AiNotice = {
   id: 'agent-stream:reconnecting',
   severity: 'info',
-  message: 'Ponowne łączenie z agentem…',
+  message: 'Reconnecting to the agent…',
 };
 
 export const AGENT_STREAM_CLOSED_NOTICE: AiNotice = {
   id: 'agent-stream:closed',
   severity: 'error',
-  message: 'Nie można już śledzić tej rozmowy. Odśwież stronę.',
+  message: 'This conversation can no longer be followed. Reload the page.',
 };
 
 export const AGENT_TURN_ACTION_LABELS = {
-  undo: 'Cofnij turę',
-  retry: 'Ponów',
-  selectLayers: 'Zaznacz zmienione warstwy',
+  undo: 'Undo turn',
+  retry: 'Retry',
+  selectLayers: 'Select changed layers',
   zoomToFrame: AGENT_ZOOM_FRAME_LABEL,
 } as const;
 
-export const AGENT_SESSION_UNTITLED = 'Nowa rozmowa';
-export const AGENT_LOOK_IMAGE_ALT = 'Podgląd projektu';
+export const AGENT_SESSION_UNTITLED = 'New conversation';
+export const AGENT_LOOK_IMAGE_ALT = 'Design preview';

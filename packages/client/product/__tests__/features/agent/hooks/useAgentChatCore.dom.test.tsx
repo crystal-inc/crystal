@@ -11,6 +11,12 @@ const editor = vi.hoisted(() => ({
   setSelection: vi.fn(),
   getNode: vi.fn((id: string) => id === 'exists' ? { id } : undefined),
 }));
+const documentSync = vi.hoisted(() => ({
+  current: null as null | { waitForReady(documentId: string): Promise<void> },
+}));
+vi.mock('@/features/editor/core/workspace/documentSync/DocumentSyncProvider', () => ({
+  useDocumentSync: () => documentSync.current,
+}));
 vi.mock('@/features/editor/core/hooks', () => ({
   usePages: () => ({ activePageId: 'page-1' }),
   useSelectedIds: () => ['exists'],
@@ -18,7 +24,7 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useSelectionActions: () => ({ setSelection: editor.setSelection }),
 }));
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); documentSync.current = null; });
 
 const session = (sessionId: string): AgentSessionSummary => ({
   sessionId, documentId: 'doc-1', model: { id: SCRIPTED_MODEL.id, executionLocation: 'crystal' },
@@ -47,7 +53,7 @@ describe('useAgentChatCore', () => {
     act(() => h.result.current.actions.attachLink('https://stripe.com/pricing'));
     expect(h.result.current.state.attachments).toEqual([expect.objectContaining({ kind: 'link', url: 'https://stripe.com/pricing' })]);
     await act(async () => { expect(await h.result.current.actions.send('Like this page')).toBe(true); });
-    expect(h.fake.service.sendMessage).toHaveBeenCalledWith({ sessionId: 's1', text: 'Like this page', editorContext: { pageId: 'page-1', selectedIds: ['exists'] }, attachments: [expect.objectContaining({ url: 'https://stripe.com/pricing' })] });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledWith({ documentId: 'doc-1', sessionId: 's1', text: 'Like this page', editorContext: { pageId: 'page-1', selectedIds: ['exists'] }, attachments: [expect.objectContaining({ url: 'https://stripe.com/pricing' })] });
     expect(h.result.current.state.attachments).toEqual([]);
     h.fake.service.dispose();
   });
@@ -58,9 +64,24 @@ describe('useAgentChatCore', () => {
     await act(async () => { accepted = await h.result.current.actions.send('  Make a card  '); });
     expect(accepted).toBe(true);
     expect(h.fake.service.createSession).toHaveBeenCalledWith({ documentId: 'doc-1', model: SCRIPTED_MODEL });
-    expect(h.fake.service.sendMessage).toHaveBeenCalledWith({ sessionId: 's1', text: 'Make a card', editorContext: { pageId: 'page-1', selectedIds: ['exists'] } });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledWith({ documentId: 'doc-1', sessionId: 's1', text: 'Make a card', editorContext: { pageId: 'page-1', selectedIds: ['exists'] } });
     expect(h.onOpenSession).toHaveBeenCalledWith('s1');
     expect(h.result.current.state.draft).toBe('');
+    h.fake.service.dispose();
+  });
+
+  it('keeps the first message pending until the document is available on the server', async () => {
+    let release!: () => void;
+    const waitForReady = vi.fn(() => new Promise<void>((resolve) => { release = resolve; }));
+    documentSync.current = { waitForReady };
+    const h = setup({ initialDraft: 'Make a card' });
+    await waitFor(() => expect(h.result.current.state.models).toHaveLength(1));
+    let sent!: Promise<boolean>;
+    act(() => { sent = h.result.current.actions.send('Make a card'); });
+    expect(waitForReady).toHaveBeenCalledWith('doc-1');
+    expect(h.fake.service.createSession).not.toHaveBeenCalled();
+    await act(async () => { release(); expect(await sent).toBe(true); });
+    expect(h.fake.service.createSession).toHaveBeenCalledOnce();
     h.fake.service.dispose();
   });
 
@@ -117,14 +138,14 @@ describe('useAgentChatCore', () => {
 
   it('stops the active turn and retries its original text after cancellation', async () => {
     const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
-    h.fake.emit('s-existing', 't-original', { kind: 'turn.queued', ordinal: 1, text: 'make a logo', attachmentIds: [] });
+    h.fake.emit('s-existing', 't-original', { kind: 'turn.queued', ordinal: 1, text: 'make a logo', attachmentIds: ['attachment-1'] });
     await waitFor(() => expect(h.result.current.state.running).toBe(true));
     act(() => h.result.current.actions.stop());
     expect(h.fake.service.cancelTurn).toHaveBeenCalledWith('t-original');
     h.fake.emit('s-existing', 't-original', { kind: 'turn.cancelled' });
     await waitFor(() => expect(h.result.current.meta.retryableTurnId).toBe('t-original'));
     await act(async () => { expect(await h.result.current.actions.retryTurn('t-original')).toBe(true); });
-    expect(h.fake.service.sendMessage).toHaveBeenCalledWith({ sessionId: 's-existing', text: 'make a logo', editorContext: { pageId: 'page-1', selectedIds: ['exists'] } });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledWith({ documentId: 'doc-1', sessionId: 's-existing', text: 'make a logo', editorContext: { pageId: 'page-1', selectedIds: ['exists'] }, attachmentIds: ['attachment-1'] });
     h.fake.service.dispose();
   });
 

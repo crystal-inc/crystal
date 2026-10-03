@@ -27,7 +27,7 @@ export interface AgentSessionService {
   listModels(): Promise<AgentModelCatalog>;
   listSessions(documentId: string): Promise<readonly AgentSessionSummary[]>;
   createSession(input: Readonly<{ documentId: string; model: AgentSessionModelOption }>): Promise<AgentSessionSummary>;
-  sendMessage(input: Readonly<{ sessionId: string; text: string; editorContext: AgentEditorContext; attachments?: readonly AiAttachmentRef[] }>): Promise<Readonly<{ turnId: string }>>;
+  sendMessage(input: Readonly<{ documentId: string; sessionId: string; text: string; editorContext: AgentEditorContext; attachments?: readonly AiAttachmentRef[]; attachmentIds?: readonly string[] }>): Promise<Readonly<{ turnId: string }>>;
   cancelTurn(turnId: string): Promise<'requested' | 'already-ended'>;
   listUndoableTurns(sessionId: string): Promise<readonly string[]>;
   undoTurn(turnId: string): Promise<AgentUndoTurnResult>;
@@ -51,6 +51,7 @@ export interface AgentSessionServiceDependencies {
  * lists, creates and drives them, and owns the live event streams the chat renders.
  */
 export function createAgentSessionService(deps: AgentSessionServiceDependencies): AgentSessionService {
+  const sessionLocations = new Map<string, AgentSessionSummary['model']['executionLocation']>();
   const timelines = createAgentTimelineRegistry({
     open: (sessionId) => (sinceSeq, signal) => deps.api.agent.events({ sessionId, sinceSeq }, { signal }),
     ...(deps.graceMs === undefined ? {} : { graceMs: deps.graceMs }),
@@ -72,18 +73,37 @@ export function createAgentSessionService(deps: AgentSessionServiceDependencies)
         return crystalOnly(LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC);
       }
     },
-    listSessions: async (documentId) => (await deps.api.agent.listSessions({ documentId })).sessions,
-    async createSession({ documentId, model }) {
-      if (model.executionLocation === 'crystal') return deps.api.agent.createSession({ documentId, model: { kind: 'crystal', modelId: model.id } });
-      const device = await deps.connectDevice();
-      if (device.kind === 'unavailable') throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
-      return deps.api.agent.createSession({
-        documentId,
-        model: { kind: 'device', offeringId: model.id, device: { deviceId: device.deviceId, connectionId: device.connectionId } },
-      });
+    async listSessions(documentId) {
+      const sessions = (await deps.api.agent.listSessions({ documentId })).sessions;
+      for (const session of sessions) sessionLocations.set(session.sessionId, session.model.executionLocation);
+      return sessions;
     },
-    async sendMessage({ sessionId, text, editorContext, attachments = [] }) {
-      const attachmentIds = attachments.length === 0 ? [] : await uploadAgentAttachments({
+    async createSession({ documentId, model }) {
+      let created: AgentSessionSummary;
+      if (model.executionLocation === 'crystal') created = await deps.api.agent.createSession({ documentId, model: { kind: 'crystal', modelId: model.id } });
+      else {
+        const device = await deps.connectDevice();
+        if (device.kind === 'unavailable') throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+        created = await deps.api.agent.createSession({
+          documentId,
+          model: { kind: 'device', offeringId: model.id, device: { deviceId: device.deviceId, connectionId: device.connectionId } },
+        });
+      }
+      sessionLocations.set(created.sessionId, created.model.executionLocation);
+      return created;
+    },
+    async sendMessage({ documentId, sessionId, text, editorContext, attachments = [], attachmentIds: existingAttachmentIds = [] }) {
+      if (!sessionLocations.has(sessionId)) {
+        for (const session of (await deps.api.agent.listSessions({ documentId })).sessions)
+          sessionLocations.set(session.sessionId, session.model.executionLocation);
+      }
+      if (sessionLocations.get(sessionId) === 'device') {
+        const device = await deps.connectDevice();
+        if (device.kind === 'unavailable') throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+        await deps.api.agent.rebindSession({ sessionId, device: { deviceId: device.deviceId, connectionId: device.connectionId } });
+      }
+      if (attachments.length > 0 && existingAttachmentIds.length > 0) throw new Error('AGENT_ATTACHMENTS_AMBIGUOUS');
+      const attachmentIds = existingAttachmentIds.length > 0 ? [...existingAttachmentIds] : attachments.length === 0 ? [] : await uploadAgentAttachments({
         sessionId, attachments, gateway: deps.api.agent, baseUrl: deps.uploadBaseUrl,
         getAuthorization: deps.getAuthorization,
         ...(deps.upload ? { upload: deps.upload } : {}),

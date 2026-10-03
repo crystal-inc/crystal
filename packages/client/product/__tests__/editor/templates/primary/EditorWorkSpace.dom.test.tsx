@@ -104,7 +104,7 @@ describe('editor work space', () => {
     await waitFor(() => expect(add.disabled).toBe(false));
     await user.click(add);
     const chat = screen.getByRole('region', { name: 'AI chat' });
-    expect(within(chat).getByRole('log', { name: 'Rozmowa z agentem' })).toBeTruthy();
+    expect(within(chat).getByRole('log', { name: 'Agent conversation' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Close AI chat' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });

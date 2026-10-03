@@ -22,12 +22,12 @@ describe('agentFailureMessage', () => {
       agentFailureMessage(
         new ORPCError('SERVICE_UNAVAILABLE', { status: 503 }),
       ),
-    ).toBe('Serwer Crystal jest chwilowo niedostępny.');
+    ).toBe('The Crystal server is temporarily unavailable.');
     expect(agentFailureMessage(new TypeError('Failed to fetch'))).toMatch(
-      /Brak połączenia/,
+      /Cannot connect/,
     );
     expect(agentFailureMessage(new Error('LOCAL_AI_DEVICE_REQUIRED'))).toBe(
-      'Lokalne AI wymaga aplikacji Crystal na macOS.',
+      'Local AI requires the Crystal macOS app.',
     );
   });
 
@@ -60,6 +60,6 @@ describe('relevance', () => {
         [crystal],
         [{ code: 'agent.device-required', message: 'Device required' }],
       ),
-    ).toBe('Dostępne w aplikacji Crystal na macOS.');
+    ).toBe('Available in the Crystal macOS app.');
   });
 });

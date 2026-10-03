@@ -244,6 +244,10 @@ export const agentContract = {
   listSessions: oc
     .input(z.object({ documentId: DocumentIdSchema }).strict())
     .output(z.object({ sessions: z.array(AgentSessionSummarySchema).max(200) }).strict()),
+  /** Refresh a pinned device model after the same Mac opens a new authenticated connection. */
+  rebindSession: oc
+    .input(z.object({ sessionId: AgentSessionIdSchema, device: AgentDeviceRefSchema }).strict())
+    .output(z.object({ connected: z.literal(true) }).strict()),
   sendMessage: oc.input(AgentSendMessageInputSchema).output(z.object({ turnId: AgentTurnIdSchema }).strict()),
   /** Every event after `sinceSeq`, then live ones until the caller aborts; resume with the last `seq` seen. */
   events: oc

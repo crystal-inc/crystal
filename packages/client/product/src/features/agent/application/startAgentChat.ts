@@ -8,6 +8,6 @@ export async function startAgentChat(
   input: Readonly<{ documentId: string; model: AgentSessionModelOption; text: string; editorContext: AgentEditorContext; attachments?: readonly AiAttachmentRef[] }>,
 ): Promise<Readonly<{ sessionId: string; turnId: string }>> {
   const session = await service.createSession({ documentId: input.documentId, model: input.model });
-  const { turnId } = await service.sendMessage({ sessionId: session.sessionId, text: input.text, editorContext: input.editorContext, ...(input.attachments?.length ? { attachments: input.attachments } : {}) });
+  const { turnId } = await service.sendMessage({ documentId: input.documentId, sessionId: session.sessionId, text: input.text, editorContext: input.editorContext, ...(input.attachments?.length ? { attachments: input.attachments } : {}) });
   return { sessionId: session.sessionId, turnId };
 }

@@ -316,6 +316,7 @@ function connectedSync(): DocumentSyncRuntime {
       queueMicrotask(connected);
       return () => undefined;
     },
+    waitForReady: vi.fn(async () => undefined),
     enqueueLargeUpdate: vi.fn(),
     waitForPendingUpdates: vi.fn(async () => undefined),
   };

@@ -97,7 +97,7 @@ describe('agent procedures', () => {
     expect(Object.keys(agentContract).sort()).toEqual([
       'attachUrl', 'cancelTurn', 'completeAttachmentUpload', 'createSession', 'events',
       'listModels', 'listSessions', 'listUndoableTurns', 'prepareAttachmentUpload',
-      'readLookImage', 'sendMessage', 'undoTurn',
+      'readLookImage', 'rebindSession', 'sendMessage', 'undoTurn',
     ])
   })
 
