@@ -38,7 +38,7 @@ function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
       className={cn(
         'pointer-events-auto flex gap-3 px-4 text-title shadow-lg backdrop-blur-md',
         toast.placement === 'bottom-right'
-          ? 'w-80 max-w-[calc(100vw-2rem)] items-start rounded-md py-3.5 leading-5'
+          ? 'w-70 max-w-[calc(100vw-2rem)] items-start rounded-md py-3.5 leading-5'
           : 'max-w-sm items-center rounded-xl py-2.5',
         'bg-[var(--color-surface-elevated)] text-[var(--foreground)]',
         'border border-[var(--glass-border)]',
