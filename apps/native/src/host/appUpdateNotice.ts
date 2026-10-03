@@ -10,10 +10,11 @@ export async function subscribeAppUpdateNotice(): Promise<() => void> {
     if (version === null || version === shownVersion) return;
     shownVersion = version;
     notice?.dismiss();
-    notice = notify(
-      `Crystal ${version} is ready. Quit and reopen the app to use the new version.`,
-      { durationMs: 0 },
-    );
+    notice = notify('Update ready. Restart the app to use the new version.', {
+      durationMs: 0,
+      placement: 'bottom-right',
+      dismissible: true,
+    });
   };
   const unlisten = await listen<string>(
     'crystal://app-update-ready',

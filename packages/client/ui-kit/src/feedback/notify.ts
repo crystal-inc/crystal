@@ -16,6 +16,8 @@ export interface ToastButton {
   action: () => boolean | void;
 }
 
+export type ToastPlacement = 'bottom-center' | 'bottom-right';
+
 export interface ToastOptions {
   /** Auto-dismiss delay in ms. `0`, negative, or non-finite → sticky (no auto-dismiss). Default 4000. */
   durationMs?: number;
@@ -23,6 +25,8 @@ export interface ToastOptions {
   error?: boolean;
   /** An action button. */
   button?: ToastButton;
+  placement?: ToastPlacement;
+  dismissible?: boolean;
 }
 
 /** The cancel handle `notify` returns — the imperative counterpart of an auto-dismiss timer. */
@@ -35,6 +39,8 @@ export interface Toast {
   id: number;
   message: string;
   error: boolean;
+  placement: ToastPlacement;
+  dismissible: boolean;
   button?: ToastButton;
 }
 
@@ -91,7 +97,14 @@ export function clearAllToasts(): void {
  */
 export function notify(message: string, opts: ToastOptions = {}): ToastHandle {
   const id = ++seq;
-  const toast: Toast = { id, message, error: opts.error ?? false, button: opts.button };
+  const toast: Toast = {
+    id,
+    message,
+    error: opts.error ?? false,
+    button: opts.button,
+    placement: opts.placement ?? 'bottom-center',
+    dismissible: opts.dismissible ?? false,
+  };
   toasts = [...toasts, toast];
   emit();
 

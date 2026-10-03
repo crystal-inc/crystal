@@ -42,8 +42,8 @@ it('presents a completed update once whether it arrives before or during subscri
       payload: '0.1.2',
     });
     expect(bridge.notify).toHaveBeenCalledExactlyOnceWith(
-      'Crystal 0.1.2 is ready. Quit and reopen the app to use the new version.',
-      { durationMs: 0 },
+      'Update ready. Restart the app to use the new version.',
+      { durationMs: 0, placement: 'bottom-right', dismissible: true },
     );
     cleanup();
   }
@@ -58,4 +58,16 @@ it('cleans up its event subscription when reading the snapshot fails', async () 
   );
   expect(bridge.unlisten).toHaveBeenCalledOnce();
   expect(bridge.notify).not.toHaveBeenCalled();
+});
+
+it('replaces the previous update notice without repeating the same version', async () => {
+  bridge.invoke.mockResolvedValue('0.1.2');
+  const cleanup = await subscribeAppUpdateNotice();
+  const receive = bridge.listen.mock.lastCall![1];
+  for (const payload of ['0.1.3', '0.1.3']) {
+    receive({ event: 'crystal://app-update-ready', id: 1, payload });
+  }
+  expect(bridge.dismiss).toHaveBeenCalledOnce();
+  expect(bridge.notify).toHaveBeenCalledTimes(2);
+  cleanup();
 });
