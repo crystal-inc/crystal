@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { Button } from '../buttons/Button';
 import { IconButton } from '../buttons/IconButton';
 import { X } from '../icons';
 import { cn } from '../utils/cn';
@@ -24,6 +25,10 @@ import {
 
 function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
   const reducedMotion = useReducedMotion();
+  const corner = toast.placement === 'bottom-right';
+  const onAction = (): void => {
+    if (toast.button?.action() !== false) dismissToast(toast.id);
+  };
   return (
     <motion.div
       role='status'
@@ -37,7 +42,7 @@ function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
       }
       className={cn(
         'pointer-events-auto flex gap-3 px-4 text-title shadow-lg backdrop-blur-md',
-        toast.placement === 'bottom-right'
+        corner
           ? 'w-70 max-w-[calc(100vw-2rem)] items-start rounded-md py-3.5 leading-5'
           : 'max-w-sm items-center rounded-xl py-2.5',
         'bg-[var(--color-surface-elevated)] text-[var(--foreground)]',
@@ -45,19 +50,27 @@ function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
         toast.error && 'border-l-2 border-l-[var(--color-danger)]',
       )}
     >
-      <span className='min-w-0 flex-1'>{toast.message}</span>
-      {toast.button && (
-        <button
-          type='button'
-          className='shrink-0 cursor-pointer font-medium text-[var(--primary)] hover:opacity-80'
-          onClick={() => {
-            const keepOpen = toast.button!.action();
-            if (keepOpen !== false) dismissToast(toast.id);
-          }}
-        >
-          {toast.button.text}
-        </button>
-      )}
+      <div className={corner ? 'min-w-0 flex-1' : 'contents'}>
+        <span className='min-w-0 flex-1'>{toast.message}</span>
+        {toast.button &&
+          (corner ? (
+            <Button
+              variant='primary'
+              className='mt-3 px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground'
+              onClick={onAction}
+            >
+              {toast.button.text}
+            </Button>
+          ) : (
+            <button
+              type='button'
+              className='shrink-0 cursor-pointer font-medium text-[var(--primary)] hover:opacity-80'
+              onClick={onAction}
+            >
+              {toast.button.text}
+            </button>
+          ))}
+      </div>
       {toast.dismissible && (
         <IconButton
           icon={X}

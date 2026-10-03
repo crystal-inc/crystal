@@ -68,6 +68,15 @@ pub fn ready(app: &AppHandle) -> Option<String> {
         .map(ToString::to_string)
 }
 
+/// Use the normal exit lifecycle so render and helper processes shut down before relaunch.
+pub fn restart(app: &AppHandle) -> std::result::Result<(), String> {
+    if ready(app).is_none() {
+        return Err("No installed update is ready to restart".into());
+    }
+    app.request_restart();
+    Ok(())
+}
+
 fn check_due(
     trigger: CheckTrigger,
     previous: Option<&Checkpoint>,
