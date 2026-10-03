@@ -5,10 +5,12 @@ describe('public API contract cutover', () => {
   it('publishes the product surfaces and the frozen frontierRun v2 contract only', () => {
     expect(Object.keys(apiContract).sort()).toEqual([
       'ai',
+      'appUsage',
       'canvasAutocomplete',
       'capture',
       'frontierRun',
       'localAi',
+      'onboarding',
       'profile',
       'specializedWork',
     ]);
