@@ -533,6 +533,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_update_ready,
+            commands::app_update_restart,
             commands::frame_commit,
             commands::frame_presentation,
             commands::read_presentation_state,

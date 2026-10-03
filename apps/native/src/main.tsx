@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ProductApp } from '@repo/product/ProductApp';
+import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { installClientHost } from '@repo/product/platform';
 import '@repo/product/styles.css';
 import { setIdGenerator } from '@repo/shared';
@@ -42,6 +43,7 @@ async function startNativeApp(): Promise<void> {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <ProductApp composition={nativeProductComposition} />
+      <Toaster />
     </StrictMode>,
   );
 }
