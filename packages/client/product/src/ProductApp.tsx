@@ -1,5 +1,4 @@
 import { lazy, Suspense, useState } from 'react';
-import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import {
@@ -303,13 +302,9 @@ function ProductRuntime({ composition }: ProductAppProps) {
   );
 
   const routes = (
-    <>
-      <ReactProfilerBoundary id='route'>
-        <AppRoutes screens={composition.screens} auth={auth} />
-      </ReactProfilerBoundary>
-      {/* Product-wide toast host for every dashboard, editor, and tool route. */}
-      <Toaster />
-    </>
+    <ReactProfilerBoundary id='route'>
+      <AppRoutes screens={composition.screens} auth={auth} />
+    </ReactProfilerBoundary>
   );
 
   // Both providers are non-blocking and cover every route: the dashboard lists and renames
