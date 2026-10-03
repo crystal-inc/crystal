@@ -46,7 +46,7 @@
 use skia_safe::{Matrix, Path};
 
 use crate::scene::modifiers::EffectiveLocal;
-use crate::scene::shape::Shape;
+use crate::scene::shape::{Kind, Shape};
 
 mod boxes;
 mod cache;
@@ -66,6 +66,25 @@ pub use cache::{SilhouetteCache, SilhouetteKey};
 pub use paths::{bezier_path, polyline_path};
 pub use radial::radial_path;
 pub use registry::{geometry_definition, GeometryBuilder, GeometryDefinition, GeometryOwnership};
+
+/// A polyline is stroke-only: filling its open outline would implicitly close
+/// it. Both body paint and effect casting use this geometry rule.
+#[inline]
+pub(crate) fn body_is_stroke_only(kind: &Kind) -> bool {
+    geometry_definition(kind).builder == GeometryBuilder::Polyline
+}
+
+/// Whether the shared silhouette represents a closed contour. Authored paths
+/// carry closure per subpath; parametric kinds declare it through the builder.
+pub(crate) fn silhouette_is_closed(shape: &Shape) -> bool {
+    match geometry_definition(&shape.kind).builder {
+        GeometryBuilder::Polyline => false,
+        GeometryBuilder::Path => shape.path.as_ref().is_some_and(|path| {
+            !path.sub_paths.is_empty() && path.sub_paths.iter().all(|sub| sub.closed)
+        }),
+        _ => true,
+    }
+}
 
 #[cfg(test)]
 pub use cache::clear_silhouette_cache_for_test;

@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
+import { resizeCursorValue } from '@repo/renderer/cursors';
 import {
   asPureReference,
   bindingTargetKey,
@@ -35,6 +36,8 @@ import { getBindingForTarget } from '@/features/editor/core/values/sources/value
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
 import type { NumberEditBinding } from '@/features/editor/ui/properties/inputs/NumberEditBinding';
 import { compatibleTokenTypesForTarget } from '@/features/editor/core/values/autocomplete/filterTokens';
+
+const PROPERTY_RESIZE_CURSOR = resizeCursorValue(0);
 
 interface SourceablePropertyInputProps {
   nodeId: string;
@@ -445,6 +448,7 @@ export function SourceablePropertyInput({
           {label && (
             <Input.DragLabel
               htmlFor={stringLabel === undefined ? undefined : inputId}
+              cursor={PROPERTY_RESIZE_CURSOR}
             >
               {label}
             </Input.DragLabel>

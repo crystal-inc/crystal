@@ -6,7 +6,14 @@ export {
   type RectCorners,
 } from './conversion';
 export { distanceToSubPaths } from './hitGeometry';
-export { booleanUnion, booleanSubtract, booleanIntersect, booleanExclude } from './boolean';
+export { editPathSubPaths } from './editing';
+export type { PathEdit, PathVertexRef } from './editing';
+export {
+  booleanUnion,
+  booleanSubtract,
+  booleanIntersect,
+  booleanExclude,
+} from './boolean';
 export {
   computeVertexBounds,
   computeSubPathsBounds,

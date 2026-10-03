@@ -87,11 +87,18 @@ function cornersFrom(
   cy: number,
   scopeIndex: number,
 ): CornerHitInfo[] {
-  return corners.map((c) => {
+  const positions = ['nw', 'ne', 'se', 'sw'] as const;
+  return corners.map((c, index) => {
     const dx = c.x - cx;
     const dy = c.y - cy;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
-    return { pos: c, outX: dx / len, outY: dy / len, scopeIndex };
+    return {
+      pos: c,
+      outX: dx / len,
+      outY: dy / len,
+      position: positions[index]!,
+      scopeIndex,
+    };
   });
 }
 
@@ -174,12 +181,21 @@ export function buildSelectionHitGeometry(
     const pts = handlePointsFromCorners(boxCorners);
     const [nw, ne, se, sw] = boxCorners;
     const edges: Partial<Record<HandlePosition, readonly [Point, Point]>> = {
-      n: [nw, ne], e: [ne, se], s: [se, sw], w: [sw, nw],
+      n: [nw, ne],
+      e: [ne, se],
+      s: [se, sw],
+      w: [sw, nw],
     };
     for (const position of ALL_HANDLE_POSITIONS) {
       if ((mask & HANDLE_BIT[position]) === 0) continue;
       const p = pts[position];
-      handles.push({ position, screenX: p.x, screenY: p.y, scopeIndex, edge: edges[position] });
+      handles.push({
+        position,
+        screenX: p.x,
+        screenY: p.y,
+        scopeIndex,
+        edge: edges[position],
+      });
     }
   }
 

@@ -1,158 +1,76 @@
-import {
-  defineCommand,
-  renderUsage,
-  type ArgsDef,
-  type BooleanArgDef,
-  type CommandDef,
-  type EnumArgDef,
-  type StringArgDef,
-} from 'citty';
+import { Command, InvalidArgumentError, Option } from 'commander';
 
 import { SUITE_NAMES, type SuiteName } from '../config/suites.ts';
 import type { E2ECliOptions } from './options.ts';
 
-export const PROFILE_NAMES = ['embedded', 'mac2'] as const;
-export type ProfileName = (typeof PROFILE_NAMES)[number];
+const PROFILE_NAMES = ['embedded', 'mac2'] as const;
+type ProfileName = (typeof PROFILE_NAMES)[number];
 
-const COMMON_ARGUMENTS = {
-  suite: {
-    type: 'enum',
-    options: [...SUITE_NAMES] as SuiteName[],
-    description:
-      'Run one named suite; omit the value to choose suites interactively',
-  },
-  spec: {
-    type: 'string',
-    valueHint: 'path',
-    description: 'Run one spec path under specs/',
-  },
-  grep: {
-    type: 'string',
-    valueHint: 'pattern',
-    description: 'Narrow Mocha tests by title',
-  },
-  build: {
-    type: 'boolean',
-    default: true,
-    negativeDescription: 'Reuse the existing E2E artifact',
-    description: 'Build the E2E artifact before running',
-  },
-  'update-visual-baseline': {
-    type: 'boolean',
-    default: false,
-    description: 'Write reviewed visual baselines for the selected tests',
-  },
-} satisfies ArgsDef;
-
-const MACOS_ARGUMENTS = {
-  ...COMMON_ARGUMENTS,
-  profile: {
-    type: 'enum',
-    options: [...PROFILE_NAMES] as ProfileName[],
-    description: 'Force one macOS automation profile',
-  },
-} satisfies ArgsDef;
-
-export interface ParsedE2ECittyOptions {
-  readonly suite?: SuiteName;
+export interface ParsedE2EOptions {
+  readonly suite?: SuiteName | true;
   readonly spec?: string;
   readonly grep?: string;
   readonly build: boolean;
-  readonly updateVisualBaseline?: true;
+  readonly updateVisualBaseline?: boolean;
   readonly profile?: ProfileName;
 }
 
-export type ParsedOptionsReceiver = (options: ParsedE2ECittyOptions) => void;
+export function createE2ECommand(target: E2ECliOptions['target']): Command {
+  const command = new Command(`pnpm e2e:${target}`)
+    .description(`Run ${target} end-to-end tests`)
+    .exitOverride()
+    .showSuggestionAfterError(false)
+    .configureOutput({ writeErr: () => undefined })
+    .addOption(
+      new Option(
+        '--suite [name]',
+        'Run one named suite; omit the value to choose suites interactively',
+      )
+        .choices([...SUITE_NAMES])
+        .conflicts('spec'),
+    )
+    .addOption(
+      new Option('--spec <path>', 'Run one spec path under specs/').conflicts(
+        'suite',
+      ),
+    )
+    .option('--grep <pattern>', 'Narrow Mocha tests by title')
+    .option('--build', 'Build the E2E artifact before running', true)
+    .option('--no-build', 'Reuse the existing E2E artifact')
+    .option(
+      '--update-visual-baseline',
+      'Write reviewed visual baselines for the selected tests',
+    );
 
-export type E2EPublicArgumentDefinition =
-  | BooleanArgDef
-  | StringArgDef
-  | EnumArgDef;
+  if (target === 'macos') {
+    command.addOption(
+      new Option(
+        '--profile <name>',
+        'Force one macOS automation profile',
+      ).choices([...PROFILE_NAMES]),
+    );
+  }
 
-function commonValues(
-  args: Readonly<{
-    suite?: SuiteName;
-    spec?: string;
-    grep?: string;
-    build: boolean;
-    'update-visual-baseline': boolean;
-  }>,
-): ParsedE2ECittyOptions {
-  return {
-    ...(args.suite === undefined ? {} : { suite: args.suite }),
-    ...(args.spec === undefined ? {} : { spec: args.spec }),
-    ...(args.grep === undefined ? {} : { grep: args.grep }),
-    build: args.build,
-    ...(args['update-visual-baseline']
-      ? { updateVisualBaseline: true as const }
-      : {}),
-  };
-}
-
-export function createE2ECommand(
-  target: 'web',
-  receive: ParsedOptionsReceiver,
-): CommandDef<typeof COMMON_ARGUMENTS>;
-export function createE2ECommand(
-  target: 'macos',
-  receive: ParsedOptionsReceiver,
-): CommandDef<typeof MACOS_ARGUMENTS>;
-export function createE2ECommand(
-  target: E2ECliOptions['target'],
-  receive: ParsedOptionsReceiver,
-): CommandDef<typeof COMMON_ARGUMENTS> | CommandDef<typeof MACOS_ARGUMENTS> {
-  const meta = {
-    name: `pnpm e2e:${target}`,
-    description: `Run ${target} end-to-end tests`,
-  };
-
-  if (target === 'web') {
-    return defineCommand({
-      meta,
-      args: COMMON_ARGUMENTS,
-      run({ args }) {
-        receive(commonValues(args));
-      },
+  const seen = new Set<string>();
+  for (const option of command.options) {
+    command.on(`option:${option.name()}`, (value?: string | null) => {
+      if (value?.startsWith('-')) {
+        throw new InvalidArgumentError(
+          `${option.flags} requires one separate value`,
+        );
+      }
+      const name = option.attributeName();
+      if (seen.has(name)) {
+        throw new InvalidArgumentError(
+          `${option.flags} may be provided only once`,
+        );
+      }
+      seen.add(name);
     });
   }
-
-  return defineCommand({
-    meta,
-    args: MACOS_ARGUMENTS,
-    run({ args }) {
-      receive({
-        ...commonValues(args),
-        ...(args.profile === undefined ? {} : { profile: args.profile }),
-      });
-    },
-  });
+  return command;
 }
 
-export function e2eArgumentDefinitions(
-  target: E2ECliOptions['target'],
-): Readonly<Record<string, E2EPublicArgumentDefinition>> {
-  return target === 'web' ? COMMON_ARGUMENTS : MACOS_ARGUMENTS;
-}
-
-export async function renderE2EHelp(
-  target: E2ECliOptions['target'],
-): Promise<string> {
-  let usage =
-    target === 'web'
-      ? await renderUsage(createE2ECommand('web', () => undefined))
-      : await renderUsage(createE2ECommand('macos', () => undefined));
-  for (const [name, definition] of Object.entries(
-    e2eArgumentDefinitions(target),
-  )) {
-    if (definition.type !== 'string' && definition.type !== 'enum') {
-      continue;
-    }
-    usage = usage.replaceAll(`--${name}=<`, `--${name} <`);
-  }
-  const suiteValues = SUITE_NAMES.join('|');
-  usage = usage.replaceAll(
-    `--suite <${suiteValues}>`,
-    `--suite [<${suiteValues}>]`,
-  );
-  return `${usage}\n`;
+export function renderE2EHelp(target: E2ECliOptions['target']): string {
+  return createE2ECommand(target).helpInformation();
 }

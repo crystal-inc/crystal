@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { EyedropperHandler } from '../../src/interactions/EyedropperHandler';
 import { CursorManager } from '../../src/systems/CursorManager';
+import { MAIN_CURSOR } from '../../src/interactions/cursors';
 
 describe('EyedropperHandler cursor', () => {
   it('uses the canvas cursor manager while picking and restores the tool cursor on cancel', () => {
@@ -11,6 +12,10 @@ describe('EyedropperHandler cursor', () => {
       canvas,
       state: {
         getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+      },
+      keyboard: {
+        onKeydown: () => () => {},
+        onKeyup: () => () => {},
       },
       getPlugin: (name: string) =>
         name === 'cursorManager' ? cursorManager : undefined,
@@ -26,6 +31,7 @@ describe('EyedropperHandler cursor', () => {
     eyedropper.onPointerMove(new PointerEvent('pointermove'), canvas);
     expect(canvas.style.cursor).toBe('crosshair');
     eyedropper.cancel();
-    expect(canvas.style.cursor).toBe('default');
+    expect(canvas.style.cursor).toBe(MAIN_CURSOR);
+    cursorManager.destroy();
   });
 });

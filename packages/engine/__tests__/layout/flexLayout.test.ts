@@ -59,6 +59,60 @@ function basicState(): AuthoredFlexState {
 
 describe('current Flex contract', () => {
   it.each([
+    ['horizontal', 0],
+    ['horizontal', 30],
+    ['horizontal', 90],
+    ['vertical', 0],
+    ['vertical', 30],
+    ['vertical', 90],
+  ] as const)(
+    'measures %s cross-axis Hug from intrinsic siblings, independently of a %d degree Fill snapshot',
+    (direction, rotation) => {
+      const horizontal = direction === 'horizontal';
+      const authored = basicState();
+      authored.container.direction = direction;
+      authored.container.sizing = horizontal
+        ? { horizontal: 'fixed', vertical: 'hug' }
+        : { horizontal: 'hug', vertical: 'fixed' };
+      authored.container.padding = { top: 10, right: 10, bottom: 10, left: 10 };
+      authored.items = [
+        {
+          id: 'fill',
+          sizing: horizontal
+            ? { horizontal: 'fixed', vertical: 'fill' }
+            : { horizontal: 'fill', vertical: 'fixed' },
+          participation: 'flow',
+          geometry: { x: 0, y: 0, width: 120, height: 120, rotation },
+        },
+        {
+          id: 'intrinsic',
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          participation: 'flow',
+          geometry: { x: 0, y: 0, width: 20, height: 20 },
+        },
+      ];
+      const first = resolveFlexLayout(canonicalizeFlexState(authored).state);
+      expect(first.diagnostics).toEqual([]);
+      expect(horizontal ? first.container.height : first.container.width).toBe(
+        40,
+      );
+      const fill = first.items.get('fill')!;
+      expect(horizontal ? fill.height : fill.width).toBe(20);
+      const second = resolveFlexLayout(
+        canonicalizeFlexState({
+          ...authored,
+          container: { ...authored.container, geometry: first.container },
+          items: authored.items.map((item) => ({
+            ...item,
+            geometry: first.items.get(item.id)!,
+          })),
+        }).state,
+      );
+      expect(second).toEqual(first);
+    },
+  );
+
+  it.each([
     [0, 60, 140],
     [1, 62.09, 140.68],
     [30, 114.64, 143.92],
