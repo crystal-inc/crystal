@@ -1,20 +1,14 @@
-/**
- * The imperative toast entry (`notify`) + its module-level store — the ONE toast
- * primitive for the whole editor. Framework-agnostic and React-FREE by design so
- * a non-React caller (a plugin host port, a service) can push a toast without
- * pulling React or framer-motion; the visual host is {@link import('./Toaster').Toaster}
- * (a separate subpath), which reads this store via `useSyncExternalStore`.
- *
- * Two callers today prove the single-primitive shape: the plugin runtime's
- * `notify` side-channel (apps/web `notifyPort`) and the variable-apply toast
- * counts. Both call `notify(...)`; only `<Toaster/>` knows how to paint it.
- */
+import { createElement, isValidElement } from 'react';
+import { toast as sonnerToast } from 'sonner';
+import { ToastCard } from './ToastCard';
 
 /** An optional action button on a toast. Returning `false` from `action` keeps the toast open. */
 export interface ToastButton {
   text: string;
   action: () => boolean | void;
 }
+
+export type ToastPlacement = 'bottom-center' | 'bottom-right';
 
 export interface ToastOptions {
   /** Auto-dismiss delay in ms. `0`, negative, or non-finite → sticky (no auto-dismiss). Default 4000. */
@@ -23,6 +17,8 @@ export interface ToastOptions {
   error?: boolean;
   /** An action button. */
   button?: ToastButton;
+  placement?: ToastPlacement;
+  dismissible?: boolean;
 }
 
 /** The cancel handle `notify` returns — the imperative counterpart of an auto-dismiss timer. */
@@ -32,76 +28,59 @@ export interface ToastHandle {
 
 /** A live toast in the store. */
 export interface Toast {
-  id: number;
+  id: number | string;
   message: string;
   error: boolean;
+  placement: ToastPlacement;
+  dismissible: boolean;
   button?: ToastButton;
 }
 
-const DEFAULT_DURATION_MS = 4000;
-
-let seq = 0;
-let toasts: readonly Toast[] = [];
-const listeners = new Set<() => void>();
-const timers = new Map<number, ReturnType<typeof setTimeout>>();
-
-function emit(): void {
-  for (const l of listeners) l();
-}
-
-/** Subscribe to store changes (drives `<Toaster/>`'s `useSyncExternalStore`). */
-export function subscribeToasts(cb: () => void): () => void {
-  listeners.add(cb);
-  return () => {
-    listeners.delete(cb);
-  };
-}
-
-/** The current toasts. Reference-stable while unchanged (safe for `useSyncExternalStore`). */
-export function getToastsSnapshot(): readonly Toast[] {
-  return toasts;
-}
-
-/** Remove a toast (by id) + clear its auto-dismiss timer. Idempotent. */
-export function dismissToast(id: number): void {
-  const t = timers.get(id);
-  if (t !== undefined) {
-    clearTimeout(t);
-    timers.delete(id);
-  }
-  const next = toasts.filter((x) => x.id !== id);
-  if (next.length === toasts.length) return;
-  toasts = next;
-  emit();
-}
-
-/** Clear every toast + timer. Used by tests + a global reset. */
-export function clearAllToasts(): void {
-  for (const t of timers.values()) clearTimeout(t);
-  timers.clear();
-  if (toasts.length === 0) return;
-  toasts = [];
-  emit();
-}
-
-/**
- * Show a toast. Returns a {@link ToastHandle} whose `dismiss()` cancels it early
- * (mirrors the mainstream tool's plugin-host `notify(...)` → `.cancel()`). Auto-dismisses after
- * `durationMs` unless it's sticky.
- */
+/** Show a notification; timers and dismissal are owned by Sonner. */
 export function notify(message: string, opts: ToastOptions = {}): ToastHandle {
-  const id = ++seq;
-  const toast: Toast = { id, message, error: opts.error ?? false, button: opts.button };
-  toasts = [...toasts, toast];
-  emit();
+  const duration = opts.durationMs ?? 4000;
+  const placement = opts.placement ?? 'bottom-center';
+  const id = sonnerToast.custom(
+    (id) =>
+      createElement(ToastCard, {
+        toast: {
+          id,
+          message,
+          error: opts.error ?? false,
+          button: opts.button,
+          placement,
+          dismissible: opts.dismissible ?? false,
+        },
+      }),
+    {
+      toasterId: placement,
+      duration: duration > 0 && Number.isFinite(duration) ? duration : Infinity,
+      dismissible: false,
+      style:
+        placement === 'bottom-right'
+          ? { left: 'auto', right: 0, width: '100%' }
+          : {
+              left: '50%',
+              right: 'auto',
+              translate: '-50% 0',
+              width: 'max-content',
+              maxWidth: '100%',
+            },
+    },
+  );
+  return { dismiss: () => sonnerToast.dismiss(id) };
+}
 
-  const duration = opts.durationMs ?? DEFAULT_DURATION_MS;
-  if (duration > 0 && Number.isFinite(duration)) {
-    timers.set(
-      id,
-      setTimeout(() => dismissToast(id), duration),
-    );
-  }
+/** Inspect the same library-owned notifications in existing product tests. */
+export function getToastsSnapshot(): readonly Toast[] {
+  return sonnerToast.getToasts().flatMap((notification) => {
+    const jsx = 'jsx' in notification ? notification.jsx : undefined;
+    return isValidElement<{ toast: Toast }>(jsx) && jsx.type === ToastCard
+      ? [jsx.props.toast]
+      : [];
+  });
+}
 
-  return { dismiss: () => dismissToast(id) };
+export function clearAllToasts(): void {
+  sonnerToast.dismiss();
 }
