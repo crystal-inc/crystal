@@ -4,15 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { Toaster } from '../../src/feedback/Toaster';
 import { notify, clearAllToasts } from '../../src/feedback/notify';
 
-// Interaction tests do not need to wait for spring animations.
-vi.mock('framer-motion', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('framer-motion')>()),
-  useReducedMotion: () => true,
-}));
-
 afterEach(() => {
   clearAllToasts();
   cleanup();
+  vi.useRealTimers();
 });
 
 describe('<Toaster> + notify()', () => {
@@ -31,7 +26,9 @@ describe('<Toaster> + notify()', () => {
     const status = await screen.findByRole('status');
     expect(status.textContent).toContain('Update ready');
     expect(status.className).toContain('rounded-md');
-    expect(status.parentElement?.className).toContain('right-4');
+    expect(
+      status.closest('[data-sonner-toaster]')?.getAttribute('data-x-position'),
+    ).toBe('right');
     await user.click(screen.getByRole('button', { name: 'Restart now' }));
     expect(action).toHaveBeenCalledOnce();
     expect(screen.getByRole('status')).toBe(status);
@@ -64,6 +61,28 @@ describe('<Toaster> + notify()', () => {
     await waitFor(() => expect(screen.queryByText('Transient')).toBeNull(), {
       timeout: 2000,
     });
+  });
+
+  it('keeps a startup notification while a default notification expires', async () => {
+    vi.useFakeTimers();
+    notify('Persistent startup notice', { durationMs: 0 });
+    render(<Toaster />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(screen.getByText('Persistent startup notice')).toBeTruthy();
+    act(() => {
+      notify('Default duration');
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(screen.getByText('Default duration')).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(screen.queryByText('Default duration')).toBeNull();
+    expect(screen.getByText('Persistent startup notice')).toBeTruthy();
   });
 
   it('a button toast fires its action and dismisses on click', async () => {
