@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { CrystalMark } from '@/shared/components/CrystalMark';
 
 /**
@@ -39,6 +39,7 @@ export function AuthScreenFrame({
 }
 
 export function AuthTextField({
+  ref,
   label,
   value,
   onChange,
@@ -53,6 +54,7 @@ export function AuthTextField({
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
+  readonly ref?: Ref<HTMLInputElement>;
   readonly type?: 'text' | 'email' | 'password';
   readonly autoComplete?: string;
   readonly placeholder?: string;
@@ -66,6 +68,7 @@ export function AuthTextField({
     <label className='flex flex-col gap-2 text-label font-medium text-app-menu'>
       <span>{label}</span>
       <input
+        ref={ref}
         type={type}
         required={required}
         autoComplete={autoComplete}
