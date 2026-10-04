@@ -17,6 +17,7 @@ import { CrystalMark } from '@/shared/components/CrystalMark';
 import { QuestionPanel } from './components/QuestionPanel';
 import { onboardingQuestions } from './onboarding.definition';
 import { navigateOnboardingDraft } from './core/navigateOnboardingDraft';
+import { isOnboardingStepAnswered } from './core/onboardingStep.schema';
 import type { OnboardingDraftStore } from './core/onboardingDraftStore';
 
 type Pending = Extract<OnboardingState, { status: 'pending' }>;
@@ -52,6 +53,7 @@ export function OnboardingScreen({
   const steps = getOnboardingSteps(draft);
   const index = steps.indexOf(state.currentStep);
   const inactive = submitting !== null || opening;
+  const canContinue = isOnboardingStepAnswered(state.currentStep, draft);
 
   const updateDraft = (answers: OnboardingAnswers) => {
     const next = { ...state, answers };
@@ -115,7 +117,12 @@ export function OnboardingScreen({
               type='button'
               aria-label={`Question ${position + 1}: ${onboardingQuestions[step].title}`}
               aria-current={position === index ? 'step' : undefined}
-              disabled={inactive || position === index || position > index + 1}
+              disabled={
+                inactive ||
+                position === index ||
+                position > index + 1 ||
+                (position === index + 1 && !canContinue)
+              }
               onClick={() =>
                 navigate(position < index ? 'back' : 'next', false, step)
               }
@@ -130,6 +137,7 @@ export function OnboardingScreen({
         </nav>
         <LayoutGroup>
           <form
+            noValidate
             onSubmit={submit}
             aria-label='Account onboarding'
             aria-busy={submitting !== null}
@@ -183,8 +191,8 @@ export function OnboardingScreen({
               ) : null}
               <button
                 type='submit'
-                disabled={inactive}
-                className='h-10 w-full cursor-pointer rounded-lg bg-app-ink px-4 text-[13px] font-medium text-app-shell transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-app-ink disabled:cursor-wait disabled:opacity-60'
+                disabled={inactive || !canContinue}
+                className='h-10 w-full cursor-pointer rounded-lg bg-app-ink px-4 text-[13px] font-medium text-app-shell transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-app-ink disabled:cursor-not-allowed disabled:opacity-60'
               >
                 {submitting === 'continue'
                   ? 'Saving…'
