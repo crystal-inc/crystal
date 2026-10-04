@@ -225,10 +225,10 @@ it.each(['codex', 'claude'] as const)(
     const calls: unknown[] = [];
     let expired = false;
     const connectProvider: NonNullable<LocalAiHost['connectProvider']> = async (
-      _provider,
+      selectedProvider,
       request,
     ) => {
-      calls.push(request);
+      calls.push({ provider: selectedProvider, request });
       if (expired) return { phase: 'cancelled' };
       return { phase: 'connected', method: request.method, accountLabel: null };
     };
@@ -259,7 +259,10 @@ it.each(['codex', 'claude'] as const)(
     );
     await screen.findByText(`${providerName} connected with API.`);
     expect(calls).toEqual([
-      { action: 'start', method: 'api', apiKey: 'fixture-key' },
+      {
+        provider,
+        request: { action: 'start', method: 'api', apiKey: 'fixture-key' },
+      },
     ]);
     expect(connector.getByLabelText(keyLabel).getAttribute('value')).toBe('');
     expired = true;
@@ -277,44 +280,6 @@ it.each(['codex', 'claude'] as const)(
     ).toBe(false);
   },
 );
-
-it('connects Claude through the same explicit API flow after managed preparation', async () => {
-  const user = userEvent.setup();
-  const calls: unknown[] = [];
-  render(
-    <AiModelSelect
-      models={models}
-      value=''
-      onChange={() => undefined}
-      prepareProvider={async () => undefined}
-      connectProvider={async (provider, request) => {
-        calls.push({ provider, request });
-        return {
-          phase: 'connected',
-          method: request.method,
-          accountLabel: null,
-        };
-      }}
-    />,
-  );
-  await user.click(screen.getByText('Connect Claude Code'));
-  const connector = within(
-    screen.getByText('Connect Claude Code').closest('details')!,
-  );
-  await user.click(connector.getByLabelText('Direct API'));
-  await user.type(
-    connector.getByLabelText('Anthropic API key'),
-    'fixture-claude',
-  );
-  await user.click(connector.getByRole('button', { name: 'Connect with API' }));
-  await connector.findByText('Claude Code connected with API.');
-  expect(calls).toEqual([
-    {
-      provider: 'claude',
-      request: { action: 'start', method: 'api', apiKey: 'fixture-claude' },
-    },
-  ]);
-});
 
 it('shows credential-store access failure separately from a failed Claude sign-in', async () => {
   const user = userEvent.setup();
