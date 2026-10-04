@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { SettingsScreen } from '@/features/settings/SettingsScreen';
+import { ApiProvider } from '@/shared/api/ApiProvider';
 import { RouterProvider, useNavigation } from '@/navigation/RouterProvider';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { signedInProductAuth } from '../auth/_testProductRuntime';
@@ -308,26 +309,26 @@ describe('Settings navigation and account menu', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('heading', { name: 'Account' })).toBeTruthy();
   });
-  it('refreshes the confirmed canonical email on return from the mailbox without waiting for staleTime', async () => {
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: {
-          retry: false,
-          staleTime: 60_000,
-          refetchOnWindowFocus: false,
-        },
-      },
-    });
-    renderSettings('/settings/account', client);
+  it('refreshes the confirmed email on window focus while Crystal remains visible and the cache is fresh', async () => {
+    window.history.replaceState(null, '', '/settings/account');
+    const auth = signedInProductAuth();
+    render(
+      <RouterProvider>
+        <ApiProvider>
+          <AuthServicesProvider session={auth.session} api={auth.api}>
+            <RouteSurface />
+          </AuthServicesProvider>
+        </ApiProvider>
+      </RouterProvider>,
+    );
     expect(await screen.findByText('test@crystal.local')).toBeTruthy();
-    act(() => focusManager.setFocused(false));
+    expect(document.visibilityState).toBe('visible');
     server.current = createFakeProfileServer({
       ...server.current!.stored(),
       email: 'confirmed@example.com',
     });
-    act(() => focusManager.setFocused(true));
+    act(() => window.dispatchEvent(new Event('focus')));
     expect(await screen.findByText('confirmed@example.com')).toBeTruthy();
-    client.clear();
   });
   it('returns to the dashboard from a cold settings URL', async () => {
     const user = renderSettings();
