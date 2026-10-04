@@ -163,6 +163,27 @@ fn copy_artifact(
     }
 }
 
+/// Only the four owned installation directories are guarded. System ancestors
+/// such as macOS /var may legitimately be symlinks and are outside this owner.
+pub fn validate_owned_ancestors(executable: &Path) -> Result<(), String> {
+    let directories: Vec<_> = executable
+        .parent()
+        .ok_or("PROVIDER_UNSAFE_STORAGE")?
+        .ancestors()
+        .take(4)
+        .collect();
+    if directories.len() != 4 {
+        return Err("PROVIDER_UNSAFE_STORAGE".into());
+    }
+    for directory in directories.into_iter().rev() {
+        let metadata = fs::symlink_metadata(directory).map_err(io_error)?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err("PROVIDER_UNSAFE_STORAGE".into());
+        }
+    }
+    Ok(())
+}
+
 pub fn validate(executable: &Path, artifact: &Artifact, verify_signer: bool) -> Result<(), String> {
     let metadata = fs::symlink_metadata(executable).map_err(io_error)?;
     if !metadata.is_file()

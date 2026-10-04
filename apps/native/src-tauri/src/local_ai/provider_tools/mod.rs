@@ -165,24 +165,7 @@ impl Installation {
             return Err("PROVIDER_DOWNLOAD_INTERRUPTED".into());
         }
         if self.executable().exists() {
-            for directory in [
-                &self.data,
-                &self.data.join(self.artifact.provider.id()),
-                &self
-                    .installation()
-                    .parent()
-                    .ok_or("PROVIDER_UNSAFE_STORAGE")?
-                    .to_path_buf(),
-                &self.installation(),
-            ] {
-                if fs::symlink_metadata(directory)
-                    .map_err(storage::io_error)?
-                    .file_type()
-                    .is_symlink()
-                {
-                    return Err("PROVIDER_UNSAFE_STORAGE".into());
-                }
-            }
+            storage::validate_owned_ancestors(&self.executable())?;
             self.publish(Progress::Verifying);
             let executable = self.executable();
             let artifact = self.artifact.clone();
@@ -376,6 +359,7 @@ pub fn start_prefetch(app: &tauri::AppHandle) {
 /// missing pinned path remains missing; the adapter never gets a global name.
 fn validate_installed(provider: Provider, executable: &std::path::Path) -> Result<(), String> {
     if executable.exists() {
+        storage::validate_owned_ancestors(executable)?;
         let artifact = match provider {
             Provider::Codex => catalog::codex(),
             Provider::Claude => catalog::claude(),

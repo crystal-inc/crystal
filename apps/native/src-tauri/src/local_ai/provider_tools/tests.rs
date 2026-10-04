@@ -214,6 +214,29 @@ fn qualify_official(provider: Provider, artifact_path: String) {
     manager.capacity = None;
     tauri::async_runtime::block_on(async {
         manager.prepare(Arc::new(|_| {})).await.unwrap();
+        // An identical signed binary outside the owned hierarchy must never
+        // pass helper startup or receive a qualification-home write there.
+        let owned_directories: Vec<_> = manager
+            .executable()
+            .parent()
+            .unwrap()
+            .ancestors()
+            .take(4)
+            .map(std::path::Path::to_owned)
+            .collect();
+        for directory in owned_directories {
+            let external = root.path().join("external-installation");
+            fs::rename(&directory, &external).unwrap();
+            std::os::unix::fs::symlink(&external, &directory).unwrap();
+            assert_eq!(
+                executable_for_helper(provider, &manager.executable()),
+                manager.installation(),
+                "helper must reject symlinked owned ancestor {}",
+                directory.display()
+            );
+            fs::remove_file(&directory).unwrap();
+            fs::rename(external, directory).unwrap();
+        }
         let rejected_provider = match provider {
             Provider::Codex => Provider::Claude,
             Provider::Claude => Provider::Codex,

@@ -62,3 +62,11 @@ prefix space cannot be admitted to another transfer in between.
 
 Backup exclusion remains deferred after the previous automatic approval review
 rejection; no alternative backup mutation is introduced by this slice.
+
+The existing official helper-isolation qualifications also replace each of the
+four owned installation directories (data/provider/version/architecture) with
+a symlink to the identical signed official fixture. Both installation and helper
+startup now share the same ownership guard and reject that path before probing
+its executable. Higher system ancestors remain unrestricted, including macOS's
+legitimate `/var` symlink. This closes an inherited helper-startup invariant found
+by the parent review; it does not alter credentials or the private helper.
