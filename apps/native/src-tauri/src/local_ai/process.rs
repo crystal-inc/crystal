@@ -48,6 +48,7 @@ pub struct LocalAiProcessState {
     launch: Arc<ProcessLaunch>,
     inner: Arc<Mutex<Inner>>,
     next_request: AtomicU64,
+    binary_refresh: tokio::sync::Mutex<()>,
 }
 
 fn lock(inner: &Arc<Mutex<Inner>>) -> std::sync::MutexGuard<'_, Inner> {
@@ -198,6 +199,7 @@ impl LocalAiProcessState {
             launch: Arc::new(ProcessLaunch { root, data, providers }),
             inner: Arc::new(Mutex::new(Inner { generation: 0, child: None, stdin: None, pending: HashMap::new(), canvas: None })),
             next_request: AtomicU64::new(1),
+            binary_refresh: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -227,6 +229,9 @@ impl LocalAiProcessState {
     }
 
     pub(super) async fn refresh_provider_binaries(&self) -> Result<(), String> {
+        // Verify and deliver in order: a slow older snapshot must never
+        // overwrite bindings acknowledged for a newer selection.
+        let _refresh = self.binary_refresh.lock().await;
         let launch = self.launch.clone();
         let payload = tauri::async_runtime::spawn_blocking(move || json!({
             "kind":"provider-binaries",
@@ -365,5 +370,68 @@ mod tests {
         let second_survived = second.try_wait().expect("inspect second helper").is_none();
         stop_child(second);
         assert!(second_survived, "closing one app must not stop another profile");
+    }
+
+    #[test]
+    fn provider_refresh_waits_for_previous_binding_acknowledgement() {
+        let root = tempfile::tempdir().unwrap();
+        let providers = super::super::provider_tools::ProviderTools::new(
+            root.path().join("tools"),
+            root.path().join("cache"),
+        );
+        let helper = Arc::new(LocalAiProcessState::new(
+            root.path().into(),
+            root.path().join("data"),
+            providers,
+        ));
+        // The transport accepts requests while this test deliberately controls
+        // acknowledgements. No provider, credentials, or helper bundle is used.
+        let mut child = Command::new("/bin/cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        {
+            let mut inner = lock(&helper.inner);
+            inner.stdin = child.stdin.take();
+            inner.child = Some(child);
+        }
+        tauri::async_runtime::block_on(async {
+            let inner = &helper.inner;
+            let pending = |count| async move {
+                while lock(inner).pending.len() != count {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            };
+            let first_helper = helper.clone();
+            let first = tokio::spawn(async move { first_helper.refresh_provider_binaries().await });
+            tokio::time::timeout(Duration::from_secs(5), pending(1))
+                .await
+                .unwrap();
+            let second_helper = helper.clone();
+            let second = tokio::spawn(async move { second_helper.refresh_provider_binaries().await });
+            let overlapping = tokio::time::timeout(Duration::from_millis(100), pending(2)).await;
+            let acknowledge = || {
+                let request_id = lock(&helper.inner).pending.keys().next().unwrap().clone();
+                route_frame(&helper.inner, 0, json!({
+                    "version":1,"requestId":request_id,"sequence":0,"payload":{"kind":"ok"}
+                })).unwrap();
+            };
+            // Release the deliberately slow old delivery before awaiting both.
+            acknowledge();
+            tokio::time::timeout(Duration::from_secs(5), pending(1))
+                .await
+                .unwrap();
+            acknowledge();
+            first.await.unwrap().unwrap();
+            second.await.unwrap().unwrap();
+            assert!(
+                overlapping.is_err(),
+                "a later refresh must not overtake an unacknowledged snapshot"
+            );
+        });
+        helper.shutdown();
     }
 }
