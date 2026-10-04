@@ -260,7 +260,7 @@ impl ProviderTools {
 
 /// Helper startup checks an already-installed tool without downloading. A
 /// missing pinned path remains missing; the adapter never gets a global name.
-pub fn validate_installed(provider: Provider, executable: &std::path::Path) -> Result<(), String> {
+fn validate_installed(provider: Provider, executable: &std::path::Path) -> Result<(), String> {
     if executable.exists() {
         let artifact = match provider {
             Provider::Codex => catalog::codex(),
@@ -269,6 +269,20 @@ pub fn validate_installed(provider: Provider, executable: &std::path::Path) -> R
         storage::validate(executable, &artifact, true)?;
     }
     Ok(())
+}
+
+/// Isolate a rejected provider without handing its executable to the helper.
+/// Its installation directory cannot execute, stays absolute, and prevents PATH
+/// fallback. The connector's preparation request retains the verification error.
+pub fn executable_for_helper(provider: Provider, executable: &std::path::Path) -> PathBuf {
+    if validate_installed(provider, executable).is_ok() {
+        executable.to_path_buf()
+    } else {
+        executable
+            .parent()
+            .unwrap_or(std::path::Path::new("/"))
+            .to_path_buf()
+    }
 }
 
 #[tauri::command]

@@ -267,8 +267,6 @@ impl ProcessLaunch {
     fn ensure(&self, inner: &Arc<Mutex<Inner>>) -> Result<(), String> {
         let mut state = lock(inner);
         if state.child.is_some() { return Ok(()); }
-        super::provider_tools::validate_installed(super::provider_tools::Provider::Codex, &self.codex_binary)?;
-        super::provider_tools::validate_installed(super::provider_tools::Provider::Claude, &self.claude_binary)?;
         verify_manifest(&self.root)?;
         fs::create_dir_all(&self.data).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
         fs::set_permissions(&self.data, fs::Permissions::from_mode(0o700)).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
@@ -280,8 +278,8 @@ impl ProcessLaunch {
             .arg("--app-data").arg(&self.data)
             .env_clear().env("HOME", &home).env("PATH", path)
             .env("LANG", "en_US.UTF-8")
-            .env("CODEX_BINARY", &self.codex_binary)
-            .env("CLAUDE_BINARY", &self.claude_binary)
+            .env("CODEX_BINARY", super::provider_tools::executable_for_helper(super::provider_tools::Provider::Codex, &self.codex_binary))
+            .env("CLAUDE_BINARY", super::provider_tools::executable_for_helper(super::provider_tools::Provider::Claude, &self.claude_binary))
             .env("DISABLE_UPDATES", "1")
             .env("DISABLE_AUTOUPDATER", "1")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())

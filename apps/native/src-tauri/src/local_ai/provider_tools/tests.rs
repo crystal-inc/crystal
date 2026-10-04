@@ -203,6 +203,26 @@ fn qualify_official(provider: Provider, artifact_path: String) {
     manager.capacity = None;
     tauri::async_runtime::block_on(async {
         manager.prepare(Arc::new(|_| {})).await.unwrap();
+        let rejected_provider = match provider {
+            Provider::Codex => Provider::Claude,
+            Provider::Claude => Provider::Codex,
+        };
+        let rejected_artifact = match rejected_provider {
+            Provider::Codex => catalog::codex(),
+            Provider::Claude => catalog::claude(),
+        };
+        let rejected = Installation::for_test(root.path(), rejected_artifact, u64::MAX);
+        fs::create_dir_all(rejected.installation()).unwrap();
+        fs::write(
+            rejected.executable(),
+            b"#!/bin/sh\nprintf 'unverified provider must never execute\\n'\n",
+        )
+        .unwrap();
+        fs::set_permissions(rejected.executable(), fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            rejected.prepare(Arc::new(|_| {})).await.unwrap_err(),
+            "PROVIDER_INTEGRITY_FAILED"
+        );
         let helper_root = root.path().join("helper");
         fs::create_dir_all(helper_root.join("bin")).unwrap();
         let node = br#"#!/bin/sh
@@ -210,7 +230,12 @@ while IFS= read -r frame; do
   id=$(printf '%s' "$frame" | /usr/bin/sed -E 's/.*"requestId":"([^"]+)".*/\1/')
   [ "$DISABLE_UPDATES" = 1 ] && [ "$DISABLE_AUTOUPDATER" = 1 ] || exit 3
   binary="$CODEX_BINARY"
-  [ -f "$CLAUDE_BINARY" ] && binary="$CLAUDE_BINARY"
+  if [ -f "$CLAUDE_BINARY" ]; then
+    [ -d "$CODEX_BINARY" ] || exit 4
+    binary="$CLAUDE_BINARY"
+  else
+    [ -d "$CLAUDE_BINARY" ] || exit 4
+  fi
   version=$(HOME="$3" CODEX_HOME="$3" CLAUDE_CONFIG_DIR="$3" CLAUDE_SECURESTORAGE_CONFIG_DIR="$3" "$binary" --version)
   printf '{"version":1,"requestId":"%s","sequence":0,"payload":{"kind":"identity","publicKey":"%s"}}\n' "$id" "$version"
 done
@@ -232,12 +257,12 @@ done
             if provider == Provider::Codex {
                 manager.executable()
             } else {
-                root.path().join("missing-codex")
+                rejected.executable()
             },
             if provider == Provider::Claude {
                 manager.executable()
             } else {
-                root.path().join("missing-claude")
+                rejected.executable()
             },
         );
         let result = helper
