@@ -31,6 +31,17 @@ fn fixture() -> (tempfile::TempDir, Artifact, Vec<u8>) {
     };
     (root, artifact, bytes)
 }
+fn raw_claude_fixture(bytes: &[u8]) -> Artifact {
+    let mut artifact = catalog::claude();
+    artifact.version = "fixture".into();
+    artifact.architecture = "test".into();
+    artifact.download_bytes = bytes.len() as u64;
+    artifact.installed_bytes = bytes.len() as u64;
+    artifact.download_sha256 = format!("{:x}", Sha256::digest(bytes));
+    artifact.executable_sha256 = artifact.download_sha256.clone();
+    artifact
+}
+
 fn serve(
     bytes: Vec<u8>,
     interrupted: bool,
@@ -285,13 +296,7 @@ done
 fn claude_raw_installation_progress_is_independent_of_codex_preparation() {
     let (root, mut codex, codex_bytes) = fixture();
     let claude_bytes = b"#!/bin/sh\n[ \"$DISABLE_UPDATES\" = 1 ] && [ \"$DISABLE_AUTOUPDATER\" = 1 ] && [ \"$CLAUDE_CONFIG_DIR\" = \"$HOME\" ] || exit 1\nprintf 'fixture (Claude Code)\\n'\n".to_vec();
-    let mut claude = catalog::claude();
-    claude.version = "fixture".into();
-    claude.architecture = "test".into();
-    claude.download_bytes = claude_bytes.len() as u64;
-    claude.installed_bytes = claude_bytes.len() as u64;
-    claude.download_sha256 = format!("{:x}", Sha256::digest(&claude_bytes));
-    claude.executable_sha256 = claude.download_sha256.clone();
+    let mut claude = raw_claude_fixture(&claude_bytes);
     let claude_length = claude_bytes.len() as u64;
     let (release_codex, wait_for_release) = std::sync::mpsc::channel();
     let (codex_url, _, codex_server) = serve(codex_bytes, false, Some(wait_for_release));
@@ -404,13 +409,7 @@ fn shutdown_preserves_partial_and_next_launch_resumes_exact_range() {
 fn limited_startup_defers_both_until_a_connector_is_selected() {
     let (root, mut codex, _) = fixture();
     let bytes = b"#!/bin/sh\nprintf 'fixture (Claude Code)\\n'\n".to_vec();
-    let mut claude = catalog::claude();
-    claude.version = "fixture".into();
-    claude.architecture = "test".into();
-    claude.download_bytes = bytes.len() as u64;
-    claude.installed_bytes = bytes.len() as u64;
-    claude.download_sha256 = format!("{:x}", Sha256::digest(&bytes));
-    claude.executable_sha256 = claude.download_sha256.clone();
+    let mut claude = raw_claude_fixture(&bytes);
     // An attempted Codex request fails immediately, making accidental startup
     // work observable alongside the live Claude HTTP endpoint.
     codex.url = "http://127.0.0.1:1/not-requested".into();
@@ -443,13 +442,7 @@ fn limited_startup_defers_both_until_a_connector_is_selected() {
 fn selected_connector_interrupts_unselected_prefetch_when_capacity_drops() {
     let (root, mut codex, _) = fixture();
     let bytes = b"#!/bin/sh\nprintf 'fixture (Claude Code)\\n'\n".to_vec();
-    let mut claude = catalog::claude();
-    claude.version = "fixture".into();
-    claude.architecture = "test".into();
-    claude.download_bytes = bytes.len() as u64;
-    claude.installed_bytes = bytes.len() as u64;
-    claude.download_sha256 = format!("{:x}", Sha256::digest(&bytes));
-    claude.executable_sha256 = claude.download_sha256.clone();
+    let mut claude = raw_claude_fixture(&bytes);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     codex.url = format!("http://{}/artifact", listener.local_addr().unwrap());
     let (started, observed) = tokio::sync::oneshot::channel();
@@ -717,13 +710,7 @@ fn joined_requests_keep_both_tools_preparing_and_promote_their_reservations() {
     for capacity_drops in [false, true] {
         let (root, mut codex, codex_bytes) = fixture();
         let bytes = b"#!/bin/sh\nprintf 'fixture (Claude Code)\\n'\n".to_vec();
-        let mut claude = catalog::claude();
-        claude.version = "fixture".into();
-        claude.architecture = "test".into();
-        claude.download_bytes = bytes.len() as u64;
-        claude.installed_bytes = bytes.len() as u64;
-        claude.download_sha256 = format!("{:x}", Sha256::digest(&bytes));
-        claude.executable_sha256 = claude.download_sha256.clone();
+        let mut claude = raw_claude_fixture(&bytes);
         let mut started = Vec::new();
         let mut releases = Vec::new();
         let mut servers = Vec::new();
@@ -783,4 +770,86 @@ fn joined_requests_keep_both_tools_preparing_and_promote_their_reservations() {
             server.join().unwrap();
         }
     }
+}
+
+#[test]
+fn a_valid_partial_resumes_with_space_for_only_the_remaining_bytes_and_staging() {
+    let (root, mut artifact, bytes) = fixture();
+    let prefix = bytes.len() / 2;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    artifact.url = format!("http://{}/artifact", listener.local_addr().unwrap());
+    let capacity =
+        storage::RESERVE_BYTES + artifact.installed_bytes + (bytes.len() - prefix) as u64 + 1;
+    let manager = Installation::for_test(root.path(), artifact.clone(), capacity);
+    private_directory(&manager.partial_directory()).unwrap();
+    fs::write(manager.partial_path(), &bytes[..prefix]).unwrap();
+    fs::write(manager.partial_path().with_extension("json"), serde_json::to_vec(&serde_json::json!({"url": artifact.url, "version": artifact.version, "architecture": artifact.architecture, "sha256": artifact.download_sha256, "total_bytes": artifact.download_bytes, "received_bytes": prefix, "etag": "\"fixture\""})).unwrap()).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = [0; 4096];
+        socket.read(&mut request).unwrap();
+        write!(socket, "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nETag: \"fixture\"\r\nConnection: close\r\n\r\n", bytes.len()-prefix, prefix, bytes.len()-1, bytes.len()).unwrap();
+        socket.write_all(&bytes[prefix..]).unwrap();
+    });
+    assert!(
+        tauri::async_runtime::block_on(manager.prepare(Arc::new(|_| {})))
+            .unwrap()
+            .is_file()
+    );
+    server.join().unwrap();
+}
+
+#[test]
+fn selecting_a_connector_during_staged_verification_counts_only_future_writes() {
+    let (root, mut codex, codex_bytes) = fixture();
+    let entered = root.path().join("version-entered");
+    let release_version = root.path().join("release-version");
+    let bytes = format!("#!/bin/sh\n/usr/bin/touch '{}'\nwhile [ ! -f '{}' ]; do /bin/sleep 0.01; done\nprintf 'fixture (Claude Code)\\n'\n", entered.display(), release_version.display()).into_bytes();
+    let mut claude = raw_claude_fixture(&bytes);
+    let initial_capacity = storage::RESERVE_BYTES
+        + codex.download_bytes
+        + codex.installed_bytes
+        + claude.download_bytes
+        + claude.installed_bytes
+        + 1;
+    let after_staging = initial_capacity - claude.download_bytes - claude.installed_bytes;
+    let (release_codex, wait_codex) = std::sync::mpsc::channel();
+    let (url, _, codex_server) = serve(codex_bytes, false, Some(wait_codex));
+    codex.url = url;
+    let (url, _, claude_server) = serve(bytes, false, None);
+    claude.url = url;
+    let capacity = Arc::new(AtomicU64::new(initial_capacity));
+    let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
+    for tool in manager.tools.values_mut() {
+        tool.capacity = Some(capacity.clone());
+    }
+    tauri::async_runtime::block_on(async {
+        let selected = async {
+            while !entered.exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            capacity.store(after_staging, Ordering::Release);
+            let request = manager.prepare(Provider::Codex, Arc::new(|_| {}));
+            let release = async {
+                fs::write(release_version, b"go").unwrap();
+                release_codex.send(()).unwrap();
+            };
+            let (result, ()) = futures_util::future::join(request, release).await;
+            assert!(result.unwrap().is_file());
+        };
+        tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            futures_util::future::join(manager.prefetch(), selected),
+        )
+        .await
+        .expect(
+            "selection must preserve the other staged tool when all remaining writes still fit",
+        );
+        assert!(
+            manager.executable(Provider::Claude).is_file(),
+            "bytes already staged must not count twice and cancel the unselected tool"
+        );
+    });
+    codex_server.join().unwrap();
+    claude_server.join().unwrap();
 }

@@ -208,8 +208,7 @@ impl Installation {
             .admission
             .reserve(
                 self.artifact.provider,
-                self.artifact
-                    .download_bytes
+                download::remaining_bytes(&self.artifact, &self.partial_path())
                     .saturating_add(self.artifact.installed_bytes),
                 &parent,
                 &self.cache,
@@ -227,29 +226,25 @@ impl Installation {
             &self.artifact,
             &archive,
             self.capacity(),
+            &reservation,
             &stop,
-            |progress| {
-                if let Progress::Downloading { received_bytes, .. } = &progress {
-                    reservation.remaining(
-                        self.artifact
-                            .download_bytes
-                            .saturating_sub(*received_bytes)
-                            .saturating_add(self.artifact.installed_bytes),
-                    );
-                }
-                self.publish(progress);
-            },
+            |progress| self.publish(progress),
         )
         .await?;
-        self.publish(Progress::Verifying);
         require_space(&parent, self.artifact.installed_bytes, self.capacity())?;
         let artifact = self.artifact.clone();
         let verify_signer = self.verify_signer;
         let stopped = self.stopped.clone();
         let destination = self.installation();
         let capacity = self.capacity();
+        let staging_reservation = reservation.clone();
         tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-            let executable = storage::stage(&archive, &staging.0, &artifact)?;
+            let executable = storage::stage(&archive, &staging.0, &artifact, |output, bytes| {
+                use std::io::Write;
+                staging_reservation.consume(bytes.len() as u64, || {
+                    output.write_all(bytes).map_err(storage::io_error)
+                })
+            })?;
             storage::validate(&executable, &artifact, verify_signer)?;
             require_space(&parent, 0, capacity)?;
             if stopped.load(Ordering::Acquire) || stop.stopped() {
@@ -318,8 +313,11 @@ impl ProviderTools {
             .filter(|tool| !tool.executable().exists())
             .collect();
         let needed = tools.iter().fold(0u64, |sum, tool| {
-            sum.saturating_add(tool.artifact.download_bytes)
-                .saturating_add(tool.artifact.installed_bytes)
+            sum.saturating_add(download::remaining_bytes(
+                &tool.artifact,
+                &tool.partial_path(),
+            ))
+            .saturating_add(tool.artifact.installed_bytes)
         });
         for tool in &tools {
             if private_directory(&tool.data).is_err()

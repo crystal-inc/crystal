@@ -54,8 +54,11 @@ The startup owner starts asynchronous module work before rendering; a calls-only
 provider tool owner. Insufficient combined startup space defers both tools until
 a connector is selected. Capacity admission uses Apple's opportunistic/requested
 capacity keys with physical-free-space fallback and per-write checks. It reserves
-full download plus staged executable bytes conservatively, including already
-stored partials and retained versions in observed filesystem usage.
+remaining download plus staged executable bytes; already stored partials and
+retained versions are included in observed filesystem usage. Filesystem writes
+consume their future reservation atomically with shared admission. A refused
+range resets its file and reservation under that same accounting gate, so freed
+prefix space cannot be admitted to another transfer in between.
 
 Backup exclusion remains deferred after the previous automatic approval review
 rejection; no alternative backup mutation is introduced by this slice.

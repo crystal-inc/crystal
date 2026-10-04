@@ -5,13 +5,18 @@ use super::{
 };
 use std::{
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
+struct ReservedDownload {
+    remaining_bytes: u64,
+    stop: Arc<Stop>,
+    background: bool,
+}
 #[derive(Default)]
 struct State {
-    reservations: HashMap<Provider, (u64, Arc<Stop>, bool)>,
+    reservations: HashMap<Provider, ReservedDownload>,
 }
 /// Reserve future writes across both providers. Actual on-disk partials and
 /// retained installations are already reflected in the filesystem's free space.
@@ -20,25 +25,68 @@ pub struct Admission {
     state: Mutex<State>,
     changed: tokio::sync::Notify,
 }
-pub struct Reservation<'a> {
-    owner: &'a Admission,
+pub struct Reservation {
+    owner: Arc<Admission>,
     provider: Provider,
+    data: PathBuf,
+    cache: PathBuf,
+    capacity: Option<u64>,
 }
-impl Reservation<'_> {
-    pub fn remaining(&self, bytes: u64) {
-        if let Some(entry) = self
-            .owner
-            .state
-            .lock()
-            .unwrap()
+impl Reservation {
+    /// Serialize filesystem consumption with admission: bytes become physical
+    /// usage and leave the future budget in one accounting operation.
+    pub fn consume(
+        &self,
+        bytes: u64,
+        write: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut state = self.owner.state.lock().unwrap();
+        write()?;
+        let entry = state
             .reservations
             .get_mut(&self.provider)
-        {
-            entry.0 = bytes;
+            .ok_or("PROVIDER_STORAGE_FAILED")?;
+        entry.remaining_bytes = entry.remaining_bytes.saturating_sub(bytes);
+        Ok(())
+    }
+    /// Range refusal may require a fresh artifact. Hold admission while replacing
+    /// its old file so reclaimed prefix bytes cannot be reserved twice.
+    pub fn reset<T>(
+        &self,
+        needed: u64,
+        replace: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut state = self.owner.state.lock().unwrap();
+        let output = replace()?;
+        let background = state.reservations[&self.provider].background;
+        let available = self.capacity.map_or_else(
+            || {
+                Ok::<u64, String>(
+                    admission_bytes(&self.data, background)?
+                        .min(admission_bytes(&self.cache, background)?),
+                )
+            },
+            Ok,
+        )?;
+        let others = state
+            .reservations
+            .iter()
+            .filter(|(provider, _)| **provider != self.provider)
+            .fold(0u64, |sum, (_, entry)| {
+                sum.saturating_add(entry.remaining_bytes)
+            });
+        if available < others.saturating_add(needed).saturating_add(RESERVE_BYTES) {
+            return Err("PROVIDER_INSUFFICIENT_SPACE".into());
         }
+        state
+            .reservations
+            .get_mut(&self.provider)
+            .unwrap()
+            .remaining_bytes = needed;
+        Ok(output)
     }
 }
-impl Drop for Reservation<'_> {
+impl Drop for Reservation {
     fn drop(&mut self) {
         self.owner
             .state
@@ -59,7 +107,7 @@ impl Admission {
     ) -> Result<(), String> {
         let mut state = self.state.lock().unwrap();
         if let Some(entry) = state.reservations.get_mut(&provider) {
-            entry.2 = false;
+            entry.background = false;
         } else {
             return Ok(());
         }
@@ -67,18 +115,22 @@ impl Admission {
             || Ok::<u64, String>(admission_bytes(data, false)?.min(admission_bytes(cache, false)?)),
             Ok,
         )?;
-        let remaining: u64 = state.reservations.values().map(|entry| entry.0).sum();
+        let remaining: u64 = state
+            .reservations
+            .values()
+            .map(|entry| entry.remaining_bytes)
+            .sum();
         if available < remaining.saturating_add(RESERVE_BYTES) {
-            for (other, (_, stop, background)) in &state.reservations {
-                if *other != provider && *background {
-                    stop.stop();
+            for (other, reservation) in &state.reservations {
+                if *other != provider && reservation.background {
+                    reservation.stop.stop();
                 }
             }
         }
         Ok(())
     }
     pub async fn reserve(
-        &self,
+        self: &Arc<Self>,
         provider: Provider,
         needed: u64,
         data: &Path,
@@ -86,7 +138,7 @@ impl Admission {
         capacity: Option<u64>,
         stop: Arc<Stop>,
         background: bool,
-    ) -> Result<Reservation<'_>, String> {
+    ) -> Result<Arc<Reservation>, String> {
         loop {
             let notified = self.changed.notified();
             tokio::pin!(notified);
@@ -103,27 +155,39 @@ impl Admission {
                     Ok,
                 )?;
 
-                let reserved: u64 = state.reservations.values().map(|entry| entry.0).sum();
+                let reserved: u64 = state
+                    .reservations
+                    .values()
+                    .map(|entry| entry.remaining_bytes)
+                    .sum();
                 if available
                     >= reserved
                         .saturating_add(needed)
                         .saturating_add(RESERVE_BYTES)
                 {
-                    state
-                        .reservations
-                        .insert(provider, (needed, stop.clone(), background));
-                    return Ok(Reservation {
-                        owner: self,
+                    state.reservations.insert(
                         provider,
-                    });
+                        ReservedDownload {
+                            remaining_bytes: needed,
+                            stop: stop.clone(),
+                            background,
+                        },
+                    );
+                    return Ok(Arc::new(Reservation {
+                        owner: self.clone(),
+                        provider,
+                        data: data.to_owned(),
+                        cache: cache.to_owned(),
+                        capacity,
+                    }));
                 }
                 if background {
                     return Err("PROVIDER_INSUFFICIENT_SPACE".into());
                 }
                 let mut waiting = false;
-                for (other, (_, transport, speculative)) in &state.reservations {
-                    if *speculative && *other != provider {
-                        transport.stop();
+                for (other, reservation) in &state.reservations {
+                    if reservation.background && *other != provider {
+                        reservation.stop.stop();
                         waiting = true;
                     }
                 }

@@ -1,4 +1,5 @@
 use super::{
+    admission::Reservation,
     catalog::Artifact,
     storage::{file_digest, io_error, require_space},
     Progress,
@@ -109,10 +110,24 @@ fn checkpoint(artifact: &Artifact, destination: &Path) -> Option<Partial> {
     .then_some(partial)
 }
 
+pub fn remaining_bytes(artifact: &Artifact, path: &Path) -> u64 {
+    let reusable = checkpoint(artifact, path)
+        .filter(|partial| {
+            partial.received_bytes == artifact.download_bytes
+                || partial
+                    .etag
+                    .as_ref()
+                    .is_some_and(|etag| etag.starts_with('"') && etag.ends_with('"'))
+        })
+        .map_or(0, |partial| partial.received_bytes);
+    artifact.download_bytes.saturating_sub(reusable)
+}
+
 pub async fn download(
     artifact: &Artifact,
     destination: &Path,
     capacity: Option<u64>,
+    reservation: &Reservation,
     stop: &Stop,
     notify: impl Fn(Progress),
 ) -> Result<(), String> {
@@ -125,7 +140,17 @@ pub async fn download(
     // Only transient transport/server errors retry. Disk, integrity and protocol
     // errors leave the connector with their concrete failure immediately.
     for attempt in 0..3 {
-        match transfer(&client, artifact, destination, capacity, stop, &notify).await {
+        match transfer(
+            &client,
+            artifact,
+            destination,
+            capacity,
+            reservation,
+            stop,
+            &notify,
+        )
+        .await
+        {
             Err(error) if error == "PROVIDER_DOWNLOAD_FAILED" && attempt < 2 => {
                 stop.run(tokio::time::sleep(Duration::from_millis(
                     200 * (attempt + 1),
@@ -142,6 +167,7 @@ async fn transfer(
     artifact: &Artifact,
     destination: &Path,
     capacity: Option<u64>,
+    reservation: &Reservation,
     stop: &Stop,
     notify: &impl Fn(Progress),
 ) -> Result<(), String> {
@@ -151,6 +177,7 @@ async fn transfer(
         .as_ref()
         .is_some_and(|p| p.received_bytes == artifact.download_bytes)
     {
+        notify(Progress::Verifying);
         if digest(destination).await? == artifact.download_sha256 {
             return Ok(());
         }
@@ -229,15 +256,23 @@ async fn transfer(
     if fs::symlink_metadata(destination).is_ok_and(|m| !m.is_file()) {
         return Err("PROVIDER_UNSAFE_STORAGE".into());
     }
-    let mut file = fs::OpenOptions::new()
-        .custom_flags(libc::O_NOFOLLOW)
-        .mode(0o600)
-        .create(true)
-        .write(true)
-        .truncate(!resume)
-        .append(resume)
-        .open(destination)
-        .map_err(io_error)?;
+    let mut file = reservation.reset(
+        artifact
+            .download_bytes
+            .saturating_sub(partial.received_bytes)
+            .saturating_add(artifact.installed_bytes),
+        || {
+            fs::OpenOptions::new()
+                .custom_flags(libc::O_NOFOLLOW)
+                .mode(0o600)
+                .create(true)
+                .write(true)
+                .truncate(!resume)
+                .append(resume)
+                .open(destination)
+                .map_err(io_error)
+        },
+    )?;
     partial.save(&metadata_path)?;
     notify(Progress::Downloading {
         received_bytes: partial.received_bytes,
@@ -258,7 +293,9 @@ async fn transfer(
             bytes.len() as u64,
             capacity,
         )?;
-        file.write_all(&bytes).map_err(io_error)?;
+        reservation.consume(bytes.len() as u64, || {
+            file.write_all(&bytes).map_err(io_error)
+        })?;
         file.sync_all().map_err(io_error)?;
         partial.save(&metadata_path)?;
         notify(Progress::Downloading {
@@ -269,6 +306,7 @@ async fn transfer(
     if partial.received_bytes != artifact.download_bytes {
         return Err("PROVIDER_DOWNLOAD_FAILED".into());
     }
+    notify(Progress::Verifying);
     if digest(destination).await? != artifact.download_sha256 {
         fs::remove_file(destination).map_err(io_error)?;
         fs::remove_file(metadata_path).map_err(io_error)?;

@@ -95,7 +95,12 @@ pub fn file_digest(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-pub fn stage(archive: &Path, staging: &Path, artifact: &Artifact) -> Result<PathBuf, String> {
+pub fn stage(
+    archive: &Path,
+    staging: &Path,
+    artifact: &Artifact,
+    mut write: impl FnMut(&mut fs::File, &[u8]) -> Result<(), String>,
+) -> Result<PathBuf, String> {
     if matches!(artifact.format, Format::Executable) {
         let executable = staging.join(&artifact.executable_name);
         let mut source = fs::File::open(archive).map_err(io_error)?;
@@ -104,7 +109,7 @@ pub fn stage(archive: &Path, staging: &Path, artifact: &Artifact) -> Result<Path
             .create_new(true)
             .open(&executable)
             .map_err(io_error)?;
-        std::io::copy(&mut source, &mut output).map_err(io_error)?;
+        copy_artifact(&mut source, &mut output, &mut write)?;
         output.sync_all().map_err(io_error)?;
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).map_err(io_error)?;
         return Ok(executable);
@@ -131,7 +136,7 @@ pub fn stage(archive: &Path, staging: &Path, artifact: &Artifact) -> Result<Path
             .create_new(true)
             .open(&executable)
             .map_err(io_error)?;
-        std::io::copy(&mut entry, &mut output).map_err(io_error)?;
+        copy_artifact(&mut entry, &mut output, &mut write)?;
         output.flush().map_err(io_error)?;
         output.sync_all().map_err(io_error)?;
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).map_err(io_error)?;
@@ -141,6 +146,21 @@ pub fn stage(archive: &Path, staging: &Path, artifact: &Artifact) -> Result<Path
         return Err("PROVIDER_UNSAFE_ARCHIVE".into());
     }
     Ok(executable)
+}
+
+fn copy_artifact(
+    source: &mut impl Read,
+    output: &mut fs::File,
+    write: &mut impl FnMut(&mut fs::File, &[u8]) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut bytes = [0u8; 64 * 1024];
+    loop {
+        let count = source.read(&mut bytes).map_err(io_error)?;
+        if count == 0 {
+            return Ok(());
+        }
+        write(output, &bytes[..count])?;
+    }
 }
 
 pub fn validate(executable: &Path, artifact: &Artifact, verify_signer: bool) -> Result<(), String> {
