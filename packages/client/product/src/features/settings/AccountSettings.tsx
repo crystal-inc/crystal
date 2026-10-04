@@ -10,7 +10,7 @@ export function AccountSettings() {
   const [changingEmail, setChangingEmail] = useState(false);
   const [deleting, setDeleting] = useState(false);
   return (
-    <div className='flex flex-col gap-10'>
+    <div className='flex flex-col gap-4'>
       {isLoading ? (
         <p role='status' className='text-label text-foreground-muted'>
           Loading account…
@@ -26,45 +26,36 @@ export function AccountSettings() {
           </Button>
         </div>
       ) : null}
-      {profile ? (
-        <section
-          className='flex flex-col gap-3'
-          aria-labelledby='account-settings-heading'
+      <section
+        className='flex flex-col gap-3'
+        aria-labelledby='account-settings-heading'
+      >
+        <h2
+          id='account-settings-heading'
+          className='text-section-label font-medium text-foreground'
         >
-          <h2
-            id='account-settings-heading'
-            className='text-title font-medium text-foreground'
-          >
-            Account
-          </h2>
-          <SettingsGroup>
+          Account
+        </h2>
+        <SettingsGroup>
+          {profile ? (
             <SettingsRow
               label='Email'
               description='Confirm a new address to change your login email.'
             >
-              <span className='truncate text-title text-foreground-secondary'>
+              <span className='truncate text-label text-foreground-secondary'>
                 {profile.email}
               </span>
               <Button type='button' onClick={() => setChangingEmail(true)}>
                 Change email
               </Button>
             </SettingsRow>
-          </SettingsGroup>
-        </section>
-      ) : null}
-      <section
-        className='flex flex-col gap-3'
-        aria-labelledby='delete-account-heading'
-      >
-        <h2
-          id='delete-account-heading'
-          className='text-title font-medium text-foreground'
-        >
-          Delete account
-        </h2>
-        <SettingsGroup>
+          ) : null}
           <SettingsRow
-            label='Permanently delete your account'
+            label={
+              <span className='text-danger'>
+                Permanently delete your account
+              </span>
+            }
             description='Confirm by email. Restore your account within 30 days, or explicitly choose earlier permanent deletion.'
           >
             <Button
@@ -72,7 +63,7 @@ export function AccountSettings() {
               variant='ghost'
               disabled={!profile || isLoading || !!error}
               onClick={() => setDeleting(true)}
-              className='text-danger'
+              className='text-danger hover:text-danger'
             >
               Delete account
             </Button>

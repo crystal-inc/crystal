@@ -66,7 +66,7 @@ export function SettingsScreen({
         aria-label={TITLES[section]}
       >
         <div className='mx-auto flex w-full max-w-[720px] flex-col gap-6'>
-          <h1 className='text-display font-semibold tracking-[-0.02em] text-foreground'>
+          <h1 className='text-title font-medium text-foreground'>
             {TITLES[section]}
           </h1>
           {section === 'profile' ? (
