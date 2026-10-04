@@ -447,6 +447,14 @@ fn shutdown_preserves_partial_and_next_launch_resumes_exact_range() {
         .expect("shutdown must interrupt a waiting response body");
         assert_eq!(result.unwrap_err(), "PROVIDER_DOWNLOAD_INTERRUPTED");
         assert!(!first.executable().exists());
+        // A crash can leave bytes beyond the last durable checkpoint. Ignore
+        // that tail and resume only the prefix whose metadata was committed.
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(first.partial_path())
+            .unwrap()
+            .write_all(b"crash-tail")
+            .unwrap();
         let next = Installation::for_test(root.path(), artifact, u64::MAX);
         let events = Arc::new(Mutex::new(Vec::new()));
         let changed = events.clone();
@@ -1313,4 +1321,32 @@ fn a_superseded_future_preparation_keeps_its_cache_until_its_last_waiter_finishe
     assert!(latest_tool.executable().is_file());
     server.join().unwrap();
     latest_server.join().unwrap();
+}
+
+#[test]
+fn bulk_download_progress_is_bounded_by_checkpoints_not_network_chunks() {
+    let root = tempfile::tempdir().unwrap();
+    let mut bytes = b"#!/bin/sh\nprintf 'fixture (Claude Code)\\n'\n#".to_vec();
+    bytes.resize(4 * 1024 * 1024, b'x');
+    bytes.push(b'\n');
+    let mut artifact = raw_claude_fixture(&bytes);
+    let byte_checkpoints = artifact.download_bytes.div_ceil(1024 * 1024);
+    let (url, _, server) = serve(bytes, false, None);
+    artifact.url = url;
+    let manager = Installation::for_test(root.path(), artifact, u64::MAX);
+    let updates = Arc::new(AtomicUsize::new(0));
+    let seen = updates.clone();
+    let started = std::time::Instant::now();
+    tauri::async_runtime::block_on(manager.prepare(Arc::new(move |event| {
+        if matches!(event, Progress::Downloading { .. }) {
+            seen.fetch_add(1, Ordering::SeqCst);
+        }
+    })))
+    .unwrap();
+    server.join().unwrap();
+    let max_updates = byte_checkpoints + started.elapsed().as_secs() + 2;
+    assert!(
+        updates.load(Ordering::SeqCst) as u64 <= max_updates,
+        "bulk download must not publish every network fragment"
+    );
 }

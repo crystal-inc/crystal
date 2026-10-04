@@ -15,7 +15,7 @@ use std::{
     future::Future,
     io::{Read, Write},
     path::Path,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// A watch value interrupts response headers, body reads and retry delays.
@@ -74,7 +74,9 @@ impl Partial {
             && self.sha256 == artifact.download_sha256
             && self.total_bytes == artifact.download_bytes
     }
-    fn save(&self, path: &Path) -> Result<(), String> {
+    fn save(&self, data: &fs::File, path: &Path) -> Result<(), String> {
+        // Commit metadata only after its prefix is durable.
+        data.sync_all().map_err(io_error)?;
         let mut file = atomic_write_file::AtomicWriteFile::open(path).map_err(io_error)?;
         file.write_all(&serde_json::to_vec(self).map_err(|_| "PROVIDER_STORAGE_FAILED")?)
             .map_err(io_error)?;
@@ -104,7 +106,8 @@ fn checkpoint(artifact: &Artifact, destination: &Path) -> Option<Partial> {
     let partial: Partial = serde_json::from_slice(&bytes).ok()?;
     let metadata = fs::symlink_metadata(destination).ok()?;
     (metadata.is_file()
-        && metadata.len() == partial.received_bytes
+        && metadata.len() >= partial.received_bytes
+        && metadata.len() <= artifact.download_bytes
         && partial.received_bytes <= artifact.download_bytes
         && partial.matches(artifact))
     .then_some(partial)
@@ -262,7 +265,7 @@ async fn transfer(
             .saturating_sub(partial.received_bytes)
             .saturating_add(artifact.installation_budget()),
         || {
-            fs::OpenOptions::new()
+            let file = fs::OpenOptions::new()
                 .custom_flags(libc::O_NOFOLLOW)
                 .mode(0o600)
                 .create(true)
@@ -270,42 +273,69 @@ async fn transfer(
                 .truncate(!resume)
                 .append(resume)
                 .open(destination)
-                .map_err(io_error)
+                .map_err(io_error)?;
+            if resume {
+                // Discard a crash's uncommitted tail before appending a range.
+                file.set_len(partial.received_bytes).map_err(io_error)?;
+            }
+            Ok(file)
         },
     )?;
-    partial.save(&metadata_path)?;
+    partial.save(&file, &metadata_path)?;
     notify(Progress::Downloading {
         received_bytes: partial.received_bytes,
         total_bytes: artifact.download_bytes,
     });
+    let mut committed_bytes = partial.received_bytes;
+    let mut committed_at = Instant::now();
     let mut stream = response.bytes_stream();
-    while let Some(chunk) = stop.run(stream.next()).await? {
-        let bytes = chunk.map_err(|_| "PROVIDER_DOWNLOAD_FAILED")?;
-        partial.received_bytes = partial
-            .received_bytes
-            .checked_add(bytes.len() as u64)
-            .ok_or("PROVIDER_INTEGRITY_FAILED")?;
-        if partial.received_bytes > artifact.download_bytes {
-            return Err("PROVIDER_INTEGRITY_FAILED".into());
+    let result = async {
+        while let Some(chunk) = stop.run(stream.next()).await? {
+            let bytes = chunk.map_err(|_| "PROVIDER_DOWNLOAD_FAILED")?;
+            let received_bytes = partial
+                .received_bytes
+                .checked_add(bytes.len() as u64)
+                .filter(|received| *received <= artifact.download_bytes)
+                .ok_or("PROVIDER_INTEGRITY_FAILED")?;
+            require_space(
+                destination.parent().ok_or("PROVIDER_UNSAFE_STORAGE")?,
+                bytes.len() as u64,
+                capacity,
+            )?;
+            reservation.consume(bytes.len() as u64, || {
+                file.write_all(&bytes).map_err(io_error)
+            })?;
+            partial.received_bytes = received_bytes;
+            // Network fragments can be tiny. Bound durable writes and IPC to
+            // one per MiB or second, while retaining the committed prefix.
+            if received_bytes - committed_bytes >= 1024 * 1024
+                || committed_at.elapsed() >= Duration::from_secs(1)
+            {
+                partial.save(&file, &metadata_path)?;
+                committed_bytes = received_bytes;
+                committed_at = Instant::now();
+                notify(Progress::Downloading {
+                    received_bytes,
+                    total_bytes: artifact.download_bytes,
+                });
+            }
         }
-        require_space(
-            destination.parent().ok_or("PROVIDER_UNSAFE_STORAGE")?,
-            bytes.len() as u64,
-            capacity,
-        )?;
-        reservation.consume(bytes.len() as u64, || {
-            file.write_all(&bytes).map_err(io_error)
-        })?;
-        file.sync_all().map_err(io_error)?;
-        partial.save(&metadata_path)?;
+        if partial.received_bytes != artifact.download_bytes {
+            return Err("PROVIDER_DOWNLOAD_FAILED".into());
+        }
+        Ok::<(), String>(())
+    }
+    .await;
+    // Normal shutdown and transport errors also preserve the latest prefix.
+    // Abrupt termination may leave a tail; the next request truncates it.
+    if partial.received_bytes != committed_bytes {
+        partial.save(&file, &metadata_path)?;
         notify(Progress::Downloading {
             received_bytes: partial.received_bytes,
             total_bytes: artifact.download_bytes,
         });
     }
-    if partial.received_bytes != artifact.download_bytes {
-        return Err("PROVIDER_DOWNLOAD_FAILED".into());
-    }
+    result?;
     notify(Progress::Verifying);
     if digest(destination).await? != artifact.download_sha256 {
         fs::remove_file(destination).map_err(io_error)?;
