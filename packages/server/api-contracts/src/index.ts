@@ -56,3 +56,14 @@ export {
   canvasWorkVerificationReport,
   type CanvasWorkReport,
 } from './specialized-work/contract';
+
+export {
+  documentDepartureDecisionsSchema,
+  teamDepartureDecisionsSchema,
+  accountDeletionRequestSchema,
+  accountDeletionReviewSchema,
+  type DocumentDepartureDecision,
+  type TeamDepartureDecision,
+  type AccountDeletionReview,
+  type AccountDeletionRequest,
+} from './account-deletion';
