@@ -1,9 +1,12 @@
+import { useState } from 'react';
+import { DeleteAccountDialog } from '@/features/auth/account-deletion/DeleteAccountDialog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useProfileData } from '@/features/profile/queries/useProfile';
 import { SettingsGroup, SettingsRow } from './components/SettingsGroup';
 
 export function AccountSettings() {
   const { data: profile, isLoading, error, refetch } = useProfileData();
+  const [deleting, setDeleting] = useState(false);
   return (
     <div className='flex flex-col gap-10'>
       {isLoading ? (
@@ -53,12 +56,13 @@ export function AccountSettings() {
         <SettingsGroup>
           <SettingsRow
             label='Permanently delete your account'
-            description='Account deletion is not available yet.'
+            description='Confirm by email. Restore your account within 30 days, or explicitly choose earlier permanent deletion.'
           >
             <Button
               type='button'
               variant='ghost'
-              disabled
+              disabled={!profile || isLoading || !!error}
+              onClick={() => setDeleting(true)}
               className='text-danger'
             >
               Delete account
@@ -66,6 +70,9 @@ export function AccountSettings() {
           </SettingsRow>
         </SettingsGroup>
       </section>
+      {deleting ? (
+        <DeleteAccountDialog onClose={() => setDeleting(false)} />
+      ) : null}
     </div>
   );
 }
