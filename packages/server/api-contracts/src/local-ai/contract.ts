@@ -39,7 +39,13 @@ export const LocalAiConversationTurnInputSchema = z
 export const localAiContract = {
   updateDiscovery: oc
     .input(
-      z.object({ ...device, discovery: AgentModelDiscoverySchema }).strict(),
+      z
+        .object({
+          ...device,
+          revision: z.number().int().positive().safe(),
+          discovery: AgentModelDiscoverySchema,
+        })
+        .strict(),
     )
     .output(z.boolean()),
   deviceChallenge: oc
