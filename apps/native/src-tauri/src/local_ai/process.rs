@@ -41,8 +41,7 @@ struct Inner {
 struct ProcessLaunch {
     root: PathBuf,
     data: PathBuf,
-    codex_binary: PathBuf,
-    claude_binary: PathBuf,
+    providers: super::provider_tools::ProviderTools,
 }
 
 pub struct LocalAiProcessState {
@@ -194,9 +193,9 @@ fn read_stdout(inner: Arc<Mutex<Inner>>, generation: u64, mut output: impl Read)
 }
 
 impl LocalAiProcessState {
-    pub fn new(root: PathBuf, data: PathBuf, codex_binary: PathBuf, claude_binary: PathBuf) -> Self {
+    pub fn new(root: PathBuf, data: PathBuf, providers: super::provider_tools::ProviderTools) -> Self {
         Self {
-            launch: Arc::new(ProcessLaunch { root, data, codex_binary, claude_binary }),
+            launch: Arc::new(ProcessLaunch { root, data, providers }),
             inner: Arc::new(Mutex::new(Inner { generation: 0, child: None, stdin: None, pending: HashMap::new(), canvas: None })),
             next_request: AtomicU64::new(1),
         }
@@ -231,8 +230,8 @@ impl LocalAiProcessState {
         let launch = self.launch.clone();
         let payload = tauri::async_runtime::spawn_blocking(move || json!({
             "kind":"provider-binaries",
-            "codex": super::provider_tools::executable_for_helper(super::provider_tools::Provider::Codex, &launch.codex_binary),
-            "claude": super::provider_tools::executable_for_helper(super::provider_tools::Provider::Claude, &launch.claude_binary),
+            "codex": launch.providers.executable_for_helper(super::provider_tools::Provider::Codex),
+            "claude": launch.providers.executable_for_helper(super::provider_tools::Provider::Claude),
         })).await.map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE".to_owned())?;
         let result = self.request_frame(payload).await?;
         if result["kind"] != "ok" { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
@@ -304,8 +303,8 @@ impl ProcessLaunch {
             .arg("--app-data").arg(&self.data)
             .env_clear().env("HOME", &home).env("PATH", path)
             .env("LANG", "en_US.UTF-8")
-            .env("CODEX_BINARY", super::provider_tools::executable_for_helper(super::provider_tools::Provider::Codex, &self.codex_binary))
-            .env("CLAUDE_BINARY", super::provider_tools::executable_for_helper(super::provider_tools::Provider::Claude, &self.claude_binary))
+            .env("CODEX_BINARY", self.providers.executable_for_helper(super::provider_tools::Provider::Codex))
+            .env("CLAUDE_BINARY", self.providers.executable_for_helper(super::provider_tools::Provider::Claude))
             .env("DISABLE_UPDATES", "1")
             .env("DISABLE_AUTOUPDATER", "1")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())

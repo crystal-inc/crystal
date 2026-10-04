@@ -26,8 +26,8 @@ fn fixture() -> (tempfile::TempDir, Artifact, Vec<u8>) {
         download_sha256: format!("{:x}", Sha256::digest(&bytes)),
         download_bytes: bytes.len() as u64,
         executable_name: "codex-fixture".into(),
-        executable_sha256: format!("{:x}", Sha256::digest(executable)),
-        installed_bytes: executable.len() as u64,
+        executable_sha256: Some(format!("{:x}", Sha256::digest(executable))),
+        installed_bytes: Some(executable.len() as u64),
     };
     (root, artifact, bytes)
 }
@@ -43,9 +43,9 @@ fn codex_version_fixture(mut artifact: Artifact, version: &str) -> (Artifact, Ve
         .unwrap();
     let bytes = tar.into_inner().unwrap().finish().unwrap();
     artifact.download_sha256 = format!("{:x}", Sha256::digest(&bytes));
-    artifact.executable_sha256 = format!("{:x}", Sha256::digest(&script));
+    artifact.executable_sha256 = Some(format!("{:x}", Sha256::digest(&script)));
     artifact.download_bytes = bytes.len() as u64;
-    artifact.installed_bytes = script.len() as u64;
+    artifact.installed_bytes = Some(script.len() as u64);
     (artifact, bytes)
 }
 fn raw_claude_fixture(bytes: &[u8]) -> Artifact {
@@ -53,9 +53,9 @@ fn raw_claude_fixture(bytes: &[u8]) -> Artifact {
     artifact.version = "fixture".into();
     artifact.architecture = "test".into();
     artifact.download_bytes = bytes.len() as u64;
-    artifact.installed_bytes = bytes.len() as u64;
+    artifact.installed_bytes = Some(bytes.len() as u64);
     artifact.download_sha256 = format!("{:x}", Sha256::digest(bytes));
-    artifact.executable_sha256 = artifact.download_sha256.clone();
+    artifact.executable_sha256 = Some(artifact.download_sha256.clone());
     artifact
 }
 
@@ -224,6 +224,11 @@ fn qualify_official(provider: Provider, artifact_path: String) {
         Provider::Codex => catalog::codex(),
         Provider::Claude => catalog::claude(),
     };
+    if provider == Provider::Codex {
+        // The live release API provides the archive digest, not unpacked metadata.
+        artifact.executable_sha256 = None;
+        artifact.installed_bytes = None;
+    }
     let (url, _, server) = serve(bytes, false, None);
     artifact.url = url;
     let mut manager = Installation::for_test(root.path(), artifact, u64::MAX);
@@ -246,7 +251,7 @@ fn qualify_official(provider: Provider, artifact_path: String) {
             fs::rename(&directory, &external).unwrap();
             std::os::unix::fs::symlink(&external, &directory).unwrap();
             assert_eq!(
-                executable_for_helper(provider, &manager.executable()),
+                executable_for_helper(&manager.artifact, &manager.executable()),
                 manager.installation(),
                 "helper must reject symlinked owned ancestor {}",
                 directory.display()
@@ -305,16 +310,10 @@ done
         let helper = super::super::process::LocalAiProcessState::new(
             helper_root,
             root.path().join("helper-data"),
-            if provider == Provider::Codex {
-                manager.executable()
-            } else {
-                rejected.executable()
-            },
-            if provider == Provider::Claude {
-                manager.executable()
-            } else {
-                rejected.executable()
-            },
+            ProviderTools::for_test_artifacts(
+                root.path(),
+                [manager.artifact.clone(), rejected.artifact.clone()],
+            ),
         );
         let result = helper
             .request(json!({"kind":"device-identity"}))
@@ -455,10 +454,10 @@ fn limited_startup_defers_both_until_a_connector_is_selected() {
     codex.url = "http://127.0.0.1:1/not-requested".into();
     let (url, requests, server) = serve(bytes, false, None);
     claude.url = url;
-    let available = storage::RESERVE_BYTES + codex.download_bytes + codex.installed_bytes + 1;
+    let available = storage::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
     for tool in manager.tools.values_mut() {
-        tool.capacity = Some(Arc::new(AtomicU64::new(available)));
+        Arc::get_mut(tool).unwrap().capacity = Some(Arc::new(AtomicU64::new(available)));
     }
     tauri::async_runtime::block_on(async {
         manager.prefetch(Arc::new(|_| {})).await;
@@ -496,11 +495,11 @@ fn selected_connector_interrupts_unselected_prefetch_when_capacity_drops() {
     let (release, receive) = std::sync::mpsc::channel();
     let (url, _, claude_server) = serve(bytes, false, Some(receive));
     claude.url = url;
-    let limited = storage::RESERVE_BYTES + codex.download_bytes + codex.installed_bytes + 1;
+    let limited = storage::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
     let capacity = Arc::new(AtomicU64::new(u64::MAX));
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
     for tool in manager.tools.values_mut() {
-        tool.capacity = Some(capacity.clone());
+        Arc::get_mut(tool).unwrap().capacity = Some(capacity.clone());
     }
     tauri::async_runtime::block_on(async {
         let background = manager.prefetch(Arc::new(|_| {}));
@@ -640,10 +639,10 @@ fn concurrent_explicit_requests_cannot_reserve_the_same_free_bytes_twice() {
         socket.write_all(&codex_bytes).unwrap();
     });
     claude.url = "http://127.0.0.1:1/not-requested".into();
-    let capacity = storage::RESERVE_BYTES + codex.download_bytes + codex.installed_bytes + 1;
+    let capacity = storage::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
     for tool in manager.tools.values_mut() {
-        tool.capacity = Some(Arc::new(AtomicU64::new(capacity)));
+        Arc::get_mut(tool).unwrap().capacity = Some(Arc::new(AtomicU64::new(capacity)));
     }
     tauri::async_runtime::block_on(async {
         let first = manager.prepare(Provider::Codex, Arc::new(|_| {}));
@@ -776,11 +775,12 @@ fn joined_requests_keep_both_tools_preparing_and_promote_their_reservations() {
                 socket.write_all(&body).unwrap();
             }));
         }
-        let limited = storage::RESERVE_BYTES + codex.download_bytes + codex.installed_bytes + 1;
+        let limited =
+            storage::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
         let capacity = Arc::new(AtomicU64::new(u64::MAX));
         let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
         for tool in manager.tools.values_mut() {
-            tool.capacity = Some(capacity.clone());
+            Arc::get_mut(tool).unwrap().capacity = Some(capacity.clone());
         }
         tauri::async_runtime::block_on(async {
             let selected = async {
@@ -819,7 +819,7 @@ fn a_valid_partial_resumes_with_space_for_only_the_remaining_bytes_and_staging()
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     artifact.url = format!("http://{}/artifact", listener.local_addr().unwrap());
     let capacity =
-        storage::RESERVE_BYTES + artifact.installed_bytes + (bytes.len() - prefix) as u64 + 1;
+        storage::RESERVE_BYTES + artifact.installation_budget() + (bytes.len() - prefix) as u64 + 1;
     let manager = Installation::for_test(root.path(), artifact.clone(), capacity);
     private_directory(&manager.partial_directory()).unwrap();
     fs::write(manager.partial_path(), &bytes[..prefix]).unwrap();
@@ -848,11 +848,11 @@ fn selecting_a_connector_during_staged_verification_counts_only_future_writes() 
     let mut claude = raw_claude_fixture(&bytes);
     let initial_capacity = storage::RESERVE_BYTES
         + codex.download_bytes
-        + codex.installed_bytes
+        + codex.installation_budget()
         + claude.download_bytes
-        + claude.installed_bytes
+        + claude.installation_budget()
         + 1;
-    let after_staging = initial_capacity - claude.download_bytes - claude.installed_bytes;
+    let after_staging = initial_capacity - claude.download_bytes - claude.installation_budget();
     let (release_codex, wait_codex) = std::sync::mpsc::channel();
     let (url, _, codex_server) = serve(codex_bytes, false, Some(wait_codex));
     codex.url = url;
@@ -861,7 +861,7 @@ fn selecting_a_connector_during_staged_verification_counts_only_future_writes() 
     let capacity = Arc::new(AtomicU64::new(initial_capacity));
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
     for tool in manager.tools.values_mut() {
-        tool.capacity = Some(capacity.clone());
+        Arc::get_mut(tool).unwrap().capacity = Some(capacity.clone());
     }
     tauri::async_runtime::block_on(async {
         let selected = async {
@@ -959,6 +959,63 @@ fn update_prefetch_keeps_current_selection_until_matching_app_restart_and_reject
 }
 
 #[test]
+fn startup_update_activates_only_after_verification_and_survives_restart_and_failure() {
+    let (root, base, _) = fixture();
+    let (mut current, bytes) = codex_version_fixture(base, "0.160.0");
+    let claude = raw_claude_fixture(b"unused");
+    let (url, _, server) = serve(bytes, false, None);
+    current.url = url;
+    let manager = ProviderTools::for_test_artifacts(root.path(), [current.clone(), claude.clone()]);
+    tauri::async_runtime::block_on(manager.prepare(Provider::Codex, Arc::new(|_| {}))).unwrap();
+    server.join().unwrap();
+    let original = manager.executable(Provider::Codex);
+    let (mut newer, bytes) = codex_version_fixture(current.clone(), "0.161.0");
+    let (release, wait) = std::sync::mpsc::channel();
+    let (url, _, server) = serve(bytes, false, Some(wait));
+    newer.url = url;
+    manager.select_startup_update(newer.clone()).unwrap();
+    assert_eq!(manager.executable(Provider::Codex), original);
+    assert_eq!(
+        tauri::async_runtime::block_on(manager.prepare(Provider::Codex, Arc::new(|_| {}))).unwrap(),
+        original,
+        "a connector can use the installed copy while its update is pending"
+    );
+    let ready_manager = manager.clone();
+    let expected = storage::installation_directory(&manager.tools[&Provider::Codex].data, &newer)
+        .join(&newer.executable_name);
+    tauri::async_runtime::block_on(async {
+        futures_util::future::join(
+            manager.prefetch(Arc::new(move |event| {
+                if matches!(event, Progress::Ready) {
+                    assert_eq!(ready_manager.executable(Provider::Codex), expected);
+                }
+            })),
+            async {
+                assert_eq!(manager.executable(Provider::Codex), original);
+                release.send(()).unwrap();
+            },
+        )
+        .await;
+    });
+    server.join().unwrap();
+    let updated = manager.executable(Provider::Codex);
+    assert_ne!(updated, original);
+    assert!(original.is_file(), "keep the working rollback copy");
+    let restarted = ProviderTools::for_test_artifacts(root.path(), [current, claude]);
+    assert_eq!(restarted.executable(Provider::Codex), updated);
+    let (mut failed, _) = codex_version_fixture(newer, "0.162.0");
+    failed.url = "http://127.0.0.1:1/unavailable".into();
+    restarted.select_startup_update(failed).unwrap();
+    tauri::async_runtime::block_on(restarted.prefetch(Arc::new(|_| {})));
+    assert_eq!(
+        tauri::async_runtime::block_on(restarted.prepare(Provider::Codex, Arc::new(|_| {})))
+            .unwrap(),
+        updated
+    );
+    assert_eq!(restarted.executable(Provider::Codex), updated);
+}
+
+#[test]
 fn cleanup_preserves_current_future_rollback_and_actual_older_process_without_touching_other_trees()
 {
     let (root, base, _) = fixture();
@@ -1038,7 +1095,7 @@ fn upcoming_catalog_also_prepares_unchanged_missing_current_tools() {
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [artifact.clone(), claude]);
     let capacity = Arc::new(AtomicU64::new(storage::RESERVE_BYTES));
     for tool in manager.tools.values_mut() {
-        tool.capacity = Some(capacity.clone());
+        Arc::get_mut(tool).unwrap().capacity = Some(capacity.clone());
     }
     tauri::async_runtime::block_on(manager.prefetch(Arc::new(|_| {})));
     assert!(!manager.executable(Provider::Codex).exists());
@@ -1076,12 +1133,13 @@ fn selected_current_tool_interrupts_same_provider_future_reservation_without_res
     });
     let (url, _, current_server) = serve(bytes, false, None);
     current.url = url;
-    let limited = storage::RESERVE_BYTES + current.download_bytes + current.installed_bytes + 1;
+    let limited =
+        storage::RESERVE_BYTES + current.download_bytes + current.installation_budget() + 1;
     let capacity = Arc::new(AtomicU64::new(u64::MAX));
     let mut manager =
         ProviderTools::for_test_artifacts(root.path(), [current, raw_claude_fixture(b"unused")]);
     for tool in manager.tools.values_mut() {
-        tool.capacity = Some(capacity.clone());
+        Arc::get_mut(tool).unwrap().capacity = Some(capacity.clone());
     }
     tauri::async_runtime::block_on(async {
         let background = manager.prefetch_artifacts(vec![future], Arc::new(|_| {}));

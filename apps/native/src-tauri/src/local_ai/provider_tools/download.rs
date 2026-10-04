@@ -260,7 +260,7 @@ async fn transfer(
         artifact
             .download_bytes
             .saturating_sub(partial.received_bytes)
-            .saturating_add(artifact.installed_bytes),
+            .saturating_add(artifact.installation_budget()),
         || {
             fs::OpenOptions::new()
                 .custom_flags(libc::O_NOFOLLOW)

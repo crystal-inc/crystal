@@ -1,6 +1,6 @@
 # Codex 0.160.0 qualification
 
-Qualified on 2026-10-04 from the official [rust-v0.160.0 release](https://github.com/openai/codex/releases/tag/rust-v0.160.0). The compiled catalog owns these values; no remote catalog can select an executable.
+Qualified on 2026-10-04 from the official [rust-v0.160.0 release](https://github.com/openai/codex/releases/tag/rust-v0.160.0). These compiled values provide the bundled baseline; the startup resolver may select a newer official release within the same major.
 
 | macOS target | Archive bytes | Extracted executable bytes | Archive SHA-256 | Executable SHA-256 |
 | --- | ---: | ---: | --- | --- |
@@ -18,7 +18,29 @@ Installation admission reserves measured archive + extracted sizes and 64 MiB of
 
 # Claude Code 2.1.289 qualification
 
-Qualified on 2026-10-04 from Anthropic's official native distribution. The [versioned manifest](https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.289/manifest.json) supplies raw `claude` binaries, not archives. Its detached GPG signature passed in a separate temporary keyring using fingerprint `31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE`. Crystal compiles those verified digests and byte sizes; runtime downloads cannot replace catalog metadata. Each original executable must independently pass the compiled digest, size, permission, Apple signature requirement and isolated version smoke check before atomic activation.
+Qualified on 2026-10-04 from Anthropic's official native distribution. The [versioned manifest](https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.289/manifest.json) supplies raw `claude` binaries, not archives. Its detached GPG signature passed in a separate temporary keyring using fingerprint `31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE`. Crystal compiles those verified digests and byte sizes as its baseline. Every original executable must independently pass its selected digest, size, permission, Apple signature requirement and isolated version smoke check before atomic activation.
+
+## Startup version selection
+
+Once per Crystal process, the macOS owner checks GitHub's latest non-prerelease
+Codex release and Anthropic's native `latest` channel. It accepts only newer
+minor/patch versions in the bundled supported major, including Codex's 0.x
+major. Metadata failures preserve the installed selection or bundled baseline.
+Checks do not require accounts, inference, a service, or a compatibility gate.
+
+Candidates use the existing download, resume, disk admission and staging owner.
+Claude's versioned manifest supplies download size and SHA-256. Codex's release
+asset supplies compressed size and SHA-256; its single executable is bounded to
+four times the archive size, capped at 2 GiB. The original Apple Developer ID
+signature and isolated `--version` check remain mandatory for both providers.
+Runtime Claude manifests are obtained over HTTPS; the baseline's separate GPG
+qualification above is not a runtime GPG gate.
+
+An existing copy remains usable while its replacement downloads. Only verified
+copies become the persisted selection for new sessions. Open conversations keep
+their captured binary and environment, including Codex process recovery. There
+is no app restart or polling timer. A signed future Crystal update may prefetch
+its catalog without selecting those tools in the current application process.
 
 | macOS target | Download and executable bytes | SHA-256 |
 | --- | ---: | --- |

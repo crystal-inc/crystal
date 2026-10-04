@@ -54,6 +54,9 @@ fn write<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {
 pub fn mark(directory: &Path, artifact: &Artifact) -> Result<(), String> {
     write(&directory.join(RECEIPT), artifact)
 }
+pub fn current(data: &Path) -> Result<Vec<Artifact>, String> {
+    Ok(state(data)?.current)
+}
 pub fn record_current(data: &Path, artifacts: &[Artifact]) -> Result<(), String> {
     private_directory(data)?;
     let mut artifacts = artifacts.to_vec();

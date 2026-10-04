@@ -1,0 +1,436 @@
+use super::storage::private_directory;
+use super::{
+    admission, catalog, download, notify_auth_ready, releases, retention, storage, update,
+    Artifact, Installation, Listener, Progress, Provider,
+};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+};
+
+#[derive(Default)]
+struct Upcoming {
+    active: HashMap<Provider, Arc<Installation>>,
+    targets: HashMap<Provider, Arc<Installation>>,
+    installations: HashMap<String, Arc<Installation>>,
+    needed: HashSet<String>,
+}
+/// Register a running preparation before yielding. Superseded completed copies
+/// can be pruned, while every pending async waiter keeps its installation alive.
+struct PendingUpdate {
+    tool: Arc<Installation>,
+}
+impl Drop for PendingUpdate {
+    fn drop(&mut self) {
+        self.tool.pending_updates.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+/// Profile owner; baseline copies and selected revisions share one installer.
+#[derive(Clone)]
+pub struct ProviderTools {
+    pub(super) tools: HashMap<Provider, Arc<Installation>>,
+    upcoming: Arc<Mutex<Upcoming>>,
+    startup_checked: Arc<AtomicBool>,
+}
+impl ProviderTools {
+    pub fn new(data: PathBuf, cache: PathBuf) -> Self {
+        let admission = Arc::new(admission::Admission::default());
+        let owner = Self {
+            upcoming: Arc::new(Mutex::new(Upcoming::default())),
+            startup_checked: Arc::new(AtomicBool::new(false)),
+            tools: [catalog::codex(), catalog::claude()]
+                .into_iter()
+                .map(|artifact| {
+                    (artifact.provider, {
+                        let mut tool = Installation::new(data.clone(), cache.clone(), artifact);
+                        tool.admission = admission.clone();
+                        Arc::new(tool)
+                    })
+                })
+                .collect(),
+        };
+        owner.restore_current();
+        owner.cleanup_current();
+        owner
+    }
+    fn cleanup_current(&self) {
+        let state = self.upcoming.lock().unwrap();
+        let current = self.current_artifacts(&state);
+        let tool = &self.tools[&Provider::Codex];
+        // Cleanup is optional. Corrupt metadata or an incomplete process
+        // inventory conservatively retains files instead of blocking startup.
+        if retention::record_current(&tool.data, &current).is_ok() {
+            let _ = retention::cleanup(&tool.data, &tool.cache, &[]);
+        }
+    }
+    fn current_artifacts(&self, state: &Upcoming) -> Vec<Artifact> {
+        self.tools
+            .iter()
+            .map(|(provider, baseline)| {
+                state
+                    .active
+                    .get(provider)
+                    .unwrap_or(baseline)
+                    .artifact
+                    .clone()
+            })
+            .collect()
+    }
+    fn installation(&self, artifact: Artifact) -> Arc<Installation> {
+        let baseline = &self.tools[&artifact.provider];
+        let mut tool = Installation::new(baseline.data.clone(), baseline.cache.clone(), artifact);
+        tool.admission = baseline.admission.clone();
+        tool.capacity = baseline.capacity.clone();
+        tool.verify_signer = baseline.verify_signer;
+        Arc::new(tool)
+    }
+    fn restore_current(&self) {
+        let baseline = &self.tools[&Provider::Codex];
+        let Ok(saved) = retention::current(&baseline.data) else {
+            return;
+        };
+        let mut state = self.upcoming.lock().unwrap();
+        for artifact in saved {
+            let baseline = &self.tools[&artifact.provider];
+            if artifact.architecture != baseline.artifact.architecture
+                || !releases::eligible(&baseline.artifact, &artifact.version).unwrap_or(false)
+                || (baseline.verify_signer && artifact.validate_descriptor().is_err())
+            {
+                continue;
+            }
+            let tool = self.installation(artifact);
+            // Full integrity and signature checks still precede helper execution.
+            if tool.executable().is_file() {
+                state.active.insert(tool.artifact.provider, tool.clone());
+                state.targets.insert(tool.artifact.provider, tool);
+            }
+        }
+    }
+    pub(super) fn select_startup_update(&self, artifact: Artifact) -> Result<(), String> {
+        let mut state = self.upcoming.lock().unwrap();
+        let baseline = &self.tools[&artifact.provider];
+        if baseline.stopped.load(Ordering::Acquire) {
+            return Err("PROVIDER_DOWNLOAD_INTERRUPTED".into());
+        }
+        let target = state.targets.get(&artifact.provider).unwrap_or(baseline);
+        if artifact.architecture != baseline.artifact.architecture
+            || !releases::eligible(&target.artifact, &artifact.version)?
+        {
+            return Err("PROVIDER_INVALID_RELEASE".into());
+        }
+        for existing in self
+            .tools
+            .values()
+            .chain(state.installations.values())
+            .chain(state.active.values())
+        {
+            if artifact.same_slot(&existing.artifact) && artifact != existing.artifact {
+                return Err("PROVIDER_CATALOG_COLLISION".into());
+            }
+        }
+        let tool = state
+            .installations
+            .entry(artifact.identity())
+            .or_insert_with(|| self.installation(artifact))
+            .clone();
+        state.targets.insert(tool.artifact.provider, tool);
+        Ok(())
+    }
+    pub fn executable(&self, provider: Provider) -> PathBuf {
+        self.active(provider).executable()
+    }
+    pub fn executable_for_helper(&self, provider: Provider) -> PathBuf {
+        let tool = self.active(provider);
+        super::executable_for_helper(&tool.artifact, &tool.executable())
+    }
+    fn active(&self, provider: Provider) -> Arc<Installation> {
+        self.upcoming
+            .lock()
+            .unwrap()
+            .active
+            .get(&provider)
+            .unwrap_or(&self.tools[&provider])
+            .clone()
+    }
+    fn target(&self, provider: Provider) -> Arc<Installation> {
+        self.upcoming
+            .lock()
+            .unwrap()
+            .targets
+            .get(&provider)
+            .unwrap_or(&self.tools[&provider])
+            .clone()
+    }
+    pub async fn prepare(&self, provider: Provider, listener: Listener) -> Result<PathBuf, String> {
+        let active = self.active(provider);
+        // A working copy never waits for its optional background replacement.
+        let tool = if active.executable().is_file() {
+            active
+        } else {
+            self.target(provider)
+        };
+        tool.admission.select(
+            tool.artifact.identity(),
+            &tool.data,
+            &tool.cache,
+            tool.capacity(),
+        )?;
+        self.prepare_selected(tool, listener, false).await
+    }
+    async fn prepare_selected(
+        &self,
+        tool: Arc<Installation>,
+        listener: Listener,
+        background: bool,
+    ) -> Result<PathBuf, String> {
+        let progress = listener.clone();
+        let executable = tool
+            .prepare_request(
+                Arc::new(move |event| {
+                    if !matches!(event, Progress::Ready) {
+                        progress(event);
+                    }
+                }),
+                background,
+            )
+            .await?;
+        {
+            let mut state = self.upcoming.lock().unwrap();
+            if tool.stopped.load(Ordering::Acquire) {
+                return Err("PROVIDER_DOWNLOAD_INTERRUPTED".into());
+            }
+            let target = state
+                .targets
+                .get(&tool.artifact.provider)
+                .unwrap_or(&self.tools[&tool.artifact.provider]);
+            if Arc::ptr_eq(target, &tool) {
+                let mut current = self.current_artifacts(&state);
+                for artifact in &mut current {
+                    if artifact.provider == tool.artifact.provider {
+                        *artifact = tool.artifact.clone();
+                    }
+                }
+                retention::record_current(&tool.data, &current)?;
+                state.active.insert(tool.artifact.provider, tool);
+            }
+        }
+        // Ready is observable only after the verified selection is persisted.
+        listener(Progress::Ready);
+        Ok(executable)
+    }
+    pub async fn prefetch(&self, listener: Listener) {
+        // With no connector choice, prepare both or defer both. Do not spend
+        // the user's limited capacity on an arbitrary first provider.
+        let targets = [self.target(Provider::Codex), self.target(Provider::Claude)];
+        let tools: Vec<_> = targets
+            .iter()
+            .filter(|tool| !tool.executable().exists())
+            .collect();
+        let needed = tools.iter().fold(0u64, |sum, tool| {
+            sum.saturating_add(download::remaining_bytes(
+                &tool.artifact,
+                &tool.partial_path(),
+            ))
+            .saturating_add(tool.artifact.installation_budget())
+        });
+        for tool in &tools {
+            if private_directory(&tool.data).is_err()
+                || private_directory(&tool.cache).is_err()
+                || !tool
+                    .capacity()
+                    .map_or_else(|| storage::admission_bytes(&tool.data, true), Ok)
+                    .is_ok_and(|free| free >= needed.saturating_add(storage::RESERVE_BYTES))
+                || !tool
+                    .capacity()
+                    .map_or_else(|| storage::admission_bytes(&tool.cache, true), Ok)
+                    .is_ok_and(|free| free >= needed.saturating_add(storage::RESERVE_BYTES))
+            {
+                return;
+            }
+        }
+        let _ = futures_util::future::join(
+            self.prepare_selected(targets[0].clone(), listener.clone(), true),
+            self.prepare_selected(targets[1].clone(), listener, true),
+        )
+        .await;
+    }
+    pub(super) async fn startup(&self, listener: Listener) {
+        if self.startup_checked.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let current = [self.active(Provider::Codex), self.active(Provider::Claude)];
+        let updates = futures_util::future::join_all(
+            current.iter().map(|tool| releases::latest(&tool.artifact)),
+        )
+        .await;
+        for result in updates {
+            let result = result.and_then(|candidate| {
+                candidate.map_or(Ok(()), |artifact| self.select_startup_update(artifact))
+            });
+            if let Err(error) = result {
+                eprintln!("[crystal-native] optional provider startup update deferred: {error}");
+            }
+        }
+        self.prefetch(listener).await;
+    }
+    /// Preparation shares the current installer's disk, retry and verification owner.
+    /// Future application catalogs do not change the running application's selection.
+    pub(super) async fn prefetch_artifacts(
+        &self,
+        artifacts: Vec<Artifact>,
+        current_ready: Listener,
+    ) -> Result<(), String> {
+        let mut selected = Vec::new();
+        let mut unchanged = Vec::new();
+        {
+            let mut upcoming = self.upcoming.lock().unwrap();
+            if self
+                .tools
+                .values()
+                .any(|t| t.stopped.load(Ordering::Acquire))
+            {
+                return Err("PROVIDER_DOWNLOAD_INTERRUPTED".into());
+            }
+            // Reject the entire catalog before registering any of its tools.
+            for artifact in &artifacts {
+                for existing in self
+                    .tools
+                    .values()
+                    .map(|t| &t.artifact)
+                    .chain(upcoming.installations.values().map(|t| &t.artifact))
+                    .chain(upcoming.active.values().map(|t| &t.artifact))
+                    .chain(upcoming.targets.values().map(|t| &t.artifact))
+                {
+                    if artifact.same_slot(existing) && artifact != existing {
+                        return Err("PROVIDER_CATALOG_COLLISION".into());
+                    }
+                }
+            }
+            let current = &self.tools[&Provider::Codex];
+            retention::record_future(&current.data, &artifacts)?;
+            upcoming.needed = artifacts.iter().map(Artifact::identity).collect();
+            for artifact in artifacts {
+                if self.tools.values().any(|t| t.artifact == artifact) {
+                    unchanged.push(artifact.provider);
+                    continue;
+                }
+                let id = artifact.identity();
+                let tool = upcoming
+                    .installations
+                    .entry(id)
+                    .or_insert_with(|| self.installation(artifact));
+                tool.pending_updates.fetch_add(1, Ordering::AcqRel);
+                selected.push(PendingUpdate { tool: tool.clone() });
+            }
+        }
+        let (future, current) =
+            futures_util::future::join(
+                futures_util::future::join_all(
+                    selected
+                        .iter()
+                        .map(|pending| pending.tool.prepare_request(Arc::new(|_| {}), true)),
+                ),
+                futures_util::future::join_all(unchanged.iter().map(|provider| {
+                    self.tools[provider].prepare_request(current_ready.clone(), true)
+                })),
+            )
+            .await;
+        let result = future
+            .into_iter()
+            .chain(current)
+            .collect::<Result<Vec<_>, _>>();
+        drop(selected);
+        let mut upcoming = self.upcoming.lock().unwrap();
+        let needed: HashSet<_> = upcoming
+            .needed
+            .iter()
+            .cloned()
+            .chain(
+                upcoming
+                    .active
+                    .values()
+                    .chain(upcoming.targets.values())
+                    .map(|tool| tool.artifact.identity()),
+            )
+            .collect();
+        upcoming.installations.retain(|id, tool| {
+            needed.contains(id) || tool.pending_updates.load(Ordering::Acquire) > 0
+        });
+        let in_flight = self
+            .tools
+            .values()
+            .chain(upcoming.installations.values())
+            .chain(upcoming.active.values())
+            .chain(upcoming.targets.values())
+            .map(|t| t.artifact.clone())
+            .collect::<Vec<_>>();
+        let current = &self.tools[&Provider::Codex];
+        let _ = retention::cleanup(&current.data, &current.cache, &in_flight);
+        result?;
+        Ok(())
+    }
+    pub fn prefetch_verified_update(app: &tauri::AppHandle, catalog: update::UpdateCatalog) {
+        use tauri::Manager;
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let ready_app = app.clone();
+            // Only unchanged compiled-current pins receive this listener.
+            // Future Ready events never refresh the running helper's bindings.
+            if let Err(error) = app
+                .state::<ProviderTools>()
+                .prefetch_artifacts(
+                    catalog.artifacts,
+                    Arc::new(move |progress| {
+                        if matches!(progress, Progress::Ready) {
+                            notify_auth_ready(&ready_app);
+                        }
+                    }),
+                )
+                .await
+            {
+                eprintln!(
+                    "[crystal-native] optional provider update preparation deferred: {error}"
+                );
+            }
+        });
+    }
+    pub fn shutdown(&self) {
+        // Registration checks the same lock, so app shutdown also covers a
+        // future catalog accepted concurrently with the update installer.
+        let upcoming = self.upcoming.lock().unwrap();
+        for tool in upcoming.installations.values() {
+            tool.shutdown();
+        }
+        for tool in upcoming.active.values().chain(upcoming.targets.values()) {
+            tool.shutdown();
+        }
+        for tool in self.tools.values() {
+            tool.shutdown();
+        }
+    }
+    #[cfg(test)]
+    pub(super) fn for_test_artifacts(root: &std::path::Path, artifacts: [Artifact; 2]) -> Self {
+        let admission = Arc::new(admission::Admission::default());
+        let owner = Self {
+            upcoming: Arc::new(Mutex::new(Upcoming::default())),
+            startup_checked: Arc::new(AtomicBool::new(false)),
+            tools: artifacts
+                .into_iter()
+                .map(|artifact| {
+                    (artifact.provider, {
+                        let mut tool = Installation::for_test(root, artifact, u64::MAX);
+                        tool.admission = admission.clone();
+                        Arc::new(tool)
+                    })
+                })
+                .collect(),
+        };
+        owner.restore_current();
+        owner.cleanup_current();
+        owner
+    }
+}

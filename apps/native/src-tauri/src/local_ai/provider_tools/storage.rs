@@ -143,7 +143,11 @@ pub fn stage(
                 .map_err(|_| "PROVIDER_UNSAFE_ARCHIVE")?
                 .as_ref()
                 != Path::new(&artifact.executable_name)
-            || entry.size() != artifact.installed_bytes
+            || entry.size() == 0
+            || entry.size() > artifact.installation_budget()
+            || artifact
+                .installed_bytes
+                .is_some_and(|size| entry.size() != size)
         {
             return Err("PROVIDER_UNSAFE_ARCHIVE".into());
         }
@@ -203,13 +207,21 @@ pub fn validate_owned_ancestors(executable: &Path) -> Result<(), String> {
 pub fn validate(executable: &Path, artifact: &Artifact, verify_signer: bool) -> Result<(), String> {
     let metadata = fs::symlink_metadata(executable).map_err(io_error)?;
     if !metadata.is_file()
-        || metadata.len() != artifact.installed_bytes
+        || metadata.len() == 0
+        || metadata.len() > artifact.installation_budget()
+        || artifact
+            .installed_bytes
+            .is_some_and(|size| metadata.len() != size)
         || metadata.permissions().mode() & 0o111 == 0
-        || file_digest(executable)? != artifact.executable_sha256
     {
         return Err("PROVIDER_INTEGRITY_FAILED".into());
     }
-    if verify_signer {
+    if let Some(digest) = &artifact.executable_sha256 {
+        if file_digest(executable)? != *digest {
+            return Err("PROVIDER_INTEGRITY_FAILED".into());
+        }
+    }
+    if verify_signer || artifact.executable_sha256.is_none() {
         let mut signer = Command::new("/usr/bin/codesign");
         let requirement = format!(
             "=anchor apple generic and certificate leaf[subject.OU] = \"{}\"",

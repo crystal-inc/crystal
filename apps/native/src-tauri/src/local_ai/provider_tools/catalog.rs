@@ -1,4 +1,4 @@
-//! Compiled, qualified provider artifacts; no remote catalog selects a binary.
+//! Official provider artifacts and the bundled baseline for offline startup.
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, Hash, PartialEq)]
@@ -46,8 +46,8 @@ pub struct Artifact {
     pub download_sha256: String,
     pub download_bytes: u64,
     pub executable_name: String,
-    pub executable_sha256: String,
-    pub installed_bytes: u64,
+    pub executable_sha256: Option<String>,
+    pub installed_bytes: Option<u64>,
 }
 
 pub fn architecture() -> &'static str {
@@ -88,7 +88,7 @@ impl Artifact {
             self.version,
             self.architecture,
             self.download_sha256,
-            self.executable_sha256
+            self.executable_sha256.as_deref().unwrap_or("vendor-signed")
         )
     }
     pub fn same_slot(&self, other: &Self) -> bool {
@@ -120,11 +120,19 @@ impl Artifact {
             || !component(&self.executable_name)
             || !["aarch64", "x86_64"].contains(&self.architecture.as_str())
             || !hash(&self.download_sha256)
-            || !hash(&self.executable_sha256)
+            || self
+                .executable_sha256
+                .as_deref()
+                .is_some_and(|digest| !hash(digest))
             || self.download_bytes == 0
-            || self.installed_bytes == 0
+            || self.installed_bytes == Some(0)
             || self.download_bytes > 2 * 1024 * 1024 * 1024
-            || self.installed_bytes > 2 * 1024 * 1024 * 1024
+            || self
+                .installed_bytes
+                .is_some_and(|bytes| bytes > 2 * 1024 * 1024 * 1024)
+            || self.executable_sha256.is_some() != self.installed_bytes.is_some()
+            || (self.installed_bytes.is_none()
+                && !(self.provider == Provider::Codex && self.format == Format::TarGz))
             || url.scheme() != "https"
             || !official
             || !url.username().is_empty()
@@ -136,5 +144,16 @@ impl Artifact {
             return Err("PROVIDER_INVALID_CATALOG".into());
         }
         Ok(())
+    }
+
+    /// Codex publishes the compressed digest, but not unpacked size/digest.
+    /// Reserve a bounded expansion budget; the original vendor signature is
+    /// still mandatory before this executable can run.
+    pub fn installation_budget(&self) -> u64 {
+        self.installed_bytes.unwrap_or_else(|| {
+            self.download_bytes
+                .saturating_mul(4)
+                .min(2 * 1024 * 1024 * 1024)
+        })
     }
 }
