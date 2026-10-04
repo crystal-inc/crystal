@@ -72,29 +72,30 @@ function ManagedAgentsSettings({
           <Button onClick={() => void refetch()}>Try again</Button>
         </div>
       ) : null}
-      {AGENTS.map(({ provider, name, company, adapterId }) => {
-        const ready = Boolean(
-          !unavailable &&
-          data?.models.some(
-            (model) =>
-              model.executionLocation === 'device' &&
-              model.deviceModel?.adapterId === adapterId &&
-              model.availability === 'available',
-          ),
-        );
-        let status = 'Setup needed';
-        if (unavailable) status = 'Unavailable';
-        else if (!data) status = 'Checking…';
-        else if (ready) status = 'Ready';
-        return (
-          <SettingsGroup key={provider}>
+      <SettingsGroup>
+        {AGENTS.map(({ provider, name, company, adapterId }) => {
+          const ready = Boolean(
+            !unavailable &&
+            data?.models.some(
+              (model) =>
+                model.executionLocation === 'device' &&
+                model.deviceModel?.adapterId === adapterId &&
+                model.availability === 'available',
+            ),
+          );
+          let status = 'Setup needed';
+          if (unavailable) status = 'Unavailable';
+          else if (!data) status = 'Checking…';
+          else if (ready) status = 'Ready';
+          return (
             <ProviderConnector
+              key={provider}
               prepare={prepare}
               connect={connect}
               provider={provider}
               name={name}
               onConnected={() => void refetch()}
-              className='[&>summary]:list-none [&>summary::-webkit-details-marker]:hidden [&>div]:mx-6 [&>div]:mb-6 [&>div]:max-w-[380px]'
+              className='relative after:absolute after:bottom-0 after:left-6 after:right-6 after:h-px after:bg-[var(--panel-separator)] last:after:hidden [&>summary]:list-none [&>summary::-webkit-details-marker]:hidden [&>div]:mx-6 [&>div]:mb-6 [&>div]:max-w-[380px]'
               summary={
                 <div className='flex flex-wrap items-center justify-between gap-4 px-6 py-5'>
                   <div>
@@ -126,9 +127,9 @@ function ManagedAgentsSettings({
                 </div>
               }
             />
-          </SettingsGroup>
-        );
-      })}
+          );
+        })}
+      </SettingsGroup>
     </div>
   );
 }
