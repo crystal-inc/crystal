@@ -14,6 +14,9 @@ use std::{
 
 #[derive(Default)]
 struct Upcoming {
+    // A restored revision may belong to a conversation before its startup
+    // update completes. Keep it for this process, even between CLI turns.
+    process_pins: Vec<Artifact>,
     active: HashMap<Provider, Arc<Installation>>,
     targets: HashMap<Provider, Arc<Installation>>,
     installations: HashMap<String, Arc<Installation>>,
@@ -23,6 +26,7 @@ struct Upcoming {
 /// can be pruned, while every pending async waiter keeps its installation alive.
 struct PendingUpdate {
     tool: Arc<Installation>,
+    artifact: Artifact,
 }
 impl Drop for PendingUpdate {
     fn drop(&mut self) {
@@ -105,6 +109,7 @@ impl ProviderTools {
             let tool = self.installation(artifact);
             // Full integrity and signature checks still precede helper execution.
             if tool.executable().is_file() {
+                state.process_pins.push(tool.artifact.clone());
                 state.active.insert(tool.artifact.provider, tool.clone());
                 state.targets.insert(tool.artifact.provider, tool);
             }
@@ -128,19 +133,36 @@ impl ProviderTools {
             .chain(state.installations.values())
             .chain(state.active.values())
         {
-            if artifact.same_slot(&existing.artifact) && artifact != existing.artifact {
+            if artifact.same_slot(&existing.artifact)
+                && !artifact.compatible_payload(&existing.artifact)
+            {
                 return Err("PROVIDER_CATALOG_COLLISION".into());
             }
         }
+        let shared = self.shared_installation(&state, &artifact);
         let tool = state
             .installations
             .entry(artifact.identity())
-            .or_insert_with(|| self.installation(artifact))
+            .or_insert_with(|| shared.unwrap_or_else(|| self.installation(artifact)))
             .clone();
         state.targets.insert(tool.artifact.provider, tool);
         Ok(())
     }
-    pub fn executable(&self, provider: Provider) -> PathBuf {
+    fn shared_installation(
+        &self,
+        state: &Upcoming,
+        artifact: &Artifact,
+    ) -> Option<Arc<Installation>> {
+        self.tools
+            .values()
+            .chain(state.installations.values())
+            .chain(state.active.values())
+            .chain(state.targets.values())
+            .find(|tool| artifact.compatible_payload(&tool.artifact))
+            .cloned()
+    }
+    #[cfg(test)]
+    pub(super) fn executable(&self, provider: Provider) -> PathBuf {
         self.active(provider).executable()
     }
     pub fn executable_for_helper(&self, provider: Provider) -> PathBuf {
@@ -305,7 +327,7 @@ impl ProviderTools {
                     .chain(upcoming.active.values().map(|t| &t.artifact))
                     .chain(upcoming.targets.values().map(|t| &t.artifact))
                 {
-                    if artifact.same_slot(existing) && artifact != existing {
+                    if artifact.same_slot(existing) && !artifact.compatible_payload(existing) {
                         return Err("PROVIDER_CATALOG_COLLISION".into());
                     }
                 }
@@ -319,21 +341,34 @@ impl ProviderTools {
                     continue;
                 }
                 let id = artifact.identity();
-                let tool = upcoming
-                    .installations
-                    .entry(id)
-                    .or_insert_with(|| self.installation(artifact));
+                let shared = self.shared_installation(&upcoming, &artifact);
+                let tool = upcoming.installations.entry(id).or_insert_with(|| {
+                    shared.unwrap_or_else(|| self.installation(artifact.clone()))
+                });
                 tool.pending_updates.fetch_add(1, Ordering::AcqRel);
-                selected.push(PendingUpdate { tool: tool.clone() });
+                selected.push(PendingUpdate {
+                    tool: tool.clone(),
+                    artifact,
+                });
             }
         }
         let (future, current) =
             futures_util::future::join(
-                futures_util::future::join_all(
-                    selected
-                        .iter()
-                        .map(|pending| pending.tool.prepare_request(Arc::new(|_| {}), true)),
-                ),
+                futures_util::future::join_all(selected.iter().map(|pending| async {
+                    let executable = pending.tool.prepare_request(Arc::new(|_| {}), true).await?;
+                    if pending.artifact != pending.tool.artifact {
+                        // Reuse the install gate, but enforce any richer catalog metadata.
+                        let artifact = pending.artifact.clone();
+                        let verify_signer = pending.tool.verify_signer;
+                        tauri::async_runtime::spawn_blocking(move || {
+                            storage::validate_owned_ancestors(&executable)?;
+                            storage::validate(&executable, &artifact, verify_signer)
+                        })
+                        .await
+                        .map_err(|_| "PROVIDER_VERIFICATION_FAILED")??;
+                    }
+                    Ok::<(), String>(())
+                })),
                 futures_util::future::join_all(unchanged.iter().map(|provider| {
                     self.tools[provider].prepare_request(current_ready.clone(), true)
                 })),
@@ -341,7 +376,7 @@ impl ProviderTools {
             .await;
         let result = future
             .into_iter()
-            .chain(current)
+            .chain(current.into_iter().map(|result| result.map(|_| ())))
             .collect::<Result<Vec<_>, _>>();
         drop(selected);
         let mut upcoming = self.upcoming.lock().unwrap();
@@ -367,6 +402,7 @@ impl ProviderTools {
             .chain(upcoming.active.values())
             .chain(upcoming.targets.values())
             .map(|t| t.artifact.clone())
+            .chain(upcoming.process_pins.iter().cloned())
             .collect::<Vec<_>>();
         let current = &self.tools[&Provider::Codex];
         let _ = retention::cleanup(&current.data, &current.cache, &in_flight);

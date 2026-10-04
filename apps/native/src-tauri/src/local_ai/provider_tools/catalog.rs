@@ -96,6 +96,25 @@ impl Artifact {
             && self.version == other.version
             && self.architecture == other.architecture
     }
+    /// One immutable payload can have additional unpacked metadata in a later
+    /// bundled catalog. Conflicting known metadata still describes a collision.
+    pub fn compatible_payload(&self, other: &Self) -> bool {
+        self.same_slot(other)
+            && self.format == other.format
+            && self.url == other.url
+            && self.download_sha256 == other.download_sha256
+            && self.download_bytes == other.download_bytes
+            && self.executable_name == other.executable_name
+            && self
+                .executable_sha256
+                .as_ref()
+                .zip(other.executable_sha256.as_ref())
+                .is_none_or(|(left, right)| left == right)
+            && self
+                .installed_bytes
+                .zip(other.installed_bytes)
+                .is_none_or(|(left, right)| left == right)
+    }
     pub fn validate_descriptor(&self) -> Result<(), String> {
         let component = |s: &str| {
             !s.is_empty()

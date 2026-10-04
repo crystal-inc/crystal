@@ -110,6 +110,7 @@ impl Installation {
             listener(progress.clone());
         }
     }
+    #[cfg(test)]
     pub async fn prepare(&self, listener: Listener) -> Result<PathBuf, String> {
         self.prepare_request(listener, false).await
     }

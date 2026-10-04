@@ -307,13 +307,30 @@ done
             "protocolVersion": 1, "runtimeVersion": "v22.0.0", "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
             "assets": { "bin/node": format!("sha256:{:x}", Sha256::digest(node)), "executor.mjs": format!("sha256:{:x}", Sha256::digest(b"fixture")) }
         })).unwrap()).unwrap();
+        let providers = ProviderTools::for_test_artifacts(
+            root.path(),
+            [manager.artifact.clone(), rejected.artifact.clone()],
+        );
+        if provider == Provider::Codex {
+            let mut enriched = catalog::codex();
+            enriched.url = manager.artifact.url.clone();
+            providers
+                .prefetch_artifacts(vec![enriched.clone()], Arc::new(|_| {}))
+                .await
+                .unwrap();
+            enriched.executable_sha256 = Some("0".repeat(64));
+            assert_eq!(
+                providers
+                    .prefetch_artifacts(vec![enriched], Arc::new(|_| {}))
+                    .await
+                    .unwrap_err(),
+                "PROVIDER_INTEGRITY_FAILED"
+            );
+        }
         let helper = super::super::process::LocalAiProcessState::new(
             helper_root,
             root.path().join("helper-data"),
-            ProviderTools::for_test_artifacts(
-                root.path(),
-                [manager.artifact.clone(), rejected.artifact.clone()],
-            ),
+            providers,
         );
         let result = helper
             .request(json!({"kind":"device-identity"}))
@@ -1013,6 +1030,58 @@ fn startup_update_activates_only_after_verification_and_survives_restart_and_fai
         updated
     );
     assert_eq!(restarted.executable(Provider::Codex), updated);
+}
+
+#[test]
+fn restored_session_copies_survive_both_startup_updates_and_future_catalog_cleanup() {
+    let (root, base, _) = fixture();
+    let (codex_baseline, _) = codex_version_fixture(base.clone(), "0.160.0");
+    let claude = |version: &str| {
+        let bytes = format!("#!/bin/sh\nprintf '{version} (Claude Code)\\n'\n").into_bytes();
+        let mut artifact = raw_claude_fixture(&bytes);
+        artifact.version = version.into();
+        (artifact, bytes)
+    };
+    let (claude_baseline, _) = claude("2.1.0");
+    let install = |mut artifact: Artifact, bytes: Vec<u8>| {
+        let (url, _, server) = serve(bytes, false, None);
+        artifact.url = url;
+        let tool = Installation::for_test(root.path(), artifact.clone(), u64::MAX);
+        tauri::async_runtime::block_on(tool.prepare(Arc::new(|_| {}))).unwrap();
+        server.join().unwrap();
+        (artifact, tool.executable())
+    };
+    let (codex_selected, bytes) = codex_version_fixture(base.clone(), "0.161.0");
+    let (codex_selected, codex_session) = install(codex_selected, bytes);
+    let (claude_selected, bytes) = claude("2.2.0");
+    let (claude_selected, claude_session) = install(claude_selected, bytes);
+    retention::record_current(
+        &root.path().join("data"),
+        &[codex_selected.clone(), claude_selected],
+    )
+    .unwrap();
+    let manager = ProviderTools::for_test_artifacts(root.path(), [codex_baseline, claude_baseline]);
+    assert_eq!(manager.executable(Provider::Codex), codex_session);
+    assert_eq!(manager.executable(Provider::Claude), claude_session);
+    // Claude has no process between turns. Both activations overwrite the
+    // bounded rollback snapshot before future-app preparation cleans up.
+    for (artifact, bytes) in [claude("2.3.0"), codex_version_fixture(base, "0.162.0")] {
+        let (artifact, _) = install(artifact, bytes);
+        manager.select_startup_update(artifact).unwrap();
+        tauri::async_runtime::block_on(manager.prefetch(Arc::new(|_| {})));
+    }
+    tauri::async_runtime::block_on(
+        manager.prefetch_artifacts(vec![codex_selected], Arc::new(|_| {})),
+    )
+    .unwrap();
+    assert!(
+        codex_session.is_file(),
+        "retained Codex recovery can still spawn its original binary"
+    );
+    assert!(
+        claude_session.is_file(),
+        "retained Claude session can still spawn its next turn"
+    );
 }
 
 #[test]
