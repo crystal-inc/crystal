@@ -51,12 +51,8 @@ export function AccountSettings() {
             </SettingsRow>
           ) : null}
           <SettingsRow
-            label={
-              <span className='text-danger'>
-                Permanently delete your account
-              </span>
-            }
-            description='Confirm by email. Restore your account within 30 days, or explicitly choose earlier permanent deletion.'
+            label={<span className='text-danger'>Delete your account</span>}
+            description='Review and confirm deletion of your account.'
           >
             <Button
               type='button'
