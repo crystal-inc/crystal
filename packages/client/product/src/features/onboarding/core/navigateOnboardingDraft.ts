@@ -4,6 +4,7 @@ import {
   type OnboardingStep,
 } from '@repo/api-contracts';
 import { onboardingQuestions } from '../onboarding.definition';
+import { isOnboardingStepAnswered } from './onboardingStep.schema';
 
 type Pending = Extract<OnboardingState, { status: 'pending' }>;
 type NavigationResult = {
@@ -18,6 +19,13 @@ export function navigateOnboardingDraft(
   skip = false,
   targetStep?: OnboardingStep,
 ): NavigationResult {
+  if (
+    direction === 'next' &&
+    !skip &&
+    !isOnboardingStepAnswered(state.currentStep, state.answers)
+  ) {
+    return { kind: 'unchanged', state };
+  }
   const answers = { ...state.answers };
   const definition = onboardingQuestions[state.currentStep];
   if (skip) {
