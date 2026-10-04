@@ -36,7 +36,7 @@ export type LocalAiConnectInput = z.infer<typeof LocalAiConnectInputSchema>;
 export const LocalAiConversationTurnInputSchema = z
   .object({ ...device, turn: CompleteConversationTurnInputSchema })
   .strict();
-export const localAiContract = {
+export const localAiDiscoveryContract = {
   updateDiscovery: oc
     .input(
       z
@@ -48,6 +48,10 @@ export const localAiContract = {
         .strict(),
     )
     .output(z.boolean()),
+};
+
+export const localAiContract = {
+  ...localAiDiscoveryContract,
   deviceChallenge: oc
     .input(
       z

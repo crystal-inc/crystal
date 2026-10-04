@@ -52,6 +52,17 @@ const turboJson = JSON.parse(
 };
 
 describe('native composition root', () => {
+  it('registers managed tool and helper state before asynchronous startup', () => {
+    const tools = nativeLibSource.indexOf('app.manage(provider_tools)');
+    const helper = nativeLibSource.indexOf(
+      'app.manage(local_ai::LocalAiProcessState::new(',
+    );
+    const startup = nativeLibSource.indexOf('startup::start(app.handle())');
+    expect(tools).toBeGreaterThanOrEqual(0);
+    expect(helper).toBeGreaterThan(tools);
+    expect(startup).toBeGreaterThan(helper);
+  });
+
   it('registers native macOS toolbar glass with a vibrancy fallback', () => {
     expect(nativeLibSource).toContain('commands::set_toolbar_glass_rects');
     expect(toolbarGlassSource).toContain('NSGlassEffectView');

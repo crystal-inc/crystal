@@ -407,13 +407,13 @@ pub fn run() {
                 let codex_binary = provider_tools.executable(local_ai::provider_tools::Provider::Codex);
                 let claude_binary = provider_tools.executable(local_ai::provider_tools::Provider::Claude);
                 app.manage(provider_tools);
-                startup::start(app.handle());
                 app.manage(local_ai::LocalAiProcessState::new(
                     resource_dir.join("local-ai"),
                     app_data_dir.join("local-ai"),
                     codex_binary,
                     claude_binary,
                 ));
+                startup::start(app.handle());
             }
 
             #[cfg(any(target_os = "macos", target_os = "ios"))]

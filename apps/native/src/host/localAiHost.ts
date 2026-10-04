@@ -1,11 +1,13 @@
 import {
-  AgentModelDiscoverySchema,
+  LocalAiHelperEnvelopeSchema,
   ProviderConnectionRequestSchema,
   ProviderConnectionResultSchema,
+} from '@repo/api-contracts/local-ai/helper';
+import {
+  AgentModelDiscoverySchema,
   LocalAiAssignmentSchema,
   LocalAiAssignmentStatusSchema,
   LocalAiCanvasRequestSchema,
-  LocalAiEnvelopeSchema,
   LocalAiIdSchema,
   LocalAiMediaChunkSchema,
 } from '@repo/api-contracts';
@@ -190,7 +192,7 @@ export function createNativeLocalAiHost(
       const receive = (value: unknown) => {
         if (ended) return;
         try {
-          const frame = LocalAiEnvelopeSchema.parse(value);
+          const frame = LocalAiHelperEnvelopeSchema.parse(value);
           if (
             frame.requestId !== requestId ||
             !Number.isSafeInteger(frame.sequence) ||

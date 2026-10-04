@@ -1,7 +1,3 @@
-import {
-  ProviderConnectionRequestSchema,
-  ProviderConnectionResultSchema,
-} from './provider-connection';
 import { z } from 'zod';
 import {
   AgentModelDiscoverySchema,
@@ -390,28 +386,6 @@ export const LocalAiEnvelopeSchema = z
     requestId: LocalAiIdSchema,
     sequence: counter,
     payload: z.discriminatedUnion('kind', [
-      z
-        .object({
-          kind: z.literal('provider-connect'),
-          provider: z.enum(['codex', 'claude']),
-          request: ProviderConnectionRequestSchema,
-        })
-        .strict(),
-      z
-        .object({
-          kind: z.literal('provider-connection'),
-          result: ProviderConnectionResultSchema,
-        })
-        .strict(),
-      // Internal native/helper binding; paths come only from the native verifier.
-      z.object({ kind: z.literal('provider-auth-startup') }).strict(),
-      z
-        .object({
-          kind: z.literal('provider-binaries'),
-          codex: z.string().startsWith('/').max(4096),
-          claude: z.string().startsWith('/').max(4096),
-        })
-        .strict(),
       z.object({ kind: z.literal('discover') }).strict(),
       z
         .object({
