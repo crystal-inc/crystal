@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChangeEmailDialog } from '@/features/auth/email-change/ChangeEmailDialog';
 import { DeleteAccountDialog } from '@/features/auth/account-deletion/DeleteAccountDialog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useProfileData } from '@/features/profile/queries/useProfile';
@@ -6,6 +7,7 @@ import { SettingsGroup, SettingsRow } from './components/SettingsGroup';
 
 export function AccountSettings() {
   const { data: profile, isLoading, error, refetch } = useProfileData();
+  const [changingEmail, setChangingEmail] = useState(false);
   const [deleting, setDeleting] = useState(false);
   return (
     <div className='flex flex-col gap-10'>
@@ -28,16 +30,12 @@ export function AccountSettings() {
         <SettingsGroup>
           <SettingsRow
             label='Email'
-            description='Email changes are not available yet.'
+            description='Confirm a new address to change your login email.'
           >
             <span className='truncate text-title text-foreground-secondary'>
               {profile.email}
             </span>
-            <Button
-              type='button'
-              disabled
-              title='Email changes are not available yet.'
-            >
+            <Button type='button' onClick={() => setChangingEmail(true)}>
               Change email
             </Button>
           </SettingsRow>
@@ -70,6 +68,15 @@ export function AccountSettings() {
           </SettingsRow>
         </SettingsGroup>
       </section>
+      {changingEmail && profile ? (
+        <ChangeEmailDialog
+          currentEmail={profile.email}
+          onClose={() => {
+            setChangingEmail(false);
+            void refetch();
+          }}
+        />
+      ) : null}
       {deleting ? (
         <DeleteAccountDialog onClose={() => setDeleting(false)} />
       ) : null}

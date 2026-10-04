@@ -67,3 +67,8 @@ export {
   type AccountDeletionReview,
   type AccountDeletionRequest,
 } from './account-deletion';
+
+export {
+  emailChangeRequestSchema,
+  type EmailChangeRequest,
+} from './email-change';
