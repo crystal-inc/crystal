@@ -17,7 +17,7 @@ import type {
   LocalAiPublication,
 } from '@repo/api-contracts';
 
-export type ManagedProvider = 'codex';
+export type ManagedProvider = 'codex' | 'claude';
 
 export type ProviderPreparationProgress =
   | { phase: 'downloading'; receivedBytes: number; totalBytes: number }

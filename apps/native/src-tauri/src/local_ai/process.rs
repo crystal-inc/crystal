@@ -42,6 +42,7 @@ struct ProcessLaunch {
     root: PathBuf,
     data: PathBuf,
     codex_binary: PathBuf,
+    claude_binary: PathBuf,
 }
 
 pub struct LocalAiProcessState {
@@ -187,9 +188,9 @@ fn read_stdout(inner: Arc<Mutex<Inner>>, generation: u64, mut output: impl Read)
 }
 
 impl LocalAiProcessState {
-    pub fn new(root: PathBuf, data: PathBuf, codex_binary: PathBuf) -> Self {
+    pub fn new(root: PathBuf, data: PathBuf, codex_binary: PathBuf, claude_binary: PathBuf) -> Self {
         Self {
-            launch: Arc::new(ProcessLaunch { root, data, codex_binary }),
+            launch: Arc::new(ProcessLaunch { root, data, codex_binary, claude_binary }),
             inner: Arc::new(Mutex::new(Inner { generation: 0, child: None, stdin: None, pending: HashMap::new(), canvas: None })),
             next_request: AtomicU64::new(1),
         }
@@ -266,7 +267,8 @@ impl ProcessLaunch {
     fn ensure(&self, inner: &Arc<Mutex<Inner>>) -> Result<(), String> {
         let mut state = lock(inner);
         if state.child.is_some() { return Ok(()); }
-        super::provider_tools::validate_installed(&self.codex_binary)?;
+        super::provider_tools::validate_installed(super::provider_tools::Provider::Codex, &self.codex_binary)?;
+        super::provider_tools::validate_installed(super::provider_tools::Provider::Claude, &self.claude_binary)?;
         verify_manifest(&self.root)?;
         fs::create_dir_all(&self.data).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
         fs::set_permissions(&self.data, fs::Permissions::from_mode(0o700)).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
@@ -279,6 +281,9 @@ impl ProcessLaunch {
             .env_clear().env("HOME", &home).env("PATH", path)
             .env("LANG", "en_US.UTF-8")
             .env("CODEX_BINARY", &self.codex_binary)
+            .env("CLAUDE_BINARY", &self.claude_binary)
+            .env("DISABLE_UPDATES", "1")
+            .env("DISABLE_AUTOUPDATER", "1")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
             .process_group(0)
             .spawn().map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE")?;

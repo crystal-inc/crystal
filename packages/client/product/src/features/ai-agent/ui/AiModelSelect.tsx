@@ -109,7 +109,20 @@ export function AiModelSelect({
   ].join(' ');
   return (
     <div className='min-w-0'>
-      {prepareProvider ? <ProviderConnector prepare={prepareProvider} /> : null}
+      {prepareProvider ? (
+        <>
+          <ProviderConnector
+            prepare={prepareProvider}
+            provider='codex'
+            name='Codex'
+          />
+          <ProviderConnector
+            prepare={prepareProvider}
+            provider='claude'
+            name='Claude Code'
+          />
+        </>
+      ) : null}
       <Select
         aria-label='AI model'
         value={value}

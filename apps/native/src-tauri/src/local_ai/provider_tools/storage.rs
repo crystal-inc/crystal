@@ -1,4 +1,4 @@
-use super::catalog::Artifact;
+use super::catalog::{Artifact, Format};
 use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
 use std::{
@@ -66,7 +66,20 @@ pub fn file_digest(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-pub fn extract(archive: &Path, staging: &Path, artifact: &Artifact) -> Result<PathBuf, String> {
+pub fn stage(archive: &Path, staging: &Path, artifact: &Artifact) -> Result<PathBuf, String> {
+    if matches!(artifact.format, Format::Executable) {
+        let executable = staging.join(&artifact.executable_name);
+        let mut source = fs::File::open(archive).map_err(io_error)?;
+        let mut output = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&executable)
+            .map_err(io_error)?;
+        std::io::copy(&mut source, &mut output).map_err(io_error)?;
+        output.sync_all().map_err(io_error)?;
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).map_err(io_error)?;
+        return Ok(executable);
+    }
     let compressed = fs::File::open(archive).map_err(io_error)?;
     let mut archive = tar::Archive::new(GzDecoder::new(compressed));
     let mut found = false;
@@ -112,13 +125,12 @@ pub fn validate(executable: &Path, artifact: &Artifact, verify_signer: bool) -> 
     }
     if verify_signer {
         let mut signer = Command::new("/usr/bin/codesign");
+        let requirement = format!(
+            "=anchor apple generic and certificate leaf[subject.OU] = \"{}\"",
+            artifact.provider.team()
+        );
         signer
-            .args([
-                "--verify",
-                "--strict",
-                "-R",
-                "=anchor apple generic and certificate leaf[subject.OU] = \"2DC432GLL2\"",
-            ])
+            .args(["--verify", "--strict", "-R", &requirement])
             .arg(executable);
         if !bounded_output(&mut signer)?.status.success() {
             return Err("PROVIDER_SIGNATURE_FAILED".into());
@@ -136,13 +148,17 @@ pub fn validate(executable: &Path, artifact: &Artifact, verify_signer: bool) -> 
         .env_clear()
         .env("HOME", &home)
         .env("CODEX_HOME", &home)
+        .env("CLAUDE_CONFIG_DIR", &home)
+        .env("CLAUDE_SECURESTORAGE_CONFIG_DIR", &home)
+        .env("DISABLE_UPDATES", "1")
+        .env("DISABLE_AUTOUPDATER", "1")
         .env("PATH", "/usr/bin:/bin");
     let result = bounded_output(&mut command);
     let _ = fs::remove_dir_all(home);
     let result = result?;
     if !result.status.success()
         || String::from_utf8_lossy(&result.stdout).trim()
-            != format!("codex-cli {}", artifact.version)
+            != artifact.provider.version_output(&artifact.version)
     {
         return Err("PROVIDER_VERSION_FAILED".into());
     }

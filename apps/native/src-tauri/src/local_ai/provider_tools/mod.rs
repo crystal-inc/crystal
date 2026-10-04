@@ -3,6 +3,7 @@ mod download;
 mod storage;
 
 use catalog::Artifact;
+pub use catalog::Provider;
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -32,7 +33,7 @@ type Listener = Arc<dyn Fn(Progress) + Send + Sync>;
 
 /// One application-profile owner. The async gate deduplicates installation;
 /// listeners belong to pending requests, and are removed even on cancellation.
-pub struct ProviderTools {
+struct Installation {
     data: PathBuf,
     cache: PathBuf,
     artifact: Artifact,
@@ -45,7 +46,7 @@ pub struct ProviderTools {
     verify_signer: bool,
 }
 struct Subscription<'a> {
-    owner: &'a ProviderTools,
+    owner: &'a Installation,
     id: u64,
 }
 impl Drop for Subscription<'_> {
@@ -54,12 +55,12 @@ impl Drop for Subscription<'_> {
     }
 }
 
-impl ProviderTools {
-    pub fn new(data: PathBuf, cache: PathBuf) -> Self {
+impl Installation {
+    fn new(data: PathBuf, cache: PathBuf, artifact: Artifact) -> Self {
         Self {
             data,
             cache,
-            artifact: catalog::codex(),
+            artifact,
             gate: tokio::sync::Mutex::new(None),
             completed: AtomicU64::new(0),
             listeners: Mutex::new(HashMap::new()),
@@ -71,7 +72,7 @@ impl ProviderTools {
     }
     fn installation(&self) -> PathBuf {
         self.data
-            .join("codex")
+            .join(self.artifact.provider.id())
             .join(&self.artifact.version)
             .join(&self.artifact.architecture)
     }
@@ -114,7 +115,7 @@ impl ProviderTools {
         if self.executable().exists() {
             for directory in [
                 &self.data,
-                &self.data.join("codex"),
+                &self.data.join(self.artifact.provider.id()),
                 &self
                     .installation()
                     .parent()
@@ -148,7 +149,7 @@ impl ProviderTools {
             .ok_or("PROVIDER_UNSAFE_STORAGE")?
             .to_path_buf();
         private_directory(&self.data)?;
-        private_directory(&self.data.join("codex"))?;
+        private_directory(&self.data.join(self.artifact.provider.id()))?;
         private_directory(&parent)?;
         private_directory(&self.cache)?;
         require_space(&parent, self.artifact.installed_bytes, self.capacity)?;
@@ -160,13 +161,14 @@ impl ProviderTools {
             self.capacity,
         )?;
         let staging = Staging(parent.join(format!(".staging-{}-{id}", std::process::id())));
-        let cache = Staging(
-            self.cache
-                .join(format!("codex-{}-{id}", std::process::id())),
-        );
+        let cache = Staging(self.cache.join(format!(
+            "{}-{}-{id}",
+            self.artifact.provider.id(),
+            std::process::id()
+        )));
         private_directory(&staging.0)?;
         private_directory(&cache.0)?;
-        let archive = cache.0.join("download.tar.gz");
+        let archive = cache.0.join("artifact");
         download::download(
             &self.artifact,
             &archive,
@@ -183,7 +185,7 @@ impl ProviderTools {
         let destination = self.installation();
         let capacity = self.capacity;
         tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-            let executable = storage::extract(&archive, &staging.0, &artifact)?;
+            let executable = storage::stage(&archive, &staging.0, &artifact)?;
             storage::validate(&executable, &artifact, verify_signer)?;
             require_space(&parent, 0, capacity)?;
             if stopped.load(Ordering::Acquire) {
@@ -204,36 +206,84 @@ impl ProviderTools {
     }
     #[cfg(test)]
     fn for_test(root: &std::path::Path, artifact: Artifact, capacity: u64) -> Self {
-        let mut owner = Self::new(root.join("data"), root.join("cache"));
-        owner.artifact = artifact;
+        let mut owner = Self::new(root.join("data"), root.join("cache"), artifact);
         owner.capacity = Some(capacity);
         owner.verify_signer = false;
         owner
     }
 }
 
+/// Profile owner with independent gates, results and progress per pinned artifact.
+pub struct ProviderTools {
+    tools: HashMap<Provider, Installation>,
+}
+impl ProviderTools {
+    pub fn new(data: PathBuf, cache: PathBuf) -> Self {
+        Self {
+            tools: [catalog::codex(), catalog::claude()]
+                .into_iter()
+                .map(|artifact| {
+                    (
+                        artifact.provider,
+                        Installation::new(data.clone(), cache.clone(), artifact),
+                    )
+                })
+                .collect(),
+        }
+    }
+    pub fn executable(&self, provider: Provider) -> PathBuf {
+        self.tools[&provider].executable()
+    }
+    pub async fn prepare(&self, provider: Provider, listener: Listener) -> Result<PathBuf, String> {
+        self.tools[&provider].prepare(listener).await
+    }
+    pub fn shutdown(&self) {
+        for tool in self.tools.values() {
+            tool.shutdown();
+        }
+    }
+    #[cfg(test)]
+    fn for_test_artifacts(root: &std::path::Path, artifacts: [Artifact; 2]) -> Self {
+        Self {
+            tools: artifacts
+                .into_iter()
+                .map(|artifact| {
+                    (
+                        artifact.provider,
+                        Installation::for_test(root, artifact, u64::MAX),
+                    )
+                })
+                .collect(),
+        }
+    }
+}
+
 /// Helper startup checks an already-installed tool without downloading. A
 /// missing pinned path remains missing; the adapter never gets a global name.
-pub fn validate_installed(executable: &std::path::Path) -> Result<(), String> {
+pub fn validate_installed(provider: Provider, executable: &std::path::Path) -> Result<(), String> {
     if executable.exists() {
-        storage::validate(executable, &catalog::codex(), true)?;
+        let artifact = match provider {
+            Provider::Codex => catalog::codex(),
+            Provider::Claude => catalog::claude(),
+        };
+        storage::validate(executable, &artifact, true)?;
     }
     Ok(())
 }
 
 #[tauri::command]
 pub async fn local_ai_prepare_provider(
-    provider: String,
+    provider: Provider,
     channel: Channel<Progress>,
     state: State<'_, ProviderTools>,
 ) -> Result<(), String> {
-    if provider != "codex" {
-        return Err("PROVIDER_UNSUPPORTED".into());
-    }
     state
-        .prepare(Arc::new(move |progress| {
-            let _ = channel.send(progress);
-        }))
+        .prepare(
+            provider,
+            Arc::new(move |progress| {
+                let _ = channel.send(progress);
+            }),
+        )
         .await?;
     Ok(())
 }

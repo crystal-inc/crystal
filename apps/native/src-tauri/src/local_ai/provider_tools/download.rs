@@ -75,7 +75,7 @@ pub async fn download(
     }
     file.sync_all().map_err(io_error)?;
     if received != artifact.download_bytes
-        || format!("{:x}", digest.finalize()) != artifact.archive_sha256
+        || format!("{:x}", digest.finalize()) != artifact.download_sha256
     {
         return Err("PROVIDER_INTEGRITY_FAILED".into());
     }

@@ -1,9 +1,15 @@
 import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { LocalAiHost, ProviderPreparationProgress } from '@/platform';
+import type {
+  LocalAiHost,
+  ManagedProvider,
+  ProviderPreparationProgress,
+} from '@/platform';
 
 export function useProviderPreparation(
   prepare: NonNullable<LocalAiHost['prepareProvider']>,
+  provider: ManagedProvider,
+  name: string,
 ) {
   const [progress, setProgress] = useState<
     ProviderPreparationProgress | { phase: 'starting' } | null
@@ -24,7 +30,7 @@ export function useProviderPreparation(
     setError(null);
     setProgress({ phase: 'starting' });
     try {
-      await prepare('codex', (next) => {
+      await prepare(provider, (next) => {
         if (mounted.current) setProgress(next);
       });
     } catch (cause) {
@@ -32,8 +38,8 @@ export function useProviderPreparation(
         setProgress(null);
         setError(
           String(cause).includes('PROVIDER_INSUFFICIENT_SPACE')
-            ? 'There isn’t enough free space for Codex. Free some space and try again.'
-            : 'Couldn’t prepare Codex. Try again.',
+            ? `There isn’t enough free space for ${name}. Free some space and try again.`
+            : `Couldn’t prepare ${name}. Try again.`,
         );
       }
     } finally {

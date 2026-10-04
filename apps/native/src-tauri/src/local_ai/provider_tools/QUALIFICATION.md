@@ -14,3 +14,19 @@ Both executables returned `codex-cli 0.160.0` from `--version`. The arm64 execut
 This slice qualifies installation, version, signature, and app-server handshake. Subscription/API login, credential reuse/refresh, authenticated inference, continuation and physical Intel hardware remain qualification work for later tickets. Codex's native executable has no npm package wrapper or npm self-update behavior in this installation.
 
 Installation admission reserves measured archive + extracted sizes and 64 MiB of headroom, retaining any existing versions. Download writes and pre-extraction/activation checks revisit available capacity; actual filesystem ENOSPC remains an explicit failure. Downloads live in the app cache; extraction stages beside the app-data destination so activation uses a same-volume atomic rename. Readiness never means authenticated access.
+
+
+# Claude Code 2.1.289 qualification
+
+Qualified on 2026-10-04 from Anthropic's official native distribution. The [versioned manifest](https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.289/manifest.json) supplies raw `claude` binaries, not archives. Its detached GPG signature passed in a separate temporary keyring using fingerprint `31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE`. Crystal compiles those verified digests and byte sizes; runtime downloads cannot replace catalog metadata. Each original executable must independently pass the compiled digest, size, permission, Apple signature requirement and isolated version smoke check before atomic activation.
+
+| macOS target | Download and executable bytes | SHA-256 |
+| --- | ---: | --- |
+| aarch64 | 229,616,464 | `03d66745e3bb69ec727d66023696f3820bc0a00a8a5ba725eb6706d0c67cbe69` |
+| x86_64 | 238,082,176 | `358aa0e31666c48b2340ad9fa4003436105086ca12e1ecd4c5266d18598c2f7f` |
+
+Both binaries passed strict Apple Developer ID verification with `anchor apple generic and certificate leaf[subject.OU] = "Q6L2SF6YDW"` (Anthropic) and returned `2.1.289 (Claude Code)` under `--version` with empty temporary HOME and Claude configuration/storage directories. x86_64 ran through Rosetta, not physical Intel hardware. No credentials, login or inference were used for qualification. The manager's real-artifact smoke test additionally installs the arm64 raw binary through a local HTTP source and observes its version through the helper's absolute `CLAUDE_BINARY`, with updater flags enforced.
+
+Claude raw staging preserves its signed bytes; admission reserves download plus staged size and the same headroom as Codex. Each provider owns an independent preparation gate, result and listeners in the shared manager. A missing or invalid managed path never triggers global executable discovery.
+
+Crystal sets `DISABLE_UPDATES=1` and `DISABLE_AUTOUPDATER=1` in the version probe and helper launch, and the private executor's shared Claude environment owner forces both for preflight, discovery, ordinary sessions and bounded tasks. Anthropic's [setup documentation](https://code.claude.com/docs/en/setup#disable-auto-updates) specifies both controls to disable native updates. Crystal never invokes Anthropic's installation script, `update`, a global package manager, or launcher management. The packaged-executor regression uses a non-secret fake process that rejects missing controls and runs outside PATH. Personal CLI installations/configuration stay unchanged; authentication and session-continuation qualification remain later-ticket work.

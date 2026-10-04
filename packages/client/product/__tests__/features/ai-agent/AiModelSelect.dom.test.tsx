@@ -101,48 +101,52 @@ it.each([
   },
 );
 
-it('opening the Codex connector prepares the tool and displays download progress and readiness', async () => {
-  const user = userEvent.setup();
-  let progress: ((progress: ProviderPreparationProgress) => void) | undefined;
-  let finish: (() => void) | undefined;
-  const preparation: Pick<LocalAiHost, 'prepareProvider'> = {
-    prepareProvider: async (_provider, report) => {
-      progress = report;
-      await new Promise<void>((resolve) => {
-        finish = resolve;
-      });
-    },
-  };
-  render(
-    <StrictMode>
-      <AiModelSelect
-        models={models}
-        value=''
-        onChange={() => undefined}
-        prepareProvider={preparation.prepareProvider}
-      />
-    </StrictMode>,
-  );
-  await user.click(screen.getByText('Connect Codex'));
-  await waitFor(() => expect(progress).toBeDefined());
-  act(() =>
-    progress!({ phase: 'downloading', receivedBytes: 50, totalBytes: 100 }),
-  );
-  expect(
-    screen
-      .getByRole('progressbar', { name: 'Downloading Codex' })
-      .getAttribute('value'),
-  ).toBe('50');
-  act(() => progress!({ phase: 'verifying' }));
-  expect(screen.getByText('Verifying Codex…')).toBeTruthy();
-  expect(
-    screen
-      .getByRole('progressbar', { name: 'Verifying Codex' })
-      .hasAttribute('value'),
-  ).toBe(false);
-  await act(async () => {
-    progress!({ phase: 'ready' });
-    finish!();
-  });
-  expect(screen.getByText('Codex is ready to connect.')).toBeTruthy();
-});
+it.each(['Codex', 'Claude Code'])(
+  'opening the %s connector prepares its tool and displays download progress and readiness',
+  async (name) => {
+    const user = userEvent.setup();
+    let progress: ((progress: ProviderPreparationProgress) => void) | undefined;
+    let finish: (() => void) | undefined;
+    const preparation: Pick<LocalAiHost, 'prepareProvider'> = {
+      prepareProvider: async (provider, report) => {
+        expect(provider).toBe(name === 'Codex' ? 'codex' : 'claude');
+        progress = report;
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      },
+    };
+    render(
+      <StrictMode>
+        <AiModelSelect
+          models={models}
+          value=''
+          onChange={() => undefined}
+          prepareProvider={preparation.prepareProvider}
+        />
+      </StrictMode>,
+    );
+    await user.click(screen.getByText(`Connect ${name}`));
+    await waitFor(() => expect(progress).toBeDefined());
+    act(() =>
+      progress!({ phase: 'downloading', receivedBytes: 50, totalBytes: 100 }),
+    );
+    expect(
+      screen
+        .getByRole('progressbar', { name: `Downloading ${name}` })
+        .getAttribute('value'),
+    ).toBe('50');
+    act(() => progress!({ phase: 'verifying' }));
+    expect(screen.getByText(`Verifying ${name}…`)).toBeTruthy();
+    expect(
+      screen
+        .getByRole('progressbar', { name: `Verifying ${name}` })
+        .hasAttribute('value'),
+    ).toBe(false);
+    await act(async () => {
+      progress!({ phase: 'ready' });
+      finish!();
+    });
+    expect(screen.getByText(`${name} is ready to connect.`)).toBeTruthy();
+  },
+);

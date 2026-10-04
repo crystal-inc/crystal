@@ -18,10 +18,12 @@ fn fixture() -> (tempfile::TempDir, Artifact, Vec<u8>) {
         .unwrap();
     let bytes = archive.into_inner().unwrap().finish().unwrap();
     let artifact = Artifact {
+        provider: Provider::Codex,
+        format: catalog::Format::TarGz,
         version: "fixture".into(),
         architecture: "test".into(),
         url: String::new(),
-        archive_sha256: format!("{:x}", Sha256::digest(&bytes)),
+        download_sha256: format!("{:x}", Sha256::digest(&bytes)),
         download_bytes: bytes.len() as u64,
         executable_name: "codex-fixture".into(),
         executable_sha256: format!("{:x}", Sha256::digest(executable)),
@@ -32,6 +34,7 @@ fn fixture() -> (tempfile::TempDir, Artifact, Vec<u8>) {
 fn serve(
     bytes: Vec<u8>,
     interrupted: bool,
+    release: Option<std::sync::mpsc::Receiver<()>>,
 ) -> (String, Arc<AtomicUsize>, std::thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/artifact", listener.local_addr().unwrap());
@@ -42,6 +45,9 @@ fn serve(
         let mut request = [0; 4096];
         socket.read(&mut request).unwrap();
         count.fetch_add(1, Ordering::SeqCst);
+        if let Some(release) = release {
+            release.recv().unwrap();
+        }
         write!(
             socket,
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -61,9 +67,9 @@ fn serve(
 #[test]
 fn concurrent_requests_activate_one_verified_installation() {
     let (root, mut artifact, bytes) = fixture();
-    let (url, requests, server) = serve(bytes, false);
+    let (url, requests, server) = serve(bytes, false, None);
     artifact.url = url;
-    let manager = ProviderTools::for_test(root.path(), artifact.clone(), u64::MAX);
+    let manager = Installation::for_test(root.path(), artifact.clone(), u64::MAX);
     tauri::async_runtime::block_on(async {
         let progress = Arc::new(Mutex::new(Vec::new()));
         let changes = progress.clone();
@@ -99,7 +105,7 @@ fn failed_downloads_and_admission_never_activate_an_executable() {
     for failure in ["digest", "unsafe-archive", "interrupted", "space"] {
         let (root, mut artifact, bytes) = fixture();
         if failure == "digest" {
-            artifact.archive_sha256 = "0".repeat(64);
+            artifact.download_sha256 = "0".repeat(64);
         }
         let bytes = if failure == "unsafe-archive" {
             let mut archive = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
@@ -113,7 +119,7 @@ fn failed_downloads_and_admission_never_activate_an_executable() {
                 .unwrap();
             let bytes = archive.into_inner().unwrap().finish().unwrap();
             artifact.download_bytes = bytes.len() as u64;
-            artifact.archive_sha256 = format!("{:x}", Sha256::digest(&bytes));
+            artifact.download_sha256 = format!("{:x}", Sha256::digest(&bytes));
             bytes
         } else {
             bytes
@@ -121,11 +127,11 @@ fn failed_downloads_and_admission_never_activate_an_executable() {
         let server = if failure == "space" {
             None
         } else {
-            let (url, _, server) = serve(bytes, failure == "interrupted");
+            let (url, _, server) = serve(bytes, failure == "interrupted", None);
             artifact.url = url;
             Some(server)
         };
-        let manager = ProviderTools::for_test(
+        let manager = Installation::for_test(
             root.path(),
             artifact,
             if failure == "space" { 0 } else { u64::MAX },
@@ -151,9 +157,9 @@ fn failed_downloads_and_admission_never_activate_an_executable() {
 #[test]
 fn a_tampered_active_executable_is_rejected_without_replacement() {
     let (root, mut artifact, bytes) = fixture();
-    let (url, _, server) = serve(bytes, false);
+    let (url, _, server) = serve(bytes, false, None);
     artifact.url = url;
-    let manager = ProviderTools::for_test(root.path(), artifact, u64::MAX);
+    let manager = Installation::for_test(root.path(), artifact, u64::MAX);
     tauri::async_runtime::block_on(manager.prepare(Arc::new(|_| {}))).unwrap();
     server.join().unwrap();
     fs::write(manager.executable(), b"tampered").unwrap();
@@ -166,15 +172,33 @@ fn a_tampered_active_executable_is_rejected_without_replacement() {
 #[test]
 #[ignore = "requires CRYSTAL_CODEX_QUALIFICATION_ARCHIVE containing the official pinned artifact"]
 fn official_installation_reaches_the_helper_through_its_absolute_executable() {
+    qualify_official(
+        Provider::Codex,
+        std::env::var("CRYSTAL_CODEX_QUALIFICATION_ARCHIVE").unwrap(),
+    );
+}
+
+#[test]
+#[ignore = "requires CRYSTAL_CLAUDE_QUALIFICATION_BINARY containing the official pinned artifact"]
+fn official_claude_installation_reaches_the_helper_without_self_updates() {
+    qualify_official(
+        Provider::Claude,
+        std::env::var("CRYSTAL_CLAUDE_QUALIFICATION_BINARY").unwrap(),
+    );
+}
+
+fn qualify_official(provider: Provider, artifact_path: String) {
     use serde_json::json;
     use std::os::unix::fs::PermissionsExt;
-    let archive = std::env::var("CRYSTAL_CODEX_QUALIFICATION_ARCHIVE").unwrap();
-    let bytes = fs::read(archive).unwrap();
+    let bytes = fs::read(artifact_path).unwrap();
     let root = tempfile::tempdir().unwrap();
-    let mut artifact = catalog::codex();
-    let (url, _, server) = serve(bytes, false);
+    let mut artifact = match provider {
+        Provider::Codex => catalog::codex(),
+        Provider::Claude => catalog::claude(),
+    };
+    let (url, _, server) = serve(bytes, false, None);
     artifact.url = url;
-    let mut manager = ProviderTools::for_test(root.path(), artifact, u64::MAX);
+    let mut manager = Installation::for_test(root.path(), artifact, u64::MAX);
     manager.verify_signer = true;
     manager.capacity = None;
     tauri::async_runtime::block_on(async {
@@ -184,7 +208,10 @@ fn official_installation_reaches_the_helper_through_its_absolute_executable() {
         let node = br#"#!/bin/sh
 while IFS= read -r frame; do
   id=$(printf '%s' "$frame" | /usr/bin/sed -E 's/.*"requestId":"([^"]+)".*/\1/')
-  version=$(HOME="$3" CODEX_HOME="$3" "$CODEX_BINARY" --version)
+  [ "$DISABLE_UPDATES" = 1 ] && [ "$DISABLE_AUTOUPDATER" = 1 ] || exit 3
+  binary="$CODEX_BINARY"
+  [ -f "$CLAUDE_BINARY" ] && binary="$CLAUDE_BINARY"
+  version=$(HOME="$3" CODEX_HOME="$3" CLAUDE_CONFIG_DIR="$3" CLAUDE_SECURESTORAGE_CONFIG_DIR="$3" "$binary" --version)
   printf '{"version":1,"requestId":"%s","sequence":0,"payload":{"kind":"identity","publicKey":"%s"}}\n' "$id" "$version"
 done
 "#;
@@ -202,14 +229,84 @@ done
         let helper = super::super::process::LocalAiProcessState::new(
             helper_root,
             root.path().join("helper-data"),
-            manager.executable(),
+            if provider == Provider::Codex {
+                manager.executable()
+            } else {
+                root.path().join("missing-codex")
+            },
+            if provider == Provider::Claude {
+                manager.executable()
+            } else {
+                root.path().join("missing-claude")
+            },
         );
         let result = helper
             .request(json!({"kind":"device-identity"}))
             .await
             .unwrap();
-        assert_eq!(result["publicKey"], "codex-cli 0.160.0");
+        assert_eq!(
+            result["publicKey"],
+            match provider {
+                Provider::Codex => "codex-cli 0.160.0",
+                Provider::Claude => "2.1.289 (Claude Code)",
+            }
+        );
         helper.shutdown();
     });
     server.join().unwrap();
+}
+
+#[test]
+fn claude_raw_installation_progress_is_independent_of_codex_preparation() {
+    let (root, mut codex, codex_bytes) = fixture();
+    let claude_bytes = b"#!/bin/sh\n[ \"$DISABLE_UPDATES\" = 1 ] && [ \"$DISABLE_AUTOUPDATER\" = 1 ] && [ \"$CLAUDE_CONFIG_DIR\" = \"$HOME\" ] || exit 1\nprintf 'fixture (Claude Code)\\n'\n".to_vec();
+    let mut claude = catalog::claude();
+    claude.version = "fixture".into();
+    claude.architecture = "test".into();
+    claude.download_bytes = claude_bytes.len() as u64;
+    claude.installed_bytes = claude_bytes.len() as u64;
+    claude.download_sha256 = format!("{:x}", Sha256::digest(&claude_bytes));
+    claude.executable_sha256 = claude.download_sha256.clone();
+    let claude_length = claude_bytes.len() as u64;
+    let (release_codex, wait_for_release) = std::sync::mpsc::channel();
+    let (codex_url, _, codex_server) = serve(codex_bytes, false, Some(wait_for_release));
+    let (claude_url, requests, claude_server) = serve(claude_bytes, false, None);
+    codex.url = codex_url;
+    claude.url = claude_url;
+    let manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
+    tauri::async_runtime::block_on(async {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let changes = events.clone();
+        let (codex, claude) =
+            futures_util::future::join(manager.prepare(Provider::Codex, Arc::new(|_| {})), async {
+                let result = tokio::time::timeout(
+                    std::time::Duration::from_secs(5),
+                    manager.prepare(
+                        Provider::Claude,
+                        Arc::new(move |event| changes.lock().unwrap().push(event)),
+                    ),
+                )
+                .await;
+                release_codex.send(()).unwrap();
+                result
+                    .expect("Claude preparation must finish while Codex's HTTP response is blocked")
+            })
+            .await;
+        let codex = codex.unwrap();
+        let claude = claude.unwrap();
+        assert_ne!(codex, claude);
+        assert!(claude.ends_with("claude/fixture/test/claude"));
+        assert!(events.lock().unwrap().iter().any(|event| matches!(event, Progress::Downloading { total_bytes, .. } if *total_bytes == claude_length)));
+        assert!(matches!(
+            events.lock().unwrap().last(),
+            Some(Progress::Ready)
+        ));
+        manager
+            .prepare(Provider::Claude, Arc::new(|_| {}))
+            .await
+            .unwrap();
+    });
+    codex_server.join().unwrap();
+    claude_server.join().unwrap();
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
 }

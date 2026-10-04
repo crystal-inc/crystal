@@ -109,25 +109,27 @@ it('accepts a contiguous receipt replay after an acknowledged prefix', async () 
 });
 
 it('rejects a gap after the first replayed publication', async () => {
-  const invoke = vi.fn(async (command: string, args?: Record<string, unknown>) => {
-    if (command !== 'local_ai_execute') return null;
-    const channel = args?.channel as { onmessage: (value: unknown) => void };
-    for (const sequence of [2, 4])
-      channel.onmessage({
-        version: 1,
-        requestId: args?.requestId,
-        sequence,
-        payload: {
-          kind: 'publication',
-          publication: {
-            fence: assignment.fence,
-            sequence,
-            event: { kind: 'text-chunk', text: 'part' },
+  const invoke = vi.fn(
+    async (command: string, args?: Record<string, unknown>) => {
+      if (command !== 'local_ai_execute') return null;
+      const channel = args?.channel as { onmessage: (value: unknown) => void };
+      for (const sequence of [2, 4])
+        channel.onmessage({
+          version: 1,
+          requestId: args?.requestId,
+          sequence,
+          payload: {
+            kind: 'publication',
+            publication: {
+              fence: assignment.fence,
+              sequence,
+              event: { kind: 'text-chunk', text: 'part' },
+            },
           },
-        },
-      });
-    return null;
-  });
+        });
+      return null;
+    },
+  );
   const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
   await expect(
     (async () => {
@@ -178,28 +180,32 @@ it('fails closed on a wrong request ID instead of accepting a foreign stream', a
   ).rejects.toThrow();
 });
 
-it('prepares the managed provider with real progress at the native boundary', async () => {
-  const updates: unknown[] = [];
-  const host = createNativeLocalAiHost(
-    async (command, args) => {
-      if (command === 'local_ai_prepare_provider') {
-        const channel = args?.channel as { onmessage(value: unknown): void };
-        channel.onmessage({
-          phase: 'downloading',
-          receivedBytes: 40,
-          totalBytes: 100,
-        });
-        channel.onmessage({ phase: 'verifying' });
-        channel.onmessage({ phase: 'ready' });
-      }
-      return null;
-    },
-    (onmessage) => ({ onmessage }),
-  );
-  await host.prepareProvider!('codex', (progress) => updates.push(progress));
-  expect(updates).toEqual([
-    { phase: 'downloading', receivedBytes: 40, totalBytes: 100 },
-    { phase: 'verifying' },
-    { phase: 'ready' },
-  ]);
-});
+it.each(['codex', 'claude'] as const)(
+  'prepares managed %s with real progress at the native boundary',
+  async (provider) => {
+    const updates: unknown[] = [];
+    const host = createNativeLocalAiHost(
+      async (command, args) => {
+        if (command === 'local_ai_prepare_provider') {
+          expect(args?.provider).toBe(provider);
+          const channel = args?.channel as { onmessage(value: unknown): void };
+          channel.onmessage({
+            phase: 'downloading',
+            receivedBytes: 40,
+            totalBytes: 100,
+          });
+          channel.onmessage({ phase: 'verifying' });
+          channel.onmessage({ phase: 'ready' });
+        }
+        return null;
+      },
+      (onmessage) => ({ onmessage }),
+    );
+    await host.prepareProvider!(provider, (progress) => updates.push(progress));
+    expect(updates).toEqual([
+      { phase: 'downloading', receivedBytes: 40, totalBytes: 100 },
+      { phase: 'verifying' },
+      { phase: 'ready' },
+    ]);
+  },
+);

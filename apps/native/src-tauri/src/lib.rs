@@ -402,12 +402,14 @@ pub fn run() {
                     app_data_dir.join("provider-tools"),
                     app.path().app_cache_dir()?.join("provider-tools"),
                 );
-                let codex_binary = provider_tools.executable();
+                let codex_binary = provider_tools.executable(local_ai::provider_tools::Provider::Codex);
+                let claude_binary = provider_tools.executable(local_ai::provider_tools::Provider::Claude);
                 app.manage(provider_tools);
                 app.manage(local_ai::LocalAiProcessState::new(
                     resource_dir.join("local-ai"),
                     app_data_dir.join("local-ai"),
                     codex_binary,
+                    claude_binary,
                 ));
             }
 
