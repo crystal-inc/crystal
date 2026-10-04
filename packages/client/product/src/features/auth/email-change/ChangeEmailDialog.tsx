@@ -1,10 +1,8 @@
-import { useMemo, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { AuthTextField } from '@/features/auth/components/AuthScreenFrame';
-import { useAuthServices } from '@/features/auth/core/authServices';
-import { createEmailChangeApi } from './emailChangeApi';
+import { useEmailChangeMutation } from '@/features/auth/mutations/useEmailChangeMutation';
 
 function errorMessage(error: unknown): string {
   const messages: Readonly<Record<string, string>> = {
@@ -31,19 +29,12 @@ export function ChangeEmailDialog({
   currentEmail: string;
   onClose: () => void;
 }) {
-  const { session } = useAuthServices();
-  const api = useMemo(() => createEmailChangeApi(session), [session]);
   const [newEmail, setNewEmail] = useState('');
   const [password, setPassword] = useState('');
-  const request = useMutation({
-    gcTime: 0,
-    retry: false,
-    // No password-bearing mutation variables or results enter the query cache.
-    mutationFn: async () => {
-      const input = { newEmail, password };
-      setPassword('');
-      await api.request(input);
-    },
+  const request = useEmailChangeMutation(() => {
+    const input = { newEmail, password };
+    setPassword('');
+    return input;
   });
   return (
     <Dialog

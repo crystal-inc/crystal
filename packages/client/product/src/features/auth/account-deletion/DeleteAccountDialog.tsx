@@ -1,31 +1,13 @@
-import { useMemo, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { AccountDeletionRequest } from '@repo/api-contracts';
-import { useAuthServices } from '@/features/auth/core/authServices';
-import { useSession } from '@/features/auth/core/hooks/useSession';
-import { createAccountDeletionApi } from './accountDeletionApi';
+import { useAccountDeletionReview } from '@/features/auth/queries/useAccountDeletionReview';
+import { useAccountDeletionMutation } from '@/features/auth/mutations/useAccountDeletionMutation';
 
 export function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
-  const { session } = useAuthServices();
-  const identity = useSession();
-  const api = useMemo(() => createAccountDeletionApi(session), [session]);
-  const review = useQuery({
-    queryKey: [
-      'account-deletion-review',
-      identity.status === 'authenticated' ? identity.principal.userId : null,
-    ],
-    queryFn: ({ signal }) => api.review(signal),
-    retry: false,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    gcTime: 0,
-  });
-  const request = useMutation({
-    mutationFn: (input: AccountDeletionRequest) => api.request(input),
-  });
+  const review = useAccountDeletionReview();
+  const request = useAccountDeletionMutation();
   const [consent, setConsent] = useState<ReadonlySet<string>>(new Set());
   const [deleteImmediately, setDeleteImmediately] = useState(false);
   const scope = review.data;

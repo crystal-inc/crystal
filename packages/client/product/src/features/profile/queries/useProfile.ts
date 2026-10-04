@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import type { Profile, ProfileUpdate } from '@repo/api-contracts';
 import { orpc } from '@/shared/api/orpc';
+import { useUpdateProfileMutation } from '../mutations/useUpdateProfileMutation';
 
 export interface UseProfileResult {
   readonly profile: Profile | undefined;
@@ -22,13 +23,8 @@ export interface UseProfileResult {
  * have committed since this response was created, so it must not overwrite the query cache.
  */
 export function useProfile(): UseProfileResult {
-  const queryClient = useQueryClient();
   const query = useProfileData();
-  const mutation = useMutation({
-    ...orpc.profile.update.mutationOptions(),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: orpc.profile.get.queryKey() }),
-  });
+  const mutation = useUpdateProfileMutation();
 
   return {
     profile: query.data,
