@@ -157,11 +157,14 @@ describe('ProductApp dashboard routing', () => {
   });
 
   it.each(['/', '/editor/workspace-1'])(
-    'mounts one product-wide toast host for %s',
+    'leaves toast hosting to the application for %s',
     async (path) => {
       renderProduct(path);
 
-      expect(await screen.findAllByTestId('product-toaster')).toHaveLength(1);
+      await screen.findByRole('heading', {
+        name: path === '/' ? 'Recents' : 'Editor workspace-1',
+      });
+      expect(screen.queryByTestId('product-toaster')).toBeNull();
     },
   );
 

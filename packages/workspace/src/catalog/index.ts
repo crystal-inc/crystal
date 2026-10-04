@@ -64,3 +64,12 @@ export type {
   WorkspacePreviewPreset,
   WorkspacePreviewStatus,
 } from '../preview/types';
+
+export {
+  decodeHostedCatalogBootstrap,
+  seedWorkspaceCatalog,
+  remapWorkspaceCatalogTeams,
+  type CatalogBootstrapIds,
+  type CatalogTeamAlias,
+  type HostedCatalogBootstrap,
+} from './hostedCatalog';

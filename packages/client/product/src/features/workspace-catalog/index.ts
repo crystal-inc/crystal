@@ -32,3 +32,4 @@ export {
   registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
 } from './application/registerImportedWorkspace';
+export { createHostedCatalogTransport } from './hostedCatalogTransport';
