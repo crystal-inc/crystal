@@ -9,6 +9,8 @@ const projectId = (value: string) => value as ProjectId;
 describe('product routes', () => {
   it.each([
     ['/', { screen: 'dashboard' }],
+    ['/settings/profile', { screen: 'settings', section: 'profile' }],
+    ['/settings/appearance', { screen: 'settings', section: 'appearance' }],
     [
       '/projects/project-1',
       { screen: 'project', projectId: projectId('project-1') },
@@ -37,6 +39,14 @@ describe('product routes', () => {
 
   it('falls back to the dashboard for an unknown path', () => {
     expect(parseRoute('/not-a-real-screen')).toEqual({ screen: 'dashboard' });
+  });
+
+  it('opens the combined profile from settings root and old account links', () => {
+    for (const path of ['/settings', '/settings/account']) {
+      const route = parseRoute(path);
+      expect(route).toEqual({ screen: 'settings', section: 'profile' });
+      expect(routeToPath(route)).toBe('/settings/profile');
+    }
   });
 
   it('rejects an unknown typed route instead of silently navigating home', () => {

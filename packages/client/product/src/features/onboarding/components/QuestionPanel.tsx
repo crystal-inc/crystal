@@ -61,7 +61,7 @@ export function QuestionPanel({
           <AuthTextField
             label={definition.nameLabel}
             placeholder={definition.namePlaceholder}
-            required={false}
+            required
             maxLength={255}
             autoComplete='organization'
             value={draft.companyName ?? ''}

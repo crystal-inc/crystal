@@ -1,26 +1,21 @@
-import { oc } from '@orpc/contract'
-import { z } from 'zod'
+import { oc } from '@orpc/contract';
+import { z } from 'zod';
+import { avatarContract } from './avatar';
+import { ProfileSchema } from './profile-schema';
+export { ProfileSchema, type Profile } from './profile-schema';
+export * from './avatar';
 
 /**
  * The width of the `auth_users.display_name` column. The server states the same bound as
  * `MAX_DISPLAY_NAME_LENGTH` and pins the two equal in its own tests; it is a plain number here
  * because this public package cannot import from the private server.
  */
-export const PROFILE_DISPLAY_NAME_MAX_LENGTH = 255
+export const PROFILE_DISPLAY_NAME_MAX_LENGTH = 255;
 
 /**
  * The signed-in account's profile. `email` is read-only through this contract: changing the address
  * that signs the account in is an identity change with its own confirmation, not a profile edit.
  */
-export const ProfileSchema = z.object({
-  email: z.string(),
-  displayName: z.string().nullable(),
-  bio: z.string().nullable(),
-  locale: z.string(),
-  timezone: z.string().nullable(),
-  avatarUrl: z.string().nullable(),
-})
-export type Profile = z.infer<typeof ProfileSchema>
 
 /**
  * A partial edit: a field left out is left alone, `null` clears it. `.strict()` so a stray key —
@@ -31,15 +26,20 @@ export type Profile = z.infer<typeof ProfileSchema>
  */
 export const ProfileUpdateSchema = z
   .object({
-    displayName: z.string().max(PROFILE_DISPLAY_NAME_MAX_LENGTH).nullable().optional(),
+    displayName: z
+      .string()
+      .max(PROFILE_DISPLAY_NAME_MAX_LENGTH)
+      .nullable()
+      .optional(),
     bio: z.string().max(2000).nullable().optional(),
     locale: z.string().min(2).max(35).optional(),
     timezone: z.string().max(64).nullable().optional(),
   })
-  .strict()
-export type ProfileUpdate = z.infer<typeof ProfileUpdateSchema>
+  .strict();
+export type ProfileUpdate = z.infer<typeof ProfileUpdateSchema>;
 
 export const profileContract = {
   get: oc.output(ProfileSchema),
   update: oc.input(ProfileUpdateSchema).output(ProfileSchema),
-}
+  avatar: avatarContract,
+};

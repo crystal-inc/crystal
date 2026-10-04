@@ -63,7 +63,7 @@ function OtherInput(
         {...props}
         ref={focusOtherInput}
         disabled={props.disabled || !isPresent}
-        required={false}
+        required
         maxLength={500}
       />
     </div>

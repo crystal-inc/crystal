@@ -65,7 +65,7 @@ import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
 import { TopBarModeSwitch } from './TopBarModeSwitch';
 import { TopBarPages } from './TopBarPages';
-import { TopBarProfile } from '@/shared/components/TopBarProfile';
+import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { TopBarPlay } from './TopBarPlay';
 import { TopBarResources } from './TopBarResources';
 import { TopBarSyncStatus } from './TopBarSyncStatus';
@@ -508,7 +508,7 @@ function PrimaryEditorBody({
                           <TopBarResources />
                           <TopBarModeSwitch />
                           <TopBarPlay />
-                          <TopBarProfile />
+                          <AccountMenu compact />
                         </div>
                       </div>
                     </AppShell.TopBar>

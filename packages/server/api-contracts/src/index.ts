@@ -72,3 +72,19 @@ export type {
 } from './local-ai/provider-connection';
 
 export { localAiDiscoveryContract } from './local-ai/contract';
+
+export {
+  documentDepartureDecisionsSchema,
+  teamDepartureDecisionsSchema,
+  accountDeletionRequestSchema,
+  accountDeletionReviewSchema,
+  type DocumentDepartureDecision,
+  type TeamDepartureDecision,
+  type AccountDeletionReview,
+  type AccountDeletionRequest,
+} from './account-deletion';
+
+export {
+  emailChangeRequestSchema,
+  type EmailChangeRequest,
+} from './email-change';

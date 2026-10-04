@@ -1,0 +1,338 @@
+import { transferableAbortController } from 'node:util';
+import {
+  QueryClient,
+  QueryClientProvider,
+  focusManager,
+} from '@tanstack/react-query';
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  within,
+  waitFor,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthServicesProvider } from '@/features/auth/core/authServices';
+import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
+import { SettingsScreen } from '@/features/settings/SettingsScreen';
+import { ApiProvider } from '@/shared/api/ApiProvider';
+import { RouterProvider, useNavigation } from '@/navigation/RouterProvider';
+import { useAppThemeStore } from '@/shared/stores/theme';
+import { signedInProductAuth } from '../auth/_testProductRuntime';
+import { createFakeProfileServer } from '../profile/_fakeProfileServer';
+
+const server = vi.hoisted(() => ({
+  current: null as ReturnType<typeof createFakeProfileServer> | null,
+}));
+vi.mock('@/shared/api/orpc', async () => {
+  const { createTanstackQueryUtils } = await import('@orpc/tanstack-query');
+  return {
+    orpc: createTanstackQueryUtils({
+      profile: {
+        get: () => server.current!.client.profile.get(),
+        update: (update: never) =>
+          server.current!.client.profile.update(update),
+      },
+    } as never),
+  };
+});
+beforeEach(() => {
+  server.current = createFakeProfileServer({
+    email: 'test@crystal.local',
+    displayName: 'Ada',
+    bio: null,
+    locale: 'en',
+    timezone: null,
+    avatarUrl: null,
+  });
+});
+afterEach(() => {
+  cleanup();
+  focusManager.setFocused(undefined);
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, '', '/');
+  useAppThemeStore.getState().setTheme('dark');
+});
+
+function RouteSurface() {
+  const { route } = useNavigation();
+  return route.screen === 'settings' ? (
+    <SettingsScreen section={route.section} returnTo={route.returnTo} />
+  ) : (
+    <>
+      <h1>{route.screen}</h1>
+      <AccountMenu compact />
+    </>
+  );
+}
+function renderSettings(
+  path = '/settings/profile',
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  }),
+) {
+  window.history.replaceState(null, '', path);
+  const auth = signedInProductAuth();
+  render(
+    <RouterProvider>
+      <QueryClientProvider client={queryClient}>
+        <AuthServicesProvider session={auth.session} api={auth.api}>
+          <RouteSurface />
+        </AuthServicesProvider>
+      </QueryClientProvider>
+    </RouterProvider>,
+  );
+  return userEvent.setup();
+}
+describe('Settings navigation and account menu', () => {
+  it('opens through the compact account menu and returns to the editor after changing sections', async () => {
+    const user = renderSettings('/editor/workspace-1');
+    await user.click(screen.getByRole('button', { name: 'Account menu' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Settings' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Profile' }),
+    ).toBeTruthy();
+    await user.click(
+      within(
+        screen.getByRole('navigation', { name: 'Settings navigation' }),
+      ).getByRole('button', { name: 'Appearance' }),
+    );
+    expect(screen.getByRole('heading', { name: 'Appearance' })).toBeTruthy();
+    expect(window.location.pathname).toBe('/settings/appearance');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(window.location.pathname).toBe('/editor/workspace-1');
+    expect(screen.getByRole('heading', { name: 'editor' })).toBeTruthy();
+  });
+  it('changes appearance immediately and keeps the choice while navigating', async () => {
+    const user = renderSettings('/settings/appearance');
+    await user.click(screen.getByRole('button', { name: 'Light' }));
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(
+      screen
+        .getByRole('button', { name: 'Light' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    const nav = screen.getByRole('navigation', { name: 'Settings navigation' });
+    await user.click(within(nav).getByRole('button', { name: 'Profile' }));
+    await user.click(within(nav).getByRole('button', { name: 'Appearance' }));
+    expect(
+      screen
+        .getByRole('button', { name: 'Light' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(useAppThemeStore.getState().preference).toBe('light');
+    const saved = JSON.parse(localStorage.getItem('app-theme')!);
+    expect(saved.state.preference).toBe('light');
+  });
+  it('updates the account identity after saving the name', async () => {
+    const user = renderSettings();
+    const input = await screen.findByLabelText('Display name');
+    await user.clear(input);
+    await user.type(input, 'Grace');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Changes saved.')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Account menu' }).textContent,
+    ).toContain('Grace');
+    await user.click(screen.getByRole('button', { name: 'Account menu' }));
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByText('Grace')).toBeTruthy();
+    expect(within(menu).getByText('test@crystal.local')).toBeTruthy();
+  });
+  it('requires explicit shared deletion consent and sends the reviewed scope for email confirmation', async () => {
+    vi.stubGlobal('AbortController', function () {
+      return transferableAbortController();
+    });
+    const requests: unknown[] = [];
+    vi.stubGlobal('fetch', async (request: Request) => {
+      if (request.url.endsWith('/rpc/account/deletion/review'))
+        return Response.json({
+          teams: [
+            {
+              tenantId: 'tenant',
+              teamId: 'personal-team',
+              memberCount: 1,
+              canDelete: true,
+              requiresTransfer: false,
+            },
+          ],
+          documents: [
+            {
+              tenantId: 'tenant',
+              documentId: 'shared-document',
+              scopeDigest: 'a'.repeat(64),
+              memberCount: 2,
+              canDelete: true,
+              requiresTransfer: true,
+            },
+          ],
+        });
+      requests.push(JSON.parse(await request.text()));
+      return Response.json({ ok: true });
+    });
+    const user = renderSettings('/settings/profile');
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete account' }),
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Delete account',
+    });
+    const submit = within(dialog).getByRole('button', {
+      name: 'Send confirmation email',
+    });
+    expect(submit.hasAttribute('disabled')).toBe(true);
+    await user.click(
+      await within(dialog).findByRole('checkbox', {
+        name: /Delete team personal-team/,
+      }),
+    );
+    expect(submit.hasAttribute('disabled')).toBe(true);
+    await user.click(
+      within(dialog).getByRole('checkbox', {
+        name: /Delete shared document shared-document/,
+      }),
+    );
+    expect(submit.hasAttribute('disabled')).toBe(false);
+    await user.click(submit);
+    expect(await within(dialog).findByText(/Check your email/)).toBeTruthy();
+    expect(requests).toEqual([
+      {
+        action: 'schedule_deletion',
+        teams: [
+          { tenantId: 'tenant', teamId: 'personal-team', action: 'delete' },
+        ],
+        documents: [
+          {
+            tenantId: 'tenant',
+            documentId: 'shared-document',
+            scopeDigest: 'a'.repeat(64),
+            action: 'delete',
+            sharedDeletionConfirmed: true,
+          },
+        ],
+      },
+    ]);
+  });
+  it('requests a confirmed email change through the current session without changing the displayed address early', async () => {
+    vi.stubGlobal('AbortController', function () {
+      return transferableAbortController();
+    });
+    const requests: Request[] = [];
+    let finish!: (response: Response) => void;
+    const response = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    vi.stubGlobal('fetch', async (request: Request) => {
+      requests.push(request);
+      return response;
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = renderSettings('/settings/profile', queryClient);
+    await user.click(
+      await screen.findByRole('button', { name: 'Change email' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Change email' });
+    expect(within(dialog).getByText('test@crystal.local')).toBeTruthy();
+    await user.type(
+      within(dialog).getByLabelText('New email'),
+      'new@example.com',
+    );
+    await user.type(
+      within(dialog).getByLabelText('Current password'),
+      'password-secret',
+    );
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Send confirmation email' }),
+    );
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(
+      within(dialog).getByLabelText('Current password').getAttribute('value'),
+    ).toBe('');
+    expect(
+      within(dialog)
+        .getByRole('button', { name: 'Sending…' })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+    expect(requests[0]!.headers.get('x-crystal-csrf')).toBe('test-csrf-proof');
+    expect(requests[0]!.credentials).toBe('include');
+    expect(JSON.parse(await requests[0]!.text())).toEqual({
+      newEmail: 'new@example.com',
+      password: 'password-secret',
+    });
+    expect(
+      queryClient.getMutationCache().getAll()[0]!.state.variables,
+    ).toBeUndefined();
+    finish(Response.json({ ok: true }));
+    expect(
+      await within(dialog).findByText(/Check your new email/),
+    ).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+    expect(screen.getByText('test@crystal.local')).toBeTruthy();
+    queryClient.clear();
+  });
+  it('keeps email-change failures local and requires entering the password again', async () => {
+    vi.stubGlobal('AbortController', function () {
+      return transferableAbortController();
+    });
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ error: 'AUTH_REAUTH_REQUIRED' }, { status: 403 }),
+    );
+    const user = renderSettings('/settings/profile');
+    await user.click(
+      await screen.findByRole('button', { name: 'Change email' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Change email' });
+    await user.type(
+      within(dialog).getByLabelText('New email'),
+      'new@example.com',
+    );
+    await user.type(within(dialog).getByLabelText('Current password'), 'wrong');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Send confirmation email' }),
+    );
+    expect(await within(dialog).findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Check your current password and try again.',
+    );
+    expect(
+      within(dialog).getByLabelText('Current password').getAttribute('value'),
+    ).toBe('');
+    expect(
+      within(dialog)
+        .getByRole('button', { name: 'Send confirmation email' })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('heading', { name: 'Profile' })).toBeTruthy();
+  });
+  it('refreshes the confirmed email on window focus while Crystal remains visible and the cache is fresh', async () => {
+    window.history.replaceState(null, '', '/settings/profile');
+    const auth = signedInProductAuth();
+    render(
+      <RouterProvider>
+        <ApiProvider>
+          <AuthServicesProvider session={auth.session} api={auth.api}>
+            <RouteSurface />
+          </AuthServicesProvider>
+        </ApiProvider>
+      </RouterProvider>,
+    );
+    expect(await screen.findByText('test@crystal.local')).toBeTruthy();
+    expect(document.visibilityState).toBe('visible');
+    server.current = createFakeProfileServer({
+      ...server.current!.stored(),
+      email: 'confirmed@example.com',
+    });
+    act(() => window.dispatchEvent(new Event('focus')));
+    expect(await screen.findByText('confirmed@example.com')).toBeTruthy();
+  });
+  it('returns to the dashboard from a cold settings URL', async () => {
+    const user = renderSettings();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(window.location.pathname).toBe('/');
+  });
+});

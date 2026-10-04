@@ -1,3 +1,4 @@
+import '../../onboarding/_existingAccountRpc';
 import {
   cleanup,
   fireEvent,
@@ -275,12 +276,12 @@ describe('Project page', () => {
     fake.catalog.createWorkspace = vi.fn(async (input) =>
       createdWorkspace('canonical-workspace', input.location),
     );
-    goOffline();
     renderProject(fake.catalog);
-
-    await user.click(
-      await screen.findByRole('button', { name: 'Create Workspace' }),
-    );
+    const create = await screen.findByRole('button', {
+      name: 'Create Workspace',
+    });
+    goOffline();
+    await user.click(create);
 
     await waitFor(() =>
       expect(fake.catalog.createWorkspace).toHaveBeenCalledWith(
