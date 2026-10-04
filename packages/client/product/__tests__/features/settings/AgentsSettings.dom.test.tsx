@@ -60,12 +60,15 @@ it('offers no installer or sign-in controls on a host without managed agents', (
 });
 
 it('reads provider readiness and refreshes shared model discovery after a connection', async () => {
-  let models = [model('codex-cli')];
+  let models: AgentModelSummary[] = [];
   const discover = vi.fn(
     async (): Promise<AgentModelDiscovery> => ({ models, diagnostics: [] }),
   );
   const prepareProvider = vi.fn<NonNullable<LocalAiHost['prepareProvider']>>(
-    async (_provider, report) => report({ phase: 'ready' }),
+    async (provider, report) => {
+      if (provider === 'codex') models = [...models, model('codex-cli')];
+      report({ phase: 'ready' });
+    },
   );
   const connectProvider = vi.fn<NonNullable<LocalAiHost['connectProvider']>>(
     async (provider, request) => {
@@ -107,18 +110,25 @@ it('reads provider readiness and refreshes shared model discovery after a connec
       </ConversationProvider>
     </QueryClientProvider>,
   );
-  expect(await screen.findByText('Ready')).toBeTruthy();
+  await waitFor(() =>
+    expect(screen.getAllByText('Setup needed')).toHaveLength(2),
+  );
+  const codex = screen.getByText('Codex').closest('details');
+  if (!codex) throw new Error('Missing Codex connector');
+  await user.click(within(codex).getByText('Connect'));
+  await waitFor(() => expect(within(codex).getByText('Ready')).toBeTruthy());
+  expect(connectProvider).not.toHaveBeenCalled();
   const claude = screen.getByText('Claude Code').closest('details');
   if (!claude) throw new Error('Missing Claude connector');
   expect(within(claude).getByText('Setup needed')).toBeTruthy();
   await user.click(within(claude).getByText('Connect'));
-  await waitFor(() => expect(prepareProvider).toHaveBeenCalledOnce());
-  expect(prepareProvider.mock.calls[0]?.[0]).toBe('claude');
+  await waitFor(() => expect(prepareProvider).toHaveBeenCalledTimes(2));
+  expect(prepareProvider.mock.calls[1]?.[0]).toBe('claude');
   await user.click(
     within(claude).getByRole('button', { name: 'Connect with subscription' }),
   );
   await waitFor(() => expect(within(claude).getByText('Ready')).toBeTruthy());
-  expect(discover).toHaveBeenCalledTimes(2);
+  expect(discover).toHaveBeenCalledTimes(4);
   expect(connectProvider.mock.calls[0]?.[1]).toEqual({
     action: 'start',
     method: 'subscription',

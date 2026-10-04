@@ -10,6 +10,7 @@ export function useProviderPreparation(
   prepare: NonNullable<LocalAiHost['prepareProvider']>,
   provider: ManagedProvider,
   name: string,
+  onPrepared?: () => void,
 ) {
   const [progress, setProgress] = useState<
     ProviderPreparationProgress | { phase: 'starting' } | null
@@ -34,7 +35,10 @@ export function useProviderPreparation(
         await prepare(provider, (next) => {
           if (mounted.current) setProgress(next);
         });
-        if (mounted.current) setProgress({ phase: 'ready' });
+        if (mounted.current) {
+          setProgress({ phase: 'ready' });
+          onPrepared?.();
+        }
         return true;
       } catch (cause) {
         if (mounted.current) {

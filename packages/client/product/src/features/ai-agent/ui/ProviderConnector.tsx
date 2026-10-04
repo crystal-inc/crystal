@@ -5,12 +5,16 @@ import { useProviderPreparation } from '../core/hooks/useProviderPreparation';
 import type { ReactNode } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 
+const progressClassName =
+  'block h-1.5 w-full overflow-hidden rounded-full border-0 bg-foreground/10 text-foreground appearance-none [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-foreground/10 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-foreground [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-foreground';
+
 export function ProviderConnector({
   prepare,
   provider,
   name,
   connect,
   onConnected,
+  onPrepared,
   summary,
   className,
 }: {
@@ -19,6 +23,7 @@ export function ProviderConnector({
   name: string;
   connect?: LocalAiHost['connectProvider'];
   onConnected?(): void;
+  onPrepared?(): void;
   summary?: ReactNode;
   className?: string;
 }) {
@@ -26,6 +31,7 @@ export function ProviderConnector({
     prepare,
     provider,
     name,
+    onPrepared,
   );
   const {
     method,
@@ -114,7 +120,10 @@ export function ProviderConnector({
         {progress?.phase === 'starting' ? (
           <>
             <p role='status'>Starting {name} download…</p>
-            <progress aria-label={`Preparing ${name}`} className='w-full' />
+            <progress
+              aria-label={`Preparing ${name}`}
+              className={progressClassName}
+            />
           </>
         ) : null}
         {progress?.phase === 'downloading' ? (
@@ -128,14 +137,17 @@ export function ProviderConnector({
               aria-label={`Downloading ${name}`}
               value={progress.receivedBytes}
               max={progress.totalBytes}
-              className='w-full'
+              className={progressClassName}
             />
           </>
         ) : null}
         {progress?.phase === 'verifying' ? (
           <>
             <p role='status'>Verifying {name}…</p>
-            <progress aria-label={`Verifying ${name}`} className='w-full' />
+            <progress
+              aria-label={`Verifying ${name}`}
+              className={progressClassName}
+            />
           </>
         ) : null}
         {progress?.phase === 'ready' && !connectionStatus ? (

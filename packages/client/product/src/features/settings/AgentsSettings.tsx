@@ -103,6 +103,7 @@ function ManagedAgentsSettings({
               provider={provider}
               name={name}
               onConnected={() => void refetch()}
+              onPrepared={() => void refetch()}
               className='relative after:absolute after:bottom-0 after:left-6 after:right-6 after:h-px after:bg-[var(--panel-separator)] last:after:hidden [&>summary]:list-none [&>summary::-webkit-details-marker]:hidden [&>div]:mx-6 [&>div]:mb-6 [&>div]:max-w-[380px]'
               summary={
                 <div className='flex flex-wrap items-center justify-between gap-4 px-6 py-5'>

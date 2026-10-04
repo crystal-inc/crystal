@@ -121,6 +121,7 @@ export function AiModelSelect({
             name='Codex'
             connect={connectProvider}
             onConnected={onProviderConnected}
+            onPrepared={onProviderConnected}
           />
           <ProviderConnector
             prepare={prepareProvider}
@@ -128,6 +129,7 @@ export function AiModelSelect({
             name='Claude Code'
             connect={connectProvider}
             onConnected={onProviderConnected}
+            onPrepared={onProviderConnected}
           />
         </>
       ) : null}
