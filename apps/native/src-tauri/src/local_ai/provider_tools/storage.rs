@@ -12,6 +12,22 @@ use std::{
 
 pub const RESERVE_BYTES: u64 = 64 * 1024 * 1024;
 
+/// One layout owner for installation and conservative receipt-based retention.
+pub fn installation_directory(data: &Path, artifact: &Artifact) -> PathBuf {
+    data.join(artifact.provider.id())
+        .join(&artifact.version)
+        .join(&artifact.architecture)
+}
+pub fn partial_directory(cache: &Path, artifact: &Artifact) -> PathBuf {
+    cache.join(format!(
+        "{}-{}-{}-{}",
+        artifact.provider.id(),
+        artifact.version,
+        artifact.architecture,
+        artifact.download_sha256
+    ))
+}
+
 pub fn private_directory(path: &Path) -> Result<(), String> {
     fs::create_dir_all(path).map_err(io_error)?;
     if fs::symlink_metadata(path)

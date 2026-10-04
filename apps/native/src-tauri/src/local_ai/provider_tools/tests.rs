@@ -31,6 +31,23 @@ fn fixture() -> (tempfile::TempDir, Artifact, Vec<u8>) {
     };
     (root, artifact, bytes)
 }
+fn codex_version_fixture(mut artifact: Artifact, version: &str) -> (Artifact, Vec<u8>) {
+    artifact.version = version.into();
+    let script = format!("#!/bin/sh\nprintf 'codex-cli {version}\\n'\n").into_bytes();
+    let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
+    let mut header = tar::Header::new_gnu();
+    header.set_mode(0o755);
+    header.set_size(script.len() as u64);
+    header.set_cksum();
+    tar.append_data(&mut header, &artifact.executable_name, &script[..])
+        .unwrap();
+    let bytes = tar.into_inner().unwrap().finish().unwrap();
+    artifact.download_sha256 = format!("{:x}", Sha256::digest(&bytes));
+    artifact.executable_sha256 = format!("{:x}", Sha256::digest(&script));
+    artifact.download_bytes = bytes.len() as u64;
+    artifact.installed_bytes = script.len() as u64;
+    (artifact, bytes)
+}
 fn raw_claude_fixture(bytes: &[u8]) -> Artifact {
     let mut artifact = catalog::claude();
     artifact.version = "fixture".into();
@@ -888,24 +905,25 @@ fn update_prefetch_keeps_current_selection_until_matching_app_restart_and_reject
     tauri::async_runtime::block_on(manager.prepare(Provider::Codex, Arc::new(|_| {}))).unwrap();
     server.join().unwrap();
     let current_path = manager.executable(Provider::Codex);
-    let mut future = current.clone();
-    future.version = "upcoming".into();
-    let future_script = b"#!/bin/sh\nprintf 'codex-cli upcoming\\n'\n";
-    let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
-    let mut header = tar::Header::new_gnu();
-    header.set_mode(0o755);
-    header.set_size(future_script.len() as u64);
-    header.set_cksum();
-    tar.append_data(&mut header, &future.executable_name, &future_script[..])
-        .unwrap();
-    let bytes = tar.into_inner().unwrap().finish().unwrap();
-    future.download_sha256 = format!("{:x}", Sha256::digest(&bytes));
-    future.executable_sha256 = format!("{:x}", Sha256::digest(future_script));
-    future.download_bytes = bytes.len() as u64;
-    future.installed_bytes = future_script.len() as u64;
+    let (mut future, bytes) = codex_version_fixture(current.clone(), "upcoming");
     let (url, _, server) = serve(bytes, false, None);
     future.url = url;
-    tauri::async_runtime::block_on(manager.prefetch_artifacts(vec![future.clone()])).unwrap();
+    let notified = Arc::new(AtomicUsize::new(0));
+    let received = notified.clone();
+    tauri::async_runtime::block_on(manager.prefetch_artifacts(
+        vec![future.clone()],
+        Arc::new(move |p| {
+            if matches!(p, Progress::Ready) {
+                received.fetch_add(1, Ordering::Release);
+            }
+        }),
+    ))
+    .unwrap();
+    assert_eq!(
+        notified.load(Ordering::Acquire),
+        0,
+        "future readiness cannot refresh current helper bindings"
+    );
     server.join().unwrap();
     assert_eq!(manager.executable(Provider::Codex), current_path);
     assert_eq!(
@@ -915,7 +933,10 @@ fn update_prefetch_keeps_current_selection_until_matching_app_restart_and_reject
     let mut collision = current.clone();
     collision.download_sha256 = "0".repeat(64);
     assert_eq!(
-        tauri::async_runtime::block_on(manager.prefetch_artifacts(vec![collision])).unwrap_err(),
+        tauri::async_runtime::block_on(
+            manager.prefetch_artifacts(vec![collision], Arc::new(|_| {}))
+        )
+        .unwrap_err(),
         "PROVIDER_CATALOG_COLLISION"
     );
     let restarted = ProviderTools::for_test_artifacts(root.path(), [future, claude]);
@@ -925,12 +946,16 @@ fn update_prefetch_keeps_current_selection_until_matching_app_restart_and_reject
     let mut failed = current;
     failed.version = "failed".into();
     failed.url = "http://127.0.0.1:1/unavailable".into();
-    assert!(tauri::async_runtime::block_on(manager.prefetch_artifacts(vec![failed])).is_err());
+    assert!(tauri::async_runtime::block_on(
+        manager.prefetch_artifacts(vec![failed], Arc::new(|_| {}))
+    )
+    .is_err());
     assert!(current_path.is_file());
     manager.shutdown();
-    assert!(
-        tauri::async_runtime::block_on(manager.prefetch_artifacts(vec![catalog::codex()])).is_err()
-    );
+    assert!(tauri::async_runtime::block_on(
+        manager.prefetch_artifacts(vec![catalog::codex()], Arc::new(|_| {}))
+    )
+    .is_err());
 }
 
 #[test]
@@ -1010,8 +1035,26 @@ fn upcoming_catalog_also_prepares_unchanged_missing_current_tools() {
     let (url, _, server) = serve(bytes, false, None);
     artifact.url = url;
     let claude = raw_claude_fixture(b"#!/bin/sh\nprintf 'fixture (Claude Code)\\n'\n");
-    let manager = ProviderTools::for_test_artifacts(root.path(), [artifact.clone(), claude]);
-    tauri::async_runtime::block_on(manager.prefetch_artifacts(vec![artifact])).unwrap();
+    let mut manager = ProviderTools::for_test_artifacts(root.path(), [artifact.clone(), claude]);
+    let capacity = Arc::new(AtomicU64::new(storage::RESERVE_BYTES));
+    for tool in manager.tools.values_mut() {
+        tool.capacity = Some(capacity.clone());
+    }
+    tauri::async_runtime::block_on(manager.prefetch(Arc::new(|_| {})));
+    assert!(!manager.executable(Provider::Codex).exists());
+    capacity.store(u64::MAX, Ordering::Release);
+    let ready = Arc::new(AtomicUsize::new(0));
+    let received = ready.clone();
+    tauri::async_runtime::block_on(manager.prefetch_artifacts(
+        vec![artifact],
+        Arc::new(move |p| {
+            if matches!(p, Progress::Ready) {
+                received.fetch_add(1, Ordering::Release);
+            }
+        }),
+    ))
+    .unwrap();
+    assert_eq!(ready.load(Ordering::Acquire), 1);
     assert!(manager.executable(Provider::Codex).is_file());
     server.join().unwrap();
 }
@@ -1041,7 +1084,7 @@ fn selected_current_tool_interrupts_same_provider_future_reservation_without_res
         tool.capacity = Some(capacity.clone());
     }
     tauri::async_runtime::block_on(async {
-        let background = manager.prefetch_artifacts(vec![future]);
+        let background = manager.prefetch_artifacts(vec![future], Arc::new(|_| {}));
         let selected = async {
             observed.await.unwrap();
             capacity.store(limited, Ordering::Release);
@@ -1058,4 +1101,89 @@ fn selected_current_tool_interrupts_same_provider_future_reservation_without_res
     });
     future_server.join().unwrap();
     current_server.join().unwrap();
+}
+
+#[test]
+fn successive_future_catalogs_remove_completed_superseded_copies_before_restart() {
+    let (root, current, _) = fixture();
+    let manager = ProviderTools::for_test_artifacts(
+        root.path(),
+        [current.clone(), raw_claude_fixture(b"unused")],
+    );
+    let mut installed = Vec::new();
+    for version in ["next-a", "next-b"] {
+        let (mut artifact, bytes) = codex_version_fixture(current.clone(), version);
+        let (url, _, server) = serve(bytes, false, None);
+        artifact.url = url;
+        let path = Installation::for_test(root.path(), artifact.clone(), u64::MAX).executable();
+        tauri::async_runtime::block_on(
+            manager.prefetch_artifacts(vec![artifact], Arc::new(|_| {})),
+        )
+        .unwrap();
+        server.join().unwrap();
+        installed.push(path);
+    }
+    assert!(
+        !installed[0].exists(),
+        "a completed superseded future version is not in use"
+    );
+    assert!(installed[1].is_file());
+    assert_eq!(
+        manager.executable(Provider::Codex),
+        root.path().join("data/codex/fixture/test/codex-fixture")
+    );
+}
+
+#[test]
+fn a_superseded_future_preparation_keeps_its_cache_until_its_last_waiter_finishes() {
+    let (root, current, _) = fixture();
+    let (mut old, bytes) = codex_version_fixture(current.clone(), "next-a");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    old.url = format!("http://{}/artifact", listener.local_addr().unwrap());
+    let (started, observed) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = [0; 4096];
+        socket.read(&mut request).unwrap();
+        started.send(()).unwrap();
+        wait.recv().unwrap();
+        write!(
+            socket,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            bytes.len()
+        )
+        .unwrap();
+        socket.write_all(&bytes).unwrap();
+    });
+    let (mut latest, bytes) = codex_version_fixture(current.clone(), "next-b");
+    let (url, _, latest_server) = serve(bytes, false, None);
+    latest.url = url;
+    let old_tool = Installation::for_test(root.path(), old.clone(), u64::MAX);
+    let latest_tool = Installation::for_test(root.path(), latest.clone(), u64::MAX);
+    let manager =
+        ProviderTools::for_test_artifacts(root.path(), [current, raw_claude_fixture(b"unused")]);
+    tauri::async_runtime::block_on(async {
+        let pending = manager.prefetch_artifacts(vec![old], Arc::new(|_| {}));
+        let newer = async {
+            observed.await.unwrap();
+            manager
+                .prefetch_artifacts(vec![latest], Arc::new(|_| {}))
+                .await
+                .unwrap();
+            assert!(
+                old_tool.partial_directory().is_dir(),
+                "a registered async preparation still owns its cache"
+            );
+            assert!(!old_tool.executable().exists());
+            release.send(()).unwrap();
+        };
+        let (finished, ()) = futures_util::future::join(pending, newer).await;
+        finished.unwrap();
+    });
+    assert!(!old_tool.executable().exists());
+    assert!(!old_tool.partial_directory().exists());
+    assert!(latest_tool.executable().is_file());
+    server.join().unwrap();
+    latest_server.join().unwrap();
 }

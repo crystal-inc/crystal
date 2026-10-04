@@ -9,7 +9,7 @@ use catalog::Artifact;
 pub use catalog::Provider;
 use serde::Serialize;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     path::PathBuf,
     sync::{
@@ -42,6 +42,7 @@ struct Installation {
     artifact: Artifact,
     gate: tokio::sync::Mutex<Option<Result<PathBuf, String>>>,
     completed: AtomicU64,
+    pending_updates: AtomicU64,
     progress: Mutex<Option<Progress>>,
     listeners: Mutex<HashMap<u64, Listener>>,
     next_listener: AtomicU64,
@@ -69,6 +70,7 @@ impl Installation {
             artifact,
             gate: tokio::sync::Mutex::new(None),
             completed: AtomicU64::new(0),
+            pending_updates: AtomicU64::new(0),
             progress: Mutex::new(None),
             listeners: Mutex::new(HashMap::new()),
             next_listener: AtomicU64::new(1),
@@ -85,10 +87,7 @@ impl Installation {
             .map(|bytes| bytes.load(Ordering::Acquire))
     }
     fn installation(&self) -> PathBuf {
-        self.data
-            .join(self.artifact.provider.id())
-            .join(&self.artifact.version)
-            .join(&self.artifact.architecture)
+        storage::installation_directory(&self.data, &self.artifact)
     }
     /// Stable absolute path is injected even before installation, preventing
     /// provider discovery from falling back to a user's global executable.
@@ -149,13 +148,7 @@ impl Installation {
         result
     }
     fn partial_directory(&self) -> PathBuf {
-        self.cache.join(format!(
-            "{}-{}-{}-{}",
-            self.artifact.provider.id(),
-            self.artifact.version,
-            self.artifact.architecture,
-            self.artifact.download_sha256
-        ))
+        storage::partial_directory(&self.cache, &self.artifact)
     }
     fn partial_path(&self) -> PathBuf {
         self.partial_directory().join("artifact")
@@ -259,16 +252,31 @@ impl Installation {
     }
 }
 
+#[derive(Default)]
+struct Upcoming {
+    installations: HashMap<String, Arc<Installation>>,
+    needed: HashSet<String>,
+}
+/// Register a running preparation before yielding. Superseded completed copies
+/// can be pruned, while every pending async waiter keeps its installation alive.
+struct PendingUpdate {
+    tool: Arc<Installation>,
+}
+impl Drop for PendingUpdate {
+    fn drop(&mut self) {
+        self.tool.pending_updates.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 /// Profile owner with independent gates, results and progress per pinned artifact.
 pub struct ProviderTools {
     tools: HashMap<Provider, Installation>,
-    upcoming: Mutex<HashMap<String, Arc<Installation>>>,
+    upcoming: Mutex<Upcoming>,
 }
 impl ProviderTools {
     pub fn new(data: PathBuf, cache: PathBuf) -> Self {
         let admission = Arc::new(admission::Admission::default());
         let owner = Self {
-            upcoming: Mutex::new(HashMap::new()),
+            upcoming: Mutex::new(Upcoming::default()),
             tools: [catalog::codex(), catalog::claude()]
                 .into_iter()
                 .map(|artifact| {
@@ -346,7 +354,11 @@ impl ProviderTools {
     }
     /// Preparation shares the current installer's disk, retry and verification owner.
     /// The current tool map remains immutable for this application process.
-    async fn prefetch_artifacts(&self, artifacts: Vec<Artifact>) -> Result<(), String> {
+    async fn prefetch_artifacts(
+        &self,
+        artifacts: Vec<Artifact>,
+        current_ready: Listener,
+    ) -> Result<(), String> {
         let mut selected = Vec::new();
         let mut unchanged = Vec::new();
         {
@@ -364,7 +376,7 @@ impl ProviderTools {
                     .tools
                     .values()
                     .map(|t| &t.artifact)
-                    .chain(upcoming.values().map(|t| &t.artifact))
+                    .chain(upcoming.installations.values().map(|t| &t.artifact))
                 {
                     if artifact.same_slot(existing) && artifact != existing {
                         return Err("PROVIDER_CATALOG_COLLISION".into());
@@ -373,6 +385,7 @@ impl ProviderTools {
             }
             let current = &self.tools[&Provider::Codex];
             retention::record_future(&current.data, &artifacts)?;
+            upcoming.needed = artifacts.iter().map(Artifact::identity).collect();
             for artifact in artifacts {
                 if self.tools.values().any(|t| t.artifact == artifact) {
                     unchanged.push(artifact.provider);
@@ -380,7 +393,7 @@ impl ProviderTools {
                 }
                 let id = artifact.identity();
                 let current = &self.tools[&artifact.provider];
-                let tool = upcoming.entry(id).or_insert_with(|| {
+                let tool = upcoming.installations.entry(id).or_insert_with(|| {
                     let mut tool =
                         Installation::new(current.data.clone(), current.cache.clone(), artifact);
                     tool.admission = current.admission.clone();
@@ -388,31 +401,36 @@ impl ProviderTools {
                     tool.verify_signer = current.verify_signer;
                     Arc::new(tool)
                 });
-                selected.push(tool.clone());
+                tool.pending_updates.fetch_add(1, Ordering::AcqRel);
+                selected.push(PendingUpdate { tool: tool.clone() });
             }
         }
-        let (future, current) = futures_util::future::join(
-            futures_util::future::join_all(
-                selected
-                    .iter()
-                    .map(|tool| tool.prepare_request(Arc::new(|_| {}), true)),
-            ),
-            futures_util::future::join_all(
-                unchanged
-                    .iter()
-                    .map(|provider| self.tools[provider].prepare_request(Arc::new(|_| {}), true)),
-            ),
-        )
-        .await;
+        let (future, current) =
+            futures_util::future::join(
+                futures_util::future::join_all(
+                    selected
+                        .iter()
+                        .map(|pending| pending.tool.prepare_request(Arc::new(|_| {}), true)),
+                ),
+                futures_util::future::join_all(unchanged.iter().map(|provider| {
+                    self.tools[provider].prepare_request(current_ready.clone(), true)
+                })),
+            )
+            .await;
         let result = future
             .into_iter()
             .chain(current)
             .collect::<Result<Vec<_>, _>>();
-        let upcoming = self.upcoming.lock().unwrap();
+        drop(selected);
+        let mut upcoming = self.upcoming.lock().unwrap();
+        let needed = upcoming.needed.clone();
+        upcoming.installations.retain(|id, tool| {
+            needed.contains(id) || tool.pending_updates.load(Ordering::Acquire) > 0
+        });
         let in_flight = self
             .tools
             .values()
-            .chain(upcoming.values().map(Arc::as_ref))
+            .chain(upcoming.installations.values().map(Arc::as_ref))
             .map(|t| t.artifact.clone())
             .collect::<Vec<_>>();
         let current = &self.tools[&Provider::Codex];
@@ -424,9 +442,19 @@ impl ProviderTools {
         use tauri::Manager;
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
+            let ready_app = app.clone();
+            // Only unchanged compiled-current pins receive this listener.
+            // Future Ready events never refresh the running helper's bindings.
             if let Err(error) = app
                 .state::<ProviderTools>()
-                .prefetch_artifacts(catalog.artifacts)
+                .prefetch_artifacts(
+                    catalog.artifacts,
+                    Arc::new(move |progress| {
+                        if matches!(progress, Progress::Ready) {
+                            notify_auth_ready(&ready_app);
+                        }
+                    }),
+                )
                 .await
             {
                 eprintln!(
@@ -439,7 +467,7 @@ impl ProviderTools {
         // Registration checks the same lock, so app shutdown also covers a
         // future catalog accepted concurrently with the update installer.
         let upcoming = self.upcoming.lock().unwrap();
-        for tool in upcoming.values() {
+        for tool in upcoming.installations.values() {
             tool.shutdown();
         }
         for tool in self.tools.values() {
@@ -450,7 +478,7 @@ impl ProviderTools {
     fn for_test_artifacts(root: &std::path::Path, artifacts: [Artifact; 2]) -> Self {
         let admission = Arc::new(admission::Admission::default());
         let owner = Self {
-            upcoming: Mutex::new(HashMap::new()),
+            upcoming: Mutex::new(Upcoming::default()),
             tools: artifacts
                 .into_iter()
                 .map(|artifact| {

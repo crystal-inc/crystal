@@ -109,6 +109,11 @@ future pins. A conflicting digest/descriptor for the same provider version and
 architecture is refused without replacing current files. App shutdown stops
 future preparation too.
 
+Unchanged current pins forward readiness to the armed startup authentication
+owner; future pins never refresh current helper bindings. Explicit preparation
+leases protect work across overlapping catalogs. Completed superseded future
+copies lose protection immediately after their final waiter finishes.
+
 Cleanup uses managed receipts, preserves current/upcoming copies and one prior
 catalog for rollback, and checks actual macOS process executable paths to retain
 older in-use copies beyond rollback. Unavailable process inventory, unsafe paths,
@@ -117,7 +122,8 @@ is confined to known managed tool/cache files; credentials, history and global
 installations are outside this operation. Routine native fixtures cover two
 catalogs, fixed current binding and restart selection, unchanged pins, optional
 failure/shutdown, same-provider current/future disk priority, and an actual
-compiler-generated older executable process through cleanup and exit.
+compiler-generated older executable process through cleanup and exit, plus
+successive/overlapping catalogs and deferred startup readiness.
 
 The affected native frontend/Rust build checks are internal verification, not a
 signed installed-app or release qualification. Controlled installed-app update,

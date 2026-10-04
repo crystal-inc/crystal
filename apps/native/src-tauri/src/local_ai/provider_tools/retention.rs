@@ -83,24 +83,14 @@ fn slot(data: &Path, a: &Artifact) -> Option<PathBuf> {
     if !safe(&a.version) || !safe(&a.architecture) || !safe(&a.executable_name) {
         return None;
     }
-    Some(
-        data.join(a.provider.id())
-            .join(&a.version)
-            .join(&a.architecture),
-    )
+    Some(super::storage::installation_directory(data, a))
 }
 fn cache_slot(cache: &Path, a: &Artifact) -> Option<PathBuf> {
     slot(cache, a)?;
     if a.download_sha256.len() != 64 || !a.download_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
-    Some(cache.join(format!(
-        "{}-{}-{}-{}",
-        a.provider.id(),
-        a.version,
-        a.architecture,
-        a.download_sha256
-    )))
+    Some(super::storage::partial_directory(cache, a))
 }
 fn children(path: &Path) -> Vec<PathBuf> {
     if fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
