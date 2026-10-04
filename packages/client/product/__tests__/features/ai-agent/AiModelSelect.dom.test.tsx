@@ -218,11 +218,13 @@ it('continues Connect after preparation only while its connector stays open, and
       finish = resolve;
     });
   const calls: unknown[] = [];
+  let expired = false;
   const connectProvider: NonNullable<LocalAiHost['connectProvider']> = async (
     _provider,
     request,
   ) => {
     calls.push(request);
+    if (expired) return { phase: 'cancelled' };
     return { phase: 'connected', method: request.method, accountLabel: null };
   };
   render(
@@ -252,4 +254,17 @@ it('continues Connect after preparation only while its connector stays open, and
   expect(screen.getByLabelText('OpenAI API key').getAttribute('value')).toBe(
     '',
   );
+  expired = true;
+  await user.click(screen.getByLabelText('Subscription'));
+  await user.click(
+    screen.getByRole('button', { name: 'Connect with subscription' }),
+  );
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'Codex sign-in ended. Try again.',
+  );
+  expect(
+    screen
+      .getByRole('button', { name: 'Connect with subscription' })
+      .hasAttribute('disabled'),
+  ).toBe(false);
 });

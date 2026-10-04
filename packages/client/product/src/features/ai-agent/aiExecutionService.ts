@@ -143,11 +143,20 @@ export function createAiExecutionService({
         };
       }
       try {
-        await deviceConnection();
+        const owner = await deviceConnection();
+        const binding = owner.current();
         const local = await host.discover();
-        const binding = connection?.current();
-        if (binding)
-          await api.localAi.updateDiscovery({ ...binding, discovery: local });
+        if (
+          captured !== generation ||
+          connection !== owner ||
+          !binding ||
+          owner.current()?.connectionId !== binding.connectionId
+        )
+          throw new Error('AI_SESSION_CHANGED');
+        if (
+          !(await api.localAi.updateDiscovery({ ...binding, discovery: local }))
+        )
+          throw new Error('LOCAL_AI_DISCOVERY_REFUSED');
         if (captured !== generation) throw new Error('AI_SESSION_CHANGED');
         latestModels = [...local.models, ...crystal.models];
         return {
