@@ -36,6 +36,20 @@ export type LocalAiConnectInput = z.infer<typeof LocalAiConnectInputSchema>;
 export const LocalAiConversationTurnInputSchema = z
   .object({ ...device, turn: CompleteConversationTurnInputSchema })
   .strict();
+export const localAiDiscoveryContract = {
+  updateDiscovery: oc
+    .input(
+      z
+        .object({
+          ...device,
+          revision: z.number().int().positive().safe(),
+          discovery: AgentModelDiscoverySchema,
+        })
+        .strict(),
+    )
+    .output(z.boolean()),
+};
+
 export const localAiContract = {
   deviceChallenge: oc
     .input(
@@ -88,9 +102,7 @@ export const localAiContract = {
   disconnect: oc
     .input(z.object({ connectionId: LocalAiIdSchema }).strict())
     .output(z.boolean()),
-  canvas: oc
-    .input(LocalAiCanvasRequestSchema)
-    .output(z.unknown()),
+  canvas: oc.input(LocalAiCanvasRequestSchema).output(z.unknown()),
   completeConversationTurn: oc
     .input(LocalAiConversationTurnInputSchema)
     .output(eventIterator(ConversationTurnEventSchema)),
