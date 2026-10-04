@@ -1,7 +1,20 @@
-import { createRefCountedPool, generateId as defaultGenerateId } from '@repo/shared';
+import {
+  remapWorkspaceCatalogTeams,
+  applyWorkspaceCatalogUpdate,
+  type CatalogBootstrapIds,
+  type CatalogTeamAlias,
+} from '../hostedCatalog';
+import {
+  createRefCountedPool,
+  generateId as defaultGenerateId,
+} from '@repo/shared';
 import * as Y from 'yjs';
 import { Persistence } from '../../persistence/Persistence';
-import { createBootstrap, decodeBootstrap, applyBootstrap } from './catalogBootstrap';
+import {
+  createBootstrap,
+  decodeBootstrap,
+  applyBootstrap,
+} from './catalogBootstrap';
 import { getCatalogRoots, type CatalogStorageRoots } from './catalogRoots';
 import { createCatalogSync, REMOTE_SYNC_ORIGIN } from './catalogSync';
 import { createVisitReconciler, readVisitRegister } from './catalogVisits';
@@ -17,7 +30,8 @@ export interface LocalWorkspaceCatalogOptions {
   dbName?: string;
   generateId?: () => string;
   generatePreviewLeaseNamespace?: () => string;
-  bootstrapIds?: { userId: string; teamId: string; projectId: string; workspaceId: string };
+  teamAliases?: readonly CatalogTeamAlias[];
+  bootstrapIds?: CatalogBootstrapIds;
   remote?: {
     pull(): Promise<Uint8Array>;
     push(update: Uint8Array): Promise<Uint8Array>;
@@ -59,6 +73,7 @@ export async function acquireCatalogResource(
       options.generatePreviewLeaseNamespace ?? createPreviewLeaseNamespace,
       options.bootstrapIds,
       options.remote,
+      options.teamAliases,
     ),
   );
   return {
@@ -79,6 +94,7 @@ async function buildCatalogResource(
   generatePreviewLeaseNamespace: () => string,
   bootstrapIds?: LocalWorkspaceCatalogOptions['bootstrapIds'],
   remote?: LocalWorkspaceCatalogOptions['remote'],
+  teamAliases: readonly CatalogTeamAlias[] = [],
 ): Promise<PooledCatalogResource> {
   const ydoc = new Y.Doc();
   let persistence: Persistence;
@@ -94,15 +110,28 @@ async function buildCatalogResource(
     await persistence.whenSynced();
     if (remote) {
       const state = await remote.pull();
-      if (state.length) Y.applyUpdate(ydoc, state, REMOTE_SYNC_ORIGIN);
+      applyWorkspaceCatalogUpdate(ydoc, state, teamAliases, REMOTE_SYNC_ORIGIN);
+    } else {
+      remapWorkspaceCatalogTeams(ydoc, teamAliases, REMOTE_SYNC_ORIGIN);
     }
     const roots = getCatalogRoots(ydoc);
-    const bootstrap = await persistence
+    let bootstrap = await persistence
       .customValues()
       .getOrCreate(BOOTSTRAP_CUSTOM_KEY, () =>
         createBootstrap(generateId, Date.now(), bootstrapIds),
       );
-    sync = createCatalogSync(dbName, ydoc);
+    if (
+      bootstrapIds &&
+      decodeBootstrap(bootstrap).team.id !== bootstrapIds.teamId
+    ) {
+      bootstrap = createBootstrap(
+        generateId,
+        decodeBootstrap(bootstrap).team.createdAt,
+        bootstrapIds,
+      );
+      await persistence.customValues().put(BOOTSTRAP_CUSTOM_KEY, bootstrap);
+    }
+    sync = createCatalogSync(dbName, ydoc, teamAliases);
     applyBootstrap(ydoc, roots, decodeBootstrap(bootstrap));
     // Full-state pushes make retries idempotent and merge writes from other devices.
     // An authenticated remote catalog must acknowledge its initial state before
@@ -117,7 +146,12 @@ async function buildCatalogResource(
         remotePending = false;
         try {
           const state = await remote.push(Y.encodeStateAsUpdate(ydoc));
-          if (state.length) Y.applyUpdate(ydoc, state, REMOTE_SYNC_ORIGIN);
+          applyWorkspaceCatalogUpdate(
+            ydoc,
+            state,
+            teamAliases,
+            REMOTE_SYNC_ORIGIN,
+          );
         } catch (error) {
           remotePending = true;
           throw error;
@@ -134,10 +168,18 @@ async function buildCatalogResource(
     ydoc.on('update', pushOnChange);
     const polling = remote
       ? setInterval(() => {
-          void remote.pull().then((state) => {
-            if (state.length) Y.applyUpdate(ydoc, state, REMOTE_SYNC_ORIGIN);
-            if (remotePending) return pushRemote();
-          }).catch(() => undefined);
+          void remote
+            .pull()
+            .then((state) => {
+              applyWorkspaceCatalogUpdate(
+                ydoc,
+                state,
+                teamAliases,
+                REMOTE_SYNC_ORIGIN,
+              );
+              if (remotePending) return pushRemote();
+            })
+            .catch(() => undefined);
         }, 5_000)
       : undefined;
 
