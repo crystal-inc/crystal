@@ -210,67 +210,73 @@ it('an out-of-space preparation failure stays inline at the selected connector',
   expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
 });
 
-it('continues Connect after preparation only while its connector stays open, and accepts explicit API input', async () => {
-  const user = userEvent.setup();
-  let finish: (() => void) | undefined;
-  const prepareProvider = async () =>
-    new Promise<void>((resolve) => {
-      finish = resolve;
-    });
-  const calls: unknown[] = [];
-  let expired = false;
-  const connectProvider: NonNullable<LocalAiHost['connectProvider']> = async (
-    _provider,
-    request,
-  ) => {
-    calls.push(request);
-    if (expired) return { phase: 'cancelled' };
-    return { phase: 'connected', method: request.method, accountLabel: null };
-  };
-  render(
-    <AiModelSelect
-      models={models}
-      value=''
-      onChange={() => undefined}
-      prepareProvider={prepareProvider}
-      connectProvider={connectProvider}
-    />,
-  );
-  const connector = within(
-    screen.getByText('Connect Codex').closest('details')!,
-  );
-  await user.click(screen.getByText('Connect Codex'));
-  await user.click(
-    connector.getByRole('button', { name: 'Connect with subscription' }),
-  );
-  await user.click(screen.getByText('Connect Codex'));
-  await act(async () => finish!());
-  expect(calls).toEqual([]);
-  await user.click(screen.getByText('Connect Codex'));
-  await user.click(connector.getByLabelText('Direct API'));
-  await user.type(connector.getByLabelText('OpenAI API key'), 'fixture-key');
-  await user.click(connector.getByRole('button', { name: 'Connect with API' }));
-  await screen.findByText('Codex connected with API.');
-  expect(calls).toEqual([
-    { action: 'start', method: 'api', apiKey: 'fixture-key' },
-  ]);
-  expect(connector.getByLabelText('OpenAI API key').getAttribute('value')).toBe(
-    '',
-  );
-  expired = true;
-  await user.click(connector.getByLabelText('Subscription'));
-  await user.click(
-    connector.getByRole('button', { name: 'Connect with subscription' }),
-  );
-  expect((await screen.findByRole('alert')).textContent).toBe(
-    'Codex sign-in ended. Try again.',
-  );
-  expect(
-    connector
-      .getByRole('button', { name: 'Connect with subscription' })
-      .hasAttribute('disabled'),
-  ).toBe(false);
-});
+it.each(['codex', 'claude'] as const)(
+  'continues %s Connect after preparation only while its connector stays open, and accepts explicit API input',
+  async (provider) => {
+    const providerName = provider === 'codex' ? 'Codex' : 'Claude Code';
+    const keyLabel =
+      provider === 'codex' ? 'OpenAI API key' : 'Anthropic API key';
+    const user = userEvent.setup();
+    let finish: (() => void) | undefined;
+    const prepareProvider = async () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    const calls: unknown[] = [];
+    let expired = false;
+    const connectProvider: NonNullable<LocalAiHost['connectProvider']> = async (
+      _provider,
+      request,
+    ) => {
+      calls.push(request);
+      if (expired) return { phase: 'cancelled' };
+      return { phase: 'connected', method: request.method, accountLabel: null };
+    };
+    render(
+      <AiModelSelect
+        models={models}
+        value=''
+        onChange={() => undefined}
+        prepareProvider={prepareProvider}
+        connectProvider={connectProvider}
+      />,
+    );
+    const connector = within(
+      screen.getByText(`Connect ${providerName}`).closest('details')!,
+    );
+    await user.click(screen.getByText(`Connect ${providerName}`));
+    await user.click(
+      connector.getByRole('button', { name: 'Connect with subscription' }),
+    );
+    await user.click(screen.getByText(`Connect ${providerName}`));
+    await act(async () => finish!());
+    expect(calls).toEqual([]);
+    await user.click(screen.getByText(`Connect ${providerName}`));
+    await user.click(connector.getByLabelText('Direct API'));
+    await user.type(connector.getByLabelText(keyLabel), 'fixture-key');
+    await user.click(
+      connector.getByRole('button', { name: 'Connect with API' }),
+    );
+    await screen.findByText(`${providerName} connected with API.`);
+    expect(calls).toEqual([
+      { action: 'start', method: 'api', apiKey: 'fixture-key' },
+    ]);
+    expect(connector.getByLabelText(keyLabel).getAttribute('value')).toBe('');
+    expired = true;
+    await user.click(connector.getByLabelText('Subscription'));
+    await user.click(
+      connector.getByRole('button', { name: 'Connect with subscription' }),
+    );
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      `${providerName} sign-in ended. Try again.`,
+    );
+    expect(
+      connector
+        .getByRole('button', { name: 'Connect with subscription' })
+        .hasAttribute('disabled'),
+    ).toBe(false);
+  },
+);
 
 it('connects Claude through the same explicit API flow after managed preparation', async () => {
   const user = userEvent.setup();
