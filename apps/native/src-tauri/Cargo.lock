@@ -813,6 +813,7 @@ dependencies = [
  "objc2-metal",
  "objc2-quartz-core",
  "objc2-ui-kit",
+ "plist",
  "raw-window-handle",
  "render-core",
  "reqwest 0.13.4",

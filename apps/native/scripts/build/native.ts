@@ -1,9 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import {
+  closeSync,
   cpSync,
   existsSync,
   mkdirSync,
+  openSync,
+  readSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -78,6 +81,7 @@ export interface NativeProcessStep {
 interface NativeLifecycleDeps extends NativeWorktreeProfileDeps {
   readonly repoRoot: string;
   readonly readFile?: (path: string) => string;
+  readonly readExecutableHeader?: (path: string) => Uint8Array;
   readonly tmpDirectory?: string;
   readonly remove?: (path: string) => void;
   readonly makeDirectory?: (path: string) => void;
@@ -303,6 +307,85 @@ export async function runNativeLifecycle(
     remove(appBundlePath);
     makeDirectory(dirname(appBundlePath));
     copy(sourceBundlePath, appBundlePath);
+    if (mode === 'release') {
+      const appVersion = plistStringValue(
+        readFile(join(appBundlePath, 'Contents', 'Info.plist')),
+        'CFBundleShortVersionString',
+      );
+      if (
+        appVersion === undefined ||
+        (deps.release !== undefined && appVersion !== deps.release.version)
+      ) {
+        throw new Error(
+          'Provider catalog requires the matching release bundle version',
+        );
+      }
+      const source: { schema: number; artifacts: { architecture: string }[] } =
+        JSON.parse(
+          readFileSync(
+            new URL(
+              '../../src-tauri/src/local_ai/provider_tools/catalog.json',
+              import.meta.url,
+            ),
+            'utf8',
+          ),
+        );
+      const readExecutableHeader =
+        deps.readExecutableHeader ??
+        ((path: string) => {
+          const file = openSync(path, 'r');
+          try {
+            const header = Buffer.alloc(8);
+            if (readSync(file, header, 0, 8, 0) !== 8)
+              throw new Error('Incomplete Crystal executable header');
+            return header;
+          } finally {
+            closeSync(file);
+          }
+        });
+      const header = readExecutableHeader(
+        join(appBundlePath, 'Contents', 'MacOS', 'Crystal'),
+      );
+      const cpu =
+        header.length === 8 &&
+        header[0] === 0xcf &&
+        header[1] === 0xfa &&
+        header[2] === 0xed &&
+        header[3] === 0xfe
+          ? new DataView(
+              header.buffer,
+              header.byteOffset,
+              header.byteLength,
+            ).getUint32(4, true)
+          : undefined;
+      const architecture =
+        cpu === 0x0100000c
+          ? 'aarch64'
+          : cpu === 0x01000007
+            ? 'x86_64'
+            : undefined;
+      const artifacts = source.artifacts.filter(
+        (artifact) => artifact.architecture === architecture,
+      );
+      if (
+        source.schema !== 1 ||
+        architecture === undefined ||
+        artifacts.length !== 2
+      ) {
+        throw new Error(
+          'Provider catalog requires two artifacts for the native architecture',
+        );
+      }
+      writeFile(
+        join(appBundlePath, 'Contents', 'Resources', 'provider-catalog.json'),
+        JSON.stringify({
+          schema: source.schema,
+          appVersion,
+          architecture,
+          artifacts,
+        }),
+      );
+    }
     await signMacosApp({
       app: appBundlePath,
       repoRoot,

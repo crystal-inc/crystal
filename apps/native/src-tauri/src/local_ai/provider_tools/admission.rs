@@ -1,5 +1,4 @@
 use super::{
-    catalog::Provider,
     download::Stop,
     storage::{admission_bytes, RESERVE_BYTES},
 };
@@ -16,7 +15,7 @@ struct ReservedDownload {
 }
 #[derive(Default)]
 struct State {
-    reservations: HashMap<Provider, ReservedDownload>,
+    reservations: HashMap<String, ReservedDownload>,
 }
 /// Reserve future writes across both providers. Actual on-disk partials and
 /// retained installations are already reflected in the filesystem's free space.
@@ -27,7 +26,7 @@ pub struct Admission {
 }
 pub struct Reservation {
     owner: Arc<Admission>,
-    provider: Provider,
+    identity: String,
     data: PathBuf,
     cache: PathBuf,
     capacity: Option<u64>,
@@ -44,7 +43,7 @@ impl Reservation {
         write()?;
         let entry = state
             .reservations
-            .get_mut(&self.provider)
+            .get_mut(&self.identity)
             .ok_or("PROVIDER_STORAGE_FAILED")?;
         entry.remaining_bytes = entry.remaining_bytes.saturating_sub(bytes);
         Ok(())
@@ -58,7 +57,7 @@ impl Reservation {
     ) -> Result<T, String> {
         let mut state = self.owner.state.lock().unwrap();
         let output = replace()?;
-        let background = state.reservations[&self.provider].background;
+        let background = state.reservations[&self.identity].background;
         let available = self.capacity.map_or_else(
             || {
                 Ok::<u64, String>(
@@ -71,7 +70,7 @@ impl Reservation {
         let others = state
             .reservations
             .iter()
-            .filter(|(provider, _)| **provider != self.provider)
+            .filter(|(provider, _)| *provider != &self.identity)
             .fold(0u64, |sum, (_, entry)| {
                 sum.saturating_add(entry.remaining_bytes)
             });
@@ -80,7 +79,7 @@ impl Reservation {
         }
         state
             .reservations
-            .get_mut(&self.provider)
+            .get_mut(&self.identity)
             .unwrap()
             .remaining_bytes = needed;
         Ok(output)
@@ -93,20 +92,20 @@ impl Drop for Reservation {
             .lock()
             .unwrap()
             .reservations
-            .remove(&self.provider);
+            .remove(&self.identity);
         self.owner.changed.notify_waiters();
     }
 }
 impl Admission {
     pub fn select(
         &self,
-        provider: Provider,
+        identity: String,
         data: &Path,
         cache: &Path,
         capacity: Option<u64>,
     ) -> Result<(), String> {
         let mut state = self.state.lock().unwrap();
-        if let Some(entry) = state.reservations.get_mut(&provider) {
+        if let Some(entry) = state.reservations.get_mut(&identity) {
             entry.background = false;
         } else {
             return Ok(());
@@ -122,7 +121,7 @@ impl Admission {
             .sum();
         if available < remaining.saturating_add(RESERVE_BYTES) {
             for (other, reservation) in &state.reservations {
-                if *other != provider && reservation.background {
+                if *other != identity && reservation.background {
                     reservation.stop.stop();
                 }
             }
@@ -131,7 +130,7 @@ impl Admission {
     }
     pub async fn reserve(
         self: &Arc<Self>,
-        provider: Provider,
+        identity: String,
         needed: u64,
         data: &Path,
         cache: &Path,
@@ -145,6 +144,9 @@ impl Admission {
             notified.as_mut().enable();
             let should_wait = {
                 let mut state = self.state.lock().unwrap();
+                if state.reservations.contains_key(&identity) {
+                    return Err("PROVIDER_RESERVATION_CONFLICT".into());
+                }
                 let available = capacity.map_or_else(
                     || {
                         Ok::<u64, String>(
@@ -166,7 +168,7 @@ impl Admission {
                         .saturating_add(RESERVE_BYTES)
                 {
                     state.reservations.insert(
-                        provider,
+                        identity.clone(),
                         ReservedDownload {
                             remaining_bytes: needed,
                             stop: stop.clone(),
@@ -175,7 +177,7 @@ impl Admission {
                     );
                     return Ok(Arc::new(Reservation {
                         owner: self.clone(),
-                        provider,
+                        identity,
                         data: data.to_owned(),
                         cache: cache.to_owned(),
                         capacity,
@@ -186,7 +188,7 @@ impl Admission {
                 }
                 let mut waiting = false;
                 for (other, reservation) in &state.reservations {
-                    if reservation.background && *other != provider {
+                    if reservation.background && *other != identity {
                         reservation.stop.stop();
                         waiting = true;
                     }

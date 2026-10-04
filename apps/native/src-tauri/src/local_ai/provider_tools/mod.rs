@@ -1,7 +1,9 @@
 mod admission;
 mod catalog;
 mod download;
+mod retention;
 mod storage;
+pub(crate) mod update;
 
 use catalog::Artifact;
 pub use catalog::Provider;
@@ -190,7 +192,7 @@ impl Installation {
         let reservation = self
             .admission
             .reserve(
-                self.artifact.provider,
+                self.artifact.identity(),
                 download::remaining_bytes(&self.artifact, &self.partial_path())
                     .saturating_add(self.artifact.installed_bytes),
                 &parent,
@@ -204,6 +206,7 @@ impl Installation {
         let cache = self.partial_directory();
         private_directory(&staging.0)?;
         private_directory(&cache)?;
+        retention::mark(&cache, &self.artifact)?;
         let archive = self.partial_path();
         download::download(
             &self.artifact,
@@ -233,6 +236,7 @@ impl Installation {
             if stopped.load(Ordering::Acquire) || stop.stopped() {
                 return Err("PROVIDER_DOWNLOAD_INTERRUPTED".into());
             }
+            retention::mark(&staging.0, &artifact)?;
             // Stage beside the destination: rename is atomic on the same volume.
             fs::rename(&staging.0, destination).map_err(storage::io_error)?;
             fs::File::open(&parent)
@@ -258,11 +262,13 @@ impl Installation {
 /// Profile owner with independent gates, results and progress per pinned artifact.
 pub struct ProviderTools {
     tools: HashMap<Provider, Installation>,
+    upcoming: Mutex<HashMap<String, Arc<Installation>>>,
 }
 impl ProviderTools {
     pub fn new(data: PathBuf, cache: PathBuf) -> Self {
         let admission = Arc::new(admission::Admission::default());
-        Self {
+        let owner = Self {
+            upcoming: Mutex::new(HashMap::new()),
             tools: [catalog::codex(), catalog::claude()]
                 .into_iter()
                 .map(|artifact| {
@@ -273,6 +279,21 @@ impl ProviderTools {
                     })
                 })
                 .collect(),
+        };
+        owner.cleanup_current();
+        owner
+    }
+    fn cleanup_current(&self) {
+        let current = self
+            .tools
+            .values()
+            .map(|t| t.artifact.clone())
+            .collect::<Vec<_>>();
+        let tool = &self.tools[&Provider::Codex];
+        // Cleanup is optional. Corrupt metadata or an incomplete process
+        // inventory conservatively retains files instead of blocking startup.
+        if retention::record_current(&tool.data, &current).is_ok() {
+            let _ = retention::cleanup(&tool.data, &tool.cache, &[]);
         }
     }
     pub fn executable(&self, provider: Provider) -> PathBuf {
@@ -280,7 +301,7 @@ impl ProviderTools {
     }
     pub async fn prepare(&self, provider: Provider, listener: Listener) -> Result<PathBuf, String> {
         self.tools[&provider].admission.select(
-            provider,
+            self.tools[&provider].artifact.identity(),
             &self.tools[&provider].data,
             &self.tools[&provider].cache,
             self.tools[&provider].capacity(),
@@ -323,7 +344,104 @@ impl ProviderTools {
         )
         .await;
     }
+    /// Preparation shares the current installer's disk, retry and verification owner.
+    /// The current tool map remains immutable for this application process.
+    async fn prefetch_artifacts(&self, artifacts: Vec<Artifact>) -> Result<(), String> {
+        let mut selected = Vec::new();
+        let mut unchanged = Vec::new();
+        {
+            let mut upcoming = self.upcoming.lock().unwrap();
+            if self
+                .tools
+                .values()
+                .any(|t| t.stopped.load(Ordering::Acquire))
+            {
+                return Err("PROVIDER_DOWNLOAD_INTERRUPTED".into());
+            }
+            // Reject the entire catalog before registering any of its tools.
+            for artifact in &artifacts {
+                for existing in self
+                    .tools
+                    .values()
+                    .map(|t| &t.artifact)
+                    .chain(upcoming.values().map(|t| &t.artifact))
+                {
+                    if artifact.same_slot(existing) && artifact != existing {
+                        return Err("PROVIDER_CATALOG_COLLISION".into());
+                    }
+                }
+            }
+            let current = &self.tools[&Provider::Codex];
+            retention::record_future(&current.data, &artifacts)?;
+            for artifact in artifacts {
+                if self.tools.values().any(|t| t.artifact == artifact) {
+                    unchanged.push(artifact.provider);
+                    continue;
+                }
+                let id = artifact.identity();
+                let current = &self.tools[&artifact.provider];
+                let tool = upcoming.entry(id).or_insert_with(|| {
+                    let mut tool =
+                        Installation::new(current.data.clone(), current.cache.clone(), artifact);
+                    tool.admission = current.admission.clone();
+                    tool.capacity = current.capacity.clone();
+                    tool.verify_signer = current.verify_signer;
+                    Arc::new(tool)
+                });
+                selected.push(tool.clone());
+            }
+        }
+        let (future, current) = futures_util::future::join(
+            futures_util::future::join_all(
+                selected
+                    .iter()
+                    .map(|tool| tool.prepare_request(Arc::new(|_| {}), true)),
+            ),
+            futures_util::future::join_all(
+                unchanged
+                    .iter()
+                    .map(|provider| self.tools[provider].prepare_request(Arc::new(|_| {}), true)),
+            ),
+        )
+        .await;
+        let result = future
+            .into_iter()
+            .chain(current)
+            .collect::<Result<Vec<_>, _>>();
+        let upcoming = self.upcoming.lock().unwrap();
+        let in_flight = self
+            .tools
+            .values()
+            .chain(upcoming.values().map(Arc::as_ref))
+            .map(|t| t.artifact.clone())
+            .collect::<Vec<_>>();
+        let current = &self.tools[&Provider::Codex];
+        let _ = retention::cleanup(&current.data, &current.cache, &in_flight);
+        result?;
+        Ok(())
+    }
+    pub fn prefetch_verified_update(app: &tauri::AppHandle, catalog: update::UpdateCatalog) {
+        use tauri::Manager;
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = app
+                .state::<ProviderTools>()
+                .prefetch_artifacts(catalog.artifacts)
+                .await
+            {
+                eprintln!(
+                    "[crystal-native] optional provider update preparation deferred: {error}"
+                );
+            }
+        });
+    }
     pub fn shutdown(&self) {
+        // Registration checks the same lock, so app shutdown also covers a
+        // future catalog accepted concurrently with the update installer.
+        let upcoming = self.upcoming.lock().unwrap();
+        for tool in upcoming.values() {
+            tool.shutdown();
+        }
         for tool in self.tools.values() {
             tool.shutdown();
         }
@@ -331,7 +449,8 @@ impl ProviderTools {
     #[cfg(test)]
     fn for_test_artifacts(root: &std::path::Path, artifacts: [Artifact; 2]) -> Self {
         let admission = Arc::new(admission::Admission::default());
-        Self {
+        let owner = Self {
+            upcoming: Mutex::new(HashMap::new()),
             tools: artifacts
                 .into_iter()
                 .map(|artifact| {
@@ -342,7 +461,9 @@ impl ProviderTools {
                     })
                 })
                 .collect(),
-        }
+        };
+        owner.cleanup_current();
+        owner
     }
 }
 
@@ -352,9 +473,13 @@ pub fn start_prefetch(app: &tauri::AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let ready_app = app.clone();
-        app.state::<ProviderTools>().prefetch(Arc::new(move |progress| {
-            if matches!(progress, Progress::Ready) { notify_auth_ready(&ready_app); }
-        })).await;
+        app.state::<ProviderTools>()
+            .prefetch(Arc::new(move |progress| {
+                if matches!(progress, Progress::Ready) {
+                    notify_auth_ready(&ready_app);
+                }
+            }))
+            .await;
     });
 }
 
@@ -410,7 +535,10 @@ fn notify_auth_ready(app: &tauri::AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         // Only current-catalog verified paths; future prefetch cannot bind them.
-        let _ = app.state::<super::LocalAiProcessState>().refresh_provider_binaries().await;
+        let _ = app
+            .state::<super::LocalAiProcessState>()
+            .refresh_provider_binaries()
+            .await;
     });
 }
 

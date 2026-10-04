@@ -876,3 +876,186 @@ fn selecting_a_connector_during_staged_verification_counts_only_future_writes() 
     codex_server.join().unwrap();
     claude_server.join().unwrap();
 }
+
+#[test]
+fn update_prefetch_keeps_current_selection_until_matching_app_restart_and_rejects_collisions() {
+    let (root, mut current, bytes) = fixture();
+    let mut claude = raw_claude_fixture(b"#!/bin/sh\nprintf 'fixture (Claude Code)\\n'\n");
+    claude.url = "http://127.0.0.1:1/not-needed".into();
+    let (url, _, server) = serve(bytes.clone(), false, None);
+    current.url = url;
+    let manager = ProviderTools::for_test_artifacts(root.path(), [current.clone(), claude.clone()]);
+    tauri::async_runtime::block_on(manager.prepare(Provider::Codex, Arc::new(|_| {}))).unwrap();
+    server.join().unwrap();
+    let current_path = manager.executable(Provider::Codex);
+    let mut future = current.clone();
+    future.version = "upcoming".into();
+    let future_script = b"#!/bin/sh\nprintf 'codex-cli upcoming\\n'\n";
+    let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
+    let mut header = tar::Header::new_gnu();
+    header.set_mode(0o755);
+    header.set_size(future_script.len() as u64);
+    header.set_cksum();
+    tar.append_data(&mut header, &future.executable_name, &future_script[..])
+        .unwrap();
+    let bytes = tar.into_inner().unwrap().finish().unwrap();
+    future.download_sha256 = format!("{:x}", Sha256::digest(&bytes));
+    future.executable_sha256 = format!("{:x}", Sha256::digest(future_script));
+    future.download_bytes = bytes.len() as u64;
+    future.installed_bytes = future_script.len() as u64;
+    let (url, _, server) = serve(bytes, false, None);
+    future.url = url;
+    tauri::async_runtime::block_on(manager.prefetch_artifacts(vec![future.clone()])).unwrap();
+    server.join().unwrap();
+    assert_eq!(manager.executable(Provider::Codex), current_path);
+    assert_eq!(
+        fs::read(&current_path).unwrap(),
+        b"#!/bin/sh\nprintf 'codex-cli fixture\\n'\n"
+    );
+    let mut collision = current.clone();
+    collision.download_sha256 = "0".repeat(64);
+    assert_eq!(
+        tauri::async_runtime::block_on(manager.prefetch_artifacts(vec![collision])).unwrap_err(),
+        "PROVIDER_CATALOG_COLLISION"
+    );
+    let restarted = ProviderTools::for_test_artifacts(root.path(), [future, claude]);
+    assert_ne!(restarted.executable(Provider::Codex), current_path);
+    assert!(restarted.executable(Provider::Codex).is_file());
+    // A failed optional future download leaves the current installation intact.
+    let mut failed = current;
+    failed.version = "failed".into();
+    failed.url = "http://127.0.0.1:1/unavailable".into();
+    assert!(tauri::async_runtime::block_on(manager.prefetch_artifacts(vec![failed])).is_err());
+    assert!(current_path.is_file());
+    manager.shutdown();
+    assert!(
+        tauri::async_runtime::block_on(manager.prefetch_artifacts(vec![catalog::codex()])).is_err()
+    );
+}
+
+#[test]
+fn cleanup_preserves_current_future_rollback_and_actual_older_process_without_touching_other_trees()
+{
+    let (root, base, _) = fixture();
+    let data = root.path().join("data");
+    let cache = root.path().join("cache");
+    let source = root.path().join("process.c");
+    let binary = root.path().join("process");
+    fs::write(
+        &source,
+        b"#include <unistd.h>\nint main(void) { sleep(30); return 0; }\n",
+    )
+    .unwrap();
+    assert!(std::process::Command::new("/usr/bin/clang")
+        .arg(&source)
+        .arg("-o")
+        .arg(&binary)
+        .status()
+        .unwrap()
+        .success());
+    let make = |version: &str| {
+        let mut artifact = base.clone();
+        artifact.version = version.into();
+        let tool = Installation::for_test(root.path(), artifact.clone(), u64::MAX);
+        private_directory(&tool.installation()).unwrap();
+        fs::copy(&binary, tool.executable()).unwrap();
+        retention::mark(&tool.installation(), &artifact).unwrap();
+        private_directory(&tool.partial_directory()).unwrap();
+        fs::write(tool.partial_path(), b"partial").unwrap();
+        retention::mark(&tool.partial_directory(), &artifact).unwrap();
+        (artifact, tool)
+    };
+    let (old, old_tool) = make("old");
+    let (previous, previous_tool) = make("previous");
+    let (current, current_tool) = make("current");
+    let (future, future_tool) = make("future");
+    let (_, unused_tool) = make("unused");
+    let credentials = data.join("credentials");
+    private_directory(&credentials).unwrap();
+    fs::write(credentials.join("auth.json"), b"untouched").unwrap();
+    let unknown = data.join("codex/unknown/test");
+    private_directory(&unknown).unwrap();
+    fs::write(unknown.join("history"), b"untouched").unwrap();
+    retention::record_current(&data, &[previous]).unwrap();
+    retention::record_current(&data, &[current]).unwrap();
+    retention::record_future(&data, &[future]).unwrap();
+    let mut active = std::process::Command::new(old_tool.executable())
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let result = retention::cleanup(&data, &cache, &[]);
+    active.kill().unwrap();
+    active.wait().unwrap();
+    result.unwrap();
+    for tool in [&old_tool, &previous_tool, &current_tool, &future_tool] {
+        assert!(tool.executable().is_file());
+        assert!(tool.partial_path().is_file());
+    }
+    assert!(!unused_tool.installation().exists());
+    assert!(!unused_tool.partial_directory().exists());
+    assert_eq!(
+        fs::read(credentials.join("auth.json")).unwrap(),
+        b"untouched"
+    );
+    assert_eq!(fs::read(unknown.join("history")).unwrap(), b"untouched");
+    retention::cleanup(&data, &cache, &[]).unwrap();
+    assert!(!old_tool.installation().exists());
+    assert!(!old_tool.partial_directory().exists());
+    assert_eq!(old.version, "old");
+}
+
+#[test]
+fn upcoming_catalog_also_prepares_unchanged_missing_current_tools() {
+    let (root, mut artifact, bytes) = fixture();
+    let (url, _, server) = serve(bytes, false, None);
+    artifact.url = url;
+    let claude = raw_claude_fixture(b"#!/bin/sh\nprintf 'fixture (Claude Code)\\n'\n");
+    let manager = ProviderTools::for_test_artifacts(root.path(), [artifact.clone(), claude]);
+    tauri::async_runtime::block_on(manager.prefetch_artifacts(vec![artifact])).unwrap();
+    assert!(manager.executable(Provider::Codex).is_file());
+    server.join().unwrap();
+}
+
+#[test]
+fn selected_current_tool_interrupts_same_provider_future_reservation_without_resetting_it() {
+    let (root, mut current, bytes) = fixture();
+    let mut future = current.clone();
+    future.version = "upcoming".into();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    future.url = format!("http://{}/artifact", listener.local_addr().unwrap());
+    let (started, observed) = tokio::sync::oneshot::channel();
+    let future_server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = [0; 4096];
+        socket.read(&mut request).unwrap();
+        started.send(()).unwrap();
+        let _ = socket.read(&mut request);
+    });
+    let (url, _, current_server) = serve(bytes, false, None);
+    current.url = url;
+    let limited = storage::RESERVE_BYTES + current.download_bytes + current.installed_bytes + 1;
+    let capacity = Arc::new(AtomicU64::new(u64::MAX));
+    let mut manager =
+        ProviderTools::for_test_artifacts(root.path(), [current, raw_claude_fixture(b"unused")]);
+    for tool in manager.tools.values_mut() {
+        tool.capacity = Some(capacity.clone());
+    }
+    tauri::async_runtime::block_on(async {
+        let background = manager.prefetch_artifacts(vec![future]);
+        let selected = async {
+            observed.await.unwrap();
+            capacity.store(limited, Ordering::Release);
+            manager.prepare(Provider::Codex, Arc::new(|_| {})).await
+        };
+        let (future, current) = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            futures_util::future::join(background, selected),
+        )
+        .await
+        .expect("a future copy cannot consume the selected current copy's reservation");
+        assert_eq!(future.unwrap_err(), "PROVIDER_DOWNLOAD_INTERRUPTED");
+        assert!(current.unwrap().is_file());
+    });
+    future_server.join().unwrap();
+    current_server.join().unwrap();
+}

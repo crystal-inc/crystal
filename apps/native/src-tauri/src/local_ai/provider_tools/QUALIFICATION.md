@@ -86,3 +86,40 @@ Live-account login, inference, refresh, Keychain and installed-app checks are de
 | Missing / unreadable / denied or locked diagnostics | Missing login and unavailable storage remain separate outcomes; unsupported variants use ordinary owned login. | Real file-kind failures and synthetic diagnostic handling; locked Keychain qualification remains deferred. Provider-suppressed access errors cannot be inferred from a signed-out JSON response alone. |
 
 Startup arms the app/profile owner once. Native current-catalog readiness events wake pending discovery without forcing downloads deferred by disk admission. Principal rebinding replaces only the task executor, identities and receipts. New Crystal login always creates an owned namespace, even after external adoption. Shared credential changes never select another account during a task; lease guards refuse a changed identity at new-process, continuation recovery and inference boundaries. External stores may still change while a provider process is in flight, and provider authentication failures are reported without automatic inference retry.
+
+
+## Crystal update preparation (ticket 07, 2026-10-04)
+
+`catalog.json` is the single code-owned provider artifact source for Rust and the
+native release build. The release lifecycle generates `provider-catalog.json`
+inside the built app's Resources before signing, using the app's actual
+Info.plist version and native Mach-O architecture. The updater reads only this
+bounded regular entry from the archive bytes returned by its detached-signature
+verifier; it also checks the signed archive's actual Info.plist version and
+executable architecture. Unsigned update JSON never supplies provider descriptors.
+Legacy updater signatures remain compatible; this slice does not enable
+`require_signed_version` or alter release signing/promotion.
+
+Optional preparation shares the existing installer, bounded retry, signature and
+integrity checks, and capacity reservations keyed by artifact identity. It runs
+alongside app installation, so download, disk or catalog failures do not prevent
+installation or the existing restart notice. Current helper paths remain tied to
+the compiled catalog for the running app; only the matching restarted app selects
+future pins. A conflicting digest/descriptor for the same provider version and
+architecture is refused without replacing current files. App shutdown stops
+future preparation too.
+
+Cleanup uses managed receipts, preserves current/upcoming copies and one prior
+catalog for rollback, and checks actual macOS process executable paths to retain
+older in-use copies beyond rollback. Unavailable process inventory, unsafe paths,
+unknown files, links or missing receipts cause conservative retention. Deletion
+is confined to known managed tool/cache files; credentials, history and global
+installations are outside this operation. Routine native fixtures cover two
+catalogs, fixed current binding and restart selection, unchanged pins, optional
+failure/shutdown, same-provider current/future disk priority, and an actual
+compiler-generated older executable process through cleanup and exit.
+
+The affected native frontend/Rust build checks are internal verification, not a
+signed installed-app or release qualification. Controlled installed-app update,
+live credentials/inference/refresh/Keychain, and release publication/promotion
+remain deferred to the user's later checkpoint.
