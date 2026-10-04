@@ -17,7 +17,18 @@ import type {
   LocalAiPublication,
 } from '@repo/api-contracts';
 
+export type ManagedProvider = 'codex';
+
+export type ProviderPreparationProgress =
+  | { phase: 'downloading'; receivedBytes: number; totalBytes: number }
+  | { phase: 'verifying' }
+  | { phase: 'ready' };
+
 export interface LocalAiHost {
+  prepareProvider?(
+    provider: ManagedProvider,
+    onProgress: (progress: ProviderPreparationProgress) => void,
+  ): Promise<void>;
   bindPrincipal(principalId: string | null): Promise<void>;
   deviceId(): Promise<string>;
   publicKey(): Promise<string>;

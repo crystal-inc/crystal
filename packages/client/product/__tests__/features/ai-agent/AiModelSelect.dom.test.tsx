@@ -1,10 +1,15 @@
 import {
+  act,
+  waitFor,
   cleanup,
   fireEvent,
   render,
   screen,
   within,
 } from '@testing-library/react';
+import { StrictMode } from 'react';
+import userEvent from '@testing-library/user-event';
+import type { LocalAiHost, ProviderPreparationProgress } from '@/platform';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AgentModelSummary } from '@repo/api-contracts';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
@@ -67,6 +72,7 @@ it('explains when a web or iOS host cannot execute local AI', () => {
     />,
   );
   expect(screen.getByRole('status').textContent).toContain('macOS');
+  expect(screen.queryByText('Connect Codex')).toBeNull();
   fireEvent.click(screen.getByRole('combobox', { name: 'AI model' }));
   expect(
     within(screen.getByRole('listbox')).getByText('Na tym urządzeniu'),
@@ -94,3 +100,49 @@ it.each([
     expect(screen.getByRole('status').textContent).toContain(message);
   },
 );
+
+it('opening the Codex connector prepares the tool and displays download progress and readiness', async () => {
+  const user = userEvent.setup();
+  let progress: ((progress: ProviderPreparationProgress) => void) | undefined;
+  let finish: (() => void) | undefined;
+  const preparation: Pick<LocalAiHost, 'prepareProvider'> = {
+    prepareProvider: async (_provider, report) => {
+      progress = report;
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    },
+  };
+  render(
+    <StrictMode>
+      <AiModelSelect
+        models={models}
+        value=''
+        onChange={() => undefined}
+        prepareProvider={preparation.prepareProvider}
+      />
+    </StrictMode>,
+  );
+  await user.click(screen.getByText('Connect Codex'));
+  await waitFor(() => expect(progress).toBeDefined());
+  act(() =>
+    progress!({ phase: 'downloading', receivedBytes: 50, totalBytes: 100 }),
+  );
+  expect(
+    screen
+      .getByRole('progressbar', { name: 'Downloading Codex' })
+      .getAttribute('value'),
+  ).toBe('50');
+  act(() => progress!({ phase: 'verifying' }));
+  expect(screen.getByText('Verifying Codex…')).toBeTruthy();
+  expect(
+    screen
+      .getByRole('progressbar', { name: 'Verifying Codex' })
+      .hasAttribute('value'),
+  ).toBe(false);
+  await act(async () => {
+    progress!({ phase: 'ready' });
+    finish!();
+  });
+  expect(screen.getByText('Codex is ready to connect.')).toBeTruthy();
+});

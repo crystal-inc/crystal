@@ -1,3 +1,4 @@
+pub mod provider_tools;
 mod process;
 mod protocol;
 
@@ -49,8 +50,8 @@ pub async fn local_ai_discover(state: State<'_, LocalAiProcessState>) -> Result<
 }
 
 #[tauri::command]
-pub fn local_ai_execute(assignment: Value, request_id: String, channel: Channel<Value>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
-    state.execute(request_id, assignment, channel)
+pub async fn local_ai_execute(assignment: Value, request_id: String, channel: Channel<Value>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+    state.execute(request_id, assignment, channel).await
 }
 
 #[tauri::command]

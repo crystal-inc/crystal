@@ -5,6 +5,8 @@ export type {
   LocalFileDragEvent,
   LocalFileReference,
   LocalAiHost,
+  ManagedProvider,
+  ProviderPreparationProgress,
   NativeRenderCoreHost,
   NavigationHost,
   NativeInvokeTimingSample,

@@ -177,3 +177,29 @@ it('fails closed on a wrong request ID instead of accepting a foreign stream', a
     })(),
   ).rejects.toThrow();
 });
+
+it('prepares the managed provider with real progress at the native boundary', async () => {
+  const updates: unknown[] = [];
+  const host = createNativeLocalAiHost(
+    async (command, args) => {
+      if (command === 'local_ai_prepare_provider') {
+        const channel = args?.channel as { onmessage(value: unknown): void };
+        channel.onmessage({
+          phase: 'downloading',
+          receivedBytes: 40,
+          totalBytes: 100,
+        });
+        channel.onmessage({ phase: 'verifying' });
+        channel.onmessage({ phase: 'ready' });
+      }
+      return null;
+    },
+    (onmessage) => ({ onmessage }),
+  );
+  await host.prepareProvider!('codex', (progress) => updates.push(progress));
+  expect(updates).toEqual([
+    { phase: 'downloading', receivedBytes: 40, totalBytes: 100 },
+    { phase: 'verifying' },
+    { phase: 'ready' },
+  ]);
+});

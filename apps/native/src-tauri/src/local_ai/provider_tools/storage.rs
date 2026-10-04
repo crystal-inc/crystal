@@ -1,0 +1,182 @@
+use super::catalog::Artifact;
+use flate2::read::GzDecoder;
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::{Read, Write},
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+
+pub const RESERVE_BYTES: u64 = 64 * 1024 * 1024;
+
+pub fn private_directory(path: &Path) -> Result<(), String> {
+    fs::create_dir_all(path).map_err(io_error)?;
+    if fs::symlink_metadata(path)
+        .map_err(io_error)?
+        .file_type()
+        .is_symlink()
+    {
+        return Err("PROVIDER_UNSAFE_STORAGE".into());
+    }
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(io_error)
+}
+
+pub fn io_error(error: std::io::Error) -> String {
+    if error.raw_os_error() == Some(libc::ENOSPC) {
+        "PROVIDER_INSUFFICIENT_SPACE"
+    } else {
+        "PROVIDER_STORAGE_FAILED"
+    }
+    .into()
+}
+
+pub fn available_bytes(path: &Path) -> Result<u64, String> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| "PROVIDER_UNSAFE_STORAGE")?;
+    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    if unsafe { libc::statvfs(path.as_ptr(), stats.as_mut_ptr()) } != 0 {
+        return Err("PROVIDER_STORAGE_FAILED".into());
+    }
+    let stats = unsafe { stats.assume_init() };
+    Ok(u64::from(stats.f_bavail).saturating_mul(stats.f_frsize))
+}
+
+pub fn require_space(path: &Path, needed: u64, capacity: Option<u64>) -> Result<(), String> {
+    if capacity.map_or_else(|| available_bytes(path), Ok)? < needed.saturating_add(RESERVE_BYTES) {
+        return Err("PROVIDER_INSUFFICIENT_SPACE".into());
+    }
+    Ok(())
+}
+
+pub fn file_digest(path: &Path) -> Result<String, String> {
+    let mut file = fs::File::open(path).map_err(io_error)?;
+    let mut digest = Sha256::new();
+    let mut bytes = [0; 64 * 1024];
+    loop {
+        let count = file.read(&mut bytes).map_err(io_error)?;
+        if count == 0 {
+            break;
+        }
+        digest.update(&bytes[..count]);
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
+pub fn extract(archive: &Path, staging: &Path, artifact: &Artifact) -> Result<PathBuf, String> {
+    let compressed = fs::File::open(archive).map_err(io_error)?;
+    let mut archive = tar::Archive::new(GzDecoder::new(compressed));
+    let mut found = false;
+    let executable = staging.join(&artifact.executable_name);
+    for entry in archive.entries().map_err(|_| "PROVIDER_UNSAFE_ARCHIVE")? {
+        let mut entry = entry.map_err(|_| "PROVIDER_UNSAFE_ARCHIVE")?;
+        if found
+            || !entry.header().entry_type().is_file()
+            || entry
+                .path()
+                .map_err(|_| "PROVIDER_UNSAFE_ARCHIVE")?
+                .as_ref()
+                != Path::new(&artifact.executable_name)
+            || entry.size() != artifact.installed_bytes
+        {
+            return Err("PROVIDER_UNSAFE_ARCHIVE".into());
+        }
+        let mut output = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&executable)
+            .map_err(io_error)?;
+        std::io::copy(&mut entry, &mut output).map_err(io_error)?;
+        output.flush().map_err(io_error)?;
+        output.sync_all().map_err(io_error)?;
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).map_err(io_error)?;
+        found = true;
+    }
+    if !found {
+        return Err("PROVIDER_UNSAFE_ARCHIVE".into());
+    }
+    Ok(executable)
+}
+
+pub fn validate(executable: &Path, artifact: &Artifact, verify_signer: bool) -> Result<(), String> {
+    let metadata = fs::symlink_metadata(executable).map_err(io_error)?;
+    if !metadata.is_file()
+        || metadata.len() != artifact.installed_bytes
+        || metadata.permissions().mode() & 0o111 == 0
+        || file_digest(executable)? != artifact.executable_sha256
+    {
+        return Err("PROVIDER_INTEGRITY_FAILED".into());
+    }
+    if verify_signer {
+        let mut signer = Command::new("/usr/bin/codesign");
+        signer
+            .args([
+                "--verify",
+                "--strict",
+                "-R",
+                "=anchor apple generic and certificate leaf[subject.OU] = \"2DC432GLL2\"",
+            ])
+            .arg(executable);
+        if !bounded_output(&mut signer)?.status.success() {
+            return Err("PROVIDER_SIGNATURE_FAILED".into());
+        }
+    }
+    // --version runs with empty app-owned homes and no inherited credentials.
+    let home = executable
+        .parent()
+        .ok_or("PROVIDER_UNSAFE_STORAGE")?
+        .join("qualification-home");
+    private_directory(&home)?;
+    let mut command = Command::new(executable);
+    command
+        .arg("--version")
+        .env_clear()
+        .env("HOME", &home)
+        .env("CODEX_HOME", &home)
+        .env("PATH", "/usr/bin:/bin");
+    let result = bounded_output(&mut command);
+    let _ = fs::remove_dir_all(home);
+    let result = result?;
+    if !result.status.success()
+        || String::from_utf8_lossy(&result.stdout).trim()
+            != format!("codex-cli {}", artifact.version)
+    {
+        return Err("PROVIDER_VERSION_FAILED".into());
+    }
+    Ok(())
+}
+
+pub struct Staging(pub PathBuf);
+impl Drop for Staging {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn bounded_output(command: &mut Command) -> Result<std::process::Output, String> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "PROVIDER_EXECUTABLE_FAILED")?;
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => {
+                return child
+                    .wait_with_output()
+                    .map_err(|_| "PROVIDER_EXECUTABLE_FAILED".into())
+            }
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("PROVIDER_EXECUTABLE_TIMEOUT".into());
+            }
+        }
+    }
+}

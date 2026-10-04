@@ -1,0 +1,242 @@
+mod catalog;
+mod download;
+mod storage;
+
+use catalog::Artifact;
+use serde::Serialize;
+use std::{
+    collections::HashMap,
+    fs,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Mutex,
+    },
+};
+use storage::{private_directory, require_space, Staging};
+use tauri::{ipc::Channel, State};
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "phase", rename_all = "camelCase")]
+pub enum Progress {
+    Downloading {
+        #[serde(rename = "receivedBytes")]
+        received_bytes: u64,
+        #[serde(rename = "totalBytes")]
+        total_bytes: u64,
+    },
+    Verifying,
+    Ready,
+}
+type Listener = Arc<dyn Fn(Progress) + Send + Sync>;
+
+/// One application-profile owner. The async gate deduplicates installation;
+/// listeners belong to pending requests, and are removed even on cancellation.
+pub struct ProviderTools {
+    data: PathBuf,
+    cache: PathBuf,
+    artifact: Artifact,
+    gate: tokio::sync::Mutex<Option<Result<PathBuf, String>>>,
+    completed: AtomicU64,
+    listeners: Mutex<HashMap<u64, Listener>>,
+    next_listener: AtomicU64,
+    stopped: Arc<AtomicBool>,
+    capacity: Option<u64>,
+    verify_signer: bool,
+}
+struct Subscription<'a> {
+    owner: &'a ProviderTools,
+    id: u64,
+}
+impl Drop for Subscription<'_> {
+    fn drop(&mut self) {
+        self.owner.listeners.lock().unwrap().remove(&self.id);
+    }
+}
+
+impl ProviderTools {
+    pub fn new(data: PathBuf, cache: PathBuf) -> Self {
+        Self {
+            data,
+            cache,
+            artifact: catalog::codex(),
+            gate: tokio::sync::Mutex::new(None),
+            completed: AtomicU64::new(0),
+            listeners: Mutex::new(HashMap::new()),
+            next_listener: AtomicU64::new(1),
+            stopped: Arc::new(AtomicBool::new(false)),
+            capacity: None,
+            verify_signer: true,
+        }
+    }
+    fn installation(&self) -> PathBuf {
+        self.data
+            .join("codex")
+            .join(&self.artifact.version)
+            .join(&self.artifact.architecture)
+    }
+    /// Stable absolute path is injected even before installation, preventing
+    /// provider discovery from falling back to a user's global executable.
+    pub fn executable(&self) -> PathBuf {
+        self.installation().join(&self.artifact.executable_name)
+    }
+    pub fn shutdown(&self) {
+        self.stopped.store(true, Ordering::Release);
+    }
+    fn publish(&self, progress: Progress) {
+        let listeners: Vec<_> = self.listeners.lock().unwrap().values().cloned().collect();
+        for listener in listeners {
+            listener(progress.clone());
+        }
+    }
+    pub async fn prepare(&self, listener: Listener) -> Result<PathBuf, String> {
+        let generation = self.completed.load(Ordering::Acquire);
+        let id = self.next_listener.fetch_add(1, Ordering::Relaxed);
+        self.listeners.lock().unwrap().insert(id, listener.clone());
+        let _subscription = Subscription { owner: self, id };
+        let mut installation = self.gate.lock().await;
+        if self.completed.load(Ordering::Acquire) != generation {
+            let result = installation.clone().ok_or("PROVIDER_INSTALLATION_FAILED")?;
+            if result.is_ok() {
+                listener(Progress::Ready);
+            }
+            return result;
+        }
+        let result = self.install(id).await;
+        *installation = Some(result.clone());
+        self.completed.fetch_add(1, Ordering::Release);
+        result
+    }
+    async fn install(&self, id: u64) -> Result<PathBuf, String> {
+        if self.stopped.load(Ordering::Acquire) {
+            return Err("PROVIDER_DOWNLOAD_INTERRUPTED".into());
+        }
+        if self.executable().exists() {
+            for directory in [
+                &self.data,
+                &self.data.join("codex"),
+                &self
+                    .installation()
+                    .parent()
+                    .ok_or("PROVIDER_UNSAFE_STORAGE")?
+                    .to_path_buf(),
+                &self.installation(),
+            ] {
+                if fs::symlink_metadata(directory)
+                    .map_err(storage::io_error)?
+                    .file_type()
+                    .is_symlink()
+                {
+                    return Err("PROVIDER_UNSAFE_STORAGE".into());
+                }
+            }
+            self.publish(Progress::Verifying);
+            let executable = self.executable();
+            let artifact = self.artifact.clone();
+            let verify_signer = self.verify_signer;
+            tauri::async_runtime::spawn_blocking(move || {
+                storage::validate(&executable, &artifact, verify_signer)
+            })
+            .await
+            .map_err(|_| "PROVIDER_VERIFICATION_FAILED")??;
+            self.publish(Progress::Ready);
+            return Ok(self.executable());
+        }
+        let parent = self
+            .installation()
+            .parent()
+            .ok_or("PROVIDER_UNSAFE_STORAGE")?
+            .to_path_buf();
+        private_directory(&self.data)?;
+        private_directory(&self.data.join("codex"))?;
+        private_directory(&parent)?;
+        private_directory(&self.cache)?;
+        require_space(&parent, self.artifact.installed_bytes, self.capacity)?;
+        require_space(
+            &self.cache,
+            self.artifact
+                .download_bytes
+                .saturating_add(self.artifact.installed_bytes),
+            self.capacity,
+        )?;
+        let staging = Staging(parent.join(format!(".staging-{}-{id}", std::process::id())));
+        let cache = Staging(
+            self.cache
+                .join(format!("codex-{}-{id}", std::process::id())),
+        );
+        private_directory(&staging.0)?;
+        private_directory(&cache.0)?;
+        let archive = cache.0.join("download.tar.gz");
+        download::download(
+            &self.artifact,
+            &archive,
+            self.capacity,
+            &self.stopped,
+            |progress| self.publish(progress),
+        )
+        .await?;
+        self.publish(Progress::Verifying);
+        require_space(&parent, self.artifact.installed_bytes, self.capacity)?;
+        let artifact = self.artifact.clone();
+        let verify_signer = self.verify_signer;
+        let stopped = self.stopped.clone();
+        let destination = self.installation();
+        let capacity = self.capacity;
+        tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+            let executable = storage::extract(&archive, &staging.0, &artifact)?;
+            storage::validate(&executable, &artifact, verify_signer)?;
+            require_space(&parent, 0, capacity)?;
+            if stopped.load(Ordering::Acquire) {
+                return Err("PROVIDER_DOWNLOAD_INTERRUPTED".into());
+            }
+            // Stage beside the destination: rename is atomic on the same volume.
+            fs::rename(&staging.0, destination).map_err(storage::io_error)?;
+            fs::File::open(&parent)
+                .and_then(|file| file.sync_all())
+                .map_err(storage::io_error)?;
+            drop(cache);
+            Ok(())
+        })
+        .await
+        .map_err(|_| "PROVIDER_VERIFICATION_FAILED")??;
+        self.publish(Progress::Ready);
+        Ok(self.executable())
+    }
+    #[cfg(test)]
+    fn for_test(root: &std::path::Path, artifact: Artifact, capacity: u64) -> Self {
+        let mut owner = Self::new(root.join("data"), root.join("cache"));
+        owner.artifact = artifact;
+        owner.capacity = Some(capacity);
+        owner.verify_signer = false;
+        owner
+    }
+}
+
+/// Helper startup checks an already-installed tool without downloading. A
+/// missing pinned path remains missing; the adapter never gets a global name.
+pub fn validate_installed(executable: &std::path::Path) -> Result<(), String> {
+    if executable.exists() {
+        storage::validate(executable, &catalog::codex(), true)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn local_ai_prepare_provider(
+    provider: String,
+    channel: Channel<Progress>,
+    state: State<'_, ProviderTools>,
+) -> Result<(), String> {
+    if provider != "codex" {
+        return Err("PROVIDER_UNSUPPORTED".into());
+    }
+    state
+        .prepare(Arc::new(move |progress| {
+            let _ = channel.send(progress);
+        }))
+        .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

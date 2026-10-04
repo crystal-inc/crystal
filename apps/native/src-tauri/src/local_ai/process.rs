@@ -38,9 +38,14 @@ struct Inner {
     canvas: Option<Channel<Value>>,
 }
 
-pub struct LocalAiProcessState {
+struct ProcessLaunch {
     root: PathBuf,
     data: PathBuf,
+    codex_binary: PathBuf,
+}
+
+pub struct LocalAiProcessState {
+    launch: Arc<ProcessLaunch>,
     inner: Arc<Mutex<Inner>>,
     next_request: AtomicU64,
 }
@@ -182,42 +187,19 @@ fn read_stdout(inner: Arc<Mutex<Inner>>, generation: u64, mut output: impl Read)
 }
 
 impl LocalAiProcessState {
-    pub fn new(root: PathBuf, data: PathBuf) -> Self {
+    pub fn new(root: PathBuf, data: PathBuf, codex_binary: PathBuf) -> Self {
         Self {
-            root, data,
+            launch: Arc::new(ProcessLaunch { root, data, codex_binary }),
             inner: Arc::new(Mutex::new(Inner { generation: 0, child: None, stdin: None, pending: HashMap::new(), canvas: None })),
             next_request: AtomicU64::new(1),
         }
     }
 
-    fn ensure(&self) -> Result<(), String> {
-        let mut state = lock(&self.inner);
-        if state.child.is_some() { return Ok(()); }
-        verify_manifest(&self.root)?;
-        fs::create_dir_all(&self.data).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
-        fs::set_permissions(&self.data, fs::Permissions::from_mode(0o700)).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
-        let home = std::env::var("HOME").map_err(|_| "LOCAL_AI_HOME_UNAVAILABLE")?;
-        let bin = self.root.join("bin");
-        let path = format!("{}:{home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", bin.display());
-        let mut child = Command::new(bin.join("node"))
-            .arg(self.root.join("executor.mjs"))
-            .arg("--app-data").arg(&self.data)
-            .env_clear().env("HOME", &home).env("PATH", path)
-            .env("LANG", "en_US.UTF-8")
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
-            .process_group(0)
-            .spawn().map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
-        let stdout = child.stdout.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
-        let mut stderr = child.stderr.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
-        let stdin = child.stdin.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
-        state.stdin = Some(stdin);
-        state.child = Some(child);
-        state.generation = state.generation.wrapping_add(1);
-        let generation = state.generation;
-        let inner = Arc::clone(&self.inner);
-        std::thread::spawn(move || read_stdout(inner, generation, stdout));
-        std::thread::spawn(move || { let mut sink = std::io::sink(); let _ = std::io::copy(&mut stderr, &mut sink); });
-        Ok(())
+    async fn ensure(&self) -> Result<(), String> {
+        let launch = self.launch.clone();
+        let inner = self.inner.clone();
+        tauri::async_runtime::spawn_blocking(move || launch.ensure(&inner))
+            .await.map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE".to_owned())?
     }
 
     pub fn shutdown(&self) {
@@ -239,7 +221,7 @@ impl LocalAiProcessState {
     }
 
     pub async fn request(&self, payload: Value) -> Result<Value, String> {
-        self.ensure()?;
+        self.ensure().await?;
         let request_id = self.request_id();
         let (sender, receiver) = mpsc::channel();
         lock(&self.inner).pending.insert(request_id.clone(), Pending::Single(sender));
@@ -252,8 +234,8 @@ impl LocalAiProcessState {
             .map_err(|_| "LOCAL_AI_TIMEOUT".to_owned())?
     }
 
-    pub fn execute(&self, request_id: String, assignment: Value, channel: Channel<Value>) -> Result<(), String> {
-        self.ensure()?;
+    pub async fn execute(&self, request_id: String, assignment: Value, channel: Channel<Value>) -> Result<(), String> {
+        self.ensure().await?;
         if request_id.is_empty() || request_id.len() > 512 { return Err("LOCAL_AI_INVALID_REQUEST_ID".into()); }
         {
             let mut state = lock(&self.inner);
@@ -278,6 +260,41 @@ impl LocalAiProcessState {
         };
         self.write(&json!({"version":1,"requestId":request_id,"sequence":0,"payload":payload}))
     }
+}
+
+impl ProcessLaunch {
+    fn ensure(&self, inner: &Arc<Mutex<Inner>>) -> Result<(), String> {
+        let mut state = lock(inner);
+        if state.child.is_some() { return Ok(()); }
+        super::provider_tools::validate_installed(&self.codex_binary)?;
+        verify_manifest(&self.root)?;
+        fs::create_dir_all(&self.data).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
+        fs::set_permissions(&self.data, fs::Permissions::from_mode(0o700)).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
+        let home = std::env::var("HOME").map_err(|_| "LOCAL_AI_HOME_UNAVAILABLE")?;
+        let bin = self.root.join("bin");
+        let path = format!("{}:{home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", bin.display());
+        let mut child = Command::new(bin.join("node"))
+            .arg(self.root.join("executor.mjs"))
+            .arg("--app-data").arg(&self.data)
+            .env_clear().env("HOME", &home).env("PATH", path)
+            .env("LANG", "en_US.UTF-8")
+            .env("CODEX_BINARY", &self.codex_binary)
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+            .process_group(0)
+            .spawn().map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
+        let stdout = child.stdout.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
+        let mut stderr = child.stderr.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
+        let stdin = child.stdin.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
+        state.stdin = Some(stdin);
+        state.child = Some(child);
+        state.generation = state.generation.wrapping_add(1);
+        let generation = state.generation;
+        let inner = Arc::clone(inner);
+        std::thread::spawn(move || read_stdout(inner, generation, stdout));
+        std::thread::spawn(move || { let mut sink = std::io::sink(); let _ = std::io::copy(&mut stderr, &mut sink); });
+        Ok(())
+    }
+
 }
 
 impl Drop for LocalAiProcessState {

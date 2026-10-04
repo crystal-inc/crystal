@@ -7,7 +7,10 @@ import {
   LocalAiIdSchema,
   LocalAiMediaChunkSchema,
 } from '@repo/api-contracts';
-import type { LocalAiHost } from '@repo/product/platform';
+import type {
+  LocalAiHost,
+  ProviderPreparationProgress,
+} from '@repo/product/platform';
 
 type NativeInvoke = (
   command: string,
@@ -37,6 +40,31 @@ export function createNativeLocalAiHost(
   };
 
   return {
+    async prepareProvider(provider, onProgress) {
+      available();
+      const events = channel((value) => {
+        if (!value || typeof value !== 'object')
+          throw nativeError('INVALID_PROGRESS');
+        const progress = value as ProviderPreparationProgress;
+        if (progress.phase === 'downloading') {
+          if (
+            !Number.isSafeInteger(progress.receivedBytes) ||
+            !Number.isSafeInteger(progress.totalBytes) ||
+            progress.receivedBytes < 0 ||
+            progress.totalBytes <= 0 ||
+            progress.receivedBytes > progress.totalBytes
+          )
+            throw nativeError('INVALID_PROGRESS');
+        } else if (
+          progress.phase !== 'verifying' &&
+          progress.phase !== 'ready'
+        ) {
+          throw nativeError('INVALID_PROGRESS');
+        }
+        if (!disposed) onProgress(progress);
+      });
+      await invoke('local_ai_prepare_provider', { provider, channel: events });
+    },
     async bindPrincipal(principalId) {
       available();
       await invoke('local_ai_bind_principal', { principalId });

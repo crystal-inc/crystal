@@ -534,6 +534,7 @@ export function AiChatSpace({
           actionLeading={
             <div className='flex min-w-0 items-center gap-1'>
               <AiModelSelect
+                prepareProvider={getClientHost().localAi?.prepareProvider}
                 value={task.selectedModel}
                 onChange={onSelectModel}
                 models={availableModels}
