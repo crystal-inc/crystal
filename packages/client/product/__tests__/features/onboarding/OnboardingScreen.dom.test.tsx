@@ -50,6 +50,12 @@ describe('local account questionnaire', () => {
         name: currentStep === 'goals' ? 'Start creating' : 'Continue',
       });
       expect(submit.matches(':disabled')).toBe(true);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(
+        screen
+          .getByRole('form', { name: 'Account onboarding' })
+          .hasAttribute('novalidate'),
+      ).toBe(true);
       await user.click(submit);
       expect(complete).not.toHaveBeenCalled();
       await user.click(screen.getByRole('button', { name: 'Skip' }));
@@ -64,6 +70,40 @@ describe('local account questionnaire', () => {
         );
         expect(complete).not.toHaveBeenCalled();
       }
+    },
+  );
+
+  it.each([
+    {
+      currentStep: 'role' as const,
+      answers: {
+        ...EMPTY_ONBOARDING_ANSWERS,
+        role: 'other' as const,
+        roleOther: 'a'.repeat(501),
+      },
+    },
+    {
+      currentStep: 'company' as const,
+      answers: {
+        ...EMPTY_ONBOARDING_ANSWERS,
+        workContext: 'company_owner' as const,
+        companyName: 'a'.repeat(256),
+        companySizeBucket: '2_10' as const,
+      },
+    },
+  ])(
+    'blocks answers beyond the API text limit on $currentStep without validation errors',
+    ({ currentStep, answers }) => {
+      render(
+        <OnboardingScreen
+          initialState={pending({ currentStep, answers })}
+          onComplete={vi.fn()}
+        />,
+      );
+      expect(
+        screen.getByRole('button', { name: 'Continue' }).matches(':disabled'),
+      ).toBe(true);
+      expect(screen.queryByRole('alert')).toBeNull();
     },
   );
 
