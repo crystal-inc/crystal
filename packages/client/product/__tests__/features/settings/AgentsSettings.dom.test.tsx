@@ -1,0 +1,139 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  cleanup,
+  act,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, it, vi } from 'vitest';
+import type {
+  AgentModelDiscovery,
+  AgentModelSummary,
+} from '@repo/api-contracts';
+import { getClientHost, type LocalAiHost } from '@/platform';
+import { AgentsSettings } from '@/features/settings/AgentsSettings';
+import { ConversationProvider } from '@/features/conversations/context/ConversationContext';
+import { createLocalProductServices } from '@/createLocalProductServices';
+
+vi.mock('@/features/auth/core/hooks/useSession', () => ({
+  useSession: () => ({
+    status: 'authenticated',
+    principal: { userId: 'user', sessionId: 'session' },
+  }),
+}));
+
+const previousLocalAi = getClientHost().localAi;
+afterEach(() => {
+  cleanup();
+  getClientHost().localAi = previousLocalAi;
+});
+
+function model(adapterId: 'codex-cli' | 'claude-code-cli'): AgentModelSummary {
+  return {
+    id: adapterId,
+    displayName: adapterId,
+    executionLocation: 'device',
+    availability: 'available',
+    deviceModel: {
+      adapterId,
+      runtimeModelId: 'model',
+      capabilities: {
+        streaming: true,
+        tools: true,
+        structuredOutput: true,
+        vision: true,
+      },
+    },
+  };
+}
+
+it('offers no installer or sign-in controls on a host without managed agents', () => {
+  render(<AgentsSettings />);
+  expect(
+    screen.getByText('Open Crystal on macOS to connect your agents.'),
+  ).toBeTruthy();
+  expect(screen.queryByText('Connect')).toBeNull();
+});
+
+it('reads provider readiness and refreshes shared model discovery after a connection', async () => {
+  let models = [model('codex-cli')];
+  const discover = vi.fn(
+    async (): Promise<AgentModelDiscovery> => ({ models, diagnostics: [] }),
+  );
+  const prepareProvider = vi.fn<NonNullable<LocalAiHost['prepareProvider']>>(
+    async (_provider, report) => report({ phase: 'ready' }),
+  );
+  const connectProvider = vi.fn<NonNullable<LocalAiHost['connectProvider']>>(
+    async (provider, request) => {
+      expect(provider).toBe('claude');
+      models = [...models, model('claude-code-cli')];
+      return { phase: 'connected', method: request.method, accountLabel: null };
+    },
+  );
+  getClientHost().localAi = {
+    prepareProvider,
+    connectProvider,
+    bindPrincipal: async () => undefined,
+    deviceId: async () => 'device',
+    publicKey: async () => 'public-key',
+    signDeviceChallenge: async () => 'signature',
+    discover,
+    execute: async function* () {},
+    receiveMedia: async () => undefined,
+    acknowledge: async () => undefined,
+    status: async () => null,
+    onCanvasRequest: () => () => undefined,
+    dispose: async () => undefined,
+  };
+  const service = createLocalProductServices().conversations;
+  if (!service.aiExecution) throw new Error('AI_EXECUTION_UNAVAILABLE');
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <ConversationProvider
+        service={{
+          ...service,
+          aiExecution: { ...service.aiExecution, discover },
+        }}
+      >
+        <AgentsSettings />
+      </ConversationProvider>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText('Ready')).toBeTruthy();
+  const claude = screen.getByText('Claude Code').closest('details');
+  if (!claude) throw new Error('Missing Claude connector');
+  expect(within(claude).getByText('Setup needed')).toBeTruthy();
+  await user.click(within(claude).getByText('Connect'));
+  await waitFor(() => expect(prepareProvider).toHaveBeenCalledOnce());
+  expect(prepareProvider.mock.calls[0]?.[0]).toBe('claude');
+  await user.click(
+    within(claude).getByRole('button', { name: 'Connect with subscription' }),
+  );
+  await waitFor(() => expect(within(claude).getByText('Ready')).toBeTruthy());
+  expect(discover).toHaveBeenCalledTimes(2);
+  expect(connectProvider.mock.calls[0]?.[1]).toEqual({
+    action: 'start',
+    method: 'subscription',
+  });
+  discover.mockResolvedValueOnce({
+    models: [],
+    diagnostics: [
+      { code: 'agent.device-disconnected', message: 'Helper unavailable' },
+    ],
+  });
+  await act(() =>
+    client.invalidateQueries({ queryKey: ['ai', 'available-agent-models'] }),
+  );
+  await waitFor(() =>
+    expect(screen.getAllByText('Unavailable')).toHaveLength(2),
+  );
+  expect(screen.queryByText('Not connected')).toBeNull();
+  client.clear();
+});

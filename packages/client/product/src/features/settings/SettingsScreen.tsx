@@ -13,10 +13,12 @@ import { CrystalMark } from '@/shared/components/CrystalMark';
 import { SettingsSidebar } from './SettingsSidebar';
 import { AppearanceSettings } from './AppearanceSettings';
 import { AccountSettings } from './AccountSettings';
+import { AgentsSettings } from './AgentsSettings';
 
 const TITLES: Record<SettingsSection, string> = {
   profile: 'Profile',
   appearance: 'Appearance',
+  agents: 'Agents',
 };
 
 export function SettingsScreen({
@@ -78,6 +80,7 @@ export function SettingsScreen({
             </div>
           ) : null}
           {section === 'appearance' ? <AppearanceSettings /> : null}
+          {section === 'agents' ? <AgentsSettings /> : null}
         </div>
       </section>
     </SidebarAppShell>

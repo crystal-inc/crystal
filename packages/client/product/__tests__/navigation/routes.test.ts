@@ -11,6 +11,7 @@ describe('product routes', () => {
     ['/', { screen: 'dashboard' }],
     ['/settings/profile', { screen: 'settings', section: 'profile' }],
     ['/settings/appearance', { screen: 'settings', section: 'appearance' }],
+    ['/settings/agents', { screen: 'settings', section: 'agents' }],
     [
       '/projects/project-1',
       { screen: 'project', projectId: projectId('project-1') },

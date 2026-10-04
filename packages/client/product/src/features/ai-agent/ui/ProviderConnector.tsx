@@ -2,6 +2,8 @@ import type { LocalAiHost, ManagedProvider } from '@/platform';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useProviderConnection } from '../core/hooks/useProviderConnection';
 import { useProviderPreparation } from '../core/hooks/useProviderPreparation';
+import type { ReactNode } from 'react';
+import { cn } from '@repo/ui-kit/utils/cn';
 
 export function ProviderConnector({
   prepare,
@@ -9,12 +11,16 @@ export function ProviderConnector({
   name,
   connect,
   onConnected,
+  summary,
+  className,
 }: {
   prepare: NonNullable<LocalAiHost['prepareProvider']>;
   provider: ManagedProvider;
   name: string;
   connect?: LocalAiHost['connectProvider'];
   onConnected?(): void;
+  summary?: ReactNode;
+  className?: string;
 }) {
   const { progress, error, start } = useProviderPreparation(
     prepare,
@@ -40,21 +46,24 @@ export function ProviderConnector({
   });
   return (
     <details
-      className='text-caption text-foreground-muted'
+      className={cn('text-caption text-foreground-muted', className)}
       onToggle={(event) => {
         if (event.currentTarget.open) void start();
         else stop();
       }}
     >
-      <summary className='cursor-pointer'>Connect {name}</summary>
-      <div className='mt-2 flex max-w-56 flex-col gap-2'>
+      <summary className='cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'>
+        {summary ?? `Connect ${name}`}
+      </summary>
+      <div className='mt-2 flex flex-col gap-3'>
         {connect ? (
           <>
-            <fieldset className='flex gap-2' disabled={pending}>
-              <legend>Connection method</legend>
-              <label>
+            <fieldset className='grid grid-cols-2 gap-2' disabled={pending}>
+              <legend className='mb-2'>Connection method</legend>
+              <label className='flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--panel-border)] p-3 text-label text-foreground has-[:checked]:border-foreground has-[:checked]:bg-app-control'>
                 <input
                   type='radio'
+                  className='accent-foreground'
                   name={`connection-${provider}`}
                   checked={method === 'subscription'}
                   onChange={() => {
@@ -63,9 +72,10 @@ export function ProviderConnector({
                 />
                 Subscription
               </label>
-              <label>
+              <label className='flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--panel-border)] p-3 text-label text-foreground has-[:checked]:border-foreground has-[:checked]:bg-app-control'>
                 <input
                   type='radio'
+                  className='accent-foreground'
                   name={`connection-${provider}`}
                   checked={method === 'api'}
                   onChange={() => {
@@ -76,10 +86,10 @@ export function ProviderConnector({
               </label>
             </fieldset>
             {method === 'api' ? (
-              <label>
+              <label className='flex flex-col gap-2'>
                 {provider === 'claude' ? 'Anthropic API key' : 'OpenAI API key'}
                 <input
-                  className='w-full'
+                  className='h-9 w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 text-label text-foreground outline-none focus:border-primary disabled:opacity-50'
                   type='password'
                   autoComplete='off'
                   value={apiKey}
@@ -89,7 +99,7 @@ export function ProviderConnector({
               </label>
             ) : null}
             <Button
-              variant='ghost'
+              variant='primary'
               disabled={pending || (method === 'api' && !apiKey.trim())}
               onClick={() => void connectNow()}
             >
