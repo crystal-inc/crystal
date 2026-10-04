@@ -17,9 +17,6 @@ async fn expect_kind(state: &LocalAiProcessState, payload: Value, expected: &str
 pub async fn local_ai_bind_principal(principal_id: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     if let Some(id) = &principal_id {
         if id.is_empty() || id.len() > 512 { return Err("LOCAL_AI_INVALID_PRINCIPAL".into()); }
-    } else {
-        state.shutdown();
-        return Ok(());
     }
     expect_kind(&state, json!({"kind":"bind-principal","principalId":principal_id}), "ok").await?;
     Ok(())
@@ -96,4 +93,13 @@ pub fn local_ai_dispose(state: State<'_, LocalAiProcessState>) {
 pub async fn local_ai_connect_provider(provider: String, request: Value, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
     if provider != "codex" && provider != "claude" { return Err("LOCAL_AI_UNKNOWN_PROVIDER".into()); }
     Ok(expect_kind(&state, json!({"kind":"provider-connect","provider":provider,"request":request}), "provider-connection").await?["result"].clone())
+}
+
+/// Profile credential startup is independent of Crystal-account authorization.
+pub fn start_auth_discovery(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = app.state::<LocalAiProcessState>().request(json!({"kind":"provider-auth-startup"})).await;
+    });
 }

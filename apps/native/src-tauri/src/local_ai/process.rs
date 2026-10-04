@@ -227,7 +227,7 @@ impl LocalAiProcessState {
             .map_err(|_| "LOCAL_AI_IO_FAILED".to_owned())
     }
 
-    async fn refresh_provider_binaries(&self) -> Result<(), String> {
+    pub(super) async fn refresh_provider_binaries(&self) -> Result<(), String> {
         let launch = self.launch.clone();
         let payload = tauri::async_runtime::spawn_blocking(move || json!({
             "kind":"provider-binaries",

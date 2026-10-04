@@ -444,7 +444,7 @@ fn limited_startup_defers_both_until_a_connector_is_selected() {
         tool.capacity = Some(Arc::new(AtomicU64::new(available)));
     }
     tauri::async_runtime::block_on(async {
-        manager.prefetch().await;
+        manager.prefetch(Arc::new(|_| {})).await;
         assert_eq!(requests.load(Ordering::SeqCst), 0);
         assert!(
             !manager.tools[&Provider::Codex].partial_directory().exists(),
@@ -486,7 +486,7 @@ fn selected_connector_interrupts_unselected_prefetch_when_capacity_drops() {
         tool.capacity = Some(capacity.clone());
     }
     tauri::async_runtime::block_on(async {
-        let background = manager.prefetch();
+        let background = manager.prefetch(Arc::new(|_| {}));
         let selected = async {
             observed.await.unwrap();
             capacity.store(limited, Ordering::Release);
@@ -787,7 +787,7 @@ fn joined_requests_keep_both_tools_preparing_and_promote_their_reservations() {
                 assert!(codex.unwrap().is_file());
                 assert!(claude.unwrap().is_file());
             };
-            tokio::time::timeout(std::time::Duration::from_secs(3), futures_util::future::join(manager.prefetch(), selected)).await.expect("joining a prefetch promotes the user request, and spare capacity keeps both downloads running");
+            tokio::time::timeout(std::time::Duration::from_secs(3), futures_util::future::join(manager.prefetch(Arc::new(|_| {})), selected)).await.expect("joining a prefetch promotes the user request, and spare capacity keeps both downloads running");
         });
         for server in servers {
             server.join().unwrap();
@@ -862,7 +862,7 @@ fn selecting_a_connector_during_staged_verification_counts_only_future_writes() 
         };
         tokio::time::timeout(
             std::time::Duration::from_secs(3),
-            futures_util::future::join(manager.prefetch(), selected),
+            futures_util::future::join(manager.prefetch(Arc::new(|_| {})), selected),
         )
         .await
         .expect(

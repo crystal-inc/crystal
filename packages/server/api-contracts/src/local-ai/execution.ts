@@ -294,6 +294,7 @@ export const LocalAiEventSchema = z.discriminatedUnion('kind', [
         'completed',
         'interrupted',
         'unavailable',
+        'account-changed',
         'uncertain',
         'truncated',
         'invalid-output',
@@ -403,6 +404,7 @@ export const LocalAiEnvelopeSchema = z
         })
         .strict(),
       // Internal native/helper binding; paths come only from the native verifier.
+      z.object({ kind: z.literal('provider-auth-startup') }).strict(),
       z
         .object({
           kind: z.literal('provider-binaries'),

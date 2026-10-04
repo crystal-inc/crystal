@@ -287,7 +287,7 @@ impl ProviderTools {
         )?;
         self.tools[&provider].prepare(listener).await
     }
-    pub async fn prefetch(&self) {
+    pub async fn prefetch(&self, listener: Listener) {
         // With no connector choice, prepare both or defer both. Do not spend
         // the user's limited capacity on an arbitrary first provider.
         let tools: Vec<_> = self
@@ -318,8 +318,8 @@ impl ProviderTools {
             }
         }
         let _ = futures_util::future::join(
-            self.tools[&Provider::Codex].prepare_request(Arc::new(|_| {}), true),
-            self.tools[&Provider::Claude].prepare_request(Arc::new(|_| {}), true),
+            self.tools[&Provider::Codex].prepare_request(listener.clone(), true),
+            self.tools[&Provider::Claude].prepare_request(listener, true),
         )
         .await;
     }
@@ -351,7 +351,10 @@ pub fn start_prefetch(app: &tauri::AppHandle) {
     use tauri::Manager;
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        app.state::<ProviderTools>().prefetch().await;
+        let ready_app = app.clone();
+        app.state::<ProviderTools>().prefetch(Arc::new(move |progress| {
+            if matches!(progress, Progress::Ready) { notify_auth_ready(&ready_app); }
+        })).await;
     });
 }
 
@@ -388,6 +391,7 @@ pub async fn local_ai_prepare_provider(
     provider: Provider,
     channel: Channel<Progress>,
     state: State<'_, ProviderTools>,
+    app: tauri::AppHandle,
 ) -> Result<(), String> {
     state
         .prepare(
@@ -397,7 +401,17 @@ pub async fn local_ai_prepare_provider(
             }),
         )
         .await?;
+    notify_auth_ready(&app);
     Ok(())
+}
+
+fn notify_auth_ready(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // Only current-catalog verified paths; future prefetch cannot bind them.
+        let _ = app.state::<super::LocalAiProcessState>().refresh_provider_binaries().await;
+    });
 }
 
 #[cfg(test)]

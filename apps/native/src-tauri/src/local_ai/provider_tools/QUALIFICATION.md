@@ -70,3 +70,19 @@ startup now share the same ownership guard and reject that path before probing
 its executable. Higher system ancestors remain unrestricted, including macOS's
 legitimate `/var` symlink. This closes an inherited helper-startup invariant found
 by the parent review; it does not alter credentials or the private helper.
+
+
+## Startup credential adoption (ticket 06)
+
+Live-account login, inference, refresh, Keychain and installed-app checks are deferred by the user-approved 2026-10-04 amendment. The following describes implemented production paths and synthetic boundary evidence, not live qualification.
+
+| Variant | Production behavior | Current evidence / limitation |
+| --- | --- | --- |
+| Codex 0.160 regular file subscription | Uses the original credential file through the isolated credential-only link; no rotating-token copy. Account + user claims and selected method bind execution and recovery. | Pinned source's writer truncates through the link. Synthetic startup, token-refresh identity and changed-account recovery checks pass; live refresh remains deferred. |
+| Codex regular file API | Sole API selection is automatic. Explicit `auth_mode` controls stale mixed fields; subscription is preferred when both candidates are usable in the provider's store. | Fake app-server validates selected mode. Static API-key fingerprint is conservative identity; changing a key invalidates continuation. |
+| Codex keyring-only / unsupported auth mode | Falls back to ordinary Crystal-owned login. | Keyring namespace is tied to canonical `CODEX_HOME`; safe isolated reuse is not established, and tokens are never cloned into another namespace. |
+| Claude 2.1.289 file / Keychain subscription | Uses the existing secure-storage namespace with isolated config/history and provider-owned refresh. Stable account metadata is checked before each new invocation. | Synthetic namespace/status/identity fixtures pass. The secure-storage override is undocumented; real Keychain permission/refresh behavior is unverified and remains a release qualification checkpoint. |
+| Claude direct API in personal `primaryApiKey` | Sole API selection is automatic; a valid subscription takes precedence. Copies only the static API key into a launch snapshot, and validates the source before invocation. | Synthetic signed-out exit-one → API and subscription precedence checks pass. Auth helpers, cloud gateways and environment-only credentials are unsupported. |
+| Missing / unreadable / denied or locked diagnostics | Missing login and unavailable storage remain separate outcomes; unsupported variants use ordinary owned login. | Real file-kind failures and synthetic diagnostic handling; locked Keychain qualification remains deferred. Provider-suppressed access errors cannot be inferred from a signed-out JSON response alone. |
+
+Startup arms the app/profile owner once. Native current-catalog readiness events wake pending discovery without forcing downloads deferred by disk admission. Principal rebinding replaces only the task executor, identities and receipts. New Crystal login always creates an owned namespace, even after external adoption. Shared credential changes never select another account during a task; lease guards refuse a changed identity at new-process, continuation recovery and inference boundaries. External stores may still change while a provider process is in flight, and provider authentication failures are reported without automatic inference retry.
