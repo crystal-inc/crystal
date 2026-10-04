@@ -8,7 +8,7 @@ import type { AvatarOperationStatus, Profile } from '@repo/api-contracts';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import type { BrowserAuthSnapshot } from '@/features/auth/authSession';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
-import { useAvatarUpload } from '@/features/profile/avatar/useAvatarUpload';
+import { useAvatarUpload } from '@/features/profile/avatar/mutations/useAvatarUpload';
 
 const io = vi.hoisted(() => ({
   pick: vi.fn(),

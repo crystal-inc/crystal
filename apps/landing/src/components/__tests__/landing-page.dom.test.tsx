@@ -1,14 +1,16 @@
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { landingCopy } from '../../content/landing-copy';
 import { LandingPage } from '../landing-page';
+
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+});
 
 afterEach(() => {
   cleanup();
@@ -27,26 +29,29 @@ describe('LandingPage', () => {
     expect(mark?.querySelectorAll('path')).toHaveLength(2);
     expect(mark?.getAttribute('fill')).toBe('currentColor');
     expect(mark?.getAttribute('stroke')).toBe('none');
-    expect(within(navigation).getAllByRole('link')).toHaveLength(1);
+    expect(within(navigation).getAllByRole('link')).toHaveLength(2);
     expect(
       within(navigation).getByRole('link', { name: landingCopy.brandName }),
     ).toBeTruthy();
     expect(
-      within(navigation).getByRole('button', {
+      within(navigation).getByRole('link', {
         name: landingCopy.framer.navigation.action,
       }),
     ).toBeTruthy();
   });
 
-  it('renders one focused hero and no sections below the fold', () => {
+  it('keeps one main headline and continues below the product tour', () => {
     const { container } = render(<LandingPage />);
     const sections = Array.from(container.querySelectorAll('[data-section]'));
 
     expect(
       sections.map((section) => section.getAttribute('data-section')),
-    ).toEqual(['hero']);
+    ).toEqual(['hero', 'teamwork', 'toolkit', 'continuation']);
+    expect(
+      container.querySelector('#after-tour')?.getAttribute('data-section'),
+    ).toBe('teamwork');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.queryByRole('contentinfo')).toBeNull();
+    expect(screen.getByRole('contentinfo')).toBeTruthy();
     expect(
       container.querySelector('[data-section="product-theater"]'),
     ).toBeNull();
@@ -54,7 +59,7 @@ describe('LandingPage', () => {
     expect(container.querySelector('[data-section="closing"]')).toBeNull();
   });
 
-  it('places one product editor screen directly after the headline-plus-waitlist-link copy', async () => {
+  it('shows the editor immediately below the headline, description, and two actions', () => {
     const { container } = render(<LandingPage />);
     const hero = container.querySelector('[data-section="hero"]');
     const copy = hero?.querySelector('[data-hero-copy]');
@@ -62,7 +67,9 @@ describe('LandingPage', () => {
     const chrome = product?.querySelector('[data-editor-chrome]');
 
     expect(copy).toBeTruthy();
-    expect(copy?.nextElementSibling).toBe(product);
+    expect(
+      copy?.nextElementSibling?.querySelector('[data-product-screen]'),
+    ).toBe(product);
     expect(copy?.querySelectorAll('h1')).toHaveLength(1);
     expect(copy?.querySelector('h1')?.textContent).toBe(
       landingCopy.framer.hero.title,
@@ -70,9 +77,17 @@ describe('LandingPage', () => {
     expect(copy?.querySelector('[data-hero-support]')?.textContent).toContain(
       landingCopy.framer.hero.utility,
     );
-    expect(copy?.querySelectorAll('a')).toHaveLength(0);
+    expect(copy?.querySelector('p')?.textContent).toBe(
+      landingCopy.framer.hero.description,
+    );
     expect(
-      within(copy as HTMLElement).getByRole('button', {
+      copy?.querySelector('.hero-contact summary')?.textContent,
+    ).toBe('Talk to the team');
+    expect(copy?.querySelector('.hero-contact a')?.getAttribute('href')).toBe(
+      'mailto:hello@crystal.design',
+    );
+    expect(
+      within(copy as HTMLElement).getByRole('link', {
         name: landingCopy.framer.hero.utility,
       }),
     ).toBeTruthy();
@@ -85,12 +100,7 @@ describe('LandingPage', () => {
     expect(hero?.querySelectorAll('img')).toHaveLength(0);
     expect(chrome).toBeTruthy();
     expect(chrome?.tagName).toBe('IFRAME');
-    // The src always arrives from an effect (never the initial render): the
-    // server HTML has no src, and initializing state from readyState caused
-    // a hydration mismatch React 19 refuses to patch.
-    await waitFor(() =>
-      expect(chrome?.getAttribute('src')).toBe('/editor-embed.html'),
-    );
+    expect(chrome?.getAttribute('src')).toBe('/editor-embed.html');
     expect(chrome?.hasAttribute('sandbox')).toBe(false);
     expect(chrome?.hasAttribute('inert')).toBe(true);
     expect(chrome?.getAttribute('aria-hidden')).toBe('true');
@@ -109,6 +119,7 @@ describe('LandingPage', () => {
     });
 
     expect(visual).toBeTruthy();
+    expect(container.querySelector('#crystal-intro-fill')).toBeNull();
     expect(hero?.querySelectorAll('[data-hero-visual]')).toHaveLength(1);
     expect(hero?.querySelectorAll('[data-hero-field]')).toHaveLength(1);
     expect(
@@ -116,11 +127,8 @@ describe('LandingPage', () => {
     ).toBe('true');
     expect(hero?.querySelector('[data-load-motion]')).toBeNull();
     expect(navigation.querySelector('[data-load-motion]')).toBeNull();
-    expect(screen.queryByRole('group')).toBeNull();
-    // The editor snapshot's own controls live inside the sandboxed inert
-    // iframe (a separate document) — the hero's only INTERACTIVE button in
-    // THIS document stays the waitlist trigger.
-    expect(hero?.querySelectorAll('button')).toHaveLength(1);
+    expect(hero?.querySelector('.hero-preview [role="group"]')).toBeNull();
+    expect(hero?.querySelectorAll('button')).toHaveLength(0);
     expect(hero?.querySelector('[data-visual-variant]')).toBeNull();
   });
 
@@ -137,205 +145,26 @@ describe('LandingPage', () => {
     expect(container.querySelector('main')?.id).toBe('main-content');
   });
 
-  it('opens the waitlist dialog from navigation and confirms a subscription', async () => {
+  it('links every waitlist action to the dedicated screen and records its placement', async () => {
     const track = vi.fn();
     vi.stubGlobal('umami', { track });
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ data: { status: 'subscribed' } }), {
-        status: 201,
-      }),
-    );
-    vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
     render(<LandingPage />);
-
-    await user.click(
-      screen.getByRole('button', {
-        name: landingCopy.framer.navigation.action,
-      }),
+    const actions = screen.getAllByRole('link', { name: 'Join the waitlist' });
+    expect(actions).toHaveLength(3);
+    for (const action of actions)
+      expect(action.getAttribute('href')).toBe('/waitlist');
+    const navigationAction = within(
+      screen.getByRole('navigation', { name: landingCopy.navigationLabel }),
+    ).getByRole('link', { name: 'Join the waitlist' });
+    navigationAction.addEventListener('click', (event) =>
+      event.preventDefault(),
     );
-    const dialog = await screen.findByRole('dialog');
-
-    await user.type(
-      within(dialog).getByLabelText('Email'),
-      'designer@example.com',
-    );
-    const newsletterCheckbox = within(dialog).getByRole('checkbox', {
-      name: 'Keep me posted on Crystal',
-    }) as HTMLInputElement;
-    expect(newsletterCheckbox.checked).toBe(false);
-    await user.click(newsletterCheckbox);
-    expect(newsletterCheckbox.checked).toBe(true);
-    await user.click(
-      within(dialog).getByRole('button', { name: 'Join the waitlist' }),
-    );
-
-    expect(
-      await within(dialog).findByRole('heading', {
-        name: "You're on the list",
-      }),
-    ).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/waitlist',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({
-          email: 'designer@example.com',
-          newsletterConsent: true,
-        }),
-      }),
-    );
-    expect(track).toHaveBeenNthCalledWith(1, 'waitlist_cta_click', {
+    await user.click(navigationAction);
+    expect(track).toHaveBeenCalledWith('waitlist_cta_click', {
       placement: 'navigation',
     });
-    expect(track).toHaveBeenNthCalledWith(2, 'waitlist_signup_success');
-    expect(track).toHaveBeenCalledTimes(2);
-  });
-
-  it('opens the waitlist dialog without a decorative accent dot', async () => {
-    const user = userEvent.setup();
-    render(<LandingPage />);
-
-    await user.click(
-      screen.getByRole('button', {
-        name: landingCopy.framer.navigation.action,
-      }),
-    );
-    const dialog = await screen.findByRole('dialog');
-
-    expect(
-      dialog.querySelector(':scope > span[aria-hidden="true"]'),
-    ).toBeNull();
-  });
-
-  it('keeps newsletter signup optional when joining the waitlist', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ data: { status: 'subscribed' } }), {
-        status: 201,
-      }),
-    );
-    vi.stubGlobal('fetch', fetchMock);
-    const user = userEvent.setup();
-    render(<LandingPage />);
-
-    await user.click(
-      screen.getByRole('button', {
-        name: landingCopy.framer.navigation.action,
-      }),
-    );
-    const dialog = await screen.findByRole('dialog');
-    await user.type(
-      within(dialog).getByLabelText('Email'),
-      'designer@example.com',
-    );
-    await user.click(
-      within(dialog).getByRole('button', { name: 'Join the waitlist' }),
-    );
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/waitlist',
-      expect.objectContaining({
-        body: JSON.stringify({
-          email: 'designer@example.com',
-          newsletterConsent: false,
-        }),
-      }),
-    );
-  });
-
-  it('groups the newsletter checkbox with the email field and separates the submit action', async () => {
-    const user = userEvent.setup();
-    render(<LandingPage />);
-
-    await user.click(
-      screen.getByRole('button', {
-        name: landingCopy.framer.navigation.action,
-      }),
-    );
-    const checkbox = within(await screen.findByRole('dialog')).getByRole(
-      'checkbox',
-      { name: 'Keep me posted on Crystal' },
-    );
-    const control = checkbox.parentElement;
-    const visual = checkbox.nextElementSibling;
-    const newsletterLabel = control?.parentElement;
-    const submitButton = within(await screen.findByRole('dialog')).getByRole(
-      'button',
-      { name: 'Join the waitlist' },
-    );
-
-    expect(checkbox.className.split(/\s+/)).toContain('outline-none');
-    expect(control?.className.split(/\s+/)).toContain('ml-0');
-    expect(newsletterLabel?.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(['mt-1', 'min-h-8']),
-    );
-    expect(submitButton.className.split(/\s+/)).toContain('mt-5');
-    expect(visual?.className.split(/\s+/)).toEqual(
-      expect.arrayContaining([
-        'border-black/10',
-        'peer-checked:border-ink',
-        'peer-checked:bg-ink',
-      ]),
-    );
-  });
-
-  it("uses the email field's border as its only custom focus treatment", async () => {
-    const user = userEvent.setup();
-    render(<LandingPage />);
-
-    await user.click(
-      screen.getByRole('button', {
-        name: landingCopy.framer.navigation.action,
-      }),
-    );
-    const dialog = await screen.findByRole('dialog');
-    const emailField = within(dialog).getByLabelText('Email');
-    const classes = emailField.className.split(/\s+/);
-
-    expect(classes).toEqual(
-      expect.arrayContaining([
-        'border',
-        'focus-visible:border-ink',
-        'focus-visible:shadow-none!',
-      ]),
-    );
-    expect(classes).not.toContain('focus-visible:border-2');
-  });
-
-  it('surfaces a validation error from the waitlist API without closing', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            error: {
-              code: 'INVALID_EMAIL',
-              message: 'Enter a valid email address.',
-            },
-          }),
-          { status: 400 },
-        ),
-      ),
-    );
-    const user = userEvent.setup();
-    render(<LandingPage />);
-
-    await user.click(
-      screen.getByRole('button', {
-        name: landingCopy.framer.navigation.action,
-      }),
-    );
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText('Email'), 'x@y.zz');
-    await user.click(
-      within(dialog).getByRole('button', { name: 'Join the waitlist' }),
-    );
-
-    expect(await within(dialog).findByRole('alert')).toHaveProperty(
-      'textContent',
-      'Enter a valid email address.',
-    );
-    expect(within(dialog).getByLabelText('Email')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('does not render placeholder copy in the focused hero', () => {

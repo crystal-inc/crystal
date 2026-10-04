@@ -1,3 +1,8 @@
+import { accountRpc } from './features/onboarding/_existingAccountRpc';
+import {
+  EMPTY_ONBOARDING_ANSWERS,
+  type OnboardingStep,
+} from '@repo/api-contracts';
 import {
   cleanup,
   fireEvent,
@@ -61,7 +66,10 @@ function renderProduct(path: string, server: FakeAuthServer) {
               baseUrl: BASE_URL,
               fetch: server.fetch,
             }),
-            api: createPasswordAuthApi({ baseUrl: BASE_URL, fetch: server.fetch }),
+            api: createPasswordAuthApi({
+              baseUrl: BASE_URL,
+              fetch: server.fetch,
+            }),
           },
           conversations: local.conversations,
           workspaceCatalog: {
@@ -82,13 +90,51 @@ afterEach(() => {
 });
 
 describe('ProductApp behind the auth boundary', () => {
+  it('shows the new account questionnaire before product, with discovery second, and opens product after completion', async () => {
+    const pending = (currentStep: OnboardingStep, revision: number) => ({
+      status: 'pending' as const,
+      version: 1,
+      revision,
+      currentStep,
+      answers: { ...EMPTY_ONBOARDING_ANSWERS },
+    });
+    accountRpc.get.mockResolvedValueOnce(pending('role', 0));
+    accountRpc.complete.mockResolvedValueOnce({
+      status: 'completed',
+      version: 1,
+      revision: 1,
+      completedAt: '2026-10-01T12:00:00.000Z',
+      answers: { ...EMPTY_ONBOARDING_ANSWERS },
+    });
+    const { user } = renderProduct('/', await signedInServer());
+    await screen.findByRole('heading', { name: 'What’s your main role?' });
+    expect(screen.queryByRole('region', { name: 'Recents' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    await screen.findByRole('heading', {
+      name: 'Where did you first hear about Crystal?',
+    });
+    for (const title of [
+      'How will you use Crystal?',
+      'What have you designed with?',
+      'What will you create?',
+    ]) {
+      await user.click(screen.getByRole('button', { name: 'Skip' }));
+      await screen.findByRole('heading', { name: title });
+    }
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(await screen.findByRole('region', { name: 'Recents' })).toBeTruthy();
+    expect(accountRpc.complete).toHaveBeenCalledTimes(1);
+  });
+
   it('draws sign-in, in the full composition, for a product address without a session', async () => {
     renderProduct('/editor/workspace-1', createFakeAuthServer());
 
     expect(
       await screen.findByRole('heading', { name: 'Welcome to Crystal' }),
     ).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Editor workspace-1' })).toBeNull();
+    expect(
+      screen.queryByRole('heading', { name: 'Editor workspace-1' }),
+    ).toBeNull();
     // A switch, not a redirect: the address the visitor asked for is still the address.
     expect(window.location.pathname).toBe('/editor/workspace-1');
   });
@@ -97,7 +143,9 @@ describe('ProductApp behind the auth boundary', () => {
     renderProduct('/auth/sign-up', createFakeAuthServer());
 
     expect(
-      await screen.findByRole('heading', { name: 'Create your Crystal account' }),
+      await screen.findByRole('heading', {
+        name: 'Create your Crystal account',
+      }),
     ).toBeTruthy();
   });
 
@@ -105,17 +153,23 @@ describe('ProductApp behind the auth boundary', () => {
     renderProduct('/auth/sign-in', await signedInServer());
 
     expect(await screen.findByRole('region', { name: 'Recents' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Welcome to Crystal' })).toBeNull();
+    expect(
+      screen.queryByRole('heading', { name: 'Welcome to Crystal' }),
+    ).toBeNull();
     expect(window.location.pathname).toBe('/auth/sign-in');
   });
 
   it('opens settings from the account menu', async () => {
     const { user } = renderProduct('/', await signedInServer());
 
-    await user.click(await screen.findByRole('button', { name: 'Account menu' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Account menu' }),
+    );
     const settings = await screen.findByRole('menuitem', { name: 'Settings' });
     expect(
-      within(settings).getByText(formatShortcutKeys(['ctrl']), { selector: 'kbd' }),
+      within(settings).getByText(formatShortcutKeys(['ctrl']), {
+        selector: 'kbd',
+      }),
     ).toBeTruthy();
     expect(within(settings).getByText(',', { selector: 'kbd' })).toBeTruthy();
     await user.click(settings);
@@ -141,7 +195,9 @@ describe('ProductApp behind the auth boundary', () => {
       fireEvent.keyDown(window, { ...keys, isComposing: true });
       expect(window.location.pathname).toBe(path);
       fireEvent.keyDown(window, keys);
-      expect(await screen.findByRole('region', { name: 'Profile' })).toBeTruthy();
+      expect(
+        await screen.findByRole('region', { name: 'Profile' }),
+      ).toBeTruthy();
       expect(window.location.pathname).toBe('/settings/profile');
 
       const historyLength = window.history.length;
@@ -173,7 +229,9 @@ describe('ProductApp behind the auth boundary', () => {
     expect(within(sidebar).getByText(EMAIL)).toBeTruthy();
     const historyLength = window.history.length;
 
-    await user.click(within(sidebar).getByRole('button', { name: 'Account menu' }));
+    await user.click(
+      within(sidebar).getByRole('button', { name: 'Account menu' }),
+    );
     await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
 
     expect(

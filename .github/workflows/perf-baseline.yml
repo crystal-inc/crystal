@@ -41,7 +41,7 @@ jobs:
       - name: Record baseline
         env:
           SHA: ${{ github.sha }}
-        run: pnpm --filter @repo/perf exec tsx cli/recordBaseline.ts --sha "$SHA"
+        run: pnpm --filter @repo/perf exec node --import tsx --import ./cli/rawSvgLoader.mjs cli/recordBaseline.ts --sha "$SHA"
 
       # A separate git-init'd directory, never the checked-out main tree: a
       # `git checkout perf-baselines` in place would delete every source

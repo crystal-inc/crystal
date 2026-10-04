@@ -1,5 +1,4 @@
 import { lazy, Suspense, useState } from 'react';
-import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import {
@@ -86,6 +85,7 @@ import { DesignRunApplicationProvider } from '@/features/design-agent/compositio
 import { AuthBoundary, AuthServicesProvider } from '@/features/auth';
 import { SettingsScreen } from '@/features/settings/SettingsScreen';
 import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
+import { AuthenticatedOnboardingBoundary } from '@/features/onboarding/AuthenticatedOnboardingBoundary';
 import { env } from '@/env';
 import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
@@ -130,7 +130,9 @@ function AppRoutes({
   // Read when an update arrives, never captured: the session can change under an open editor.
   const currentUserId = () => {
     const snapshot = auth.session.getSnapshot();
-    return snapshot.status === 'authenticated' ? snapshot.principal.userId : null;
+    return snapshot.status === 'authenticated'
+      ? snapshot.principal.userId
+      : null;
   };
   const backToDashboard = () => navigate({ screen: 'dashboard' });
 
@@ -161,7 +163,9 @@ function AppRoutes({
               message={error.message}
               onBack={backToDashboard}
               action={
-                retry ? { label: 'Retry connection', onClick: retry } : undefined
+                retry
+                  ? { label: 'Retry connection', onClick: retry }
+                  : undefined
               }
             />
           )}
@@ -230,7 +234,9 @@ function AppRoutes({
     case 'profile':
       return <SettingsScreen section='profile' />;
     case 'settings':
-      return <SettingsScreen section={route.section} returnTo={route.returnTo} />;
+      return (
+        <SettingsScreen section={route.section} returnTo={route.returnTo} />
+      );
   }
 
   return assertNeverRoute(route);
@@ -307,13 +313,9 @@ function ProductRuntime({ composition }: ProductAppProps) {
   );
 
   const routes = (
-    <>
-      <ReactProfilerBoundary id='route'>
-        <AppRoutes screens={composition.screens} auth={auth} />
-      </ReactProfilerBoundary>
-      {/* Product-wide toast host for every dashboard, editor, and tool route. */}
-      <Toaster />
-    </>
+    <ReactProfilerBoundary id='route'>
+      <AppRoutes screens={composition.screens} auth={auth} />
+    </ReactProfilerBoundary>
   );
 
   // Both providers are non-blocking and cover every route: the dashboard lists and renames
@@ -350,12 +352,14 @@ function ProductRuntime({ composition }: ProductAppProps) {
       <ApiProvider>
         <AuthServicesProvider session={auth.session} api={auth.api}>
           <AuthBoundary>
-            <DocumentSyncProvider
-              session={auth.session}
-              createDocumentSync={composition.services.createDocumentSync}
-            >
-              {product}
-            </DocumentSyncProvider>
+            <AuthenticatedOnboardingBoundary>
+              <DocumentSyncProvider
+                session={auth.session}
+                createDocumentSync={composition.services.createDocumentSync}
+              >
+                {product}
+              </DocumentSyncProvider>
+            </AuthenticatedOnboardingBoundary>
           </AuthBoundary>
           {E2EAuthBridge ? (
             <Suspense fallback={null}>

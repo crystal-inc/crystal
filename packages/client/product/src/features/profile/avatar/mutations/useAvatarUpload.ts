@@ -9,8 +9,8 @@ import { orpc } from '@/shared/api/orpc';
 import { env } from '@/env';
 import { useAuthServices } from '@/features/auth/core/authServices';
 import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
-import { pickAvatarImage } from './pickAvatarImage';
-import { uploadAvatar, type AvatarAttempt } from './avatarUpload';
+import { pickAvatarImage } from '../pickAvatarImage';
+import { uploadAvatar, type AvatarAttempt } from '../avatarUpload';
 
 type Stage = 'cropping' | 'uploading' | 'finalizing' | 'reconciling' | 'error';
 export type AvatarUiState =

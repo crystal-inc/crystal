@@ -1,4 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import './features/onboarding/_existingAccountRpc';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
@@ -16,7 +24,9 @@ vi.mock('@/features/editor/templates/primary', () => ({
 }));
 
 vi.mock('@/features/editor/bench/BenchScreen', () => ({
-  BenchScreen: ({ sceneId }: { sceneId: string }) => <h1>Benchmark {sceneId}</h1>,
+  BenchScreen: ({ sceneId }: { sceneId: string }) => (
+    <h1>Benchmark {sceneId}</h1>
+  ),
 }));
 
 vi.mock('@repo/ui-kit/feedback/Toaster', () => ({
@@ -122,9 +132,13 @@ describe('ProductApp dashboard routing', () => {
     ).toBeTruthy();
     expect(screen.getByText(/canvas inactive/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Modern · 1k' }));
-    expect(await screen.findByRole('heading', { name: 'Benchmark modern-1k' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: 'Benchmark modern-1k' }),
+    ).toBeTruthy();
     expect(window.location.pathname).toBe('/bench/modern-1k');
-    expect(screen.getByRole('dialog', { name: 'Editor devtools' })).toBeTruthy();
+    expect(
+      screen.getByRole('dialog', { name: 'Editor devtools' }),
+    ).toBeTruthy();
   });
 
   it('preserves the injected editor screen outside dashboard routes', async () => {
@@ -143,11 +157,14 @@ describe('ProductApp dashboard routing', () => {
   });
 
   it.each(['/', '/editor/workspace-1'])(
-    'mounts one product-wide toast host for %s',
+    'leaves toast hosting to the application for %s',
     async (path) => {
       renderProduct(path);
 
-      expect(await screen.findAllByTestId('product-toaster')).toHaveLength(1);
+      await screen.findByRole('heading', {
+        name: path === '/' ? 'Recents' : 'Editor workspace-1',
+      });
+      expect(screen.queryByTestId('product-toaster')).toBeNull();
     },
   );
 

@@ -330,6 +330,11 @@ pub fn run() {
     #[cfg(debug_assertions)]
     let builder = builder.plugin(tauri_plugin_crystal_dev_profile::init());
 
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(platform::macos::app_updates::UpdateState::default());
+
     builder
         // Native file export (save dialog + fs write) for the native ClientHost.
         .plugin(tauri_plugin_dialog::init())
@@ -527,6 +532,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            commands::app_update_ready,
+            commands::app_update_restart,
             commands::frame_commit,
             commands::frame_presentation,
             commands::read_presentation_state,
@@ -607,6 +614,10 @@ pub fn run() {
         .build(context)
         .expect("error while building tauri application")
         .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if matches!(event, tauri::RunEvent::Ready) {
+                platform::macos::app_updates::start(app_handle);
+            }
             // Tauri applies its configured development icon during its own
             // Ready handling. Reapply the appearance-aware fallback afterward
             // in development and pre-macOS 26 releases. Newer release bundles
