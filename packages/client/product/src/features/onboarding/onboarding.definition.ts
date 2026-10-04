@@ -111,7 +111,7 @@ export const onboardingQuestions: Readonly<
       { value: 'other', label: 'Other', icon: 'ellipsis' },
     ],
     other: {
-      label: 'Where did you hear about us? (optional)',
+      label: 'Where did you hear about us?',
       placeholder: 'e.g. a newsletter or an event',
     },
   },
@@ -150,7 +150,7 @@ export const onboardingQuestions: Readonly<
     kind: 'company',
     title: 'Tell us about your company',
     description: 'A little context about where you create.',
-    nameLabel: 'Company name (optional)',
+    nameLabel: 'Company name',
     namePlaceholder: 'e.g. acme',
     sizeLabel: 'How many people work at your company?',
     sizes: [

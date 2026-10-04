@@ -27,6 +27,131 @@ const completed = (command: CompleteOnboarding): OnboardingState => ({
 afterEach(cleanup);
 
 describe('local account questionnaire', () => {
+  it.each([
+    'role',
+    'discovery_source',
+    'work_context',
+    'tools',
+    'goals',
+  ] as const)(
+    'requires an answer on %s but allows explicit Skip',
+    async (currentStep) => {
+      const user = userEvent.setup();
+      const complete = vi.fn(async (command: CompleteOnboarding) =>
+        completed(command),
+      );
+      render(
+        <OnboardingScreen
+          initialState={pending({ currentStep })}
+          onComplete={complete}
+        />,
+      );
+      const submit = screen.getByRole('button', {
+        name: currentStep === 'goals' ? 'Start creating' : 'Continue',
+      });
+      expect(submit.matches(':disabled')).toBe(true);
+      await user.click(submit);
+      expect(complete).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Skip' }));
+      if (currentStep === 'goals') {
+        expect(complete).toHaveBeenCalledExactlyOnceWith({
+          version: 1,
+          answers: EMPTY_ONBOARDING_ANSWERS,
+        });
+      } else {
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy(),
+        );
+        expect(complete).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it('requires both company details and rejects whitespace, while Skip clears them', async () => {
+    const user = userEvent.setup();
+    const complete = vi.fn();
+    render(
+      <OnboardingScreen
+        initialState={pending({
+          currentStep: 'company',
+          answers: {
+            ...EMPTY_ONBOARDING_ANSWERS,
+            workContext: 'company_owner',
+          },
+        })}
+        onComplete={complete}
+      />,
+    );
+    const name = screen.getByRole('textbox', { name: 'Company name' });
+    const proceed = screen.getByRole('button', { name: 'Continue' });
+    const nextQuestion = screen.getByRole('button', { name: /Question 5:/ });
+    expect(proceed.matches(':disabled')).toBe(true);
+    expect(nextQuestion.matches(':disabled')).toBe(true);
+    await user.type(name, 'Acme');
+    expect(proceed.matches(':disabled')).toBe(true);
+    await user.click(screen.getByRole('radio', { name: '2–10' }));
+    expect(proceed.matches(':disabled')).toBe(false);
+    expect(nextQuestion.matches(':disabled')).toBe(false);
+    await user.clear(name);
+    await user.type(name, '   ');
+    expect(proceed.matches(':disabled')).toBe(true);
+    await user.click(nextQuestion);
+    expect(
+      screen.getByRole('heading', { name: 'Tell us about your company' }),
+    ).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    await screen.findByRole('heading', {
+      name: 'What have you designed with?',
+    });
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByRole('heading', { name: 'Tell us about your company' });
+    expect(
+      screen
+        .getByRole('textbox', { name: 'Company name' })
+        .getAttribute('value'),
+    ).toBe('');
+    expect(
+      screen.getByRole('radio', { name: '2–10' }).matches(':checked'),
+    ).toBe(false);
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it.each(['discovery_source', 'tools'] as const)(
+    'requires the Other description on %s',
+    async (currentStep) => {
+      const user = userEvent.setup();
+      render(
+        <OnboardingScreen
+          initialState={pending({ currentStep })}
+          onComplete={vi.fn()}
+        />,
+      );
+      await user.click(
+        screen.getByRole(currentStep === 'tools' ? 'checkbox' : 'radio', {
+          name: currentStep === 'tools' ? 'Other tools' : 'Other',
+        }),
+      );
+      const input = await screen.findByRole('textbox');
+      const proceed = screen.getByRole('button', { name: 'Continue' });
+      expect(proceed.matches(':disabled')).toBe(true);
+      await user.type(input, '   ');
+      expect(proceed.matches(':disabled')).toBe(true);
+      await user.type(input, 'a newsletter');
+      expect(proceed.matches(':disabled')).toBe(false);
+      await user.clear(input);
+      expect(proceed.matches(':disabled')).toBe(true);
+      await user.click(
+        screen.getByRole(currentStep === 'tools' ? 'checkbox' : 'radio', {
+          name: currentStep === 'tools' ? 'Other tools' : 'Google',
+        }),
+      );
+      if (currentStep === 'tools')
+        await user.click(screen.getByRole('checkbox', { name: 'Figma' }));
+      await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+      expect(proceed.matches(':disabled')).toBe(false);
+    },
+  );
+
   it('keeps intermediate navigation local and submits all answers once at the end', async () => {
     const user = userEvent.setup();
     const complete = vi.fn(async (command: CompleteOnboarding) =>
@@ -82,7 +207,12 @@ describe('local account questionnaire', () => {
       <OnboardingScreen
         initialState={pending({
           currentStep: 'tools',
-          answers: { ...EMPTY_ONBOARDING_ANSWERS, workContext: 'freelancer' },
+          answers: {
+            ...EMPTY_ONBOARDING_ANSWERS,
+            role: 'founder',
+            discoverySource: 'chatgpt',
+            workContext: 'freelancer',
+          },
         })}
         onComplete={complete}
       />,
@@ -154,7 +284,7 @@ describe('local account questionnaire', () => {
     expect(complete).not.toHaveBeenCalled();
   });
 
-  it('reveals optional Other and removes it on another selection', async () => {
+  it('reveals Other and removes it on another selection', async () => {
     const user = userEvent.setup();
     render(
       <OnboardingScreen
@@ -164,7 +294,7 @@ describe('local account questionnaire', () => {
     );
     await user.click(screen.getByRole('radio', { name: 'Other' }));
     const otherInput = await screen.findByRole('textbox', {
-      name: 'Where did you hear about us? (optional)',
+      name: 'Where did you hear about us?',
     });
     expect(document.activeElement).toBe(otherInput);
     await user.click(screen.getByRole('radio', { name: 'Google' }));
@@ -185,7 +315,7 @@ describe('local account questionnaire', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByRole('heading', { name: 'Tell us about your company' });
     await user.type(
-      screen.getByRole('textbox', { name: 'Company name (optional)' }),
+      screen.getByRole('textbox', { name: 'Company name' }),
       'Acme',
     );
     await user.click(screen.getByRole('radio', { name: '1,001+' }));
@@ -197,7 +327,7 @@ describe('local account questionnaire', () => {
     await screen.findByRole('heading', { name: 'Tell us about your company' });
     expect(
       screen
-        .getByRole('textbox', { name: 'Company name (optional)' })
+        .getByRole('textbox', { name: 'Company name' })
         .getAttribute('value'),
     ).toBe('');
     expect(
