@@ -1,12 +1,16 @@
 import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { LocalAiHost } from '@/platform';
+import type { LocalAiHost, ManagedProvider } from '@/platform';
 
-export function useCodexConnection({
+export function useProviderConnection({
+  provider,
+  name,
   prepare,
   connect,
   onConnected,
 }: {
+  provider: ManagedProvider;
+  name: string;
   prepare(): Promise<boolean>;
   connect?: LocalAiHost['connectProvider'];
   onConnected?(): void;
@@ -41,7 +45,7 @@ export function useCodexConnection({
         : { action: 'start' as const, method };
     setApiKey('');
     setConnectionError(null);
-    setConnectionStatus('Preparing Codex connection…');
+    setConnectionStatus(`Preparing ${name} connection…`);
     try {
       if (!(await prepare())) {
         if (!controller.signal.aborted) setConnectionStatus(null);
@@ -50,24 +54,32 @@ export function useCodexConnection({
       if (controller.signal.aborted) return;
       setConnectionStatus(
         method === 'subscription'
-          ? 'Complete Codex sign-in in your browser…'
-          : 'Connecting Codex API…',
+          ? `Complete ${name} sign-in in your browser…`
+          : `Connecting ${name} API…`,
       );
-      const result = await connect('codex', request, controller.signal);
+      const result = await connect(provider, request, controller.signal);
       if (!controller.signal.aborted && result.phase === 'connected') {
         setConnectionStatus(
-          `Codex connected with ${result.method === 'api' ? 'API' : 'subscription'}${result.accountLabel ? ` (${result.accountLabel})` : ''}.`,
+          `${name} connected with ${result.method === 'api' ? 'API' : 'subscription'}${result.accountLabel ? ` (${result.accountLabel})` : ''}.`,
         );
         onConnected?.();
       } else if (!controller.signal.aborted) {
         setConnectionStatus(null);
-        setConnectionError('Codex sign-in ended. Try again.');
+        setConnectionError(`${name} sign-in ended. Try again.`);
       }
-    } catch {
+    } catch (cause) {
       if (!controller.signal.aborted) {
         setConnectionStatus(null);
+        const error =
+          cause instanceof Error
+            ? cause.message
+            : typeof cause === 'string'
+              ? cause
+              : '';
         setConnectionError(
-          'Couldn’t connect Codex. Check your account and try again.',
+          error.includes('AUTH_STORE_UNAVAILABLE')
+            ? `${name} credential store is unavailable. Check storage access and try again.`
+            : `Couldn’t connect ${name}. Check your account and try again.`,
         );
       }
     } finally {

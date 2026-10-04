@@ -392,7 +392,7 @@ export const LocalAiEnvelopeSchema = z
       z
         .object({
           kind: z.literal('provider-connect'),
-          provider: z.literal('codex'),
+          provider: z.enum(['codex', 'claude']),
           request: ProviderConnectionRequestSchema,
         })
         .strict(),
@@ -400,6 +400,14 @@ export const LocalAiEnvelopeSchema = z
         .object({
           kind: z.literal('provider-connection'),
           result: ProviderConnectionResultSchema,
+        })
+        .strict(),
+      // Internal native/helper binding; paths come only from the native verifier.
+      z
+        .object({
+          kind: z.literal('provider-binaries'),
+          codex: z.string().startsWith('/').max(4096),
+          claude: z.string().startsWith('/').max(4096),
         })
         .strict(),
       z.object({ kind: z.literal('discover') }).strict(),
@@ -497,6 +505,8 @@ export const LocalAiEnvelopeSchema = z
         .object({
           kind: z.literal('error'),
           code: z.enum([
+            'AUTH_STORE_UNAVAILABLE',
+            'AUTH_FAILED',
             'INVALID_PROTOCOL',
             'UNAVAILABLE',
             'UNCERTAIN',

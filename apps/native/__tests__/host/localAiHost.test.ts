@@ -210,43 +210,84 @@ it.each(['codex', 'claude'] as const)(
   },
 );
 
-it('cancels an abandoned login response before opening its browser and sends only local auth commands', async () => {
-  let finish!: (value: unknown) => void;
-  const invoke = vi.fn(
-    async (_command: string, args?: Record<string, unknown>) => {
-      if ((args?.request as { action: string })?.action === 'start')
-        return new Promise((resolve) => {
-          finish = resolve;
-        });
-      return { phase: 'cancelled' };
-    },
-  );
+it.each(['codex', 'claude'] as const)(
+  'cancels abandoned %s login before opening its browser and sends only local auth commands',
+  async (provider) => {
+    let finish!: (value: unknown) => void;
+    const invoke = vi.fn(
+      async (_command: string, args?: Record<string, unknown>) => {
+        if ((args?.request as { action: string })?.action === 'start')
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        return { phase: 'cancelled' };
+      },
+    );
+    const open = vi.fn(async () => undefined);
+    const host = createNativeLocalAiHost(
+      invoke,
+      (onmessage) => ({ onmessage }),
+      open,
+    );
+    const controller = new AbortController();
+    const running = host.connectProvider!(
+      provider,
+      { action: 'start', method: 'subscription' },
+      controller.signal,
+    );
+    const rejected = expect(running).rejects.toThrow();
+    controller.abort();
+    finish({
+      phase: 'pending',
+      attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
+      authUrl:
+        provider === 'codex'
+          ? 'https://auth.openai.com/authorize?fixture=true'
+          : 'https://claude.ai/oauth/authorize?fixture=true',
+    });
+    await rejected;
+    expect(open).not.toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledWith('local_ai_connect_provider', {
+      provider,
+      request: {
+        action: 'cancel',
+        attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
+      },
+    });
+  },
+);
+
+it('opens the Claude callback through the active host and finishes its subscription connection', async () => {
+  vi.useFakeTimers();
   const open = vi.fn(async () => undefined);
   const host = createNativeLocalAiHost(
-    invoke,
+    async (_command, args) =>
+      (args?.request as { action: string }).action === 'start'
+        ? {
+            phase: 'pending',
+            attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
+            authUrl: 'https://claude.ai/oauth/authorize?fixture=true',
+          }
+        : { phase: 'connected', method: 'subscription', accountLabel: null },
     (onmessage) => ({ onmessage }),
     open,
   );
-  const controller = new AbortController();
-  const running = host.connectProvider!(
-    'codex',
-    { action: 'start', method: 'subscription' },
-    controller.signal,
-  );
-  const rejected = expect(running).rejects.toThrow();
-  controller.abort();
-  finish({
-    phase: 'pending',
-    attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
-    authUrl: 'https://auth.openai.com/authorize?fixture=true',
-  });
-  await rejected;
-  expect(open).not.toHaveBeenCalled();
-  expect(invoke).toHaveBeenCalledWith('local_ai_connect_provider', {
-    provider: 'codex',
-    request: {
-      action: 'cancel',
-      attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
-    },
-  });
+  try {
+    const running = host.connectProvider!(
+      'claude',
+      { action: 'start', method: 'subscription' },
+      new AbortController().signal,
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await running).toEqual({
+      phase: 'connected',
+      method: 'subscription',
+      accountLabel: null,
+    });
+    expect(open).toHaveBeenCalledWith(
+      'https://claude.ai/oauth/authorize?fixture=true',
+    );
+  } finally {
+    vi.useRealTimers();
+  }
 });

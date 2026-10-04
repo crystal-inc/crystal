@@ -152,7 +152,13 @@ fn route_frame(inner: &Arc<Mutex<Inner>>, generation: u64, frame: Value) -> Resu
         Pending::Single(_) if frame["sequence"] != 0 => return Err("LOCAL_AI_FRAME_ORDER".into()),
         Pending::Single(_) => {
             let Pending::Single(sender) = state.pending.remove(&id).unwrap() else { unreachable!() };
-            let result = if kind == "error" { Err("LOCAL_AI_UNAVAILABLE".into()) } else { Ok(frame["payload"].clone()) };
+            let result = if kind == "error" {
+                match frame["payload"]["code"].as_str() {
+                    Some("AUTH_STORE_UNAVAILABLE") => Err("LOCAL_AI_AUTH_STORE_UNAVAILABLE".into()),
+                    Some("AUTH_FAILED") => Err("LOCAL_AI_AUTH_FAILED".into()),
+                    _ => Err("LOCAL_AI_UNAVAILABLE".into()),
+                }
+            } else { Ok(frame["payload"].clone()) };
             let _ = sender.send(result);
         }
         Pending::Stream(channel) => {
@@ -221,7 +227,26 @@ impl LocalAiProcessState {
             .map_err(|_| "LOCAL_AI_IO_FAILED".to_owned())
     }
 
+    async fn refresh_provider_binaries(&self) -> Result<(), String> {
+        let launch = self.launch.clone();
+        let payload = tauri::async_runtime::spawn_blocking(move || json!({
+            "kind":"provider-binaries",
+            "codex": super::provider_tools::executable_for_helper(super::provider_tools::Provider::Codex, &launch.codex_binary),
+            "claude": super::provider_tools::executable_for_helper(super::provider_tools::Provider::Claude, &launch.claude_binary),
+        })).await.map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE".to_owned())?;
+        let result = self.request_frame(payload).await?;
+        if result["kind"] != "ok" { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
+        Ok(())
+    }
+
     pub async fn request(&self, payload: Value) -> Result<Value, String> {
+        if payload["kind"] == "discover" || (payload["kind"] == "provider-connect" && payload["request"]["action"] == "start") {
+            self.refresh_provider_binaries().await?;
+        }
+        self.request_frame(payload).await
+    }
+
+    async fn request_frame(&self, payload: Value) -> Result<Value, String> {
         self.ensure().await?;
         let request_id = self.request_id();
         let (sender, receiver) = mpsc::channel();
@@ -236,6 +261,7 @@ impl LocalAiProcessState {
     }
 
     pub async fn execute(&self, request_id: String, assignment: Value, channel: Channel<Value>) -> Result<(), String> {
+        self.refresh_provider_binaries().await?;
         self.ensure().await?;
         if request_id.is_empty() || request_id.len() > 512 { return Err("LOCAL_AI_INVALID_REQUEST_ID".into()); }
         {

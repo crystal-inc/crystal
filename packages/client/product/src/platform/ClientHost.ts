@@ -28,7 +28,7 @@ export type ProviderPreparationProgress =
 
 export interface LocalAiHost {
   connectProvider?(
-    provider: 'codex',
+    provider: ManagedProvider,
     request: Extract<ProviderConnectionRequest, { action: 'start' }>,
     signal: AbortSignal,
   ): Promise<ProviderConnectionResult>;

@@ -126,6 +126,8 @@ export function AiModelSelect({
             prepare={prepareProvider}
             provider='claude'
             name='Claude Code'
+            connect={connectProvider}
+            onConnected={onProviderConnected}
           />
         </>
       ) : null}

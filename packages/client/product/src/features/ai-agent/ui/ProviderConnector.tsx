@@ -1,6 +1,6 @@
 import type { LocalAiHost, ManagedProvider } from '@/platform';
 import { Button } from '@repo/ui-kit/buttons/Button';
-import { useCodexConnection } from '../core/hooks/useCodexConnection';
+import { useProviderConnection } from '../core/hooks/useProviderConnection';
 import { useProviderPreparation } from '../core/hooks/useProviderPreparation';
 
 export function ProviderConnector({
@@ -31,9 +31,11 @@ export function ProviderConnector({
     pending,
     stop,
     connectNow,
-  } = useCodexConnection({
+  } = useProviderConnection({
     prepare: start,
-    connect: provider === 'codex' ? connect : undefined,
+    provider,
+    name,
+    connect,
     onConnected,
   });
   return (
@@ -46,7 +48,7 @@ export function ProviderConnector({
     >
       <summary className='cursor-pointer'>Connect {name}</summary>
       <div className='mt-2 flex max-w-56 flex-col gap-2'>
-        {connect && provider === 'codex' ? (
+        {connect ? (
           <>
             <fieldset className='flex gap-2' disabled={pending}>
               <legend>Connection method</legend>
@@ -75,7 +77,7 @@ export function ProviderConnector({
             </fieldset>
             {method === 'api' ? (
               <label>
-                OpenAI API key
+                {provider === 'claude' ? 'Anthropic API key' : 'OpenAI API key'}
                 <input
                   className='w-full'
                   type='password'

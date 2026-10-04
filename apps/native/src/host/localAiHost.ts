@@ -70,7 +70,12 @@ export function createNativeLocalAiHost(
         available();
         if (result.phase === 'pending' && result.authUrl) {
           const url = new URL(result.authUrl);
-          if (url.protocol !== 'https:' || url.hostname !== 'auth.openai.com')
+          const host = provider === 'codex' ? 'auth.openai.com' : 'claude.ai';
+          if (
+            url.protocol !== 'https:' ||
+            url.hostname !== host ||
+            (provider === 'claude' && url.pathname !== '/oauth/authorize')
+          )
             throw nativeError('AUTH_INVALID_URL');
           await openAuthUrl(result.authUrl);
         }

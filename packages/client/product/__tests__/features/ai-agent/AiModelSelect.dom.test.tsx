@@ -236,35 +236,101 @@ it('continues Connect after preparation only while its connector stays open, and
       connectProvider={connectProvider}
     />,
   );
+  const connector = within(
+    screen.getByText('Connect Codex').closest('details')!,
+  );
   await user.click(screen.getByText('Connect Codex'));
   await user.click(
-    screen.getByRole('button', { name: 'Connect with subscription' }),
+    connector.getByRole('button', { name: 'Connect with subscription' }),
   );
   await user.click(screen.getByText('Connect Codex'));
   await act(async () => finish!());
   expect(calls).toEqual([]);
   await user.click(screen.getByText('Connect Codex'));
-  await user.click(screen.getByLabelText('Direct API'));
-  await user.type(screen.getByLabelText('OpenAI API key'), 'fixture-key');
-  await user.click(screen.getByRole('button', { name: 'Connect with API' }));
+  await user.click(connector.getByLabelText('Direct API'));
+  await user.type(connector.getByLabelText('OpenAI API key'), 'fixture-key');
+  await user.click(connector.getByRole('button', { name: 'Connect with API' }));
   await screen.findByText('Codex connected with API.');
   expect(calls).toEqual([
     { action: 'start', method: 'api', apiKey: 'fixture-key' },
   ]);
-  expect(screen.getByLabelText('OpenAI API key').getAttribute('value')).toBe(
+  expect(connector.getByLabelText('OpenAI API key').getAttribute('value')).toBe(
     '',
   );
   expired = true;
-  await user.click(screen.getByLabelText('Subscription'));
+  await user.click(connector.getByLabelText('Subscription'));
   await user.click(
-    screen.getByRole('button', { name: 'Connect with subscription' }),
+    connector.getByRole('button', { name: 'Connect with subscription' }),
   );
   expect((await screen.findByRole('alert')).textContent).toBe(
     'Codex sign-in ended. Try again.',
   );
   expect(
-    screen
+    connector
       .getByRole('button', { name: 'Connect with subscription' })
       .hasAttribute('disabled'),
   ).toBe(false);
+});
+
+it('connects Claude through the same explicit API flow after managed preparation', async () => {
+  const user = userEvent.setup();
+  const calls: unknown[] = [];
+  render(
+    <AiModelSelect
+      models={models}
+      value=''
+      onChange={() => undefined}
+      prepareProvider={async () => undefined}
+      connectProvider={async (provider, request) => {
+        calls.push({ provider, request });
+        return {
+          phase: 'connected',
+          method: request.method,
+          accountLabel: null,
+        };
+      }}
+    />,
+  );
+  await user.click(screen.getByText('Connect Claude Code'));
+  const connector = within(
+    screen.getByText('Connect Claude Code').closest('details')!,
+  );
+  await user.click(connector.getByLabelText('Direct API'));
+  await user.type(
+    connector.getByLabelText('Anthropic API key'),
+    'fixture-claude',
+  );
+  await user.click(connector.getByRole('button', { name: 'Connect with API' }));
+  await connector.findByText('Claude Code connected with API.');
+  expect(calls).toEqual([
+    {
+      provider: 'claude',
+      request: { action: 'start', method: 'api', apiKey: 'fixture-claude' },
+    },
+  ]);
+});
+
+it('shows credential-store access failure separately from a failed Claude sign-in', async () => {
+  const user = userEvent.setup();
+  render(
+    <AiModelSelect
+      models={models}
+      value=''
+      onChange={() => undefined}
+      prepareProvider={async () => undefined}
+      connectProvider={async () => {
+        throw new Error('LOCAL_AI_AUTH_STORE_UNAVAILABLE');
+      }}
+    />,
+  );
+  await user.click(screen.getByText('Connect Claude Code'));
+  const connector = within(
+    screen.getByText('Connect Claude Code').closest('details')!,
+  );
+  await user.click(
+    connector.getByRole('button', { name: 'Connect with subscription' }),
+  );
+  expect((await connector.findByRole('alert')).textContent).toBe(
+    'Claude Code credential store is unavailable. Check storage access and try again.',
+  );
 });
