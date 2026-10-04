@@ -1,6 +1,17 @@
 import { transferableAbortController } from 'node:util';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  QueryClient,
+  QueryClientProvider,
+  focusManager,
+} from '@tanstack/react-query';
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  within,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
@@ -38,6 +49,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  focusManager.setFocused(undefined);
   vi.unstubAllGlobals();
   window.history.replaceState(null, '', '/');
   useAppThemeStore.getState().setTheme('dark');
@@ -54,12 +66,14 @@ function RouteSurface() {
     </>
   );
 }
-function renderSettings(path = '/settings/profile') {
+function renderSettings(
+  path = '/settings/profile',
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  }),
+) {
   window.history.replaceState(null, '', path);
   const auth = signedInProductAuth();
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   render(
     <RouterProvider>
       <QueryClientProvider client={queryClient}>
@@ -199,6 +213,121 @@ describe('Settings navigation and account menu', () => {
         ],
       },
     ]);
+  });
+  it('requests a confirmed email change through the current session without changing the displayed address early', async () => {
+    vi.stubGlobal('AbortController', function () {
+      return transferableAbortController();
+    });
+    const requests: Request[] = [];
+    let finish!: (response: Response) => void;
+    const response = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    vi.stubGlobal('fetch', async (request: Request) => {
+      requests.push(request);
+      return response;
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = renderSettings('/settings/account', queryClient);
+    await user.click(
+      await screen.findByRole('button', { name: 'Change email' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Change email' });
+    expect(within(dialog).getByText('test@crystal.local')).toBeTruthy();
+    await user.type(
+      within(dialog).getByLabelText('New email'),
+      'new@example.com',
+    );
+    await user.type(
+      within(dialog).getByLabelText('Current password'),
+      'password-secret',
+    );
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Send confirmation email' }),
+    );
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(
+      within(dialog).getByLabelText('Current password').getAttribute('value'),
+    ).toBe('');
+    expect(
+      within(dialog)
+        .getByRole('button', { name: 'Sending…' })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+    expect(requests[0]!.headers.get('x-crystal-csrf')).toBe('test-csrf-proof');
+    expect(requests[0]!.credentials).toBe('include');
+    expect(JSON.parse(await requests[0]!.text())).toEqual({
+      newEmail: 'new@example.com',
+      password: 'password-secret',
+    });
+    expect(
+      queryClient.getMutationCache().getAll()[0]!.state.variables,
+    ).toBeUndefined();
+    finish(Response.json({ ok: true }));
+    expect(
+      await within(dialog).findByText(/Check your new email/),
+    ).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+    expect(screen.getByText('test@crystal.local')).toBeTruthy();
+    queryClient.clear();
+  });
+  it('keeps email-change failures local and requires entering the password again', async () => {
+    vi.stubGlobal('AbortController', function () {
+      return transferableAbortController();
+    });
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ error: 'AUTH_REAUTH_REQUIRED' }, { status: 403 }),
+    );
+    const user = renderSettings('/settings/account');
+    await user.click(
+      await screen.findByRole('button', { name: 'Change email' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Change email' });
+    await user.type(
+      within(dialog).getByLabelText('New email'),
+      'new@example.com',
+    );
+    await user.type(within(dialog).getByLabelText('Current password'), 'wrong');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Send confirmation email' }),
+    );
+    expect(await within(dialog).findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Check your current password and try again.',
+    );
+    expect(
+      within(dialog).getByLabelText('Current password').getAttribute('value'),
+    ).toBe('');
+    expect(
+      within(dialog)
+        .getByRole('button', { name: 'Send confirmation email' })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('heading', { name: 'Account' })).toBeTruthy();
+  });
+  it('refreshes the confirmed canonical email on return from the mailbox without waiting for staleTime', async () => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+          staleTime: 60_000,
+          refetchOnWindowFocus: false,
+        },
+      },
+    });
+    renderSettings('/settings/account', client);
+    expect(await screen.findByText('test@crystal.local')).toBeTruthy();
+    act(() => focusManager.setFocused(false));
+    server.current = createFakeProfileServer({
+      ...server.current!.stored(),
+      email: 'confirmed@example.com',
+    });
+    act(() => focusManager.setFocused(true));
+    expect(await screen.findByText('confirmed@example.com')).toBeTruthy();
+    client.clear();
   });
   it('returns to the dashboard from a cold settings URL', async () => {
     const user = renderSettings();
