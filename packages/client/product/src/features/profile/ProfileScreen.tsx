@@ -4,7 +4,7 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { useProfile } from './queries/useProfile';
 import { ProfileForm } from './ProfileForm';
 import { useSession } from '@/features/auth/core/hooks/useSession';
-import { useAvatarUpload } from './avatar/useAvatarUpload';
+import { useAvatarUpload } from './avatar/mutations/useAvatarUpload';
 import { AvatarPhotoEditor } from './avatar/AvatarPhotoEditor';
 
 export function ProfileScreen() {

@@ -22,7 +22,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const run = promisify(execFile);
 const quitScript = fileURLToPath(
-  new URL('../scripts/quit-worktree-app.swift', import.meta.url),
+  new URL('../scripts/dev/quit-worktree-app.swift', import.meta.url),
 );
 
 describe.skipIf(process.platform !== 'darwin')(

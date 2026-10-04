@@ -1028,6 +1028,33 @@ pub fn host_platform() -> &'static str {
     }
 }
 
+/// A read-only snapshot also covers updates completed before the webview subscribed.
+#[tauri::command]
+pub fn app_update_ready(app: tauri::AppHandle) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::macos::app_updates::ready(&app)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        None
+    }
+}
+
+#[tauri::command]
+pub fn app_update_restart(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::macos::app_updates::restart(&app)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err("Desktop updates are not supported on this platform".into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

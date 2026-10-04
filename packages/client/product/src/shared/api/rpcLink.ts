@@ -19,10 +19,12 @@ export function createAuthenticatedRpcLink(
     url: string;
     session: RpcSessionAuthority;
     fetch?: SendRequest;
+    beforeSend?: () => void;
   }>,
 ) {
   const authorizedFetch = createAuthorizedFetch(input.session, {
     fetch: input.fetch,
+    beforeSend: input.beforeSend,
   });
   return new RPCLink({
     url: input.url,

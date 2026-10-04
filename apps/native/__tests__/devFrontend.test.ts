@@ -4,7 +4,7 @@ import { devStack } from '../../../scripts/dev-stack.ts';
 import {
   createNativeDevHtml,
   waitForNativeDevServer,
-} from '../scripts/devFrontend';
+} from '../scripts/dev/devFrontend';
 
 describe('signed native development frontend', () => {
   it.each([0, 1, 19])(

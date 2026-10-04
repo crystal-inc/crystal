@@ -18,8 +18,13 @@ import {
   nativeDevAuthScheme,
   nativeDevIdentifier,
   type DevStack,
-} from '../../../scripts/dev-stack.ts';
-import { createNativeDevHtml, waitForNativeDevServer } from './devFrontend.ts';
+} from '../../../../scripts/dev-stack.ts';
+import {
+  createNativeDevHtml,
+  waitForNativeDevServer,
+} from '../dev/devFrontend.ts';
+
+import { signMacosApp, type MacosAppSigning } from './macosSigning.ts';
 
 const CANONICAL_IDENTIFIER_PATTERN = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/u;
 const DEV_SIGNING_IDENTITY = 'Crystal Local Development';
@@ -50,14 +55,17 @@ export type NativeLifecycleMode = 'dev' | 'e2e' | 'release';
 export function parseNativeLifecycleMode(
   args: readonly string[],
 ): NativeLifecycleMode {
-  const [mode] = args;
-  if (
-    args.length !== 1 ||
-    (mode !== 'dev' && mode !== 'e2e' && mode !== 'release')
-  ) {
-    throw new Error('Expected exactly one native mode: dev, e2e, or release');
+  const invalidMode = () =>
+    new Error('Expected exactly one native mode: dev, e2e, or release');
+  if (args.length !== 1) throw invalidMode();
+  switch (args[0]) {
+    case 'dev':
+    case 'e2e':
+    case 'release':
+      return args[0];
+    default:
+      throw invalidMode();
   }
-  return mode;
 }
 
 export interface NativeProcessStep {
@@ -80,6 +88,12 @@ interface NativeLifecycleDeps extends NativeWorktreeProfileDeps {
   readonly signingIdentities?: () => string;
   readonly writeFile?: (path: string, content: string) => void;
   readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly release?: Readonly<{
+    version: string;
+    outputDirectory: string;
+    signing?: MacosAppSigning;
+  }>;
+  readonly refreshLocalAiManifest?: (app: string) => Promise<void>;
   readonly worktreeLabel?: () => string;
   readonly waitForDevServer?: (origin: string) => Promise<void>;
   readonly run: (step: NativeProcessStep) => Promise<void>;
@@ -256,100 +270,6 @@ export function assertNativeE2EArtifact(
   }
 }
 
-async function signMacosApp(
-  appBundlePath: string,
-  repoRoot: string,
-  tauriRoot: string,
-  run: (step: NativeProcessStep) => Promise<void>,
-  identity = '-',
-  includeLocalAi = true,
-): Promise<void> {
-  const pluginHostBundlePath = join(
-    appBundlePath,
-    'Contents',
-    'XPCServices',
-    'CrystalPluginHost.xpc',
-  );
-  const pluginHostEntitlements = join(
-    repoRoot,
-    'packages',
-    'plugins',
-    'plugin-runtime-native',
-    'macos',
-    'plugin-host.entitlements',
-  );
-
-  // File-provider metadata is copied into the generated bundle and macOS
-  // rejects it during signing. Clean the final artifact, then sign nested code
-  // before the containing application.
-  await run({
-    command: '/usr/bin/xattr',
-    args: ['-c', '-r', appBundlePath],
-    cwd: tauriRoot,
-  });
-  await run({
-    command: 'codesign',
-    args: [
-      '--force',
-      '--sign',
-      identity,
-      '--entitlements',
-      pluginHostEntitlements,
-      pluginHostBundlePath,
-    ],
-    cwd: tauriRoot,
-  });
-  if (includeLocalAi) {
-    await run({
-      command: 'codesign',
-      args: [
-        '--force',
-        '--sign',
-        identity,
-        join(appBundlePath, 'Contents', 'Resources', 'local-ai', 'bin', 'node'),
-      ],
-      cwd: tauriRoot,
-    });
-    await run({
-      command: process.execPath,
-      args: [
-        '--import',
-        'tsx',
-        join(
-          repoRoot,
-          'apps',
-          'native',
-          'scripts',
-          'refreshLocalAiManifest.ts',
-        ),
-        appBundlePath,
-      ],
-      cwd: tauriRoot,
-    });
-  }
-  await run({
-    command: 'codesign',
-    args: ['--force', '--sign', identity, appBundlePath],
-    cwd: tauriRoot,
-  });
-  await run({
-    command: 'codesign',
-    args: [
-      '--verify',
-      '--strict',
-      '--test-requirement',
-      '=entitlement["com.apple.security.app-sandbox"] exists',
-      pluginHostBundlePath,
-    ],
-    cwd: tauriRoot,
-  });
-  await run({
-    command: 'codesign',
-    args: ['--verify', '--deep', '--strict', appBundlePath],
-    cwd: tauriRoot,
-  });
-}
-
 export async function runNativeLifecycle(
   mode: NativeLifecycleMode,
   deps: Readonly<NativeLifecycleDeps>,
@@ -383,7 +303,13 @@ export async function runNativeLifecycle(
     remove(appBundlePath);
     makeDirectory(dirname(appBundlePath));
     copy(sourceBundlePath, appBundlePath);
-    await signMacosApp(appBundlePath, repoRoot, tauriRoot, deps.run);
+    await signMacosApp({
+      app: appBundlePath,
+      repoRoot,
+      run: deps.run,
+      signing: deps.release?.signing ?? { kind: 'adhoc' },
+      refreshManifest: deps.refreshLocalAiManifest,
+    });
   };
   const prepareFrontend = (): Promise<void> =>
     deps.run({
@@ -415,11 +341,13 @@ export async function runNativeLifecycle(
       canonicalNativeIdentifier(repoRoot, readFile),
       deps,
     );
-    const appBundlePath = join(
-      resolve(deps.tmpDirectory ?? tmpdir(), 'crystal-release-app-bundles'),
-      profile.workspaceDigest,
-      'Crystal.app',
-    );
+    const appBundlePath = deps.release
+      ? join(resolve(deps.release.outputDirectory), 'Crystal.app')
+      : join(
+          resolve(deps.tmpDirectory ?? tmpdir(), 'crystal-release-app-bundles'),
+          profile.workspaceDigest,
+          'Crystal.app',
+        );
 
     // An explicit VITE_API_URL (a real release) passes through untouched;
     // a local release build talks to the local dev stack.
@@ -437,7 +365,20 @@ export async function runNativeLifecycle(
     remove(releaseBundlePath);
     await deps.run({
       command: 'cargo',
-      args: ['tauri', 'build', '--no-sign'],
+      args: [
+        'tauri',
+        'build',
+        '--no-sign',
+        ...(deps.release
+          ? [
+              '--ci',
+              '--config',
+              JSON.stringify({ version: deps.release.version }),
+              '--',
+              '--locked',
+            ]
+          : []),
+      ],
       cwd: tauriRoot,
     });
     await publishSignedArtifact(releaseBundlePath, appBundlePath);
@@ -596,18 +537,18 @@ export async function runNativeLifecycle(
   let backedUp = false;
   try {
     copy(sourceBundlePath, stagedAppPath);
-    await signMacosApp(
-      stagedAppPath,
+    await signMacosApp({
+      app: stagedAppPath,
       repoRoot,
-      tauriRoot,
-      deps.run,
-      DEV_SIGNING_IDENTITY,
+      run: deps.run,
+      signing: { kind: 'development', identity: DEV_SIGNING_IDENTITY },
       includeLocalAi,
-    );
+      refreshManifest: deps.refreshLocalAiManifest,
+    });
     await deps.run({
       command: 'swift',
       args: [
-        join(nativeRoot, 'scripts', 'quit-worktree-app.swift'),
+        join(nativeRoot, 'scripts', 'dev', 'quit-worktree-app.swift'),
         profile.identifier,
       ],
       cwd: tauriRoot,
@@ -642,7 +583,7 @@ export async function runNativeLifecycle(
   });
 }
 
-function runNativeProcess(step: NativeProcessStep): Promise<void> {
+export function runNativeProcess(step: NativeProcessStep): Promise<void> {
   return new Promise((resolveStep, rejectStep) => {
     const child = spawn(step.command, step.args, {
       cwd: step.cwd,
@@ -671,7 +612,7 @@ const isMain =
   process.argv[1] !== undefined && resolve(process.argv[1]) === scriptPath;
 
 if (isMain) {
-  const repoRoot = resolve(dirname(scriptPath), '..', '..', '..');
+  const repoRoot = resolve(dirname(scriptPath), '..', '..', '..', '..');
   runNativeLifecycle(parseNativeLifecycleMode(process.argv.slice(2)), {
     repoRoot,
     run: runNativeProcess,

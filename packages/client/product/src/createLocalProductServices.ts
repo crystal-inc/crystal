@@ -13,7 +13,7 @@ import { passwordAuthApi } from './features/auth/api/passwordAuthApi';
 import { createEditorDesignAgentRuntime } from './features/design-agent/composition/createDesignAgentRuntime';
 import { env } from './env';
 import { createLocalDocumentSync } from './features/editor/core/workspace/documentSync/createLocalDocumentSync';
-import { createHostedCatalogTransport } from './features/workspace-catalog/hostedCatalogTransport';
+import { createHostedCatalogTransport } from './features/workspace-catalog';
 
 async function createConfiguredWorkspaceCatalog() {
   if (env.VITE_HOSTED_WORKSPACE_CATALOG !== 'true')
