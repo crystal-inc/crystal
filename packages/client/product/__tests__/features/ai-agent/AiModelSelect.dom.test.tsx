@@ -150,3 +150,62 @@ it.each(['Codex', 'Claude Code'])(
     expect(screen.getByText(`${name} is ready to connect.`)).toBeTruthy();
   },
 );
+
+it('leaving a connector keeps preparation alive and returning shows the completed tool', async () => {
+  const user = userEvent.setup();
+  const listeners: Array<(progress: ProviderPreparationProgress) => void> = [];
+  let finish: (() => void) | undefined;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const prepareProvider: NonNullable<LocalAiHost['prepareProvider']> = async (
+    _provider,
+    report,
+  ) => {
+    listeners.push(report);
+    await pending;
+    report({ phase: 'ready' });
+  };
+  const props = {
+    models,
+    value: '',
+    onChange: () => undefined,
+    prepareProvider,
+  };
+  const first = render(<AiModelSelect {...props} />);
+  await user.click(screen.getByText('Connect Codex'));
+  await waitFor(() => expect(listeners).toHaveLength(1));
+  first.unmount();
+  const next = render(<AiModelSelect {...props} />);
+  await user.click(screen.getByText('Connect Codex'));
+  await waitFor(() => expect(listeners).toHaveLength(2));
+  await act(async () => {
+    finish!();
+  });
+  expect(screen.getByText('Codex is ready to connect.')).toBeTruthy();
+  next.unmount();
+});
+
+it('an out-of-space preparation failure stays inline at the selected connector', async () => {
+  const user = userEvent.setup();
+  render(
+    <AiModelSelect
+      models={models}
+      value=''
+      onChange={() => undefined}
+      prepareProvider={async () => {
+        throw new Error('PROVIDER_INSUFFICIENT_SPACE');
+      }}
+    />,
+  );
+  await user.click(screen.getByText('Connect Claude Code'));
+  const error = await screen.findByRole('alert');
+  expect(error.textContent).toContain(
+    'There isn’t enough free space for Claude Code',
+  );
+  expect(error.closest('details')?.querySelector('summary')?.textContent).toBe(
+    'Connect Claude Code',
+  );
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+});

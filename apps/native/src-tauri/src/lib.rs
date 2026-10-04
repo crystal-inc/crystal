@@ -14,6 +14,8 @@ mod commands;
 mod detached_renderer;
 #[cfg(target_os = "macos")]
 mod local_ai;
+#[cfg(target_os = "macos")]
+mod startup;
 #[cfg(debug_assertions)]
 pub mod native_profile_trace;
 mod platform;
@@ -405,6 +407,7 @@ pub fn run() {
                 let codex_binary = provider_tools.executable(local_ai::provider_tools::Provider::Codex);
                 let claude_binary = provider_tools.executable(local_ai::provider_tools::Provider::Claude);
                 app.manage(provider_tools);
+                startup::start(app.handle());
                 app.manage(local_ai::LocalAiProcessState::new(
                     resource_dir.join("local-ai"),
                     app_data_dir.join("local-ai"),

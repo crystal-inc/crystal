@@ -140,7 +140,7 @@ fn failed_downloads_and_admission_never_activate_an_executable() {
         let expected = match failure {
             "digest" => "PROVIDER_INTEGRITY_FAILED",
             "unsafe-archive" => "PROVIDER_UNSAFE_ARCHIVE",
-            "interrupted" => "PROVIDER_DOWNLOAD_INTERRUPTED",
+            "interrupted" => "PROVIDER_DOWNLOAD_FAILED",
             _ => "PROVIDER_INSUFFICIENT_SPACE",
         };
         assert_eq!(result.unwrap_err(), expected, "{failure}");
@@ -334,4 +334,453 @@ fn claude_raw_installation_progress_is_independent_of_codex_preparation() {
     codex_server.join().unwrap();
     claude_server.join().unwrap();
     assert_eq!(requests.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn shutdown_preserves_partial_and_next_launch_resumes_exact_range() {
+    let (root, mut artifact, bytes) = fixture();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    artifact.url = format!("http://{}/artifact", listener.local_addr().unwrap());
+    let prefix = bytes.len() / 2;
+    let body = bytes.clone();
+    let server = std::thread::spawn(move || {
+        for resumed in [false, true] {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = [0; 4096];
+            let count = socket.read(&mut request).unwrap();
+            let request = String::from_utf8_lossy(&request[..count]);
+            if resumed {
+                assert!(request.contains(&format!("range: bytes={prefix}-")));
+                assert!(request.contains("if-range: \"fixture\""));
+                write!(socket, "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nETag: \"fixture\"\r\nConnection: close\r\n\r\n", body.len()-prefix, prefix, body.len()-1, body.len()).unwrap();
+                socket.write_all(&body[prefix..]).unwrap();
+            } else {
+                write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"fixture\"\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+                socket.write_all(&body[..prefix]).unwrap();
+                let mut sink = [0];
+                let _ = socket.read(&mut sink);
+            }
+        }
+    });
+    tauri::async_runtime::block_on(async {
+        let first = Installation::for_test(root.path(), artifact.clone(), u64::MAX);
+        let result = first.prepare(Arc::new(|_| {}));
+        let until_partial = async {
+            loop {
+                if first
+                    .partial_path()
+                    .metadata()
+                    .is_ok_and(|m| m.len() == prefix as u64)
+                {
+                    first.shutdown();
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        let (result, ()) = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            futures_util::future::join(result, until_partial),
+        )
+        .await
+        .expect("shutdown must interrupt a waiting response body");
+        assert_eq!(result.unwrap_err(), "PROVIDER_DOWNLOAD_INTERRUPTED");
+        assert!(!first.executable().exists());
+        let next = Installation::for_test(root.path(), artifact, u64::MAX);
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let changed = events.clone();
+        next.prepare(Arc::new(move |p| changed.lock().unwrap().push(p)))
+            .await
+            .unwrap();
+        assert!(
+            matches!(events.lock().unwrap().first(), Some(Progress::Downloading { received_bytes, .. }) if *received_bytes == prefix as u64)
+        );
+        assert!(next.executable().is_file());
+    });
+    server.join().unwrap();
+}
+
+#[test]
+fn limited_startup_defers_both_until_a_connector_is_selected() {
+    let (root, mut codex, _) = fixture();
+    let bytes = b"#!/bin/sh\nprintf 'fixture (Claude Code)\\n'\n".to_vec();
+    let mut claude = catalog::claude();
+    claude.version = "fixture".into();
+    claude.architecture = "test".into();
+    claude.download_bytes = bytes.len() as u64;
+    claude.installed_bytes = bytes.len() as u64;
+    claude.download_sha256 = format!("{:x}", Sha256::digest(&bytes));
+    claude.executable_sha256 = claude.download_sha256.clone();
+    // An attempted Codex request fails immediately, making accidental startup
+    // work observable alongside the live Claude HTTP endpoint.
+    codex.url = "http://127.0.0.1:1/not-requested".into();
+    let (url, requests, server) = serve(bytes, false, None);
+    claude.url = url;
+    let available = storage::RESERVE_BYTES + codex.download_bytes + codex.installed_bytes + 1;
+    let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
+    for tool in manager.tools.values_mut() {
+        tool.capacity = Some(Arc::new(AtomicU64::new(available)));
+    }
+    tauri::async_runtime::block_on(async {
+        manager.prefetch().await;
+        assert_eq!(requests.load(Ordering::SeqCst), 0);
+        assert!(
+            !manager.tools[&Provider::Codex].partial_directory().exists(),
+            "low disk must not arbitrarily prepare Codex"
+        );
+        manager
+            .prepare(Provider::Claude, Arc::new(|_| {}))
+            .await
+            .unwrap();
+        assert!(manager.executable(Provider::Claude).is_file());
+        assert!(!manager.executable(Provider::Codex).exists());
+    });
+    server.join().unwrap();
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn selected_connector_interrupts_unselected_prefetch_when_capacity_drops() {
+    let (root, mut codex, _) = fixture();
+    let bytes = b"#!/bin/sh\nprintf 'fixture (Claude Code)\\n'\n".to_vec();
+    let mut claude = catalog::claude();
+    claude.version = "fixture".into();
+    claude.architecture = "test".into();
+    claude.download_bytes = bytes.len() as u64;
+    claude.installed_bytes = bytes.len() as u64;
+    claude.download_sha256 = format!("{:x}", Sha256::digest(&bytes));
+    claude.executable_sha256 = claude.download_sha256.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    codex.url = format!("http://{}/artifact", listener.local_addr().unwrap());
+    let (started, observed) = tokio::sync::oneshot::channel();
+    let codex_server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = [0; 4096];
+        socket.read(&mut request).unwrap();
+        started.send(()).unwrap();
+        let _ = socket.read(&mut request);
+    });
+    let (release, receive) = std::sync::mpsc::channel();
+    let (url, _, claude_server) = serve(bytes, false, Some(receive));
+    claude.url = url;
+    let limited = storage::RESERVE_BYTES + codex.download_bytes + codex.installed_bytes + 1;
+    let capacity = Arc::new(AtomicU64::new(u64::MAX));
+    let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
+    for tool in manager.tools.values_mut() {
+        tool.capacity = Some(capacity.clone());
+    }
+    tauri::async_runtime::block_on(async {
+        let background = manager.prefetch();
+        let selected = async {
+            observed.await.unwrap();
+            capacity.store(limited, Ordering::Release);
+            release.send(()).unwrap();
+            manager
+                .prepare(Provider::Claude, Arc::new(|_| {}))
+                .await
+                .unwrap()
+        };
+        let (_, executable) = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            futures_util::future::join(background, selected),
+        )
+        .await
+        .expect("selection must interrupt unselected background headers");
+        assert!(executable.is_file());
+        assert!(!manager.executable(Provider::Codex).exists());
+    });
+    codex_server.join().unwrap();
+    claude_server.join().unwrap();
+}
+
+#[test]
+fn full_or_changed_range_cache_identity_and_eviction_restart_without_appending() {
+    for behavior in ["full", "etag", "range", "identity", "evicted"] {
+        let (root, mut artifact, bytes) = fixture();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        artifact.url = format!("http://{}/artifact", listener.local_addr().unwrap());
+        let manager = Installation::for_test(root.path(), artifact.clone(), u64::MAX);
+        private_directory(&manager.partial_directory()).unwrap();
+        let prefix = bytes.len() / 2;
+        fs::write(manager.partial_path(), &bytes[..prefix]).unwrap();
+        fs::write(manager.partial_path().with_extension("json"), serde_json::to_vec(&serde_json::json!({
+            "url": if behavior == "identity" { "http://old-artifact" } else { &artifact.url }, "version": artifact.version, "architecture": artifact.architecture, "sha256": artifact.download_sha256, "total_bytes": artifact.download_bytes, "received_bytes": prefix, "etag": "\"fixture\""
+        })).unwrap()).unwrap();
+        if behavior == "evicted" {
+            fs::remove_file(manager.partial_path()).unwrap();
+        }
+        let server = std::thread::spawn(move || {
+            let mismatch = behavior == "etag" || behavior == "range";
+            for attempt in 0..(if mismatch { 2 } else { 1 }) {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut request = [0; 4096];
+                let count = socket.read(&mut request).unwrap();
+                let request = String::from_utf8_lossy(&request[..count]);
+                let resuming = attempt == 0 && behavior != "identity" && behavior != "evicted";
+                assert_eq!(request.contains("range:"), resuming, "{behavior}");
+                if mismatch && attempt == 0 {
+                    write!(socket, "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nETag: \"{}\"\r\nConnection: close\r\n\r\n", bytes.len()-prefix, if behavior == "range" { prefix+1 } else { prefix }, bytes.len()-1, bytes.len(), if behavior == "etag" { "changed" } else { "fixture" }).unwrap();
+                } else {
+                    write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"new\"\r\nConnection: close\r\n\r\n", bytes.len()).unwrap();
+                    socket.write_all(&bytes).unwrap();
+                }
+            }
+        });
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let changed = events.clone();
+        tauri::async_runtime::block_on(
+            manager.prepare(Arc::new(move |p| changed.lock().unwrap().push(p))),
+        )
+        .unwrap();
+        assert!(manager.executable().is_file(), "{behavior}");
+        assert!(
+            matches!(
+                events.lock().unwrap().first(),
+                Some(Progress::Downloading {
+                    received_bytes: 0,
+                    ..
+                })
+            ),
+            "a restart reports real zero bytes: {behavior}"
+        );
+        server.join().unwrap();
+    }
+}
+
+#[test]
+fn transient_server_failure_retries_but_stops_after_three_attempts() {
+    for recover in [true, false] {
+        let (root, mut artifact, bytes) = fixture();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        artifact.url = format!("http://{}/artifact", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for attempt in 0..(if recover { 2 } else { 3 }) {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut request = [0; 4096];
+                socket.read(&mut request).unwrap();
+                if recover && attempt == 1 {
+                    write!(
+                        socket,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        bytes.len()
+                    )
+                    .unwrap();
+                    socket.write_all(&bytes).unwrap();
+                } else {
+                    socket.write_all(b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                }
+            }
+        });
+        let manager = Installation::for_test(root.path(), artifact, u64::MAX);
+        let result = tauri::async_runtime::block_on(manager.prepare(Arc::new(|_| {})));
+        if recover {
+            assert!(result.unwrap().is_file());
+        } else {
+            assert_eq!(result.unwrap_err(), "PROVIDER_DOWNLOAD_FAILED");
+            assert!(!manager.executable().exists());
+        }
+        server.join().unwrap();
+    }
+}
+
+#[test]
+fn concurrent_explicit_requests_cannot_reserve_the_same_free_bytes_twice() {
+    let (root, mut codex, codex_bytes) = fixture();
+    let mut claude = codex.clone();
+    claude.provider = Provider::Claude;
+    let (release, receive) = std::sync::mpsc::channel();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    codex.url = format!("http://{}/artifact", listener.local_addr().unwrap());
+    let (started, observed) = tokio::sync::oneshot::channel();
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = [0; 4096];
+        socket.read(&mut request).unwrap();
+        started.send(()).unwrap();
+        receive.recv().unwrap();
+        write!(
+            socket,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            codex_bytes.len()
+        )
+        .unwrap();
+        socket.write_all(&codex_bytes).unwrap();
+    });
+    claude.url = "http://127.0.0.1:1/not-requested".into();
+    let capacity = storage::RESERVE_BYTES + codex.download_bytes + codex.installed_bytes + 1;
+    let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
+    for tool in manager.tools.values_mut() {
+        tool.capacity = Some(Arc::new(AtomicU64::new(capacity)));
+    }
+    tauri::async_runtime::block_on(async {
+        let first = manager.prepare(Provider::Codex, Arc::new(|_| {}));
+        let second = async {
+            observed.await.unwrap();
+            let result = manager.prepare(Provider::Claude, Arc::new(|_| {})).await;
+            release.send(()).unwrap();
+            assert_eq!(result.unwrap_err(), "PROVIDER_INSUFFICIENT_SPACE");
+        };
+        let (first, ()) = futures_util::future::join(first, second).await;
+        assert!(first.unwrap().is_file());
+        assert!(!manager.tools[&Provider::Claude]
+            .partial_directory()
+            .exists());
+    });
+    server.join().unwrap();
+}
+
+#[test]
+#[ignore = "requires both official qualification files and explicit upstream network access"]
+fn official_upstreams_resume_seeded_verified_prefixes_and_activate() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    for (artifact, source) in [
+        (
+            catalog::codex(),
+            std::env::var("CRYSTAL_CODEX_QUALIFICATION_ARCHIVE").unwrap(),
+        ),
+        (
+            catalog::claude(),
+            std::env::var("CRYSTAL_CLAUDE_QUALIFICATION_BINARY").unwrap(),
+        ),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .timeout(std::time::Duration::from_secs(60))
+            .build()
+            .unwrap();
+        let probe = tauri::async_runtime::block_on(async {
+            client
+                .get(&artifact.url)
+                .header("Range", "bytes=0-0")
+                .header("Accept-Encoding", "identity")
+                .send()
+                .await
+        })
+        .unwrap();
+        assert_eq!(probe.status(), reqwest::StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            probe.headers()["Content-Range"],
+            format!("bytes 0-0/{}", artifact.download_bytes)
+        );
+        let etag = probe.headers()["ETag"].to_str().unwrap().to_owned();
+        assert!(etag.starts_with('"'));
+        drop(probe);
+        let bytes = fs::read(source).unwrap();
+        assert_eq!(
+            format!("{:x}", Sha256::digest(&bytes)),
+            artifact.download_sha256
+        );
+        let mut manager = Installation::for_test(root.path(), artifact.clone(), u64::MAX);
+        manager.verify_signer = true;
+        manager.capacity = None;
+        private_directory(&manager.partial_directory()).unwrap();
+        let prefix = bytes.len() - 4096;
+        fs::write(manager.partial_path(), &bytes[..prefix]).unwrap();
+        fs::write(manager.partial_path().with_extension("json"), serde_json::to_vec(&serde_json::json!({"url": artifact.url, "version": artifact.version, "architecture": artifact.architecture, "sha256": artifact.download_sha256, "total_bytes": artifact.download_bytes, "received_bytes": prefix, "etag": etag})).unwrap()).unwrap();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let changed = events.clone();
+        tauri::async_runtime::block_on(
+            manager.prepare(Arc::new(move |p| changed.lock().unwrap().push(p))),
+        )
+        .unwrap();
+        assert!(
+            matches!(events.lock().unwrap().first(), Some(Progress::Downloading { received_bytes, .. }) if *received_bytes == prefix as u64),
+            "{} upstream must resume, not redownload",
+            artifact.provider.id()
+        );
+        assert!(manager.executable().is_file());
+        eprintln!("{}: resumed {}-byte verified prefix with exact range and strong ETag; fetched 4096 bytes; signature/version/activation passed", artifact.provider.id(), prefix);
+    }
+}
+
+#[test]
+fn checkpoint_replacement_never_writes_through_cache_symlinks() {
+    let (root, mut artifact, bytes) = fixture();
+    let (url, _, server) = serve(bytes, false, None);
+    artifact.url = url;
+    let manager = Installation::for_test(root.path(), artifact, u64::MAX);
+    private_directory(&manager.partial_directory()).unwrap();
+    let external = root.path().join("external-record");
+    fs::write(&external, b"must remain unchanged").unwrap();
+    for extension in ["json", "next"] {
+        std::os::unix::fs::symlink(&external, manager.partial_path().with_extension(extension))
+            .unwrap();
+    }
+    tauri::async_runtime::block_on(manager.prepare(Arc::new(|_| {}))).unwrap();
+    assert_eq!(fs::read(external).unwrap(), b"must remain unchanged");
+    server.join().unwrap();
+}
+
+#[test]
+fn joined_requests_keep_both_tools_preparing_and_promote_their_reservations() {
+    for capacity_drops in [false, true] {
+        let (root, mut codex, codex_bytes) = fixture();
+        let bytes = b"#!/bin/sh\nprintf 'fixture (Claude Code)\\n'\n".to_vec();
+        let mut claude = catalog::claude();
+        claude.version = "fixture".into();
+        claude.architecture = "test".into();
+        claude.download_bytes = bytes.len() as u64;
+        claude.installed_bytes = bytes.len() as u64;
+        claude.download_sha256 = format!("{:x}", Sha256::digest(&bytes));
+        claude.executable_sha256 = claude.download_sha256.clone();
+        let mut started = Vec::new();
+        let mut releases = Vec::new();
+        let mut servers = Vec::new();
+        for (artifact, body) in [(&mut codex, codex_bytes), (&mut claude, bytes)] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            artifact.url = format!("http://{}/artifact", listener.local_addr().unwrap());
+            let (signal, observed) = tokio::sync::oneshot::channel();
+            started.push(observed);
+            let (release, wait) = std::sync::mpsc::channel();
+            releases.push(release);
+            servers.push(std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut request = [0; 4096];
+                socket.read(&mut request).unwrap();
+                signal.send(()).unwrap();
+                wait.recv().unwrap();
+                write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .unwrap();
+                socket.write_all(&body).unwrap();
+            }));
+        }
+        let limited = storage::RESERVE_BYTES + codex.download_bytes + codex.installed_bytes + 1;
+        let capacity = Arc::new(AtomicU64::new(u64::MAX));
+        let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
+        for tool in manager.tools.values_mut() {
+            tool.capacity = Some(capacity.clone());
+        }
+        tauri::async_runtime::block_on(async {
+            let selected = async {
+                for observed in started {
+                    observed.await.unwrap();
+                }
+                let codex = manager.prepare(Provider::Codex, Arc::new(|_| {}));
+                let claude = async {
+                    if capacity_drops {
+                        capacity.store(limited, Ordering::Release);
+                    }
+                    let result = manager.prepare(Provider::Claude, Arc::new(|_| {}));
+                    // The Codex future is polled first, promoting its existing
+                    // reservation before the second connector enters.
+                    for release in releases {
+                        release.send(()).unwrap();
+                    }
+                    result.await
+                };
+                let (codex, claude) = futures_util::future::join(codex, claude).await;
+                assert!(codex.unwrap().is_file());
+                assert!(claude.unwrap().is_file());
+            };
+            tokio::time::timeout(std::time::Duration::from_secs(3), futures_util::future::join(manager.prefetch(), selected)).await.expect("joining a prefetch promotes the user request, and spare capacity keeps both downloads running");
+        });
+        for server in servers {
+            server.join().unwrap();
+        }
+    }
 }

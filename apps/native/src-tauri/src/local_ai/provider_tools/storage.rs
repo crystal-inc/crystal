@@ -45,6 +45,35 @@ pub fn available_bytes(path: &Path) -> Result<u64, String> {
     Ok(u64::from(stats.f_bavail).saturating_mul(stats.f_frsize))
 }
 
+/// Foundation distinguishes reclaimable space for speculative downloads from
+/// capacity available for a user-requested installation. Physical free space
+/// remains the conservative fallback and is rechecked before every write.
+pub fn admission_bytes(path: &Path, background: bool) -> Result<u64, String> {
+    use objc2_foundation::{
+        NSNumber, NSString, NSURLVolumeAvailableCapacityForImportantUsageKey,
+        NSURLVolumeAvailableCapacityForOpportunisticUsageKey, NSURL,
+    };
+    let url = NSURL::fileURLWithPath(&NSString::from_str(
+        path.to_str().ok_or("PROVIDER_UNSAFE_STORAGE")?,
+    ));
+    let mut value = None;
+    let key = unsafe {
+        if background {
+            NSURLVolumeAvailableCapacityForOpportunisticUsageKey
+        } else {
+            NSURLVolumeAvailableCapacityForImportantUsageKey
+        }
+    };
+    // These resource keys return NSNumber byte counts; the dynamic cast also
+    // rejects an unexpected OS value without trusting its representation.
+    if unsafe { url.getResourceValue_forKey_error(&mut value, key) }.is_ok() {
+        if let Some(number) = value.and_then(|v| v.downcast::<NSNumber>().ok()) {
+            return Ok(number.unsignedLongLongValue());
+        }
+    }
+    available_bytes(path)
+}
+
 pub fn require_space(path: &Path, needed: u64, capacity: Option<u64>) -> Result<(), String> {
     if capacity.map_or_else(|| available_bytes(path), Ok)? < needed.saturating_add(RESERVE_BYTES) {
         return Err("PROVIDER_INSUFFICIENT_SPACE".into());

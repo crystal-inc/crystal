@@ -30,3 +30,32 @@ Both binaries passed strict Apple Developer ID verification with `anchor apple g
 Claude raw staging preserves its signed bytes; admission reserves download plus staged size and the same headroom as Codex. Each provider owns an independent preparation gate, result and listeners in the shared manager. A missing or invalid managed path never triggers global executable discovery.
 
 Crystal sets `DISABLE_UPDATES=1` and `DISABLE_AUTOUPDATER=1` in the version probe and helper launch, and the private executor's shared Claude environment owner forces both for preflight, discovery, ordinary sessions and bounded tasks. Anthropic's [setup documentation](https://code.claude.com/docs/en/setup#disable-auto-updates) specifies both controls to disable native updates. Crystal never invokes Anthropic's installation script, `update`, a global package manager, or launcher management. The packaged-executor regression uses a non-secret fake process that rejects missing controls and runs outside PATH. Personal CLI installations/configuration stay unchanged; authentication and session-continuation qualification remain later-ticket work.
+
+## Startup and HTTP resume qualification (2026-10-04)
+
+Explicit test `official_upstreams_resume_seeded_verified_prefixes_and_activate`
+uses the previously qualified full artifacts above, verifies their full compiled
+SHA-256 digests, and seeds persistent cache checkpoints with all but 4096 bytes.
+It probes each catalog URL for its current strong ETag and exact one-byte range,
+then runs the production installation owner against that official endpoint.
+Both providers returned matching 206 ranges/validators and the first published
+progress retained the seeded byte count; each fetched only its 4096-byte tail.
+The resulting complete artifact passed full digest, original Apple signature,
+isolated `--version`, staging and atomic activation checks. Codex resumed
+95,889,552 bytes; Claude resumed 229,612,368 bytes. No credentials, login or
+inference were used. Evidence: `/private/tmp/crystal-ticket03-upstream-resume.log`.
+
+Routine tests use small loopback artifacts and real temporary files to establish
+shutdown during a stalled body, exact restart resume, full/changed responses,
+validator/range rejection, identity mismatch and cache eviction, bounded retry,
+checkpoint symlink safety, joint capacity admission and request promotion.
+The startup owner starts asynchronous module work before rendering; a calls-only
+`startup.rs` entrypoint leaves transport, admission, waiting and cleanup in the
+provider tool owner. Insufficient combined startup space defers both tools until
+a connector is selected. Capacity admission uses Apple's opportunistic/requested
+capacity keys with physical-free-space fallback and per-write checks. It reserves
+full download plus staged executable bytes conservatively, including already
+stored partials and retained versions in observed filesystem usage.
+
+Backup exclusion remains deferred after the previous automatic approval review
+rejection; no alternative backup mutation is introduced by this slice.
