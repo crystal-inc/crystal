@@ -28,8 +28,9 @@ catalog:
 # package.json reference). Tightly-coupled deps live together.
 catalogs:
   react-19:
-    react: ^19.2.4
-    react-dom: ^19.2.4
+    # React Email renders on the server: React and React DOM must match exactly.
+    react: 19.2.4
+    react-dom: 19.2.4
     "@types/react": ^19.2.14
     "@types/react-dom": ^19.2.3
     "babel-plugin-react-compiler": ^1.0.0
