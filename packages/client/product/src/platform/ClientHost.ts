@@ -9,6 +9,8 @@ import type {
 } from '@repo/renderer/render-core/trace';
 import type {
   AgentModelDiscovery,
+  ProviderConnectionRequest,
+  ProviderConnectionResult,
   LocalAiAssignment,
   LocalAiAssignmentFence,
   LocalAiAssignmentStatus,
@@ -25,6 +27,12 @@ export type ProviderPreparationProgress =
   | { phase: 'ready' };
 
 export interface LocalAiHost {
+  connectProvider?(
+    provider: 'codex',
+    request: Extract<ProviderConnectionRequest, { action: 'start' }>,
+    signal: AbortSignal,
+  ): Promise<ProviderConnectionResult>;
+
   prepareProvider?(
     provider: ManagedProvider,
     onProgress: (progress: ProviderPreparationProgress) => void,

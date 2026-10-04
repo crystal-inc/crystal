@@ -15,7 +15,7 @@ export function useProviderPreparation(
     ProviderPreparationProgress | { phase: 'starting' } | null
   >(null);
   const [error, setError] = useState<string | null>(null);
-  const pending = useRef(false);
+  const pending = useRef<Promise<boolean> | null>(null);
   const mounted = useRef(true);
   useMountEffect(() => {
     mounted.current = true;
@@ -24,27 +24,34 @@ export function useProviderPreparation(
     };
   });
 
-  const start = async () => {
-    if (pending.current || progress?.phase === 'ready') return;
-    pending.current = true;
+  const start = (): Promise<boolean> => {
+    if (pending.current) return pending.current;
+    if (progress?.phase === 'ready') return Promise.resolve(true);
     setError(null);
     setProgress({ phase: 'starting' });
-    try {
-      await prepare(provider, (next) => {
-        if (mounted.current) setProgress(next);
-      });
-    } catch (cause) {
-      if (mounted.current) {
-        setProgress(null);
-        setError(
-          String(cause).includes('PROVIDER_INSUFFICIENT_SPACE')
-            ? `There isn’t enough free space for ${name}. Free some space and try again.`
-            : `Couldn’t prepare ${name}. Try again.`,
-        );
+    const work = (async () => {
+      try {
+        await prepare(provider, (next) => {
+          if (mounted.current) setProgress(next);
+        });
+        if (mounted.current) setProgress({ phase: 'ready' });
+        return true;
+      } catch (cause) {
+        if (mounted.current) {
+          setProgress(null);
+          setError(
+            String(cause).includes('PROVIDER_INSUFFICIENT_SPACE')
+              ? `There isn’t enough free space for ${name}. Free some space and try again.`
+              : `Couldn’t prepare ${name}. Try again.`,
+          );
+        }
+        return false;
       }
-    } finally {
-      pending.current = false;
-    }
+    })().finally(() => {
+      pending.current = null;
+    });
+    pending.current = work;
+    return work;
   };
   return { progress, error, start };
 }

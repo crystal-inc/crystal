@@ -145,6 +145,9 @@ export function createAiExecutionService({
       try {
         await deviceConnection();
         const local = await host.discover();
+        const binding = connection?.current();
+        if (binding)
+          await api.localAi.updateDiscovery({ ...binding, discovery: local });
         if (captured !== generation) throw new Error('AI_SESSION_CHANGED');
         latestModels = [...local.models, ...crystal.models];
         return {

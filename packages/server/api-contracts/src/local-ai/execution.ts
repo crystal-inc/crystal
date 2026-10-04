@@ -1,3 +1,7 @@
+import {
+  ProviderConnectionRequestSchema,
+  ProviderConnectionResultSchema,
+} from './provider-connection';
 import { z } from 'zod';
 import {
   AgentModelDiscoverySchema,
@@ -385,6 +389,19 @@ export const LocalAiEnvelopeSchema = z
     requestId: LocalAiIdSchema,
     sequence: counter,
     payload: z.discriminatedUnion('kind', [
+      z
+        .object({
+          kind: z.literal('provider-connect'),
+          provider: z.literal('codex'),
+          request: ProviderConnectionRequestSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('provider-connection'),
+          result: ProviderConnectionResultSchema,
+        })
+        .strict(),
       z.object({ kind: z.literal('discover') }).strict(),
       z
         .object({

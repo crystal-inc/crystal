@@ -581,6 +581,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             local_ai::local_ai_discover,
             #[cfg(target_os = "macos")]
+            local_ai::local_ai_connect_provider,
+            #[cfg(target_os = "macos")]
             local_ai::provider_tools::local_ai_prepare_provider,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_execute,

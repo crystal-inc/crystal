@@ -37,6 +37,11 @@ export const LocalAiConversationTurnInputSchema = z
   .object({ ...device, turn: CompleteConversationTurnInputSchema })
   .strict();
 export const localAiContract = {
+  updateDiscovery: oc
+    .input(
+      z.object({ ...device, discovery: AgentModelDiscoverySchema }).strict(),
+    )
+    .output(z.boolean()),
   deviceChallenge: oc
     .input(
       z
@@ -88,9 +93,7 @@ export const localAiContract = {
   disconnect: oc
     .input(z.object({ connectionId: LocalAiIdSchema }).strict())
     .output(z.boolean()),
-  canvas: oc
-    .input(LocalAiCanvasRequestSchema)
-    .output(z.unknown()),
+  canvas: oc.input(LocalAiCanvasRequestSchema).output(z.unknown()),
   completeConversationTurn: oc
     .input(LocalAiConversationTurnInputSchema)
     .output(eventIterator(ConversationTurnEventSchema)),

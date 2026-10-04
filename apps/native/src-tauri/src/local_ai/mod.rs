@@ -91,3 +91,9 @@ pub fn local_ai_canvas_respond(request_id: String, result: Option<Value>, error:
 pub fn local_ai_dispose(state: State<'_, LocalAiProcessState>) {
     state.shutdown();
 }
+
+#[tauri::command]
+pub async fn local_ai_connect_provider(provider: String, request: Value, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+    if provider != "codex" { return Err("LOCAL_AI_UNKNOWN_PROVIDER".into()); }
+    Ok(expect_kind(&state, json!({"kind":"provider-connect","provider":provider,"request":request}), "provider-connection").await?["result"].clone())
+}

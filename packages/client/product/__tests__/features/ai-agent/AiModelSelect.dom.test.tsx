@@ -209,3 +209,47 @@ it('an out-of-space preparation failure stays inline at the selected connector',
   expect(screen.getAllByRole('alert')).toHaveLength(1);
   expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
 });
+
+it('continues Connect after preparation only while its connector stays open, and accepts explicit API input', async () => {
+  const user = userEvent.setup();
+  let finish: (() => void) | undefined;
+  const prepareProvider = async () =>
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+  const calls: unknown[] = [];
+  const connectProvider: NonNullable<LocalAiHost['connectProvider']> = async (
+    _provider,
+    request,
+  ) => {
+    calls.push(request);
+    return { phase: 'connected', method: request.method, accountLabel: null };
+  };
+  render(
+    <AiModelSelect
+      models={models}
+      value=''
+      onChange={() => undefined}
+      prepareProvider={prepareProvider}
+      connectProvider={connectProvider}
+    />,
+  );
+  await user.click(screen.getByText('Connect Codex'));
+  await user.click(
+    screen.getByRole('button', { name: 'Connect with subscription' }),
+  );
+  await user.click(screen.getByText('Connect Codex'));
+  await act(async () => finish!());
+  expect(calls).toEqual([]);
+  await user.click(screen.getByText('Connect Codex'));
+  await user.click(screen.getByLabelText('Direct API'));
+  await user.type(screen.getByLabelText('OpenAI API key'), 'fixture-key');
+  await user.click(screen.getByRole('button', { name: 'Connect with API' }));
+  await screen.findByText('Codex connected with API.');
+  expect(calls).toEqual([
+    { action: 'start', method: 'api', apiKey: 'fixture-key' },
+  ]);
+  expect(screen.getByLabelText('OpenAI API key').getAttribute('value')).toBe(
+    '',
+  );
+});

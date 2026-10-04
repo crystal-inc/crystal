@@ -45,6 +45,8 @@ export function AiModelSelect({
   diagnostics = [],
   allowedModelIds,
   prepareProvider,
+  connectProvider,
+  onProviderConnected,
 }: {
   models: readonly AgentModelSummary[];
   value: string;
@@ -53,6 +55,8 @@ export function AiModelSelect({
   diagnostics?: readonly AgentAvailabilityDiagnostic[];
   allowedModelIds?: readonly string[];
   prepareProvider?: LocalAiHost['prepareProvider'];
+  connectProvider?: LocalAiHost['connectProvider'];
+  onProviderConnected?(): void;
 }) {
   const selectable = models.filter(
     (model) =>
@@ -115,6 +119,8 @@ export function AiModelSelect({
             prepare={prepareProvider}
             provider='codex'
             name='Codex'
+            connect={connectProvider}
+            onConnected={onProviderConnected}
           />
           <ProviderConnector
             prepare={prepareProvider}

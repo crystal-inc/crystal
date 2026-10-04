@@ -1,5 +1,7 @@
 import {
   AgentModelDiscoverySchema,
+  ProviderConnectionRequestSchema,
+  ProviderConnectionResultSchema,
   LocalAiAssignmentSchema,
   LocalAiAssignmentStatusSchema,
   LocalAiCanvasRequestSchema,
@@ -27,6 +29,9 @@ function nativeError(code: string): Error {
 export function createNativeLocalAiHost(
   invoke: NativeInvoke,
   channel: ChannelFactory,
+  openAuthUrl: (url: string) => Promise<void> = async () => {
+    throw nativeError('AUTH_BROWSER_UNAVAILABLE');
+  },
 ): LocalAiHost {
   let disposed = false;
   let canvasHandler:
@@ -40,6 +45,65 @@ export function createNativeLocalAiHost(
   };
 
   return {
+    async connectProvider(provider, request, signal) {
+      available();
+      signal.throwIfAborted();
+      let attemptId: string | null = null;
+      const command = async (
+        request: import('@repo/api-contracts').ProviderConnectionRequest,
+      ) =>
+        ProviderConnectionResultSchema.parse(
+          await invoke('local_ai_connect_provider', {
+            provider,
+            request: ProviderConnectionRequestSchema.parse(request),
+          }),
+        );
+      const cancel = () => {
+        if (!disposed && attemptId)
+          void command({ action: 'cancel', attemptId }).catch(() => undefined);
+      };
+      signal.addEventListener('abort', cancel, { once: true });
+      try {
+        let result = await command(request);
+        if (result.phase === 'pending') attemptId = result.attemptId;
+        signal.throwIfAborted();
+        available();
+        if (result.phase === 'pending' && result.authUrl) {
+          const url = new URL(result.authUrl);
+          if (url.protocol !== 'https:' || url.hostname !== 'auth.openai.com')
+            throw nativeError('AUTH_INVALID_URL');
+          await openAuthUrl(result.authUrl);
+        }
+        const deadline = Date.now() + 5 * 60_000;
+        while (result.phase === 'pending') {
+          await new Promise<void>((resolve, reject) => {
+            const stop = () => {
+              clearTimeout(timer);
+              signal.removeEventListener('abort', stop);
+              reject(nativeError('AUTH_CANCELLED'));
+            };
+            const timer = setTimeout(() => {
+              signal.removeEventListener('abort', stop);
+              resolve();
+            }, 1000);
+            signal.addEventListener('abort', stop, { once: true });
+            if (signal.aborted) stop();
+          });
+          signal.throwIfAborted();
+          available();
+          if (Date.now() >= deadline) throw nativeError('AUTH_TIMEOUT');
+          result = await command({
+            action: 'status',
+            attemptId: result.attemptId,
+          });
+        }
+        signal.throwIfAborted();
+        return result;
+      } finally {
+        signal.removeEventListener('abort', cancel);
+        cancel();
+      }
+    },
     async prepareProvider(provider, onProgress) {
       available();
       const events = channel((value) => {

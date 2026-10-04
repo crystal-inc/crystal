@@ -94,6 +94,7 @@ it('routes same-named offers separately and keeps live controls bound to the ori
       stopNode: crystalStop,
     },
     localAi: {
+      updateDiscovery: async () => true,
       deviceChallenge: async () => ({
         challengeId: 'challenge',
         bytes: 'bytes',

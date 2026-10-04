@@ -209,3 +209,44 @@ it.each(['codex', 'claude'] as const)(
     ]);
   },
 );
+
+it('cancels an abandoned login response before opening its browser and sends only local auth commands', async () => {
+  let finish!: (value: unknown) => void;
+  const invoke = vi.fn(
+    async (_command: string, args?: Record<string, unknown>) => {
+      if ((args?.request as { action: string })?.action === 'start')
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      return { phase: 'cancelled' };
+    },
+  );
+  const open = vi.fn(async () => undefined);
+  const host = createNativeLocalAiHost(
+    invoke,
+    (onmessage) => ({ onmessage }),
+    open,
+  );
+  const controller = new AbortController();
+  const running = host.connectProvider!(
+    'codex',
+    { action: 'start', method: 'subscription' },
+    controller.signal,
+  );
+  const rejected = expect(running).rejects.toThrow();
+  controller.abort();
+  finish({
+    phase: 'pending',
+    attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
+    authUrl: 'https://auth.openai.com/authorize?fixture=true',
+  });
+  await rejected;
+  expect(open).not.toHaveBeenCalled();
+  expect(invoke).toHaveBeenCalledWith('local_ai_connect_provider', {
+    provider: 'codex',
+    request: {
+      action: 'cancel',
+      attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
+    },
+  });
+});
