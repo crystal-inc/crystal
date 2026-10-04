@@ -83,8 +83,9 @@ import { ConversationProvider } from '@/features/conversations';
 import { acquireDesignRunApplication } from '@/features/design-agent/composition/designRunApplicationLifecycle';
 import { DesignRunApplicationProvider } from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
 import { AuthBoundary, AuthServicesProvider } from '@/features/auth';
+import { SettingsScreen } from '@/features/settings/SettingsScreen';
+import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
 import { AuthenticatedOnboardingBoundary } from '@/features/onboarding/AuthenticatedOnboardingBoundary';
-import { ProfileScreen } from '@/features/profile';
 import { env } from '@/env';
 import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
@@ -123,6 +124,7 @@ function AppRoutes({
   auth: ProductAuthService;
 }) {
   const { route, navigate } = useNavigation();
+  useSettingsShortcut();
   const EditorScreen = screens.editor ?? PrimaryLayout;
   const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
   // Read when an update arrives, never captured: the session can change under an open editor.
@@ -230,7 +232,11 @@ function AppRoutes({
       // rather than navigated to, so no history entry is invented on their behalf.
       return <WorkspaceDashboard route={{ screen: 'dashboard' }} />;
     case 'profile':
-      return <ProfileScreen />;
+      return <SettingsScreen section='profile' />;
+    case 'settings':
+      return (
+        <SettingsScreen section={route.section} returnTo={route.returnTo} />
+      );
   }
 
   return assertNeverRoute(route);
