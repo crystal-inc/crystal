@@ -1,6 +1,6 @@
 import type { ProjectId } from '@repo/workspace';
 
-export type SettingsSection = 'profile' | 'account' | 'appearance';
+export type SettingsSection = 'profile' | 'appearance';
 
 export type Route =
   | { screen: 'dashboard' }
@@ -110,7 +110,8 @@ const routePatterns: RoutePattern[] = [
   exact('/profile', { screen: 'profile' }),
   exact('/settings', { screen: 'settings', section: 'profile' }),
   exact('/settings/profile', { screen: 'settings', section: 'profile' }),
-  exact('/settings/account', { screen: 'settings', section: 'account' }),
+  // Keep existing account-settings links pointing at the combined profile view.
+  exact('/settings/account', { screen: 'settings', section: 'profile' }),
   exact('/settings/appearance', { screen: 'settings', section: 'appearance' }),
   {
     match: (path) => {

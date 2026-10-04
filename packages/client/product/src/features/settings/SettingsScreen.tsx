@@ -16,7 +16,6 @@ import { AccountSettings } from './AccountSettings';
 
 const TITLES: Record<SettingsSection, string> = {
   profile: 'Profile',
-  account: 'Account',
   appearance: 'Appearance',
 };
 
@@ -70,9 +69,15 @@ export function SettingsScreen({
           <h1 className='text-display font-semibold tracking-[-0.02em] text-foreground'>
             {TITLES[section]}
           </h1>
-          {section === 'profile' ? <ProfileScreen /> : null}
+          {section === 'profile' ? (
+            <div className='flex flex-col gap-10'>
+              <div className='flex flex-col gap-4'>
+                <ProfileScreen />
+              </div>
+              <AccountSettings />
+            </div>
+          ) : null}
           {section === 'appearance' ? <AppearanceSettings /> : null}
-          {section === 'account' ? <AccountSettings /> : null}
         </div>
       </section>
     </SidebarAppShell>
