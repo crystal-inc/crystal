@@ -33,9 +33,17 @@ export function AgentsSettings() {
   const localAi = getClientHost().localAi;
   if (!localAi?.prepareProvider || !localAi.connectProvider) {
     return (
-      <p className='text-label text-foreground-muted'>
-        Open Crystal on macOS to connect your agents.
-      </p>
+      <SettingsGroup>
+        <div className='flex flex-col gap-2 px-6 py-5'>
+          <h2 className='text-label font-medium text-foreground'>
+            Agents are available on desktop
+          </h2>
+          <p className='text-label text-foreground-muted'>
+            Use Codex and Claude Code in Crystal for macOS with your
+            subscription or API account.
+          </p>
+        </div>
+      </SettingsGroup>
     );
   }
   return (

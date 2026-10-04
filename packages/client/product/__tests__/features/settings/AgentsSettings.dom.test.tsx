@@ -53,9 +53,10 @@ function model(adapterId: 'codex-cli' | 'claude-code-cli'): AgentModelSummary {
 it('offers no installer or sign-in controls on a host without managed agents', () => {
   render(<AgentsSettings />);
   expect(
-    screen.getByText('Open Crystal on macOS to connect your agents.'),
+    screen.getByRole('heading', { name: 'Agents are available on desktop' }),
   ).toBeTruthy();
-  expect(screen.queryByText('Connect')).toBeNull();
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.queryByRole('radio')).toBeNull();
 });
 
 it('reads provider readiness and refreshes shared model discovery after a connection', async () => {

@@ -8,7 +8,6 @@ import {
   resolveWorkSurfaceColor,
 } from '@/shared/work-surface';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { getClientHost } from '@/platform';
 
 const GROUPS: readonly {
   label: string;
@@ -35,9 +34,6 @@ export function SettingsSidebar({
   returnTo?: SettingsReturnRoute;
 }) {
   const { navigate } = useNavigation();
-  const localAi = getClientHost().localAi;
-  const canConnectAgents =
-    !!localAi?.prepareProvider && !!localAi.connectProvider;
   return (
     <nav
       aria-label='Settings navigation'
@@ -50,22 +46,20 @@ export function SettingsSidebar({
             {group.label}
           </div>
           <div className='flex flex-col gap-0.5'>
-            {group.items
-              .filter((item) => item.section !== 'agents' || canConnectAgents)
-              .map((item) => (
-                <SettingsLink
-                  key={item.section}
-                  label={item.label}
-                  active={section === item.section}
-                  onClick={() =>
-                    navigate({
-                      screen: 'settings',
-                      section: item.section,
-                      returnTo,
-                    })
-                  }
-                />
-              ))}
+            {group.items.map((item) => (
+              <SettingsLink
+                key={item.section}
+                label={item.label}
+                active={section === item.section}
+                onClick={() =>
+                  navigate({
+                    screen: 'settings',
+                    section: item.section,
+                    returnTo,
+                  })
+                }
+              />
+            ))}
           </div>
         </div>
       ))}
