@@ -27,19 +27,30 @@ export function AccountSettings() {
         </div>
       ) : null}
       {profile ? (
-        <SettingsGroup>
-          <SettingsRow
-            label='Email'
-            description='Confirm a new address to change your login email.'
+        <section
+          className='flex flex-col gap-3'
+          aria-labelledby='account-settings-heading'
+        >
+          <h2
+            id='account-settings-heading'
+            className='text-title font-medium text-foreground'
           >
-            <span className='truncate text-title text-foreground-secondary'>
-              {profile.email}
-            </span>
-            <Button type='button' onClick={() => setChangingEmail(true)}>
-              Change email
-            </Button>
-          </SettingsRow>
-        </SettingsGroup>
+            Account
+          </h2>
+          <SettingsGroup>
+            <SettingsRow
+              label='Email'
+              description='Confirm a new address to change your login email.'
+            >
+              <span className='truncate text-title text-foreground-secondary'>
+                {profile.email}
+              </span>
+              <Button type='button' onClick={() => setChangingEmail(true)}>
+                Change email
+              </Button>
+            </SettingsRow>
+          </SettingsGroup>
+        </section>
       ) : null}
       <section
         className='flex flex-col gap-3'

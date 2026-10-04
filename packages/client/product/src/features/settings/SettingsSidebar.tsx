@@ -15,10 +15,7 @@ const GROUPS: readonly {
 }[] = [
   {
     label: 'Personal',
-    items: [
-      { section: 'profile', label: 'Profile' },
-      { section: 'account', label: 'Account' },
-    ],
+    items: [{ section: 'profile', label: 'Profile' }],
   },
   {
     label: 'Application',

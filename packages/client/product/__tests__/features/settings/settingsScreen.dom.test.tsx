@@ -172,7 +172,7 @@ describe('Settings navigation and account menu', () => {
       requests.push(JSON.parse(await request.text()));
       return Response.json({ ok: true });
     });
-    const user = renderSettings('/settings/account');
+    const user = renderSettings('/settings/profile');
     await user.click(
       await screen.findByRole('button', { name: 'Delete account' }),
     );
@@ -231,7 +231,7 @@ describe('Settings navigation and account menu', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    const user = renderSettings('/settings/account', queryClient);
+    const user = renderSettings('/settings/profile', queryClient);
     await user.click(
       await screen.findByRole('button', { name: 'Change email' }),
     );
@@ -281,7 +281,7 @@ describe('Settings navigation and account menu', () => {
     vi.stubGlobal('fetch', async () =>
       Response.json({ error: 'AUTH_REAUTH_REQUIRED' }, { status: 403 }),
     );
-    const user = renderSettings('/settings/account');
+    const user = renderSettings('/settings/profile');
     await user.click(
       await screen.findByRole('button', { name: 'Change email' }),
     );
@@ -307,10 +307,10 @@ describe('Settings navigation and account menu', () => {
         .hasAttribute('disabled'),
     ).toBe(true);
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('heading', { name: 'Account' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Profile' })).toBeTruthy();
   });
   it('refreshes the confirmed email on window focus while Crystal remains visible and the cache is fresh', async () => {
-    window.history.replaceState(null, '', '/settings/account');
+    window.history.replaceState(null, '', '/settings/profile');
     const auth = signedInProductAuth();
     render(
       <RouterProvider>

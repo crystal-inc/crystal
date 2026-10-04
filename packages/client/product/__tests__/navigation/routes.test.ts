@@ -10,7 +10,6 @@ describe('product routes', () => {
   it.each([
     ['/', { screen: 'dashboard' }],
     ['/settings/profile', { screen: 'settings', section: 'profile' }],
-    ['/settings/account', { screen: 'settings', section: 'account' }],
     ['/settings/appearance', { screen: 'settings', section: 'appearance' }],
     [
       '/projects/project-1',
@@ -42,11 +41,12 @@ describe('product routes', () => {
     expect(parseRoute('/not-a-real-screen')).toEqual({ screen: 'dashboard' });
   });
 
-  it('opens the profile section from the settings root', () => {
-    expect(parseRoute('/settings')).toEqual({
-      screen: 'settings',
-      section: 'profile',
-    });
+  it('opens the combined profile from settings root and old account links', () => {
+    for (const path of ['/settings', '/settings/account']) {
+      const route = parseRoute(path);
+      expect(route).toEqual({ screen: 'settings', section: 'profile' });
+      expect(routeToPath(route)).toBe('/settings/profile');
+    }
   });
 
   it('rejects an unknown typed route instead of silently navigating home', () => {
