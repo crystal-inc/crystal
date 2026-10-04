@@ -5,6 +5,7 @@ import {
 } from '@repo/api-contracts';
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -16,6 +17,7 @@ import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
+import { formatShortcutKeys, isApplePlatform } from '@/shared/utils/keyboard';
 import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCatalog';
 import {
   BASE_URL,
@@ -157,14 +159,65 @@ describe('ProductApp behind the auth boundary', () => {
     expect(window.location.pathname).toBe('/auth/sign-in');
   });
 
-  it('opens the profile from the account menu', async () => {
+  it('opens settings from the account menu', async () => {
     const { user } = renderProduct('/', await signedInServer());
 
-    await user.click(await screen.findByRole('button', { name: 'Account' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Profile' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Account menu' }),
+    );
+    const settings = await screen.findByRole('menuitem', { name: 'Settings' });
+    expect(
+      within(settings).getByText(formatShortcutKeys(['ctrl']), {
+        selector: 'kbd',
+      }),
+    ).toBeTruthy();
+    expect(within(settings).getByText(',', { selector: 'kbd' })).toBeTruthy();
+    await user.click(settings);
 
-    expect(await screen.findByRole('main', { name: 'Profile' })).toBeTruthy();
-    expect(window.location.pathname).toBe('/profile');
+    expect(await screen.findByRole('region', { name: 'Profile' })).toBeTruthy();
+    expect(window.location.pathname).toBe('/settings/profile');
+  });
+
+  it.each(['/', '/projects/project-1'])(
+    'opens settings with the app shortcut from %s and preserves the return route',
+    async (path) => {
+      renderProduct(path, await signedInServer());
+      await screen.findByRole('button', { name: 'Account menu' });
+      const keys = {
+        key: ',',
+        code: 'Comma',
+        metaKey: isApplePlatform,
+        ctrlKey: !isApplePlatform,
+      };
+
+      fireEvent.keyDown(window, { ...keys, shiftKey: true });
+      expect(window.location.pathname).toBe(path);
+      fireEvent.keyDown(window, { ...keys, isComposing: true });
+      expect(window.location.pathname).toBe(path);
+      fireEvent.keyDown(window, keys);
+      expect(
+        await screen.findByRole('region', { name: 'Profile' }),
+      ).toBeTruthy();
+      expect(window.location.pathname).toBe('/settings/profile');
+
+      const historyLength = window.history.length;
+      fireEvent.keyDown(window, { ...keys, repeat: true });
+      fireEvent.keyDown(window, keys);
+      expect(window.history.length).toBe(historyLength);
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(window.location.pathname).toBe(path);
+    },
+  );
+
+  it('does not register the settings shortcut on the sign-in screen', async () => {
+    renderProduct('/auth/sign-in', createFakeAuthServer());
+    await screen.findByRole('heading', { name: 'Welcome to Crystal' });
+    fireEvent.keyDown(window, {
+      key: ',',
+      metaKey: isApplePlatform,
+      ctrlKey: !isApplePlatform,
+    });
+    expect(window.location.pathname).toBe('/auth/sign-in');
   });
 
   it('signs out from the account menu by switching to sign-in, with no navigation', async () => {
@@ -176,7 +229,9 @@ describe('ProductApp behind the auth boundary', () => {
     expect(within(sidebar).getByText(EMAIL)).toBeTruthy();
     const historyLength = window.history.length;
 
-    await user.click(within(sidebar).getByRole('button', { name: 'Account' }));
+    await user.click(
+      within(sidebar).getByRole('button', { name: 'Account menu' }),
+    );
     await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
 
     expect(

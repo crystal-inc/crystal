@@ -1,3 +1,7 @@
+vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
+  useAvailableAgentModels: () => ({ data: { models: [], diagnostics: [] } }),
+}));
+
 import {
   cleanup,
   fireEvent,
@@ -19,6 +23,11 @@ import {
   createConversationApplication,
   InMemoryConversationRepository,
 } from '@/features/conversations';
+
+// Account authentication is covered by ProductApp; these fixtures exercise editor chrome.
+vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
+  AccountMenu: () => null,
+}));
 
 const bootstrap = vi.hoisted(() => ({
   current: {

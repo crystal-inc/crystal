@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { AccountRecoveryDialog } from '@/features/auth/account-deletion/AccountRecoveryDialog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useAuthActions } from '../mutations/useAuthActions';
@@ -17,6 +19,7 @@ export function SignInScreen({
   readonly notice?: 'password-changed';
 }) {
   const { navigate } = useNavigation();
+  const [recovering, setRecovering] = useState(false);
   const { signIn, resendVerification, signInWithProvider } = useAuthActions();
   const providers = useAuthProviders();
 
@@ -57,6 +60,12 @@ export function SignInScreen({
           Create an account
         </Button>
       </div>
+      <Button type='button' variant='ghost' onClick={() => setRecovering(true)}>
+        Recover an account
+      </Button>
+      {recovering ? (
+        <AccountRecoveryDialog onClose={() => setRecovering(false)} />
+      ) : null}
     </AuthScreenFrame>
   );
 }
