@@ -65,3 +65,10 @@ export {
   canvasWorkVerificationReport,
   type CanvasWorkReport,
 } from './specialized-work/contract';
+
+export type {
+  ProviderConnectionRequest,
+  ProviderConnectionResult,
+} from './local-ai/provider-connection';
+
+export { localAiDiscoveryContract } from './local-ai/contract';
