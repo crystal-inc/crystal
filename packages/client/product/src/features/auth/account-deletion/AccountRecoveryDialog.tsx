@@ -1,20 +1,16 @@
 import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { AuthTextField } from '@/features/auth/components/AuthScreenFrame';
-import { requestAccountRecovery } from './accountDeletionApi';
+import { useAccountRecoveryMutation } from '@/features/auth/mutations/useAccountRecoveryMutation';
 
 export function AccountRecoveryDialog({ onClose }: { onClose: () => void }) {
   const [email, setEmail] = useState('');
   const [deleteNow, setDeleteNow] = useState(false);
-  const request = useMutation({
-    mutationFn: () =>
-      requestAccountRecovery(
-        email,
-        deleteNow ? 'delete_now' : 'restore_account',
-      ),
-  });
+  const request = useAccountRecoveryMutation(
+    email,
+    deleteNow ? 'delete_now' : 'restore_account',
+  );
   return (
     <Dialog
       open
