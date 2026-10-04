@@ -1,33 +1,16 @@
 import {
   getOnboardingSteps,
-  type OnboardingAnswers,
   type OnboardingState,
   type OnboardingStep,
 } from '@repo/api-contracts';
 import { onboardingQuestions } from '../onboarding.definition';
+import { isOnboardingStepAnswered } from './onboardingStep.schema';
 
 type Pending = Extract<OnboardingState, { status: 'pending' }>;
 type NavigationResult = {
   kind: 'question' | 'complete' | 'unchanged';
   state: Pending;
 };
-
-/** Skip is the explicit way to leave a question unanswered. */
-export function isOnboardingStepAnswered(
-  step: OnboardingStep,
-  answers: OnboardingAnswers,
-): boolean {
-  const definition = onboardingQuestions[step];
-  if (definition.kind === 'company') {
-    return Boolean(answers.companyName?.trim() && answers.companySizeBucket);
-  }
-  const value = answers[definition.valueField];
-  if (!value || value.length === 0) return false;
-  const hasOther = Array.isArray(value)
-    ? value.includes('other')
-    : value === 'other';
-  return !hasOther || Boolean(answers[definition.otherField]?.trim());
-}
 
 /** Navigation changes a local draft. Only the final step submits the whole questionnaire. */
 export function navigateOnboardingDraft(

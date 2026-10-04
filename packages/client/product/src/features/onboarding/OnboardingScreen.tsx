@@ -16,10 +16,8 @@ import {
 import { CrystalMark } from '@/shared/components/CrystalMark';
 import { QuestionPanel } from './components/QuestionPanel';
 import { onboardingQuestions } from './onboarding.definition';
-import {
-  isOnboardingStepAnswered,
-  navigateOnboardingDraft,
-} from './core/navigateOnboardingDraft';
+import { navigateOnboardingDraft } from './core/navigateOnboardingDraft';
+import { isOnboardingStepAnswered } from './core/onboardingStep.schema';
 import type { OnboardingDraftStore } from './core/onboardingDraftStore';
 
 type Pending = Extract<OnboardingState, { status: 'pending' }>;
@@ -139,6 +137,7 @@ export function OnboardingScreen({
         </nav>
         <LayoutGroup>
           <form
+            noValidate
             onSubmit={submit}
             aria-label='Account onboarding'
             aria-busy={submitting !== null}
