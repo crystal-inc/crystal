@@ -305,3 +305,47 @@ it('shows credential-store access failure separately from a failed Claude sign-i
     'Claude Code credential store is unavailable. Check storage access and try again.',
   );
 });
+
+it('announces browser sign-in only after the native host opens the browser', async () => {
+  const user = userEvent.setup();
+  let browserOpened!: () => void;
+  let finish!: () => void;
+  render(
+    <AiModelSelect
+      models={models}
+      value=''
+      onChange={() => undefined}
+      prepareProvider={async () => undefined}
+      connectProvider={async (
+        _provider,
+        _request,
+        _signal,
+        onBrowserOpened,
+      ) => {
+        browserOpened = () => onBrowserOpened?.();
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        return { phase: 'cancelled' };
+      }}
+    />,
+  );
+  await user.click(screen.getByText('Connect Claude Code'));
+  const connector = within(
+    screen.getByText('Connect Claude Code').closest('details')!,
+  );
+  await user.click(
+    connector.getByRole('button', { name: 'Connect with subscription' }),
+  );
+  expect(
+    await connector.findByText('Starting Claude Code sign-in…'),
+  ).toBeTruthy();
+  expect(
+    connector.queryByText('Complete Claude Code sign-in in your browser…'),
+  ).toBeNull();
+  await act(async () => browserOpened());
+  expect(
+    connector.getByText('Complete Claude Code sign-in in your browser…'),
+  ).toBeTruthy();
+  await act(async () => finish());
+});
