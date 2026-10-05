@@ -47,7 +47,7 @@ its catalog without selecting those tools in the current application process.
 | aarch64 | 229,616,464 | `03d66745e3bb69ec727d66023696f3820bc0a00a8a5ba725eb6706d0c67cbe69` |
 | x86_64 | 238,082,176 | `358aa0e31666c48b2340ad9fa4003436105086ca12e1ecd4c5266d18598c2f7f` |
 
-Both binaries passed strict Apple Developer ID verification with `anchor apple generic and certificate leaf[subject.OU] = "Q6L2SF6YDW"` (Anthropic) and returned `2.1.289 (Claude Code)` under `--version` with empty temporary HOME and Claude configuration/storage directories. x86_64 ran through Rosetta, not physical Intel hardware. No credentials, login or inference were used for qualification. The manager's real-artifact smoke tests additionally install each host-architecture provider through a local HTTP source and observe its version through the helper's absolute binary path, with updater flags enforced. Each run includes a corrupt installation of the other provider: the corrupt provider's connector reports integrity failure, the helper receives its non-executable installation directory, and the healthy provider remains usable.
+Both binaries passed strict Apple Developer ID verification with `anchor apple generic and certificate leaf[subject.OU] = "Q6L2SF6YDW"` (Anthropic) and returned `2.1.289 (Claude Code)` under `--version` with empty temporary HOME and Claude configuration/storage directories. x86_64 ran through Rosetta, not physical Intel hardware. No credentials, login or inference were used for qualification. The manual real-artifact smoke checks installed each host-architecture provider through a local HTTP source and observed its version through the helper's absolute binary path, with updater flags enforced. Each run included a corrupt installation of the other provider: the corrupt provider's connector reports integrity failure, the helper receives its non-executable installation directory, and the healthy provider remains usable.
 
 Claude raw staging preserves its signed bytes; admission reserves download plus staged size and the same headroom as Codex. Each provider owns an independent preparation gate, result and listeners in the shared manager. A missing or invalid managed path never triggers global executable discovery.
 
@@ -55,11 +55,11 @@ Crystal sets `DISABLE_UPDATES=1` and `DISABLE_AUTOUPDATER=1` in the version prob
 
 ## Startup and HTTP resume qualification (2026-10-04)
 
-Explicit test `official_upstreams_resume_seeded_verified_prefixes_and_activate`
-uses the previously qualified full artifacts above, verifies their full compiled
-SHA-256 digests, and seeds persistent cache checkpoints with all but 4096 bytes.
-It probes each catalog URL for its current strong ETag and exact one-byte range,
-then runs the production installation owner against that official endpoint.
+The manual qualification used the previously qualified full artifacts above,
+verified their full compiled SHA-256 digests, and seeded persistent cache
+checkpoints with all but 4096 bytes. It probed each catalog URL for its strong
+ETag and exact one-byte range, then ran the production installation owner
+against that official endpoint.
 Both providers returned matching 206 ranges/validators and the first published
 progress retained the seeded byte count; each fetched only its 4096-byte tail.
 The resulting complete artifact passed full digest, original Apple signature,
