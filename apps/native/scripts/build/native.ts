@@ -1,12 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import {
-  closeSync,
   cpSync,
   existsSync,
   mkdirSync,
-  openSync,
-  readSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -27,7 +24,12 @@ import {
   waitForNativeDevServer,
 } from '../dev/devFrontend.ts';
 
+import { plistStringValue } from './macos/plist.ts';
 import { signMacosApp, type MacosAppSigning } from './macosSigning.ts';
+import {
+  writeProviderCatalog,
+  type ProviderCatalogDeps,
+} from './providers/catalog.ts';
 
 const CANONICAL_IDENTIFIER_PATTERN = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/u;
 const DEV_SIGNING_IDENTITY = 'Crystal Local Development';
@@ -78,10 +80,9 @@ export interface NativeProcessStep {
   readonly env?: Readonly<Record<string, string>>;
 }
 
-interface NativeLifecycleDeps extends NativeWorktreeProfileDeps {
+interface NativeLifecycleDeps
+  extends NativeWorktreeProfileDeps, ProviderCatalogDeps {
   readonly repoRoot: string;
-  readonly readFile?: (path: string) => string;
-  readonly readExecutableHeader?: (path: string) => Uint8Array;
   readonly tmpDirectory?: string;
   readonly remove?: (path: string) => void;
   readonly makeDirectory?: (path: string) => void;
@@ -90,7 +91,6 @@ interface NativeLifecycleDeps extends NativeWorktreeProfileDeps {
   readonly rename?: (source: string, destination: string) => void;
   readonly uniqueId?: () => string;
   readonly signingIdentities?: () => string;
-  readonly writeFile?: (path: string, content: string) => void;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly release?: Readonly<{
     version: string;
@@ -241,14 +241,6 @@ export function resolveNativeE2EArtifact(
   };
 }
 
-function plistStringValue(plist: string, key: string): string | undefined {
-  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-  return new RegExp(
-    `<key>\\s*${escapedKey}\\s*</key>\\s*<string>\\s*([^<]+?)\\s*</string>`,
-    'u',
-  ).exec(plist)?.[1];
-}
-
 export function assertNativeE2EArtifact(
   artifact: Readonly<NativeE2EArtifact>,
   deps: Readonly<NativeE2EArtifactValidationDeps> = {},
@@ -308,83 +300,7 @@ export async function runNativeLifecycle(
     makeDirectory(dirname(appBundlePath));
     copy(sourceBundlePath, appBundlePath);
     if (mode === 'release') {
-      const appVersion = plistStringValue(
-        readFile(join(appBundlePath, 'Contents', 'Info.plist')),
-        'CFBundleShortVersionString',
-      );
-      if (
-        appVersion === undefined ||
-        (deps.release !== undefined && appVersion !== deps.release.version)
-      ) {
-        throw new Error(
-          'Provider catalog requires the matching release bundle version',
-        );
-      }
-      const source: { schema: number; artifacts: { architecture: string }[] } =
-        JSON.parse(
-          readFileSync(
-            new URL(
-              '../../src-tauri/src/local_ai/provider_tools/catalog.json',
-              import.meta.url,
-            ),
-            'utf8',
-          ),
-        );
-      const readExecutableHeader =
-        deps.readExecutableHeader ??
-        ((path: string) => {
-          const file = openSync(path, 'r');
-          try {
-            const header = Buffer.alloc(8);
-            if (readSync(file, header, 0, 8, 0) !== 8)
-              throw new Error('Incomplete Crystal executable header');
-            return header;
-          } finally {
-            closeSync(file);
-          }
-        });
-      const header = readExecutableHeader(
-        join(appBundlePath, 'Contents', 'MacOS', 'Crystal'),
-      );
-      const cpu =
-        header.length === 8 &&
-        header[0] === 0xcf &&
-        header[1] === 0xfa &&
-        header[2] === 0xed &&
-        header[3] === 0xfe
-          ? new DataView(
-              header.buffer,
-              header.byteOffset,
-              header.byteLength,
-            ).getUint32(4, true)
-          : undefined;
-      const architecture =
-        cpu === 0x0100000c
-          ? 'aarch64'
-          : cpu === 0x01000007
-            ? 'x86_64'
-            : undefined;
-      const artifacts = source.artifacts.filter(
-        (artifact) => artifact.architecture === architecture,
-      );
-      if (
-        source.schema !== 1 ||
-        architecture === undefined ||
-        artifacts.length !== 2
-      ) {
-        throw new Error(
-          'Provider catalog requires two artifacts for the native architecture',
-        );
-      }
-      writeFile(
-        join(appBundlePath, 'Contents', 'Resources', 'provider-catalog.json'),
-        JSON.stringify({
-          schema: source.schema,
-          appVersion,
-          architecture,
-          artifacts,
-        }),
-      );
+      writeProviderCatalog(appBundlePath, deps.release?.version, deps);
     }
     await signMacosApp({
       app: appBundlePath,
