@@ -1,4 +1,5 @@
-import type { LocalAiHost, ManagedProvider } from '@/platform';
+import type { LocalAiHost } from '@/platform';
+import type { ProviderConnectorDefinition } from '../catalog/definitions';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useProviderConnection } from '../core/hooks/useProviderConnection';
 import { useProviderPreparation } from '../core/hooks/useProviderPreparation';
@@ -10,8 +11,7 @@ const progressClassName =
 
 export function ProviderConnector({
   prepare,
-  provider,
-  name,
+  definition,
   connect,
   onConnected,
   onPrepared,
@@ -19,14 +19,14 @@ export function ProviderConnector({
   className,
 }: {
   prepare: NonNullable<LocalAiHost['prepareProvider']>;
-  provider: ManagedProvider;
-  name: string;
+  definition: ProviderConnectorDefinition;
   connect?: LocalAiHost['connectProvider'];
   onConnected?(): void;
   onPrepared?(): void;
   summary?: ReactNode;
   className?: string;
 }) {
+  const { provider, name, apiKeyLabel, methods } = definition;
   const { progress, error, start } = useProviderPreparation(
     prepare,
     provider,
@@ -47,6 +47,7 @@ export function ProviderConnector({
     prepare: start,
     provider,
     name,
+    defaultMethod: definition.defaultMethod,
     connect,
     onConnected,
   });
@@ -66,34 +67,27 @@ export function ProviderConnector({
           <>
             <fieldset className='grid grid-cols-2 gap-2' disabled={pending}>
               <legend className='mb-2'>Connection method</legend>
-              <label className='flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--panel-border)] p-3 text-label text-foreground has-[:checked]:border-foreground has-[:checked]:bg-app-control'>
-                <input
-                  type='radio'
-                  className='accent-foreground'
-                  name={`connection-${provider}`}
-                  checked={method === 'subscription'}
-                  onChange={() => {
-                    setMethod('subscription');
-                  }}
-                />
-                Subscription
-              </label>
-              <label className='flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--panel-border)] p-3 text-label text-foreground has-[:checked]:border-foreground has-[:checked]:bg-app-control'>
-                <input
-                  type='radio'
-                  className='accent-foreground'
-                  name={`connection-${provider}`}
-                  checked={method === 'api'}
-                  onChange={() => {
-                    setMethod('api');
-                  }}
-                />
-                Direct API
-              </label>
+              {methods.map((option) => (
+                <label
+                  key={option.id}
+                  className='flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--panel-border)] p-3 text-label text-foreground has-[:checked]:border-foreground has-[:checked]:bg-app-control'
+                >
+                  <input
+                    type='radio'
+                    className='accent-foreground'
+                    name={`connection-${provider}`}
+                    checked={method === option.id}
+                    onChange={() => {
+                      setMethod(option.id);
+                    }}
+                  />
+                  {option.label}
+                </label>
+              ))}
             </fieldset>
             {method === 'api' ? (
               <label className='flex flex-col gap-2'>
-                {provider === 'claude' ? 'Anthropic API key' : 'OpenAI API key'}
+                {apiKeyLabel}
                 <input
                   className='h-9 w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 text-label text-foreground outline-none focus:border-primary disabled:opacity-50'
                   type='password'
@@ -109,9 +103,7 @@ export function ProviderConnector({
               disabled={pending || (method === 'api' && !apiKey.trim())}
               onClick={() => void connectNow()}
             >
-              {method === 'api'
-                ? 'Connect with API'
-                : 'Connect with subscription'}
+              {methods.find((option) => option.id === method)?.connectLabel}
             </Button>
             {connectionStatus ? <p role='status'>{connectionStatus}</p> : null}
             {connectionError ? <p role='alert'>{connectionError}</p> : null}

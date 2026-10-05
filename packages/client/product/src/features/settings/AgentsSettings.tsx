@@ -1,33 +1,10 @@
-import { ProviderConnector } from '@/features/ai-agent/ui/ProviderConnector';
+import { ProviderConnector } from '@/features/ai-agent/connectors/ui/ProviderConnector';
+import { PROVIDER_CONNECTORS } from '@/features/ai-agent/connectors/catalog/definitions';
 import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
-import {
-  getClientHost,
-  type LocalAiHost,
-  type ManagedProvider,
-} from '@/platform';
+import { getClientHost, type LocalAiHost } from '@/platform';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { SettingsGroup } from './components/SettingsGroup';
-
-const AGENTS: readonly {
-  provider: ManagedProvider;
-  name: string;
-  company: string;
-  adapterId: 'codex-cli' | 'claude-code-cli';
-}[] = [
-  {
-    provider: 'codex',
-    name: 'Codex',
-    company: 'OpenAI',
-    adapterId: 'codex-cli',
-  },
-  {
-    provider: 'claude',
-    name: 'Claude Code',
-    company: 'Anthropic',
-    adapterId: 'claude-code-cli',
-  },
-];
 
 export function AgentsSettings() {
   const localAi = getClientHost().localAi;
@@ -81,7 +58,8 @@ function ManagedAgentsSettings({
         </div>
       ) : null}
       <SettingsGroup>
-        {AGENTS.map(({ provider, name, company, adapterId }) => {
+        {PROVIDER_CONNECTORS.map((definition) => {
+          const { provider, name, company, adapterId } = definition;
           const ready = Boolean(
             !unavailable &&
             data?.models.some(
@@ -100,8 +78,7 @@ function ManagedAgentsSettings({
               key={provider}
               prepare={prepare}
               connect={connect}
-              provider={provider}
-              name={name}
+              definition={definition}
               onConnected={() => void refetch()}
               onPrepared={() => void refetch()}
               className='relative after:absolute after:bottom-0 after:left-6 after:right-6 after:h-px after:bg-[var(--panel-separator)] last:after:hidden [&>summary]:list-none [&>summary::-webkit-details-marker]:hidden [&>div]:mx-6 [&>div]:mb-6 [&>div]:max-w-[380px]'

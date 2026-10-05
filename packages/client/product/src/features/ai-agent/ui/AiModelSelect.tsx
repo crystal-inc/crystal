@@ -3,7 +3,8 @@ import type {
   AgentModelSummary,
 } from '@repo/api-contracts';
 import type { LocalAiHost } from '@/platform';
-import { ProviderConnector } from './ProviderConnector';
+import { ProviderConnector } from '../connectors/ui/ProviderConnector';
+import { PROVIDER_CONNECTORS } from '../connectors/catalog/definitions';
 import { Select } from '@repo/ui-kit/inputs/Select';
 
 function unavailableReasonMessage(
@@ -115,22 +116,16 @@ export function AiModelSelect({
     <div className='min-w-0'>
       {prepareProvider ? (
         <>
-          <ProviderConnector
-            prepare={prepareProvider}
-            provider='codex'
-            name='Codex'
-            connect={connectProvider}
-            onConnected={onProviderConnected}
-            onPrepared={onProviderConnected}
-          />
-          <ProviderConnector
-            prepare={prepareProvider}
-            provider='claude'
-            name='Claude Code'
-            connect={connectProvider}
-            onConnected={onProviderConnected}
-            onPrepared={onProviderConnected}
-          />
+          {PROVIDER_CONNECTORS.map((definition) => (
+            <ProviderConnector
+              key={definition.provider}
+              prepare={prepareProvider}
+              definition={definition}
+              connect={connectProvider}
+              onConnected={onProviderConnected}
+              onPrepared={onProviderConnected}
+            />
+          ))}
         </>
       ) : null}
       <Select

@@ -1,5 +1,6 @@
 //! Called only with bytes returned by the updater's detached-signature verifier.
-use super::catalog::{architecture, Artifact, Provider};
+use super::catalog::{architecture, Artifact};
+use super::registry;
 use flate2::read::GzDecoder;
 use std::{
     io::Read,
@@ -106,15 +107,15 @@ pub fn catalog_from_verified_archive(
         || executable.len() != 8
         || executable[..4] != [0xcf, 0xfa, 0xed, 0xfe]
         || executable[4..8] != cpu.to_le_bytes()
-        || catalog.artifacts.len() != 2
+        || catalog.artifacts.len() != registry::PROVIDERS.len()
     {
         return Err(invalid());
     }
-    for provider in [Provider::Codex, Provider::Claude] {
+    for policy in registry::PROVIDERS {
         let matching: Vec<_> = catalog
             .artifacts
             .iter()
-            .filter(|a| a.provider == provider)
+            .filter(|a| a.provider == policy.provider)
             .collect();
         if matching.len() != 1 || matching[0].architecture != architecture() {
             return Err(invalid());

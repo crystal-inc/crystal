@@ -1,4 +1,7 @@
-use super::catalog::{Artifact, Format};
+use super::{
+    catalog::{Artifact, Format},
+    registry,
+};
 use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
 use std::{
@@ -205,6 +208,7 @@ pub fn validate_owned_ancestors(executable: &Path) -> Result<(), String> {
 }
 
 pub fn validate(executable: &Path, artifact: &Artifact, verify_signer: bool) -> Result<(), String> {
+    let policy = registry::policy(artifact.provider);
     let metadata = fs::symlink_metadata(executable).map_err(io_error)?;
     if !metadata.is_file()
         || metadata.len() == 0
@@ -225,7 +229,7 @@ pub fn validate(executable: &Path, artifact: &Artifact, verify_signer: bool) -> 
         let mut signer = Command::new("/usr/bin/codesign");
         let requirement = format!(
             "=anchor apple generic and certificate leaf[subject.OU] = \"{}\"",
-            artifact.provider.team()
+            policy.team
         );
         signer
             .args(["--verify", "--strict", "-R", &requirement])
@@ -256,7 +260,7 @@ pub fn validate(executable: &Path, artifact: &Artifact, verify_signer: bool) -> 
     let result = result?;
     if !result.status.success()
         || String::from_utf8_lossy(&result.stdout).trim()
-            != artifact.provider.version_output(&artifact.version)
+            != (policy.version_output)(&artifact.version)
     {
         return Err("PROVIDER_VERSION_FAILED".into());
     }

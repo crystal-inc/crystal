@@ -1,18 +1,13 @@
 //! Official release metadata selects an optional same-major startup update.
-use super::catalog::{Artifact, Format, Provider};
+use super::{catalog::Artifact, registry};
+use futures_util::future::BoxFuture;
 use futures_util::StreamExt;
 use semver::Version;
-use serde::Deserialize;
-use std::{collections::HashMap, future::Future, time::Duration};
+use std::{future::Future, time::Duration};
 
-const CODEX_LATEST: &str = "https://api.github.com/repos/openai/codex/releases/latest";
-const CLAUDE_RELEASES: &str = "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases";
-const MAX_RELEASE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-const GITHUB_METADATA_LIMIT: usize = 2 * 1024 * 1024;
-const MANIFEST_LIMIT: usize = 64 * 1024;
-const VERSION_LIMIT: usize = 128;
+pub(crate) const MAX_RELEASE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
-fn invalid() -> String {
+pub(crate) fn invalid() -> String {
     "PROVIDER_INVALID_RELEASE".into()
 }
 fn unavailable() -> String {
@@ -70,33 +65,7 @@ async fn metadata(client: &reqwest::Client, url: &str, limit: usize) -> Result<V
     Ok(bytes)
 }
 
-#[derive(Deserialize)]
-struct CodexRelease {
-    tag_name: String,
-    draft: bool,
-    prerelease: bool,
-    #[serde(default)]
-    assets: Vec<CodexAsset>,
-}
-#[derive(Deserialize)]
-struct CodexAsset {
-    name: String,
-    size: u64,
-    digest: Option<String>,
-}
-#[derive(Deserialize)]
-struct ClaudeManifest {
-    version: String,
-    platforms: HashMap<String, ClaudeBinary>,
-}
-#[derive(Deserialize)]
-struct ClaudeBinary {
-    binary: String,
-    checksum: String,
-    size: u64,
-}
-
-pub(super) fn eligible(current: &Artifact, version: &str) -> Result<bool, String> {
+pub(crate) fn eligible(current: &Artifact, version: &str) -> Result<bool, String> {
     let previous = Version::parse(&current.version).map_err(|_| invalid())?;
     let candidate = Version::parse(version).map_err(|_| invalid())?;
     Ok(candidate.major == previous.major
@@ -104,117 +73,51 @@ pub(super) fn eligible(current: &Artifact, version: &str) -> Result<bool, String
         && candidate.build.is_empty()
         && candidate > previous)
 }
-fn valid_hash(hash: &str) -> bool {
+pub(crate) fn valid_hash(hash: &str) -> bool {
     hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
-fn valid_size(size: u64) -> bool {
+pub(crate) fn valid_size(size: u64) -> bool {
     size > 0 && size <= MAX_RELEASE_BYTES
 }
 
-// Inject only the external metadata boundary; fixtures exercise the same
-// version, platform, integrity and descriptor decisions as startup lookup.
-async fn latest_from<F, Fut>(current: &Artifact, mut read: F) -> Result<Option<Artifact>, String>
+// The private metadata seam substitutes only external I/O, preserving all
+// provider release and descriptor decisions in production and fixture tests.
+pub(crate) trait MetadataSource: Send {
+    fn read(&mut self, url: String, limit: usize) -> BoxFuture<'_, Result<Vec<u8>, String>>;
+}
+
+struct Reader<F>(F);
+impl<F, Fut> MetadataSource for Reader<F>
 where
-    F: FnMut(String, usize) -> Fut,
-    Fut: Future<Output = Result<Vec<u8>, String>>,
+    F: FnMut(String, usize) -> Fut + Send,
+    Fut: Future<Output = Result<Vec<u8>, String>> + Send + 'static,
+{
+    fn read(&mut self, url: String, limit: usize) -> BoxFuture<'_, Result<Vec<u8>, String>> {
+        Box::pin((self.0)(url, limit))
+    }
+}
+
+async fn latest_from<F, Fut>(current: &Artifact, read: F) -> Result<Option<Artifact>, String>
+where
+    F: FnMut(String, usize) -> Fut + Send,
+    Fut: Future<Output = Result<Vec<u8>, String>> + Send + 'static,
 {
     if !["aarch64", "x86_64"].contains(&current.architecture.as_str()) {
         return Err(invalid());
     }
-    let artifact = match current.provider {
-        Provider::Codex => {
-            let bytes = read(CODEX_LATEST.into(), GITHUB_METADATA_LIMIT).await?;
-            let release: CodexRelease = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-            if release.draft || release.prerelease {
-                return Ok(None);
-            }
-            let version = release
-                .tag_name
-                .strip_prefix("rust-v")
-                .ok_or_else(invalid)?;
-            if !eligible(current, version)? {
-                return Ok(None);
-            }
-            let executable = format!("codex-{}-apple-darwin", current.architecture);
-            let filename = format!("{executable}.tar.gz");
-            let mut assets = release.assets.iter().filter(|asset| asset.name == filename);
-            let asset = assets.next().ok_or_else(invalid)?;
-            if assets.next().is_some() || !valid_size(asset.size) {
-                return Err(invalid());
-            }
-            let hash = asset
-                .digest
-                .as_deref()
-                .and_then(|digest| digest.strip_prefix("sha256:"))
-                .filter(|hash| valid_hash(hash))
-                .ok_or_else(invalid)?;
-            Artifact {
-                provider: Provider::Codex,
-                format: Format::TarGz,
-                version: version.to_owned(),
-                architecture: current.architecture.clone(),
-                url: format!(
-                    "https://github.com/openai/codex/releases/download/{}/{filename}",
-                    release.tag_name
-                ),
-                download_sha256: hash.to_ascii_lowercase(),
-                download_bytes: asset.size,
-                executable_name: executable,
-                executable_sha256: None,
-                installed_bytes: None,
-            }
-        }
-        Provider::Claude => {
-            let bytes = read(format!("{CLAUDE_RELEASES}/latest"), VERSION_LIMIT).await?;
-            let version = std::str::from_utf8(&bytes).map_err(|_| invalid())?.trim();
-            if !eligible(current, version)? {
-                return Ok(None);
-            }
-            let bytes = read(
-                format!("{CLAUDE_RELEASES}/{version}/manifest.json"),
-                MANIFEST_LIMIT,
-            )
-            .await?;
-            let manifest: ClaudeManifest = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-            if manifest.version != version {
-                return Err(invalid());
-            }
-            let platform = if current.architecture == "aarch64" {
-                "darwin-arm64"
-            } else {
-                "darwin-x64"
-            };
-            let binary = manifest.platforms.get(platform).ok_or_else(invalid)?;
-            if binary.binary != "claude"
-                || !valid_hash(&binary.checksum)
-                || !valid_size(binary.size)
-            {
-                return Err(invalid());
-            }
-            let hash = binary.checksum.to_ascii_lowercase();
-            Artifact {
-                provider: Provider::Claude,
-                format: Format::Executable,
-                version: version.to_owned(),
-                architecture: current.architecture.clone(),
-                url: format!("{CLAUDE_RELEASES}/{version}/{platform}/claude"),
-                download_sha256: hash.clone(),
-                download_bytes: binary.size,
-                executable_name: "claude".into(),
-                executable_sha256: Some(hash),
-                installed_bytes: Some(binary.size),
-            }
-        }
-    };
-    artifact.validate_descriptor()?;
-    Ok(Some(artifact))
+    (registry::policy(current.provider).resolve_release)(current, &mut Reader(read)).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_ai::provider_tools::catalog::Provider;
+    use crate::local_ai::provider_tools::providers::{
+        claude::releases::CLAUDE_RELEASES, codex::releases::CODEX_LATEST,
+    };
+    use semver::Version;
     use serde_json::{json, Value};
-    use std::{cell::RefCell, collections::VecDeque};
+    use std::{collections::VecDeque, sync::Mutex};
 
     const HASH: &str = "03d66745e3bb69ec727d66023696f3820bc0a00a8a5ba725eb6706d0c67cbe69";
 
@@ -222,10 +125,11 @@ mod tests {
         current: &Artifact,
         responses: Vec<(&str, Vec<u8>)>,
     ) -> Result<Option<Artifact>, String> {
-        let responses = RefCell::new(VecDeque::from(responses));
+        let responses = Mutex::new(VecDeque::from(responses));
         let result = tauri::async_runtime::block_on(latest_from(current, |url, limit| {
             let (expected_url, bytes) = responses
-                .borrow_mut()
+                .lock()
+                .unwrap()
                 .pop_front()
                 .expect("unexpected request");
             assert_eq!(url, expected_url);
@@ -233,7 +137,7 @@ mod tests {
             std::future::ready(Ok(bytes))
         }));
         assert!(
-            responses.borrow().is_empty(),
+            responses.lock().unwrap().is_empty(),
             "expected metadata was not read"
         );
         result
@@ -271,7 +175,7 @@ mod tests {
 
     #[test]
     fn codex_same_major_minor_and_patch_updates_use_exact_official_native_archive() {
-        let mut current = super::super::catalog::codex();
+        let mut current = super::super::catalog::current(Provider::Codex);
         current.version = "0.160.0".into();
         current.architecture = "aarch64".into();
         let next = codex_response(&current, codex("0.161.0")).unwrap().unwrap();
@@ -291,7 +195,7 @@ mod tests {
 
     #[test]
     fn codex_skips_replayed_lower_major_and_prerelease_versions() {
-        let mut current = super::super::catalog::codex();
+        let mut current = super::super::catalog::current(Provider::Codex);
         current.version = "0.160.0".into();
         for version in [
             "0.160.0",
@@ -311,7 +215,7 @@ mod tests {
 
     #[test]
     fn codex_requires_unique_exact_asset_and_bounded_sha256_metadata() {
-        let mut current = super::super::catalog::codex();
+        let mut current = super::super::catalog::current(Provider::Codex);
         current.version = "0.160.0".into();
         current.architecture = "aarch64".into();
         for invalid_digest in [Value::Null, json!("sha512:abc"), json!("sha256:abc")] {
@@ -340,7 +244,7 @@ mod tests {
 
     #[test]
     fn claude_latest_uses_current_architecture_and_manifest_integrity() {
-        let mut current = super::super::catalog::claude();
+        let mut current = super::super::catalog::current(Provider::Claude);
         current.version = "2.1.289".into();
         for (arch, url, size) in [
             ("aarch64", "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.290/darwin-arm64/claude", 229616464),
@@ -360,7 +264,7 @@ mod tests {
 
     #[test]
     fn claude_skips_manifest_for_replayed_lower_major_or_prerelease_latest() {
-        let mut current = super::super::catalog::claude();
+        let mut current = super::super::catalog::current(Provider::Claude);
         current.version = "2.1.289".into();
         for version in ["2.1.289", "2.1.288", "3.0.0", "2.1.290-rc.1"] {
             assert_eq!(
@@ -379,7 +283,7 @@ mod tests {
 
     #[test]
     fn claude_rejects_mismatched_version_binary_platform_and_integrity() {
-        let mut current = super::super::catalog::claude();
+        let mut current = super::super::catalog::current(Provider::Claude);
         current.version = "2.1.289".into();
         current.architecture = "aarch64".into();
         assert!(claude_response(&current, claude_manifest("2.1.289")).is_err());
@@ -462,8 +366,8 @@ mod tests {
     #[test]
     #[ignore = "live official release channels; opt in explicitly"]
     fn official_release_channels_resolve_live_same_major_artifacts() {
-        let mut codex = super::super::catalog::codex();
-        let mut claude = super::super::catalog::claude();
+        let mut codex = super::super::catalog::current(Provider::Codex);
+        let mut claude = super::super::catalog::current(Provider::Claude);
         codex.version = "0.0.0".into();
         claude.version = "2.0.0".into();
         let (codex_result, claude_result) = tauri::async_runtime::block_on(
@@ -500,7 +404,7 @@ mod tests {
 
     #[test]
     fn metadata_failure_and_unsafe_version_do_not_produce_an_update() {
-        let current = super::super::catalog::claude();
+        let current = super::super::catalog::current(Provider::Claude);
         let failed = tauri::async_runtime::block_on(latest_from(&current, |_, _| {
             std::future::ready(Err("PROVIDER_RELEASE_LOOKUP_FAILED".into()))
         }));

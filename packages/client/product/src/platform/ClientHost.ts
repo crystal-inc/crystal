@@ -9,6 +9,7 @@ import type {
 } from '@repo/renderer/render-core/trace';
 import type {
   AgentModelDiscovery,
+  ManagedProvider,
   ProviderConnectionRequest,
   ProviderConnectionResult,
   LocalAiAssignment,
@@ -19,7 +20,7 @@ import type {
   LocalAiPublication,
 } from '@repo/api-contracts';
 
-export type ManagedProvider = 'codex' | 'claude';
+export type { ManagedProvider } from '@repo/api-contracts';
 
 export type ProviderPreparationProgress =
   | { phase: 'downloading'; receivedBytes: number; totalBytes: number }

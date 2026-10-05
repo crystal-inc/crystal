@@ -1,7 +1,7 @@
 use super::storage::private_directory;
 use super::{
-    admission, catalog, download, notify_auth_ready, releases, retention, storage, update,
-    Artifact, Installation, Listener, Progress, Provider,
+    admission, catalog, download, notify_auth_ready, registry, releases, retention, storage,
+    update, Artifact, Installation, Listener, Progress, Provider,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -36,6 +36,9 @@ impl Drop for PendingUpdate {
 /// Profile owner; baseline copies and selected revisions share one installer.
 #[derive(Clone)]
 pub struct ProviderTools {
+    data: PathBuf,
+    cache: PathBuf,
+    admission: Arc<admission::Admission>,
     pub(super) tools: HashMap<Provider, Arc<Installation>>,
     upcoming: Arc<Mutex<Upcoming>>,
     startup_checked: Arc<AtomicBool>,
@@ -46,8 +49,9 @@ impl ProviderTools {
         let owner = Self {
             upcoming: Arc::new(Mutex::new(Upcoming::default())),
             startup_checked: Arc::new(AtomicBool::new(false)),
-            tools: [catalog::codex(), catalog::claude()]
-                .into_iter()
+            tools: registry::PROVIDERS
+                .iter()
+                .map(|policy| catalog::current(policy.provider))
                 .map(|artifact| {
                     (artifact.provider, {
                         let mut tool = Installation::new(data.clone(), cache.clone(), artifact);
@@ -56,6 +60,9 @@ impl ProviderTools {
                     })
                 })
                 .collect(),
+            data,
+            cache,
+            admission,
         };
         owner.restore_current();
         owner.cleanup_current();
@@ -64,11 +71,10 @@ impl ProviderTools {
     fn cleanup_current(&self) {
         let state = self.upcoming.lock().unwrap();
         let current = self.current_artifacts(&state);
-        let tool = &self.tools[&Provider::Codex];
         // Cleanup is optional. Corrupt metadata or an incomplete process
         // inventory conservatively retains files instead of blocking startup.
-        if retention::record_current(&tool.data, &current).is_ok() {
-            let _ = retention::cleanup(&tool.data, &tool.cache, &[]);
+        if retention::record_current(&self.data, &current).is_ok() {
+            let _ = retention::cleanup(&self.data, &self.cache, &[]);
         }
     }
     fn current_artifacts(&self, state: &Upcoming) -> Vec<Artifact> {
@@ -86,15 +92,14 @@ impl ProviderTools {
     }
     fn installation(&self, artifact: Artifact) -> Arc<Installation> {
         let baseline = &self.tools[&artifact.provider];
-        let mut tool = Installation::new(baseline.data.clone(), baseline.cache.clone(), artifact);
-        tool.admission = baseline.admission.clone();
+        let mut tool = Installation::new(self.data.clone(), self.cache.clone(), artifact);
+        tool.admission = self.admission.clone();
         tool.capacity = baseline.capacity.clone();
         tool.verify_signer = baseline.verify_signer;
         Arc::new(tool)
     }
     fn restore_current(&self) {
-        let baseline = &self.tools[&Provider::Codex];
-        let Ok(saved) = retention::current(&baseline.data) else {
+        let Ok(saved) = retention::current(&self.data) else {
             return;
         };
         let mut state = self.upcoming.lock().unwrap();
@@ -165,6 +170,18 @@ impl ProviderTools {
     pub(super) fn executable(&self, provider: Provider) -> PathBuf {
         self.active(provider).executable()
     }
+    /// The helper transport receives only the registered, verified executable bindings.
+    pub(in crate::local_ai) fn helper_bindings(
+        &self,
+    ) -> impl Iterator<Item = (&'static str, &'static str, PathBuf)> + '_ {
+        registry::PROVIDERS.iter().map(|policy| {
+            (
+                policy.id,
+                policy.binary_environment,
+                self.executable_for_helper(policy.provider),
+            )
+        })
+    }
     pub fn executable_for_helper(&self, provider: Provider) -> PathBuf {
         let tool = self.active(provider);
         super::executable_for_helper(&tool.artifact, &tool.executable())
@@ -195,10 +212,10 @@ impl ProviderTools {
         } else {
             self.target(provider)
         };
-        tool.admission.select(
+        self.admission.select(
             tool.artifact.identity(),
-            &tool.data,
-            &tool.cache,
+            &self.data,
+            &self.cache,
             tool.capacity(),
         )?;
         self.prepare_selected(tool, listener, false).await
@@ -236,7 +253,7 @@ impl ProviderTools {
                         *artifact = tool.artifact.clone();
                     }
                 }
-                retention::record_current(&tool.data, &current)?;
+                retention::record_current(&self.data, &current)?;
                 state.active.insert(tool.artifact.provider, tool);
             }
         }
@@ -245,9 +262,12 @@ impl ProviderTools {
         Ok(executable)
     }
     pub async fn prefetch(&self, listener: Listener) {
-        // With no connector choice, prepare both or defer both. Do not spend
+        // With no connector choice, prepare all or defer all. Do not spend
         // the user's limited capacity on an arbitrary first provider.
-        let targets = [self.target(Provider::Codex), self.target(Provider::Claude)];
+        let targets: Vec<_> = registry::PROVIDERS
+            .iter()
+            .map(|policy| self.target(policy.provider))
+            .collect();
         let tools: Vec<_> = targets
             .iter()
             .filter(|tool| !tool.executable().exists())
@@ -274,9 +294,10 @@ impl ProviderTools {
                 return;
             }
         }
-        let _ = futures_util::future::join(
-            self.prepare_selected(targets[0].clone(), listener.clone(), true),
-            self.prepare_selected(targets[1].clone(), listener, true),
+        let _ = futures_util::future::join_all(
+            targets
+                .into_iter()
+                .map(|tool| self.prepare_selected(tool, listener.clone(), true)),
         )
         .await;
     }
@@ -284,7 +305,10 @@ impl ProviderTools {
         if self.startup_checked.swap(true, Ordering::AcqRel) {
             return;
         }
-        let current = [self.active(Provider::Codex), self.active(Provider::Claude)];
+        let current: Vec<_> = registry::PROVIDERS
+            .iter()
+            .map(|policy| self.active(policy.provider))
+            .collect();
         let updates = futures_util::future::join_all(
             current.iter().map(|tool| releases::latest(&tool.artifact)),
         )
@@ -332,8 +356,7 @@ impl ProviderTools {
                     }
                 }
             }
-            let current = &self.tools[&Provider::Codex];
-            retention::record_future(&current.data, &artifacts)?;
+            retention::record_future(&self.data, &artifacts)?;
             upcoming.needed = artifacts.iter().map(Artifact::identity).collect();
             for artifact in artifacts {
                 if self.tools.values().any(|t| t.artifact == artifact) {
@@ -404,8 +427,7 @@ impl ProviderTools {
             .map(|t| t.artifact.clone())
             .chain(upcoming.process_pins.iter().cloned())
             .collect::<Vec<_>>();
-        let current = &self.tools[&Provider::Codex];
-        let _ = retention::cleanup(&current.data, &current.cache, &in_flight);
+        let _ = retention::cleanup(&self.data, &self.cache, &in_flight);
         result?;
         Ok(())
     }
@@ -449,11 +471,17 @@ impl ProviderTools {
         }
     }
     #[cfg(test)]
-    pub(super) fn for_test_artifacts(root: &std::path::Path, artifacts: [Artifact; 2]) -> Self {
+    pub(super) fn for_test_artifacts(
+        root: &std::path::Path,
+        artifacts: impl IntoIterator<Item = Artifact>,
+    ) -> Self {
         let admission = Arc::new(admission::Admission::default());
         let owner = Self {
             upcoming: Arc::new(Mutex::new(Upcoming::default())),
             startup_checked: Arc::new(AtomicBool::new(false)),
+            data: root.join("data"),
+            cache: root.join("cache"),
+            admission: admission.clone(),
             tools: artifacts
                 .into_iter()
                 .map(|artifact| {

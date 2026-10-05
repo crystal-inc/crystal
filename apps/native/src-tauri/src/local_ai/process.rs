@@ -233,11 +233,12 @@ impl LocalAiProcessState {
         // overwrite bindings acknowledged for a newer selection.
         let _refresh = self.binary_refresh.lock().await;
         let launch = self.launch.clone();
-        let payload = tauri::async_runtime::spawn_blocking(move || json!({
-            "kind":"provider-binaries",
-            "codex": launch.providers.executable_for_helper(super::provider_tools::Provider::Codex),
-            "claude": launch.providers.executable_for_helper(super::provider_tools::Provider::Claude),
-        })).await.map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE".to_owned())?;
+        let payload = tauri::async_runtime::spawn_blocking(move || {
+            let mut bindings: serde_json::Map<String, Value> = launch.providers.helper_bindings()
+                .map(|(id, _, binary)| (id.to_owned(), json!(binary))).collect();
+            bindings.insert("kind".into(), json!("provider-binaries"));
+            Value::Object(bindings)
+        }).await.map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE".to_owned())?;
         let result = self.request_frame(payload).await?;
         if result["kind"] != "ok" { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
         Ok(())
@@ -303,18 +304,19 @@ impl ProcessLaunch {
         let home = std::env::var("HOME").map_err(|_| "LOCAL_AI_HOME_UNAVAILABLE")?;
         let bin = self.root.join("bin");
         let path = format!("{}:{home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", bin.display());
-        let mut child = Command::new(bin.join("node"))
-            .arg(self.root.join("executor.mjs"))
+        let mut command = Command::new(bin.join("node"));
+        command.arg(self.root.join("executor.mjs"))
             .arg("--app-data").arg(&self.data)
             .env_clear().env("HOME", &home).env("PATH", path)
             .env("LANG", "en_US.UTF-8")
-            .env("CODEX_BINARY", self.providers.executable_for_helper(super::provider_tools::Provider::Codex))
-            .env("CLAUDE_BINARY", self.providers.executable_for_helper(super::provider_tools::Provider::Claude))
             .env("DISABLE_UPDATES", "1")
             .env("DISABLE_AUTOUPDATER", "1")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
-            .process_group(0)
-            .spawn().map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
+            .process_group(0);
+        for (_, variable, binary) in self.providers.helper_bindings() {
+            command.env(variable, binary);
+        }
+        let mut child = command.spawn().map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
         let stdout = child.stdout.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
         let mut stderr = child.stderr.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
         let stdin = child.stdin.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;

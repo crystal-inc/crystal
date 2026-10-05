@@ -1,4 +1,5 @@
 //! Official provider artifacts and the bundled baseline for offline startup.
+use super::registry;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, Hash, PartialEq)]
@@ -10,22 +11,7 @@ pub enum Provider {
 
 impl Provider {
     pub fn id(self) -> &'static str {
-        match self {
-            Self::Codex => "codex",
-            Self::Claude => "claude",
-        }
-    }
-    pub fn team(self) -> &'static str {
-        match self {
-            Self::Codex => "2DC432GLL2",
-            Self::Claude => "Q6L2SF6YDW",
-        }
-    }
-    pub fn version_output(self, version: &str) -> String {
-        match self {
-            Self::Codex => format!("codex-cli {version}"),
-            Self::Claude => format!("{version} (Claude Code)"),
-        }
+        registry::policy(self).id
     }
 }
 
@@ -63,7 +49,7 @@ struct Source {
     schema: u32,
     artifacts: Vec<Artifact>,
 }
-fn current(provider: Provider) -> Artifact {
+pub(super) fn current(provider: Provider) -> Artifact {
     let source: Source =
         serde_json::from_str(include_str!("catalog.json")).expect("compiled catalog");
     assert_eq!(source.schema, 1);
@@ -72,13 +58,6 @@ fn current(provider: Provider) -> Artifact {
         .into_iter()
         .find(|a| a.provider == provider && a.architecture == architecture())
         .expect("compiled native artifact")
-}
-pub fn codex() -> Artifact {
-    current(Provider::Codex)
-}
-// Anthropic manifest fingerprint qualification is recorded in QUALIFICATION.md.
-pub fn claude() -> Artifact {
-    current(Provider::Claude)
 }
 impl Artifact {
     pub fn identity(&self) -> String {
@@ -125,16 +104,7 @@ impl Artifact {
         };
         let hash = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
         let url = url::Url::parse(&self.url).map_err(|_| "PROVIDER_INVALID_CATALOG")?;
-        let official = match self.provider {
-            Provider::Codex => {
-                url.host_str() == Some("github.com")
-                    && url.path().starts_with("/openai/codex/releases/download/")
-            }
-            Provider::Claude => url.host_str() == Some("storage.googleapis.com")
-                && url.path().starts_with(
-                    "/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/",
-                ),
-        };
+        let policy = registry::policy(self.provider);
         if !component(&self.version)
             || !component(&self.executable_name)
             || !["aarch64", "x86_64"].contains(&self.architecture.as_str())
@@ -151,9 +121,9 @@ impl Artifact {
                 .is_some_and(|bytes| bytes > 2 * 1024 * 1024 * 1024)
             || self.executable_sha256.is_some() != self.installed_bytes.is_some()
             || (self.installed_bytes.is_none()
-                && !(self.provider == Provider::Codex && self.format == Format::TarGz))
+                && !(policy.allows_missing_executable_metadata)(self))
             || url.scheme() != "https"
-            || !official
+            || !(policy.official_url)(&url)
             || !url.username().is_empty()
             || url.password().is_some()
             || url.port().is_some()

@@ -1,23 +1,25 @@
 import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import type { LocalAiHost, ManagedProvider } from '@/platform';
+import type { ProviderConnectorDefinition } from '../../catalog/definitions';
 
 export function useProviderConnection({
   provider,
   name,
+  defaultMethod,
   prepare,
   connect,
   onConnected,
 }: {
   provider: ManagedProvider;
   name: string;
+  defaultMethod: ProviderConnectorDefinition['defaultMethod'];
   prepare(): Promise<boolean>;
   connect?: LocalAiHost['connectProvider'];
   onConnected?(): void;
 }) {
-  const [method, changeMethod] = useState<'subscription' | 'api'>(
-    'subscription',
-  );
+  const [method, changeMethod] =
+    useState<ProviderConnectorDefinition['defaultMethod']>(defaultMethod);
   const [apiKey, setApiKey] = useState('');
   const [connectionStatus, setConnectionStatus] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
@@ -89,7 +91,7 @@ export function useProviderConnection({
       }
     }
   };
-  const setMethod = (method: 'subscription' | 'api') => {
+  const setMethod = (method: ProviderConnectorDefinition['defaultMethod']) => {
     changeMethod(method);
     setConnectionStatus(null);
   };

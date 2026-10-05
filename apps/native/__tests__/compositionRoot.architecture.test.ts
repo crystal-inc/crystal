@@ -53,7 +53,7 @@ const turboJson = JSON.parse(
 
 describe('native composition root', () => {
   it('registers managed tool and helper state before asynchronous startup', () => {
-    const tools = nativeLibSource.indexOf('app.manage(provider_tools)');
+    const tools = nativeLibSource.indexOf('app.manage(provider_tools.clone())');
     const helper = nativeLibSource.indexOf(
       'app.manage(local_ai::LocalAiProcessState::new(',
     );

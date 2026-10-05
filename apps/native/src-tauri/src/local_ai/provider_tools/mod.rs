@@ -2,6 +2,8 @@ mod admission;
 mod catalog;
 mod download;
 mod manager;
+mod providers;
+mod registry;
 mod releases;
 mod retention;
 mod storage;

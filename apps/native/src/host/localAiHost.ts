@@ -16,6 +16,8 @@ import type {
   ProviderPreparationProgress,
 } from '@repo/product/platform';
 
+import { isAllowedProviderAuthUrl } from './connectors/browser/isAllowedProviderAuthUrl';
+
 type NativeInvoke = (
   command: string,
   args?: Record<string, unknown>,
@@ -72,12 +74,7 @@ export function createNativeLocalAiHost(
         available();
         if (result.phase === 'pending' && result.authUrl) {
           const url = new URL(result.authUrl);
-          const host = provider === 'codex' ? 'auth.openai.com' : 'claude.ai';
-          if (
-            url.protocol !== 'https:' ||
-            url.hostname !== host ||
-            (provider === 'claude' && url.pathname !== '/oauth/authorize')
-          )
+          if (!isAllowedProviderAuthUrl(provider, url))
             throw nativeError('AUTH_INVALID_URL');
           await openAuthUrl(result.authUrl);
         }

@@ -49,7 +49,7 @@ fn codex_version_fixture(mut artifact: Artifact, version: &str) -> (Artifact, Ve
     (artifact, bytes)
 }
 fn raw_claude_fixture(bytes: &[u8]) -> Artifact {
-    let mut artifact = catalog::claude();
+    let mut artifact = catalog::current(Provider::Claude);
     artifact.version = "fixture".into();
     artifact.architecture = "test".into();
     artifact.download_bytes = bytes.len() as u64;
@@ -760,7 +760,7 @@ fn update_prefetch_keeps_current_selection_until_matching_app_restart_and_reject
     assert!(current_path.is_file());
     manager.shutdown();
     assert!(tauri::async_runtime::block_on(
-        manager.prefetch_artifacts(vec![catalog::codex()], Arc::new(|_| {}))
+        manager.prefetch_artifacts(vec![catalog::current(Provider::Codex)], Arc::new(|_| {}))
     )
     .is_err());
 }
