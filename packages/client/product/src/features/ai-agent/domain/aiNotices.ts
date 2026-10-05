@@ -195,8 +195,8 @@ const TRANSPORT_MESSAGES: Readonly<Record<string, string>> = {
 const KNOWN_FAILURES: Readonly<Record<string, string>> = {
   ATTACHMENT_UPLOAD_UNREADABLE: 'Could not read the attachment. Add it again.',
   ATTACHMENT_UPLOAD_TOO_LARGE: 'The attachment is too large (10 MB limit).',
-  ATTACHMENT_UPLOAD_UNSUPPORTED: 'This file type cannot be attached.',
-  'AGENT_ATTACHMENT_REJECTED:unsupported-media-type': 'This file type cannot be attached.',
+  ATTACHMENT_UPLOAD_UNSUPPORTED: 'Supported attachments: PNG, JPEG, SVG, TXT, MD, CSV, HTML, and JSON.',
+  'AGENT_ATTACHMENT_REJECTED:unsupported-media-type': 'Supported attachments: PNG, JPEG, SVG, TXT, MD, CSV, HTML, and JSON.',
   'AGENT_ATTACHMENT_REJECTED:too-large': 'The attachment is too large (10 MB limit).',
   'AGENT_ATTACHMENT_REJECTED:media-type-mismatch': 'The file content does not match its type.',
   'AGENT_ATTACHMENT_REJECTED:upload-unavailable': 'Could not upload the attachment. Try again.',
@@ -304,16 +304,16 @@ const ERROR_FORMS = ['error', 'errors'] as const;
 const WARNING_FORMS = ['warning', 'warnings'] as const;
 
 export const AGENT_TOOL_STATUS_LABELS: Readonly<
-  Record<AgentToolCardStatus, string>
+  Record<AgentToolCardStatus, string | null>
 > = {
-  running: 'Running',
-  completed: 'Completed',
+  running: null,
+  completed: 'Done',
   failed: 'Failed',
 };
 
-export const AGENT_SUBAGENT_STATUS_LABELS: Readonly<Record<AgentSubagentStatus, string>> = {
-  running: 'Working…',
-  completed: 'Completed',
+export const AGENT_SUBAGENT_STATUS_LABELS: Readonly<Record<AgentSubagentStatus, string | null>> = {
+  running: null,
+  completed: 'Done',
   failed: 'Failed',
   cancelled: 'Stopped',
 };
@@ -355,6 +355,7 @@ export function agentToolCardLabel({
     case 'place_icon': return subject ? `Icon: ${subject}` : 'Icon';
     case 'search_images': return 'Searching photos (Pexels)';
     case 'place_image': return subject ? `Photo: ${subject}` : 'Photo';
+    case 'place_attachment': return subject ? `Attachment: ${subject}` : 'Placing attachment';
     case 'read_attachment': return 'Reading attachment';
     case 'spawn_agents': return 'Subagents';
     default:
@@ -430,8 +431,8 @@ const AGENT_SESSION_NOTICE_MESSAGES: Readonly<
 > = {
   'lint-unavailable': 'Could not check the design; lint was skipped.',
   'look-unavailable': 'Could not render the design preview.',
-  'critic-unavailable': 'The design review was skipped.',
-  'review-bounded': 'The review stopped after reaching the revision limit.',
+  'critic-unavailable': 'Visual design review could not run. Quality and brief coverage are unverified.',
+  'review-bounded': 'Review stopped with unresolved findings. The design needs another pass.',
   'output-truncated': 'The model response was truncated; the agent is continuing.',
   'history-compacted': 'Older turns were summarized to fit the conversation.',
   'attachments-not-visible': 'This model cannot view images; it can only see their attachment names.',

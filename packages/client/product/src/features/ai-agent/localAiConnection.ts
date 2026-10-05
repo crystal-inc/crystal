@@ -17,10 +17,12 @@ export function createLocalAiConnection({
   host,
   session,
   api,
+  onDisconnected,
 }: {
   host: LocalAiHost;
   session: BrowserAuthSession;
   api: ApiClient;
+  onDisconnected?: () => void;
 }): LocalAiConnection {
   let disposed = false;
   let boundUser: string | null = null;
@@ -151,7 +153,10 @@ export function createLocalAiConnection({
               }
             } finally {
               if (controller === abort) controller = null;
-              if (active === binding) active = null;
+              const wasActive = active === binding;
+              if (wasActive) active = null;
+              abort.abort();
+              if (wasActive && !disposed && samePrincipal(userId, sessionId)) onDisconnected?.();
               await Promise.allSettled(owned.values());
             }
           })();

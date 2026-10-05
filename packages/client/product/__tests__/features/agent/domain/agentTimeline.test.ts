@@ -24,6 +24,14 @@ describe('agent timeline', () => {
     const timeline = fold(event(1, { kind: 'tool.completed', toolCallId: 'p', name: 'place_image', subject: 'Sunlit studio', count: 1, changedIds: ['image-1'], lint: null, photoAttribution }));
     expect(timeline.turns[0]?.items).toEqual([expect.objectContaining({ name: 'place_image', photoAttribution })]);
   });
+  it('preserves all photo credits from a completed edit', () => {
+    const photoAttributions = [
+      { credit: 'Photo by Ana on Pexels', pageUrl: 'https://www.pexels.com/photo/1/' },
+      { credit: 'Photo by Bo on Pexels', pageUrl: 'https://www.pexels.com/photo/2/' },
+    ];
+    const timeline = fold(event(1, { kind: 'tool.completed', toolCallId: 'e', name: 'edit', subject: 'Hero', count: 2, changedIds: ['a', 'b'], lint: null, photoAttributions }));
+    expect(timeline.turns[0]?.items).toEqual([expect.objectContaining({ name: 'edit', photoAttributions })]);
+  });
   it('builds a turn with text, tool cards, and review', () => {
     const running = fold(
       event(1, { kind: 'turn.queued', ordinal: 1, text: 'Make a hero', attachmentIds: [] }),
@@ -56,6 +64,20 @@ describe('agent timeline', () => {
       event(7, { kind: 'message.delta', step: 2, attempt: 3, delta: 'late' }),
     );
     expect(timeline.turns[0]?.items).toEqual([{ kind: 'text', step: 2, attempt: 2, text: 'Hello world!', final: true }]);
+  });
+
+  it('removes a finish message rejected by review while retaining later work', () => {
+    const timeline = fold(
+      event(1, { kind: 'message.delta', step: 1, attempt: 1, delta: 'Connection unavailable.' }),
+      event(2, { kind: 'message.completed', step: 1, text: 'Connection unavailable.' }),
+      event(3, { kind: 'message.retracted', step: 1 }),
+      event(4, { kind: 'tool.completed', toolCallId: 'edit-1', name: 'edit', subject: 'Hero', count: 1, changedIds: ['hero'], lint: null }),
+      event(5, { kind: 'message.completed', step: 3, text: 'Created the design.' }),
+    );
+    expect(timeline.turns[0]?.items).toEqual([
+      expect.objectContaining({ kind: 'tool', toolCallId: 'edit-1' }),
+      expect.objectContaining({ kind: 'text', step: 3, text: 'Created the design.' }),
+    ]);
   });
 
   it('ignores replayed events by sequence', () => {

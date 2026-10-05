@@ -70,6 +70,7 @@ export function createLocalProductServices(
     agent: createAgentSessionService({
       api: apiClient,
       connectDevice: () => aiExecution.connectDevice(),
+      subscribeDeviceConnected: (listener) => aiExecution.subscribeConnected(listener),
       uploadBaseUrl: env.VITE_API_URL,
       getAuthorization: () => browserAuthSession.getRequestAuthorization(),
     }),

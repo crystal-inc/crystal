@@ -81,6 +81,51 @@ describe('agent session service', () => {
     service.dispose();
   });
 
+  it('rebinds a running device conversation after reconnection without sending another turn', async () => {
+    let connectedListener!: (device: Extract<AiDeviceConnection, { kind: 'connected' }>) => void;
+    const agent = {
+      listSessions: vi.fn(async () => ({ sessions: [{ ...summary, model: { id: device.id, executionLocation: 'device' as const } }] })),
+      rebindSession: vi.fn(async () => ({ connected: true })),
+      sendMessage: vi.fn(),
+      events: vi.fn(),
+    };
+    const service = createAgentSessionService({
+      api: { agent } as unknown as Pick<ApiClient, 'agent'>,
+      connectDevice: async () => connected,
+      subscribeDeviceConnected: (listener) => { connectedListener = listener; return () => undefined; },
+      uploadBaseUrl: 'https://api.crystal.design',
+      getAuthorization: async () => ({ credential: 'c', credentials: 'include', headers: {} }),
+    });
+    await service.listSessions('d1');
+    connectedListener({ kind: 'connected', deviceId: 'mac', connectionId: 'c2' });
+    await vi.waitFor(() => expect(agent.rebindSession).toHaveBeenCalledWith({ sessionId: 's1', device: { deviceId: 'mac', connectionId: 'c2' } }));
+    expect(agent.sendMessage).not.toHaveBeenCalled();
+    service.dispose();
+  });
+
+  it('retries a temporary rebind failure on the new connection', async () => {
+    let connectedListener!: (device: Extract<AiDeviceConnection, { kind: 'connected' }>) => void;
+    const agent = {
+      listSessions: vi.fn(async () => ({ sessions: [{ ...summary, model: { id: device.id, executionLocation: 'device' as const } }] })),
+      rebindSession: vi.fn()
+        .mockRejectedValueOnce(new Error('network unavailable'))
+        .mockResolvedValue({ connected: true }),
+      events: vi.fn(),
+    };
+    const service = createAgentSessionService({
+      api: { agent } as unknown as Pick<ApiClient, 'agent'>,
+      connectDevice: async () => connected,
+      subscribeDeviceConnected: (listener) => { connectedListener = listener; return () => undefined; },
+      rebindRetryDelayMs: 1,
+      uploadBaseUrl: 'https://api.crystal.design',
+      getAuthorization: async () => ({ credential: 'c', credentials: 'include', headers: {} }),
+    });
+    await service.listSessions('d1');
+    connectedListener({ kind: 'connected', deviceId: 'mac', connectionId: 'c2' });
+    await vi.waitFor(() => expect(agent.rebindSession).toHaveBeenCalledTimes(2));
+    service.dispose();
+  });
+
   it('starts a chat as one operation and shows its message while it is queued', async () => {
     const { agent, service } = setup();
     await expect(startAgentChat(service, { documentId: 'd1', model: crystal, text: 'Make a hero', editorContext })).resolves.toEqual({ sessionId: 's1', turnId: 't1' });

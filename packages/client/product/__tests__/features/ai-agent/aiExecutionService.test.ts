@@ -11,7 +11,7 @@ const session = {
 describe('AiExecutionService (agent era)', () => {
   it('offers the device connection and disposal only', () => {
     const service = createAiExecutionService({ session, api: {} as ApiClient });
-    expect(Object.keys(service).sort()).toEqual(['connectDevice', 'dispose']);
+    expect(Object.keys(service).sort()).toEqual(['connectDevice', 'dispose', 'subscribeConnected']);
   });
 
   it('reports the device as required where the host has no local AI', async () => {

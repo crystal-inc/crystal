@@ -4,19 +4,16 @@ import { z } from 'zod'
 /** One attachment's byte limit; the server's `agent_attachments` table checks the same number. */
 export const AGENT_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
 
-/** Uploadable types. Images go to models that can see; text-like files are read as text; PDFs are listed. */
+/** Uploadable types whose contents can be delivered to the agent. */
 export const AGENT_ATTACHMENT_MEDIA_TYPES = [
   'image/png',
   'image/jpeg',
-  'image/webp',
-  'image/gif',
   'image/svg+xml',
   'text/plain',
   'text/markdown',
   'text/csv',
   'text/html',
   'application/json',
-  'application/pdf',
 ] as const
 export type AgentAttachmentMediaType = (typeof AGENT_ATTACHMENT_MEDIA_TYPES)[number]
 

@@ -145,7 +145,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         return accepted;
       },
       async addAttachments() {
-        try { const files = await pickFilesWithFeedback({ selection: 'multiple' }); if (files) addPickedFiles(files); }
+        try { const files = await pickFilesWithFeedback({ selection: 'multiple', filters: [{ label: 'Images and text files', extensions: ['png', 'jpg', 'jpeg', 'svg', 'txt', 'md', 'markdown', 'csv', 'html', 'htm', 'json'] }] }); if (files) addPickedFiles(files); }
         catch (error) { console.error('Could not select attachments', error); }
       },
       addPickedFiles,

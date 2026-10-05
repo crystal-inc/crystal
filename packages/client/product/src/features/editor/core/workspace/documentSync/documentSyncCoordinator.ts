@@ -140,7 +140,17 @@ export class DocumentSyncCoordinator {
         if (blockedDocuments.size) throw blockedDocuments.values().next().value;
         return;
       }
-      let record = await outbox.get(entry.operationId);
+      let record: OutboxRecord | null;
+      try {
+        record = await outbox.get(entry.operationId);
+      } catch (error) {
+        // WebKit can fail to materialize one retained Blob with NotFoundError.
+        // Keep that operation for a later retry, but let unrelated documents
+        // reach the server instead of stalling the entire account behind it.
+        if (!isLocalBlobReadFailure(error)) throw error;
+        blockedDocuments.set(entry.workspaceId, error);
+        continue;
+      }
       if (!record) continue;
       try {
         assertAccount();
@@ -242,6 +252,7 @@ export class DocumentSyncCoordinator {
 }
 
 function isDocumentFailure(error: unknown): boolean {
+  if (isLocalBlobReadFailure(error)) return true;
   if (error === null || typeof error !== 'object' || !('status' in error))
     return false;
   const { status } = error;
@@ -259,6 +270,15 @@ function isDocumentFailure(error: unknown): boolean {
     status !== 401 &&
     status !== 408 &&
     status !== 429
+  );
+}
+
+function isLocalBlobReadFailure(error: unknown): boolean {
+  return (
+    error !== null &&
+    typeof error === 'object' &&
+    'name' in error &&
+    error.name === 'NotFoundError'
   );
 }
 
