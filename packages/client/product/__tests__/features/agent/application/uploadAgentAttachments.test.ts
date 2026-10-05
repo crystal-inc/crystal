@@ -46,6 +46,9 @@ describe('uploadAgentAttachments', () => {
 
   it('derives supported media types from declaration or extension', () => {
     expect(attachmentMediaType('photo.JPG')).toBe('image/jpeg');
+    expect(attachmentMediaType('logo.svg')).toBe('image/svg+xml');
+    expect(attachmentMediaType('slides.pdf')).toBeNull();
+    expect(attachmentMediaType('animation.gif')).toBeNull();
     expect(attachmentMediaType('notes', 'text/plain')).toBe('text/plain');
     expect(attachmentMediaType('notes', 'application/octet-stream')).toBeNull();
   });

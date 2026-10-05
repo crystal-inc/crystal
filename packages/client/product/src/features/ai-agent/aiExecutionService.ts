@@ -25,6 +25,7 @@ export const LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC: AgentAvailabilityDiagnosti
 
 export interface AiExecutionService {
   connectDevice(): Promise<AiDeviceConnection>;
+  subscribeConnected(listener: (device: Extract<AiDeviceConnection, { kind: 'connected' }>) => void): () => void;
   dispose(): Promise<void>;
 }
 
@@ -33,16 +34,26 @@ export function createAiExecutionService({
   localHost,
   session,
   api,
+  reconnectDelaysMs = [250, 1_000, 2_000, 5_000],
 }: {
   localHost?: () => LocalAiHost | undefined;
   session: BrowserAuthSession;
   api: ApiClient;
+  reconnectDelaysMs?: readonly number[];
 }): AiExecutionService {
   let connection: LocalAiConnection | null = null;
   let principalKey: string | null = null;
   let credential: string | null = null;
   let disposed = false;
   let retiring: Promise<void> = Promise.resolve();
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectAttempt = 0;
+  let lastConnectedId: string | null = null;
+  const connectedListeners = new Set<(device: Extract<AiDeviceConnection, { kind: 'connected' }>) => void>();
+  const clearReconnect = () => {
+    if (reconnectTimer !== null) clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  };
   const currentPrincipal = () => {
     const snapshot = session.getSnapshot();
     return snapshot.status === 'authenticated'
@@ -50,10 +61,12 @@ export function createAiExecutionService({
       : null;
   };
   const retire = (): Promise<void> => {
+    clearReconnect();
     const old = connection;
     connection = null;
     principalKey = null;
     credential = null;
+    lastConnectedId = null;
     if (old)
       retiring = retiring.then(() => old.dispose()).catch(() => undefined);
     return retiring;
@@ -64,9 +77,24 @@ export function createAiExecutionService({
       (currentPrincipal() !== principalKey ||
         session.getSnapshot().status !== 'authenticated' ||
         session.requireRequestAuthorization().credential !== credential)
-    )
-      void retire();
+    ) {
+      const previousPrincipal = principalKey;
+      const rotated = currentPrincipal() === previousPrincipal;
+      void retire().then(() => {
+        if (!disposed && rotated && currentPrincipal() === previousPrincipal)
+          void service.connectDevice().catch(() => undefined);
+      });
+    }
   });
+  const scheduleReconnect = (): void => {
+    if (disposed || reconnectTimer !== null || connection === null || currentPrincipal() !== principalKey) return;
+    const wait = reconnectDelaysMs[Math.min(reconnectAttempt, reconnectDelaysMs.length - 1)] ?? 1_000;
+    reconnectAttempt += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      void service.connectDevice().catch(() => undefined);
+    }, wait);
+  };
   async function deviceConnection(): Promise<LocalAiConnection> {
     if (disposed) throw new Error('AI_EXECUTION_DISPOSED');
     const host = localHost?.();
@@ -80,7 +108,11 @@ export function createAiExecutionService({
       await retire();
     await retiring;
     if (!connection) {
-      connection = createLocalAiConnection({ host, session, api });
+      const created = createLocalAiConnection({
+        host, session, api,
+        onDisconnected: () => { if (connection === created) scheduleReconnect(); },
+      });
+      connection = created;
       principalKey = key;
       credential = currentCredential;
     }
@@ -88,6 +120,10 @@ export function createAiExecutionService({
     return connection;
   }
   const service: AiExecutionService = {
+    subscribeConnected(listener) {
+      connectedListeners.add(listener);
+      return () => { connectedListeners.delete(listener); };
+    },
     async connectDevice() {
       if (disposed) throw new Error('AI_EXECUTION_DISPOSED');
       if (!localHost?.())
@@ -97,28 +133,28 @@ export function createAiExecutionService({
         };
       try {
         const live = (await deviceConnection()).current();
-        return live
-          ? {
-              kind: 'connected',
-              deviceId: live.deviceId,
-              connectionId: live.connectionId,
-            }
-          : {
-              kind: 'unavailable',
-              diagnostic: LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
-            };
+        if (live) {
+          const device = { kind: 'connected' as const, deviceId: live.deviceId, connectionId: live.connectionId };
+          clearReconnect();
+          reconnectAttempt = 0;
+          if (lastConnectedId !== live.connectionId) {
+            lastConnectedId = live.connectionId;
+            for (const listener of connectedListeners) listener(device);
+          }
+          return device;
+        }
+        scheduleReconnect();
       } catch {
-        return {
-          kind: 'unavailable',
-          diagnostic: LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
-        };
+        scheduleReconnect();
       }
+      return { kind: 'unavailable', diagnostic: LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC };
     },
     async dispose() {
       if (disposed) return;
       disposed = true;
       unsubscribe();
       await retire();
+      connectedListeners.clear();
     },
   };
   return service;

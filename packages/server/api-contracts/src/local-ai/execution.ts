@@ -7,7 +7,7 @@ export { LocalAiIdSchema } from './id';
 
 export const LOCAL_AI_LIMITS = Object.freeze({
   protocolVersion: 1,
-  envelopeBytes: 8 * 1024 * 1024,
+  envelopeBytes: 48 * 1024 * 1024,
   chunkBytes: 64 * 1024,
   textCharacters: 1_000_000,
 });
@@ -38,6 +38,10 @@ export const LocalAiTurnSchema = z
           .object({
             role: z.enum(['system', 'user', 'assistant', 'tool']),
             content: text,
+            images: z.array(z.object({
+              mediaType: z.enum(['image/png', 'image/jpeg']),
+              base64: z.string().min(1).max(14 * 1024 * 1024),
+            }).strict()).max(8).readonly().optional(),
             toolCallId: LocalAiIdSchema.optional(),
             name: LocalAiIdSchema.optional(),
           })
@@ -87,6 +91,7 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
       continuity: z.object({ kind: z.literal('ephemeral') }).strict(),
       interaction: z.literal('bounded-turn'),
       displayName: LocalAiIdSchema.optional(),
+      tools: LocalAiTurnSchema.shape.tools,
     })
     .strict(),
   z
@@ -110,6 +115,7 @@ export const LocalAiBoundedEventSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('attempt.started') }).strict(),
   z.object({ kind: z.literal('message.delta'), delta: chunk }).strict(),
   z.object({ kind: z.literal('object.delta'), delta: chunk }).strict(),
+  z.object({ kind: z.literal('tool.requested'), callId: LocalAiIdSchema, name: LocalAiIdSchema, arguments: document }).strict(),
   z
     .object({
       kind: z.literal('message.completed'),

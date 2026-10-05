@@ -9,7 +9,7 @@ import {
   LOCAL_AI_LIMITS,
 } from './execution';
 
-it('carries bounded text turns only', () => {
+it('carries bounded model turns only', () => {
   const fence = { assignmentId: 'a1', connectionId: 'c1', generation: 1 };
   const base = { fence, principalId: 'u1', deviceId: 'd1', offeringId: 'device:codex-cli:gpt-5.6-sol' };
   const open = { kind: 'session.open', workspaceId: 'agent', continuity: { kind: 'ephemeral' }, interaction: 'bounded-turn' };
@@ -30,6 +30,12 @@ const command = {
   interaction: 'bounded-turn',
 };
 describe('local AI execution boundary', () => {
+  it('carries native tool declarations and structured calls without granting device canvas access', () => {
+    const tools = [{ name: 'edit', description: 'Edit canvas', parameters: { type: 'object', properties: { operations: { type: 'array' } } } }];
+    expect(LocalAiCommandSchema.parse({ ...command, tools })).toEqual({ ...command, tools });
+    expect(LocalAiEventSchema.parse({ kind: 'bounded-event', event: { kind: 'tool.requested', callId: 'call-1', name: 'edit', arguments: { operations: [] } } })).toEqual({ kind: 'bounded-event', event: { kind: 'tool.requested', callId: 'call-1', name: 'edit', arguments: { operations: [] } } });
+    expect(LocalAiEventSchema.safeParse({ kind: 'bounded-event', event: { kind: 'tool.requested', callId: 'call-1', name: 'edit', arguments: {}, executable: '/bin/sh' } }).success).toBe(false);
+  });
   it('rejects arbitrary executable and credential fields', () => {
     expect(LocalAiCommandSchema.safeParse(command).success).toBe(true);
     for (const extra of [
@@ -129,7 +135,26 @@ describe('local AI execution boundary', () => {
         turn: { ...turn, signal: {} },
       }).success,
     ).toBe(false);
+    expect(LocalAiCommandSchema.safeParse({
+      kind: 'session.run-turn', sessionHandle: 's',
+      turn: { ...turn, messages: [{ role: 'user', content: 'Look at this', images: [{ mediaType: 'image/png', base64: 'AA==' }] }] },
+    }).success).toBe(true);
   });
+  it('fits a full-size uploaded image in a device assignment envelope', () => {
+    const image = 'A'.repeat(Math.ceil((10 * 1024 * 1024) / 3) * 4)
+    const frame = {
+      version: 1, requestId: 'req', sequence: 1,
+      payload: { kind: 'execute', assignment: {
+        fence: { assignmentId: 'a1', connectionId: 'c1', generation: 1 },
+        principalId: 'u1', deviceId: 'd1', offeringId: 'codex',
+        command: { kind: 'session.run-turn', sessionHandle: 's', turn: {
+          requestId: 'r', messages: [{ role: 'user', content: 'Look', images: [{ mediaType: 'image/png', base64: image }] }],
+          params: { maxTokens: 42 }, executionProfile: { timeoutMs: 1000 }, output: { kind: 'text' },
+        } },
+      } },
+    }
+    expect(LocalAiEnvelopeSchema.safeParse(frame).success).toBe(true)
+  })
 });
 
 it('preserves the absence of a durable continuation before the first provider turn', () => {

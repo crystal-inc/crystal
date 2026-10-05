@@ -146,7 +146,11 @@ function ActivityDisclosure({ items }: { items: readonly AgentChatItemView[] }) 
 }
 
 function Completion() {
-  return <div role='status' aria-label='Response complete' className='agent-chat-completion relative pl-7 text-label leading-5 text-app-label-muted'><svg aria-hidden='true' width='24' height='24' viewBox='0 0 24 24' className='absolute left-0 top-0 text-border' fill='none'><path d='M8 0v8a4 4 0 0 0 4 4h8' stroke='currentColor' /></svg>Done</div>;
+  return <div role='status' aria-label='Response complete' className='agent-chat-completion relative pl-7 text-title leading-6 text-app-label-muted'><svg aria-hidden='true' width='24' height='24' viewBox='0 0 24 24' className='absolute left-0 top-0 text-border' fill='none'><path d='M8 0v8a4 4 0 0 0 4 4h8' stroke='currentColor' /></svg>Done</div>;
+}
+
+function activityLabel(label: string, statusLabel: string | null): string {
+  return statusLabel ? `${label} (${statusLabel})` : label;
 }
 
 function Item({ item }: { item: AgentChatItemView }) {
@@ -164,15 +168,15 @@ function Item({ item }: { item: AgentChatItemView }) {
 
 function ChildCard({ item }: { item: Extract<AgentChatItemView, { kind: 'child' }> }) {
   const { actions } = useAgentChatContext();
+  const label = activityLabel(item.label, item.statusLabel);
   return (
-    <details aria-label={item.label} className='relative min-w-0 pl-7 text-label text-foreground-secondary'>
+    <details aria-label={label} className='relative min-w-0 pl-7 text-title leading-6 text-app-label-muted'>
       <summary className='relative flex cursor-pointer items-center gap-2 rounded-[8px] py-1 pr-2 hover:bg-app-control-hover focus-visible:outline-2 focus-visible:outline-foreground'>
         <Marker active={!item.done} inset />
-        <span className='truncate'>{item.label}</span>
-        {item.scoreLabel ? <span className='ml-auto shrink-0'>{item.scoreLabel}</span> : null}
-        <span className='shrink-0'>{item.statusLabel}</span>
+        <span className='min-w-0 truncate'>{label}</span>
+        {item.scoreLabel ? <span className='ml-auto shrink-0 text-label'>{item.scoreLabel}</span> : null}
       </summary>
-      <div className='mt-2 rounded-[10px] border border-[var(--panel-separator)] px-3 py-2'>
+      <div className='mt-2 rounded-[10px] border border-[var(--panel-separator)] px-3 py-2 text-label leading-5 text-foreground-secondary'>
         {item.brief ? <p className='text-label text-foreground-secondary'>{item.brief}</p> : null}
         {item.frameId ? <button type='button' aria-label={`${AGENT_ZOOM_FRAME_LABEL}: ${item.label}`} className='mt-1 text-label text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground' onClick={() => actions.zoomToFrame(item.frameId!)}>{AGENT_ZOOM_FRAME_LABEL}</button> : null}
         <div className='mt-2 flex flex-col gap-2'>{item.items.map((child) => <Item key={child.key} item={child} />)}</div>
@@ -190,18 +194,22 @@ function pexelsPhotoUrl(raw: string): string | null {
 
 function ToolCard({ item }: { item: Extract<AgentChatItemView, { kind: 'tool' }> }) {
   const { actions, meta } = useAgentChatContext();
-  const photoUrl = item.photoAttribution ? pexelsPhotoUrl(item.photoAttribution.pageUrl) : null;
+  const label = activityLabel(item.label, item.statusLabel);
+  const photoCredits = item.photoAttributions?.length ? item.photoAttributions : item.photoAttribution ? [item.photoAttribution] : [];
   return (
     <div className='relative min-w-0 pl-7'>
-      <details aria-label={item.label} className='text-label text-foreground-secondary'>
+      <details aria-label={label} className='text-title leading-6 text-app-label-muted'>
         <summary className='relative flex cursor-pointer items-center gap-2 rounded-[8px] py-1 pr-2 hover:bg-app-control-hover focus-visible:outline-2 focus-visible:outline-foreground'>
           <Marker active={item.status === 'running'} inset />
-          <span className='truncate'>{item.label}</span><span className='ml-auto shrink-0'>{item.statusLabel}</span>
+          <span className='min-w-0 truncate'>{label}</span>
         </summary>
-        <div className='mt-2 flex flex-col items-start gap-1 rounded-[10px] border border-[var(--panel-separator)] px-3 py-2'>
+        <div className='mt-2 flex flex-col items-start gap-1 rounded-[10px] border border-[var(--panel-separator)] px-3 py-2 text-label leading-5 text-foreground-secondary'>
           {item.detail ? <p>{item.detail}</p> : null}
           {item.name === 'search_images' ? <a href='https://www.pexels.com/' target='_blank' rel='noopener noreferrer' className='text-foreground underline-offset-2 hover:underline'>Pexels</a> : null}
-          {item.name === 'place_image' && item.photoAttribution && photoUrl ? <a href={photoUrl} target='_blank' rel='noopener noreferrer' className='text-foreground underline-offset-2 hover:underline'>{item.photoAttribution.credit}</a> : null}
+          {photoCredits.map((photo, index) => {
+            const photoUrl = pexelsPhotoUrl(photo.pageUrl);
+            return photoUrl ? <a key={`${photoUrl}:${index}`} href={photoUrl} target='_blank' rel='noopener noreferrer' className='text-foreground underline-offset-2 hover:underline'>{photo.credit}</a> : null;
+          })}
           {item.changedIds.length > 0 ? <button type='button' aria-label={`${AGENT_TURN_ACTION_LABELS.selectLayers}: ${item.label}`} className='text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground' onClick={() => actions.selectLayers(item.changedIds)}>{AGENT_TURN_ACTION_LABELS.selectLayers}</button> : null}
         </div>
       </details>
@@ -219,10 +227,10 @@ function LookThumbnail({ src }: { src: string | null }) {
 
 function ReviewCard({ review }: { review: AgentReviewView }) {
   return (
-    <section aria-label={AGENT_REVIEW_TITLE} className='relative flex flex-col gap-1 pl-7 text-label text-foreground-secondary'>
+    <section aria-label={AGENT_REVIEW_TITLE} className='relative flex flex-col gap-1 pl-7 text-title leading-6 text-app-label-muted'>
       <Marker />
-      <h3 className='font-medium text-foreground'>{AGENT_REVIEW_TITLE}</h3>
-      <div className='flex flex-col gap-1 rounded-[10px] border border-[var(--panel-separator)] px-3 py-2'>
+      <h3>{AGENT_REVIEW_TITLE}</h3>
+      <div className='flex flex-col gap-1 rounded-[10px] border border-[var(--panel-separator)] px-3 py-2 text-label leading-5 text-foreground-secondary'>
         <ul>{review.lines.map((line, index) => <li key={index}>{line}</li>)}</ul>
         {review.scores.length > 0 ? <dl className='grid grid-cols-[1fr_auto] gap-x-3'>{review.scores.map((score) => <Fragment key={score.label}><dt>{score.label}</dt><dd>{score.score}</dd></Fragment>)}</dl> : null}
         {review.fixes.length > 0 ? <ul>{review.fixes.map((fix, index) => <li key={index}><strong className='font-medium text-foreground'>{fix.target}</strong>: {fix.fix}</li>)}</ul> : null}

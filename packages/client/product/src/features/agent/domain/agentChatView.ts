@@ -25,17 +25,18 @@ export type AgentChatItemView =
       kind: 'tool';
       key: string;
       label: string;
-      statusLabel: string;
+      statusLabel: string | null;
       status: AgentToolCardStatus;
       detail: string | null;
       changedIds: readonly string[];
       lookAssetRefs: readonly string[];
       name: string;
       photoAttribution: Readonly<{ credit: string; pageUrl: string }> | null;
+      photoAttributions?: readonly Readonly<{ credit: string; pageUrl: string }>[];
       subagents: readonly Extract<AgentChatItemView, { kind: 'child' }>[];
     }>
   | Readonly<{ kind: 'notice'; key: string; notice: AiNotice }>
-  | Readonly<{ kind: 'child'; key: string; label: string; statusLabel: string; done: boolean; childSessionId: string; frameId: string | null; brief: string | null; scoreLabel: string | null; items: readonly AgentChatItemView[] }>;
+  | Readonly<{ kind: 'child'; key: string; label: string; statusLabel: string | null; done: boolean; childSessionId: string; frameId: string | null; brief: string | null; scoreLabel: string | null; items: readonly AgentChatItemView[] }>;
 
 export interface AgentReviewView {
   readonly lines: readonly string[];
@@ -132,6 +133,7 @@ function itemViews(items: readonly AgentTimelineItem[], turnId: string, prefix: 
           lookAssetRefs: item.lookAssetRefs,
           name: item.name,
           photoAttribution: item.photoAttribution,
+          ...(item.photoAttributions.length ? { photoAttributions: item.photoAttributions } : {}),
           subagents: (attached.get(item.toolCallId) ?? []).sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).map(childView),
         }];
       case 'notice':

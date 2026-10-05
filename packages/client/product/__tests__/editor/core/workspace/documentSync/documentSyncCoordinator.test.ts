@@ -380,6 +380,68 @@ it.each([
   },
 );
 
+it('continues another document when a retained local blob cannot be read', async () => {
+  const f = fixture();
+  const unreadable = await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'unreadable',
+    bytes: new Uint8Array([1]),
+  });
+  const other = await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'other',
+    bytes: new Uint8Array([2]),
+  });
+  const error = new DOMException(
+    'The object can not be found here.',
+    'NotFoundError',
+  );
+  const get = f.outbox.get.bind(f.outbox);
+  const read = vi.spyOn(f.outbox, 'get').mockImplementation((operationId) =>
+    operationId === unreadable.operationId
+      ? Promise.reject(error)
+      : get(operationId),
+  );
+  await expect(f.make().resume('a')).rejects.toBe(error);
+  expect(f.createTicket).toHaveBeenCalledTimes(1);
+  expect(f.upload).toHaveBeenCalledTimes(1);
+  read.mockRestore();
+  expect(await f.outbox.get(unreadable.operationId)).not.toBeNull();
+  expect(await f.outbox.get(other.operationId)).toBeNull();
+});
+
+it('continues another document when storing a ticket cannot re-read its blob', async () => {
+  const f = fixture();
+  const unreadable = await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'unreadable',
+    bytes: new Uint8Array([1]),
+  });
+  const other = await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'other',
+    bytes: new Uint8Array([2]),
+  });
+  const error = new DOMException(
+    'The object can not be found here.',
+    'NotFoundError',
+  );
+  const setTransfer = f.outbox.setTransfer.bind(f.outbox);
+  const write = vi
+    .spyOn(f.outbox, 'setTransfer')
+    .mockImplementation((operationId, transfer) =>
+      operationId === unreadable.operationId
+        ? Promise.reject(error)
+        : setTransfer(operationId, transfer),
+    );
+  await expect(f.make().resume('a')).rejects.toBe(error);
+  expect(f.createTicket).toHaveBeenCalledTimes(2);
+  expect(f.upload).toHaveBeenCalledTimes(1);
+  write.mockRestore();
+  expect(await f.outbox.get(unreadable.operationId)).not.toBeNull();
+  expect(await f.outbox.get(other.operationId)).toBeNull();
+});
+
 it.each(['generation', 'updateId', 'stateHash'] as const)(
   'retains update bytes on an invalid receipt %s',
   async (field) => {

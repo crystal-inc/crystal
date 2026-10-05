@@ -38,9 +38,9 @@ export class AttachmentUploadError extends Error {
 }
 
 const BY_EXTENSION: Readonly<Record<string, AgentAttachmentMediaType>> = {
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml',
   txt: 'text/plain', md: 'text/markdown', markdown: 'text/markdown', csv: 'text/csv', html: 'text/html', htm: 'text/html',
-  json: 'application/json', pdf: 'application/pdf',
+  json: 'application/json',
 };
 
 export function attachmentMediaType(name: string, declared?: string): AgentAttachmentMediaType | null {

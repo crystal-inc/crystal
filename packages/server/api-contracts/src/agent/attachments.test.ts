@@ -26,7 +26,8 @@ describe('agent attachment contract', () => {
   })
 
   it('completes an upload by id', () => {
-    expect(CompleteAgentAttachmentUploadInputSchema.safeParse({ sessionId: 's-1', uploadId: 'u-1', name: 'brief.pdf', mediaType: 'application/pdf' }).success).toBe(true)
+    expect(CompleteAgentAttachmentUploadInputSchema.safeParse({ sessionId: 's-1', uploadId: 'u-1', name: 'logo.svg', mediaType: 'image/svg+xml' }).success).toBe(true)
+    expect(CompleteAgentAttachmentUploadInputSchema.safeParse({ sessionId: 's-1', uploadId: 'u-1', name: 'brief.pdf', mediaType: 'application/pdf' }).success).toBe(false)
   })
 
   it('attaches only http(s) links without credentials', () => {

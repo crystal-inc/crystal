@@ -30,7 +30,7 @@ describe('agent chat view', () => {
     ]);
     const [tool] = buildAgentChatView({ timeline, pending: [] })[0]!.items;
     expect(tool).toMatchObject({ kind: 'tool', label: 'Subagents', subagents: [
-      { childSessionId: 'c1', label: 'Subagent 1', statusLabel: 'Completed', scoreLabel: 'Design score: 8.5/10', frameId: 'f1', brief: 'Zrób pierwszy wariant', items: [{ kind: 'text', text: 'Gotowe' }] },
+      { childSessionId: 'c1', label: 'Subagent 1', statusLabel: 'Done', scoreLabel: 'Design score: 8.5/10', frameId: 'f1', brief: 'Zrób pierwszy wariant', items: [{ kind: 'text', text: 'Gotowe' }] },
       { childSessionId: 'c2', label: 'Wariant B', statusLabel: 'Failed', scoreLabel: null, frameId: 'f2' },
     ] });
     expect(buildAgentChatView({ timeline, pending: [] })[0]!.items).toHaveLength(1);
@@ -57,12 +57,12 @@ describe('agent chat view', () => {
     const [turn] = buildAgentChatView({ timeline, pending: [] });
     expect(turn).toMatchObject({ turnId: 't1', userText: 'Make a hero', pending: false, phase: 'completed', outcome: null });
     expect(turn!.items).toEqual([
-      { kind: 'tool', key: 'tool:r', name: 'read', photoAttribution: null, label: 'Reading page', statusLabel: 'Completed', status: 'completed', detail: null, changedIds: [], lookAssetRefs: [], subagents: [] },
-      { kind: 'tool', key: 'tool:e', name: 'edit', photoAttribution: null, label: 'Editing: Hero · 2 layers', statusLabel: 'Completed', status: 'completed', detail: 'Check: 1 warning', changedIds: ['a', 'b'], lookAssetRefs: [], subagents: [] },
-      { kind: 'tool', key: 'tool:l', name: 'look', photoAttribution: null, label: 'Preview', statusLabel: 'Completed', status: 'completed', detail: null, changedIds: [], lookAssetRefs: [asset], subagents: [] },
+      { kind: 'tool', key: 'tool:r', name: 'read', photoAttribution: null, label: 'Reading page', statusLabel: 'Done', status: 'completed', detail: null, changedIds: [], lookAssetRefs: [], subagents: [] },
+      { kind: 'tool', key: 'tool:e', name: 'edit', photoAttribution: null, label: 'Editing: Hero · 2 layers', statusLabel: 'Done', status: 'completed', detail: 'Check: 1 warning', changedIds: ['a', 'b'], lookAssetRefs: [], subagents: [] },
+      { kind: 'tool', key: 'tool:l', name: 'look', photoAttribution: null, label: 'Preview', statusLabel: 'Done', status: 'completed', detail: null, changedIds: [], lookAssetRefs: [asset], subagents: [] },
       { kind: 'text', key: 'text:3', text: 'Gotowe.', streaming: false },
       { kind: 'notice', key: 'notice:7', notice: expect.objectContaining({ id: 'agent-notice:t1:7', severity: 'warning' }) },
-      { kind: 'child', key: 'child:c1', label: 'Subagent 1', statusLabel: 'Working…', done: false, childSessionId: 'c1', frameId: 'f1', brief: 'Build the card', scoreLabel: null, items: [] },
+      { kind: 'child', key: 'child:c1', label: 'Subagent 1', statusLabel: null, done: false, childSessionId: 'c1', frameId: 'f1', brief: 'Build the card', scoreLabel: null, items: [] },
     ]);
     expect(turn!.review).toEqual({
       lines: ['Lint: 1 warning', 'Design score: 7.5/10'],

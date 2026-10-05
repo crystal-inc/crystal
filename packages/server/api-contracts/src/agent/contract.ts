@@ -157,6 +157,7 @@ export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('turn.undone'), result: AgentUndoReceiptResultSchema, reverted: UndoCount, skipped: UndoCount }).strict(),
   z.object({ kind: z.literal('message.delta'), step: Step, attempt: z.number().int().min(1), delta: z.string().max(65_536) }).strict(),
   z.object({ kind: z.literal('message.completed'), step: Step, text: z.string().max(200_000) }).strict(),
+  z.object({ kind: z.literal('message.retracted'), step: Step }).strict(),
   z.object({ kind: z.literal('tool.started'), step: Step, toolCallId: ToolCallId, name: ToolName, subject: Subject, count: Count }).strict(),
   z
     .object({
@@ -171,6 +172,10 @@ export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
         credit: z.string().min(1).max(200),
         pageUrl: z.string().url().max(2048).refine((value) => new URL(value).protocol === 'https:'),
       }).strict().optional(),
+      photoAttributions: z.array(z.object({
+        credit: z.string().min(1).max(200),
+        pageUrl: z.string().url().max(2048).refine((value) => new URL(value).protocol === 'https:'),
+      }).strict()).min(1).max(4).optional(),
     })
     .strict(),
   z.object({ kind: z.literal('tool.failed'), toolCallId: ToolCallId, name: ToolName, code: z.string().regex(/^[a-z][a-z0-9-]{1,63}$/) }).strict(),

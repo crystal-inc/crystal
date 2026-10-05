@@ -2,14 +2,14 @@ import { generateId } from '@repo/shared';
 import type { PickedFile } from '@/platform';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
-const IMAGE_EXTENSION = /\.(?:avif|gif|jpe?g|png|svg|webp)$/i;
+const IMAGE_EXTENSION = /\.(?:jpe?g|png)$/i;
 
 export function attachmentFromPickedFile(file: PickedFile): AiAttachmentRef {
   const reference = file.localReference;
   return {
     id: `attachment-${generateId()}`,
     name: file.name,
-    kind: IMAGE_EXTENSION.test(file.name) || file.mediaType?.startsWith('image/') ? 'image' : 'file',
+    kind: IMAGE_EXTENSION.test(file.name) || (file.mediaType?.startsWith('image/') && file.mediaType !== 'image/svg+xml') ? 'image' : 'file',
     file,
     ...(reference ? { path: reference.path } : {}),
     ...(reference?.previewUrl ? { previewUrl: reference.previewUrl } : {}),

@@ -24,6 +24,7 @@ describe('agent event vocabulary', () => {
     { kind: 'turn.cancelled' },
     { kind: 'message.delta', step: 0, attempt: 1, delta: 'Hel' },
     { kind: 'message.completed', step: 0, text: 'Hello' },
+    { kind: 'message.retracted', step: 0 },
     { kind: 'tool.started', step: 1, toolCallId: 'c1', name: 'edit', subject: null, count: 3 },
     { kind: 'tool.completed', toolCallId: 'c1', name: 'edit', subject: 'Hero', count: 12, changedIds: ['a'], lint: { errorCount: 0, warningCount: 2 } },
     { kind: 'tool.failed', toolCallId: 'c1', name: 'edit', code: 'document-moved' },
@@ -73,6 +74,19 @@ describe('agent event vocabulary', () => {
     }
     expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload)
     expect(AgentSessionEventPayloadSchema.safeParse({ ...payload, photoAttribution: { ...payload.photoAttribution, pageUrl: 'http://example.com/' } }).success).toBe(false)
+  })
+
+  it('carries multiple bounded photo credits on one edit event', () => {
+    const payload = {
+      kind: 'tool.completed', toolCallId: 'c1', name: 'edit', subject: 'Two photos',
+      count: 2, changedIds: ['photo-a', 'photo-b'], lint: null,
+      photoAttributions: [
+        { credit: 'Photo by Ana on Pexels', pageUrl: 'https://www.pexels.com/photo/1/' },
+        { credit: 'Photo by Bo on Pexels', pageUrl: 'https://www.pexels.com/photo/2/' },
+      ],
+    }
+    expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload)
+    expect(AgentSessionEventPayloadSchema.safeParse({ ...payload, photoAttributions: [...payload.photoAttributions, ...payload.photoAttributions, payload.photoAttributions[0]] }).success).toBe(false)
   })
 
   it('accepts only bounded durable undo receipt events', () => {
