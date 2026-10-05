@@ -134,8 +134,12 @@ it('routes same-named offers separately and keeps live controls bound to the ori
       [local.id, 'Same model'],
       [crystal.id, 'Same model'],
     ]);
+    // Registration already probes the CLI; the UI must reuse that result.
+    expect(discover).toHaveBeenCalledOnce();
     updateDiscovery.mockResolvedValueOnce(false);
     expect((await service.discover()).models).toEqual([crystal]);
+    // Subsequent refreshes still inspect the current provider state.
+    expect(discover).toHaveBeenCalledTimes(2);
     await service.discover();
     let finishPublication!: (accepted: boolean) => void;
     updateDiscovery.mockImplementationOnce(

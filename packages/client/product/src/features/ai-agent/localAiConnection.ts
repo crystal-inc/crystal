@@ -2,14 +2,21 @@ import type { ApiClient } from '@/shared/api/client';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type { LocalAiHost } from '@/platform';
 import {
+  type AgentModelDiscovery,
   LocalAiAssignmentSchema,
   LocalAiDeviceFrameSchema,
 } from '@repo/api-contracts';
 
+type ConnectionBinding = { deviceId: string; connectionId: string };
+type ConnectionStart = ConnectionBinding & {
+  /** Fresh registration result, returned only to callers opening this connection. */
+  registrationDiscovery?: AgentModelDiscovery;
+};
+
 export interface LocalAiConnection {
-  start(): Promise<{ deviceId: string; connectionId: string }>;
+  start(): Promise<ConnectionStart>;
   dispose(): Promise<void>;
-  current(): { deviceId: string; connectionId: string } | null;
+  current(): ConnectionBinding | null;
 }
 
 /** Owns one authenticated device connection and its publication receipts. */
@@ -24,9 +31,8 @@ export function createLocalAiConnection({
 }): LocalAiConnection {
   let disposed = false;
   let boundUser: string | null = null;
-  let active: { deviceId: string; connectionId: string } | null = null;
-  let opening: Promise<{ deviceId: string; connectionId: string }> | null =
-    null;
+  let active: ConnectionBinding | null = null;
+  let opening: Promise<ConnectionStart> | null = null;
   let controller: AbortController | null = null;
   let processing: Promise<void> | null = null;
   let removeCanvas: (() => void) | null = null;
@@ -174,7 +180,7 @@ export function createLocalAiConnection({
             }
           })();
           void processing.catch(() => undefined);
-          return binding;
+          return { ...binding, registrationDiscovery: discovery };
         } catch (error) {
           controller?.abort();
           controller = null;
