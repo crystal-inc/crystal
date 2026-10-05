@@ -16,7 +16,7 @@ import type {
   ProviderPreparationProgress,
 } from '@repo/product/platform';
 
-import { isAllowedProviderAuthUrl } from './connectors/browser/isAllowedProviderAuthUrl';
+import { isProviderAuthUrl } from './connectors/browser/isProviderAuthUrl';
 
 type NativeInvoke = (
   command: string,
@@ -74,7 +74,7 @@ export function createNativeLocalAiHost(
         available();
         if (result.phase === 'pending' && result.authUrl) {
           const url = new URL(result.authUrl);
-          if (!isAllowedProviderAuthUrl(provider, url))
+          if (!isProviderAuthUrl(provider, url))
             throw nativeError('AUTH_INVALID_URL');
           try {
             await openAuthUrl(result.authUrl);
