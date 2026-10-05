@@ -83,7 +83,10 @@ export function createAiExecutionService({
     )
       void retire();
   });
-  async function deviceConnection(): Promise<LocalAiConnection> {
+  async function deviceConnection(): Promise<{
+    owner: LocalAiConnection;
+    registrationDiscovery?: AgentModelDiscovery;
+  }> {
     if (disposed) throw new Error('AI_EXECUTION_DISPOSED');
     const host = localHost?.();
     const key = currentPrincipal();
@@ -100,8 +103,9 @@ export function createAiExecutionService({
       principalKey = key;
       credential = currentCredential;
     }
-    await connection.start();
-    return connection;
+    const owner = connection;
+    const { registrationDiscovery } = await owner.start();
+    return { owner, registrationDiscovery };
   }
   async function findModel(id: string): Promise<AgentModelSummary | null> {
     const cached = latestModels.find((model) => model.id === id);
@@ -150,9 +154,9 @@ export function createAiExecutionService({
         };
       }
       try {
-        const owner = await deviceConnection();
+        const { owner, registrationDiscovery } = await deviceConnection();
         const binding = owner.current();
-        const local = await host.discover();
+        const local = registrationDiscovery ?? (await host.discover());
         assertCurrent();
         if (
           connection !== owner ||
@@ -204,7 +208,8 @@ export function createAiExecutionService({
       let binding: Binding;
       let source: AsyncIterable<ConversationTurnEvent>;
       if (model.executionLocation === 'device') {
-        const live = (await deviceConnection()).current();
+        const { owner } = await deviceConnection();
+        const live = owner.current();
         if (!live) throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
         binding = { kind: 'device', ...live };
         source = await api.localAi.completeConversationTurn(
