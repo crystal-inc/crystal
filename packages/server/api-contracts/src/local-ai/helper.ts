@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ManagedProviderSchema } from './providers/identity';
 import { LOCAL_AI_LIMITS, LocalAiEnvelopeSchema } from './execution';
 import { LocalAiIdSchema } from './id';
 import {
@@ -18,7 +19,7 @@ const ProviderControlEnvelopeSchema = z
       z
         .object({
           kind: z.literal('provider-connect'),
-          provider: z.enum(['codex', 'claude']),
+          provider: ManagedProviderSchema,
           request: ProviderConnectionRequestSchema,
         })
         .strict(),

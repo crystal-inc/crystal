@@ -14,6 +14,7 @@ export * from './capture/contract';
 export * from './frontier-run/v2';
 export * from './plugin-network/contract';
 export * from './ai/contract';
+export * from './local-ai/providers/identity';
 export * from './local-ai/offering';
 export * from './local-ai/execution';
 export * from './local-ai/contract';
