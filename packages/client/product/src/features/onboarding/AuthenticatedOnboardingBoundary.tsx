@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { useAuthServices } from '@/features/auth/core/authServices';
-import { createAccountApiClient } from '@/shared/api/client';
+import { createOnboardingAccountApi } from './api/createOnboardingAccountApi';
 import { useSession } from '@/features/auth/core/hooks/useSession';
 import { AccountUsageReporter } from '@/features/app-usage/AccountUsageReporter';
 import { OnboardingBoundary } from './OnboardingBoundary';
@@ -18,8 +18,7 @@ export function AuthenticatedOnboardingBoundary({
   const { getSurface, subscribeSurfaceChanges } =
     useOnboardingUsageSurface(userId);
   const api = useMemo(
-    () =>
-      userId ? createAccountApiClient({ session: auth.session, userId }) : null,
+    () => (userId ? createOnboardingAccountApi(auth.session, userId) : null),
     [auth.session, userId],
   );
   if (!userId || !api) return null;
@@ -35,7 +34,7 @@ export function AuthenticatedOnboardingBoundary({
         key={`usage:${userId}`}
         getSurface={getSurface}
         isCurrentAccount={isCurrentAccount}
-        record={api.appUsage.record}
+        record={api.recordUsage}
         subscribeSurfaceChanges={subscribeSurfaceChanges}
       />
       <OnboardingBoundary
