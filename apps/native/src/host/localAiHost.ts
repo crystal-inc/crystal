@@ -49,7 +49,7 @@ export function createNativeLocalAiHost(
   };
 
   return {
-    async connectProvider(provider, request, signal) {
+    async connectProvider(provider, request, signal, onBrowserOpened) {
       available();
       signal.throwIfAborted();
       let attemptId: string | null = null;
@@ -76,7 +76,14 @@ export function createNativeLocalAiHost(
           const url = new URL(result.authUrl);
           if (!isAllowedProviderAuthUrl(provider, url))
             throw nativeError('AUTH_INVALID_URL');
-          await openAuthUrl(result.authUrl);
+          try {
+            await openAuthUrl(result.authUrl);
+          } catch {
+            throw nativeError('AUTH_BROWSER_UNAVAILABLE');
+          }
+          signal.throwIfAborted();
+          available();
+          onBrowserOpened?.();
         }
         const deadline = Date.now() + 5 * 60_000;
         while (result.phase === 'pending') {

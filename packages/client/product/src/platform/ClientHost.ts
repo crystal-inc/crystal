@@ -32,6 +32,8 @@ export interface LocalAiHost {
     provider: ManagedProvider,
     request: Extract<ProviderConnectionRequest, { action: 'start' }>,
     signal: AbortSignal,
+    /** Called only after the platform successfully opens the sign-in browser. */
+    onBrowserOpened?: () => void,
   ): Promise<ProviderConnectionResult>;
 
   prepareProvider?(
