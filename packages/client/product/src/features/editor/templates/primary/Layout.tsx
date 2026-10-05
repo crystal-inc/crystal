@@ -243,7 +243,8 @@ function PrimaryEditorBody({
     ...conversationPersistence,
     canvasTargetId: activePageId,
   });
-  const { data: modelDiscovery } = useAvailableAgentModels();
+  const { data: modelDiscovery, refetch: refreshAgentModels } =
+    useAvailableAgentModels();
   const availableModels = modelDiscovery?.models ?? EMPTY_AGENT_MODELS;
   const agentAvailabilityDiagnostics =
     modelDiscovery?.diagnostics ?? EMPTY_AGENT_DIAGNOSTICS;
@@ -522,6 +523,9 @@ function PrimaryEditorBody({
                         >
                           {activeTask ? (
                             <AiChatSpace
+                              onProviderConnected={() => {
+                                void refreshAgentModels();
+                              }}
                               key={activeTask.id}
                               task={activeTask}
                               composerDraft={workSpace.draft(activeTask.id)}

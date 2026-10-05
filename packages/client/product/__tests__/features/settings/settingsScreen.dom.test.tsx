@@ -101,6 +101,19 @@ describe('Settings navigation and account menu', () => {
     );
     expect(screen.getByRole('heading', { name: 'Appearance' })).toBeTruthy();
     expect(window.location.pathname).toBe('/settings/appearance');
+    await user.click(
+      within(
+        screen.getByRole('navigation', { name: 'Settings navigation' }),
+      ).getByRole('button', { name: 'Agents' }),
+    );
+    expect(window.location.pathname).toBe('/settings/agents');
+    const agents = screen.getByRole('region', { name: 'Agents' });
+    expect(
+      within(agents).getByRole('heading', {
+        name: 'Agents are available on desktop',
+      }),
+    ).toBeTruthy();
+    expect(within(agents).queryByRole('button')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(window.location.pathname).toBe('/editor/workspace-1');
     expect(screen.getByRole('heading', { name: 'editor' })).toBeTruthy();

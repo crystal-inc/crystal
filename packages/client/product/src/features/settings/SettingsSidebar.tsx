@@ -19,7 +19,10 @@ const GROUPS: readonly {
   },
   {
     label: 'Application',
-    items: [{ section: 'appearance', label: 'Appearance' }],
+    items: [
+      { section: 'appearance', label: 'Appearance' },
+      { section: 'agents', label: 'Agents' },
+    ],
   },
 ];
 

@@ -24,7 +24,12 @@ import {
   waitForNativeDevServer,
 } from '../dev/devFrontend.ts';
 
+import { plistStringValue } from './macos/plist.ts';
 import { signMacosApp, type MacosAppSigning } from './macosSigning.ts';
+import {
+  writeProviderCatalog,
+  type ProviderCatalogDeps,
+} from './providers/catalog.ts';
 
 const CANONICAL_IDENTIFIER_PATTERN = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/u;
 const DEV_SIGNING_IDENTITY = 'Crystal Local Development';
@@ -75,9 +80,9 @@ export interface NativeProcessStep {
   readonly env?: Readonly<Record<string, string>>;
 }
 
-interface NativeLifecycleDeps extends NativeWorktreeProfileDeps {
+interface NativeLifecycleDeps
+  extends NativeWorktreeProfileDeps, ProviderCatalogDeps {
   readonly repoRoot: string;
-  readonly readFile?: (path: string) => string;
   readonly tmpDirectory?: string;
   readonly remove?: (path: string) => void;
   readonly makeDirectory?: (path: string) => void;
@@ -86,7 +91,6 @@ interface NativeLifecycleDeps extends NativeWorktreeProfileDeps {
   readonly rename?: (source: string, destination: string) => void;
   readonly uniqueId?: () => string;
   readonly signingIdentities?: () => string;
-  readonly writeFile?: (path: string, content: string) => void;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly release?: Readonly<{
     version: string;
@@ -237,14 +241,6 @@ export function resolveNativeE2EArtifact(
   };
 }
 
-function plistStringValue(plist: string, key: string): string | undefined {
-  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-  return new RegExp(
-    `<key>\\s*${escapedKey}\\s*</key>\\s*<string>\\s*([^<]+?)\\s*</string>`,
-    'u',
-  ).exec(plist)?.[1];
-}
-
 export function assertNativeE2EArtifact(
   artifact: Readonly<NativeE2EArtifact>,
   deps: Readonly<NativeE2EArtifactValidationDeps> = {},
@@ -303,6 +299,9 @@ export async function runNativeLifecycle(
     remove(appBundlePath);
     makeDirectory(dirname(appBundlePath));
     copy(sourceBundlePath, appBundlePath);
+    if (mode === 'release') {
+      writeProviderCatalog(appBundlePath, deps.release?.version, deps);
+    }
     await signMacosApp({
       app: appBundlePath,
       repoRoot,

@@ -301,6 +301,7 @@ export function createNativeHost(
           localAi: createNativeLocalAiHost(
             (command, args) => invoke(command, args),
             (onmessage) => new Channel<unknown>(onmessage),
+            (url) => openUrl(url),
           ),
         }
       : {}),

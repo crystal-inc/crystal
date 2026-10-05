@@ -14,6 +14,8 @@ mod commands;
 mod detached_renderer;
 #[cfg(target_os = "macos")]
 mod local_ai;
+#[cfg(target_os = "macos")]
+mod startup;
 #[cfg(debug_assertions)]
 pub mod native_profile_trace;
 mod platform;
@@ -398,10 +400,17 @@ pub fn run() {
                 app.manage(platform::macos::sandbox::PlatformSandboxState::new(
                     &resource_dir,
                 ));
+                let provider_tools = local_ai::provider_tools::ProviderTools::new(
+                    app_data_dir.join("provider-tools"),
+                    app.path().app_cache_dir()?.join("provider-tools"),
+                );
+                app.manage(provider_tools.clone());
                 app.manage(local_ai::LocalAiProcessState::new(
                     resource_dir.join("local-ai"),
                     app_data_dir.join("local-ai"),
+                    provider_tools,
                 ));
+                startup::start(app.handle());
             }
 
             #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -569,6 +578,10 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             local_ai::local_ai_discover,
             #[cfg(target_os = "macos")]
+            local_ai::local_ai_connect_provider,
+            #[cfg(target_os = "macos")]
+            local_ai::provider_tools::local_ai_prepare_provider,
+            #[cfg(target_os = "macos")]
             local_ai::local_ai_execute,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_cancel,
@@ -647,6 +660,8 @@ pub fn run() {
             // remains the backstop, but draining here guarantees the render thread
             // is joined before the event loop tears the process down.
             if let tauri::RunEvent::Exit = event {
+                #[cfg(target_os = "macos")]
+                app_handle.state::<local_ai::provider_tools::ProviderTools>().shutdown();
                 #[cfg(target_os = "macos")]
                 app_handle.state::<local_ai::LocalAiProcessState>().shutdown();
                 let state = app_handle.state::<AppState>();
