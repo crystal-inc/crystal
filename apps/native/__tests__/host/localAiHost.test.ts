@@ -258,56 +258,59 @@ it.each(['codex', 'claude'] as const)(
 );
 
 it.each([
-  'https://claude.ai/oauth/authorize?fixture=true',
+  'https://claude.ai/new-sign-in?fixture=true',
   'https://claude.com/cai/oauth/authorize?fixture=true',
-])('opens the Claude callback through the active host: %s', async (authUrl) => {
-  vi.useFakeTimers();
-  let finishOpening!: () => void;
-  const open = vi.fn(
-    () =>
-      new Promise<void>((resolve) => {
-        finishOpening = resolve;
-      }),
-  );
-  const onBrowserOpened = vi.fn();
-  const host = createNativeLocalAiHost(
-    async (_command, args) =>
-      (args?.request as { action: string }).action === 'start'
-        ? {
-            phase: 'pending',
-            attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
-            authUrl,
-          }
-        : { phase: 'connected', method: 'subscription', accountLabel: null },
-    (onmessage) => ({ onmessage }),
-    open,
-  );
-  try {
-    const running = host.connectProvider!(
-      'claude',
-      { action: 'start', method: 'subscription' },
-      new AbortController().signal,
-      onBrowserOpened,
+])(
+  'opens the trusted CLI callback through the active host: %s',
+  async (authUrl) => {
+    vi.useFakeTimers();
+    let finishOpening!: () => void;
+    const open = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishOpening = resolve;
+        }),
     );
-    await vi.advanceTimersByTimeAsync(0);
-    expect(open).toHaveBeenCalledWith(authUrl);
-    expect(onBrowserOpened).not.toHaveBeenCalled();
-    finishOpening();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(await running).toEqual({
-      phase: 'connected',
-      method: 'subscription',
-      accountLabel: null,
-    });
-    expect(onBrowserOpened).toHaveBeenCalledOnce();
-  } finally {
-    vi.useRealTimers();
-  }
-});
+    const onBrowserOpened = vi.fn();
+    const host = createNativeLocalAiHost(
+      async (_command, args) =>
+        (args?.request as { action: string }).action === 'start'
+          ? {
+              phase: 'pending',
+              attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
+              authUrl,
+            }
+          : { phase: 'connected', method: 'subscription', accountLabel: null },
+      (onmessage) => ({ onmessage }),
+      open,
+    );
+    try {
+      const running = host.connectProvider!(
+        'claude',
+        { action: 'start', method: 'subscription' },
+        new AbortController().signal,
+        onBrowserOpened,
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(open).toHaveBeenCalledWith(authUrl);
+      expect(onBrowserOpened).not.toHaveBeenCalled();
+      finishOpening();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await running).toEqual({
+        phase: 'connected',
+        method: 'subscription',
+        accountLabel: null,
+      });
+      expect(onBrowserOpened).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
 
 it.each([
   'https://claude.com.evil.test/cai/oauth/authorize',
-  'https://claude.com/oauth/authorize',
+  'https://login.claude.com/cai/oauth/authorize',
   'https://claude.com:8443/cai/oauth/authorize',
   'https://user@claude.com/cai/oauth/authorize',
   'http://claude.com/cai/oauth/authorize',
