@@ -1,6 +1,6 @@
 import type { ProjectId } from '@repo/workspace';
 
-export type SettingsSection = 'profile' | 'appearance';
+export type SettingsSection = 'profile' | 'appearance' | 'agents';
 
 export type Route =
   | { screen: 'dashboard' }
@@ -113,6 +113,7 @@ const routePatterns: RoutePattern[] = [
   // Keep existing account-settings links pointing at the combined profile view.
   exact('/settings/account', { screen: 'settings', section: 'profile' }),
   exact('/settings/appearance', { screen: 'settings', section: 'appearance' }),
+  exact('/settings/agents', { screen: 'settings', section: 'agents' }),
   {
     match: (path) => {
       const match = path.match(/^\/spike-tiling\/(.+)$/);

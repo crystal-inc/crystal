@@ -68,6 +68,7 @@ export interface AiChatSpaceProps {
   availableModels: readonly AgentModelSummary[];
   agentAvailabilityDiagnostics?: readonly import('@repo/api-contracts').AgentAvailabilityDiagnostic[];
   onSelectModel(model: string): void;
+  onProviderConnected?(): void;
   onSendMessage(content: string): Promise<boolean> | boolean;
   readonly agentRun?:
     | Readonly<{
@@ -89,6 +90,7 @@ export function AiChatSpace({
   availableModels,
   agentAvailabilityDiagnostics,
   onSelectModel,
+  onProviderConnected,
   onSendMessage,
   agentRun,
 }: AiChatSpaceProps) {
@@ -534,6 +536,9 @@ export function AiChatSpace({
           actionLeading={
             <div className='flex min-w-0 items-center gap-1'>
               <AiModelSelect
+                prepareProvider={getClientHost().localAi?.prepareProvider}
+                connectProvider={getClientHost().localAi?.connectProvider}
+                onProviderConnected={onProviderConnected}
                 value={task.selectedModel}
                 onChange={onSelectModel}
                 models={availableModels}

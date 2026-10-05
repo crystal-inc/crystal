@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "artifacts": [
+    {
+      "provider": "codex",
+      "format": "tarGz",
+      "version": "0.160.0",
+      "architecture": "aarch64",
+      "url": "https://github.com/openai/codex/releases/download/rust-v0.160.0/codex-aarch64-apple-darwin.tar.gz",
+      "download_sha256": "07c3c7ca376a8f791115342f53138dda37e97cfa29b8125d0652d93784894b5d",
+      "download_bytes": 95893648,
+      "executable_name": "codex-aarch64-apple-darwin",
+      "executable_sha256": "112fae7a5a1223e673c8a1791d32338f37df8b527ff1159bb8adac6c4dbf1b4b",
+      "installed_bytes": 241555024
+    },
+    {
+      "provider": "codex",
+      "format": "tarGz",
+      "version": "0.160.0",
+      "architecture": "x86_64",
+      "url": "https://github.com/openai/codex/releases/download/rust-v0.160.0/codex-x86_64-apple-darwin.tar.gz",
+      "download_sha256": "a50c10606e4e81b8dd2f7b6bab635595aabc773c84cf2071773fbaf067825fbf",
+      "download_bytes": 104691669,
+      "executable_name": "codex-x86_64-apple-darwin",
+      "executable_sha256": "5383ef71dd1bd8d2f3658c04a219e2cf165c7969aebd0cceced1bc9f0f68877f",
+      "installed_bytes": 260633072
+    },
+    {
+      "provider": "claude",
+      "format": "executable",
+      "version": "2.1.289",
+      "architecture": "aarch64",
+      "url": "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.289/darwin-arm64/claude",
+      "download_sha256": "03d66745e3bb69ec727d66023696f3820bc0a00a8a5ba725eb6706d0c67cbe69",
+      "download_bytes": 229616464,
+      "executable_name": "claude",
+      "executable_sha256": "03d66745e3bb69ec727d66023696f3820bc0a00a8a5ba725eb6706d0c67cbe69",
+      "installed_bytes": 229616464
+    },
+    {
+      "provider": "claude",
+      "format": "executable",
+      "version": "2.1.289",
+      "architecture": "x86_64",
+      "url": "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.289/darwin-x64/claude",
+      "download_sha256": "358aa0e31666c48b2340ad9fa4003436105086ca12e1ecd4c5266d18598c2f7f",
+      "download_bytes": 238082176,
+      "executable_name": "claude",
+      "executable_sha256": "358aa0e31666c48b2340ad9fa4003436105086ca12e1ecd4c5266d18598c2f7f",
+      "installed_bytes": 238082176
+    }
+  ]
+}

@@ -51,6 +51,7 @@ export const localAiDiscoveryContract = {
 };
 
 export const localAiContract = {
+  ...localAiDiscoveryContract,
   deviceChallenge: oc
     .input(
       z

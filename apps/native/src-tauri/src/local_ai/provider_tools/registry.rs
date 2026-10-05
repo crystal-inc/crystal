@@ -1,0 +1,53 @@
+//! Fixed native provider policies; registration is compiled into the app.
+use super::{
+    catalog::{Artifact, Provider},
+    providers::{claude, codex},
+    releases::MetadataSource,
+};
+use futures_util::future::BoxFuture;
+
+type ResolveRelease = for<'a> fn(
+    &'a Artifact,
+    &'a mut dyn MetadataSource,
+) -> BoxFuture<'a, Result<Option<Artifact>, String>>;
+
+pub(super) struct Policy {
+    pub provider: Provider,
+    pub id: &'static str,
+    pub binary_environment: &'static str,
+    pub team: &'static str,
+    pub version_output: fn(&str) -> String,
+    pub official_url: fn(&url::Url) -> bool,
+    pub allows_missing_executable_metadata: fn(&Artifact) -> bool,
+    pub resolve_release: ResolveRelease,
+}
+
+pub(super) static PROVIDERS: &[Policy] = &[
+    Policy {
+        provider: Provider::Codex,
+        id: "codex",
+        binary_environment: "CODEX_BINARY",
+        team: codex::policy::TEAM,
+        version_output: codex::policy::version_output,
+        official_url: codex::policy::official_url,
+        allows_missing_executable_metadata: codex::policy::allows_missing_executable_metadata,
+        resolve_release: codex::releases::latest_from,
+    },
+    Policy {
+        provider: Provider::Claude,
+        id: "claude",
+        binary_environment: "CLAUDE_BINARY",
+        team: claude::policy::TEAM,
+        version_output: claude::policy::version_output,
+        official_url: claude::policy::official_url,
+        allows_missing_executable_metadata: claude::policy::allows_missing_executable_metadata,
+        resolve_release: claude::releases::latest_from,
+    },
+];
+
+pub(super) fn policy(provider: Provider) -> &'static Policy {
+    PROVIDERS
+        .iter()
+        .find(|entry| entry.provider == provider)
+        .expect("compiled provider policy")
+}

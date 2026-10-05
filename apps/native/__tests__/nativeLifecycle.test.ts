@@ -394,7 +394,13 @@ describe('native lifecycle', () => {
       repoRoot: '/workspace/crystal',
       refreshLocalAiManifest: async () => {},
       env: { VITE_API_URL: 'https://api.example.test' },
-      readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),
+      readFile: (path) =>
+        path.endsWith('/Info.plist')
+          ? '<plist><dict><key>CFBundleShortVersionString</key><string>0.1.0</string></dict></plist>'
+          : JSON.stringify({ identifier: 'com.crystal.design' }),
+      writeFile: () => {},
+      readExecutableHeader: () =>
+        new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]),
       realpath: () => '/canonical/worktree',
       tmpDirectory: '/tmp',
       remove: (path) => files.push(`remove ${path}`),
@@ -515,7 +521,13 @@ describe('native lifecycle', () => {
       repoRoot: '/workspace/crystal',
       refreshLocalAiManifest: async () => {},
       env: devStackEnv(devStack(2)),
-      readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),
+      readFile: (path) =>
+        path.endsWith('/Info.plist')
+          ? '<plist><dict><key>CFBundleShortVersionString</key><string>0.1.0</string></dict></plist>'
+          : JSON.stringify({ identifier: 'com.crystal.design' }),
+      writeFile: () => {},
+      readExecutableHeader: () =>
+        new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]),
       realpath: () => '/canonical/worktree',
       tmpDirectory: '/tmp',
       remove: () => {},
@@ -681,4 +693,45 @@ describe('native lifecycle', () => {
       /Expected exactly one native mode: dev, e2e, or release/u,
     );
   });
+});
+
+it('binds the code-owned provider catalog to the actual release bundle before signing', async () => {
+  const events: string[] = [];
+  let resource: Record<string, unknown> | undefined;
+  await runNativeLifecycle('release', {
+    repoRoot: '/workspace/crystal',
+    release: { version: '1.2.3', outputDirectory: '/tmp/ticket07-release' },
+    readFile: (path) =>
+      path.endsWith('/Info.plist')
+        ? '<plist><dict><key>CFBundleShortVersionString</key><string>1.2.3</string></dict></plist>'
+        : JSON.stringify({
+            identifier: 'com.crystal.design',
+            version: '0.1.0',
+          }),
+    realpath: () => '/canonical/worktree',
+    env: {},
+    remove: () => {},
+    makeDirectory: () => {},
+    copy: () => {},
+    readExecutableHeader: () =>
+      new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0x07, 0, 0, 1]),
+    writeFile: (path, content) => {
+      events.push(path);
+      resource = JSON.parse(content);
+    },
+    refreshLocalAiManifest: async () => {},
+    run: async (step) => {
+      if (step.command === 'codesign') events.push('signed');
+    },
+  });
+  expect(resource).toMatchObject({
+    schema: 1,
+    appVersion: '1.2.3',
+    architecture: 'x86_64',
+  });
+  expect(resource?.artifacts).toHaveLength(2);
+  expect(events[0]).toBe(
+    '/tmp/ticket07-release/Crystal.app/Contents/Resources/provider-catalog.json',
+  );
+  expect(events.indexOf('signed')).toBeGreaterThan(0);
 });
