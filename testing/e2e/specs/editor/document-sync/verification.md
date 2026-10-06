@@ -23,7 +23,9 @@ values. All tasks overlapping the upload markers count, including a task startin
 before the first marker. No screenshots or video were captured.
 
 Run against a local `pnpm web:dev` stack; `--slot N` targets a stack started with
-the same slot (default: slot 0, or the stack the launcher handed down):
+the same slot (default: slot 0, or the stack the launcher handed down). The
+current script signs in with the seeded local password account; the measurement
+above used Dex at the time it was recorded:
 
 ```
 pnpm exec tsx testing/e2e/scripts/resumableSyncBrowser.js [--slot N]

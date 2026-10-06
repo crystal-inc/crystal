@@ -10,12 +10,12 @@ import {
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import type {
-  AgentModelDiscovery,
-  AgentModelSummary,
+  AgentSessionModelOption,
 } from '@repo/api-contracts';
+import type { AgentModelCatalog } from '@/features/agent/application/agentSessionService';
 import { getClientHost, type LocalAiHost } from '@/platform';
 import { AgentsSettings } from '@/features/settings/AgentsSettings';
-import { ConversationProvider } from '@/features/conversations/context/ConversationContext';
+import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { createLocalProductServices } from '@/createLocalProductServices';
 
 vi.mock('@/features/auth/core/hooks/useSession', () => ({
@@ -31,22 +31,13 @@ afterEach(() => {
   getClientHost().localAi = previousLocalAi;
 });
 
-function model(adapterId: 'codex-cli' | 'claude-code-cli'): AgentModelSummary {
+function model(adapterId: 'codex-cli' | 'claude-code-cli'): AgentSessionModelOption {
   return {
-    id: adapterId,
+    id: `device:${adapterId}:model`,
     displayName: adapterId,
     executionLocation: 'device',
     availability: 'available',
-    deviceModel: {
-      adapterId,
-      runtimeModelId: 'model',
-      capabilities: {
-        streaming: true,
-        tools: true,
-        structuredOutput: true,
-        vision: true,
-      },
-    },
+    vision: true,
   };
 }
 
@@ -60,9 +51,9 @@ it('offers no installer or sign-in controls on a host without managed agents', (
 });
 
 it('reads provider readiness and refreshes shared model discovery after a connection', async () => {
-  let models: AgentModelSummary[] = [];
+  let models: AgentSessionModelOption[] = [];
   const discover = vi.fn(
-    async (): Promise<AgentModelDiscovery> => ({ models, diagnostics: [] }),
+    async (): Promise<AgentModelCatalog> => ({ models, diagnostics: [] }),
   );
   const prepareProvider = vi.fn<NonNullable<LocalAiHost['prepareProvider']>>(
     async (provider, report) => {
@@ -86,28 +77,20 @@ it('reads provider readiness and refreshes shared model discovery after a connec
     signDeviceChallenge: async () => 'signature',
     discover,
     execute: async function* () {},
-    receiveMedia: async () => undefined,
     acknowledge: async () => undefined,
     status: async () => null,
-    onCanvasRequest: () => () => undefined,
     dispose: async () => undefined,
   };
-  const service = createLocalProductServices().conversations;
-  if (!service.aiExecution) throw new Error('AI_EXECUTION_UNAVAILABLE');
+  const service = createLocalProductServices().agent;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const user = userEvent.setup();
   render(
     <QueryClientProvider client={client}>
-      <ConversationProvider
-        service={{
-          ...service,
-          aiExecution: { ...service.aiExecution, discover },
-        }}
-      >
+      <AgentSessionProvider service={{ ...service, listModels: discover }}>
         <AgentsSettings />
-      </ConversationProvider>
+      </AgentSessionProvider>
     </QueryClientProvider>,
   );
   await waitFor(() =>
@@ -140,7 +123,7 @@ it('reads provider readiness and refreshes shared model discovery after a connec
     ],
   });
   await act(() =>
-    client.invalidateQueries({ queryKey: ['ai', 'available-agent-models'] }),
+    client.invalidateQueries({ queryKey: ['agent', 'models'] }),
   );
   await waitFor(() =>
     expect(screen.getAllByText('Unavailable')).toHaveLength(2),
@@ -154,36 +137,28 @@ it('shows ready Codex while Claude is still being checked', async () => {
   const claude = new Promise<void>((resolve) => {
     finishClaude = resolve;
   });
-  const discover = async (
-    onProgress?: (value: AgentModelDiscovery) => void,
-  ): Promise<AgentModelDiscovery> => {
-    onProgress?.({ models: [model('codex-cli')], diagnostics: [] });
-    await claude;
+  let refresh = false;
+  const discover = vi.fn(async (): Promise<AgentModelCatalog> => {
+    if (refresh) await claude;
     return {
-      models: [model('codex-cli'), model('claude-code-cli')],
+      models: refresh ? [model('codex-cli'), model('claude-code-cli')] : [model('codex-cli')],
       diagnostics: [],
     };
-  };
+  });
   getClientHost().localAi = {
     ...getClientHost().localAi,
     prepareProvider: async () => undefined,
     connectProvider: async () => ({ phase: 'cancelled' }),
   } as LocalAiHost;
-  const service = createLocalProductServices().conversations;
-  if (!service.aiExecution) throw new Error('AI_EXECUTION_UNAVAILABLE');
+  const service = createLocalProductServices().agent;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={client}>
-      <ConversationProvider
-        service={{
-          ...service,
-          aiExecution: { ...service.aiExecution, discover },
-        }}
-      >
+      <AgentSessionProvider service={{ ...service, listModels: discover }}>
         <AgentsSettings />
-      </ConversationProvider>
+      </AgentSessionProvider>
     </QueryClientProvider>,
   );
   try {
@@ -192,7 +167,9 @@ it('shows ready Codex while Claude is still being checked', async () => {
       screen.getByText('Claude Code').closest('details')!,
     );
     await waitFor(() => expect(codex.getByText('Ready')).toBeTruthy());
-    expect(claudeRow.getByText('Checking…')).toBeTruthy();
+    refresh = true;
+    void client.invalidateQueries({ queryKey: ['agent', 'models'] });
+    await waitFor(() => expect(claudeRow.getByText('Checking…')).toBeTruthy());
     await act(async () => finishClaude());
     await waitFor(() => expect(claudeRow.getByText('Ready')).toBeTruthy());
   } finally {

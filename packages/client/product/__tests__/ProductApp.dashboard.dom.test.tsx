@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import { getClientHost, type LocalAiHost } from '@/platform';
-import type { AiExecutionService } from '@/features/ai-agent/aiExecutionService';
+import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
 import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCatalog';
 import { signedInProductAuth } from './features/auth/_testProductRuntime';
 
@@ -39,13 +39,11 @@ const previousLocalAi = getClientHost().localAi;
 
 function renderProduct(
   path: string,
-  discover?: AiExecutionService['discover'],
+  discover?: AgentSessionService['listModels'],
 ) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
   const localServices = createLocalProductServices();
-  const aiExecution = localServices.aiExecution;
-  if (!aiExecution) throw new Error('Missing AI execution fixture');
 
   const view = render(
     <ProductApp
@@ -53,10 +51,7 @@ function renderProduct(
         screens: { editor: editorScreen },
         services: {
           auth: signedInProductAuth(),
-          conversations: {
-            ...localServices.conversations,
-            aiExecution: discover ? { ...aiExecution, discover } : aiExecution,
-          },
+          agent: discover ? { ...localServices.agent, listModels: discover } : localServices.agent,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
@@ -99,10 +94,8 @@ describe('ProductApp dashboard routing', () => {
         execute: () => {
           throw new Error('Unexpected inference');
         },
-        receiveMedia: unsupported,
         acknowledge: unsupported,
         status: unsupported,
-        onCanvasRequest: () => () => undefined,
         dispose: async () => undefined,
       };
       vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');

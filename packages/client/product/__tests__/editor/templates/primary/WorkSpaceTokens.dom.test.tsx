@@ -8,47 +8,21 @@
  * These cases run against a REAL workspace-panel model and a real
  * `WorkspaceDoc`, so what is asserted is resulting UI rather than a spy.
  */
-import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
-import {
-  useWorkSpaceValue,
-  WorkSpaceContext,
-} from '@/features/editor/templates/primary/WorkSpaceContext';
 import { WorkSpaceTokens } from '@/features/editor/templates/primary/WorkSpaceTokens';
-import { renderWithDoc } from '../../../_test-utils';
+import { renderWithProductData } from '../../../_test-utils';
+import { WorkSpaceHarness, WorkSpaceProbe } from './_workSpaceHarness';
 
 afterEach(cleanup);
 
-function Harness({ startOpen = true }: { startOpen?: boolean }) {
-  const [open, setOpen] = useState(startOpen);
-  const workSpace = useWorkSpaceValue({
-    open,
-    toggle: () => setOpen((current) => !current),
-    availableModels: [
-      {
-        id: 'claude-sonnet',
-        displayName: 'Claude Sonnet',
-        executionLocation: 'crystal' as const,
-        availability: 'available' as const,
-      },
-    ],
-  });
-
-  return (
-    <WorkSpaceContext value={workSpace}>
-      <output aria-label='Workspace panel open'>
-        {String(workSpace.open)}
-      </output>
-      <output aria-label='Workspace view'>{workSpace.view.kind}</output>
-      <WorkSpaceTokens />
-    </WorkSpaceContext>
-  );
+function Harness() {
+  return <WorkSpaceHarness><WorkSpaceProbe /><WorkSpaceTokens /></WorkSpaceHarness>;
 }
 
 describe('the Tokens work space', () => {
   it('shows the panel, and offers no route to a second Tokens surface', async () => {
-    await renderWithDoc(<Harness />);
+    await renderWithProductData(<Harness />);
 
     // The panel itself is up: its create action (empty here) is present.
     expect(
@@ -67,11 +41,9 @@ describe('the Tokens work space', () => {
    * its own, so the panel toggle in the shell titlebar is the one control.
    */
   it('carries no close control of its own', async () => {
-    await renderWithDoc(<Harness />);
+    await renderWithProductData(<Harness />);
 
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
-    expect(screen.getByLabelText('Workspace panel open').textContent).toBe(
-      'true',
-    );
+    expect(screen.getByLabelText('Panel open').textContent).toBe('false');
   });
 });

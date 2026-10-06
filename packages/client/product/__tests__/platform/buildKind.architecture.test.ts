@@ -68,7 +68,7 @@ describe('product build-kind gates', () => {
 
   it('keeps the editor chat dispatch free of ACP dependencies', () => {
     expect(
-      readProductSource('features/editor/ai-chat/AiChatSpace.tsx'),
+      readProductSource('features/editor/ui/agent-chat/AgentChat.tsx'),
     ).not.toContain('AcpPermissionModal');
     expect(
       readProductSource(
@@ -77,14 +77,13 @@ describe('product build-kind gates', () => {
     ).not.toContain('useAcpChat');
   });
 
-  it('does not select the Conversation or canvas workflow by build kind', () => {
+  it('does not select the agent chat or canvas workflow by build kind', () => {
     const layout = readProductSource(
       'features/editor/templates/primary/Layout.tsx',
     );
-    const chat = readProductSource('features/editor/ai-chat/AiChatSpace.tsx');
+    const chat = readProductSource('features/editor/ui/agent-chat/AgentChat.tsx');
 
     expect(layout).not.toMatch(/import\.meta\.env\.(?:DEV|PROD)/);
     expect(chat).not.toMatch(/import\.meta\.env\.(?:DEV|PROD)/);
-    expect(chat).not.toContain('draft.start');
   });
 });

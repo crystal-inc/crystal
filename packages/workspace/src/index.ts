@@ -184,5 +184,3 @@ export {
 export * from './operations/tokenThemes';
 export * from './operations/tokenSets';
 export * from './operations/tokens';
-
-export { applyLiveDesignCheckpoint, liveDesignNodeId, type LiveDesignCheckpointInputV1 } from './operations/candidate/applyLiveDesignCheckpoint';

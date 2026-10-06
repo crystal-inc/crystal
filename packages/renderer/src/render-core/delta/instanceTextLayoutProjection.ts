@@ -16,6 +16,22 @@ export interface InstanceTextLayoutProjection {
   readonly provider: TextLayoutMetricsProvider;
   readonly admission: TextMeasurementAdmission;
   readonly projectedNodes: Map<string, BaseNode>;
+  /**
+   * Instances with occurrence text that fit the per-request limit but not
+   * what was left of this batch's budget. Their occurrences went out with
+   * their source boxes; the serializer re-encodes them in a later batch.
+   */
+  readonly deferredInstanceIds: Set<string>;
+  /** Ledger keys of the occurrences deferred (not refused) in this batch. */
+  readonly deferredKeys: ReadonlySet<string>;
+}
+
+/** The ledger key one occurrence's measurement is charged under. */
+function occurrenceMeasurementKey(
+  instanceId: string,
+  occurrenceKey: number,
+): string {
+  return `instance-occurrence:${instanceId}:${occurrenceKey}`;
 }
 
 export function createActiveInstanceTextLayoutProjection():
@@ -26,9 +42,12 @@ export function createActiveInstanceTextLayoutProjection():
 
   let admittedBytes = 0;
   let exhausted = false;
+  const deferredKeys = new Set<string>();
   return {
     provider,
     projectedNodes: new Map(),
+    deferredInstanceIds: new Set(),
+    deferredKeys,
     admission: {
       get exhausted() {
         return exhausted;
@@ -38,6 +57,11 @@ export function createActiveInstanceTextLayoutProjection():
           exhausted ||
           admittedBytes + encodedBytes > MAX_SYNC_TEXT_MEASUREMENT_BYTES
         ) {
+          // Within the per-request limit, a later batch can admit it; beyond
+          // it no batch can, and the occurrence simply keeps its source box.
+          if (encodedBytes <= MAX_SYNC_TEXT_MEASUREMENT_BYTES) {
+            deferredKeys.add(nodeId);
+          }
           exhausted = true;
           throw new TextLayoutMetricsError(
             `the instance wire batch admitted ${admittedBytes} document bytes; node ${nodeId} needs ${encodedBytes} more than the ${MAX_SYNC_TEXT_MEASUREMENT_BYTES}-byte synchronous limit`,
@@ -46,6 +70,13 @@ export function createActiveInstanceTextLayoutProjection():
         }
         admittedBytes += encodedBytes;
       },
+      defer(nodeId) {
+        deferredKeys.add(nodeId);
+      },
+      // A refusal is re-reported from the measurement cache without being
+      // charged; the wire has no diagnostic channel, so there is nothing more
+      // to record — the occurrence keeps its source box.
+      refuse() {},
     },
   };
 }
@@ -75,14 +106,28 @@ export function projectInstanceLayoutNode(
   }
 
   const transform = node.components.transform;
-  const metrics = measureTextIntrinsic(
-    projection.provider,
-    `instance-occurrence:${instanceId}:${occurrenceKey}`,
-    node.components.text,
-    transform,
-    undefined,
-    projection.admission,
-  );
+  const measurementKey = occurrenceMeasurementKey(instanceId, occurrenceKey);
+  let metrics;
+  try {
+    metrics = measureTextIntrinsic(
+      projection.provider,
+      measurementKey,
+      node.components.text,
+      transform,
+      undefined,
+      projection.admission,
+    );
+  } catch (error) {
+    if (!(error instanceof TextLayoutMetricsError)) throw error;
+    // The same failure Scene Geometry absorbs, absorbed the same way: the
+    // occurrence keeps the box it already has. Remembered for the batch so the
+    // outer Flex projection and the occurrence records agree on it.
+    if (projection.deferredKeys.has(measurementKey)) {
+      projection.deferredInstanceIds.add(instanceId);
+    }
+    projection.projectedNodes.set(projectionKey, node);
+    return node;
+  }
   const box = textBoxFromMetrics(
     node.components.text.autoResize,
     metrics,

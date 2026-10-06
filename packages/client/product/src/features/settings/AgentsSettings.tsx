@@ -1,6 +1,6 @@
 import { ProviderConnector } from '@/features/ai-agent/connectors/ui/ProviderConnector';
 import { PROVIDER_CONNECTORS } from '@/features/ai-agent/connectors/catalog/definitions';
-import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
+import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { getClientHost, type LocalAiHost } from '@/platform';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -38,7 +38,7 @@ function ManagedAgentsSettings({
   prepare: NonNullable<LocalAiHost['prepareProvider']>;
   connect: NonNullable<LocalAiHost['connectProvider']>;
 }) {
-  const { data, error, refetch, isFetching } = useAvailableAgentModels();
+  const { data, error, refetch, isFetching } = useAgentModels();
   const unavailable =
     !!error ||
     !!data?.diagnostics.some(
@@ -64,8 +64,8 @@ function ManagedAgentsSettings({
             !unavailable &&
             data?.models.some(
               (model) =>
-                model.executionLocation === 'device' &&
-                model.deviceModel?.adapterId === adapterId &&
+              model.executionLocation === 'device' &&
+              model.id.startsWith(`device:${adapterId}:`) &&
                 model.availability === 'available',
             ),
           );
@@ -75,7 +75,7 @@ function ManagedAgentsSettings({
             !data ||
             (isFetching &&
               !data.models.some(
-                (model) => model.deviceModel?.adapterId === adapterId,
+                (model) => model.id.startsWith(`device:${adapterId}:`),
               ))
           )
             status = 'Checking…';

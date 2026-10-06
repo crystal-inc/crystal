@@ -29,10 +29,6 @@ vi.mock('@/features/editor/ui/editor/canvas/EditorImagePlacer', () => ({
 vi.mock('@/features/text-editor/TextEditorOverlay', () => ({
   TextEditorOverlay: () => null,
 }));
-vi.mock('@/features/editor/ai-chat/AiFlowCursorOverlay', () => ({
-  AiFlowCursorOverlay: () => null,
-}));
-
 afterEach(() => {
   cleanup();
   useSelectionStore.setState({ selection: createSceneSelection() });

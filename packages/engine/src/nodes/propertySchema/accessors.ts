@@ -10,7 +10,12 @@ import {
 import type { ListKind } from '../text/markOps';
 import { materializeTextOverrideOnYFragment } from '../text/plainText';
 import { cloneTextDocFragment } from '../text/textDocFragment';
-import type { BaseNode, NodeComponents, ValueSource } from '../types';
+import type {
+  BaseNode,
+  NodeComponents,
+  TextComponent,
+  ValueSource,
+} from '../types';
 import type { SerializedPropertyValue } from '../../scene/componentIdentity';
 import {
   bindingTargetKey,
@@ -346,6 +351,29 @@ function materializeCollectionItemField(
   } as BaseNode;
 }
 
+/**
+ * Materialized text views, per SOURCE text value, per applied override.
+ *
+ * Owner: the source `TextComponent` value, held weakly — `SceneGraph` builds
+ * a new value whenever anything in its document changes, so an entry can
+ * never describe a document other than the one it was built from, and it is
+ * released with its source. Validity: materialization is a pure function of
+ * (source value, field, serialized value), so the key is exact. Capacity:
+ * {@link MAX_MATERIALIZED_TEXT_PER_SOURCE} per source, cleared wholesale past
+ * it.
+ *
+ * Returning the SAME value for the same inputs is what lets a consumer that
+ * memoizes by identity — above all text measurement, whose unchanged-value
+ * reuse needs no flatten or encode — recognise an instance occurrence it has
+ * already measured, instead of seeing a freshly cloned document on every
+ * resolve. The views are read-only, like every detached effective node.
+ */
+const materializedTextBySource = new WeakMap<
+  TextComponent,
+  Map<string, TextComponent>
+>();
+const MAX_MATERIALIZED_TEXT_PER_SOURCE = 64;
+
 function materializeTextField(
   node: BaseNode,
   property: Extract<PropertyTarget, { readonly kind: 'text-field' }>,
@@ -353,6 +381,29 @@ function materializeTextField(
 ): BaseNode {
   const text = node.components.text;
   if (text === undefined || value.kind === 'absent') return node;
+  let bySource = materializedTextBySource.get(text);
+  if (bySource === undefined) {
+    bySource = new Map();
+    materializedTextBySource.set(text, bySource);
+  }
+  const key = canonicalJsonStringify([property.field, value]);
+  let materialized = bySource.get(key);
+  if (materialized === undefined) {
+    materialized = materializeTextValue(text, property, value);
+    if (bySource.size >= MAX_MATERIALIZED_TEXT_PER_SOURCE) bySource.clear();
+    bySource.set(key, materialized);
+  }
+  return {
+    ...node,
+    components: { ...node.components, text: materialized },
+  };
+}
+
+function materializeTextValue(
+  text: TextComponent,
+  property: Extract<PropertyTarget, { readonly kind: 'text-field' }>,
+  value: Extract<SerializedPropertyValue, { readonly kind: 'value' }>,
+): TextComponent {
   const doc = cloneTextDocFragment(text.doc);
   if (property.field === 'content') {
     materializeTextOverrideOnYFragment(doc, value.value as string);
@@ -367,13 +418,7 @@ function materializeTextField(
   } else {
     applyMarkToYFragment(doc, property.field, value.value);
   }
-  return {
-    ...node,
-    components: {
-      ...node.components,
-      text: { ...text, doc },
-    },
-  };
+  return { ...text, doc };
 }
 
 /** Apply one current override to a detached effective node view. */
