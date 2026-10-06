@@ -1,91 +1,97 @@
 import type { JSX } from 'react';
 import { landingCopy } from '../content/landing-copy';
-import { EditorEmbedFrame } from './editor-embed-frame';
-import { HeroMesh } from './hero-mesh';
-import { ToolPlayground } from './tool-playground';
+import { ProductTour } from './product-tour';
 import { WaitlistTrigger } from './waitlist';
+import { ContactDisclosure } from './contact-disclosure';
 
 export function Hero(): JSX.Element {
-  return (
-    <section className="size-full" data-section="hero">
-      {/* No `isolate` on this container: band-lift must raise the gradient
-          window above the fixed intro overlay (z-100), which an isolated
-          stacking context would cap. */}
-      <div
-        className="relative size-full overflow-hidden bg-white"
-        data-hero-visual
-        data-motion-surface
-      >
-        {/* One fullscreen shader for the whole page. During the intro its
-            clip-path is a circle over the mark's bottom dot (dot-to-band's 0%
-            frame), which grows and unrounds into the band's rectangle —
-            clip-path moves no pixels, so the running gradient never changes.
-            band-lift holds it above the intro overlay only while that runs. */}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 z-0 overflow-hidden bg-[url('/gradient-strip.jpg')] bg-cover bg-bottom bg-no-repeat [clip-path:inset(calc(100%_-_var(--band-height))_0_0_0)] after:pointer-events-none after:absolute after:inset-0 after:bg-[image:var(--grain-texture)] after:bg-size-[180px_180px] after:opacity-50 after:mix-blend-soft-light after:content-[''] motion-safe:animate-[dot-appear_0.35s_ease_1.95s_both,dot-to-band_2.35s_cubic-bezier(0.6,0,0.25,1)_1.85s_both,band-lift_4.2s_step-end]"
-          data-hero-field
-        >
-          <HeroMesh />
-        </div>
+  const copy = landingCopy.framer.hero;
 
-        <div
-          className="absolute inset-x-(--panel-inline-inset) top-0 bottom-[26svh] z-[1] flex flex-col items-center justify-center gap-[22px] text-center text-ink"
-          data-hero-copy
-        >
-          <h1 className="m-0 [font-family:var(--font-satoshi)] text-[clamp(38px,4.6vw,72px)] leading-[1.05] font-normal tracking-[-0.02em] text-balance text-ink motion-safe:animate-[hero-rise_0.6s_cubic-bezier(0.2,0.7,0.2,1)_4.05s_backwards] max-[899px]:text-[clamp(36px,7vw,56px)] max-[640px]:text-[clamp(32px,9.6vw,44px)]">
-            {landingCopy.framer.hero.title}
-          </h1>
+  return (
+    <section className='hero' data-section='hero'>
+      <div
+        className='hero-copy text-center text-ink'
+        data-hero-copy
+        data-tour-chrome
+      >
+        <h1 className='hero-title text-balance'>{copy.title}</h1>
+        <p className='hero-description text-pretty'>{copy.description}</p>
+        <div className='hero-actions flex items-center justify-center'>
           <WaitlistTrigger
-            className="group m-0 inline-flex cursor-pointer items-center gap-[7px] p-0 [font-family:var(--font-satoshi)] text-[clamp(15px,1.15vw,18px)] font-medium tracking-[-0.012em] text-muted underline decoration-black/20 underline-offset-[5px] transition-colors hover:text-ink hover:decoration-ink motion-safe:animate-[hero-rise_0.6s_cubic-bezier(0.2,0.7,0.2,1)_4.2s_backwards]"
+            className='landing-button inline-flex cursor-pointer items-center justify-center gap-3 rounded-full bg-ink font-medium text-white transition-colors hover:bg-black'
             data-hero-support
-            placement="hero"
+            placement='hero'
           >
-            {landingCopy.framer.hero.utility}
-            <span
-              aria-hidden="true"
-              className="inline-block no-underline transition-transform group-hover:translate-x-[3px]"
+            {copy.utility}
+            <svg
+              aria-hidden='true'
+              className='size-4'
+              fill='none'
+              viewBox='0 0 16 16'
             >
-              →
-            </span>
+              <path
+                d='m6 4 4 4-4 4'
+                stroke='currentColor'
+                strokeLinecap='round'
+                strokeLinejoin='round'
+                strokeWidth='1.5'
+              />
+            </svg>
           </WaitlistTrigger>
+          <ContactDisclosure>
+            <summary>{copy.contactAction}</summary>
+            <div className='hero-contact-message'>
+              <a href={copy.contactHref} className='hero-contact-link'>
+                <svg
+                  className='hero-contact-mail'
+                  aria-hidden='true'
+                  viewBox='0 0 24 24'
+                  fill='none'
+                >
+                  <rect
+                    x='3'
+                    y='5'
+                    width='18'
+                    height='14'
+                    rx='3'
+                    stroke='currentColor'
+                    strokeWidth='1.5'
+                  />
+                  <path
+                    d='m4 7 6.8 5.1a2 2 0 0 0 2.4 0L20 7'
+                    stroke='currentColor'
+                    strokeWidth='1.5'
+                    strokeLinecap='round'
+                  />
+                </svg>
+                <span className='hero-contact-text'>
+                  <span className='hero-contact-email'>
+                    hello@crystal.design
+                  </span>
+                  <span className='hero-contact-caption'>
+                    We&apos;d be happy to chat.
+                  </span>
+                </span>
+                <svg
+                  className='hero-contact-arrow'
+                  aria-hidden='true'
+                  viewBox='0 0 16 16'
+                  fill='none'
+                >
+                  <path
+                    d='M4 12 12 4M4 4h8v8'
+                    stroke='currentColor'
+                    strokeWidth='1.3'
+                    strokeLinecap='round'
+                    strokeLinejoin='round'
+                  />
+                </svg>
+              </a>
+            </div>
+          </ContactDisclosure>
         </div>
-        {/* Sized and placed to match the previous bitmap's VISIBLE window,
-            which sat inside transparent margins: widths are the old figure's
-            × 0.842 (the window's share of its width), the aspect is the old
-            window's own 2398/1598 ≈ 3/2, and the top offsets add the old
-            window's top margin (10.94% of the old figure's height = 7.87% of
-            its width), since the snapshot starts at the figure edge. */}
-        <figure
-          aria-label={landingCopy.framer.hero.editorAlt}
-          className="absolute top-[calc(45svh+min(6.9vw,142px))] left-1/2 z-[2] m-0 aspect-[3/2] w-[min(74vw,1516px)] -translate-x-1/2 motion-safe:animate-[tool-rise_0.65s_cubic-bezier(0.3,1.15,0.35,1)_4.2s_backwards] max-[899px]:top-[calc(45svh+min(8.7vw,71px))] max-[899px]:w-[min(93vw,758px)] max-[640px]:top-[calc(56svh+8.8vw)] max-[640px]:w-[94vw]"
-          data-product-screen
-          id="product-preview"
-          role="img"
-        >
-          {/* The REAL editor — a static DOM snapshot of the product with all
-              its styles (public/editor-embed.html), not a rebuilt imitation.
-              Its canvas is a blank <canvas>, so the live playground substrate
-              shows through and a drawn rect slides UNDER the actual panels.
-              The snapshot is a live DOM, so it REFLOWS: the capture happened
-              in a 541px-tall window, but the iframe renders it at 1200×800
-              (the old window's 3/2) and the inset-based editor layout fills
-              the taller viewport. Width stays the captured 1200px (the baked
-              absolute-px decorations are width-tied), and the whole thing is
-              scaled to the figure via `--embed-scale` — a plain number the
-              frame component MEASURES (figure width ÷ 1200) and republishes,
-              because CSS length division (tan(atan2())) is unreliable in
-              Safari. The radius + shadow are design-space px; the transform
-              scales them with everything else. */}
-          <EditorEmbedFrame
-            className="pointer-events-none absolute top-0 left-0 z-[4] h-[800px] w-[1200px] origin-top-left rounded-[12px] border-0 [box-shadow:0_40px_120px_-20px_rgb(20_24_33/0.28),0_12px_36px_rgb(20_24_33/0.12)] [transform:scale(var(--embed-scale,1))]"
-            title={landingCopy.framer.hero.editorAlt}
-          />
-          {/* Pointing at the pictured editor hands the cursor to the tool:
-              hold the left button to draw a rectangle, like inside Crystal. */}
-          <ToolPlayground />
-        </figure>
       </div>
+      <ProductTour />
     </section>
   );
 }

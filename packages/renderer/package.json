@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./cursors": "./src/interactions/cursors/index.ts",
     "./accessibility": "./src/accessibility/index.ts",
     "./config": "./src/config.ts",
     "./geometry-projection": "./src/geometry-projection/index.ts",

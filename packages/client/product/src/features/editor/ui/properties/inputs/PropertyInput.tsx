@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Input } from '@repo/ui-kit/inputs/Input';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { resizeCursorValue } from '@repo/renderer/cursors';
 import { bindingTargetKey, type BindingTarget } from '@repo/engine/tokens';
 import type { SceneTarget } from '@repo/engine/scene';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
@@ -17,6 +18,8 @@ import { IdleValueCell } from '@/features/editor/ui/values/binding/IdleValueCell
 import { useFieldTokenBinding } from '@/features/editor/ui/values/binding/useFieldTokenBinding';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import type { NumberEditBinding } from './NumberEditBinding';
+
+const PROPERTY_RESIZE_CURSOR = resizeCursorValue(0);
 
 interface PropertyInputProps {
   label?: ReactNode;
@@ -173,6 +176,7 @@ export function PropertyInput({
         {label && (
           <Input.DragLabel
             htmlFor={stringLabel === undefined ? undefined : inputId}
+            cursor={PROPERTY_RESIZE_CURSOR}
           >
             {label}
           </Input.DragLabel>

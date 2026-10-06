@@ -324,11 +324,13 @@ describe('ToolPlayground', () => {
     }
   });
 
-  it('switches the spray to white when the entry point sits over the gradient band', () => {
+  it('switches the spray to white when the entry point sits inside the preview background', () => {
     vi.useFakeTimers();
-    vi.stubGlobal('innerHeight', 400); // jsdom resolves --band-height to 0, so the band "starts" at 400
     try {
-      const { container } = render(<ToolPlayground />);
+      const { container } = render(
+        <div data-hero-visual><ToolPlayground /></div>,
+      );
+      mockBox(container.firstElementChild as HTMLElement, 800, 600);
       const surface = toolOf(container);
 
       fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 300, clientY: 590 });
@@ -340,7 +342,7 @@ describe('ToolPlayground', () => {
 
       act(() => vi.advanceTimersByTime(1200));
 
-      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 300, clientY: 0 });
+      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 300, clientY: -10 });
       const colored = [...container.querySelectorAll<HTMLElement>('[data-playground-particle]')];
       expect(colored.length).toBeGreaterThan(0);
       expect(

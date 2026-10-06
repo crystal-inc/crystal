@@ -5,7 +5,7 @@ export class StagedUploadError extends Error {
   readonly status: number | null;
 
   constructor(status: number | null, cause?: unknown) {
-    super('Could not upload this document. Please retry.', { cause });
+    super('Could not upload this file. Please retry.', { cause });
     this.name = 'StagedUploadError';
     this.status = status;
   }

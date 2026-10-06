@@ -98,7 +98,7 @@ for (const [signal, behavior] of [
         'native-dev.ts',
         'dev-stack.ts',
         'dev-processes.ts',
-        'apps/native/scripts/quit-worktree-app.swift',
+        'apps/native/scripts/dev/quit-worktree-app.swift',
       ]) {
         const relative = name.startsWith('apps/') ? name : `scripts/${name}`;
         const input = new URL(relative, source);

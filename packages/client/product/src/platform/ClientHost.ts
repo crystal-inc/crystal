@@ -9,6 +9,9 @@ import type {
 } from '@repo/renderer/render-core/trace';
 import type {
   AgentModelDiscovery,
+  ManagedProvider,
+  ProviderConnectionRequest,
+  ProviderConnectionResult,
   LocalAiAssignment,
   LocalAiAssignmentFence,
   LocalAiAssignmentStatus,
@@ -17,7 +20,24 @@ import type {
   LocalAiPublication,
 } from '@repo/api-contracts';
 
+export type { ManagedProvider } from '@repo/api-contracts';
+
+export type ProviderPreparationProgress =
+  | { phase: 'downloading'; receivedBytes: number; totalBytes: number }
+  | { phase: 'verifying' }
+  | { phase: 'ready' };
+
 export interface LocalAiHost {
+  connectProvider?(
+    provider: ManagedProvider,
+    request: Extract<ProviderConnectionRequest, { action: 'start' }>,
+    signal: AbortSignal,
+  ): Promise<ProviderConnectionResult>;
+
+  prepareProvider?(
+    provider: ManagedProvider,
+    onProgress: (progress: ProviderPreparationProgress) => void,
+  ): Promise<void>;
   bindPrincipal(principalId: string | null): Promise<void>;
   deviceId(): Promise<string>;
   publicKey(): Promise<string>;
@@ -347,6 +367,8 @@ export type RendererHost =
         onReady(): void;
         onHostDead(reason: string): void;
       }): NativeRenderCoreHost;
+      restoreCursorAfterShortcut?(): void;
+      setCanvasCursor?(cursor: string): void;
     };
 
 /**

@@ -65,7 +65,7 @@ import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
 import { TopBarModeSwitch } from './TopBarModeSwitch';
 import { TopBarPages } from './TopBarPages';
-import { TopBarProfile } from '@/shared/components/TopBarProfile';
+import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { TopBarPlay } from './TopBarPlay';
 import { TopBarResources } from './TopBarResources';
 import { TopBarSyncStatus } from './TopBarSyncStatus';
@@ -243,7 +243,8 @@ function PrimaryEditorBody({
     ...conversationPersistence,
     canvasTargetId: activePageId,
   });
-  const { data: modelDiscovery } = useAvailableAgentModels();
+  const { data: modelDiscovery, refetch: refreshAgentModels } =
+    useAvailableAgentModels();
   const availableModels = modelDiscovery?.models ?? EMPTY_AGENT_MODELS;
   const agentAvailabilityDiagnostics =
     modelDiscovery?.diagnostics ?? EMPTY_AGENT_DIAGNOSTICS;
@@ -507,7 +508,7 @@ function PrimaryEditorBody({
                           <TopBarResources />
                           <TopBarModeSwitch />
                           <TopBarPlay />
-                          <TopBarProfile />
+                          <AccountMenu compact />
                         </div>
                       </div>
                     </AppShell.TopBar>
@@ -522,6 +523,9 @@ function PrimaryEditorBody({
                         >
                           {activeTask ? (
                             <AiChatSpace
+                              onProviderConnected={() => {
+                                void refreshAgentModels();
+                              }}
                               key={activeTask.id}
                               task={activeTask}
                               composerDraft={workSpace.draft(activeTask.id)}

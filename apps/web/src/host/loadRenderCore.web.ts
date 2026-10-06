@@ -90,7 +90,7 @@ export interface RenderCoreModule {
   _set_phantom_check: (on: number) => void;
   _set_modifier: (id: number, tx: number, ty: number) => void;
   _set_modifier_group: (
-    ptr: number,
+    ids: number,
     len: number,
     tx: number,
     ty: number,

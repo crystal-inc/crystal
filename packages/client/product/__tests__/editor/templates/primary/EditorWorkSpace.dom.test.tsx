@@ -17,6 +17,11 @@ import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { resetE2EEditorTransientState } from '@/features/e2e-fixtures/editorTransientStateReset';
 import { renderWithProductData } from '../../../_test-utils';
 
+// Account authentication is covered by ProductApp; these fixtures exercise editor chrome.
+vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
+  AccountMenu: () => null,
+}));
+
 const bootstrap = vi.hoisted(() => ({
   current: {
     state: 'ready',

@@ -2,6 +2,9 @@ import type {
   AgentAvailabilityDiagnostic,
   AgentModelSummary,
 } from '@repo/api-contracts';
+import type { LocalAiHost } from '@/platform';
+import { ProviderConnector } from '../connectors/ui/ProviderConnector';
+import { PROVIDER_CONNECTORS } from '../connectors/catalog/definitions';
 import { Select } from '@repo/ui-kit/inputs/Select';
 
 function unavailableReasonMessage(
@@ -42,6 +45,9 @@ export function AiModelSelect({
   disabled = false,
   diagnostics = [],
   allowedModelIds,
+  prepareProvider,
+  connectProvider,
+  onProviderConnected,
 }: {
   models: readonly AgentModelSummary[];
   value: string;
@@ -49,6 +55,9 @@ export function AiModelSelect({
   disabled?: boolean;
   diagnostics?: readonly AgentAvailabilityDiagnostic[];
   allowedModelIds?: readonly string[];
+  prepareProvider?: LocalAiHost['prepareProvider'];
+  connectProvider?: LocalAiHost['connectProvider'];
+  onProviderConnected?(): void;
 }) {
   const selectable = models.filter(
     (model) =>
@@ -105,6 +114,20 @@ export function AiModelSelect({
   ].join(' ');
   return (
     <div className='min-w-0'>
+      {prepareProvider ? (
+        <>
+          {PROVIDER_CONNECTORS.map((definition) => (
+            <ProviderConnector
+              key={definition.provider}
+              prepare={prepareProvider}
+              definition={definition}
+              connect={connectProvider}
+              onConnected={onProviderConnected}
+              onPrepared={onProviderConnected}
+            />
+          ))}
+        </>
+      ) : null}
       <Select
         aria-label='AI model'
         value={value}

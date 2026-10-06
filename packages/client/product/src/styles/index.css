@@ -54,6 +54,8 @@
   --color-app-inverted: var(--app-inverted-bg);
   --color-app-inverted-foreground: var(--app-inverted-foreground);
   --color-app-ink: var(--app-ink);
+  --color-app-option-label: var(--app-ink);
+  --color-app-option-selected-label: var(--app-ink);
   --color-app-label-muted: var(--app-label-muted);
 
   --color-shadow-glow: var(--shadow-glow);
@@ -607,6 +609,8 @@
   --color-app-shell: #ffffff;
   --color-app-control: #ffffff;
   --color-app-ink: #111318;
+  --color-app-option-label: #404040;
+  --color-app-option-selected-label: #111318;
   --color-app-menu: #626262;
   --color-app-label-muted: #767676;
   --color-border: #dedede;
@@ -620,6 +624,8 @@
   --color-app-shell: #101010;
   --color-app-control: #1a1a1a;
   --color-app-ink: #ffffff;
+  --color-app-option-label: #ebebeb;
+  --color-app-option-selected-label: #f5f5f5;
   --color-app-menu: #a8a8a8;
   --color-app-label-muted: #8b8b8b;
   --color-border: #333333;

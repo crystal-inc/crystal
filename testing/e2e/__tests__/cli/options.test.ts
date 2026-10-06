@@ -30,7 +30,7 @@ test('ignores one leading pnpm forwarding separator', async () => {
   });
 });
 
-test('selects one canonical suite through Citty', async () => {
+test('selects one canonical suite through Commander', async () => {
   assert.deepEqual(await parseE2ECliOptions('web', ['--suite', 'creation']), {
     target: 'web',
     selection: { kind: 'suites', names: ['creation'] },
@@ -188,7 +188,11 @@ async function assertCliError(
 }
 
 test('web rejects profile selection', async () => {
-  await assertCliError('web', ['--profile', 'embedded'], /--profile.*macOS/i);
+  await assertCliError(
+    'web',
+    ['--profile', 'embedded'],
+    /unknown option.*--profile/i,
+  );
 });
 
 test('suite and spec selections conflict before interaction', async () => {
@@ -196,7 +200,7 @@ test('suite and spec selections conflict before interaction', async () => {
   await assertCliError(
     'web',
     ['--suite', '--spec', 'specs/editor/selection.e2e.ts'],
-    /--suite.*--spec.*cannot be combined/i,
+    /--suite.*cannot be used with.*--spec|--spec.*cannot be used with.*--suite/i,
     {
       selectSuites: async () => {
         promptCount += 1;
@@ -207,7 +211,7 @@ test('suite and spec selections conflict before interaction', async () => {
   await assertCliError(
     'web',
     ['--spec', 'specs/editor/selection.e2e.ts', '--suite'],
-    /--suite.*--spec.*cannot be combined/i,
+    /--suite.*cannot be used with.*--spec|--spec.*cannot be used with.*--suite/i,
     {
       selectSuites: async () => {
         promptCount += 1;
@@ -246,9 +250,9 @@ test('rejects every repeated single-use option', async () => {
 
 test('rejects non-suite options whose separate values are missing', async () => {
   const cases: readonly (readonly [readonly string[], RegExp])[] = [
-    [['--spec'], /--spec.*requires.*value/i],
-    [['--grep'], /--grep.*requires.*value/i],
-    [['--profile'], /--profile.*requires.*value/i],
+    [['--spec'], /--spec.*argument missing/i],
+    [['--grep'], /--grep.*argument missing/i],
+    [['--profile'], /--profile.*argument missing/i],
   ];
 
   for (const [argv, detail] of cases) {
@@ -295,11 +299,11 @@ test('rejects unknown flags, joined forms, and internal flags', async () => {
   }
 });
 
-test('Citty enum errors list valid suites without fuzzy suggestions', async () => {
+test('Commander choice errors list valid suites without fuzzy suggestions', async () => {
   await assertCliError(
     'web',
     ['--suite', 'creatoin'],
-    /invalid value.*suite.*creation/i,
+    /suite.*invalid.*creation/i,
   );
   await assert.rejects(
     parseE2ECliOptions('web', ['--suite', 'creatoin']),
@@ -331,7 +335,7 @@ test('rejects invalid and legacy profile values', async () => {
     await assertCliError(
       'macos',
       ['--profile', profile],
-      /invalid value.*profile.*embedded.*mac2/i,
+      /profile.*invalid.*embedded.*mac2/i,
     );
   }
 });
@@ -342,10 +346,10 @@ test('allows a separator only once and only in the leading position', async () =
 });
 
 test('rejects positional arguments instead of silently ignoring them', async () => {
-  await assertCliError('web', ['full'], /unexpected positional/i);
+  await assertCliError('web', ['full'], /too many arguments/i);
   await assertCliError(
     'web',
     ['--suite', 'full', 'trailing'],
-    /unexpected positional/i,
+    /too many arguments/i,
   );
 });

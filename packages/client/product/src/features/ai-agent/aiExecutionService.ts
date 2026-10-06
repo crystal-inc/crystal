@@ -52,6 +52,7 @@ export function createAiExecutionService({
   let credential: string | null = null;
   let disposed = false;
   let generation = 0;
+  let discoveryRevision = 0;
   let retiring: Promise<void> = Promise.resolve();
   let latestModels: readonly AgentModelSummary[] = [];
   const runs = new Map<string, Binding>();
@@ -126,8 +127,14 @@ export function createAiExecutionService({
     async discover() {
       if (disposed) throw new Error('AI_EXECUTION_DISPOSED');
       const captured = generation;
+      const revision = ++discoveryRevision;
+      const assertCurrent = () => {
+        if (captured !== generation) throw new Error('AI_SESSION_CHANGED');
+        if (revision !== discoveryRevision)
+          throw new Error('AI_DISCOVERY_CHANGED');
+      };
       const crystal = await api.ai.listModels();
-      if (captured !== generation) throw new Error('AI_SESSION_CHANGED');
+      assertCurrent();
       const host = localHost?.();
       if (!host) {
         latestModels = crystal.models;
@@ -143,16 +150,32 @@ export function createAiExecutionService({
         };
       }
       try {
-        await deviceConnection();
+        const owner = await deviceConnection();
+        const binding = owner.current();
         const local = await host.discover();
-        if (captured !== generation) throw new Error('AI_SESSION_CHANGED');
+        assertCurrent();
+        if (
+          connection !== owner ||
+          !binding ||
+          owner.current()?.connectionId !== binding.connectionId
+        )
+          throw new Error('AI_SESSION_CHANGED');
+        if (
+          !(await api.localAi.updateDiscovery({
+            ...binding,
+            revision,
+            discovery: local,
+          }))
+        )
+          throw new Error('LOCAL_AI_DISCOVERY_REFUSED');
+        assertCurrent();
         latestModels = [...local.models, ...crystal.models];
         return {
           models: latestModels,
           diagnostics: [...local.diagnostics, ...crystal.diagnostics],
         };
       } catch {
-        if (captured !== generation) throw new Error('AI_SESSION_CHANGED');
+        assertCurrent();
         latestModels = crystal.models;
         return {
           ...crystal,

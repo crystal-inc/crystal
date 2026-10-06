@@ -104,6 +104,7 @@ import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskS
 interface Plugins {
   autoLayoutPointer?: AutoLayoutPointer | null;
   marquee?: MarqueeState | null;
+  isHoverSuppressed?: boolean;
   snapGuides?: readonly SnapLine[];
   pen?: PenPreviewState | null;
 }
@@ -128,6 +129,7 @@ interface ContextOptions {
   dropTargetFrameId?: string | null;
   /** A complete selection, for the targets `nodeSelection` cannot express. */
   selection?: RendererSceneSelection;
+  editingPathId?: string | null;
 }
 
 const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
@@ -168,7 +170,7 @@ function makeContext(
       activeSubTool: opts.activeTool ?? 'move',
     }),
     getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff }),
-    getEditingPathId: () => null,
+    getEditingPathId: () => opts.editingPathId ?? null,
     getEditingState: () => ({ nodeId: null }),
   } as unknown as CanvasStateProvider;
 
@@ -176,6 +178,7 @@ function makeContext(
   // 'snap' is the SnapGuideStore (getGuides), 'pen-creation' is the handler.
   const selection = {
     marquee: plugins.marquee ?? null,
+    isHoverSuppressed: plugins.isHoverSuppressed ?? false,
     autoLayoutPointer: plugins.autoLayoutPointer ?? null,
   };
   const snap = { getGuides: () => plugins.snapGuides ?? [] };
@@ -209,6 +212,89 @@ function makeContext(
     lodFlags: opts.lodFlags ?? { ...FULL_DETAIL },
   };
 }
+
+describe('ChromeProducer — path edit projection', () => {
+  it('draws the projected anchor while a vertex drag previews an uncommitted path', () => {
+    const graph = createStandaloneSceneGraph();
+    const path = createTestNode('path', {
+      transform: { x: 100, y: 200, width: 100, height: 100, rotation: 0 },
+      path: {
+        fillRule: 'nonzero',
+        subPaths: [
+          {
+            closed: false,
+            vertices: [
+              {
+                x: 0,
+                y: 0,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    graph.addNode(path);
+    const context = makeContext({}, { graph, editingPathId: path.id });
+    const producer = new ChromeProducer(context);
+    expect(producer.build().pathVertices[0]).toMatchObject({
+      ax: 100,
+      ay: 200,
+    });
+
+    const owner = context.localScene.forOwner('vertex-drag');
+    owner.overrideNode(path.id, {
+      path: {
+        subPaths: [
+          {
+            closed: false,
+            vertices: [
+              {
+                x: 30,
+                y: 40,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(
+      graph.getNode(path.id)!.components.path!.subPaths[0]!.vertices[0],
+    ).toMatchObject({
+      x: 0,
+      y: 0,
+    });
+    expect(producer.build().pathVertices[0]).toMatchObject({
+      ax: 130,
+      ay: 240,
+    });
+
+    owner.clear();
+    expect(producer.build().pathVertices[0]).toMatchObject({
+      ax: 100,
+      ay: 200,
+    });
+
+    const transformOwner = context.localScene.forOwner('transform-preview');
+    transformOwner.overrideNode(path.id, {
+      transform: { x: 150, y: 250, width: 100, height: 100, rotation: 0 },
+    });
+    expect(producer.build().pathVertices[0]).toMatchObject({
+      ax: 150,
+      ay: 250,
+    });
+    transformOwner.clear();
+    expect(producer.build().pathVertices[0]).toMatchObject({
+      ax: 100,
+      ay: 200,
+    });
+  });
+});
 
 describe('ChromeProducer — live Auto Layout selection', () => {
   it.each(['padding', 'gap'] as const)(
@@ -962,28 +1048,8 @@ describe('ChromeProducer — hover outline over a selected element', () => {
     ]);
   });
 
-  /**
-   * ...and it follows a gesture the same way the plain path does. The hit test
-   * asks about the scene as DRAWN, so an instance it hands back mid-gesture is
-   * the one at its gestured geometry; an outline still measured from the
-   * committed document would be drawn around empty canvas, which is the very
-   * detachment the plain rectangle used to suffer.
-   *
-   * The gesture here is a RESIZE rather than the move it was first written as,
-   * because a move no longer draws a hover outline at all (see "chrome a move
-   * gets out of the way of" below) and there would be nothing left to read
-   * through `build()`. What is being pinned is the producer wiring — that the
-   * resolved-hover path resolves its target against the scene as DRAWN.
-   *
-   * A resize is NOT the same transport as a drag, so this does not stand in for
-   * the drag case: presence x/y are true world positions for a drag and
-   * parent-local plus the committed parent offset for a box gesture, decoded by
-   * different branches of `effectiveTransform`. The drag half is pinned in the
-   * test below, under the collectors rather than through `build()`, so it
-   * survives this ticket hiding the outline and would still be there if this
-   * ticket were reverted.
-   */
-  it('follows a resized instance to the size the gesture is holding it at', () => {
+  // Instance hover uses a separate collector but obeys the same gesture gate.
+  it('suppresses the resolved instance hover path during resize', () => {
     const graph = createStandaloneSceneGraph();
     const instance = createTestNode('frame', {
       transform: { x: 10, y: 20, width: 80, height: 40, rotation: 0 },
@@ -1008,12 +1074,7 @@ describe('ChromeProducer — hover outline over a selected element', () => {
       ),
     ).build();
 
-    expect(hoverAnchors(chrome)).toEqual([
-      { x: 10, y: 20 },
-      { x: 170, y: 20 },
-      { x: 170, y: 100 },
-      { x: 10, y: 100 },
-    ]);
+    expect(chrome.hover).toBeNull();
   });
 
   /**
@@ -1097,9 +1158,8 @@ describe('ChromeProducer — hover outline over a selected element', () => {
  * which is the whole reason the screen is being watched during a drag — so they
  * stay, untouched.
  *
- * A move ONLY. A resize or a rotate is performed BY one of those handles, and a
- * handle that vanished under the cursor holding it would be worse than the
- * clutter it removed.
+ * Selection controls disappear only during a move. Resize and rotate keep
+ * their controls; hover outlines are suppressed during every active edit.
  */
 describe('ChromeProducer — chrome a move gets out of the way of', () => {
   it('updates all corner squares together as zoom crosses their overlap point', () => {
@@ -1177,6 +1237,48 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     expect(sizeBadges(chrome)).toEqual([]);
     expect(chrome.hover).toBeNull();
   });
+
+  it('suppresses hover while a local-scene edit owns input, even without presence', () => {
+    const { graph, id } = selectedRect();
+    const chrome = new ChromeProducer(
+      makeContext(
+        { isHoverSuppressed: true },
+        { graph, selectedIds: new Set([id]), hoveredId: id },
+      ),
+    ).build();
+    expect(chrome.hover).toBeNull();
+    expect(chrome.selection).toHaveLength(1);
+  });
+
+  it.each([
+    'drag',
+    'resize',
+    'rotate',
+    'scale',
+    'creation',
+    'corner-radius',
+    'local-transform',
+  ] as const)(
+    'suppresses stale hover during a %s preview and restores it after release',
+    (kind) => {
+      const { graph, id } = selectedRect();
+      const opts: ContextOptions = {
+        graph,
+        selectedIds: new Set([id]),
+        hoveredId: id,
+        localPresence: {
+          gestureId: 'hover-test',
+          kind,
+          nodeIds: [id],
+          overrides: new Map(),
+        },
+      };
+      const producer = new ChromeProducer(makeContext({}, opts));
+      expect(producer.build().hover).toBeNull();
+      opts.localPresence = null;
+      expect(producer.build().hover).not.toBeNull();
+    },
+  );
 
   it('keeps the snap guides on screen throughout the move', () => {
     const { graph, id } = selectedRect();
@@ -1272,7 +1374,7 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
       // reporting the size the element had before it started would be worse
       // than no badge at all.
       expect(sizeBadges(chrome)[0]!.text).toBe('160 × 80');
-      expect(chrome.hover).not.toBeNull();
+      expect(chrome.hover).toBeNull();
     },
   );
 

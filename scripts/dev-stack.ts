@@ -85,6 +85,14 @@ export function nativeDevIdentifier(
   return `${canonicalIdentifier}.dev.s${stack.slot}`;
 }
 
+/** Keep the dev app's registered deep link aligned with the frontend callback. */
+export function nativeDevAuthScheme(
+  stack: DevStack,
+  env: Env = process.env,
+): string {
+  return env.VITE_NATIVE_AUTH_SCHEME || stack.nativeAuthScheme;
+}
+
 export function devStackEnv(
   stack: DevStack,
 ): Record<typeof DEV_STACK_ENV, string> {
@@ -202,6 +210,7 @@ export function serverEnv(
     CORS_ORIGINS: frontend,
     AUTH_APP_CONFIRM_URL: `${frontend}/auth/confirm`,
     AUTH_APP_RESET_URL: `${frontend}/auth/reset`,
+    AUTH_ACCOUNT_ACTION_URL: `${stack.apiOrigin}/auth/account/action`,
     LOCAL_DOCUMENT_PROVISIONING_TENANT_ID: LOCAL_TENANT_ID,
   };
   if (mode === 'native') {

@@ -290,6 +290,7 @@ export const LocalAiEventSchema = z.discriminatedUnion('kind', [
         'completed',
         'interrupted',
         'unavailable',
+        'account-changed',
         'uncertain',
         'truncated',
         'invalid-output',
@@ -480,6 +481,8 @@ export const LocalAiEnvelopeSchema = z
         .object({
           kind: z.literal('error'),
           code: z.enum([
+            'AUTH_STORE_UNAVAILABLE',
+            'AUTH_FAILED',
             'INVALID_PROTOCOL',
             'UNAVAILABLE',
             'UNCERTAIN',
