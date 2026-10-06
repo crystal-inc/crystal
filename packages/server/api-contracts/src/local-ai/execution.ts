@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AgentModelDiscoverySchema } from './discovery';
 import { AiOfferingIdSchema } from './offering';
 import { LocalAiIdSchema } from './id';
+import { LocalAiCanvasRequestSchema } from './canvas';
 
 export { LocalAiIdSchema } from './id';
 
@@ -12,6 +13,7 @@ export const LOCAL_AI_LIMITS = Object.freeze({
   textCharacters: 1_000_000,
 });
 const counter = z.number().int().nonnegative().safe();
+const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const text = z.string().max(LOCAL_AI_LIMITS.textCharacters);
 const chunk = z
   .string()
@@ -191,6 +193,7 @@ export const LocalAiEventSchema = z.discriminatedUnion('kind', [
         'completed',
         'interrupted',
         'unavailable',
+        'account-changed',
         'uncertain',
       ]),
     })
@@ -235,6 +238,17 @@ export const LocalAiAssignmentStatusSchema = z
 export type LocalAiAssignmentStatus = z.infer<
   typeof LocalAiAssignmentStatusSchema
 >;
+export const LocalAiMediaChunkSchema = z
+  .object({
+    fence: LocalAiAssignmentFenceSchema,
+    sha256,
+    index: counter,
+    count: z.number().int().positive().max(64),
+    base64: z.string().min(1).max(LOCAL_AI_LIMITS.chunkBytes).regex(/^[A-Za-z0-9+/]*={0,2}$/),
+  })
+  .strict()
+  .refine((value) => value.index < value.count, 'Invalid media chunk index');
+export type LocalAiMediaChunk = z.infer<typeof LocalAiMediaChunkSchema>;
 export const LocalAiDeviceFrameSchema = z.union([
   z
     .object({
@@ -249,6 +263,7 @@ export const LocalAiDeviceFrameSchema = z.union([
       assignment: LocalAiAssignmentSchema,
     })
     .strict(),
+  z.object({ kind: z.literal('media-chunk'), chunk: LocalAiMediaChunkSchema }).strict(),
 ]);
 export type LocalAiDeviceFrame = z.infer<typeof LocalAiDeviceFrameSchema>;
 export const LocalAiEnvelopeSchema = z
@@ -302,6 +317,7 @@ export const LocalAiEnvelopeSchema = z
           publication: LocalAiPublicationSchema,
         })
         .strict(),
+      z.object({ kind: z.literal('media-chunk'), chunk: LocalAiMediaChunkSchema }).strict(),
       z
         .object({
           kind: z.literal('cancel'),
@@ -328,11 +344,15 @@ export const LocalAiEnvelopeSchema = z
         })
         .strict(),
       z.object({ kind: z.literal('dispose') }).strict(),
+      z.object({ kind: z.literal('canvas-request'), request: LocalAiCanvasRequestSchema }).strict(),
+      z.object({ kind: z.literal('canvas-response'), result: z.unknown().optional(), error: z.literal('UNAVAILABLE').optional() }).strict(),
       z.object({ kind: z.literal('ok') }).strict(),
       z
         .object({
           kind: z.literal('error'),
           code: z.enum([
+            'AUTH_STORE_UNAVAILABLE',
+            'AUTH_FAILED',
             'INVALID_PROTOCOL',
             'UNAVAILABLE',
             'UNCERTAIN',
@@ -344,6 +364,8 @@ export const LocalAiEnvelopeSchema = z
   })
   .strict()
   .superRefine((value, context) => {
+    if (value.payload.kind === 'canvas-response' && (value.payload.result === undefined) === (value.payload.error === undefined))
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Canvas response requires one result or error' });
     if (
       new TextEncoder().encode(JSON.stringify(value)).byteLength >
       LOCAL_AI_LIMITS.envelopeBytes

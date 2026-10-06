@@ -6,6 +6,10 @@ import { resetE2EEditorTransientState } from '@/features/e2e-fixtures/editorTran
 import { renderWithProductData } from '../../../_test-utils';
 import { createFakeAgentSessionService } from '../../../features/agent/_fakeAgentSessionService';
 
+// Account authentication is covered by ProductApp; these fixtures exercise editor chrome.
+vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
+  AccountMenu: () => null,
+}));
 const pageView = vi.hoisted(() => ({
   current: { pages: [{ id: 'page-1', name: 'Page 1', emptyCanvasIntroPending: false }], activePageId: 'page-1' },
 }));

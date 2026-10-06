@@ -1,136 +1,229 @@
 import { useId, useState, type ReactNode } from 'react';
-import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { PANEL_SURFACE_STYLE } from '@repo/ui-kit/containers/panelSurface';
-import { ChevronDown, Settings2 } from '@repo/ui-kit/icons';
+import { ChevronDown, Plus } from '@repo/ui-kit/icons';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import { Select } from '@repo/ui-kit/inputs/Select';
-import {
-  useActiveTokenThemes,
-  useTokenActions,
-  useTokenThemeGroups,
-  useTokenThemes,
-} from '@/features/editor/core/tokens';
+import { cn } from '@repo/ui-kit/utils/cn';
+import { UNGROUPED_TOKEN_THEME_GROUP_ID } from '@repo/engine/tokens';
+import { useTokenActions } from '@/features/editor/core/tokens';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
+import { useTokenThemeManagement } from '../../themes/hooks/useTokenThemeManagement';
 import { themeHeaderLayout, type ThemeGroupRow } from '../domain/themeControls';
 
-interface ThemeRowProps {
-  readonly row: ThemeGroupRow;
-  readonly onChoose: (groupId: string, themeId: string) => void;
-  readonly trailing?: ReactNode;
+const ADD_BUTTON =
+  'flex h-[30px] w-24 shrink-0 items-center justify-center rounded-md bg-app-tile px-2 text-label font-medium text-app-label-muted transition-colors hover:text-foreground';
+
+function AddThemeContent() {
+  return (
+    <span className='flex items-center justify-center gap-1 whitespace-nowrap font-medium text-app-label-muted'>
+      <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
+      Add theme
+    </span>
+  );
 }
 
-function ThemeRow({ row, onChoose, trailing }: ThemeRowProps) {
-  const labelId = useId();
+function ThemeRowFrame({
+  label,
+  labelId,
+  children,
+  compact = false,
+  hideLabel = false,
+}: {
+  readonly label: string;
+  readonly labelId: string;
+  readonly children: ReactNode;
+  readonly compact?: boolean;
+  readonly hideLabel?: boolean;
+}) {
   return (
-    <div className='flex items-center gap-2'>
+    <div
+      className={cn(
+        'flex min-w-0 flex-col gap-1',
+        compact && 'w-fit max-w-full',
+      )}
+    >
       <span
         id={labelId}
-        className='w-12 shrink-0 truncate text-property-label text-app-label-muted'
+        className={
+          hideLabel ? 'sr-only' : 'text-property-label text-app-label-muted'
+        }
       >
-        {row.name}
+        {label}
       </span>
-      {row.control === 'segmented' ? (
-        <div role='group' aria-labelledby={labelId} className='min-w-0 flex-1'>
-          <SegmentedControl
-            value={row.activeThemeId}
-            onChange={(themeId) => onChoose(row.groupId, themeId)}
-            options={row.themes.map((member) => ({
-              value: member.id,
-              title: member.name,
-              content: <span className='truncate px-2'>{member.name}</span>,
-            }))}
-          />
-        </div>
-      ) : (
-        <Select
-          value={row.activeThemeId ?? ''}
-          onChange={(themeId) => onChoose(row.groupId, themeId)}
-          options={row.themes.map((member) => ({
-            value: member.id,
-            label: member.name,
-          }))}
-          placeholder='Choose'
-          aria-label={row.name}
-          className='min-w-0 flex-1'
-        />
-      )}
-      {trailing}
+      {children}
     </div>
   );
 }
 
-/**
- * Theme switching in the Tokens panel header (spec §4.1.3): one row per Theme
- * group — a segmented control up to three Themes, a select beyond — collapsed
- * into one summary row that opens the same rows in a popover once there are
- * four or more groups. Absent when there are no Themes.
- */
-export function ThemeGroupControls({
-  onEditThemes,
+function ThemeRow({
+  row,
+  label,
+  onChoose,
+  onCreateTheme,
+  compact,
+  hideLabel,
 }: {
-  readonly onEditThemes: () => void;
+  readonly row: ThemeGroupRow;
+  readonly label: string;
+  readonly onChoose: (groupId: string, themeId: string) => void;
+  readonly onCreateTheme: (groupId?: string) => void;
+  readonly compact: boolean;
+  readonly hideLabel: boolean;
 }) {
-  const groups = useTokenThemeGroups();
-  const themes = useTokenThemes();
-  const active = useActiveTokenThemes();
+  const labelId = useId();
+  return (
+    <ThemeRowFrame
+      label={label}
+      labelId={labelId}
+      compact={compact}
+      hideLabel={hideLabel}
+    >
+      {row.control === 'segmented' ? (
+        <div role='group' aria-labelledby={labelId} className='w-full min-w-0'>
+          <SegmentedControl
+            className='h-[30px] w-fit max-w-full !overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button]:!h-[30px] [&>button]:w-24 [&>button]:flex-none [&>button:last-child]:px-2'
+            value={row.activeThemeId}
+            onChange={(id) => onChoose(row.groupId, id)}
+            options={row.themes.map((theme) => ({
+              value: theme.id,
+              title: theme.name,
+              content: <span className='truncate px-2'>{theme.name}</span>,
+            }))}
+            trailingAction={{
+              content: <AddThemeContent />,
+              ariaLabel: 'Add theme',
+              onClick: () => onCreateTheme(row.groupId),
+            }}
+          />
+        </div>
+      ) : (
+        <div className='flex min-w-0 gap-3'>
+          <Select
+            value={row.activeThemeId ?? ''}
+            onChange={(id) => onChoose(row.groupId, id)}
+            options={row.themes.map((theme) => ({
+              value: theme.id,
+              label: theme.name,
+            }))}
+            placeholder='Choose theme'
+            aria-label={label}
+            className='!h-[30px] w-24 shrink-0 font-medium'
+          />
+          <button
+            type='button'
+            aria-label='Add theme'
+            onClick={() => onCreateTheme(row.groupId)}
+            className={ADD_BUTTON}
+          >
+            <AddThemeContent />
+          </button>
+        </div>
+      )}
+    </ThemeRowFrame>
+  );
+}
+
+/** Theme creation remains visible when there are no themes or switching controls collapse. */
+export function ThemeGroupControls({
+  onCreateTheme,
+  beforeThemeChange,
+  compact = false,
+}: {
+  readonly onCreateTheme: (groupId?: string) => void;
+  readonly beforeThemeChange?: () => Promise<boolean>;
+  /** Fit beside the primary action, keeping a single row's label accessible. */
+  readonly compact?: boolean;
+}) {
+  const manage = useTokenThemeManagement();
   const { selectTokenTheme } = useTokenActions();
   const [summaryAnchor, setSummaryAnchor] = useState<HTMLElement | null>(null);
+  const labelId = useId();
+  const layout = themeHeaderLayout(
+    manage.groups,
+    manage.themes,
+    manage.activeThemes,
+  );
+  if (layout.kind === 'none')
+    return (
+      <ThemeRowFrame
+        label='Themes'
+        labelId={labelId}
+        compact={compact}
+        hideLabel={compact}
+      >
+        <button
+          type='button'
+          aria-label='Add theme'
+          onClick={() => onCreateTheme()}
+          className={ADD_BUTTON}
+        >
+          <AddThemeContent />
+        </button>
+      </ThemeRowFrame>
+    );
 
-  const layout = themeHeaderLayout([...groups.values()], themes, active);
-  if (layout.kind === 'none') return null;
-
-  const choose = (groupId: string, themeId: string) => {
-    // Re-choosing the active Theme is not a switch: writing it anyway would
-    // leave an empty "Switch theme" entry on the undo stack.
+  const choose = async (groupId: string, themeId: string) => {
     const row = layout.rows.find((candidate) => candidate.groupId === groupId);
     if (row?.activeThemeId === themeId) return;
+    if (beforeThemeChange && !(await beforeThemeChange())) return;
     void runNotifiedAction('switch Theme', () =>
       selectTokenTheme(groupId, themeId),
     );
   };
-  const editButton = (
-    <IconButton
-      icon={Settings2}
-      ariaLabel='Edit themes'
-      title='Edit themes'
-      size={14}
-      onClick={onEditThemes}
+  const rows = layout.rows.map((row) => (
+    <ThemeRow
+      key={row.groupId}
+      row={row}
+      label={
+        layout.rows.length === 1 ||
+        row.groupId === UNGROUPED_TOKEN_THEME_GROUP_ID
+          ? 'Themes'
+          : row.name
+      }
+      onChoose={choose}
+      onCreateTheme={onCreateTheme}
+      compact={compact}
+      hideLabel={compact && layout.rows.length === 1}
     />
-  );
-  const rows = (withEdit: boolean) =>
-    layout.rows.map((row, index) => (
-      <ThemeRow
-        key={row.groupId}
-        row={row}
-        onChoose={choose}
-        trailing={withEdit && index === 0 ? editButton : undefined}
-      />
-    ));
-
-  if (layout.kind === 'rows') {
-    return <div className='flex flex-col gap-1'>{rows(true)}</div>;
-  }
+  ));
+  if (layout.kind === 'rows')
+    return (
+      <div className={cn('flex flex-col gap-3', compact && 'w-fit max-w-full')}>
+        {rows}
+      </div>
+    );
 
   return (
-    <div className='flex items-center gap-2'>
-      <button
-        type='button'
-        aria-haspopup='dialog'
-        aria-expanded={summaryAnchor !== null}
-        onClick={(event) =>
-          setSummaryAnchor(summaryAnchor ? null : event.currentTarget)
-        }
-        className='flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md bg-[var(--panel-input-bg)] px-2 text-label'
-      >
-        <span className='truncate'>{layout.summary}</span>
-        <ChevronDown
-          aria-hidden='true'
-          size={10}
-          className='ml-auto shrink-0 opacity-60'
-        />
-      </button>
-      {editButton}
+    <ThemeRowFrame label='Themes' labelId={labelId} compact={compact}>
+      <div className='flex min-w-0 items-center gap-3'>
+        <button
+          type='button'
+          aria-label={`Themes: ${layout.summary}`}
+          title={layout.summary}
+          aria-haspopup='dialog'
+          aria-expanded={summaryAnchor !== null}
+          onClick={(event) =>
+            setSummaryAnchor(summaryAnchor ? null : event.currentTarget)
+          }
+          className='flex h-[30px] w-24 shrink-0 items-center gap-1.5 rounded-md bg-app-tile px-2 text-label font-medium'
+        >
+          <span className='truncate'>{layout.summary}</span>
+          <ChevronDown
+            aria-hidden='true'
+            size={10}
+            className='ml-auto shrink-0 opacity-60'
+          />
+        </button>
+        <button
+          type='button'
+          aria-label='Add theme'
+          onClick={() => onCreateTheme()}
+          className={ADD_BUTTON}
+        >
+          <AddThemeContent />
+        </button>
+      </div>
       {summaryAnchor ? (
         <Popover
           anchor={summaryAnchor}
@@ -143,12 +236,12 @@ export function ThemeGroupControls({
             role='dialog'
             aria-label='Themes'
             style={PANEL_SURFACE_STYLE}
-            className='flex w-[280px] flex-col gap-1 rounded-[12px] p-2'
+            className='flex w-[280px] flex-col gap-2 rounded-[12px] p-2'
           >
-            {rows(false)}
+            {rows}
           </div>
         </Popover>
       ) : null}
-    </div>
+    </ThemeRowFrame>
   );
 }

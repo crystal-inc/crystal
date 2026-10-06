@@ -2,6 +2,9 @@ import type {
   AgentAvailabilityDiagnostic,
   AgentModelSummary,
 } from '@repo/api-contracts';
+import type { LocalAiHost } from '@/platform';
+import { ProviderConnector } from '../connectors/ui/ProviderConnector';
+import { PROVIDER_CONNECTORS } from '../connectors/catalog/definitions';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import {
   localModelsExpected,
@@ -22,6 +25,9 @@ export function AiModelSelect({
   disabled = false,
   diagnostics = [],
   allowedModelIds,
+  prepareProvider,
+  connectProvider,
+  onProviderConnected,
 }: {
   models: readonly AgentModelSummary[];
   value: string;
@@ -29,6 +35,9 @@ export function AiModelSelect({
   disabled?: boolean;
   diagnostics?: readonly AgentAvailabilityDiagnostic[];
   allowedModelIds?: readonly string[];
+  prepareProvider?: LocalAiHost['prepareProvider'];
+  connectProvider?: LocalAiHost['connectProvider'];
+  onProviderConnected?(): void;
 }) {
   const selectable = models.filter(
     (model) =>
@@ -63,23 +72,39 @@ export function AiModelSelect({
   ];
   const selected = models.find((model) => model.id === value);
   return (
-    <Select
-      aria-label='AI model'
-      value={value}
-      onChange={(next) => {
-        if (selectable.some((model) => model.id === next)) onChange(next);
-      }}
-      options={options}
-      disabled={disabled || selectable.length === 0}
-      placeholder={
-        value === ''
-          ? 'Choose a model'
-          : (selected?.displayName ?? 'Model unavailable')
-      }
-      appearance='plain'
-      menuSurface='floating'
-      menuMinWidth={280}
-      className='min-w-0 max-w-56 focus-visible:outline-foreground'
-    />
+    <div className='min-w-0'>
+      {prepareProvider ? (
+        <>
+          {PROVIDER_CONNECTORS.map((definition) => (
+            <ProviderConnector
+              key={definition.provider}
+              prepare={prepareProvider}
+              definition={definition}
+              connect={connectProvider}
+              onConnected={onProviderConnected}
+              onPrepared={onProviderConnected}
+            />
+          ))}
+        </>
+      ) : null}
+      <Select
+        aria-label='AI model'
+        value={value}
+        onChange={(next) => {
+          if (selectable.some((model) => model.id === next)) onChange(next);
+        }}
+        options={options}
+        disabled={disabled || selectable.length === 0}
+        placeholder={
+          value === ''
+            ? 'Choose a model'
+            : (selected?.displayName ?? 'Model unavailable')
+        }
+        appearance='plain'
+        menuSurface='floating'
+        menuMinWidth={280}
+        className='min-w-0 max-w-56 focus-visible:outline-foreground'
+      />
+    </div>
   );
 }

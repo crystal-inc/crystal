@@ -42,10 +42,10 @@ retained for seven days.
   nightly as the source explicitly skips the latest stage.
 
 Use **Actions → Promote Crystal release → Run workflow** in `crystal-releases`.
-Choose latest or stable as the destination. The source choice applies to stable
-and defaults to latest; the latest destination always takes its build from
-nightly. Enter a build ID to select a historical release, or leave it empty to
-use the current build in the selected source channel.
+Choose a promotion path: **nightly → latest** (the default), **latest → stable**,
+or **nightly → stable** to explicitly skip the latest stage. Enter a build ID to
+select a historical release, or leave it empty to use the current build in the
+selected source channel.
 
 Promotion reuses exactly the same installers, updater archives, signatures,
 version and checksums. It checks build identity, source channel and artifact

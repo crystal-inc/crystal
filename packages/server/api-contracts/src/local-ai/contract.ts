@@ -22,7 +22,22 @@ export const LocalAiConnectInputSchema = z
   })
   .strict();
 export type LocalAiConnectInput = z.infer<typeof LocalAiConnectInputSchema>;
+const device = { deviceId: LocalAiIdSchema, connectionId: LocalAiIdSchema };
+export const localAiDiscoveryContract = {
+  updateDiscovery: oc
+    .input(
+      z
+        .object({
+          ...device,
+          revision: z.number().int().positive().safe(),
+          discovery: AgentModelDiscoverySchema,
+        })
+        .strict(),
+    )
+    .output(z.boolean()),
+};
 export const localAiContract = {
+  ...localAiDiscoveryContract,
   deviceChallenge: oc
     .input(
       z

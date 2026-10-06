@@ -5,14 +5,16 @@ describe('public API contract', () => {
   it('publishes the agent and product surfaces', () => {
     expect(Object.keys(apiContract).sort()).toEqual([
       'agent',
+      'appUsage',
       'canvasAutocomplete',
       'capture',
       'localAi',
+      'onboarding',
       'profile',
     ]);
     expect(Object.keys(apiContract.localAi).sort()).toEqual([
       'assignmentStatus', 'claim', 'connect', 'deviceChallenge',
-      'disconnect', 'publish', 'started',
+      'disconnect', 'publish', 'started', 'updateDiscovery',
     ]);
   });
 

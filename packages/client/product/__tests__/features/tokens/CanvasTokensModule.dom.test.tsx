@@ -1,9 +1,10 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
+import { useTokensPanelViewStore } from '@/features/editor/core/stores/tokensPanelView';
 import { renderWithDoc } from '../../_test-utils';
 import { addTestSet, setTestToken } from '../../_tokenTestUtils';
 
@@ -48,6 +49,37 @@ describe('Canvas Tokens module', () => {
     // The chosen Set is the editor's, not a component's, so it outlives a
     // render. Each case here means to start on the arrived-on Set.
     useActiveTokenSetStore.setState({ pickedSetId: null });
+    useTokensPanelViewStore.setState(useTokensPanelViewStore.getInitialState());
+  });
+
+  it('Edit themes opens set and theme management', async () => {
+    const onOpenPanel = vi.fn();
+    const { user } = await renderWithDoc(
+      <CanvasTokensModule
+        maxHeight={280}
+        minHeight={160}
+        onOpenPanel={onOpenPanel}
+        onDismiss={() => {}}
+      />,
+      { setup: seedThreeStatuses },
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Themes and Token Sets' }),
+    );
+    await user.click(
+      await screen.findByRole('button', { name: /^(Edit themes|Add theme)$/ }),
+    );
+    expect(onOpenPanel).toHaveBeenCalledOnce();
+    expect(useTokensPanelViewStore.getState()).toMatchObject({
+      managementOpen: true,
+      themesRequested: true,
+    });
+    // The card steps aside for the panel.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('region', { name: 'Themes and Token Sets' }),
+      ).toBeNull(),
+    );
   });
 
   it('shows what can be applied, and only that', async () => {
@@ -197,7 +229,9 @@ describe('Canvas Tokens module', () => {
 
     // Closed until asked for: what is active decides what this list contains,
     // but it is not what a designer came here to read.
-    expect(screen.queryByRole('combobox', { name: 'Active themes' })).toBeNull();
+    expect(
+      screen.queryByRole('combobox', { name: 'Active themes' }),
+    ).toBeNull();
 
     await user.click(
       screen.getByRole('button', { name: 'Themes and Token Sets' }),

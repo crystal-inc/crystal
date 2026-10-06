@@ -15,6 +15,8 @@ export default defineConfig({
     host: 'localhost',
     port: currentDevStack().webPort,
     strictPort: true,
+    // Match native development: macOS FSEvents can miss workspace edits.
+    watch: { useFsEvents: false },
   },
   resolve: {
     dedupe: ['react', 'react-dom'],

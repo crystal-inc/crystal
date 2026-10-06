@@ -1,5 +1,6 @@
 export {
   ColorPickerPopover,
+  type ColorPickerExtraTab,
   type ColorPickerPopoverProps,
   type ColorPickerStacking,
   type ColorPickerSurface,
@@ -10,6 +11,7 @@ export {
   PaintCategoryControl,
   paintCategory,
   type PaintCategory,
+  type PaintCategoryValue,
 } from './PaintCategoryControl';
 export { SolidColorEditor } from './SolidColorEditor';
 export { DocumentColorSwatches } from './DocumentColorSwatches';

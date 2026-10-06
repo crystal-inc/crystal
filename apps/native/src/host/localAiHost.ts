@@ -1,11 +1,20 @@
 import {
+  LocalAiHelperEnvelopeSchema,
+  ProviderConnectionRequestSchema,
+  ProviderConnectionResultSchema,
+} from '@repo/api-contracts/local-ai/helper';
+import {
   AgentModelDiscoverySchema,
   LocalAiAssignmentSchema,
   LocalAiAssignmentStatusSchema,
-  LocalAiEnvelopeSchema,
   LocalAiIdSchema,
 } from '@repo/api-contracts';
-import type { LocalAiHost } from '@repo/product/platform';
+import type {
+  LocalAiHost,
+  ProviderPreparationProgress,
+} from '@repo/product/platform';
+
+import { isAllowedProviderAuthUrl } from './connectors/browser/isAllowedProviderAuthUrl';
 
 type NativeInvoke = (
   command: string,
@@ -22,6 +31,9 @@ function nativeError(code: string): Error {
 export function createNativeLocalAiHost(
   invoke: NativeInvoke,
   channel: ChannelFactory,
+  openAuthUrl: (url: string) => Promise<void> = async () => {
+    throw nativeError('AUTH_BROWSER_UNAVAILABLE');
+  },
 ): LocalAiHost {
   let disposed = false;
   const available = () => {
@@ -29,6 +41,90 @@ export function createNativeLocalAiHost(
   };
 
   return {
+    async connectProvider(provider, request, signal) {
+      available();
+      signal.throwIfAborted();
+      let attemptId: string | null = null;
+      const command = async (
+        request: import('@repo/api-contracts').ProviderConnectionRequest,
+      ) =>
+        ProviderConnectionResultSchema.parse(
+          await invoke('local_ai_connect_provider', {
+            provider,
+            request: ProviderConnectionRequestSchema.parse(request),
+          }),
+        );
+      const cancel = () => {
+        if (!disposed && attemptId)
+          void command({ action: 'cancel', attemptId }).catch(() => undefined);
+      };
+      signal.addEventListener('abort', cancel, { once: true });
+      try {
+        let result = await command(request);
+        if (result.phase === 'pending') attemptId = result.attemptId;
+        signal.throwIfAborted();
+        available();
+        if (result.phase === 'pending' && result.authUrl) {
+          const url = new URL(result.authUrl);
+          if (!isAllowedProviderAuthUrl(provider, url))
+            throw nativeError('AUTH_INVALID_URL');
+          await openAuthUrl(result.authUrl);
+        }
+        const deadline = Date.now() + 5 * 60_000;
+        while (result.phase === 'pending') {
+          await new Promise<void>((resolve, reject) => {
+            const stop = () => {
+              clearTimeout(timer);
+              signal.removeEventListener('abort', stop);
+              reject(nativeError('AUTH_CANCELLED'));
+            };
+            const timer = setTimeout(() => {
+              signal.removeEventListener('abort', stop);
+              resolve();
+            }, 1000);
+            signal.addEventListener('abort', stop, { once: true });
+            if (signal.aborted) stop();
+          });
+          signal.throwIfAborted();
+          available();
+          if (Date.now() >= deadline) throw nativeError('AUTH_TIMEOUT');
+          result = await command({
+            action: 'status',
+            attemptId: result.attemptId,
+          });
+        }
+        signal.throwIfAborted();
+        return result;
+      } finally {
+        signal.removeEventListener('abort', cancel);
+        cancel();
+      }
+    },
+    async prepareProvider(provider, onProgress) {
+      available();
+      const events = channel((value) => {
+        if (!value || typeof value !== 'object')
+          throw nativeError('INVALID_PROGRESS');
+        const progress = value as ProviderPreparationProgress;
+        if (progress.phase === 'downloading') {
+          if (
+            !Number.isSafeInteger(progress.receivedBytes) ||
+            !Number.isSafeInteger(progress.totalBytes) ||
+            progress.receivedBytes < 0 ||
+            progress.totalBytes <= 0 ||
+            progress.receivedBytes > progress.totalBytes
+          )
+            throw nativeError('INVALID_PROGRESS');
+        } else if (
+          progress.phase !== 'verifying' &&
+          progress.phase !== 'ready'
+        ) {
+          throw nativeError('INVALID_PROGRESS');
+        }
+        if (!disposed) onProgress(progress);
+      });
+      await invoke('local_ai_prepare_provider', { provider, channel: events });
+    },
     async bindPrincipal(principalId) {
       available();
       await invoke('local_ai_bind_principal', { principalId });
@@ -85,7 +181,7 @@ export function createNativeLocalAiHost(
       const receive = (value: unknown) => {
         if (ended) return;
         try {
-          const frame = LocalAiEnvelopeSchema.parse(value);
+          const frame = LocalAiHelperEnvelopeSchema.parse(value);
           if (
             frame.requestId !== requestId ||
             !Number.isSafeInteger(frame.sequence) ||

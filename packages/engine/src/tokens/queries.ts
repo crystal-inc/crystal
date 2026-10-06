@@ -131,7 +131,7 @@ export function getTokenSetStatus(internals: TokenStoreInternals, id: string): T
     internals.setStates.keys(),
     internals.getActiveTokenThemesShadow().entries(),
     (themeId) => internals.getTokenThemeShadow().get(themeId),
-    (groupId) => internals.getTokenThemeGroupShadow().get(groupId),
+    (groupId) => internals.getTokenThemeGroups().get(groupId),
   );
   if (themed) return themed.get(id) ?? 'disabled';
   return getManualTokenSetStatus(internals, id);

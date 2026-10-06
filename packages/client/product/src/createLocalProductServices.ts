@@ -19,19 +19,17 @@ async function createConfiguredWorkspaceCatalog() {
   if (snapshot.status !== 'authenticated')
     throw new Error('Sign in before opening the hosted workspace catalog.');
   const userId = snapshot.principal.userId;
+  const remote = createHostedCatalogTransport({
+    baseUrl: env.VITE_API_URL,
+    session: browserAuthSession,
+    userId,
+  });
+  const { bootstrapIds, teamAliases } = await remote.bootstrap();
   return createLocalWorkspaceCatalog({
     dbName: `designer-hosted-workspace-catalog-v1:${env.VITE_API_URL}:${userId}`,
-    bootstrapIds: {
-      userId,
-      teamId: `team_${userId}`,
-      projectId: `project_${userId}`,
-      workspaceId: `workspace_${userId}`,
-    },
-    remote: createHostedCatalogTransport({
-      baseUrl: env.VITE_API_URL,
-      session: browserAuthSession,
-      userId,
-    }),
+    bootstrapIds,
+    teamAliases,
+    remote,
   });
 }
 

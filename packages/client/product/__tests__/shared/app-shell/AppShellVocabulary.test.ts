@@ -219,11 +219,15 @@ describe('product-global AppShell vocabulary', () => {
     ]);
   });
 
-  it('owns exactly one production Toaster at the product root', () => {
+  it('owns one production Toaster per host and none inside product', () => {
     const importers: string[] = [];
     const owners: string[] = [];
 
-    for (const file of typeScriptFilesUnder(SOURCE_ROOT)) {
+    for (const file of [
+      ...typeScriptFilesUnder(SOURCE_ROOT),
+      join(PRODUCT_ROOT, '../../../apps/native/src/main.tsx'),
+      join(PRODUCT_ROOT, '../../../apps/web/src/main.tsx'),
+    ]) {
       const sourceFile = parseTypeScript(file);
       const toasterImport = sourceFile.statements.find(
         (statement) =>
@@ -265,8 +269,12 @@ describe('product-global AppShell vocabulary', () => {
       );
     }
 
-    expect(importers).toEqual(['src/ProductApp.tsx']);
-    expect(owners).toEqual(['src/ProductApp.tsx']);
+    const hosts = [
+      '../../../apps/native/src/main.tsx',
+      '../../../apps/web/src/main.tsx',
+    ];
+    expect(importers).toEqual(hosts);
+    expect(owners).toEqual(hosts);
   });
 
   it('derives every bar-height consumer from the shared metric', () => {

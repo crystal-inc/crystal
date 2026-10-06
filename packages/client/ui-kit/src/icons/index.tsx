@@ -51,6 +51,7 @@ import {
   LayoutLeft as IconoirLayoutLeft,
   Link as IconoirLink,
   List as IconoirList,
+  LogOut as IconoirLogOut,
   MediaImage as IconoirMediaImage,
   Message as IconoirMessage,
   Minus as IconoirMinus,
@@ -292,6 +293,7 @@ export const Scissors = createIcon(IconoirScissor, 'Scissors');
 export const Search = createIcon(IconoirSearch, 'Search');
 export const SelectPoint3d = createIcon(IconoirSelectPoint3d, 'SelectPoint3d');
 export const Settings2 = createIcon(IconoirSettings, 'Settings2');
+export const LogOut = createIcon(IconoirLogOut, 'LogOut');
 export function Shield({
   size = '1.5em',
   width,
