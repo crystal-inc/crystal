@@ -3,6 +3,7 @@ import { AgentModelDiscoverySchema } from './discovery';
 import { AiOfferingIdSchema } from './offering';
 import { LocalAiIdSchema } from './id';
 import { LocalAiCanvasRequestSchema } from './canvas';
+import { ManagedProviderSchema } from './providers/identity';
 
 export { LocalAiIdSchema } from './id';
 
@@ -272,7 +273,7 @@ export const LocalAiEnvelopeSchema = z
     requestId: LocalAiIdSchema,
     sequence: counter,
     payload: z.discriminatedUnion('kind', [
-      z.object({ kind: z.literal('discover') }).strict(),
+      z.object({ kind: z.literal('discover'), provider: ManagedProviderSchema.optional() }).strict(),
       z
         .object({
           kind: z.literal('discovered'),
