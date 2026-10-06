@@ -148,3 +148,55 @@ it('reads provider readiness and refreshes shared model discovery after a connec
   expect(screen.queryByText('Not connected')).toBeNull();
   client.clear();
 });
+
+it('shows ready Codex while Claude is still being checked', async () => {
+  let finishClaude!: () => void;
+  const claude = new Promise<void>((resolve) => {
+    finishClaude = resolve;
+  });
+  const discover = async (
+    onProgress?: (value: AgentModelDiscovery) => void,
+  ): Promise<AgentModelDiscovery> => {
+    onProgress?.({ models: [model('codex-cli')], diagnostics: [] });
+    await claude;
+    return {
+      models: [model('codex-cli'), model('claude-code-cli')],
+      diagnostics: [],
+    };
+  };
+  getClientHost().localAi = {
+    ...getClientHost().localAi,
+    prepareProvider: async () => undefined,
+    connectProvider: async () => ({ phase: 'cancelled' }),
+  } as LocalAiHost;
+  const service = createLocalProductServices().conversations;
+  if (!service.aiExecution) throw new Error('AI_EXECUTION_UNAVAILABLE');
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <ConversationProvider
+        service={{
+          ...service,
+          aiExecution: { ...service.aiExecution, discover },
+        }}
+      >
+        <AgentsSettings />
+      </ConversationProvider>
+    </QueryClientProvider>,
+  );
+  try {
+    const codex = within(screen.getByText('Codex').closest('details')!);
+    const claudeRow = within(
+      screen.getByText('Claude Code').closest('details')!,
+    );
+    await waitFor(() => expect(codex.getByText('Ready')).toBeTruthy());
+    expect(claudeRow.getByText('Checking…')).toBeTruthy();
+    await act(async () => finishClaude());
+    await waitFor(() => expect(claudeRow.getByText('Ready')).toBeTruthy());
+  } finally {
+    finishClaude();
+    client.clear();
+  }
+});

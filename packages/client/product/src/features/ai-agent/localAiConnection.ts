@@ -6,10 +6,12 @@ import {
   LocalAiDeviceFrameSchema,
 } from '@repo/api-contracts';
 
+type ConnectionBinding = { deviceId: string; connectionId: string };
+
 export interface LocalAiConnection {
-  start(): Promise<{ deviceId: string; connectionId: string }>;
+  start(): Promise<ConnectionBinding>;
   dispose(): Promise<void>;
-  current(): { deviceId: string; connectionId: string } | null;
+  current(): ConnectionBinding | null;
 }
 
 /** Owns one authenticated device connection and its publication receipts. */
@@ -24,9 +26,8 @@ export function createLocalAiConnection({
 }): LocalAiConnection {
   let disposed = false;
   let boundUser: string | null = null;
-  let active: { deviceId: string; connectionId: string } | null = null;
-  let opening: Promise<{ deviceId: string; connectionId: string }> | null =
-    null;
+  let active: ConnectionBinding | null = null;
+  let opening: Promise<ConnectionBinding> | null = null;
   let controller: AbortController | null = null;
   let processing: Promise<void> | null = null;
   let removeCanvas: (() => void) | null = null;
@@ -99,7 +100,7 @@ export function createLocalAiConnection({
             throw new Error('LOCAL_AI_SESSION_CHANGED');
           const deviceId = await host.deviceId();
           const publicKey = await host.publicKey();
-          const discovery = await host.discover();
+          const discovery = { models: [], diagnostics: [] };
           const challenge = await api.localAi.deviceChallenge({
             deviceId,
             publicKey,

@@ -10,6 +10,8 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
+import { getClientHost, type LocalAiHost } from '@/platform';
+import type { AiExecutionService } from '@/features/ai-agent/aiExecutionService';
 import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCatalog';
 import { signedInProductAuth } from './features/auth/_testProductRuntime';
 
@@ -33,10 +35,17 @@ vi.mock('@repo/ui-kit/feedback/Toaster', () => ({
   Toaster: () => <div data-testid='product-toaster' />,
 }));
 
-function renderProduct(path: string) {
+const previousLocalAi = getClientHost().localAi;
+
+function renderProduct(
+  path: string,
+  discover?: AiExecutionService['discover'],
+) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
   const localServices = createLocalProductServices();
+  const aiExecution = localServices.aiExecution;
+  if (!aiExecution) throw new Error('Missing AI execution fixture');
 
   const view = render(
     <ProductApp
@@ -44,7 +53,10 @@ function renderProduct(path: string) {
         screens: { editor: editorScreen },
         services: {
           auth: signedInProductAuth(),
-          conversations: localServices.conversations,
+          conversations: {
+            ...localServices.conversations,
+            aiExecution: discover ? { ...aiExecution, discover } : aiExecution,
+          },
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
@@ -59,11 +71,74 @@ function renderProduct(path: string) {
 
 afterEach(() => {
   cleanup();
+  getClientHost().localAi = previousLocalAi;
   window.history.replaceState(null, '', '/');
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
 describe('ProductApp dashboard routing', () => {
+  it.each([true, false])(
+    'starts account/model discovery on hidden desktop=%s before opening Agents settings',
+    async (desktop) => {
+      const unsupported = async () => {
+        throw new Error('Unexpected native operation');
+      };
+      let prepared: (() => void) | undefined;
+      const stop = vi.fn();
+      const host: LocalAiHost = {
+        onProviderToolsReady: async (listener) => {
+          prepared = listener;
+          return stop;
+        },
+        bindPrincipal: unsupported,
+        deviceId: unsupported,
+        publicKey: unsupported,
+        signDeviceChallenge: unsupported,
+        discover: unsupported,
+        execute: () => {
+          throw new Error('Unexpected inference');
+        },
+        receiveMedia: unsupported,
+        acknowledge: unsupported,
+        status: unsupported,
+        onCanvasRequest: () => () => undefined,
+        dispose: async () => undefined,
+      };
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      getClientHost().localAi = desktop ? host : undefined;
+      let first = true;
+      let finish!: () => void;
+      const initial = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const discover = vi.fn(async () => {
+        if (first) {
+          first = false;
+          await initial;
+        }
+        return { models: [], diagnostics: [] };
+      });
+      const view = renderProduct('/', discover);
+      await screen.findByRole('region', { name: 'Recents' });
+      if (desktop) {
+        await waitFor(() => expect(discover).toHaveBeenCalledOnce());
+        act(() => prepared?.());
+        expect(discover).toHaveBeenCalledOnce();
+        await act(async () => {
+          finish();
+        });
+        await waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+        view.unmount();
+        expect(stop).toHaveBeenCalledOnce();
+      } else {
+        expect(discover).not.toHaveBeenCalled();
+        expect(prepared).toBeUndefined();
+        finish();
+      }
+    },
+  );
+
   it('mounts the mandatory preview runtime for the ready catalog', async () => {
     const { catalog } = renderProduct('/');
 
