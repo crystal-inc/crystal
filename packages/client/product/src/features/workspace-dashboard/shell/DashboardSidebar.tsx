@@ -12,6 +12,7 @@ import type { DashboardRoute } from '@/navigation/routes';
 import { useCurrentTeam, useProjects } from '@/features/workspace-catalog';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { CreateProjectDialog } from '../projects/create-project/CreateProjectDialog';
+import { APP_NAVIGATION_SIDEBAR_WIDTH } from '@/shared/app-shell';
 
 /**
  * One place in the product decides where the dashboard can go, and it is
@@ -28,7 +29,7 @@ import { CreateProjectDialog } from '../projects/create-project/CreateProjectDia
 /** The sidebar's width, shared with the titlebar: the bar's brand starts
  *  where the work-surface sheet starts, which is this width plus the
  *  surface's gutter. */
-export const DASHBOARD_SIDEBAR_WIDTH = 220;
+export const DASHBOARD_SIDEBAR_WIDTH = APP_NAVIGATION_SIDEBAR_WIDTH;
 
 export function DashboardSidebar({ route }: { route: DashboardRoute }) {
   const { navigate } = useNavigation();

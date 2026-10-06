@@ -247,6 +247,25 @@ export function createNativeHost(
     },
     renderer: {
       kind: 'native',
+      setCanvasCursor: (cursor) => {
+        if (!document.documentElement.classList.contains('native-macos')) return;
+        const custom = /^image-set\(url\("data:image\/svg\+xml,([^"]+)"\) 2x\) (\d+) (\d+), ([\w-]+)$/.exec(cursor);
+        if (cursor.startsWith('image-set(') && !custom) return;
+        void invoke('set_canvas_cursor', {
+          svg: custom ? decodeURIComponent(custom[1]!) : null,
+          hotspotX: custom ? Number(custom[2]) : 0,
+          hotspotY: custom ? Number(custom[3]) : 0,
+          keyword: custom ? custom[4] : cursor,
+        }).catch((error: unknown) => {
+          console.error('[native cursor] Could not update pointer', error);
+        });
+      },
+      restoreCursorAfterShortcut: () => {
+        if (!document.documentElement.classList.contains('native-macos')) return;
+        void invoke('restore_canvas_cursor').catch((error: unknown) => {
+          console.error('[native cursor] Could not restore pointer', error);
+        });
+      },
       createHost: ({ onReady, onHostDead }) =>
         createTauriRenderCoreHost({
           invoke: (command, args) =>
@@ -282,6 +301,7 @@ export function createNativeHost(
           localAi: createNativeLocalAiHost(
             (command, args) => invoke(command, args),
             (onmessage) => new Channel<unknown>(onmessage),
+            (url) => openUrl(url),
           ),
         }
       : {}),

@@ -80,13 +80,10 @@ export function rotateSelectionScopes(
   startAngleRad: number,
   cursor: Point,
   shift: boolean,
-): Map<string, Partial<TransformComponent>> {
+): { updates: Map<string, Partial<TransformComponent>>; deltaDeg: number } {
   const rawDeltaDeg = shortestTurnDeg(
     startAngleRad,
-    Math.atan2(
-      cursor.y - anchorWorldPivot.y,
-      cursor.x - anchorWorldPivot.x,
-    ),
+    Math.atan2(cursor.y - anchorWorldPivot.y, cursor.x - anchorWorldPivot.x),
   );
   const deltaDeg = shift ? snapAnchorDelta(anchor, rawDeltaDeg) : rawDeltaDeg;
 
@@ -103,5 +100,5 @@ export function rotateSelectionScopes(
   for (const [id, patch] of updates) {
     updates.set(id, { x: patch.x, y: patch.y, rotation: patch.rotation });
   }
-  return updates;
+  return { updates, deltaDeg };
 }

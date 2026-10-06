@@ -35,7 +35,7 @@
     "@wdio/tauri-service": "1.2.0",
     "@wdio/types": "9.29.1",
     "@wdio/visual-service": "10.0.1",
-    "citty": "0.2.2",
+    "commander": "14.0.3",
     "fast-png": "8.0.0",
     "pixelmatch": "7.2.0",
     "testcontainers": "12.1.0",

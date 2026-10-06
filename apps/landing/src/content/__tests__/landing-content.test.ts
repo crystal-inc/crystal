@@ -9,6 +9,8 @@ describe('landing content contract', () => {
       landingCopy.framer.navigation.action,
       landingCopy.framer.hero.title,
       landingCopy.framer.hero.utility,
+      landingCopy.framer.hero.description,
+      landingCopy.framer.hero.contactAction,
       landingCopy.framer.hero.editorAlt,
     ];
 
@@ -33,10 +35,13 @@ describe('landing content contract', () => {
       'framer',
     ]);
     expect(Object.keys(landingCopy.framer)).toEqual(['navigation', 'hero']);
-    expect(landingCopy.framer.navigation).toEqual({ action: 'Join waitlist' });
+    expect(landingCopy.framer.navigation).toEqual({ action: 'Join the waitlist' });
     expect(Object.keys(landingCopy.framer.hero)).toEqual([
       'title',
       'utility',
+      'description',
+      'contactAction',
+      'contactHref',
       'editorAlt',
     ]);
   });

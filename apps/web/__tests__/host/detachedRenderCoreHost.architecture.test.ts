@@ -17,6 +17,7 @@ function sourceFiles(directory: string): string[] {
 }
 
 const buildScript = read('packages/render-core/scripts/build-wasm.sh');
+const webLoader = read('apps/web/src/host/loadRenderCore.web.ts');
 // The ABI is split across a module directory. `sourceFiles` uses `readdirSync`,
 // so a future move fails at module load instead of silently auditing an empty
 // string or reporting an unrelated missing-symbol assertion.
@@ -28,6 +29,22 @@ const encodedExport = read(
 );
 
 describe('detached render-core host architecture', () => {
+  it('exports every WASM function called by the web renderer loader', () => {
+    const exportList = buildScript
+      .split('\n')
+      .find((line) => line.includes('-sEXPORTED_FUNCTIONS='));
+    expect(exportList).toBeDefined();
+    const exported = new Set(
+      exportList!.match(/-sEXPORTED_FUNCTIONS=([^ ]+)/)![1]!.split(','),
+    );
+    const called = new Set(
+      [...webLoader.matchAll(/module\.(_[A-Za-z0-9_]+)/g)].map(
+        ([, name]) => name,
+      ),
+    );
+    expect([...called].filter((name) => !exported.has(name))).toEqual([]);
+  });
+
   it('stamps the artifact only after the completed WASM build with the fingerprint it was built from', () => {
     const fingerprint = buildScript.indexOf(
       'fingerprint=$(bash scripts/wasm-input-fingerprint.sh)',

@@ -63,11 +63,7 @@ function PropertiesPanelContent() {
 
   switch (content) {
     case 'path':
-      return (
-        <div className='pt-3'>
-          <PathEditSection />
-        </div>
-      );
+      return <SelectionInspector showPathEdit />;
     case 'selection':
       return <SelectionInspector />;
     case 'frame-presets':
@@ -91,7 +87,11 @@ function PropertiesPanelContent() {
  * Engine decides support and editability for ordinary nodes and virtual
  * instance layers through the same property schema.
  */
-function SelectionInspector() {
+function SelectionInspector({
+  showPathEdit = false,
+}: {
+  showPathEdit?: boolean;
+}) {
   const { targets, graph } = useSelectedScene();
   const selection = useMemo(
     () => createPropertyPanelSelection(targets),
@@ -164,7 +164,7 @@ function SelectionInspector() {
     [effectTargets],
   );
 
-  if (targets.length === 0) return null;
+  if (targets.length === 0) return showPathEdit ? <PathEditSection /> : null;
 
   return (
     <Properties.Stack gap='0'>
@@ -182,6 +182,7 @@ function SelectionInspector() {
           />
         )}
       {singleTarget && <NodeNameInput selection={selection} />}
+      {showPathEdit && <PathEditSection />}
       {singleTarget && <ComponentSection selection={selection} />}
       {has('transform') && (
         <ReactProfilerBoundary id='inspector-transform'>

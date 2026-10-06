@@ -60,16 +60,16 @@ import {
   effectiveInstanceRootGraph,
   effectiveSceneGraph,
 } from '../../rendering/helpers/effectiveSceneGraph';
-import { presenceSceneGraph } from '../../rendering/helpers/presenceSceneGraph';
 import {
   SELECTION_VISIBILITY_BY_GESTURE,
   selectionOutlineVisible,
 } from '../../selection/selectionAffordances';
 
-/** The marquee getter the `'selection'` plugin (SelectionHandler) exposes. */
-interface MarqueeSource {
+/** Live interaction state exposed by the selection handler. */
+interface SelectionInteractionSource {
   readonly autoLayoutPointer?: AutoLayoutPointer | null;
   readonly marquee: MarqueeState | null;
+  readonly isHoverSuppressed: boolean;
 }
 
 /** The snap-guides getter exposed by the `'snap'` plugin (`SnapGuideStore`). */
@@ -288,7 +288,6 @@ export class ChromeProducer {
   build(dirty?: DirtyFlags): FlatChromeState {
     const ctx = this.context;
     const sceneSelection = ctx.state.getSelection();
-    const hoveredId = hoveredNodeId(sceneSelection);
     const { dropTargetFrameId } = sceneSelection;
     const graph = ctx.state.getGraph();
     const resolvedGraph = effectiveSceneGraph(graph, ctx.localScene);
@@ -301,6 +300,11 @@ export class ChromeProducer {
 
     // A live transform gesture hides the corner-radius handles.
     const local = presence.getLocalPresence();
+    const hoverSuppressed =
+      local !== null ||
+      ctx.getPlugin<SelectionInteractionSource>('selection')
+        ?.isHoverSuppressed === true;
+    const hoveredId = hoverSuppressed ? null : hoveredNodeId(sceneSelection);
     const transformActive =
       local !== null &&
       (local.kind === 'resize' ||
@@ -319,7 +323,7 @@ export class ChromeProducer {
      * `collectSelectionChrome` emits from `dropTargetFrameId`, outside the
      * visibility profile) all keep drawing exactly as they did.
      *
-     * A resize, a rotate or a scale is NOT a move and keeps everything, because
+     * A resize, a rotate or a scale keeps its selection controls, because
      * each is performed by grabbing one of these very handles.
      *
      * It is read from presence every frame rather than latched, so both endings
@@ -418,34 +422,17 @@ export class ChromeProducer {
           }
         : null;
 
-    const hoveredTarget = sceneSelection.hoveredTarget;
-    // The hovered target is resolved against the scene as DRAWN, which the
-    // selected ones deliberately are not.
-    //
-    // Hover is the one target the POINTER chose, and the pointer chose it from
-    // the drawn scene; the plain outline path below has always read presence
-    // too. Resolving it here from the committed document would leave an
-    // instance's outline behind at the place it was last committed — exactly
-    // the detachment a rectangle no longer suffers, kept alive for the one kind
-    // of element that reaches the outline through a second collector.
-    //
-    // Selection chrome keeps `sceneRead` because a selection is not chosen by
-    // where the pointer is, and the concrete path already reads presence
-    // through `collectSelectionChrome`. Bringing the resolved-target selection
-    // and corner handles onto the live picture is its own change with its own
-    // measurements, not a side effect of this one.
-    const hoverSceneRead = {
-      ...sceneRead,
-      graph: presenceSceneGraph(resolvedGraph, wtc, local),
-    };
+    const hoveredTarget = hoverSuppressed ? null : sceneSelection.hoveredTarget;
+    // Idle hover still sees LocalScene geometry, including instance previews.
+    // Active edits are gated before resolving targets or building contours.
     const resolvedHover = hoveredTarget
-      ? resolveSceneTarget({ ...hoverSceneRead, target: hoveredTarget })
+      ? resolveSceneTarget({ ...sceneRead, target: hoveredTarget })
       : undefined;
     const resolvedHoverUsesComponentGeometry =
       resolvedHover !== undefined &&
       (resolvedHover.target.kind === 'instance-layer' ||
         resolvedHover.rootInstance !== undefined);
-    const hover = moveActive
+    const hover = hoverSuppressed
       ? null
       : resolvedHoverUsesComponentGeometry && activeTool === 'move'
         ? resolvedTargetHoverChrome(
@@ -503,7 +490,7 @@ export class ChromeProducer {
 
     const pathEditVertices = collectPathEditChrome({
       editingPathId,
-      graph,
+      graph: resolvedGraph,
       presence,
       worldTransformCache: wtc,
     });
@@ -558,7 +545,7 @@ export class ChromeProducer {
     // Sourced from the shared backend-neutral plugins (see class doc). Each is
     // absent (null / empty) when its gesture isn't in flight.
     const marqueeState =
-      ctx.getPlugin<MarqueeSource>('selection')?.marquee ?? null;
+      ctx.getPlugin<SelectionInteractionSource>('selection')?.marquee ?? null;
     const marquee: MarqueeDragWorld | null = marqueeState
       ? {
           startX: marqueeState.startX,
@@ -618,7 +605,7 @@ export class ChromeProducer {
     }
 
     const spacingPointer =
-      ctx.getPlugin<MarqueeSource>('selection')?.autoLayoutPointer;
+      ctx.getPlugin<SelectionInteractionSource>('selection')?.autoLayoutPointer;
     const visualTarget = spacingPointer?.visualTarget;
     // The collector also reads the gesture's insertion decision. Gather it on
     // every build, including creation tools with no selection spacing pointer.

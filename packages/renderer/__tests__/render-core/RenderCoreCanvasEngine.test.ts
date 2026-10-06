@@ -745,6 +745,71 @@ describe('RenderCoreCanvasEngine', () => {
     engine.destroy();
   });
 
+  it('renders a page with nested Hug/Fill layout and continues updating its viewport', () => {
+    const nextGraph = createStandaloneSceneGraph();
+    const parent = createNode('frame', {
+      transform: { x: 0, y: 0, width: 300, height: 100, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        },
+      },
+    });
+    const child = createNode('frame', {
+      transform: { x: 0, y: 0, width: 50, height: 20, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'hug', vertical: 'fixed' },
+        },
+      },
+      layoutChild: {
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
+      },
+    });
+    nextGraph.addNode(parent);
+    nextGraph.addNode(child, parent.id);
+    nextGraph.addNode(
+      createNode('rect', {
+        transform: { x: 0, y: 0, width: 50, height: 20, rotation: 0 },
+      }),
+      child.id,
+    );
+
+    const { core, calls } = recordingCore();
+    const state = makeStateProvider(seedGraph());
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(new SceneGeometrySystem());
+    engine.init(document.createElement('div'), state.provider, makePresence());
+    flushFrames(2);
+    calls.length = 0;
+
+    state.setGraph(nextGraph);
+    state.fire();
+    expect(() => flushFrames(2)).not.toThrow();
+    expect(calls).toContainEqual(
+      expect.objectContaining({ kind: 'applyDeltas', bulk: true }),
+    );
+    expect(calls).toContainEqual(expect.objectContaining({ kind: 'render' }));
+    expect(rafQueue).toHaveLength(0);
+
+    calls.length = 0;
+    state.provider.setViewport({ scale: 2 });
+    state.fire();
+    flushFrames(2);
+    expect(calls).toContainEqual(
+      expect.objectContaining({ kind: 'setViewport', scale: 2 }),
+    );
+    expect(calls).toContainEqual(expect.objectContaining({ kind: 'render' }));
+    expect(rafQueue).toHaveLength(0);
+    engine.destroy();
+  });
+
   it('page-switch handshake: a new graph reference triggers a BULK re-seed', () => {
     const { core, calls } = recordingCore();
     const graph1 = seedGraph();

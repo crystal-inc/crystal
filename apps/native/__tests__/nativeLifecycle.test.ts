@@ -9,7 +9,7 @@ import {
   resolveNativeE2EArtifact,
   runNativeLifecycle,
   type NativeProcessStep,
-} from '../scripts/native.ts';
+} from '../scripts/build/native.ts';
 
 const nativeIndexHtml =
   '<html><head></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>';
@@ -48,6 +48,63 @@ describe('native lifecycle', () => {
     );
   });
 
+  it('registers the hosted server callback on a separate dev app', async () => {
+    const steps: NativeProcessStep[] = [];
+    const files: string[] = [];
+    await runNativeLifecycle('dev', {
+      repoRoot: '/workspace/crystal',
+      refreshLocalAiManifest: async () => {
+        throw new Error('Hosted dev has no local AI runtime');
+      },
+      readFile: readNativeFile,
+      env: {
+        ...devStackEnv(devStack(0)),
+        VITE_NATIVE_AUTH_SCHEME: 'crystal-auth',
+        VITE_NATIVE_LOCAL_AI: 'false',
+      },
+      worktreeLabel: () => 'hosted',
+      waitForDevServer: async () => {},
+      tmpDirectory: '/tmp',
+      signingIdentities: () => '1) ABCDEF "Crystal Local Development"',
+      uniqueId: () => 'test-hosted-install',
+      exists: () => false,
+      remove: () => {},
+      makeDirectory: () => {},
+      writeFile: (path, content) => files.push(`${path}: ${content}`),
+      copy: () => {},
+      rename: () => {},
+      run: async (step) => {
+        if (
+          step.args.includes('build:local-ai') ||
+          step.args.includes('prepare:local-ai')
+        )
+          throw new Error('Hosted dev must not build the local AI helper');
+        steps.push(step);
+      },
+    });
+    const build = steps.find(
+      (step) => step.command === 'cargo' && step.args.includes('build'),
+    );
+    expect(build).toBeDefined();
+    expect(JSON.parse(build!.args.at(-1)!)).toMatchObject({
+      identifier: 'com.crystal.design.dev.s0',
+      bundle: { resources: { 'resources/local-ai': null } },
+      plugins: { 'deep-link': { desktop: { schemes: ['crystal-auth'] } } },
+    });
+    expect(
+      steps.some((step) =>
+        step.args.some((arg) => arg.endsWith('/local-ai/bin/node')),
+      ),
+    ).toBe(false);
+    expect(
+      files.some(
+        (file) =>
+          file.includes('/Info.plist:') &&
+          file.includes('<string>crystal-auth</string>'),
+      ),
+    ).toBe(true);
+  });
+
   it('loads the live Vite frontend inside the signed dev-stack slot app', async () => {
     const steps: NativeProcessStep[] = [];
     const files: string[] = [];
@@ -59,6 +116,7 @@ describe('native lifecycle', () => {
 
     await runNativeLifecycle('dev', {
       repoRoot: '/workspace/crystal',
+      refreshLocalAiManifest: async () => {},
       readFile: (path) =>
         path.endsWith('/index.html')
           ? nativeIndexHtml
@@ -97,6 +155,7 @@ describe('native lifecycle', () => {
         args: [
           '--dir',
           '/workspace/crystal/.private/crystal-server/apps/server',
+          'run',
           'build:local-ai',
         ],
         cwd: '/workspace/crystal',
@@ -175,7 +234,7 @@ describe('native lifecycle', () => {
     expect(steps).toContainEqual({
       command: 'swift',
       args: [
-        '/workspace/crystal/apps/native/scripts/quit-worktree-app.swift',
+        '/workspace/crystal/apps/native/scripts/dev/quit-worktree-app.swift',
         'com.crystal.design.dev.s1',
       ],
       cwd: '/workspace/crystal/apps/native/src-tauri',
@@ -205,6 +264,7 @@ describe('native lifecycle', () => {
       .mockResolvedValue();
     await runNativeLifecycle('dev', {
       repoRoot: '/workspace/crystal',
+      refreshLocalAiManifest: async () => {},
       readFile: readNativeFile,
       waitForDevServer,
       env: {},
@@ -240,6 +300,7 @@ describe('native lifecycle', () => {
     await expect(
       runNativeLifecycle('dev', {
         repoRoot: '/workspace/crystal',
+        refreshLocalAiManifest: async () => {},
         readFile: readNativeFile,
         waitForDevServer: () => Promise.resolve(),
         realpath: () => '/canonical/worktree',
@@ -276,6 +337,7 @@ describe('native lifecycle', () => {
     await expect(
       runNativeLifecycle('dev', {
         repoRoot: '/workspace/crystal',
+        refreshLocalAiManifest: async () => {},
         readFile: readNativeFile,
         waitForDevServer: () => Promise.resolve(),
         realpath: () => '/canonical/worktree',
@@ -306,6 +368,7 @@ describe('native lifecycle', () => {
     await expect(
       runNativeLifecycle('dev', {
         repoRoot: '/workspace/crystal',
+        refreshLocalAiManifest: async () => {},
         readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),
         realpath: () => '/canonical/worktree',
         signingIdentities: () => '0 valid identities found',
@@ -329,8 +392,15 @@ describe('native lifecycle', () => {
 
     await runNativeLifecycle('release', {
       repoRoot: '/workspace/crystal',
+      refreshLocalAiManifest: async () => {},
       env: { VITE_API_URL: 'https://api.example.test' },
-      readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),
+      readFile: (path) =>
+        path.endsWith('/Info.plist')
+          ? '<plist><dict><key>CFBundleShortVersionString</key><string>0.1.0</string></dict></plist>'
+          : JSON.stringify({ identifier: 'com.crystal.design' }),
+      writeFile: () => {},
+      readExecutableHeader: () =>
+        new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]),
       realpath: () => '/canonical/worktree',
       tmpDirectory: '/tmp',
       remove: (path) => files.push(`remove ${path}`),
@@ -360,6 +430,7 @@ describe('native lifecycle', () => {
         args: [
           '--dir',
           '/workspace/crystal/.private/crystal-server/apps/server',
+          'run',
           'build:local-ai',
         ],
         cwd: '/workspace/crystal',
@@ -411,16 +482,6 @@ describe('native lifecycle', () => {
         cwd: '/workspace/crystal/apps/native/src-tauri',
       },
       {
-        command: process.execPath,
-        args: [
-          '--import',
-          'tsx',
-          '/workspace/crystal/apps/native/scripts/refreshLocalAiManifest.ts',
-          '/tmp/crystal-release-app-bundles/898c3b4ab794/Crystal.app',
-        ],
-        cwd: '/workspace/crystal/apps/native/src-tauri',
-      },
-      {
         command: 'codesign',
         args: [
           '--force',
@@ -458,8 +519,15 @@ describe('native lifecycle', () => {
     const steps: NativeProcessStep[] = [];
     await runNativeLifecycle('release', {
       repoRoot: '/workspace/crystal',
+      refreshLocalAiManifest: async () => {},
       env: devStackEnv(devStack(2)),
-      readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),
+      readFile: (path) =>
+        path.endsWith('/Info.plist')
+          ? '<plist><dict><key>CFBundleShortVersionString</key><string>0.1.0</string></dict></plist>'
+          : JSON.stringify({ identifier: 'com.crystal.design' }),
+      writeFile: () => {},
+      readExecutableHeader: () =>
+        new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]),
       realpath: () => '/canonical/worktree',
       tmpDirectory: '/tmp',
       remove: () => {},
@@ -506,6 +574,7 @@ describe('native lifecycle', () => {
 
     await runNativeLifecycle('e2e', {
       repoRoot: '/workspace/crystal',
+      refreshLocalAiManifest: async () => {},
       readFile: (path) => {
         if (path.endsWith('tauri.e2e.conf.json')) {
           return JSON.stringify({ app: { withGlobalTauri: true } });
@@ -544,6 +613,7 @@ describe('native lifecycle', () => {
         args: [
           '--dir',
           '/workspace/crystal/.private/crystal-server/apps/server',
+          'run',
           'build:local-ai',
         ],
         cwd: '/workspace/crystal',
@@ -582,7 +652,6 @@ describe('native lifecycle', () => {
       '/usr/bin/xattr',
       'codesign',
       'codesign',
-      process.execPath,
       'codesign',
       'codesign',
       'codesign',
@@ -624,4 +693,45 @@ describe('native lifecycle', () => {
       /Expected exactly one native mode: dev, e2e, or release/u,
     );
   });
+});
+
+it('binds the code-owned provider catalog to the actual release bundle before signing', async () => {
+  const events: string[] = [];
+  let resource: Record<string, unknown> | undefined;
+  await runNativeLifecycle('release', {
+    repoRoot: '/workspace/crystal',
+    release: { version: '1.2.3', outputDirectory: '/tmp/ticket07-release' },
+    readFile: (path) =>
+      path.endsWith('/Info.plist')
+        ? '<plist><dict><key>CFBundleShortVersionString</key><string>1.2.3</string></dict></plist>'
+        : JSON.stringify({
+            identifier: 'com.crystal.design',
+            version: '0.1.0',
+          }),
+    realpath: () => '/canonical/worktree',
+    env: {},
+    remove: () => {},
+    makeDirectory: () => {},
+    copy: () => {},
+    readExecutableHeader: () =>
+      new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0x07, 0, 0, 1]),
+    writeFile: (path, content) => {
+      events.push(path);
+      resource = JSON.parse(content);
+    },
+    refreshLocalAiManifest: async () => {},
+    run: async (step) => {
+      if (step.command === 'codesign') events.push('signed');
+    },
+  });
+  expect(resource).toMatchObject({
+    schema: 1,
+    appVersion: '1.2.3',
+    architecture: 'x86_64',
+  });
+  expect(resource?.artifacts).toHaveLength(2);
+  expect(events[0]).toBe(
+    '/tmp/ticket07-release/Crystal.app/Contents/Resources/provider-catalog.json',
+  );
+  expect(events.indexOf('signed')).toBeGreaterThan(0);
 });

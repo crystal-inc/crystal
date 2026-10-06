@@ -1,67 +1,33 @@
 @import 'tailwindcss';
+@import './toolkit.css';
+@import './footer.css';
+@import './teamwork.css';
+@import './tour-demo.css';
+@import './tour-canvas.css';
 
 /* The hero's editor chrome is built from the REAL `@repo/ui-kit` components;
    Tailwind must scan their sources for utility classes... */
-@source '../../../../../packages/client/ui-kit/src';
+@source '../../../../packages/client/ui-kit/src';
 
 @theme {
   /* ui-kit component tokens — mirrors the product theme (light). */
-  --color-primary: #3550E0;
+  --color-primary: #3550e0;
   --color-foreground: #111318;
   --color-foreground-secondary: #111318;
   --color-surface-hover: rgba(255, 255, 255, 0.85);
 }
 
 @theme {
-  --color-ink: #0B0B0B;
-  --color-muted: #55555E;
-  --color-accent: #F29BAD;
+  --color-ink: #0b0b0b;
+  --color-muted: #55555e;
+  --color-accent: #f29bad;
   --font-sans: var(--font-inter), sans-serif;
 }
 
 :root {
-  --panel-inline-inset: clamp(24px, 3.65vw, 64px);
-  --band-height: clamp(180px, 35svh, 530px);
-
-  /* The intro mark's on-screen geometry, shared by the SVG (width) and the
-     dot-to-band clip. The dot is the mark's OWN dot (path 2), measured from
-     its path bounds: center (357.2/452, 225.4/450) of the viewBox,
-     r = 62.4/452 of the mark's width. */
-  --mark-w: clamp(200px, 34vmin, 340px);
-  --dot-r: calc(var(--mark-w) * 0.13814);
-  --dot-cx: calc(50vw + var(--mark-w) * 0.2903);
-  --dot-cy: calc(50svh + var(--mark-w) * 0.0008);
-
-  /* The camera's virtual destination: how deep the dive goes. Large enough
-     that by the 80% handoff the WHOLE rest of the mark is far outside the
-     viewport (the C-shape's edge sits close to the zoom origin, so it takes
-     a deep dive to expel it). */
-  --arc-r: calc(var(--band-height) * 3);
-  --arc-cx: 50vw;
-  --arc-cy: calc(100svh - var(--band-height) + var(--arc-r));
-
-  /* The zoom is computed so the CAMERA ALONE carries the mark's dot onto the
-     arc: scale = arc-r / dot-r, and the origin is the fixed point that maps
-     the dot's center C onto the arc's center F: O = C + (C − F) / (s − 1).
-     The whole logo rides this one transform rigidly — nothing separates.
-
-     The division of two lengths happens in JS (Intro measures band-height and
-     mark-w and publishes the ratio) because CSS length division — the
-     tan(atan2()) trick — is unreliable in Safari. The value here is only a
-     static fallback near the typical desktop ratio; every derived var below
-     is number×length or length÷number, which computes everywhere. */
-  --zoom-s: 22;
-  --zoom-ox: calc(var(--dot-cx) + (var(--dot-cx) - var(--arc-cx)) / (var(--zoom-s) - 1));
-  --zoom-oy: calc(var(--dot-cy) + (var(--dot-cy) - var(--arc-cy)) / (var(--zoom-s) - 1));
-
-  /* Where the tracking HANDS OFF: at 80% of the camera's scale the rest of
-     the mark is far outside the viewport, so from this point the window is
-     free to flatten toward the band mid-flight. These are the dot's center
-     and radius at that scale. */
-  --zoom-sc: calc(var(--zoom-s) * 0.8);
-  --dotc-cx: calc(var(--zoom-ox) + var(--zoom-sc) * (var(--dot-cx) - var(--zoom-ox)));
-  --dotc-cy: calc(var(--zoom-oy) + var(--zoom-sc) * (var(--dot-cy) - var(--zoom-oy)));
-  --dotc-r: calc(var(--dot-r) * var(--zoom-sc));
+  /* The closing chapters share one vertical rhythm, independent of the tour. */
+  --landing-chapter-height: max(760px, 100svh);
+  --landing-chapter-padding: clamp(128px, 14svh, 200px);
   /* ui-kit surface tokens for the hero's editor chrome — values copied from
      the product's light theme (packages/client/product/src/styles/index.css). */
   --floating-bg: #ffffff;
@@ -75,14 +41,6 @@
     inset 0 0.5px 0 rgba(255, 255, 255, 0.7);
   --glass-blur: 20px;
   --panel-separator: rgba(0, 0, 0, 0.05);
-  --grain-texture: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='hero-noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.76' numOctaves='3' seed='10' stitchTiles='stitch' result='noise'/%3E%3CfeColorMatrix in='noise' type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23hero-noise)' opacity='.73'/%3E%3C/svg%3E");
-}
-
-@media (max-width: 640px) {
-  :root {
-    --panel-inline-inset: 24px;
-    --band-height: clamp(180px, 32svh, 340px);
-  }
 }
 
 body {
@@ -110,197 +68,448 @@ body {
     0 0 0 4.5px color-mix(in srgb, var(--color-accent) 65%, transparent);
 }
 
-/* ——— Intro timeline (ms). ONE continuous camera move over the REAL mark —
-   the zoom is the spine, and everything else happens DURING it:
-   350 – 1050  the mark FORMS from its own real geometry — the C scales + lifts
-               in (settle ease); the dot drops in with a spring overshoot from
-               550ms. Only the two real SVG paths are ever drawn, so the mark
-               ends pixel-exact — no blob, no crossfade, no bulges
-  1850 – 3850  the camera pushes in and the WHOLE mark rides one rigid
-               transform together — scale and origin are computed so the
-               mark's own dot lands exactly on the bottom arc while the
-               C-shape flies out of frame with it. The ease-in is long:
-               the first ~500ms is barely a drift.
-  1950 – 2350  riding that drift, the LIVE-gradient window (an identical
-               circle) crossfades in over the dot
-  2900 – 3800  the exiting C-shape fades out mid-flight, gone as the zoom ends
-  1850 – 3850  the window grows with the zoom until only the dot's top ARC
-               shows — bottom-centered, exactly --band-height tall
-  3850 – 4200  and THEN the transformation: the arc flattens into the band's
-               rectangle, its top line never moving. One clip-path morph over
-               one running shader — the gradient never changes or restarts. */
-
-/* Two stages so the frame is NEVER static: a barely-visible drift from the
-   moment the mark has faded in, then the real push — to the computed scale
-   that lands the mark's dot exactly on the arc. The push segment shares the
-   morph's curve and window (1.85–3.85s), so the live-gradient window and the
-   zoomed logo travel the SAME trajectory: both are linear in the same eased
-   progress with matching endpoints. */
-@keyframes zoom-in {
-  0% {
-    transform: scale(1);
-    animation-timing-function: linear;
-  }
-
-  56% {
-    transform: scale(1.045);
-    animation-timing-function: cubic-bezier(0.6, 0, 0.7, 0.5);
-  }
-
-  100% {
-    transform: scale(var(--zoom-sc));
-  }
+/* The header and preview share the reference's generous side margins. */
+.landing-container {
+  width: min(79%, 1440px);
+  margin-inline: auto;
 }
 
-/* The mark's C-shape settling in from its own centre — real geometry, so it
-   ends pixel-exact. A gentle scale + lift with a decelerating "settle" ease. */
-@keyframes mark-form {
+.landing-story {
+  height: var(--tour-height, 100vh);
+  margin-bottom: calc(-1 * var(--tour-collapse-gap, 0px));
+}
+
+.landing-page {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding-bottom: clamp(16px, 3.5vh, 64px);
+}
+
+/* Only the shrinking panel should cover the next section, not its old white stage. */
+.landing-story:has(.tour-panel[data-outgoing='true']) .landing-page {
+  background: transparent;
+}
+
+[data-tour-chrome] {
+  opacity: var(--tour-chrome-opacity, 1);
+}
+
+.landing-navigation {
+  flex-shrink: 0;
+  padding-top: clamp(24px, 3.9vh, 72px);
+}
+
+.landing-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  min-height: 44px;
+  padding: 10px 22px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.hero-copy {
+  flex-shrink: 0;
+  margin-top: clamp(48px, 7.5vh, 112px);
+}
+
+.hero-title {
+  margin: 0;
+  font-size: clamp(38px, 3.35vw, 64px);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.04em;
+}
+
+.hero-description {
+  max-width: 600px;
+  margin: clamp(20px, 1.9vh, 36px) auto 0;
+  font-size: clamp(16px, 1.15vw, 22px);
+  line-height: 1.5;
+  letter-spacing: -0.015em;
+}
+
+.hero-actions {
+  gap: clamp(20px, 1.4vw, 28px);
+  margin-top: clamp(24px, 3.8vh, 72px);
+  font-size: 14px;
+}
+
+.hero-contact {
+  position: relative;
+  z-index: 40;
+  text-align: left;
+}
+
+.hero-contact summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.hero-contact summary::-webkit-details-marker {
+  display: none;
+}
+
+.hero-contact summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.hero-contact-message {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(300px, calc(100vw - 48px));
+  border: 1px solid #17191f0d;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow:
+    0 4px 8px #17191f04,
+    0 16px 40px #17191f0f;
+  color: var(--color-muted);
+  animation: contact-in 180ms ease-out both;
+}
+
+.hero-contact-link {
+  display: grid;
+  grid-template-columns: 20px 1fr 16px;
+  align-items: start;
+  gap: 12px;
+  padding: 20px;
+  border-radius: inherit;
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 150ms;
+}
+
+.hero-contact-link:hover {
+  background: #fafafa;
+}
+
+.hero-contact-text {
+  display: grid;
+  gap: 4px;
+}
+
+.hero-contact-email {
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.hero-contact-caption {
+  font-size: 12px;
+  line-height: 18px;
+  color: #85858d;
+}
+
+.hero-contact-mail {
+  width: 20px;
+  height: 20px;
+  color: #85858d;
+}
+
+.hero-contact-arrow {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: #a0a1a8;
+}
+
+@keyframes contact-in {
   from {
     opacity: 0;
-    transform: scale(0.9) translateY(6px);
+    translate: 0 6px;
   }
-
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    translate: 0 0;
   }
 }
 
-/* The mark's dot dropping in a beat later, with a springy overshoot so it
-   "clicks" into place — its curve carries the overshoot. */
-@keyframes dot-form {
-  0% {
-    opacity: 0;
-    transform: scale(0.5) translateY(-10px);
-  }
-
-  55% {
-    opacity: 1;
-  }
-
-  100% {
-    opacity: 1;
-    transform: scale(1) translateY(0);
+@media (max-width: 640px) {
+  .hero-contact-message {
+    left: auto;
+    right: 0;
+    transform: none;
   }
 }
 
-/* Fades the mark's dot out as the live-gradient window crossfades in over
-   it. */
-@keyframes dot-hide {
-  to {
-    opacity: 0;
+@media (prefers-reduced-motion: reduce) {
+  .hero-contact-message {
+    animation: none;
   }
 }
 
-/* The bottom circle, as a window onto the live shader: an inset rounded to a
-   circle over the dot's exact screen position, growing and unrounding into
-   the bottom band's rectangle. */
-/* Fades the live window in DURING the detach, before the morph begins, so
-   the circle never blinks out between the goo pinch and the zoom. */
-@keyframes dot-appear {
+.hero-preview {
+  flex: 1;
+  min-height: 0;
+  margin-top: clamp(40px, 6vh, 96px);
+  border-radius: 14px;
+}
+
+.tour-panel {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  background: #d7d9f6;
+}
+
+.tour-panel[data-expanding='true'] {
+  z-index: 60;
+}
+
+.hero-background {
+  background-image: url('/hero-background.webp');
+  background-size: cover;
+  background-position: center 44%;
+  background-repeat: no-repeat;
+}
+
+.hero-editor {
+  top: var(--tour-editor-top, 34%);
+  left: var(--tour-editor-left, 11.4%);
+  width: var(--tour-editor-width, 77.2%);
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 24px 80px -20px rgb(20 24 33 / 12%);
+}
+
+.tour-navigation {
+  position: absolute;
+  z-index: 10;
+  top: clamp(24px, 5.5vh, 72px);
+  left: 50%;
+  display: flex;
+  gap: 12px;
+  transform: translateX(-50%);
+}
+
+.tour-point {
+  display: grid;
+  width: 56px;
+  height: 44px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.tour-progress-bar {
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: rgb(255 255 255 / 35%);
+  transition: background 180ms;
+}
+
+.tour-point:hover .tour-progress-bar {
+  background: rgb(255 255 255 / 60%);
+}
+
+.tour-point[aria-current] .tour-progress-bar {
+  background: #ffffff;
+}
+
+.tour-close {
+  position: absolute;
+  z-index: 10;
+  top: calc(clamp(24px, 5.5vh, 72px) + 6px);
+  right: clamp(24px, 3vw, 60px);
+  display: grid;
+  width: 32px;
+  height: 32px;
+  padding: 8px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #0b0b0b;
+  cursor: pointer;
+}
+
+.tour-close::after {
+  position: absolute;
+  inset: -6px;
+  content: '';
+}
+
+.tour-close svg {
+  width: 16px;
+  height: 16px;
+}
+
+.tour-copy {
+  position: absolute;
+  top: 22%;
+  left: 6.2%;
+  width: 42%;
+}
+
+.tour-copy-content > * {
+  position: relative;
+  z-index: 5;
+  animation: tour-copy-in 320ms ease-out backwards;
+}
+
+.tour-title {
+  margin: 0;
+  color: #ffffff;
+  mix-blend-mode: difference;
+  font-size: clamp(32px, 4.1vw, 76px);
+  font-weight: 600;
+  line-height: 1.18;
+  letter-spacing: -0.035em;
+  white-space: pre-line;
+}
+
+.tour-description {
+  max-width: 490px;
+  margin: clamp(28px, 6vh, 80px) 0 0;
+  font-size: clamp(16px, 1.35vw, 24px);
+  line-height: 1.5;
+  letter-spacing: -0.015em;
+}
+
+.landing-continuation {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  padding-block: var(--landing-chapter-padding) clamp(64px, 8svh, 112px);
+  text-align: center;
+}
+
+.landing-continuation h2 {
+  margin: 0;
+  font-size: clamp(32px, 4vw, 64px);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+}
+
+@keyframes tour-copy-in {
   from {
     opacity: 0;
+    transform: translateY(10px);
   }
-
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes dot-to-band {
-  /* --dtb is an unused custom property: its presence forces the whole
-     animation onto the main thread — Chrome's compositor mis-interpolates
-     these calc()-heavy inset() frames (render diverges from computed style).
-     A custom property costs only a style recalc per frame; a layout property
-     here (margin, border…) would relayout the page every frame and stutter. */
-  /* Radii are explicit px (always exactly half the box, so a true circle):
-     a `round 50%` here resolves against the fullscreen reference box and
-     gets uniformly clamped, which flattens edges into visible cuts.
-     ONE segment carries the whole flight — the circle grows AND travels
-     toward its final place in a single trajectory, on the same curve as the
-     overlay's zoom, so there is no "zoom in, then reposition" seam. Both
-     endpoint frames are squares with radius = half the box, and both terms
-     interpolate linearly, so the flight stays a true circle throughout. */
-  0% {
-    clip-path: inset(
-      calc(var(--dot-cy) - var(--dot-r))
-      calc(100vw - var(--dot-cx) - var(--dot-r))
-      calc(100svh - var(--dot-cy) - var(--dot-r))
-      calc(var(--dot-cx) - var(--dot-r))
-      round var(--dot-r)
-    );
-    --dtb: 0;
-    animation-timing-function: cubic-bezier(0.6, 0, 0.7, 0.5);
-  }
-
-  /* The handoff (lands exactly when zoom-in ends, same curve, so the window
-     tracks the zoomed dot to the pixel until here): the rest of the mark is
-     now far outside the viewport, so from this point the window flattens
-     toward the band MID-FLIGHT — still descending and widening while the
-     curve straightens. The two segment beziers meet at matching slopes, so
-     nothing pauses at the handoff. */
-  45% {
-    clip-path: inset(
-      calc(var(--dotc-cy) - var(--dotc-r))
-      calc(100vw - var(--dotc-cx) - var(--dotc-r))
-      calc(100svh - var(--dotc-cy) - var(--dotc-r))
-      calc(var(--dotc-cx) - var(--dotc-r))
-      round var(--dotc-r)
-    );
-    animation-timing-function: cubic-bezier(0.3, 0.5, 0.25, 1);
-  }
-
-  100% {
-    clip-path: inset(calc(100% - var(--band-height)) 0 0 0 round 0px);
-    --dtb: 1;
-  }
-}
-
-/* Holds the gradient window above the white overlay for exactly as long as
-   the detach + morph runs; no fill, so it drops back under the page content
-   the moment the band settles. */
-@keyframes band-lift {
-  from,
-  to {
-    z-index: 120;
-  }
-}
-
-/* The pictured tool jumps in from the bottom AFTER the intro has finished
-   (its delay matches band-lift's end, so the gradient is already settled at
-   z-0 beneath it). The backwards fill keeps it hidden for the whole intro.
-   Y only: the horizontal centering lives in the layout's own `translate`
-   property (Tailwind's -translate-x-1/2), which composes with this
-   transform — repeating -50% here would shift the tool left mid-flight. */
-@keyframes tool-rise {
-  from {
-    opacity: 0;
-    transform: translateY(56px);
-  }
-
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
 
-@keyframes overlay-out {
-  to {
-    opacity: 0;
+@media (max-width: 899px) {
+  .landing-container {
+    width: calc(100% - 64px);
+  }
+
+  .hero-copy {
+    margin-top: clamp(48px, 7.5vh, 96px);
+  }
+
+  .hero-description {
+    max-width: 560px;
+  }
+
+  .hero-editor {
+    top: var(--tour-editor-top, 28%);
+    left: var(--tour-editor-left, 7%);
+    width: var(--tour-editor-width, 86%);
   }
 }
 
-/* ——— Hero entrances, timed to the intro overlay's fade-out. */
-
-@keyframes hero-rise {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
+@media (max-width: 640px) {
+  .landing-container {
+    width: calc(100% - 40px);
   }
 
-  to {
-    opacity: 1;
-    transform: translateY(0);
+  .landing-navigation {
+    padding-top: 24px;
+  }
+
+  .hero-copy {
+    margin-top: 72px;
+  }
+
+  .hero-title {
+    font-size: clamp(34px, 8.8vw, 46px);
+  }
+
+  .hero-description {
+    margin-top: 24px;
+  }
+
+  .hero-actions {
+    gap: 20px;
+    margin-top: 32px;
+    flex-wrap: wrap;
+  }
+
+  .hero-preview {
+    margin-top: 56px;
+    border-radius: 12px;
+  }
+
+  .hero-editor {
+    top: var(--tour-editor-top, 24%);
+    left: var(--tour-editor-left, 5%);
+    width: var(--tour-editor-width, 110%);
+  }
+
+  .tour-navigation {
+    top: 24px;
+    gap: 10px;
+  }
+
+  .tour-point {
+    width: 40px;
+  }
+
+  .tour-close {
+    top: 30px;
+    right: 16px;
+  }
+
+  .tour-copy {
+    top: 16%;
+    left: 8%;
+    width: 84%;
+  }
+
+  .tour-title {
+    font-size: clamp(30px, 8.5vw, 48px);
+  }
+
+  .tour-description {
+    margin-top: 24px;
+    font-size: 15px;
+    line-height: 1.45;
   }
 }
 
@@ -351,5 +560,12 @@ body {
     scroll-behavior: auto !important;
     animation: none !important;
     transition: none !important;
+  }
+}
+
+@media (max-width: 640px) {
+  :root {
+    --landing-chapter-height: max(620px, 85svh);
+    --landing-chapter-padding: 96px;
   }
 }

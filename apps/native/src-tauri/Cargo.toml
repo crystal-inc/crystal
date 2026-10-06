@@ -77,17 +77,27 @@ render-core = { path = "../../../packages/render-core", features = ["metal"] }
 objc2 = { version = "0.6.3", default-features = false }
 objc2-core-foundation = { version = "0.3.2", default-features = false }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["objc2", "CGPath"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSProcessInfo"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSProcessInfo", "NSURL", "NSString", "NSError", "NSValue"] }
 objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["objc2-core-foundation", "objc2-core-graphics", "objc2-metal", "CALayer", "CAMetalLayer", "CAShapeLayer", "CATransaction"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "NSApplication", "NSColor", "NSGlassEffectView", "NSGraphics", "NSImage", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "NSApplication", "NSColor", "NSCursor", "NSGlassEffectView", "NSGraphics", "NSImage", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow"] }
 # The plugin platform crate: the sandbox launcher + XPC host embedding (`macos-host`)
 # and the plugin network broker (`native-host`). The app consumes the reusable host
 # runtime; it is NOT re-implemented here.
 crystal-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime-native", features = ["macos-host", "native-host"] }
+tauri-plugin-updater = { version = "~2.12.0", default-features = false, features = ["rustls-tls", "system-proxy"] }
+flate2 = "1"
+tar = "0.4"
+plist = "1.10"
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1", features = ["time"] }
+eventsource-stream = "0.2"
+futures-util = "0.3"
+semver = { version = "1", features = ["serde"] }
 
 # iOS reaches the webview through UIKit instead of AppKit: the injected Metal
 # layer goes under the WKWebView's root `UIView` layer, and the webview subtree
@@ -103,6 +113,7 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["objc2
 crystal-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime-native", features = ["native-host"] }
 
 [dev-dependencies]
+tempfile = "3"
 render-core = { path = "../../../packages/render-core", features = ["metal", "test-seams"] }
 
 # Cargo ignores `[patch]` sections declared by dependencies. Repeat render-core's

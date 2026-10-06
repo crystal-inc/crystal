@@ -42,6 +42,7 @@ pnpm setup:submodules --bootstrap
 
 pnpm web:dev
 pnpm native:dev
+pnpm native:dev:hosted
 pnpm native:ios
 pnpm server:dev
 

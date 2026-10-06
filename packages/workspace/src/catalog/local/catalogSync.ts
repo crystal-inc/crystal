@@ -1,3 +1,7 @@
+import {
+  applyWorkspaceCatalogUpdate,
+  type CatalogTeamAlias,
+} from '../hostedCatalog';
 import * as Y from 'yjs';
 
 export const REMOTE_SYNC_ORIGIN = Symbol('workspace-catalog-remote-sync');
@@ -8,11 +12,16 @@ interface CatalogSync {
   destroy(): void;
 }
 
-export function createCatalogSync(dbName: string, ydoc: Y.Doc): CatalogSync {
+export function createCatalogSync(
+  dbName: string,
+  ydoc: Y.Doc,
+  aliases: readonly CatalogTeamAlias[] = [],
+): CatalogSync {
   let destroyed = false;
 
   const receive = (update: Uint8Array) => {
-    if (!destroyed) Y.applyUpdate(ydoc, update, REMOTE_SYNC_ORIGIN);
+    if (!destroyed)
+      applyWorkspaceCatalogUpdate(ydoc, update, aliases, REMOTE_SYNC_ORIGIN);
   };
 
   let channel: BroadcastChannel | undefined;

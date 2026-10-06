@@ -70,6 +70,7 @@
     "framer-motion": "^12.42.0",
     "iconoir-react": "catalog:",
     "react": "catalog:react-19",
-    "react-dom": "catalog:react-19"
+    "react-dom": "catalog:react-19",
+    "sonner": "2.0.8"
   }
 }

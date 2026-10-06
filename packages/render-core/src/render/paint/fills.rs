@@ -4,11 +4,11 @@
 
 use skia_safe::Canvas;
 
-use crate::render::geometry::silhouette_lod;
+use crate::render::geometry::{body_is_stroke_only, silhouette_lod};
 use crate::render::images::{draw_image_fill, ImageDraw, ImageProvider};
 use crate::render::paints::{apply_user_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
-use crate::scene::shape::{Kind, Shape};
+use crate::scene::shape::Shape;
 
 /// Draw every VISIBLE fill of one shape into `canvas` (whose matrix already
 /// carries the tile transform AND the shape's world matrix) in LOCAL space.
@@ -60,7 +60,7 @@ pub(super) fn draw_shape_fills(
     // Skia can represent its sigma and an image filter for wider blurs.
     body_fused_blur_sigma: Option<f32>,
 ) {
-    if matches!(s.kind, Kind::Line | Kind::Arrow) {
+    if body_is_stroke_only(&s.kind) {
         return; // stroke-only kinds — see the doc note above
     }
     if !s.fills.iter().any(|f| f.visible) {
@@ -133,6 +133,7 @@ mod tests {
     use super::*;
     use crate::render::blend::{linear_burn_ref, premul, premul_bytes, quantize8};
     use crate::scene::paint_data::{BlendMode, Fill, Paint as PaintData};
+    use crate::scene::shape::Kind;
     use skia_safe::{surfaces, AlphaType, Color4f, ColorType, ImageInfo, Paint, Rect, Surface};
 
     const W: i32 = 8;
