@@ -173,8 +173,12 @@ impl ProviderTools {
     /// The helper transport receives only the registered, verified executable bindings.
     pub(in crate::local_ai) fn helper_bindings(
         &self,
+        selected: Option<Provider>,
     ) -> impl Iterator<Item = (&'static str, &'static str, PathBuf)> + '_ {
-        registry::PROVIDERS.iter().map(|policy| {
+        registry::PROVIDERS
+            .iter()
+            .filter(move |policy| selected.is_none_or(|provider| provider == policy.provider))
+            .map(|policy| {
             (
                 policy.id,
                 policy.binary_environment,

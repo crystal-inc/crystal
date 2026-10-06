@@ -38,7 +38,7 @@ function ManagedAgentsSettings({
   prepare: NonNullable<LocalAiHost['prepareProvider']>;
   connect: NonNullable<LocalAiHost['connectProvider']>;
 }) {
-  const { data, error, refetch } = useAgentModels();
+  const { data, error, refetch, isFetching } = useAgentModels();
   const unavailable =
     !!error ||
     !!data?.diagnostics.some(
@@ -64,14 +64,21 @@ function ManagedAgentsSettings({
             !unavailable &&
             data?.models.some(
               (model) =>
-                model.executionLocation === 'device' &&
-                model.id.startsWith(`device:${adapterId}:`) &&
+              model.executionLocation === 'device' &&
+              model.id.startsWith(`device:${adapterId}:`) &&
                 model.availability === 'available',
             ),
           );
           let status = 'Setup needed';
           if (unavailable) status = 'Unavailable';
-          else if (!data) status = 'Checking…';
+          else if (
+            !data ||
+            (isFetching &&
+              !data.models.some(
+                (model) => model.id.startsWith(`device:${adapterId}:`),
+              ))
+          )
+            status = 'Checking…';
           else if (ready) status = 'Ready';
           return (
             <ProviderConnector

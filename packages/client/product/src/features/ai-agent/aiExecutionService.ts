@@ -1,4 +1,9 @@
-import type { AgentAvailabilityDiagnostic } from '@repo/api-contracts';
+import {
+  MANAGED_PROVIDER_IDENTITIES,
+  type AgentAvailabilityDiagnostic,
+  type AgentModelDiscovery,
+  type ManagedProvider,
+} from '@repo/api-contracts';
 import type { LocalAiHost } from '@/platform';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type { ApiClient } from '@/shared/api/client';
@@ -25,6 +30,7 @@ export const LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC: AgentAvailabilityDiagnosti
 
 export interface AiExecutionService {
   connectDevice(): Promise<AiDeviceConnection>;
+  discoverDeviceModels(): Promise<readonly AgentAvailabilityDiagnostic[]>;
   subscribeConnected(listener: (device: Extract<AiDeviceConnection, { kind: 'connected' }>) => void): () => void;
   dispose(): Promise<void>;
 }
@@ -49,6 +55,10 @@ export function createAiExecutionService({
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectAttempt = 0;
   let lastConnectedId: string | null = null;
+  let discoveryGeneration = 0;
+  let discoveryRevision = 0;
+  let discoveryWork: Promise<readonly AgentAvailabilityDiagnostic[]> | null = null;
+  let latestDiscovery: AgentModelDiscovery = { models: [], diagnostics: [] };
   const connectedListeners = new Set<(device: Extract<AiDeviceConnection, { kind: 'connected' }>) => void>();
   const clearReconnect = () => {
     if (reconnectTimer !== null) clearTimeout(reconnectTimer);
@@ -61,6 +71,9 @@ export function createAiExecutionService({
       : null;
   };
   const retire = (): Promise<void> => {
+    discoveryGeneration += 1;
+    latestDiscovery = { models: [], diagnostics: [] };
+    discoveryWork = null;
     clearReconnect();
     const old = connection;
     connection = null;
@@ -138,6 +151,9 @@ export function createAiExecutionService({
           clearReconnect();
           reconnectAttempt = 0;
           if (lastConnectedId !== live.connectionId) {
+            discoveryGeneration += 1;
+            latestDiscovery = { models: [], diagnostics: [] };
+            discoveryWork = null;
             lastConnectedId = live.connectionId;
             for (const listener of connectedListeners) listener(device);
           }
@@ -148,6 +164,58 @@ export function createAiExecutionService({
         scheduleReconnect();
       }
       return { kind: 'unavailable', diagnostic: LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC };
+    },
+    discoverDeviceModels() {
+      if (discoveryWork) return discoveryWork;
+      const work = (async (): Promise<readonly AgentAvailabilityDiagnostic[]> => {
+        const device = await service.connectDevice();
+        if (device.kind === 'unavailable') return [device.diagnostic];
+        const generation = discoveryGeneration;
+        const owner = connection;
+        const host = localHost?.();
+        if (!owner || !host) return [LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC];
+        const current = () =>
+          !disposed && generation === discoveryGeneration &&
+          connection === owner && owner.current()?.connectionId === device.connectionId;
+        const partial = new Map<ManagedProvider, AgentModelDiscovery>();
+        for (const { id, adapterId } of MANAGED_PROVIDER_IDENTITIES) {
+          const models = latestDiscovery.models.filter((model) => model.deviceModel?.adapterId === adapterId);
+          if (models.length) partial.set(id, { models, diagnostics: [] });
+        }
+        let publication = Promise.resolve();
+        const results = await Promise.allSettled(MANAGED_PROVIDER_IDENTITIES.map(async ({ id, adapterId }) => {
+          const found = await host.discover(undefined, id);
+          if (!current()) throw new Error('AI_SESSION_CHANGED');
+          partial.set(id, {
+            ...found,
+            models: found.models.filter((model) => model.deviceModel?.adapterId === adapterId),
+          });
+          const discovery = {
+            models: [...partial.values()].flatMap((item) => item.models),
+            diagnostics: [...partial.values()].flatMap((item) => item.diagnostics),
+          };
+          publication = publication.then(async () => {
+            if (!current()) throw new Error('AI_SESSION_CHANGED');
+            const accepted = await api.localAi.updateDiscovery({
+              deviceId: device.deviceId,
+              connectionId: device.connectionId,
+              revision: ++discoveryRevision,
+              discovery,
+            });
+            if (!current()) throw new Error('AI_SESSION_CHANGED');
+            if (!accepted) throw new Error('LOCAL_AI_DISCOVERY_REFUSED');
+            latestDiscovery = discovery;
+          });
+          await publication;
+        }));
+        if (!current()) throw new Error('AI_SESSION_CHANGED');
+        if (results.some((result) => result.status === 'rejected') && latestDiscovery.models.length === 0)
+          return [LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC];
+        return latestDiscovery.diagnostics;
+      })();
+      discoveryWork = work;
+      void work.finally(() => { if (discoveryWork === work) discoveryWork = null; }).catch(() => undefined);
+      return work;
     },
     async dispose() {
       if (disposed) return;

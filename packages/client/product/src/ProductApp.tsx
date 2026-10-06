@@ -80,6 +80,7 @@ import {
 } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import { AgentDiscoveryStartup } from '@/features/agent/queries/AgentDiscoveryStartup';
 import { AuthBoundary, AuthServicesProvider } from '@/features/auth';
 import { SettingsScreen } from '@/features/settings/SettingsScreen';
 import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
@@ -315,6 +316,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
   const product = (
     <ReactProfilerBoundary id='product'>
       <AgentSessionProvider service={composition.services.agent}>
+        <AgentDiscoveryStartup />
         <WorkspaceCatalogProvider
           service={composition.services.workspaceCatalog}
         >

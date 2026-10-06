@@ -103,6 +103,7 @@ it('claims once, acknowledges only after a server receipt, and retires the helpe
     deviceId: 'device',
     connectionId: 'connection',
   });
+  expect(await connection.start()).toEqual(connection.current());
   releaseAssignment();
   await vi.waitFor(() => expect(publish).toHaveBeenCalledOnce());
   expect(acknowledge).not.toHaveBeenCalled();

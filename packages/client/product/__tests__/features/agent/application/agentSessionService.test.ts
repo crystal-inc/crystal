@@ -12,7 +12,7 @@ const summary: AgentSessionSummary = { sessionId: 's1', documentId: 'd1', model:
 const connected: AiDeviceConnection = { kind: 'connected', deviceId: 'mac', connectionId: 'c1' };
 const editorContext = { pageId: 'p1', selectedIds: ['n1'] };
 
-function setup(connection: AiDeviceConnection = connected) {
+function setup(connection: AiDeviceConnection = connected, discoverDeviceModels?: () => Promise<readonly []>) {
   const agent = {
     listModels: vi.fn(async (input: { device?: { deviceId: string; connectionId: string } }) => ({ models: input.device ? [device, crystal] : [crystal] })),
     listSessions: vi.fn(async () => ({ sessions: [summary] })),
@@ -26,7 +26,7 @@ function setup(connection: AiDeviceConnection = connected) {
     attachUrl: vi.fn(async () => ({ attachmentId: 'att-1', kind: 'url' as const, name: 'stripe.com/pricing', mediaType: null, byteLength: 0, url: 'https://stripe.com/pricing', width: null, height: null })),
     events: vi.fn(),
   };
-  const service = createAgentSessionService({ api: { agent } as unknown as Pick<ApiClient, 'agent'>, connectDevice: async () => connection, uploadBaseUrl: 'https://api.crystal.design', getAuthorization: async () => ({ credential: 'c', credentials: 'include', headers: {} }) });
+  const service = createAgentSessionService({ api: { agent } as unknown as Pick<ApiClient, 'agent'>, connectDevice: async () => connection, ...(discoverDeviceModels ? { discoverDeviceModels } : {}), uploadBaseUrl: 'https://api.crystal.design', getAuthorization: async () => ({ credential: 'c', credentials: 'include', headers: {} }) });
   return { agent, service };
 }
 
@@ -39,8 +39,11 @@ describe('agent session service', () => {
     service.dispose();
   });
   it('lists device models through the live connection', async () => {
-    const { agent, service } = setup();
+    const discoverDeviceModels = vi.fn(async () => [] as const);
+    const { agent, service } = setup(connected, discoverDeviceModels);
     await expect(service.listModels()).resolves.toEqual({ models: [device, crystal], diagnostics: [] });
+    expect(discoverDeviceModels).toHaveBeenCalledOnce();
+    expect(discoverDeviceModels.mock.invocationCallOrder[0]).toBeLessThan(agent.listModels.mock.invocationCallOrder[0]!);
     expect(agent.listModels).toHaveBeenCalledWith({ device: { deviceId: 'mac', connectionId: 'c1' } });
   });
 

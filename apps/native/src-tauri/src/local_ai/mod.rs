@@ -42,8 +42,10 @@ pub async fn local_ai_sign_challenge(bytes: String, state: State<'_, LocalAiProc
 }
 
 #[tauri::command]
-pub async fn local_ai_discover(state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
-    Ok(expect_kind(&state, json!({"kind":"discover"}), "discovered").await?["discovery"].clone())
+pub async fn local_ai_discover(provider: Option<provider_tools::Provider>, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+    let mut payload = json!({"kind":"discover"});
+    if let Some(provider) = provider { payload["provider"] = serde_json::to_value(provider).map_err(|_| "LOCAL_AI_UNKNOWN_PROVIDER")?; }
+    Ok(expect_kind(&state, payload, "discovered").await?["discovery"].clone())
 }
 
 #[tauri::command]
