@@ -322,14 +322,18 @@ pub async fn local_ai_prepare_provider(
 }
 
 fn notify_auth_ready(app: &tauri::AppHandle) {
-    use tauri::Manager;
+    use tauri::{Emitter, Manager};
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         // Only selected verified paths; future app prefetch cannot bind them.
-        let _ = app
+        if app
             .state::<super::LocalAiProcessState>()
             .refresh_provider_binaries()
-            .await;
+            .await
+            .is_ok()
+        {
+            let _ = app.emit("crystal://provider-tools-ready", ());
+        }
     });
 }
 
