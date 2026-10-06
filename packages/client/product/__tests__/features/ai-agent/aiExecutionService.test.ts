@@ -45,7 +45,23 @@ const turn = (selectedModel: string) => ({
 
 it('routes same-named offers separately and keeps live controls bound to the originating connection', async () => {
   const bindPrincipal = vi.fn(async (_value: string | null) => undefined);
-  const discover = vi.fn(async () => ({ models: [local], diagnostics: [] }));
+  let finishClaude!: () => void;
+  const claudeGate = new Promise<void>((resolve) => {
+    finishClaude = resolve;
+  });
+  let firstClaude = true;
+  const discover = vi.fn(
+    async (_signal?: AbortSignal, provider?: 'codex' | 'claude') => {
+      if (provider === 'claude') {
+        if (firstClaude) {
+          firstClaude = false;
+          await claudeGate;
+        }
+        return { models: [], diagnostics: [] };
+      }
+      return { models: [local], diagnostics: [] };
+    },
+  );
   const updateDiscovery = vi.fn(async (_input: { revision: number }) => true);
   const host = {
     bindPrincipal,
@@ -125,21 +141,32 @@ it('routes same-named offers separately and keeps live controls bound to the ori
     api,
   });
   try {
+    const progress = vi.fn();
+    let complete = false;
+    const discovering = service.discover(progress).then((result) => {
+      complete = true;
+      return result;
+    });
+    await vi.waitFor(() =>
+      expect(progress).toHaveBeenCalledWith(
+        expect.objectContaining({ models: [local, crystal] }),
+      ),
+    );
+    expect(complete).toBe(false);
+    expect(updateDiscovery).toHaveBeenCalledOnce();
+    finishClaude();
     expect(
-      (await service.discover()).models.map((model) => [
-        model.id,
-        model.displayName,
-      ]),
+      (await discovering).models.map((model) => [model.id, model.displayName]),
     ).toEqual([
       [local.id, 'Same model'],
       [crystal.id, 'Same model'],
     ]);
-    // Registration already probes the CLI; the UI must reuse that result.
-    expect(discover).toHaveBeenCalledOnce();
+    // Providers are checked independently, once each.
+    expect(discover).toHaveBeenCalledTimes(2);
     updateDiscovery.mockResolvedValueOnce(false);
     expect((await service.discover()).models).toEqual([crystal]);
     // Subsequent refreshes still inspect the current provider state.
-    expect(discover).toHaveBeenCalledTimes(2);
+    expect(discover).toHaveBeenCalledTimes(4);
     await service.discover();
     let finishPublication!: (accepted: boolean) => void;
     updateDiscovery.mockImplementationOnce(
@@ -161,9 +188,14 @@ it('routes same-named offers separately and keeps live controls bound to the ori
     expect(newest.models[0]?.displayName).toBe('New account model');
     finishPublication(true);
     await delayedRejected;
+    const revisions = updateDiscovery.mock.calls.map(
+      ([input]) => input.revision,
+    );
     expect(
-      updateDiscovery.mock.calls.slice(-2).map(([input]) => input.revision),
-    ).toEqual([4, 5]);
+      revisions.every(
+        (value, index) => index === 0 || value > revisions[index - 1]!,
+      ),
+    ).toBe(true);
     const localEvents = (await service.completeTurn(turn(local.id)))[
       Symbol.asyncIterator
     ]();

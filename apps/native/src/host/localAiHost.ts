@@ -172,10 +172,15 @@ export function createNativeLocalAiHost(
         throw nativeError('INVALID_SIGNATURE');
       return value;
     },
-    async discover(signal) {
+    async discover(signal, provider) {
       available();
       signal?.throwIfAborted();
-      return AgentModelDiscoverySchema.parse(await invoke('local_ai_discover'));
+      return AgentModelDiscoverySchema.parse(
+        await invoke(
+          'local_ai_discover',
+          provider === undefined ? undefined : { provider },
+        ),
+      );
     },
     async *execute(rawAssignment, signal) {
       available();

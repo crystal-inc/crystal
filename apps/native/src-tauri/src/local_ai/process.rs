@@ -229,12 +229,16 @@ impl LocalAiProcessState {
     }
 
     pub(super) async fn refresh_provider_binaries(&self) -> Result<(), String> {
+        self.refresh_selected_provider(None).await
+    }
+
+    async fn refresh_selected_provider(&self, provider: Option<super::provider_tools::Provider>) -> Result<(), String> {
         // Verify and deliver in order: a slow older snapshot must never
         // overwrite bindings acknowledged for a newer selection.
         let _refresh = self.binary_refresh.lock().await;
         let launch = self.launch.clone();
         let payload = tauri::async_runtime::spawn_blocking(move || {
-            let mut bindings: serde_json::Map<String, Value> = launch.providers.helper_bindings()
+            let mut bindings: serde_json::Map<String, Value> = launch.providers.helper_bindings(provider)
                 .map(|(id, _, binary)| (id.to_owned(), json!(binary))).collect();
             bindings.insert("kind".into(), json!("provider-binaries"));
             Value::Object(bindings)
@@ -246,7 +250,8 @@ impl LocalAiProcessState {
 
     pub async fn request(&self, payload: Value) -> Result<Value, String> {
         if payload["kind"] == "discover" || (payload["kind"] == "provider-connect" && payload["request"]["action"] == "start") {
-            self.refresh_provider_binaries().await?;
+            let provider = payload.get("provider").map(|value| serde_json::from_value(value.clone()).map_err(|_| "LOCAL_AI_UNKNOWN_PROVIDER".to_owned())).transpose()?;
+            self.refresh_selected_provider(provider).await?;
         }
         self.request_frame(payload).await
     }
@@ -313,7 +318,7 @@ impl ProcessLaunch {
             .env("DISABLE_AUTOUPDATER", "1")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
             .process_group(0);
-        for (_, variable, binary) in self.providers.helper_bindings() {
+        for (_, variable, binary) in self.providers.helper_bindings(None) {
             command.env(variable, binary);
         }
         let mut child = command.spawn().map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
