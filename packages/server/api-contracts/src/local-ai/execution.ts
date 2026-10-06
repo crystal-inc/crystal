@@ -1,28 +1,20 @@
-import { ManagedProviderSchema } from './providers/identity';
 import { z } from 'zod';
-import {
-  AgentModelDiscoverySchema,
-  AgentRunEventSchema,
-  DeleteConversationSessionResultSchema,
-  SendConversationMessageInputSchema,
-  SendConversationMessageResultSchema,
-  StopAgentNodeInputSchema,
-} from '../ai/contract';
-import { SpecializedWorkInvocationCapabilitySchema } from '../specialized-work/contract';
-import { CHECKPOINT_OBSERVATION_LIMITS } from '../frontier-run/v2/checkpoint-observation';
+import { AgentModelDiscoverySchema } from './discovery';
 import { AiOfferingIdSchema } from './offering';
-import { LocalAiCanvasRequestSchema } from './canvas';
 import { LocalAiIdSchema } from './id';
+import { LocalAiCanvasRequestSchema } from './canvas';
+import { ManagedProviderSchema } from './providers/identity';
 
 export { LocalAiIdSchema } from './id';
 
 export const LOCAL_AI_LIMITS = Object.freeze({
   protocolVersion: 1,
-  envelopeBytes: 8 * 1024 * 1024,
+  envelopeBytes: 48 * 1024 * 1024,
   chunkBytes: 64 * 1024,
   textCharacters: 1_000_000,
 });
 const counter = z.number().int().nonnegative().safe();
+const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const text = z.string().max(LOCAL_AI_LIMITS.textCharacters);
 const chunk = z
   .string()
@@ -49,6 +41,10 @@ export const LocalAiTurnSchema = z
           .object({
             role: z.enum(['system', 'user', 'assistant', 'tool']),
             content: text,
+            images: z.array(z.object({
+              mediaType: z.enum(['image/png', 'image/jpeg']),
+              base64: z.string().min(1).max(14 * 1024 * 1024),
+            }).strict()).max(8).readonly().optional(),
             toolCallId: LocalAiIdSchema.optional(),
             name: LocalAiIdSchema.optional(),
           })
@@ -90,44 +86,15 @@ export const LocalAiTurnSchema = z
   })
   .strict();
 export type LocalAiTurn = z.infer<typeof LocalAiTurnSchema>;
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
-export const LocalAiImageSchema = z.union([
-  z
-    .object({
-      mediaType: z.literal('image/png'),
-      base64: z
-        .string()
-        .min(44)
-        .max(Math.ceil(CHECKPOINT_OBSERVATION_LIMITS.maxBytes / 3) * 4)
-        .regex(/^[A-Za-z0-9+/]*={0,2}$/),
-    })
-    .strict(),
-  z
-    .object({
-      mediaType: z.literal('image/png'),
-      sha256,
-      byteLength: z
-        .number()
-        .int()
-        .min(33)
-        .max(CHECKPOINT_OBSERVATION_LIMITS.maxBytes),
-    })
-    .strict(),
-]);
 export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('session.open'),
       workspaceId: LocalAiIdSchema,
-      continuity: z.discriminatedUnion('kind', [
-        z.object({ kind: z.literal('ephemeral') }).strict(),
-        z.object({ kind: z.literal('new') }).strict(),
-        z
-          .object({ kind: z.literal('resume'), reference: LocalAiIdSchema })
-          .strict(),
-      ]),
-      interaction: z.enum(['bounded-turn', 'live-run']),
+      continuity: z.object({ kind: z.literal('ephemeral') }).strict(),
+      interaction: z.literal('bounded-turn'),
       displayName: LocalAiIdSchema.optional(),
+      tools: LocalAiTurnSchema.shape.tools,
     })
     .strict(),
   z
@@ -139,50 +106,8 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
     .strict(),
   z
     .object({
-      kind: z.literal('session.open-run'),
-      sessionHandle: LocalAiIdSchema,
-      runId: LocalAiIdSchema,
-      rootNodeId: LocalAiIdSchema,
-      rootTurnId: LocalAiIdSchema,
-      prompt: text,
-      specializedWorkCapability: SpecializedWorkInvocationCapabilitySchema,
-    })
-    .strict(),
-  z
-    .object({
       kind: z.literal('session.close'),
       sessionHandle: LocalAiIdSchema,
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal('session.delete'),
-      workspaceId: LocalAiIdSchema,
-      continuationReference: LocalAiIdSchema,
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal('node.stop'),
-      sessionHandle: LocalAiIdSchema,
-      input: StopAgentNodeInputSchema,
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal('node.send-message'),
-      sessionHandle: LocalAiIdSchema,
-      input: SendConversationMessageInputSchema,
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal('inference.run'),
-      prompt: text,
-      instruction: text,
-      outputSchema: document.nullable(),
-      outputKind: z.enum(['json', 'text', 'patches']),
-      images: z.array(LocalAiImageSchema).max(1).readonly().optional(),
     })
     .strict(),
 ]);
@@ -193,6 +118,7 @@ export const LocalAiBoundedEventSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('attempt.started') }).strict(),
   z.object({ kind: z.literal('message.delta'), delta: chunk }).strict(),
   z.object({ kind: z.literal('object.delta'), delta: chunk }).strict(),
+  z.object({ kind: z.literal('tool.requested'), callId: LocalAiIdSchema, name: LocalAiIdSchema, arguments: document }).strict(),
   z
     .object({
       kind: z.literal('message.completed'),
@@ -237,9 +163,6 @@ export const LocalAiFailureCodeSchema = z.enum([
   'MALFORMED_PROVIDER_FRAME',
   'PROVIDER_ERROR',
   'STALE_CONTROL_FENCE',
-  'COMPILER_INTEGRITY',
-  'STALE_PLAN',
-  'FOOTPRINT_COLLISION',
 ]);
 export const LocalAiEventSchema = z.discriminatedUnion('kind', [
   z
@@ -250,35 +173,15 @@ export const LocalAiEventSchema = z.discriminatedUnion('kind', [
     })
     .strict(),
   z
-    .object({ kind: z.literal('semantic-event'), event: AgentRunEventSchema })
-    .strict(),
-  z
     .object({
       kind: z.literal('bounded-event'),
       event: LocalAiBoundedEventSchema,
     })
     .strict(),
-  z.object({ kind: z.literal('json-result'), document }).strict(),
-  z.object({ kind: z.literal('patch'), document }).strict(),
-  z.object({ kind: z.literal('text-chunk'), text: chunk }).strict(),
-  z.object({ kind: z.literal('activity') }).strict(),
-  z
-    .object({
-      kind: z.literal('usage'),
-      inputTokens: counter,
-      outputTokens: counter,
-      costUsd: z.number().finite().nonnegative().nullable().optional(),
-      billingSource: z.literal('CHATGPT_SUBSCRIPTION').optional(),
-    })
-    .strict(),
   z
     .object({
       kind: z.literal('control-result'),
-      result: z.union([
-        z.boolean(),
-        SendConversationMessageResultSchema,
-        DeleteConversationSessionResultSchema,
-      ]),
+      result: z.boolean(),
     })
     .strict(),
   z
@@ -293,18 +196,7 @@ export const LocalAiEventSchema = z.discriminatedUnion('kind', [
         'unavailable',
         'account-changed',
         'uncertain',
-        'truncated',
-        'invalid-output',
       ]),
-      diagnosticCode: z
-        .enum([
-          'JSON_SYNTAX',
-          'JSON_RECORD_REQUIRED',
-          'FRAME_ID_REQUIRED',
-          'EMPTY_OUTPUT',
-          'OUTPUT_RECORD_TOO_LARGE',
-        ])
-        .optional(),
     })
     .strict(),
 ]);
@@ -353,11 +245,7 @@ export const LocalAiMediaChunkSchema = z
     sha256,
     index: counter,
     count: z.number().int().positive().max(64),
-    base64: z
-      .string()
-      .min(1)
-      .max(LOCAL_AI_LIMITS.chunkBytes)
-      .regex(/^[A-Za-z0-9+/]*={0,2}$/),
+    base64: z.string().min(1).max(LOCAL_AI_LIMITS.chunkBytes).regex(/^[A-Za-z0-9+/]*={0,2}$/),
   })
   .strict()
   .refine((value) => value.index < value.count, 'Invalid media chunk index');
@@ -376,9 +264,7 @@ export const LocalAiDeviceFrameSchema = z.union([
       assignment: LocalAiAssignmentSchema,
     })
     .strict(),
-  z
-    .object({ kind: z.literal('media-chunk'), chunk: LocalAiMediaChunkSchema })
-    .strict(),
+  z.object({ kind: z.literal('media-chunk'), chunk: LocalAiMediaChunkSchema }).strict(),
 ]);
 export type LocalAiDeviceFrame = z.infer<typeof LocalAiDeviceFrameSchema>;
 export const LocalAiEnvelopeSchema = z
@@ -437,12 +323,7 @@ export const LocalAiEnvelopeSchema = z
           publication: LocalAiPublicationSchema,
         })
         .strict(),
-      z
-        .object({
-          kind: z.literal('media-chunk'),
-          chunk: LocalAiMediaChunkSchema,
-        })
-        .strict(),
+      z.object({ kind: z.literal('media-chunk'), chunk: LocalAiMediaChunkSchema }).strict(),
       z
         .object({
           kind: z.literal('cancel'),
@@ -469,19 +350,8 @@ export const LocalAiEnvelopeSchema = z
         })
         .strict(),
       z.object({ kind: z.literal('dispose') }).strict(),
-      z
-        .object({
-          kind: z.literal('canvas-request'),
-          request: LocalAiCanvasRequestSchema,
-        })
-        .strict(),
-      z
-        .object({
-          kind: z.literal('canvas-response'),
-          result: z.unknown().optional(),
-          error: z.literal('UNAVAILABLE').optional(),
-        })
-        .strict(),
+      z.object({ kind: z.literal('canvas-request'), request: LocalAiCanvasRequestSchema }).strict(),
+      z.object({ kind: z.literal('canvas-response'), result: z.unknown().optional(), error: z.literal('UNAVAILABLE').optional() }).strict(),
       z.object({ kind: z.literal('ok') }).strict(),
       z
         .object({
@@ -500,15 +370,8 @@ export const LocalAiEnvelopeSchema = z
   })
   .strict()
   .superRefine((value, context) => {
-    if (
-      value.payload.kind === 'canvas-response' &&
-      (value.payload.result === undefined) ===
-        (value.payload.error === undefined)
-    )
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Canvas response requires one result or error',
-      });
+    if (value.payload.kind === 'canvas-response' && (value.payload.result === undefined) === (value.payload.error === undefined))
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Canvas response requires one result or error' });
     if (
       new TextEncoder().encode(JSON.stringify(value)).byteLength >
       LOCAL_AI_LIMITS.envelopeBytes

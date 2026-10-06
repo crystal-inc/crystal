@@ -22,10 +22,12 @@ try {
   page.on('pageerror', (error) => console.log('PAGE_ERROR', error.message));
   await page.goto(webOrigin);
   await page.getByRole('link', { name: 'Continue to sign in' }).click();
-  await page.locator('input[name="login"]').fill('designer@crystal.local');
-  await page.locator('input[name="password"]').fill('password');
-  await page.getByRole('button', { name: 'Login', exact: true }).click();
-  await page.waitForURL(`${apiOrigin}/`);
+  await page.getByLabel('Email').fill('designer@crystal.local');
+  await page.getByLabel('Password').fill('crystal-dev-password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('main', { name: 'Welcome to Crystal' }).waitFor({
+    state: 'hidden',
+  });
   await page.goto(webOrigin);
   console.log('BROWSER_VERSION', browser.version());
   const cdp = await browser.newBrowserCDPSession();

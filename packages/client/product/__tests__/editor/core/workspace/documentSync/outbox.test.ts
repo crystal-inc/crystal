@@ -146,6 +146,34 @@ it('stores immutable binary handles so transfer metadata does not serialize the 
   }
 });
 
+it('reopens a stored blob after a transient WebKit NotFoundError', async () => {
+  const indexedDB = new IDBFactory();
+  const open = vi.spyOn(indexedDB, 'open');
+  const outbox = new DocumentSyncOutbox({ indexedDB });
+  const frozen = await outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: new Uint8Array([1, 2, 3]),
+  });
+  const read = Blob.prototype.arrayBuffer;
+  const failed = vi
+    .spyOn(Blob.prototype, 'arrayBuffer')
+    .mockRejectedValueOnce(
+      new DOMException('The object can not be found here.', 'NotFoundError'),
+    )
+    .mockImplementation(function (this: Blob) {
+      return read.call(this);
+    });
+  try {
+    expect((await outbox.get(frozen.operationId))?.bytes).toEqual(frozen.bytes);
+    expect(failed).toHaveBeenCalledTimes(2);
+    expect(open).toHaveBeenCalledTimes(2);
+  } finally {
+    failed.mockRestore();
+    open.mockRestore();
+  }
+});
+
 it('freezes a seed once and survives restart without sharing mutable byte arrays', async () => {
   const indexedDB = new IDBFactory();
   const outbox = new DocumentSyncOutbox({ indexedDB });

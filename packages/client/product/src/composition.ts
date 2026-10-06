@@ -5,17 +5,15 @@ import type {
   WorkspacePreviewRenderer,
   WorkspacePreviewSource,
 } from './features/workspace-preview/generation/types';
-import type { ConversationService } from './features/conversations/service';
 import type {
   ProductMutationOptions,
   ProductQueryOptions,
 } from './shared/types/productDataOptions';
-import type { DesignRunProductRuntimeV2 } from './features/design-agent/composition/DesignRunWorkspaceProvider';
 import type { BrowserAuthSession } from './features/auth/authSession';
 import type { PasswordAuthApi } from './features/auth/api/passwordAuthApi';
 import type { AiExecutionService } from './features/ai-agent/aiExecutionService';
+import type { AgentSessionService } from './features/agent/application/agentSessionService';
 
-export type { ConversationService } from './features/conversations/service';
 export type {
   ProductMutationOptions,
   ProductQueryOptions,
@@ -71,14 +69,9 @@ export interface ProductServices {
   createDocumentSync?: DocumentSyncFactory;
   workspaceCatalog: WorkspaceCatalogService;
   workspacePreview: WorkspacePreviewService;
-  conversations: ConversationService;
   aiExecution?: AiExecutionService;
-  /**
-   * Present only after authenticated v2 composition has supplied every frozen
-   * client dependency. Absence is fail-closed: design generation is
-   * unavailable, and nothing substitutes a local design runtime for it.
-   */
-  designAgent?: DesignRunProductRuntimeV2;
+  /** The unified agent's sessions and their live event streams. */
+  agent: AgentSessionService;
 }
 
 /**

@@ -160,6 +160,13 @@ export interface ProjectSceneGeometryOptions {
   readonly allowedNodeIds: readonly string[];
   readonly maxPasses: number;
   readonly maxTasks?: number;
+  /**
+   * Encoded text one fixpoint pass may measure. Omitted: the synchronous
+   * interactive ceiling. An off-thread caller settling a whole page may raise
+   * it (bounded by `MAX_TEXT_MEASUREMENT_BYTES_PER_PASS`); over the budget the
+   * projection reports `text-measurement-limit` and returns no patches.
+   */
+  readonly maxTextMeasurementBytesPerPass?: number;
   readonly invalidations?: readonly GeometryInvalidationFact[];
   readonly abi?: SceneGeometryAbi;
   readonly resourceRevision?: string;
@@ -730,6 +737,12 @@ function projectSceneGeometryUncached(
     textLayoutMetrics: options.textLayoutMetrics ?? null,
     stages,
     maxPasses: options.maxPasses,
+    ...(options.maxTextMeasurementBytesPerPass === undefined
+      ? {}
+      : {
+          maxTextMeasurementBytesPerPass:
+            options.maxTextMeasurementBytesPerPass,
+        }),
   });
   const projected = projection.project(read, {
     ...(options.invalidations === undefined
@@ -835,6 +848,8 @@ function canonicalCacheKey(
     invalidations: uniqueInvalidations,
     maxPasses: options.maxPasses,
     maxTasks: options.maxTasks ?? null,
+    maxTextMeasurementBytesPerPass:
+      options.maxTextMeasurementBytesPerPass ?? null,
     abi: options.abi ?? SCENE_GEOMETRY_ABI,
     resourceRevision: options.resourceRevision ?? 'default',
     sourceRevision: options.sourceRevision ?? null,

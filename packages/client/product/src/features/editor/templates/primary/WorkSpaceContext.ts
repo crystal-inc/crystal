@@ -1,205 +1,170 @@
+import { AGENT_MAX_SELECTED_IDS } from '@repo/api-contracts';
+import { createContext, use, useMemo, useRef, useState } from 'react';
 import {
-  createContext,
-  use,
-  useCallback,
-  useMemo,
-  useState,
-  type SetStateAction,
-} from 'react';
-import type { SteerCanvasWork } from '@/features/conversations/application/createConversationApplication';
-import type {
-  AgentAvailabilityDiagnostic,
-  AgentModelSummary,
-} from '@repo/api-contracts';
-import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
-import type { AiTask } from '@/features/ai-agent/domain/aiTask';
-import type { EditorConversationPersistence } from '@/features/conversations';
-import {
-  useAiChatTasks,
-  type PendingAgentMessage,
-  type AiChatDraft,
-} from '@/features/editor/ai-chat/useAiChatTasks';
-import type { ConversationAgentRun } from '@/features/editor/ai-chat/useConversationAgentRuns';
-
-const EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS: readonly AgentAvailabilityDiagnostic[] =
-  [];
+  AGENT_SESSION_UNTITLED,
+  agentFailureMessage,
+  GENERIC_DELIVERY_FAILURE,
+  modelCatalogNotice,
+  type AgentModelCatalogStatus,
+  type AiNotice,
+} from '@/features/ai-agent/domain/aiNotices';
+import { startAgentChat } from '@/features/agent/application/startAgentChat';
+import { useAgentSessionService } from '@/features/agent/context/AgentSessionContext';
+import { useAgentQueryCache } from '@/features/agent/queries/useAgentQueryCache';
+import { useAgentModels } from '@/features/agent/queries/useAgentModels';
+import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
+import { usePages, useSelectedIds } from '@/features/editor/core/hooks';
+import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 
 /**
- * What the work space shows. Tokens has no surface dimension here: the aside
- * always holds the single Tokens panel, not a second view mode of this region.
+ * What the work space shows: the Tokens panel, one agent session, or a draft — a chat that has no
+ * session yet because a session pins its model at creation (spec §3).
  */
 export type WorkSpaceView =
   | { readonly kind: 'tokens' }
-  | { readonly kind: 'chat'; readonly taskId: string };
+  | { readonly kind: 'chat'; readonly sessionId: string }
+  | { readonly kind: 'new-chat'; readonly modelId: string | null; readonly draft?: string; readonly error?: string };
+
+export interface WorkSpaceSessionItem {
+  readonly id: string;
+  readonly title: string;
+  readonly running: boolean;
+}
 
 export interface WorkSpaceValue {
   readonly open: boolean;
   readonly view: WorkSpaceView;
-  readonly tasks: ReadonlyArray<AiTask>;
-  readonly recoverySaveError: string | null;
-  reviewPendingMessage(taskId: string, messageId: string): void;
-  readonly canCreateTask: boolean;
-  readonly agentAvailabilityDiagnostics: readonly AgentAvailabilityDiagnostic[];
-  createTask(): string | null;
-  createTaskAndSend(content: string, modelId?: string): boolean;
-  selectTask(taskId: string): void;
+  readonly documentId: string;
+  /** This document's agent sessions (server state), newest first as the server lists them. */
+  readonly sessions: readonly WorkSpaceSessionItem[];
+  readonly canCreateChat: boolean;
+  /** Why no chat can be started right now, or `null` while one can. */
+  readonly modelCatalogNotice: AiNotice | null;
+  reloadModels(): void;
+  newChat(modelId?: string | null): void;
+  selectSession(sessionId: string): void;
+  /** Show a session that may not be listed yet (just created). */
+  openSession(sessionId: string): void;
+  /** The canvas prompt's hand-off: a new session with this first message. */
+  startChat(content: string, modelId?: string): boolean;
   /** TOGGLE the Tokens panel — the workspace-actions button's verb. */
   showTokens(): void;
-  renameTask(taskId: string, title: string): void;
-  duplicateTask(taskId: string): void;
-  selectTaskModel(taskId: string, model: string): void;
-  removeTask(taskId: string, onLocalDeleted?: () => void): Promise<boolean>;
-  sendMessage(taskId: string, content: string): Promise<boolean> | boolean;
-  draft(taskId: string): AiChatDraft;
-  updateDraft(taskId: string, update: SetStateAction<AiChatDraft>): void;
-  pendingMessages(taskId: string): readonly PendingAgentMessage[];
-  agentRun(taskId: string): ConversationAgentRun;
   reset(): void;
 }
 
 interface WorkSpacePanelControls {
   readonly open: boolean;
-  readonly availableModels: readonly AgentModelSummary[];
-  readonly agentAvailabilityDiagnostics?: readonly AgentAvailabilityDiagnostic[];
   toggle(): void;
-  readonly conversationPersistence?: EditorConversationPersistence;
-  readonly steerCanvasWork?: SteerCanvasWork;
-  readonly connectCanvasWorkScope?: (
-    opened: SpecializedWorkScopeOpenedEvent,
-    signal: AbortSignal,
-  ) => Promise<void>;
+  readonly documentId: string;
+  readonly initialSessionId?: string;
 }
+
+const ACTIVE_STATUSES = new Set(['queued', 'running']);
 
 export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
 
-export function useWorkSpaceValue({
-  open,
-  toggle,
-  availableModels,
-  agentAvailabilityDiagnostics = EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS,
-  conversationPersistence,
-  connectCanvasWorkScope,
-  steerCanvasWork,
-}: WorkSpacePanelControls): WorkSpaceValue {
-  const chatTasks = useAiChatTasks({
-    availableModels,
-    conversationPersistence,
-    connectCanvasWorkScope,
-    steerCanvasWork,
-  });
+export function useWorkSpaceValue({ open, toggle, documentId, initialSessionId }: WorkSpacePanelControls): WorkSpaceValue {
+  const service = useAgentSessionService();
+  const documentSync = useDocumentSync();
+  const queryCache = useAgentQueryCache();
+  const modelsQuery = useAgentModels();
+  const sessionsQuery = useAgentSessions(documentId);
+  const { activePageId } = usePages();
+  const selectedIds = useSelectedIds();
+  const viewGeneration = useRef(0);
   const [view, setView] = useState<WorkSpaceView>(() =>
-    chatTasks.initialSelectedTaskId
-      ? { kind: 'chat', taskId: chatTasks.initialSelectedTaskId }
-      : { kind: 'tokens' },
+    initialSessionId ? { kind: 'chat', sessionId: initialSessionId } : { kind: 'tokens' },
   );
+  const catalog = modelsQuery.data;
+  const catalogFailed = modelsQuery.isError;
+  const refetchModels = modelsQuery.refetch;
+  const listed = sessionsQuery.data;
 
-  const ensureOpen = useCallback(() => {
-    if (!open) toggle();
-  }, [open, toggle]);
-
-  const createTask = useCallback(() => {
-    const taskId = chatTasks.create();
-    if (taskId === null) return null;
-    setView({ kind: 'chat', taskId });
-    ensureOpen();
-    return taskId;
-  }, [chatTasks, ensureOpen]);
-
-  const createTaskAndSend = useCallback(
-    (content: string, modelId?: string): boolean => {
-      const taskId = chatTasks.createAndSend(content, modelId);
-      if (taskId === null) return false;
-      setView({ kind: 'chat', taskId });
-      ensureOpen();
-      return true;
-    },
-    [chatTasks, ensureOpen],
-  );
-
-  const selectTask = useCallback(
-    (taskId: string) => {
-      if (!chatTasks.tasks.some((task) => task.id === taskId)) return;
-      setView({ kind: 'chat', taskId });
-      ensureOpen();
-    },
-    [chatTasks.tasks, ensureOpen],
-  );
-
-  const showTokens = useCallback(() => {
-    if (open && view.kind === 'tokens') {
-      toggle();
-      return;
-    }
-    setView({ kind: 'tokens' });
-    ensureOpen();
-  }, [ensureOpen, open, toggle, view.kind]);
-
-  const removeTask = useCallback(
-    (taskId: string, onLocalDeleted?: () => void) =>
-      chatTasks
-        .remove(taskId, (fallbackTaskId) => {
-          setView((current) =>
-            current.kind !== 'chat' || current.taskId !== taskId
-              ? current
-              : fallbackTaskId
-                ? { kind: 'chat', taskId: fallbackTaskId }
-                : { kind: 'tokens' },
-          );
-          onLocalDeleted?.();
-        })
-        .catch(() => false),
-    [chatTasks],
-  );
-
-  const reset = useCallback(() => {
-    chatTasks.reset();
-    setView({ kind: 'tokens' });
-  }, [chatTasks]);
-
-  return useMemo(
-    () => ({
+  return useMemo((): WorkSpaceValue => {
+    const ensureOpen = () => {
+      if (!open) toggle();
+    };
+    const status: AgentModelCatalogStatus = catalog ? 'ready' : catalogFailed ? 'error' : 'loading';
+    const models = catalog?.models ?? [];
+    const available = models.filter((model) => model.availability === 'available');
+    const sessions = (listed ?? []).map((session) => ({
+      id: session.sessionId,
+      title: session.title ?? AGENT_SESSION_UNTITLED,
+      running: session.lastTurn !== null && ACTIVE_STATUSES.has(session.lastTurn.status),
+    }));
+    return {
       open,
       view,
-      tasks: chatTasks.tasks,
-      recoverySaveError: chatTasks.recoverySaveError,
-      reviewPendingMessage: chatTasks.reviewPendingMessage,
-      canCreateTask: availableModels.length > 0,
-      agentAvailabilityDiagnostics,
-      createTask,
-      createTaskAndSend,
-      selectTask,
-      showTokens,
-      renameTask: chatTasks.rename,
-      duplicateTask: chatTasks.duplicate,
-      selectTaskModel: chatTasks.selectModel,
-      removeTask,
-      sendMessage: chatTasks.sendMessage,
-      pendingMessages: chatTasks.pendingMessages,
-      draft: chatTasks.draft,
-      updateDraft: chatTasks.updateDraft,
-      agentRun: chatTasks.agentRun,
-      reset,
-    }),
-    [
-      open,
-      view,
-      chatTasks,
-      availableModels.length,
-      agentAvailabilityDiagnostics,
-      createTask,
-      createTaskAndSend,
-      selectTask,
-      showTokens,
-      removeTask,
-      reset,
-    ],
-  );
+      documentId,
+      sessions,
+      canCreateChat: available.length > 0,
+      modelCatalogNotice: modelCatalogNotice({ status, models, diagnostics: catalog?.diagnostics ?? [] }),
+      reloadModels: () => void refetchModels(),
+      newChat(modelId = null) {
+        viewGeneration.current += 1;
+        setView({ kind: 'new-chat', modelId });
+        ensureOpen();
+      },
+      selectSession(sessionId) {
+        if (!sessions.some((session) => session.id === sessionId)) return;
+        viewGeneration.current += 1;
+        setView({ kind: 'chat', sessionId });
+        ensureOpen();
+      },
+      openSession(sessionId) {
+        viewGeneration.current += 1;
+        setView({ kind: 'chat', sessionId });
+        ensureOpen();
+      },
+      startChat(content, modelId) {
+        const model = available.find((candidate) => candidate.id === modelId) ?? available[0];
+        const text = content.trim();
+        if (!model || text.length === 0) return false;
+        const generation = ++viewGeneration.current;
+        setView({ kind: 'new-chat', modelId: model.id });
+        ensureOpen();
+        void (async () => {
+          await documentSync?.waitForReady(documentId);
+          return startAgentChat(service, {
+            documentId,
+            model,
+            text,
+            editorContext: { pageId: activePageId ?? null, selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS) },
+          });
+        })().then(
+          ({ sessionId }) => {
+            void queryCache.refreshSessions(documentId);
+            setView((current) => current.kind === 'new-chat' && viewGeneration.current === generation
+              ? { kind: 'chat', sessionId } : current);
+          },
+          (error: unknown) =>
+            setView((current) =>
+              current.kind === 'new-chat' && viewGeneration.current === generation
+                ? { kind: 'new-chat', modelId: model.id, draft: content, error: agentFailureMessage(error, GENERIC_DELIVERY_FAILURE) }
+                : current,
+            ),
+        );
+        return true;
+      },
+      showTokens() {
+        viewGeneration.current += 1;
+        if (open && view.kind === 'tokens') {
+          toggle();
+          return;
+        }
+        setView({ kind: 'tokens' });
+        ensureOpen();
+      },
+      reset() {
+        viewGeneration.current += 1;
+        setView({ kind: 'tokens' });
+      },
+    };
+  }, [open, toggle, view, documentId, catalog, catalogFailed, refetchModels, listed, service, documentSync, queryCache, activePageId, selectedIds]);
 }
 
 export function useWorkSpace(): WorkSpaceValue {
   const value = use(WorkSpaceContext);
-  if (!value) {
-    throw new Error('useWorkSpace must be used within the editor layout');
-  }
+  if (!value) throw new Error('useWorkSpace must be used within the editor layout');
   return value;
 }

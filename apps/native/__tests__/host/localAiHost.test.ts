@@ -11,11 +11,10 @@ const assignment = {
   deviceId: 'device-1',
   offeringId: 'offer-1',
   command: {
-    kind: 'inference.run' as const,
-    prompt: 'hello',
-    instruction: 'answer',
-    outputSchema: null,
-    outputKind: 'text' as const,
+    kind: 'session.open' as const,
+    workspaceId: 'agent',
+    continuity: { kind: 'ephemeral' as const },
+    interaction: 'bounded-turn' as const,
   },
 };
 
@@ -35,7 +34,7 @@ it('delivers only matching sequenced publications and never exposes provider rec
             publication: {
               fence: assignment.fence,
               sequence: 1,
-              event: { kind: 'text-chunk', text: 'answer' },
+              event: { kind: 'bounded-event', event: { kind: 'message.delta', delta: 'answer' } },
             },
           },
         });
@@ -64,7 +63,7 @@ it('delivers only matching sequenced publications and never exposes provider rec
   ))
     events.push(event);
   expect(events.map((event) => event.event.kind)).toEqual([
-    'text-chunk',
+    'bounded-event',
     'completed',
   ]);
   expect(invoke).toHaveBeenCalledWith(
@@ -81,7 +80,7 @@ it('accepts a contiguous receipt replay after an acknowledged prefix', async () 
           onmessage: (value: unknown) => void;
         };
         for (const [sequence, event] of [
-          [2, { kind: 'text-chunk', text: 'remaining' }],
+          [2, { kind: 'bounded-event', event: { kind: 'message.delta', delta: 'remaining' } }],
           [3, { kind: 'completed', outcome: 'uncertain' }],
         ] as const) {
           channel.onmessage({
@@ -123,7 +122,7 @@ it('rejects a gap after the first replayed publication', async () => {
             publication: {
               fence: assignment.fence,
               sequence,
-              event: { kind: 'text-chunk', text: 'part' },
+              event: { kind: 'bounded-event', event: { kind: 'message.delta', delta: 'part' } },
             },
           },
         });

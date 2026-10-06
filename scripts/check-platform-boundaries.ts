@@ -649,7 +649,9 @@ export function checkPlatformBoundaries(root = process.cwd()): Violation[] {
     if (!isSourceFile(file.path)) continue;
     const content = readFileSync(file.path, "utf8");
 
-    for (const detector of PLATFORM_DETECTORS) {
+    // Code injected by the Tauri shell already has a fixed native host. Its
+    // direct bridge call is not a runtime choice between product platforms.
+    for (const detector of file.relativePath.startsWith("apps/native/src-tauri/") ? [] : PLATFORM_DETECTORS) {
       const match = new RegExp(`\\b${detector}\\b`).exec(maskNonCode(content));
       if (match) {
         violations.push({

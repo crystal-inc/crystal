@@ -75,8 +75,8 @@ export const forbiddenMarkers = [
 ] as const;
 
 export const requiredProductFlowMarkers = [
-  'Canvas work',
-  'Working on the canvas',
+  'Agent conversation',
+  'Undo turn',
 ] as const;
 
 interface PackageManagerRuntime {
@@ -234,7 +234,7 @@ export async function assertEmittedJavaScriptContainsProductFlow(
   const marker = missingMarkers.values().next().value;
   if (marker !== undefined) {
     throw new Error(
-      `${targetName} production bundle is missing Conversation canvas marker: ${marker}`,
+      `${targetName} production bundle is missing agent chat marker: ${marker}`,
     );
   }
 }
