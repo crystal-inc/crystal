@@ -147,7 +147,7 @@ it.each(['Codex', 'Claude Code'])(
       progress!({ phase: 'ready' });
       finish!();
     });
-    expect(screen.getByText(`${name} is ready to connect.`)).toBeTruthy();
+    expect(screen.getByText(`${name} is installed.`)).toBeTruthy();
   },
 );
 
@@ -182,7 +182,7 @@ it('leaving a connector keeps preparation alive and returning shows the complete
   await act(async () => {
     finish!();
   });
-  expect(screen.getByText('Codex is ready to connect.')).toBeTruthy();
+  expect(screen.getByText('Codex is installed.')).toBeTruthy();
   next.unmount();
 });
 
