@@ -174,10 +174,17 @@ function luma(p: SolidPaint): number {
 }
 
 /**
- * Open the color picker through the first fill's named color control.
+ * Open the color picker through the first fill's named color control, on its
+ * paint editor. A BOUND colour's swatch opens the picker on its Tokens tab;
+ * going back to Solid changes nothing, so the binding survives.
  */
 async function openColorPicker(s: Seeded) {
   await s.user.click(screen.getByRole('button', { name: 'Fill 1 color' }));
+  const picker = await screen.findByRole('dialog', { name: 'Color picker' });
+  const tokens = within(picker).queryByRole('button', { name: 'Tokens' });
+  if (tokens?.getAttribute('aria-pressed') === 'true') {
+    await s.user.click(within(picker).getByRole('button', { name: 'Solid' }));
+  }
 }
 
 /** Toggle the Advanced disclosure inside the open color picker. */
@@ -214,12 +221,13 @@ describe('Fill row layout', () => {
     expect(hex.classList.contains('font-mono')).toBe(false);
   });
 
-  it('does not add an extra right gap for the collapsed color action', async () => {
+  it('makes the colour value itself the binding control, adding no width', async () => {
     await setupPlainFill();
 
-    const action = screen.getByRole('button', { name: 'Token binding: Fill 1 color' });
-    expect(action.classList.contains('-ml-1.5')).toBe(true);
-    expect(action.classList.contains('group-hover:ml-0')).toBe(true);
+    const control = screen.getByRole('button', { name: 'Token binding: Fill 1 color' });
+    expect(control.getAttribute('value')).toBe('unbound');
+    expect(control.textContent).toBe('#D9D9D9');
+    expect(control.classList.contains('w-0')).toBe(false);
   });
 
   it('uses a slightly larger visibility icon for paint rows', async () => {
@@ -247,7 +255,9 @@ describe('Fill row layout', () => {
 
     const opacity = screen.getByLabelText('Fill 1 opacity');
     const opacitySurface = opacity.closest('[style*="--panel-input-bg"]');
-    const opacityColumn = opacitySurface?.parentElement?.parentElement;
+    // The column is the surface's nearest divided ancestor; the field's token
+    // menu wrapper sits between them.
+    const opacityColumn = opacitySurface?.closest('.border-l');
 
     expect(opacityColumn?.classList.contains('border-l')).toBe(true);
     expect(opacityColumn?.classList.contains('pl-2')).toBe(true);

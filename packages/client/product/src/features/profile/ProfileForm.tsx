@@ -74,7 +74,7 @@ export function ProfileForm({
               onDraftChange();
             }}
             disabled={isSaving}
-            className='h-9 w-[280px] max-w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 py-2 text-label text-foreground outline-none transition-colors focus:border-primary disabled:opacity-50'
+            className='h-9 w-[280px] max-w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 py-2 text-label text-foreground outline-none transition-colors focus:border-foreground disabled:opacity-50'
           />
         </SettingsRow>
       </SettingsGroup>

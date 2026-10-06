@@ -205,7 +205,7 @@ export function ImportFromWebButton({
                 }}
                 placeholder='stripe.com'
                 aria-label='Website URL'
-                className='h-10 w-full pl-9 pr-3 rounded-lg text-title bg-[var(--panel-input-bg)] text-[var(--foreground)] placeholder:text-[var(--foreground-muted)] border border-transparent outline-none focus:border-[var(--primary)] transition-colors disabled:opacity-50'
+                className='h-10 w-full pl-9 pr-3 rounded-lg text-title bg-[var(--panel-input-bg)] text-[var(--foreground)] placeholder:text-[var(--foreground-muted)] border border-transparent outline-none focus:border-foreground transition-colors disabled:opacity-50'
               />
             </div>
           )}
@@ -240,7 +240,11 @@ export function ImportFromWebButton({
               variant='primary'
               icon={
                 importing ? (
-                  <Loader2 aria-hidden='true' size={12} className='animate-spin' />
+                  <Loader2
+                    aria-hidden='true'
+                    size={12}
+                    className='animate-spin'
+                  />
                 ) : undefined
               }
               onClick={() => void handleImport()}

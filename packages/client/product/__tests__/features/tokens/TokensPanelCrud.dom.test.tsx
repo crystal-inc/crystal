@@ -37,12 +37,18 @@ async function openRowMenu(
   await user.pointer({ keys: '[MouseRight]', target: row });
 }
 
-/** Open the create editor from "Add token" and pick `type` in its grid. */
+/**
+ * Open the create editor — from "Add token", or from the empty state's
+ * "Create first token" while there are none — and pick `type` in its grid.
+ */
 async function openCreate(
   user: ReturnType<typeof userEvent.setup>,
   type: string,
 ) {
-  await user.click(screen.getByRole('button', { name: 'Add token' }));
+  await user.click(
+    screen.queryByRole('button', { name: 'Add token' }) ??
+      screen.getByRole('button', { name: 'Create first token' }),
+  );
   const dialog = await screen.findByRole('dialog', { name: 'New Token' });
   await user.click(within(dialog).getByRole('radio', { name: type }));
   return dialog;

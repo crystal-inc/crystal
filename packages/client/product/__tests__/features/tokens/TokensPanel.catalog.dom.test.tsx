@@ -19,10 +19,11 @@ import type { SceneGraph } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { TokensView } from '@/features/tokens/panel';
-import { ManageSetsDialog } from '@/features/tokens/panel/manage/ManageSetsDialog';
+import { chooseSetStatus } from './_setStatus';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
+import { useTokensPanelViewStore } from '@/features/editor/core/stores/tokensPanelView';
 import { renderWithDoc } from '../../_test-utils';
 import { setTestToken } from '../../_tokenTestUtils';
 
@@ -30,6 +31,7 @@ afterEach(() => {
   cleanup();
   useActiveTokenSetStore.setState(useActiveTokenSetStore.getInitialState());
   useSelectionStore.setState(useSelectionStore.getInitialState());
+  useTokensPanelViewStore.setState(useTokensPanelViewStore.getInitialState());
 });
 
 /** The composite fields the registry declares for one composite Token type. */
@@ -202,14 +204,16 @@ describe('Tokens panel — Token Set commands that reach past the list', () => {
    * any non-empty Set produced a toast and nothing else.
    */
   it('duplicates a non-empty Token Set through the canonical command', async () => {
-    const { user, doc } = await renderWithDoc(
-      <ManageSetsDialog open anchor={{ x: 0, y: 0 }} onClose={() => {}} />,
-      { setup: seedOneSet },
-    );
+    useTokensPanelViewStore.getState().openManagement();
+    const { user, doc } = await renderWithDoc(<TokensView />, {
+      setup: seedOneSet,
+    });
+    const sets = () =>
+      within(screen.getByRole('region', { name: 'Token sets' }));
 
     await user.pointer({
       keys: '[MouseRight]',
-      target: screen.getByRole('button', { name: 'core' }),
+      target: sets().getByRole('button', { name: 'core' }),
     });
     await user.click(
       await screen.findByRole('menuitem', { name: 'Duplicate' }),
@@ -231,9 +235,11 @@ describe('Tokens panel — Token Set commands that reach past the list', () => {
     for (const token of copy?.tokens.values() ?? []) {
       expect(token.setId).toBe(copy?.id);
     }
-    // And the copy becomes the Set the list is narrowed to.
-    expect(screen.getByRole('button', { name: 'core copy' })).toBeTruthy();
-    expect(useActiveTokenSetStore.getState().filterSetId).toBe(copy?.id);
+    expect(
+      screen.getByRole('table', { name: 'Tokens in core copy' }),
+    ).toBeTruthy();
+    expect(useActiveTokenSetStore.getState().pickedSetId).toBe(copy?.id);
+    expect(useActiveTokenSetStore.getState().filterSetId).toBeNull();
   });
 });
 
@@ -245,36 +251,31 @@ describe('Tokens panel — Set status propagation', () => {
    * AND re-materialize every layer bound to it, in the same action.
    */
   it('re-resolves bound layers when a Set status is changed by hand', async () => {
-    const { user, doc } = await renderWithDoc(
-      <>
-        <TokensView />
-        <ManageSetsDialog open anchor={{ x: 0, y: 0 }} onClose={() => {}} />
-      </>,
-      {
-        setup: (workspace) => {
-          workspace.tokenStore.addSet({
-            id: 'core',
-            name: 'core',
-            tokens: {},
-          });
-          workspace.tokenStore.addSet({
-            id: 'brand',
-            name: 'brand',
-            tokens: {},
-          });
-          setTestToken(workspace.tokenStore, 'core', 'size.card', {
-            name: 'size.card',
-            type: 'sizing',
-            value: { type: 'sizing', source: '102' },
-          });
-          setTestToken(workspace.tokenStore, 'brand', 'size.card', {
-            name: 'size.card',
-            type: 'sizing',
-            value: { type: 'sizing', source: '200' },
-          });
-        },
+    useTokensPanelViewStore.getState().setView('list');
+    const { user, doc } = await renderWithDoc(<TokensView />, {
+      setup: (workspace) => {
+        workspace.tokenStore.addSet({
+          id: 'core',
+          name: 'core',
+          tokens: {},
+        });
+        workspace.tokenStore.addSet({
+          id: 'brand',
+          name: 'brand',
+          tokens: {},
+        });
+        setTestToken(workspace.tokenStore, 'core', 'size.card', {
+          name: 'size.card',
+          type: 'sizing',
+          value: { type: 'sizing', source: '102' },
+        });
+        setTestToken(workspace.tokenStore, 'brand', 'size.card', {
+          name: 'size.card',
+          type: 'sizing',
+          value: { type: 'sizing', source: '200' },
+        });
       },
-    );
+    });
 
     const page = doc.getPages()[0]!;
     attachSceneGraph(page.sceneGraph);
@@ -287,8 +288,6 @@ describe('Tokens panel — Set status propagation', () => {
     });
 
     // `brand` is later in the cascade, so its Token is the one that binds.
-    await user.click(screen.getByRole('combobox', { name: 'Set filter' }));
-    await user.click(await screen.findByRole('option', { name: 'brand' }));
     const list = within(screen.getByRole('region', { name: 'Tokens' }));
     await user.click(await list.findByRole('button', { name: /^card/ }));
     await waitFor(() =>
@@ -298,13 +297,14 @@ describe('Tokens panel — Set status propagation', () => {
     );
 
     // Disabling `brand` hands `size.card` back to `core` — and the bound layer
-    // has to follow in the same action.
-    const brandStatus = within(
-      screen.getByRole('dialog', { name: 'Manage sets' }),
-    )
-      .getAllByRole('button', { name: /^Set status:/ })
-      .at(-1)!;
-    await user.click(brandStatus);
+    // has to follow in the same action. Set status lives in the Table.
+    await user.click(screen.getByRole('button', { name: 'Manage' }));
+    await chooseSetStatus(
+      user,
+      'brand',
+      'Disabled',
+      screen.getByRole('region', { name: 'Token sets' }),
+    );
 
     await waitFor(() =>
       expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(

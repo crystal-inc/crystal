@@ -40,6 +40,15 @@ export interface ColorPickerStacking {
   nestedOverlayZIndex: number;
 }
 
+/** A caller-owned tab beside the paint categories (e.g. the editor's Tokens). */
+export interface ColorPickerExtraTab {
+  readonly title: string;
+  readonly icon: ReactNode;
+  readonly content: ReactNode;
+  /** Open the picker on this tab rather than on the paint editor. */
+  readonly initiallyActive?: boolean;
+}
+
 export interface ColorPickerPopoverProps {
   anchorElement: HTMLElement;
   sidecarBoundaryElement?: HTMLElement | null;
@@ -48,6 +57,8 @@ export interface ColorPickerPopoverProps {
   capabilities: ColorPickerCapabilities;
   documentColors?: readonly RGBA[];
   advanced?: ReactNode;
+  /** An extra tab after the paint categories, shown even for a single paint type. */
+  extraTab?: ColorPickerExtraTab;
   surface: ColorPickerSurface;
   stacking?: ColorPickerStacking;
   /** @deprecated Use `stacking` for typed surface + nested-overlay ordering. */
@@ -85,6 +96,7 @@ export function ColorPickerPopover({
   capabilities,
   documentColors = [],
   advanced,
+  extraTab,
   surface,
   stacking,
   className,
@@ -99,6 +111,9 @@ export function ColorPickerPopover({
   const [draft, setDraft] = useState<ColorPickerDraft | null>(null);
   const [interactionActive, setInteractionActive] = useState(false);
   const [pendingImage, setPendingImage] = useState(false);
+  const [extraActive, setExtraActive] = useState(
+    extraTab?.initiallyActive ?? false,
+  );
   const [paintTypeSession, setPaintTypeSession] = useState(() =>
     createPaintTypeSession(paint),
   );
@@ -287,6 +302,7 @@ export function ColorPickerPopover({
   );
   const activeCategory = pendingImage ? 'image' : paintCategory(displayPaint);
   const editsSolidColor = activeCategory === 'solid';
+  const showExtra = extraActive && extraTab !== undefined;
 
   return (
     <FloatingPortal>
@@ -308,62 +324,82 @@ export function ColorPickerPopover({
         }}
       >
         <PaintCategoryControl
-          value={activeCategory}
+          value={showExtra ? 'extra' : activeCategory}
           capabilities={capabilities}
-          onChange={handlePaintCategoryChange}
+          extra={
+            extraTab
+              ? { title: extraTab.title, icon: extraTab.icon }
+              : undefined
+          }
+          onChange={(next) => {
+            if (next === 'extra') {
+              setExtraActive(true);
+              return;
+            }
+            setExtraActive(false);
+            // Leaving the extra tab for the category already shown changes
+            // nothing — emitting would rewrite (and unbind) an unchanged paint.
+            if (next !== activeCategory) handlePaintCategoryChange(next);
+          }}
         />
 
-        {activeCategory === 'solid' ? (
-          <SolidColorEditor
-            paint={representativeSolid(displayPaint)}
-            opacity={displayOpacity}
-            opacityMode={capabilities.solidOpacity}
-            onChange={handleSolidChange}
-            onInteractionStart={handleInteractionStart}
-            onInteractionEnd={handleInteractionEnd}
-            onInteractionCancel={handleInteractionCancel}
-          />
-        ) : activeCategory === 'gradient' &&
-          displayPaint.type !== 'solid' &&
-          displayPaint.type !== 'image' ? (
-          <GradientPanel
-            paint={displayPaint}
-            capabilities={capabilities}
-            menuZIndex={stacking?.nestedOverlayZIndex}
-            onTypeChange={handlePaintTypeChange}
-            documentColors={
-              capabilities.documentColors ? documentColors : undefined
-            }
-            onChange={handleGradientChange}
-            onSelectedStopChange={setSelectedGradientStopId}
-            onInteractionStart={handleInteractionStart}
-            onInteractionEnd={handleInteractionEnd}
-            onInteractionCancel={handleInteractionCancel}
-          />
+        {showExtra ? (
+          extraTab.content
         ) : (
-          <ImagePaintEditor
-            hasImage={displayPaint.type === 'image'}
-            imagePreviewSrc={imagePreviewSrc}
-            onPick={onImagePick}
-            onChange={handleImageChange}
-          />
-        )}
-
-        {editsSolidColor &&
-          capabilities.documentColors &&
-          documentColors.length > 0 && (
-            <div className='border-t border-[var(--panel-separator)] pt-2'>
-              <DocumentColorSwatches
-                colors={documentColors}
-                onSelect={handleDocumentColorSelect}
+          <>
+            {activeCategory === 'solid' ? (
+              <SolidColorEditor
+                paint={representativeSolid(displayPaint)}
+                opacity={displayOpacity}
+                opacityMode={capabilities.solidOpacity}
+                onChange={handleSolidChange}
+                onInteractionStart={handleInteractionStart}
+                onInteractionEnd={handleInteractionEnd}
+                onInteractionCancel={handleInteractionCancel}
               />
-            </div>
-          )}
+            ) : activeCategory === 'gradient' &&
+              displayPaint.type !== 'solid' &&
+              displayPaint.type !== 'image' ? (
+              <GradientPanel
+                paint={displayPaint}
+                capabilities={capabilities}
+                menuZIndex={stacking?.nestedOverlayZIndex}
+                onTypeChange={handlePaintTypeChange}
+                documentColors={
+                  capabilities.documentColors ? documentColors : undefined
+                }
+                onChange={handleGradientChange}
+                onSelectedStopChange={setSelectedGradientStopId}
+                onInteractionStart={handleInteractionStart}
+                onInteractionEnd={handleInteractionEnd}
+                onInteractionCancel={handleInteractionCancel}
+              />
+            ) : (
+              <ImagePaintEditor
+                hasImage={displayPaint.type === 'image'}
+                imagePreviewSrc={imagePreviewSrc}
+                onPick={onImagePick}
+                onChange={handleImageChange}
+              />
+            )}
 
-        {editsSolidColor && capabilities.advanced && advanced && (
-          <div className='border-t border-[var(--panel-separator)] pt-1.5'>
-            {advanced}
-          </div>
+            {editsSolidColor &&
+              capabilities.documentColors &&
+              documentColors.length > 0 && (
+                <div className='border-t border-[var(--panel-separator)] pt-2'>
+                  <DocumentColorSwatches
+                    colors={documentColors}
+                    onSelect={handleDocumentColorSelect}
+                  />
+                </div>
+              )}
+
+            {editsSolidColor && capabilities.advanced && advanced && (
+              <div className='border-t border-[var(--panel-separator)] pt-1.5'>
+                {advanced}
+              </div>
+            )}
+          </>
         )}
       </FloatingContainer>
     </FloatingPortal>

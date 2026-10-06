@@ -23,7 +23,7 @@ export function PropertyModeButton({
       aria-pressed={active}
       className={`flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-[var(--panel-bg)] hover:text-foreground hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)] ${
         active
-          ? 'bg-primary/10 text-primary ring-1 ring-inset ring-primary/30'
+          ? 'bg-primary/10 text-primary ring-1 ring-inset ring-foreground/30'
           : 'text-foreground-muted'
       }`}
       style={active ? undefined : { background: 'var(--panel-input-bg)' }}

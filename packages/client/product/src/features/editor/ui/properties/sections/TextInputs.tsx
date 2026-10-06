@@ -14,6 +14,7 @@ import {
   MIXED,
   isMixed,
   valueOrFallback,
+  type WithMixed,
 } from '@/features/editor/core/utils/mixed';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
@@ -23,10 +24,9 @@ import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import {
-  useNodeValueSources,
   useDetachOnEdit,
+  useNodeValueSources,
 } from '@/features/editor/core/values/hooks';
-import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useTextEditScope } from '@/features/editor/core/text/editScope';
@@ -40,14 +40,23 @@ import {
   normalizeTextMaxLines,
   type ListKind,
 } from '@repo/engine/nodes';
-import type { BindingTarget } from '@repo/engine/tokens';
+import type { BindingTarget, TokenValue } from '@repo/engine/tokens';
+import {
+  createTokenTypeForTarget,
+  typographyOverrides,
+  typographyTokenValue,
+  type TypographyTextField,
+} from '@/features/editor/core/values/binding';
 import { LineHeightInput } from './text/LineHeightInput';
 import { LetterSpacingInput } from './text/LetterSpacingInput';
 import { useTextMarkNumberEditBinding } from '@/features/editor/core/workspace/useTextMarkNumberEditBinding';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PROPERTY_TARGET } from '../propertyTargets';
-import { TokenBindTrigger } from '@/features/editor/ui/values/binding/TokenBindTrigger';
+import { StandaloneTokenSlot } from '@/features/editor/ui/values/binding/StandaloneTokenSlot';
+import { CompositeTokenSlot } from '@/features/editor/ui/values/binding/CompositeTokenSlot';
+import { StyleOverrideDot } from '@/features/editor/ui/values/binding/StyleOverrideDot';
+import { useCompositeTokenBinding } from '@/features/editor/ui/values/binding/useCompositeTokenBinding';
 
 interface ToggleOption<T extends string> {
   value: T;
@@ -198,6 +207,19 @@ const PARAGRAPH_SPACING_TARGET: BindingTarget = {
 };
 const TEXT_CASE_TARGET: BindingTarget = { kind: 'text', field: 'textCase' };
 
+/** A select / toggle field's value as a Token value of the field's type. */
+function textTokenValue(
+  target: BindingTarget,
+  value: WithMixed<string | number> | undefined,
+): TokenValue | null {
+  const type = createTokenTypeForTarget(target);
+  return type === null || value === undefined || isMixed(value)
+    ? null
+    : ({ type, source: String(value) } as TokenValue);
+}
+
+const NO_OVERRIDES: ReadonlySet<TypographyTextField> = new Set();
+
 const TEXT_MARK_PROPERTY = {
   fontFamily: PROPERTY_TARGET.text.fontFamily,
   fontSize: PROPERTY_TARGET.text.fontSize,
@@ -236,8 +258,14 @@ export function TextInputs({
   const result = useText(selection.targets);
   const ids = selection.nodeIds;
   const firstId = selection.bindingNodeId;
-  const bindings = useNodeValueSources(firstId ?? '');
-  const detach = useDetachOnEdit(firstId ?? '');
+  // A range / cursor edit cannot carry a `clear-binding` intent, so it
+  // unbinds first as its own action and writes once that succeeded.
+  const detachOnEdit = useDetachOnEdit(firstId ?? '');
+  const detachThen = (binding: BindingTarget, write: () => void) => {
+    const unbinding = detachOnEdit(binding);
+    if (unbinding) void unbinding.then((ok) => ok && write());
+    else write();
+  };
   const edit = useEditSelection(selection.targets);
   // Less-frequently-touched fields (paragraph spacing, decoration, case,
   // auto-resize) collapse behind the section-header toggle so the default
@@ -250,20 +278,30 @@ export function TextInputs({
   // dispatched through `apply*AtScope`.
   const scope = useTextEditScope(ids);
 
-  const mark = (markName: keyof typeof TEXT_MARK_PROPERTY, value: unknown) => {
+  // Editing a bound field replaces its Token with the typed value. In the
+  // whole-text scope the unbind rides in the same edit batch, so the edit is
+  // one undo entry.
+  const mark = (
+    markName: keyof typeof TEXT_MARK_PROPERTY,
+    value: unknown,
+    binding: BindingTarget,
+  ) => {
     if (scope.kind === 'whole') {
-      edit('Edit text', ({ target }) =>
+      edit('Edit text', ({ target }) => [
         createSetPropertyIntent(
           target,
           TEXT_MARK_PROPERTY[markName],
           value as never,
         ),
-      );
+        { kind: 'clear-binding', target, binding },
+      ]);
       return;
     }
-    applyMarkAtScope(scope, ids, markName, value).catch((e) =>
-      console.error('Edit text failed:', e),
-    );
+    detachThen(binding, () => {
+      applyMarkAtScope(scope, ids, markName, value).catch((e) =>
+        console.error('Edit text failed:', e),
+      );
+    });
   };
   const fontSizeEdit = useTextMarkNumberEditBinding({
     nodeIds: ids,
@@ -277,20 +315,28 @@ export function TextInputs({
   const paragraph = (
     attrName: keyof typeof TEXT_PARAGRAPH_PROPERTY,
     value: unknown,
+    binding?: BindingTarget,
   ) => {
     if (scope.kind === 'whole') {
-      edit(EDIT_LABEL[attrName], ({ target }) =>
+      edit(EDIT_LABEL[attrName], ({ target }) => [
         createSetPropertyIntent(
           target,
           TEXT_PARAGRAPH_PROPERTY[attrName],
           value as never,
         ),
-      );
+        ...(binding
+          ? [{ kind: 'clear-binding' as const, target, binding }]
+          : []),
+      ]);
       return;
     }
-    applyParagraphAttrAtScope(scope, ids, attrName, value).catch((e) =>
-      console.error('Edit text failed:', e),
-    );
+    const write = () => {
+      applyParagraphAttrAtScope(scope, ids, attrName, value).catch((e) =>
+        console.error('Edit text failed:', e),
+      );
+    };
+    if (binding) detachThen(binding, write);
+    else write();
   };
   const list = (kind: ListKind) => {
     if (scope.kind === 'whole') {
@@ -333,6 +379,27 @@ export function TextInputs({
     );
   }, [fontFamily]);
 
+  // Spec §5.3: the Text section binds a whole Typography Token. Each part it
+  // defines keeps showing its value; a part edited away is an override.
+  const style = useCompositeTokenBinding({
+    nodeId: firstId,
+    property: 'text.typography',
+    currentValue: result ? typographyTokenValue(result) : null,
+  });
+  const valueSources = useNodeValueSources(firstId ?? '');
+  const overrides =
+    style.boundPath === null
+      ? NO_OVERRIDES
+      : typographyOverrides(valueSources, style.definedParts);
+  const overrideDot = (field: TypographyTextField, fieldLabel: string) =>
+    style.boundPath !== null && overrides.has(field) ? (
+      <StyleOverrideDot
+        fieldLabel={fieldLabel}
+        stylePath={style.boundPath}
+        onReset={style.reset}
+      />
+    ) : null;
+
   if (!result) return null;
 
   const {
@@ -359,37 +426,41 @@ export function TextInputs({
     <Properties.Section
       label='Text'
       action={
-        <ToolIconButton
-          icon={<Settings2 size={12} />}
-          active={showAdvanced}
-          showIndicator={false}
-          aria-label={
-            showAdvanced
-              ? 'Hide advanced text options'
-              : 'Show advanced text options'
-          }
-          aria-pressed={showAdvanced}
-          title={
-            showAdvanced
-              ? 'Hide advanced text options'
-              : 'Show advanced text options'
-          }
-          className='h-5 w-5 rounded-md'
-          onClick={() => setShowAdvanced((v) => !v)}
-        />
+        <div className='flex items-center gap-1'>
+          {firstId ? (
+            <CompositeTokenSlot binding={style} name='Text style' />
+          ) : null}
+          <ToolIconButton
+            icon={<Settings2 size={12} />}
+            active={showAdvanced}
+            showIndicator={false}
+            aria-label={
+              showAdvanced
+                ? 'Hide advanced text options'
+                : 'Show advanced text options'
+            }
+            aria-pressed={showAdvanced}
+            title={
+              showAdvanced
+                ? 'Hide advanced text options'
+                : 'Show advanced text options'
+            }
+            className='h-5 w-5 rounded-md'
+            onClick={() => setShowAdvanced((v) => !v)}
+          />
+        </div>
       }
     >
       <Properties.Stack>
         <Properties.Field>
-          <div className='group flex min-w-0 items-center gap-1'>
+          <div className='group group/field relative flex min-w-0 items-center gap-1'>
             <div className='min-w-0 flex-1'>
               <FontPicker
                 value={fontFamilyValue}
                 mixed={isMixed(fontFamily)}
                 onChange={(v) => {
                   const weight = isMixed(fontWeight) ? 400 : Number(fontWeight);
-                  detach(FONT_FAMILY_TARGET);
-                  mark('fontFamily', v);
+                  mark('fontFamily', v, FONT_FAMILY_TARGET);
                   // Preload the (new family, current weight) tuple — MIXED weight
                   // falls back to 400 because there's no single tuple to preload;
                   // the per-weight load fires when the user touches that select.
@@ -398,18 +469,20 @@ export function TextInputs({
               />
             </div>
             {firstId && (
-              <TokenBindTrigger
+              <StandaloneTokenSlot
                 nodeId={firstId}
                 target={FONT_FAMILY_TARGET}
-                binding={getBindingForTarget(bindings, FONT_FAMILY_TARGET)}
-                ariaLabel='Token binding: Font family'
+                fieldLabel='Font family'
+                currentValue={textTokenValue(FONT_FAMILY_TARGET, fontFamily)}
+                placement='inline'
               />
             )}
+            {overrideDot('fontFamily', 'Font family')}
           </div>
         </Properties.Field>
         <Properties.Field>
           <Properties.Grid>
-            <div className='group flex min-w-0 items-center gap-1'>
+            <div className='group group/field relative flex min-w-0 items-center gap-1'>
               <Select
                 aria-label='Font weight'
                 value={
@@ -417,8 +490,7 @@ export function TextInputs({
                 }
                 onChange={(v) => {
                   if (v === MIXED_SENTINEL) return;
-                  detach(FONT_WEIGHT_TARGET);
-                  mark('fontWeight', Number(v));
+                  mark('fontWeight', Number(v), FONT_WEIGHT_TARGET);
                   if (!isMixed(fontFamily) && typeof fontFamily === 'string') {
                     ensureCanvasFont(fontFamily, Number(v));
                   }
@@ -430,52 +502,58 @@ export function TextInputs({
                 }
               />
               {firstId && (
-                <TokenBindTrigger
+                <StandaloneTokenSlot
                   nodeId={firstId}
                   target={FONT_WEIGHT_TARGET}
-                  binding={getBindingForTarget(bindings, FONT_WEIGHT_TARGET)}
-                  ariaLabel='Token binding: Font weight'
+                  fieldLabel='Font weight'
+                  currentValue={textTokenValue(FONT_WEIGHT_TARGET, fontWeight)}
+                  placement='inline'
                 />
               )}
+              {overrideDot('fontWeight', 'Font weight')}
             </div>
-            <PropertyInput
-              nodeId={firstId}
-              target={FONT_SIZE_TARGET}
-              label='Size'
-              value={valueOrFallback<number>(fontSize, 16)}
-              onChange={(v) => {
-                detach(FONT_SIZE_TARGET);
-                mark('fontSize', v);
-              }}
-              editBinding={fontSizeEditBinding}
-              mixed={isMixed(fontSize)}
-              min={1}
-              precision={2}
-            />
+            <div className='relative min-w-0'>
+              <PropertyInput
+                nodeId={firstId}
+                target={FONT_SIZE_TARGET}
+                label='Size'
+                value={valueOrFallback<number>(fontSize, 16)}
+                onChange={(v) => {
+                  mark('fontSize', v, FONT_SIZE_TARGET);
+                }}
+                editBinding={fontSizeEditBinding}
+                mixed={isMixed(fontSize)}
+                min={1}
+                precision={2}
+              />
+              {overrideDot('fontSize', 'Size')}
+            </div>
           </Properties.Grid>
         </Properties.Field>
         <Properties.Field>
           <Properties.Grid>
-            <LineHeightInput
-              lineHeight={lineHeight}
-              onCommit={(next) => {
-                detach(LINE_HEIGHT_TARGET);
-                mark('lineHeight', next);
-              }}
-              nodeId={firstId}
-              target={LINE_HEIGHT_TARGET}
-              binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)}
-            />
-            <LetterSpacingInput
-              letterSpacing={letterSpacing}
-              onCommit={(next) => {
-                detach(LETTER_SPACING_TARGET);
-                mark('letterSpacing', next);
-              }}
-              nodeId={firstId}
-              target={LETTER_SPACING_TARGET}
-              binding={getBindingForTarget(bindings, LETTER_SPACING_TARGET)}
-            />
+            <div className='relative min-w-0'>
+              <LineHeightInput
+                lineHeight={lineHeight}
+                onCommit={(next) => {
+                  mark('lineHeight', next, LINE_HEIGHT_TARGET);
+                }}
+                nodeId={firstId}
+                target={LINE_HEIGHT_TARGET}
+              />
+              {overrideDot('lineHeight', 'Line height')}
+            </div>
+            <div className='relative min-w-0'>
+              <LetterSpacingInput
+                letterSpacing={letterSpacing}
+                onCommit={(next) => {
+                  mark('letterSpacing', next, LETTER_SPACING_TARGET);
+                }}
+                nodeId={firstId}
+                target={LETTER_SPACING_TARGET}
+              />
+              {overrideDot('letterSpacing', 'Letter spacing')}
+            </div>
           </Properties.Grid>
         </Properties.Field>
         <Properties.Field>
@@ -497,53 +575,68 @@ export function TextInputs({
         {showAdvanced && (
           <>
             <Properties.Field>
-              <Properties.Row label='Decoration'>
-                <div className='group flex min-w-0 flex-1 items-center gap-1'>
-                  <ToggleGroup
-                    label='Decoration'
-                    options={DECORATION_OPTIONS}
-                    value={textDecoration}
-                    onChange={(v) => {
-                      detach(TEXT_DECORATION_TARGET);
-                      mark('textDecoration', v);
-                    }}
-                  />
-                  {firstId && (
-                    <TokenBindTrigger
-                      nodeId={firstId}
-                      target={TEXT_DECORATION_TARGET}
-                      binding={getBindingForTarget(
-                        bindings,
-                        TEXT_DECORATION_TARGET,
-                      )}
-                      ariaLabel='Token binding: Text decoration'
+              <div className='group/field'>
+                <Properties.Row
+                  label={
+                    <span className='relative flex items-center'>
+                      Decoration
+                      <StandaloneTokenSlot
+                        nodeId={firstId}
+                        target={TEXT_DECORATION_TARGET}
+                        fieldLabel='Text decoration'
+                        currentValue={textTokenValue(
+                          TEXT_DECORATION_TARGET,
+                          textDecoration,
+                        )}
+                        placement='after'
+                      />
+                    </span>
+                  }
+                >
+                  <div className='group flex min-w-0 flex-1 items-center gap-1'>
+                    <ToggleGroup
+                      label='Decoration'
+                      options={DECORATION_OPTIONS}
+                      value={textDecoration}
+                      onChange={(v) => {
+                        mark('textDecoration', v, TEXT_DECORATION_TARGET);
+                      }}
                     />
-                  )}
-                </div>
-              </Properties.Row>
+                  </div>
+                </Properties.Row>
+              </div>
             </Properties.Field>
             <Properties.Field>
-              <Properties.Row label='Case'>
-                <div className='group flex min-w-0 flex-1 items-center gap-1'>
-                  <ToggleGroup
-                    label='Case'
-                    options={CASE_OPTIONS}
-                    value={textCase}
-                    onChange={(v) => {
-                      detach(TEXT_CASE_TARGET);
-                      mark('textCase', v);
-                    }}
-                  />
-                  {firstId && (
-                    <TokenBindTrigger
-                      nodeId={firstId}
-                      target={TEXT_CASE_TARGET}
-                      binding={getBindingForTarget(bindings, TEXT_CASE_TARGET)}
-                      ariaLabel='Token binding: Text case'
+              <div className='group/field'>
+                <Properties.Row
+                  label={
+                    <span className='relative flex items-center'>
+                      Case
+                      <StandaloneTokenSlot
+                        nodeId={firstId}
+                        target={TEXT_CASE_TARGET}
+                        fieldLabel='Text case'
+                        currentValue={textTokenValue(
+                          TEXT_CASE_TARGET,
+                          textCase,
+                        )}
+                        placement='after'
+                      />
+                    </span>
+                  }
+                >
+                  <div className='group flex min-w-0 flex-1 items-center gap-1'>
+                    <ToggleGroup
+                      label='Case'
+                      options={CASE_OPTIONS}
+                      value={textCase}
+                      onChange={(v) => {
+                        mark('textCase', v, TEXT_CASE_TARGET);
+                      }}
                     />
-                  )}
-                </div>
-              </Properties.Row>
+                  </div>
+                </Properties.Row>
+              </div>
             </Properties.Field>
             <Properties.Divider />
             <Properties.Field>
@@ -594,8 +687,11 @@ export function TextInputs({
                     value={valueOrFallback<number>(paragraphSpacing, 0)}
                     ariaLabel='Paragraph spacing'
                     onChange={(v) => {
-                      detach(PARAGRAPH_SPACING_TARGET);
-                      paragraph('paragraphSpacing', v);
+                      paragraph(
+                        'paragraphSpacing',
+                        v,
+                        PARAGRAPH_SPACING_TARGET,
+                      );
                     }}
                     mixed={isMixed(paragraphSpacing)}
                     min={0}

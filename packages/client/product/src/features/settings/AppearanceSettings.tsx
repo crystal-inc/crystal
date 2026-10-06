@@ -29,7 +29,7 @@ export function AppearanceSettings() {
               type='button'
               aria-pressed={preference === value}
               onClick={() => setPreference(value)}
-              className='flex flex-col gap-2 rounded-lg p-1 text-label text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+              className='flex flex-col gap-2 rounded-lg p-1 text-label text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
             >
               <div
                 aria-hidden='true'

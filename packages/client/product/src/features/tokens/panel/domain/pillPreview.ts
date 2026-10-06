@@ -15,7 +15,14 @@ import type {
 
 export type PillPreview =
   | { readonly kind: 'none' }
-  | { readonly kind: 'unresolved' }
+  | {
+      readonly kind: 'unresolved';
+      /**
+       * The type previews with a colour dot, so the pill keeps the dot's slot
+       * as a hollow ring: it says "a colour goes here" without inventing one.
+       */
+      readonly swatch: boolean;
+    }
   | { readonly kind: 'swatch'; readonly color: string }
   | { readonly kind: 'value'; readonly text: string }
   | {
@@ -71,7 +78,6 @@ const PILL_FAMILY: Record<TokenType, PillFamily> = {
   stroke: 'stroke',
 };
 
-const UNRESOLVED: PillPreview = { kind: 'unresolved' };
 
 export function formatPillNumber(value: number): string {
   return String(Math.round(value * 100) / 100);
@@ -106,19 +112,24 @@ export function pillPreview(
   type: TokenType,
   result: ResolutionResult<ResolvedValue>,
 ): PillPreview {
-  if (result.kind !== 'Resolved') return UNRESOLVED;
+  const family = PILL_FAMILY[type];
+  const unresolved: PillPreview = {
+    kind: 'unresolved',
+    swatch: family === 'swatch' || family === 'stroke',
+  };
+  if (result.kind !== 'Resolved') return unresolved;
   const value = result.value;
-  switch (PILL_FAMILY[type]) {
+  switch (family) {
     case 'swatch':
       return isRGBA(value)
         ? { kind: 'swatch', color: rgbaToCss(value) }
-        : UNRESOLVED;
+        : unresolved;
     case 'number':
       if (typeof value === 'number')
         return { kind: 'value', text: formatPillNumber(value) };
       if (typeof value === 'string')
         return { kind: 'value', text: shorten(value) };
-      return UNRESOLVED;
+      return unresolved;
     case 'radius':
       return typeof value === 'number'
         ? {
@@ -126,7 +137,7 @@ export function pillPreview(
             radiusPx: Math.min(Math.max(value, 0), PILL_MAX_RADIUS_PX),
             text: formatPillNumber(value),
           }
-        : UNRESOLVED;
+        : unresolved;
     case 'typography':
       return isTypography(value)
         ? {
@@ -134,10 +145,10 @@ export function pillPreview(
             fontWeight: value.fontWeight,
             text: `${formatPillNumber(value.fontSize)} / ${value.fontWeight}`,
           }
-        : UNRESOLVED;
+        : unresolved;
     case 'shadow': {
       const shadows = Array.isArray(value) ? value : [value];
-      if (shadows.length === 0 || !shadows.every(isShadow)) return UNRESOLVED;
+      if (shadows.length === 0 || !shadows.every(isShadow)) return unresolved;
       const [first] = shadows;
       return {
         kind: 'shadow',
@@ -155,7 +166,7 @@ export function pillPreview(
             color: rgbaToCss(value.color),
             text: formatPillNumber(value.width),
           }
-        : UNRESOLVED;
+        : unresolved;
     case 'text':
       if (typeof value === 'boolean')
         return { kind: 'value', text: value ? 'true' : 'false' };
@@ -167,6 +178,6 @@ export function pillPreview(
       ) {
         return { kind: 'value', text: shorten(value.join(', ')) };
       }
-      return UNRESOLVED;
+      return unresolved;
   }
 }

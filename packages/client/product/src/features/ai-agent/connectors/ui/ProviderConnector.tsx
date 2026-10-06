@@ -59,7 +59,7 @@ export function ProviderConnector({
         else stop();
       }}
     >
-      <summary className='cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'>
+      <summary className='cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'>
         {summary ?? `Connect ${name}`}
       </summary>
       <div className='mt-2 flex flex-col gap-3'>
@@ -89,7 +89,7 @@ export function ProviderConnector({
               <label className='flex flex-col gap-2'>
                 {apiKeyLabel}
                 <input
-                  className='h-9 w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 text-label text-foreground outline-none focus:border-primary disabled:opacity-50'
+                  className='h-9 w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 text-label text-foreground outline-none focus:border-foreground disabled:opacity-50'
                   type='password'
                   autoComplete='off'
                   value={apiKey}

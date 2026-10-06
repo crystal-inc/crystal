@@ -103,13 +103,17 @@ describe('Tokens panel — colour pills show the resolved colour', () => {
     expect(tint).not.toBe(BASE_HEX);
   });
 
-  it('an unresolvable reference paints no colour and says why', async () => {
+  it('an unresolvable reference paints no colour, keeps a hollow dot, and says why', async () => {
     await renderTokensPanel({ setup: seedReferencedColors });
 
     const broken = chip('broken');
 
-    // No swatch at all rather than a black one: black would be an answer, and
-    // there is none.
+    // A hollow dot rather than a black one: black would be an answer, and
+    // there is none — but the dot's place stays, so it still reads as a colour.
+    const dot = broken.querySelector<HTMLElement>('span[aria-hidden="true"]');
+    // The first decorative mark is the dot itself, not the trailing "?".
+    expect(dot?.textContent).toBe('');
+    expect(dot!.style.backgroundColor).toBe('');
     expect(swatchHex(broken)).toBeNull();
     expect(broken.getAttribute('title')).toContain(
       'Resolved: unresolved — missing “palette.missing”',

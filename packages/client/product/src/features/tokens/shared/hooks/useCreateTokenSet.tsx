@@ -9,7 +9,7 @@ export interface UseCreateTokenSet {
   /** Wire to the surface's own trigger — a section `+`, a header button. */
   readonly begin: () => void;
   /** The typed name. Empty means the user changed their mind. */
-  readonly commit: (name: string) => Promise<void>;
+  readonly commit: (name: string) => Promise<boolean>;
   /** Escape, or anything else that abandons the row. */
   readonly cancel: () => void;
 }
@@ -36,15 +36,16 @@ export function useCreateTokenSet(
     const trimmed = name.trim();
     if (trimmed.length === 0) {
       setIsCreating(false);
-      return;
+      return true;
     }
     const id = generateId();
     const created = await runNotifiedAction('create Token Set', () =>
       addTokenSet({ id, name: trimmed, tokens: {} }),
     );
-    if (!created) return;
+    if (!created) return false;
     onCreated(id);
     setIsCreating(false);
+    return true;
   };
 
   return {

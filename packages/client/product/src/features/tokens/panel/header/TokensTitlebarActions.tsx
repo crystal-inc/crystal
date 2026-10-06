@@ -14,7 +14,10 @@ export function TokensTitlebarActions({
   return (
     <div className='flex items-center gap-1'>
       <ToolIconButton
-        icon={<Pin aria-hidden='true' strokeWidth={1.5} />}
+        // The same 20px, 14px-glyph box as the `⋯` beside it.
+        className='h-5 w-5 rounded-md'
+        showIndicator={false}
+        icon={<Pin aria-hidden='true' size={14} strokeWidth={1.5} />}
         aria-label='Pin to canvas'
         title='Pin to canvas'
         onClick={onPinToCanvas}

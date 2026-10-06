@@ -27,7 +27,11 @@ function seed(doc: WorkspaceDoc) {
     id: 'core',
     name: 'Core',
     tokens: {
-      'space.md': { name: 'space.md', type: 'spacing', value: { type: 'spacing', source: '16' } },
+      'space.md': {
+        name: 'space.md',
+        type: 'spacing',
+        value: { type: 'spacing', source: '16' },
+      },
       'radius.pill': {
         name: 'radius.pill',
         type: 'borderRadius',
@@ -63,7 +67,9 @@ function PillHarness(props: {
   hasSelection?: boolean;
   applyMenu?: readonly ApplyMenuNode[];
 }) {
-  const entry = useEffectiveTokens().find((candidate) => candidate.token.path === props.path);
+  const entry = useEffectiveTokens(
+    useActiveTokenSetStore((state) => state.filterSetId),
+  ).find((candidate) => candidate.token.path === props.path);
   if (entry === undefined) return <p>missing</p>;
   return (
     <TokenPill
@@ -88,7 +94,9 @@ const anchorRect = expect.objectContaining({
 /** The text a pill's aria-describedby points at, or null when it has none. */
 function description(element: HTMLElement): string | null {
   const id = element.getAttribute('aria-describedby');
-  return id === null ? null : (document.getElementById(id)?.textContent ?? null);
+  return id === null
+    ? null
+    : (document.getElementById(id)?.textContent ?? null);
 }
 
 function pill(leaf: string): HTMLElement {
@@ -102,7 +110,10 @@ afterEach(() => {
 
 describe('TokenPill', () => {
   it('shows the leaf name with the resolved value and a path-first tooltip', async () => {
-    await renderWithDoc(<PillHarness path='space.md' actions={spyActions()} />, { setup: seed });
+    await renderWithDoc(
+      <PillHarness path='space.md' actions={spyActions()} />,
+      { setup: seed },
+    );
     const button = pill('md');
     expect(button.textContent).toContain('16');
     expect(description(button)).toBeNull();
@@ -111,16 +122,22 @@ describe('TokenPill', () => {
   });
 
   it('draws a border radius into the pill, clamped', async () => {
-    await renderWithDoc(<PillHarness path='radius.pill' actions={spyActions()} />, {
-      setup: seed,
-    });
+    await renderWithDoc(
+      <PillHarness path='radius.pill' actions={spyActions()} />,
+      {
+        setup: seed,
+      },
+    );
     expect(pill('pill').parentElement!.style.borderRadius).toBe('12px');
   });
 
   it('previews typography as Aa with size / weight', async () => {
-    await renderWithDoc(<PillHarness path='type.heading' actions={spyActions()} />, {
-      setup: seed,
-    });
+    await renderWithDoc(
+      <PillHarness path='type.heading' actions={spyActions()} />,
+      {
+        setup: seed,
+      },
+    );
     // "Aa" is decorative (aria-hidden), so the accessible name starts at the leaf.
     const button = pill('heading');
     expect(button.textContent).toContain('Aa');
@@ -128,7 +145,10 @@ describe('TokenPill', () => {
   });
 
   it('marks an unresolved token with ? and says why', async () => {
-    await renderWithDoc(<PillHarness path='text.link' actions={spyActions()} />, { setup: seed });
+    await renderWithDoc(
+      <PillHarness path='text.link' actions={spyActions()} />,
+      { setup: seed },
+    );
     const button = pill('link');
     expect(button.textContent).toContain('?');
     // The mark is visual; the name stays the leaf and the state is described.
@@ -174,9 +194,12 @@ describe('TokenPill', () => {
 
   it('opens the editor exactly once on a double-click with no selection', async () => {
     const actions = spyActions();
-    const { user } = await renderWithDoc(<PillHarness path='space.md' actions={actions} />, {
-      setup: seed,
-    });
+    const { user } = await renderWithDoc(
+      <PillHarness path='space.md' actions={actions} />,
+      {
+        setup: seed,
+      },
+    );
     await user.dblClick(pill('md'));
     expect(actions.edit).toHaveBeenCalledTimes(1);
     expect(actions.edit.mock.calls[0]![1]).toEqual(anchorRect);
@@ -235,13 +258,16 @@ describe('TokenPill', () => {
 
   it('opens the editor for a disabled-Set token clicked with no selection, never applying', async () => {
     const actions = spyActions();
-    const { user } = await renderWithDoc(<PillHarness path='space.md' actions={actions} />, {
-      setup: (doc) => {
-        seed(doc);
-        doc.tokenStore.setTokenSetStatus('core', 'disabled');
-        useActiveTokenSetStore.getState().filter('core');
+    const { user } = await renderWithDoc(
+      <PillHarness path='space.md' actions={actions} />,
+      {
+        setup: (doc) => {
+          seed(doc);
+          doc.tokenStore.setTokenSetStatus('core', 'disabled');
+          useActiveTokenSetStore.getState().filter('core');
+        },
       },
-    });
+    );
     await user.click(pill('md'));
     expect(actions.edit).toHaveBeenCalledTimes(1);
     expect(actions.apply).not.toHaveBeenCalled();
@@ -269,11 +295,18 @@ describe('TokenPill', () => {
       target: { kind: 'transform', field: 'width' },
     };
     const { user } = await renderWithDoc(
-      <PillHarness path='space.md' actions={actions} hasSelection applyMenu={[width]} />,
+      <PillHarness
+        path='space.md'
+        actions={actions}
+        hasSelection
+        applyMenu={[width]}
+      />,
       { setup: seed },
     );
     await user.pointer({ keys: '[MouseRight]', target: pill('md') });
-    const labels = screen.getAllByRole('menuitem').map((item) => item.textContent);
+    const labels = screen
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent);
     expect(labels).toEqual([
       'Apply to Width',
       'Edit',
@@ -288,10 +321,14 @@ describe('TokenPill', () => {
 
   it('routes the non-apply menu rows to their actions', async () => {
     const actions = spyActions();
-    const { user } = await renderWithDoc(<PillHarness path='space.md' actions={actions} />, {
-      setup: seed,
-    });
-    const open = () => user.pointer({ keys: '[MouseRight]', target: pill('md') });
+    const { user } = await renderWithDoc(
+      <PillHarness path='space.md' actions={actions} />,
+      {
+        setup: seed,
+      },
+    );
+    const open = () =>
+      user.pointer({ keys: '[MouseRight]', target: pill('md') });
     await open();
     await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
     expect(actions.edit.mock.calls.at(-1)![1]).toEqual(anchorRect);
