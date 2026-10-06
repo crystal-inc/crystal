@@ -36,6 +36,7 @@ export function createNativeLocalAiHost(
   openAuthUrl: (url: string) => Promise<void> = async () => {
     throw nativeError('AUTH_BROWSER_UNAVAILABLE');
   },
+  subscribeProviderToolsReady?: (listener: () => void) => Promise<() => void>,
 ): LocalAiHost {
   let disposed = false;
   let canvasHandler:
@@ -49,6 +50,21 @@ export function createNativeLocalAiHost(
   };
 
   return {
+    ...(subscribeProviderToolsReady
+      ? {
+          async onProviderToolsReady(listener: () => void) {
+            available();
+            const stop = await subscribeProviderToolsReady(() => {
+              if (!disposed) listener();
+            });
+            if (disposed) {
+              stop();
+              throw nativeError('DISPOSED');
+            }
+            return stop;
+          },
+        }
+      : {}),
     async connectProvider(provider, request, signal, onBrowserOpened) {
       available();
       signal.throwIfAborted();
