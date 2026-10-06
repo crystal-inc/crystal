@@ -329,7 +329,7 @@ deterministic and no model is called.
 The suite a designer's own hands would run: found a Set, write a Token, choose a
 shape, click the Token, look at the canvas.
 
-Eight files, one question each. `authoring` is where a Set is founded and a
+Eleven files, one question each. `authoring` is where a Set is founded and a
 Token of every registered type is written through the real editor — it opens on
 the `tokens` scenario, which seeds four subject nodes and no vocabulary at all.
 Most other files open on `tokens-library`, the same four nodes with a Token of
@@ -346,11 +346,22 @@ thing that makes a narrow type worth having. `sets` proves a Set's status
 decides what its Tokens may do, holding the cascade still. `cascade` moves it:
 which Set a path resolves in when several hold it, what an active Token Theme
 does to the statuses a hand set, and what a deleted Set leaves behind.
-`selection` proves the act belongs to the selection, not to one shape. `edges`
+`selection` proves the act belongs to the selection, not to one shape. `table`
+proves the Table view authors the same document the List shows: a cell edit, a
+Theme column's edit landing in the Set that supplies it, and the question asked
+before a hand-set status switches the active Themes off. `edges`
 holds the fifteen places the model can bend; six of its cases are themselves
 about writing or editing a Token, so they keep driving the real editor, and one —
 switching Theme — needs two Sets sharing one path, which the library
 deliberately has none of, so it founds its own.
+
+`inspector` proves a property can be bound from the property itself: the Token
+trigger beside its label (the label itself stays the scrub handle) opens the
+picker, typing `{` opens the same picker, a right-click makes a
+Token out of the value that is already there, a colour binds from its colour
+picker's Tokens tab, and the Text section's Style slot takes a whole Typography
+Token. The binding readout every other file reads (`Token binding: <field>`) is
+the same control a designer clicks, so these cases read back through it too.
 
 Four of `cascade`'s five cases found their own Sets for the same reason, and
 that reason is why the library has no shadowed path: a path answered by two Sets
@@ -362,7 +373,7 @@ Composites (`typography`, `shadow`, `stroke`) and `border.width` appear only in
 which never emits a composite or a `border` target, so those four travel the
 left-click road exclusively. A lane, not a gap.
 
-- `TOK-AUTH-001` — Founding a Token Set inside **Manage sets** (the panel's `⋯` menu) puts it on the list and leaves it switched on: a Set nobody has turned off is one whose Tokens can be used.
+- `TOK-AUTH-001` — Founding a Token Set in the **Table** view's Sets column puts it on the list and leaves it switched on: a Set nobody has turned off is one whose Tokens can be used.
 - `TOK-AUTH-002` — A Color Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a colour, typed as hex into the picker the swatch opens, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
 - `TOK-AUTH-003` — A Number Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a plain count, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
 - `TOK-AUTH-004` — A Dimension Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a length, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
@@ -468,10 +479,16 @@ Every `TOK-SCOPE` case also holds that the offer contains no X and no Y: positio
 - `TOK-CASCADE-001` — With one path held by two enabled Sets, a layer gets the LATER Set's Token: a chip names a path and never a Set, so clicking the earlier Set's chip still lands the later Set's colour, in the fill row and on the canvas.
 - `TOK-CASCADE-002` — Reordering the Sets changes what the same untouched binding is worth: nothing is applied again and nothing is edited — the two Sets swap places and the layer repaints, because the last Set in the cascade is the one the path resolves in.
 - `TOK-CASCADE-003` — Deleting a Set leaves the layers it drove showing what it last gave them: the binding stays visible, naming a Token that is no longer there, and the shape keeps the paint and the size it was given — a break a designer can see and repair, not a silent revert.
-- `TOK-CASCADE-004` — An active Token Theme overrides the Set statuses set by hand: a Set switched off by hand refuses its Tokens, and a Theme that includes that Set puts them back in use — the row inside Manage sets now reads Enabled, though nobody touched it.
+- `TOK-CASCADE-004` — An active Token Theme overrides the Set statuses set by hand: a Set switched off by hand refuses its Tokens, and a Theme that includes that Set puts them back in use — the Set's status in the Table now reads Enabled, though nobody touched it.
 - `TOK-CASCADE-005` — Two Token Theme Groups are active at once, each deciding its own Sets: with one Group active the Set no active Theme speaks for is off, and switching the second Group on adds its Set without taking the first Group's away.
 - `TOK-SEL-001` — Choosing two layers and clicking a Token once applies it to both: each shows the Token's colour in its fill row and on the canvas, and neither has anything else bound as a side effect.
 - `TOK-SEL-002` — Choosing two layers where the Token fits only one and clicking it once applies it where it fits and passes silently over the rest: the text layer takes the font size, and the rectangle keeps its size with nothing newly bound.
+- `TOK-INSP-001` — Clicking the Token trigger beside a field's label opens its Token picker, and a Token chosen there binds that field and sets its value; the label itself stays the scrub handle.
+- `TOK-INSP-002` — Detach in the picker unbinds the field and leaves its value where the Token put it.
+- `TOK-INSP-003` — Typing `{` into a field opens the same picker, and a Token found through its search is the one that is then bound.
+- `TOK-INSP-004` — Right-click → "Create token from value" opens the Token editor holding the field's value; creating the Token binds the field to it without changing the value.
+- `TOK-INSP-005` — A colour binds from the Tokens tab that its value opens in the colour picker.
+- `TOK-INSP-006` — The Text section's Style slot binds a whole Typography Token, and the text fields it drives report that same Token.
 - `TOK-EDGE-001` — applying the same Token to the same property a second time leaves it bound, and the pill's ✕ unbinds it: the chosen fill moves while its sibling fill and the stroke do not; the second click changes nothing; ✕ releases the property while leaving the colour it last wrote.
 - `TOK-EDGE-002` — a partly bound fan-out binds what is missing instead of unbinding what is there: a type that fans out to two properties, with one already bound, completes the pair rather than reading it as "already applied" and undoing it.
 - `TOK-EDGE-003` — a second Token applied to the same property replaces the first: a property answers to one Token at a time, and the newer one wins.
@@ -483,10 +500,13 @@ Every `TOK-SCOPE` case also holds that the offer contains no X and no Y: positio
 - `TOK-EDGE-009` — editing a Token value updates every property bound to it: changing a Token is one decision that reaches every shape that took it, with no re-apply and without deselecting — on the canvas as well as in the panel, including the shape that was not selected while the edit was made.
 - `TOK-EDGE-010` — switching Theme gives a different value on the same untouched binding: the active Theme decides which Set a path resolves in; the binding never changes. The one case here that founds its own two Sets, because the claim needs two Sets holding one path.
 - `TOK-EDGE-011` — renaming a used Token carries its bindings to the new name: tidying names is not an edit to the design.
-- `TOK-EDGE-012` — deleting a used Token leaves the binding visible rather than failing silently: a deleted Token becomes a broken reference the designer can see and repair, not a property that quietly kept an untraceable value — and the shape stays on the canvas wearing the paint that Token last gave it.
+- `TOK-EDGE-012` — deleting a used Token leaves the binding visible rather than failing silently: the Token leaves the Tokens panel's list, and each binding to it becomes an unresolved pill (`<path> — unresolved`) the designer can see and repair, not a property that quietly kept an untraceable value — and the shape stays on the canvas wearing the paint that Token last gave it.
 - `TOK-EDGE-013` — a Token applies to a shape that has only just been drawn: a shape nobody has touched is a legal target: the fill is really repainted, not merely reported bound.
 - `TOK-EDGE-014` — a gradient fill is not a colour target, so the colour falls through to the next solid paint: a colour Token offers itself only to solid paints, and takes the first one in order: the second fill while it is solid, the stroke once it is not.
 - `TOK-EDGE-015` — two Tokens that name each other resolve to nothing, visibly: a loop is reported as unresolved on both ends rather than as a number nobody chose; putting one on a layer is allowed and leaves a visible binding to repair, exactly as a deleted Token does, but invents no value for the property; and the editor keeps answering.
+- `TOK-TABLE-001` — Editing a Token's Value cell in the Table writes it: Enter commits the cell, the Resolved value follows, and the List's pill for the same path reports the new source.
+- `TOK-TABLE-002` — With Columns set to a Theme group, each Theme has its own column showing what the path resolves to under it; editing the Dark cell writes to the Set that supplies it under Dark and leaves Light's value where it was.
+- `TOK-TABLE-003` — Changing a Set's status by hand while a Theme is active asks first; confirming writes the status and switches the active Theme off.
 
 ---
 

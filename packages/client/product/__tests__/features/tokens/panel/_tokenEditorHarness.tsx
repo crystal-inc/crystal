@@ -16,6 +16,10 @@ export function createTarget(
     anchor: null,
     type: null,
     prefix: null,
+    value: null,
+    onCreated: null,
+    returnFocus: null,
+
     ...input,
   };
 }

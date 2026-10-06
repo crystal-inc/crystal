@@ -30,10 +30,10 @@ import {
  * alone reads a pixel high next to both.
  */
 const NAME_TRIGGER_CLASS_NAME =
-  'flex h-[30px] max-w-[320px] translate-y-px items-center gap-1 rounded-[9px] px-1.5 text-label font-medium text-foreground transition-colors hover:bg-app-control-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30';
+  'flex h-[30px] max-w-[320px] translate-y-px items-center gap-1 rounded-[9px] px-1.5 text-label font-medium text-foreground transition-colors hover:bg-app-control-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
 
 const NAME_INPUT_CLASS_NAME =
-  'h-[30px] w-[240px] translate-y-px rounded-[9px] bg-app-control-hover px-1.5 text-label font-medium text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30';
+  'h-[30px] w-[240px] translate-y-px rounded-[9px] bg-app-control-hover px-1.5 text-label font-medium text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
 
 /** The zoom menu's row metrics, on the same inverted card. */
 const MENU_ROW_CLASS_NAME =
@@ -303,9 +303,7 @@ function ProjectWorkspaceOptions({
             onClick={() => onPick(workspace.id)}
           >
             <span className='min-w-0 flex-1 truncate'>{workspace.name}</span>
-            {current && (
-              <Check aria-hidden='true' size={12} strokeWidth={2} />
-            )}
+            {current && <Check aria-hidden='true' size={12} strokeWidth={2} />}
           </button>
         );
       })}

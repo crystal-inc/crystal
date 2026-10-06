@@ -89,7 +89,7 @@ export function TokenSections(props: TokenSectionsProps) {
       ))}
       <button
         type='button'
-        className='mx-3 my-2 flex h-7 items-center gap-1.5 rounded-md px-2 text-label text-foreground-muted transition-colors hover:bg-surface-hover hover:text-foreground'
+        className='mx-3 my-2 flex h-7 items-center gap-1.5 rounded-md px-2 text-label text-app-label-muted transition-colors hover:bg-surface-hover hover:text-foreground'
         onClick={(event) =>
           props.onCreate({
             type: null,

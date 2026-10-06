@@ -11,7 +11,7 @@ import { cn } from '../utils/cn';
  * sibling of one, and a second copy of the string is a second thing to retune.
  */
 export const SECTION_HEADER_ACTION_CLASS =
-  'flex items-center justify-center w-5 h-5 rounded-md cursor-pointer text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors';
+  'flex items-center justify-center w-5 h-5 rounded-md cursor-pointer text-app-label-muted hover:text-foreground hover:bg-surface-hover transition-colors';
 
 interface SectionAddButtonProps {
   /** Click handler. The event is forwarded so callers that anchor a popover to

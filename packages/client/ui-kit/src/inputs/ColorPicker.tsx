@@ -19,11 +19,12 @@ export function ColorPicker({
       {colors.map((color) => (
         <button
           key={color}
-          type="button"
+          type='button'
           onClick={() => onChange(color)}
           className={cn(
             'w-6 h-6 rounded-full cursor-pointer border border-border transition-shadow',
-            value === color && 'ring-2 ring-primary ring-offset-1 ring-offset-surface-elevated',
+            value === color &&
+              'ring-2 ring-foreground ring-offset-1 ring-offset-surface-elevated',
           )}
           style={{ backgroundColor: color }}
           title={color}

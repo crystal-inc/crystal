@@ -1,7 +1,7 @@
 /**
  * The basic Tokens left panel: Theme rows over the effective list of Tokens
- * grouped by concrete registry type, with Token Sets managed in "Manage sets"
- * and Theme Groups in "Manage themes" (both reached from the titlebar `⋯`).
+ * grouped by concrete registry type. Token Sets and Theme groups are managed in
+ * the Table.
  *
  * Trophy-style — a real `WorkspaceDoc` plus a ready workspace catalog, driven
  * the way a designer drives it, asserting the resulting document state rather
@@ -12,16 +12,15 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { TokenSetStatus } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
-import { TokensView } from '@/features/tokens/panel';
-import { ManageSetsDialog } from '@/features/tokens/panel/manage/ManageSetsDialog';
-import { ManageTokenThemesModal } from '@/features/tokens/themes/components/ManageTokenThemesModal';
+import { useTokensPanelViewStore } from '@/features/editor/core/stores/tokensPanelView';
 import { renderTokensPanel } from './_tokensPanelHarness';
-import { renderWithDoc } from '../../_test-utils';
+import { chooseSetStatus } from './_setStatus';
 import { setTestToken } from '../../_tokenTestUtils';
 
 function resetPanelStores() {
   cleanup();
   useActiveTokenSetStore.setState(useActiveTokenSetStore.getInitialState());
+  useTokensPanelViewStore.setState(useTokensPanelViewStore.getInitialState());
 }
 
 function seedTwoSets(doc: WorkspaceDoc) {
@@ -93,42 +92,14 @@ function seedTokenThemes(doc: WorkspaceDoc) {
   });
 }
 
-/**
- * Wait for the Set manager to take focus the way it does on open, so a later
- * click is never raced by the dialog's deferred initial focus.
- */
-async function settleSetManagerFocus() {
-  const dialog = screen.getByRole('dialog', { name: 'Manage sets' });
-  await waitFor(() =>
-    expect(dialog.contains(document.activeElement)).toBe(true),
-  );
-}
-
-/** Render the Set manager on its own, the way the `⋯` menu opens it. */
-async function renderSetManager(setup?: (doc: WorkspaceDoc) => void) {
-  const handle = await renderWithDoc(
-    <ManageSetsDialog open anchor={{ x: 0, y: 0 }} onClose={() => {}} />,
-    setup ? { setup } : {},
-  );
-  await settleSetManagerFocus();
-  return handle;
-}
-
-/** The panel with the Set manager open beside it. */
-async function renderPanelWithSetManager(setup?: (doc: WorkspaceDoc) => void) {
-  const handle = await renderWithDoc(
-    <>
-      <TokensView />
-      <ManageSetsDialog open anchor={{ x: 0, y: 0 }} onClose={() => {}} />
-    </>,
-    setup ? { setup } : {},
-  );
-  await settleSetManagerFocus();
-  return handle;
+/** The panel on its Table, where Sets and Themes are managed. */
+async function renderTable(setup?: (doc: WorkspaceDoc) => void) {
+  useTokensPanelViewStore.getState().openManagement();
+  return renderTokensPanel(setup ? { setup } : {});
 }
 
 /**
- * The Set manager, where Token Sets live.
+ * The Table's Set column, where Token Sets live.
  *
  * Set queries are scoped to it because a Set's name and a Token's leaf name are
  * drawn from different vocabularies that can coincide — a Set called `brand`
@@ -136,7 +107,7 @@ async function renderPanelWithSetManager(setup?: (doc: WorkspaceDoc) => void) {
  * is about the SET.
  */
 function setsRegion() {
-  return within(screen.getByRole('dialog', { name: 'Manage sets' }));
+  return within(screen.getByRole('region', { name: 'Token sets' }));
 }
 
 /**
@@ -181,7 +152,9 @@ describe('Tokens panel — no Team affordance', () => {
 
     // The first Theme row is the first Theme Group, and the Theme rows sit
     // above the search that narrows what they resolve.
-    const appearance = screen.getByRole('group', { name: 'Appearance' });
+    const appearance = screen.getByRole('group', {
+      name: 'Appearance',
+    });
     const density = screen.getByRole('group', { name: 'Density' });
     const search = screen.getByRole('searchbox', { name: 'Search tokens' });
     expect(isBefore(appearance, density)).toBe(true);
@@ -191,74 +164,99 @@ describe('Tokens panel — no Team affordance', () => {
 
 /**
  * Switching Themes is `ThemeGroupControls` (its own suite). What stays here is
- * Theme Group management, which lives in "Manage themes".
+ * Theme and Theme Group management, which lives in the Table.
  */
 describe('Tokens panel — Themes', () => {
   afterEach(resetPanelStores);
 
-  function renderThemeManager(setup: (doc: WorkspaceDoc) => void) {
-    return renderWithDoc(<ManageTokenThemesModal open onClose={() => {}} />, {
-      setup,
-    });
-  }
+  const themesRegion = () =>
+    within(screen.getByRole('region', { name: 'Token themes' }));
 
-  it('creates a Theme in a new Theme Group from Manage themes', async () => {
-    const { user, doc } = await renderThemeManager(seedTwoSets);
+  it('creates a Theme in a new Theme Group from the Table', async () => {
+    const { user, doc } = await renderTable(seedTwoSets);
 
-    await user.click(await screen.findByRole('button', { name: /New Theme/i }));
-    await user.click(await screen.findByLabelText('Theme Group'));
-    await user.keyboard('Appearance');
-    await user.click(screen.getByLabelText('Theme name'));
-    await user.keyboard('Light');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => {
-      const themes = [...doc.tokenThemeStore.getTokenThemes().values()];
-      expect(themes.map((tokenTheme) => tokenTheme.name)).toContain('Light');
-      const groups = [...doc.tokenThemeStore.getGroups().values()];
-      expect(groups.map((group) => group.name)).toContain('Appearance');
-    });
-  });
-
-  it('offers Theme Group CRUD from the management modal', async () => {
-    const { user, doc } = await renderThemeManager(seedTokenThemes);
-
-    const groupRow = await screen.findByRole('button', {
-      name: 'Theme group: Density',
-    });
-    await user.pointer({ keys: '[MouseRight]', target: groupRow });
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-    const confirmation = await screen.findByRole('dialog', {
-      name: 'Delete theme group',
-    });
     await user.click(
-      within(confirmation).getByRole('button', { name: 'Delete' }),
+      themesRegion().getByRole('button', { name: 'Add theme group' }),
     );
-
-    await waitFor(() =>
-      expect(doc.tokenThemeStore.getGroup('group-density')).toBeUndefined(),
+    await user.type(screen.getByLabelText('New theme group name'), 'Mode');
+    await user.keyboard('{Enter}');
+    await user.click(
+      await themesRegion().findByRole('button', { name: 'Add theme to Mode' }),
     );
-  });
-
-  it('renames a Theme Group from the management modal', async () => {
-    const { user, doc } = await renderThemeManager(seedTokenThemes);
-
-    await user.pointer({
-      keys: '[MouseRight]',
-      target: await screen.findByRole('button', {
-        name: 'Theme group: Density',
-      }),
-    });
-    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
-    const field = await screen.findByLabelText('Theme group name');
-    await user.clear(field);
-    await user.type(field, 'Spacing');
+    await user.type(screen.getByLabelText('New theme name'), 'Light');
     await user.keyboard('{Enter}');
 
     await waitFor(() =>
-      expect(doc.tokenThemeStore.getGroup('group-density')?.name).toBe(
-        'Spacing',
+      expect(
+        [...doc.tokenThemeStore.getGroups().values()].map(
+          (group) => group.name,
+        ),
+      ).toEqual(['Mode']),
+    );
+    const pane = within(screen.getByRole('region', { name: 'Sets in Light' }));
+    await user.click(
+      within(pane.getByRole('group', { name: 'brand' })).getByRole('button', {
+        name: 'Included',
+      }),
+    );
+
+    await waitFor(() => {
+      const light = [...doc.tokenThemeStore.getTokenThemes().values()].find(
+        (theme) => theme.name === 'Light',
+      )!;
+      expect(light.sets).toContainEqual({ setId: 'brand', status: 'enabled' });
+    });
+  });
+
+  it('renames a Theme Group from its menu', async () => {
+    const { user, doc } = await renderTable(seedTokenThemes);
+
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: themesRegion().getByRole('button', { name: 'Appearance' }),
+    });
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    const field = screen.getByLabelText('Theme group name');
+    await user.clear(field);
+    await user.type(field, 'Mode');
+    await user.keyboard('{Enter}');
+
+    await waitFor(() =>
+      expect(doc.tokenThemeStore.getGroup('group-appearance')?.name).toBe(
+        'Mode',
       ),
+    );
+  });
+
+  it('deletes a Theme and a Theme group from their menus, confirming each', async () => {
+    const { user, doc } = await renderTable(seedTokenThemes);
+
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: themesRegion().getByRole('button', { name: 'Dark' }),
+    });
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    await user.click(
+      within(
+        await screen.findByRole('dialog', { name: 'Delete theme' }),
+      ).getByRole('button', { name: 'Delete' }),
+    );
+    await waitFor(() =>
+      expect(doc.tokenThemeStore.getTokenTheme('theme-dark')).toBeUndefined(),
+    );
+
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: themesRegion().getByRole('button', { name: 'Density' }),
+    });
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Delete theme group',
+    });
+    expect(dialog.textContent).toContain('and its 1 theme?');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() =>
+      expect(doc.tokenThemeStore.getGroup('group-density')).toBeUndefined(),
     );
   });
 });
@@ -267,7 +265,7 @@ describe('Tokens panel — Token Sets', () => {
   afterEach(resetPanelStores);
 
   it('lists Sets in canonical cascade order, preserving the slash tree', async () => {
-    await renderSetManager(seedTwoSets);
+    await renderTable(seedTwoSets);
 
     // `core/primitives` renders as a `core` folder with a `primitives` leaf,
     // and cascade order puts it above `brand`.
@@ -276,40 +274,34 @@ describe('Tokens panel — Token Sets', () => {
   });
 
   it('selects a Set from its row without changing its status', async () => {
-    const { user, doc } = await renderPanelWithSetManager(seedTwoSets);
+    const { user, doc } = await renderTable(seedTwoSets);
 
     await user.click(setsRegion().getByRole('button', { name: /^brand$/ }));
 
-    expect(await screen.findByRole('button', { name: /^gap/ })).toBeTruthy();
-    expect(useActiveTokenSetStore.getState().filterSetId).toBe('brand');
+    expect(
+      await screen.findByRole('table', { name: 'Tokens in brand' }),
+    ).toBeTruthy();
+    expect(useActiveTokenSetStore.getState().filterSetId).toBeNull();
+    expect(useActiveTokenSetStore.getState().pickedSetId).toBe('brand');
     expect(doc.tokenStore.getTokenSetStatus('brand')).toBe('enabled');
   });
 
-  it('toggles enabled/disabled from the status control and offers Reference only', async () => {
-    const { user, doc } = await renderSetManager(seedTwoSets);
+  it('reaches every status by click', async () => {
+    const { user, doc } = await renderTable(seedTwoSets);
 
-    const statusControls = screen.getAllByRole('button', {
-      name: /^Set status:/,
-    });
-    await user.click(statusControls[0]!);
+    await chooseSetStatus(user, 'primitives', 'Disabled');
     await waitFor(() =>
       expect(doc.tokenStore.getTokenSetStatus('core')).toBe('disabled'),
     );
 
-    await user.pointer({
-      keys: '[MouseRight]',
-      target: screen.getAllByRole('button', { name: /^Set status:/ })[0]!,
-    });
-    await user.click(
-      await screen.findByRole('menuitem', { name: 'Reference only' }),
-    );
+    await chooseSetStatus(user, 'primitives', 'Reference only');
     await waitFor(() =>
       expect(doc.tokenStore.getTokenSetStatus('core')).toBe('reference-only'),
     );
   });
 
   it('clears active Themes when a status is changed by hand', async () => {
-    const { user, doc } = await renderSetManager((workspace) => {
+    const { user, doc } = await renderTable((workspace) => {
       seedTokenThemes(workspace);
       workspace.tokenStore.setActiveTokenTheme(
         'group-appearance',
@@ -318,8 +310,11 @@ describe('Tokens panel — Token Sets', () => {
     });
     expect(doc.tokenThemeStore.getActiveTokenThemes().size).toBeGreaterThan(0);
 
+    await chooseSetStatus(user, 'primitives', 'Disabled');
     await user.click(
-      screen.getAllByRole('button', { name: /^Set status:/ })[0]!,
+      within(
+        await screen.findByRole('dialog', { name: 'Change set status' }),
+      ).getByRole('button', { name: 'Change status' }),
     );
 
     await waitFor(() =>
@@ -328,7 +323,7 @@ describe('Tokens panel — Token Sets', () => {
   });
 
   it('reorders Sets, changing cascade priority immediately', async () => {
-    const { user, doc } = await renderSetManager(seedTwoSets);
+    const { user, doc } = await renderTable(seedTwoSets);
 
     const brandRow = setsRegion().getByRole('button', { name: /^brand$/ });
     await user.pointer({ keys: '[MouseRight]', target: brandRow });
@@ -346,7 +341,7 @@ describe('Tokens panel — Token Sets', () => {
   it('keeps the selected Set when a different Set is deleted', async () => {
     // Three Sets, with the LAST one selected: deleting the first must not
     // re-point the list at the new first Set.
-    const { user, doc } = await renderPanelWithSetManager((workspace) => {
+    const { user, doc } = await renderTable((workspace) => {
       seedTwoSets(workspace);
       workspace.tokenStore.addSet({
         id: 'semantic',
@@ -361,8 +356,11 @@ describe('Tokens panel — Token Sets', () => {
     });
 
     await user.click(setsRegion().getByRole('button', { name: /^semantic$/ }));
-    expect(await screen.findByRole('button', { name: /^accent/ })).toBeTruthy();
+    expect(
+      await screen.findByRole('table', { name: 'Tokens in semantic' }),
+    ).toBeTruthy();
 
+    await user.click(screen.getByRole('button', { name: 'Back to Manage' }));
     await user.pointer({
       keys: '[MouseRight]',
       target: setsRegion().getByRole('button', { name: /^primitives$/ }),
@@ -376,13 +374,15 @@ describe('Tokens panel — Token Sets', () => {
     );
 
     await waitFor(() => expect(doc.tokenStore.getSet('core')).toBeUndefined());
-    // Still on `semantic`, so its Token is still the one listed.
-    expect(screen.getByRole('button', { name: /^accent/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^gap/ })).toBeNull();
+    expect(useActiveTokenSetStore.getState().pickedSetId).toBe('semantic');
+    await user.click(setsRegion().getByRole('button', { name: /^semantic$/ }));
+    expect(
+      screen.getByRole('table', { name: 'Tokens in semantic' }),
+    ).toBeTruthy();
   });
 
   it('names a new Token Set in the list, with no dialog in the way', async () => {
-    const { user, doc } = await renderSetManager(seedTwoSets);
+    const { user, doc } = await renderTable(seedTwoSets);
 
     await user.click(screen.getByRole('button', { name: 'Add token set' }));
 
@@ -393,8 +393,8 @@ describe('Tokens panel — Token Sets', () => {
     expect(nameField.getAttribute('placeholder')).toBe(
       'Enter name (use "/" to group)',
     );
-    // No dialog beyond the Set manager itself.
-    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    // No dialog in the way.
+    expect(screen.queryByRole('dialog')).toBeNull();
 
     await user.keyboard('semantic');
     await user.keyboard('{Enter}');
@@ -411,7 +411,7 @@ describe('Tokens panel — Token Sets', () => {
   });
 
   it('abandons the new Token Set row on Escape, creating nothing', async () => {
-    const { user, doc } = await renderSetManager(seedTwoSets);
+    const { user, doc } = await renderTable(seedTwoSets);
     const before = doc.tokenStore.getSets().size;
 
     await user.click(screen.getByRole('button', { name: 'Add token set' }));
@@ -429,7 +429,7 @@ describe('Tokens panel — Token Sets', () => {
  * §10.2/§10.3: with Token Themes from several Groups active, a Set's displayed
  * status is the UNION of what those Token Themes grant — `enabled` beats
  * `reference-only` beats `disabled`, whatever order the Groups happen to
- * iterate in. The Set manager must read that from the canonical resolution,
+ * iterate in. The Table's Set column must read that from the canonical resolution,
  * never from per-row state.
  */
 describe('Tokens panel — effective Set status union', () => {
@@ -467,34 +467,36 @@ describe('Tokens panel — effective Set status union', () => {
   }
 
   it('shows enabled when any active Theme enables the Set', async () => {
-    await renderSetManager(seedUnion('disabled', 'enabled'));
+    await renderTable(seedUnion('disabled', 'enabled'));
 
     expect(
-      await screen.findByRole('button', { name: 'Set status: Enabled' }),
+      await screen.findByRole('button', { name: 'Status of core: Enabled' }),
     ).toBeTruthy();
   });
 
   it('prefers Reference only over disabled', async () => {
-    await renderSetManager(seedUnion('reference-only', 'disabled'));
+    await renderTable(seedUnion('reference-only', 'disabled'));
 
     expect(
-      await screen.findByRole('button', { name: 'Set status: Reference only' }),
+      await screen.findByRole('button', {
+        name: 'Status of core: Reference only',
+      }),
     ).toBeTruthy();
   });
 
   it('is independent of which Group granted the stronger status', async () => {
-    await renderSetManager(seedUnion('enabled', 'reference-only'));
+    await renderTable(seedUnion('enabled', 'reference-only'));
 
     expect(
-      await screen.findByRole('button', { name: 'Set status: Enabled' }),
+      await screen.findByRole('button', { name: 'Status of core: Enabled' }),
     ).toBeTruthy();
   });
 
   it('shows disabled only when no active Theme grants the Set anything', async () => {
-    await renderSetManager(seedUnion('disabled', 'disabled'));
+    await renderTable(seedUnion('disabled', 'disabled'));
 
     expect(
-      await screen.findByRole('button', { name: 'Set status: Disabled' }),
+      await screen.findByRole('button', { name: 'Status of core: Disabled' }),
     ).toBeTruthy();
   });
 });
@@ -502,10 +504,12 @@ describe('Tokens panel — effective Set status union', () => {
 describe('Tokens panel — Token type catalog', () => {
   afterEach(resetPanelStores);
 
-  it('creates the first Token from "Add token", lazily creating Global', async () => {
+  it('creates the first Token from "Create first token", lazily creating Global', async () => {
     const { user, doc } = await renderTokensPanel();
 
-    await user.click(screen.getByRole('button', { name: 'Add token' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Create first token' }),
+    );
     const dialog = await screen.findByRole('dialog', { name: 'New Token' });
     await user.click(within(dialog).getByRole('radio', { name: 'Spacing' }));
     await user.click(within(dialog).getByLabelText('Name'));

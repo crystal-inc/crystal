@@ -329,8 +329,8 @@ export function Select(props: SelectProps): JSX.Element {
         className={cn(
           'relative flex h-7 items-center text-left text-label transition-colors',
           appearance === 'plain'
-            ? 'pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
-            : 'rounded-md pl-2 pr-6 text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-primary',
+            ? 'pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground'
+            : 'rounded-md pl-2 pr-6 text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-foreground',
           disabled ? 'cursor-default' : 'cursor-pointer',
           className,
         )}

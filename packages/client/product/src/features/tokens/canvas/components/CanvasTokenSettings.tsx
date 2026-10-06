@@ -19,13 +19,20 @@ import { TokenSetsSection } from '../../panel/views/TokenSetsSection';
  * status control was the only thing on this surface that reached the document
  * at all, which is why turning a Set off and on again was the only way to end
  * up in it.
+ *
+ * Themes are EDITED in the Tokens panel's Table, so "Edit themes" is handed up
+ * (`onEditThemes`) rather than opening a second editor here.
  */
-export function CanvasTokenSettings() {
+export function CanvasTokenSettings({
+  onEditThemes,
+}: {
+  readonly onEditThemes: () => void;
+}) {
   const { activeSetId, selectSet } = useActiveTokenSet();
 
   return (
     <div className='flex w-[280px] flex-col py-1'>
-      <TokenThemesSection />
+      <TokenThemesSection onEditThemes={onEditThemes} />
       <TokenSetsSection activeSetId={activeSetId} onSelectSet={selectSet} />
     </div>
   );

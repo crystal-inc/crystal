@@ -30,6 +30,7 @@ import { useTokenDraft, useUsageCount } from '../../shared/hooks';
 import { defaultCreateSetId } from '../domain/createDefaults';
 import { tokenNameSuggestions } from '../domain/tokenNameSuggestions';
 import { TokenTypeGrid } from './TokenTypeGrid';
+import { TokenEditScope } from './TokenEditScope';
 import type { TokenEditorFlush, TokenEditorTarget } from './useTokenEditor';
 
 /** Editor width (px) — spec §4.5's ~272px anchored card. */
@@ -70,14 +71,15 @@ export function TokenEditorPopover({
   const orderedSets = useOrderedSets();
   const statuses = useSetStatuses();
   const allSets = useTokenSets();
-  const { filterSetId, lastUsedSetId } = useTokenSetFilter();
+  const { lastUsedSetId } = useTokenSetFilter();
   const { selectSet } = useActiveTokenSet();
   const { setSelection } = useSelectionActions();
   const pageId = useScenePageId();
 
   const [pickedSetId, setPickedSetId] = useState<string | null>(null);
   const fallbackSetId = defaultCreateSetId({
-    filterSetId,
+    requestedSetId: target.mode === 'create' ? (target.setId ?? null) : null,
+    filterSetId: null,
     lastUsedSetId,
     orderedSetIds: orderedSets.map((candidate) => candidate.id),
     statuses,
@@ -103,6 +105,7 @@ export function TokenEditorPopover({
           editPath: null,
           defaultType: target.type,
           namePrefix: target.prefix,
+          defaultValue: target.value,
         }
       : {
           editSetId: target.setId,
@@ -156,7 +159,11 @@ export function TokenEditorPopover({
     if (target.mode !== 'create' || !typeChosen) return;
     const result = await draft.save();
     if (result.setId) selectSet(result.setId);
-    if (!result.invalid && !result.conflict && !result.error) onClose();
+    if (result.invalid || result.conflict || result.error) return;
+    if (result.path !== undefined) {
+      target.onCreated?.({ name: result.path, type: draft.type });
+    }
+    onClose();
   };
   const dismiss = () => {
     if (target.mode === 'create') onClose();
@@ -203,6 +210,11 @@ export function TokenEditorPopover({
         context={context}
         modal={false}
         initialFocus={nameRef}
+        returnFocus={
+          target.mode === 'create' && target.returnFocus !== null
+            ? target.returnFocus
+            : true
+        }
       >
         <div
           ref={setFloating}
@@ -224,7 +236,7 @@ export function TokenEditorPopover({
               aria-hidden='true'
               size={14}
               strokeWidth={1.5}
-              className='text-foreground-muted'
+              className='text-app-label-muted'
             />
             <span className='flex-1 truncate text-label font-medium text-foreground'>
               {typeChosen ? tokenTypeLabel(draft.type) : 'New Token'}
@@ -233,7 +245,7 @@ export function TokenEditorPopover({
               type='button'
               aria-label='Close token editor'
               onClick={dismiss}
-              className='flex h-5 w-5 items-center justify-center rounded-md text-foreground-muted hover:bg-surface-hover'
+              className='flex h-5 w-5 items-center justify-center rounded-md text-app-label-muted hover:bg-surface-hover'
             >
               <X aria-hidden='true' size={12} />
             </button>
@@ -279,7 +291,7 @@ export function TokenEditorPopover({
             ) : null}
 
             {draft.showConsentRow ? (
-              <label className='flex items-center gap-2 text-caption text-foreground-muted'>
+              <label className='flex items-center gap-2 text-caption text-app-label-muted'>
                 <input
                   type='checkbox'
                   checked={draft.updateConsumers}
@@ -305,7 +317,7 @@ export function TokenEditorPopover({
                   <p
                     className={cn(
                       'text-caption',
-                      resolved.error ? 'text-danger' : 'text-foreground-muted',
+                      resolved.error ? 'text-danger' : 'text-app-label-muted',
                     )}
                   >
                     →{' '}
@@ -327,6 +339,10 @@ export function TokenEditorPopover({
               />
             </label>
 
+            {target.mode === 'edit' ? (
+              <TokenEditScope tokenId={target.tokenId} setId={target.setId} />
+            ) : null}
+
             {target.mode === 'create' ? (
               orderedSets.length > 0 ? (
                 <div className='flex flex-col gap-1'>
@@ -344,7 +360,7 @@ export function TokenEditorPopover({
                   />
                 </div>
               ) : (
-                <p className='text-caption text-foreground-muted'>
+                <p className='text-caption text-app-label-muted'>
                   Creates a new Global set
                 </p>
               )
@@ -376,7 +392,7 @@ export function TokenEditorPopover({
               </Button>
             </div>
           ) : (
-            <div className='flex items-center gap-1.5 border-t-[0.5px] border-[var(--panel-separator)] px-3 py-2 text-caption text-foreground-muted'>
+            <div className='flex items-center gap-1.5 border-t-[0.5px] border-[var(--panel-separator)] px-3 py-2 text-caption text-app-label-muted'>
               <span className='truncate'>{`${setName} · ${countNoun(usageTotal, 'usage')}`}</span>
               <span className='flex-1' />
               <button

@@ -19,7 +19,7 @@ export function FormDialogHeader({
         onClick={onClose}
         disabled={closeDisabled}
         aria-label='Close'
-        className='rounded-md p-1 text-foreground-muted transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-40'
+        className='rounded-md p-1 text-foreground-muted transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:opacity-40'
       >
         <X aria-hidden='true' size={15} />
       </button>
