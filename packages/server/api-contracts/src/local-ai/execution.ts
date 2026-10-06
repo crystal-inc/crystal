@@ -1,3 +1,4 @@
+import { ManagedProviderSchema } from './providers/identity';
 import { z } from 'zod';
 import {
   AgentModelDiscoverySchema,
@@ -386,7 +387,12 @@ export const LocalAiEnvelopeSchema = z
     requestId: LocalAiIdSchema,
     sequence: counter,
     payload: z.discriminatedUnion('kind', [
-      z.object({ kind: z.literal('discover') }).strict(),
+      z
+        .object({
+          kind: z.literal('discover'),
+          provider: ManagedProviderSchema.optional(),
+        })
+        .strict(),
       z
         .object({
           kind: z.literal('discovered'),
