@@ -265,7 +265,7 @@ const COLUMN_BOTTOM_INSET = 80;
 const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
 
 const ACTION_CONTROL_CLASS =
-  'flex shrink-0 items-center justify-center rounded-[12px] bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
+  'flex shrink-0 items-center justify-center rounded-[12px] bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:ring-offset-2';
 
 function AiFlowTaskStatus({
   running,

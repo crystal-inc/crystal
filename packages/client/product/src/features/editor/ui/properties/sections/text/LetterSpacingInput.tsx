@@ -1,13 +1,16 @@
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
-import { InputRow } from '@repo/ui-kit/inputs/InputRow';
+import { cn } from '@repo/ui-kit/utils/cn';
 import {
   parseLetterSpacing,
   formatLetterSpacing,
   type LetterSpacingValue,
-  type ValueSource,
 } from '@repo/engine/nodes';
 import type { BindingTarget } from '@repo/engine/tokens';
-import { TokenBindTrigger } from '@/features/editor/ui/values/binding/TokenBindTrigger';
+import {
+  createTokenTypeForTarget,
+  taggedLengthTokenValue,
+} from '@/features/editor/core/values/binding';
+import { TokenDraftField } from '@/features/editor/ui/values/binding/TokenDraftField';
 import type { TextFieldValue } from '../../hooks/useText';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { Properties } from '../../index';
@@ -20,13 +23,11 @@ export function LetterSpacingInput({
   onCommit,
   nodeId,
   target,
-  binding,
 }: {
   letterSpacing: TextFieldValue<LetterSpacingValue>;
   onCommit: (next: LetterSpacingValue) => void;
   nodeId?: string;
   target?: BindingTarget;
-  binding?: ValueSource;
 }) {
   const isMixed = letterSpacing === MIXED;
   const externalValue: LetterSpacingValue = isMixed
@@ -47,23 +48,29 @@ export function LetterSpacingInput({
   });
 
   return (
-    <InputRow className='group'>
-      <Properties.Label className='shrink-0'>Letter</Properties.Label>
-      <input
-        type='text'
-        aria-label='Letter spacing'
-        placeholder={isMixed ? 'Mixed' : ''}
-        {...bindings}
-        className='flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-label text-foreground-secondary'
-      />
-      {nodeId && target && (
-        <TokenBindTrigger
-          nodeId={nodeId}
-          target={target}
-          binding={binding}
-          ariaLabel="Token binding: Letter spacing"
+    <TokenDraftField
+      nodeId={nodeId}
+      target={target}
+      fieldLabel='Letter spacing'
+      label={<Properties.Label className='shrink-0'>Letter</Properties.Label>}
+      currentValue={
+        target
+          ? taggedLengthTokenValue(createTokenTypeForTarget(target), letterSpacing)
+          : null
+      }
+      copyText={isMixed ? null : formatLetterSpacing(externalValue)}
+      renderInput={(inputClassName) => (
+        <input
+          type='text'
+          aria-label='Letter spacing'
+          placeholder={isMixed ? 'Mixed' : ''}
+          {...bindings}
+          className={cn(
+            'flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-label text-foreground-secondary',
+            inputClassName,
+          )}
         />
       )}
-    </InputRow>
+    />
   );
 }

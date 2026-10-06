@@ -39,7 +39,7 @@ export function PanelToggle({
       type='button'
       aria-label={label}
       className={cn(
-        'flex shrink-0 items-center justify-center rounded-[12px] text-foreground-secondary transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2',
+        'flex shrink-0 items-center justify-center rounded-[12px] text-foreground-secondary transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:ring-offset-2',
         surface === 'raised' || !collapsed
           ? 'bg-app-surface hover:bg-app-surface [box-shadow:var(--app-surface-shadow)]'
           : 'bg-app-control hover:bg-app-control-hover',

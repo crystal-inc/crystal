@@ -1,14 +1,18 @@
 /**
- * The Set the Tokens list is narrowed to, and the Set the user last authored
- * into. Both are client-local picks resolved against the document: a Set that
- * no longer exists reads as `null`, derived on read and never written back.
+ * The participating Sets available in the Tokens List, its narrowed Set, and
+ * the Set the user last authored into. A missing or disabled List filter reads
+ * as `null`; the Table's authoring pick remains independent of participation.
+ * All picks are resolved on read, without writing derived state back.
  */
 import { useMemo } from 'react';
+import type { MaterializedTokenSet } from '@repo/engine/tokens';
 import { useActiveTokenSetStore } from '../stores/activeTokenSet';
-import { useOrderedSets } from './useTokens';
+import { useOrderedSets, useSetStatuses } from './useTokens';
 
 export interface TokenSetFilter {
-  /** The narrowed Set, or `null` for every Set. */
+  /** Sets participating in the active configuration, including Reference only. */
+  readonly filterableSets: readonly MaterializedTokenSet[];
+  /** The narrowed participating Set, or `null` for the effective list. */
   readonly filterSetId: string | null;
   readonly setFilter: (setId: string | null) => void;
   /** The explicit last pick, or `null` — never the first-Set fallback. */
@@ -17,6 +21,7 @@ export interface TokenSetFilter {
 
 export function useTokenSetFilter(): TokenSetFilter {
   const sets = useOrderedSets();
+  const statuses = useSetStatuses();
   const rawFilter = useActiveTokenSetStore((state) => state.filterSetId);
   const rawPick = useActiveTokenSetStore((state) => state.pickedSetId);
   const setFilter = useActiveTokenSetStore((state) => state.filter);
@@ -24,10 +29,16 @@ export function useTokenSetFilter(): TokenSetFilter {
   return useMemo(() => {
     const existing = (id: string | null) =>
       id !== null && sets.some((candidate) => candidate.id === id) ? id : null;
+    const filterableSets = sets.filter(
+      (set) => statuses.get(set.id) !== 'disabled',
+    );
     return {
-      filterSetId: existing(rawFilter),
+      filterableSets,
+      filterSetId: filterableSets.some((set) => set.id === rawFilter)
+        ? rawFilter
+        : null,
       setFilter,
       lastUsedSetId: existing(rawPick),
     };
-  }, [sets, rawFilter, rawPick, setFilter]);
+  }, [sets, statuses, rawFilter, rawPick, setFilter]);
 }

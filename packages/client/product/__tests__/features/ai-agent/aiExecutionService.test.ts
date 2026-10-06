@@ -45,12 +45,30 @@ const turn = (selectedModel: string) => ({
 
 it('routes same-named offers separately and keeps live controls bound to the originating connection', async () => {
   const bindPrincipal = vi.fn(async (_value: string | null) => undefined);
+  let finishClaude!: () => void;
+  const claudeGate = new Promise<void>((resolve) => {
+    finishClaude = resolve;
+  });
+  let firstClaude = true;
+  const discover = vi.fn(
+    async (_signal?: AbortSignal, provider?: 'codex' | 'claude') => {
+      if (provider === 'claude') {
+        if (firstClaude) {
+          firstClaude = false;
+          await claudeGate;
+        }
+        return { models: [], diagnostics: [] };
+      }
+      return { models: [local], diagnostics: [] };
+    },
+  );
+  const updateDiscovery = vi.fn(async (_input: { revision: number }) => true);
   const host = {
     bindPrincipal,
     deviceId: async () => 'd',
     publicKey: async () => 'key',
     signDeviceChallenge: async () => 'signature',
-    discover: async () => ({ models: [local], diagnostics: [] }),
+    discover,
     onCanvasRequest: () => () => undefined,
   } as unknown as LocalAiHost;
   let credential = 'token';
@@ -94,6 +112,7 @@ it('routes same-named offers separately and keeps live controls bound to the ori
       stopNode: crystalStop,
     },
     localAi: {
+      updateDiscovery,
       deviceChallenge: async () => ({
         challengeId: 'challenge',
         bytes: 'bytes',
@@ -122,15 +141,61 @@ it('routes same-named offers separately and keeps live controls bound to the ori
     api,
   });
   try {
+    const progress = vi.fn();
+    let complete = false;
+    const discovering = service.discover(progress).then((result) => {
+      complete = true;
+      return result;
+    });
+    await vi.waitFor(() =>
+      expect(progress).toHaveBeenCalledWith(
+        expect.objectContaining({ models: [local, crystal] }),
+      ),
+    );
+    expect(complete).toBe(false);
+    expect(updateDiscovery).toHaveBeenCalledOnce();
+    finishClaude();
     expect(
-      (await service.discover()).models.map((model) => [
-        model.id,
-        model.displayName,
-      ]),
+      (await discovering).models.map((model) => [model.id, model.displayName]),
     ).toEqual([
       [local.id, 'Same model'],
       [crystal.id, 'Same model'],
     ]);
+    // Providers are checked independently, once each.
+    expect(discover).toHaveBeenCalledTimes(2);
+    updateDiscovery.mockResolvedValueOnce(false);
+    expect((await service.discover()).models).toEqual([crystal]);
+    // Subsequent refreshes still inspect the current provider state.
+    expect(discover).toHaveBeenCalledTimes(4);
+    await service.discover();
+    let finishPublication!: (accepted: boolean) => void;
+    updateDiscovery.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          finishPublication = resolve;
+        }),
+    );
+    const delayedPublication = service.discover();
+    const delayedRejected = expect(delayedPublication).rejects.toThrow(
+      'AI_DISCOVERY_CHANGED',
+    );
+    await vi.waitFor(() => expect(finishPublication).toBeDefined());
+    discover.mockResolvedValueOnce({
+      models: [{ ...local, displayName: 'New account model' }],
+      diagnostics: [],
+    });
+    const newest = await service.discover();
+    expect(newest.models[0]?.displayName).toBe('New account model');
+    finishPublication(true);
+    await delayedRejected;
+    const revisions = updateDiscovery.mock.calls.map(
+      ([input]) => input.revision,
+    );
+    expect(
+      revisions.every(
+        (value, index) => index === 0 || value > revisions[index - 1]!,
+      ),
+    ).toBe(true);
     const localEvents = (await service.completeTurn(turn(local.id)))[
       Symbol.asyncIterator
     ]();
@@ -166,9 +231,28 @@ it('routes same-named offers separately and keeps live controls bound to the ori
       turn: { documentId: 'document', selectedModel: local.id },
     });
     expect(crystalTurn).toHaveBeenCalled();
+    let finishDiscovery!: (value: {
+      models: AgentModelSummary[];
+      diagnostics: [];
+    }) => void;
+    discover.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          finishDiscovery = resolve;
+        }),
+    );
+    const staleDiscovery = service.discover();
+    const staleRejected =
+      expect(staleDiscovery).rejects.toThrow('AI_SESSION_CHANGED');
+    await vi.waitFor(() => expect(finishDiscovery).toBeDefined());
     credential = 'rotated';
     auth.changed?.();
     await vi.waitFor(() => expect(bindPrincipal).toHaveBeenCalledWith(null));
+    await service.discover();
+    const updatesAfterReplacement = updateDiscovery.mock.calls.length;
+    finishDiscovery({ models: [local], diagnostics: [] });
+    await staleRejected;
+    expect(updateDiscovery.mock.calls).toHaveLength(updatesAfterReplacement);
     expect(await service.stopNode({ runId: 'local-run', nodeId: 'root' })).toBe(
       false,
     );

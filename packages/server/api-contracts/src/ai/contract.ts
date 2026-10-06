@@ -1,3 +1,4 @@
+import { DeviceAgentAdapterIdSchema } from '../local-ai/providers/identity';
 import { eventIterator, oc } from '@orpc/contract'
 import { z } from 'zod'
 import { AiAvailabilityDiagnosticCodeSchema, AiExecutionLocationSchema, AiOfferingIdSchema } from '../local-ai/offering'
@@ -12,7 +13,7 @@ export const AgentModelSummarySchema = z
     displayName: z.string().min(1),
     continuationFamily: z.string().min(1).optional(),
     deviceModel: z.object({
-      adapterId: z.enum(['codex-cli', 'claude-code-cli']),
+      adapterId: DeviceAgentAdapterIdSchema,
       runtimeModelId: z.string().min(1).max(128),
       capabilities: z.object({ streaming: z.boolean(), tools: z.boolean(), structuredOutput: z.boolean(), vision: z.boolean() }).strict(),
     }).strict().optional(),

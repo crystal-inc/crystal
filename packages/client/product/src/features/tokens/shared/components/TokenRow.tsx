@@ -17,7 +17,6 @@ import {
 import type { DisplayColor } from '@/features/editor/core/values/resolve/resolveColorForDisplay';
 import { tokenValueToSourceText } from '@/features/editor/core/values/resolve/format';
 import { getLeafName } from '../domain/pathUtils';
-import { ValuePreview } from '@/features/editor/ui/values/ValuePreview';
 import { buildApplyMenu, type ApplyMenuNode } from './buildApplyMenu';
 
 /**
@@ -48,13 +47,8 @@ interface TokenRowProps {
    *  no longer opens the edit modal on click — Edit is in the context menu. */
   onClick?: () => void;
   icon?: ReactNode;
-  /** 'chip' = compact pill (for grid), 'row' = full-width row with value preview (for lists). Default: 'chip'. */
-  variant?: 'chip' | 'row';
   /** When true, wraps the row in a ContextMenu exposing apply / edit / delete. */
   withContextMenu?: boolean;
-  /** Pixel left padding for the `row` variant — used by tree rendering to
-   *  express nesting depth. Ignored for `chip`. */
-  paddingLeft?: number;
   /**
    * This Token is bound somewhere on the current selection. Chips say so by
    * going dark, so a glance at the panel answers "what is on this element?"
@@ -178,13 +172,11 @@ export function TokenRow({
   token,
   onClick,
   icon,
-  variant = 'chip',
   withContextMenu = false,
   onEdit,
   onDelete,
   onDuplicate,
   moveToSet,
-  paddingLeft,
   applied = false,
   applicable = true,
 }: TokenRowProps) {
@@ -246,36 +238,6 @@ export function TokenRow({
   const inertProps = applicable ? {} : { 'aria-disabled': true as const };
 
   const button = (() => {
-    if (variant === 'row') {
-      return (
-        <button
-          type='button'
-          title={tooltip}
-          {...inertProps}
-          style={paddingLeft !== undefined ? { paddingLeft } : undefined}
-          className={cn(
-            'flex items-center justify-between w-full px-3 py-1.5 text-left transition-colors',
-            applicable
-              ? 'hover:bg-[var(--surface-hover)]'
-              : 'cursor-default opacity-60',
-            unresolved && 'border-l-2 border-red-400/60',
-          )}
-          onClick={press}
-        >
-          <span className='flex items-center gap-1.5 text-label text-[var(--foreground)] truncate mr-2'>
-            {icon}
-            {leafName}
-            {unresolved && (
-              <span className='w-1.5 h-1.5 rounded-full bg-red-400 shrink-0' />
-            )}
-          </span>
-          <span className='flex items-center gap-1.5'>
-            <ValuePreview token={token} />
-          </span>
-        </button>
-      );
-    }
-
     // A chip shows the Token's NAME. That is what a designer scans for, and it
     // is the one thing every type has; the value is a hover away in `title`,
     // and for a colour it is also right there in the swatch.

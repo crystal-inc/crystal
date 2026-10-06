@@ -44,7 +44,7 @@ export function TokenSetJsonModal({
           type='button'
           aria-label='Close'
           onClick={onClose}
-          className='shrink-0 rounded-md p-1 text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+          className='shrink-0 rounded-md p-1 text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
         >
           <X aria-hidden='true' size={14} />
         </button>

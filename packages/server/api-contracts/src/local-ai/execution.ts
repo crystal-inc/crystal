@@ -1,3 +1,4 @@
+import { ManagedProviderSchema } from './providers/identity';
 import { z } from 'zod';
 import {
   AgentModelDiscoverySchema,
@@ -290,6 +291,7 @@ export const LocalAiEventSchema = z.discriminatedUnion('kind', [
         'completed',
         'interrupted',
         'unavailable',
+        'account-changed',
         'uncertain',
         'truncated',
         'invalid-output',
@@ -385,7 +387,12 @@ export const LocalAiEnvelopeSchema = z
     requestId: LocalAiIdSchema,
     sequence: counter,
     payload: z.discriminatedUnion('kind', [
-      z.object({ kind: z.literal('discover') }).strict(),
+      z
+        .object({
+          kind: z.literal('discover'),
+          provider: ManagedProviderSchema.optional(),
+        })
+        .strict(),
       z
         .object({
           kind: z.literal('discovered'),
@@ -480,6 +487,8 @@ export const LocalAiEnvelopeSchema = z
         .object({
           kind: z.literal('error'),
           code: z.enum([
+            'AUTH_STORE_UNAVAILABLE',
+            'AUTH_FAILED',
             'INVALID_PROTOCOL',
             'UNAVAILABLE',
             'UNCERTAIN',

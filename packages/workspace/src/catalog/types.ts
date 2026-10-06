@@ -23,6 +23,7 @@ export interface LocalIdentity {
 export interface Team {
   id: TeamId;
   name: string;
+  /** Attribution only; hosted ownership comes from authoritative membership. */
   createdBy: UserId;
   createdAt: number;
   updatedAt: number;

@@ -1,3 +1,4 @@
+import { DeviceAgentAdapterIdSchema } from '../../local-ai/providers/identity';
 import { z } from 'zod';
 import { RequestEvidenceRefSchema } from './evidence';
 import {
@@ -157,7 +158,7 @@ export const RunRequestSchema = z
     requestedModel: z.string().trim().min(1).max(128).optional(),
     localDevice: z.object({ deviceId: z.string().min(1).max(512), connectionId: z.string().min(1).max(512) }).strict().optional(),
     /** Server-resolved catalog fact. Inbound start ignores any client value and writes its own. */
-    resolvedModel: z.object({ provider: z.enum(['codex-cli','claude-code-cli','google-vertex']), model: z.string().min(1).max(128) }).strict().optional(),
+    resolvedModel: z.object({ provider: z.enum([...DeviceAgentAdapterIdSchema.options, 'google-vertex']), model: z.string().min(1).max(128) }).strict().optional(),
     /** ROOT reserves the design decisions for the owning conversation agent. */
     authoringMode: z.enum(['AUTO', 'SINGLE', 'ROOT']).optional(),
     /** Explicit per-run grant; omission retains preview-and-review behavior. */

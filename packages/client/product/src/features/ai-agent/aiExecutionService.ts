@@ -1,3 +1,7 @@
+import {
+  MANAGED_PROVIDER_IDENTITIES,
+  type ManagedProvider,
+} from '@repo/api-contracts';
 import type {
   AgentModelDiscovery,
   AgentModelSummary,
@@ -22,7 +26,9 @@ type Binding =
   | { kind: 'device'; deviceId: string; connectionId: string };
 
 export interface AiExecutionService {
-  discover(): Promise<AgentModelDiscovery>;
+  discover(
+    onProgress?: (discovery: AgentModelDiscovery) => void,
+  ): Promise<AgentModelDiscovery>;
   completeTurn(
     input: CompleteConversationTurnInput,
     signal?: AbortSignal,
@@ -52,6 +58,8 @@ export function createAiExecutionService({
   let credential: string | null = null;
   let disposed = false;
   let generation = 0;
+  let discoveryRevision = 0;
+  let discoveryRequest = 0;
   let retiring: Promise<void> = Promise.resolve();
   let latestModels: readonly AgentModelSummary[] = [];
   const runs = new Map<string, Binding>();
@@ -82,7 +90,9 @@ export function createAiExecutionService({
     )
       void retire();
   });
-  async function deviceConnection(): Promise<LocalAiConnection> {
+  async function deviceConnection(): Promise<{
+    owner: LocalAiConnection;
+  }> {
     if (disposed) throw new Error('AI_EXECUTION_DISPOSED');
     const host = localHost?.();
     const key = currentPrincipal();
@@ -99,8 +109,9 @@ export function createAiExecutionService({
       principalKey = key;
       credential = currentCredential;
     }
-    await connection.start();
-    return connection;
+    const owner = connection;
+    await owner.start();
+    return { owner };
   }
   async function findModel(id: string): Promise<AgentModelSummary | null> {
     const cached = latestModels.find((model) => model.id === id);
@@ -123,11 +134,17 @@ export function createAiExecutionService({
     return binding;
   }
   const service: AiExecutionService = {
-    async discover() {
+    async discover(onProgress) {
       if (disposed) throw new Error('AI_EXECUTION_DISPOSED');
       const captured = generation;
+      const request = ++discoveryRequest;
+      const assertCurrent = () => {
+        if (captured !== generation) throw new Error('AI_SESSION_CHANGED');
+        if (request !== discoveryRequest)
+          throw new Error('AI_DISCOVERY_CHANGED');
+      };
       const crystal = await api.ai.listModels();
-      if (captured !== generation) throw new Error('AI_SESSION_CHANGED');
+      assertCurrent();
       const host = localHost?.();
       if (!host) {
         latestModels = crystal.models;
@@ -143,16 +160,74 @@ export function createAiExecutionService({
         };
       }
       try {
-        await deviceConnection();
-        const local = await host.discover();
-        if (captured !== generation) throw new Error('AI_SESSION_CHANGED');
-        latestModels = [...local.models, ...crystal.models];
+        const { owner } = await deviceConnection();
+        const binding = owner.current();
+        const partial = new Map<ManagedProvider, AgentModelDiscovery>();
+        // Keep already accepted providers usable while their refresh is pending.
+        for (const { id, adapterId } of MANAGED_PROVIDER_IDENTITIES) {
+          const models = latestModels.filter(
+            (model) => model.deviceModel?.adapterId === adapterId,
+          );
+          if (models.length) partial.set(id, { models, diagnostics: [] });
+        }
+        let publication = Promise.resolve();
+        const publish = (local: AgentModelDiscovery) => {
+          publication = publication.then(async () => {
+            assertCurrent();
+            if (
+              connection !== owner ||
+              !binding ||
+              owner.current()?.connectionId !== binding.connectionId
+            )
+              throw new Error('AI_SESSION_CHANGED');
+            if (
+              !(await api.localAi.updateDiscovery({
+                ...binding,
+                revision: ++discoveryRevision,
+                discovery: local,
+              }))
+            )
+              throw new Error('LOCAL_AI_DISCOVERY_REFUSED');
+            assertCurrent();
+            latestModels = [...local.models, ...crystal.models];
+            onProgress?.({
+              models: latestModels,
+              diagnostics: [...local.diagnostics, ...crystal.diagnostics],
+            });
+          });
+          return publication;
+        };
+        const results = await Promise.allSettled(
+          MANAGED_PROVIDER_IDENTITIES.map(async ({ id, adapterId }) => {
+            const found = await host.discover(undefined, id);
+            assertCurrent();
+            partial.set(id, {
+              ...found,
+              models: found.models.filter(
+                (model) => model.deviceModel?.adapterId === adapterId,
+              ),
+            });
+            await publish({
+              models: [...partial.values()].flatMap(
+                (discovery) => discovery.models,
+              ),
+              diagnostics: [...partial.values()].flatMap(
+                (discovery) => discovery.diagnostics,
+              ),
+            });
+          }),
+        );
+        const failed = results.find((result) => result.status === 'rejected');
+        if (failed?.status === 'rejected') throw failed.reason;
+        assertCurrent();
         return {
           models: latestModels,
-          diagnostics: [...local.diagnostics, ...crystal.diagnostics],
+          diagnostics: [...partial.values()]
+            .flatMap((discovery) => discovery.diagnostics)
+            .concat(crystal.diagnostics),
         };
       } catch {
-        if (captured !== generation) throw new Error('AI_SESSION_CHANGED');
+        assertCurrent();
         latestModels = crystal.models;
         return {
           ...crystal,
@@ -181,7 +256,8 @@ export function createAiExecutionService({
       let binding: Binding;
       let source: AsyncIterable<ConversationTurnEvent>;
       if (model.executionLocation === 'device') {
-        const live = (await deviceConnection()).current();
+        const { owner } = await deviceConnection();
+        const live = owner.current();
         if (!live) throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
         binding = { kind: 'device', ...live };
         source = await api.localAi.completeConversationTurn(

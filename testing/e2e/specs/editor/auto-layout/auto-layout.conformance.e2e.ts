@@ -51,11 +51,9 @@ import {
   authorToken,
   authorTokenTheme,
   closeTokensPanel,
-  closeTokenThemeManager,
   createTokenSet,
   libraryTokenOfType,
   openTokenForm,
-  openTokenThemeManager,
   openTokensPanel,
   prepareTokensLibrary,
   saveTokenForm,
@@ -3801,28 +3799,26 @@ describe('Auto Layout current-contract product conformance', () => {
     await applyTokenFromMenu(harness, 'layout.stroke', ['Stroke Width']);
     await showTokenSet(harness, TOKENS_LIBRARY_SETS.core.name);
 
-    const manager = await openTokenThemeManager(harness);
-    await authorTokenTheme(harness, manager, {
+    await authorTokenTheme(harness, {
       group: 'Layout mode',
       name: 'Core layout',
       enables: ['Core'],
     });
-    await authorTokenTheme(harness, manager, {
+    await authorTokenTheme(harness, {
       group: 'Layout mode',
       name: 'Reference layout',
       enables: ['Primitives'],
     });
-    await authorTokenTheme(harness, manager, {
+    await authorTokenTheme(harness, {
       group: 'Constraint mode',
       name: 'Normal constraints',
       enables: ['Layout constraints normal'],
     });
-    await authorTokenTheme(harness, manager, {
+    await authorTokenTheme(harness, {
       group: 'Constraint mode',
       name: 'Conflicting constraints',
       enables: ['Layout constraints conflict'],
     });
-    await closeTokenThemeManager(harness, manager);
     await activateTokenThemes(harness, ['Normal constraints']);
     await selectNode(harness, [
       TOKENS_FIXTURE.autoFrame,
