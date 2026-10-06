@@ -56,10 +56,13 @@ export function useProviderConnection({
       if (controller.signal.aborted) return;
       setConnectionStatus(
         method === 'subscription'
-          ? `Complete ${name} sign-in in your browser…`
+          ? `Starting ${name} sign-in…`
           : `Connecting ${name} API…`,
       );
-      const result = await connect(provider, request, controller.signal);
+      const result = await connect(provider, request, controller.signal, () => {
+        if (!controller.signal.aborted)
+          setConnectionStatus(`Complete ${name} sign-in in your browser…`);
+      });
       if (!controller.signal.aborted && result.phase === 'connected') {
         setConnectionStatus(
           `${name} connected with ${result.method === 'api' ? 'API' : 'subscription'}${result.accountLabel ? ` (${result.accountLabel})` : ''}.`,
@@ -81,7 +84,9 @@ export function useProviderConnection({
         setConnectionError(
           error.includes('AUTH_STORE_UNAVAILABLE')
             ? `${name} credential store is unavailable. Check storage access and try again.`
-            : `Couldn’t connect ${name}. Check your account and try again.`,
+            : error.includes('AUTH_BROWSER_UNAVAILABLE')
+              ? `Couldn’t open the sign-in browser. Check your default browser and try again.`
+              : `Couldn’t connect ${name}. Check your account and try again.`,
         );
       }
     } finally {
