@@ -1,4 +1,5 @@
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { open, save } from '@tauri-apps/plugin-dialog';
@@ -303,6 +304,7 @@ export function createNativeHost(
             (command, args) => invoke(command, args),
             (onmessage) => new Channel<unknown>(onmessage),
             (url) => openUrl(url),
+            (listener) => listen('crystal://provider-tools-ready', listener),
           ),
         }
       : {}),

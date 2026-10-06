@@ -143,7 +143,7 @@ export function ProviderConnector({
           </>
         ) : null}
         {progress?.phase === 'ready' && !connectionStatus ? (
-          <p role='status'>{name} is ready to connect.</p>
+          <p role='status'>{name} is installed.</p>
         ) : null}
         {error ? (
           <>

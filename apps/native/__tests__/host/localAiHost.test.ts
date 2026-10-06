@@ -256,37 +256,135 @@ it.each(['codex', 'claude'] as const)(
   },
 );
 
-it('opens the Claude callback through the active host and finishes its subscription connection', async () => {
-  vi.useFakeTimers();
-  const open = vi.fn(async () => undefined);
+it.each([
+  'https://claude.ai/new-sign-in?fixture=true',
+  'https://claude.com/cai/oauth/authorize?fixture=true',
+])(
+  'opens the trusted CLI callback through the active host: %s',
+  async (authUrl) => {
+    vi.useFakeTimers();
+    let finishOpening!: () => void;
+    const open = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishOpening = resolve;
+        }),
+    );
+    const onBrowserOpened = vi.fn();
+    const host = createNativeLocalAiHost(
+      async (_command, args) =>
+        (args?.request as { action: string }).action === 'start'
+          ? {
+              phase: 'pending',
+              attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
+              authUrl,
+            }
+          : { phase: 'connected', method: 'subscription', accountLabel: null },
+      (onmessage) => ({ onmessage }),
+      open,
+    );
+    try {
+      const running = host.connectProvider!(
+        'claude',
+        { action: 'start', method: 'subscription' },
+        new AbortController().signal,
+        onBrowserOpened,
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(open).toHaveBeenCalledWith(authUrl);
+      expect(onBrowserOpened).not.toHaveBeenCalled();
+      finishOpening();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await running).toEqual({
+        phase: 'connected',
+        method: 'subscription',
+        accountLabel: null,
+      });
+      expect(onBrowserOpened).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.each([
+  'https://claude.com.evil.test/cai/oauth/authorize',
+  'https://login.claude.com/cai/oauth/authorize',
+  'https://claude.com:8443/cai/oauth/authorize',
+  'https://user@claude.com/cai/oauth/authorize',
+  'http://claude.com/cai/oauth/authorize',
+])(
+  'never opens an invalid Claude authorization address: %s',
+  async (authUrl) => {
+    const open = vi.fn(async () => undefined);
+    const host = createNativeLocalAiHost(
+      async () => ({
+        phase: 'pending',
+        attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
+        authUrl,
+      }),
+      (onmessage) => ({ onmessage }),
+      open,
+    );
+    await expect(
+      host.connectProvider!(
+        'claude',
+        { action: 'start', method: 'subscription' },
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('AUTH_INVALID_URL');
+    expect(open).not.toHaveBeenCalled();
+  },
+);
+
+it('reports browser-open failure without announcing a successful browser handoff', async () => {
+  const onBrowserOpened = vi.fn();
   const host = createNativeLocalAiHost(
-    async (_command, args) =>
-      (args?.request as { action: string }).action === 'start'
-        ? {
-            phase: 'pending',
-            attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
-            authUrl: 'https://claude.ai/oauth/authorize?fixture=true',
-          }
-        : { phase: 'connected', method: 'subscription', accountLabel: null },
+    async () => ({
+      phase: 'pending',
+      attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
+      authUrl: 'https://claude.com/cai/oauth/authorize?fixture=true',
+    }),
     (onmessage) => ({ onmessage }),
-    open,
+    async () => {
+      throw new Error('opener failed');
+    },
   );
-  try {
-    const running = host.connectProvider!(
+  await expect(
+    host.connectProvider!(
       'claude',
       { action: 'start', method: 'subscription' },
       new AbortController().signal,
-    );
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(await running).toEqual({
-      phase: 'connected',
-      method: 'subscription',
-      accountLabel: null,
-    });
-    expect(open).toHaveBeenCalledWith(
-      'https://claude.ai/oauth/authorize?fixture=true',
-    );
-  } finally {
-    vi.useRealTimers();
-  }
+      onBrowserOpened,
+    ),
+  ).rejects.toThrow('AUTH_BROWSER_UNAVAILABLE');
+  expect(onBrowserOpened).not.toHaveBeenCalled();
+});
+
+it('forwards verified tool readiness and cleans up a subscription that resolves after disposal', async () => {
+  let ready: (() => void) | undefined;
+  let finish!: (stop: () => void) => void;
+  const registration = new Promise<() => void>((resolve) => {
+    finish = resolve;
+  });
+  const stop = vi.fn();
+  const host = createNativeLocalAiHost(
+    async () => undefined,
+    (onmessage) => ({ onmessage }),
+    async () => undefined,
+    async (listener) => {
+      ready = listener;
+      return registration;
+    },
+  );
+  const listener = vi.fn();
+  const subscribing = host.onProviderToolsReady!(listener);
+  ready?.();
+  expect(listener).toHaveBeenCalledOnce();
+  await host.dispose();
+  ready?.();
+  expect(listener).toHaveBeenCalledOnce();
+  finish(stop);
+  await expect(subscribing).rejects.toThrow('LOCAL_AI_DISPOSED');
+  expect(stop).toHaveBeenCalledOnce();
 });

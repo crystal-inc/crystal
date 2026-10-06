@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createAiExecutionService } from '@/features/ai-agent/aiExecutionService';
 import type { ApiClient } from '@/shared/api/client';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
+import type { LocalAiHost } from '@/platform';
+import type { AgentModelSummary } from '@repo/api-contracts';
 
 const session = {
   getSnapshot: () => ({ status: 'authenticated', principal: { userId: 'u1', sessionId: 's1' } }),
@@ -9,9 +11,9 @@ const session = {
 } as unknown as BrowserAuthSession;
 
 describe('AiExecutionService (agent era)', () => {
-  it('offers the device connection and disposal only', () => {
+  it('offers discovery and device connection without the retired conversation API', () => {
     const service = createAiExecutionService({ session, api: {} as ApiClient });
-    expect(Object.keys(service).sort()).toEqual(['connectDevice', 'dispose', 'subscribeConnected']);
+    expect(Object.keys(service).sort()).toEqual(['connectDevice', 'discoverDeviceModels', 'dispose', 'subscribeConnected']);
   });
 
   it('reports the device as required where the host has no local AI', async () => {
@@ -23,5 +25,63 @@ describe('AiExecutionService (agent era)', () => {
         message: 'Local AI requires the macOS app.',
       },
     });
+  });
+
+  it('discovers each provider and publishes its offers to the connected device session', async () => {
+    const offer = (adapterId: 'codex-cli' | 'claude-code-cli'): AgentModelSummary => ({
+      id: `device:${adapterId}:model`,
+      executionLocation: 'device',
+      availability: 'available',
+      displayName: adapterId,
+      deviceModel: {
+        adapterId,
+        runtimeModelId: 'model',
+        capabilities: { streaming: true, tools: true, structuredOutput: false, vision: true },
+      },
+    });
+    const discover = vi.fn(async (_signal?: AbortSignal, provider?: 'codex' | 'claude') => ({
+      models: [offer(provider === 'codex' ? 'codex-cli' : 'claude-code-cli')],
+      diagnostics: [],
+    }));
+    const host = {
+      bindPrincipal: async () => undefined,
+      deviceId: async () => 'device',
+      publicKey: async () => 'key',
+      signDeviceChallenge: async () => 'signature',
+      discover,
+      execute: async function* () {},
+      acknowledge: async () => undefined,
+      status: async () => null,
+      dispose: async () => undefined,
+    } as LocalAiHost;
+    const connectedSession = {
+      getSnapshot: () => ({ status: 'authenticated', principal: { userId: 'user', sessionId: 'session' } }),
+      requireRequestAuthorization: () => ({ credential: 'token' }),
+      subscribe: () => () => undefined,
+    } as unknown as BrowserAuthSession;
+    const updateDiscovery = vi.fn(async (_input: unknown) => true);
+    const api = {
+      localAi: {
+        deviceChallenge: async () => ({ challengeId: 'challenge', bytes: 'bytes', expiresAtMs: 1 }),
+        connect: async (_input: unknown, options: { signal: AbortSignal }) => (async function* () {
+          yield { kind: 'connected', connectionId: 'connection', generation: 1 };
+          await new Promise<void>((resolve) => options.signal.addEventListener('abort', () => resolve(), { once: true }));
+        })(),
+        updateDiscovery,
+      },
+    } as unknown as ApiClient;
+    const service = createAiExecutionService({ localHost: () => host, session: connectedSession, api });
+    try {
+      expect(await service.discoverDeviceModels()).toEqual([]);
+      expect(discover.mock.calls.map(([, provider]) => provider).sort()).toEqual(['claude', 'codex']);
+      expect(updateDiscovery).toHaveBeenCalledTimes(2);
+      expect(updateDiscovery.mock.calls.at(-1)?.[0]).toMatchObject({
+        deviceId: 'device',
+        connectionId: 'connection',
+        discovery: { models: [offer('codex-cli'), offer('claude-code-cli')] },
+      });
+    } finally {
+      await service.dispose();
+    }
   });
 });

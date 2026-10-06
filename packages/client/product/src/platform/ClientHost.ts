@@ -26,10 +26,15 @@ export type ProviderPreparationProgress =
   | { phase: 'ready' };
 
 export interface LocalAiHost {
+  /** Verified provider installations are ready; refresh account/model readiness. */
+  onProviderToolsReady?(listener: () => void): Promise<() => void>;
+
   connectProvider?(
     provider: ManagedProvider,
     request: Extract<ProviderConnectionRequest, { action: 'start' }>,
     signal: AbortSignal,
+    /** Called only after the platform successfully opens the sign-in browser. */
+    onBrowserOpened?: () => void,
   ): Promise<ProviderConnectionResult>;
 
   prepareProvider?(
@@ -40,7 +45,10 @@ export interface LocalAiHost {
   deviceId(): Promise<string>;
   publicKey(): Promise<string>;
   signDeviceChallenge(bytes: string): Promise<string>;
-  discover(signal?: AbortSignal): Promise<AgentModelDiscovery>;
+  discover(
+    signal?: AbortSignal,
+    provider?: ManagedProvider,
+  ): Promise<AgentModelDiscovery>;
   execute(
     assignment: LocalAiAssignment,
     signal: AbortSignal,

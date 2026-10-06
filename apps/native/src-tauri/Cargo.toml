@@ -127,3 +127,8 @@ rfd = { path = "vendor/rfd" }
 # Keep the macOS upload panel alive when AppKit returns nil from +[NSOpenPanel openPanel].
 # Based on https://github.com/tauri-apps/wry/pull/1716 until the fix ships upstream.
 wry = { path = "vendor/wry" }
+
+# Managed provider binaries are hundreds of MB. Keep full integrity checks fast
+# in native dev without optimizing away debugging in the application itself.
+[profile.dev.package.sha2]
+opt-level = 3

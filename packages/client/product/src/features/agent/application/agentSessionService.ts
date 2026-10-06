@@ -39,6 +39,7 @@ export interface AgentSessionService {
 export interface AgentSessionServiceDependencies {
   readonly api: Pick<ApiClient, 'agent'>;
   connectDevice(): Promise<AiDeviceConnection>;
+  discoverDeviceModels?(): Promise<readonly AgentAvailabilityDiagnostic[]>;
   subscribeDeviceConnected?: (listener: (device: Extract<AiDeviceConnection, { kind: 'connected' }>) => void) => () => void;
   readonly uploadBaseUrl: string;
   getAuthorization(): Promise<RequestAuthorization>;
@@ -94,9 +95,17 @@ export function createAgentSessionService(deps: AgentSessionServiceDependencies)
     async listModels() {
       const device = await deps.connectDevice();
       if (device.kind === 'unavailable') return crystalOnly(device.diagnostic);
+      let diagnostics: readonly AgentAvailabilityDiagnostic[] = [];
+      if (deps.discoverDeviceModels) {
+        try {
+          diagnostics = await deps.discoverDeviceModels();
+        } catch {
+          diagnostics = [LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC];
+        }
+      }
       try {
         const { models } = await deps.api.agent.listModels({ device: { deviceId: device.deviceId, connectionId: device.connectionId } });
-        return { models, diagnostics: [] };
+        return { models, diagnostics };
       } catch (error) {
         if (orpcErrorCode(error) !== 'AGENT_MODEL_UNAVAILABLE') throw error;
         return crystalOnly(LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC);

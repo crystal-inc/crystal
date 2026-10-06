@@ -131,3 +131,49 @@ it('reads provider readiness and refreshes shared model discovery after a connec
   expect(screen.queryByText('Not connected')).toBeNull();
   client.clear();
 });
+
+it('shows ready Codex while Claude is still being checked', async () => {
+  let finishClaude!: () => void;
+  const claude = new Promise<void>((resolve) => {
+    finishClaude = resolve;
+  });
+  let refresh = false;
+  const discover = vi.fn(async (): Promise<AgentModelCatalog> => {
+    if (refresh) await claude;
+    return {
+      models: refresh ? [model('codex-cli'), model('claude-code-cli')] : [model('codex-cli')],
+      diagnostics: [],
+    };
+  });
+  getClientHost().localAi = {
+    ...getClientHost().localAi,
+    prepareProvider: async () => undefined,
+    connectProvider: async () => ({ phase: 'cancelled' }),
+  } as LocalAiHost;
+  const service = createLocalProductServices().agent;
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <AgentSessionProvider service={{ ...service, listModels: discover }}>
+        <AgentsSettings />
+      </AgentSessionProvider>
+    </QueryClientProvider>,
+  );
+  try {
+    const codex = within(screen.getByText('Codex').closest('details')!);
+    const claudeRow = within(
+      screen.getByText('Claude Code').closest('details')!,
+    );
+    await waitFor(() => expect(codex.getByText('Ready')).toBeTruthy());
+    refresh = true;
+    void client.invalidateQueries({ queryKey: ['agent', 'models'] });
+    await waitFor(() => expect(claudeRow.getByText('Checking…')).toBeTruthy());
+    await act(async () => finishClaude());
+    await waitFor(() => expect(claudeRow.getByText('Ready')).toBeTruthy());
+  } finally {
+    finishClaude();
+    client.clear();
+  }
+});

@@ -273,7 +273,12 @@ export const LocalAiEnvelopeSchema = z
     requestId: LocalAiIdSchema,
     sequence: counter,
     payload: z.discriminatedUnion('kind', [
-      z.object({ kind: z.literal('discover'), provider: ManagedProviderSchema.optional() }).strict(),
+      z
+        .object({
+          kind: z.literal('discover'),
+          provider: ManagedProviderSchema.optional(),
+        })
+        .strict(),
       z
         .object({
           kind: z.literal('discovered'),

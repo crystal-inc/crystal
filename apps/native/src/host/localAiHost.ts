@@ -14,7 +14,7 @@ import type {
   ProviderPreparationProgress,
 } from '@repo/product/platform';
 
-import { isAllowedProviderAuthUrl } from './connectors/browser/isAllowedProviderAuthUrl';
+import { isProviderAuthUrl } from './connectors/browser/isProviderAuthUrl';
 
 type NativeInvoke = (
   command: string,
@@ -34,6 +34,7 @@ export function createNativeLocalAiHost(
   openAuthUrl: (url: string) => Promise<void> = async () => {
     throw nativeError('AUTH_BROWSER_UNAVAILABLE');
   },
+  subscribeProviderToolsReady?: (listener: () => void) => Promise<() => void>,
 ): LocalAiHost {
   let disposed = false;
   const available = () => {
@@ -41,7 +42,22 @@ export function createNativeLocalAiHost(
   };
 
   return {
-    async connectProvider(provider, request, signal) {
+    ...(subscribeProviderToolsReady
+      ? {
+          async onProviderToolsReady(listener: () => void) {
+            available();
+            const stop = await subscribeProviderToolsReady(() => {
+              if (!disposed) listener();
+            });
+            if (disposed) {
+              stop();
+              throw nativeError('DISPOSED');
+            }
+            return stop;
+          },
+        }
+      : {}),
+    async connectProvider(provider, request, signal, onBrowserOpened) {
       available();
       signal.throwIfAborted();
       let attemptId: string | null = null;
@@ -66,9 +82,16 @@ export function createNativeLocalAiHost(
         available();
         if (result.phase === 'pending' && result.authUrl) {
           const url = new URL(result.authUrl);
-          if (!isAllowedProviderAuthUrl(provider, url))
+          if (!isProviderAuthUrl(provider, url))
             throw nativeError('AUTH_INVALID_URL');
-          await openAuthUrl(result.authUrl);
+          try {
+            await openAuthUrl(result.authUrl);
+          } catch {
+            throw nativeError('AUTH_BROWSER_UNAVAILABLE');
+          }
+          signal.throwIfAborted();
+          available();
+          onBrowserOpened?.();
         }
         const deadline = Date.now() + 5 * 60_000;
         while (result.phase === 'pending') {
@@ -157,10 +180,15 @@ export function createNativeLocalAiHost(
         throw nativeError('INVALID_SIGNATURE');
       return value;
     },
-    async discover(signal) {
+    async discover(signal, provider) {
       available();
       signal?.throwIfAborted();
-      return AgentModelDiscoverySchema.parse(await invoke('local_ai_discover'));
+      return AgentModelDiscoverySchema.parse(
+        await invoke(
+          'local_ai_discover',
+          provider === undefined ? undefined : { provider },
+        ),
+      );
     },
     async *execute(rawAssignment, signal) {
       available();
