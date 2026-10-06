@@ -49,4 +49,22 @@ describe('useTokenSetFilter', () => {
       lastUsedSetId: null,
     });
   });
+
+  it('falls back from a disabled Set without changing the stored authoring pick', async () => {
+    const { doc } = await renderWithDoc(<Probe />, {
+      setup: (workspace) => {
+        workspace.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} });
+        useActiveTokenSetStore.getState().filter('core');
+        useActiveTokenSetStore.getState().pick('core');
+      },
+    });
+    await act(async () => {
+      doc.tokenStore.setTokenSetStatus('core', 'disabled');
+    });
+    expect(JSON.parse(screen.getByRole('status').textContent!)).toEqual({
+      filterSetId: null,
+      lastUsedSetId: 'core',
+    });
+    expect(useActiveTokenSetStore.getState().filterSetId).toBe('core');
+  });
 });

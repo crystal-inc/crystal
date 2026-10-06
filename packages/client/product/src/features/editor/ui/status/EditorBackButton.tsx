@@ -4,7 +4,7 @@ import { ChevronLeft } from '@repo/ui-kit/icons';
 export const EDITOR_BACK_BUTTON_LEADING_OFFSET = 89;
 
 const EDITOR_BACK_BUTTON_CLASS_NAME =
-  'flex size-[30px] shrink-0 items-center justify-center rounded-[9px] text-foreground-secondary transition-[color,background-color,transform] hover:bg-app-control-hover hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30';
+  'flex size-[30px] shrink-0 items-center justify-center rounded-[9px] text-foreground-secondary transition-[color,background-color,transform] hover:bg-app-control-hover hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
 
 export function EditorBackButton({ onClick }: { onClick(): void }) {
   return (

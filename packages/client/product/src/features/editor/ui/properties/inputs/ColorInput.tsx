@@ -49,15 +49,6 @@ interface ColorInputProps {
 }
 type ColorPickerTab = 'paint' | 'tokens';
 
-function isOkResult(result: unknown): boolean {
-  return (
-    typeof result === 'object' &&
-    result !== null &&
-    'ok' in result &&
-    result.ok === true
-  );
-}
-
 export function ColorInput({
   paint,
   opacity,
@@ -130,6 +121,7 @@ export function ColorInput({
   }
   const fieldAnchor = () =>
     rootRef.current?.getBoundingClientRect() ?? new DOMRect();
+  // Binding replaces the hex readout with a pill; its field stays mounted.
   const openTokens = () => {
     if (rootRef.current) openColorPicker(rootRef.current, 'tokens');
   };
@@ -207,18 +199,7 @@ export function ColorInput({
               accepts={{ kind: 'binding', target }}
               sceneTarget={{ kind: 'node', nodeId }}
               currentPath={boundPath}
-              currentSource={binding?.source}
-              onSourceCommit={async (source) => {
-                const result = await field.setSource(source);
-                // Close only once the source landed; a rejected source keeps
-                // the tab open with the user's text (the failure is notified).
-                if (isOkResult(result)) closeColorPicker();
-                return result;
-              }}
-              onPick={(token) => {
-                field.pick(token);
-                closeColorPicker();
-              }}
+              onPick={field.pick}
               onDetach={() => {
                 field.detach();
                 closeColorPicker();
@@ -253,7 +234,8 @@ export function ColorInput({
   // the style is named in the section header — and its readout carries the
   // style path, as every other part of a style does. None adds width or moves
   // on hover.
-  const pillPath = boundPath !== null && !field.fromComposite ? boundPath : null;
+  const pillPath =
+    boundPath !== null && !field.fromComposite ? boundPath : null;
   const valueArea = !hasBinding ? (
     valueText
   ) : pillPath !== null ? (
@@ -274,7 +256,7 @@ export function ColorInput({
       aria-label={bindingAccessibleName}
       value={boundPath ?? 'unbound'}
       title={boundPath === null ? 'Bind token' : `From style ${boundPath}`}
-      onClick={(event) => openColorPicker(event.currentTarget, 'tokens')}
+      onClick={openTokens}
       className='flex min-w-0 flex-1 items-center outline-none'
     >
       {valueText}

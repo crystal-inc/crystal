@@ -82,6 +82,7 @@ import {
 import type { TokenSetState } from './tokenSetState';
 import type { TokenStoreInternals } from './tokenStoreInternals';
 import { hydrateTokenStoreState } from './hydrateTokenStore';
+import { UngroupedThemeGroups } from './ungroupedThemes';
 import { installPreviewSync } from './tokenStorePreviewSync';
 import { onSetsChanged } from './observers/onSetsChanged';
 import {
@@ -176,6 +177,7 @@ export class TokenStore {
     TokenThemeGroup
   >();
   private activeTokenThemesShadow = emptyPersistentOrderedMap<string, string>();
+  private readonly ungroupedThemeGroups = new UngroupedThemeGroups();
   private readonly ownershipIndex: NameOwnershipIndex;
   private readonly resolutionCache: ResolutionCache;
 
@@ -246,8 +248,7 @@ export class TokenStore {
             cb(themeId, themeGroupId),
           ),
         getMode: (themeId) => this.tokenThemeShadow.get(themeId),
-        getCollection: (themeGroupId) =>
-          this.tokenThemeGroupShadow.get(themeGroupId),
+        getCollection: (themeGroupId) => this.getTokenThemeGroup(themeGroupId),
       },
       this.previewStore,
     );
@@ -290,6 +291,7 @@ export class TokenStore {
       getTokenThemeShadow: () => this.tokenThemeShadow,
       setTokenThemeShadow: (next) => void (this.tokenThemeShadow = next),
       getTokenThemeGroupShadow: () => this.tokenThemeGroupShadow,
+      getTokenThemeGroups: () => this.getTokenThemeGroups(),
       setTokenThemeGroupShadow: (next) =>
         void (this.tokenThemeGroupShadow = next),
       getActiveTokenThemesShadow: () => this.activeTokenThemesShadow,
@@ -582,11 +584,14 @@ export class TokenStore {
   // --- Token Theme Groups ---
 
   getTokenThemeGroup(id: string): TokenThemeGroup | undefined {
-    return this.tokenThemeGroupShadow.get(id);
+    return this.getTokenThemeGroups().get(id);
   }
 
   getTokenThemeGroups(): ReadonlyMap<string, TokenThemeGroup> {
-    return this.tokenThemeGroupShadow;
+    return this.ungroupedThemeGroups.get(
+      this.tokenThemeGroupShadow,
+      this.tokenThemeShadow,
+    );
   }
 
   addTokenThemeGroup(

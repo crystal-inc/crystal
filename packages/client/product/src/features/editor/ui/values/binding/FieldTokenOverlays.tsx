@@ -15,8 +15,6 @@ interface FieldTokenOverlaysProps {
   readonly binding: BindingOverlayState;
   readonly accepts: PickerAccepts;
   readonly sceneTarget?: SceneTarget;
-  readonly currentSource?: string;
-  readonly onSourceCommit?: (source: string) => void | Promise<unknown>;
 }
 
 /** The floating picker and the create editor a binding opens, when open. */
@@ -24,8 +22,6 @@ export function FieldTokenOverlays({
   binding,
   accepts,
   sceneTarget,
-  currentSource,
-  onSourceCommit,
 }: FieldTokenOverlaysProps) {
   const { pickerAnchor, closePicker, editor, createFromValue } = binding;
   return (
@@ -36,10 +32,8 @@ export function FieldTokenOverlays({
           sceneTarget={sceneTarget}
           anchorRect={pickerAnchor}
           currentPath={binding.boundPath}
-          currentSource={currentSource}
           onPick={binding.pick}
           onDetach={binding.detach}
-          onSourceCommit={onSourceCommit}
           onCreateFromValue={
             createFromValue ? () => createFromValue(pickerAnchor) : undefined
           }

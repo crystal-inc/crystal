@@ -251,8 +251,6 @@ export function PropertyInput({
         binding={field}
         accepts={{ kind: 'binding', target }}
         sceneTarget={sceneTarget ?? { kind: 'node', nodeId }}
-        currentSource={field.binding?.source}
-        onSourceCommit={field.setSource}
       />
     </>
   );

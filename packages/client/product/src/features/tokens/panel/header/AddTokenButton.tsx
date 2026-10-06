@@ -2,8 +2,7 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { Plus } from '@repo/ui-kit/icons';
 
 /**
- * The primary "+ Token", at the end of the search row — the List's and the
- * Table's alike (the List | Table segment is its own row, `TokensViewSwitch`).
+ * The primary creation action, shared by List, Table, and set management.
  */
 export function AddTokenButton({
   onCreate,
@@ -13,12 +12,12 @@ export function AddTokenButton({
   return (
     <Button
       variant='primary'
-      className='h-7 shrink-0'
+      className='h-[30px] shrink-0'
       icon={<Plus aria-hidden='true' size={12} strokeWidth={1.5} />}
       aria-label='Add token'
       onClick={(event) => onCreate(event.currentTarget.getBoundingClientRect())}
     >
-      Token
+      Add token
     </Button>
   );
 }

@@ -2,36 +2,46 @@ import { Plus } from '@repo/ui-kit/icons';
 import {
   useActiveTokenSet,
   useSetStatuses,
-  useTokenSetFilter,
 } from '@/features/editor/core/tokens';
 import { TokenSetList } from '../../../shared/components/TokenSetList';
 import { useCreateTokenSet, useSetStatusChange } from '../../../shared/hooks';
 import { SIDEBAR_HEADING, SIDEBAR_QUIET_ROW } from './sidebarStyles';
 
 /**
- * The Table's Sets (spec §6): THE shared Set list — cascade order, `/`
- * folders, drag and menu reorder, rename, duplicate, delete — with the status
- * reachable by click and a quiet "New set" row.
- *
- * Showing a Set is one act with one meaning everywhere: it becomes the Set the
- * user authors into, and the List's filter narrows to it.
+ * All sets in management, including disabled sets. Inspecting a row chooses
+ * storage for authoring; it does not change the theme or filter the main List.
+ * Manual status changes and catalog actions use the shared set commands.
  */
-export function SetsArea({ onShowSet }: { readonly onShowSet: () => void }) {
+export function SetsArea({
+  onShowSet,
+}: {
+  readonly onShowSet: (setId: string) => void;
+}) {
   const { activeSetId, selectSet } = useActiveTokenSet();
-  const { setFilter } = useTokenSetFilter();
   const statuses = useSetStatuses();
   const statusChange = useSetStatusChange();
   const show = (setId: string) => {
     selectSet(setId);
-    setFilter(setId);
-    onShowSet();
+    onShowSet(setId);
   };
   const createSet = useCreateTokenSet(show);
 
   return (
-    <section aria-label='Token sets' className='flex flex-col gap-0.5'>
-      <h3 className={SIDEBAR_HEADING}>Sets</h3>
+    <section aria-label='Token sets' className='flex flex-col gap-3'>
+      <div className='flex h-[30px] items-center justify-between gap-3'>
+        <h3 className={SIDEBAR_HEADING}>Sets</h3>
+        <button
+          type='button'
+          aria-label='Add token set'
+          className={SIDEBAR_QUIET_ROW}
+          onClick={createSet.begin}
+        >
+          <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
+          Add set
+        </button>
+      </div>
       <TokenSetList
+        appearance='tile'
         activeSetId={activeSetId}
         onRowClick={show}
         onActiveSetDeleted={(remaining) => {
@@ -49,15 +59,6 @@ export function SetsArea({ onShowSet }: { readonly onShowSet: () => void }) {
           };
         }}
       />
-      <button
-        type='button'
-        aria-label='Add token set'
-        className={SIDEBAR_QUIET_ROW}
-        onClick={createSet.begin}
-      >
-        <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
-        New set
-      </button>
       {statusChange.confirmDialog}
     </section>
   );

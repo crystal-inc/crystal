@@ -94,7 +94,7 @@ function seedTokenThemes(doc: WorkspaceDoc) {
 
 /** The panel on its Table, where Sets and Themes are managed. */
 async function renderTable(setup?: (doc: WorkspaceDoc) => void) {
-  useTokensPanelViewStore.getState().setView('table');
+  useTokensPanelViewStore.getState().openManagement();
   return renderTokensPanel(setup ? { setup } : {});
 }
 
@@ -152,7 +152,9 @@ describe('Tokens panel — no Team affordance', () => {
 
     // The first Theme row is the first Theme Group, and the Theme rows sit
     // above the search that narrows what they resolve.
-    const appearance = screen.getByRole('group', { name: 'Appearance' });
+    const appearance = screen.getByRole('group', {
+      name: 'Appearance',
+    });
     const density = screen.getByRole('group', { name: 'Density' });
     const search = screen.getByRole('searchbox', { name: 'Search tokens' });
     expect(isBefore(appearance, density)).toBe(true);
@@ -186,10 +188,11 @@ describe('Tokens panel — Themes', () => {
 
     await waitFor(() =>
       expect(
-        [...doc.tokenThemeStore.getGroups().values()].map((group) => group.name),
+        [...doc.tokenThemeStore.getGroups().values()].map(
+          (group) => group.name,
+        ),
       ).toEqual(['Mode']),
     );
-    await user.click(await themesRegion().findByRole('button', { name: 'Light' }));
     const pane = within(screen.getByRole('region', { name: 'Sets in Light' }));
     await user.click(
       within(pane.getByRole('group', { name: 'brand' })).getByRole('button', {
@@ -219,7 +222,9 @@ describe('Tokens panel — Themes', () => {
     await user.keyboard('{Enter}');
 
     await waitFor(() =>
-      expect(doc.tokenThemeStore.getGroup('group-appearance')?.name).toBe('Mode'),
+      expect(doc.tokenThemeStore.getGroup('group-appearance')?.name).toBe(
+        'Mode',
+      ),
     );
   });
 
@@ -276,7 +281,8 @@ describe('Tokens panel — Token Sets', () => {
     expect(
       await screen.findByRole('table', { name: 'Tokens in brand' }),
     ).toBeTruthy();
-    expect(useActiveTokenSetStore.getState().filterSetId).toBe('brand');
+    expect(useActiveTokenSetStore.getState().filterSetId).toBeNull();
+    expect(useActiveTokenSetStore.getState().pickedSetId).toBe('brand');
     expect(doc.tokenStore.getTokenSetStatus('brand')).toBe('enabled');
   });
 
@@ -354,6 +360,7 @@ describe('Tokens panel — Token Sets', () => {
       await screen.findByRole('table', { name: 'Tokens in semantic' }),
     ).toBeTruthy();
 
+    await user.click(screen.getByRole('button', { name: 'Back to Manage' }));
     await user.pointer({
       keys: '[MouseRight]',
       target: setsRegion().getByRole('button', { name: /^primitives$/ }),
@@ -367,7 +374,8 @@ describe('Tokens panel — Token Sets', () => {
     );
 
     await waitFor(() => expect(doc.tokenStore.getSet('core')).toBeUndefined());
-    // Still on `semantic`, so its Tokens are still the ones shown.
+    expect(useActiveTokenSetStore.getState().pickedSetId).toBe('semantic');
+    await user.click(setsRegion().getByRole('button', { name: /^semantic$/ }));
     expect(
       screen.getByRole('table', { name: 'Tokens in semantic' }),
     ).toBeTruthy();
@@ -470,7 +478,9 @@ describe('Tokens panel — effective Set status union', () => {
     await renderTable(seedUnion('reference-only', 'disabled'));
 
     expect(
-      await screen.findByRole('button', { name: 'Status of core: Reference only' }),
+      await screen.findByRole('button', {
+        name: 'Status of core: Reference only',
+      }),
     ).toBeTruthy();
   });
 
@@ -497,7 +507,9 @@ describe('Tokens panel — Token type catalog', () => {
   it('creates the first Token from "Create first token", lazily creating Global', async () => {
     const { user, doc } = await renderTokensPanel();
 
-    await user.click(screen.getByRole('button', { name: 'Create first token' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Create first token' }),
+    );
     const dialog = await screen.findByRole('dialog', { name: 'New Token' });
     await user.click(within(dialog).getByRole('radio', { name: 'Spacing' }));
     await user.click(within(dialog).getByLabelText('Name'));

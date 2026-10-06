@@ -15,7 +15,7 @@ export function Root({ variant = 'default', className, children }: RootProps) {
     <div
       className={cn(
         'flex items-center h-7 rounded-md px-2 gap-1 text-label group transition-colors',
-        state.scrubbing && 'ring-1 ring-primary',
+        state.scrubbing && 'ring-1 ring-foreground',
         className,
       )}
       style={

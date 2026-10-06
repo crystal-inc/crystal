@@ -78,7 +78,7 @@ export function FieldTokenTrigger({
       className={cn(
         PLACEMENT_CLASS[placement],
         'flex size-4 shrink-0 items-center justify-center rounded-sm outline-none transition-opacity duration-150',
-        'text-app-label-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-primary/30',
+        'text-app-label-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-foreground/30',
         pinned ? 'opacity-100' : 'opacity-0 group-hover/field:opacity-100',
         'group-has-[input:focus]/field:invisible',
         className,

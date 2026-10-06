@@ -60,7 +60,7 @@ export interface TokenEditorController {
     path: string;
     anchor: DOMRect | null;
   }) => Promise<void>;
-  readonly close: () => Promise<void>;
+  readonly close: () => Promise<boolean>;
   /** The open editor registers its flush here; returns the unregister. */
   readonly registerFlush: (flush: TokenEditorFlush) => () => void;
 }
@@ -132,8 +132,9 @@ export function useTokenEditor(): TokenEditorController {
     [doc, settle],
   );
   const close = useCallback(async () => {
-    if (!(await settle())) return;
+    if (!(await settle())) return false;
     setTarget(null);
+    return true;
   }, [settle]);
   return { target, openCreate, openEdit, close, registerFlush };
 }

@@ -35,21 +35,34 @@ function seed(doc: WorkspaceDoc) {
 }
 
 const renderFills = () =>
-  renderWithDoc(<PropertyPanelSelectionHarness ids={['rect']} component={FillInputs} />, {
-    setup: seed,
-  });
+  renderWithDoc(
+    <PropertyPanelSelectionHarness ids={['rect']} component={FillInputs} />,
+    {
+      setup: seed,
+    },
+  );
 
 const sources = (doc: WorkspaceDoc) =>
   Object.values(
-    doc.getPages()[0]!.sceneGraph.getNode('rect')?.components.valueSources?.sources ?? {},
+    doc.getPages()[0]!.sceneGraph.getNode('rect')?.components.valueSources
+      ?.sources ?? {},
   );
-const readout = () => screen.getByRole('button', { name: 'Token binding: Fill 1 color' });
+const readout = () =>
+  screen.getByRole('button', { name: 'Token binding: Fill 1 color' });
 
-async function bindBrand(user: Awaited<ReturnType<typeof renderFills>>['user']) {
+async function bindBrand(
+  user: Awaited<ReturnType<typeof renderFills>>['user'],
+) {
   await user.click(readout());
   const picker = await screen.findByRole('dialog', { name: 'Color picker' });
-  expect(within(picker).getByRole('button', { name: 'Tokens' }).getAttribute('aria-pressed')).toBe('true');
-  await user.click(within(picker).getByRole('button', { name: 'brand.primary' }));
+  expect(
+    within(picker)
+      .getByRole('button', { name: 'Tokens' })
+      .getAttribute('aria-pressed'),
+  ).toBe('true');
+  await user.click(
+    within(picker).getByRole('button', { name: 'brand.primary' }),
+  );
 }
 
 describe('ColorInput — Tokens', () => {
@@ -60,7 +73,9 @@ describe('ColorInput — Tokens', () => {
     await bindBrand(user);
 
     await waitFor(() =>
-      expect(sources(doc)).toContainEqual(expect.objectContaining({ source: '{brand.primary}' })),
+      expect(sources(doc)).toContainEqual(
+        expect.objectContaining({ source: '{brand.primary}' }),
+      ),
     );
     expect(readout().getAttribute('value')).toBe('brand.primary');
     expect(readout().textContent).toContain('primary');
@@ -72,53 +87,55 @@ describe('ColorInput — Tokens', () => {
     await bindBrand(user);
     await waitFor(() => expect(sources(doc).length).toBeGreaterThan(0));
 
-    await user.click(screen.getByRole('button', { name: 'Detach token from Fill 1 color' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Detach token from Fill 1 color' }),
+    );
 
     await waitFor(() =>
-      expect(sources(doc).some((entry) => entry.source === '{brand.primary}')).toBe(false),
+      expect(
+        sources(doc).some((entry) => entry.source === '{brand.primary}'),
+      ).toBe(false),
     );
   });
 
   it('the swatch opens the paint editor unbound and the Tokens tab once bound', async () => {
     const { doc, user } = await renderFills();
     await user.click(screen.getByRole('button', { name: 'Fill 1 color' }));
-    expect(screen.queryByRole('searchbox', { name: 'Search tokens' })).toBeNull();
+    expect(
+      screen.queryByRole('searchbox', { name: 'Search tokens' }),
+    ).toBeNull();
     await user.keyboard('{Escape}');
 
     await bindBrand(user);
     await waitFor(() => expect(sources(doc).length).toBeGreaterThan(0));
     await user.click(screen.getByRole('button', { name: 'Fill 1 color' }));
-    expect(await screen.findByRole('searchbox', { name: 'Search tokens' })).toBeTruthy();
-  });
-
-  it('a typed Property source in the Tokens tab binds the fill', async () => {
-    const { doc, user } = await renderFills();
-    await user.click(readout());
-    const picker = await screen.findByRole('dialog', { name: 'Color picker' });
-    const source = within(picker).getByRole('textbox', { name: 'Property source' });
-
-    await user.click(source);
-    await user.type(source, '{{brand.primary}');
-    await user.keyboard('{Enter}');
-
-    await waitFor(() =>
-      expect(sources(doc)).toContainEqual(expect.objectContaining({ source: '{brand.primary}' })),
-    );
-    expect(readout().getAttribute('value')).toBe('brand.primary');
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Color picker' })).toBeNull());
+    expect(
+      await screen.findByRole('searchbox', { name: 'Search tokens' }),
+    ).toBeTruthy();
   });
 
   it('right-click → Create token from value makes a colour Token from the fill and binds it', async () => {
     const { doc, user } = await renderFills();
-    await user.pointer({ keys: '[MouseRight]', target: screen.getByRole('button', { name: 'Fill 1 color' }) });
-    await user.click(await screen.findByRole('menuitem', { name: 'Create token from value' }));
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: screen.getByRole('button', { name: 'Fill 1 color' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Create token from value' }),
+    );
     const editor = await screen.findByRole('dialog', { name: 'New Token' });
-    await waitFor(() => expect(document.activeElement).toBe(within(editor).getByLabelText('Name')));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(editor).getByLabelText('Name'),
+      ),
+    );
     await user.keyboard('brand.fill');
     await user.click(within(editor).getByRole('button', { name: 'Create' }));
 
     await waitFor(() =>
-      expect(sources(doc)).toContainEqual(expect.objectContaining({ source: '{brand.fill}' })),
+      expect(sources(doc)).toContainEqual(
+        expect.objectContaining({ source: '{brand.fill}' }),
+      ),
     );
     expect(getTestToken(doc.tokenStore, 'brand', 'brand.fill')?.value).toEqual({
       type: 'color',

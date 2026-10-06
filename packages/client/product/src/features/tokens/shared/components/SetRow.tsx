@@ -1,10 +1,15 @@
 import type { ReactNode } from 'react';
 import { GripVertical } from '@repo/ui-kit/icons';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { InlineRenameInput } from './InlineRenameInput';
 import { SetRowControlView, type SetRowControl } from './SetRowControl';
-import { setRowIndent } from './tokenRowIndent';
+import {
+  tokenSetRowIndent,
+  type TokenSetRowAppearance,
+} from './tokenSetRowStyles';
 
 interface SetRowProps {
+  appearance?: TokenSetRowAppearance;
   name: string;
   selected: boolean;
   isRenaming: boolean;
@@ -42,6 +47,7 @@ interface SetRowProps {
 }
 
 export function SetRow({
+  appearance = 'default',
   name,
   selected,
   isRenaming,
@@ -58,7 +64,11 @@ export function SetRow({
     return (
       <InlineRenameInput
         name={name}
-        className='px-3 py-1.5'
+        className={
+          appearance === 'tile'
+            ? '!h-[30px] !bg-app-tile px-2 font-medium'
+            : 'px-3 py-1.5'
+        }
         onCommit={(next) => {
           if (!next) {
             onRenameDone();
@@ -79,19 +89,23 @@ export function SetRow({
     <button
       type='button'
       aria-pressed={selected}
-      style={{ paddingLeft: setRowIndent(level) }}
+      style={{ paddingLeft: tokenSetRowIndent(level, appearance) }}
       // Its own row, not a menu item: a Set carries a drag handle and a
       // trailing control beside its name, which is not the shape a menu entry
       // has. It takes the LAYER row's scale rather than the menu's — a Set list
       // is a list of things in the document, read the way the layer tree is
       // read, and the folders above it take the same one so the tree has a
       // single voice.
-      className={`flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 pr-3 text-left text-section-label transition-colors ${
-        selected ? 'text-foreground' : 'text-app-menu hover:text-foreground'
-      }`}
+      className={cn(
+        'flex min-w-0 flex-1 cursor-pointer items-center gap-2 pr-3 text-left transition-colors',
+        appearance === 'tile'
+          ? 'h-[30px] rounded-md text-label font-medium'
+          : 'py-1.5 text-section-label',
+        selected ? 'text-foreground' : 'text-app-menu hover:text-foreground',
+      )}
       onClick={onClick}
     >
-      {draggable && (
+      {draggable && appearance !== 'tile' && (
         <span
           className='shrink-0 opacity-0 group-hover:opacity-60 text-[var(--foreground-muted)] -ml-1'
           aria-hidden
@@ -124,14 +138,24 @@ export function SetRow({
     // Dimming stays independent of both — a disabled Set reads as disabled
     // whether or not it happens to be the one selected.
     <div
-      className={`group relative flex items-center w-full rounded-md transition-colors ${
-        selected ? 'bg-app-menu-selected' : 'hover:bg-app-control-hover'
-      } ${dimmed ? 'opacity-60' : ''}`}
+      className={cn(
+        'group relative flex w-full items-center rounded-md transition-colors',
+        appearance === 'tile'
+          ? 'bg-app-tile hover:bg-app-control-hover'
+          : selected
+            ? 'bg-app-menu-selected'
+            : 'hover:bg-app-control-hover',
+        dimmed && 'opacity-60',
+      )}
     >
       {menu ? menu(nameButton) : nameButton}
       {control && (
-        <div className='shrink-0 pr-2'>
-          <SetRowControlView control={control} setName={name} />
+        <div className={cn('shrink-0', appearance !== 'tile' && 'pr-2')}>
+          <SetRowControlView
+            control={control}
+            setName={name}
+            appearance={appearance}
+          />
         </div>
       )}
     </div>

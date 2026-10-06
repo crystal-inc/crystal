@@ -29,7 +29,7 @@ interface TokenGroupBlockViewProps {
 
 /** Why a group's edits are unavailable: they act on ONE Set's Tokens. */
 const MULTI_SET_REASON =
-  'This group spans several sets — narrow the Set filter to one set to edit it';
+  'This group spans several sets — open a set in Manage Sets & Themes to edit it';
 
 /**
  * One dot-path block of a type Section: an 11px muted sub-heading (with a
@@ -66,7 +66,11 @@ export function TokenGroupBlockView(props: TokenGroupBlockViewProps) {
         <FolderRenameInput
           currentPath={block.prefix}
           parse={(input) =>
-            validateGroupRename(block.prefix, input, props.pathsInSet(soleSetId))
+            validateGroupRename(
+              block.prefix,
+              input,
+              props.pathsInSet(soleSetId),
+            )
           }
           onCommit={async (next) => {
             const done =
@@ -110,7 +114,8 @@ export function TokenGroupBlockView(props: TokenGroupBlockViewProps) {
             <ContextMenu.Item
               disabled={soleSetId === null}
               onSelect={() => {
-                if (soleSetId !== null) groupActions.duplicate(soleSetId, block.prefix);
+                if (soleSetId !== null)
+                  groupActions.duplicate(soleSetId, block.prefix);
               }}
             >
               Duplicate
@@ -120,7 +125,8 @@ export function TokenGroupBlockView(props: TokenGroupBlockViewProps) {
               destructive
               disabled={soleSetId === null}
               onSelect={() => {
-                if (soleSetId !== null) groupActions.remove(soleSetId, block.prefix);
+                if (soleSetId !== null)
+                  groupActions.remove(soleSetId, block.prefix);
               }}
             >
               Delete

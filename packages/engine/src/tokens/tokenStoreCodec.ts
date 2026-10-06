@@ -1,5 +1,6 @@
 import { deepFreeze } from '@repo/shared';
 import { TokenThemeStore } from './TokenThemeStore';
+import { UNGROUPED_TOKEN_THEME_GROUP_ID } from './ungroupedThemes';
 import type { TokenStore } from './TokenStore';
 import type {
   MaterializedToken,
@@ -551,7 +552,7 @@ function parseTokenStore(
       themeIds.push(themeId);
     });
     if (!id || !name) continue;
-    if (mode === 'append' && store.getTokenThemeGroups().has(id)) {
+    if (mode === 'append' && id !== UNGROUPED_TOKEN_THEME_GROUP_ID && store.getTokenThemeGroups().has(id)) {
       diagnostic(diagnostics, 'collision', path, `Theme Group '${id}' already exists`);
     }
     groups.set(id, { id, name, themeIds: themeIds });
@@ -604,6 +605,10 @@ function parseTokenStore(
     if (mode === 'append' && store.getTokenThemes().has(id)) {
       diagnostic(diagnostics, 'collision', path, `Theme '${id}' already exists`);
     }
+    if (mode === 'append' && groupId === UNGROUPED_TOKEN_THEME_GROUP_ID &&
+        [...store.getTokenThemes().values()].some((existing) => existing.groupId === groupId && existing.name === name)) {
+      diagnostic(diagnostics, 'collision', [...path, 'name'], `Ungrouped Theme '${name}' already exists`);
+    }
     themes.set(id, { id, name, groupId, sets: selectedSets });
   }
   for (const [themeId] of tokenThemeOwner) {
@@ -629,6 +634,9 @@ function parseTokenStore(
       );
     }
     if (mode === 'append' && activeThemes.has(groupId)) {
+      // Ungrouped themes share one switching slot across documents. Keep the
+      // destination's selection when merging independently authored themes.
+      if (groupId === UNGROUPED_TOKEN_THEME_GROUP_ID) continue;
       diagnostic(diagnostics, 'collision', ['activeThemes', groupId], `Active Theme for '${groupId}' already exists`);
     }
     if (themeId) activeThemes.set(groupId, themeId);

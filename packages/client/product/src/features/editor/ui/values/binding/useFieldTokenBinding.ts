@@ -1,6 +1,10 @@
 import type { ValueSource } from '@repo/engine/nodes';
 import type { SceneTarget } from '@repo/engine/scene';
-import { asPureReference, type BindingTarget, type TokenValue } from '@repo/engine/tokens';
+import {
+  asPureReference,
+  type BindingTarget,
+  type TokenValue,
+} from '@repo/engine/tokens';
 import { useTokenPicker } from '@/features/editor/core/values/hooks';
 import type { PickedToken } from '@/features/tokens/picker/components/TokenPickerBody';
 import { useBindingSurfaces, type BindingSurfaces } from './useBindingSurfaces';
@@ -22,7 +26,6 @@ export interface FieldTokenBinding extends BindingSurfaces {
   readonly fromComposite: boolean;
   readonly binding: ValueSource | undefined;
   readonly pick: (token: PickedToken) => void;
-  readonly setSource: (source: string) => Promise<unknown>;
   readonly detach: () => void;
 }
 
@@ -49,14 +52,7 @@ export function useFieldTokenBinding({
     fromComposite: binding?.subField !== undefined,
     binding,
     pick: (token) => {
-      void bindToken(token).then((result) => {
-        if (result.ok) closePicker();
-      });
-    },
-    setSource: async (source) => {
-      const result = await picker.setSource(source);
-      if (result.ok) closePicker();
-      return result;
+      void bindToken(token);
     },
     detach: () => {
       picker.detach();

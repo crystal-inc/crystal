@@ -45,8 +45,6 @@ export function StandaloneTokenSlot({
         binding={field}
         accepts={{ kind: 'binding', target }}
         sceneTarget={{ kind: 'node', nodeId }}
-        currentSource={field.binding?.source}
-        onSourceCommit={field.setSource}
       />
     </>
   );

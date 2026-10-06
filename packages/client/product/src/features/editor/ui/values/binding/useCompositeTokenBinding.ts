@@ -55,7 +55,9 @@ export function useCompositeTokenBinding({
         text,
       });
       if (!result.ok) {
-        notify(result.error?.message ?? 'Token binding failed', { error: true });
+        notify(result.error?.message ?? 'Token binding failed', {
+          error: true,
+        });
       }
       return result.ok;
     },
@@ -103,9 +105,7 @@ export function useCompositeTokenBinding({
     boundPath,
     definedParts,
     pick: (token) => {
-      void write(`{${token.name}}`).then((ok) => {
-        if (ok) closePicker();
-      });
+      void write(`{${token.name}}`);
     },
     detach: () => {
       void write(null);

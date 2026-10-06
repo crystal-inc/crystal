@@ -20,7 +20,7 @@ import { setTestToken } from '../../_tokenTestUtils';
 
 beforeEach(() => {
   // Sets are managed in the Table.
-  useTokensPanelViewStore.getState().setView('table');
+  useTokensPanelViewStore.getState().openManagement();
 });
 
 afterEach(() => {
@@ -50,7 +50,7 @@ function seedTwoSets(doc: WorkspaceDoc) {
 
 const SURFACES = [
   {
-    name: 'Table',
+    name: 'Manage',
     ui: <TokensView />,
   },
 ] as const;
@@ -66,7 +66,6 @@ async function openSetRowMenu(
     ).getByRole('button', { name }),
   });
 }
-
 
 describe('the Token Set row menu', () => {
   it.each(SURFACES)('offers the same commands on the $name', async ({ ui }) => {
@@ -89,7 +88,9 @@ describe('the Token Set row menu', () => {
     const { user, doc } = await renderWithDoc(ui, { setup: seedTwoSets });
 
     await openSetRowMenu(user, 'core');
-    await user.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Duplicate' }),
+    );
 
     await waitFor(() =>
       expect(
@@ -108,74 +109,99 @@ describe('the Token Set row menu', () => {
    * A document may hold zero Token Sets — the next authored Token recreates
    * `Global` — so neither surface may refuse to delete the last one.
    */
-  it.each(SURFACES)('lets the last Set be deleted on the $name', async ({ ui }) => {
-    const { user, doc } = await renderWithDoc(ui, {
-      setup: (doc) => {
-        doc.tokenStore.addSet({ id: 'only', name: 'only', tokens: {} });
-      },
-    });
+  it.each(SURFACES)(
+    'lets the last Set be deleted on the $name',
+    async ({ ui }) => {
+      const { user, doc } = await renderWithDoc(ui, {
+        setup: (doc) => {
+          doc.tokenStore.addSet({ id: 'only', name: 'only', tokens: {} });
+        },
+      });
 
-    await openSetRowMenu(user, 'only');
+      await openSetRowMenu(user, 'only');
 
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-    const confirmation = await screen.findByRole('dialog', { name: 'Delete set' });
-    expect(within(confirmation).getByText('Delete set “only”?')).toBeTruthy();
-    await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+      const confirmation = await screen.findByRole('dialog', {
+        name: 'Delete set',
+      });
+      expect(within(confirmation).getByText('Delete set “only”?')).toBeTruthy();
+      await user.click(
+        within(confirmation).getByRole('button', { name: 'Delete' }),
+      );
 
-    await waitFor(() => expect(doc.tokenStore.getSetOrder()).toEqual([]));
-  });
+      await waitFor(() => expect(doc.tokenStore.getSetOrder()).toEqual([]));
+    },
+  );
 
   /**
    * Deleting a Set breaks every layer bound to a path it wins, so the
    * confirmation states how many — counted per LAYER: a layer bound to two
    * of the Set's Tokens is one layer.
    */
-  it.each(SURFACES)('states how many bound layers break on the $name', async ({ ui }) => {
-    const { user } = await renderWithDoc(ui, {
-      setup: (doc) => {
-        seedTwoSets(doc);
-        setTestToken(doc.tokenStore, 'core', 'color.accent', {
-          name: 'color.accent',
-          type: 'color',
-          value: { type: 'color', source: '#00ff00ff' },
-        });
-        const graph = doc.getPages()[0]!.sceneGraph;
-        graph.addNode({
-          ...createTestNode('rect', {
-            valueSources: {
-              sources: {
-                'fill:a:paint': { source: '{color.brand}' },
-                'stroke:b:paint': { source: '{color.accent}' },
+  it.each(SURFACES)(
+    'states how many bound layers break on the $name',
+    async ({ ui }) => {
+      const { user } = await renderWithDoc(ui, {
+        setup: (doc) => {
+          seedTwoSets(doc);
+          setTestToken(doc.tokenStore, 'core', 'color.accent', {
+            name: 'color.accent',
+            type: 'color',
+            value: { type: 'color', source: '#00ff00ff' },
+          });
+          const graph = doc.getPages()[0]!.sceneGraph;
+          graph.addNode({
+            ...createTestNode('rect', {
+              valueSources: {
+                sources: {
+                  'fill:a:paint': { source: '{color.brand}' },
+                  'stroke:b:paint': { source: '{color.accent}' },
+                },
               },
-            },
-          }),
-          id: 'twice',
-        });
-        graph.addNode({
-          ...createTestNode('rect', {
-            valueSources: { sources: { 'fill:c:paint': { source: '{color.brand}' } } },
-          }),
-          id: 'once',
-        });
-      },
-    });
-    await openSetRowMenu(user, 'core');
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-    const confirmation = await screen.findByRole('dialog', { name: 'Delete set' });
-    expect(
-      within(confirmation).getByText(
-        'Delete set “core” and its 2 tokens? 2 bound layers will show broken references.',
-      ),
-    ).toBeTruthy();
-  });
+            }),
+            id: 'twice',
+          });
+          graph.addNode({
+            ...createTestNode('rect', {
+              valueSources: {
+                sources: { 'fill:c:paint': { source: '{color.brand}' } },
+              },
+            }),
+            id: 'once',
+          });
+        },
+      });
+      await openSetRowMenu(user, 'core');
+      await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+      const confirmation = await screen.findByRole('dialog', {
+        name: 'Delete set',
+      });
+      expect(
+        within(confirmation).getByText(
+          'Delete set “core” and its 2 tokens? 2 bound layers will show broken references.',
+        ),
+      ).toBeTruthy();
+    },
+  );
 
-  it.each(SURFACES)('keeps the Set when the deletion is cancelled on the $name', async ({ ui }) => {
-    const { user, doc } = await renderWithDoc(ui, { setup: seedTwoSets });
-    await openSetRowMenu(user, 'core');
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-    const confirmation = await screen.findByRole('dialog', { name: 'Delete set' });
-    expect(within(confirmation).getByText(/Delete set “core” and its \d+ tokens?\?/)).toBeTruthy();
-    await user.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
-    expect(doc.tokenStore.getSetOrder()).toContain('core');
-  });
+  it.each(SURFACES)(
+    'keeps the Set when the deletion is cancelled on the $name',
+    async ({ ui }) => {
+      const { user, doc } = await renderWithDoc(ui, { setup: seedTwoSets });
+      await openSetRowMenu(user, 'core');
+      await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+      const confirmation = await screen.findByRole('dialog', {
+        name: 'Delete set',
+      });
+      expect(
+        within(confirmation).getByText(
+          /Delete set “core” and its \d+ tokens?\?/,
+        ),
+      ).toBeTruthy();
+      await user.click(
+        within(confirmation).getByRole('button', { name: 'Cancel' }),
+      );
+      expect(doc.tokenStore.getSetOrder()).toContain('core');
+    },
+  );
 });

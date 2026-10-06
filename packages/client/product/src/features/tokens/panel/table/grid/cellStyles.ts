@@ -6,7 +6,7 @@ export const HEADER_CELL =
 export const BODY_CELL =
   'h-7 border-b-[0.5px] border-[var(--panel-separator)] px-1 align-middle whitespace-nowrap';
 export const CELL_BUTTON =
-  'flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1 text-left text-label text-foreground outline-none hover:bg-app-control-hover focus-visible:ring-1 focus-visible:ring-[var(--primary)]';
+  'flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1 text-left text-label text-foreground outline-none hover:bg-app-control-hover focus-visible:ring-1 focus-visible:ring-foreground';
 export const CELL_INPUT =
   'h-7 w-full min-w-0 rounded-md bg-[var(--panel-input-bg)] px-2 text-label text-foreground outline-none';
 export const SECTION_ROW =

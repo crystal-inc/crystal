@@ -1,5 +1,6 @@
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import type { TokenSetStatus } from '@repo/engine/tokens';
+import type { TokenSetRowAppearance } from './tokenSetRowStyles';
 
 /**
  * The trailing control on a Set row: the Set's status in the document.
@@ -57,10 +58,12 @@ const STATUS_ORDER: readonly TokenSetStatus[] = [
  * so a list of Sets is a list of distinguishable controls.
  */
 function SetStatusMenu({
+  appearance,
   status,
   onChange,
   setName,
 }: {
+  readonly appearance: TokenSetRowAppearance;
   readonly status: TokenSetStatus;
   readonly onChange: (next: TokenSetStatus) => void;
   readonly setName: string;
@@ -75,7 +78,11 @@ function SetStatusMenu({
       <ContextMenu>
         <ContextMenu.ButtonTrigger
           label={`Status of ${setName}: ${SET_STATUS_LABEL[status]}`}
-          className={`${PILL_BASE} ${PILL_TONE[status]}`}
+          className={
+            appearance === 'tile'
+              ? `inline-flex h-[30px] shrink-0 cursor-pointer items-center justify-center rounded-md px-2 text-label font-medium transition-colors hover:bg-app-control-hover ${status === 'enabled' ? 'text-foreground' : 'text-app-label-muted'}`
+              : `${PILL_BASE} ${PILL_TONE[status]}`
+          }
         >
           {SHORT_LABEL[status]}
         </ContextMenu.ButtonTrigger>
@@ -96,6 +103,7 @@ function SetStatusMenu({
 }
 
 interface SetRowControlViewProps {
+  readonly appearance?: TokenSetRowAppearance;
   readonly control: SetRowControl;
   /**
    * The row's Set name. The control is named after the Set it is about — every
@@ -107,11 +115,13 @@ interface SetRowControlViewProps {
 
 /** Renders one `SetRowControl`: the status menu (`SetStatusMenu`). */
 export function SetRowControlView({
+  appearance = 'default',
   control,
   setName,
 }: SetRowControlViewProps) {
   return (
     <SetStatusMenu
+      appearance={appearance}
       status={control.status}
       onChange={control.onChange}
       setName={setName}

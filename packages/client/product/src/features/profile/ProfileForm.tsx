@@ -8,7 +8,7 @@ import {
 import { profileSaveErrorMessage } from './core/profileErrors';
 
 const FIELD_CLASSES =
-  'rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 py-2 text-title text-foreground outline-none transition-colors focus:border-primary disabled:opacity-50';
+  'rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 py-2 text-title text-foreground outline-none transition-colors focus:border-foreground disabled:opacity-50';
 
 export interface ProfileFormProps {
   readonly profile: Profile;

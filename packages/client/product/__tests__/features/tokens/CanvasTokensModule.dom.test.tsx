@@ -52,7 +52,7 @@ describe('Canvas Tokens module', () => {
     useTokensPanelViewStore.setState(useTokensPanelViewStore.getInitialState());
   });
 
-  it('Edit themes opens the panel on the Table with Themes in view', async () => {
+  it('Edit themes opens set and theme management', async () => {
     const onOpenPanel = vi.fn();
     const { user } = await renderWithDoc(
       <CanvasTokensModule
@@ -71,7 +71,7 @@ describe('Canvas Tokens module', () => {
     );
     expect(onOpenPanel).toHaveBeenCalledOnce();
     expect(useTokensPanelViewStore.getState()).toMatchObject({
-      view: 'table',
+      managementOpen: true,
       themesRequested: true,
     });
     // The card steps aside for the panel.
@@ -229,7 +229,9 @@ describe('Canvas Tokens module', () => {
 
     // Closed until asked for: what is active decides what this list contains,
     // but it is not what a designer came here to read.
-    expect(screen.queryByRole('combobox', { name: 'Active themes' })).toBeNull();
+    expect(
+      screen.queryByRole('combobox', { name: 'Active themes' }),
+    ).toBeNull();
 
     await user.click(
       screen.getByRole('button', { name: 'Themes and Token Sets' }),

@@ -19,14 +19,13 @@ const THEME_WIDTH = 130;
 const SETS_WIDTH = 120;
 
 interface ThemeColumnsTableProps {
-  readonly groupId: string;
+  readonly groupId: string | null;
   readonly query: string;
   readonly editor: TokenEditorController;
 }
 
 /**
- * The Table with one column per Theme of a group (spec §6, option B — like
- * Figma Variables). A cell equal to the first Theme's reads "= <first>"; a cell
+ * The comparison Table shows the resolved value in each Theme column. An
  * edit writes to the Set that supplies that path under that Theme; a cell no
  * Set supplies is read-only.
  */
@@ -50,8 +49,7 @@ export function ThemeColumnsTable({
           (row) =>
             row.path.toLowerCase().includes(needle) ||
             row.cells.some(
-              (cell) =>
-                cell.face?.text.toLowerCase().includes(needle) ?? false,
+              (cell) => cell.face?.text.toLowerCase().includes(needle) ?? false,
             ),
         );
   const columns = model?.columns ?? [];
@@ -76,7 +74,6 @@ export function ThemeColumnsTable({
   });
 
   if (model === null) return null;
-  const firstName = columns[0]?.name ?? '';
   const sections = groupTokensByRegistryType(rows).filter(
     (section) => section.tokens.length > 0,
   );
@@ -109,7 +106,7 @@ export function ThemeColumnsTable({
               </th>
             ))}
             <th scope='col' className={HEADER_CELL}>
-              Sets
+              Source sets
             </th>
           </tr>
         </thead>
@@ -150,6 +147,7 @@ export function ThemeColumnsTable({
                           column='value'
                           label={label}
                           onDone={done(position)}
+                          registerFlush={editor.registerFlush}
                         />
                       </td>
                     );
@@ -178,7 +176,10 @@ export function ThemeColumnsTable({
                           if (button !== null && claimFocus(position))
                             button.focus();
                         }}
-                        onClick={(event) => {
+                        onClick={async (event) => {
+                          const anchor =
+                            event.currentTarget.getBoundingClientRect();
+                          if (!(await editor.close())) return;
                           const found = tokenAt(position);
                           if (!found) return;
                           if (!editsValueInline(found.token)) {
@@ -186,22 +187,14 @@ export function ThemeColumnsTable({
                               setId: found.supplier.setId,
                               tokenId: found.token.id,
                               path: found.token.path,
-                              anchor:
-                                event.currentTarget.getBoundingClientRect(),
+                              anchor,
                             });
                             return;
                           }
                           open(position);
                         }}
                       >
-                        {cell.sameAsFirst ? (
-                          <ResolvedFaceView
-                            face={{ ...face, text: `= ${firstName}` }}
-                            muted
-                          />
-                        ) : (
-                          <ResolvedFaceView face={face} />
-                        )}
+                        <ResolvedFaceView face={face} />
                       </button>
                     </td>
                   );
