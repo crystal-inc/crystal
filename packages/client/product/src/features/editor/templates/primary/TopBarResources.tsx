@@ -39,7 +39,7 @@ export function TopBarResources() {
             onClick={() => setView(active ? 'file' : key)}
             onMouseEnter={() => setHovered(key)}
             className={cn(
-              'group flex h-[30px] min-w-[30px] items-center justify-center rounded-xl text-label font-medium leading-[1.25] transition-[color,background-color,transform] duration-200 active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30',
+              'group flex h-[30px] min-w-[30px] items-center justify-center rounded-xl text-label font-medium leading-[1.25] transition-[color,background-color,transform] duration-200 active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-foreground/30',
               expanded ? 'gap-2 px-2.5' : 'gap-0 px-2',
               active || isHovered
                 ? 'bg-app-surface text-foreground'

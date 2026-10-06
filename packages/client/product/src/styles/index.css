@@ -47,6 +47,7 @@
   --color-app-surface: var(--app-surface-bg);
   --color-app-control: var(--app-control-bg);
   --color-app-control-hover: var(--app-control-hover-bg);
+  --color-app-tile: var(--app-tile-bg);
   --color-app-menu: var(--app-menu-fg);
   --color-app-menu-selected: var(--app-menu-selected-bg);
   --color-app-row-hover: var(--app-row-hover-bg);
@@ -146,6 +147,11 @@
 }
 
 @layer base {
+  /* Browser-provided focus outlines use the same neutral ink as our controls. */
+  :focus-visible {
+    outline-color: var(--foreground);
+  }
+
   body {
     font-family: var(--font-sans);
     font-weight: 375;
@@ -350,6 +356,7 @@
   --app-surface-bg: #ffffff;
   --app-control-bg: #f3f3f3;
   --app-control-hover-bg: #ededed;
+  --app-tile-bg: #f6f6f6;
   --app-menu-fg: #626262;
   --app-menu-selected-bg: #e3e3e3;
   --app-row-hover-bg: #f0f0f0;
@@ -548,6 +555,7 @@
   --app-surface-bg: #151515;
   --app-control-bg: #2b2b2d;
   --app-control-hover-bg: #343436;
+  --app-tile-bg: var(--app-control-bg);
   --app-menu-fg: #dedede;
   --app-menu-selected-bg: #2b2b2d;
   --app-row-hover-bg: #242424;

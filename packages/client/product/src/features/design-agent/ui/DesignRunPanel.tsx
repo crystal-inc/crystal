@@ -94,7 +94,7 @@ function Choice({
         aria-label={label}
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
-        className='min-w-0 max-w-[65%] rounded-md border border-app-line bg-app-control px-2 py-1.5 text-foreground focus-visible:outline-primary'
+        className='min-w-0 max-w-[65%] rounded-md border border-app-line bg-app-control px-2 py-1.5 text-foreground focus-visible:outline-foreground'
       >
         {!options.some((option) => option.value === value) ? (
           <option value={value}>Choose an option</option>
@@ -402,18 +402,22 @@ export function DesignRunPanel(props: DesignRunPanelProps) {
                         key={key}
                         label={label}
                         value={
-                          key === 'requestedDiversity' && authoringMode === 'SINGLE'
+                          key === 'requestedDiversity' &&
+                          authoringMode === 'SINGLE'
                             ? 'NONE'
                             : draft[key]
                         }
-                        options={values.filter((value) =>
-                          key !== 'requestedDiversity' ||
-                          authoringMode !== 'SINGLE' ||
-                          value === 'NONE',
-                        ).map((value) => ({
-                          value,
-                          label: labels[value] ?? value,
-                        }))}
+                        options={values
+                          .filter(
+                            (value) =>
+                              key !== 'requestedDiversity' ||
+                              authoringMode !== 'SINGLE' ||
+                              value === 'NONE',
+                          )
+                          .map((value) => ({
+                            value,
+                            label: labels[value] ?? value,
+                          }))}
                         onChange={(value) =>
                           composer.updateDraft({ [key]: value })
                         }

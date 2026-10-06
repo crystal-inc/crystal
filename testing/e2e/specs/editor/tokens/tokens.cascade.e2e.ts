@@ -1,6 +1,5 @@
 import { expect } from '@wdio/globals';
 
-import { waitForUniqueByAccessibleName } from '../../../harness/core/accessibility/element.ts';
 import {
   channelDistance,
   formatPixel,
@@ -11,32 +10,29 @@ import {
   TOKENS_FIXTURE,
   TOKENS_LIBRARY_CASES,
   TOKENS_LIBRARY_SETS,
-  TOKEN_SET_STATUS_LABEL,
   UNBOUND,
   activateTokenThemes,
   applyToken,
   authorToken,
   authorTokenTheme,
-  closeTokenThemeManager,
   createTokenSet,
   deleteTokenSet,
   libraryNumberText,
   librarySwatch,
   libraryTokenOfType,
   moveTokenSet,
-  openTokenThemeManager,
   prepareTokensLibrary,
   prepareTokensScenario,
   readPropertyValue,
+  readTokenSetStatus,
   readTokenBinding,
   rectangleComposite,
   runTokensCase,
   selectNode,
+  setTokenSetStatus,
   showTokenSet,
-  toggleOnlyTokenSetStatus,
   waitForPropertyValue,
   waitForTokenBinding,
-  withTokenSetManager,
 } from './_tokensTestKit.ts';
 
 /**
@@ -316,7 +312,7 @@ describe('editor tokens — the Set cascade', () => {
       // product's own: asserting a manual status IS the act of saying the
       // document no longer derives them, so it clears every active Theme —
       // doing this second would undo the very thing under test.
-      await toggleOnlyTokenSetStatus(harness, 'enabled');
+      await setTokenSetStatus(harness, THEMED.set, 'disabled');
 
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
       await applyToken(harness, THEMED.path);
@@ -328,26 +324,18 @@ describe('editor tokens — the Set cascade', () => {
         SEEDED_FIRST_FILL,
       );
 
-      const manager = await openTokenThemeManager(harness);
-      await authorTokenTheme(harness, manager, {
+      await authorTokenTheme(harness, {
         group: 'Mode',
         name: 'Full',
         enables: [THEMED.set],
       });
-      await closeTokenThemeManager(harness, manager);
 
       await activateTokenThemes(harness, ['Full']);
 
-      // The row inside Manage sets says so itself: nobody touched the pill,
+      // The Set's own status in the Table says so itself: nobody touched it,
       // and it now reads Enabled because the active Theme decides, and the
       // hand-set fallback only decides while no Theme does.
-      await withTokenSetManager(harness, async () => {
-        await waitForUniqueByAccessibleName(
-          harness.target,
-          harness.automationProfile,
-          `Set status: ${TOKEN_SET_STATUS_LABEL.enabled}`,
-        );
-      });
+      expect(await readTokenSetStatus(harness, THEMED.set)).toBe('enabled');
 
       await applyToken(harness, THEMED.path);
 
@@ -371,21 +359,20 @@ describe('editor tokens — the Set cascade', () => {
       await foundSetHolding(harness, SURFACE.set, SURFACE.path, SURFACE.hex);
       await foundSetHolding(harness, ACCENT.set, ACCENT.path, ACCENT.hex);
 
-      // Two Groups, one Theme each. A Group is made by NAMING one, so two
-      // different names make two Groups — and a Group holds at most one active
-      // Theme, which is what makes these two independent rather than exclusive.
-      const manager = await openTokenThemeManager(harness);
-      await authorTokenTheme(harness, manager, {
+      // Two Groups, one Theme each. Naming a Group that does not exist yet
+      // makes it, so two different names make two Groups — and a Group holds
+      // at most one active Theme, which is what makes these two independent
+      // rather than exclusive.
+      await authorTokenTheme(harness, {
         group: SURFACE.group,
         name: SURFACE.theme,
         enables: [SURFACE.set],
       });
-      await authorTokenTheme(harness, manager, {
+      await authorTokenTheme(harness, {
         group: ACCENT.group,
         name: ACCENT.theme,
         enables: [ACCENT.set],
       });
-      await closeTokenThemeManager(harness, manager);
 
       // ONE Group active. Every Set starts off under an active Theme and is
       // raised only by a Theme that names it, so `Accent` — which nobody

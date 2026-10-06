@@ -483,6 +483,49 @@ describe('useTokenDraft', () => {
       source: '7',
     });
   });
+
+  it('discard drops a previewed edit and writes nothing when the draft unmounts', async () => {
+    const brandId = parseTokenId('var-discard-draft');
+    const { doc, wrapper } = await setup((workspace) => {
+      workspace.tokenStore.setTokenSetStatus(SET_ID, 'enabled');
+      setTestToken(workspace.tokenStore, SET_ID, 'brand', {
+        id: brandId,
+        name: 'brand',
+        type: 'color',
+        value: { type: 'color', source: '#ff0000ff' },
+      });
+    });
+    const undoBefore = doc.undo.undoStackLength;
+    const draft = renderDraft(wrapper, {
+      editTokenId: brandId,
+      editPath: 'brand',
+      defaultType: null,
+    });
+
+    act(() => {
+      draft.result.current.setValue({ type: 'color', source: '#00ff00ff' });
+    });
+    expect(doc.tokenStore.resolve('brand')).toMatchObject({
+      kind: 'Resolved',
+      value: { r: 0, g: 1, b: 0, a: 1 },
+    });
+
+    act(() => {
+      draft.result.current.discard();
+    });
+    expect(doc.tokenStore.resolve('brand')).toMatchObject({
+      kind: 'Resolved',
+      value: { r: 1, g: 0, b: 0, a: 1 },
+    });
+
+    draft.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(doc.tokenStore.getToken(brandId)?.value).toEqual({
+      type: 'color',
+      source: '#ff0000ff',
+    });
+    expect(doc.undo.undoStackLength).toBe(undoBefore);
+  });
 });
 
 describe('useTokenDraft — create-mode type switching', () => {

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Select, type SelectNode } from '@repo/ui-kit/inputs/Select';
 import { Plus, Settings2 } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -13,7 +12,6 @@ import {
   useTokenThemes,
   useTokenActions,
 } from '@/features/editor/core/tokens';
-import { ManageTokenThemesModal } from '@/features/tokens/themes/components/ManageTokenThemesModal';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
 /**
@@ -28,13 +26,19 @@ import { runNotifiedAction } from '@/shared/runNotifiedAction';
  * `selectTokenTheme` / `unselectTokenTheme` commands, which already replace only their own
  * Group's active Token Theme and land as a single labeled undo entry; a second copy of
  * that rule in the panel is a second place for it to drift.
+ *
+ * Editing is not done here: "Edit themes" / "Add theme" asks the host to show
+ * the Tokens panel's Table with its Themes area in view (`onEditThemes`).
  */
-export function TokenThemesSection() {
+export function TokenThemesSection({
+  onEditThemes,
+}: {
+  readonly onEditThemes: () => void;
+}) {
   const groups = useTokenThemeGroups();
   const themes = useTokenThemes();
   const activeThemes = useActiveTokenThemes();
   const { selectTokenTheme, unselectTokenTheme } = useTokenActions();
-  const [editOpen, setEditOpen] = useState(false);
 
   const groupList = [...groups.values()];
 
@@ -126,7 +130,7 @@ export function TokenThemesSection() {
             // "Add" becoming "Edit" from moving anything.
             'min-w-[72px] shrink-0 cursor-pointer justify-center gap-1.5 px-2.5 text-section-label font-medium',
           )}
-          onClick={() => setEditOpen(true)}
+          onClick={onEditThemes}
         >
           {hasTokenThemes ? (
             <Settings2 aria-hidden='true' size={14} strokeWidth={1.75} />
@@ -136,8 +140,6 @@ export function TokenThemesSection() {
           {hasTokenThemes ? 'Edit' : 'Add'}
         </button>
       </div>
-
-      <ManageTokenThemesModal open={editOpen} onClose={() => setEditOpen(false)} />
     </div>
   );
 }

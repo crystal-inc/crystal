@@ -14,7 +14,7 @@ interface MenuItemClassNameOptions {
 }
 
 const INTERACTIVE_STATE_CLASS =
-  'hover:bg-app-control-hover hover:text-foreground active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 aria-[current=page]:hover:text-foreground aria-[pressed=true]:hover:text-foreground aria-[checked=true]:hover:text-foreground';
+  'hover:bg-app-control-hover hover:text-foreground active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 aria-[current=page]:hover:text-foreground aria-[pressed=true]:hover:text-foreground aria-[checked=true]:hover:text-foreground';
 
 const SELECTED_SURFACE_CLASS = {
   toolbar:

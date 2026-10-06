@@ -81,7 +81,7 @@ export function RenameWorkspaceDialog({
             if (renameMutation.isError) renameMutation.reset();
           }}
           disabled={renameMutation.isPending}
-          className='h-9 w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 text-title text-foreground outline-none transition-colors focus:border-primary disabled:opacity-50'
+          className='h-9 w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 text-title text-foreground outline-none transition-colors focus:border-foreground disabled:opacity-50'
         />
         {error ? (
           <p

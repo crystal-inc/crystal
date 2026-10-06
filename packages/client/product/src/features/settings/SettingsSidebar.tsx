@@ -86,7 +86,7 @@ function SettingsLink({
       aria-current={active ? 'page' : undefined}
       onClick={onClick}
       className={cn(
-        'flex h-8 w-full items-center rounded-lg px-2 text-left text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+        'flex h-8 w-full items-center rounded-lg px-2 text-left text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30',
         active
           ? 'font-medium text-foreground'
           : 'font-[420] text-foreground-secondary hover:bg-app-control hover:text-foreground',

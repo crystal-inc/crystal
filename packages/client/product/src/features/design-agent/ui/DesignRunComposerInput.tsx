@@ -23,7 +23,7 @@ export function DesignRunComposerInput({
   return (
     <section
       aria-label='Design request prompt'
-      className='rounded-xl border border-app-line bg-app-control p-3 focus-within:ring-2 focus-within:ring-primary/25'
+      className='rounded-xl border border-app-line bg-app-control p-3 focus-within:ring-2 focus-within:ring-foreground/25'
     >
       <textarea
         aria-label={inputLabel}
