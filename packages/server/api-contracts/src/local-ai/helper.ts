@@ -34,13 +34,20 @@ const ProviderControlEnvelopeSchema = z
       z
         .object({
           kind: z.literal('provider-binaries'),
-          codex: z.string().startsWith('/').max(4096),
-          claude: z.string().startsWith('/').max(4096),
+          codex: z.string().startsWith('/').max(4096).optional(),
+          claude: z.string().startsWith('/').max(4096).optional(),
         })
         .strict(),
     ]),
   })
   .strict()
+  .refine(
+    (value) =>
+      value.payload.kind !== 'provider-binaries' ||
+      value.payload.codex !== undefined ||
+      value.payload.claude !== undefined,
+    'At least one verified provider binding is required',
+  )
   .refine(
     (value) =>
       new TextEncoder().encode(JSON.stringify(value)).byteLength <=
