@@ -37,11 +37,17 @@ struct Inner {
     pending: HashMap<String, Pending>,
 }
 
-pub struct LocalAiProcessState {
+struct ProcessLaunch {
     root: PathBuf,
     data: PathBuf,
+    providers: super::provider_tools::ProviderTools,
+}
+
+pub struct LocalAiProcessState {
+    launch: Arc<ProcessLaunch>,
     inner: Arc<Mutex<Inner>>,
     next_request: AtomicU64,
+    binary_refresh: tokio::sync::Mutex<()>,
 }
 
 fn lock(inner: &Arc<Mutex<Inner>>) -> std::sync::MutexGuard<'_, Inner> {
@@ -135,7 +141,13 @@ fn route_frame(inner: &Arc<Mutex<Inner>>, generation: u64, frame: Value) -> Resu
         Pending::Single(_) if frame["sequence"] != 0 => return Err("LOCAL_AI_FRAME_ORDER".into()),
         Pending::Single(_) => {
             let Pending::Single(sender) = state.pending.remove(&id).unwrap() else { unreachable!() };
-            let result = if kind == "error" { Err("LOCAL_AI_UNAVAILABLE".into()) } else { Ok(frame["payload"].clone()) };
+            let result = if kind == "error" {
+                match frame["payload"]["code"].as_str() {
+                    Some("AUTH_STORE_UNAVAILABLE") => Err("LOCAL_AI_AUTH_STORE_UNAVAILABLE".into()),
+                    Some("AUTH_FAILED") => Err("LOCAL_AI_AUTH_FAILED".into()),
+                    _ => Err("LOCAL_AI_UNAVAILABLE".into()),
+                }
+            } else { Ok(frame["payload"].clone()) };
             let _ = sender.send(result);
         }
         Pending::Stream(channel) => {
@@ -171,42 +183,20 @@ fn read_stdout(inner: Arc<Mutex<Inner>>, generation: u64, mut output: impl Read)
 }
 
 impl LocalAiProcessState {
-    pub fn new(root: PathBuf, data: PathBuf) -> Self {
+    pub fn new(root: PathBuf, data: PathBuf, providers: super::provider_tools::ProviderTools) -> Self {
         Self {
-            root, data,
+            launch: Arc::new(ProcessLaunch { root, data, providers }),
             inner: Arc::new(Mutex::new(Inner { generation: 0, child: None, stdin: None, pending: HashMap::new() })),
             next_request: AtomicU64::new(1),
+            binary_refresh: tokio::sync::Mutex::new(()),
         }
     }
 
-    fn ensure(&self) -> Result<(), String> {
-        let mut state = lock(&self.inner);
-        if state.child.is_some() { return Ok(()); }
-        verify_manifest(&self.root)?;
-        fs::create_dir_all(&self.data).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
-        fs::set_permissions(&self.data, fs::Permissions::from_mode(0o700)).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
-        let home = std::env::var("HOME").map_err(|_| "LOCAL_AI_HOME_UNAVAILABLE")?;
-        let bin = self.root.join("bin");
-        let path = format!("{}:{home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", bin.display());
-        let mut child = Command::new(bin.join("node"))
-            .arg(self.root.join("executor.mjs"))
-            .arg("--app-data").arg(&self.data)
-            .env_clear().env("HOME", &home).env("PATH", path)
-            .env("LANG", "en_US.UTF-8")
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
-            .process_group(0)
-            .spawn().map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
-        let stdout = child.stdout.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
-        let mut stderr = child.stderr.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
-        let stdin = child.stdin.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
-        state.stdin = Some(stdin);
-        state.child = Some(child);
-        state.generation = state.generation.wrapping_add(1);
-        let generation = state.generation;
-        let inner = Arc::clone(&self.inner);
-        std::thread::spawn(move || read_stdout(inner, generation, stdout));
-        std::thread::spawn(move || { let mut sink = std::io::sink(); let _ = std::io::copy(&mut stderr, &mut sink); });
-        Ok(())
+    async fn ensure(&self) -> Result<(), String> {
+        let launch = self.launch.clone();
+        let inner = self.inner.clone();
+        tauri::async_runtime::spawn_blocking(move || launch.ensure(&inner))
+            .await.map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE".to_owned())?
     }
 
     pub fn shutdown(&self) {
@@ -227,8 +217,31 @@ impl LocalAiProcessState {
             .map_err(|_| "LOCAL_AI_IO_FAILED".to_owned())
     }
 
+    pub(super) async fn refresh_provider_binaries(&self) -> Result<(), String> {
+        // Verify and deliver in order: a slow older snapshot must never
+        // overwrite bindings acknowledged for a newer selection.
+        let _refresh = self.binary_refresh.lock().await;
+        let launch = self.launch.clone();
+        let payload = tauri::async_runtime::spawn_blocking(move || {
+            let mut bindings: serde_json::Map<String, Value> = launch.providers.helper_bindings()
+                .map(|(id, _, binary)| (id.to_owned(), json!(binary))).collect();
+            bindings.insert("kind".into(), json!("provider-binaries"));
+            Value::Object(bindings)
+        }).await.map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE".to_owned())?;
+        let result = self.request_frame(payload).await?;
+        if result["kind"] != "ok" { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
+        Ok(())
+    }
+
     pub async fn request(&self, payload: Value) -> Result<Value, String> {
-        self.ensure()?;
+        if payload["kind"] == "discover" || (payload["kind"] == "provider-connect" && payload["request"]["action"] == "start") {
+            self.refresh_provider_binaries().await?;
+        }
+        self.request_frame(payload).await
+    }
+
+    async fn request_frame(&self, payload: Value) -> Result<Value, String> {
+        self.ensure().await?;
         let request_id = self.request_id();
         let (sender, receiver) = mpsc::channel();
         lock(&self.inner).pending.insert(request_id.clone(), Pending::Single(sender));
@@ -241,8 +254,9 @@ impl LocalAiProcessState {
             .map_err(|_| "LOCAL_AI_TIMEOUT".to_owned())?
     }
 
-    pub fn execute(&self, request_id: String, assignment: Value, channel: Channel<Value>) -> Result<(), String> {
-        self.ensure()?;
+    pub async fn execute(&self, request_id: String, assignment: Value, channel: Channel<Value>) -> Result<(), String> {
+        self.refresh_provider_binaries().await?;
+        self.ensure().await?;
         if request_id.is_empty() || request_id.len() > 512 { return Err("LOCAL_AI_INVALID_REQUEST_ID".into()); }
         {
             let mut state = lock(&self.inner);
@@ -253,6 +267,44 @@ impl LocalAiProcessState {
             lock(&self.inner).pending.remove(&request_id);
             return Err(error);
         }
+        Ok(())
+    }
+
+}
+
+impl ProcessLaunch {
+    fn ensure(&self, inner: &Arc<Mutex<Inner>>) -> Result<(), String> {
+        let mut state = lock(inner);
+        if state.child.is_some() { return Ok(()); }
+        verify_manifest(&self.root)?;
+        fs::create_dir_all(&self.data).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
+        fs::set_permissions(&self.data, fs::Permissions::from_mode(0o700)).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
+        let home = std::env::var("HOME").map_err(|_| "LOCAL_AI_HOME_UNAVAILABLE")?;
+        let bin = self.root.join("bin");
+        let path = format!("{}:{home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", bin.display());
+        let mut command = Command::new(bin.join("node"));
+        command.arg(self.root.join("executor.mjs"))
+            .arg("--app-data").arg(&self.data)
+            .env_clear().env("HOME", &home).env("PATH", path)
+            .env("LANG", "en_US.UTF-8")
+            .env("DISABLE_UPDATES", "1")
+            .env("DISABLE_AUTOUPDATER", "1")
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+            .process_group(0);
+        for (_, variable, binary) in self.providers.helper_bindings() {
+            command.env(variable, binary);
+        }
+        let mut child = command.spawn().map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
+        let stdout = child.stdout.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
+        let mut stderr = child.stderr.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
+        let stdin = child.stdin.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
+        state.stdin = Some(stdin);
+        state.child = Some(child);
+        state.generation = state.generation.wrapping_add(1);
+        let generation = state.generation;
+        let inner = Arc::clone(inner);
+        std::thread::spawn(move || read_stdout(inner, generation, stdout));
+        std::thread::spawn(move || { let mut sink = std::io::sink(); let _ = std::io::copy(&mut stderr, &mut sink); });
         Ok(())
     }
 
@@ -305,5 +357,68 @@ mod tests {
         let second_survived = second.try_wait().expect("inspect second helper").is_none();
         stop_child(second);
         assert!(second_survived, "closing one app must not stop another profile");
+    }
+
+    #[test]
+    fn provider_refresh_waits_for_previous_binding_acknowledgement() {
+        let root = tempfile::tempdir().unwrap();
+        let providers = super::super::provider_tools::ProviderTools::new(
+            root.path().join("tools"),
+            root.path().join("cache"),
+        );
+        let helper = Arc::new(LocalAiProcessState::new(
+            root.path().into(),
+            root.path().join("data"),
+            providers,
+        ));
+        // The transport accepts requests while this test deliberately controls
+        // acknowledgements. No provider, credentials, or helper bundle is used.
+        let mut child = Command::new("/bin/cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        {
+            let mut inner = lock(&helper.inner);
+            inner.stdin = child.stdin.take();
+            inner.child = Some(child);
+        }
+        tauri::async_runtime::block_on(async {
+            let inner = &helper.inner;
+            let pending = |count| async move {
+                while lock(inner).pending.len() != count {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            };
+            let first_helper = helper.clone();
+            let first = tokio::spawn(async move { first_helper.refresh_provider_binaries().await });
+            tokio::time::timeout(Duration::from_secs(5), pending(1))
+                .await
+                .unwrap();
+            let second_helper = helper.clone();
+            let second = tokio::spawn(async move { second_helper.refresh_provider_binaries().await });
+            let overlapping = tokio::time::timeout(Duration::from_millis(100), pending(2)).await;
+            let acknowledge = || {
+                let request_id = lock(&helper.inner).pending.keys().next().unwrap().clone();
+                route_frame(&helper.inner, 0, json!({
+                    "version":1,"requestId":request_id,"sequence":0,"payload":{"kind":"ok"}
+                })).unwrap();
+            };
+            // Release the deliberately slow old delivery before awaiting both.
+            acknowledge();
+            tokio::time::timeout(Duration::from_secs(5), pending(1))
+                .await
+                .unwrap();
+            acknowledge();
+            first.await.unwrap().unwrap();
+            second.await.unwrap().unwrap();
+            assert!(
+                overlapping.is_err(),
+                "a later refresh must not overtake an unacknowledged snapshot"
+            );
+        });
+        helper.shutdown();
     }
 }

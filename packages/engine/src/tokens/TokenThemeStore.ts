@@ -16,6 +16,7 @@ export type {
   TokenThemeSetConfig,
 } from './types';
 import { validateName } from './validation';
+import { UNGROUPED_TOKEN_THEME_GROUP_ID } from './ungroupedThemes';
 
 export type TokenThemeStoreFailureReason =
   | 'DuplicateTheme'
@@ -134,7 +135,7 @@ export class TokenThemeStore {
     const validName = validateName(group.name);
     if (!validName.ok) return invalidName(validName.reason);
     const conflictingIds = [...this.getGroups().values()]
-      .filter((candidate) => candidate.name === group.name)
+      .filter((candidate) => group.id !== UNGROUPED_TOKEN_THEME_GROUP_ID && candidate.id !== UNGROUPED_TOKEN_THEME_GROUP_ID && candidate.name === group.name)
       .map(({ id }) => id);
     if (conflictingIds.length > 0) {
       return failure('ThemeGroupNameConflict', conflictingIds);
@@ -157,7 +158,7 @@ export class TokenThemeStore {
     const validName = validateName(name);
     if (!validName.ok) return invalidName(validName.reason);
     const conflictingIds = [...this.getGroups().values()]
-      .filter((candidate) => candidate.id !== groupId && candidate.name === name)
+      .filter((candidate) => groupId !== UNGROUPED_TOKEN_THEME_GROUP_ID && candidate.id !== UNGROUPED_TOKEN_THEME_GROUP_ID && candidate.id !== groupId && candidate.name === name)
       .map(({ id }) => id);
     if (conflictingIds.length > 0) {
       return failure('ThemeGroupNameConflict', conflictingIds);

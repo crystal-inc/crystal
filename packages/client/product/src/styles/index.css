@@ -48,12 +48,15 @@
   --color-app-surface: var(--app-surface-bg);
   --color-app-control: var(--app-control-bg);
   --color-app-control-hover: var(--app-control-hover-bg);
+  --color-app-tile: var(--app-tile-bg);
   --color-app-menu: var(--app-menu-fg);
   --color-app-menu-selected: var(--app-menu-selected-bg);
   --color-app-row-hover: var(--app-row-hover-bg);
   --color-app-inverted: var(--app-inverted-bg);
   --color-app-inverted-foreground: var(--app-inverted-foreground);
   --color-app-ink: var(--app-ink);
+  --color-app-option-label: var(--app-ink);
+  --color-app-option-selected-label: var(--app-ink);
   --color-app-label-muted: var(--app-label-muted);
 
   --color-shadow-glow: var(--shadow-glow);
@@ -145,6 +148,11 @@
 }
 
 @layer base {
+  /* Browser-provided focus outlines use the same neutral ink as our controls. */
+  :focus-visible {
+    outline-color: var(--foreground);
+  }
+
   body {
     font-family: var(--font-sans);
     font-weight: 375;
@@ -351,6 +359,7 @@
   --app-surface-bg: #ffffff;
   --app-control-bg: #f3f3f3;
   --app-control-hover-bg: #ededed;
+  --app-tile-bg: #f6f6f6;
   --app-menu-fg: #626262;
   --app-menu-selected-bg: #e3e3e3;
   --app-row-hover-bg: #f0f0f0;
@@ -551,6 +560,7 @@
   --app-surface-bg: #151515;
   --app-control-bg: #2b2b2d;
   --app-control-hover-bg: #343436;
+  --app-tile-bg: var(--app-control-bg);
   --app-menu-fg: #dedede;
   --app-menu-selected-bg: #2b2b2d;
   --app-row-hover-bg: #242424;
@@ -604,6 +614,8 @@
   --color-app-shell: #ffffff;
   --color-app-control: #ffffff;
   --color-app-ink: #111318;
+  --color-app-option-label: #404040;
+  --color-app-option-selected-label: #111318;
   --color-app-menu: #626262;
   --color-app-label-muted: #767676;
   --color-border: #dedede;
@@ -617,6 +629,8 @@
   --color-app-shell: #101010;
   --color-app-control: #1a1a1a;
   --color-app-ink: #ffffff;
+  --color-app-option-label: #ebebeb;
+  --color-app-option-selected-label: #f5f5f5;
   --color-app-menu: #a8a8a8;
   --color-app-label-muted: #8b8b8b;
   --color-border: #333333;

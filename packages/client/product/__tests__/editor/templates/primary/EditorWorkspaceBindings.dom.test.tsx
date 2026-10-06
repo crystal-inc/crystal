@@ -1,3 +1,12 @@
+vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
+  useAvailableAgentModels: () => ({ data: { models: [], diagnostics: [] } }),
+}));
+
+// Account chrome is outside these workspace acquisition assertions.
+vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
+  AccountMenu: () => null,
+}));
+
 import type { ComponentProps, ReactNode } from 'react';
 import { QueryClient } from '@tanstack/react-query';
 import { cleanup, screen, waitFor } from '@testing-library/react';

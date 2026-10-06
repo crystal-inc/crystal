@@ -18,6 +18,7 @@ import { createNode } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
+import { chooseSetStatus } from './_setStatus';
 import { TokensView } from '@/features/tokens/panel';
 import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
@@ -140,12 +141,9 @@ describe('Token Sets beside the canvas', () => {
     const { user, doc } = await renderModule();
     await openSettings(user);
 
-    // The row's trailing pill is a separate target from its name: toggling it
-    // writes the Set's status and nothing else moves.
-    const brandStatus = screen
-      .getAllByRole('button', { name: /^Set status:/ })
-      .at(-1)!;
-    await user.click(brandStatus);
+    // The row's trailing pill is a separate target from its name: choosing a
+    // status from it writes the Set's status and nothing else moves.
+    await chooseSetStatus(user, 'brand', 'Disabled');
 
     await waitFor(() =>
       expect(doc.tokenStore.getTokenSetStatus('brand')).toBe('disabled'),

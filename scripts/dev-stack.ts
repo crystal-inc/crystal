@@ -210,6 +210,7 @@ export function serverEnv(
     CORS_ORIGINS: frontend,
     AUTH_APP_CONFIRM_URL: `${frontend}/auth/confirm`,
     AUTH_APP_RESET_URL: `${frontend}/auth/reset`,
+    AUTH_ACCOUNT_ACTION_URL: `${stack.apiOrigin}/auth/account/action`,
     LOCAL_DOCUMENT_PROVISIONING_TENANT_ID: LOCAL_TENANT_ID,
   };
   if (mode === 'native') {

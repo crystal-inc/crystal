@@ -1,3 +1,7 @@
+vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
+  useAvailableAgentModels: () => ({ data: { models: [], diagnostics: [] } }),
+}));
+
 import {
   cleanup,
   fireEvent,
@@ -15,6 +19,11 @@ import { APP_SHELL_STORAGE_KEYS } from '@/shared/app-shell';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { createFakeAgentSessionService } from '../../../features/agent/_fakeAgentSessionService';
+
+// Account authentication is covered by ProductApp; these fixtures exercise editor chrome.
+vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
+  AccountMenu: () => null,
+}));
 
 const bootstrap = vi.hoisted(() => ({
   current: {

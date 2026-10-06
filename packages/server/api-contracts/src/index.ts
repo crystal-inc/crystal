@@ -3,6 +3,8 @@ import { agentContract } from './agent/contract';
 import { localAiContract } from './local-ai/contract';
 import { canvasAutocompleteContract } from './canvas-autocomplete/contract';
 import { profileContract } from './profile/contract';
+import { onboardingContract } from './onboarding/contract';
+import { appUsageContract } from './app-usage/contract';
 
 export * from './web-import/layer-tree';
 export * from './capture/diagnostics';
@@ -11,11 +13,16 @@ export * from './agent/contract';
 export * from './agent/attachments';
 export * from './plugin-network/contract';
 export * from './local-ai/discovery';
+export * from './local-ai/providers/identity';
+export * from './local-ai/canvas';
 export * from './local-ai/offering';
 export * from './local-ai/execution';
 export * from './local-ai/contract';
 export * from './canvas-autocomplete/contract';
 export * from './profile/contract';
+export * from './onboarding/contract';
+export * from './onboarding/flow';
+export * from './app-usage/contract';
 export * from './workspace-realtime/protocol';
 export * from './workspace-realtime/author';
 
@@ -33,6 +40,8 @@ type ApiContract = {
   capture: typeof captureContract;
   canvasAutocomplete: typeof canvasAutocompleteContract;
   profile: typeof profileContract;
+  onboarding: typeof onboardingContract;
+  appUsage: typeof appUsageContract;
 };
 
 export const apiContract: ApiContract = {
@@ -41,4 +50,34 @@ export const apiContract: ApiContract = {
   capture: captureContract,
   canvasAutocomplete: canvasAutocompleteContract,
   profile: profileContract,
+  onboarding: onboardingContract,
+  appUsage: appUsageContract,
 };
+export {
+  boundCanvasWorkReport,
+  canvasWorkVerificationReport,
+  type CanvasWorkReport,
+} from './specialized-work/contract';
+
+export type {
+  ProviderConnectionRequest,
+  ProviderConnectionResult,
+} from './local-ai/provider-connection';
+
+export { localAiDiscoveryContract } from './local-ai/contract';
+
+export {
+  documentDepartureDecisionsSchema,
+  teamDepartureDecisionsSchema,
+  accountDeletionRequestSchema,
+  accountDeletionReviewSchema,
+  type DocumentDepartureDecision,
+  type TeamDepartureDecision,
+  type AccountDeletionReview,
+  type AccountDeletionRequest,
+} from './account-deletion';
+
+export {
+  emailChangeRequestSchema,
+  type EmailChangeRequest,
+} from './email-change';

@@ -10,6 +10,7 @@
 
 // --- Type registry, Property contracts, and the canonical codecs ---
 export { TOKEN_DOMAIN } from './TokenDomain';
+export { UNGROUPED_TOKEN_THEME_GROUP_ID } from './ungroupedThemes';
 export {
   CRYSTAL_TOKEN_EXTENSION_KEY,
   TokenStoreCodecError,
@@ -204,7 +205,12 @@ export {
   TOKEN_TYPE,
   TOKEN_VALUE,
 } from './keys';
-export { computeUsageIndex, type UsageInfo, type UsageLocation } from './usage';
+export {
+  computeUsageIndex,
+  collectReferencedPaths,
+  type UsageInfo,
+  type UsageLocation,
+} from './usage';
 export {
   assertWellFormedUtf16,
   assertValidIdentityString,
@@ -232,9 +238,6 @@ export {
   allocateDuplicateGroupPrefix,
   type DuplicateGroupPrefixAllocation,
 } from './pathAllocation';
-export {
-  defaultTargetsForToken,
-  compatibleTargetsForToken,
-} from './apply';
+export { defaultTargetsForToken, compatibleTargetsForToken } from './apply';
 export { hasSource, hasParts, isMultiShadow } from './predicates';
 export { forEachSource, mapSources } from './walk';

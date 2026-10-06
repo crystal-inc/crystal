@@ -4,7 +4,6 @@ import {
   useOrderedSets,
   useParticipatingTokenSets,
   useSetStatuses,
-  useTokenSetFilter,
 } from '@/features/editor/core/tokens';
 import {
   deriveEffectiveTokens,
@@ -12,12 +11,13 @@ import {
 } from '../domain/effectiveTokens';
 
 /** The panel list's Tokens under the active Themes and the Set filter. */
-export function useEffectiveTokens(): readonly EffectiveTokenEntry[] {
+export function useEffectiveTokens(
+  filterSetId: string | null = null,
+): readonly EffectiveTokenEntry[] {
   const orderedSets = useOrderedSets();
   const participating = useParticipatingTokenSets();
   const enabledPaths = useEnabledTokenPaths();
   const statuses = useSetStatuses();
-  const { filterSetId } = useTokenSetFilter();
   return useMemo(
     () =>
       deriveEffectiveTokens({

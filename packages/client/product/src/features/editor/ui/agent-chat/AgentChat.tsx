@@ -19,6 +19,7 @@ import type {
 import { AiChatInput, AiNotices, AttachLinkControl } from '@/features/editor/ui/ai';
 import { AiChatMessageContent } from '@/features/editor/ui/ai/AiChatMessageContent';
 import { ActivityDot } from '@/shared/components/ActivityDot';
+import { getClientHost } from '@/platform';
 import './AgentChat.css';
 
 /** Layout for an agent session; data and behavior come through the provider. */
@@ -247,6 +248,7 @@ function TurnActions({ turn }: { turn: AgentChatTurnView }) {
 
 function Composer() {
   const { state, actions } = useAgentChatContext();
+  const localAi = getClientHost().localAi;
   return (
     <>
       <AiNotices scope='agent-chat-notice' className='mb-3' notices={state.notices} handlers={{ 'reload-models': actions.reloadModels, dismiss: actions.dismissNotice }} />
@@ -263,7 +265,7 @@ function Composer() {
         onAddAttachments={() => void actions.addAttachments()}
         onRemoveAttachment={actions.removeAttachment}
         attachmentActions={<AttachLinkControl onAttach={actions.attachLink} />}
-        actionLeading={<div className='flex min-w-0 items-center gap-1'><AiModelSelect value={state.selectedModelId} onChange={actions.selectModel} models={state.models} diagnostics={state.diagnostics} disabled={state.modelLocked} /></div>}
+        actionLeading={<div className='flex min-w-0 items-center gap-1'><AiModelSelect value={state.selectedModelId} onChange={actions.selectModel} models={state.models} diagnostics={state.diagnostics} disabled={state.modelLocked} prepareProvider={localAi?.prepareProvider} connectProvider={localAi?.connectProvider} onProviderConnected={actions.reloadModels} /></div>}
         autoFocus
       />
     </>

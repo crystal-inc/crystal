@@ -34,6 +34,7 @@ import {
   type BindingTarget,
   type PreparedPropertySource,
   type PropertySourceSceneTarget,
+  type PropertySourceTarget,
   type ResolvedNumericBindingSource,
   type Token,
   type TokenType,
@@ -69,12 +70,13 @@ export interface SetNumericPropertySourceInput {
   readonly doc: WorkspaceDoc;
   readonly pageId: string;
   readonly sceneTarget: PropertySourceSceneTarget;
-  readonly target: BindingTarget;
+  /** An atomic Property, or a composite style (Typography / Shadow / Stroke). */
+  readonly target: PropertySourceTarget;
   readonly text: string | null;
   readonly invalidSourcePolicy?: 'retain' | 'discard';
 }
 
-/** Route every direct atomic Property through the workspace-owned edit. */
+/** Route every direct atomic Property or composite style through the workspace-owned edit. */
 export async function setNumericPropertySource(
   input: SetNumericPropertySourceInput,
 ): Promise<OperationResult<PreparedPropertySource>> {
@@ -106,7 +108,11 @@ export async function setNumericPropertySource(
     input.doc,
     'Edit value',
     (mutation) => {
-      if (input.invalidSourcePolicy === 'discard' && input.text !== null) {
+      if (
+        input.invalidSourcePolicy === 'discard' &&
+        input.text !== null &&
+        input.target.kind !== 'composite'
+      ) {
         // The batch writer rejects invalid sources before writing either the
         // source or its diagnostic. X/Y use it to restore the prior value.
         const result = setWorkspacePropertySources(

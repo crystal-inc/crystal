@@ -80,7 +80,7 @@ describe('TokenEditorPopover — create', () => {
     expect(within(dialog).getByRole('group', { name: 'Value' })).toBeTruthy();
   });
 
-  it('defaults the Set to the narrowed filter, and names Global when there are no Sets', async () => {
+  it('ignores a legacy List filter when choosing storage, and names Global when there are no Sets', async () => {
     await renderTokenEditor(createTarget({ type: 'color' }), {
       setup: (doc) => {
         doc.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} });
@@ -89,7 +89,7 @@ describe('TokenEditorPopover — create', () => {
       },
     });
     expect(screen.getByRole('combobox', { name: 'Set' }).textContent).toContain(
-      'Acme',
+      'Core',
     );
     cleanup();
     useActiveTokenSetStore.setState(useActiveTokenSetStore.getInitialState());
@@ -99,13 +99,17 @@ describe('TokenEditorPopover — create', () => {
   });
 
   it('re-derives the target Set when the chosen Set is deleted', async () => {
-    const { doc } = await renderTokenEditor(createTarget({ type: 'color' }), {
-      setup: (workspace) => {
-        workspace.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} });
-        workspace.tokenStore.addSet({ id: 'acme', name: 'Acme', tokens: {} });
-        useActiveTokenSetStore.getState().filter('acme');
+    const { doc, user } = await renderTokenEditor(
+      createTarget({ type: 'color' }),
+      {
+        setup: (workspace) => {
+          workspace.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} });
+          workspace.tokenStore.addSet({ id: 'acme', name: 'Acme', tokens: {} });
+        },
       },
-    });
+    );
+    await user.click(screen.getByRole('combobox', { name: 'Set' }));
+    await user.click(screen.getByRole('option', { name: 'Acme' }));
     await act(async () => {
       doc.tokenStore.removeSet('acme');
     });

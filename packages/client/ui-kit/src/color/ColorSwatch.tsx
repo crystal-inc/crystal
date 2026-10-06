@@ -51,7 +51,7 @@ export function ColorSwatch({
   value,
 }: ColorSwatchProps) {
   const classes = cn(
-    'relative shrink-0 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+    'relative shrink-0 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground',
     COLOR_SWATCH_APPEARANCE_CLASS_NAME[appearance],
     className,
   );

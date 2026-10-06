@@ -158,9 +158,6 @@ vi.mock('@/features/editor/ui/properties/color/useDocumentColors', () => ({
 vi.mock('@/features/editor/ui/values/color/ColorAdvancedSection', () => ({
   ColorAdvancedSection: () => null,
 }));
-vi.mock('@/features/editor/ui/values/binding/TokenBindingPill', () => ({
-  TokenBindingPill: () => null,
-}));
 vi.mock('@/features/tokens/picker/components/TokenPicker', () => ({
   TokenPicker: () => null,
 }));

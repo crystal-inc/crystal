@@ -45,6 +45,13 @@ interface ValueSourceInputProps {
    * parent seed the editable draft on focus (e.g. swap a displayed px number
    * for its source string). */
   onFocus?: () => void;
+  /**
+   * The host's cancel. When given, Escape first closes any open suggestions
+   * (keeping focus), and with none open calls this INSTEAD of blurring — so the
+   * blur-commit never fires behind a cancel. Omitted, Escape blurs and commits
+   * as before.
+   */
+  onCancel?: () => void;
 }
 
 /**
@@ -72,6 +79,7 @@ export function ValueSourceInput({
   placeholder,
   ariaLabel,
   onFocus,
+  onCancel,
 }: ValueSourceInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [inputEl, setInputEl] = useState<HTMLInputElement | null>(null);
@@ -221,6 +229,16 @@ export function ValueSourceInput({
             // An Escape that closes the suggestions is theirs alone: it must
             // not also dismiss the popover or dialog hosting this field.
             if (dropdownOpen) e.stopPropagation();
+            if (onCancel) {
+              if (dropdownOpen) {
+                setShowSuggestions(false);
+                return;
+              }
+              closeAfterBlur.cancel();
+              committedExplicitly.current = true;
+              onCancel();
+              return;
+            }
             setShowSuggestions(false);
             inputRef.current?.blur();
           }

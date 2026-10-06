@@ -1,9 +1,6 @@
 import { expect } from '@wdio/globals';
 
-import {
-  waitForAbsentByAccessibleName,
-  waitForUniqueByAccessibleName,
-} from '../../../harness/core/accessibility/element.ts';
+import { waitForAbsentByAccessibleName } from '../../../harness/core/accessibility/element.ts';
 import {
   TOKENS_FIXTURE,
   TOKENS_LIBRARY_SETS,
@@ -19,6 +16,7 @@ import {
   openTokenForm,
   prepareTokensScenario,
   readPropertyValue,
+  readTokenSetStatus,
   readTokenBinding,
   readTokenChipLines,
   runTokensCase,
@@ -27,7 +25,6 @@ import {
   waitForPropertyValue,
   waitForTokenBinding,
   waitForTokenFormAcceptsDraft,
-  withTokenSetManager,
   type TokensLibraryEntry,
 } from './_tokensTestKit.ts';
 
@@ -73,9 +70,6 @@ import {
 
 /** The Set this file founds — named as the library names its enabled Set. */
 const TOKEN_SET = TOKENS_LIBRARY_SETS.core.name;
-
-/** How a Set row reports a Set that is on. */
-const ENABLED_STATUS = 'Set status: Enabled';
 
 /**
  * The tooltip line on which a Token reports the value it holds — the source for
@@ -146,22 +140,15 @@ describe('editor tokens — authoring a Set and every type', () => {
   it('TOK-AUTH-001 — founding a Token Set puts it in the panel, switched on', async () => {
     await runTokensCase(async (harness) => {
       // The name IS the whole of a new Set, so this is the `+`, the name, and
-      // Enter — the same three moves a designer makes, inside Manage sets.
+      // Enter — the same three moves a designer makes, in the Table view's
+      // Sets column.
       // `createTokenSet` settles on the Set's row appearing, and founding it
       // narrows the list to it.
       await createTokenSet(harness, TOKEN_SET);
 
-      // A Set nobody has switched off is on: it is the only Set in the
-      // document, so the status control that names `Enabled` is unambiguous
-      // here — which is the one moment in a Set's life that it is, because the
-      // control names the STATUS and never the SET.
-      await withTokenSetManager(harness, async () => {
-        await waitForUniqueByAccessibleName(
-          harness.target,
-          harness.automationProfile,
-          ENABLED_STATUS,
-        );
-      });
+      // A Set nobody has switched off is on — read off its own status control,
+      // which names the Set as well as the status.
+      expect(await readTokenSetStatus(harness, TOKEN_SET)).toBe('enabled');
     });
   });
 
