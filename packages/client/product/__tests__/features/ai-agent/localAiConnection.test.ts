@@ -102,7 +102,6 @@ it('claims once, acknowledges only after a server receipt, and retires the helpe
   expect(await connection.start()).toEqual({
     deviceId: 'device',
     connectionId: 'connection',
-    registrationDiscovery: { models: [], diagnostics: [] },
   });
   expect(await connection.start()).toEqual(connection.current());
   releaseAssignment();

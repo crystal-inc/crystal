@@ -44,7 +44,10 @@ export interface LocalAiHost {
   deviceId(): Promise<string>;
   publicKey(): Promise<string>;
   signDeviceChallenge(bytes: string): Promise<string>;
-  discover(signal?: AbortSignal): Promise<AgentModelDiscovery>;
+  discover(
+    signal?: AbortSignal,
+    provider?: ManagedProvider,
+  ): Promise<AgentModelDiscovery>;
   execute(
     assignment: LocalAiAssignment,
     signal: AbortSignal,

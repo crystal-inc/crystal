@@ -1,3 +1,7 @@
+import {
+  MANAGED_PROVIDER_IDENTITIES,
+  type ManagedProvider,
+} from '@repo/api-contracts';
 import type {
   AgentModelDiscovery,
   AgentModelSummary,
@@ -22,7 +26,9 @@ type Binding =
   | { kind: 'device'; deviceId: string; connectionId: string };
 
 export interface AiExecutionService {
-  discover(): Promise<AgentModelDiscovery>;
+  discover(
+    onProgress?: (discovery: AgentModelDiscovery) => void,
+  ): Promise<AgentModelDiscovery>;
   completeTurn(
     input: CompleteConversationTurnInput,
     signal?: AbortSignal,
@@ -53,6 +59,7 @@ export function createAiExecutionService({
   let disposed = false;
   let generation = 0;
   let discoveryRevision = 0;
+  let discoveryRequest = 0;
   let retiring: Promise<void> = Promise.resolve();
   let latestModels: readonly AgentModelSummary[] = [];
   const runs = new Map<string, Binding>();
@@ -85,7 +92,6 @@ export function createAiExecutionService({
   });
   async function deviceConnection(): Promise<{
     owner: LocalAiConnection;
-    registrationDiscovery?: AgentModelDiscovery;
   }> {
     if (disposed) throw new Error('AI_EXECUTION_DISPOSED');
     const host = localHost?.();
@@ -104,8 +110,8 @@ export function createAiExecutionService({
       credential = currentCredential;
     }
     const owner = connection;
-    const { registrationDiscovery } = await owner.start();
-    return { owner, registrationDiscovery };
+    await owner.start();
+    return { owner };
   }
   async function findModel(id: string): Promise<AgentModelSummary | null> {
     const cached = latestModels.find((model) => model.id === id);
@@ -128,13 +134,13 @@ export function createAiExecutionService({
     return binding;
   }
   const service: AiExecutionService = {
-    async discover() {
+    async discover(onProgress) {
       if (disposed) throw new Error('AI_EXECUTION_DISPOSED');
       const captured = generation;
-      const revision = ++discoveryRevision;
+      const request = ++discoveryRequest;
       const assertCurrent = () => {
         if (captured !== generation) throw new Error('AI_SESSION_CHANGED');
-        if (revision !== discoveryRevision)
+        if (request !== discoveryRequest)
           throw new Error('AI_DISCOVERY_CHANGED');
       };
       const crystal = await api.ai.listModels();
@@ -154,29 +160,71 @@ export function createAiExecutionService({
         };
       }
       try {
-        const { owner, registrationDiscovery } = await deviceConnection();
+        const { owner } = await deviceConnection();
         const binding = owner.current();
-        const local = registrationDiscovery ?? (await host.discover());
+        const partial = new Map<ManagedProvider, AgentModelDiscovery>();
+        // Keep already accepted providers usable while their refresh is pending.
+        for (const { id, adapterId } of MANAGED_PROVIDER_IDENTITIES) {
+          const models = latestModels.filter(
+            (model) => model.deviceModel?.adapterId === adapterId,
+          );
+          if (models.length) partial.set(id, { models, diagnostics: [] });
+        }
+        let publication = Promise.resolve();
+        const publish = (local: AgentModelDiscovery) => {
+          publication = publication.then(async () => {
+            assertCurrent();
+            if (
+              connection !== owner ||
+              !binding ||
+              owner.current()?.connectionId !== binding.connectionId
+            )
+              throw new Error('AI_SESSION_CHANGED');
+            if (
+              !(await api.localAi.updateDiscovery({
+                ...binding,
+                revision: ++discoveryRevision,
+                discovery: local,
+              }))
+            )
+              throw new Error('LOCAL_AI_DISCOVERY_REFUSED');
+            assertCurrent();
+            latestModels = [...local.models, ...crystal.models];
+            onProgress?.({
+              models: latestModels,
+              diagnostics: [...local.diagnostics, ...crystal.diagnostics],
+            });
+          });
+          return publication;
+        };
+        const results = await Promise.allSettled(
+          MANAGED_PROVIDER_IDENTITIES.map(async ({ id, adapterId }) => {
+            const found = await host.discover(undefined, id);
+            assertCurrent();
+            partial.set(id, {
+              ...found,
+              models: found.models.filter(
+                (model) => model.deviceModel?.adapterId === adapterId,
+              ),
+            });
+            await publish({
+              models: [...partial.values()].flatMap(
+                (discovery) => discovery.models,
+              ),
+              diagnostics: [...partial.values()].flatMap(
+                (discovery) => discovery.diagnostics,
+              ),
+            });
+          }),
+        );
+        const failed = results.find((result) => result.status === 'rejected');
+        if (failed?.status === 'rejected') throw failed.reason;
         assertCurrent();
-        if (
-          connection !== owner ||
-          !binding ||
-          owner.current()?.connectionId !== binding.connectionId
-        )
-          throw new Error('AI_SESSION_CHANGED');
-        if (
-          !(await api.localAi.updateDiscovery({
-            ...binding,
-            revision,
-            discovery: local,
-          }))
-        )
-          throw new Error('LOCAL_AI_DISCOVERY_REFUSED');
-        assertCurrent();
-        latestModels = [...local.models, ...crystal.models];
         return {
           models: latestModels,
-          diagnostics: [...local.diagnostics, ...crystal.diagnostics],
+          diagnostics: [...partial.values()]
+            .flatMap((discovery) => discovery.diagnostics)
+            .concat(crystal.diagnostics),
         };
       } catch {
         assertCurrent();
