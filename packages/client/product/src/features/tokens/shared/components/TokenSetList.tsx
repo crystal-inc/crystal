@@ -21,8 +21,11 @@ import { SetRow } from './SetRow';
 import type { SetRowControl } from './SetRowControl';
 import { TokenSetFolderRow } from './TokenSetFolderRow';
 import { TokenSetRowMenu } from './TokenSetRowMenu';
+import type { TokenSetRowAppearance } from './tokenSetRowStyles';
 
 interface TokenSetListProps {
+  /** Management uses the same tiles and control metrics as the main view. */
+  appearance?: TokenSetRowAppearance;
   activeSetId: string | null;
   /**
    * A row's name was clicked. What that MEANS is the surface's: the List
@@ -68,14 +71,15 @@ interface TokenSetListProps {
  * actions have to be available on all of them; two renderings of one list can
  * only ever be LIKELY to agree.
  *
- * What legitimately differs between surfaces is the QUESTION each row asks
- * (`control`) and what clicking a name means (`onRowClick`). Everything else,
- * including the row menu, lives here rather than being supplied per surface.
+ * Surfaces choose the row appearance, the QUESTION each row asks (`control`),
+ * and what clicking a name means (`onRowClick`). Rendering and actions,
+ * including the row menu, stay here rather than being supplied per surface.
  *
  * Every mutation goes through the canonical commands and is reported on failure
  * through one path, so no surface can silently swallow a rejected action.
  */
 export function TokenSetList({
+  appearance = 'default',
   activeSetId,
   onRowClick,
   onActiveSetDeleted,
@@ -146,6 +150,7 @@ export function TokenSetList({
           if (node.kind === 'folder') {
             return (
               <TokenSetFolderRow
+                appearance={appearance}
                 key={`folder:${node.path}`}
                 label={node.label}
                 level={node.level}
@@ -172,6 +177,7 @@ export function TokenSetList({
               }
             >
               <SetRow
+                appearance={appearance}
                 name={node.label}
                 level={node.level}
                 selected={set.id === activeSetId}
@@ -219,7 +225,11 @@ export function TokenSetList({
             name=''
             aria-label='New Token Set name'
             placeholder='Enter name (use "/" to group)'
-            className='px-2'
+            className={
+              appearance === 'tile'
+                ? '!h-[30px] !bg-app-tile px-2 font-medium'
+                : 'px-2'
+            }
             onCommit={create.commit}
             onCancel={create.cancel}
           />

@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import type { TokenType, TokenValue } from '@repo/engine/tokens';
+import { useMountEffect } from '@repo/shared/react';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { useActiveTokenSet } from '@/features/editor/core/tokens';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
@@ -38,11 +39,25 @@ export function NewTokenRow({ setId, type, editor, onDone }: NewTokenRowProps) {
   const rowRef = useRef<HTMLTableRowElement>(null);
   const { selectSet } = useActiveTokenSet();
 
+  const pendingSave = useRef<Promise<boolean> | null>(null);
+  useMountEffect(() =>
+    editor.registerFlush(() => pendingSave.current ?? Promise.resolve(true)),
+  );
+
   const create = async () => {
-    if (!typeChosen) return;
-    const result = await draft.save();
-    if (result.invalid || result.error !== undefined || result.conflict) return;
-    onDone(result.setId ?? setId);
+    if (!typeChosen || pendingSave.current) return;
+    const saving = draft.save().then((result) => {
+      if (result.invalid || result.error !== undefined || result.conflict)
+        return false;
+      onDone(result.setId ?? setId);
+      return true;
+    });
+    pendingSave.current = saving;
+    try {
+      await saving;
+    } finally {
+      pendingSave.current = null;
+    }
   };
 
   const chooseType = (next: TokenType) => {
@@ -73,6 +88,11 @@ export function NewTokenRow({ setId, type, editor, onDone }: NewTokenRowProps) {
       event.preventDefault();
       void create();
     } else if (event.key === 'Escape') {
+      if (pendingSave.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       onDone(null);

@@ -62,6 +62,21 @@ describe('defaultCreateSetId', () => {
       }),
     ).toBe('core');
   });
+  it('skips a disabled last-used Set unless the caller explicitly requested it', () => {
+    const input = {
+      filterSetId: null,
+      lastUsedSetId: 'light',
+      orderedSetIds: ['light', 'dark'],
+      statuses: new Map<string, TokenSetStatus>([
+        ['light', 'disabled'],
+        ['dark', 'enabled'],
+      ]),
+    };
+    expect(defaultCreateSetId(input)).toBe('dark');
+    expect(defaultCreateSetId({ ...input, requestedSetId: 'light' })).toBe(
+      'light',
+    );
+  });
   it('then the first Set when none is enabled', () => {
     expect(
       defaultCreateSetId({

@@ -34,6 +34,10 @@ import {
 import { NewTokenRow } from './NewTokenRow';
 import { ResolvedFaceView, resolvedFace } from './resolvedFace';
 import { editsValueInline, TokenCellEditor } from './TokenCellEditor';
+import { TokenTableRowMenu, TokenTableGroupMenu } from './TokenTableMenus';
+import { useTokenPanelActions } from '../../list/useTokenPanelActions';
+import { useTokenPillActions } from '../../list/useTokenPillActions';
+import type { TokenPillActions, TokenSetOption } from '../../list/types';
 
 export interface NewRowRequest {
   readonly key: number;
@@ -48,6 +52,9 @@ const COLUMN_LABEL: Record<ValueModeColumn, string> = {
 
 interface TokenRowViewProps {
   readonly entry: EffectiveTokenEntry;
+  readonly actions: TokenPillActions;
+  readonly moveTargets: readonly TokenSetOption[];
+  readonly registerFlush: TokenEditorController['registerFlush'];
   readonly editing: ValueModeColumn | null;
   readonly onOpen: (column: ValueModeColumn, anchor: DOMRect) => void;
   readonly onDone: (
@@ -59,6 +66,9 @@ interface TokenRowViewProps {
 
 function TokenRowView({
   entry,
+  actions,
+  moveTargets,
+  registerFlush,
   editing,
   onOpen,
   onDone,
@@ -89,6 +99,7 @@ function TokenRowView({
           column={column}
           label={`${COLUMN_LABEL[column]} of ${path}`}
           onDone={onDone(column)}
+          registerFlush={registerFlush}
         />
       ) : (
         <button
@@ -114,7 +125,38 @@ function TokenRowView({
       className={cn(!entry.applicable && 'opacity-60')}
       title={reason ?? undefined}
     >
-      {cell('name', <span className='truncate'>{path}</span>)}
+      <td className={BODY_CELL}>
+        <TokenTableRowMenu
+          entry={entry}
+          actions={actions}
+          moveTargets={moveTargets}
+        >
+          {editing === 'name' ? (
+            <TokenCellEditor
+              token={entry.token}
+              setId={entry.setId}
+              column='name'
+              label={`Name of ${path}`}
+              onDone={onDone('name')}
+              registerFlush={registerFlush}
+            />
+          ) : (
+            <button
+              type='button'
+              aria-label={`Name of ${path}`}
+              className={CELL_BUTTON}
+              ref={(button) => {
+                if (button && claimFocus('name')) button.focus();
+              }}
+              onClick={(event) =>
+                onOpen('name', event.currentTarget.getBoundingClientRect())
+              }
+            >
+              <span className='truncate'>{path}</span>
+            </button>
+          )}
+        </TokenTableRowMenu>
+      </td>
       {cell(
         'value',
         <span
@@ -166,6 +208,8 @@ export function TokenTable({
   onRowDone,
 }: TokenTableProps) {
   const sets = useTokenSets();
+  const listActions = useTokenPanelActions();
+  const pillActions = useTokenPillActions(editor, listActions);
   const set = setId === null ? undefined : sets.get(setId);
   const entries = useSetTableEntries(setId);
   const sections = useMemo(
@@ -193,7 +237,8 @@ export function TokenTable({
   } = useCellEditing({ rowKeys, columns: VALUE_MODE_COLUMNS, editable });
 
   const open =
-    (rowKey: string) => (column: ValueModeColumn, anchor: DOMRect) => {
+    (rowKey: string) => async (column: ValueModeColumn, anchor: DOMRect) => {
+      if (!(await editor.close())) return;
       const entry = byKey.get(rowKey);
       if (!entry) return;
       if (column === 'value' && !editsValueInline(entry.token)) {
@@ -278,13 +323,27 @@ export function TokenTable({
               row.kind === 'heading' ? (
                 <tr key={row.key}>
                   <th scope='rowgroup' colSpan={4} className={PATH_HEADING}>
-                    {row.prefix}
+                    {setId ? (
+                      <TokenTableGroupMenu
+                        setId={setId}
+                        prefix={row.prefix}
+                        paths={entries.map((entry) => entry.token.path)}
+                        actions={listActions}
+                      />
+                    ) : (
+                      row.prefix
+                    )}
                   </th>
                 </tr>
               ) : (
                 <TokenRowView
                   key={row.key}
                   entry={row.entry}
+                  actions={pillActions}
+                  moveTargets={[...sets.values()].filter(
+                    (target) => target.id !== row.entry.setId,
+                  )}
+                  registerFlush={editor.registerFlush}
                   editing={current?.rowKey === row.key ? current.column : null}
                   onOpen={open(row.key)}
                   onDone={done(row.key)}
@@ -308,6 +367,7 @@ export function TokenTable({
               : 'No sets yet — add a token to create one'}
         </p>
       ) : null}
+      {listActions.confirmDialog}
     </div>
   );
 }

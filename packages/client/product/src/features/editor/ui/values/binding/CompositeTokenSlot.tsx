@@ -25,10 +25,12 @@ export function CompositeTokenSlot({ binding, name }: CompositeTokenSlotProps) {
           aria-label={readout}
           value='unbound'
           title='Bind a style token'
-          onClick={(event) => binding.openPicker(event.currentTarget.getBoundingClientRect())}
+          onClick={(event) =>
+            binding.openPicker(event.currentTarget.getBoundingClientRect())
+          }
           className={cn(
             'flex h-5 items-center gap-0.5 rounded-md px-1.5 text-caption text-app-label-muted hover:bg-[var(--panel-input-bg)] hover:text-foreground',
-            'outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+            'outline-none focus-visible:ring-2 focus-visible:ring-foreground/30',
           )}
         >
           Style

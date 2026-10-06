@@ -65,7 +65,7 @@ describe('Table left column — Sets', () => {
     await user.click(sets().getByRole('button', { name: /^brand$/ }));
 
     expect(useActiveTokenSetStore.getState().pickedSetId).toBe('brand');
-    expect(useActiveTokenSetStore.getState().filterSetId).toBe('brand');
+    expect(useActiveTokenSetStore.getState().filterSetId).toBeNull();
     expect(onShowSet).toHaveBeenCalledOnce();
   });
 
@@ -114,7 +114,7 @@ describe('Table left column — Sets', () => {
 });
 
 describe('Table left column — Themes', () => {
-  it('creates the first theme group, then a Theme in it with every Set off', async () => {
+  it('creates the first theme group and opens its theme configuration', async () => {
     const { user, doc } = await render(seedSets);
     await user.click(themes().getByRole('button', { name: 'Add theme group' }));
     await user.type(screen.getByLabelText('New theme group name'), 'Mode');
@@ -126,17 +126,11 @@ describe('Table left column — Themes', () => {
     await user.click(
       themes().getByRole('button', { name: 'Add theme to Mode' }),
     );
-    await user.type(screen.getByLabelText('New theme name'), 'Light');
-    await user.keyboard('{Enter}');
-
-    await waitFor(() =>
-      expect(themes().getByRole('button', { name: 'Light' })).toBeTruthy(),
-    );
     const group = [...doc.tokenThemeStore.getGroups().values()][0]!;
-    const light = doc.tokenThemeStore.getTokenTheme(group.themeIds[0]!)!;
-    expect(light.sets.every((config) => config.status === 'disabled')).toBe(
-      true,
+    expect(useTokensPanelViewStore.getState().managementCreateGroupId).toBe(
+      group.id,
     );
+    expect(doc.tokenThemeStore.getTokenThemes().size).toBe(0);
   });
 
   it('refuses an invalid name and keeps the field with the reason', async () => {
@@ -209,7 +203,7 @@ describe('Table left column — Themes', () => {
     );
   });
 
-  it('abandons an empty new group or Theme when its field loses focus', async () => {
+  it('abandons an empty new group when its field loses focus', async () => {
     const { user, doc } = await render(seedThemes);
     await user.click(themes().getByRole('button', { name: 'Add theme group' }));
     expect(screen.getByLabelText('New theme group name')).toBeTruthy();
@@ -218,14 +212,6 @@ describe('Table left column — Themes', () => {
       expect(screen.queryByLabelText('New theme group name')).toBeNull(),
     );
 
-    await user.click(
-      themes().getByRole('button', { name: 'Add theme to Mode' }),
-    );
-    expect(screen.getByLabelText('New theme name')).toBeTruthy();
-    await user.click(document.body);
-    await waitFor(() =>
-      expect(screen.queryByLabelText('New theme name')).toBeNull(),
-    );
     expect(doc.tokenThemeStore.getGroups().size).toBe(1);
     expect(screen.queryByText(/required|empty/i)).toBeNull();
   });
@@ -240,7 +226,9 @@ describe('Table left column — Themes', () => {
     await user.clear(screen.getByLabelText('Theme group name'));
     await user.click(document.body);
     const field = screen.getByLabelText('Theme group name');
-    await waitFor(() => expect(field.getAttribute('aria-invalid')).toBe('true'));
+    await waitFor(() =>
+      expect(field.getAttribute('aria-invalid')).toBe('true'),
+    );
     expect(doc.tokenThemeStore.getGroup('mode')?.name).toBe('Mode');
   });
 
@@ -254,35 +242,35 @@ describe('Table left column — Themes', () => {
     ).toBeTruthy();
   });
 
-  it('starts the first group when Themes are requested in a file without any', async () => {
+  it('focuses direct theme creation when themes are requested without any groups', async () => {
     useTokensPanelViewStore.getState().requestThemes();
-    const { user } = await render(seedSets);
-    const field = screen.getByLabelText('New theme group name');
-    expect(document.activeElement).toBe(field);
-    // The request is consumed on arrival, not when the field closes.
-    expect(useTokensPanelViewStore.getState().themesRequested).toBe(false);
-    await user.type(field, 'Mode');
-    await user.keyboard('{Enter}');
-    await waitFor(() =>
-      expect(useTokensPanelViewStore.getState().themesRequested).toBe(false),
+    await render(seedSets);
+    expect(document.activeElement).toBe(
+      themes().getByRole('button', { name: 'Add theme' }),
     );
+    expect(screen.queryByLabelText('New theme group name')).toBeNull();
+    expect(useTokensPanelViewStore.getState().themesRequested).toBe(false);
   });
 
-  it('focuses Add theme group when Themes are requested and groups exist', async () => {
+  it('focuses Add theme when themes are requested and groups exist', async () => {
     useTokensPanelViewStore.getState().requestThemes();
     await render(seedThemes);
     expect(document.activeElement).toBe(
-      themes().getByRole('button', { name: 'Add theme group' }),
+      themes().getByRole('button', { name: 'Add theme' }),
     );
     expect(useTokensPanelViewStore.getState().themesRequested).toBe(false);
   });
 
-  it('does not reopen the name field on a later visit once a request was abandoned', async () => {
+  it('does not steal focus on a later visit after consuming a themes request', async () => {
     useTokensPanelViewStore.getState().requestThemes();
     await render(seedSets);
-    expect(screen.getByLabelText('New theme group name')).toBeTruthy();
+    expect(document.activeElement).toBe(
+      themes().getByRole('button', { name: 'Add theme' }),
+    );
     cleanup();
     await render(seedSets);
-    expect(screen.queryByLabelText('New theme group name')).toBeNull();
+    expect(document.activeElement).not.toBe(
+      themes().getByRole('button', { name: 'Add theme' }),
+    );
   });
 });

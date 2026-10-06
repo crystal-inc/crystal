@@ -110,10 +110,15 @@ export function BoundTokenPill({
         value={openValue}
         title={unresolved ? `${path} — unresolved` : path}
         onClick={(event) => onOpen(event.currentTarget.getBoundingClientRect())}
-        className='flex h-full min-w-0 flex-1 items-center gap-1 rounded-[inherit] px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+        className='flex h-full min-w-0 flex-1 items-center gap-1 rounded-[inherit] px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
       >
         {showGlyph ? (
-          <SelectPoint3d aria-hidden='true' size={11} strokeWidth={1.5} className='shrink-0' />
+          <SelectPoint3d
+            aria-hidden='true'
+            size={11}
+            strokeWidth={1.5}
+            className='shrink-0'
+          />
         ) : null}
         <span className='truncate'>{getLeafName(path)}</span>
         {unresolved ? (
@@ -134,10 +139,15 @@ export function BoundTokenPill({
           type='button'
           aria-label={detachLabel}
           onClick={onDetach}
-          className='pointer-events-none flex h-full w-4 items-center justify-center rounded-r-md outline-none group-hover/pill:pointer-events-auto group-focus-within/pill:pointer-events-auto focus-visible:ring-2 focus-visible:ring-primary/30'
+          className='pointer-events-none flex h-full w-4 items-center justify-center rounded-r-md outline-none group-hover/pill:pointer-events-auto group-focus-within/pill:pointer-events-auto focus-visible:ring-2 focus-visible:ring-foreground/30'
           style={overlayBackground}
         >
-          <X aria-hidden='true' size={10} strokeWidth={1.5} className='opacity-70 hover:opacity-100' />
+          <X
+            aria-hidden='true'
+            size={10}
+            strokeWidth={1.5}
+            className='opacity-70 hover:opacity-100'
+          />
         </button>
       </span>
     </span>

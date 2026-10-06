@@ -1,28 +1,20 @@
 /**
  * The Tokens titlebar: the pin that puts the module on the canvas, and the `⋯`
- * menu that holds the whole-document Token verbs (spec §4.1.1, §11). Sets and
+ * menu for JSON view (spec §4.1.1, §11). Sets and
  * Themes are managed in the Table.
  *
  * Trophy-style: a real `WorkspaceDoc`, driven the way a user drives it,
- * asserting the token store, the client-local Set picks and the save boundary.
+ * asserting the token store, the client-local Set picks and the JSON view.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, screen, within } from '@testing-library/react';
 import type { WorkspaceDoc } from '@repo/workspace';
-import {
-  clearAllToasts,
-  getToastsSnapshot,
-} from '@repo/ui-kit/feedback/notify';
+import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
 import { TokensTitlebarActions } from '@/features/tokens/panel';
 import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
 import { useTokensPanelViewStore } from '@/features/editor/core/stores/tokensPanelView';
 import { renderWithDoc } from '../../../_test-utils';
 import { addTestSet } from '../../../_tokenTestUtils';
-import { pickFiles as hostPickFiles } from '../../../_setup/clientHost';
-
-vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
-
-import { saveFile } from '@/platform/saveFile';
 
 function seed(doc: WorkspaceDoc) {
   addTestSet(doc.tokenStore, {
@@ -50,11 +42,6 @@ async function openMenu(onPinToCanvas = vi.fn()) {
   return handle;
 }
 
-beforeEach(() => {
-  vi.mocked(saveFile).mockReset();
-  vi.mocked(saveFile).mockResolvedValue('saved');
-});
-
 afterEach(() => {
   cleanup();
   clearAllToasts();
@@ -74,21 +61,12 @@ describe('Tokens titlebar actions', () => {
     expect(onPin).toHaveBeenCalledTimes(1);
   });
 
-  it('offers Import, Export and JSON view', async () => {
+  it('offers JSON view, with file actions moved to the view header', async () => {
     await openMenu();
 
     expect(
       screen.getAllByRole('menuitem').map((item) => item.textContent),
-    ).toEqual(['Import', 'Export', 'JSON view']);
-  });
-
-  it('Export writes the canonical Token store', async () => {
-    const { user } = await openMenu();
-
-    await user.click(screen.getByRole('menuitem', { name: 'Export' }));
-
-    await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(saveFile).mock.calls[0]![1]).toBe('tokens.crystal.json');
+    ).toEqual(['JSON view']);
   });
 
   it('JSON view shows the narrowed Set', async () => {
@@ -153,73 +131,5 @@ describe('Tokens titlebar actions', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Token JSON' });
     expect(within(dialog).getByText(/Core — DTCG JSON/)).toBeTruthy();
-  });
-
-  it('Import opens the file picker, previews the file and replaces the store on Replace', async () => {
-    const file = new File(
-      [
-        JSON.stringify({
-          kind: 'crystal-token-store',
-          schemaVersion: 1,
-          tokens: {},
-          tokenSets: { imported: { id: 'imported', name: 'Imported' } },
-          themes: {},
-          themeGroups: {},
-          activeThemes: {},
-          tokenSetOrder: ['imported'],
-          tokenSetStatuses: { imported: 'enabled' },
-        }),
-      ],
-      'tokens.crystal.json',
-      { type: 'application/json' },
-    );
-    hostPickFiles.mockResolvedValueOnce({
-      status: 'selected',
-      files: [
-        {
-          name: file.name,
-          size: file.size,
-          mediaType: file.type,
-          toFile: async () => file,
-        },
-      ],
-    });
-    const { user, doc } = await openMenu();
-
-    await user.click(screen.getByRole('menuitem', { name: 'Import' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Import tokens' });
-    expect(doc.tokenStore.getSetOrder()).not.toEqual(['imported']);
-    await user.click(within(dialog).getByRole('button', { name: 'Replace' }));
-
-    await waitFor(() =>
-      expect(doc.tokenStore.getSetOrder()).toEqual(['imported']),
-    );
-  });
-
-  it('reports a rejected import as a toast, leaving the store alone', async () => {
-    const file = new File(['{ not json'], 'broken.json', {
-      type: 'application/json',
-    });
-    hostPickFiles.mockResolvedValueOnce({
-      status: 'selected',
-      files: [
-        {
-          name: file.name,
-          size: file.size,
-          mediaType: file.type,
-          toFile: async () => file,
-        },
-      ],
-    });
-    const { user, doc } = await openMenu();
-
-    await user.click(screen.getByRole('menuitem', { name: 'Import' }));
-
-    await waitFor(() => {
-      const [toast] = getToastsSnapshot();
-      expect(toast?.error).toBe(true);
-      expect(toast?.message).toContain('broken.json');
-    });
-    expect(doc.tokenStore.getSetOrder()).toEqual(['core', 'acme']);
   });
 });

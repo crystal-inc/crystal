@@ -20,6 +20,8 @@ import { useTokenDraft } from '../../../shared/hooks';
 import type { CellDirection } from '../domain/tableNavigation';
 import { CELL_INPUT } from './cellStyles';
 import { selectOwnsKey } from './selectOwnsKey';
+import { TokenEditScope } from '../../editor/TokenEditScope';
+import type { TokenEditorController } from '../../editor/useTokenEditor';
 
 export type EditableCellColumn = 'name' | 'value' | 'description';
 
@@ -42,6 +44,7 @@ export interface TokenCellEditorProps {
   /** The field's accessible name, e.g. "Value of brand.primary". */
   readonly label: string;
   readonly onDone: (move: CellDirection | null) => void;
+  readonly registerFlush?: TokenEditorController['registerFlush'];
 }
 
 const DUPLICATE = 'A token with this name already exists in this set';
@@ -62,6 +65,7 @@ export function TokenCellEditor({
   column,
   label,
   onDone,
+  registerFlush,
 }: TokenCellEditorProps) {
   const draft = useTokenDraft(null, {
     editSetId: setId,
@@ -72,6 +76,8 @@ export function TokenCellEditor({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const settled = useRef(false);
   const busy = useRef(false);
+  const pendingSave = useRef<Promise<boolean> | null>(null);
+  const saveFailed = useRef(false);
   // Enter blurs a source field before it reaches this cell; the blur must not
   // decide for it.
   const enterPending = useRef(false);
@@ -88,19 +94,42 @@ export function TokenCellEditor({
     focusField();
   });
 
+  useMountEffect(() =>
+    registerFlush?.(async () => {
+      if (pendingSave.current) return pendingSave.current;
+      if (saveFailed.current) {
+        focusField();
+        return false;
+      }
+      const saved = await draft.flush();
+      saveFailed.current = !saved;
+      return saved;
+    }),
+  );
+
   const commit = async (move: CellDirection | null) => {
     if (settled.current || busy.current) return;
     busy.current = true;
-    const result = await draft.save();
-    busy.current = false;
-    // Escape or a blur may have settled the cell while the save was in flight.
-    if (settled.current) return;
-    if (result.invalid || result.error !== undefined || result.conflict) {
-      focusField();
-      return;
+    saveFailed.current = false;
+    const saving = draft.save().then((result) => {
+      if (result.invalid || result.error !== undefined || result.conflict) {
+        saveFailed.current = true;
+        focusField();
+        return false;
+      }
+      if (!settled.current) {
+        settled.current = true;
+        onDone(move);
+      }
+      return true;
+    });
+    pendingSave.current = saving;
+    try {
+      await saving;
+    } finally {
+      busy.current = false;
+      pendingSave.current = null;
     }
-    settled.current = true;
-    onDone(move);
   };
 
   const cancel = () => {
@@ -122,8 +151,7 @@ export function TokenCellEditor({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const enter = enterPending.current;
     enterPending.current = false;
-    if (event.defaultPrevented || selectHasKey(event.target, event.key))
-      return;
+    if (event.defaultPrevented || selectHasKey(event.target, event.key)) return;
     if (event.key === 'Tab') {
       event.preventDefault();
       void commit(event.shiftKey ? 'backward' : 'forward');
@@ -220,6 +248,9 @@ export function TokenCellEditor({
       onBlur={onBlur}
     >
       {field}
+      {column === 'value' ? (
+        <TokenEditScope tokenId={token.id} setId={setId} compact />
+      ) : null}
       {column === 'name' && draft.showConsentRow ? (
         <span className='text-caption text-app-label-muted'>
           Updates {countNoun(draft.usageTotal, 'usage')}

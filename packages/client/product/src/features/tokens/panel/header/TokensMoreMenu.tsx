@@ -6,23 +6,16 @@ import {
   useTokenSetFilter,
   useTokensPanelView,
 } from '@/features/editor/core/tokens';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { TokenSetJsonModal } from '@/features/tokens/json/components/TokenSetJsonModal';
-import { exportTokens } from '../../shared/operations/importExport';
-import { useTokenImportFlow } from '../../shared/hooks';
 
 /**
- * The Tokens titlebar `⋯` menu (spec §4.1.1 and §11): the whole-document verbs
- * — Import, Export, JSON view. Sets and Themes live in the Table.
- *
- * Import and Export run the product's one import flow and one export path.
+ * The Tokens titlebar `⋯` menu owns JSON view. Import/Export live beside
+ * List/Table; Sets and Themes live in the Table.
  * JSON view shows the Set the panel is showing: the Table's Set in Table view;
  * in List view the Set the list is narrowed to, else the Set last authored
  * into — the same answer the list itself gives.
  */
 export function TokensMoreMenu() {
-  const doc = useWorkspaceDoc();
-  const importFlow = useTokenImportFlow();
   const { activeSetId } = useActiveTokenSet();
   const { filterSetId } = useTokenSetFilter();
   const { view } = useTokensPanelView();
@@ -38,10 +31,6 @@ export function TokensMoreMenu() {
           <MoreHorizontal aria-hidden size={14} />
         </ContextMenu.ButtonTrigger>
         <ContextMenu.Content>
-          <ContextMenu.Item onSelect={importFlow.begin}>Import</ContextMenu.Item>
-          <ContextMenu.Item onSelect={() => void exportTokens(doc)}>
-            Export
-          </ContextMenu.Item>
           <ContextMenu.Item onSelect={() => setJsonOpen(true)}>
             JSON view
           </ContextMenu.Item>
@@ -52,7 +41,6 @@ export function TokensMoreMenu() {
         setId={view === 'table' ? activeSetId : (filterSetId ?? activeSetId)}
         onClose={() => setJsonOpen(false)}
       />
-      {importFlow.dialog}
     </div>
   );
 }

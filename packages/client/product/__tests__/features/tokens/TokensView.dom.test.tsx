@@ -1,6 +1,6 @@
 /**
  * The Tokens panel — "List" (spec §4): the header rows (List | Table, Theme
- * rows, search + Set filter + Token) over the effective list of pills, and the
+ * rows, Set segments, search + Token) over the effective list of pills, and the
  * one anchored editor they open.
  *
  * Trophy-style: a real `WorkspaceDoc`, driven the way a user drives it,
@@ -62,22 +62,25 @@ afterEach(() => {
 });
 
 describe('Tokens panel — List', () => {
-  it('has the header rows and no Tools pill or Sets region', async () => {
+  it('has the header rows and opens separate management', async () => {
     await renderTokensPanel({ setup: seed });
     // List | Table is its own first row; the List is what is showing.
     const viewSwitch = within(screen.getByRole('group', { name: 'View' }));
     expect(
-      viewSwitch.getByRole('button', { name: 'List' }).getAttribute('aria-pressed'),
+      viewSwitch
+        .getByRole('button', { name: 'List' })
+        .getAttribute('aria-pressed'),
     ).toBe('true');
     expect(
-      viewSwitch.getByRole('button', { name: 'Table' }).getAttribute('aria-pressed'),
+      viewSwitch
+        .getByRole('button', { name: 'Table' })
+        .getAttribute('aria-pressed'),
     ).toBe('false');
     expect(screen.getByRole('button', { name: 'Add token' })).toBeTruthy();
     const search = screen.getByRole('searchbox', { name: 'Search tokens' });
     expect(search.getAttribute('placeholder')).toBe('Search tokens');
-    expect(
-      screen.getByRole('combobox', { name: 'Set filter' }).textContent,
-    ).toContain('All sets');
+    expect(screen.queryByRole('group', { name: 'Set filter' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Manage' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Tools' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add token set' })).toBeNull();
   });
@@ -90,88 +93,58 @@ describe('Tokens panel — List', () => {
     expect(within(list).queryByRole('button', { name: /^blue/ })).toBeNull();
   });
 
-  it('narrows to one Set with the filter, dimming a reference-only Set', async () => {
+  it('opens direct theme creation when there are tokens but no themes', async () => {
     const { user } = await renderTokensPanel({ setup: seed });
-    await user.click(screen.getByRole('combobox', { name: 'Set filter' }));
-    await user.click(
-      await screen.findByRole('option', { name: 'Base · reference' }),
-    );
-    const blue = within(
-      screen.getByRole('region', { name: 'Tokens' }),
-    ).getByRole('button', { name: /^blue/ });
-    // Inert rather than disabled (it still opens the editor), so it is described.
-    expect(description(blue)).toContain('is reference-only');
-    expect(screen.queryByRole('button', { name: /^md/ })).toBeNull();
-  });
-
-  it('marks reference-only and disabled Sets in the Set filter', async () => {
-    const { user } = await renderTokensPanel({
-      setup: (doc) => {
-        seed(doc);
-        addTestSet(doc.tokenStore, { id: 'old', name: 'Old', tokens: {} });
-        doc.tokenStore.setTokenSetStatus('old', 'disabled');
-      },
-    });
-    await user.click(screen.getByRole('combobox', { name: 'Set filter' }));
-    expect(await screen.findByRole('option', { name: 'Core' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Base · reference' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Old · disabled' })).toBeTruthy();
-  });
-
-  it('offers "Set up themes" when there are Tokens but no Themes, opening the Table on a new theme group', async () => {
-    const { user } = await renderTokensPanel({ setup: seed });
-    await user.click(screen.getByRole('button', { name: 'Set up themes' }));
-    expect(screen.getByRole('region', { name: 'Token table' })).toBeTruthy();
-    const field = await screen.findByLabelText('New theme group name');
+    await user.click(screen.getByRole('button', { name: 'Add theme' }));
+    expect(screen.getByRole('region', { name: 'Manage' })).toBeTruthy();
+    const field = await screen.findByLabelText('New theme name');
     await waitFor(() => expect(document.activeElement).toBe(field));
   });
 
-  it('shows the empty state and the View switch with no Tokens — no other header row', async () => {
-    await renderTokensPanel();
-    const viewSwitch = within(screen.getByRole('group', { name: 'View' }));
-    expect(
-      viewSwitch.getByRole('button', { name: 'List' }).getAttribute('aria-pressed'),
-    ).toBe('true');
-    expect(
-      screen.getByRole('button', { name: 'Create first token' }),
-    ).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Add token' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Set up themes' })).toBeNull();
-    expect(screen.queryByRole('searchbox', { name: 'Search tokens' })).toBeNull();
-  });
+  it.each(['no Sets', 'only empty Sets'])(
+    'shows the empty state without a View switch with %s',
+    async (sets) => {
+      await renderTokensPanel({
+        setup: (doc) => {
+          if (sets === 'only empty Sets') {
+            doc.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} });
+          }
+        },
+      });
+      expect(screen.queryByRole('group', { name: 'View' })).toBeNull();
+      expect(
+        screen.getByRole('button', { name: 'Create first token' }),
+      ).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Add token' })).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: 'Set up themes' }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole('searchbox', { name: 'Search tokens' }),
+      ).toBeNull();
+    },
+  );
 
-  it('with no Tokens, reaches the Table to found a Set and comes back to the List', async () => {
+  it('shows the View switch after creating the first Token and hides it when that Token is undone', async () => {
     const { user, doc } = await renderTokensPanel();
+    expect(screen.queryByRole('group', { name: 'View' })).toBeNull();
+    await user.click(
+      screen.getByRole('button', { name: 'Create first token' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'New Token' });
+    await user.click(within(dialog).getByRole('radio', { name: 'Color' }));
+    await user.type(within(dialog).getByLabelText('Name'), 'brand.primary');
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+    expect(await screen.findByRole('group', { name: 'View' })).toBeTruthy();
     await user.click(
       within(screen.getByRole('group', { name: 'View' })).getByRole('button', {
         name: 'Table',
       }),
     );
-    const sets = within(screen.getByRole('region', { name: 'Token sets' }));
-    await user.click(sets.getByRole('button', { name: 'Add token set' }));
-    await user.type(await sets.findByLabelText('New Token Set name'), 'Brand');
-    await user.keyboard('{Enter}');
-    await waitFor(() =>
-      expect(
-        [...doc.tokenStore.getSets().values()].map((set) => set.name),
-      ).toContain('Brand'),
-    );
-
-    await user.click(
-      within(screen.getByRole('group', { name: 'View' })).getByRole('button', {
-        name: 'List',
-      }),
-    );
-    // The Set holds no Token, so the List is still empty — and the way back to
-    // the Table is still there.
-    expect(
-      screen.getByRole('button', { name: 'Create first token' }),
-    ).toBeTruthy();
-    expect(
-      within(screen.getByRole('group', { name: 'View' }))
-        .getByRole('button', { name: 'Table' })
-        .getAttribute('aria-pressed'),
-    ).toBe('false');
+    expect(screen.getByRole('region', { name: 'Token table' })).toBeTruthy();
+    await act(async () => doc.undo.undoAsync());
+    expect(doc.tokenStore.getSets().size).toBe(0);
+    expect(screen.queryByRole('group', { name: 'View' })).toBeNull();
   });
 
   it('searches across Sections', async () => {
@@ -262,7 +235,9 @@ describe('Tokens panel — List', () => {
 
     await user.click(screen.getByRole('button', { name: /^medium/ }));
     await waitFor(() =>
-      expect(getTestToken(doc.tokenStore, 'core', 'space.medium')).toBeDefined(),
+      expect(
+        getTestToken(doc.tokenStore, 'core', 'space.medium'),
+      ).toBeDefined(),
     );
     const reopened = screen.getByRole('dialog', { name: 'Edit Token' });
     expect(within(reopened).queryByRole('alert')).toBeNull();
@@ -315,9 +290,7 @@ describe('Tokens panel — List', () => {
       },
     });
     expect(
-      screen.getByText(
-        'No tokens apply under the active themes — pick a set to see them',
-      ),
+      screen.getByText('No tokens apply — switch theme or open Manage'),
     ).toBeTruthy();
   });
 

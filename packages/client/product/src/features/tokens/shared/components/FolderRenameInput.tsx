@@ -1,7 +1,10 @@
 import { useId, useRef, useState } from 'react';
 import type { ParseResult } from '@repo/ui-kit/hooks';
+import { cn } from '@repo/ui-kit/utils/cn';
 
 interface FolderRenameInputProps {
+  /** Tile metrics match the management overview's other rows. */
+  appearance?: 'default' | 'tile';
   /** The folder's current dot-path (e.g. `"brand"` or `"brand.tone"`). */
   currentPath: string;
   /**
@@ -38,6 +41,7 @@ const defaultParse = (input: string): ParseResult<string> => ({
  * colliding new paths).
  */
 export function FolderRenameInput({
+  appearance = 'default',
   currentPath,
   parse = defaultParse,
   onCommit,
@@ -74,7 +78,12 @@ export function FolderRenameInput({
   // The reason is DESCRIBED by the field, never part of its name: inside the
   // label it would rename the field the moment a name is refused.
   return (
-    <div className='flex flex-col gap-0.5 w-full pr-3 py-1 text-label'>
+    <div
+      className={cn(
+        'flex w-full flex-col text-label',
+        appearance === 'tile' ? 'gap-1' : 'gap-0.5 pr-3 py-1',
+      )}
+    >
       <label className='flex'>
         <span className='sr-only'>{label}</span>
         <input
@@ -110,9 +119,13 @@ export function FolderRenameInput({
               onCancel();
             }
           }}
-          className={`h-5 w-full px-1 rounded text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${
-            error ? 'ring-1 ring-[var(--danger)]' : ''
-          }`}
+          className={cn(
+            'w-full border-none text-label text-foreground outline-none',
+            appearance === 'tile'
+              ? 'h-[30px] rounded-md bg-app-tile px-2 font-medium'
+              : 'h-5 rounded bg-[var(--panel-input-bg)] px-1',
+            error && 'ring-1 ring-[var(--danger)]',
+          )}
         />
       </label>
       {error && (

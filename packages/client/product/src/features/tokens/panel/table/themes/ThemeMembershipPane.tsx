@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import type { TokenSetStatus } from '@repo/engine/tokens';
-import { SegmentedControl, type SegmentedControlOption } from '@repo/ui-kit/inputs/SegmentedControl';
+import { UNGROUPED_TOKEN_THEME_GROUP_ID } from '@repo/engine/tokens';
+import {
+  SegmentedControl,
+  type SegmentedControlOption,
+} from '@repo/ui-kit/inputs/SegmentedControl';
 import { useOrderedSets, useTokenSets } from '@/features/editor/core/tokens';
 import { FolderRenameInput } from '../../../shared/components/FolderRenameInput';
 import { computeSetCoverage } from '../../../shared/domain/coverage';
@@ -8,9 +12,21 @@ import { membershipOf } from '../../../shared/domain/themeMembership';
 import { useTokenThemeManagement } from '../../../themes/hooks/useTokenThemeManagement';
 
 const MEMBERSHIP_OPTIONS: readonly SegmentedControlOption<TokenSetStatus>[] = [
-  { value: 'enabled', content: 'Included', title: 'Included — this Theme turns the Set on' },
-  { value: 'reference-only', content: 'Reference', title: "Reference — the Set's tokens can be referenced, not applied" },
-  { value: 'disabled', content: 'Off', title: 'Off — this Theme leaves the Set off' },
+  {
+    value: 'enabled',
+    content: 'Included',
+    title: 'Included — this Theme turns the Set on',
+  },
+  {
+    value: 'reference-only',
+    content: 'Reference',
+    title: "Reference — the Set's tokens can be referenced, not applied",
+  },
+  {
+    value: 'disabled',
+    content: 'Off',
+    title: 'Off — this Theme leaves the Set off',
+  },
 ];
 
 /** A quiet text action in the pane header. */
@@ -19,7 +35,7 @@ const HEADER_ACTION =
 
 interface ThemeMembershipPaneProps {
   readonly themeId: string;
-  readonly onClose: () => void;
+  readonly onClose?: () => void;
 }
 
 /**
@@ -33,23 +49,30 @@ interface ThemeMembershipPaneProps {
  * same delete confirmation) as the Theme's menu in the Themes column, visible
  * here so neither is reachable only by a right click.
  */
-export function ThemeMembershipPane({ themeId, onClose }: ThemeMembershipPaneProps) {
+export function ThemeMembershipPane({
+  themeId,
+  onClose,
+}: ThemeMembershipPaneProps) {
   const manage = useTokenThemeManagement();
   const [renaming, setRenaming] = useState(false);
   const orderedSets = useOrderedSets();
   const sets = useTokenSets();
   const theme = manage.themes.get(themeId);
-  const group = theme ? manage.groups.find((candidate) => candidate.id === theme.groupId) : undefined;
+  const group = theme
+    ? manage.groups.find((candidate) => candidate.id === theme.groupId)
+    : undefined;
   if (!theme || !group) return null;
   const coverage = computeSetCoverage(sets, group, manage.themes);
   const active = manage.activeThemes.get(group.id) === theme.id;
+  const groupLabel =
+    group.id === UNGROUPED_TOKEN_THEME_GROUP_ID ? 'No group' : group.name;
 
   return (
-    // The floor is what one row needs — a short Set name, its count and the
-    // 184px segment — so the pane fits the default 420px panel beside the
-    // Sets/Themes column and only scrolls sideways when the panel is narrower.
-    <section aria-label={`Sets in ${theme.name}`} className='flex min-w-[272px] flex-col px-3'>
-      <div className='flex h-9 items-center justify-between gap-2'>
+    <section
+      aria-label={`Sets in ${theme.name}`}
+      className='flex w-full min-w-0 flex-col gap-3 px-3 pt-3 pb-3'
+    >
+      <div className='flex flex-wrap items-start justify-between gap-x-3 gap-y-2'>
         {renaming ? (
           <div className='min-w-0 flex-1'>
             <FolderRenameInput
@@ -58,7 +81,9 @@ export function ThemeMembershipPane({ themeId, onClose }: ThemeMembershipPanePro
               failureMessage='Could not rename the theme'
               parse={(value) => {
                 const error = manage.themeNameError(group.id, value, theme.id);
-                return error === null ? { ok: true, value: value.trim() } : { ok: false, error };
+                return error === null
+                  ? { ok: true, value: value.trim() }
+                  : { ok: false, error };
               }}
               onCommit={async (name) => {
                 const ok = await manage.renameTheme(theme.id, name);
@@ -69,15 +94,17 @@ export function ThemeMembershipPane({ themeId, onClose }: ThemeMembershipPanePro
             />
           </div>
         ) : (
-          <div className='flex min-w-0 items-baseline gap-1.5'>
-            <span className='truncate text-label font-medium text-foreground'>{theme.name}</span>
+          <div className='flex min-w-0 flex-1 flex-col gap-1'>
+            <span className='truncate text-label font-medium text-foreground'>
+              {theme.name}
+            </span>
             <span className='truncate text-caption text-app-label-muted'>
-              {group.name}
+              {groupLabel}
               {active ? ' · Active' : ''}
             </span>
           </div>
         )}
-        <div className='flex shrink-0 items-center'>
+        <div className='flex shrink-0 items-center gap-1'>
           {renaming ? null : (
             <>
               <button
@@ -98,9 +125,11 @@ export function ThemeMembershipPane({ themeId, onClose }: ThemeMembershipPanePro
               </button>
             </>
           )}
-          <button type='button' onClick={onClose} className={HEADER_ACTION}>
-            Back to tokens
-          </button>
+          {onClose ? (
+            <button type='button' onClick={onClose} className={HEADER_ACTION}>
+              Back to tokens
+            </button>
+          ) : null}
         </div>
       </div>
       {orderedSets.length === 0 ? (
@@ -114,22 +143,27 @@ export function ThemeMembershipPane({ themeId, onClose }: ThemeMembershipPanePro
               key={set.id}
               role='group'
               aria-label={set.name}
-              className='flex items-center gap-2 border-b-[0.5px] border-[var(--panel-separator)] py-1.5'
+              className='flex min-w-0 flex-col gap-2 border-b-[0.5px] border-[var(--panel-separator)] py-3'
             >
-              <span className='min-w-0 flex-1 truncate text-label text-foreground'>{set.name}</span>
-              {covered && covered.covered < covered.total ? (
-                <span
-                  className='shrink-0 text-caption text-app-label-muted'
-                  title={`${covered.covered} of ${covered.total} paths in ${group.name}`}
-                >
-                  {covered.covered}/{covered.total}
+              <div className='flex min-w-0 items-center gap-2'>
+                <span className='min-w-0 flex-1 truncate text-label text-foreground'>
+                  {set.name}
                 </span>
-              ) : null}
-              <div className='w-[184px] shrink-0'>
+                {covered && covered.covered < covered.total ? (
+                  <span
+                    className='shrink-0 text-caption text-app-label-muted'
+                    title={`${covered.covered} of ${covered.total} paths in ${groupLabel}`}
+                  >
+                    {covered.covered}/{covered.total}
+                  </span>
+                ) : null}
+              </div>
+              <div className='w-full min-w-0'>
                 <SegmentedControl
                   value={status}
                   onChange={(next) => {
-                    if (next !== status) void manage.setMembership(theme.id, set.id, next);
+                    if (next !== status)
+                      void manage.setMembership(theme.id, set.id, next);
                   }}
                   options={MEMBERSHIP_OPTIONS}
                 />

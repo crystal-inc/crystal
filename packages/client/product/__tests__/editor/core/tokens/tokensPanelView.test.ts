@@ -55,13 +55,14 @@ describe('tokensPanelView store', () => {
     expect(state.themesRequested).toBe(false);
   });
 
-  it('reveals Themes: Table view, left column open, one pending request', () => {
+  it('opens theme management while preserving the main view', () => {
     const store = useTokensPanelViewStore.getState();
     store.setSidebarCollapsed(true);
     store.requestThemes();
     const next = useTokensPanelViewStore.getState();
-    expect(next.view).toBe('table');
-    expect(next.sidebarCollapsed).toBe(false);
+    expect(next.view).toBe('list');
+    expect(next.managementOpen).toBe(true);
+    expect(next.sidebarCollapsed).toBe(true);
     expect(next.themesRequested).toBe(true);
     next.consumeThemesRequest();
     expect(useTokensPanelViewStore.getState().themesRequested).toBe(false);

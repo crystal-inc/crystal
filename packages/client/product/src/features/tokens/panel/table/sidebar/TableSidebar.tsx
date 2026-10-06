@@ -4,10 +4,10 @@ import { ThemesArea } from './ThemesArea';
 interface TableSidebarProps {
   readonly shownThemeId: string | null;
   readonly onShowTheme: (themeId: string) => void;
-  readonly onShowSet: () => void;
+  readonly onShowSet: (setId: string) => void;
 }
 
-/** The Table's ~130px left column (spec §6): Sets above, Themes below. */
+/** The management overview lists theme configurations and token storage. */
 export function TableSidebar({
   shownThemeId,
   onShowTheme,
@@ -16,10 +16,10 @@ export function TableSidebar({
   return (
     <aside
       aria-label='Sets and themes'
-      className='flex w-[130px] shrink-0 flex-col gap-2 overflow-y-auto border-r-[0.5px] border-[var(--panel-separator)] px-1.5 pb-3'
+      className='flex flex-col gap-3 px-3 pb-3'
     >
-      <SetsArea onShowSet={onShowSet} />
       <ThemesArea shownThemeId={shownThemeId} onShowTheme={onShowTheme} />
+      <SetsArea onShowSet={onShowSet} />
     </aside>
   );
 }

@@ -1,9 +1,11 @@
 import { useMemo, type ReactNode } from 'react';
 import { generateId } from '@repo/shared';
+import { UNGROUPED_TOKEN_THEME_GROUP_ID } from '@repo/engine/tokens';
 import type {
   TokenSetStatus,
   TokenTheme,
   TokenThemeGroup,
+  TokenThemeSetConfig,
 } from '@repo/engine/tokens';
 import {
   useActiveTokenThemes,
@@ -24,15 +26,30 @@ export interface TokenThemeManagement {
   readonly groups: readonly TokenThemeGroup[];
   readonly themes: ReadonlyMap<string, TokenTheme>;
   readonly activeThemes: ReadonlyMap<string, string>;
-  readonly groupNameError: (name: string, exceptGroupId?: string) => string | null;
-  readonly themeNameError: (groupId: string, name: string, exceptThemeId?: string) => string | null;
+  readonly groupNameError: (
+    name: string,
+    exceptGroupId?: string,
+  ) => string | null;
+  readonly themeNameError: (
+    groupId: string,
+    name: string,
+    exceptThemeId?: string,
+  ) => string | null;
   readonly createGroup: (name: string) => Promise<string | null>;
   readonly renameGroup: (groupId: string, name: string) => Promise<boolean>;
   readonly deleteGroup: (groupId: string) => Promise<boolean>;
-  readonly createTheme: (groupId: string, name: string) => Promise<string | null>;
+  readonly createTheme: (
+    groupId: string,
+    name: string,
+    sets?: readonly TokenThemeSetConfig[],
+  ) => Promise<string | null>;
   readonly renameTheme: (themeId: string, name: string) => Promise<boolean>;
   readonly deleteTheme: (themeId: string) => Promise<boolean>;
-  readonly setMembership: (themeId: string, setId: string, status: TokenSetStatus) => Promise<boolean>;
+  readonly setMembership: (
+    themeId: string,
+    setId: string,
+    status: TokenSetStatus,
+  ) => Promise<boolean>;
   readonly confirmDialog: ReactNode;
 }
 
@@ -54,10 +71,20 @@ export function useTokenThemeManagement(): TokenThemeManagement {
   const groupNameError = (name: string, exceptGroupId?: string) =>
     themeEntityNameError(
       name,
-      groups.filter((group) => group.id !== exceptGroupId).map((group) => group.name),
+      groups
+        .filter(
+          (group) =>
+            group.id !== UNGROUPED_TOKEN_THEME_GROUP_ID &&
+            group.id !== exceptGroupId,
+        )
+        .map((group) => group.name),
     );
 
-  const themeNameError = (groupId: string, name: string, exceptThemeId?: string) =>
+  const themeNameError = (
+    groupId: string,
+    name: string,
+    exceptThemeId?: string,
+  ) =>
     themeEntityNameError(
       name,
       (groupsById.get(groupId)?.themeIds ?? [])
@@ -80,7 +107,8 @@ export function useTokenThemeManagement(): TokenThemeManagement {
   const renameGroup = (groupId: string, name: string) => {
     if (groupNameError(name, groupId) !== null) return Promise.resolve(false);
     // Keeping the name is a finished rename, not an (empty) undo step.
-    if (groupsById.get(groupId)?.name === name.trim()) return Promise.resolve(true);
+    if (groupsById.get(groupId)?.name === name.trim())
+      return Promise.resolve(true);
     return runNotifiedAction('rename the Theme group', () =>
       actions.renameTokenThemeGroup(groupId, name.trim()),
     );
@@ -102,17 +130,33 @@ export function useTokenThemeManagement(): TokenThemeManagement {
     );
   };
 
-  const createTheme = async (groupId: string, name: string) => {
+  const createTheme = async (
+    groupId: string,
+    name: string,
+    sets?: readonly TokenThemeSetConfig[],
+  ) => {
     if (themeNameError(groupId, name) !== null) return null;
     const id = generateId();
+    let newGroup: Omit<TokenThemeGroup, 'themeIds'> | undefined;
+    if (
+      groupId === UNGROUPED_TOKEN_THEME_GROUP_ID &&
+      !groupsById.has(groupId)
+    ) {
+      newGroup = { id: groupId, name: 'Themes' };
+    }
     const created = await runNotifiedAction('create the Theme', () =>
-      actions.createTokenTheme({
-        id,
-        name: name.trim(),
-        groupId,
-        // A new Theme switches nothing on until the user says so.
-        sets: setOrder.map((setId) => ({ setId, status: 'disabled' as const })),
-      }),
+      actions.createTokenTheme(
+        {
+          id,
+          name: name.trim(),
+          groupId,
+          // Creation preserves the active selection; membership is saved with the name.
+          sets: sets
+            ? [...sets]
+            : setOrder.map((setId) => ({ setId, status: 'disabled' as const })),
+        },
+        newGroup,
+      ),
     );
     return created ? id : null;
   };
@@ -144,7 +188,11 @@ export function useTokenThemeManagement(): TokenThemeManagement {
     );
   };
 
-  const setMembership = (themeId: string, setId: string, status: TokenSetStatus) => {
+  const setMembership = (
+    themeId: string,
+    setId: string,
+    status: TokenSetStatus,
+  ) => {
     const theme = themes.get(themeId);
     if (!theme) return Promise.resolve(false);
     return runNotifiedAction('change the Theme’s sets', () =>

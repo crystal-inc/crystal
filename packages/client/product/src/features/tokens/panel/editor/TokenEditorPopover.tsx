@@ -30,6 +30,7 @@ import { useTokenDraft, useUsageCount } from '../../shared/hooks';
 import { defaultCreateSetId } from '../domain/createDefaults';
 import { tokenNameSuggestions } from '../domain/tokenNameSuggestions';
 import { TokenTypeGrid } from './TokenTypeGrid';
+import { TokenEditScope } from './TokenEditScope';
 import type { TokenEditorFlush, TokenEditorTarget } from './useTokenEditor';
 
 /** Editor width (px) — spec §4.5's ~272px anchored card. */
@@ -70,7 +71,7 @@ export function TokenEditorPopover({
   const orderedSets = useOrderedSets();
   const statuses = useSetStatuses();
   const allSets = useTokenSets();
-  const { filterSetId, lastUsedSetId } = useTokenSetFilter();
+  const { lastUsedSetId } = useTokenSetFilter();
   const { selectSet } = useActiveTokenSet();
   const { setSelection } = useSelectionActions();
   const pageId = useScenePageId();
@@ -78,7 +79,7 @@ export function TokenEditorPopover({
   const [pickedSetId, setPickedSetId] = useState<string | null>(null);
   const fallbackSetId = defaultCreateSetId({
     requestedSetId: target.mode === 'create' ? (target.setId ?? null) : null,
-    filterSetId,
+    filterSetId: null,
     lastUsedSetId,
     orderedSetIds: orderedSets.map((candidate) => candidate.id),
     statuses,
@@ -337,6 +338,10 @@ export function TokenEditorPopover({
                 placeholder='Optional'
               />
             </label>
+
+            {target.mode === 'edit' ? (
+              <TokenEditScope tokenId={target.tokenId} setId={target.setId} />
+            ) : null}
 
             {target.mode === 'create' ? (
               orderedSets.length > 0 ? (

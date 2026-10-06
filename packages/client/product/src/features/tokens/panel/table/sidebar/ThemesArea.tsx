@@ -1,3 +1,4 @@
+import { UNGROUPED_TOKEN_THEME_GROUP_ID } from '@repo/engine/tokens';
 import { useState } from 'react';
 import {
   ChevronDown,
@@ -19,7 +20,6 @@ import {
 
 type NameEdit =
   | { readonly kind: 'new-group' }
-  | { readonly kind: 'new-theme'; readonly groupId: string }
   | { readonly kind: 'rename-group'; readonly groupId: string }
   | { readonly kind: 'rename-theme'; readonly themeId: string };
 
@@ -35,21 +35,20 @@ function parsed(error: string | null, value: string) {
 }
 
 /**
- * The Table's Themes (spec §6): Theme groups, each holding its Themes, named
- * and renamed inline, deleted from their menus (confirmed) — a group's menu
+ * Theme groups and their themes in management: groups are created inline,
+ * themes are configured in their own view, and names can be renamed inline — a group's menu
  * opens from its `⋯` button as well as a right click, and a Theme's Rename /
  * Delete are also in the membership pane's header. Clicking a Theme shows its
  * Set membership in the right pane; which Theme is ACTIVE is chosen in the
  * header rows.
  *
- * "Set up themes" / "Edit themes" arrive as a one-shot request, consumed the
- * moment this area mounts or sees it: in a file with no groups it opens the
- * first group's name field; otherwise it brings "Add theme group" into view
- * with focus.
+ * A theme-management request focuses Add theme. Creating a group remains a
+ * separate optional action, and ungrouped themes appear as ordinary rows.
  */
 export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
   const manage = useTokenThemeManagement();
-  const { themesRequested, consumeThemesRequest } = useTokensPanelView();
+  const { themesRequested, consumeThemesRequest, openThemeCreation } =
+    useTokensPanelView();
   const [edit, setEdit] = useState<NameEdit | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -66,98 +65,118 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
     });
 
   return (
-    <section aria-label='Token themes' className='flex flex-col gap-0.5'>
-      <h3 className={SIDEBAR_HEADING}>Themes</h3>
+    <section aria-label='Token themes' className='flex flex-col gap-3'>
+      <div className='flex h-[30px] items-center justify-between gap-3'>
+        <h3 className={SIDEBAR_HEADING}>Themes</h3>
+        <button
+          type='button'
+          aria-label='Add theme'
+          className={SIDEBAR_QUIET_ROW}
+          ref={(node) => {
+            if (!node || !themesRequested) return;
+            consumeThemesRequest();
+            node.focus();
+          }}
+          onClick={() => openThemeCreation()}
+        >
+          <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
+          Add theme
+        </button>
+      </div>
       {manage.groups.map((group) => {
-        const isCollapsed = collapsed.has(group.id);
+        const ungrouped = group.id === UNGROUPED_TOKEN_THEME_GROUP_ID;
+        const isCollapsed = !ungrouped && collapsed.has(group.id);
         const activeThemeId = manage.activeThemes.get(group.id);
         return (
-          <div key={group.id} className='flex flex-col gap-0.5'>
-            {naming?.kind === 'rename-group' && naming.groupId === group.id ? (
-              <FolderRenameInput
-                label='Theme group name'
-                currentPath={group.name}
-                failureMessage='Could not rename the theme group'
-                parse={(value) =>
-                  parsed(manage.groupNameError(value, group.id), value)
-                }
-                onCommit={async (name) => {
-                  const ok = await manage.renameGroup(group.id, name);
-                  if (ok) endEdit();
-                  return ok;
-                }}
-                onCancel={endEdit}
-              />
-            ) : (
-              <div className='flex items-center'>
-                <ContextMenu>
-                  <ContextMenu.Trigger className='flex min-w-0 flex-1'>
+          <div key={group.id} className='flex flex-col gap-3'>
+            {!ungrouped &&
+              (naming?.kind === 'rename-group' &&
+              naming.groupId === group.id ? (
+                <FolderRenameInput
+                  appearance='tile'
+                  label='Theme group name'
+                  currentPath={group.name}
+                  failureMessage='Could not rename the theme group'
+                  parse={(value) =>
+                    parsed(manage.groupNameError(value, group.id), value)
+                  }
+                  onCommit={async (name) => {
+                    const ok = await manage.renameGroup(group.id, name);
+                    if (ok) endEdit();
+                    return ok;
+                  }}
+                  onCancel={endEdit}
+                />
+              ) : (
+                <div className='flex items-center gap-3'>
+                  <ContextMenu>
+                    <ContextMenu.Trigger className='flex min-w-0 flex-1'>
+                      <button
+                        type='button'
+                        aria-expanded={!isCollapsed}
+                        onClick={() => setOpen(group.id, isCollapsed)}
+                        className={cn(
+                          SIDEBAR_ROW,
+                          'font-medium text-foreground hover:bg-app-control-hover',
+                        )}
+                      >
+                        {isCollapsed ? (
+                          <ChevronRight
+                            aria-hidden='true'
+                            size={12}
+                            strokeWidth={1.5}
+                          />
+                        ) : (
+                          <ChevronDown
+                            aria-hidden='true'
+                            size={12}
+                            strokeWidth={1.5}
+                          />
+                        )}
+                        <span className='truncate'>{group.name}</span>
+                      </button>
+                    </ContextMenu.Trigger>
                     <button
                       type='button'
-                      aria-expanded={!isCollapsed}
-                      onClick={() => setOpen(group.id, isCollapsed)}
-                      className={cn(
-                        SIDEBAR_ROW,
-                        'font-medium text-foreground hover:bg-app-control-hover',
-                      )}
+                      aria-label={`Add theme to ${group.name}`}
+                      title={`Add theme to ${group.name}`}
+                      className={SIDEBAR_ICON_BUTTON}
+                      onClick={() => {
+                        setOpen(group.id, true);
+                        openThemeCreation(group.id);
+                      }}
                     >
-                      {isCollapsed ? (
-                        <ChevronRight
-                          aria-hidden='true'
-                          size={12}
-                          strokeWidth={1.5}
-                        />
-                      ) : (
-                        <ChevronDown
-                          aria-hidden='true'
-                          size={12}
-                          strokeWidth={1.5}
-                        />
-                      )}
-                      <span className='truncate'>{group.name}</span>
+                      <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
                     </button>
-                  </ContextMenu.Trigger>
-                  <button
-                    type='button'
-                    aria-label={`Add theme to ${group.name}`}
-                    title={`Add theme to ${group.name}`}
-                    className={SIDEBAR_ICON_BUTTON}
-                    onClick={() => {
-                      setOpen(group.id, true);
-                      setEdit({ kind: 'new-theme', groupId: group.id });
-                    }}
-                  >
-                    <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
-                  </button>
-                  <ContextMenu.ButtonTrigger
-                    label={`More actions for ${group.name}`}
-                    className={SIDEBAR_ICON_BUTTON}
-                  >
-                    <MoreHorizontal
-                      aria-hidden='true'
-                      size={12}
-                      strokeWidth={1.5}
-                    />
-                  </ContextMenu.ButtonTrigger>
-                  <ContextMenu.Content>
-                    <ContextMenu.Item
-                      onSelect={() =>
-                        setEdit({ kind: 'rename-group', groupId: group.id })
-                      }
+                    <ContextMenu.ButtonTrigger
+                      label={`More actions for ${group.name}`}
+                      className={SIDEBAR_ICON_BUTTON}
                     >
-                      Rename
-                    </ContextMenu.Item>
-                    <ContextMenu.Separator />
-                    <ContextMenu.Item
-                      destructive
-                      onSelect={() => void manage.deleteGroup(group.id)}
-                    >
-                      Delete
-                    </ContextMenu.Item>
-                  </ContextMenu.Content>
-                </ContextMenu>
-              </div>
-            )}
+                      <MoreHorizontal
+                        aria-hidden='true'
+                        size={12}
+                        strokeWidth={1.5}
+                      />
+                    </ContextMenu.ButtonTrigger>
+                    <ContextMenu.Content>
+                      <ContextMenu.Item
+                        onSelect={() =>
+                          setEdit({ kind: 'rename-group', groupId: group.id })
+                        }
+                      >
+                        Rename
+                      </ContextMenu.Item>
+                      <ContextMenu.Separator />
+                      <ContextMenu.Item
+                        destructive
+                        onSelect={() => void manage.deleteGroup(group.id)}
+                      >
+                        Delete
+                      </ContextMenu.Item>
+                    </ContextMenu.Content>
+                  </ContextMenu>
+                </div>
+              ))}
             {isCollapsed
               ? null
               : group.themeIds.map((themeId) => {
@@ -168,8 +187,12 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
                     naming.themeId === themeId
                   ) {
                     return (
-                      <div key={themeId} className='pl-4'>
+                      <div
+                        key={themeId}
+                        className={ungrouped ? undefined : 'pl-4'}
+                      >
                         <FolderRenameInput
+                          appearance='tile'
                           label='Theme name'
                           currentPath={theme.name}
                           failureMessage='Could not rename the theme'
@@ -199,12 +222,11 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
                           onClick={() => onShowTheme(themeId)}
                           className={cn(
                             SIDEBAR_ROW,
-                            'pl-6',
-                            // Viewing a Theme is a selection, like the Set
-                            // row above it — not "applied", which the dot says.
+                            !ungrouped && 'pl-6',
+                            'bg-app-tile',
                             shown
-                              ? 'bg-app-menu-selected text-foreground'
-                              : 'text-app-menu hover:bg-app-control-hover hover:text-foreground',
+                              ? 'text-foreground'
+                              : 'text-foreground-secondary hover:bg-app-control-hover hover:text-foreground',
                           )}
                         >
                           <span className='truncate'>{theme.name}</span>
@@ -240,30 +262,12 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
                     </ContextMenu>
                   );
                 })}
-            {naming?.kind === 'new-theme' && naming.groupId === group.id ? (
-              <div className='pl-4'>
-                <FolderRenameInput
-                  label='New theme name'
-                  currentPath=''
-                  failureMessage='Could not create the theme'
-                  cancelWhenBlurredEmpty
-                  parse={(value) =>
-                    parsed(manage.themeNameError(group.id, value), value)
-                  }
-                  onCommit={async (name) => {
-                    const id = await manage.createTheme(group.id, name);
-                    if (id !== null) endEdit();
-                    return id !== null;
-                  }}
-                  onCancel={endEdit}
-                />
-              </div>
-            ) : null}
           </div>
         );
       })}
       {naming?.kind === 'new-group' ? (
         <FolderRenameInput
+          appearance='tile'
           label='New theme group name'
           currentPath=''
           failureMessage='Could not create the theme group'
@@ -281,20 +285,10 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
         type='button'
         aria-label='Add theme group'
         className={SIDEBAR_QUIET_ROW}
-        ref={(node) => {
-          if (!node || !themesRequested) return;
-          consumeThemesRequest();
-          if (manage.groups.length === 0) {
-            setEdit({ kind: 'new-group' });
-            return;
-          }
-          node.scrollIntoView?.({ block: 'nearest' });
-          node.focus();
-        }}
         onClick={() => setEdit({ kind: 'new-group' })}
       >
         <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
-        Group
+        Add group
       </button>
       {manage.confirmDialog}
     </section>

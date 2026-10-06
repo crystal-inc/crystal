@@ -1,3 +1,4 @@
+import { UNGROUPED_TOKEN_THEME_GROUP_ID } from '@repo/engine/tokens';
 import { useMemo } from 'react';
 import { asTokenResolutionContext, type TokenType } from '@repo/engine/tokens';
 import {
@@ -46,7 +47,9 @@ export interface ThemeColumnsModel {
  * The supplier is the Set of the token each snapshot's `flatContext` holds;
  * `orderedSets` only names it.
  */
-export function useThemeColumns(groupId: string): ThemeColumnsModel | null {
+export function useThemeColumns(
+  groupId: string | null,
+): ThemeColumnsModel | null {
   const doc = useWorkspaceDoc();
   const version = useTokenVersion();
   const groups = useTokenThemeGroups();
@@ -55,16 +58,23 @@ export function useThemeColumns(groupId: string): ThemeColumnsModel | null {
   const [baseFontSize] = useBaseFontSize();
 
   return useMemo(() => {
-    const group = groups.get(groupId);
-    if (!group) return null;
-    const columns = themeColumnsFor(group, themes);
+    const group = groupId === null ? undefined : groups.get(groupId);
+    if (groupId !== null && !group) return null;
+    const columns = group
+      ? themeColumnsFor(group, themes)
+      : [{ themeId: 'current', name: 'Value' }];
     const snapshots = columns.map((column) => {
       const snapshot = doc.tokenStore.getResolutionSnapshot({
-        themeOverrides: { [group.id]: column.themeId },
+        themeOverrides: group ? { [group.id]: column.themeId } : undefined,
       });
       return {
         themeId: column.themeId,
-        flatContext: snapshot.flatContext,
+        flatContext: new Map(
+          [...snapshot.flatContext].filter(([path]) =>
+            snapshot.enabledPaths.has(path),
+          ),
+        ),
+        resolutionContext: snapshot.flatContext,
         context: asTokenResolutionContext(snapshot.flatContext, baseFontSize),
       };
     });
@@ -72,7 +82,7 @@ export function useThemeColumns(groupId: string): ThemeColumnsModel | null {
       (row): ThemeColumnsTableRow => {
         const faces = row.suppliers.map((supplier, index) => {
           const snapshot = snapshots[index]!;
-          const token = snapshot.flatContext.get(row.path);
+          const token = snapshot.resolutionContext.get(row.path);
           return supplier && token
             ? resolvedFace(token, snapshot.context)
             : null;
@@ -98,7 +108,14 @@ export function useThemeColumns(groupId: string): ThemeColumnsModel | null {
         };
       },
     );
-    return { groupName: group.name, columns, rows };
+    return {
+      groupName:
+        group?.id === UNGROUPED_TOKEN_THEME_GROUP_ID
+          ? 'Themes'
+          : (group?.name ?? 'current configuration'),
+      columns,
+      rows,
+    };
     // `version` stands in for the store the snapshots read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, version, groups, themes, orderedSets, baseFontSize, groupId]);

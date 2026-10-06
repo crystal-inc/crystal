@@ -95,8 +95,6 @@ export function TokenDraftField({
         binding={field}
         accepts={{ kind: 'binding', target }}
         sceneTarget={{ kind: 'node', nodeId }}
-        currentSource={field.binding?.source}
-        onSourceCommit={field.setSource}
       />
     </>
   );

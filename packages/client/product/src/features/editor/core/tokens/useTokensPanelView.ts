@@ -16,7 +16,13 @@ export interface TokensPanelView {
   readonly sidebarCollapsed: boolean;
   readonly toggleSidebar: () => void;
   readonly themesRequested: boolean;
-  /** Table view, left column open, Themes area brought into view. */
+  readonly managementOpen: boolean;
+  readonly managementThemeId: string | null;
+  readonly managementCreateGroupId: string | null;
+  readonly openThemeCreation: (groupId?: string) => void;
+  readonly openManagement: (themeId?: string) => void;
+  readonly closeManagement: () => void;
+  /** Open management and bring theme groups into view. */
   readonly requestThemes: () => void;
   readonly consumeThemesRequest: () => void;
 }
@@ -40,6 +46,24 @@ export function useTokensPanelView(): TokensPanelView {
   const consumeThemesRequest = useTokensPanelViewStore(
     (state) => state.consumeThemesRequest,
   );
+  const managementOpen = useTokensPanelViewStore(
+    (state) => state.managementOpen,
+  );
+  const managementThemeId = useTokensPanelViewStore(
+    (state) => state.managementThemeId,
+  );
+  const managementCreateGroupId = useTokensPanelViewStore(
+    (state) => state.managementCreateGroupId,
+  );
+  const openThemeCreation = useTokensPanelViewStore(
+    (state) => state.openThemeCreation,
+  );
+  const openManagement = useTokensPanelViewStore(
+    (state) => state.openManagement,
+  );
+  const closeManagement = useTokensPanelViewStore(
+    (state) => state.closeManagement,
+  );
   const groups = useTokenThemeGroups();
   const themes = useTokenThemes();
 
@@ -52,6 +76,12 @@ export function useTokensPanelView(): TokensPanelView {
       sidebarCollapsed,
       toggleSidebar: () => setSidebarCollapsed(!sidebarCollapsed),
       themesRequested,
+      managementOpen,
+      managementThemeId,
+      managementCreateGroupId,
+      openThemeCreation,
+      openManagement,
+      closeManagement,
       requestThemes,
       consumeThemesRequest,
     }),
@@ -65,6 +95,12 @@ export function useTokensPanelView(): TokensPanelView {
       sidebarCollapsed,
       setSidebarCollapsed,
       themesRequested,
+      managementOpen,
+      managementThemeId,
+      managementCreateGroupId,
+      openThemeCreation,
+      openManagement,
+      closeManagement,
       requestThemes,
       consumeThemesRequest,
     ],

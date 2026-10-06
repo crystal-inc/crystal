@@ -23,7 +23,7 @@ export function AccountMenu() {
     <ContextMenu>
       <ContextMenu.ButtonTrigger
         label='Account'
-        className='flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left transition-colors hover:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+        className='flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left transition-colors hover:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
       >
         <span
           aria-hidden='true'
@@ -42,7 +42,9 @@ export function AccountMenu() {
         <ContextMenu.Separator />
         {/* The result is not shown: the session is dropped on this device whether or not the
             server heard, and the menu is gone with the product the moment it is. */}
-        <ContextMenu.Item onSelect={() => void signOut()}>Sign out</ContextMenu.Item>
+        <ContextMenu.Item onSelect={() => void signOut()}>
+          Sign out
+        </ContextMenu.Item>
       </ContextMenu.Content>
     </ContextMenu>
   );

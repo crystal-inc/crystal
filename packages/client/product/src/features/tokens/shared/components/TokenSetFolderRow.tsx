@@ -1,7 +1,12 @@
 import { ChevronDown, ChevronRight } from '@repo/ui-kit/icons';
-import { setRowIndent } from './tokenRowIndent';
+import { cn } from '@repo/ui-kit/utils/cn';
+import {
+  tokenSetRowIndent,
+  type TokenSetRowAppearance,
+} from './tokenSetRowStyles';
 
 interface TokenSetFolderRowProps {
+  appearance?: TokenSetRowAppearance;
   label: string;
   level: number;
   collapsed: boolean;
@@ -16,6 +21,7 @@ interface TokenSetFolderRowProps {
  * `TokenSetList`, so every consumer derives the folder tree the same way.
  */
 export function TokenSetFolderRow({
+  appearance = 'default',
   label,
   level,
   collapsed,
@@ -26,8 +32,13 @@ export function TokenSetFolderRow({
     <button
       type='button'
       onClick={onToggle}
-      style={{ paddingLeft: setRowIndent(level) }}
-      className='flex w-full cursor-pointer items-center gap-1.5 rounded-md py-1 pr-2 text-left text-section-label text-app-menu transition-colors hover:bg-app-control-hover hover:text-foreground'
+      style={{ paddingLeft: tokenSetRowIndent(level, appearance) }}
+      className={cn(
+        'flex w-full cursor-pointer items-center gap-1.5 rounded-md pr-2 text-left text-app-menu transition-colors hover:bg-app-control-hover hover:text-foreground',
+        appearance === 'tile'
+          ? 'h-[30px] text-label font-medium'
+          : 'py-1 text-section-label',
+      )}
     >
       <span className='truncate flex-1 text-left'>{label}</span>
       <Chevron

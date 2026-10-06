@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+import { Button } from '@repo/ui-kit/buttons/Button';
 import { Search } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 
@@ -14,27 +16,28 @@ export function TokenSearchInput({
   /** Layout override from the hosting row, e.g. a width floor. */
   readonly className?: string;
 }) {
+  const input = useRef<HTMLInputElement>(null);
   return (
-    <label
-      className={cn(
-        'flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md bg-[var(--panel-input-bg)] px-2',
-        className,
-      )}
-    >
-      <Search
-        aria-hidden='true'
-        size={12}
-        strokeWidth={1.5}
-        className='shrink-0 text-app-label-muted'
-      />
-      <input
-        type='search'
+    <div className={cn('flex min-w-0 flex-1 items-center gap-3', className)}>
+      <label className='flex h-[30px] min-w-0 flex-1 items-center rounded-md bg-[var(--panel-input-bg)] px-2'>
+        <input
+          ref={input}
+          type='search'
+          aria-label='Search tokens'
+          placeholder={placeholder}
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+          className='min-w-0 flex-1 bg-transparent text-label font-medium text-foreground outline-none'
+        />
+      </label>
+      <Button
+        variant='primary'
+        className='w-[30px] shrink-0'
+        icon={<Search aria-hidden='true' size={14} strokeWidth={1.5} />}
         aria-label='Search tokens'
-        placeholder={placeholder}
-        value={query}
-        onChange={(event) => onQueryChange(event.target.value)}
-        className='min-w-0 flex-1 bg-transparent text-label text-foreground outline-none'
+        title='Search tokens'
+        onClick={() => input.current?.focus()}
       />
-    </label>
+    </div>
   );
 }

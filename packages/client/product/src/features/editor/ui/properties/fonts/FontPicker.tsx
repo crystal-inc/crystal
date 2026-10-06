@@ -79,7 +79,7 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
                 placeholder='Search fonts...'
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className='w-full h-7 rounded px-2 text-label text-foreground-secondary bg-transparent border border-border focus:outline-none focus:border-primary'
+                className='w-full h-7 rounded px-2 text-label text-foreground-secondary bg-transparent border border-border focus:outline-none focus:border-foreground'
               />
             </div>
 

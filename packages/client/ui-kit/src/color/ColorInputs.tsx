@@ -154,7 +154,7 @@ function HexField({
   return (
     <input
       aria-label='Hex color'
-      className='h-7 w-full rounded-md px-2 text-label tracking-wide text-foreground outline-none transition-shadow focus:ring-1 focus:ring-primary'
+      className='h-7 w-full rounded-md px-2 text-label tracking-wide text-foreground outline-none transition-shadow focus:ring-1 focus:ring-foreground'
       style={{ background: 'var(--panel-input-bg)' }}
       {...bindings}
     />
@@ -188,7 +188,7 @@ function NumberField({
   return (
     <input
       aria-label={label}
-      className='h-7 w-full rounded-md px-1.5 text-center text-label text-foreground outline-none transition-shadow focus:ring-1 focus:ring-primary'
+      className='h-7 w-full rounded-md px-1.5 text-center text-label text-foreground outline-none transition-shadow focus:ring-1 focus:ring-foreground'
       style={{ background: 'var(--panel-input-bg)' }}
       {...bindings}
     />

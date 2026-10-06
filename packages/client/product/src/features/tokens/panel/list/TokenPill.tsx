@@ -8,7 +8,11 @@ import type { EffectiveTokenEntry } from '../domain/effectiveTokens';
 import { resolvePillPress } from '../domain/pillGesture';
 import type { PillPreview } from '../domain/pillPreview';
 import { inactiveReasonText } from '../domain/pillTooltip';
-import { PillLeading, PillTrailing, UNRESOLVED_EDGE_STYLE } from './PillPreviewParts';
+import {
+  PillLeading,
+  PillTrailing,
+  UNRESOLVED_EDGE_STYLE,
+} from './PillPreviewParts';
 import { TokenPillMenu } from './TokenPillMenu';
 import type { TokenPillActions, TokenSetOption } from './types';
 import { usePillModel } from './usePillModel';
@@ -23,7 +27,8 @@ interface TokenPillProps {
   readonly actions: TokenPillActions;
 }
 
-const FOCUS_RING_CLASS = 'outline-none focus-visible:ring-2 focus-visible:ring-primary/30';
+const FOCUS_RING_CLASS =
+  'outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
 
 /** What a screen reader hears after the name: the states the pill shows visually. */
 function describePill(
@@ -62,7 +67,8 @@ export function TokenPill({
 }: TokenPillProps) {
   const { preview, tooltip, unresolved } = usePillModel(entry);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const anchor = () => buttonRef.current?.getBoundingClientRect() ?? new DOMRect();
+  const anchor = () =>
+    buttonRef.current?.getBoundingClientRect() ?? new DOMRect();
 
   const descriptionId = useId();
   const description = describePill(entry, applied, unresolved);
@@ -81,7 +87,8 @@ export function TokenPill({
     if (event.detail > 1) return;
     const gesture = pressOf(event);
     if (gesture === 'apply') actions.apply(entry);
-    else if (gesture === 'edit') actions.edit(entry, event.currentTarget.getBoundingClientRect());
+    else if (gesture === 'edit')
+      actions.edit(entry, event.currentTarget.getBoundingClientRect());
   };
 
   const onDoubleClick = (event: MouseEvent<HTMLButtonElement>) => {

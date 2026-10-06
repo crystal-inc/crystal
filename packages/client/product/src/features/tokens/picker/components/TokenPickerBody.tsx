@@ -1,4 +1,3 @@
-import { useState, type FormEvent } from 'react';
 import { Plus, Search } from '@repo/ui-kit/icons';
 import type { SceneTarget } from '@repo/engine/scene';
 import type { TokenType } from '@repo/engine/tokens';
@@ -20,8 +19,6 @@ export interface TokenPickerBodyProps {
   readonly onDetach: () => void;
   /** Absent when the field has no single value to make a Token from. */
   readonly onCreateFromValue?: () => void;
-  readonly currentSource?: string;
-  readonly onSourceCommit?: (source: string) => void | Promise<unknown>;
 }
 
 const ACTION =
@@ -38,18 +35,8 @@ export function TokenPickerBody({
   onPick,
   onDetach,
   onCreateFromValue,
-  currentSource,
-  onSourceCommit,
 }: TokenPickerBodyProps) {
   const { groups, search, setSearch } = usePickerFilter(accepts, sceneTarget);
-  const [source, setSource] = useState(currentSource ?? '');
-
-  const commitSource = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmed = source.trim();
-    if (trimmed.length > 0) void onSourceCommit?.(trimmed);
-  };
-
   return (
     <div className='flex flex-col'>
       <div className='flex h-7 items-center gap-1.5 rounded-md bg-[var(--panel-input-bg)] px-2'>
@@ -99,28 +86,6 @@ export function TokenPickerBody({
         )}
       </div>
 
-      {onSourceCommit ? (
-        <form
-          className='mt-1 flex h-7 items-center gap-1.5 rounded-md bg-[var(--panel-input-bg)] px-2'
-          onSubmit={commitSource}
-        >
-          <input
-            type='text'
-            aria-label='Property source'
-            className='min-w-0 flex-1 bg-transparent text-label text-foreground outline-none placeholder:text-app-label-muted'
-            placeholder='{token} or literal'
-            value={source}
-            onChange={(event) => setSource(event.target.value)}
-          />
-          <button
-            type='submit'
-            className='text-label text-foreground-secondary hover:text-foreground'
-          >
-            Apply
-          </button>
-        </form>
-      ) : null}
-
       {currentPath !== null || onCreateFromValue ? (
         <div className='mt-1 border-t-[0.5px] border-[var(--panel-separator)] pt-1'>
           {currentPath !== null ? (
@@ -129,7 +94,11 @@ export function TokenPickerBody({
             </button>
           ) : null}
           {onCreateFromValue ? (
-            <button type='button' className={ACTION} onClick={onCreateFromValue}>
+            <button
+              type='button'
+              className={ACTION}
+              onClick={onCreateFromValue}
+            >
               <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
               Create token from this value
             </button>

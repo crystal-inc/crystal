@@ -1,9 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useSelectedScene } from '@/features/editor/core/hooks';
-import {
-  useOrderedSets,
-  useTokenSetFilter,
-} from '@/features/editor/core/tokens';
+import { useOrderedSets } from '@/features/editor/core/tokens';
 import { useAppliedTokenPaths } from '../../shared/hooks';
 import { buildTokenSections } from '../domain/tokenSections';
 import type { TokenEditorController } from '../editor/useTokenEditor';
@@ -31,7 +28,6 @@ export function TokenListPane({
     () => buildTokenSections(entries, query),
     [entries, query],
   );
-  const { filterSetId } = useTokenSetFilter();
   const { targets } = useSelectedScene();
   const appliedPaths = useAppliedTokenPaths();
   const applyMenuFor = useApplyMenuFor();
@@ -67,13 +63,7 @@ export function TokenListPane({
   return (
     <>
       {entries.length === 0 && trimmed === '' ? (
-        <p className={MESSAGE}>
-          {filterSetId !== null
-            ? 'This set is empty'
-            : // Only mounted when some Set holds Tokens, so an empty effective
-              // list here means none of them apply under the active Themes.
-              'No tokens apply under the active themes — pick a set to see them'}
-        </p>
+        <p className={MESSAGE}>No tokens apply — switch theme or open Manage</p>
       ) : null}
       {sections.length === 0 && trimmed !== '' ? (
         <p className={MESSAGE}>{`No tokens match “${trimmed}”`}</p>
