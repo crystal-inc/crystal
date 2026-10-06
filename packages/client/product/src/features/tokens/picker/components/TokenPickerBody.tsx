@@ -36,7 +36,10 @@ export function TokenPickerBody({
   onDetach,
   onCreateFromValue,
 }: TokenPickerBodyProps) {
-  const { groups, search, setSearch } = usePickerFilter(accepts, sceneTarget);
+  const { groups, search, setSearch, context } = usePickerFilter(
+    accepts,
+    sceneTarget,
+  );
   return (
     <div className='flex flex-col'>
       <div className='flex h-7 items-center gap-1.5 rounded-md bg-[var(--panel-input-bg)] px-2'>
@@ -77,6 +80,7 @@ export function TokenPickerBody({
                   key={path}
                   path={path}
                   token={token}
+                  context={context}
                   current={path === currentPath}
                   onPick={onPick}
                 />

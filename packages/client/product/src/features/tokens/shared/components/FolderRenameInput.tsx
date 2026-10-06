@@ -27,6 +27,9 @@ interface FolderRenameInputProps {
    * keeps the error — its thing already exists.
    */
   cancelWhenBlurredEmpty?: boolean;
+  /** Settle this draft before its management view navigates away. */
+  registerFlush?: (flush: () => Promise<boolean>) => () => void;
+  placeholder?: string;
 }
 
 const defaultParse = (input: string): ParseResult<string> => ({
@@ -49,31 +52,51 @@ export function FolderRenameInput({
   label = 'New name',
   failureMessage = 'Could not rename group',
   cancelWhenBlurredEmpty = false,
+  registerFlush,
+  placeholder,
 }: FolderRenameInputProps) {
   const [draft, setDraft] = useState(currentPath);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
+  const pendingSave = useRef<Promise<boolean> | null>(null);
+  const fieldRef = useRef<HTMLInputElement>(null);
   const failedDraftRef = useRef<string | null>(null);
   const skipBlur = useRef(false);
   const errorId = useId();
 
   const commit = async () => {
-    if (savingRef.current || failedDraftRef.current === draft) return;
+    if (pendingSave.current) return pendingSave.current;
+    if (failedDraftRef.current === draft) {
+      fieldRef.current?.focus();
+      return false;
+    }
+    if (cancelWhenBlurredEmpty && draft.trim() === '') {
+      onCancel();
+      return true;
+    }
     const parsed = parse(draft);
     if (!parsed.ok) {
       setError(parsed.error);
-      return;
+      fieldRef.current?.focus();
+      return false;
     }
-    savingRef.current = true;
     setSaving(true);
-    const succeeded = await onCommit(parsed.value).catch(() => false);
-    savingRef.current = false;
-    setSaving(false);
-    if (!succeeded) {
-      failedDraftRef.current = draft;
-      setError(failureMessage);
-    }
+    const pending = onCommit(parsed.value)
+      .catch(() => false)
+      .then((succeeded) => {
+        setSaving(false);
+        if (!succeeded) {
+          failedDraftRef.current = draft;
+          setError(failureMessage);
+          fieldRef.current?.focus();
+        }
+        return succeeded;
+      })
+      .finally(() => {
+        pendingSave.current = null;
+      });
+    pendingSave.current = pending;
+    return pending;
   };
   // The reason is DESCRIBED by the field, never part of its name: inside the
   // label it would rename the field the moment a name is refused.
@@ -88,6 +111,16 @@ export function FolderRenameInput({
         <span className='sr-only'>{label}</span>
         <input
           autoFocus
+          placeholder={placeholder}
+          ref={(node) => {
+            fieldRef.current = node;
+            if (!node) return;
+            const unregister = registerFlush?.(commit);
+            return () => {
+              fieldRef.current = null;
+              unregister?.();
+            };
+          }}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
           onFocus={(e) => e.currentTarget.select()}
@@ -112,9 +145,13 @@ export function FolderRenameInput({
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
+              failedDraftRef.current = null;
               void commit();
             }
             if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              if (pendingSave.current) return;
               skipBlur.current = true;
               onCancel();
             }

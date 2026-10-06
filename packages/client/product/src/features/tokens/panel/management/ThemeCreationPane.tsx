@@ -54,11 +54,7 @@ export function ThemeCreationPane({
       setId: set.id,
       status: membership.get(set.id) ?? ('disabled' as const),
     }));
-    const failure =
-      nameError ??
-      (selectedSets.some((set) => set.status === 'enabled')
-        ? null
-        : 'Include at least one set');
+    const failure = nameError;
     if (failure) {
       setError(failure);
       return;
@@ -83,7 +79,7 @@ export function ThemeCreationPane({
         }
       }}
     >
-      <label className='flex flex-col gap-1'>
+      <label className='flex flex-col gap-3'>
         <span className='text-property-label text-app-label-muted'>Name</span>
         <input
           autoFocus
@@ -95,11 +91,11 @@ export function ThemeCreationPane({
             setError(null);
           }}
           disabled={saving}
-          className='h-7 rounded-md bg-app-tile px-2 text-label'
+          className='h-[30px] rounded-md bg-app-tile px-2 text-label font-medium'
           placeholder='e.g. High contrast'
         />
       </label>
-      <div className='flex flex-col gap-1'>
+      <div className='flex flex-col gap-3'>
         <div className='flex items-center justify-between text-property-label text-app-label-muted'>
           <span>Group</span>
           <span>Optional</span>
@@ -118,7 +114,7 @@ export function ThemeCreationPane({
               .filter((group) => group.id !== UNGROUPED_TOKEN_THEME_GROUP_ID)
               .map((group) => ({ value: group.id, label: group.name })),
           ]}
-          className='w-full'
+          className='!h-[30px] w-full font-medium'
         />
       </div>
       <h3 className='text-property-label text-app-label-muted'>
@@ -129,10 +125,11 @@ export function ThemeCreationPane({
           key={set.id}
           role='group'
           aria-label={`${set.name} membership`}
-          className='flex flex-col gap-1.5 rounded-md bg-app-tile p-2'
+          className='flex flex-col gap-3.5 rounded-md bg-app-tile p-2'
         >
           <span className='truncate text-label'>{set.name}</span>
           <SegmentedControl
+            className='h-[30px] [&>button]:!h-[30px]'
             value={membership.get(set.id) ?? 'disabled'}
             onChange={(status) =>
               setMembership((previous) => new Map(previous).set(set.id, status))
@@ -158,11 +155,21 @@ export function ThemeCreationPane({
           {error}
         </p>
       ) : null}
-      <div className='flex justify-end gap-2'>
-        <Button variant='ghost' disabled={saving} onClick={onCancel}>
+      <div className='flex justify-end gap-3'>
+        <Button
+          className='!h-[30px] font-medium'
+          variant='ghost'
+          disabled={saving}
+          onClick={onCancel}
+        >
           Cancel
         </Button>
-        <Button variant='primary' disabled={saving} onClick={() => void save()}>
+        <Button
+          className='!h-[30px] font-medium'
+          variant='primary'
+          disabled={saving}
+          onClick={() => void save()}
+        >
           Create theme
         </Button>
       </div>

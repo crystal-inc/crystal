@@ -78,19 +78,21 @@ export function useTokenEditor(): TokenEditorController {
   const doc = useWorkspaceDoc();
   const [target, setTarget] = useState<TokenEditorTarget | null>(null);
   const nextKey = useRef(0);
-  const flushRef = useRef<TokenEditorFlush | null>(null);
+  const flushes = useRef(new Set<TokenEditorFlush>());
 
   const registerFlush = useCallback((flush: TokenEditorFlush) => {
-    flushRef.current = flush;
+    flushes.current.add(flush);
     return () => {
-      if (flushRef.current === flush) flushRef.current = null;
+      flushes.current.delete(flush);
     };
   }, []);
 
-  const settle = useCallback(
-    async () => (flushRef.current ? flushRef.current() : true),
-    [],
-  );
+  const settle = useCallback(async () => {
+    for (const flush of [...flushes.current]) {
+      if (!(await flush())) return false;
+    }
+    return true;
+  }, []);
 
   const openCreate = useCallback<TokenEditorController['openCreate']>(
     async (input) => {

@@ -14,7 +14,11 @@ import { SIDEBAR_HEADING, SIDEBAR_QUIET_ROW } from './sidebarStyles';
  */
 export function SetsArea({
   onShowSet,
+  registerFlush,
+  beforeEdit,
 }: {
+  readonly registerFlush?: (flush: () => Promise<boolean>) => () => void;
+  readonly beforeEdit?: () => Promise<boolean>;
   readonly onShowSet: (setId: string) => void;
 }) {
   const { activeSetId, selectSet } = useActiveTokenSet();
@@ -34,13 +38,18 @@ export function SetsArea({
           type='button'
           aria-label='Add token set'
           className={SIDEBAR_QUIET_ROW}
-          onClick={createSet.begin}
+          onClick={async () => {
+            if (beforeEdit && !(await beforeEdit())) return;
+            createSet.begin();
+          }}
         >
           <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
           Add set
         </button>
       </div>
       <TokenSetList
+        registerFlush={registerFlush}
+        beforeEdit={beforeEdit}
         appearance='tile'
         activeSetId={activeSetId}
         onRowClick={show}

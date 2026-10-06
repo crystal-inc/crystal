@@ -79,6 +79,8 @@ describe('ColorInput — Tokens', () => {
     );
     expect(readout().getAttribute('value')).toBe('brand.primary');
     expect(readout().textContent).toContain('primary');
+    expect(screen.getByRole('dialog', { name: 'Color picker' })).toBeTruthy();
+    await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Color picker' })).toBeNull();
   });
 

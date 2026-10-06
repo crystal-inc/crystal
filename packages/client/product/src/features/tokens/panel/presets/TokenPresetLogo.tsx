@@ -66,7 +66,6 @@ export function TokenPresetLogo({
   const logo = PRESET_LOGOS[presetId];
   return (
     <svg
-      xmlns='http://www.w3.org/2000/svg'
       aria-hidden='true'
       focusable='false'
       className='shrink-0'

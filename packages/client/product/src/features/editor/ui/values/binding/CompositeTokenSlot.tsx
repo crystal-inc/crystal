@@ -50,6 +50,7 @@ export function CompositeTokenSlot({ binding, name }: CompositeTokenSlotProps) {
       )}
       <FieldTokenOverlays
         binding={binding}
+        sceneTarget={binding.sceneTarget}
         accepts={{ kind: 'composite', property: binding.property }}
       />
     </>

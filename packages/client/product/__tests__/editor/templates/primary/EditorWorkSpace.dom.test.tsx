@@ -164,7 +164,13 @@ vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
 vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
   useAvailableAgentModels: () => ({
     data: {
-      models: [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
+      models: [
+        {
+          id: 'claude-sonnet',
+          displayName: 'Claude Sonnet',
+          availability: 'available',
+        },
+      ],
       diagnostics: [],
     },
   }),

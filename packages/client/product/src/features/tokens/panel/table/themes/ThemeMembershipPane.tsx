@@ -31,9 +31,10 @@ const MEMBERSHIP_OPTIONS: readonly SegmentedControlOption<TokenSetStatus>[] = [
 
 /** A quiet text action in the pane header. */
 const HEADER_ACTION =
-  'h-7 shrink-0 rounded-md px-2 text-label text-app-label-muted hover:bg-app-control-hover hover:text-foreground';
+  'h-[30px] shrink-0 rounded-md px-2 text-label font-medium text-app-label-muted hover:bg-app-control-hover hover:text-foreground';
 
 interface ThemeMembershipPaneProps {
+  readonly registerFlush?: (flush: () => Promise<boolean>) => () => void;
   readonly themeId: string;
   readonly onClose?: () => void;
 }
@@ -51,6 +52,7 @@ interface ThemeMembershipPaneProps {
  */
 export function ThemeMembershipPane({
   themeId,
+  registerFlush,
   onClose,
 }: ThemeMembershipPaneProps) {
   const manage = useTokenThemeManagement();
@@ -72,10 +74,12 @@ export function ThemeMembershipPane({
       aria-label={`Sets in ${theme.name}`}
       className='flex w-full min-w-0 flex-col gap-3 px-3 pt-3 pb-3'
     >
-      <div className='flex flex-wrap items-start justify-between gap-x-3 gap-y-2'>
+      <div className='flex flex-wrap items-start justify-between gap-x-3 gap-y-3'>
         {renaming ? (
           <div className='min-w-0 flex-1'>
             <FolderRenameInput
+              appearance='tile'
+              registerFlush={registerFlush}
               label='Theme name'
               currentPath={theme.name}
               failureMessage='Could not rename the theme'
@@ -104,7 +108,7 @@ export function ThemeMembershipPane({
             </span>
           </div>
         )}
-        <div className='flex shrink-0 items-center gap-1'>
+        <div className='flex shrink-0 items-center gap-3'>
           {renaming ? null : (
             <>
               <button
@@ -143,9 +147,9 @@ export function ThemeMembershipPane({
               key={set.id}
               role='group'
               aria-label={set.name}
-              className='flex min-w-0 flex-col gap-2 border-b-[0.5px] border-[var(--panel-separator)] py-3'
+              className='flex min-w-0 flex-col gap-3 border-b-[0.5px] border-[var(--panel-separator)] py-3'
             >
-              <div className='flex min-w-0 items-center gap-2'>
+              <div className='flex min-w-0 items-center gap-3'>
                 <span className='min-w-0 flex-1 truncate text-label text-foreground'>
                   {set.name}
                 </span>
@@ -160,6 +164,7 @@ export function ThemeMembershipPane({
               </div>
               <div className='w-full min-w-0'>
                 <SegmentedControl
+                  className='h-[30px] [&>button]:!h-[30px]'
                   value={status}
                   onChange={(next) => {
                     if (next !== status)

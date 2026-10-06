@@ -24,6 +24,9 @@ type NameEdit =
   | { readonly kind: 'rename-theme'; readonly themeId: string };
 
 interface ThemesAreaProps {
+  readonly registerFlush?: (flush: () => Promise<boolean>) => () => void;
+  readonly beforeEdit?: () => Promise<boolean>;
+  readonly onCreateTheme?: (groupId?: string) => void;
   readonly shownThemeId: string | null;
   readonly onShowTheme: (themeId: string) => void;
 }
@@ -45,7 +48,13 @@ function parsed(error: string | null, value: string) {
  * A theme-management request focuses Add theme. Creating a group remains a
  * separate optional action, and ungrouped themes appear as ordinary rows.
  */
-export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
+export function ThemesArea({
+  shownThemeId,
+  onShowTheme,
+  registerFlush,
+  beforeEdit,
+  onCreateTheme,
+}: ThemesAreaProps) {
   const manage = useTokenThemeManagement();
   const { themesRequested, consumeThemesRequest, openThemeCreation } =
     useTokensPanelView();
@@ -54,6 +63,11 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
     () => new Set(),
   );
 
+  const createTheme = onCreateTheme ?? openThemeCreation;
+  const beginEdit = async (next: NameEdit) => {
+    if (beforeEdit && !(await beforeEdit())) return;
+    setEdit(next);
+  };
   const naming = edit;
   const endEdit = () => setEdit(null);
   const setOpen = (groupId: string, open: boolean) =>
@@ -77,7 +91,7 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
             consumeThemesRequest();
             node.focus();
           }}
-          onClick={() => openThemeCreation()}
+          onClick={() => createTheme()}
         >
           <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
           Add theme
@@ -93,6 +107,7 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
               (naming?.kind === 'rename-group' &&
               naming.groupId === group.id ? (
                 <FolderRenameInput
+                  registerFlush={registerFlush}
                   appearance='tile'
                   label='Theme group name'
                   currentPath={group.name}
@@ -114,7 +129,10 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
                       <button
                         type='button'
                         aria-expanded={!isCollapsed}
-                        onClick={() => setOpen(group.id, isCollapsed)}
+                        onClick={async () => {
+                          if (beforeEdit && !(await beforeEdit())) return;
+                          setOpen(group.id, isCollapsed);
+                        }}
                         className={cn(
                           SIDEBAR_ROW,
                           'font-medium text-foreground hover:bg-app-control-hover',
@@ -143,7 +161,7 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
                       className={SIDEBAR_ICON_BUTTON}
                       onClick={() => {
                         setOpen(group.id, true);
-                        openThemeCreation(group.id);
+                        createTheme(group.id);
                       }}
                     >
                       <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
@@ -161,7 +179,10 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
                     <ContextMenu.Content>
                       <ContextMenu.Item
                         onSelect={() =>
-                          setEdit({ kind: 'rename-group', groupId: group.id })
+                          void beginEdit({
+                            kind: 'rename-group',
+                            groupId: group.id,
+                          })
                         }
                       >
                         Rename
@@ -192,6 +213,7 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
                         className={ungrouped ? undefined : 'pl-4'}
                       >
                         <FolderRenameInput
+                          registerFlush={registerFlush}
                           appearance='tile'
                           label='Theme name'
                           currentPath={theme.name}
@@ -246,7 +268,7 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
                       <ContextMenu.Content>
                         <ContextMenu.Item
                           onSelect={() =>
-                            setEdit({ kind: 'rename-theme', themeId })
+                            void beginEdit({ kind: 'rename-theme', themeId })
                           }
                         >
                           Rename
@@ -267,6 +289,7 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
       })}
       {naming?.kind === 'new-group' ? (
         <FolderRenameInput
+          registerFlush={registerFlush}
           appearance='tile'
           label='New theme group name'
           currentPath=''
@@ -285,7 +308,7 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
         type='button'
         aria-label='Add theme group'
         className={SIDEBAR_QUIET_ROW}
-        onClick={() => setEdit({ kind: 'new-group' })}
+        onClick={() => void beginEdit({ kind: 'new-group' })}
       >
         <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
         Add group

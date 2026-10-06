@@ -1,6 +1,6 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WorkspaceActionRunner, type WorkspaceDoc } from '@repo/workspace';
 import { useTokensPanelViewStore } from '@/features/editor/core/stores/tokensPanelView';
 import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
 import { renderTokensPanel } from '../_tokensPanelHarness';
@@ -27,6 +27,86 @@ afterEach(() => {
 });
 
 describe('Theme UX', () => {
+  it('offers theme creation in an empty document', async () => {
+    const { user, doc } = await renderTokensPanel();
+    await user.click(screen.getByRole('button', { name: 'Add theme' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'New theme name' }),
+      'Empty',
+    );
+    await user.click(screen.getByRole('button', { name: 'Create theme' }));
+    await waitFor(() =>
+      expect([...doc.tokenStore.getTokenThemes().values()][0]?.name).toBe(
+        'Empty',
+      ),
+    );
+  });
+
+  it.each(['Reference only', 'Off'])(
+    'creates a theme with only %s sets',
+    async (status) => {
+      const { user, doc } = await renderTokensPanel({ setup: seed });
+      await user.click(screen.getByRole('button', { name: 'Add theme' }));
+      await user.type(
+        screen.getByRole('textbox', { name: 'New theme name' }),
+        'Draft',
+      );
+      await user.click(
+        within(
+          screen.getByRole('group', { name: 'Core membership' }),
+        ).getByRole('button', { name: status }),
+      );
+      await user.click(screen.getByRole('button', { name: 'Create theme' }));
+      await waitFor(() => expect(doc.tokenStore.getTokenThemes().size).toBe(1));
+      expect([...doc.tokenStore.getTokenThemes().values()][0]?.sets).toEqual([
+        {
+          setId: 'core',
+          status: status === 'Off' ? 'disabled' : 'reference-only',
+        },
+      ]);
+    },
+  );
+
+  it('waits for a pending rename and keeps a failed draft when navigating back', async () => {
+    const { user } = await renderTokensPanel({ setup: seed });
+    await user.click(screen.getByRole('button', { name: 'Add theme' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'New theme name' }),
+      'Light',
+    );
+    await user.click(screen.getByRole('button', { name: 'Create theme' }));
+    await screen.findByRole('button', { name: 'Rename theme Light' });
+    let rejectRename: (() => void) | undefined;
+    vi.spyOn(WorkspaceActionRunner.prototype, 'run').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          rejectRename = () =>
+            resolve({
+              ok: false,
+              error: {
+                code: 'WorkspaceActionFailed',
+                message: 'Persistence failed',
+                cause: new Error('Persistence failed'),
+                rolledBack: true,
+              },
+            });
+        }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Rename theme Light' }),
+    );
+    const field = screen.getByRole('textbox', { name: 'Theme name' });
+    await user.clear(field);
+    await user.type(field, 'Day');
+    await user.click(screen.getByRole('button', { name: 'Back to Manage' }));
+    expect(screen.getByRole('textbox', { name: 'Theme name' })).toBe(field);
+    await act(async () => rejectRename?.());
+    expect(await screen.findByText('Could not rename the theme')).toBeTruthy();
+    expect(field.getAttribute('value')).toBe('Day');
+    await user.click(screen.getByRole('button', { name: 'Back to Manage' }));
+    expect(screen.getByRole('textbox', { name: 'Theme name' })).toBe(field);
+  });
+
   it.each(['List', 'Table'])(
     'keeps search visible above %s tokens and shares the filter across views',
     async (view) => {
