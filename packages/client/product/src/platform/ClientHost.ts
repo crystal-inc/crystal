@@ -28,6 +28,9 @@ export type ProviderPreparationProgress =
   | { phase: 'ready' };
 
 export interface LocalAiHost {
+  /** Verified provider installations are ready; refresh account/model readiness. */
+  onProviderToolsReady?(listener: () => void): Promise<() => void>;
+
   connectProvider?(
     provider: ManagedProvider,
     request: Extract<ProviderConnectionRequest, { action: 'start' }>,

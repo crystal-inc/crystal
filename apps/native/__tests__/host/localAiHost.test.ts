@@ -361,3 +361,31 @@ it('reports browser-open failure without announcing a successful browser handoff
   ).rejects.toThrow('AUTH_BROWSER_UNAVAILABLE');
   expect(onBrowserOpened).not.toHaveBeenCalled();
 });
+
+it('forwards verified tool readiness and cleans up a subscription that resolves after disposal', async () => {
+  let ready: (() => void) | undefined;
+  let finish!: (stop: () => void) => void;
+  const registration = new Promise<() => void>((resolve) => {
+    finish = resolve;
+  });
+  const stop = vi.fn();
+  const host = createNativeLocalAiHost(
+    async () => undefined,
+    (onmessage) => ({ onmessage }),
+    async () => undefined,
+    async (listener) => {
+      ready = listener;
+      return registration;
+    },
+  );
+  const listener = vi.fn();
+  const subscribing = host.onProviderToolsReady!(listener);
+  ready?.();
+  expect(listener).toHaveBeenCalledOnce();
+  await host.dispose();
+  ready?.();
+  expect(listener).toHaveBeenCalledOnce();
+  finish(stop);
+  await expect(subscribing).rejects.toThrow('LOCAL_AI_DISPOSED');
+  expect(stop).toHaveBeenCalledOnce();
+});
