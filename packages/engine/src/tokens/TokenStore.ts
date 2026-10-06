@@ -177,11 +177,13 @@ export class TokenStore {
     TokenThemeGroup
   >();
   private activeTokenThemesShadow = emptyPersistentOrderedMap<string, string>();
-  private readonly ungroupedThemeGroups = new UngroupedThemeGroups();
   private readonly ownershipIndex: NameOwnershipIndex;
   private readonly resolutionCache: ResolutionCache;
 
   private readonly cacheScope = createCacheScope();
+  private readonly ungroupedThemeGroups = new UngroupedThemeGroups(
+    this.cacheScope,
+  );
   private readonly setOrderCache = this.cacheScope.slot<
     readonly string[] | null
   >(null);

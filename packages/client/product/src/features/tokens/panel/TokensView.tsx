@@ -26,7 +26,6 @@ export function TokensView() {
   const [query, setQuery] = useState('');
   const tokenSets = useTokenSets();
   const hasTokens = [...tokenSets.values()].some((set) => set.tokens.size > 0);
-  const hasThemeControls = hasTokens || tokenSets.size > 0;
   const table = panelView.view === 'table';
   const management = panelView.managementOpen;
   const createToken = (anchor: DOMRect) =>
@@ -83,24 +82,22 @@ export function TokensView() {
                 <TokensFileActions />
               </div>
             </div>
-            {hasThemeControls ? (
-              <div className='flex flex-wrap items-start justify-between gap-3'>
-                <div className='min-w-0 flex-1 basis-auto'>
-                  <ThemeGroupControls
-                    compact
-                    beforeThemeChange={editor.close}
-                    onCreateTheme={(groupId) =>
-                      void navigate(() => panelView.openThemeCreation(groupId))
-                    }
-                  />
-                </div>
-                {hasTokens ? (
-                  <div className='ml-auto shrink-0'>
-                    <AddTokenButton onCreate={createToken} />
-                  </div>
-                ) : null}
+            <div className='flex flex-wrap items-start justify-between gap-3'>
+              <div className='min-w-0 flex-1 basis-auto'>
+                <ThemeGroupControls
+                  compact
+                  beforeThemeChange={editor.close}
+                  onCreateTheme={(groupId) =>
+                    void navigate(() => panelView.openThemeCreation(groupId))
+                  }
+                />
               </div>
-            ) : null}
+              {hasTokens ? (
+                <div className='ml-auto shrink-0'>
+                  <AddTokenButton onCreate={createToken} />
+                </div>
+              ) : null}
+            </div>
             {hasTokens && table ? (
               <TableHeaderRow beforeGroupChange={editor.close} />
             ) : null}

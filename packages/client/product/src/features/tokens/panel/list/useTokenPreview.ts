@@ -1,11 +1,18 @@
 import { useMemo } from 'react';
-import { resolveTokenValue, type Token } from '@repo/engine/tokens';
+import {
+  resolveTokenValue,
+  type Token,
+  type TokenResolutionContextInput,
+} from '@repo/engine/tokens';
 import { useTokenVersion } from '@/features/editor/core/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { pillPreview, type PillPreview } from '../domain/pillPreview';
 
 /** One Token's resolved preview, re-read whenever the Token store moves. */
-export function useTokenPreview(token: Token): PillPreview {
+export function useTokenPreview(
+  token: Token,
+  context?: TokenResolutionContextInput,
+): PillPreview {
   const doc = useWorkspaceDoc();
   const version = useTokenVersion();
   return useMemo(
@@ -15,11 +22,11 @@ export function useTokenPreview(token: Token): PillPreview {
         resolveTokenValue(
           token.value,
           token.type,
-          doc.tokenStore.getFlatResolutionContext(),
+          context ?? doc.tokenStore.getFlatResolutionContext(),
         ),
       ),
     // `version` stands in for the flat context, which is read, not subscribed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [token, doc, version],
+    [token, context, doc, version],
   );
 }

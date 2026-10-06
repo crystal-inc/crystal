@@ -52,6 +52,26 @@ function sync(left: Y.Doc, right: Y.Doc) {
 }
 
 describe('Ungrouped themes', () => {
+  it('invalidates its projection when membership changes and releases it on destroy', () => {
+    const state = client();
+    state.tokens.addSet({ id: 'core', name: 'Core', tokens: {} });
+    addTheme(state, 'alpha', 'Alpha', 'core');
+    const first = state.tokens.getTokenThemeGroups();
+    expect(state.tokens.getTokenThemeGroups()).toBe(first);
+    addTheme(state, 'bravo', 'Bravo', 'core');
+    const updated = state.tokens.getTokenThemeGroups();
+    expect(updated).not.toBe(first);
+    expect(updated.get(UNGROUPED)?.themeIds).toEqual(['alpha', 'bravo']);
+    expect(state.tokens.getTokenThemeGroups()).toBe(updated);
+
+    state.tokens.destroy();
+    const afterDestroy = state.tokens.getTokenThemeGroups();
+    expect(afterDestroy).not.toBe(updated);
+    expect(afterDestroy.get(UNGROUPED)?.themeIds).toEqual(['alpha', 'bravo']);
+    expect(state.tokens.getTokenThemeGroups()).not.toBe(afterDestroy);
+    state.doc.destroy();
+  });
+
   property.prop([
     fc.uniqueArray(fc.nat({ max: 1000 }), { minLength: 2, maxLength: 8 }),
   ])(

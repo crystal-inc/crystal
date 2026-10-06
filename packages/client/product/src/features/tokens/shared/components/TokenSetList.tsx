@@ -16,7 +16,7 @@ import {
 } from '../hooks';
 import { boundLayerCountForSet } from '../domain/deletionImpact';
 import { countNoun } from '@/shared/utils/countNoun';
-import { InlineRenameInput } from './InlineRenameInput';
+import { FolderRenameInput } from './FolderRenameInput';
 import { SetRow } from './SetRow';
 import type { SetRowControl } from './SetRowControl';
 import { TokenSetFolderRow } from './TokenSetFolderRow';
@@ -24,6 +24,8 @@ import { TokenSetRowMenu } from './TokenSetRowMenu';
 import type { TokenSetRowAppearance } from './tokenSetRowStyles';
 
 interface TokenSetListProps {
+  registerFlush?: (flush: () => Promise<boolean>) => () => void;
+  beforeEdit?: () => Promise<boolean>;
   /** Management uses the same tiles and control metrics as the main view. */
   appearance?: TokenSetRowAppearance;
   activeSetId: string | null;
@@ -80,6 +82,8 @@ interface TokenSetListProps {
  */
 export function TokenSetList({
   appearance = 'default',
+  registerFlush,
+  beforeEdit,
   activeSetId,
   onRowClick,
   onActiveSetDeleted,
@@ -155,7 +159,10 @@ export function TokenSetList({
                 label={node.label}
                 level={node.level}
                 collapsed={isFolderCollapsed(node.path)}
-                onToggle={() => toggleFolder(node.path)}
+                onToggle={async () => {
+                  if (beforeEdit && !(await beforeEdit())) return;
+                  toggleFolder(node.path);
+                }}
               />
             );
           }
@@ -182,6 +189,7 @@ export function TokenSetList({
                 level={node.level}
                 selected={set.id === activeSetId}
                 isRenaming={renamingSetId === set.id}
+                registerFlush={registerFlush}
                 onRename={(next) =>
                   runNotifiedAction('rename Token Set', () =>
                     updateTokenSet(set.id, { name: next }),
@@ -204,7 +212,10 @@ export function TokenSetList({
                       setId: set.id,
                       index: setOrder.indexOf(set.id),
                       setCount: sets.size,
-                      startRename: () => setRenamingSetId(set.id),
+                      startRename: async () => {
+                        if (beforeEdit && !(await beforeEdit())) return;
+                        setRenamingSetId(set.id);
+                      },
                       moveSet: (delta) => moveSet(set.id, delta),
                       deleteSet: () => deleteSet(set.id),
                     }}
@@ -221,15 +232,14 @@ export function TokenSetList({
         {/* The new Set is named where it will live, at the end of the list it is
          *  joining. Enter commits, Escape and an empty name abandon it. */}
         {create?.isCreating && (
-          <InlineRenameInput
-            name=''
-            aria-label='New Token Set name'
+          <FolderRenameInput
+            currentPath=''
+            label='New Token Set name'
             placeholder='Enter name (use "/" to group)'
-            className={
-              appearance === 'tile'
-                ? '!h-[30px] !bg-app-tile px-2 font-medium'
-                : 'px-2'
-            }
+            appearance={appearance}
+            registerFlush={registerFlush}
+            failureMessage='Could not create the set'
+            cancelWhenBlurredEmpty
             onCommit={create.commit}
             onCancel={create.cancel}
           />

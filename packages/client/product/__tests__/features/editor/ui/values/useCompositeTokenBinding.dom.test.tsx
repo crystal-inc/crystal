@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { createTestNode } from '@repo/engine/testing';
 import { bindingTargetKey } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -8,7 +8,7 @@ import {
   clearLiveTestScene,
 } from '@test/_sceneTargetTestUtils';
 import { useCompositeTokenBinding } from '@/features/editor/ui/values/binding/useCompositeTokenBinding';
-import { FieldTokenOverlays } from '@/features/editor/ui/values/binding/FieldTokenOverlays';
+import { CompositeTokenSlot } from '@/features/editor/ui/values/binding/CompositeTokenSlot';
 import { renderWithDoc } from '../../../../_test-utils';
 import { addTestSet } from '../../../../_tokenTestUtils';
 
@@ -44,10 +44,7 @@ function Probe() {
       <button onClick={() => style.openPicker(new DOMRect(0, 0, 20, 20))}>
         Open style picker
       </button>
-      <FieldTokenOverlays
-        binding={style}
-        accepts={{ kind: 'composite', property: 'text.typography' }}
-      />
+      <CompositeTokenSlot binding={style} name='Text style' />
     </div>
   );
 }
@@ -92,6 +89,107 @@ function partEntries(doc: WorkspaceDoc) {
 }
 
 describe('useCompositeTokenBinding', () => {
+  it('uses inherited themes for picker choices and defined parts, reacting to scene changes', async () => {
+    const { doc, user } = await renderWithDoc(<Probe />, {
+      setup: (doc) => {
+        seed(doc);
+        const graph = doc.getPages()[0]!.sceneGraph;
+        const frame = createTestNode('frame', {
+          themeOverrides: { overrides: { scheme: 'local' } },
+        });
+        frame.id = 'parent';
+        graph.addNode(frame);
+        graph.moveNode('text', 'parent');
+        addTestSet(doc.tokenStore, {
+          id: 'local',
+          name: 'Local',
+          tokens: {
+            'type.local-alias': {
+              name: 'type.local-alias',
+              type: 'typography',
+              value: { type: 'typography', source: '{type.local}' },
+            },
+            'type.local': {
+              name: 'type.local',
+              type: 'typography',
+              value: {
+                type: 'typography',
+                parts: {
+                  fontFamily: 'Inter',
+                  fontSize: '24',
+                  fontWeight: '400',
+                  lineHeight: '32',
+                  letterSpacing: '0',
+                  paragraphSpacing: '8',
+                },
+              },
+            },
+          },
+        });
+        doc.tokenStore.addTokenTheme({
+          id: 'global',
+          name: 'Global',
+          groupId: 'scheme',
+          sets: [
+            { setId: 'type', status: 'enabled' },
+            { setId: 'local', status: 'disabled' },
+          ],
+        });
+        doc.tokenStore.addTokenTheme({
+          id: 'local',
+          name: 'Local',
+          groupId: 'scheme',
+          sets: [
+            { setId: 'type', status: 'disabled' },
+            { setId: 'local', status: 'enabled' },
+          ],
+        });
+        doc.tokenStore.addTokenThemeGroup({
+          id: 'scheme',
+          name: 'Scheme',
+          themeIds: ['global', 'local'],
+        });
+        doc.tokenStore.setActiveTokenTheme('scheme', 'global');
+      },
+    });
+    await user.click(
+      screen.getByRole('button', { name: 'Token binding: Text style' }),
+    );
+    const picker = await screen.findByRole('dialog', { name: 'Token picker' });
+    expect(
+      within(picker).queryByRole('button', { name: 'type.heading' }),
+    ).toBeNull();
+    const localAlias = within(picker).getByRole('button', {
+      name: 'type.local-alias',
+    });
+    expect(within(localAlias).getByText('24 / 400')).toBeTruthy();
+    await user.click(localAlias);
+    await waitFor(() =>
+      expect(screen.getByLabelText('Bound style').textContent).toBe(
+        'type.local-alias',
+      ),
+    );
+    expect(screen.getByLabelText('Defined parts').textContent).toBe(
+      'fontFamily,fontSize,fontWeight,letterSpacing,lineHeight,paragraphSpacing',
+    );
+    await act(async () => {
+      await doc.atomic('Remove inherited theme', () => {
+        doc
+          .getPages()[0]!
+          .sceneGraph.removeComponent('parent', 'themeOverrides');
+      });
+    });
+    await waitFor(() =>
+      expect(screen.getByLabelText('Defined parts').textContent).toBe(''),
+    );
+    expect(
+      within(picker).queryByRole('button', { name: 'type.local' }),
+    ).toBeNull();
+    expect(
+      within(picker).getByRole('button', { name: 'type.heading' }),
+    ).toBeTruthy();
+  });
+
   it('keeps the picker open while trying styles and closes on Escape', async () => {
     const { doc, user } = await renderWithDoc(<Probe />, { setup: seed });
     await user.click(screen.getByRole('button', { name: 'Open style picker' }));

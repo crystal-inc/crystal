@@ -1,7 +1,16 @@
 import { useCallback, useMemo } from 'react';
+import type { SceneTarget } from '@repo/engine/scene';
+import { getNodeAwareResolutionSnapshot } from '@repo/workspace';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import { resolveTokenValue, type TokenValue } from '@repo/engine/tokens';
-import { useScenePageId } from '@/features/editor/core/hooks';
+import {
+  resolveTokenValue,
+  asTokenResolutionContext,
+  type TokenValue,
+} from '@repo/engine/tokens';
+import {
+  useScenePageId,
+  useSceneWithVersion,
+} from '@/features/editor/core/hooks';
 import { setNumericPropertySource } from '@/features/editor/core/operations/values';
 import { useTokenVersion } from '@/features/editor/core/tokens';
 import {
@@ -16,6 +25,7 @@ import { useBindingSurfaces, type BindingSurfaces } from './useBindingSurfaces';
 export interface CompositeTokenBinding extends BindingSurfaces {
   readonly available: boolean;
   readonly property: CompositeProperty;
+  readonly sceneTarget?: SceneTarget;
   readonly boundPath: string | null;
   /** The parts the bound Token defines, resolved through aliases; empty when unbound or unresolved. */
   readonly definedParts: ReadonlySet<string>;
@@ -40,6 +50,11 @@ export function useCompositeTokenBinding({
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
   const tokenVersion = useTokenVersion();
+  const { version: sceneVersion } = useSceneWithVersion();
+  const sceneTarget = useMemo<SceneTarget | undefined>(
+    () => (nodeId ? { kind: 'node', nodeId } : undefined),
+    [nodeId],
+  );
   const sources = useNodeValueSources(nodeId ?? '');
   const available = !!nodeId;
   const boundPath = compositeBindingPath(sources, property);
@@ -71,15 +86,17 @@ export function useCompositeTokenBinding({
   const { closePicker } = surfaces;
 
   const definedParts = useMemo(() => {
-    if (boundPath === null) return NO_PARTS;
-    // The flat context names the winning Token for the path; the resolution
-    // context resolves it (through aliases) with the document's base font size.
-    const winner = doc.tokenStore.getFlatContext().get(boundPath);
+    if (boundPath === null || !pageId || !sceneTarget) return NO_PARTS;
+    const snapshot = getNodeAwareResolutionSnapshot(doc, pageId, sceneTarget);
+    const winner = snapshot.flatContext.get(boundPath);
     if (!winner) return NO_PARTS;
     const result = resolveTokenValue(
       { type: winner.type, source: `{${boundPath}}` } as TokenValue,
       winner.type,
-      doc.tokenStore.getFlatResolutionContext(),
+      asTokenResolutionContext(
+        snapshot.flatContext,
+        doc.tokenStore.getBaseFontSize(),
+      ),
     );
     if (
       result.kind !== 'Resolved' ||
@@ -94,14 +111,15 @@ export function useCompositeTokenBinding({
         .filter(([, part]) => part !== undefined)
         .map(([key]) => key),
     );
-    // `tokenVersion` stands in for the flat context, which is read, not subscribed.
+    // Versions invalidate stable document and graph references, including ancestry overrides.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boundPath, doc, tokenVersion]);
+  }, [boundPath, doc, pageId, sceneTarget, sceneVersion, tokenVersion]);
 
   return {
     ...surfaces,
     available,
     property,
+    sceneTarget,
     boundPath,
     definedParts,
     pick: (token) => {

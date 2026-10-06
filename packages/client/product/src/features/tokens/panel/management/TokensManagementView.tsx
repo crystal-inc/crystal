@@ -136,7 +136,11 @@ export function TokensManagementView({
           onCancel={() => void back()}
         />
       ) : theme ? (
-        <ThemeMembershipPane key={theme.id} themeId={theme.id} />
+        <ThemeMembershipPane
+          key={theme.id}
+          themeId={theme.id}
+          registerFlush={editor.registerFlush}
+        />
       ) : set ? (
         <>
           <p className='px-3 pb-2 text-caption text-app-label-muted'>
@@ -171,6 +175,14 @@ export function TokensManagementView({
         </>
       ) : (
         <TableSidebar
+          registerFlush={editor.registerFlush}
+          beforeEdit={editor.close}
+          onCreateTheme={(groupId) =>
+            void show({
+              kind: 'create-theme',
+              id: groupId ?? UNGROUPED_TOKEN_THEME_GROUP_ID,
+            })
+          }
           shownThemeId={null}
           onShowTheme={(id) => void show({ kind: 'theme', id })}
           onShowSet={(id) => void show({ kind: 'set', id })}

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { GripVertical } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { InlineRenameInput } from './InlineRenameInput';
+import { FolderRenameInput } from './FolderRenameInput';
 import { SetRowControlView, type SetRowControl } from './SetRowControl';
 import {
   tokenSetRowIndent,
@@ -9,6 +9,7 @@ import {
 } from './tokenSetRowStyles';
 
 interface SetRowProps {
+  registerFlush?: (flush: () => Promise<boolean>) => () => void;
   appearance?: TokenSetRowAppearance;
   name: string;
   selected: boolean;
@@ -48,6 +49,7 @@ interface SetRowProps {
 
 export function SetRow({
   appearance = 'default',
+  registerFlush,
   name,
   selected,
   isRenaming,
@@ -62,22 +64,18 @@ export function SetRow({
 }: SetRowProps) {
   if (isRenaming) {
     return (
-      <InlineRenameInput
-        name={name}
-        className={
-          appearance === 'tile'
-            ? '!h-[30px] !bg-app-tile px-2 font-medium'
-            : 'px-3 py-1.5'
-        }
-        onCommit={(next) => {
-          if (!next) {
-            onRenameDone();
-            return;
-          }
-          void onRename(next).then((ok) => {
-            if (ok) onRenameDone();
-          });
+      <FolderRenameInput
+        currentPath={name}
+        label='Set name'
+        appearance={appearance}
+        registerFlush={registerFlush}
+        failureMessage='Could not rename the set'
+        onCommit={async (next) => {
+          const ok = next ? await onRename(next) : true;
+          if (ok) onRenameDone();
+          return ok;
         }}
+        onCancel={onRenameDone}
       />
     );
   }

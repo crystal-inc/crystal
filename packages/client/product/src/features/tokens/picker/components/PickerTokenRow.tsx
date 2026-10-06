@@ -1,10 +1,11 @@
-import type { Token } from '@repo/engine/tokens';
+import type { Token, TokenResolutionContextInput } from '@repo/engine/tokens';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { PillLeading, PillTrailing } from '../../panel/list/PillPreviewParts';
 import { useTokenPreview } from '../../panel/list/useTokenPreview';
 import type { PickedToken } from './TokenPickerBody';
 
 interface PickerTokenRowProps {
+  readonly context?: TokenResolutionContextInput;
   readonly path: string;
   readonly token: Token;
   readonly current: boolean;
@@ -12,8 +13,14 @@ interface PickerTokenRowProps {
 }
 
 /** One pickable Token: its preview, its full path, and its value. */
-export function PickerTokenRow({ path, token, current, onPick }: PickerTokenRowProps) {
-  const preview = useTokenPreview(token);
+export function PickerTokenRow({
+  path,
+  token,
+  current,
+  onPick,
+  context,
+}: PickerTokenRowProps) {
+  const preview = useTokenPreview(token, context);
   return (
     <button
       type='button'
