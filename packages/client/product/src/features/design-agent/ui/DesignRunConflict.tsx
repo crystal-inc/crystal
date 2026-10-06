@@ -122,7 +122,7 @@ export function DesignRunConflict({
                   }
                   void dispatch(intent);
                 }}
-                className='rounded border border-app-line px-2 py-1 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50'
+                className='rounded border border-app-line px-2 py-1 focus-visible:outline-2 focus-visible:outline-foreground disabled:opacity-50'
               >
                 {RESOLUTION_LABELS[resolution]}
               </button>

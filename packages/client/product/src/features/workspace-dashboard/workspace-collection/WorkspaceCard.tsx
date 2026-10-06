@@ -47,7 +47,7 @@ export function WorkspaceCard({
       href={routeToPath(editorRoute)}
       onClick={handleClick}
       aria-label={`Open ${workspace.name}, ${WORKSPACE_LOCATION_LABEL}`}
-      className={`block min-w-0 ${APP_CORNER_CLASS} transition-transform active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30`}
+      className={`block min-w-0 ${APP_CORNER_CLASS} transition-transform active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30`}
     >
       <WorkspacePreview workspace={workspace} />
       <WorkspaceMetadata workspace={workspace} />

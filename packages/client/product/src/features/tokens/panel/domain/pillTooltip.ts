@@ -1,7 +1,6 @@
-import { isRGBA, rgbaToHex8 } from '@repo/paint';
 import type { ResolutionResult, ResolvedValue } from '@repo/engine/tokens';
-import { formatResolved } from '@/features/editor/core/values/resolve/format';
 import type { InactiveReason } from './effectiveTokens';
+import { formatResolvedValue } from './resolvedText';
 
 export const UNRESOLVED_PREFIX = 'Resolved: unresolved';
 
@@ -14,34 +13,10 @@ export interface PillTooltipInput {
   readonly shadowedBy: string | null;
 }
 
-function formatForTooltip(value: ResolvedValue): string {
-  if (isRGBA(value)) return rgbaToHex8(value);
-  if (Array.isArray(value)) {
-    return value
-      .map((part) => (typeof part === 'string' ? part : formatForTooltip(part)))
-      .join(', ');
-  }
-  if (typeof value === 'object' && value !== null) {
-    if ('fontSize' in value) {
-      const family = Array.isArray(value.fontFamily)
-        ? value.fontFamily.join(', ')
-        : value.fontFamily;
-      return `${family} ${value.fontSize}/${value.lineHeight} ${value.fontWeight}`;
-    }
-    if ('blur' in value) {
-      return `${value.x} ${value.y} ${value.blur} ${value.spread} ${rgbaToHex8(value.color)}`;
-    }
-    if ('width' in value) {
-      return `${value.width} ${value.style} ${rgbaToHex8(value.color)}`;
-    }
-  }
-  return formatResolved(value);
-}
-
 function resolvedLine(result: ResolutionResult<ResolvedValue>): string {
   switch (result.kind) {
     case 'Resolved':
-      return `Resolved: ${formatForTooltip(result.value)}`;
+      return `Resolved: ${formatResolvedValue(result.value)}`;
     case 'Missing':
       return `${UNRESOLVED_PREFIX} — missing “${result.path}”`;
     case 'Conflict':

@@ -40,7 +40,7 @@ export function TokenSetJsonView({ setId }: TokenSetJsonViewProps) {
             type='button'
             aria-label='Copy JSON to clipboard'
             title='Copy to clipboard'
-            className='shrink-0 rounded-md p-1 text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+            className='shrink-0 rounded-md p-1 text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
             onClick={async () => {
               await navigator.clipboard.writeText(projection.text);
             }}

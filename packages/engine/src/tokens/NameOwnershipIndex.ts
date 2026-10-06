@@ -8,6 +8,7 @@ import type {
 import { deepFreeze } from '@repo/shared';
 import type { TokenNameConflictState } from './conflicts';
 import { compareCodeUnits } from './ordering';
+import { UNGROUPED_TOKEN_THEME_GROUP_ID } from './ungroupedThemes';
 import {
   persistentOrderedMapFrom,
   type PersistentOrderedMap,
@@ -329,6 +330,7 @@ export class NameOwnershipIndex {
     this.tokenThemeGroupEntries.clear();
     this.tokenThemeGroupConflictRecords.clear();
     for (const group of collections.values()) {
+      if (group.id === UNGROUPED_TOKEN_THEME_GROUP_ID) continue;
       append(owners, group.name, group.id);
       this.tokenThemeGroupEntries.set(group.id, { name: group.name });
     }
@@ -364,6 +366,7 @@ export class NameOwnershipIndex {
   applyTokenThemeGroupChanges(changes: readonly TokenThemeGroupOwnershipChange[]): void {
     for (const change of changes) {
       const previous = change.previous ?? this.tokenThemeGroupEntries.get(change.id);
+      if (change.id === UNGROUPED_TOKEN_THEME_GROUP_ID) continue;
       if (previous) {
         removeOwner(this.tokenThemeGroupNames, previous.name, change.id);
         this.refreshTokenThemeGroupConflict(previous.name);

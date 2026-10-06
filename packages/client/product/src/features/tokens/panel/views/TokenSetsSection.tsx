@@ -1,9 +1,8 @@
 import { Section } from '@repo/ui-kit/layout/Section';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
-import { useSetStatuses, useTokenActions } from '@/features/editor/core/tokens';
-import { runNotifiedAction } from '@/shared/runNotifiedAction';
+import { useSetStatuses } from '@/features/editor/core/tokens';
 import { TokenSetList } from '../../shared/components/TokenSetList';
-import { useCreateTokenSet } from '../../shared/hooks';
+import { useCreateTokenSet, useSetStatusChange } from '../../shared/hooks';
 
 interface TokenSetsSectionProps {
   activeSetId: string | null;
@@ -21,10 +20,13 @@ interface TokenSetsSectionProps {
  * section owns only the panel's chrome and the question its rows ask.
  *
  * That question is the Set's status in the DOCUMENT — a manual override that
- * clears the active Token Themes. The Token Theme form asks a different one of
- * the same rows, and the two must not be confused: this writes
- * `setTokenSetStatus`, the Token Theme form writes the Token Theme's own
- * `TokenThemeSetConfig`.
+ * clears the active Token Themes. It is not a Theme's membership of the Set,
+ * which the Table's membership pane edits: this writes `setTokenSetStatus`,
+ * that pane writes the Token Theme's own `TokenThemeSetConfig`.
+ *
+ * A manual status clears every active Token Theme, so while any is active a
+ * change asks first (`useSetStatusChange`) rather than switching them off
+ * behind the user's back.
  */
 export function TokenSetsSection({
   activeSetId,
@@ -32,38 +34,38 @@ export function TokenSetsSection({
 }: TokenSetsSectionProps) {
   const createSet = useCreateTokenSet(onSelectSet);
   const setStatuses = useSetStatuses();
-  const { setTokenSetStatus } = useTokenActions();
+  const statusChange = useSetStatusChange();
 
   return (
-    <Section
-      label='Token sets'
-      bodyClassName='px-1 pb-3 flex flex-col gap-0.5'
-      showSeparator={false}
-      action={
-        <SectionAddButton label='Add token set' onClick={createSet.begin} />
-      }
-    >
-      <TokenSetList
-        activeSetId={activeSetId}
-        onRowClick={onSelectSet}
-        onActiveSetDeleted={(remaining) => {
-          if (remaining[0]) onSelectSet(remaining[0]);
-        }}
-        onDuplicated={onSelectSet}
-        create={createSet}
-        control={(setId) => {
-          const status = setStatuses.get(setId);
-          if (!status) return undefined;
-          return {
-            kind: 'status',
-            status,
-            onChange: (next) =>
-              void runNotifiedAction('change Token Set status', () =>
-                setTokenSetStatus(setId, next),
-              ),
-          };
-        }}
-      />
-    </Section>
+    <>
+      <Section
+        label='Token sets'
+        bodyClassName='px-1 pb-3 flex flex-col gap-0.5'
+        showSeparator={false}
+        action={
+          <SectionAddButton label='Add token set' onClick={createSet.begin} />
+        }
+      >
+        <TokenSetList
+          activeSetId={activeSetId}
+          onRowClick={onSelectSet}
+          onActiveSetDeleted={(remaining) => {
+            if (remaining[0]) onSelectSet(remaining[0]);
+          }}
+          onDuplicated={onSelectSet}
+          create={createSet}
+          control={(setId) => {
+            const status = setStatuses.get(setId);
+            if (!status) return undefined;
+            return {
+              kind: 'status',
+              status,
+              onChange: (next) => void statusChange.change(setId, next),
+            };
+          }}
+        />
+      </Section>
+      {statusChange.confirmDialog}
+    </>
   );
 }

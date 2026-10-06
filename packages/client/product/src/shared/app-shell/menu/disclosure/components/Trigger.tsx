@@ -21,7 +21,7 @@ export function MenuDisclosureTrigger({
         if (!event.defaultPrevented) actions.toggle();
       }}
       className={cn(
-        'group flex w-full items-center gap-1 text-left transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+        'group flex w-full items-center gap-1 text-left transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30',
         className,
       )}
     />

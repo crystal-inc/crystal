@@ -39,7 +39,7 @@ function SignedInAccountMenu({
     <ContextMenu appearance='toolbar'>
       <ContextMenu.ButtonTrigger
         label='Account menu'
-        className={`flex items-center gap-2 rounded-lg text-left transition-colors hover:bg-app-control aria-expanded:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${compact ? 'size-[30px] justify-center' : 'h-9 w-full px-2'}`}
+        className={`flex items-center gap-2 rounded-lg text-left transition-colors hover:bg-app-control aria-expanded:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 ${compact ? 'size-[30px] justify-center' : 'h-9 w-full px-2'}`}
       >
         <Avatar
           profile={profile ?? { email, displayName: name, avatarUrl: null }}

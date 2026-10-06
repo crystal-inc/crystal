@@ -8,6 +8,11 @@ import type { EffectiveTokenEntry } from '../domain/effectiveTokens';
 import { resolvePillPress } from '../domain/pillGesture';
 import type { PillPreview } from '../domain/pillPreview';
 import { inactiveReasonText } from '../domain/pillTooltip';
+import {
+  PillLeading,
+  PillTrailing,
+  UNRESOLVED_EDGE_STYLE,
+} from './PillPreviewParts';
 import { TokenPillMenu } from './TokenPillMenu';
 import type { TokenPillActions, TokenSetOption } from './types';
 import { usePillModel } from './usePillModel';
@@ -22,7 +27,8 @@ interface TokenPillProps {
   readonly actions: TokenPillActions;
 }
 
-const FOCUS_RING_CLASS = 'outline-none focus-visible:ring-2 focus-visible:ring-primary/30';
+const FOCUS_RING_CLASS =
+  'outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
 
 /** What a screen reader hears after the name: the states the pill shows visually. */
 function describePill(
@@ -42,53 +48,8 @@ function describePill(
 function surfaceStyle(preview: PillPreview): CSSProperties | undefined {
   if (preview.kind === 'radius') return { borderRadius: preview.radiusPx };
   if (preview.kind === 'shadow') return { boxShadow: preview.boxShadow };
+  if (preview.kind === 'unresolved') return UNRESOLVED_EDGE_STYLE;
   return undefined;
-}
-
-function Leading({ preview }: { preview: PillPreview }) {
-  if (preview.kind === 'swatch' || preview.kind === 'stroke') {
-    return (
-      <span
-        aria-hidden='true'
-        className='h-3 w-3 shrink-0 rounded-full shadow-[inset_0_0_0_0.5px_var(--panel-separator)]'
-        style={{ backgroundColor: preview.color }}
-      />
-    );
-  }
-  if (preview.kind === 'typography') {
-    return (
-      <span
-        aria-hidden='true'
-        className='shrink-0 text-label leading-none'
-        style={{ fontWeight: preview.fontWeight }}
-      >
-        Aa
-      </span>
-    );
-  }
-  return null;
-}
-
-function Trailing({ preview, applied }: { preview: PillPreview; applied: boolean }) {
-  if (preview.kind === 'unresolved') {
-    // Visual only: the pill's description says "Unresolved".
-    return (
-      <span aria-hidden='true' className='shrink-0 text-caption text-danger'>
-        ?
-      </span>
-    );
-  }
-  if (preview.kind === 'none' || preview.kind === 'swatch') return null;
-  return (
-    <span
-      className={cn(
-        'shrink-0 text-caption font-[375] tabular-nums',
-        applied ? 'text-primary-foreground/60' : 'text-foreground-muted',
-      )}
-    >
-      {preview.text}
-    </span>
-  );
 }
 
 /**
@@ -106,7 +67,8 @@ export function TokenPill({
 }: TokenPillProps) {
   const { preview, tooltip, unresolved } = usePillModel(entry);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const anchor = () => buttonRef.current?.getBoundingClientRect() ?? new DOMRect();
+  const anchor = () =>
+    buttonRef.current?.getBoundingClientRect() ?? new DOMRect();
 
   const descriptionId = useId();
   const description = describePill(entry, applied, unresolved);
@@ -125,7 +87,8 @@ export function TokenPill({
     if (event.detail > 1) return;
     const gesture = pressOf(event);
     if (gesture === 'apply') actions.apply(entry);
-    else if (gesture === 'edit') actions.edit(entry, event.currentTarget.getBoundingClientRect());
+    else if (gesture === 'edit')
+      actions.edit(entry, event.currentTarget.getBoundingClientRect());
   };
 
   const onDoubleClick = (event: MouseEvent<HTMLButtonElement>) => {
@@ -143,7 +106,6 @@ export function TokenPill({
               ? 'bg-foreground text-primary-foreground'
               : 'bg-[var(--panel-input-bg)] text-foreground',
             !entry.applicable && 'opacity-40',
-            unresolved && 'shadow-[inset_2px_0_0_var(--danger)]',
           )}
           style={surfaceStyle(preview)}
         >
@@ -164,9 +126,9 @@ export function TokenPill({
                 : 'cursor-default',
             )}
           >
-            <Leading preview={preview} />
+            <PillLeading preview={preview} />
             <span className='truncate'>{getLeafName(entry.token.path)}</span>
-            <Trailing preview={preview} applied={applied} />
+            <PillTrailing preview={preview} applied={applied} />
           </button>
           {description === '' ? null : (
             <span id={descriptionId} className='sr-only'>

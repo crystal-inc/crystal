@@ -113,7 +113,7 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
                 const [si, vi] = e.target.value.split('-').map(Number);
                 setSelectedVertex({ si: si!, vi: vi! });
               }}
-              className='flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground'
+              className='flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-foreground text-foreground'
               style={{ background: 'var(--panel-input-bg)' }}
             >
               {vertexOptions.map((opt) => (
@@ -157,7 +157,7 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
                       vertexType: e.target.value as VertexType,
                     })
                   }
-                  className='flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground'
+                  className='flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-foreground text-foreground'
                   style={{ background: 'var(--panel-input-bg)' }}
                 >
                   {VERTEX_TYPES.map((vt) => (

@@ -1,6 +1,6 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 import { TokenThemesSection } from '@/features/tokens/panel/views/TokenThemesSection';
@@ -66,7 +66,7 @@ describe('Themes section', () => {
   afterEach(cleanup);
 
   it('offers one control for the whole document, not one per Theme Group', async () => {
-    const { user } = await renderWithDoc(<TokenThemesSection />, {
+    const { user } = await renderWithDoc(<TokenThemesSection onEditThemes={vi.fn()} />, {
       setup: seedTwoGroups,
     });
 
@@ -84,7 +84,7 @@ describe('Themes section', () => {
   });
 
   it('replaces only the acted-on Group, leaving another Group active', async () => {
-    const { doc, user } = await renderWithDoc(<TokenThemesSection />, {
+    const { doc, user } = await renderWithDoc(<TokenThemesSection onEditThemes={vi.fn()} />, {
       setup: seedTwoGroups,
     });
 
@@ -110,7 +110,7 @@ describe('Themes section', () => {
   });
 
   it('clears a Group when its active Theme is picked again', async () => {
-    const { doc, user } = await renderWithDoc(<TokenThemesSection />, {
+    const { doc, user } = await renderWithDoc(<TokenThemesSection onEditThemes={vi.fn()} />, {
       setup: seedTwoGroups,
     });
 
@@ -132,7 +132,7 @@ describe('Themes section', () => {
    * instead and the list carries the detail.
    */
   it('summarises the active Themes at every cardinality', async () => {
-    const { user } = await renderWithDoc(<TokenThemesSection />, {
+    const { user } = await renderWithDoc(<TokenThemesSection onEditThemes={vi.fn()} />, {
       setup: seedTwoGroups,
     });
 
@@ -159,7 +159,7 @@ describe('Themes section', () => {
     // The control is WHERE Token Themes are. Swapping it for a sentence when the
     // document has none moves the thing a user is looking for, and moves it
     // back once they make one; it stays and reads empty instead.
-    await renderWithDoc(<TokenThemesSection />);
+    await renderWithDoc(<TokenThemesSection onEditThemes={vi.fn()} />);
 
     expect(tokenThemeControl().textContent).toBe('No active Themes');
     // The button beside it is named for the only job it can do here: there is
@@ -169,9 +169,28 @@ describe('Themes section', () => {
   });
 
   it('offers editing once a Theme exists', async () => {
-    await renderWithDoc(<TokenThemesSection />, { setup: seedTwoGroups });
+    await renderWithDoc(<TokenThemesSection onEditThemes={vi.fn()} />, { setup: seedTwoGroups });
 
     expect(screen.getByRole('button', { name: 'Edit themes' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add theme' })).toBeNull();
+  });
+
+  it('asks the panel to show Themes from Edit', async () => {
+    const onEditThemes = vi.fn();
+    const { user } = await renderWithDoc(
+      <TokenThemesSection onEditThemes={onEditThemes} />,
+      { setup: seedTwoGroups },
+    );
+    await user.click(screen.getByRole('button', { name: 'Edit themes' }));
+    expect(onEditThemes).toHaveBeenCalledOnce();
+  });
+
+  it('asks the panel to show Themes from Add before any Theme exists', async () => {
+    const onEditThemes = vi.fn();
+    const { user } = await renderWithDoc(
+      <TokenThemesSection onEditThemes={onEditThemes} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Add theme' }));
+    expect(onEditThemes).toHaveBeenCalledOnce();
   });
 });
