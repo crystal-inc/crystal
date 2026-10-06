@@ -30,6 +30,12 @@ const command = {
   interaction: 'bounded-turn',
 };
 describe('local AI execution boundary', () => {
+  it('accepts both complete and provider-scoped discovery requests', () => {
+    const frame = { version: 1, requestId: 'discover', sequence: 0 };
+    expect(LocalAiEnvelopeSchema.safeParse({ ...frame, payload: { kind: 'discover' } }).success).toBe(true);
+    expect(LocalAiEnvelopeSchema.safeParse({ ...frame, payload: { kind: 'discover', provider: 'claude' } }).success).toBe(true);
+    expect(LocalAiEnvelopeSchema.safeParse({ ...frame, payload: { kind: 'discover', provider: 'unknown' } }).success).toBe(false);
+  });
   it('carries native tool declarations and structured calls without granting device canvas access', () => {
     const tools = [{ name: 'edit', description: 'Edit canvas', parameters: { type: 'object', properties: { operations: { type: 'array' } } } }];
     expect(LocalAiCommandSchema.parse({ ...command, tools })).toEqual({ ...command, tools });
