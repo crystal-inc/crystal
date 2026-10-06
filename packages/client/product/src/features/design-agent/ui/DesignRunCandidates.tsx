@@ -146,7 +146,7 @@ export function DesignRunCandidates({
                     disabled={disabled || !binding.enabled}
                     title={designRunCommandUnavailableReason(binding)}
                     onClick={() => dispatch(intent)}
-                    className='rounded border border-app-line px-2 py-1 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50'
+                    className='rounded border border-app-line px-2 py-1 focus-visible:outline-2 focus-visible:outline-foreground disabled:opacity-50'
                     aria-label={`Select option ${candidateIndex + 1}`}
                   >
                     Option {candidateIndex + 1}
@@ -168,7 +168,7 @@ export function DesignRunCandidates({
                 disabled={disabled || !binding.enabled}
                 title={designRunCommandUnavailableReason(binding)}
                 onClick={() => dispatch(intent)}
-                className='rounded bg-foreground px-2 py-1 text-app-surface focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50'
+                className='rounded bg-foreground px-2 py-1 text-app-surface focus-visible:outline-2 focus-visible:outline-foreground disabled:opacity-50'
                 aria-label='Accept all candidate operations'
               >
                 Accept all
@@ -251,7 +251,7 @@ export function DesignRunCandidates({
                   acceptedPatchHash: patch.acceptedPatchHash,
                 });
               }}
-              className='rounded bg-foreground px-2 py-1 text-app-surface focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50'
+              className='rounded bg-foreground px-2 py-1 text-app-surface focus-visible:outline-2 focus-visible:outline-foreground disabled:opacity-50'
               aria-label='Accept selected operations'
             >
               Accept selected operations

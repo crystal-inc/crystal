@@ -1,5 +1,4 @@
 import { lazy, Suspense, useState } from 'react';
-import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import {
@@ -81,10 +80,13 @@ import {
 } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
 import { ConversationProvider } from '@/features/conversations';
+import { AgentDiscoveryStartup } from '@/features/ai-agent/lifecycle/AgentDiscoveryStartup';
 import { acquireDesignRunApplication } from '@/features/design-agent/composition/designRunApplicationLifecycle';
 import { DesignRunApplicationProvider } from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
 import { AuthBoundary, AuthServicesProvider } from '@/features/auth';
-import { ProfileScreen } from '@/features/profile';
+import { SettingsScreen } from '@/features/settings/SettingsScreen';
+import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
+import { AuthenticatedOnboardingBoundary } from '@/features/onboarding/AuthenticatedOnboardingBoundary';
 import { env } from '@/env';
 import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
@@ -123,12 +125,15 @@ function AppRoutes({
   auth: ProductAuthService;
 }) {
   const { route, navigate } = useNavigation();
+  useSettingsShortcut();
   const EditorScreen = screens.editor ?? PrimaryLayout;
   const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
   // Read when an update arrives, never captured: the session can change under an open editor.
   const currentUserId = () => {
     const snapshot = auth.session.getSnapshot();
-    return snapshot.status === 'authenticated' ? snapshot.principal.userId : null;
+    return snapshot.status === 'authenticated'
+      ? snapshot.principal.userId
+      : null;
   };
   const backToDashboard = () => navigate({ screen: 'dashboard' });
 
@@ -159,7 +164,9 @@ function AppRoutes({
               message={error.message}
               onBack={backToDashboard}
               action={
-                retry ? { label: 'Retry connection', onClick: retry } : undefined
+                retry
+                  ? { label: 'Retry connection', onClick: retry }
+                  : undefined
               }
             />
           )}
@@ -226,7 +233,11 @@ function AppRoutes({
       // rather than navigated to, so no history entry is invented on their behalf.
       return <WorkspaceDashboard route={{ screen: 'dashboard' }} />;
     case 'profile':
-      return <ProfileScreen />;
+      return <SettingsScreen section='profile' />;
+    case 'settings':
+      return (
+        <SettingsScreen section={route.section} returnTo={route.returnTo} />
+      );
   }
 
   return assertNeverRoute(route);
@@ -303,13 +314,9 @@ function ProductRuntime({ composition }: ProductAppProps) {
   );
 
   const routes = (
-    <>
-      <ReactProfilerBoundary id='route'>
-        <AppRoutes screens={composition.screens} auth={auth} />
-      </ReactProfilerBoundary>
-      {/* Product-wide toast host for every dashboard, editor, and tool route. */}
-      <Toaster />
-    </>
+    <ReactProfilerBoundary id='route'>
+      <AppRoutes screens={composition.screens} auth={auth} />
+    </ReactProfilerBoundary>
   );
 
   // Both providers are non-blocking and cover every route: the dashboard lists and renames
@@ -318,22 +325,18 @@ function ProductRuntime({ composition }: ProductAppProps) {
   // cannot work without them say so themselves (see `WorkspaceDashboard`).
   const product = (
     <ReactProfilerBoundary id='product'>
-      <ConversationProvider service={composition.services.conversations}>
-        <WorkspaceCatalogProvider
-          service={composition.services.workspaceCatalog}
+      <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
+        <DesignRunApplicationProvider
+          runtime={designAgent}
+          authSession={auth.session}
         >
-          <DesignRunApplicationProvider
-            runtime={designAgent}
-            authSession={auth.session}
+          <WorkspacePreviewRuntimeProvider
+            service={composition.services.workspacePreview}
           >
-            <WorkspacePreviewRuntimeProvider
-              service={composition.services.workspacePreview}
-            >
-              {routes}
-            </WorkspacePreviewRuntimeProvider>
-          </DesignRunApplicationProvider>
-        </WorkspaceCatalogProvider>
-      </ConversationProvider>
+            {routes}
+          </WorkspacePreviewRuntimeProvider>
+        </DesignRunApplicationProvider>
+      </WorkspaceCatalogProvider>
     </ReactProfilerBoundary>
   );
 
@@ -345,19 +348,24 @@ function ProductRuntime({ composition }: ProductAppProps) {
           behind. */}
       <ApiProvider>
         <AuthServicesProvider session={auth.session} api={auth.api}>
-          <AuthBoundary>
-            <DocumentSyncProvider
-              session={auth.session}
-              createDocumentSync={composition.services.createDocumentSync}
-            >
-              {product}
-            </DocumentSyncProvider>
-          </AuthBoundary>
-          {E2EAuthBridge ? (
-            <Suspense fallback={null}>
-              <E2EAuthBridge />
-            </Suspense>
-          ) : null}
+          <ConversationProvider service={composition.services.conversations}>
+            <AgentDiscoveryStartup />
+            <AuthBoundary>
+              <AuthenticatedOnboardingBoundary>
+                <DocumentSyncProvider
+                  session={auth.session}
+                  createDocumentSync={composition.services.createDocumentSync}
+                >
+                  {product}
+                </DocumentSyncProvider>
+              </AuthenticatedOnboardingBoundary>
+            </AuthBoundary>
+            {E2EAuthBridge ? (
+              <Suspense fallback={null}>
+                <E2EAuthBridge />
+              </Suspense>
+            ) : null}
+          </ConversationProvider>
         </AuthServicesProvider>
       </ApiProvider>
       {/* One route-independent profiler shell. It sits outside the product

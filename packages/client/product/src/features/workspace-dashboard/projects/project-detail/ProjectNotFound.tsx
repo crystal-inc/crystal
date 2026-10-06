@@ -37,7 +37,7 @@ export function ProjectNotFound() {
           <a
             href={routeToPath(dashboardRoute)}
             onClick={handleClick}
-            className='text-section-label font-medium text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+            className='text-section-label font-medium text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
           >
             Back to Dashboard
           </a>

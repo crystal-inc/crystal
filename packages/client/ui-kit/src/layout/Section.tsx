@@ -90,7 +90,7 @@ export function Section({
           {count !== undefined ? (
             <span
               aria-hidden='true'
-              className='text-caption text-foreground-muted'
+              className='text-caption text-app-label-muted'
             >
               {count}
             </span>
@@ -98,7 +98,7 @@ export function Section({
           {showDisclosure ? (
             <ChevronDown
               size={10}
-              className={`text-editor-label-muted transition-transform duration-200 ${open ? '' : '-rotate-90'}`}
+              className={`text-app-label-muted transition-transform duration-200 ${open ? '' : '-rotate-90'}`}
             />
           ) : null}
         </button>

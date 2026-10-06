@@ -34,6 +34,8 @@ it('groups equal display names by execution location and never offers an unavail
   render(
     <AiModelSelect models={models} value='missing-cli' onChange={onChange} />,
   );
+  expect(screen.queryByText('Connect Codex')).toBeNull();
+  expect(screen.queryByText('Connect Claude Code')).toBeNull();
   // Availability is the composer's notice, not a caption under the picker.
   expect(screen.queryByRole('status')).toBeNull();
   await user.click(screen.getByRole('combobox', { name: 'AI model' }));
@@ -64,6 +66,7 @@ it('explains a missing local executor only inside the empty local group', async 
       ]}
     />,
   );
+  expect(screen.queryByText('Connect Codex')).toBeNull();
   expect(screen.queryByText(/macOS/)).toBeNull();
   await user.click(screen.getByRole('combobox', { name: 'AI model' }));
   const list = screen.getByRole('listbox');

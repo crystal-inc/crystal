@@ -52,7 +52,7 @@ function ControlButton({
       disabled={disabled || unavailableReason !== undefined}
       title={unavailableReason}
       onClick={onClick}
-      className='rounded border border-app-line px-2 py-1 text-label focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50'
+      className='rounded border border-app-line px-2 py-1 text-label focus-visible:outline-2 focus-visible:outline-foreground disabled:opacity-50'
     >
       {text ?? label}
     </Button>
@@ -302,7 +302,7 @@ export function DesignRunControls({
               value={steerText}
               disabled={disabled}
               onChange={(event) => setSteerText(event.currentTarget.value)}
-              className='mt-1 block min-h-16 w-full rounded border border-app-line bg-app-surface p-2 focus-visible:outline-2 focus-visible:outline-primary'
+              className='mt-1 block min-h-16 w-full rounded border border-app-line bg-app-surface p-2 focus-visible:outline-2 focus-visible:outline-foreground'
             />
           </label>
           <ControlButton

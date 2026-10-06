@@ -141,7 +141,7 @@ export function DesignRunReview({
           {unresolvedChecks.length > 0 ? checks(unresolvedChecks) : null}
           {passedChecks.length > 0 ? (
             <details>
-              <summary className='cursor-pointer text-foreground-secondary focus-visible:outline-primary'>
+              <summary className='cursor-pointer text-foreground-secondary focus-visible:outline-foreground'>
                 {passedChecks.length}{' '}
                 {passedChecks.length === 1 ? 'check' : 'checks'} passed
               </summary>

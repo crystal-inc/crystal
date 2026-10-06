@@ -166,7 +166,7 @@ export function GradientPanel({
           <span className='w-10 text-caption text-foreground-muted'>Angle</span>
           <input
             type='number'
-            className='h-7 min-w-0 flex-1 rounded-md px-2 text-right text-label text-foreground outline-none focus:ring-1 focus:ring-primary'
+            className='h-7 min-w-0 flex-1 rounded-md px-2 text-right text-label text-foreground outline-none focus:ring-1 focus:ring-foreground'
             style={{ background: 'var(--panel-input-bg)' }}
             value={Math.round(paint.angle)}
             onChange={(e) => handleAngleChange(Number(e.target.value))}
@@ -188,7 +188,7 @@ export function GradientPanel({
           </span>
           <input
             type='number'
-            className='h-7 min-w-0 flex-1 rounded-md px-2 text-right text-label text-foreground outline-none focus:ring-1 focus:ring-primary'
+            className='h-7 min-w-0 flex-1 rounded-md px-2 text-right text-label text-foreground outline-none focus:ring-1 focus:ring-foreground'
             style={{ background: 'var(--panel-input-bg)' }}
             value={rotationFromGradientTransform(paint.transform)}
             onChange={(e) => handleRotateChange(Number(e.target.value))}

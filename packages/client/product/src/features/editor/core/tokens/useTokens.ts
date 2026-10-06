@@ -12,7 +12,35 @@
 
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { deepFreeze } from '@repo/shared';
-import { type Token, type TokenSet, type MaterializedToken, type MaterializedTokenSet, type TokenTheme, type TokenThemeGroup, type TokenSetStatus, type RemapReport, type TokenStore, type TokenId, type TokenPathResult, type TokenLocationResult, type TokenMoveResult, type TokenRemoveResult, type TokenSetCreateResult, type TokenSetReorderResult, type TokenSetUpdateResult, type TokenWriteResult, type TokenThemeRecordCreateResult, type TokenThemeRecordUpdateResult, type TokenThemeGroupRecordCreateResult, type TokenThemeGroupRecordUpdateResult, allocateDuplicateGroupPrefix, createTokenId, TokenBatchDuplicateError, TokenBatchRemoveError, TokenBatchRenameError } from '@repo/engine/tokens';
+import {
+  type Token,
+  type TokenSet,
+  type MaterializedToken,
+  type MaterializedTokenSet,
+  type TokenTheme,
+  type TokenThemeGroup,
+  type TokenSetStatus,
+  type RemapReport,
+  type TokenStore,
+  type TokenId,
+  type TokenPathResult,
+  type TokenLocationResult,
+  type TokenMoveResult,
+  type TokenRemoveResult,
+  type TokenSetCreateResult,
+  type TokenSetReorderResult,
+  type TokenSetUpdateResult,
+  type TokenWriteResult,
+  type TokenThemeRecordCreateResult,
+  type TokenThemeRecordUpdateResult,
+  type TokenThemeGroupRecordCreateResult,
+  type TokenThemeGroupRecordUpdateResult,
+  allocateDuplicateGroupPrefix,
+  createTokenId,
+  TokenBatchDuplicateError,
+  TokenBatchRemoveError,
+  TokenBatchRenameError,
+} from '@repo/engine/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
   type WorkspaceDoc,
@@ -111,17 +139,16 @@ export function useTokenActions() {
           assertMutationSucceeded(store.addSet(tokenSet)),
         ),
 
-      updateTokenSet: (
-        id: string,
-        partial: Partial<Omit<TokenSet, 'id'>>,
-      ) =>
+      updateTokenSet: (id: string, partial: Partial<Omit<TokenSet, 'id'>>) =>
         transact('Rename token set', (store) =>
           assertMutationSucceeded(store.updateSet(id, partial)),
         ),
 
       removeTokenSet: (id: string) =>
         transact('Delete token set', (_store, mutation) =>
-          assertTokenThemeMutationSucceeded(deleteTokenSet(doc, mutation, id, TOKEN_GEOMETRY_PROPAGATION)),
+          assertTokenThemeMutationSucceeded(
+            deleteTokenSet(doc, mutation, id, TOKEN_GEOMETRY_PROPAGATION),
+          ),
         ),
 
       /** The ONE duplicate-Set command, shared by both surfaces.
@@ -130,8 +157,9 @@ export function useTokenActions() {
         transact(
           'Duplicate Token Set',
           (_store, mutation) =>
-            assertTokenThemeMutationSucceeded(duplicateTokenSet(doc, mutation, id, TOKEN_GEOMETRY_PROPAGATION))
-              .setId,
+            assertTokenThemeMutationSucceeded(
+              duplicateTokenSet(doc, mutation, id, TOKEN_GEOMETRY_PROPAGATION),
+            ).setId,
         ),
 
       reorderTokenSets: (newOrder: string[]) =>
@@ -143,7 +171,13 @@ export function useTokenActions() {
       setTokenSetStatus: (id: string, status: SetStatus) =>
         transact('Change set status', (_store, mutation) =>
           assertTokenThemeMutationSucceeded(
-            setManualTokenSetStatus(doc, mutation, id, status, TOKEN_GEOMETRY_PROPAGATION),
+            setManualTokenSetStatus(
+              doc,
+              mutation,
+              id,
+              status,
+              TOKEN_GEOMETRY_PROPAGATION,
+            ),
           ),
         ),
 
@@ -157,7 +191,12 @@ export function useTokenActions() {
             token: token,
           });
           if (created.ok) {
-            propagateValueSources(doc, mutation, new Set([path]), TOKEN_GEOMETRY_PROPAGATION);
+            propagateValueSources(
+              doc,
+              mutation,
+              new Set([path]),
+              TOKEN_GEOMETRY_PROPAGATION,
+            );
           }
           return created;
         }),
@@ -167,7 +206,12 @@ export function useTokenActions() {
           const tokenId = findTokenId(store, setId, path);
           if (!tokenId) return;
           assertTokenRemovalSucceeded(store.removeToken(tokenId));
-          propagateValueSources(doc, mutation, new Set([path]), TOKEN_GEOMETRY_PROPAGATION);
+          propagateValueSources(
+            doc,
+            mutation,
+            new Set([path]),
+            TOKEN_GEOMETRY_PROPAGATION,
+          );
         }),
 
       renameToken: (
@@ -187,7 +231,12 @@ export function useTokenActions() {
             opts,
           );
           if (!report.conflict) {
-            propagateValueSources(doc, mutation, new Set([oldPath, newPath]), TOKEN_GEOMETRY_PROPAGATION);
+            propagateValueSources(
+              doc,
+              mutation,
+              new Set([oldPath, newPath]),
+              TOKEN_GEOMETRY_PROPAGATION,
+            );
           }
           return report;
         }),
@@ -202,10 +251,14 @@ export function useTokenActions() {
       }) =>
         transact('Edit token', (store, mutation) => {
           const located = store.getTokenLocation(input.tokenId);
-          const pathOwner = store.getTokenAtPath(input.setId, input.expectedPath);
+          const pathOwner = store.getTokenAtPath(
+            input.setId,
+            input.expectedPath,
+          );
           const updateConsumers = input.opts?.updateConsumers ?? true;
           const selectedByPath =
-            (pathOwner.kind === 'Found' && pathOwner.tokenId === input.tokenId) ||
+            (pathOwner.kind === 'Found' &&
+              pathOwner.tokenId === input.tokenId) ||
             (pathOwner.kind === 'TokenNameConflict' &&
               pathOwner.conflictingIds.includes(input.tokenId));
           if (
@@ -270,7 +323,10 @@ export function useTokenActions() {
             if (oldPath === newPath) continue;
             const lookup = store.getTokenAtPath(setId, oldPath);
             if (lookup.kind === 'Missing')
-              return freezePublicResult({ ok: false as const, reason: 'Missing' as const });
+              return freezePublicResult({
+                ok: false as const,
+                reason: 'Missing' as const,
+              });
             if (lookup.kind === 'TokenNameConflict') {
               return freezePublicResult({
                 ok: false as const,
@@ -293,7 +349,12 @@ export function useTokenActions() {
           const touched = new Set(
             pairs.flatMap(({ oldPath, newPath }) => [oldPath, newPath]),
           );
-          propagateValueSources(doc, mutation, touched, TOKEN_GEOMETRY_PROPAGATION);
+          propagateValueSources(
+            doc,
+            mutation,
+            touched,
+            TOKEN_GEOMETRY_PROPAGATION,
+          );
           return freezePublicResult({
             ok: true as const,
             tokensUpdated: renamed.tokensUpdated,
@@ -338,7 +399,12 @@ export function useTokenActions() {
             touched.add(oldPath);
             touched.add(newPath);
           }
-          propagateValueSources(doc, mutation, touched, TOKEN_GEOMETRY_PROPAGATION);
+          propagateValueSources(
+            doc,
+            mutation,
+            touched,
+            TOKEN_GEOMETRY_PROPAGATION,
+          );
           return freezePublicResult(out);
         }),
 
@@ -383,7 +449,12 @@ export function useTokenActions() {
             destination: { setId: toSetId, path },
           });
           if (!moved.ok) throw new TokenMoveError(moved);
-          propagateValueSources(doc, mutation, new Set([path]), TOKEN_GEOMETRY_PROPAGATION);
+          propagateValueSources(
+            doc,
+            mutation,
+            new Set([path]),
+            TOKEN_GEOMETRY_PROPAGATION,
+          );
           return freezePublicResult({ ok: true as const });
         });
       },
@@ -396,9 +467,14 @@ export function useTokenActions() {
           const matching = [...tokenSet.tokens.values()].flatMap((token) => {
             const path = token.path ?? token.name;
             paths.push(path);
-            return path === prefix || path.startsWith(prefix + '.') ? [{ token, path }] : [];
+            return path === prefix || path.startsWith(prefix + '.')
+              ? [{ token, path }]
+              : [];
           });
-          const { prefix: newPrefix } = allocateDuplicateGroupPrefix(paths, prefix);
+          const { prefix: newPrefix } = allocateDuplicateGroupPrefix(
+            paths,
+            prefix,
+          );
           const inputs = matching.map(({ token, path: oldPath }) => {
             return {
               tokenId: token.id,
@@ -419,7 +495,9 @@ export function useTokenActions() {
           if (!tokenSet) return;
           const matching = [...tokenSet.tokens.values()].flatMap((token) => {
             const path = token.path ?? token.name;
-            return path === prefix || path.startsWith(prefix + '.') ? [{ token, path }] : [];
+            return path === prefix || path.startsWith(prefix + '.')
+              ? [{ token, path }]
+              : [];
           });
           const removed = store.removeTokensBatch(
             matching.map(({ token, path }) => {
@@ -440,27 +518,66 @@ export function useTokenActions() {
 
       createTokenThemeGroup: (group: Omit<TokenThemeGroup, 'themeIds'>) =>
         transact('Create theme group', (_store, mutation) =>
-          assertTokenThemeMutationSucceeded(createWorkspaceTokenThemeGroup(mutation, group)),
+          assertTokenThemeMutationSucceeded(
+            createWorkspaceTokenThemeGroup(mutation, group),
+          ),
         ),
       renameTokenThemeGroup: (groupId: string, name: string) =>
         transact('Rename theme group', (_store, mutation) =>
-          assertTokenThemeMutationSucceeded(renameWorkspaceTokenThemeGroup(mutation, groupId, name)),
+          assertTokenThemeMutationSucceeded(
+            renameWorkspaceTokenThemeGroup(mutation, groupId, name),
+          ),
         ),
-      createTokenTheme: (tokenTheme: TokenTheme) =>
-        transact('Create theme', (_store, mutation) =>
-          assertTokenThemeMutationSucceeded(createWorkspaceTokenTheme(mutation, tokenTheme)),
-        ),
-      editTokenTheme: (themeId: string, partial: Partial<Pick<TokenTheme, 'name' | 'sets'>>) =>
+      createTokenTheme: (
+        tokenTheme: TokenTheme,
+        newGroup?: Omit<TokenThemeGroup, 'themeIds'>,
+      ) =>
+        transact('Create theme', (store, mutation) => {
+          if (newGroup && !store.getTokenThemeGroups().has(newGroup.id)) {
+            assertTokenThemeMutationSucceeded(
+              createWorkspaceTokenThemeGroup(mutation, newGroup),
+            );
+          }
+          return assertTokenThemeMutationSucceeded(
+            createWorkspaceTokenTheme(mutation, tokenTheme),
+          );
+        }),
+      editTokenTheme: (
+        themeId: string,
+        partial: Partial<Pick<TokenTheme, 'name' | 'sets'>>,
+      ) =>
         transact('Edit theme', (_store, mutation) =>
-          assertTokenThemeMutationSucceeded(editWorkspaceTokenTheme(doc, mutation, themeId, partial, TOKEN_GEOMETRY_PROPAGATION)),
+          assertTokenThemeMutationSucceeded(
+            editWorkspaceTokenTheme(
+              doc,
+              mutation,
+              themeId,
+              partial,
+              TOKEN_GEOMETRY_PROPAGATION,
+            ),
+          ),
         ),
       deleteTokenTheme: (themeId: string) =>
         transact('Delete theme', (_store, mutation) =>
-          assertTokenThemeMutationSucceeded(deleteWorkspaceTokenTheme(doc, mutation, themeId, TOKEN_GEOMETRY_PROPAGATION)),
+          assertTokenThemeMutationSucceeded(
+            deleteWorkspaceTokenTheme(
+              doc,
+              mutation,
+              themeId,
+              TOKEN_GEOMETRY_PROPAGATION,
+            ),
+          ),
         ),
       deleteTokenThemeGroup: (groupId: string) =>
         transact('Delete theme group', (_store, mutation) =>
-          assertTokenThemeMutationSucceeded(deleteWorkspaceTokenThemeGroup(doc, mutation, groupId, TOKEN_GEOMETRY_PROPAGATION)),
+          assertTokenThemeMutationSucceeded(
+            deleteWorkspaceTokenThemeGroup(
+              doc,
+              mutation,
+              groupId,
+              TOKEN_GEOMETRY_PROPAGATION,
+            ),
+          ),
         ),
 
       selectTokenTheme,
@@ -479,11 +596,16 @@ export function useTokenActions() {
 function assertTokenThemeMutationSucceeded<T extends { readonly ok: boolean }>(
   result: T,
 ): Extract<T, { readonly ok: true }> {
-  if (!result.ok) throw new Error(`Theme mutation failed: ${JSON.stringify(result)}`);
+  if (!result.ok)
+    throw new Error(`Theme mutation failed: ${JSON.stringify(result)}`);
   return result as Extract<T, { readonly ok: true }>;
 }
 
-function findTokenId(store: TokenStore, setId: string, path: string): TokenId | null {
+function findTokenId(
+  store: TokenStore,
+  setId: string,
+  path: string,
+): TokenId | null {
   const result = store.getTokenAtPath(setId, path);
   if (result.kind === 'Missing') return null;
   if (result.kind === 'TokenNameConflict') {
@@ -492,7 +614,11 @@ function findTokenId(store: TokenStore, setId: string, path: string): TokenId | 
   return result.tokenId;
 }
 
-function requireTokenId(store: TokenStore, setId: string, path: string): TokenId {
+function requireTokenId(
+  store: TokenStore,
+  setId: string,
+  path: string,
+): TokenId {
   const result = store.getTokenAtPath(setId, path);
   if (result.kind !== 'Found') throw new TokenPathLookupError(result);
   return result.tokenId;
@@ -525,8 +651,14 @@ type TokenMutationResult =
   | TokenThemeGroupRecordCreateResult
   | TokenThemeGroupRecordUpdateResult;
 
-type TokenMutationFailure = Extract<TokenMutationResult, { readonly ok: false }>;
-type TokenRemovalFailure = Exclude<TokenRemoveResult, { readonly kind: 'Found' }>;
+type TokenMutationFailure = Extract<
+  TokenMutationResult,
+  { readonly ok: false }
+>;
+type TokenRemovalFailure = Exclude<
+  TokenRemoveResult,
+  { readonly kind: 'Found' }
+>;
 
 class TokenMutationError extends Error {
   readonly code = 'TokenMutationFailed' as const;
@@ -619,7 +751,9 @@ function assertNever(value: never): never {
 // Snapshot helper — re-read the store each time the version bumps.
 // ---------------------------------------------------------------------------
 
-function useTokenSnapshot<T>(selector: (store: TokenStore, doc: WorkspaceDoc) => T): T {
+function useTokenSnapshot<T>(
+  selector: (store: TokenStore, doc: WorkspaceDoc) => T,
+): T {
   const doc = useWorkspaceDoc();
   const v = useTokenVersion();
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -646,13 +780,19 @@ export function useOrderedSets(): readonly MaterializedTokenSet[] {
   const setOrder = useSetOrder();
   const sets = useTokenSets();
   return useMemo(
-    () => setOrder.map((id) => sets.get(id)).filter((s): s is MaterializedTokenSet => !!s),
+    () =>
+      setOrder
+        .map((id) => sets.get(id))
+        .filter((s): s is MaterializedTokenSet => !!s),
     [setOrder, sets],
   );
 }
 
 export function useTokenSet(setId: string): MaterializedTokenSet | undefined {
-  const selector = useCallback((store: TokenStore) => store.getSet(setId), [setId]);
+  const selector = useCallback(
+    (store: TokenStore) => store.getSet(setId),
+    [setId],
+  );
   return useTokenSnapshot(selector);
 }
 
@@ -663,10 +803,14 @@ export type TokenAtPathLookup =
     });
 
 /** Canonical reactive visible-path lookup; never selects by object iteration order. */
-export function useTokenAtPath(setId: string, path: string | null): TokenAtPathLookup {
+export function useTokenAtPath(
+  setId: string,
+  path: string | null,
+): TokenAtPathLookup {
   const selector = useCallback(
     (store: TokenStore): TokenAtPathLookup => {
-      if (path === null) return freezePublicResult({ kind: 'Missing', setId, path: '' });
+      if (path === null)
+        return freezePublicResult({ kind: 'Missing', setId, path: '' });
       const located = store.getTokenAtPath(setId, path);
       if (located.kind !== 'Found') return located;
       const token = store.getToken(located.tokenId);
@@ -690,7 +834,8 @@ export type TokenByIdLookup =
 export function useTokenById(tokenId: TokenId | null): TokenByIdLookup {
   const selector = useCallback(
     (store: TokenStore): TokenByIdLookup => {
-      if (tokenId === null) return freezePublicResult({ kind: 'Missing', tokenId });
+      if (tokenId === null)
+        return freezePublicResult({ kind: 'Missing', tokenId });
       const located = store.getTokenLocation(tokenId);
       if (located.kind !== 'Found') return located;
       const token = store.getToken(tokenId);

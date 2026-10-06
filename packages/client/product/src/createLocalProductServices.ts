@@ -13,7 +13,7 @@ import { passwordAuthApi } from './features/auth/api/passwordAuthApi';
 import { createEditorDesignAgentRuntime } from './features/design-agent/composition/createDesignAgentRuntime';
 import { env } from './env';
 import { createLocalDocumentSync } from './features/editor/core/workspace/documentSync/createLocalDocumentSync';
-import { createHostedCatalogTransport } from './features/workspace-catalog/hostedCatalogTransport';
+import { createHostedCatalogTransport } from './features/workspace-catalog';
 
 async function createConfiguredWorkspaceCatalog() {
   if (env.VITE_HOSTED_WORKSPACE_CATALOG !== 'true')
@@ -22,19 +22,17 @@ async function createConfiguredWorkspaceCatalog() {
   if (snapshot.status !== 'authenticated')
     throw new Error('Sign in before opening the hosted workspace catalog.');
   const userId = snapshot.principal.userId;
+  const remote = createHostedCatalogTransport({
+    baseUrl: env.VITE_API_URL,
+    session: browserAuthSession,
+    userId,
+  });
+  const { bootstrapIds, teamAliases } = await remote.bootstrap();
   return createLocalWorkspaceCatalog({
     dbName: `designer-hosted-workspace-catalog-v1:${env.VITE_API_URL}:${userId}`,
-    bootstrapIds: {
-      userId,
-      teamId: `team_${userId}`,
-      projectId: `project_${userId}`,
-      workspaceId: `workspace_${userId}`,
-    },
-    remote: createHostedCatalogTransport({
-      baseUrl: env.VITE_API_URL,
-      session: browserAuthSession,
-      userId,
-    }),
+    bootstrapIds,
+    teamAliases,
+    remote,
   });
 }
 

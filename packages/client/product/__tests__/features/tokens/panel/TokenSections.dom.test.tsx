@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
 import { buildTokenSections } from '@/features/tokens/panel/domain/tokenSections';
 import { useEffectiveTokens } from '@/features/tokens/panel/hooks/useEffectiveTokens';
 import { TokenSections } from '@/features/tokens/panel/list/TokenSections';
@@ -23,13 +24,21 @@ function seed(doc: WorkspaceDoc) {
     id: 'core',
     name: 'Core',
     tokens: {
-      ink: { name: 'ink', type: 'color', value: { type: 'color', source: '#111318ff' } },
+      ink: {
+        name: 'ink',
+        type: 'color',
+        value: { type: 'color', source: '#111318ff' },
+      },
       'brand.primary': {
         name: 'brand.primary',
         type: 'color',
         value: { type: 'color', source: '#3b5bfdff' },
       },
-      'space.md': { name: 'space.md', type: 'spacing', value: { type: 'spacing', source: '16' } },
+      'space.md': {
+        name: 'space.md',
+        type: 'spacing',
+        value: { type: 'spacing', source: '16' },
+      },
     },
   });
   addTestSet(doc.tokenStore, {
@@ -61,7 +70,10 @@ function Harness(props: {
   onCreate: (request: TokenCreateRequest) => void;
   groupActions: TokenGroupActions;
 }) {
-  const sections = buildTokenSections(useEffectiveTokens(), props.query ?? '');
+  const sections = buildTokenSections(
+    useEffectiveTokens(useActiveTokenSetStore((state) => state.filterSetId)),
+    props.query ?? '',
+  );
   return (
     <TokenSections
       sections={sections}
@@ -79,16 +91,23 @@ function Harness(props: {
 }
 
 function groupActions(): TokenGroupActions {
-  return { rename: vi.fn(async () => true), duplicate: vi.fn(), remove: vi.fn() };
+  return {
+    rename: vi.fn(async () => true),
+    duplicate: vi.fn(),
+    remove: vi.fn(),
+  };
 }
 
 afterEach(cleanup);
 
 describe('TokenSections', () => {
   it('renders one Section per non-empty type, with its count, and hides empty types', async () => {
-    await renderWithDoc(<Harness onCreate={vi.fn()} groupActions={groupActions()} />, {
-      setup: seed,
-    });
+    await renderWithDoc(
+      <Harness onCreate={vi.fn()} groupActions={groupActions()} />,
+      {
+        setup: seed,
+      },
+    );
     const color = screen.getByRole('button', { name: 'Color' });
     expect(color.textContent).toContain('3');
     expect(screen.getByRole('button', { name: 'Spacing' })).toBeTruthy();
@@ -129,7 +148,15 @@ describe('TokenSections', () => {
       { setup: seed },
     );
     expect(screen.getByText('brand', { selector: 'span' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Add token in brand' }));
+    const add = screen.getByRole('button', { name: 'Add token in brand' });
+    // Quiet until the heading is hovered, but still a real, focusable button
+    // that shows itself on keyboard focus (jsdom computes no Tailwind, so the
+    // reveal can only be read off its classes).
+    expect(add.className).toMatch(/group-hover:opacity-100/);
+    expect(add.className).toMatch(/focus-visible:opacity-100/);
+    add.focus();
+    expect(document.activeElement).toBe(add);
+    await user.click(add);
     expect(onCreate).toHaveBeenLastCalledWith(
       expect.objectContaining({ type: 'color', prefix: 'brand' }),
     );
@@ -229,7 +256,9 @@ describe('TokenSections', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Spacing' }));
     expect(
-      screen.getByRole('button', { name: 'Spacing' }).getAttribute('aria-expanded'),
+      screen
+        .getByRole('button', { name: 'Spacing' })
+        .getAttribute('aria-expanded'),
     ).toBe('false');
 
     rerender(<Harness query='md' onCreate={vi.fn()} groupActions={actions} />);
@@ -239,7 +268,9 @@ describe('TokenSections', () => {
 
     rerender(<Harness onCreate={vi.fn()} groupActions={actions} />);
     expect(
-      screen.getByRole('button', { name: 'Spacing' }).getAttribute('aria-expanded'),
+      screen
+        .getByRole('button', { name: 'Spacing' })
+        .getAttribute('aria-expanded'),
     ).toBe('false');
   });
 });

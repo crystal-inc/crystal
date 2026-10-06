@@ -62,6 +62,8 @@ export interface TokenStoreInternals {
   setTokenThemeShadow(next: PersistentOrderedMap<string, TokenTheme>): void;
   getTokenThemeGroupShadow(): PersistentOrderedMap<string, TokenThemeGroup>;
   setTokenThemeGroupShadow(next: PersistentOrderedMap<string, TokenThemeGroup>): void;
+  /** Effective membership, including themes without a user-defined group. */
+  getTokenThemeGroups(): ReadonlyMap<string, TokenThemeGroup>;
   getActiveTokenThemesShadow(): PersistentOrderedMap<string, string>;
   setActiveModesShadow(next: PersistentOrderedMap<string, string>): void;
   clearSetOrderCache(): void;

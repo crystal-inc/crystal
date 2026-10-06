@@ -68,6 +68,15 @@ pub fn ready(app: &AppHandle) -> Option<String> {
         .map(ToString::to_string)
 }
 
+/// Use the normal exit lifecycle so render and helper processes shut down before relaunch.
+pub fn restart(app: &AppHandle) -> std::result::Result<(), String> {
+    if ready(app).is_none() {
+        return Err("No installed update is ready to restart".into());
+    }
+    app.request_restart();
+    Ok(())
+}
+
 fn check_due(
     trigger: CheckTrigger,
     previous: Option<&Checkpoint>,
@@ -247,8 +256,34 @@ async fn check_and_install(app: &AppHandle, trigger: CheckTrigger) -> Result<()>
             update.timeout = Some(Duration::from_secs(5 * 60));
             let version = Version::parse(&update.version)?;
             let bytes = update.download(|_, _| {}, || {}).await?;
+            // download() has verified the detached signature. Catalog metadata
+            // comes exclusively from these bytes, never the unsigned raw_json.
+            let expected_version = update.version.clone();
+            let bytes = std::sync::Arc::new(bytes);
+            let catalog_bytes = bytes.clone();
+            let catalog = tauri::async_runtime::spawn_blocking(move || {
+                crate::local_ai::provider_tools::update::catalog_from_verified_archive(
+                    &catalog_bytes,
+                    &expected_version,
+                )
+            })
+            .await;
+            match catalog {
+                Ok(Ok(catalog)) => {
+                    crate::local_ai::provider_tools::ProviderTools::prefetch_verified_update(
+                        app, catalog,
+                    )
+                }
+                Ok(Err(error)) => {
+                    eprintln!("[crystal-native] optional provider update catalog skipped: {error}")
+                }
+                Err(error) => eprintln!(
+                    "[crystal-native] optional provider update catalog reader stopped: {error}"
+                ),
+            }
             // Verification finishes before replacing the installed bundle; extraction is off the UI thread.
-            tauri::async_runtime::spawn_blocking(move || update.install(bytes)).await??;
+            tauri::async_runtime::spawn_blocking(move || update.install(bytes.as_slice()))
+                .await??;
             *app.state::<UpdateState>()
                 .0
                 .lock()

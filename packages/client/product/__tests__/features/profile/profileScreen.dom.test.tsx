@@ -3,15 +3,13 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProfileScreen } from '@/features/profile/ProfileScreen';
-import { RouterProvider } from '@/navigation/RouterProvider';
 import { createFakeProfileServer } from './_fakeProfileServer';
+import { AuthServicesProvider } from '@/features/auth/core/authServices';
+import { signedInProductAuth } from '../auth/_testProductRuntime';
 
 const server = vi.hoisted(() => ({
   current: null as ReturnType<typeof createFakeProfileServer> | null,
 }));
-
-// The one transport seam: the product's oRPC query utilities, built over the in-memory server
-// exactly as the real ones are built over the RPC link.
 vi.mock('@/shared/api/orpc', async () => {
   const { createTanstackQueryUtils } = await import('@orpc/tanstack-query');
   const client = {
@@ -22,94 +20,106 @@ vi.mock('@/shared/api/orpc', async () => {
   };
   return { orpc: createTanstackQueryUtils(client as never) };
 });
-
 beforeEach(() => {
   server.current = createFakeProfileServer({
     email: 'ada@crystal.test',
     displayName: 'Ada',
-    bio: null,
-    locale: 'en',
-    timezone: null,
+    bio: 'Designer',
+    locale: 'pl-PL',
+    timezone: 'Europe/Warsaw',
     avatarUrl: null,
   });
 });
+afterEach(cleanup);
 
-afterEach(() => {
-  cleanup();
-  window.history.replaceState(null, '', '/');
-});
-
-function renderProfile() {
-  const queryClient = new QueryClient({
+function renderProfile(
+  queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
+  }),
+) {
   render(
-    <RouterProvider>
-      <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={queryClient}>
+      <AuthServicesProvider {...signedInProductAuth()}>
         <ProfileScreen />
-      </QueryClientProvider>
-    </RouterProvider>,
+      </AuthServicesProvider>
+    </QueryClientProvider>,
   );
   return userEvent.setup();
 }
-
-describe('ProfileScreen', () => {
-  it('shows the account the server resolved from the session', async () => {
-    renderProfile();
-
-    expect(await screen.findByText('ada@crystal.test')).toBeTruthy();
+describe('Profile settings', () => {
+  it('offers photo changes and preserves the name draft when the profile refreshes', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = renderProfile(queryClient);
+    const name = await screen.findByLabelText('Display name');
+    await user.clear(name);
+    await user.type(name, 'Unsaved name');
     expect(
-      (screen.getByLabelText('Display name') as HTMLInputElement).value,
-    ).toBe('Ada');
-    expect((screen.getByLabelText('Locale') as HTMLInputElement).value).toBe(
-      'en',
-    );
-  });
-
-  it('shows the locale the server stored, not the spelling that was typed', async () => {
-    const user = renderProfile();
-    const locale = await screen.findByLabelText('Locale');
-
-    await user.clear(locale);
-    await user.type(locale, 'pl-pl');
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
+      (
+        screen.getByRole('button', {
+          name: 'Change photo',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+    await server.current!.client.profile.update({ bio: 'New biography' });
+    await queryClient.invalidateQueries();
     await waitFor(() =>
       expect(
-        (screen.getByLabelText('Locale') as HTMLInputElement).value,
-      ).toBe('pl-PL'),
+        (screen.getByLabelText('Display name') as HTMLInputElement).value,
+      ).toBe('Unsaved name'),
     );
-    expect(server.current!.stored().locale).toBe('pl-PL');
   });
-
-  it('saves UTC, and clears an emptied field', async () => {
-    server.current = createFakeProfileServer({
-      ...server.current!.stored(),
-      bio: 'Designer',
-    });
+  it('saves only the name and preserves fields outside these settings', async () => {
     const user = renderProfile();
-
-    await user.type(await screen.findByLabelText('Timezone'), 'UTC');
-    await user.clear(screen.getByLabelText('Bio'));
+    const name = await screen.findByLabelText('Display name');
+    await user.clear(name);
+    await user.type(name, 'Ada Lovelace');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
     expect(await screen.findByText('Changes saved.')).toBeTruthy();
     expect(server.current!.stored()).toMatchObject({
-      timezone: 'UTC',
-      bio: null,
+      displayName: 'Ada Lovelace',
+      bio: 'Designer',
+      locale: 'pl-PL',
+      timezone: 'Europe/Warsaw',
     });
   });
-
-  it('names the field the server refused and keeps what was typed', async () => {
+  it('clears an emptied name', async () => {
     const user = renderProfile();
-
-    await user.type(await screen.findByLabelText('Timezone'), 'Mars/Olympus');
+    await user.clear(await screen.findByLabelText('Display name'));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
-    expect((await screen.findByRole('alert')).textContent).toMatch(/timezone/i);
+    await waitFor(() =>
+      expect(server.current!.stored().displayName).toBeNull(),
+    );
+  });
+  it('keeps the draft when saving fails and allows a retry', async () => {
+    const update = vi
+      .spyOn(server.current!.client.profile, 'update')
+      .mockRejectedValueOnce(new Error('offline'));
+    const user = renderProfile();
+    const name = await screen.findByLabelText('Display name');
+    await user.clear(name);
+    await user.type(name, 'Grace');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
     expect(
-      (screen.getByLabelText('Timezone') as HTMLInputElement).value,
-    ).toBe('Mars/Olympus');
-    expect(server.current!.stored().timezone).toBeNull();
+      (screen.getByLabelText('Display name') as HTMLInputElement).value,
+    ).toBe('Grace');
+    expect(server.current!.stored().displayName).toBe('Ada');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Changes saved.')).toBeTruthy();
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(server.current!.stored().displayName).toBe('Grace');
+  });
+  it('does not offer save when the name has not changed', async () => {
+    renderProfile();
+    await screen.findByLabelText('Display name');
+    expect(
+      (
+        screen.getByRole('button', {
+          name: 'Save changes',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
   });
 });
