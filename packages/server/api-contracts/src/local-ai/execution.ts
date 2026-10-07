@@ -46,6 +46,7 @@ export const LocalAiTurnSchema = z
               base64: z.string().min(1).max(14 * 1024 * 1024),
             }).strict()).max(8).readonly().optional(),
             toolCallId: LocalAiIdSchema.optional(),
+            toolResultIsError: z.boolean().optional(),
             name: LocalAiIdSchema.optional(),
           })
           .strict(),
