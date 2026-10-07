@@ -23,7 +23,8 @@ export function useWorkspaceCanvasSession(
       () =>
         !request.signal.aborted &&
         editor?.space.getFocusedViewId() === request.descriptor.viewId,
-      saved.current ?? undefined,
+      // Replacement can render before the retiring session's passive cleanup saves its UI.
+      request.viewState.capture().snapshot ?? saved.current ?? undefined,
       request.signal,
     );
   });
