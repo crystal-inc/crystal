@@ -33,6 +33,14 @@ export const workspaceCatalogQueryKeys = {
           query.teamId,
           query.userId,
         ] as const;
+      case 'drafts':
+      case 'shared-with-me':
+      case 'favorites':
+        return [
+          ...workspaceCatalogQueryKeys.collections(),
+          query.kind,
+          query.userId,
+        ] as const;
       case 'project':
         return [
           ...workspaceCatalogQueryKeys.collections(),

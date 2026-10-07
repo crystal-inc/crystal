@@ -1,7 +1,4 @@
-import {
-  decodeProject,
-  isWorkspaceLocationAllowed,
-} from '../catalogCodec';
+import { decodeProject, isWorkspaceLocationAllowed } from '../catalogCodec';
 import type { CatalogRoots } from './catalogRoots';
 import { readRecord, requireTeam } from './catalogRecords';
 import type { WorkspaceLocation } from '../types';
@@ -10,6 +7,12 @@ export function validateLocation(
   roots: CatalogRoots,
   location: WorkspaceLocation,
 ): void {
+  if (location.kind === 'draft') {
+    if (location.userId !== roots.identity.get('userId')) {
+      throw new Error('Draft workspace must belong to the local user');
+    }
+    return;
+  }
   requireTeam(roots.teams, location.teamId);
   const projectMap = roots.projects.get(location.projectId);
   const project = projectMap
@@ -25,6 +28,7 @@ export function validateLocation(
 export function requireName(value: string): string {
   const name = value.trim();
   if (name.length === 0) throw new Error('Name must not be empty');
+  if (name.length > 256) throw new Error('Name must not exceed 256 characters');
   return name;
 }
 

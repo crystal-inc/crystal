@@ -167,6 +167,7 @@ async function ensureCatalogEntry(
   operation: WorkspaceOperation,
 ): Promise<void> {
   const team = await operation.catalog.getCurrentTeam();
+  if (!team) throw new Error('E2E fixture requires a selected team');
   assertActiveOwner(operation);
   const projects = await operation.catalog.listProjects(team.id);
   assertActiveOwner(operation);
