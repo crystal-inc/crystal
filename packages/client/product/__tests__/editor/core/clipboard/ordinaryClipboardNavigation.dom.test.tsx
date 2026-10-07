@@ -12,7 +12,11 @@ import {
   applyMarkToYFragment,
 } from '@repo/engine/nodes';
 import { computeImageHash } from '@repo/shared';
-import { setInternalClipboard } from '@repo/renderer';
+import {
+  setInternalClipboard,
+  registerFont,
+  getAllRegistered,
+} from '@repo/renderer';
 import { parseTokenId } from '@repo/engine/tokens';
 import {
   WorkspaceDoc,
@@ -187,8 +191,11 @@ async function openDoc(workspaceId: string) {
 }
 
 async function copyCanvas(user: ReturnType<typeof userEvent.setup>) {
-  const canvas = document.querySelector('canvas');
-  if (!canvas) throw new Error('Real editor canvas did not mount');
+  const canvas = await waitFor(() => {
+    const mounted = document.querySelector('canvas');
+    if (!mounted) throw new Error('Real editor canvas did not mount');
+    return mounted;
+  });
   await user.click(canvas);
   await user.keyboard('{Control>}a{/Control}');
   // user-event omits a canvas copy event when the DOM Selection is empty.
@@ -1035,4 +1042,102 @@ it('refuses foreign copy of a persisted Property source whose percentage lacks a
       message: expect.stringContaining('missing-basis'),
     }),
   );
+});
+
+it('keeps the current runtime-only font when authored user paste navigates to another Page', async () => {
+  const doc = await openDoc('same-workspace-runtime-font');
+  const original = doc.getPages()[0]!;
+  const destination = doc.getPage(doc.addPage('Runtime destination'))!;
+  const family = 'Authored runtime clipboard face';
+  const oldBody = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+    ),
+  );
+  const currentBody = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
+    ),
+  );
+  await registerFont(family, new Uint8Array(oldBody).buffer, {
+    subsetTag: 'latin',
+    unicodeRange: 'U+0000-00FF',
+    axes: { wght: 400 },
+    bundled: true,
+  });
+  const text = createNode(
+    'text',
+    {},
+    {
+      creationProperties: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontFamily: family,
+      },
+      content: { textContent: 'Current runtime face' },
+    },
+  );
+  await doc.atomic('Fixture', () => original.sceneGraph.addNode(text));
+  expect(doc.getFonts().length).toBe(0);
+  const originalText = textFragmentToPmJson(
+    original.sceneGraph.getNode(text.id)!.components.text!.doc,
+  );
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} />);
+  await screen.findByText('Ready same-workspace-runtime-font');
+  const clipboard = await copyCanvas(user);
+  await user.click(screen.getByRole('tab', { name: 'Runtime destination' }));
+  const currentHash = await registerFont(
+    family,
+    new Uint8Array(currentBody).buffer,
+    {
+      subsetTag: 'latin',
+      unicodeRange: 'U+0020-00FF',
+      axes: { wght: 650 },
+      bundled: true,
+    },
+  );
+  const current = getAllRegistered().find(
+    (font) => font.family === family && font.subsetTag === 'latin',
+  )!;
+  expect(current.hash).toBe(currentHash);
+  await user.click(document.querySelector('canvas')!);
+  await user.paste(clipboard);
+  await waitFor(() =>
+    expect(destination.sceneGraph.getRootIds()).toHaveLength(1),
+  );
+  const pasted = destination.sceneGraph.getNode(
+    destination.sceneGraph.getRootIds()[0]!,
+  )!;
+  expect(textFragmentToPmJson(pasted.components.text!.doc)).toEqual(
+    originalText,
+  );
+  expect(
+    textFragmentToPmJson(
+      original.sceneGraph.getNode(text.id)!.components.text!.doc,
+    ),
+  ).toEqual(originalText);
+  const active = getAllRegistered().find(
+    (font) => font.family === family && font.subsetTag === 'latin',
+  )!;
+  expect(active.hash).toBe(currentHash);
+  expect(active === current).toBe(true);
+  expect(active.unicodeRanges).toEqual([[32, 255]]);
+  expect(active.defaultAxes).toEqual({ wght: 650 });
+  const activeBytes = new Uint8Array(active.buffer);
+  expect(
+    activeBytes.length === currentBody.length &&
+      activeBytes.every((byte, index) => byte === currentBody[index]),
+  ).toBe(true);
+  expect(doc.getFonts().length).toBe(0);
+  await user.keyboard('{Control>}z{/Control}');
+  await waitFor(() =>
+    expect(destination.sceneGraph.getRootIds()).toHaveLength(0),
+  );
+  expect(original.sceneGraph.getRootIds()).toEqual([text.id]);
+  expect(getAllRegistered().some((font) => font === current)).toBe(true);
+  await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+  await waitFor(() =>
+    expect(destination.sceneGraph.getRootIds()).toHaveLength(1),
+  );
+  expect(getAllRegistered().some((font) => font === current)).toBe(true);
 });

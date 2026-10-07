@@ -29,6 +29,7 @@ type ClipboardItems = Parameters<ClipboardTransferPort['capture']>[1];
 
 interface CapturedFont {
   readonly resource: WorkspaceBinaryResourceBundle['fonts'][number];
+  readonly documentResourceId?: string;
   readonly options: RegisterFontOptions;
   readonly unicodeRanges: RegisteredFont['unicodeRanges'];
 }
@@ -107,7 +108,15 @@ export function createWorkspaceClipboardTransfer(
         stageResources: () => {
           // Preparation can await fonts; another action can change the registry
           // before commit. Validate inside the actual target atomic too.
-          const missing = captured.missingResources(doc, resources);
+          const missing = captured.missingResources(
+            doc,
+            captured.isForeign(doc)
+              ? resources
+              : {
+                  ...resources,
+                  fonts: captured.fontsFor(doc).map((font) => font.resource),
+                },
+          );
           if (captured.isForeign(doc) && preparedFonts.length > 0) {
             const registered = getAllRegistered();
             for (const font of preparedFonts) {
@@ -168,10 +177,28 @@ class WorkspaceClipboardSnapshot {
   fontsFor(doc: WorkspaceDoc): readonly CapturedFont[] {
     if (doc.id !== this.workspaceId) return this.fonts;
     const registered = this.fonts.length > 0 ? getAllRegistered() : [];
-    return this.fonts.map((font) => {
-      const current = doc.getFont(font.resource.id);
-      if (!current || equalFonts(current, font.resource)) return font;
-      return captureFontResource(current, registered);
+    return this.fonts.flatMap((font) => {
+      const current =
+        font.documentResourceId !== undefined
+          ? doc.getFont(font.documentResourceId)
+          : null;
+      if (current)
+        return [
+          equalFonts(current, font.resource)
+            ? font
+            : captureFontResource(current, registered),
+        ];
+      // Runtime-only faces have no Doc ID. Authored paste follows their current
+      // physical slot, including a later body/metadata replacement.
+      const { family, weight, italic } = font.resource;
+      const available = registered.some(
+        (entry) =>
+          entry.family === family &&
+          entry.weight === weight &&
+          entry.italic === italic &&
+          entry.subsetTag === font.options.subsetTag,
+      );
+      return available ? [] : [font];
     });
   }
   get bundle(): WorkspaceBinaryResourceBundle {
@@ -477,6 +504,7 @@ function captureFontResource(
   );
   return {
     resource,
+    documentResourceId: resource.id,
     options: registered
       ? capturedFontOptions(registered)
       : { weight: resource.weight, italic: resource.italic },
