@@ -1,4 +1,4 @@
-import { submitWorkspaceCommand } from '@/features/editor/core/workspace/workspaceActions';
+import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { nodeSceneTargets } from '@repo/engine/scene';
@@ -290,7 +290,7 @@ function RenameInput({
   onComplete: () => void;
 }) {
   const ports = useCanvasPorts();
-  const context = useWorkspaceSceneContext();
+  const submit = useWorkspaceCommand();
   const { bindings } = useDraftEditor<string>({
     external: name,
     onCommit: (next) => {
@@ -307,12 +307,10 @@ function RenameInput({
         return;
       }
       const selection = ports.selection.getState().selection;
-      const submit = <Result,>(command: () => Promise<Result>) =>
-        context ? submitWorkspaceCommand(context.doc, command) : command();
       if (selectedIds.size >= 2) {
-        submit(() => renameFromSelection(trimmed, context, selection)).catch(
-          (err) => console.error('Failed to rename layers', err),
-        );
+        submit((context) =>
+          renameFromSelection(trimmed, context, selection),
+        ).catch((err) => console.error('Failed to rename layers', err));
       } else {
         // Single-selection (or somehow zero) — rename only this node. We
         // skip the canonical renameSelection op here because it would
@@ -320,7 +318,7 @@ function RenameInput({
         // the typed value verbatim. Routes through renameComponentNode so a
         // Variant names are presentation only; stable axes and coordinates do
         // not change when a layer label is edited.
-        submit(() =>
+        submit((context) =>
           renameComponentNode({ nodeId, name: trimmed }, context),
         ).catch((err) => console.error('Failed to rename layer', err));
       }

@@ -1,3 +1,5 @@
+import { use, type ReactNode } from 'react';
+import { LayersContext } from '../../ui/layers/context/LayersContext';
 import { Layers } from '../../ui/layers';
 import {
   CanvasSessionProvider,
@@ -21,35 +23,34 @@ function CanvasLayers({ label, focus }: { label: string; focus: () => void }) {
         {label}
         {page ? ` · ${page.name}` : ''}
       </h3>
-      <Layers.Provider>
-        <Layers.Tree label={`${label} layers`} />
-      </Layers.Provider>
+      <Layers.Tree label={`${label} layers`} />
     </section>
   );
 }
 function ScopedLayers({
   session,
-  label,
-  focus,
+  children,
 }: {
   session: CanvasSession;
-  label: string;
-  focus: () => void;
+  children: ReactNode;
 }) {
   return (
     <WorkspaceDocProvider value={session.document}>
-      <CanvasSessionProvider value={session}>
-        <CanvasLayers label={label} focus={focus} />
-      </CanvasSessionProvider>
+      <CanvasSessionProvider value={session}>{children}</CanvasSessionProvider>
     </WorkspaceDocProvider>
   );
+}
+/** The actual sidebar owns Main page/row rename state; standalone trees own it here. */
+function MainLayersOwner({ children }: { children: ReactNode }) {
+  const existing = use(LayersContext);
+  return existing ? children : <Layers.Provider>{children}</Layers.Provider>;
 }
 /** Two labeled trees reuse the same Layers compound in the one sidebar module. */
 export function SharedLayers() {
   const main = useOptionalCanvasSession();
   const layers = useSharedLayers();
   return (
-    <>
+    <MainLayersOwner>
       {layers.side ? (
         <button
           type='button'
@@ -61,22 +62,25 @@ export function SharedLayers() {
         </button>
       ) : null}
       {main ? (
-        <ScopedLayers
-          session={main}
-          label='Main'
-          focus={() => layers.focus(main.descriptor.viewId)}
-        />
+        <ScopedLayers session={main}>
+          <CanvasLayers
+            label='Main'
+            focus={() => layers.focus(main.descriptor.viewId)}
+          />
+        </ScopedLayers>
       ) : (
         <Layers.Tree />
       )}
       {layers.visible && layers.side ? (
-        <ScopedLayers
-          key={layers.side.descriptor.viewId}
-          session={layers.side}
-          label='Side'
-          focus={() => layers.focus(layers.side!.descriptor.viewId)}
-        />
+        <ScopedLayers key={layers.side.descriptor.viewId} session={layers.side}>
+          <Layers.Provider>
+            <CanvasLayers
+              label='Side'
+              focus={() => layers.focus(layers.side!.descriptor.viewId)}
+            />
+          </Layers.Provider>
+        </ScopedLayers>
       ) : null}
-    </>
+    </MainLayersOwner>
   );
 }

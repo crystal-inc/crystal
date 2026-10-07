@@ -1,4 +1,6 @@
-import { useCallback, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
+import { createCacheScope } from '@repo/shared';
+import { useMountEffect } from '@repo/shared/react';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 const NOOP_UNSUB = () => {};
@@ -35,7 +37,7 @@ export function useSceneNodesFromGraph(
   graph: SceneGraph | null,
   ids: readonly string[],
 ): readonly BaseNode[] {
-  const cacheRef = useRef<readonly BaseNode[]>(EMPTY_NODES);
+  const cache = useSceneNodeSnapshotCache();
   const idsKey = ids.join(',');
   return useSyncExternalStore(
     useCallback(
@@ -50,25 +52,73 @@ export function useSceneNodesFromGraph(
       [graph, idsKey],
     ),
     useCallback(() => {
-      if (!graph) {
-        if (cacheRef.current !== EMPTY_NODES) cacheRef.current = EMPTY_NODES;
-        return cacheRef.current;
-      }
+      if (!graph) return cache.read(EMPTY_NODES, graph, null, idsKey);
       const next: BaseNode[] = [];
       for (const id of ids) {
         const n = graph.getNode(id);
         if (n) next.push(n);
       }
-      const prev = cacheRef.current;
-      if (
-        prev.length === next.length &&
-        prev.every((n, i) => Object.is(n, next[i]))
-      ) {
-        return prev;
-      }
-      cacheRef.current = next;
-      return next;
+      return cache.read(next, graph, null, idsKey);
       // eslint-disable-next-line react-hooks/exhaustive-deps -- idsKey is the stable proxy for the ids array
-    }, [graph, idsKey]),
+    }, [graph, idsKey, cache]),
   );
+}
+
+/**
+ * Owner: one mounted snapshot hook. Capacity: one array, at most the requested ids.
+ * Valid until source/graph/ids or node references change; cleared on invalidation,
+ * disposed at teardown. Construction is pure; StrictMode setup recreates a disposed scope.
+ */
+function createSceneNodeSnapshotCache() {
+  let scope = createCacheScope();
+  let snapshot = scope.slot<readonly BaseNode[]>(EMPTY_NODES);
+  let source: unknown;
+  let graph: unknown;
+  let idsKey: string | undefined;
+  return {
+    mount() {
+      if (!scope.disposed) return;
+      scope = createCacheScope();
+      snapshot = scope.slot(EMPTY_NODES);
+    },
+    dispose() {
+      scope.dispose();
+      source = graph = idsKey = undefined;
+    },
+    read(
+      next: readonly BaseNode[],
+      nextSource: unknown,
+      nextGraph: unknown,
+      nextIdsKey: string,
+    ) {
+      if (scope.disposed) return EMPTY_NODES;
+      if (
+        source !== nextSource ||
+        graph !== nextGraph ||
+        idsKey !== nextIdsKey
+      ) {
+        scope.clear();
+        source = nextSource;
+        graph = nextGraph;
+        idsKey = nextIdsKey;
+      }
+      const previous = snapshot.current;
+      if (
+        previous.length === next.length &&
+        previous.every((node, index) => Object.is(node, next[index]))
+      )
+        return previous;
+      snapshot.current = next.length === 0 ? EMPTY_NODES : next;
+      return snapshot.current;
+    },
+  };
+}
+
+export function useSceneNodeSnapshotCache() {
+  const [cache] = useState(createSceneNodeSnapshotCache);
+  useMountEffect(() => {
+    cache.mount();
+    return () => cache.dispose();
+  });
+  return cache;
 }

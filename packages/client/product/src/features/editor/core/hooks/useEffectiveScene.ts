@@ -4,17 +4,17 @@
  * graph, where a preview ghost has no place.
  */
 
-import { useCallback, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
   getCurrentEffectiveNode,
   subscribeEffectiveSceneNode,
 } from '@/features/editor/core/engine/currentLocalScene';
 import { useCanvasPorts } from './useCanvasState';
+import { useSceneNodeSnapshotCache } from './sceneNodeSubscriptions';
 import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
 
 const NOOP_UNSUB = () => {};
-const EMPTY_NODES: readonly BaseNode[] = Object.freeze([]);
 
 /**
  * The ghosts among `ids`, in order. Committed ids are skipped: an overridden real
@@ -25,7 +25,7 @@ export function useOverlayOnlySceneNodes(
 ): readonly BaseNode[] {
   const session = useOptionalCanvasSession();
   const ports = useCanvasPorts();
-  const cacheRef = useRef<readonly BaseNode[]>(EMPTY_NODES);
+  const cache = useSceneNodeSnapshotCache();
   const idsKey = ids.join(',');
   return useSyncExternalStore(
     useCallback(
@@ -53,16 +53,8 @@ export function useOverlayOnlySceneNodes(
           : getCurrentEffectiveNode(id);
         if (node) next.push(node);
       }
-      const previous = cacheRef.current;
-      if (
-        previous.length === next.length &&
-        previous.every((node, index) => Object.is(node, next[index]))
-      ) {
-        return previous;
-      }
-      cacheRef.current = next.length === 0 ? EMPTY_NODES : next;
-      return cacheRef.current;
+      return cache.read(next, session ?? ports, committed, idsKey);
       // eslint-disable-next-line react-hooks/exhaustive-deps -- idsKey is the stable proxy for the ids array
-    }, [idsKey, session, ports]),
+    }, [idsKey, session, ports, cache]),
   );
 }
