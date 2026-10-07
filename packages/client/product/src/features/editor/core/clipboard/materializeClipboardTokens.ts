@@ -1,13 +1,24 @@
+import { cloneCanonicalJson } from '@repo/shared';
 import {
   cloneNode,
+  materializePropertyValueOnNode,
   createStandaloneTextFragment,
   textFragmentToPmJson,
   type BaseNode,
   type TextDocJson,
 } from '@repo/engine/nodes';
-import { type CollectionItem, type CollectionKey } from '@repo/engine/scene';
+import {
+  collectionItemIndexByIdentity,
+  type CollectionItem,
+  type CollectionKey,
+} from '@repo/engine/scene';
+import type { EditIntent } from '@repo/engine/operations';
 import {
   parseBindingTargetKey,
+  asPureReference,
+  isPropertySourceTarget,
+  compositePropertySourceTargetForBinding,
+  compositePropertySourceTargetForToken,
   preparePropertySource,
   resolveAndWriteSource,
   type TokenResolutionSnapshot,
@@ -30,15 +41,70 @@ export function materializeClipboardTokens(
   if (!sources && !source.components.themeOverrides && !hasTextBindings)
     return source;
 
-  const node = cloneNode(source, 'independent');
-  const writer = detachedValueWriter(node);
+  let node = cloneNode(source, 'independent');
+  const preparedComposites = new Set<string>();
   const resolvedTextFields = new Set<string>();
   for (const [key, value] of Object.entries(sources ?? {})) {
     const target = parseBindingTargetKey(key);
-    if (
-      !target ||
+    if (!target)
+      throw new Error(`Cannot transfer unresolved Property source '${key}'`);
+    const pureRef = asPureReference(value.source);
+    const referencedType =
+      pureRef === null ? undefined : snapshot.flatContext.get(pureRef)?.type;
+    const compositeTarget =
+      referencedType === undefined
+        ? value.subField === undefined
+          ? null
+          : compositePropertySourceTargetForBinding(target)
+        : compositePropertySourceTargetForToken(referencedType);
+    const canonicalTarget =
+      value.subField !== undefined && compositeTarget !== null
+        ? compositeTarget
+        : isPropertySourceTarget(target) && value.subField === undefined
+          ? target
+          : null;
+    if (canonicalTarget !== null) {
+      if (value.subField !== undefined) {
+        const compositeKey = JSON.stringify([
+          value.source,
+          compositeTarget?.property,
+        ]);
+        if (preparedComposites.has(compositeKey)) continue;
+        preparedComposites.add(compositeKey);
+      }
+      const result = preparePropertySource({
+        sceneTarget: { kind: 'node', nodeId: node.id },
+        bindingTarget: canonicalTarget,
+        authoredSource: value.source,
+        tokenSnapshot: {
+          values: new Map(
+            [...snapshot.flatContext].map(([path, token]) => [
+              path,
+              token.value,
+            ]),
+          ),
+          enabledPaths: snapshot.enabledPaths,
+        },
+        environment: { baseFontSize },
+        currentNode: node,
+        ...(value.modifier === undefined ? {} : { modifier: value.modifier }),
+      });
+      if (!result.ok)
+        throw new Error(
+          `Cannot transfer Property source '${key}': ${result.error.code}`,
+        );
+      for (const intent of result.value.intents) {
+        node = materializeIntent(node, intent);
+        if (
+          intent.kind === 'set-property' &&
+          intent.property.kind === 'text-field'
+        )
+          resolvedTextFields.add(intent.property.field);
+      }
+    } else if (
+      (pureRef !== null && !snapshot.enabledPaths.has(pureRef)) ||
       !resolveAndWriteSource(
-        writer,
+        detachedValueWriter(node),
         node.id,
         target,
         value.source,
@@ -66,6 +132,61 @@ export function materializeClipboardTokens(
   delete node.components.valueSources;
   delete node.components.themeOverrides;
   return node;
+}
+
+/** Apply canonical materialized edits to the private clone; bindings are cleared later. */
+function materializeIntent(node: BaseNode, intent: EditIntent): BaseNode {
+  switch (intent.kind) {
+    case 'set-property':
+      return materializePropertyValueOnNode(
+        node,
+        intent.property,
+        intent.value,
+      );
+    case 'clear-binding':
+    case 'set-binding-source':
+      return node;
+    case 'replace-collection':
+      switch (intent.collection) {
+        case 'fills':
+          node.components.fills = {
+            fills: cloneCanonicalJson([...intent.items]),
+          };
+          break;
+        case 'strokes':
+          node.components.strokes = {
+            strokes: cloneCanonicalJson([...intent.items]),
+          };
+          break;
+        case 'effects':
+          node.components.effects = {
+            effects: cloneCanonicalJson([...intent.items]),
+          };
+          break;
+      }
+      return node;
+    case 'update-collection-item': {
+      const items =
+        intent.collection === 'fills'
+          ? node.components.fills?.fills
+          : intent.collection === 'strokes'
+            ? node.components.strokes?.strokes
+            : node.components.effects?.effects;
+      const index = collectionItemIndexByIdentity(
+        items ?? [],
+        intent.itemId,
+        intent.itemIndex,
+      );
+      if (index < 0)
+        throw new Error('Cannot transfer missing Property collection item');
+      Object.assign(items![index]!, cloneCanonicalJson(intent.changes), {
+        referenceId: intent.itemId,
+      });
+      return node;
+    }
+    default:
+      throw new Error(`Unsupported prepared Property intent '${intent.kind}'`);
+  }
 }
 
 function hasTokenRef(json: TextDocJson): boolean {
@@ -127,7 +248,7 @@ function materializeTextMarks(
     );
 }
 
-/** The canonical binding writer operating on a privately owned node snapshot. */
+/** Legacy-only binding writer operating on a privately owned node snapshot. */
 function detachedValueWriter(node: BaseNode): ValueSourceWritePort {
   const items = <K extends CollectionKey>(
     collection: K,

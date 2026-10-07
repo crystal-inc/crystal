@@ -1,7 +1,13 @@
 import { afterEach, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
+import { uniformValue } from '@repo/shared';
+import { parseTokenId } from '@repo/engine/tokens';
 import { deepCloneSubtree } from '@repo/engine/scene';
-import { WorkspaceDoc } from '@repo/workspace';
+import {
+  WorkspaceDoc,
+  WorkspaceActionRunner,
+  setPropertySource,
+} from '@repo/workspace';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
@@ -157,4 +163,155 @@ it('leaves an identical existing body untouched for authored same-workspace past
   );
   expect(encodedUpdates).toEqual([]);
   expect(reopened.doc.getImage('contested-resource')).toEqual(bytes);
+});
+
+it('transfers canonical border and shadow composite fanout as owned literals after source close', async () => {
+  const source = await documentState('composite-copy-source');
+  const target = await documentState('composite-copy-target');
+  const node = createNode('rect', {
+    strokes: {
+      strokes: [
+        {
+          referenceId: 'outline',
+          paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+          weight: uniformValue(1),
+          opacity: 0.8,
+          position: 'inside',
+          visible: true,
+          dashPattern: [],
+          dashCap: 'butt',
+        },
+      ],
+    },
+    effects: {
+      effects: [
+        {
+          referenceId: 'shadow',
+          type: 'dropShadow',
+          color: { r: 0, g: 0, b: 0, a: 1 },
+          offset: { x: 0, y: 1 },
+          radius: 2,
+          spread: 0,
+          visible: true,
+        },
+      ],
+    },
+  });
+  await source.doc.atomic('Fixture', () => {
+    source.doc.tokenStore.setBaseFontSize(20);
+    source.doc.tokenStore.addSet({
+      id: 'composite',
+      name: 'Composite',
+      tokens: {},
+    });
+    for (const token of [
+      {
+        id: parseTokenId('border'),
+        name: 'Border',
+        path: 'border',
+        type: 'stroke' as const,
+        value: {
+          type: 'stroke' as const,
+          parts: { color: '#ff0000ff', width: '0.5rem', style: 'solid' },
+        },
+      },
+      {
+        id: parseTokenId('shadow'),
+        name: 'Shadow',
+        path: 'shadow',
+        type: 'shadow' as const,
+        value: {
+          type: 'shadow' as const,
+          parts: [
+            {
+              type: 'innerShadow' as const,
+              color: '#0000ffff',
+              x: '0.25rem',
+              y: '2px',
+              blur: '0.5rem',
+              spread: '-1px',
+            },
+            {
+              type: 'dropShadow' as const,
+              color: '#ff000080',
+              x: '3px',
+              y: '4px',
+              blur: '5px',
+              spread: '0px',
+            },
+          ],
+        },
+      },
+    ])
+      source.doc.tokenStore.setToken('composite', token.id, token);
+    source.page.sceneGraph.addNode(node);
+  });
+  const runner = new WorkspaceActionRunner(source.doc);
+  for (const [property, path] of [
+    ['border.all', 'border'],
+    ['effect.boxShadow', 'shadow'],
+  ] as const) {
+    const applied = await runner.run('Bind composite', (mutation) =>
+      setPropertySource(source.doc, mutation, {
+        pageId: source.page.id,
+        sceneTarget: { kind: 'node', nodeId: node.id },
+        bindingTarget: { kind: 'composite', property },
+        authoredSource: `{${path}}`,
+      }),
+    );
+    expect(applied.ok && applied.value.ok).toBe(true);
+  }
+  const before = source.doc.captureSnapshot().update;
+  const nodes = deepCloneSubtree(
+    source.page.sceneGraph,
+    node.id,
+    'independent',
+  );
+  const snapshot = source.clipboard.capture(
+    source.state,
+    [
+      {
+        kind: 'subtree',
+        rootId: nodes[0]!.id,
+        nodes,
+        destinationParentId: null,
+      },
+    ],
+    new Map([[nodes[0]!.id, node.id]]),
+  );
+  expect(source.doc.captureSnapshot().update).toEqual(before);
+  await source.doc.destroy();
+  const prepared = await target.clipboard.preparePaste(target.state, snapshot);
+  const item = prepared.items[0]!;
+  if (item.kind !== 'subtree') throw new Error('Expected ordinary subtree');
+  await target.state.commit('Paste composite', (graph) => {
+    prepared.stageResources();
+    graph.addNode(item.nodes[0]!);
+  });
+  const pasted = target.page.sceneGraph.getNode(item.rootId)!;
+  expect(pasted.components.valueSources).toBeUndefined();
+  expect(pasted.components.strokes?.strokes).toMatchObject([
+    {
+      weight: uniformValue(10),
+      paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+      opacity: 0.8,
+      position: 'inside',
+    },
+  ]);
+  expect(pasted.components.effects?.effects).toMatchObject([
+    {
+      type: 'innerShadow',
+      offset: { x: 5, y: 2 },
+      radius: 10,
+      spread: -1,
+      color: { r: 0, g: 0, b: 1, a: 1 },
+    },
+    {
+      type: 'dropShadow',
+      offset: { x: 3, y: 4 },
+      radius: 5,
+      spread: 0,
+      color: { r: 1, g: 0, b: 0 },
+    },
+  ]);
 });

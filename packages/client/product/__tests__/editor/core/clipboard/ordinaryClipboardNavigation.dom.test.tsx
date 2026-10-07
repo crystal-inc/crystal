@@ -14,7 +14,12 @@ import {
 import { computeImageHash } from '@repo/shared';
 import { setInternalClipboard } from '@repo/renderer';
 import { parseTokenId } from '@repo/engine/tokens';
-import { WorkspaceDoc } from '@repo/workspace';
+import {
+  WorkspaceDoc,
+  WorkspaceActionRunner,
+  setPropertySource,
+  propagateValueSources,
+} from '@repo/workspace';
 import { __resetForMeasurement } from '@/testing';
 import * as platform from '@/platform';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
@@ -953,5 +958,81 @@ it('uses the current canonical font resource after authored copy and resource re
           font.bytes.every((byte, index) => byte === currentBody[index]),
       ),
     ).toBe(true),
+  );
+});
+
+it('refuses foreign copy of a persisted Property source whose percentage lacks a canonical geometry basis', async () => {
+  const source = await openDoc('missing-basis-source');
+  const target = await openDoc('missing-basis-target');
+  const page = source.getPages()[0]!;
+  const node = createNode('rect');
+  const id = parseTokenId('card-size');
+  await source.atomic('Fixture', () => {
+    page.sceneGraph.addNode(node);
+    source.tokenStore.addSet({ id: 'sizes', name: 'Sizes', tokens: {} });
+    source.tokenStore.setToken('sizes', id, {
+      id,
+      setId: 'sizes',
+      path: 'card.size',
+      name: 'Card size',
+      type: 'sizing',
+      value: { type: 'sizing', source: '40px' },
+    });
+  });
+  const runner = new WorkspaceActionRunner(source);
+  await runner.run('Bind width', (mutation) =>
+    setPropertySource(source, mutation, {
+      pageId: page.id,
+      sceneTarget: { kind: 'node', nodeId: node.id },
+      bindingTarget: { kind: 'transform', field: 'width' },
+      authoredSource: '{card.size}',
+    }),
+  );
+  const propagated = await runner.run(
+    'Change to missing-basis percentage',
+    (mutation) => {
+      source.tokenStore.setToken('sizes', id, {
+        id,
+        setId: 'sizes',
+        path: 'card.size',
+        name: 'Card size',
+        type: 'sizing',
+        value: { type: 'sizing', source: '50%' },
+      });
+      return propagateValueSources(source, mutation, new Set(['card.size']));
+    },
+  );
+  expect(propagated.ok && propagated.value).toMatchObject([
+    { ok: false, error: { code: 'missing-basis' } },
+  ]);
+  expect(page.sceneGraph.getNode(node.id)?.components.transform.width).toBe(40);
+  const control = source.captureSnapshot();
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const user = userEvent.setup();
+  render(<OrdinaryNavigation source={source} target={target} />);
+  await screen.findByText('Ready missing-basis-source');
+  const clipboard = await copyCanvas(user);
+  expect(source.captureSnapshot().update).toEqual(control.update);
+  await user.click(
+    screen.getByRole('button', { name: 'Open target workspace' }),
+  );
+  await screen.findByText('Ready missing-basis-target');
+  await source.destroy();
+  await user.click(document.querySelector('canvas')!);
+  await user.paste(clipboard);
+  const graph = target.getPages()[0]!.sceneGraph;
+  await waitFor(() =>
+    expect(graph.getAllNodes().size > 0 || errors.mock.calls.length > 0).toBe(
+      true,
+    ),
+  );
+  expect(
+    [...graph.getAllNodes().values()].map((n) => n.components.transform.width),
+  ).toEqual([]);
+  expect(errors).toHaveBeenCalledWith(
+    '[clipboard] placePayload threw:',
+    expect.objectContaining({
+      message: expect.stringContaining('missing-basis'),
+    }),
   );
 });

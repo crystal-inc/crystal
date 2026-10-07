@@ -30,6 +30,7 @@ type ClipboardItems = Parameters<ClipboardTransferPort['capture']>[1];
 interface CapturedFont {
   readonly resource: WorkspaceBinaryResourceBundle['fonts'][number];
   readonly options: RegisterFontOptions;
+  readonly unicodeRanges: RegisteredFont['unicodeRanges'];
 }
 
 /** One process clipboard; each engine contributes only its bound document port. */
@@ -93,9 +94,13 @@ export function createWorkspaceClipboardTransfer(
       captured.missingResources(doc, resources);
       // Foreign imports restore captured bodies. Authored paste follows current
       // resources in its bound workspace, including later logical font updates.
-      for (const font of captured.fontsFor(doc)) {
+      const preparedFonts = captured.fontsFor(doc);
+      for (const font of preparedFonts) {
         const { family, bytes } = font.resource;
-        await registerFont(family, new Uint8Array(bytes).buffer, font.options);
+        await registerFont(family, new Uint8Array(bytes).buffer, {
+          ...font.options,
+          ...(captured.isForeign(doc) ? { preserveLiveConsumers: true } : {}),
+        });
       }
       return {
         items,
@@ -103,6 +108,30 @@ export function createWorkspaceClipboardTransfer(
           // Preparation can await fonts; another action can change the registry
           // before commit. Validate inside the actual target atomic too.
           const missing = captured.missingResources(doc, resources);
+          if (captured.isForeign(doc) && preparedFonts.length > 0) {
+            const registered = getAllRegistered();
+            for (const font of preparedFonts) {
+              const { family, weight, italic, bytes } = font.resource;
+              const slot = registered.filter(
+                (entry) =>
+                  entry.family === family &&
+                  entry.weight === weight &&
+                  entry.italic === italic &&
+                  entry.subsetTag === font.options.subsetTag,
+              );
+              const entry = slot[0];
+              if (
+                slot.length !== 1 ||
+                !entry ||
+                fontRegistrationKey(capturedFontOptions(entry)) !==
+                  fontRegistrationKey(font.options) ||
+                !equalBytes(bytes, new Uint8Array(entry.buffer))
+              )
+                throw new Error(
+                  `Prepared font slot '${family}' changed before paste`,
+                );
+            }
+          }
           if (missing.images.length > 0 || missing.fonts.length > 0)
             doc.stageBinaryResourcesForAtomic(missing);
         },
@@ -130,6 +159,9 @@ class WorkspaceClipboardSnapshot {
     this.literalFailure = literalFailure;
     this.resources = resources;
   }
+  isForeign(doc: WorkspaceDoc): boolean {
+    return doc.id !== this.workspaceId;
+  }
   get fonts(): readonly CapturedFont[] {
     return this.resources.fonts;
   }
@@ -139,10 +171,7 @@ class WorkspaceClipboardSnapshot {
     return this.fonts.map((font) => {
       const current = doc.getFont(font.resource.id);
       if (!current || equalFonts(current, font.resource)) return font;
-      return {
-        resource: current,
-        options: fontOptionsForResource(current, registered),
-      };
+      return captureFontResource(current, registered);
     });
   }
   get bundle(): WorkspaceBinaryResourceBundle {
@@ -237,6 +266,39 @@ class WorkspaceClipboardSnapshot {
         throw new Error(`Conflicting image resource '${image.id}'`);
       return !existing;
     });
+    // Resource IDs are independent of the global canonical font tuple. Reject
+    // target-owned bodies that would otherwise share a tuple with imported bytes.
+    if (!authored && fonts.size > 0) {
+      const slots = new Map<string, CapturedFont>();
+      for (const captured of this.fonts) {
+        if (!fonts.has(captured.resource.id)) continue;
+        const { resource: font, options } = captured;
+        const slot = JSON.stringify([
+          fontTupleKey(font.family, font.weight, font.italic),
+          options.subsetTag,
+        ]);
+        const existing = slots.get(slot);
+        if (existing && !equalFonts(existing.resource, font))
+          throw new Error(`Conflicting copied font slot '${font.family}'`);
+        slots.set(slot, captured);
+      }
+      const registered = getAllRegistered();
+      for (const existing of doc.getFonts()) {
+        const tuple = fontTupleKey(
+          existing.family,
+          existing.weight,
+          existing.italic,
+        );
+        for (const font of fonts.values()) {
+          if (
+            fontTupleKey(font.family, font.weight, font.italic) === tuple &&
+            !equalFonts(existing, font) &&
+            !this.isDisjointFromTarget(font, existing, registered)
+          )
+            throw new Error(`Conflicting target font tuple '${font.family}'`);
+        }
+      }
+    }
     const missingFonts = [...fonts.values()].filter((font) => {
       const existing = doc.getFont(font.id);
       if (existing && !authored && !equalFonts(existing, font))
@@ -244,6 +306,34 @@ class WorkspaceClipboardSnapshot {
       return !existing;
     });
     return { images: missingImages, fonts: missingFonts };
+  }
+  private isDisjointFromTarget(
+    incoming: WorkspaceBinaryResourceBundle['fonts'][number],
+    existing: WorkspaceBinaryResourceBundle['fonts'][number],
+    registered: readonly RegisteredFont[],
+  ): boolean {
+    const captured = this.fonts.filter(
+      (font) => font.resource.id === incoming.id,
+    );
+    const matches = registered.filter(
+      (font) =>
+        fontTupleKey(font.family, font.weight, font.italic) ===
+          fontTupleKey(existing.family, existing.weight, existing.italic) &&
+        equalBytes(existing.bytes, new Uint8Array(font.buffer)),
+    );
+    // Document resources do not store subset metadata. Only current exact-body
+    // registrations can prove disjoint target coverage; unknown/full coverage refuses.
+    return (
+      captured.length > 0 &&
+      matches.length > 0 &&
+      captured.every((candidate) =>
+        matches.every(
+          (target) =>
+            candidate.options.subsetTag !== target.subsetTag &&
+            disjointRanges(candidate.unicodeRanges, target.unicodeRanges),
+        ),
+      )
+    );
   }
 }
 
@@ -297,10 +387,7 @@ function captureResources(doc: WorkspaceDoc, nodes: readonly BaseNode[]) {
           .filter((font) =>
             fontTuples.has(fontTupleKey(font.family, font.weight, font.italic)),
           )
-          .map((resource) => ({
-            resource,
-            options: fontOptionsForResource(resource, registeredFonts),
-          }));
+          .map((resource) => captureFontResource(resource, registeredFonts));
   const documentTuples = new Set(
     fonts.map(({ resource: font }) =>
       fontTupleKey(font.family, font.weight, font.italic),
@@ -323,6 +410,7 @@ function captureResources(doc: WorkspaceDoc, nodes: readonly BaseNode[]) {
           bytes: new Uint8Array(font.buffer.slice(0)),
         },
         options: capturedFontOptions(font),
+        unicodeRanges: cloneRanges(font.unicodeRanges),
       });
     }
   return { images, fonts, missingImages };
@@ -333,11 +421,23 @@ function capturedFontOptions(font: RegisteredFont): RegisterFontOptions {
     weight: font.weight,
     italic: font.italic,
     subsetTag: font.subsetTag,
-    unicodeRange: font.fontFace.unicodeRange,
+    unicodeRange: font.unicodeRanges
+      ?.map(([start, end]) => `U+${start.toString(16)}-${end.toString(16)}`)
+      .join(', '),
     axes: font.defaultAxes ? { ...font.defaultAxes } : undefined,
     isFallback: font.isFallback,
     bundled: font.bundled,
   };
+}
+
+function fontRegistrationKey(options: RegisterFontOptions): string {
+  return JSON.stringify([
+    options.subsetTag,
+    options.unicodeRange,
+    Boolean(options.isFallback),
+    Boolean(options.bundled),
+    Object.entries(options.axes ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+  ]);
 }
 
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -356,10 +456,10 @@ function equalFonts(
   );
 }
 
-function fontOptionsForResource(
+function captureFontResource(
   resource: WorkspaceBinaryResourceBundle['fonts'][number],
   registeredFonts: readonly RegisteredFont[],
-): RegisterFontOptions {
+): CapturedFont {
   const registered = registeredFonts.find(
     (font) =>
       font.family === resource.family &&
@@ -367,7 +467,30 @@ function fontOptionsForResource(
       font.italic === resource.italic &&
       equalBytes(resource.bytes, new Uint8Array(font.buffer)),
   );
-  return registered
-    ? capturedFontOptions(registered)
-    : { weight: resource.weight, italic: resource.italic };
+  return {
+    resource,
+    options: registered
+      ? capturedFontOptions(registered)
+      : { weight: resource.weight, italic: resource.italic },
+    unicodeRanges: cloneRanges(registered?.unicodeRanges),
+  };
+}
+
+function cloneRanges(
+  ranges: RegisteredFont['unicodeRanges'],
+): RegisteredFont['unicodeRanges'] {
+  return ranges?.map(([start, end]) => [start, end] as const);
+}
+
+function disjointRanges(
+  a: RegisteredFont['unicodeRanges'],
+  b: RegisteredFont['unicodeRanges'],
+): boolean {
+  return (
+    a !== undefined &&
+    b !== undefined &&
+    a.length > 0 &&
+    b.length > 0 &&
+    a.every(([a0, a1]) => b.every(([b0, b1]) => a1 < b0 || b1 < a0))
+  );
 }
