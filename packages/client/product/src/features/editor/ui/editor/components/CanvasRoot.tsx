@@ -1,6 +1,7 @@
 import { lazy, Suspense, useRef, useMemo, type ReactNode } from 'react';
 import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
 import { useWorkspaceSurface } from '@/features/editor/core/workspace/useWorkspaceSurface';
+import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
 import {
@@ -48,6 +49,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   // container-mount concerns live behind this hook.
   const workspace = useWorkspaceSurface();
   const session = useCanvasSession();
+  const editorSpace = useEditorSpace();
   useCanvasEngine(containerRef, workspace.signal, session);
 
   const value: CanvasContextValue = useMemo(
@@ -61,18 +63,22 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
 
   return (
     <CanvasContext value={value}>
-      {E2EBridge ? (
+      {E2EBridge && session.main ? (
         <Suspense fallback={null}>
           <E2EBridge />
         </Suspense>
       ) : null}
-      {CandidateRenderE2EBridge ? (
+      {CandidateRenderE2EBridge && session.main ? (
         <Suspense fallback={null}>
           <CandidateRenderE2EBridge />
         </Suspense>
       ) : null}
       <div
         ref={containerRef}
+        data-canvas-view={session.descriptor.viewId}
+        onPointerDownCapture={() =>
+          editorSpace?.focus(session.descriptor.viewId)
+        }
         className='absolute inset-0'
         style={
           paintsDomBackground

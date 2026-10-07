@@ -244,7 +244,7 @@ function installScenarioBrowser(
     ]),
   );
   selectorToName.set(
-    '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+    '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
     "Canvas",
   );
 
@@ -729,7 +729,7 @@ test("one canonical target survives active-target mutation across app, editor, l
       (selector) =>
         isAccessibleNameQuery(selector) ||
         selector ===
-          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+          '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
     ),
     true,
   );

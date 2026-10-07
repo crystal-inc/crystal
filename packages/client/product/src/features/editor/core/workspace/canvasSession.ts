@@ -1,3 +1,9 @@
+import { captureActiveTextCreationProperties } from '../text-creation-properties/captureCurrentTextCreationProperties';
+import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
+import type { TextLayoutSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
+type LayoutResult = NonNullable<
+  ReturnType<TextLayoutSource['getLayoutSnapshot']>
+>;
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalScene } from '@repo/engine/scene';
 import type { PresenceProvider, RenderCoreHost } from '@repo/renderer';
@@ -13,12 +19,13 @@ import {
 import { findScenePage } from '../engine/scenePage';
 import { isCurrentDocScope } from '../engine/currentDoc';
 import { presenceProvider } from '../engine/presenceProvider';
-import { createPublishedCapability } from '@/shared/capability/createPublishedCapability';
+import { mainCanvasSession } from './currentMainCanvasSession';
 import type {
   createEditorSpace,
   EditorContentAdapter,
   EditorViewDescriptor,
 } from '../editor-space/editorSpace';
+import { handleSelectionShortcut } from '../hooks/useSelectionShortcuts';
 import { awaitWorkspaceActionsIdle } from './workspaceActions';
 
 export interface CanvasSessionOptions {
@@ -28,6 +35,8 @@ export interface CanvasSessionOptions {
   readonly state: CanvasViewStatePorts;
   readonly presence: PresenceProvider;
   readonly main?: boolean;
+  readonly acceptsCommands?: () => boolean;
+  readonly captureTextProperties?: () => void;
 }
 
 /** Canonical document is borrowed; camera/selection/input/renderer ownership is supplied per view. */
@@ -66,6 +75,10 @@ export function createCanvasSession(options: CanvasSessionOptions) {
   };
   let engine: CanvasEngineResetPort | null = null;
   let localScene: LocalScene | null = null;
+  let textSources: {
+    snapshot(nodeId: string): LayoutResult | null;
+    metrics(): TextLayoutMetricsProvider | null;
+  } | null = null;
   let rendererOwner: object | null = null;
   let disposeMountedRenderer: (() => void) | null = null;
   const runHistory = async (action: () => Promise<void>): Promise<void> => {
@@ -89,6 +102,8 @@ export function createCanvasSession(options: CanvasSessionOptions) {
       redo: () => runHistory(() => options.document.undo.redoAsync()),
     },
     release: () => disposeMountedRenderer?.(),
+    deactivate: () => state.editing.getState().exitEditing(),
+    handleKeydown: (event) => handleSelectionShortcut(event, binding),
   };
   session = {
     markRegisteredMain: () => {
@@ -100,12 +115,26 @@ export function createCanvasSession(options: CanvasSessionOptions) {
     binding,
     main: options.main ?? false,
     content,
-    state: createStateProvider(binding),
+    state: {
+      ...createStateProvider(binding),
+      acceptsCommands: options.acceptsCommands,
+    },
     presence: options.presence,
     createRenderCoreEngine: (host: RenderCoreHost, canvas: HTMLCanvasElement) =>
-      createRenderCoreEngine(host, canvas, options.document),
+      createRenderCoreEngine(
+        host,
+        canvas,
+        options.document,
+        options.main ?? false,
+      ),
     getEngine: () => engine,
     getLocalScene: () => localScene,
+    captureTextProperties:
+      options.captureTextProperties ?? captureActiveTextCreationProperties,
+    getTextLayoutSnapshot: (nodeId: string) =>
+      isCurrent() ? (textSources?.snapshot(nodeId) ?? null) : null,
+    getTextLayoutMetricsProvider: () =>
+      isCurrent() ? (textSources?.metrics() ?? null) : null,
     ownRenderer(dispose: () => void): () => void {
       disposeMountedRenderer?.();
       const owner = {};
@@ -120,13 +149,19 @@ export function createCanvasSession(options: CanvasSessionOptions) {
     attachRenderer(
       port: CanvasEngineResetPort,
       scene: LocalScene | null,
+      sources?: {
+        snapshot(nodeId: string): LayoutResult | null;
+        metrics(): TextLayoutMetricsProvider | null;
+      },
     ): () => void {
       engine = port;
       localScene = scene;
+      textSources = sources ?? null;
       return () => {
         if (engine !== port) return;
         engine = null;
         localScene = null;
+        textSources = null;
       };
     },
   };
@@ -149,10 +184,17 @@ export interface CanvasSession {
   markRegisteredMain(): void;
   getEngine(): CanvasEngineResetPort | null;
   getLocalScene(): LocalScene | null;
+  getTextLayoutSnapshot(nodeId: string): LayoutResult | null;
+  getTextLayoutMetricsProvider(): TextLayoutMetricsProvider | null;
+  captureTextProperties(): void;
   ownRenderer(dispose: () => void): () => void;
   attachRenderer(
     port: CanvasEngineResetPort,
     scene: LocalScene | null,
+    sources?: {
+      snapshot(nodeId: string): LayoutResult | null;
+      metrics(): TextLayoutMetricsProvider | null;
+    },
   ): () => void;
 }
 
@@ -160,6 +202,7 @@ export interface CanvasSession {
 export function createMainCanvasSession(
   document: WorkspaceDoc,
   signal: AbortSignal,
+  acceptsCommands?: () => boolean,
 ): CanvasSession {
   return createCanvasSession({
     descriptor: {
@@ -169,15 +212,12 @@ export function createMainCanvasSession(
     },
     document,
     signal,
+    acceptsCommands,
     state: mainCanvasViewState,
     presence: presenceProvider,
     main: true,
   });
 }
-
-const mainCanvasSession = createPublishedCapability<CanvasSession>(
-  'main-canvas-session',
-);
 
 /** Compatibility publications are reserved for the registered main canvas. */
 export function isMainCanvasSession(session: CanvasSession): boolean {

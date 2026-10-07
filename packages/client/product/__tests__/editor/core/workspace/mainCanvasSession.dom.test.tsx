@@ -14,12 +14,14 @@ import userEvent from '@testing-library/user-event';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { __resetForMeasurement } from '@/testing';
+import { isApplePlatform } from '@/shared/utils/keyboard';
 import * as platform from '@/platform';
 import type { NativeRenderCoreHost } from '@/platform';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import { Editor } from '@/features/editor/ui/editor';
+import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import { PageTabWorkSurfaceBridge } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
@@ -28,11 +30,40 @@ import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/Prop
 
 const documents: WorkspaceDoc[] = [];
 const originalAdapter = axios.defaults.adapter;
+const originalElementFromPoint = Object.getOwnPropertyDescriptor(
+  document,
+  'elementFromPoint',
+);
+const originalRangeRects = Object.getOwnPropertyDescriptor(
+  Range.prototype,
+  'getClientRects',
+);
+const originalRangeBounds = Object.getOwnPropertyDescriptor(
+  Range.prototype,
+  'getBoundingClientRect',
+);
 let prepareNativeHost = () => Promise.resolve();
 
 beforeEach(() => {
   __resetForMeasurement();
   prepareNativeHost = () => Promise.resolve();
+  // Existing PM DOM fixture seam: jsdom omits browser text geometry. Native
+  // observations supply actual geometry; this fixture only permits real PM input.
+  if (typeof document.elementFromPoint !== 'function')
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => null,
+    });
+  if (typeof Range.prototype.getClientRects !== 'function')
+    Object.defineProperty(Range.prototype, 'getClientRects', {
+      configurable: true,
+      value: () => document.createElement('span').getClientRects(),
+    });
+  if (typeof Range.prototype.getBoundingClientRect !== 'function')
+    Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => new DOMRect(),
+    });
   // Real font bytes through the network I/O seam; bootstrap/font registration stay real.
   axios.defaults.adapter = async (config) => {
     const name = config.url?.split('/').at(-1)?.split('?')[0];
@@ -115,6 +146,14 @@ afterEach(async () => {
   cleanup();
   axios.defaults.adapter = originalAdapter;
   vi.restoreAllMocks();
+  for (const [owner, key, original] of [
+    [document, 'elementFromPoint', originalElementFromPoint],
+    [Range.prototype, 'getClientRects', originalRangeRects],
+    [Range.prototype, 'getBoundingClientRect', originalRangeBounds],
+  ] as const) {
+    if (original) Object.defineProperty(owner, key, original);
+    else Reflect.deleteProperty(owner, key);
+  }
   for (const name of [
     'setPointerCapture',
     'hasPointerCapture',
@@ -137,7 +176,7 @@ function DocumentEditor({ doc }: { doc: WorkspaceDoc }) {
             <TopBarPages />
           </PageTabWorkSurfaceBridge>
           <PrimaryToolbar />
-          <Editor.Canvas />
+          <EditorCanvases main={<Editor.Canvas />} />
           <PrimaryPropertiesPanel />
         </Editor.Provider>
       </WorkspaceSurfaceProvider>
@@ -497,6 +536,23 @@ it('rejects old native readiness after replacement bootstrap and before replacem
   await screen.findByText('Ready preparing-native');
   await requested;
   prepareNativeHost = () => Promise.resolve();
+  // Existing PM DOM fixture seam: jsdom omits browser text geometry. Native
+  // observations supply actual geometry; this fixture only permits real PM input.
+  if (typeof document.elementFromPoint !== 'function')
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => null,
+    });
+  if (typeof Range.prototype.getClientRects !== 'function')
+    Object.defineProperty(Range.prototype, 'getClientRects', {
+      configurable: true,
+      value: () => document.createElement('span').getClientRects(),
+    });
+  if (typeof Range.prototype.getBoundingClientRect !== 'function')
+    Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => new DOMRect(),
+    });
   await user.click(
     screen.getByRole('button', { name: 'Open replacement workspace' }),
   );
@@ -532,4 +588,400 @@ it('rejects old native readiness after replacement bootstrap and before replacem
   expect(
     document.documentElement.classList.contains('native-canvas-active'),
   ).toBe(true);
+});
+
+it('opens another Page beside main, creates independently with one toolbar, and closes only the view', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'split-pages' });
+  documents.push(doc);
+  const main = doc.getPages()[0]!;
+  const side = doc.getPage(await doc.addPage('Reference'))!;
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} />);
+  await screen.findByText('Ready split-pages');
+  const originalMainCanvas = document.querySelector('canvas');
+  if (!originalMainCanvas) throw new Error('Main canvas must mount');
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { name: 'Reference' }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  const mainCanvas = document.querySelector(
+    '[data-canvas-view="main-canvas"] canvas',
+  );
+  expect(mainCanvas).toBe(originalMainCanvas);
+  const canvases = [...document.querySelectorAll('canvas')];
+  if (!mainCanvas || canvases.length !== 2)
+    throw new Error('Both canvases must mount');
+  const otherCanvas = canvases.find((canvas) => canvas !== mainCanvas)!;
+  expect(screen.getAllByRole('button', { name: 'Shapes' })).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Shapes' }));
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: otherCanvas,
+    coords: { clientX: 200, clientY: 180 },
+  });
+  await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
+  expect(main.sceneGraph.getRootIds()).toHaveLength(0);
+  await user.click(screen.getByRole('button', { name: 'Shapes' }));
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: mainCanvas,
+    coords: { clientX: 300, clientY: 230 },
+  });
+  await waitFor(() => expect(main.sceneGraph.getRootIds()).toHaveLength(1));
+  expect(side.sceneGraph.getRootIds()).toHaveLength(1);
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: otherCanvas,
+    coords: { clientX: 600, clientY: 500 },
+  });
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}a{/Meta}' : '{Control>}a{/Control}',
+  );
+  await user.keyboard('{Delete}');
+  await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(0));
+  expect(main.sceneGraph.getRootIds()).toHaveLength(1);
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+  );
+  await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
+  expect(main.sceneGraph.getRootIds()).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Close side canvas' }));
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(1),
+  );
+  expect(document.querySelector('canvas')).toBe(originalMainCanvas);
+  expect(doc.getPage(side.id)?.sceneGraph.getRootIds()).toHaveLength(1);
+  expect(main.sceneGraph.getRootIds()).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Shapes' }));
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: originalMainCanvas,
+    coords: { clientX: 350, clientY: 280 },
+  });
+  await waitFor(() => expect(main.sceneGraph.getRootIds()).toHaveLength(2));
+  expect(
+    document.documentElement.classList.contains('native-canvas-active'),
+  ).toBe(true);
+});
+
+it('edits side text through its own overlay and exits it when the other canvas receives input', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'split-text' });
+  documents.push(doc);
+  const main = doc.getPages()[0]!;
+  const side = doc.getPage(await doc.addPage('Reference'))!;
+  await doc.addPage('Other');
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} />);
+  await screen.findByText('Ready split-text');
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { name: 'Reference' }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  const mainCanvas = document.querySelector(
+    '[data-canvas-view="main-canvas"] canvas',
+  )!;
+  const sideCanvas = [...document.querySelectorAll('canvas')].find(
+    (canvas) => canvas !== mainCanvas,
+  )!;
+  await user.click(screen.getByRole('button', { name: 'Text' }));
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: sideCanvas,
+    coords: { clientX: 160, clientY: 180 },
+  });
+  await waitFor(() =>
+    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
+      1,
+    ),
+  );
+  const editor = document.querySelector<HTMLElement>(
+    '[contenteditable="true"]',
+  )!;
+  expect(
+    editor.closest('[data-canvas-view]')?.getAttribute('data-canvas-view'),
+  ).not.toBe('main-canvas');
+  await waitFor(() => expect(document.activeElement).toBe(editor));
+  await user.paste('Reference only');
+  await awaitWorkspaceActionsIdle(doc);
+  await waitFor(() =>
+    expect(
+      [...side.sceneGraph.getAllNodes().values()].some((node) =>
+        node.components.text?.doc.toString().includes('Reference only'),
+      ),
+    ).toBe(true),
+  );
+  expect(main.sceneGraph.getRootIds()).toHaveLength(0);
+  await user.click(screen.getByRole('tab', { name: 'Other' }));
+  await awaitWorkspaceActionsIdle(doc);
+  await waitFor(() =>
+    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
+      1,
+    ),
+  );
+  const remainingEditor = document.querySelector<HTMLElement>(
+    '[contenteditable="true"]',
+  )!;
+  await user.click(remainingEditor);
+  await user.paste(' still side');
+  await awaitWorkspaceActionsIdle(doc);
+  expect(
+    [...side.sceneGraph.getAllNodes().values()].some((node) =>
+      node.components.text?.doc.toString().includes('still side'),
+    ),
+  ).toBe(true);
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: mainCanvas,
+    coords: { clientX: 260, clientY: 240 },
+  });
+  await waitFor(() =>
+    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
+      0,
+    ),
+  );
+  expect(
+    [...side.sceneGraph.getAllNodes().values()].some((node) =>
+      node.components.text?.doc.toString().includes('Reference only'),
+    ),
+  ).toBe(true);
+});
+
+it('restores one focused Side text editor when shared history reopens editing on a Page also shown in Main', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'split-shared-text' });
+  documents.push(doc);
+  const side = doc.getPage(await doc.addPage('Reference'))!;
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} />);
+  await screen.findByText('Ready split-shared-text');
+  const mainCanvas = document.querySelector('canvas')!;
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { name: 'Reference' }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  const sideCanvas = [...document.querySelectorAll('canvas')].find(
+    (canvas) => canvas !== mainCanvas,
+  )!;
+  await user.click(screen.getByRole('button', { name: 'Text' }));
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: sideCanvas,
+    coords: { clientX: 160, clientY: 180 },
+  });
+  await waitFor(() =>
+    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
+      1,
+    ),
+  );
+  const editor = document.querySelector<HTMLElement>(
+    '[contenteditable="true"]',
+  )!;
+  await waitFor(() => expect(document.activeElement).toBe(editor));
+  await user.paste('Side before navigation');
+  await awaitWorkspaceActionsIdle(doc);
+  const editingNodeId = doc.getLocalEditingNodeId();
+  expect(editingNodeId).not.toBeNull();
+  await user.click(screen.getByRole('tab', { name: 'Reference' }));
+  await awaitWorkspaceActionsIdle(doc);
+  await waitFor(() =>
+    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
+      1,
+    ),
+  );
+  await user.click(
+    document.querySelector<HTMLElement>('[contenteditable="true"]')!,
+  );
+  await user.paste(' continued Side');
+  await awaitWorkspaceActionsIdle(doc);
+  expect(
+    side.sceneGraph
+      .getNodeLive(editingNodeId!)
+      ?.components.text?.doc.toString(),
+  ).toContain('continued Side');
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+  );
+  await awaitWorkspaceActionsIdle(doc);
+  await waitFor(() =>
+    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
+      doc.getLocalEditingNodeId() ? 1 : 0,
+    ),
+  );
+  await user.keyboard(
+    isApplePlatform
+      ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
+      : '{Control>}{Shift>}z{/Shift}{/Control}',
+  );
+  await awaitWorkspaceActionsIdle(doc);
+  expect(doc.getLocalEditingNodeId()).toBe(editingNodeId);
+  await waitFor(() =>
+    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
+      1,
+    ),
+  );
+  const restoredEditor = document.querySelector<HTMLElement>(
+    '[contenteditable="true"]',
+  )!;
+  expect(
+    restoredEditor
+      .closest('[data-canvas-view]')
+      ?.getAttribute('data-canvas-view'),
+  ).not.toBe('main-canvas');
+  await user.click(restoredEditor);
+  await user.paste('Owned after redo');
+  await awaitWorkspaceActionsIdle(doc);
+  expect(
+    side.sceneGraph
+      .getNodeLive(editingNodeId!)
+      ?.components.text?.doc.toString(),
+  ).toContain('Owned after redo');
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: mainCanvas,
+    coords: { clientX: 260, clientY: 240 },
+  });
+  await waitFor(() =>
+    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
+      0,
+    ),
+  );
+  await awaitWorkspaceActionsIdle(doc);
+  expect(
+    side.sceneGraph
+      .getNodeLive(editingNodeId!)
+      ?.components.text?.doc.toString(),
+  ).toContain('Owned after redo');
+});
+
+it('preserves a side image paste target through other-canvas focus and retains canonical bytes after close', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'split-image' });
+  documents.push(doc);
+  const main = doc.getPages()[0]!;
+  const side = doc.getPage(await doc.addPage('Reference'))!;
+  const user = userEvent.setup();
+  render(
+    <>
+      <input aria-label='Clipboard source' defaultValue='image' />
+      <DocumentEditor doc={doc} />
+    </>,
+  );
+  await screen.findByText('Ready split-image');
+  const { clipboard, inFlight, release, bytes } =
+    await deferredImageClipboard(user);
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { name: 'Reference' }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  const mainCanvas = document.querySelector(
+    '[data-canvas-view="main-canvas"] canvas',
+  )!;
+  const sideCanvas = [...document.querySelectorAll('canvas')].find(
+    (canvas) => canvas !== mainCanvas,
+  )!;
+  await user.click(screen.getByRole('button', { name: 'Shapes' }));
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: sideCanvas,
+    coords: { clientX: 400, clientY: 300 },
+  });
+  await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
+  await user.paste(clipboard);
+  await inFlight;
+  try {
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: mainCanvas,
+      coords: { clientX: 400, clientY: 300 },
+    });
+  } finally {
+    release();
+  }
+  await waitFor(() =>
+    expect(
+      [...side.sceneGraph.getAllNodes().values()].some((node) =>
+        node.components.fills?.fills.some(
+          (fill) => fill.paint.type === 'image',
+        ),
+      ),
+    ).toBe(true),
+  );
+  expect(main.sceneGraph.getRootIds()).toHaveLength(0);
+  const image = [...side.sceneGraph.getAllNodes().values()]
+    .flatMap((node) => node.components.fills?.fills ?? [])
+    .map((fill) => fill.paint)
+    .find((paint) => paint.type === 'image');
+  if (!image || image.type !== 'image')
+    throw new Error('Side image paint must exist');
+  expect(doc.getImage(image.imageHash)).toEqual(new Uint8Array(bytes));
+  await user.click(screen.getByRole('button', { name: 'Close side canvas' }));
+  expect(doc.getPage(side.id)?.sceneGraph.getRootIds()).toHaveLength(1);
+  expect(doc.getImage(image.imageHash)).toEqual(new Uint8Array(bytes));
+});
+
+it('places a resource chosen once in the shared toolbar on the clicked side Page', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'split-picker' });
+  documents.push(doc);
+  const main = doc.getPages()[0]!;
+  const side = doc.getPage(await doc.addPage('Reference'))!;
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60" fill="#ff0000"/></svg>';
+  const file = new File([svg], 'reference.svg', { type: 'image/svg+xml' });
+  Object.defineProperty(file, 'text', { value: async () => svg });
+  vi.spyOn(platform.getClientHost().files, 'pickFiles').mockResolvedValueOnce({
+    status: 'selected',
+    files: [{ name: file.name, toFile: async () => file }],
+  });
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} />);
+  await screen.findByText('Ready split-picker');
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { name: 'Reference' }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  await user.click(screen.getByRole('button', { name: 'Shapes menu' }));
+  await user.click(await screen.findByRole('menuitemradio', { name: 'Image' }));
+  await screen.findByText('Click where you want to place · Escape to cancel');
+  const sideRoot = document.querySelector<HTMLElement>(
+    '[data-canvas-view]:not([data-canvas-view="main-canvas"])',
+  )!;
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: within(sideRoot).getByRole('button', {
+      name: 'Place image on canvas',
+    }),
+    coords: { clientX: 200, clientY: 180 },
+  });
+  await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
+  expect(main.sceneGraph.getRootIds()).toHaveLength(0);
+  await user.click(screen.getByRole('button', { name: 'Close side canvas' }));
+  expect(doc.getPage(side.id)?.sceneGraph.getRootIds()).toHaveLength(1);
 });

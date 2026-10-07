@@ -12,10 +12,14 @@ import { createEditorSpace } from '../editor-space/editorSpace';
 export function useMainCanvasSession() {
   const doc = useWorkspaceDoc();
   const surface = useWorkspaceSurface();
-  const [session] = useState(() =>
-    createMainCanvasSession(doc, surface.signal),
-  );
   const [space] = useState(createEditorSpace);
+  const [session] = useState(() =>
+    createMainCanvasSession(
+      doc,
+      surface.signal,
+      () => space.getFocusedViewId() === 'main-canvas',
+    ),
+  );
   useMountEffect(() => registerMainCanvasSession(space, session));
-  return { session, history: space.history };
+  return { session, space, history: space.history };
 }

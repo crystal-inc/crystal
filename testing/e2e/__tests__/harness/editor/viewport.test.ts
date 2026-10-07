@@ -104,7 +104,7 @@ test("canvas re-resolves bounds once for every shared physical action", async ()
       async $$(selector: string) {
         if (
           selector ===
-          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]'
+          '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]'
         ) {
           return [{ elementId: `canvas-${rootResolutions++}` }];
         }

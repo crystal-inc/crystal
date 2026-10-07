@@ -31,7 +31,7 @@ function installBrowser(matches: readonly unknown[]): void {
       async $$(selector: string) {
         assert.equal(
           selector,
-          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+          '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
         );
         return [canvasRoot];
       },
@@ -98,7 +98,7 @@ test("a handle re-resolves bounds once for every shared physical action", async 
       async $$(selector: string) {
         assert.equal(
           selector,
-          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+          '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
         );
         return [canvasRoot];
       },

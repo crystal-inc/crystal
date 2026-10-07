@@ -1,22 +1,27 @@
 import { useMainCanvasSession } from '@/features/editor/core/workspace/useMainCanvasSession';
+import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
 import type { ReactNode } from 'react';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useUndoKeyboard } from '@/features/editor/core/workspace/useUndoKeyboard';
 import { useUndoSelectionSidecar } from '@/features/editor/core/workspace/useUndo';
 import { usePageChangeExitEditing } from '@/features/editor/core/workspace/usePageChangeExitEditing';
-import { useSelectionShortcuts } from '@/features/editor/core/hooks/useSelectionShortcuts';
+import { useKeyDown } from '@repo/shared/react';
 
 /** Installs editor-wide workspace and keyboard hooks. */
 export function EditorProvider({ children }: { children: ReactNode }) {
   const doc = useWorkspaceDoc();
-  const { session, history } = useMainCanvasSession();
+  const { session, space, history } = useMainCanvasSession();
   useUndoKeyboard(doc, history);
   useUndoSelectionSidecar(doc, session.binding);
   usePageChangeExitEditing(session.binding);
-  useSelectionShortcuts(session.binding.isCurrent);
+  useKeyDown(space.handleKeydown);
 
   return (
-    <CanvasSessionProvider value={session}>{children}</CanvasSessionProvider>
+    <CanvasSessionProvider value={session}>
+      <EditorSpaceProvider space={space} main={session.content}>
+        {children}
+      </EditorSpaceProvider>
+    </CanvasSessionProvider>
   );
 }

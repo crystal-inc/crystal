@@ -1412,6 +1412,9 @@ importers:
       '@clack/core':
         specifier: 1.4.3
         version: 1.4.3
+      '@repo/renderer':
+        specifier: workspace:^
+        version: link:../../packages/renderer
       '@testcontainers/minio':
         specifier: 12.1.0
         version: 12.1.0

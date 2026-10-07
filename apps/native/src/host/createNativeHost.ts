@@ -249,8 +249,12 @@ export function createNativeHost(
     renderer: {
       kind: 'native',
       setCanvasCursor: (cursor) => {
-        if (!document.documentElement.classList.contains('native-macos')) return;
-        const custom = /^image-set\(url\("data:image\/svg\+xml,([^"]+)"\) 2x\) (\d+) (\d+), ([\w-]+)$/.exec(cursor);
+        if (!document.documentElement.classList.contains('native-macos'))
+          return;
+        const custom =
+          /^image-set\(url\("data:image\/svg\+xml,([^"]+)"\) 2x\) (\d+) (\d+), ([\w-]+)$/.exec(
+            cursor,
+          );
         if (cursor.startsWith('image-set(') && !custom) return;
         void invoke('set_canvas_cursor', {
           svg: custom ? decodeURIComponent(custom[1]!) : null,
@@ -262,15 +266,32 @@ export function createNativeHost(
         });
       },
       restoreCursorAfterShortcut: () => {
-        if (!document.documentElement.classList.contains('native-macos')) return;
+        if (!document.documentElement.classList.contains('native-macos'))
+          return;
         void invoke('restore_canvas_cursor').catch((error: unknown) => {
           console.error('[native cursor] Could not restore pointer', error);
         });
       },
-      createHost: ({ onReady, onHostDead }) =>
-        createTauriRenderCoreHost({
-          invoke: (command, args) =>
-            invoke(command, args as Parameters<typeof invoke>[1]),
+      createHost: ({
+        onReady,
+        onHostDead,
+        outputId: viewId = 'main-canvas',
+      }) => {
+        const outputId =
+          viewId === 'main-canvas' ? 'main-canvas' : crypto.randomUUID();
+        const preparation =
+          outputId === 'main-canvas'
+            ? Promise.resolve()
+            : invoke('create_canvas_output', { id: outputId });
+        const host = createTauriRenderCoreHost({
+          outputId,
+          invoke: (command, args) => {
+            const send = () =>
+              invoke(command, args as Parameters<typeof invoke>[1], {
+                headers: { 'x-crystal-output': outputId },
+              });
+            return outputId === 'main-canvas' ? send() : preparation.then(send);
+          },
           onReady,
           onHostDead,
           // Native drives TWO render-cores: Metal paints through `invoke` above,
@@ -290,7 +311,24 @@ export function createNativeHost(
                   }
                 },
               }),
-        }),
+        });
+        const awaitMeasurement = host.whenReady;
+        host.whenReady = async () => {
+          await preparation;
+          await awaitMeasurement?.();
+        };
+        const teardown = host.teardown;
+        host.teardown = () => {
+          teardown();
+          if (outputId !== 'main-canvas')
+            void preparation
+              .then(() => invoke('close_canvas_output', { id: outputId }))
+              .catch((error) =>
+                console.error('[native output] close failed', error),
+              );
+        };
+        return host;
+      },
     },
     detachedRenderer:
       options.detachedRenderer ?? createDetachedRenderCoreHostNative(),

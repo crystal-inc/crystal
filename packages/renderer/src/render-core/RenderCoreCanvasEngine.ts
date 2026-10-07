@@ -113,6 +113,7 @@ export interface ReloadRequiredInfo {
 export interface RenderCoreCanvasEngineOptions {
   /** Resolve document-owned content hashes inside this engine's cache scope. */
   resolveAssetBytes?: AssetByteResolver;
+  publishLegacyTextSources?: boolean;
 }
 
 /** A registered reload-required consumer (see {@link ReloadRequiredInfo}). */
@@ -300,8 +301,17 @@ export class RenderCoreCanvasEngine {
     getCore: () => this.core,
     getCanvas: () => this.canvas,
   });
+  private publishLegacyTextSources = true;
+  getTextLayoutSource() {
+    return this.graphBinding.textLayoutSource;
+  }
+  getTextLayoutMetricsProvider() {
+    return this.graphBinding.textLayoutMetrics;
+  }
+
   private readonly graphBinding = new RenderCoreGraphBinding({
     getCore: () => this.core,
+    publishLegacyTextSources: () => this.publishLegacyTextSources,
     isDestroyed: () => this.destroyed,
     isReloadRequired: () => this.reloadRequired,
     // One literal for the binding's four `markDirty` call sites — the font push,
@@ -362,6 +372,7 @@ export class RenderCoreCanvasEngine {
     this.core = core;
     this.canvas = canvas;
     this.assetByteResolver = options.resolveAssetBytes ?? null;
+    this.publishLegacyTextSources = options.publishLegacyTextSources ?? true;
   }
 
   /** Register encoded bytes in this engine's resource scope. */
@@ -504,7 +515,8 @@ export class RenderCoreCanvasEngine {
       init: () => {},
       destroy: () => {},
       hitTestLabel: (x, y) => this.graphBinding.hitTestLabel(x, y),
-      hitTestLabelDistance: (x, y) => this.graphBinding.hitTestLabelDistance(x, y),
+      hitTestLabelDistance: (x, y) =>
+        this.graphBinding.hitTestLabelDistance(x, y),
     };
     this.plugins.set('containerLabels', labelHitProvider);
 
@@ -781,7 +793,9 @@ export class RenderCoreCanvasEngine {
     const core = this.core;
     // Build policy belongs to the profiler owner, not to shared operation
     // counters also imported by server-side geometry consumers.
-    setInteractionCostRecording(import.meta.env.DEV && sink !== null && core !== null);
+    setInteractionCostRecording(
+      import.meta.env.DEV && sink !== null && core !== null,
+    );
     if (sink && core) {
       if (getInputLatencyHostPixelReadbackCapability(core) !== 'sync') {
         this.latencyProbe.setPixelSampler(null);
@@ -944,10 +958,7 @@ export class RenderCoreCanvasEngine {
 
     // ── Render ───────────────────────────────────────────────────────────────
     const code = core.render(now, RENDER_BUDGET_MS);
-    if (
-      code >= 0 &&
-      core.textLayoutSnapshotAvailability !== 'async-cache'
-    ) {
+    if (code >= 0 && core.textLayoutSnapshotAvailability !== 'async-cache') {
       notifyTextLayoutSnapshotGeneration();
     }
     return { code, tsEngine };

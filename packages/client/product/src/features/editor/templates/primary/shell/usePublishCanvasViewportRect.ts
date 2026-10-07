@@ -1,5 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
+import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 
 const EMPTY_RECT = { x: 0, y: 0, width: 0, height: 0 };
@@ -26,9 +28,14 @@ export function usePublishCanvasViewportRect(
   dockedLeadingInset: number,
 ): RefObject<HTMLDivElement | null> {
   const surfaceRef = useRef<HTMLDivElement>(null);
+  const editor = useEditorSpace();
+  const session = useOptionalCanvasSession();
+  const split = editor?.side !== null && editor?.side !== undefined;
+  const publishWorkArea = editor?.publishWorkArea;
 
   useMountEffect(() => () => {
-    useCanvasViewportSizeStore.getState().setVisible(EMPTY_RECT, EMPTY_RECT);
+    if (!session || session.binding.isCurrent())
+      useCanvasViewportSizeStore.getState().setVisible(EMPTY_RECT, EMPTY_RECT);
   });
 
   useEffect(() => {
@@ -36,13 +43,16 @@ export function usePublishCanvasViewportRect(
     if (!surface) return;
 
     const publish = (): void => {
+      if (session && !session.binding.isCurrent()) return;
       const { x, y, width, height } = surface.getBoundingClientRect();
+      publishWorkArea?.({ x, y, width, height });
+      const sideWidth = split ? width / 3 : 0;
       useCanvasViewportSizeStore.getState().setVisible(
-        { x, y, width, height },
+        { x, y, width: width - sideWidth, height },
         {
           x: x - dockedLeadingInset,
           y,
-          width: width + dockedLeadingInset,
+          width: width + dockedLeadingInset - sideWidth,
           height,
         },
       );
@@ -57,7 +67,7 @@ export function usePublishCanvasViewportRect(
       observer.disconnect();
       window.removeEventListener('resize', publish);
     };
-  }, [dockedLeadingInset]);
+  }, [dockedLeadingInset, split, publishWorkArea, session]);
 
   return surfaceRef;
 }

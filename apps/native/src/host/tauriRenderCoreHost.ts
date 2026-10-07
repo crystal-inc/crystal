@@ -204,6 +204,7 @@ import {
 export type TauriInvoke = NativeInvoke;
 
 export interface TauriHostOptions {
+  outputId?: string;
   invoke: TauriInvoke;
   /** Fired exactly once after the first acknowledged non-negative delta apply. */
   onReady?: () => void;
@@ -277,7 +278,9 @@ function errMessage(err: unknown): string {
  * Outside `frame_commit`, only `resize_surface` qualifies today.
  */
 function coalesceKey(cmd: string): string | null {
-  return cmd === 'resize_surface' ? cmd : null;
+  return cmd === 'resize_surface' || cmd === 'set_canvas_output_rect'
+    ? cmd
+    : null;
 }
 
 export function createTauriRenderCoreHost(
@@ -610,6 +613,7 @@ export function createTauriRenderCoreHost(
   }
 
   host = {
+    outputId: opts.outputId,
     // Only the render thread's presented-drawable callback can complete a
     // capture; a decoder ACK is never a visible-frame receipt.
     awaitPresentedScene: createNativePresentationReader(
@@ -804,6 +808,10 @@ export function createTauriRenderCoreHost(
     exportTransport,
 
     // ── native layer lifecycle ───────────────────────────────────────────────
+    setCanvasRect(rect): void {
+      fireVoid('set_canvas_output_rect', { rect });
+    },
+
     setCanvasActive(active): void {
       if (disposed) return;
       // EXEMPT from the dead-latch no-op (unlike every other void method):
@@ -814,7 +822,11 @@ export function createTauriRenderCoreHost(
       // Rejections are caught + ignored so a fully-dead IPC can't throw; it never
       // latches dead (the latch is already set on that path, and a layer
       // visibility failure isn't a render fault).
-      void invoke('set_canvas_active', { active }).catch(() => {
+      void (
+        dead
+          ? invoke('set_canvas_active', { active })
+          : orderedInvoke('set_canvas_active', { active })
+      ).catch(() => {
         /* layer visibility is main-thread-only; a dead IPC just means no update */
       });
     },

@@ -48,7 +48,7 @@ test("canvas root waits through a transient empty accessibility snapshot", async
       async $$(selector: string) {
         assert.equal(
           selector,
-          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+          '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
         );
         attempts += 1;
         return attempts === 1 ? [] : [canvas];
@@ -68,6 +68,19 @@ test("canvas root waits through a transient empty accessibility snapshot", async
     canvas,
   );
   assert.equal(attempts, 2);
+});
+
+test("Main canvas resolution still rejects duplicate Main roots", async () => {
+  _setGlobal("browser", {
+    async $$(selector: string) {
+      assert.equal(selector, '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]');
+      return [Symbol("first Main"), Symbol("duplicate Main")];
+    },
+    async waitUntil(condition: () => Promise<boolean>) {
+      return condition();
+    },
+  }, false);
+  await assert.rejects(resolveCanvasRoot(WEB_TARGET, WEB_CHROMIUM_PROFILE), /Expected one canvas accessibility root, found 2/);
 });
 
 test("waitForNodeCount resolves only when the accessible name count matches", async () => {
@@ -138,7 +151,7 @@ test("captureRectPng crops one fixed screen-space region from the canvas root", 
       async $$(selector: string) {
         assert.equal(
           selector,
-          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+          '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
         );
         return [{ elementId: "canvas-root" }];
       },
@@ -192,7 +205,7 @@ test("macOS node pixels read the native renderer beneath the transparent WebView
       async $$(selector: string) {
         if (
           selector ===
-          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]'
+          '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]'
         ) {
           return [root];
         }
@@ -253,7 +266,7 @@ test("macOS held creation pixels use the live drag bounds while the authored mir
       async $$(selector: string) {
         if (
           selector ===
-          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]'
+          '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]'
         ) {
           return [root];
         }

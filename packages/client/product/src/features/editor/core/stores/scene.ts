@@ -78,55 +78,57 @@ export interface SceneState {
 
 const EMPTY_MAP = new Map<string, BaseNode>();
 
-export const useSceneStore = create<SceneState>((_set, get) => ({
-  graph: null,
-  version: 0,
-  structuralVersion: 0,
+export const createSceneStore = () =>
+  create<SceneState>((_set, get) => ({
+    graph: null,
+    version: 0,
+    structuralVersion: 0,
 
-  getNode: (id) => get().graph?.getNode(id),
-  getChildren: (id) => get().graph?.getChildren(id) ?? [],
-  getParent: (id) => get().graph?.getParent(id) ?? null,
-  getAncestors: (id) => get().graph?.getAncestors(id) ?? [],
-  getDescendants: (id) => get().graph?.getDescendants(id) ?? [],
-  getRootIds: () => get().graph?.getRootIds() ?? [],
-  getAllNodes: () => get().graph?.getAllNodes() ?? EMPTY_MAP,
+    getNode: (id) => get().graph?.getNode(id),
+    getChildren: (id) => get().graph?.getChildren(id) ?? [],
+    getParent: (id) => get().graph?.getParent(id) ?? null,
+    getAncestors: (id) => get().graph?.getAncestors(id) ?? [],
+    getDescendants: (id) => get().graph?.getDescendants(id) ?? [],
+    getRootIds: () => get().graph?.getRootIds() ?? [],
+    getAllNodes: () => get().graph?.getAllNodes() ?? EMPTY_MAP,
 
-  addNode: (node, parentId, index) => {
-    get().graph?.addNode(node, parentId ?? undefined, index);
-  },
-  removeNode: (id) => {
-    get().graph?.removeNode(id);
-  },
-  moveNode: (id, newParentId, index) => {
-    get().graph?.moveNode(id, newParentId, index);
-  },
-  reorderChildren: (parentId, newOrder) => {
-    get().graph?.reorderChildren(parentId, newOrder);
-  },
-  updateNode: (id, partial) => {
-    get().graph?.updateNode(id, partial);
-  },
-  updateComponent: (id, key, partial) => {
-    get().graph?.updateComponent(id, key, partial);
-  },
-  removeComponent: (id, key) => {
-    get().graph?.removeComponent(id, key);
-  },
-  removeComponentPropertyValue: (id, defId) => {
-    get().graph?.removeComponentPropertyValue(id, defId);
-  },
+    addNode: (node, parentId, index) => {
+      get().graph?.addNode(node, parentId ?? undefined, index);
+    },
+    removeNode: (id) => {
+      get().graph?.removeNode(id);
+    },
+    moveNode: (id, newParentId, index) => {
+      get().graph?.moveNode(id, newParentId, index);
+    },
+    reorderChildren: (parentId, newOrder) => {
+      get().graph?.reorderChildren(parentId, newOrder);
+    },
+    updateNode: (id, partial) => {
+      get().graph?.updateNode(id, partial);
+    },
+    updateComponent: (id, key, partial) => {
+      get().graph?.updateComponent(id, key, partial);
+    },
+    removeComponent: (id, key) => {
+      get().graph?.removeComponent(id, key);
+    },
+    removeComponentPropertyValue: (id, defId) => {
+      get().graph?.removeComponentPropertyValue(id, defId);
+    },
 
-  updateCollectionItem: (nodeId, collection, index, partial) => {
-    get().graph?.updateCollectionItem(nodeId, collection, index, partial);
-  },
-  insertCollectionItem: (nodeId, collection, item, index) => {
-    get().graph?.insertCollectionItem(nodeId, collection, item, index);
-  },
-  removeCollectionItem: (nodeId, collection, index) => {
-    get().graph?.removeCollectionItem(nodeId, collection, index);
-  },
-}));
+    updateCollectionItem: (nodeId, collection, index, partial) => {
+      get().graph?.updateCollectionItem(nodeId, collection, index, partial);
+    },
+    insertCollectionItem: (nodeId, collection, item, index) => {
+      get().graph?.insertCollectionItem(nodeId, collection, item, index);
+    },
+    removeCollectionItem: (nodeId, collection, index) => {
+      get().graph?.removeCollectionItem(nodeId, collection, index);
+    },
+  }));
 
+export const useSceneStore = createSceneStore();
 /**
  * Non-null imperative accessor for the active SceneGraph. Throws if no
  * graph is mounted — callers running outside the editor (picker, boot
