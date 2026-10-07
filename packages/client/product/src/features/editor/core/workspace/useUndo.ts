@@ -151,13 +151,23 @@ interface SelectionSidecar {
   dispose(): void;
 }
 const sidecars = new WeakMap<WorkspaceDoc, SelectionSidecar>();
-const historyOwners = new WeakMap<WorkspaceDoc, CanvasStateBinding>();
+interface HistoryOwner {
+  readonly binding: CanvasStateBinding;
+  consumed: boolean;
+}
+const historyOwners = new WeakMap<WorkspaceDoc, HistoryOwner[]>();
+
+function currentHistoryOwner(doc: WorkspaceDoc): HistoryOwner | undefined {
+  const action = doc.undo.activeHistoryAction;
+  if (action !== 'undo' && action !== 'redo') return;
+  return historyOwners.get(doc)?.find((owner) => !owner.consumed);
+}
 const preApplySelections = new WeakMap<WorkspaceDoc, SelectionSnapshot>();
 let legacyPreApplySelection: SelectionSnapshot | null = null;
 
 function selectionOwner(doc: WorkspaceDoc): SelectionOwner | undefined {
   const owners = sidecars.get(doc)?.owners;
-  const history = historyOwners.get(doc);
+  const history = currentHistoryOwner(doc)?.binding;
   for (const owner of owners ?? []) {
     if (owner.binding && !owner.binding.isCurrent()) continue;
     if (history ? owner.binding === history : owner.acceptsCommands())
@@ -170,12 +180,17 @@ export async function withCanvasHistoryOwner(
   binding: CanvasStateBinding,
   action: () => Promise<void>,
 ): Promise<void> {
-  historyOwners.set(binding.document, binding);
+  // Calls immediately enqueue in WorkspaceDoc's FIFO history queue. Distinct
+  // leases prevent one completed PM request from clearing another pending one.
+  const owners = historyOwners.get(binding.document) ?? [];
+  const owner = { binding, consumed: false };
+  owners.push(owner);
+  historyOwners.set(binding.document, owners);
   try {
     await action();
   } finally {
-    if (historyOwners.get(binding.document) === binding)
-      historyOwners.delete(binding.document);
+    owners.splice(owners.indexOf(owner), 1);
+    if (owners.length === 0) historyOwners.delete(binding.document);
   }
 }
 
@@ -220,6 +235,8 @@ function createSelectionSidecar(doc: WorkspaceDoc): SelectionSidecar {
       | undefined;
     if (owner && snapshot)
       restoreSelection(snapshot, owner.binding?.state.selection.getState());
+    const history = currentHistoryOwner(doc);
+    if (history) history.consumed = true;
   };
   const offAdded = doc.undo.on('stack-item-added', onAdded);
   const offPopped = doc.undo.on('stack-item-popped', onPopped);

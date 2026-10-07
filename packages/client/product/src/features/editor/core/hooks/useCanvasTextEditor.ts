@@ -1,4 +1,5 @@
 import { getCurrentDoc } from '../engine/currentDoc';
+import { withCanvasHistoryOwner } from '../workspace/useUndo';
 import { captureActiveTextCreationProperties } from '../text-creation-properties/captureCurrentTextCreationProperties';
 import { useState, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
@@ -38,16 +39,33 @@ export function useCanvasTextEditingActions() {
       const doc = session?.document ?? getCurrentDoc();
       const capture =
         session?.captureTextProperties ?? captureActiveTextCreationProperties;
+      const runHistory = (action: () => Promise<void>) => {
+        if (session && !session.binding.isCurrent()) return;
+        // Enqueue immediately, preserving PM's ordering with a later text exit.
+        // undoAsync/redoAsync settle the canonical document queue; the captured
+        // binding retains selection ownership even after another canvas clicks.
+        const operation = session
+          ? withCanvasHistoryOwner(session.binding, action)
+          : action();
+        void operation
+          .then(() => {
+            if (
+              !session ||
+              (session.binding.isCurrent() &&
+                (session.state.acceptsCommands?.() ?? true))
+            )
+              capture();
+          })
+          .catch((error: unknown) =>
+            console.error('[text editor] history settlement failed', error),
+          );
+      };
       return {
         undoManager: doc?.undo.manager ?? null,
-        onUndo: () => {
-          doc?.undo.undo();
-          queueMicrotask(capture);
-        },
-        onRedo: () => {
-          doc?.undo.redo();
-          queueMicrotask(capture);
-        },
+        onUndo: () =>
+          runHistory(() => doc?.undo.undoAsync() ?? Promise.resolve()),
+        onRedo: () =>
+          runHistory(() => doc?.undo.redoAsync() ?? Promise.resolve()),
       };
     },
     getGraph: () => ports.scene.getState().graph,

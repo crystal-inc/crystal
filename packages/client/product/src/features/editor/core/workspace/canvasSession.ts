@@ -107,17 +107,15 @@ export function createCanvasSession(options: CanvasSessionOptions) {
   const runHistory = async (action: () => Promise<void>): Promise<void> => {
     if (!isCurrent()) return;
     const target = engine;
-    return withCanvasHistoryOwner(binding, async () => {
-      try {
-        await awaitWorkspaceActionsIdle(options.document);
-        if (options.signal.aborted) return;
-        await target?.beginReset();
-        if (options.signal.aborted) return;
-        await action();
-      } finally {
-        target?.endReset();
-      }
-    });
+    try {
+      await awaitWorkspaceActionsIdle(options.document);
+      if (options.signal.aborted) return;
+      await target?.beginReset();
+      if (options.signal.aborted) return;
+      await withCanvasHistoryOwner(binding, action);
+    } finally {
+      target?.endReset();
+    }
   };
   const content: EditorContentAdapter = {
     descriptor: options.descriptor,
