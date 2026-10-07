@@ -35,6 +35,8 @@ path = "src/main.rs"
 [features]
 default = []
 e2e-runtime = [
+    "dep:objc2-screen-capture-kit",
+    "dep:block2",
     "dep:tauri-plugin-wdio",
     "dep:tauri-plugin-wdio-webdriver",
     "dep:tauri-plugin-crystal-e2e-runtime",
@@ -76,14 +78,16 @@ render-core = { path = "../../../packages/render-core", features = ["metal"] }
 
 objc2 = { version = "0.6.3", default-features = false }
 objc2-core-foundation = { version = "0.3.2", default-features = false }
-objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["objc2", "CGPath"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSProcessInfo", "NSURL", "NSString", "NSError", "NSValue"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["objc2", "CGPath", "CGImage"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSDictionary", "NSData", "NSProcessInfo", "NSURL", "NSString", "NSError", "NSValue"] }
 objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["objc2-core-foundation", "objc2-core-graphics", "objc2-metal", "CALayer", "CAMetalLayer", "CAShapeLayer", "CATransaction"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "NSApplication", "NSColor", "NSCursor", "NSGlassEffectView", "NSGraphics", "NSImage", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "NSBitmapImageRep", "NSImageRep", "NSApplication", "NSColor", "NSCursor", "NSGlassEffectView", "NSGraphics", "NSImage", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow"] }
+objc2-screen-capture-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "block2", "SCShareableContent", "SCScreenshotManager", "SCStream", "objc2-core-foundation", "objc2-core-graphics"] }
+block2 = { version = "0.6.2", optional = true }
 # The plugin platform crate: the sandbox launcher + XPC host embedding (`macos-host`)
 # and the plugin network broker (`native-host`). The app consumes the reusable host
 # runtime; it is NOT re-implemented here.

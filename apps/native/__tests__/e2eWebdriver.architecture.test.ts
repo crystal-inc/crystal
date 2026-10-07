@@ -30,13 +30,26 @@ describe('test-only embedded WebDriver', () => {
       /tauri-plugin-wdio\s*=\s*\{[^}]*version\s*=\s*"1"[^}]*optional\s*=\s*true[^}]*\}/,
     );
     expect(cargo).toMatch(
-      /e2e-runtime\s*=\s*\[\s*"dep:tauri-plugin-wdio",\s*"dep:tauri-plugin-wdio-webdriver",\s*"dep:tauri-plugin-crystal-e2e-runtime",?\s*\]/,
+      /e2e-runtime\s*=\s*\[\s*"dep:objc2-screen-capture-kit",\s*"dep:block2",\s*"dep:tauri-plugin-wdio",\s*"dep:tauri-plugin-wdio-webdriver",\s*"dep:tauri-plugin-crystal-e2e-runtime",?\s*\]/,
     );
     expect(cargo).toMatch(
       /tauri-plugin-wdio-webdriver\s*=\s*\{[^}]*version\s*=\s*"1"[^}]*optional\s*=\s*true[^}]*\}/,
     );
     expect(cargo).toMatch(
       /tauri-plugin-crystal-e2e-runtime\s*=\s*\{[^}]*path\s*=\s*"plugins\/tauri-plugin-crystal-e2e-runtime"[^}]*optional\s*=\s*true[^}]*\}/,
+    );
+    for (const dependency of ['objc2-screen-capture-kit', 'block2']) {
+      expect(cargo).toMatch(
+        new RegExp(
+          `^${dependency}\\s*=\\s*\\{[^}]*optional\\s*=\\s*true[^}]*\\}`,
+          'm',
+        ),
+      );
+    }
+    expect(
+      readFileSync(resolve(tauriRoot, 'src/platform/macos/mod.rs'), 'utf8'),
+    ).toMatch(
+      /#\[cfg\(feature = "e2e-runtime"\)\]\s*pub mod own_window_capture;/,
     );
     const tauriDependency = cargo.match(/^tauri\s*=\s*\{[^}]*\}$/m)?.[0];
     expect(tauriDependency).toContain('version = "~2.11.5"');
@@ -115,7 +128,8 @@ describe('test-only embedded WebDriver', () => {
             },
             {
               identifier: 'e2e-local-live',
-              description: 'allows native canvas and test input on the local app',
+              description:
+                'allows native canvas and test input on the local app',
               windows: ['main'],
               local: false,
               remote: { urls: ['http://localhost:5172/*'] },
@@ -138,10 +152,16 @@ describe('test-only embedded WebDriver', () => {
 
   it('loads app-command permissions only in the instrumented E2E build', () => {
     const build = readFileSync(resolve(tauriRoot, 'build.rs'), 'utf8');
-    expect(build).toMatch(/if env::var_os\("CARGO_FEATURE_E2E_RUNTIME"\)\.is_some\(\)[\s\S]*permissions_path_pattern\("e2e-permissions\/\*\.toml"\)/);
+    expect(build).toMatch(
+      /if env::var_os\("CARGO_FEATURE_E2E_RUNTIME"\)\.is_some\(\)[\s\S]*permissions_path_pattern\("e2e-permissions\/\*\.toml"\)/,
+    );
     expect(existsSync(resolve(tauriRoot, 'permissions'))).toBe(false);
-    const overlay = JSON.parse(readFileSync(resolve(tauriRoot, 'tauri.e2e.conf.json'), 'utf8'));
-    const remote = overlay.app.security.capabilities.find((capability: { remote?: unknown }) => capability.remote);
+    const overlay = JSON.parse(
+      readFileSync(resolve(tauriRoot, 'tauri.e2e.conf.json'), 'utf8'),
+    );
+    const remote = overlay.app.security.capabilities.find(
+      (capability: { remote?: unknown }) => capability.remote,
+    );
     expect(remote.permissions).toContain('e2e-canvas');
     expect(remote.permissions).not.toContain('e2e-local-app');
     expect(remote.permissions).not.toContain('fs:allow-write-file');

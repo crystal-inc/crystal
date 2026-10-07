@@ -17,7 +17,7 @@ import {
 
 export const CANVAS_ACCESSIBLE_NAME = 'Canvas';
 export const WEB_CANVAS_ROOT_SELECTOR =
-  '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]';
+  '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]';
 
 export function findCanvasRoots<Element>(
   target: Readonly<E2ETarget>,

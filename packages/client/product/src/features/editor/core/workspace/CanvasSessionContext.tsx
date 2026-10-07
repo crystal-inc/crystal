@@ -19,3 +19,7 @@ export function useCanvasSession(): CanvasSession {
   if (!session) throw new Error('CanvasSessionProvider missing in the tree');
   return session;
 }
+
+export function useOptionalCanvasSession(): CanvasSession | null {
+  return use(CanvasSessionContext);
+}

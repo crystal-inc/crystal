@@ -18,9 +18,12 @@ import {
 } from '@/features/editor/core/selection/sceneSelection';
 
 import { useSceneStore } from './scene';
+import type { SceneGraph } from '@repo/engine/scene';
 
-function normalizeSelection(selection: SceneSelection): SceneSelection {
-  const graph = useSceneStore.getState().graph;
+function normalizeSelection(
+  selection: SceneSelection,
+  graph: SceneGraph | null,
+): SceneSelection {
   return graph ? normalizeSceneSelection(selection, graph) : selection;
 }
 
@@ -36,7 +39,7 @@ function editingPathForSelection(
     : null;
 }
 
-interface SelectionState {
+export interface SelectionState {
   selection: SceneSelection;
   hoveredTarget: SceneTarget | null;
   dropTargetFrameId: string | null;
@@ -62,105 +65,126 @@ interface SelectionState {
   setEditingPathId: (id: string | null) => void;
 }
 
-export const useSelectionStore = create<SelectionState>((set, get) => ({
-  selection: createSceneSelection(),
-  hoveredTarget: null,
-  dropTargetFrameId: null,
-  editingPathId: null,
+export function createSelectionStore(
+  getGraph: () => SceneGraph | null = () => useSceneStore.getState().graph,
+  capture: typeof captureCurrentCreationProperties = captureCurrentCreationProperties,
+) {
+  return create<SelectionState>((set, get) => ({
+    selection: createSceneSelection(),
+    hoveredTarget: null,
+    dropTargetFrameId: null,
+    editingPathId: null,
 
-  select: (target) => {
-    set((state) => {
-      const key = sceneTargetKey(target);
-      const selection = createSceneSelection([target]);
-      const editingPathId = editingPathForSelection(
-        state.editingPathId,
-        selection,
-      );
-      if (
-        state.selection.targets.size === 1 &&
-        state.selection.primaryKey === key &&
-        state.editingPathId === editingPathId
-      ) {
-        return state;
-      }
-      return { selection, editingPathId };
-    });
-    captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
-  },
-  setSelection: (targets, primaryKey) => {
-    const selection = normalizeSelection(
-      createSceneSelection(targets, primaryKey),
-    );
-    // A marquee re-asserts its selection on every pointermove, and many of
-    // those moves resolve to the selection already held. A fresh reference
-    // would wake every consumer for a write that changed nothing, so an
-    // unchanged selection is not published. Capture still runs — `select`
-    // re-captures on a no-op too, and this is only about who is notified.
-    set((state) => {
-      const editingPathId = editingPathForSelection(
-        state.editingPathId,
-        selection,
-      );
-      return sceneSelectionEquals(state.selection, selection) &&
-        state.editingPathId === editingPathId
-        ? state
-        : { selection, editingPathId };
-    });
-    captureCurrentCreationProperties(sceneSelectionTargets(selection));
-  },
-  restoreSelection: (snapshot) => {
-    set((state) => {
-      const selection = normalizeSelection(restoreSceneSelection(snapshot));
-      return {
-        selection,
-        editingPathId: editingPathForSelection(state.editingPathId, selection),
-      };
-    });
-  },
-
-  deselect: (target) => {
-    set((state) => {
-      const selection = removeSceneSelectionTarget(state.selection, target);
-      return {
-        selection,
-        editingPathId: editingPathForSelection(state.editingPathId, selection),
-      };
-    });
-    captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
-  },
-
-  clearSelection: () => {
-    const selection = createSceneSelection();
-    if (get().selection.targets.size > 0 || get().editingPathId !== null)
-      set({ selection, editingPathId: null });
-    captureCurrentCreationProperties(sceneSelectionTargets(selection));
-  },
-
-  toggleSelect: (target) => {
-    set((state) => {
+    select: (target) => {
+      set((state) => {
+        const key = sceneTargetKey(target);
+        const selection = createSceneSelection([target]);
+        const editingPathId = editingPathForSelection(
+          state.editingPathId,
+          selection,
+        );
+        if (
+          state.selection.targets.size === 1 &&
+          state.selection.primaryKey === key &&
+          state.editingPathId === editingPathId
+        ) {
+          return state;
+        }
+        return { selection, editingPathId };
+      });
+      capture(sceneSelectionTargets(get().selection));
+    },
+    setSelection: (targets, primaryKey) => {
       const selection = normalizeSelection(
-        toggleSceneSelectionTarget(state.selection, target),
+        createSceneSelection(targets, primaryKey),
+        getGraph(),
       );
-      return {
-        selection,
-        editingPathId: editingPathForSelection(state.editingPathId, selection),
-      };
-    });
-    captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
-  },
+      // A marquee re-asserts its selection on every pointermove, and many of
+      // those moves resolve to the selection already held. A fresh reference
+      // would wake every consumer for a write that changed nothing, so an
+      // unchanged selection is not published. Capture still runs — `select`
+      // re-captures on a no-op too, and this is only about who is notified.
+      set((state) => {
+        const editingPathId = editingPathForSelection(
+          state.editingPathId,
+          selection,
+        );
+        return sceneSelectionEquals(state.selection, selection) &&
+          state.editingPathId === editingPathId
+          ? state
+          : { selection, editingPathId };
+      });
+      capture(sceneSelectionTargets(selection));
+    },
+    restoreSelection: (snapshot) => {
+      set((state) => {
+        const selection = normalizeSelection(
+          restoreSceneSelection(snapshot),
+          getGraph(),
+        );
+        return {
+          selection,
+          editingPathId: editingPathForSelection(
+            state.editingPathId,
+            selection,
+          ),
+        };
+      });
+    },
 
-  setHovered: (target) =>
-    set((state) => {
-      if (
-        (state.hoveredTarget === null && target === null) ||
-        (state.hoveredTarget !== null &&
-          target !== null &&
-          sceneTargetKey(state.hoveredTarget) === sceneTargetKey(target))
-      ) {
-        return state;
-      }
-      return { hoveredTarget: target };
-    }),
-  setDropTargetFrame: (id) => set({ dropTargetFrameId: id }),
-  setEditingPathId: (id) => set({ editingPathId: id }),
-}));
+    deselect: (target) => {
+      set((state) => {
+        const selection = removeSceneSelectionTarget(state.selection, target);
+        return {
+          selection,
+          editingPathId: editingPathForSelection(
+            state.editingPathId,
+            selection,
+          ),
+        };
+      });
+      capture(sceneSelectionTargets(get().selection));
+    },
+
+    clearSelection: () => {
+      const selection = createSceneSelection();
+      if (get().selection.targets.size > 0 || get().editingPathId !== null)
+        set({ selection, editingPathId: null });
+      capture(sceneSelectionTargets(selection));
+    },
+
+    toggleSelect: (target) => {
+      set((state) => {
+        const selection = normalizeSelection(
+          toggleSceneSelectionTarget(state.selection, target),
+          getGraph(),
+        );
+        return {
+          selection,
+          editingPathId: editingPathForSelection(
+            state.editingPathId,
+            selection,
+          ),
+        };
+      });
+      capture(sceneSelectionTargets(get().selection));
+    },
+
+    setHovered: (target) =>
+      set((state) => {
+        if (
+          (state.hoveredTarget === null && target === null) ||
+          (state.hoveredTarget !== null &&
+            target !== null &&
+            sceneTargetKey(state.hoveredTarget) === sceneTargetKey(target))
+        ) {
+          return state;
+        }
+        return { hoveredTarget: target };
+      }),
+    setDropTargetFrame: (id) => set({ dropTargetFrameId: id }),
+    setEditingPathId: (id) => set({ editingPathId: id }),
+  }));
+}
+
+export const useSelectionStore = createSelectionStore();

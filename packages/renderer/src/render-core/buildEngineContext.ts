@@ -80,7 +80,9 @@ export function buildEngineContext(
   } = deps;
 
   const interactionTasks = new InteractionTaskScope();
-  const keyboard = new KeyboardEmitter(() => interactionTasks.canStart());
+  const keyboard = new KeyboardEmitter(
+    () => interactionTasks.canStart() && (state.acceptsCommands?.() ?? true),
+  );
   keyboard.start();
 
   const worldTransformCache = new WorldTransformCache();

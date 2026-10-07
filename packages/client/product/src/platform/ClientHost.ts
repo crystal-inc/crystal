@@ -316,6 +316,8 @@ export interface ProfileTraceHeartbeat {
   scenarioStepSeq?: number;
 }
 export interface NativeRenderCoreHost extends RenderCoreHost {
+  /** Physical output identity for this renderer lifetime, separate from its view descriptor. */
+  readonly outputId?: string;
   /**
    * Show or hide the native canvas layer — lifecycle, not geometry.
    *
@@ -324,6 +326,16 @@ export interface NativeRenderCoreHost extends RenderCoreHost {
    * trails a live window resize.
    */
   setCanvasActive(active: boolean): void;
+  /** Pane geometry in webview CSS pixels; absent keeps the transitional full-window host. */
+  setCanvasRect?(rect: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    dpr: number;
+    viewportHeight: number;
+    viewportWidth: number;
+  }): void;
   teardown(): void;
   /**
    * Resolves when this host's own asynchronous preparation is complete, or
@@ -372,6 +384,7 @@ export type RendererHost =
   | {
       kind: 'native';
       createHost(options: {
+        outputId?: string;
         onReady(): void;
         onHostDead(reason: string): void;
       }): NativeRenderCoreHost;

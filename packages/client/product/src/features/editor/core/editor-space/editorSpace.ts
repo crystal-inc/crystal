@@ -13,6 +13,9 @@ export interface EditorContentAdapter {
   readonly commands: Partial<Record<EditorCommand, () => Promise<void>>>;
   /** Release only this content's mounted resources, never another view or its canonical data. */
   release(): void;
+  /** Settle content-local input when another view receives focus. */
+  deactivate?(): void;
+  handleKeydown?(event: KeyboardEvent): void;
 }
 
 /** One container can own arbitrary view/pane identities; only the current main pane is mounted today. */
@@ -22,6 +25,8 @@ export function createEditorSpace() {
   const focus = (viewId: string): void => {
     const view = views.get(viewId);
     if (!view || view.signal.aborted) return;
+    if (focusedViewId !== viewId)
+      views.get(focusedViewId ?? '')?.deactivate?.();
     focusedViewId = viewId;
   };
   const invoke = async (command: EditorCommand): Promise<void> => {
@@ -49,6 +54,9 @@ export function createEditorSpace() {
       };
     },
     focus,
+    getFocusedViewId: () => focusedViewId,
+    handleKeydown: (event: KeyboardEvent) =>
+      views.get(focusedViewId ?? '')?.handleKeydown?.(event),
     invoke,
     history: { undo: () => invoke('undo'), redo: () => invoke('redo') },
   };

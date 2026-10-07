@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useOpenPageBeside } from '@/features/editor/ui/editor/components/PageCanvas';
+import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import type { PageGroupColor, PageStripPage } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
 import { Plus } from '@repo/ui-kit/icons';
@@ -27,6 +29,8 @@ import { usePageTabSelection } from './page-tabs/usePageTabSelection';
 
 export function TopBarPages() {
   const doc = useWorkspaceDoc();
+  const editorSpace = useEditorSpace();
+  const openPageBeside = useOpenPageBeside();
   const { pages, activePageId } = usePages();
   const { entries } = usePageStrip();
   const { addPage, removePages, renamePage, duplicatePage, setActivePage } =
@@ -154,6 +158,11 @@ export function TopBarPages() {
           />
         </ContextMenu.Trigger>
         <ContextMenu.Content>
+          {editorSpace && !active ? (
+            <ContextMenu.Item onSelect={() => openPageBeside(page.id)}>
+              Open beside main
+            </ContextMenu.Item>
+          ) : null}
           <ContextMenu.Item onSelect={() => void groupSelection(page.id)}>
             {`Group ${targets.length} page${targets.length === 1 ? '' : 's'}`}
           </ContextMenu.Item>

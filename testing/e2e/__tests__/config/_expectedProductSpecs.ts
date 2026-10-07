@@ -39,6 +39,8 @@ export const COMPONENT_OVERRIDE_SPECS = [
   'specs/editor/components/instance-property-overrides/instance-property-overrides.rendering.e2e.ts',
 ] as const;
 
+export const SPLIT_PAGES_SPEC = 'specs/editor/creation/split-pages.e2e.ts';
+
 export const NATIVE_GATES = [
   'specs/editor/creation/native-pointer.delivery.gate.e2e.ts',
   'specs/editor/creation/native-pointer.gate.e2e.ts',
@@ -110,6 +112,7 @@ export const ORDINARY_PRODUCT_SPECS = [
 export const ALL_PRODUCT_SPECS = [
   ...ORDINARY_PRODUCT_SPECS,
   ...NATIVE_GATES,
+  SPLIT_PAGES_SPEC,
   LIVE_AI_SPEC,
   ...DESIGN_AGENT_SPECS,
   ...RENDERER_SPECS,

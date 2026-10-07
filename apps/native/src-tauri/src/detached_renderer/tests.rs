@@ -1520,9 +1520,11 @@ mod metal {
         }
         let state = Arc::new(crate::AppState {
             host: Mutex::new(None),
+            canvas_outputs: Mutex::new(std::collections::HashMap::new()),
             detached_sessions: registry(),
             export_tickets: Arc::new(Mutex::new(std::collections::HashMap::new())),
             main_layer: Mutex::new(None),
+            native_webview: Mutex::new(None),
             #[cfg(debug_assertions)]
             native_trace: Mutex::new(None),
             #[cfg(debug_assertions)]

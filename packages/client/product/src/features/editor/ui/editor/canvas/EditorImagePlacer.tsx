@@ -3,11 +3,8 @@ import type { BaseNode } from '@repo/engine/nodes';
 import { parseSvg } from '@repo/engine/svg-import';
 import { isSvgFile } from '@repo/shared';
 import { useKeyDown, useMountEffect } from '@repo/shared/react';
-import {
-  usePendingDrop,
-  useSelectionActions,
-  useViewport,
-} from '@/features/editor/core/hooks';
+import { usePendingDrop } from '@/features/editor/core/hooks';
+import { useCanvasImagePlacement } from '@/features/editor/core/workspace/useCanvasImagePlacement';
 import { registerImagePickerAction } from '@/features/editor/core/utils/imagePicker';
 import { readFileAsDataURL, getImageDimensions } from '@repo/shared';
 import { toWorldPoint, buildImageNode } from './imageNode';
@@ -28,8 +25,8 @@ const LOCAL_ESCAPE_OWNER_SELECTOR = [
 /** Image / SVG placement workflow — file picker + click-to-place. */
 export function EditorImagePlacer() {
   const { pendingDrop, setPendingDrop } = usePendingDrop();
-  const { select } = useSelectionActions();
-  const viewport = useViewport();
+  const { session, viewport, originX, originY, select, context, projection } =
+    useCanvasImagePlacement();
   const preparationGenerationRef = useRef(0);
   const pickerOpeningGenerationRef = useRef<number | null>(null);
   const preparingRef = useRef(false);
@@ -110,6 +107,7 @@ export function EditorImagePlacer() {
   }, [prepareFile]);
 
   useMountEffect(() => {
+    if (session?.main === false) return;
     const unregister = registerImagePickerAction(chooseImage);
     return () => {
       preparationGenerationRef.current += 1;
@@ -127,7 +125,14 @@ export function EditorImagePlacer() {
     setPendingDrop(null);
 
     try {
-      const { x, y } = toWorldPoint(clientX, clientY, viewport);
+      const target = context();
+      const { x, y } = toWorldPoint(
+        clientX,
+        clientY,
+        viewport,
+        originX,
+        originY,
+      );
       let node: BaseNode;
       if (placement.kind === 'image') {
         const { src, naturalWidth, naturalHeight } = placement.payload;
@@ -150,8 +155,12 @@ export function EditorImagePlacer() {
         };
       }
 
-      const result = await insertNodeAtPoint({ worldX: x, worldY: y, node });
-      if (result.ok) select(nodeSceneTarget(result.data!.nodeId));
+      const input = { worldX: x, worldY: y, node };
+      const result = target
+        ? await insertNodeAtPoint(input, target, projection)
+        : await insertNodeAtPoint(input);
+      if (result.ok && (!session || session.binding.isCurrent()))
+        select(nodeSceneTarget(result.data!.nodeId));
     } catch (error) {
       console.error('[EditorImagePlacer] placement failed', error);
     } finally {
@@ -177,7 +186,7 @@ export function EditorImagePlacer() {
       },
       [setPendingDrop],
     ),
-    true,
+    session?.main ?? true,
     true,
   );
 
@@ -185,22 +194,26 @@ export function EditorImagePlacer() {
     <>
       {pendingDrop && (
         <>
-          <div
-            className='absolute inset-0 z-40'
+          <button
+            type='button'
+            aria-label='Place image on canvas'
+            className='absolute inset-0 z-40 bg-transparent'
             style={{ cursor: 'crosshair' }}
             onClick={(e) => placeNode(e.clientX, e.clientY)}
           />
-          <div className='fixed bottom-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none'>
-            <div
-              className='px-3 py-1.5 rounded-lg text-section-label text-foreground whitespace-nowrap'
-              style={{
-                background: 'var(--panel-bg)',
-                border: '0.5px solid var(--panel-border)',
-              }}
-            >
-              Click where you want to place · Escape to cancel
+          {session?.main !== false ? (
+            <div className='fixed bottom-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none'>
+              <div
+                className='px-3 py-1.5 rounded-lg text-section-label text-foreground whitespace-nowrap'
+                style={{
+                  background: 'var(--panel-bg)',
+                  border: '0.5px solid var(--panel-border)',
+                }}
+              >
+                Click where you want to place · Escape to cancel
+              </div>
             </div>
-          </div>
+          ) : null}
         </>
       )}
     </>

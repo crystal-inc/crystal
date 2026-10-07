@@ -169,7 +169,11 @@ export class ClipboardHandler extends BaseInputHandler {
     super.init(context);
 
     this.onCopy = (e: ClipboardEvent): void => {
-      if (!context.interactionTasks.canStart()) return;
+      if (
+        !context.interactionTasks.canStart() ||
+        context.state.acceptsCommands?.() === false
+      )
+        return;
       if (isEditableClipboardTarget(e.target)) return;
       const state = context.state.captureOperationState
         ? context.state.captureOperationState()
@@ -195,7 +199,11 @@ export class ClipboardHandler extends BaseInputHandler {
     };
 
     this.onCut = (e: ClipboardEvent): void => {
-      if (!context.interactionTasks.canStart()) return;
+      if (
+        !context.interactionTasks.canStart() ||
+        context.state.acceptsCommands?.() === false
+      )
+        return;
       if (isEditableClipboardTarget(e.target)) return;
       const state = context.state.captureOperationState
         ? context.state.captureOperationState()
@@ -215,7 +223,11 @@ export class ClipboardHandler extends BaseInputHandler {
     };
 
     this.onPaste = (e: ClipboardEvent): Promise<void> => {
-      if (!context.interactionTasks.canStart()) return Promise.resolve();
+      if (
+        !context.interactionTasks.canStart() ||
+        context.state.acceptsCommands?.() === false
+      )
+        return Promise.resolve();
       if (isEditableClipboardTarget(e.target)) {
         return Promise.resolve();
       }
@@ -256,7 +268,11 @@ export class ClipboardHandler extends BaseInputHandler {
     };
 
     this.onDrop = (e: DragEvent): Promise<void> => {
-      if (!context.interactionTasks.canStart()) return Promise.resolve();
+      if (
+        !context.interactionTasks.canStart() ||
+        context.state.acceptsCommands?.() === false
+      )
+        return Promise.resolve();
       e.preventDefault();
       const file = e.dataTransfer?.files[0];
       if (!file) return Promise.resolve();

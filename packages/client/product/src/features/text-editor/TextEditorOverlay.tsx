@@ -1,15 +1,17 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
+import { useStore } from 'zustand';
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
+import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
+import type { SceneGraph } from '@repo/engine/scene';
 import { useMountEffect } from '@repo/shared/react';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
-import { useSceneNode, requireGraph } from '@/features/editor/core/stores/scene';
-import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { getWorldTransform } from '@repo/engine/geometry';
 import {
   DEFAULT_TEXT_PRESET,
   type TextCreationProperties,
 } from '@repo/engine/nodes';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { useTextEditMode } from './editMode';
+import { useTextEditMode, createTextEditMode } from './editMode';
 import type { ViewportState } from '@repo/engine/geometry';
 import { captureActiveTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 import type { TextEditingEntrySelection } from '@repo/renderer';
@@ -24,7 +26,11 @@ import type { TextEditingEntrySelection } from '@repo/renderer';
  *
  * Inverse of screenToWorld: screenX = worldX * scale + x
  */
-function worldToScreen(worldX: number, worldY: number, viewport: ViewportState) {
+function worldToScreen(
+  worldX: number,
+  worldY: number,
+  viewport: ViewportState,
+) {
   return {
     screenX: worldX * viewport.scale + viewport.x,
     screenY: worldY * viewport.scale + viewport.y,
@@ -42,9 +48,14 @@ interface ScreenRect {
   scale: number;
 }
 
-function computeNodeScreenRect(nodeId: string, viewport: ViewportState): ScreenRect | null {
+function computeNodeScreenRect(
+  nodeId: string,
+  viewport: ViewportState,
+  graph: SceneGraph | null,
+  origin: { x: number; y: number },
+): ScreenRect | null {
   try {
-    const graph = requireGraph();
+    if (!graph) return null;
     const node = graph.getNode(nodeId);
     if (!node?.components.text) return null;
     const wt = getWorldTransform(graph, nodeId);
@@ -54,8 +65,8 @@ function computeNodeScreenRect(nodeId: string, viewport: ViewportState): ScreenR
     // scales together with the render-core canvas — that's what makes PM's
     // `coordsAtPos` align with the canvas-painted glyphs at any zoom.
     return {
-      left: screenX,
-      top: screenY,
+      left: screenX + origin.x,
+      top: screenY + origin.y,
       width: node.components.transform.width,
       height: node.components.transform.height,
       rotation: wt.rotation,
@@ -89,13 +100,21 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   // SceneGraph is mounted, but `enterEditing` can race the bootstrap and
   // populate `nodeId` while the graph is still attaching — `useSceneNode`
   // returns `undefined` in that window and we bail cleanly.
-  const node = useSceneNode(nodeId);
-  const x = useViewportStore((s) => s.x);
-  const y = useViewportStore((s) => s.y);
-  const scale = useViewportStore((s) => s.scale);
+  const node = useCanvasTextNode(nodeId);
+  const session = useOptionalCanvasSession();
+  const ports = session?.binding.state ?? mainCanvasViewState;
+  const editing = ports.editing;
+  const x = useStore(ports.viewport, (s) => s.x);
+  const y = useStore(ports.viewport, (s) => s.y);
+  const scale = useStore(ports.viewport, (s) => s.scale);
 
   const viewport: ViewportState = { x, y, scale };
-  const { mount, unmount } = useTextEditMode();
+  const [ownedMode] = useState(() =>
+    session?.main === false
+      ? createTextEditMode(session.captureTextProperties)
+      : useTextEditMode,
+  );
+  const { mount, unmount } = useStore(ownedMode);
 
   // Mount the PM EditorView once per mount, after the host div is in the DOM.
   // This component is KEYED by `nodeId` at the call site and its parent only
@@ -118,24 +137,28 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     const autoResize = textComponent.autoResize;
     const initialTextCreationProperties =
       initialTextCreationPropertiesRef.current ??
-      useEditingStore.getState().consumeTextCreationProperties(nodeId);
+      editing.getState().consumeTextCreationProperties(nodeId);
     initialTextCreationPropertiesRef.current = initialTextCreationProperties;
     const entrySelection =
       entrySelectionRef.current ??
-      useEditingStore.getState().consumeTextEntrySelection(nodeId);
+      editing.getState().consumeTextEntrySelection(nodeId);
     entrySelectionRef.current = entrySelection;
 
     const onExit = () => {
-      useEditingStore.getState().exitEditing();
+      editing.getState().exitEditing();
     };
-    const doc = getCurrentDoc();
+    const doc = session?.document ?? getCurrentDoc();
     const onUndo = () => {
       doc?.undo.undo();
-      queueMicrotask(captureActiveTextCreationProperties);
+      queueMicrotask(
+        session?.captureTextProperties ?? captureActiveTextCreationProperties,
+      );
     };
     const onRedo = () => {
       doc?.undo.redo();
-      queueMicrotask(captureActiveTextCreationProperties);
+      queueMicrotask(
+        session?.captureTextProperties ?? captureActiveTextCreationProperties,
+      );
     };
 
     // Yjs-driven re-mount (undo/redo restoring editing, or a future remote
@@ -145,10 +168,36 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     // entries (text tool, double-click) get the default 'all' behaviour so
     // the first keystroke replaces existing content.
     const entrySource =
-      useEditingStore.getState().lastEntrySource === 'yjs' ? 'yjs' : 'user';
+      editing.getState().lastEntrySource === 'yjs' ? 'yjs' : 'user';
 
     mount({
       nodeId,
+      ...(session
+        ? {
+            canvasContext: {
+              getEffectiveNode: (id) =>
+                session.getLocalScene()?.getEffectiveNode(id) ??
+                session.binding.getGraph().getNode(id),
+              subscribeNode: (id, listener) => {
+                const offGraph = session.binding
+                  .getGraph()
+                  .subscribeNode(id, listener);
+                const offScene = session
+                  .getLocalScene()
+                  ?.subscribe((change) => {
+                    if (change.affectedIds.includes(id)) listener();
+                  });
+                return () => {
+                  offGraph();
+                  offScene?.();
+                };
+              },
+              getLayoutSnapshot: session.getTextLayoutSnapshot,
+              editing: editing.getState(),
+              captureProperties: session.captureTextProperties,
+            },
+          }
+        : {}),
       hostElement: host,
       fragment,
       preset,
@@ -171,7 +220,15 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   // re-renders when nodeId, the subscribed node (via useSceneNode above), or
   // viewport (x/y/scale) changes; computing rect inline produces the same
   // result without the extra render cycle the useState path forces.
-  const rect = computeNodeScreenRect(nodeId, viewport);
+  const originX = useStore(ports.viewportSize, (state) => state.originX);
+  const originY = useStore(ports.viewportSize, (state) => state.originY);
+  const origin = { x: originX, y: originY };
+  const rect = computeNodeScreenRect(
+    nodeId,
+    viewport,
+    ports.scene.getState().graph,
+    origin,
+  );
 
   // The host div must always be rendered (even if position is unknown) so
   // the ref is set before the mount effect runs. We hide it until positioned.
@@ -224,7 +281,9 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
  * useSceneNode is never subscribed to the empty-string sentinel.
  */
 function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
-  const node = useSceneNode(nodeId);
+  const session = useOptionalCanvasSession();
+  const editing = session?.binding.state.editing ?? useEditingStore;
+  const node = useCanvasTextNode(nodeId);
 
   // Track when the catcher was first rendered so we can ignore pointer events
   // that arrive in the first ~100ms — those are almost always a residue from
@@ -261,7 +320,7 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
           if (sinceMount < 100) {
             return;
           }
-          useEditingStore.getState().exitEditing();
+          editing.getState().exitEditing();
         }}
       />
       <ActiveTextEditor key={nodeId} nodeId={nodeId} />
@@ -270,9 +329,25 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
 }
 
 export function TextEditorOverlay() {
-  const nodeId = useEditingStore((s) => s.nodeId);
+  const session = useOptionalCanvasSession();
+  const nodeId = useStore(
+    session?.binding.state.editing ?? useEditingStore,
+    (s) => s.nodeId,
+  );
 
   if (!nodeId) return null;
 
   return <TextEditorOverlayInner nodeId={nodeId} />;
+}
+
+function useCanvasTextNode(nodeId: string) {
+  const session = useOptionalCanvasSession();
+  const graph = useStore(
+    session?.binding.state.scene ?? mainCanvasViewState.scene,
+    (s) => s.graph,
+  );
+  return useSyncExternalStore(
+    (listener) => graph?.subscribeNode(nodeId, listener) ?? (() => {}),
+    () => graph?.getNode(nodeId),
+  );
 }

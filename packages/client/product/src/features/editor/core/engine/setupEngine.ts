@@ -16,6 +16,7 @@ import {
   LodSystem,
   SceneGeometrySystem,
 } from '@repo/renderer';
+import { SceneGeometryProjection } from '@repo/renderer';
 import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { getCurrentDoc } from './currentDoc';
@@ -39,8 +40,10 @@ export function createRenderCoreEngine(
   core: RenderCoreHost,
   canvas: HTMLCanvasElement,
   document?: WorkspaceDoc,
+  publishLegacyTextSources = true,
 ): RenderCoreCanvasEngine {
   const engine = new RenderCoreCanvasEngine(core, canvas, {
+    publishLegacyTextSources,
     resolveAssetBytes: (key) =>
       (document ?? getCurrentDoc())?.getImage(key) ?? null,
   });
@@ -52,7 +55,13 @@ export function createRenderCoreEngine(
   engine.systems.register(new SpatialIndexSystem());
   engine.systems.register(new ViewportManager(engine.viewportSink));
   engine.systems.register(new CursorManager());
-  engine.systems.register(new SceneGeometrySystem());
+  engine.systems.register(
+    new SceneGeometrySystem(
+      new SceneGeometryProjection({
+        getTextLayoutMetrics: () => engine.getTextLayoutMetricsProvider(),
+      }),
+    ),
+  );
   // SnapGuideStore: the backend-neutral 'snap' plugin. render-core has no
   // rendering layer, so this state-only store receives the gestures'
   // `setGuides`/`clearGuides` (unchanged call sites) and ChromeProducer reads

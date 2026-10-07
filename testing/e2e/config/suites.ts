@@ -261,6 +261,12 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
     automationProfiles: ['macos-embedded'],
     explicitOnly: true,
   },
+  // Native compositor and matched resource observations use the packaged app.
+  'specs/editor/creation/split-pages.e2e.ts': {
+    platforms: ['macos'],
+    automationProfiles: ['macos-embedded'],
+    explicitOnly: true,
+  },
   'specs/editor/design-agent/live-prompt-to-commit.e2e.ts': {
     platforms: ['macos'],
     automationProfiles: ['macos-embedded'],

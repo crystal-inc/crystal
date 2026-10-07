@@ -25,7 +25,10 @@
 
 import type { RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { RenderCoreCanvasEngine } from '@repo/renderer';
+import {
+  installCanvasDensityWatcher,
+  type RenderCoreCanvasEngine,
+} from '@repo/renderer';
 import { createRenderCoreEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
@@ -61,6 +64,12 @@ import { isTypingInInput } from '@/shared/utils/keyboard';
  * The minimal engine surface the ancillary wiring depends on.
  */
 interface LiveEngine {
+  getTextLayoutSource(): ReturnType<
+    RenderCoreCanvasEngine['getTextLayoutSource']
+  >;
+  getTextLayoutMetricsProvider(): ReturnType<
+    RenderCoreCanvasEngine['getTextLayoutMetricsProvider']
+  >;
   readonly autoLayoutPreview: RenderCoreCanvasEngine['autoLayoutPreview'];
   markDirty(source?: WakeSource): void;
   getLocalScene(): ReturnType<RenderCoreCanvasEngine['getLocalScene']>;
@@ -128,6 +137,11 @@ export function useCanvasEngine(
     // root itself unmounts.
     const detachAccessibility = attachCanvasAccessibility(container, provider);
 
+    const publishOrigin = (): void => {
+      const rect = container.getBoundingClientRect();
+      state.viewportSize.getState().setOrigin(rect.x, rect.y);
+    };
+    publishOrigin();
     // Track CSS size of the canvas mount for viewport-focus math.
     state.viewportSize
       .getState()
@@ -135,6 +149,7 @@ export function useCanvasEngine(
     const resizeObserver = new ResizeObserver(([entry]) => {
       if (!entry || !canPublish()) return;
       const { width, height } = entry.contentRect;
+      publishOrigin();
       state.viewportSize.getState().setSize(width, height);
     });
     resizeObserver.observe(container);
@@ -247,6 +262,12 @@ export function useCanvasEngine(
       nativeCanvasActiveDispose = null;
       nativeCursorDispose?.();
       nativeCursorDispose = null;
+      if (
+        nativeHost &&
+        container!.dataset.canvasOutput ===
+          (nativeHost.outputId ?? session?.descriptor.viewId ?? 'main-canvas')
+      )
+        delete container!.dataset.canvasOutput;
       nativeHost?.teardown();
       nativeHost = null;
       glCanvas?.remove();
@@ -273,7 +294,11 @@ export function useCanvasEngine(
       };
       resetPort = port;
       sessionRendererRelease =
-        session?.attachRenderer(port, live.getLocalScene()) ?? null;
+        session?.attachRenderer(port, live.getLocalScene(), {
+          snapshot: (nodeId) =>
+            live.getTextLayoutSource()?.getLayoutSnapshot(nodeId) ?? null,
+          metrics: () => live.getTextLayoutMetricsProvider(),
+        }) ?? null;
       if (ownsMain()) resetPublicationRelease = publishOwnedCanvasEngine(port);
     }
 
@@ -370,7 +395,7 @@ export function useCanvasEngine(
      * `createRenderCoreEngine` still needs a DOM canvas for input sizing +
      * ResizeObserver geometry. So we create the SAME element the WASM path does,
      * MINUS `loadRenderCore`'s GL acquisition; it stays visually transparent, and
-     * the native layer spans the window; the host only marks it active.
+     * each native layer receives this view's CSS rect and device density.
      * If the Tauri host can't be constructed (IPC absent), its init throws, or the
      * host dies mid-session (`onHostDead`), we surface the typed fatal state —
      * there is no fallback rung to descend to.
@@ -413,6 +438,7 @@ export function useCanvasEngine(
       let host;
       try {
         host = renderer.createHost({
+          outputId: session?.descriptor.viewId,
           // Native IPC is asynchronous. Do not publish a ready renderer until
           // Rust has acknowledged the first complete scene delta.
           onReady: markReady,
@@ -443,6 +469,8 @@ export function useCanvasEngine(
         return;
       }
       try {
+        container!.dataset.canvasOutput =
+          host.outputId ?? session?.descriptor.viewId ?? 'main-canvas';
         const renderEngine = session
           ? session.createRenderCoreEngine(host, canvas)
           : createRenderCoreEngine(host, canvas);
@@ -454,9 +482,34 @@ export function useCanvasEngine(
         publishResetPort(renderEngine);
         // Native supplies the same addressed, cancellable export channel as web.
         publishExportChannel(renderEngine);
-        // The native Metal layer spans the window and the OS keeps it sized, so
-        // the product reports no geometry — only that a canvas is mounted.
-        nativeCanvasActiveDispose = wireCanvasActive(host);
+        // Geometry and visibility use the same owned host queue as frames.
+        // The density watcher also republishes rects on DPR-only changes.
+        const publishRect = () => {
+          publishOrigin();
+          const rect = canvas.getBoundingClientRect();
+          host.setCanvasRect?.({
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+            dpr: window.devicePixelRatio || 1,
+            viewportHeight: window.innerHeight,
+            viewportWidth: window.innerWidth,
+          });
+        };
+        const geometryWatcher = installCanvasDensityWatcher(
+          container!,
+          publishRect,
+        );
+        publishRect();
+        const releaseActive = wireCanvasActive(
+          host,
+          host.outputId ?? session?.descriptor.viewId,
+        );
+        nativeCanvasActiveDispose = () => {
+          geometryWatcher.destroy();
+          releaseActive?.();
+        };
         if (import.meta.env.DEV && ownsMain()) {
           // No `setDevSamplePixel` on native: the eyedropper read-back is async
           // (IPC), while the dev sampler hook is synchronous.
