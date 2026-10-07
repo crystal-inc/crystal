@@ -22,6 +22,7 @@ import type { LocalScene } from '@repo/engine/scene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 
 let current: LocalScene | null = null;
+let publicationGeneration = 0;
 const listeners = new Set<() => void>();
 
 export function getCurrentLocalScene(): LocalScene | null {
@@ -29,6 +30,7 @@ export function getCurrentLocalScene(): LocalScene | null {
 }
 
 export function setCurrentLocalScene(localScene: LocalScene | null): void {
+  publicationGeneration++;
   if (current === localScene) return;
   current = localScene;
   for (const listener of listeners) listener();
@@ -49,7 +51,10 @@ export function getCurrentEffectiveNode(nodeId: NodeId): BaseNode | undefined {
  * the canonical invalidation seam for DOM overlays that consume LocalScene;
  * callers do not combine graph and overlay subscriptions independently.
  */
-export function subscribeEffectiveSceneNode(nodeId: NodeId, listener: () => void): () => void {
+export function subscribeEffectiveSceneNode(
+  nodeId: NodeId,
+  listener: () => void,
+): () => void {
   let unsubscribeScene: (() => void) | undefined;
   let unsubscribeGraph: (() => void) | undefined;
   const bindScene = (): void => {
@@ -60,7 +65,9 @@ export function subscribeEffectiveSceneNode(nodeId: NodeId, listener: () => void
   };
   const bindGraph = (): void => {
     unsubscribeGraph?.();
-    unsubscribeGraph = useSceneStore.getState().graph?.subscribeNode(nodeId, listener);
+    unsubscribeGraph = useSceneStore
+      .getState()
+      .graph?.subscribeNode(nodeId, listener);
   };
   const unsubscribeCurrent = subscribeCurrentLocalScene(() => {
     bindScene();
@@ -78,5 +85,19 @@ export function subscribeEffectiveSceneNode(nodeId: NodeId, listener: () => void
     unsubscribeGraphStore();
     unsubscribeScene?.();
     unsubscribeGraph?.();
+  };
+}
+
+/** Same-value republishes still have distinct owners during replacement/StrictMode. */
+export function publishCurrentLocalScene(
+  localScene: LocalScene | null,
+): () => void {
+  const generation = publicationGeneration + 1;
+  setCurrentLocalScene(localScene);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (publicationGeneration === generation) setCurrentLocalScene(null);
   };
 }

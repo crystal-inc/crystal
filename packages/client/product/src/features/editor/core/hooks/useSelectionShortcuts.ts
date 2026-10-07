@@ -109,57 +109,62 @@ const DISTRIBUTE_COMBOS: DistributeCombo[] = [
   },
 ];
 
-export function useSelectionShortcuts(): void {
+export function useSelectionShortcuts(
+  isCurrent: () => boolean = () => true,
+): void {
   useKeyDown(
-    useCallback((e: KeyboardEvent) => {
-      if (isTypingInInput()) return;
+    useCallback(
+      (e: KeyboardEvent) => {
+        if (!isCurrent() || isTypingInInput()) return;
 
-      const graph = useSceneStore.getState().graph;
-      if (!graph) return;
+        const graph = useSceneStore.getState().graph;
+        if (!graph) return;
 
-      const { selection, setSelection } = useSelectionStore.getState();
-      const selectedIds = sceneSelectionNodeIds(selection);
-      const ids = [...selectedIds];
+        const { selection, setSelection } = useSelectionStore.getState();
+        const selectedIds = sceneSelectionNodeIds(selection);
+        const ids = [...selectedIds];
 
-      // --- Distribute (Alt+Cmd+H/V) — checked BEFORE align so it wins on H/V.
-      for (const combo of DISTRIBUTE_COMBOS) {
-        if (matchesShortcut(e, combo)) {
-          if (ids.length < 3) return;
+        // --- Distribute (Alt+Cmd+H/V) — checked BEFORE align so it wins on H/V.
+        for (const combo of DISTRIBUTE_COMBOS) {
+          if (matchesShortcut(e, combo)) {
+            if (ids.length < 3) return;
+            e.preventDefault();
+            distributeFromSelection(combo.axis);
+            return;
+          }
+        }
+
+        // --- Align (Alt+A/D/W/S/H/V)
+        for (const combo of ALIGN_COMBOS) {
+          if (matchesShortcut(e, combo)) {
+            if (ids.length < 2) return;
+            e.preventDefault();
+            alignFromSelection(combo.axis, combo.anchor);
+            return;
+          }
+        }
+
+        // --- Cmd/Ctrl+A — select all in current scope.
+        if (matchesShortcut(e, { key: 'a', modifiers: ['ctrl'] })) {
           e.preventDefault();
-          distributeFromSelection(combo.axis);
+          const scope = currentScopeChildren(graph, selectedIds);
+          setSelection(nodeSceneTargets(scope));
           return;
         }
-      }
 
-      // --- Align (Alt+A/D/W/S/H/V)
-      for (const combo of ALIGN_COMBOS) {
-        if (matchesShortcut(e, combo)) {
-          if (ids.length < 2) return;
+        // --- Tab / Shift+Tab — cycle sibling (single selection only).
+        if (isKey(e, 'tab') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          if (selectedIds.size !== 1) return;
           e.preventDefault();
-          alignFromSelection(combo.axis, combo.anchor);
+          const [only] = ids;
+          const next = e.shiftKey
+            ? prevSibling(graph, only)
+            : nextSibling(graph, only);
+          if (next.length > 0) setSelection(nodeSceneTargets(next));
           return;
         }
-      }
-
-      // --- Cmd/Ctrl+A — select all in current scope.
-      if (matchesShortcut(e, { key: 'a', modifiers: ['ctrl'] })) {
-        e.preventDefault();
-        const scope = currentScopeChildren(graph, selectedIds);
-        setSelection(nodeSceneTargets(scope));
-        return;
-      }
-
-      // --- Tab / Shift+Tab — cycle sibling (single selection only).
-      if (isKey(e, 'tab') && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        if (selectedIds.size !== 1) return;
-        e.preventDefault();
-        const [only] = ids;
-        const next = e.shiftKey
-          ? prevSibling(graph, only)
-          : nextSibling(graph, only);
-        if (next.length > 0) setSelection(nodeSceneTargets(next));
-        return;
-      }
-    }, []),
+      },
+      [isCurrent],
+    ),
   );
 }
