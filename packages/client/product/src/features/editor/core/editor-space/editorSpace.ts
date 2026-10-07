@@ -1,10 +1,21 @@
 import type { CanvasSession } from '../workspace/canvasSession';
 
 /** Content identities belong to the editor container, independently of document/rendering types. */
-export interface EditorViewDescriptor {
+export interface EditorResourceDescriptor {
+  readonly kind: string;
+  readonly key: string;
+}
+export interface CanvasResourceDescriptor extends EditorResourceDescriptor {
+  readonly kind: 'canvas';
+  readonly workspaceId: string;
+  readonly pageId?: string;
+}
+export interface EditorViewDescriptor<
+  Resource extends EditorResourceDescriptor = EditorResourceDescriptor,
+> {
   readonly viewId: string;
   readonly paneId: string;
-  readonly resource: { readonly kind: string; readonly key: string };
+  readonly resource: Resource;
 }
 
 export type EditorCommand = 'undo' | 'redo';
@@ -13,7 +24,9 @@ export interface EditorContentAdapter {
   readonly descriptor: EditorViewDescriptor;
   readonly signal: AbortSignal;
   /** Optional canvas inspection capability; other content leaves this absent. */
-  readonly canvasSession?: () => CanvasSession;
+  readonly canvasSession?: () => CanvasSession | undefined;
+  /** Type-specific restorable UI payload; the container never interprets its contents. */
+  readonly captureViewState?: () => unknown;
   readonly commands: Partial<Record<EditorCommand, () => Promise<void>>>;
   /** Release only this content's mounted resources, never another view or its canonical data. */
   release(): void;
@@ -30,9 +43,14 @@ export function createEditorSpace() {
   const notify = () => {
     for (const listener of listeners) listener();
   };
-  const focus = (viewId: string): void => {
+  const focus = (
+    viewId: string,
+    options?: { readonly awaitRegistration: boolean },
+  ): void => {
     const view = views.get(viewId);
-    if (!view || view.signal.aborted) return;
+    if ((!view && !options?.awaitRegistration) || view?.signal.aborted) return;
+    // A container can choose a valid tab before its asynchronous runtime registers.
+    // Commands remain unavailable until that exact identity has registered.
     if (focusedViewId !== viewId)
       views.get(focusedViewId ?? '')?.deactivate?.();
     focusedViewId = viewId;

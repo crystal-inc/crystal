@@ -1,5 +1,8 @@
 import { useMainCanvasSession } from '@/features/editor/core/workspace/useMainCanvasSession';
-import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
+import {
+  useEditorSpace,
+  EditorSpaceProvider,
+} from '@/features/editor/core/workspace/EditorSpaceContext';
 import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
 import type { ReactNode } from 'react';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -10,6 +13,7 @@ import { useKeyDown } from '@repo/shared/react';
 
 /** Installs editor-wide workspace and keyboard hooks. */
 export function EditorProvider({ children }: { children: ReactNode }) {
+  const editor = useEditorSpace();
   const doc = useWorkspaceDoc();
   const { session, space, history } = useMainCanvasSession();
   useUndoKeyboard(doc, history);
@@ -19,9 +23,13 @@ export function EditorProvider({ children }: { children: ReactNode }) {
 
   return (
     <CanvasSessionProvider value={session}>
-      <EditorSpaceProvider space={space} main={session.content}>
-        {children}
-      </EditorSpaceProvider>
+      {editor ? (
+        children
+      ) : (
+        <EditorSpaceProvider space={space} main={session.content}>
+          {children}
+        </EditorSpaceProvider>
+      )}
     </CanvasSessionProvider>
   );
 }
