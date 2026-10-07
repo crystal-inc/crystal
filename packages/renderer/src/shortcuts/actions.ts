@@ -58,21 +58,35 @@ export type InternalClipboardItem =
       readonly variantId: string;
     };
 
-let internalClipboard: InternalClipboardItem[] = [];
+export interface InternalClipboardSnapshot {
+  readonly items: readonly InternalClipboardItem[];
+  /** Opaque document-owned transfer data; renderer never reads workspace resources. */
+  readonly transfer?: unknown;
+}
+
+// Owner: process clipboard. Valid until the next successful copy/reset; capacity:
+// one copied selection and its captured resources. In-flight paste may retain its
+// exact prior snapshot. This is canonical user clipboard content, not a scene cache.
+let internalClipboard: InternalClipboardSnapshot = { items: [] };
 
 /** Reset hook retained for workspace/test teardown. Non-empty copies use capture. */
 export function setInternalClipboard(ids: readonly string[]): void {
   if (ids.length > 0) {
     throw new Error('Use captureInternalClipboard to copy scene nodes');
   }
-  internalClipboard = [];
+  internalClipboard = { items: [] };
 }
 
 export function captureInternalClipboard(
   graph: Pick<SceneGraphLike, 'getNode' | 'getParent' | 'getDescendants'>,
   ids: readonly string[],
+  captureTransfer?: (
+    items: readonly InternalClipboardItem[],
+    sourceNodeIds: ReadonlyMap<string, string>,
+  ) => unknown,
 ): void {
-  internalClipboard = ids.flatMap((id): InternalClipboardItem[] => {
+  const sourceNodeIds = new Map<string, string>();
+  const items = ids.flatMap((id): InternalClipboardItem[] => {
     const source = graph.getNode(id);
     if (!source) return [];
     if (hasComponent(source, 'componentVariant')) {
@@ -87,8 +101,12 @@ export function captureInternalClipboard(
         ];
       }
     }
+    const originals = [source, ...graph.getDescendants(id)];
     const nodes = deepCloneSubtree(graph, id, 'independent');
     if (nodes.length === 0) return [];
+    nodes.forEach((node, index) =>
+      sourceNodeIds.set(node.id, originals[index]!.id),
+    );
     return [
       {
         kind: 'subtree',
@@ -98,9 +116,16 @@ export function captureInternalClipboard(
       },
     ];
   });
+  // Publish only after all capture work succeeded; a failed copy keeps the prior buffer.
+  const transfer = captureTransfer?.(items, sourceNodeIds);
+  internalClipboard = { items, transfer };
 }
 
 export function getInternalClipboard(): readonly InternalClipboardItem[] {
+  return internalClipboard.items;
+}
+
+export function getInternalClipboardSnapshot(): InternalClipboardSnapshot {
   return internalClipboard;
 }
 

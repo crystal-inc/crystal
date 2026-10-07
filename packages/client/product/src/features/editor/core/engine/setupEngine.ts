@@ -20,6 +20,7 @@ import { SceneGeometryProjection } from '@repo/renderer';
 import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { getCurrentDoc } from './currentDoc';
+import { createWorkspaceClipboardTransfer } from '../clipboard/createWorkspaceClipboardTransfer';
 
 /**
  * Assemble the `RenderCoreCanvasEngine` (the render-core renderer) with its
@@ -77,6 +78,9 @@ export function createRenderCoreEngine(
   engine.interactions.register(new KeyboardHandler());
   engine.interactions.register(
     new ClipboardHandler({
+      clipboardTransfer: createWorkspaceClipboardTransfer(
+        () => document ?? getCurrentDoc(),
+      ),
       stageImagePaint: (file) => {
         const doc = document ?? getCurrentDoc();
         if (!doc) {

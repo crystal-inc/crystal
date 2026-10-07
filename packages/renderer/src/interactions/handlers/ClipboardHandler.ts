@@ -22,8 +22,9 @@ import {
   captureInternalClipboard,
   handleDelete,
   pasteInternalClipboard,
-  getInternalClipboard,
+  getInternalClipboardSnapshot,
   type InternalClipboardItem,
+  type InternalClipboardSnapshot,
 } from '../../shortcuts/actions';
 import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
 import { selectedNodeIdsEligibility } from '../../selection/projectSceneSelection';
@@ -33,7 +34,7 @@ const DEFAULT_IMAGE_SIZE_PX = 400;
 
 /** Normalised drop / paste payload — produced by detection, consumed by placement. */
 type Payload =
-  | { kind: 'internal'; items: readonly InternalClipboardItem[] }
+  | { kind: 'internal'; snapshot: InternalClipboardSnapshot }
   | { kind: 'svg-text'; text: string }
   | { kind: 'text'; text: string }
   | { kind: 'svg-file'; file: File }
@@ -135,7 +136,27 @@ function detectDrop(file: File): Exclude<Payload, { kind: 'internal' }> | null {
   return null;
 }
 
+/** Bound document adapter shared by every ordinary and split canvas. */
+export interface ClipboardPreparedPaste {
+  readonly items: readonly InternalClipboardItem[];
+  /** Called within the existing single target commit, before any scene writes. */
+  stageResources(): void;
+}
+
+export interface ClipboardTransferPort {
+  capture(
+    state: CanvasStateProvider,
+    items: readonly InternalClipboardItem[],
+    sourceNodeIds: ReadonlyMap<string, string>,
+  ): unknown;
+  preparePaste(
+    state: CanvasStateProvider,
+    snapshot: unknown,
+  ): ClipboardPreparedPaste | Promise<ClipboardPreparedPaste>;
+}
+
 export interface ClipboardHandlerOptions {
+  clipboardTransfer?: ClipboardTransferPort;
   stageImagePaint?: (file: File) => Promise<ImagePaint>;
 }
 
@@ -193,7 +214,7 @@ export class ClipboardHandler extends BaseInputHandler {
       // common text-node copy behaviour. Wider "Copy as SVG" / "Copy as
       // PNG" stay as explicit menu actions, not as automatic behaviour on
       // every Cmd+C.
-      captureInternalClipboard(state.getGraph(), selection.values);
+      if (!this.capture(state, selection.values)) return;
       e.preventDefault();
       e.clipboardData?.setData('text/plain', '');
     };
@@ -212,7 +233,7 @@ export class ClipboardHandler extends BaseInputHandler {
       const selection = selectedNodeIdsEligibility(state.getSelection());
       if (!selection.eligible || selection.values.length === 0) return;
 
-      captureInternalClipboard(state.getGraph(), selection.values);
+      if (!this.capture(state, selection.values)) return;
       e.preventDefault();
       e.clipboardData?.setData('text/plain', '');
       void context.interactionTasks
@@ -245,13 +266,13 @@ export class ClipboardHandler extends BaseInputHandler {
         : context.state;
       if (!state) return Promise.resolve();
       const generation = context.interactionTasks.capture();
+      const internalPayload = this.internalPayload();
       return context.interactionTasks.track(
         (async () => {
           const items = e.clipboardData?.items;
           const externalPayload = items ? await detectPaste(items) : null;
           if (!context.interactionTasks.isCurrent(generation)) return;
-          const payload: Payload | null =
-            externalPayload ?? this.internalPayload();
+          const payload: Payload | null = externalPayload ?? internalPayload;
           if (!payload) return;
           try {
             await this.placePayload(
@@ -312,9 +333,21 @@ export class ClipboardHandler extends BaseInputHandler {
     context.canvas.addEventListener('dragover', this.onDragOver);
   }
 
+  private capture(state: CanvasStateProvider, ids: readonly string[]): boolean {
+    try {
+      captureInternalClipboard(state.getGraph(), ids, (items, sourceNodeIds) =>
+        this.options.clipboardTransfer?.capture(state, items, sourceNodeIds),
+      );
+      return true;
+    } catch (error) {
+      console.error('[clipboard] capture failed:', error);
+      return false;
+    }
+  }
+
   private internalPayload(): Payload | null {
-    const items = getInternalClipboard();
-    return items.length > 0 ? { kind: 'internal', items } : null;
+    const snapshot = getInternalClipboardSnapshot();
+    return snapshot.items.length > 0 ? { kind: 'internal', snapshot } : null;
   }
 
   /**
@@ -377,10 +410,25 @@ export class ClipboardHandler extends BaseInputHandler {
     state: CanvasStateProvider,
   ): Promise<void> {
     if (payload.kind === 'internal') {
+      const prepared =
+        payload.snapshot.transfer === undefined
+          ? { items: payload.snapshot.items, stageResources() {} }
+          : await this.options.clipboardTransfer?.preparePaste(
+              state,
+              payload.snapshot.transfer,
+            );
+      if (!prepared)
+        throw new Error('Clipboard transfer requires a bound target document');
+      if (
+        generation !== undefined &&
+        !this.context.interactionTasks.isCurrent(generation)
+      )
+        return;
       await state.commit(COMMIT_LABEL.internal, () => {
+        prepared.stageResources();
         const newIds = pasteInternalClipboard(
           { ...this.context, state },
-          payload.items,
+          prepared.items,
         );
         if (newIds.length > 0) state.select(nodeSceneTargets(newIds));
       });
