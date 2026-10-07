@@ -21,6 +21,11 @@ export {
 } from '@repo/engine/scene';
 
 export type {
+  DraftWorkspaceLocation,
+  DraftWorkspaceQuery,
+  SharedWorkspaceQuery,
+  FavoriteWorkspaceQuery,
+  TeamSummary,
   CreateProjectInput,
   CreateWorkspaceInput,
   LocalIdentity,

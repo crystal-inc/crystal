@@ -7,6 +7,7 @@ import type {
   RenameWorkspaceInput,
   Team,
   TeamId,
+  TeamSummary,
   UserId,
   Workspace,
   WorkspaceId,
@@ -24,7 +25,10 @@ import type { WorkspacePreviewRepository } from '../preview/types';
 export interface WorkspaceCatalog {
   readonly previews: WorkspacePreviewRepository;
   getLocalIdentity(): Promise<LocalIdentity>;
-  getCurrentTeam(): Promise<Team>;
+  listTeams(): Promise<readonly TeamSummary[]>;
+  getCurrentTeam(): Promise<Team | null>;
+  setCurrentTeam(id: TeamId | null): Promise<void>;
+  getWorkspace(id: WorkspaceId): Promise<WorkspaceSummary | null>;
   listProjects(teamId: TeamId): Promise<readonly Project[]>;
   listWorkspaces(query: WorkspaceQuery): Promise<readonly WorkspaceSummary[]>;
   createProject(input: CreateProjectInput): Promise<Project>;

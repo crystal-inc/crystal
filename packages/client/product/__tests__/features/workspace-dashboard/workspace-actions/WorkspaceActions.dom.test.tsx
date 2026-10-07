@@ -125,11 +125,11 @@ function createStatefulCatalog(options: {
   const matching = (query: WorkspaceQuery) =>
     workspaces
       .filter((item) => {
-        if (item.trashedAt !== null || item.location.teamId !== query.teamId) {
+        if (item.trashedAt !== null || item.location.kind !== 'project' || !('teamId' in query) || item.location.teamId !== query.teamId) {
           return false;
         }
         if (query.kind === 'recent') return item.lastOpenedAt !== null;
-        return item.location.projectId === query.projectId;
+        return query.kind === 'project' && item.location.projectId === query.projectId;
       })
       .map((item) => ({ ...item, location: { ...item.location } }));
 
@@ -147,6 +147,9 @@ function createStatefulCatalog(options: {
       failGeneration: async () => null,
       subscribe: vi.fn(() => () => undefined),
     },
+    listTeams: vi.fn(async () => []),
+    setCurrentTeam: vi.fn(async () => undefined),
+    getWorkspace: vi.fn(async () => null),
     getLocalIdentity: vi.fn(async () => ({ userId: fakeUserId })),
     getCurrentTeam: vi.fn(async () => ({
       id: fakeTeamId,

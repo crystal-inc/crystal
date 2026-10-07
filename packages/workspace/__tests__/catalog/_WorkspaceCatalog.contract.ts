@@ -116,6 +116,7 @@ export function defineWorkspaceCatalogContract(
         const first = await open();
         const identity = await first.getLocalIdentity();
         const team = await first.getCurrentTeam();
+        if (!team) throw new Error('Fixture requires a bootstrapped team');
         expect(team.name).toBe('Default');
         expect(team.createdBy).toBe(identity.userId);
         await close(first);
@@ -131,6 +132,7 @@ export function defineWorkspaceCatalogContract(
         const first = await open();
         const identity = await first.getLocalIdentity();
         const team = await first.getCurrentTeam();
+        if (!team) throw new Error('Fixture requires a bootstrapped team');
         const editor = userId(`editor:${identity.userId}`);
         const project = await first.createProject({
           id: projectId('durable-project'),
@@ -261,6 +263,7 @@ export function defineWorkspaceCatalogContract(
         const catalog = await open();
         const identity = await catalog.getLocalIdentity();
         const team = await catalog.getCurrentTeam();
+        if (!team) throw new Error('Fixture requires a bootstrapped team');
         const created = await catalog.createProject({
           id: projectId('contract-project'),
           teamId: team.id,
@@ -293,6 +296,7 @@ export function defineWorkspaceCatalogContract(
         const catalog = await open();
         const identity = await catalog.getLocalIdentity();
         const team = await catalog.getCurrentTeam();
+        if (!team) throw new Error('Fixture requires a bootstrapped team');
         const project = await catalog.createProject({
           id: projectId('valid-project'),
           teamId: team.id,
@@ -369,6 +373,7 @@ export function defineWorkspaceCatalogContract(
         const catalog = await open();
         const identity = await catalog.getLocalIdentity();
         const team = await catalog.getCurrentTeam();
+        if (!team) throw new Error('Fixture requires a bootstrapped team');
         const home = await ownProject(
           catalog,
           team.id,
@@ -423,6 +428,7 @@ export function defineWorkspaceCatalogContract(
         const catalog = await open();
         const identity = await catalog.getLocalIdentity();
         const team = await catalog.getCurrentTeam();
+        if (!team) throw new Error('Fixture requires a bootstrapped team');
         const project = await catalog.createProject({
           id: projectId('move-project'),
           teamId: team.id,
@@ -505,6 +511,7 @@ export function defineWorkspaceCatalogContract(
         const catalog = await open();
         const identity = await catalog.getLocalIdentity();
         const team = await catalog.getCurrentTeam();
+        if (!team) throw new Error('Fixture requires a bootstrapped team');
         const trashProject = await ownProject(
           catalog,
           team.id,
@@ -571,6 +578,7 @@ export function defineWorkspaceCatalogContract(
         const identity = await catalog.getLocalIdentity();
         const otherUserId = userId(`other:${identity.userId}`);
         const team = await catalog.getCurrentTeam();
+        if (!team) throw new Error('Fixture requires a bootstrapped team');
         const project = await catalog.createProject({
           id: projectId('recent-project'),
           teamId: team.id,
@@ -712,6 +720,7 @@ export function defineWorkspaceCatalogContract(
         const catalog = await open();
         const identity = await catalog.getLocalIdentity();
         const team = await catalog.getCurrentTeam();
+        if (!team) throw new Error('Fixture requires a bootstrapped team');
         const listener = vi.fn();
         const unsubscribe = catalog.subscribe(listener);
         const callsBeforeMutation = listener.mock.calls.length;
@@ -743,6 +752,7 @@ export function defineWorkspaceCatalogContract(
         const catalog = await open();
         const identity = await catalog.getLocalIdentity();
         const team = await catalog.getCurrentTeam();
+        if (!team) throw new Error('Fixture requires a bootstrapped team');
         const workspace = await catalog.createWorkspace({
           id: workspaceId('cancelled-visit-workspace'),
           name: 'Cancelled visit',

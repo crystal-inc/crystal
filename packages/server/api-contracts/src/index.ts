@@ -1,3 +1,7 @@
+import { teamsContract } from './teams/contract';
+import { catalogContract } from './catalog/contract';
+import { sharingContract } from './sharing/contract';
+import { notificationsContract } from './notifications/contract';
 import { captureContract } from './capture/contract';
 import { agentContract } from './agent/contract';
 import { localAiContract } from './local-ai/contract';
@@ -35,6 +39,10 @@ export * from './workspace-realtime/author';
  *
  */
 type ApiContract = {
+  teams: typeof teamsContract;
+  catalog: typeof catalogContract;
+  sharing: typeof sharingContract;
+  notifications: typeof notificationsContract;
   agent: typeof agentContract;
   localAi: typeof localAiContract;
   capture: typeof captureContract;
@@ -45,6 +53,10 @@ type ApiContract = {
 };
 
 export const apiContract: ApiContract = {
+  teams: teamsContract,
+  catalog: catalogContract,
+  sharing: sharingContract,
+  notifications: notificationsContract,
   agent: agentContract,
   localAi: localAiContract,
   capture: captureContract,
@@ -81,3 +93,14 @@ export {
   emailChangeRequestSchema,
   type EmailChangeRequest,
 } from './email-change';
+
+export * from './catalog/types';
+
+export * from './catalog/contract';
+export * from './catalog/preview';
+export * from './teams/types';
+export * from './teams/contract';
+export * from './sharing/types';
+export * from './sharing/contract';
+export * from './notifications/types';
+export * from './notifications/contract';

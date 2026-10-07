@@ -39,8 +39,7 @@ export function useWorkspaceNameAvailability(): WorkspaceNameAvailability {
 export function useWorkspaceName(workspaceId: string | null): {
   name: string;
   rename: (next: string) => void;
-  /** The project the workspace lives in — `null` until the catalog can say.
-   *  Every workspace has one; a `null` here is loading, not homelessness.
+  /** The project the workspace lives in — `null` for Drafts or while loading.
    *  Carries the team too, so a consumer can list the project's other
    *  workspaces without resolving the location a second time. */
   project: { id: ProjectId; name: string; teamId: TeamId } | null;
@@ -48,10 +47,13 @@ export function useWorkspaceName(workspaceId: string | null): {
   const id = workspaceId as WorkspaceId | null;
   const workspace = useWorkspaceSummary(workspaceId);
   const location = workspace.data?.location ?? null;
-  const projects = useProjects(location?.teamId ?? null);
-  const projectName = location
-    ? projects.data?.find((entry) => entry.id === location.projectId)?.name
-    : undefined;
+  const projects = useProjects(
+    location?.kind === 'project' ? location.teamId : null,
+  );
+  const projectName =
+    location?.kind === 'project'
+      ? projects.data?.find((entry) => entry.id === location.projectId)?.name
+      : undefined;
   const { mutate: renameWorkspace } = useRenameWorkspaceMutation();
   const rename = useCallback(
     (next: string) => {
@@ -64,7 +66,7 @@ export function useWorkspaceName(workspaceId: string | null): {
     name: workspace.data?.name || 'Untitled',
     rename,
     project:
-      location && projectName !== undefined
+      location?.kind === 'project' && projectName !== undefined
         ? {
             id: location.projectId,
             name: projectName,

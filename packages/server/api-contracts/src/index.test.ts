@@ -8,19 +8,32 @@ describe('public API contract', () => {
       'appUsage',
       'canvasAutocomplete',
       'capture',
+      'catalog',
       'localAi',
+      'notifications',
       'onboarding',
       'profile',
+      'sharing',
+      'teams',
     ]);
     expect(Object.keys(apiContract.localAi).sort()).toEqual([
-      'assignmentStatus', 'claim', 'connect', 'deviceChallenge',
-      'disconnect', 'publish', 'started', 'updateDiscovery',
+      'assignmentStatus',
+      'claim',
+      'connect',
+      'deviceChallenge',
+      'disconnect',
+      'publish',
+      'started',
+      'updateDiscovery',
     ]);
   });
 
   it('still publishes device model discovery', () => {
-    expect(AgentModelDiscoverySchema.parse({ models: [], diagnostics: [] })).toEqual({
-      models: [], diagnostics: [],
+    expect(
+      AgentModelDiscoverySchema.parse({ models: [], diagnostics: [] }),
+    ).toEqual({
+      models: [],
+      diagnostics: [],
     });
   });
 });

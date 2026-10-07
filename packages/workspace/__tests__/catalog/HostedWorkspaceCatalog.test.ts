@@ -37,6 +37,7 @@ describe('hosted workspace catalog', () => {
     });
     const identity = await first.getLocalIdentity();
     const team = await first.getCurrentTeam();
+    if (!team) throw new Error('Fixture requires a bootstrapped team');
     const project = await first.createProject({
       id: 'second-project' as ProjectId,
       teamId: team.id,
@@ -106,9 +107,9 @@ describe('hosted workspace catalog', () => {
       bootstrapIds: previous,
       remote,
     });
-    const projects = await first.listProjects(
-      (await first.getCurrentTeam()).id,
-    );
+    const team = await first.getCurrentTeam();
+    if (!team) throw new Error('Fixture requires a bootstrapped team');
+    const projects = await first.listProjects(team.id);
     await first.destroy();
     const options = {
       dbName: 'migrated-device',
@@ -118,7 +119,7 @@ describe('hosted workspace catalog', () => {
     };
     const second = await createLocalWorkspaceCatalog(options);
     try {
-      expect((await second.getCurrentTeam()).id).toBe('independent-team');
+      expect((await second.getCurrentTeam())?.id).toBe('independent-team');
       expect(
         (await second.listProjects('independent-team' as TeamId)).map(
           (project) => project.id,

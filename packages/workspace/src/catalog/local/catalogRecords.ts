@@ -122,7 +122,11 @@ export async function listWorkspaces(
   previews: WorkspacePreviewRepository,
   readVisit: (visit: Y.Map<unknown>) => WorkspaceVisit,
 ): Promise<WorkspaceSummary[]> {
-  const workspaces = sortedRecords(roots.workspaces, decodeWorkspace, 'workspace');
+  const workspaces = sortedRecords(
+    roots.workspaces,
+    decodeWorkspace,
+    'workspace',
+  );
   let summaries: WorkspaceSummary[];
   if (query.kind === 'recent') {
     const visits = [...roots.visits.values()].map(readVisit);
@@ -130,15 +134,30 @@ export async function listWorkspaces(
   } else {
     summaries = workspaces
       .filter((workspace) => {
-        if (
-          workspace.trashedAt !== null ||
-          workspace.location.teamId !== query.teamId
-        ) {
-          return false;
+        if (workspace.trashedAt !== null) return false;
+        switch (query.kind) {
+          case 'project':
+            return (
+              workspace.location.kind === 'project' &&
+              workspace.location.teamId === query.teamId &&
+              workspace.location.projectId === query.projectId
+            );
+          case 'drafts':
+            return (
+              workspace.location.kind === 'draft' &&
+              workspace.location.userId === query.userId
+            );
+          // Local records carry no authoritative grants or favorites.
+          case 'shared-with-me':
+          case 'favorites':
+            return false;
         }
-        return workspace.location.projectId === query.projectId;
       })
-      .map((workspace) => ({ ...workspace, lastOpenedAt: null, thumbnail: null }));
+      .map((workspace) => ({
+        ...workspace,
+        lastOpenedAt: null,
+        thumbnail: null,
+      }));
   }
 
   const manifests = await previews.getManifests(

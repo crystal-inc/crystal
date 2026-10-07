@@ -50,6 +50,7 @@ async function createWorkspace(
     catalog.getLocalIdentity(),
     catalog.getCurrentTeam(),
   ]);
+  if (!team) throw new Error('Fixture requires a bootstrapped team');
   const projectId = await ownProject(catalog, team.id, identity.userId, id);
   await catalog.createWorkspace({
     id,
@@ -345,6 +346,7 @@ export function defineWorkspacePreviewRepositoryContract(
         const id = workspaceId('preview-commit-projection');
         const projectId = await createWorkspace(catalog, id);
         const team = await catalog.getCurrentTeam();
+        if (!team) throw new Error('Fixture requires a bootstrapped team');
         await markStale(previews, id, 'revision', 1);
         const before = await catalog.listWorkspaces({ kind: 'project', teamId: team.id, projectId });
         expect(before[0]?.thumbnail).toBeNull();

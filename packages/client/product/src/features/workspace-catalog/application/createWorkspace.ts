@@ -9,9 +9,7 @@ import { materializeWorkspace } from './materializeWorkspace';
 export interface CreateWorkspaceOptions {
   catalog: WorkspaceCatalog;
   /**
-   * Required: every workspace belongs to a project. There is no unlocated
-   * workspace to fall back to, so the caller names the project it is creating
-   * in rather than letting one be chosen here.
+   * The caller chooses the personal Drafts location or the destination project.
    */
   location: WorkspaceLocation;
   generateId?: () => string;

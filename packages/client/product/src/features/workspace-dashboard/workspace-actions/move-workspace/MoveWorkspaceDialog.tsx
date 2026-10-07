@@ -20,7 +20,9 @@ export function MoveWorkspaceDialog({
   onClose,
 }: MoveWorkspaceDialogProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const projects = useProjects(workspace.location.teamId);
+  const projects = useProjects(
+    workspace.location.kind === 'project' ? workspace.location.teamId : null,
+  );
   const destinations = createMoveWorkspaceDestinations({
     projects: projects.data ?? [],
     workspace,

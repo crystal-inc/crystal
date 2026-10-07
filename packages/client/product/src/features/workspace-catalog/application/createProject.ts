@@ -23,6 +23,7 @@ export async function createProject({
     catalog.getLocalIdentity(),
     catalog.getCurrentTeam(),
   ]);
+  if (!team) throw new Error('Select a team before creating a project.');
   const created = await catalog.createProject({
     id: generateId() as ProjectId,
     teamId: team.id,
