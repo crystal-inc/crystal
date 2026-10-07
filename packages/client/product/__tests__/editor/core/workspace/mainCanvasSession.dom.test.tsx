@@ -5,6 +5,7 @@ import axios from 'axios';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -1029,4 +1030,73 @@ it('routes keyboard zoom to the clicked canvas camera while keeping Main unchang
   await user.keyboard('-');
   await waitFor(() => expect(mainCalls.at(-1)![2]).toBeLessThan(mainScale));
   expect(sideCalls.at(-1)![2]).toBe(1);
+});
+
+it('accepts public file drops into either unfocused canvas and focuses their receiving view', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'split-unfocused-drop',
+  });
+  documents.push(doc);
+  const main = doc.getPages()[0]!;
+  const side = doc.getPage(await doc.addPage('Reference'))!;
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} />);
+  await screen.findByText('Ready split-unfocused-drop');
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { name: 'Reference' }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  const mainCanvas = document.querySelector<HTMLCanvasElement>(
+    '[data-canvas-view="main-canvas"] canvas',
+  )!;
+  const sideCanvas = [...document.querySelectorAll('canvas')].find(
+    (canvas) => canvas !== mainCanvas,
+  )!;
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><rect width="32" height="24" fill="#f00"/></svg>';
+  const drop = (canvas: HTMLCanvasElement, clientX = 200, clientY = 180) => {
+    const file = new File([svg], 'external.svg', { type: 'image/svg+xml' });
+    // jsdom lacks File.text/DragEvent. Keep the public file bytes and mouse
+    // coordinates at the DOM I/O boundary; the actual importer/handler is real.
+    if (typeof file.text !== 'function')
+      Object.defineProperty(file, 'text', { value: async () => svg });
+    const event = new MouseEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      clientX,
+      clientY,
+    });
+    Object.defineProperty(event, 'dataTransfer', {
+      value: { types: ['Files'], files: [file] },
+    });
+    fireEvent(canvas, event);
+  };
+  // Warm the same public SVG intake while Main initially owns focus.
+  drop(mainCanvas);
+  await waitFor(() => expect(main.sceneGraph.getRootIds()).toHaveLength(1));
+  expect(side.sceneGraph.getRootIds()).toHaveLength(0);
+  // No pointerdown precedes either receiving canvas's external drop.
+  drop(sideCanvas);
+  await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
+  expect(main.sceneGraph.getRootIds()).toHaveLength(1);
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}0{/Meta}' : '{Control>}0{/Control}',
+  );
+  await waitFor(() => expect(nativeViewportCalls[1]!.at(-1)![2]).toBe(1));
+  expect(nativeViewportCalls[0]!.at(-1)![2]).toBe(1.25);
+  // Drop on empty Main space, outside the earlier imported SVG container.
+  drop(mainCanvas, 600, 500);
+  await waitFor(() => expect(main.sceneGraph.getRootIds()).toHaveLength(2));
+  expect(side.sceneGraph.getRootIds()).toHaveLength(1);
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}0{/Meta}' : '{Control>}0{/Control}',
+  );
+  await waitFor(() => expect(nativeViewportCalls[0]!.at(-1)![2]).toBe(1));
+  expect(nativeViewportCalls[1]!.at(-1)![2]).toBe(1);
 });

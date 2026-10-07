@@ -769,6 +769,19 @@ impl From<ExportOutcome> for NativeExportOutcome {
     }
 }
 
+/// The command resolves its output owner; this helper only records that owner's receipt.
+fn remember_export_ticket(
+    tickets: &Mutex<std::collections::HashMap<u32, ExportTicket>>,
+    ticket: ExportTicket,
+) -> u32 {
+    let id = ticket.id;
+    tickets
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id, ticket);
+    id
+}
+
 /// Accept a node raster export and return its stable request id before the bake
 /// finishes. The short acceptance round-trip remains ordered with frame commits.
 #[tauri::command]
@@ -795,15 +808,11 @@ pub async fn begin_export_node(
     })
     .await
     .map_err(|_| "host dead".to_string())??;
-    let id = ticket.id;
-    crate::canvas_outputs::export_tickets(
+    let tickets = crate::canvas_outputs::export_tickets(
         state.inner(),
         crate::canvas_outputs::output_id(&request)?,
-    )?
-    .lock()
-    .unwrap_or_else(|e| e.into_inner())
-    .insert(id, ticket);
-    Ok(id)
+    )?;
+    Ok(remember_export_ticket(&tickets, ticket))
 }
 
 /// Accept a region raster export using an explicit world-to-screen camera and
@@ -837,15 +846,11 @@ pub async fn begin_export_region(
     })
     .await
     .map_err(|_| "host dead".to_string())??;
-    let id = ticket.id;
-    crate::canvas_outputs::export_tickets(
+    let tickets = crate::canvas_outputs::export_tickets(
         state.inner(),
         crate::canvas_outputs::output_id(&request)?,
-    )?
-    .lock()
-    .unwrap_or_else(|e| e.into_inner())
-    .insert(id, ticket);
-    Ok(id)
+    )?;
+    Ok(remember_export_ticket(&tickets, ticket))
 }
 
 /// Wait for one addressed export outside AppState locking and outside the

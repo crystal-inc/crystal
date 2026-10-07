@@ -1,5 +1,4 @@
-import { useMountEffect } from '@repo/shared/react';
-import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { useMountedPageCanvas } from '@/features/editor/core/hooks/useMountedPageCanvas';
 import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
@@ -20,16 +19,8 @@ function PageCanvas({
 }: {
   owned: ReturnType<typeof createPageCanvasSession>;
 }) {
-  const editor = useEditorSpace();
   const status = useCanvasSessionStatus(owned.session);
-  useMountEffect(() => {
-    const releaseState = owned.attach();
-    const releaseContent = editor!.space.register(owned.session.content);
-    return () => {
-      releaseContent();
-      releaseState();
-    };
-  });
+  useMountedPageCanvas(owned);
   return (
     <CanvasSessionProvider value={owned.session}>
       <EditorCanvasRoot>
