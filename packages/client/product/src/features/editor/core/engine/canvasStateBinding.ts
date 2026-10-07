@@ -1,5 +1,6 @@
 import type { StoreApi } from 'zustand';
-import type { SceneGraph, WorkspaceDoc, WorkspacePage } from '@repo/workspace';
+import type { SceneGraph } from '@repo/engine/scene';
+import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import { useSceneStore } from '../stores/scene';
 import { useSelectionStore } from '../stores/selection';
 import { useViewportStore } from '../stores/viewport';

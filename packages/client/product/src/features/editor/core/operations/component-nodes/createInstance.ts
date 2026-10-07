@@ -2,7 +2,7 @@ import type {
   CreateInstanceInput,
   OperationResult,
 } from '@repo/workspace/operations';
-import type { SceneGraph } from '@repo/workspace';
+import type { SceneGraph } from '@repo/engine/scene';
 import type { NodeId } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';

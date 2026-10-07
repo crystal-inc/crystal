@@ -2,11 +2,14 @@ import type {
   ApplyAutoLayoutInput,
   OperationResult,
 } from '@repo/workspace/operations';
-import type { SceneGraph } from '@repo/workspace';
 import type { NodeId } from '@repo/engine/nodes';
 import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
-import { filterToTopLevel, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  filterToTopLevel,
+  type SceneGraph,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,

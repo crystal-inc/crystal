@@ -2,11 +2,10 @@ import type {
   ToggleAutoLayoutInput,
   OperationResult,
 } from '@repo/workspace/operations';
-import type { SceneGraph } from '@repo/workspace';
 import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type { NodeId } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
-import { filterToTopLevel } from '@repo/engine/scene';
+import { filterToTopLevel, type SceneGraph } from '@repo/engine/scene';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
