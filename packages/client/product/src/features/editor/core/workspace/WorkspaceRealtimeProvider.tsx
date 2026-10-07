@@ -219,21 +219,21 @@ function WorkspaceRealtimeDocumentProvider({
   const [awaiting, setAwaiting] = useState<AwaitingAuthority | null>(null);
   const [failure, setFailure] = useState<Readonly<{
     error: Error;
-    retryable: boolean;
+    retry: (() => void) | null;
   }> | null>(null);
   const sync = useDocumentSync();
 
   useMountEffect(() => {
     let cancelled = false;
     let detachAuthority: (() => void) | undefined;
-    const fail = (error: unknown) => {
+    const fail = (error: unknown, retry = retryOpening) => {
       if (cancelled) return;
       setFailure({
         error:
           error instanceof Error
             ? error
             : new Error('Could not open this workspace.'),
-        retryable: !(error instanceof WorkspaceProtocolRetiredError),
+        retry: error instanceof WorkspaceProtocolRetiredError ? null : retry,
       });
       onError?.(error);
     };
@@ -313,11 +313,25 @@ function WorkspaceRealtimeDocumentProvider({
             head: opened.head.store,
             retry: opened.connection.retry,
           });
-        detachAuthority = hydrateFromAuthority(
-          opened.document,
-          opened.head.store,
-          fail,
-        );
+        const observeAuthority = () => {
+          detachAuthority?.();
+          detachAuthority = hydrateFromAuthority(
+            opened.document,
+            opened.head.store,
+            (error) => fail(error, retryAuthority),
+          );
+        };
+        const retryAuthority = () => {
+          if (cancelled) return;
+          setFailure(null);
+          // A sibling may already have hydrated this canonical document.
+          if (!opened.document.isAwaitingAuthority()) return;
+          // Reconnect the existing owner; its client resets the failed head
+          // before the new observer checks it. Keep leases and pending writes.
+          opened.connection.retry();
+          observeAuthority();
+        };
+        observeAuthority();
         opened.connect();
         opened.document.whenHydrated().then(
           () => {
@@ -336,13 +350,12 @@ function WorkspaceRealtimeDocumentProvider({
   });
 
   if (failure) {
-    if (failed)
-      return failed(failure.error, failure.retryable ? retryOpening : null);
+    if (failed) return failed(failure.error, failure.retry);
     return (
       <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
         <p role='alert'>{failure.error.message}</p>
-        {failure.retryable ? (
-          <button type='button' onClick={retryOpening}>
+        {failure.retry ? (
+          <button type='button' onClick={failure.retry}>
             Retry connection
           </button>
         ) : null}
