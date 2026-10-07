@@ -27,6 +27,7 @@ import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
+import { useZoomKeyboard } from '@/features/editor/core/hooks/useZoomKeyboard';
 
 const documents: WorkspaceDoc[] = [];
 const originalAdapter = axios.defaults.adapter;
@@ -43,9 +44,12 @@ const originalRangeBounds = Object.getOwnPropertyDescriptor(
   'getBoundingClientRect',
 );
 let prepareNativeHost = () => Promise.resolve();
+const nativeViewportCalls: Parameters<NativeRenderCoreHost['setViewport']>[][] =
+  [];
 
 beforeEach(() => {
   __resetForMeasurement();
+  nativeViewportCalls.length = 0;
   prepareNativeHost = () => Promise.resolve();
   // Existing PM DOM fixture seam: jsdom omits browser text geometry. Native
   // observations supply actual geometry; this fixture only permits real PM input.
@@ -88,11 +92,13 @@ beforeEach(() => {
     ...host,
     renderer: {
       kind: 'native',
-      createHost: () =>
-        ({
+      createHost: () => {
+        const viewports: Parameters<NativeRenderCoreHost['setViewport']>[] = [];
+        nativeViewportCalls.push(viewports);
+        return {
           whenReady: prepareNativeHost,
           applyDeltas: () => 0,
-          setViewport() {},
+          setViewport: (...viewport) => viewports.push(viewport),
           setChrome() {},
           setBackground() {},
           resizeSurface() {},
@@ -108,7 +114,8 @@ beforeEach(() => {
           samplePixel: () => null,
           setCanvasActive() {},
           teardown() {},
-        }) satisfies NativeRenderCoreHost,
+        } satisfies NativeRenderCoreHost;
+      },
     },
   });
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
@@ -165,6 +172,7 @@ afterEach(async () => {
 });
 
 function DocumentEditor({ doc }: { doc: WorkspaceDoc }) {
+  useZoomKeyboard();
   const boot = useBootstrapWorkspace(doc.id, doc);
   if (boot.state !== 'ready') return <p>Opening {doc.id}</p>;
   return (
@@ -536,23 +544,6 @@ it('rejects old native readiness after replacement bootstrap and before replacem
   await screen.findByText('Ready preparing-native');
   await requested;
   prepareNativeHost = () => Promise.resolve();
-  // Existing PM DOM fixture seam: jsdom omits browser text geometry. Native
-  // observations supply actual geometry; this fixture only permits real PM input.
-  if (typeof document.elementFromPoint !== 'function')
-    Object.defineProperty(document, 'elementFromPoint', {
-      configurable: true,
-      value: () => null,
-    });
-  if (typeof Range.prototype.getClientRects !== 'function')
-    Object.defineProperty(Range.prototype, 'getClientRects', {
-      configurable: true,
-      value: () => document.createElement('span').getClientRects(),
-    });
-  if (typeof Range.prototype.getBoundingClientRect !== 'function')
-    Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => new DOMRect(),
-    });
   await user.click(
     screen.getByRole('button', { name: 'Open replacement workspace' }),
   );
@@ -984,4 +975,58 @@ it('places a resource chosen once in the shared toolbar on the clicked side Page
   expect(main.sceneGraph.getRootIds()).toHaveLength(0);
   await user.click(screen.getByRole('button', { name: 'Close side canvas' }));
   expect(doc.getPage(side.id)?.sceneGraph.getRootIds()).toHaveLength(1);
+});
+
+it('routes keyboard zoom to the clicked canvas camera while keeping Main unchanged', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'split-keyboard-zoom',
+  });
+  documents.push(doc);
+  await doc.addPage('Reference');
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} />);
+  await screen.findByText('Ready split-keyboard-zoom');
+  const mainCanvas = document.querySelector('canvas')!;
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { name: 'Reference' }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  const sideCanvas = [...document.querySelectorAll('canvas')].find(
+    (canvas) => canvas !== mainCanvas,
+  )!;
+  await waitFor(() => expect(nativeViewportCalls).toHaveLength(2));
+  const mainCalls = nativeViewportCalls[0]!;
+  const sideCalls = nativeViewportCalls[1]!;
+  await waitFor(() =>
+    expect(mainCalls.length > 0 && sideCalls.length > 0).toBe(true),
+  );
+  const mainScale = mainCalls.at(-1)![2];
+  const sideScale = sideCalls.at(-1)![2];
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: sideCanvas,
+    coords: { clientX: 200, clientY: 250 },
+  });
+  await user.keyboard('+');
+  await waitFor(() => expect(sideCalls.at(-1)![2]).toBeGreaterThan(sideScale));
+  expect(mainCalls.at(-1)![2]).toBe(mainScale);
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}0{/Meta}' : '{Control>}0{/Control}',
+  );
+  await waitFor(() => expect(sideCalls.at(-1)![2]).toBe(1));
+  expect(mainCalls.at(-1)![2]).toBe(mainScale);
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: mainCanvas,
+    coords: { clientX: 200, clientY: 250 },
+  });
+  await user.keyboard('-');
+  await waitFor(() => expect(mainCalls.at(-1)![2]).toBeLessThan(mainScale));
+  expect(sideCalls.at(-1)![2]).toBe(1);
 });

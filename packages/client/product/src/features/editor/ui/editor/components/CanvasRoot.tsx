@@ -80,16 +80,19 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
           editorSpace?.focus(session.descriptor.viewId)
         }
         className='absolute inset-0'
-        style={
-          paintsDomBackground
+        style={{
+          // A canvas cannot scroll when PM asks to reveal a caret. Clip its
+          // owned DOM overlays at the same surface boundary as native output.
+          overflow: 'clip',
+          ...(paintsDomBackground
             ? {
                 backgroundColor: resolveWorkSurfaceColor(
                   background.color,
                   theme,
                 ),
               }
-            : undefined
-        }
+            : {}),
+        }}
         onDragEnter={handlers.onDragEnter}
         onDragLeave={handlers.onDragLeave}
         onDrop={handlers.onDrop}

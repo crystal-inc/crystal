@@ -243,11 +243,15 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   // `touchAction: 'none'` declaratively yields touch gestures to our pointer
   // handlers (selectionDecorationPlugin's pointerdown). Without it, browser
   // scroll/pinch fires `pointercancel` mid-drag and kills the selection.
+  // Session PM uses its positioned canvas root as the containing block. Keep
+  // its transform in CSS pixels and remove the viewport origin exactly once;
+  // the root clips both paint and fresh pointer input to this view. Standalone
+  // compatibility callers still position against the viewport.
   const style: React.CSSProperties = rect
     ? {
-        position: 'fixed',
-        left: rect.left,
-        top: rect.top,
+        position: session ? 'absolute' : 'fixed',
+        left: rect.left - (session ? originX : 0),
+        top: rect.top - (session ? originY : 0),
         width: rect.width,
         height: rect.height,
         pointerEvents: 'auto',
@@ -258,7 +262,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
         transformOrigin: '0 0',
       }
     : {
-        position: 'fixed',
+        position: session ? 'absolute' : 'fixed',
         left: 0,
         top: 0,
         width: 0,

@@ -26,6 +26,7 @@ import type {
   EditorViewDescriptor,
 } from '../editor-space/editorSpace';
 import { handleSelectionShortcut } from '../hooks/useSelectionShortcuts';
+import { handleZoomShortcut } from '../hooks/useZoomKeyboard';
 import { awaitWorkspaceActionsIdle } from './workspaceActions';
 
 export interface CanvasSessionOptions {
@@ -49,7 +50,7 @@ export function createCanvasSession(options: CanvasSessionOptions) {
     !options.signal.aborted &&
     (!options.main ||
       (isCurrentDocScope(options.signal) &&
-        (!registeredMain || mainCanvasSession.read() === session)));
+        (!registeredMain || mainCanvasSession.read()?.session === session)));
   const state = options.main
     ? ownCanvasViewState(options.state, isCurrent)
     : options.state;
@@ -103,7 +104,11 @@ export function createCanvasSession(options: CanvasSessionOptions) {
     },
     release: () => disposeMountedRenderer?.(),
     deactivate: () => state.editing.getState().exitEditing(),
-    handleKeydown: (event) => handleSelectionShortcut(event, binding),
+    handleKeydown: (event) => {
+      if (event.defaultPrevented || !isCurrent()) return;
+      handleSelectionShortcut(event, binding);
+      handleZoomShortcut(event, binding);
+    },
   };
   session = {
     markRegisteredMain: () => {
@@ -221,7 +226,7 @@ export function createMainCanvasSession(
 
 /** Compatibility publications are reserved for the registered main canvas. */
 export function isMainCanvasSession(session: CanvasSession): boolean {
-  return mainCanvasSession.read() === session;
+  return mainCanvasSession.read()?.session === session;
 }
 
 export function registerMainCanvasSession(
@@ -230,7 +235,7 @@ export function registerMainCanvasSession(
 ): () => void {
   session.markRegisteredMain();
   const releaseContent = space.register(session.content);
-  const releaseMain = mainCanvasSession.publish(session);
+  const releaseMain = mainCanvasSession.publish({ session, space });
   return () => {
     releaseMain();
     releaseContent();

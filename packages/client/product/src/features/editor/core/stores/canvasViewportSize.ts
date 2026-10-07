@@ -82,8 +82,13 @@ export const useCanvasViewportSizeStore = createCanvasViewportSizeStore();
  * the truthful answer for a shell with no chrome over the canvas, or one whose
  * frame has not mounted yet.
  */
-export function getCanvasVisibleRect(): CanvasVisibleRect {
-  const { width, height, visible } = useCanvasViewportSizeStore.getState();
+export function getCanvasVisibleRect(
+  store: Pick<
+    typeof useCanvasViewportSizeStore,
+    'getState'
+  > = useCanvasViewportSizeStore,
+): CanvasVisibleRect {
+  const { width, height, visible } = store.getState();
   return visible.width > 0 && visible.height > 0
     ? visible
     : { x: 0, y: 0, width, height };
