@@ -1,4 +1,5 @@
 import '../../../features/onboarding/_existingAccountRpc';
+import * as Y from 'yjs';
 import { ProductApp } from '@/ProductApp';
 import { signedInProductAuth } from '../../../features/auth/_testProductRuntime';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -2156,6 +2157,196 @@ it.each(['close', 'retry'] as const)(
       strip().getByRole('button', { name: 'Close Side document view' }),
     );
     await waitFor(() => expect(pair.retired).toEqual([side.id]));
+    expect(destroy).toHaveBeenCalledOnce();
+    expect(document.querySelector('canvas')).toBe(mainCanvas);
+    expect(nativeWork[0]!.closed).toBe(false);
+  },
+);
+
+it.each(['close', 'retry'] as const)(
+  'retries shared Side authority while retained failed siblings remain (%s old sibling)',
+  async (oldSibling) => {
+    const main = await WorkspaceTesting.open({
+      workspaceId: `authority-main-${oldSibling}`,
+    });
+    const side = await WorkspaceTesting.open({
+      workspaceId: `authority-side-${oldSibling}`,
+      onFreshDocument: async () => 'await-authority',
+    });
+    documents.push(main, side);
+    const authoritative = await WorkspaceTesting.open({
+      workspaceId: `authority-source-${oldSibling}`,
+    });
+    documents.push(authoritative);
+    const shape = createNode('rect', {
+      transform: { width: 215, height: 100 },
+    });
+    shape.name = 'Recovered shape';
+    authoritative.getPages()[0]!.sceneGraph.addNode(shape);
+    let rejectAuthority!: () => void;
+    let roomRecovered = false;
+    const retries: string[] = [];
+    const starts: string[] = [];
+    const retired: string[] = [];
+    const destroy = vi.spyOn(side, 'destroy');
+    const pair = renderWorkspacePair(main, side, {
+      createClient: ({ document, head }) => ({
+        start: async () => {
+          starts.push(document.id);
+          if (document === side) {
+            await new Promise<void>((resolve) => {
+              rejectAuthority = () => {
+                head.setConnectivity('failed', 'document-integrity');
+                resolve();
+              };
+            });
+          }
+        },
+        retryConnection: async () => {
+          retries.push(document.id);
+          head.setConnectivity('connecting');
+          await Promise.resolve();
+          if (!roomRecovered) {
+            head.setConnectivity('failed', 'document-integrity');
+            return;
+          }
+          Y.applyUpdate(
+            document.ydoc,
+            authoritative.captureSnapshot().update,
+            'remote-authority',
+          );
+          head.publishApplied({
+            generation: 1,
+            serverSequence: 1,
+            stateHash: `sha256:${'a'.repeat(64)}`,
+            lastDesignAgentReceipt: null,
+          });
+        },
+        dispose: async () => {
+          retired.push(document.id);
+        },
+      }),
+    });
+    const user = userEvent.setup();
+    await screen.findByText(`Ready ${main.id}`);
+    const mainCanvas = document.querySelector('canvas')!;
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: mainCanvas,
+      coords: { clientX: 650, clientY: 400 },
+    });
+    await waitFor(() =>
+      expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
+    );
+    await openWorkspaceMenu(user);
+    await screen.findByText('Opening side workspace…');
+    await openWorkspaceMenu(user);
+    const strip = () =>
+      within(screen.getByRole('tablist', { name: 'Side canvases' }));
+    const tabs = strip().getAllByRole('tab', { name: 'Side document' });
+    expect(tabs).toHaveLength(2);
+    expect(pair.opened).toEqual([main.id, side.id]);
+    act(() => rejectAuthority());
+    await screen.findByText('Could not load this workspace from the server.');
+    expect(document.querySelector('canvas')).toBe(mainCanvas);
+    await user.click(screen.getByRole('button', { name: 'Retry connection' }));
+    await screen.findByText('Could not load this workspace from the server.');
+    expect(retries).toEqual([side.id]);
+    expect(pair.opened).toEqual([main.id, side.id]);
+    roomRecovered = true;
+    await user.click(screen.getByRole('button', { name: 'Retry connection' }));
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    expect(strip().getAllByRole('tab', { name: 'Side document' })).toEqual(
+      tabs,
+    );
+    expect(pair.opened).toEqual([main.id, side.id]);
+    expect(starts).toEqual([main.id, side.id]);
+    expect(retries).toEqual([side.id, side.id]);
+    const page = side.getPages()[0]!;
+    if (oldSibling === 'close') {
+      await user.click(
+        strip().getAllByRole('button', {
+          name: 'Close Side document view',
+        })[0]!,
+      );
+    } else {
+      await user.click(tabs[0]!);
+      await screen.findByText('Could not load this workspace from the server.');
+      await user.click(
+        screen.getByRole('button', { name: 'Retry connection' }),
+      );
+      await waitFor(() =>
+        expect(document.querySelectorAll('canvas')).toHaveLength(2),
+      );
+      expect(pair.opened).toEqual([main.id, side.id]);
+      expect(retries).toEqual([side.id, side.id]);
+      await user.click(
+        strip().getAllByRole('button', {
+          name: 'Close Side document view',
+        })[1]!,
+      );
+    }
+    expect(strip().getAllByRole('tab')).toHaveLength(1);
+    expect(retired).toEqual([]);
+    expect(destroy).not.toHaveBeenCalled();
+    expect(nativeWork[0]!.closed).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+    await user.click(
+      within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+        'treeitem',
+        { name: 'Recovered shape' },
+      ),
+    );
+    await user.clear(screen.getByRole('textbox', { name: 'Width' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Width' }),
+      '321{Enter}',
+    );
+    await waitFor(() =>
+      expect(
+        page.sceneGraph.getNode(shape.id)?.components.transform.width,
+      ).toBe(321),
+    );
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+    );
+    await awaitWorkspaceActionsIdle(side);
+    await waitFor(() =>
+      expect(
+        page.sceneGraph.getNode(shape.id)?.components.transform.width,
+      ).toBe(215),
+    );
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: mainCanvas,
+      coords: { clientX: 700, clientY: 550 },
+    });
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+    );
+    await awaitWorkspaceActionsIdle(main);
+    await waitFor(() =>
+      expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0),
+    );
+    expect(page.sceneGraph.getNode(shape.id)?.components.transform.width).toBe(
+      215,
+    );
+    await user.keyboard(
+      isApplePlatform
+        ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
+        : '{Control>}{Shift>}z{/Shift}{/Control}',
+    );
+    await awaitWorkspaceActionsIdle(main);
+    await waitFor(() =>
+      expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
+    );
+    await user.click(
+      strip().getByRole('button', { name: 'Close Side document view' }),
+    );
+    await waitFor(() => expect(retired).toEqual([side.id]));
     expect(destroy).toHaveBeenCalledOnce();
     expect(document.querySelector('canvas')).toBe(mainCanvas);
     expect(nativeWork[0]!.closed).toBe(false);
