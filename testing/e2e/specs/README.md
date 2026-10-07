@@ -57,6 +57,13 @@ the document itself — web and macOS embedded:
 | `FRAME-CAPTURE-001 — held pixels reveal content before one-step hierarchy settlement` | a held frame stays transparent over visible content, then reveals its fill, captures the child in Layers, and restores the exact hierarchy through undo and redo                                    |
 | `FRAME-CAPTURE-002 — <target> paints identically in the first settled frame`          | run once for a component and once for an instance: what the held frame covered is still painted the frame after release, and stays painted through opening the inspector and selecting it in Layers |
 
+### Two workspace Pages beside one another (macOS embedded native)
+
+| test                                                                                                                    | what it checks                                                                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uses real native output geometry/pixels/input, independent cameras and selections, shared creation and safe side text` | two Pages of one workspace have correctly placed and clipped native images, independently addressed input/cameras/selection, shared creation tools, and one safely owned text editor; closing Side preserves its Page and Main                    |
+| `records matched actual native hosting/resource lifecycle controls for one versus two copies of the text scene`         | matched one-view and two-view text scenes retain actual presentation and record bounded opening, interaction, closing and process-footprint observations over three cycles; observations remain diagnostics rather than final performance budgets |
+
 ### Native pointer gates (explicit-only, not part of `full`)
 
 These verify the test infrastructure itself — that a real macOS pointer reaches
@@ -306,8 +313,8 @@ input on the way in and a download on the way out. The committed input is
 `fixtures/documents/round-trip.crystal`, written by
 `scripts/writeCrystalFixture.ts`.
 
-| test | what it checks |
-| --- | --- |
+| test                                                                                                                                             | what it checks                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `FILE-CRYSTAL-001 — a committed .crystal imports as a new workspace whose layers are selectable, and Export .crystal writes a file of that name` | importing the file from the project page opens it as a new workspace named after the file, a layer inside it can be selected, and Export .crystal from the editor's crumbs downloads a `.crystal` container under the workspace's name |
 
 ---
@@ -318,8 +325,8 @@ Web only: the provider is replaced through the E2E bridge's hidden controls with
 one that answers every request with a staged reply, so the suggestion is
 deterministic and no model is called.
 
-| test | what it checks |
-| --- | --- |
+| test                                                                                | what it checks                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AUTO-001 — a staged completion appears as a ghost and Tab commits it as a sibling` | a staged provider reply is previewed as a ghost after creating a rectangle, and Tab commits it as the next sibling with its own name, selected and listed above the rectangle in the layers panel |
 
 ---
