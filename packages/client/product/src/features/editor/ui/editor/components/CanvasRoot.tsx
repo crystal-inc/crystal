@@ -1,6 +1,5 @@
 import { lazy, Suspense, useRef, useMemo, type ReactNode } from 'react';
 import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
-import { useWorkspaceSurface } from '@/features/editor/core/workspace/useWorkspaceSurface';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
@@ -47,10 +46,9 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
 
   // Engine lifecycle + preview consumer + viewport-size tracking. All
   // container-mount concerns live behind this hook.
-  const workspace = useWorkspaceSurface();
   const session = useCanvasSession();
   const editorSpace = useEditorSpace();
-  useCanvasEngine(containerRef, workspace.signal, session);
+  useCanvasEngine(containerRef, session.signal, session);
 
   const value: CanvasContextValue = useMemo(
     () => ({

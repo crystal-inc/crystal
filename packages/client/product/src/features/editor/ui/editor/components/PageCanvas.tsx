@@ -1,3 +1,6 @@
+import { createPortal } from 'react-dom';
+import { useEditorContentMount } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { WorkspaceCanvas } from './WorkspaceCanvas';
 import { useMountedPageCanvas } from '@/features/editor/core/hooks/useMountedPageCanvas';
 import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
@@ -12,11 +15,25 @@ import { useCanvasSessionStatus } from '@/features/editor/core/workspace/useCanv
 
 /** UI supplies the canvas rendering adapter to the core-owned Page action. */
 export function useOpenPageBeside() {
-  return useOpenPageCanvasBeside((owned) => (
-    <PageCanvas key={owned.session.descriptor.viewId} owned={owned} />
+  return useOpenPageCanvasBeside((request) => (
+    <WorkspaceCanvas key={request.descriptor.viewId} request={request} />
   ));
 }
 export function PageCanvas({
+  owned,
+}: {
+  owned: ReturnType<typeof createPageCanvasSession>;
+}) {
+  const mount = useEditorContentMount();
+  return mount ? (
+    mount.active && mount.outlet ? (
+      createPortal(<MountedPageCanvas owned={owned} />, mount.outlet)
+    ) : null
+  ) : (
+    <MountedPageCanvas owned={owned} />
+  );
+}
+function MountedPageCanvas({
   owned,
 }: {
   owned: ReturnType<typeof createPageCanvasSession>;

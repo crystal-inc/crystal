@@ -15,7 +15,8 @@ import { captureCreationProperties } from '../creation-property-memory/captureCu
 import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
 import { captureTextCreationProperties } from '../text-creation-properties/captureTextCreationProperties';
 import { creationPropertyNodes } from '../creation-property-memory/currentCreationPropertyContext';
-import { nodeSceneTarget } from '@repo/engine/scene';
+import { resolveSceneTarget, nodeSceneTarget } from '@repo/engine/scene';
+import type { CanvasViewSnapshot } from './canvasViewSnapshot';
 import type { EditorViewDescriptor } from '../editor-space/editorSpace';
 import { acquireTextHistoryOrigin } from './textHistoryOrigin';
 import { attachFontLoadObserver } from '@repo/renderer';
@@ -30,6 +31,8 @@ export function createPageCanvasSession(
   page: WorkspacePage,
   descriptor: EditorViewDescriptor,
   acceptsCommands: () => boolean,
+  initial?: CanvasViewSnapshot,
+  lifetimeSignal?: AbortSignal,
 ) {
   const controller = new AbortController();
   const scene = createSceneStore();
@@ -48,6 +51,16 @@ export function createPageCanvasSession(
     (targets) => captureCreationProperties(targets, captureContext),
   );
   const viewport = createViewportStore(selection);
+  if (initial) {
+    if (
+      Number.isFinite(initial.camera.x) &&
+      Number.isFinite(initial.camera.y) &&
+      Number.isFinite(initial.camera.scale) &&
+      initial.camera.scale > 0
+    )
+      viewport.getState().setViewport(initial.camera);
+    selection.getState().restoreSelection(initial.selection);
+  }
   const captureTextProperties = () => {
     const context = getActiveTextEditingContext();
     if (!context || !page.sceneGraph.getNode(context.nodeId)) return;
@@ -74,6 +87,8 @@ export function createPageCanvasSession(
     captureTextProperties,
     signal: controller.signal,
     acceptsCommands,
+    isResourceCurrent: () =>
+      lifetimeSignal?.aborted !== true && document.getPage(page.id) === page,
     presence: createLocalPresenceProvider(),
     state: {
       scene,
@@ -89,6 +104,24 @@ export function createPageCanvasSession(
   return {
     session,
     attach() {
+      // Reconcile view-local state against the current canonical content on cold return.
+      const previous = selection.getState();
+      previous.setSelection(
+        [...previous.selection.targets.values()].filter((target) =>
+          resolveSceneTarget({
+            pageId: page.id,
+            graph: page.sceneGraph,
+            components: document.componentIndex,
+            target,
+          }),
+        ),
+        previous.selection.primaryKey,
+      );
+      previous.setHovered(null);
+      scene.setState({
+        version: page.sceneGraph.getVersion(),
+        structuralVersion: page.sceneGraph.getStructuralVersion(),
+      });
       const releaseTextHistory = acquireTextHistoryOrigin(document);
       const releaseFonts = attachFontLoadObserver({
         scene: page.sceneGraph,

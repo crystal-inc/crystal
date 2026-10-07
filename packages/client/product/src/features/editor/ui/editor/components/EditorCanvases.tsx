@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { splitEditorWidth } from '@/features/editor/core/editor-space/splitEditorWidth';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useCanvasSplitGeometry } from '@/features/editor/core/workspace/useCanvasSplitGeometry';
@@ -7,6 +8,11 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
   const editor = useEditorSpace();
   const visible = useCanvasSplitGeometry();
   const side = editor?.side;
+  const publishOutlet = editor?.publishOutlet;
+  const outlet = useCallback(
+    (element: HTMLDivElement | null) => publishOutlet?.('side', element),
+    [publishOutlet],
+  );
   const rect =
     visible.width > 0
       ? visible
@@ -31,16 +37,63 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
             height: rect.height,
           }}
         >
-          {side.render}
+          <div className='absolute inset-x-0 bottom-0 top-9' ref={outlet} />
+          <div
+            role='tablist'
+            aria-label='Side canvases'
+            className='absolute inset-x-0 top-0 z-40 flex h-9 items-center gap-1 overflow-x-auto bg-background'
+          >
+            {editor.sidePane?.tabs.map((tab) => (
+              <div
+                key={tab.adapter.descriptor.viewId}
+                className='flex shrink-0 items-center'
+              >
+                <button
+                  type='button'
+                  role='tab'
+                  aria-selected={tab === side}
+                  onClick={() => editor.select(tab.adapter.descriptor.viewId)}
+                  className='rounded px-2 py-1 text-label'
+                >
+                  {tab.title ?? 'Canvas'}
+                </button>
+                <button
+                  type='button'
+                  aria-label={`Close ${tab.title ?? 'Canvas'} view`}
+                  onClick={() => editor.close(tab.adapter.descriptor.viewId)}
+                  className='px-1 text-label'
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            <button
+              type='button'
+              aria-label='Hide side panel'
+              onClick={() => editor.hide()}
+              className='px-2 text-label'
+            >
+              Hide
+            </button>
+          </div>
           <button
             type='button'
             aria-label='Close side canvas'
-            onClick={editor.close}
-            className='absolute left-2 top-2 z-40 rounded bg-background px-2 py-1 text-label'
+            onClick={() => editor.close()}
+            className='absolute left-2 top-11 z-40 rounded bg-background px-2 py-1 text-label'
           >
             Close
           </button>
         </div>
+      ) : editor?.sidePane?.hidden ? (
+        <button
+          type='button'
+          aria-label='Show side panel'
+          onClick={() => editor.show()}
+          className='absolute right-2 top-2 z-40 rounded bg-background px-2 py-1 text-label'
+        >
+          Show side panel
+        </button>
       ) : null}
     </>
   );

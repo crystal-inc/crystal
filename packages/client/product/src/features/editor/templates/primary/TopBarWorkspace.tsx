@@ -187,9 +187,9 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
                 <TeamWorkspaceGroups
                   teamId={project.teamId}
                   currentId={docId}
-                  onOpenBeside={(workspaceId) => {
+                  onOpenBeside={(workspaceId, name) => {
                     setOpen(false);
-                    openBeside(workspaceId);
+                    openBeside(workspaceId, name);
                   }}
                   onPick={(workspaceId) => {
                     setOpen(false);
@@ -259,7 +259,7 @@ function TeamWorkspaceGroups({
   teamId: TeamId;
   currentId: string;
   onPick: (workspaceId: string) => void;
-  onOpenBeside: (workspaceId: string) => void;
+  onOpenBeside: (workspaceId: string, name: string) => void;
 }) {
   const projects = useProjects(teamId);
   const visible =
@@ -296,7 +296,7 @@ function ProjectWorkspaceOptions({
   projectId: ProjectId;
   currentId: string;
   onPick: (workspaceId: string) => void;
-  onOpenBeside: (workspaceId: string) => void;
+  onOpenBeside: (workspaceId: string, name: string) => void;
 }) {
   const workspaces = useWorkspaceCollection({
     kind: 'project',
@@ -330,7 +330,7 @@ function ProjectWorkspaceOptions({
               aria-label={`Open ${workspace.name} beside main`}
               title='Open beside main'
               className='shrink-0 rounded-lg px-2 py-1 text-app-inverted-foreground hover:bg-app-inverted-foreground/10'
-              onClick={() => onOpenBeside(workspace.id)}
+              onClick={() => onOpenBeside(workspace.id, workspace.name)}
             >
               <PanelRightOpen aria-hidden='true' size={14} strokeWidth={1.75} />
             </button>

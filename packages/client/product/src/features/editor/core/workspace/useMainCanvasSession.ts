@@ -7,12 +7,15 @@ import {
   registerMainCanvasSession,
 } from './canvasSession';
 import { createEditorSpace } from '../editor-space/editorSpace';
+import { useEditorSpace } from './EditorSpaceContext';
 
 /** The ready main editor owns one content registration, without dormant split resources. */
 export function useMainCanvasSession() {
   const doc = useWorkspaceDoc();
   const surface = useWorkspaceSurface();
-  const [space] = useState(createEditorSpace);
+  const editor = useEditorSpace();
+  const [ownedSpace] = useState(createEditorSpace);
+  const space = editor?.space ?? ownedSpace;
   const [session] = useState(() =>
     createMainCanvasSession(
       doc,

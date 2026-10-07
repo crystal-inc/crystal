@@ -46,6 +46,7 @@ export interface CanvasSessionOptions {
   readonly main?: boolean;
   readonly acceptsCommands?: () => boolean;
   readonly captureTextProperties?: () => void;
+  readonly isResourceCurrent?: () => boolean;
 }
 
 /** Canonical document is borrowed; camera/selection/input/renderer ownership is supplied per view. */
@@ -55,6 +56,7 @@ export function createCanvasSession(options: CanvasSessionOptions) {
   let registeredMain = false;
   const isCurrent = () =>
     !options.signal.aborted &&
+    options.isResourceCurrent?.() !== false &&
     (!options.main ||
       (isCurrentDocScope(options.signal) &&
         (!registeredMain || mainCanvasSession.read()?.session === session)));

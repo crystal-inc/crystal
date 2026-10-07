@@ -160,8 +160,30 @@ function createDocumentLifecycle(): DocumentLifecycle {
 
 const RealtimeContext = createContext<{
   lifecycle: DocumentLifecycle;
-  configuration: WorkspaceRealtimeProviderProps;
+  configuration: Omit<
+    WorkspaceRealtimeProviderProps,
+    'documentId' | 'children'
+  >;
 } | null>(null);
+
+/** Product-lifetime canonical owner, shared by Main routes and retained content leases. */
+export function WorkspaceRealtimeScope({
+  configuration,
+  children,
+}: {
+  configuration: Omit<
+    WorkspaceRealtimeProviderProps,
+    'documentId' | 'children'
+  >;
+  children: ReactNode;
+}) {
+  const [lifecycle] = useState(createDocumentLifecycle);
+  return (
+    <RealtimeContext value={{ lifecycle, configuration }}>
+      {children}
+    </RealtimeContext>
+  );
+}
 
 /** Additional documents inherit the same authenticated reads and socket policy. */
 export function useWorkspaceRealtimeConfiguration() {

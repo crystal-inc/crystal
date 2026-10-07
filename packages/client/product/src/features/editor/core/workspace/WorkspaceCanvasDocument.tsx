@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { WorkspaceDoc } from '@repo/workspace';
+import { awaitWorkspaceActionsIdle } from './workspaceActions';
 import { useMountEffect } from '@repo/shared/react';
+import { EditorContentPresentation } from './EditorSpaceContext';
 import { WorkspaceDocProvider } from './WorkspaceDocContext';
-import { useOptionalCanvasSession } from './CanvasSessionContext';
 import {
   WorkspaceRealtimeProvider,
   useWorkspaceRealtimeConfiguration,
@@ -17,15 +18,6 @@ export function WorkspaceCanvasDocument({
   children: ReactNode;
 }) {
   const realtime = useWorkspaceRealtimeConfiguration();
-  const main = useOptionalCanvasSession();
-  // A same-workspace request borrows the existing canonical owner rather than
-  // acquiring another persistence/sync/history lifetime.
-  if (main?.document.id === workspaceId)
-    return (
-      <WorkspaceDocProvider value={main.document}>
-        {children}
-      </WorkspaceDocProvider>
-    );
   if (!realtime)
     return (
       <LocalCanvasDocument key={workspaceId} workspaceId={workspaceId}>
@@ -37,18 +29,26 @@ export function WorkspaceCanvasDocument({
       {...realtime}
       documentId={workspaceId}
       roomId={undefined}
-      fallback={<p role='status'>Opening side workspace…</p>}
+      fallback={
+        <EditorContentPresentation>
+          <p role='status'>Opening side workspace…</p>
+        </EditorContentPresentation>
+      }
       offline={(retry) => (
-        <div>
-          <p role='status'>Can&apos;t reach the side workspace.</p>
-          <button onClick={retry}>Retry connection</button>
-        </div>
+        <EditorContentPresentation>
+          <div>
+            <p role='status'>Can&apos;t reach the side workspace.</p>
+            <button onClick={retry}>Retry connection</button>
+          </div>
+        </EditorContentPresentation>
       )}
       failed={(error, retry) => (
-        <div>
-          <p role='alert'>{error.message}</p>
-          {retry ? <button onClick={retry}>Retry connection</button> : null}
-        </div>
+        <EditorContentPresentation>
+          <div>
+            <p role='alert'>{error.message}</p>
+            {retry ? <button onClick={retry}>Retry connection</button> : null}
+          </div>
+        </EditorContentPresentation>
       )}
     >
       {children}
@@ -67,10 +67,15 @@ function LocalCanvasDocument({
   useMountEffect(() => {
     let cancelled = false;
     let document: WorkspaceDoc | null = null;
+    const release = async (opened: WorkspaceDoc) => {
+      // The local pool lease also covers commands admitted behind external I/O.
+      await awaitWorkspaceActionsIdle(opened);
+      await opened.destroy();
+    };
     void WorkspaceDoc.open({ workspaceId }).then(
       (opened) => {
         document = opened;
-        if (cancelled) void opened.destroy();
+        if (cancelled) void release(opened);
         else setResult(opened);
       },
       (error: unknown) => {
@@ -84,10 +89,20 @@ function LocalCanvasDocument({
     );
     return () => {
       cancelled = true;
-      if (document) void document.destroy();
+      if (document) void release(document);
     };
   });
-  if (result instanceof Error) return <p role='alert'>{result.message}</p>;
-  if (!result) return <p role='status'>Opening side workspace…</p>;
+  if (result instanceof Error)
+    return (
+      <EditorContentPresentation>
+        <p role='alert'>{result.message}</p>
+      </EditorContentPresentation>
+    );
+  if (!result)
+    return (
+      <EditorContentPresentation>
+        <p role='status'>Opening side workspace…</p>
+      </EditorContentPresentation>
+    );
   return <WorkspaceDocProvider value={result}>{children}</WorkspaceDocProvider>;
 }

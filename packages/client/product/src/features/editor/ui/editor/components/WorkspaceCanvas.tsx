@@ -1,3 +1,8 @@
+import type { WorkspacePage } from '@repo/workspace';
+import type { CanvasViewSnapshot } from '@/features/editor/core/workspace/canvasViewSnapshot';
+import type { RefObject } from 'react';
+import { useWorkspaceCanvasResource } from '@/features/editor/core/hooks/useWorkspaceCanvasResource';
+import { EditorContentPresentation } from '@/features/editor/core/workspace/EditorSpaceContext';
 import {
   useOpenWorkspaceCanvasBeside,
   type WorkspaceCanvasRequest,
@@ -7,12 +12,18 @@ import { useWorkspaceCanvasSession } from '@/features/editor/core/hooks/useWorks
 import { PageCanvas } from './PageCanvas';
 
 export function useOpenWorkspaceBeside() {
-  return useOpenWorkspaceCanvasBeside((request) => (
+  const open = useOpenWorkspaceCanvasBeside((request) => (
     <WorkspaceCanvas key={request.descriptor.viewId} request={request} />
   ));
+  return (workspaceId: string, title?: string) =>
+    open(workspaceId, undefined, title);
 }
 
-function WorkspaceCanvas({ request }: { request: WorkspaceCanvasRequest }) {
+export function WorkspaceCanvas({
+  request,
+}: {
+  request: WorkspaceCanvasRequest;
+}) {
   return (
     <WorkspaceCanvasDocument workspaceId={request.workspaceId}>
       <ReadyWorkspaceCanvas request={request} />
@@ -25,7 +36,35 @@ function ReadyWorkspaceCanvas({
 }: {
   request: WorkspaceCanvasRequest;
 }) {
-  const owned = useWorkspaceCanvasSession(request);
-  if (!owned) return <p role='alert'>This workspace has no available Page.</p>;
+  const {
+    page: available,
+    saved,
+    generation,
+  } = useWorkspaceCanvasResource(request);
+  if (!available)
+    return (
+      <EditorContentPresentation>
+        <p role='alert'>This workspace has no available Page.</p>
+      </EditorContentPresentation>
+    );
+  return (
+    <ReadyPageCanvas
+      key={generation}
+      request={request}
+      page={available}
+      saved={saved}
+    />
+  );
+}
+function ReadyPageCanvas({
+  request,
+  page,
+  saved,
+}: {
+  request: WorkspaceCanvasRequest;
+  page: WorkspacePage;
+  saved: RefObject<CanvasViewSnapshot | null>;
+}) {
+  const owned = useWorkspaceCanvasSession(request, page, saved);
   return <PageCanvas owned={owned} />;
 }

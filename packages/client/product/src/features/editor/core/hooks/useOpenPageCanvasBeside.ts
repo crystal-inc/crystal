@@ -1,33 +1,19 @@
 import type { ReactNode } from 'react';
-import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
-import { createPageCanvasSession } from '../workspace/createPageCanvasSession';
+import {
+  useOpenWorkspaceCanvasBeside,
+  type WorkspaceCanvasRequest,
+} from './useOpenWorkspaceCanvasBeside';
 
-/** Resolve the canonical Page and own its view lifetime; rendering is supplied by the UI adapter. */
+/** A Page action describes the resource; the content adapter acquires its own canonical lease. */
 export function useOpenPageCanvasBeside(
-  render: (owned: ReturnType<typeof createPageCanvasSession>) => ReactNode,
+  render: (request: WorkspaceCanvasRequest) => ReactNode,
 ) {
-  const editor = useEditorSpace();
   const main = useOptionalCanvasSession();
+  const open = useOpenWorkspaceCanvasBeside(render);
   return (pageId: string) => {
-    if (!editor || !main || !main.binding.isCurrent()) return;
+    if (!main?.binding.isCurrent()) return;
     const page = main.document.getPage(pageId);
-    if (!page) return;
-    const descriptor = {
-      viewId: crypto.randomUUID(),
-      paneId: 'side',
-      resource: { kind: 'canvas', key: `${main.document.id}:${page.id}` },
-    };
-    const owned = createPageCanvasSession(
-      main.document,
-      page,
-      descriptor,
-      () => editor.space.getFocusedViewId() === descriptor.viewId,
-    );
-    editor.open({
-      adapter: owned.session.content,
-      close: owned.close,
-      render: render(owned),
-    });
+    if (page) open(main.document.id, page.id, page.name);
   };
 }
