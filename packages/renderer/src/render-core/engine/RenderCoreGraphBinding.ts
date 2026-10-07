@@ -66,6 +66,8 @@ export class RenderCoreGraphBinding {
   private readonly fontPushChannel = createFontPushChannel({
     getCore: () => this.host.getCore(),
     getSerializer: () => this.serializer,
+    usesFont: (entry) =>
+      this.graph !== null && textNodeIdsUsingFont(this.graph, entry).length > 0,
     fontReady: (ready) => {
       const graph = this.graph;
       if (!graph) return;
