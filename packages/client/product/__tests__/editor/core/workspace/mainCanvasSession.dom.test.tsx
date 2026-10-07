@@ -2018,6 +2018,150 @@ it('leaves Main alive during a failed Side acquisition and deduplicates opening 
   expect(nativeWork[0]!.closed).toBe(false);
 });
 
+it.each(['close', 'retry'] as const)(
+  'retries shared Side acquisition while retained failed siblings remain (%s old sibling)',
+  async (oldSibling) => {
+    const main = await WorkspaceTesting.open({
+      workspaceId: `retry-main-${oldSibling}`,
+    });
+    const side = await WorkspaceTesting.open({
+      workspaceId: `retry-side-${oldSibling}`,
+    });
+    documents.push(main, side);
+    const page = side.getPages()[0]!;
+    const shape = createNode('rect', {
+      transform: { width: 215, height: 100 },
+    });
+    shape.name = 'Recovered shape';
+    page.sceneGraph.addNode(shape);
+    let rejectOpen!: (error: Error) => void;
+    const pending = new Promise<WorkspaceDoc>((_, reject) => {
+      rejectOpen = reject;
+    });
+    let recovered = false;
+    const destroy = vi.spyOn(side, 'destroy');
+    const pair = renderWorkspacePair(main, side, {
+      openSide: () => (recovered ? Promise.resolve(side) : pending),
+    });
+    const user = userEvent.setup();
+    await screen.findByText(`Ready ${main.id}`);
+    const mainCanvas = document.querySelector('canvas')!;
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: mainCanvas,
+      coords: { clientX: 650, clientY: 400 },
+    });
+    await waitFor(() =>
+      expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
+    );
+    await openWorkspaceMenu(user);
+    await screen.findByText('Opening side workspace…');
+    await openWorkspaceMenu(user);
+    const strip = () =>
+      within(screen.getByRole('tablist', { name: 'Side canvases' }));
+    const tabs = strip().getAllByRole('tab', { name: 'Side document' });
+    expect(tabs).toHaveLength(2);
+    expect(pair.opened).toEqual([main.id, side.id]);
+    act(() => rejectOpen(new Error('Temporary document open failure')));
+    await screen.findByText('Temporary document open failure');
+    expect(document.querySelector('canvas')).toBe(mainCanvas);
+    recovered = true;
+    await user.click(screen.getByRole('button', { name: 'Retry connection' }));
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    expect(strip().getAllByRole('tab', { name: 'Side document' })).toEqual(
+      tabs,
+    );
+    expect(pair.opened).toEqual([main.id, side.id, side.id]);
+    expect(pair.connections).toEqual([main.id, side.id]);
+    if (oldSibling === 'close') {
+      await user.click(
+        strip().getAllByRole('button', {
+          name: 'Close Side document view',
+        })[0]!,
+      );
+    } else {
+      await user.click(tabs[0]!);
+      await screen.findByText('Temporary document open failure');
+      await user.click(
+        screen.getByRole('button', { name: 'Retry connection' }),
+      );
+      await waitFor(() =>
+        expect(document.querySelectorAll('canvas')).toHaveLength(2),
+      );
+      expect(pair.opened).toEqual([main.id, side.id, side.id]);
+      await user.click(
+        strip().getAllByRole('button', {
+          name: 'Close Side document view',
+        })[1]!,
+      );
+    }
+    expect(strip().getAllByRole('tab')).toHaveLength(1);
+    expect(pair.retired).toEqual([]);
+    expect(destroy).not.toHaveBeenCalled();
+    expect(nativeWork[0]!.closed).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+    await user.click(
+      within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+        'treeitem',
+        { name: 'Recovered shape' },
+      ),
+    );
+    await user.clear(screen.getByRole('textbox', { name: 'Width' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Width' }),
+      '321{Enter}',
+    );
+    await waitFor(() =>
+      expect(
+        page.sceneGraph.getNode(shape.id)?.components.transform.width,
+      ).toBe(321),
+    );
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+    );
+    await awaitWorkspaceActionsIdle(side);
+    await waitFor(() =>
+      expect(
+        page.sceneGraph.getNode(shape.id)?.components.transform.width,
+      ).toBe(215),
+    );
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: mainCanvas,
+      coords: { clientX: 700, clientY: 550 },
+    });
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+    );
+    await awaitWorkspaceActionsIdle(main);
+    await waitFor(() =>
+      expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0),
+    );
+    expect(page.sceneGraph.getNode(shape.id)?.components.transform.width).toBe(
+      215,
+    );
+    await user.keyboard(
+      isApplePlatform
+        ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
+        : '{Control>}{Shift>}z{/Shift}{/Control}',
+    );
+    await awaitWorkspaceActionsIdle(main);
+    await waitFor(() =>
+      expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
+    );
+    await user.click(
+      strip().getByRole('button', { name: 'Close Side document view' }),
+    );
+    await waitFor(() => expect(pair.retired).toEqual([side.id]));
+    expect(destroy).toHaveBeenCalledOnce();
+    expect(document.querySelector('canvas')).toBe(mainCanvas);
+    expect(nativeWork[0]!.closed).toBe(false);
+  },
+);
+
 it('keeps a delayed Side image paste and queued command in their document after Main receives focus', async () => {
   const main = await WorkspaceTesting.open({ workspaceId: 'async-cross-main' });
   const side = await WorkspaceTesting.open({ workspaceId: 'async-cross-side' });

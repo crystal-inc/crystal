@@ -129,6 +129,10 @@ function createDocumentLifecycle(): DocumentLifecycle {
       }
       const opening = barrier.then(factory);
       owners.set(id, { opening, borrowers: 1 });
+      void opening.catch(() => {
+        // Retained failure screens must not pin a rejected acquisition generation.
+        if (owners.get(id)?.opening === opening) owners.delete(id);
+      });
       return opening;
     },
     drain(id, opening) {
