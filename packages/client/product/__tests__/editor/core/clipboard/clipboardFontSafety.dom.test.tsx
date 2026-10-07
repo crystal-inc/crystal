@@ -4,10 +4,16 @@ import { afterEach, expect, it } from 'vitest';
 import {
   createNode,
   DEFAULT_TEXT_CREATION_PROPERTIES,
+  textFragmentToPmJson,
 } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 import { WorkspaceDoc } from '@repo/workspace';
-import { getAllRegistered, registerFont } from '@repo/renderer';
+import {
+  getAllRegistered,
+  registerFont,
+  calculateActiveFontCap,
+  setCurrentDocFontCount,
+} from '@repo/renderer';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { createWorkspaceClipboardTransfer } from '@/features/editor/core/clipboard/createWorkspaceClipboardTransfer';
@@ -726,4 +732,271 @@ it('reuses the stored body ID for distinct runtime registrations with identical 
   expect(
     registrations.find((font) => font.subsetTag === 'cyrillic')?.defaultAxes,
   ).toEqual({ wght: 450 });
+});
+
+it('restores a captured runtime-only face after real public LRU eviction on authored paste', async () => {
+  const family = 'Authored evicted clipboard face';
+  const body = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+    ),
+  );
+  const replacement = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
+    ),
+  );
+  const source = await bound('authored-evicted-font');
+  const hash = await registerFont(family, new Uint8Array(body).buffer, {
+    subsetTag: 'latin',
+    unicodeRange: 'U+0020-00FF',
+    axes: { wght: 425 },
+  });
+  const text = createNode(
+    'text',
+    {},
+    {
+      creationProperties: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontFamily: family,
+      },
+      content: { textContent: 'Missing runtime body' },
+    },
+  );
+  await source.doc.atomic('Source', () => source.page.sceneGraph.addNode(text));
+  const nodes = deepCloneSubtree(
+    source.page.sceneGraph,
+    text.id,
+    'independent',
+  );
+  const captured = source.port.capture(
+    source.state,
+    [
+      {
+        kind: 'subtree',
+        rootId: nodes[0]!.id,
+        nodes,
+        destinationParentId: null,
+      },
+    ],
+    new Map([[nodes[0]!.id, text.id]]),
+  );
+  expect(source.doc.getFonts().length).toBe(0);
+  setCurrentDocFontCount(0);
+  for (let i = 0; i <= calculateActiveFontCap() * 2; i++)
+    await registerFont(
+      `Authored eviction pressure ${i}`,
+      new Uint8Array(replacement).buffer,
+    );
+  expect(getAllRegistered().some((font) => font.family === family)).toBe(false);
+  const prepared = await source.port.preparePaste(source.state, captured);
+  await source.state.commit('Authored restored face', (graph) => {
+    prepared.stageResources();
+    const item = prepared.items[0]!;
+    if (item.kind !== 'subtree') throw new Error('Expected text');
+    graph.addNode(item.nodes[0]!);
+  });
+  const restored = getAllRegistered().find(
+    (font) => font.family === family && font.subsetTag === 'latin',
+  )!;
+  expect(restored.hash).toBe(hash);
+  expect(restored.unicodeRanges).toEqual([[32, 255]]);
+  expect(restored.defaultAxes).toEqual({ wght: 425 });
+  const restoredBody = new Uint8Array(restored.buffer);
+  expect(
+    restoredBody.length === body.length &&
+      restoredBody.every((byte, index) => byte === body[index]),
+  ).toBe(true);
+  expect(source.doc.getFonts().length).toBe(0);
+  expect(source.page.sceneGraph.getRootIds().length).toBe(2);
+  source.doc.undo.undo();
+  expect(source.page.sceneGraph.getRootIds()).toEqual([text.id]);
+  expect(getAllRegistered().some((font) => font === restored)).toBe(true);
+});
+
+it('keeps a completed runtime replacement between authored preparation and atomic staging', async () => {
+  const family = 'Authored intervening clipboard face';
+  const body = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+    ),
+  );
+  const replacement = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
+    ),
+  );
+  const source = await bound('authored-intervening-font');
+  await registerFont(family, new Uint8Array(body).buffer, {
+    subsetTag: 'latin',
+    unicodeRange: 'U+0000-00FF',
+    axes: { wght: 400 },
+  });
+  const text = createNode(
+    'text',
+    {},
+    {
+      creationProperties: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontFamily: family,
+      },
+      content: { textContent: 'Current font at stage' },
+    },
+  );
+  await source.doc.atomic('Source', () => source.page.sceneGraph.addNode(text));
+  const nodes = deepCloneSubtree(
+    source.page.sceneGraph,
+    text.id,
+    'independent',
+  );
+  const captured = source.port.capture(
+    source.state,
+    [
+      {
+        kind: 'subtree',
+        rootId: nodes[0]!.id,
+        nodes,
+        destinationParentId: null,
+      },
+    ],
+    new Map([[nodes[0]!.id, text.id]]),
+  );
+  const prepared = await source.port.preparePaste(source.state, captured);
+  const hash = await registerFont(family, new Uint8Array(replacement).buffer, {
+    subsetTag: 'latin',
+    unicodeRange: 'U+0020-00FF',
+    axes: { wght: 650 },
+  });
+  const current = getAllRegistered().find(
+    (font) => font.family === family && font.subsetTag === 'latin',
+  )!;
+  await source.state.commit('Authored current face', (graph) => {
+    prepared.stageResources();
+    const item = prepared.items[0]!;
+    if (item.kind !== 'subtree') throw new Error('Expected text');
+    graph.addNode(item.nodes[0]!);
+  });
+  expect(
+    getAllRegistered().some((font) => font === current && font.hash === hash),
+  ).toBe(true);
+  expect(current.unicodeRanges).toEqual([[32, 255]]);
+  expect(current.defaultAxes).toEqual({ wght: 650 });
+  expect(source.doc.getFonts().length).toBe(0);
+  expect(source.page.sceneGraph.getRootIds().length).toBe(2);
+});
+
+it('keeps a current runtime subset independent of its shared stored canonical body ID on authored paste', async () => {
+  const family = 'Authored shared provenance face';
+  const a = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+    ),
+  );
+  const b = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
+    ),
+  );
+  const source = await bound('authored-shared-provenance');
+  const canonicalHash = await registerFont(family, new Uint8Array(a).buffer, {
+    unicodeRange: 'U+0000-00FF',
+    axes: { wght: 400 },
+  });
+  await registerFont(family, new Uint8Array(a).buffer, {
+    subsetTag: 'cyrillic',
+    unicodeRange: 'U+0400-04FF',
+    axes: { wght: 450 },
+  });
+  const text = createNode(
+    'text',
+    {},
+    {
+      creationProperties: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontFamily: family,
+      },
+      content: { textContent: 'A Ж shared original' },
+    },
+  );
+  await source.doc.atomic('Stored canonical', () => {
+    source.doc.addFont({
+      id: 'shared-canonical-A',
+      family,
+      weight: 400,
+      italic: false,
+      bytes: a,
+    });
+    source.page.sceneGraph.addNode(text);
+  });
+  const originalText = textFragmentToPmJson(
+    source.page.sceneGraph.getNode(text.id)!.components.text!.doc,
+  );
+  const nodes = deepCloneSubtree(
+    source.page.sceneGraph,
+    text.id,
+    'independent',
+  );
+  const captured = source.port.capture(
+    source.state,
+    [
+      {
+        kind: 'subtree',
+        rootId: nodes[0]!.id,
+        nodes,
+        destinationParentId: null,
+      },
+    ],
+    new Map([[nodes[0]!.id, text.id]]),
+  );
+  const hash = await registerFont(family, new Uint8Array(b).buffer, {
+    subsetTag: 'cyrillic',
+    unicodeRange: 'U+0400-04FF',
+    axes: { wght: 650 },
+  });
+  const current = getAllRegistered().find(
+    (font) => font.family === family && font.subsetTag === 'cyrillic',
+  )!;
+  const canonical = getAllRegistered().find(
+    (font) => font.family === family && font.subsetTag === undefined,
+  )!;
+  const prepared = await source.port.preparePaste(source.state, captured);
+  await source.state.commit('Authored shared body', (graph) => {
+    prepared.stageResources();
+    const item = prepared.items[0]!;
+    if (item.kind !== 'subtree') throw new Error('Expected text');
+    graph.addNode(item.nodes[0]!);
+  });
+  const saved = source.doc.getFont('shared-canonical-A')!.bytes;
+  expect(
+    saved.length === a.length &&
+      saved.every((byte, index) => byte === a[index]),
+  ).toBe(true);
+  expect(source.doc.getFonts().map((font) => font.id)).toEqual([
+    'shared-canonical-A',
+  ]);
+  expect(
+    getAllRegistered().some(
+      (font) => font === canonical && font.hash === canonicalHash,
+    ),
+  ).toBe(true);
+  const active = getAllRegistered().find(
+    (font) => font.family === family && font.subsetTag === 'cyrillic',
+  )!;
+  expect(active.hash).toBe(hash);
+  expect(active === current).toBe(true);
+  expect(active.unicodeRanges).toEqual([[1024, 1279]]);
+  expect(active.defaultAxes).toEqual({ wght: 650 });
+  const body = new Uint8Array(active.buffer);
+  expect(
+    body.length === b.length && body.every((byte, index) => byte === b[index]),
+  ).toBe(true);
+  expect(
+    textFragmentToPmJson(
+      source.page.sceneGraph.getNode(text.id)!.components.text!.doc,
+    ),
+  ).toEqual(originalText);
+  expect(source.page.sceneGraph.getRootIds().length).toBe(2);
+  source.doc.undo.undo();
+  expect(source.page.sceneGraph.getRootIds()).toEqual([text.id]);
+  expect(getAllRegistered().some((font) => font === current)).toBe(true);
 });
