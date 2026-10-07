@@ -1,3 +1,4 @@
+import { splitEditorWidth } from '@/features/editor/core/editor-space/splitEditorWidth';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useCanvasSplitGeometry } from '@/features/editor/core/workspace/useCanvasSplitGeometry';
 import type { ReactNode } from 'react';
@@ -10,7 +11,8 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
     visible.width > 0
       ? visible
       : { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
-  const splitX = rect.x + (rect.width * 2) / 3;
+  const widths = splitEditorWidth(rect.width);
+  const splitX = rect.x + widths.main;
   return (
     <>
       <div
@@ -25,7 +27,7 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
           style={{
             left: splitX,
             top: rect.y,
-            width: rect.width / 3,
+            width: widths.side,
             height: rect.height,
           }}
         >

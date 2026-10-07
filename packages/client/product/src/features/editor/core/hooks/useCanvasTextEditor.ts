@@ -1,3 +1,5 @@
+import { getCurrentDoc } from '../engine/currentDoc';
+import { captureActiveTextCreationProperties } from '../text-creation-properties/captureCurrentTextCreationProperties';
 import { useState, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
 import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
@@ -32,7 +34,22 @@ export function useCanvasTextNode(nodeId: string) {
 export function useCanvasTextEditingActions() {
   const { session, ports } = useTextEditingOwner();
   return {
-    session,
+    history() {
+      const doc = session?.document ?? getCurrentDoc();
+      const capture =
+        session?.captureTextProperties ?? captureActiveTextCreationProperties;
+      return {
+        undoManager: doc?.undo.manager ?? null,
+        onUndo: () => {
+          doc?.undo.undo();
+          queueMicrotask(capture);
+        },
+        onRedo: () => {
+          doc?.undo.redo();
+          queueMicrotask(capture);
+        },
+      };
+    },
     getGraph: () => ports.scene.getState().graph,
     exitEditing: () => ports.editing.getState().exitEditing(),
     consumeTextCreationProperties: (nodeId: string) =>
@@ -54,8 +71,7 @@ export function useCanvasTextEditingActions() {
 /** PM presentation consumes a snapshot plus commands; modes and stores remain domain-owned. */
 export function useCanvasTextEditorState() {
   const actions = useCanvasTextEditingActions();
-  const { session } = actions;
-  const ports = session?.binding.state ?? mainCanvasViewState;
+  const { session, ports } = useTextEditingOwner();
   const x = useStore(ports.viewport, (state) => state.x);
   const y = useStore(ports.viewport, (state) => state.y);
   const scale = useStore(ports.viewport, (state) => state.scale);
@@ -68,9 +84,23 @@ export function useCanvasTextEditorState() {
   );
   const { mount, unmount } = useStore(mode);
   return {
-    session,
+    hasSession: session !== null,
     viewport: { x, y, scale },
     origin: { x: originX, y: originY },
-    actions: { ...actions, mount, unmount },
+    actions: {
+      ...actions,
+      mount,
+      unmount,
+      canvasContext: () =>
+        session
+          ? {
+              getEffectiveNode: session.getEffectiveNode,
+              subscribeNode: session.subscribeEffectiveNode,
+              getLayoutSnapshot: session.getTextLayoutSnapshot,
+              editing: actions.canvasEditing(),
+              captureProperties: session.captureTextProperties,
+            }
+          : undefined,
+    },
   };
 }

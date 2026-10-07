@@ -12,9 +12,7 @@ import {
   DEFAULT_TEXT_PRESET,
   type TextCreationProperties,
 } from '@repo/engine/nodes';
-import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import type { ViewportState } from '@repo/engine/geometry';
-import { captureActiveTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 import type { TextEditingEntrySelection } from '@repo/renderer';
 
 // ---------------------------------------------------------------------------
@@ -102,7 +100,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   // populate `nodeId` while the graph is still attaching — `useSceneNode`
   // returns `undefined` in that window and we bail cleanly.
   const node = useCanvasTextNode(nodeId);
-  const { session, viewport, origin, actions } = useCanvasTextEditorState();
+  const { hasSession, viewport, origin, actions } = useCanvasTextEditorState();
   const { mount, unmount } = actions;
   // Mount the PM EditorView once per mount, after the host div is in the DOM.
   // This component is KEYED by `nodeId` at the call site and its parent only
@@ -134,20 +132,8 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     const onExit = () => {
       actions.exitEditing();
     };
-    const doc = session?.document ?? getCurrentDoc();
-    const onUndo = () => {
-      doc?.undo.undo();
-      queueMicrotask(
-        session?.captureTextProperties ?? captureActiveTextCreationProperties,
-      );
-    };
-    const onRedo = () => {
-      doc?.undo.redo();
-      queueMicrotask(
-        session?.captureTextProperties ?? captureActiveTextCreationProperties,
-      );
-    };
-
+    const history = actions.history();
+    const canvasContext = actions.canvasContext();
     // Yjs-driven re-mount (undo/redo restoring editing, or a future remote
     // multiplayer peer's edit) must NOT dispatch AllSelection — yUndoBridge
     // restores the typing-time caret from its stamped RelativePosition meta,
@@ -158,32 +144,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
 
     mount({
       nodeId,
-      ...(session
-        ? {
-            canvasContext: {
-              getEffectiveNode: (id) =>
-                session.getLocalScene()?.getEffectiveNode(id) ??
-                session.binding.getGraph().getNode(id),
-              subscribeNode: (id, listener) => {
-                const offGraph = session.binding
-                  .getGraph()
-                  .subscribeNode(id, listener);
-                const offScene = session
-                  .getLocalScene()
-                  ?.subscribe((change) => {
-                    if (change.affectedIds.includes(id)) listener();
-                  });
-                return () => {
-                  offGraph();
-                  offScene?.();
-                };
-              },
-              getLayoutSnapshot: session.getTextLayoutSnapshot,
-              editing: actions.canvasEditing(),
-              captureProperties: session.captureTextProperties,
-            },
-          }
-        : {}),
+      ...(canvasContext ? { canvasContext } : {}),
       hostElement: host,
       fragment,
       preset,
@@ -191,9 +152,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
       entrySelection,
       autoResize,
       onExit,
-      onUndo,
-      onRedo,
-      undoManager: doc?.undo.manager ?? null,
+      ...history,
       entrySource,
     });
 
@@ -232,9 +191,9 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   // compatibility callers still position against the viewport.
   const style: React.CSSProperties = rect
     ? {
-        position: session ? 'absolute' : 'fixed',
-        left: rect.left - (session ? origin.x : 0),
-        top: rect.top - (session ? origin.y : 0),
+        position: hasSession ? 'absolute' : 'fixed',
+        left: rect.left - (hasSession ? origin.x : 0),
+        top: rect.top - (hasSession ? origin.y : 0),
         width: rect.width,
         height: rect.height,
         pointerEvents: 'auto',
@@ -245,7 +204,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
         transformOrigin: '0 0',
       }
     : {
-        position: session ? 'absolute' : 'fixed',
+        position: hasSession ? 'absolute' : 'fixed',
         left: 0,
         top: 0,
         width: 0,

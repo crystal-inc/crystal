@@ -18,7 +18,7 @@
  */
 
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
-import type { LocalScene } from '@repo/engine/scene';
+import type { LocalScene, SceneGraph } from '@repo/engine/scene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 
 let current: LocalScene | null = null;
@@ -51,33 +51,49 @@ export function getCurrentEffectiveNode(nodeId: NodeId): BaseNode | undefined {
  * the canonical invalidation seam for DOM overlays that consume LocalScene;
  * callers do not combine graph and overlay subscriptions independently.
  */
-export function subscribeEffectiveSceneNode(
+export interface EffectiveSceneNodeSource {
+  getLocalScene(): LocalScene | null;
+  getGraph(): SceneGraph | null;
+  subscribeLocalScene(listener: () => void): () => void;
+  subscribeGraph(listener: () => void): () => void;
+}
+
+/** Explicit views share the effective projection without publishing over Main. */
+export function getEffectiveSceneNodeFrom(
+  source: EffectiveSceneNodeSource,
+  nodeId: NodeId,
+): BaseNode | undefined {
+  return (
+    source.getLocalScene()?.getEffectiveNode(nodeId) ??
+    source.getGraph()?.getNode(nodeId)
+  );
+}
+
+/** One invalidation mechanism reconnects both contributing sources on owner rebind. */
+export function subscribeEffectiveSceneNodeFrom(
+  source: EffectiveSceneNodeSource,
   nodeId: NodeId,
   listener: () => void,
 ): () => void {
   let unsubscribeScene: (() => void) | undefined;
   let unsubscribeGraph: (() => void) | undefined;
-  const bindScene = (): void => {
+  const bindScene = () => {
     unsubscribeScene?.();
-    unsubscribeScene = current?.subscribe((change) => {
+    unsubscribeScene = source.getLocalScene()?.subscribe((change) => {
       if (change.affectedIds.includes(nodeId)) listener();
     });
   };
-  const bindGraph = (): void => {
+  const bindGraph = () => {
     unsubscribeGraph?.();
-    unsubscribeGraph = useSceneStore
-      .getState()
-      .graph?.subscribeNode(nodeId, listener);
+    unsubscribeGraph = source.getGraph()?.subscribeNode(nodeId, listener);
   };
-  const unsubscribeCurrent = subscribeCurrentLocalScene(() => {
+  const rebind = () => {
     bindScene();
-    listener();
-  });
-  const unsubscribeGraphStore = useSceneStore.subscribe((state, previous) => {
-    if (state.graph === previous.graph) return;
     bindGraph();
     listener();
-  });
+  };
+  const unsubscribeCurrent = source.subscribeLocalScene(rebind);
+  const unsubscribeGraphStore = source.subscribeGraph(rebind);
   bindScene();
   bindGraph();
   return () => {
@@ -86,6 +102,25 @@ export function subscribeEffectiveSceneNode(
     unsubscribeScene?.();
     unsubscribeGraph?.();
   };
+}
+
+export function subscribeEffectiveSceneNode(
+  nodeId: NodeId,
+  listener: () => void,
+): () => void {
+  return subscribeEffectiveSceneNodeFrom(
+    {
+      getLocalScene: getCurrentLocalScene,
+      getGraph: () => useSceneStore.getState().graph,
+      subscribeLocalScene: subscribeCurrentLocalScene,
+      subscribeGraph: (changed) =>
+        useSceneStore.subscribe((state, previous) => {
+          if (state.graph !== previous.graph) changed();
+        }),
+    },
+    nodeId,
+    listener,
+  );
 }
 
 /** Same-value republishes still have distinct owners during replacement/StrictMode. */
