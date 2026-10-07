@@ -16,7 +16,7 @@ import {
   getImageDimensions,
 } from '@repo/shared';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
-import type { InteractionMode } from '../../types';
+import type { CanvasStateProvider, InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import {
   captureInternalClipboard,
@@ -171,9 +171,11 @@ export class ClipboardHandler extends BaseInputHandler {
     this.onCopy = (e: ClipboardEvent): void => {
       if (!context.interactionTasks.canStart()) return;
       if (isEditableClipboardTarget(e.target)) return;
-      const selection = selectedNodeIdsEligibility(
-        context.state.getSelection(),
-      );
+      const state = context.state.captureOperationState
+        ? context.state.captureOperationState()
+        : context.state;
+      if (!state) return;
+      const selection = selectedNodeIdsEligibility(state.getSelection());
       if (!selection.eligible || selection.values.length === 0) return;
 
       // Freeze an independent authored snapshot, then wipe the OS clipboard:
@@ -187,7 +189,7 @@ export class ClipboardHandler extends BaseInputHandler {
       // common text-node copy behaviour. Wider "Copy as SVG" / "Copy as
       // PNG" stay as explicit menu actions, not as automatic behaviour on
       // every Cmd+C.
-      captureInternalClipboard(context.state.getGraph(), selection.values);
+      captureInternalClipboard(state.getGraph(), selection.values);
       e.preventDefault();
       e.clipboardData?.setData('text/plain', '');
     };
@@ -195,16 +197,18 @@ export class ClipboardHandler extends BaseInputHandler {
     this.onCut = (e: ClipboardEvent): void => {
       if (!context.interactionTasks.canStart()) return;
       if (isEditableClipboardTarget(e.target)) return;
-      const selection = selectedNodeIdsEligibility(
-        context.state.getSelection(),
-      );
+      const state = context.state.captureOperationState
+        ? context.state.captureOperationState()
+        : context.state;
+      if (!state) return;
+      const selection = selectedNodeIdsEligibility(state.getSelection());
       if (!selection.eligible || selection.values.length === 0) return;
 
-      captureInternalClipboard(context.state.getGraph(), selection.values);
+      captureInternalClipboard(state.getGraph(), selection.values);
       e.preventDefault();
       e.clipboardData?.setData('text/plain', '');
       void context.interactionTasks
-        .track(handleDelete(context))
+        .track(handleDelete({ ...context, state }))
         .catch((error: unknown) => {
           console.error('[clipboard] cut failed:', error);
         });
@@ -224,6 +228,10 @@ export class ClipboardHandler extends BaseInputHandler {
       // payload turns out to be null and we end up not placing anything.
       e.preventDefault();
 
+      const state = context.state.captureOperationState
+        ? context.state.captureOperationState()
+        : context.state;
+      if (!state) return Promise.resolve();
       const generation = context.interactionTasks.capture();
       return context.interactionTasks.track(
         (async () => {
@@ -234,7 +242,12 @@ export class ClipboardHandler extends BaseInputHandler {
             externalPayload ?? this.internalPayload();
           if (!payload) return;
           try {
-            await this.placePayload(payload, this.worldAt(null), generation);
+            await this.placePayload(
+              payload,
+              this.worldAt(null, state),
+              generation,
+              state,
+            );
           } catch (err) {
             console.error('[clipboard] placePayload threw:', err);
           }
@@ -249,13 +262,22 @@ export class ClipboardHandler extends BaseInputHandler {
       if (!file) return Promise.resolve();
       const payload = detectDrop(file);
       if (!payload) return Promise.resolve();
+      const state = context.state.captureOperationState
+        ? context.state.captureOperationState()
+        : context.state;
+      if (!state) return Promise.resolve();
       const generation = context.interactionTasks.capture();
       return context.interactionTasks.track(
         (async () => {
           try {
-            const node = await this.payloadToNode(payload);
+            const node = await this.payloadToNode(payload, state);
             if (!context.interactionTasks.isCurrent(generation)) return;
-            await this.commitExternalNode(payload, node, this.worldAt(e));
+            await this.commitExternalNode(
+              payload,
+              node,
+              this.worldAt(e, state),
+              state,
+            );
           } catch (err) {
             console.error('[clipboard] drop placePayload threw:', err);
           }
@@ -283,12 +305,15 @@ export class ClipboardHandler extends BaseInputHandler {
    * World-space landing point. `null` → canvas centre (paste path, which has
    * no cursor). Otherwise → the event's cursor position, in world coords.
    */
-  private worldAt(e: { clientX: number; clientY: number } | null): {
+  private worldAt(
+    e: { clientX: number; clientY: number } | null,
+    state: CanvasStateProvider = this.context.state,
+  ): {
     x: number;
     y: number;
   } {
     const rect = this.context.canvas.getBoundingClientRect();
-    const viewport = this.context.state.getViewport();
+    const viewport = state.getViewport();
     const x = e ? e.clientX - rect.left : rect.width / 2;
     const y = e ? e.clientY - rect.top : rect.height / 2;
     return screenToWorld(x, y, viewport);
@@ -296,6 +321,7 @@ export class ClipboardHandler extends BaseInputHandler {
 
   private async payloadToNode(
     payload: Exclude<Payload, { kind: 'internal' }>,
+    state: CanvasStateProvider,
   ): Promise<BaseNode> {
     switch (payload.kind) {
       case 'svg-text': {
@@ -312,7 +338,7 @@ export class ClipboardHandler extends BaseInputHandler {
           readFileAsDataURL(payload.file),
           getImageDimensions(payload.file),
         ]);
-        const viewport = this.context.state.getViewport();
+        const viewport = state.getViewport();
         const maxSize = screenDistanceToWorld(DEFAULT_IMAGE_SIZE_PX, viewport);
         // The 0,0 position is overwritten by insertAtWorldPoint; we just need
         // a correctly-sized image node here.
@@ -322,7 +348,7 @@ export class ClipboardHandler extends BaseInputHandler {
         return createAutoBothTextSeed({
           x: 0,
           y: 0,
-          creationProperties: this.context.state.getCreationProperties('text'),
+          creationProperties: state.getCreationProperties('text'),
           textContent: payload.text,
         });
     }
@@ -331,34 +357,37 @@ export class ClipboardHandler extends BaseInputHandler {
   private async placePayload(
     payload: Payload,
     world: { x: number; y: number },
-    generation?: number,
+    generation: number | undefined,
+    state: CanvasStateProvider,
   ): Promise<void> {
-    const state = this.context.state;
     if (payload.kind === 'internal') {
       await state.commit(COMMIT_LABEL.internal, () => {
-        const newIds = pasteInternalClipboard(this.context, payload.items);
+        const newIds = pasteInternalClipboard(
+          { ...this.context, state },
+          payload.items,
+        );
         if (newIds.length > 0) state.select(nodeSceneTargets(newIds));
       });
       return;
     }
     if (
       payload.kind === 'image-file' &&
-      (await this.pasteImageAsSelectedFill(payload.file, generation))
+      (await this.pasteImageAsSelectedFill(payload.file, generation, state))
     ) {
       return;
     }
-    const node = await this.payloadToNode(payload);
-    await this.commitExternalNode(payload, node, world);
+    const node = await this.payloadToNode(payload, state);
+    await this.commitExternalNode(payload, node, world, state);
   }
 
   private async pasteImageAsSelectedFill(
     file: File,
-    generation?: number,
+    generation: number | undefined,
+    state: CanvasStateProvider,
   ): Promise<boolean> {
     const stageImagePaint = this.options.stageImagePaint;
     if (!stageImagePaint) return false;
 
-    const state = this.context.state;
     const selection = selectedNodeIdsEligibility(state.getSelection());
     if (!selection.eligible || selection.values.length !== 1) return false;
     const nodeId = selection.values[0]!;
@@ -385,8 +414,8 @@ export class ClipboardHandler extends BaseInputHandler {
     payload: Exclude<Payload, { kind: 'internal' }>,
     node: BaseNode,
     world: { x: number; y: number },
+    state: CanvasStateProvider,
   ): Promise<void> {
-    const state = this.context.state;
     await state.commit(COMMIT_LABEL[payload.kind], () => {
       const graph = state.getGraph();
       insertAtWorldPoint(graph, node, world.x, world.y);

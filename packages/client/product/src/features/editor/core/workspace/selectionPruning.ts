@@ -41,18 +41,23 @@ export interface SelectionPruningScope {
   readonly isSelectionScope?: () => boolean;
 }
 
-function targetResolves(scope: SelectionPruningScope, target: SceneTarget): boolean {
+function targetResolves(
+  scope: SelectionPruningScope,
+  target: SceneTarget,
+): boolean {
   if (target.kind === 'node') {
     const node = scope.sceneGraph.getNode(target.nodeId);
     if (node === undefined) return false;
     if (!hasComponent(node, 'instance')) return true;
   }
-  return resolveSceneTarget({
-    pageId: scope.pageId,
-    graph: scope.sceneGraph,
-    components: scope.components,
-    target,
-  }) !== undefined;
+  return (
+    resolveSceneTarget({
+      pageId: scope.pageId,
+      graph: scope.sceneGraph,
+      components: scope.components,
+      target,
+    }) !== undefined
+  );
 }
 
 function reconcileExactTargets(
@@ -94,7 +99,7 @@ export function attachSelectionPruning(
 ): () => void {
   const structureUnsubscribe = scope.sceneGraph.subscribeStructure(
     ({ removed }) => {
-      if (removed.length === 0) return;
+      if (scope.isSelectionScope?.() === false || removed.length === 0) return;
       const removedSet = new Set(removed);
       const selection = useSelectionStore.getState();
       if (selection.editingPathId && removedSet.has(selection.editingPathId)) {

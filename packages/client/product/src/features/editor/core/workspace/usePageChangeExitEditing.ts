@@ -1,3 +1,4 @@
+import type { CanvasStateBinding } from '../engine/canvasStateBinding';
 import { useMountEffect } from '@repo/shared/react';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
@@ -19,12 +20,17 @@ import { useEditingStore } from '@/features/editor/core/stores/editing';
  * transition. First mount intentionally does not fire `exitEditing` because
  * the subscriber only runs on subsequent state changes, never on subscribe.
  */
-export function usePageChangeExitEditing(): void {
+export function usePageChangeExitEditing(binding?: CanvasStateBinding): void {
   useMountEffect(() => {
-    return useActivePageStore.subscribe((state, prev) => {
-      if (state.activePageId !== prev.activePageId) {
-        useEditingStore.getState().exitEditingSilently();
-      }
-    });
+    return (binding?.state.page ?? useActivePageStore).subscribe(
+      (state, prev) => {
+        if (state.activePageId !== prev.activePageId) {
+          if (!binding || binding.isCurrent())
+            (binding?.state.editing ?? useEditingStore)
+              .getState()
+              .exitEditingSilently();
+        }
+      },
+    );
   });
 }

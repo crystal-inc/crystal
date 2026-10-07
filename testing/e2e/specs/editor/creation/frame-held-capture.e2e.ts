@@ -1,4 +1,13 @@
-import { expect } from '@wdio/globals';
+import { browser, expect } from '@wdio/globals';
+import {
+  readLiveNativeDocument,
+  readLiveNativePresentation,
+} from '../../../harness/design-agent/liveNativeObservation.ts';
+import {
+  assertVisibleNativeDocument,
+  isCurrentScenePresented,
+} from '../../../harness/design-agent/liveRunConfiguration.ts';
+import { observedValue, waitUntilValue } from '../../../harness/core/wait.ts';
 
 import type { Rect } from '../../../harness/core/input/input.ts';
 import { createHarness } from '../../../harness/index.ts';
@@ -43,6 +52,35 @@ function expectDifferentPixel(
 
 describe('editor held frame capture', () => {
   const harness = createHarness();
+
+  afterEach(async function () {
+    if (harness.target.os !== 'macos') return;
+    const document = await readLiveNativeDocument();
+    assertVisibleNativeDocument(document);
+    const presentation = await waitUntilValue(
+      async () => observedValue(await readLiveNativePresentation()),
+      isCurrentScenePresented,
+      {
+        description:
+          'the current single-view scene to reach native presentation',
+      },
+    );
+    const canvas = await harness.editor.canvas.bounds();
+    const devicePixelRatio = await browser.execute(
+      () => window.devicePixelRatio,
+    );
+    console.info(
+      '[single-view-control]',
+      JSON.stringify({
+        test: this.currentTest?.title,
+        automationProfile: harness.automationProfile.id,
+        viewport: document.viewport,
+        canvas,
+        devicePixelRatio,
+        presentation,
+      }),
+    );
+  });
 
   it('FRAME-CAPTURE-001 — held pixels reveal content before one-step hierarchy settlement', async () => {
     await harness.app.prepareScenario('empty', {

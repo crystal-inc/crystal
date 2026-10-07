@@ -2,13 +2,11 @@ import type {
   RemoveAutoLayoutInput,
   OperationResult,
 } from '@repo/workspace/operations';
+import type { SceneGraph } from '@repo/workspace';
 import type { NodeId } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { materializeSceneGeometry } from '@repo/renderer';
-import {
-  requireGraph,
-  useSceneStore,
-} from '@/features/editor/core/stores/scene';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
@@ -18,9 +16,9 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
  */
 export async function _removeAutoLayout(
   input: RemoveAutoLayoutInput,
+  graph: SceneGraph = requireGraph(),
 ): Promise<OperationResult<{ frameIds: NodeId[] }>> {
-  const graph = requireGraph();
-  const scene = useSceneStore.getState();
+  const scene = graph;
   if (
     input.nodeIds.some((id) => {
       const node = graph.getNode(id);
@@ -85,8 +83,9 @@ export async function removeAutoLayout(
     };
   }
   try {
+    const graph = requireGraph();
     return await runWorkspaceAction(doc, 'Remove auto-layout', () =>
-      _removeAutoLayout(input),
+      _removeAutoLayout(input, graph),
     );
   } catch (e) {
     return {

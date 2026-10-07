@@ -17,6 +17,7 @@ import {
   SceneGeometrySystem,
 } from '@repo/renderer';
 import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
+import type { WorkspaceDoc } from '@repo/workspace';
 import { getCurrentDoc } from './currentDoc';
 
 /**
@@ -37,9 +38,11 @@ export function createRenderCoreEngine(
   // fit; no per-handle narrowing needed.
   core: RenderCoreHost,
   canvas: HTMLCanvasElement,
+  document?: WorkspaceDoc,
 ): RenderCoreCanvasEngine {
   const engine = new RenderCoreCanvasEngine(core, canvas, {
-    resolveAssetBytes: (key) => getCurrentDoc()?.getImage(key) ?? null,
+    resolveAssetBytes: (key) =>
+      (document ?? getCurrentDoc())?.getImage(key) ?? null,
   });
 
   // Systems. LodSystem first so ctx.lodFlags is current before the delta
@@ -66,7 +69,7 @@ export function createRenderCoreEngine(
   engine.interactions.register(
     new ClipboardHandler({
       stageImagePaint: (file) => {
-        const doc = getCurrentDoc();
+        const doc = document ?? getCurrentDoc();
         if (!doc) {
           throw new Error('Cannot paste an image without an active workspace');
         }

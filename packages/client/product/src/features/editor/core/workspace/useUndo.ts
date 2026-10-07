@@ -32,6 +32,7 @@
  *     history-worthy.
  */
 
+import type { CanvasStateBinding } from '../engine/canvasStateBinding';
 import { useSyncExternalStore, useMemo, useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import type { WorkspaceDoc, UndoEvent } from '@repo/workspace';
@@ -62,13 +63,16 @@ interface UndoSnapshot {
  *     it naturally, and `yUndoBridge` stamps PM's relative position onto
  *     a separate stack-item meta key for accurate restore.
  */
-function restoreSelection(snapshot: SelectionSnapshot): void {
+function restoreSelection(
+  snapshot: SelectionSnapshot,
+  selection = useSelectionStore.getState(),
+): void {
   // History restores UI context for a reverted workspace state. It is not a
   // new user choice of a text-property source, so sampling here would rewind
   // the sticky snapshot that was deliberately captured before leaving edit.
-  useSelectionStore.getState().restoreSelection(snapshot);
-  useSelectionStore.getState().setHovered(snapshot.hoveredTarget);
-  useSelectionStore.getState().setEditingPathId(snapshot.editingPathId);
+  selection.restoreSelection(snapshot);
+  selection.setHovered(snapshot.hoveredTarget);
+  selection.setEditingPathId(snapshot.editingPathId);
 }
 
 /**
@@ -155,7 +159,10 @@ export function rememberPreApplySelection(): void {
  * Writes selection state into stack items as they're created; restores it
  * when items are popped (undo or redo).
  */
-export function useUndoSelectionSidecar(doc: WorkspaceDoc): void {
+export function useUndoSelectionSidecar(
+  doc: WorkspaceDoc,
+  binding?: CanvasStateBinding,
+): void {
   const undoManager = doc.undo;
   useMountEffect(() => {
     const onAdded = (event: UndoEvent) => {
@@ -164,7 +171,11 @@ export function useUndoSelectionSidecar(doc: WorkspaceDoc): void {
       // that via the skip flag. Honour the opt-out so the global default
       // never clobbers a caller-curated snapshot.
       if (event.stackItem.meta.get(SKIP_GLOBAL_SELECTION_KEY) === true) return;
-      if (isAgentOrigin(event.origin) && preApplySelection !== null) {
+      if (
+        (!binding || binding.isCurrent()) &&
+        isAgentOrigin(event.origin) &&
+        preApplySelection !== null
+      ) {
         event.stackItem.meta.set(SELECTION_KEY, preApplySelection);
         preApplySelection = null;
         return;
@@ -173,12 +184,18 @@ export function useUndoSelectionSidecar(doc: WorkspaceDoc): void {
       // item is later popped. Re-snapshotting on every add works around
       // yjs#611 — when Yjs auto-creates a redo-stack item during undo,
       // the new item starts with empty meta; snapshotting here stamps it.
-      event.stackItem.meta.set(SELECTION_KEY, captureSelectionSnapshot());
+      event.stackItem.meta.set(
+        SELECTION_KEY,
+        captureSelectionSnapshot(binding?.state.selection.getState()),
+      );
     };
 
     const onPopped = (event: UndoEvent) => {
-      const snap = event.stackItem.meta.get(SELECTION_KEY) as SelectionSnapshot | undefined;
-      if (snap) restoreSelection(snap);
+      const snap = event.stackItem.meta.get(SELECTION_KEY) as
+        | SelectionSnapshot
+        | undefined;
+      if (snap && (!binding || binding.isCurrent()))
+        restoreSelection(snap, binding?.state.selection.getState());
     };
 
     const offAdded = undoManager.on('stack-item-added', onAdded);
