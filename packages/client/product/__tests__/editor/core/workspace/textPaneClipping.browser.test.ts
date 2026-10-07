@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { cleanup, render } from '@testing-library/react';
+import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it } from 'vitest';
 import { page, userEvent } from '@vitest/browser/context';
 import '@vitest/browser/providers/playwright';
@@ -28,13 +28,16 @@ import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/work
 import { isApplePlatform } from '@/shared/utils/keyboard';
 
 let doc: WorkspaceDoc | undefined;
+let reactRoot: Root | undefined;
+let mountHost: HTMLDivElement | undefined;
 let disposeHost: (() => void) | undefined;
 let observer: MutationObserver | undefined;
 let styles: HTMLStyleElement | undefined;
 const originalAdapter = axios.defaults.adapter;
 
 afterEach(async () => {
-  cleanup();
+  reactRoot?.unmount();
+  mountHost?.remove();
   observer?.disconnect();
   styles?.remove();
   disposeHost?.();
@@ -188,7 +191,10 @@ it('positions actual side PM and clips fresh pointer input to its canvas while k
     workspaceId: `text-pane-${crypto.randomUUID()}`,
   });
   const side = doc.getPage(await doc.addPage('Reference'))!;
-  render(createElement(DocumentEditor, { doc }));
+  mountHost = document.createElement('div');
+  document.body.append(mountHost);
+  reactRoot = createRoot(mountHost);
+  reactRoot.render(createElement(DocumentEditor, { doc }));
   await expect.poll(() => document.querySelectorAll('canvas').length).toBe(1);
   await page.getByRole('tab', { name: 'Reference' }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Open beside main' }).click();

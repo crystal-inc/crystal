@@ -79,6 +79,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
         onPointerDownCapture={() =>
           editorSpace?.focus(session.descriptor.viewId)
         }
+        onDropCapture={() => editorSpace?.focus(session.descriptor.viewId)}
         className='absolute inset-0'
         style={{
           // A canvas cannot scroll when PM asks to reveal a caret. Clip its
