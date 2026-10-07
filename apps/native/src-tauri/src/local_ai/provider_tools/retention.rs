@@ -113,6 +113,12 @@ fn children(path: &Path) -> Vec<PathBuf> {
 /// Unknown files, links and directories are retained, never traversed/deleted.
 fn remove_managed(path: &Path, artifact: &Artifact, cache: bool) -> Result<(), String> {
     validate_owned_ancestors(path)?;
+    if !cache && artifact.format == super::catalog::Format::CodexPackage {
+        if super::providers::codex::package::validate_directory(path, artifact).is_ok() {
+            fs::remove_dir_all(path).map_err(io_error)?;
+        }
+        return Ok(());
+    }
     let files = fs::read_dir(path).map_err(io_error)?;
     for file in files {
         let file = file.map_err(io_error)?;
