@@ -48,7 +48,7 @@ fn codex_version_fixture(mut artifact: Artifact, version: &str) -> (Artifact, Ve
     artifact.installed_bytes = Some(script.len() as u64);
     (artifact, bytes)
 }
-fn raw_claude_fixture(bytes: &[u8]) -> Artifact {
+pub(super) fn raw_claude_fixture(bytes: &[u8]) -> Artifact {
     let mut artifact = catalog::current(Provider::Claude);
     artifact.version = "fixture".into();
     artifact.architecture = "test".into();
@@ -59,7 +59,7 @@ fn raw_claude_fixture(bytes: &[u8]) -> Artifact {
     artifact
 }
 
-fn serve(
+pub(super) fn serve(
     bytes: Vec<u8>,
     interrupted: bool,
     release: Option<std::sync::mpsc::Receiver<()>>,

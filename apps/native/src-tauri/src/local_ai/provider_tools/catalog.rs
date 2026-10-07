@@ -19,6 +19,7 @@ impl Provider {
 #[serde(rename_all = "camelCase")]
 pub enum Format {
     TarGz,
+    CodexPackage,
     Executable,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
@@ -107,6 +108,8 @@ impl Artifact {
         let policy = registry::policy(self.provider);
         if !component(&self.version)
             || !component(&self.executable_name)
+            || (self.format == Format::CodexPackage
+                && (self.provider != Provider::Codex || self.executable_name != "codex"))
             || !["aarch64", "x86_64"].contains(&self.architecture.as_str())
             || !hash(&self.download_sha256)
             || self
@@ -139,10 +142,25 @@ impl Artifact {
     /// Reserve a bounded expansion budget; the original vendor signature is
     /// still mandatory before this executable can run.
     pub fn installation_budget(&self) -> u64 {
-        self.installed_bytes.unwrap_or_else(|| {
-            self.download_bytes
-                .saturating_mul(4)
-                .min(2 * 1024 * 1024 * 1024)
-        })
+        if self.format != Format::CodexPackage {
+            if let Some(bytes) = self.installed_bytes {
+                return bytes;
+            }
+        }
+        self.download_bytes
+            .saturating_mul(4)
+            .saturating_add(if self.format == Format::CodexPackage {
+                1024 * 1024
+            } else {
+                0
+            })
+            .min(2 * 1024 * 1024 * 1024)
+    }
+    pub fn executable_relative_path(&self) -> std::path::PathBuf {
+        if self.format == Format::CodexPackage {
+            std::path::PathBuf::from("bin").join(&self.executable_name)
+        } else {
+            self.executable_name.clone().into()
+        }
     }
 }

@@ -1,19 +1,27 @@
-# Codex 0.160.0 qualification
+# Codex 0.161.0 complete-package qualification
 
-Qualified on 2026-10-04 from the official [rust-v0.160.0 release](https://github.com/openai/codex/releases/tag/rust-v0.160.0). These compiled values provide the bundled baseline; the startup resolver may select a newer official release within the same major.
+Qualified on 2026-10-07 from the official [rust-v0.161.0 release](https://github.com/openai/codex/releases/tag/rust-v0.161.0). The installer selects `codex-package-<target>-apple-darwin.tar.gz`, preserving the vendor's layout version 1. The former single-CLI archives omitted `codex-code-mode-host` and caused real canvas tool calls to fail before reaching Crystal.
 
-| macOS target | Archive bytes | Extracted executable bytes | Archive SHA-256 | Executable SHA-256 |
-| --- | ---: | ---: | --- | --- |
-| aarch64 | 95,893,648 | 241,555,024 | `07c3c7ca376a8f791115342f53138dda37e97cfa29b8125d0652d93784894b5d` | `112fae7a5a1223e673c8a1791d32338f37df8b527ff1159bb8adac6c4dbf1b4b` |
-| x86_64 | 104,691,669 | 260,633,072 | `a50c10606e4e81b8dd2f7b6bab635595aabc773c84cf2071773fbaf067825fbf` | `5383ef71dd1bd8d2f3658c04a219e2cf165c7969aebd0cceced1bc9f0f68877f` |
+| macOS target | Archive bytes | Full payload bytes | CLI bytes | Archive SHA-256 | CLI SHA-256 |
+| --- | ---: | ---: | ---: | --- | --- |
+| aarch64 | 131,714,490 | 336,603,987 | 245,096,256 | `f0feee8537daf8dd6b4e0a36e764549ad14afdbb419d8775aeab9feb20182313` | `12ac11d2c7eee27cfae34393986d7b7c9ed0dea537cb749831cdd7033893e6de` |
+| x86_64 | 142,998,426 | 360,481,103 | 264,404,976 | `53f7c9081ab83684a3d4fb35dbc4b05d3ebb204beb2eab000626c15f0b15e738` | `f8866e40ddf59530511b0a7b44008ec662c1ee78302ec9c78ada2110f9c11b41` |
 
-Each tar.gz contains exactly one regular executable named `codex-<target>-apple-darwin`. Both archive digests matched the GitHub release asset digest. Both executables passed `codesign --verify --strict` with the requirement `anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2"` (OpenAI's Developer ID). Signature validation preserves the downloaded executable; Crystal neither resigns it nor removes quarantine.
+Each archive has 42 regular files and 10 directories: CLI, code-mode host, `rg`, packaged zsh, voice host, voice libraries/plugins, runtime manifests, notices and licenses. All are extracted; links, traversal, duplicate entries and excessive expansion are rejected. Required programs and package version/target/layout must match. Every file's digest, size and executable permission are recorded against the immutable archive digest and rechecked before readiness and helper binding. All Mach-O code, required programs and dynamic libraries independently pass strict OpenAI Developer ID verification (`2DC432GLL2`). No executable is resigned or stripped of quarantine. The upstream voice `runtime.json` has an executable permission bit but is data, so signature selection uses code format rather than that permission alone.
 
-Both executables returned `codex-cli 0.160.0` from `--version`. The arm64 executable ran natively on Apple Silicon; the x86_64 executable ran through Rosetta, rather than on a physical Intel Mac. Both accepted the existing adapter's `--enable multi_agent_v2 app-server` launch and its `initialize` request with experimental API enabled, returning `codexHome`, `platformFamily`, `platformOs`, and `userAgent`. Processes exited successfully after stdin closed. Runs used separate empty temporary `HOME` and `CODEX_HOME`, with no inherited environment, authentication requests, or inference.
+The package gets a separate `<architecture>-package` slot. Startup no longer restores a legacy single-binary selection, even if its version is newer than the compiled baseline. Migration prepares the complete official package and leaves legacy copies available to captured sessions/rollback. The helper receives `bin/codex`; vendor sibling/resource discovery therefore resolves the host, path directory and resources. Optional future catalogs can enrich executable metadata without invalidating the same archive inventory. Cleanup traverses only a complete inventory-matching managed tree and conservatively retains unknown files or unsafe paths.
 
-This slice qualifies installation, version, signature, and app-server handshake. Subscription/API login, credential reuse/refresh, authenticated inference, continuation and physical Intel hardware remain qualification work for later tickets. Codex's native executable has no npm package wrapper or npm self-update behavior in this installation.
+Admission reserves at most four times the compressed size plus 1 MiB for inventory, capped at 2 GiB, with the existing 64 MiB free-space headroom. `installed_bytes` still describes the CLI itself for its exact qualification; it is not the package expansion budget. Download, extraction, resume, activation and shutdown use the existing owner and reservation gates.
 
-Installation admission reserves measured archive + extracted sizes and 64 MiB of headroom, retaining any existing versions. Download writes and pre-extraction/activation checks revisit available capacity; actual filesystem ENOSPC remains an explicit failure. Downloads live in the app cache; extraction stages beside the app-data destination so activation uses a same-volume atomic rename. Readiness never means authenticated access.
+The opt-in `official_complete_packages_execute_a_nested_tool` test uses both complete archives through the production installation owner, including digest, signature, isolated version probe, receipt and atomic activation. It verifies helper binding, app-server initialize with experimental API, a real code-mode host session executing `await tools.echo({value: 42})` and receiving its delegate result, plus packaged `rg` and zsh execution. Homes and environment are isolated; no credentials, authentication, inference or canvas mutation are used. ARM runs natively. Intel runs through Rosetta, not physical Intel hardware; its first CLI translation took 41 seconds. Cross-architecture qualification allows a bounded 60-second version probe for Rosetta; native ARM and Intel probes retain the original 15-second deadline.
+
+Run after downloading the official archives into a temporary directory:
+
+```sh
+CRYSTAL_CODEX_PACKAGE_FIXTURES=/path/to/archives cargo test --lib local_ai::provider_tools::package_tests::official_complete_packages -- --ignored --nocapture
+```
+
+Routine native regressions cover complete extraction and all-resource integrity, missing required programs, unsafe archives and expansion bounds, legacy selection migration/restart, richer catalog metadata, owned-path symlinks and conservative package cleanup. Agent loop, dynamic tool bridge, prompts, authentication and Claude installation semantics are unchanged. Live authenticated canvas inference and physical Intel remain separate qualification evidence.
 
 
 # Claude Code 2.1.289 qualification
@@ -29,9 +37,9 @@ major. Metadata failures preserve the installed selection or bundled baseline.
 Checks do not require accounts, inference, a service, or a compatibility gate.
 
 Candidates use the existing download, resume, disk admission and staging owner.
-Claude's versioned manifest supplies download size and SHA-256. Codex's release
-asset supplies compressed size and SHA-256; its single executable is bounded to
-four times the archive size, capped at 2 GiB. The original Apple Developer ID
+Claude's versioned manifest supplies download size and SHA-256. Codex's complete-package release
+asset supplies compressed size and SHA-256; its full payload is bounded to
+four times the archive size plus inventory allowance, capped at 2 GiB. The original Apple Developer ID
 signature and isolated `--version` check remain mandatory for both providers.
 Runtime Claude manifests are obtained over HTTPS; the baseline's separate GPG
 qualification above is not a runtime GPG gate.

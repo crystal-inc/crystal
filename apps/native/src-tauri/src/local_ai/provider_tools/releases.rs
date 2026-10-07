@@ -144,8 +144,8 @@ mod tests {
     }
     fn codex(version: &str) -> Value {
         json!({"tag_name":format!("rust-v{version}"),"draft":false,"prerelease":false,"unused":"accepted", "assets":[
-            {"name":"codex-aarch64-apple-darwin.tar.gz","size":95893648,"digest":format!("sha256:{HASH}"),"browser_download_url":"https://untrusted.invalid/ignore-me"},
-            {"name":"codex-x86_64-apple-darwin.tar.gz","size":104691669,"digest":format!("sha256:{HASH}")}
+            {"name":"codex-package-aarch64-apple-darwin.tar.gz","size":131714490,"digest":format!("sha256:{HASH}"),"browser_download_url":"https://untrusted.invalid/ignore-me"},
+            {"name":"codex-package-x86_64-apple-darwin.tar.gz","size":142998426,"digest":format!("sha256:{HASH}")}
         ]})
     }
     fn codex_response(current: &Artifact, value: Value) -> Result<Option<Artifact>, String> {
@@ -181,16 +181,16 @@ mod tests {
         let next = codex_response(&current, codex("0.161.0")).unwrap().unwrap();
         assert_eq!(next.version, "0.161.0");
         assert_eq!(next.architecture, "aarch64");
-        assert_eq!(next.url, "https://github.com/openai/codex/releases/download/rust-v0.161.0/codex-aarch64-apple-darwin.tar.gz");
-        assert_eq!(next.executable_name, "codex-aarch64-apple-darwin");
+        assert_eq!(next.url, "https://github.com/openai/codex/releases/download/rust-v0.161.0/codex-package-aarch64-apple-darwin.tar.gz");
+        assert_eq!(next.executable_name, "codex");
         assert_eq!(next.download_sha256, HASH);
-        assert_eq!(next.download_bytes, 95893648);
+        assert_eq!(next.download_bytes, 131714490);
         assert_eq!(next.executable_sha256, None);
         assert_eq!(next.installed_bytes, None);
         current.architecture = "x86_64".into();
         let next = codex_response(&current, codex("0.160.1")).unwrap().unwrap();
-        assert_eq!(next.url, "https://github.com/openai/codex/releases/download/rust-v0.160.1/codex-x86_64-apple-darwin.tar.gz");
-        assert_eq!(next.download_bytes, 104691669);
+        assert_eq!(next.url, "https://github.com/openai/codex/releases/download/rust-v0.160.1/codex-package-x86_64-apple-darwin.tar.gz");
+        assert_eq!(next.download_bytes, 142998426);
     }
 
     #[test]
