@@ -158,7 +158,7 @@ export function TopBarPages() {
           />
         </ContextMenu.Trigger>
         <ContextMenu.Content>
-          {editorSpace && !active ? (
+          {editorSpace ? (
             <ContextMenu.Item onSelect={() => openPageBeside(page.id)}>
               Open beside main
             </ContextMenu.Item>

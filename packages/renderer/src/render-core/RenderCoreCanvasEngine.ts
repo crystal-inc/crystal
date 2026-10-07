@@ -1265,6 +1265,8 @@ export class RenderCoreCanvasEngine {
     this.exportChannel?.dispose();
     this.exportChannel = null;
     this.frameDriver.destroy();
+    this.dirtyTracker?.dispose();
+    this.dirtyTracker = null;
 
     // Tear down the six pointer listeners + the wake-source subscriptions in one
     // call (the disposer `wireInputAndWakeSources` returned). Null after so a

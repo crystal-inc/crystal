@@ -53,7 +53,7 @@ export function useUndoKeyboard(
   useKeyDown(
     useCallback(
       (e: KeyboardEvent) => {
-        if (isTypingInInput(e.target)) return;
+        if (e.defaultPrevented || isTypingInInput(e.target)) return;
         if (!hasMod(e)) return;
         if (e.key === 'z' && !e.shiftKey) {
           e.preventDefault();
