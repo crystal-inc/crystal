@@ -13,7 +13,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const doc = useWorkspaceDoc();
   const { session, space, history } = useMainCanvasSession();
   useUndoKeyboard(doc, history);
-  useUndoSelectionSidecar(doc, session.binding);
+  useUndoSelectionSidecar(doc, session.binding, session.state.acceptsCommands);
   usePageChangeExitEditing(session.binding);
   useKeyDown(space.handleKeydown);
 

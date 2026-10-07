@@ -5,9 +5,8 @@
  *    via `useSyncExternalStore`, re-rendering when the undo/redo stacks
  *    change.
  *  - `useUndoSelectionSidecar(doc)` attaches selection snapshotting onto the
- *    undo stack items so Cmd+Z also restores the canvas selection that
- *    was active when the change was captured. Mount ONCE at the editor
- *    root.
+ *    undo stack items so Cmd+Z restores the invoking canvas selection.
+ *    Mounted views borrow one subscription per canonical document.
  *
  * Selection sidecar pattern:
  *   - On `stack-item-added` (either stack), snapshot current canvas
@@ -141,68 +140,116 @@ export function useUndo(doc: WorkspaceDoc): {
   };
 }
 
-/** The selection as it stood before the agent update now being applied. */
-let preApplySelection: SelectionSnapshot | null = null;
+// Canonical history ownership is document-keyed; view registrations borrow its
+// single selection-sidecar subscription. These are live owners, not a cache.
+interface SelectionOwner {
+  binding?: CanvasStateBinding;
+  acceptsCommands(): boolean;
+}
+interface SelectionSidecar {
+  owners: Set<SelectionOwner>;
+  dispose(): void;
+}
+const sidecars = new WeakMap<WorkspaceDoc, SelectionSidecar>();
+const historyOwners = new WeakMap<WorkspaceDoc, CanvasStateBinding>();
+const preApplySelections = new WeakMap<WorkspaceDoc, SelectionSnapshot>();
+let legacyPreApplySelection: SelectionSnapshot | null = null;
 
-/**
- * Called by the realtime client right before it applies an agent-authored update. The undo
- * entry that apply creates restores THIS selection — the one the user had before the agent
- * wrote — rather than whatever the write left behind (a removed node already pruned from it).
- */
-export function rememberPreApplySelection(): void {
-  preApplySelection = captureSelectionSnapshot();
+function selectionOwner(doc: WorkspaceDoc): SelectionOwner | undefined {
+  const owners = sidecars.get(doc)?.owners;
+  const history = historyOwners.get(doc);
+  for (const owner of owners ?? []) {
+    if (owner.binding && !owner.binding.isCurrent()) continue;
+    if (history ? owner.binding === history : owner.acceptsCommands())
+      return owner;
+  }
 }
 
-/**
- * Attach selection-sidecar listeners. Call ONCE at the editor root.
- *
- * Writes selection state into stack items as they're created; restores it
- * when items are popped (undo or redo).
- */
+/** Pin restore/capture to the invoking view through asynchronous settlement. */
+export async function withCanvasHistoryOwner(
+  binding: CanvasStateBinding,
+  action: () => Promise<void>,
+): Promise<void> {
+  historyOwners.set(binding.document, binding);
+  try {
+    await action();
+  } finally {
+    if (historyOwners.get(binding.document) === binding)
+      historyOwners.delete(binding.document);
+  }
+}
+
+/** Capture the receiving document's view before an agent update can prune it. */
+export function rememberPreApplySelection(doc?: WorkspaceDoc): void {
+  if (!doc) {
+    legacyPreApplySelection = captureSelectionSnapshot();
+    return;
+  }
+  const owner = selectionOwner(doc);
+  if (owner)
+    preApplySelections.set(
+      doc,
+      captureSelectionSnapshot(owner.binding?.state.selection.getState()),
+    );
+}
+
+function createSelectionSidecar(doc: WorkspaceDoc): SelectionSidecar {
+  const owners = new Set<SelectionOwner>();
+  const onAdded = (event: UndoEvent) => {
+    const owner = selectionOwner(doc);
+    if (!owner || event.stackItem.meta.get(SKIP_GLOBAL_SELECTION_KEY) === true)
+      return;
+    const preApply = preApplySelections.get(doc) ?? legacyPreApplySelection;
+    if (isAgentOrigin(event.origin) && preApply) {
+      event.stackItem.meta.set(SELECTION_KEY, preApply);
+      preApplySelections.delete(doc);
+      legacyPreApplySelection = null;
+    } else {
+      // Capture on both stacks, including the counterpart Yjs creates during
+      // Undo/Redo. Explicit pre-write metadata remains authoritative above.
+      event.stackItem.meta.set(
+        SELECTION_KEY,
+        captureSelectionSnapshot(owner.binding?.state.selection.getState()),
+      );
+    }
+  };
+  const onPopped = (event: UndoEvent) => {
+    const owner = selectionOwner(doc);
+    const snapshot = event.stackItem.meta.get(SELECTION_KEY) as
+      | SelectionSnapshot
+      | undefined;
+    if (owner && snapshot)
+      restoreSelection(snapshot, owner.binding?.state.selection.getState());
+  };
+  const offAdded = doc.undo.on('stack-item-added', onAdded);
+  const offPopped = doc.undo.on('stack-item-popped', onPopped);
+  return {
+    owners,
+    dispose() {
+      offAdded();
+      offPopped();
+      preApplySelections.delete(doc);
+    },
+  };
+}
+
+/** Each mounted view borrows one document-owned capture/restore subscription. */
 export function useUndoSelectionSidecar(
   doc: WorkspaceDoc,
   binding?: CanvasStateBinding,
+  acceptsCommands: () => boolean = () => true,
 ): void {
-  const undoManager = doc.undo;
   useMountEffect(() => {
-    const onAdded = (event: UndoEvent) => {
-      // Per-call atomics (`atomicWithPreSelectionSnapshot`) may have
-      // already stamped a PRE-write snapshot for this item — they signal
-      // that via the skip flag. Honour the opt-out so the global default
-      // never clobbers a caller-curated snapshot.
-      if (event.stackItem.meta.get(SKIP_GLOBAL_SELECTION_KEY) === true) return;
-      if (
-        (!binding || binding.isCurrent()) &&
-        isAgentOrigin(event.origin) &&
-        preApplySelection !== null
-      ) {
-        event.stackItem.meta.set(SELECTION_KEY, preApplySelection);
-        preApplySelection = null;
-        return;
-      }
-      // Snapshot the current selection so it's restored when this stack
-      // item is later popped. Re-snapshotting on every add works around
-      // yjs#611 — when Yjs auto-creates a redo-stack item during undo,
-      // the new item starts with empty meta; snapshotting here stamps it.
-      event.stackItem.meta.set(
-        SELECTION_KEY,
-        captureSelectionSnapshot(binding?.state.selection.getState()),
-      );
-    };
-
-    const onPopped = (event: UndoEvent) => {
-      const snap = event.stackItem.meta.get(SELECTION_KEY) as
-        | SelectionSnapshot
-        | undefined;
-      if (snap && (!binding || binding.isCurrent()))
-        restoreSelection(snap, binding?.state.selection.getState());
-    };
-
-    const offAdded = undoManager.on('stack-item-added', onAdded);
-    const offPopped = undoManager.on('stack-item-popped', onPopped);
+    const sidecar = sidecars.get(doc) ?? createSelectionSidecar(doc);
+    sidecars.set(doc, sidecar);
+    const owner = { binding, acceptsCommands };
+    sidecar.owners.add(owner);
     return () => {
-      offAdded();
-      offPopped();
+      sidecar.owners.delete(owner);
+      if (sidecar.owners.size === 0) {
+        sidecars.delete(doc);
+        sidecar.dispose();
+      }
     };
   });
 }

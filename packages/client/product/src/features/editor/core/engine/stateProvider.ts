@@ -38,6 +38,7 @@ import {
 } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 import { getClientHost } from '@/platform';
+import { captureSelectionSnapshot } from '../workspace/captureSelection';
 
 import { cssToRgb24, cssToRgba32 } from '@repo/paint';
 
@@ -140,6 +141,8 @@ export function createStateProvider(
     const page = binding.getPage();
     return { doc: binding.document, page, graph: page.sceneGraph };
   };
+  const captureHistorySelection = () =>
+    captureSelectionSnapshot(state.selection.getState());
   const providerId = devTraceId('state-provider');
   devTrace('state-provider.created', () => ({ providerId }));
   const provider: AppCanvasStateProvider = {
@@ -303,17 +306,25 @@ export function createStateProvider(
         activePageId: state.page.getState().activePageId,
       }));
       try {
-        await runWorkspaceAction(doc, label, (mutation) => {
-          const mutationScene = mutation.scene(page.id);
-          devTrace('state-provider.commit.callback', () => ({
-            providerId,
-            label,
-            pageId: page.id,
-            graph: devTraceObjectId(graph, 'graph'),
-            mutationScene: devTraceObjectId(mutationScene, 'graph-capability'),
-          }));
-          return fn(mutationScene, mutation);
-        });
+        await runWorkspaceAction(
+          doc,
+          label,
+          (mutation) => {
+            const mutationScene = mutation.scene(page.id);
+            devTrace('state-provider.commit.callback', () => ({
+              providerId,
+              label,
+              pageId: page.id,
+              graph: devTraceObjectId(graph, 'graph'),
+              mutationScene: devTraceObjectId(
+                mutationScene,
+                'graph-capability',
+              ),
+            }));
+            return fn(mutationScene, mutation);
+          },
+          captureHistorySelection,
+        );
         devTrace('state-provider.commit.resolved', () => ({
           providerId,
           label,
@@ -336,6 +347,7 @@ export function createStateProvider(
         doc,
         label,
         (mutation) => fn(mutation.scene(page.id), mutation),
+        captureHistorySelection,
       );
       return receipt;
     },

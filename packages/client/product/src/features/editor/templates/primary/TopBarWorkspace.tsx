@@ -1,5 +1,12 @@
 import { Fragment, useState } from 'react';
-import { Check, ChevronDown, Download, Pencil } from '@repo/ui-kit/icons';
+import { useOpenWorkspaceBeside } from '@/features/editor/ui/editor/components/WorkspaceCanvas';
+import {
+  Check,
+  ChevronDown,
+  Download,
+  Pencil,
+  PanelRightOpen,
+} from '@repo/ui-kit/icons';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
@@ -102,6 +109,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
   const docId = doc.id;
   const { name, rename, project } = useWorkspaceName(docId);
   const [open, setOpen] = useState(false);
+  const openBeside = useOpenWorkspaceBeside();
   const [renaming, setRenaming] = useState(false);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
@@ -179,6 +187,10 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
                 <TeamWorkspaceGroups
                   teamId={project.teamId}
                   currentId={docId}
+                  onOpenBeside={(workspaceId) => {
+                    setOpen(false);
+                    openBeside(workspaceId);
+                  }}
                   onPick={(workspaceId) => {
                     setOpen(false);
                     if (workspaceId !== docId) {
@@ -242,10 +254,12 @@ function TeamWorkspaceGroups({
   teamId,
   currentId,
   onPick,
+  onOpenBeside,
 }: {
   teamId: TeamId;
   currentId: string;
   onPick: (workspaceId: string) => void;
+  onOpenBeside: (workspaceId: string) => void;
 }) {
   const projects = useProjects(teamId);
   const visible =
@@ -263,6 +277,7 @@ function TeamWorkspaceGroups({
             projectId={project.id}
             currentId={currentId}
             onPick={onPick}
+            onOpenBeside={onOpenBeside}
           />
         </Fragment>
       ))}
@@ -275,11 +290,13 @@ function ProjectWorkspaceOptions({
   projectId,
   currentId,
   onPick,
+  onOpenBeside,
 }: {
   teamId: TeamId;
   projectId: ProjectId;
   currentId: string;
   onPick: (workspaceId: string) => void;
+  onOpenBeside: (workspaceId: string) => void;
 }) {
   const workspaces = useWorkspaceCollection({
     kind: 'project',
@@ -294,17 +311,30 @@ function ProjectWorkspaceOptions({
       {visible.map((workspace) => {
         const current = workspace.id === currentId;
         return (
-          <button
-            key={workspace.id}
-            type='button'
-            role='menuitemradio'
-            aria-checked={current}
-            className={MENU_ROW_CLASS_NAME}
-            onClick={() => onPick(workspace.id)}
-          >
-            <span className='min-w-0 flex-1 truncate'>{workspace.name}</span>
-            {current && <Check aria-hidden='true' size={12} strokeWidth={2} />}
-          </button>
+          <div key={workspace.id} className='flex items-center'>
+            <button
+              type='button'
+              role='menuitemradio'
+              aria-checked={current}
+              className={MENU_ROW_CLASS_NAME}
+              onClick={() => onPick(workspace.id)}
+            >
+              <span className='min-w-0 flex-1 truncate'>{workspace.name}</span>
+              {current && (
+                <Check aria-hidden='true' size={12} strokeWidth={2} />
+              )}
+            </button>
+            <button
+              type='button'
+              role='menuitem'
+              aria-label={`Open ${workspace.name} beside main`}
+              title='Open beside main'
+              className='shrink-0 rounded-lg px-2 py-1 text-app-inverted-foreground hover:bg-app-inverted-foreground/10'
+              onClick={() => onOpenBeside(workspace.id)}
+            >
+              <PanelRightOpen aria-hidden='true' size={14} strokeWidth={1.75} />
+            </button>
+          </div>
         );
       })}
     </>

@@ -24,7 +24,7 @@
 
 import type { WorkspaceDoc } from '@repo/workspace';
 import { devTrace, devTraceObjectId } from '@repo/shared';
-import { ySyncPluginKey } from 'y-prosemirror';
+import { acquireTextHistoryOrigin } from '../workspace/textHistoryOrigin';
 import { attachEditingSessionsBridge } from '@/features/editor/core/workspace/editingSessionsBridge';
 
 const moduleIdentity = {};
@@ -77,8 +77,7 @@ export function setCurrentDoc(
     // miss every typing/marking transaction. Y.UndoManager's
     // `captureTimeout` (500ms) then naturally coalesces a burst of
     // keystrokes into one stack item.
-    doc.undo.addTrackedOrigin(ySyncPluginKey);
-    detachPmOriginTracking = () => doc.undo.removeTrackedOrigin(ySyncPluginKey);
+    detachPmOriginTracking = acquireTextHistoryOrigin(doc);
   }
   if (previous !== doc) {
     for (const listener of listeners) listener();

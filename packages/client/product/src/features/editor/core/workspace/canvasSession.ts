@@ -34,6 +34,7 @@ import type {
 import { handleSelectionShortcut } from '../hooks/useSelectionShortcuts';
 import { handleZoomShortcut } from '../hooks/useZoomKeyboard';
 import { awaitWorkspaceActionsIdle } from './workspaceActions';
+import { withCanvasHistoryOwner } from './useUndo';
 
 export interface CanvasSessionOptions {
   readonly descriptor: EditorViewDescriptor;
@@ -51,7 +52,6 @@ export function createCanvasSession(options: CanvasSessionOptions) {
   const firstPage = options.document.getPages()[0];
   if (!firstPage) throw new Error('Canvas session requires a workspace page');
   let registeredMain = false;
-  let session: CanvasSession;
   const isCurrent = () =>
     !options.signal.aborted &&
     (!options.main ||
@@ -107,15 +107,17 @@ export function createCanvasSession(options: CanvasSessionOptions) {
   const runHistory = async (action: () => Promise<void>): Promise<void> => {
     if (!isCurrent()) return;
     const target = engine;
-    try {
-      await awaitWorkspaceActionsIdle(options.document);
-      if (options.signal.aborted) return;
-      await target?.beginReset();
-      if (options.signal.aborted) return;
-      await action();
-    } finally {
-      target?.endReset();
-    }
+    return withCanvasHistoryOwner(binding, async () => {
+      try {
+        await awaitWorkspaceActionsIdle(options.document);
+        if (options.signal.aborted) return;
+        await target?.beginReset();
+        if (options.signal.aborted) return;
+        await action();
+      } finally {
+        target?.endReset();
+      }
+    });
   };
   const content: EditorContentAdapter = {
     descriptor: options.descriptor,
@@ -132,7 +134,7 @@ export function createCanvasSession(options: CanvasSessionOptions) {
       handleZoomShortcut(event, binding);
     },
   };
-  session = {
+  const session: CanvasSession = {
     markRegisteredMain: () => {
       registeredMain = true;
     },

@@ -6,6 +6,8 @@ import { EditorImagePlacer } from '../canvas/EditorImagePlacer';
 import { EditorDropOverlay } from '../canvas/EditorDropOverlay';
 import { EditorCanvasRoot } from './CanvasRoot';
 import { useOpenPageCanvasBeside } from '@/features/editor/core/hooks/useOpenPageCanvasBeside';
+import { useUndoSelectionSidecar } from '@/features/editor/core/workspace/useUndo';
+import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useCanvasSessionStatus } from '@/features/editor/core/workspace/useCanvasSessionStatus';
 
 /** UI supplies the canvas rendering adapter to the core-owned Page action. */
@@ -14,28 +16,35 @@ export function useOpenPageBeside() {
     <PageCanvas key={owned.session.descriptor.viewId} owned={owned} />
   ));
 }
-function PageCanvas({
+export function PageCanvas({
   owned,
 }: {
   owned: ReturnType<typeof createPageCanvasSession>;
 }) {
   const status = useCanvasSessionStatus(owned.session);
   useMountedPageCanvas(owned);
+  useUndoSelectionSidecar(
+    owned.session.document,
+    owned.session.binding,
+    owned.session.state.acceptsCommands,
+  );
   return (
-    <CanvasSessionProvider value={owned.session}>
-      <EditorCanvasRoot>
-        <EditorDropOverlay />
-        <EditorImagePlacer />
-        <TextEditorOverlay />
-        {status.kind === 'fatal' ? (
-          <div
-            role='alert'
-            className='absolute inset-0 z-30 flex items-center justify-center bg-background p-6 text-label'
-          >
-            Canvas unavailable: {status.reason}
-          </div>
-        ) : null}
-      </EditorCanvasRoot>
-    </CanvasSessionProvider>
+    <WorkspaceDocProvider value={owned.session.document}>
+      <CanvasSessionProvider value={owned.session}>
+        <EditorCanvasRoot>
+          <EditorDropOverlay />
+          <EditorImagePlacer />
+          <TextEditorOverlay />
+          {status.kind === 'fatal' ? (
+            <div
+              role='alert'
+              className='absolute inset-0 z-30 flex items-center justify-center bg-background p-6 text-label'
+            >
+              Canvas unavailable: {status.reason}
+            </div>
+          ) : null}
+        </EditorCanvasRoot>
+      </CanvasSessionProvider>
+    </WorkspaceDocProvider>
   );
 }
