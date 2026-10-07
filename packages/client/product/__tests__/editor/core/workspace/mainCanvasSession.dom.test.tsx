@@ -28,6 +28,10 @@ import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
+import {
+  DecodedPoolV2,
+  applyDeltaV2ToPool,
+} from '../../../../../../renderer/__tests__/render-core/delta/_deltaDecodeV2';
 import { useZoomKeyboard } from '@/features/editor/core/hooks/useZoomKeyboard';
 
 const documents: WorkspaceDoc[] = [];
@@ -44,6 +48,14 @@ const originalRangeBounds = Object.getOwnPropertyDescriptor(
   Range.prototype,
   'getBoundingClientRect',
 );
+const nativeWork: {
+  renders: number;
+  deltas: number;
+  selection: number;
+  assets: Uint8Array[];
+  closed: boolean;
+}[] = [];
+const nativeScenes: DecodedPoolV2[] = [];
 let prepareNativeHost = () => Promise.resolve();
 const nativeViewportCalls: Parameters<NativeRenderCoreHost['setViewport']>[][] =
   [];
@@ -51,6 +63,8 @@ const nativeViewportCalls: Parameters<NativeRenderCoreHost['setViewport']>[][] =
 beforeEach(() => {
   __resetForMeasurement();
   nativeViewportCalls.length = 0;
+  nativeScenes.length = 0;
+  nativeWork.length = 0;
   prepareNativeHost = () => Promise.resolve();
   // Existing PM DOM fixture seam: jsdom omits browser text geometry. Native
   // observations supply actual geometry; this fixture only permits real PM input.
@@ -96,11 +110,31 @@ beforeEach(() => {
       createHost: () => {
         const viewports: Parameters<NativeRenderCoreHost['setViewport']>[] = [];
         nativeViewportCalls.push(viewports);
+        const scene = new DecodedPoolV2();
+        nativeScenes.push(scene);
+        const work: (typeof nativeWork)[number] = {
+          renders: 0,
+          deltas: 0,
+          selection: 0,
+          assets: [],
+          closed: false,
+        };
+        nativeWork.push(work);
         return {
           whenReady: prepareNativeHost,
-          applyDeltas: () => 0,
+          applyDeltas: (buffer) => {
+            work.deltas++;
+            applyDeltaV2ToPool(scene, buffer);
+            return 0;
+          },
           setViewport: (...viewport) => viewports.push(viewport),
-          setChrome() {},
+          setChrome(bytes) {
+            work.selection = new DataView(
+              bytes.buffer,
+              bytes.byteOffset,
+              bytes.byteLength,
+            ).getUint16(0, true);
+          },
           setBackground() {},
           resizeSurface() {},
           setModifier() {},
@@ -108,13 +142,20 @@ beforeEach(() => {
           setModifierCorner() {},
           cleanModifiers() {},
           registerFont() {},
-          registerAsset() {},
-          render: () => 0,
+          registerAsset(_id, bytes) {
+            work.assets.push(bytes.slice());
+          },
+          render: () => {
+            work.renders++;
+            return 0;
+          },
           isContextLost: () => false,
           layoutSnapshot: () => null,
           samplePixel: () => null,
           setCanvasActive() {},
-          teardown() {},
+          teardown() {
+            work.closed = true;
+          },
         } satisfies NativeRenderCoreHost;
       },
     },
@@ -252,6 +293,7 @@ function ReplacingEditor({
 
 async function deferredImageClipboard(
   user: ReturnType<typeof userEvent.setup>,
+  imageName = 'bg.png',
 ) {
   // Obtain the public clipboard data object through a normal browser copy action.
   await user.click(screen.getByRole('textbox', { name: 'Clipboard source' }));
@@ -267,8 +309,12 @@ async function deferredImageClipboard(
   const fileRead = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const bytes = await readFile(resolve(process.cwd(), 'src/assets/img/bg.png'));
-  const file = new File([bytes], 'image.png', { type: 'image/png' });
+  const bytes = await readFile(
+    resolve(process.cwd(), 'src/assets/img', imageName),
+  );
+  const file = new File([bytes], imageName, {
+    type: imageName.endsWith('.jpg') ? 'image/jpeg' : 'image/png',
+  });
   Object.defineProperty(file, 'arrayBuffer', {
     value: async () => {
       entered();
@@ -1099,4 +1145,398 @@ it('accepts public file drops into either unfocused canvas and focuses their rec
   );
   await waitFor(() => expect(nativeViewportCalls[0]!.at(-1)![2]).toBe(1));
   expect(nativeViewportCalls[1]!.at(-1)![2]).toBe(1);
+});
+
+it('updates both same-Page renderer mirrors for edits from either canvas and shared Undo/Redo', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'same-page-mirrors' });
+  documents.push(doc);
+  const page = doc.getPages()[0]!;
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} />);
+  await screen.findByText('Ready same-page-mirrors');
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { name: page.name }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  const canvases = [...document.querySelectorAll('canvas')];
+  const expectMirrors = async (count: number) => {
+    await waitFor(() =>
+      expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
+        count,
+        count,
+      ]),
+    );
+  };
+  await expectMirrors(0);
+  for (const [index, canvas] of canvases.entries()) {
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: canvas,
+      coords: { clientX: 200 + index * 300, clientY: 180 + index * 200 },
+    });
+    await waitFor(() =>
+      expect(page.sceneGraph.getRootIds()).toHaveLength(index + 1),
+    );
+    await expectMirrors(index + 1);
+  }
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+  );
+  await awaitWorkspaceActionsIdle(doc);
+  await expectMirrors(1);
+  await user.keyboard(
+    isApplePlatform
+      ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
+      : '{Control>}{Shift>}z{/Shift}{/Control}',
+  );
+  await awaitWorkspaceActionsIdle(doc);
+  await expectMirrors(2);
+  await waitFor(() =>
+    expect(nativeWork.map((work) => work.selection)).toEqual([1, 1]),
+  );
+  const width = screen.getByLabelText('Width');
+  await user.clear(width);
+  await user.type(width, '175{Enter}');
+  const hasWidth = (scene: DecodedPoolV2) =>
+    scene.sortedIds().some((id) => scene.get(id)?.w === 175);
+  await waitFor(() => expect(nativeScenes.map(hasWidth)).toEqual([true, true]));
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: canvases[0]!,
+    coords: { clientX: 700, clientY: 550 },
+  });
+  await waitFor(() =>
+    expect(nativeWork.map((work) => work.selection)).toEqual([0, 1]),
+  );
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+  );
+  await awaitWorkspaceActionsIdle(doc);
+  await waitFor(() =>
+    expect(nativeScenes.map(hasWidth)).toEqual([false, false]),
+  );
+  await user.keyboard(
+    isApplePlatform
+      ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
+      : '{Control>}{Shift>}z{/Shift}{/Control}',
+  );
+  await awaitWorkspaceActionsIdle(doc);
+  await waitFor(() => expect(nativeScenes.map(hasWidth)).toEqual([true, true]));
+  await doc.addPage('Other');
+  await user.click(screen.getByRole('tab', { name: 'Other' }));
+  await waitFor(() =>
+    expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
+      0, 2,
+    ]),
+  );
+  await user.click(screen.getByRole('button', { name: 'Shapes' }));
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: canvases[1]!,
+    coords: { clientX: 650, clientY: 470 },
+  });
+  await waitFor(() =>
+    expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
+      0, 3,
+    ]),
+  );
+  await user.click(screen.getByRole('tab', { name: page.name }));
+  await expectMirrors(3);
+});
+
+it('delivers text edits from both same-Page overlays to both renderer mirrors', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'same-page-text' });
+  documents.push(doc);
+  const page = doc.getPages()[0]!;
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} />);
+  await screen.findByText('Ready same-page-text');
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { name: page.name }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  const canvases = [...document.querySelectorAll('canvas')];
+  const texts = (scene: DecodedPoolV2) =>
+    scene
+      .sortedIds()
+      .flatMap(
+        (id) =>
+          scene
+            .get(id)
+            ?.text?.paragraphs.flatMap((paragraph) =>
+              paragraph.spans.map((span) => span.text),
+            ) ?? [],
+      )
+      .join('');
+  for (const [index, canvas] of [canvases[1]!, canvases[0]!].entries()) {
+    await user.click(
+      within(screen.getByRole('toolbar', { name: 'Editor tools' })).getByRole(
+        'button',
+        { name: 'Text' },
+      ),
+    );
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: canvas,
+      coords: { clientX: 160 + index * 300, clientY: 180 + index * 200 },
+    });
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('[contenteditable="true"]'),
+      ).toHaveLength(1),
+    );
+    const editor = document.querySelector<HTMLElement>(
+      '[contenteditable="true"]',
+    )!;
+    await waitFor(() => expect(document.activeElement).toBe(editor));
+    await user.paste(index === 0 ? 'Side text' : 'Main text');
+    await awaitWorkspaceActionsIdle(doc);
+    await waitFor(() => {
+      for (const scene of nativeScenes)
+        expect(texts(scene)).toContain(index === 0 ? 'Side text' : 'Main text');
+    });
+    if (index === 1) {
+      expect(
+        [...page.sceneGraph.getAllNodes().values()].some((node) =>
+          node.components.text?.doc.toString().includes('Main text'),
+        ),
+      ).toBe(true);
+      await user.keyboard(
+        isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+      );
+      await awaitWorkspaceActionsIdle(doc);
+      await waitFor(() =>
+        expect(
+          [...page.sceneGraph.getAllNodes().values()].some((node) =>
+            node.components.text?.doc.toString().includes('Main text'),
+          ),
+        ).toBe(false),
+      );
+      await waitFor(() => {
+        for (const scene of nativeScenes)
+          expect(texts(scene)).not.toContain('Main text');
+      });
+      await user.keyboard(
+        isApplePlatform
+          ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
+          : '{Control>}{Shift>}z{/Shift}{/Control}',
+      );
+      await awaitWorkspaceActionsIdle(doc);
+      await waitFor(() => {
+        for (const scene of nativeScenes)
+          expect(texts(scene)).toContain('Main text');
+      });
+    }
+    await user.keyboard('{Escape}');
+    await awaitWorkspaceActionsIdle(doc);
+  }
+  await user.click(screen.getByRole('button', { name: 'Close side canvas' }));
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(1),
+  );
+  await user.click(
+    within(screen.getByRole('toolbar', { name: 'Editor tools' })).getByRole(
+      'button',
+      { name: 'Text' },
+    ),
+  );
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: canvases[0]!,
+    coords: { clientX: 600, clientY: 450 },
+  });
+  await waitFor(() =>
+    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
+      1,
+    ),
+  );
+  const remainingEditor = document.querySelector<HTMLElement>(
+    '[contenteditable="true"]',
+  )!;
+  await waitFor(() => expect(document.activeElement).toBe(remainingEditor));
+  await user.paste('After close');
+  await awaitWorkspaceActionsIdle(doc);
+  await waitFor(() => expect(texts(nativeScenes[0]!)).toContain('After close'));
+  expect(nativeWork[1]!.closed).toBe(true);
+});
+
+it('keeps the settled peer asleep through same-Page zoom and pan on either camera', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'same-page-camera' });
+  documents.push(doc);
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} />);
+  await screen.findByText('Ready same-page-camera');
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { name: doc.getPages()[0]!.name }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  const canvases = [...document.querySelectorAll('canvas')];
+  for (const [index, canvas] of canvases.entries()) {
+    const peer = 1 - index;
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: canvas,
+      coords: { clientX: 700, clientY: 550 },
+    });
+    await waitFor(() =>
+      expect(nativeViewportCalls[index]!.length).toBeGreaterThan(0),
+    );
+    // Frame barriers let pending host-independent rendering settle. No sleeps
+    // or manual refresh: the production scheduler drives all work.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+    const peerWork = {
+      renders: nativeWork[peer]!.renders,
+      deltas: nativeWork[peer]!.deltas,
+      camera: nativeViewportCalls[peer]!.at(-1),
+    };
+    const scale = nativeViewportCalls[index]!.at(-1)![2];
+    await user.keyboard('++++');
+    await waitFor(() =>
+      expect(nativeViewportCalls[index]!.at(-1)![2]).toBeGreaterThan(scale),
+    );
+    const camera = nativeViewportCalls[index]!.at(-1)!;
+    await user.pointer([
+      {
+        keys: '[MouseMiddle>]',
+        target: canvas,
+        coords: { clientX: 700, clientY: 500 },
+      },
+      { target: canvas, coords: { clientX: 740, clientY: 530 } },
+      { keys: '[/MouseMiddle]', target: canvas },
+    ]);
+    await waitFor(() =>
+      expect(nativeViewportCalls[index]!.at(-1)![0]).not.toBe(camera[0]),
+    );
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+    expect({
+      renders: nativeWork[peer]!.renders,
+      deltas: nativeWork[peer]!.deltas,
+      camera: nativeViewportCalls[peer]!.at(-1),
+    }).toEqual(peerWork);
+  }
+});
+
+it('delivers shared image resources to both hosts and completes another paste after the peer closes', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'same-page-resources',
+  });
+  documents.push(doc);
+  const page = doc.getPages()[0]!;
+  const user = userEvent.setup();
+  render(
+    <>
+      <input aria-label='Clipboard source' defaultValue='image' />
+      <DocumentEditor doc={doc} />
+    </>,
+  );
+  await screen.findByText('Ready same-page-resources');
+  const first = await deferredImageClipboard(user);
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { name: page.name }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  const mainCanvas = document.querySelector('canvas')!;
+  await user.click(screen.getByRole('button', { name: 'Shapes' }));
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: mainCanvas,
+    coords: { clientX: 400, clientY: 300 },
+  });
+  await user.paste(first.clipboard);
+  await first.inFlight;
+  first.release();
+  await waitFor(() => {
+    for (const work of nativeWork)
+      expect(work.assets).toContainEqual(new Uint8Array(first.bytes));
+  });
+  await waitFor(() =>
+    expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
+      1, 1,
+    ]),
+  );
+  const second = await deferredImageClipboard(user, 'sample-profile.jpg');
+  let retiredWork: { renders: number; deltas: number; assets: number };
+  await user.click(screen.getByRole('button', { name: 'Shapes' }));
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: mainCanvas,
+    coords: { clientX: 700, clientY: 550 },
+  });
+  await user.paste(second.clipboard);
+  await second.inFlight;
+  try {
+    await user.click(screen.getByRole('button', { name: 'Close side canvas' }));
+    await waitFor(() => expect(nativeWork[1]!.closed).toBe(true));
+    retiredWork = {
+      renders: nativeWork[1]!.renders,
+      deltas: nativeWork[1]!.deltas,
+      assets: nativeWork[1]!.assets.length,
+    };
+  } finally {
+    second.release();
+  }
+  await waitFor(() => expect(page.sceneGraph.getRootIds()).toHaveLength(2));
+  await waitFor(() => expect(nativeScenes[0]!.sortedIds()).toHaveLength(2));
+  const imageCount = (scene: DecodedPoolV2) =>
+    scene
+      .sortedIds()
+      .filter((id) =>
+        scene.get(id)?.fills.some((fill) => 'assetId' in fill.paint),
+      ).length;
+  await waitFor(() => expect(nativeScenes.map(imageCount)).toEqual([2, 1]));
+  await waitFor(() =>
+    expect(nativeWork[0]!.assets).toContainEqual(new Uint8Array(second.bytes)),
+  );
+  expect(nativeWork[1]!.assets).not.toContainEqual(
+    new Uint8Array(second.bytes),
+  );
+  expect({
+    renders: nativeWork[1]!.renders,
+    deltas: nativeWork[1]!.deltas,
+    assets: nativeWork[1]!.assets.length,
+  }).toEqual(retiredWork!);
+  const secondImage = page.sceneGraph.getNode(page.sceneGraph.getRootIds()[1]!)
+    ?.components.fills?.fills[0]?.paint;
+  if (!secondImage || secondImage.type !== 'image')
+    throw new Error('Completed image must remain canonical');
+  expect(doc.getImage(secondImage.imageHash)).toEqual(
+    new Uint8Array(second.bytes),
+  );
+  expect(nativeWork[0]!.closed).toBe(false);
+  await user.click(screen.getByRole('button', { name: 'Shapes' }));
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: mainCanvas,
+    coords: { clientX: 650, clientY: 400 },
+  });
+  await waitFor(() => expect(nativeScenes[0]!.sortedIds()).toHaveLength(3));
 });

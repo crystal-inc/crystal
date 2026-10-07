@@ -12,7 +12,7 @@ export function useOpenPageCanvasBeside(
   return (pageId: string) => {
     if (!editor || !main || !main.binding.isCurrent()) return;
     const page = main.document.getPage(pageId);
-    if (!page || page === main.binding.getPage()) return;
+    if (!page) return;
     const descriptor = {
       viewId: crypto.randomUUID(),
       paneId: 'side',

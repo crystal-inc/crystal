@@ -147,6 +147,7 @@ export class SceneGraph {
     this.destroyed = true;
     this.yNodes.unobserveDeep(this.observerCallback);
     this.subscriptions.clear();
+    this.recentChanges.dispose();
     this.shadow.clear();
     this.nodeIndex.dispose();
     this.batchSiblings.dispose();
@@ -308,6 +309,11 @@ export class SceneGraph {
 
   getStructuralVersion(): number {
     return this.structuralCounter;
+  }
+
+  /** Start independent delivery at current content; caller seeds once and owns disposal. */
+  createChangeReader() {
+    return this.recentChanges.createReader();
   }
 
   /**
@@ -812,7 +818,7 @@ export class SceneGraph {
               next.parentId ?? null,
             );
           }
-          this.recentChanges.recordChanged(id);
+          this.recentChanges.recordChanged(id, false);
           // Accumulate WHICH components changed for the polling consumer.
           // Union across batches (don't overwrite) — multiple observer
           // batches can fire between two `getRecentTouchedComponents()`

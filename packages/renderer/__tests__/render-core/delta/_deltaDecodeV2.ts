@@ -395,13 +395,13 @@ export class DecodedPoolV2 {
 
 class Cursor {
   pos: number;
+  private readonly view: DataView;
+  private readonly end: number;
 
-  constructor(
-    private readonly view: DataView,
-    pos: number,
-    private readonly end: number,
-  ) {
+  constructor(view: DataView, pos: number, end: number) {
+    this.view = view;
     this.pos = pos;
+    this.end = end;
   }
 
   private take(n: number): number {
