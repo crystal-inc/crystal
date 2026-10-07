@@ -2,7 +2,7 @@ import type {
   RemoveAutoLayoutInput,
   OperationResult,
 } from '@repo/workspace/operations';
-import type { SceneGraph } from '@repo/workspace';
+import type { SceneGraph } from '@repo/engine/scene';
 import type { NodeId } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { materializeSceneGeometry } from '@repo/renderer';
