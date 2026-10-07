@@ -201,7 +201,7 @@ describe('WorkspacePreviewRuntimeProvider', () => {
 
     // Reading and displaying previews another host generated stays available,
     // so the repository subscription is still wired.
-    expect(publishedGenerator).toBeNull();
+    await waitFor(() => expect(publishedGenerator).toBeNull());
     expect(f.subscriptions()).toBe(1);
     expect(f.service.createSource).not.toHaveBeenCalled();
   });

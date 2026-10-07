@@ -388,28 +388,36 @@ function captureResources(doc: WorkspaceDoc, nodes: readonly BaseNode[]) {
             fontTuples.has(fontTupleKey(font.family, font.weight, font.italic)),
           )
           .map((resource) => captureFontResource(resource, registeredFonts));
-  const documentTuples = new Set(
-    fonts.map(({ resource: font }) =>
-      fontTupleKey(font.family, font.weight, font.italic),
-    ),
-  );
   if (fontTuples.size > 0)
     for (const font of registeredFonts) {
       const tuple = fontTupleKey(font.family, font.weight, font.italic);
+      if (!fontTuples.has(tuple) && !font.isFallback) continue;
+      const options = capturedFontOptions(font);
+      // A stored canonical face does not represent another runtime subset.
+      // Reuse an owned identical body/ID, but retain each physical registration.
+      const owned = fonts.find(
+        ({ resource }) =>
+          fontTupleKey(resource.family, resource.weight, resource.italic) ===
+            tuple && equalBytes(resource.bytes, new Uint8Array(font.buffer)),
+      );
       if (
-        (!fontTuples.has(tuple) && !font.isFallback) ||
-        documentTuples.has(tuple)
+        fonts.some(
+          (captured) =>
+            captured.resource === owned?.resource &&
+            fontRegistrationKey(captured.options) ===
+              fontRegistrationKey(options),
+        )
       )
         continue;
       fonts.push({
-        resource: {
+        resource: owned?.resource ?? {
           id: `clipboard-font:${font.hash}:${tuple}`,
           family: font.family,
           weight: font.weight,
           italic: font.italic,
           bytes: new Uint8Array(font.buffer.slice(0)),
         },
-        options: capturedFontOptions(font),
+        options,
         unicodeRanges: cloneRanges(font.unicodeRanges),
       });
     }
