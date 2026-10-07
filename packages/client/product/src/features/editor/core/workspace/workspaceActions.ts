@@ -55,11 +55,12 @@ async function executeWorkspaceAction<T>(
     if (captureSelection)
       releaseSelection = doc.undo.on('stack-item-added', (event) => {
         if (
-          event.origin !== scope.origin ||
+          (event.origin !== scope.origin &&
+            event.stackItem.meta.get('origin') !== scope.origin) ||
           event.stackItem.meta.get(SKIP_GLOBAL_SELECTION_KEY) === true
         )
           return;
-        // Match the exact canonical action origin, including a queued action that
+        // Match the exact canonical action origin (stamped by AtomicContext for legacy graph writes), including a queued action that
         // writes after focus changed. The document-wide default may already have
         // run; this source-owned snapshot replaces it and prevents later defaults.
         event.stackItem.meta.set(SELECTION_KEY, captureSelection());
@@ -121,6 +122,44 @@ export async function runWorkspaceActionWithReceipt<T>(
     value: result.value,
     receipt: doc.createHistoryReceipt(result.origin),
   };
+}
+
+/**
+ * Admit a top-level UI command behind work already in flight for this canonical document.
+ * Capture command ownership before this call. Nested domain actions still use runWorkspaceAction.
+ * The existing in-flight registry owns pending submissions; settled commands remove themselves.
+ */
+export function submitWorkspaceCommand<T>(
+  doc: WorkspaceDoc,
+  command: () => T | Promise<T>,
+): Promise<T> {
+  const pending = pendingActions.get(doc) ?? new Set<Promise<unknown>>();
+  const previous = [...pending];
+  pendingActions.set(doc, pending);
+  const operation = Promise.allSettled(previous).then(command);
+  pending.add(operation);
+  return operation.finally(() => {
+    pending.delete(operation);
+    if (pending.size === 0) pendingActions.delete(doc);
+  });
+}
+
+/** Top-level UI mutation with the same canonical action and history boundary. */
+export function submitWorkspaceAction<T>(
+  doc: WorkspaceDoc,
+  label: string,
+  action: (mutation: WorkspaceMutationContext) => T | Promise<T>,
+  captureSelection?: () => SelectionSnapshot,
+): Promise<T> {
+  const selection = captureSelection?.();
+  return submitWorkspaceCommand(doc, () =>
+    runWorkspaceAction(
+      doc,
+      label,
+      action,
+      selection ? () => selection : undefined,
+    ),
+  );
 }
 
 /** Wait until every product-owned workspace action already in flight has settled. */

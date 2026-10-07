@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type {
   ApplyAutoLayoutInput,
   OperationResult,
@@ -188,8 +189,9 @@ function preserveOverlappingVariants(
  */
 export async function applyAutoLayout(
   input: ApplyAutoLayoutInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ frameIds: NodeId[] }>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
@@ -197,9 +199,12 @@ export async function applyAutoLayout(
     };
   }
   try {
-    const graph = requireGraph();
-    return await runWorkspaceAction(doc, 'Apply auto-layout', () =>
-      _applyAutoLayout(input, graph),
+    const graph = context?.graph ?? requireGraph();
+    return await runWorkspaceAction(
+      doc,
+      'Apply auto-layout',
+      () => _applyAutoLayout(input, graph),
+      context?.captureSelection,
     );
   } catch (e) {
     return {

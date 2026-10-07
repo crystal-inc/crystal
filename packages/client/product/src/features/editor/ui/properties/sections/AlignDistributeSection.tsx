@@ -1,3 +1,5 @@
+import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
+import { useSceneSelection } from '@/features/editor/core/hooks/useSelection';
 import type { ReactNode } from 'react';
 import {
   AlignStartVertical,
@@ -30,6 +32,8 @@ export function AlignDistributeSection({
   ids: readonly string[];
   action?: ReactNode;
 }) {
+  const submit = useWorkspaceCommand();
+  const selection = useSceneSelection();
   if (ids.length < 2) return null;
   const canDistribute = ids.length >= 3;
 
@@ -38,14 +42,80 @@ export function AlignDistributeSection({
       className='flex items-center gap-0.5 px-3 py-2'
       style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
     >
-      <AlignButton label='Align left'                onClick={() => void alignFromSelection('horizontal', 'start')}            icon={<AlignStartVertical size={14} />} />
-      <AlignButton label='Align center horizontally' onClick={() => void alignFromSelection('horizontal', 'center')}           icon={<AlignCenterVertical size={14} />} />
-      <AlignButton label='Align right'               onClick={() => void alignFromSelection('horizontal', 'end')}              icon={<AlignEndVertical size={14} />} />
-      <AlignButton label='Align top'                 onClick={() => void alignFromSelection('vertical',   'start')}            icon={<AlignStartHorizontal size={14} />} />
-      <AlignButton label='Align center vertically'   onClick={() => void alignFromSelection('vertical',   'center')}           icon={<AlignCenterHorizontal size={14} />} />
-      <AlignButton label='Align bottom'              onClick={() => void alignFromSelection('vertical',   'end')}              icon={<AlignEndHorizontal size={14} />} />
-      <AlignButton label='Distribute horizontal' disabled={!canDistribute} onClick={() => void distributeFromSelection('horizontal')} icon={<AlignHorizontalDistributeCenter size={14} />} />
-      <AlignButton label='Distribute vertical'   disabled={!canDistribute} onClick={() => void distributeFromSelection('vertical')}   icon={<AlignVerticalDistributeCenter size={14} />} />
+      <AlignButton
+        label='Align left'
+        onClick={() =>
+          void submit((context) =>
+            alignFromSelection('horizontal', 'start', context, selection),
+          )
+        }
+        icon={<AlignStartVertical size={14} />}
+      />
+      <AlignButton
+        label='Align center horizontally'
+        onClick={() =>
+          void submit((context) =>
+            alignFromSelection('horizontal', 'center', context, selection),
+          )
+        }
+        icon={<AlignCenterVertical size={14} />}
+      />
+      <AlignButton
+        label='Align right'
+        onClick={() =>
+          void submit((context) =>
+            alignFromSelection('horizontal', 'end', context, selection),
+          )
+        }
+        icon={<AlignEndVertical size={14} />}
+      />
+      <AlignButton
+        label='Align top'
+        onClick={() =>
+          void submit((context) =>
+            alignFromSelection('vertical', 'start', context, selection),
+          )
+        }
+        icon={<AlignStartHorizontal size={14} />}
+      />
+      <AlignButton
+        label='Align center vertically'
+        onClick={() =>
+          void submit((context) =>
+            alignFromSelection('vertical', 'center', context, selection),
+          )
+        }
+        icon={<AlignCenterHorizontal size={14} />}
+      />
+      <AlignButton
+        label='Align bottom'
+        onClick={() =>
+          void submit((context) =>
+            alignFromSelection('vertical', 'end', context, selection),
+          )
+        }
+        icon={<AlignEndHorizontal size={14} />}
+      />
+      <AlignButton
+        label='Distribute horizontal'
+        disabled={!canDistribute}
+        onClick={() =>
+          void submit((context) =>
+            distributeFromSelection('horizontal', context, selection),
+          )
+        }
+        icon={<AlignHorizontalDistributeCenter size={14} />}
+      />
+      <AlignButton
+        label='Distribute vertical'
+        disabled={!canDistribute}
+        onClick={() =>
+          void submit((context) =>
+            distributeFromSelection('vertical', context, selection),
+          )
+        }
+        icon={<AlignVerticalDistributeCenter size={14} />}
+      />
       {action && <div className='ml-auto'>{action}</div>}
     </div>
   );

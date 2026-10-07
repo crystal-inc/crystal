@@ -6,8 +6,9 @@ import {
   type SceneGraphLike,
   type SceneTarget,
 } from '@repo/engine/scene';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useCanvasSceneStore } from './useCanvasState';
+import { useCanvasPageStore } from './useCanvasState';
+import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { getCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { resolveScenePageId } from '@/features/editor/core/engine/scenePage';
@@ -17,14 +18,14 @@ import { useSceneSelection } from './useSelection';
 
 /** Active scene graph behind the editor's domain-hook boundary. */
 export function useSceneGraph() {
-  return useSceneStore((state) => state.graph);
+  return useCanvasSceneStore((state) => state.graph);
 }
 
 /** Active-page-first page routing behind the editor's domain-hook boundary. */
 export function useScenePageId() {
   const doc = useWorkspaceDoc();
   const graph = useSceneGraph();
-  const activePageId = useActivePageStore((state) => state.activePageId);
+  const activePageId = useCanvasPageStore((state) => state.activePageId);
   return graph ? resolveScenePageId(doc, graph, activePageId) : undefined;
 }
 
@@ -34,10 +35,11 @@ export function useScenePageId() {
  * override back would feed a field its own preview.
  */
 export function useResolvedSceneTargets(targets: readonly SceneTarget[]) {
+  const session = useOptionalCanvasSession();
   const doc = useWorkspaceDoc();
   const committedGraph = useSceneGraph();
-  const version = useSceneStore((state) => state.version);
-  const pageId = useActivePageStore((state) => state.activePageId);
+  const version = useCanvasSceneStore((state) => state.version);
+  const pageId = useCanvasPageStore((state) => state.activePageId);
   const resolvedPageId = committedGraph
     ? resolveScenePageId(doc, committedGraph, pageId)
     : undefined;
@@ -53,10 +55,12 @@ export function useResolvedSceneTargets(targets: readonly SceneTarget[]) {
   const overlayOnlyNodes = useOverlayOnlySceneNodes(nodeIds);
   const graph = useMemo<SceneGraphLike | null>(() => {
     if (!committedGraph) return null;
-    const localScene = getCurrentLocalScene();
+    const localScene = session
+      ? session.getLocalScene()
+      : getCurrentLocalScene();
     if (!localScene || overlayOnlyNodes.length === 0) return committedGraph;
     return effectiveSceneGraph(committedGraph, localScene);
-  }, [committedGraph, overlayOnlyNodes]);
+  }, [committedGraph, overlayOnlyNodes, session]);
   const canonicalTargets = useMemo(() => {
     if (!graph) return [];
     return resolveSceneTargets({

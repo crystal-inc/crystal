@@ -353,7 +353,13 @@ export function createStateProvider(
     },
 
     commitEditIntents: (label, intents) =>
-      commitEditIntents(label, intents, getGraph(), getDocument() ?? undefined),
+      commitEditIntents(
+        label,
+        intents,
+        getGraph(),
+        getDocument() ?? undefined,
+        captureHistorySelection,
+      ),
 
     // Ephemeral document writes used by operations that deliberately opt into
     // the document's non-undoable live channel.
