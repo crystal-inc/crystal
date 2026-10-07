@@ -97,7 +97,8 @@ impl Installation {
     /// Stable absolute path is injected even before installation, preventing
     /// provider discovery from falling back to a user's global executable.
     pub fn executable(&self) -> PathBuf {
-        self.installation().join(&self.artifact.executable_name)
+        self.installation()
+            .join(self.artifact.executable_relative_path())
     }
     pub fn shutdown(&self) {
         self.stopped.store(true, Ordering::Release);
@@ -166,7 +167,7 @@ impl Installation {
             return Err("PROVIDER_DOWNLOAD_INTERRUPTED".into());
         }
         if self.executable().exists() {
-            storage::validate_owned_ancestors(&self.executable())?;
+            storage::validate_installation_ancestors(&self.executable(), &self.artifact)?;
             self.publish(Progress::Verifying);
             let executable = self.executable();
             let artifact = self.artifact.clone();
@@ -282,7 +283,7 @@ pub fn start_prefetch(app: &tauri::AppHandle) {
 /// missing pinned path remains missing; the adapter never gets a global name.
 fn validate_installed(artifact: &Artifact, executable: &std::path::Path) -> Result<(), String> {
     if executable.exists() {
-        storage::validate_owned_ancestors(executable)?;
+        storage::validate_installation_ancestors(executable, artifact)?;
         storage::validate(executable, artifact, true)?;
     }
     Ok(())
@@ -337,5 +338,7 @@ fn notify_auth_ready(app: &tauri::AppHandle) {
     });
 }
 
+#[cfg(test)]
+mod package_tests;
 #[cfg(test)]
 mod tests;
