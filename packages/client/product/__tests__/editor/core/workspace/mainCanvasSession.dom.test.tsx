@@ -1,3 +1,7 @@
+import { SELECTION_KEY } from '@/features/editor/core/workspace/selectionSnapshot';
+import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
+import { setNumericPropertySource } from '@/features/editor/core/operations/values/setValueSource';
+import { buildTextDocFragment, textFragmentToPmJson } from '@repo/engine/nodes';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
 import {
   WorkSpaceContext,
@@ -3057,6 +3061,209 @@ it.each([false, true])(
       await awaitWorkspaceActionsIdle(doc);
       expect(sidePage!.sceneGraph.getNode(side.id)?.name).toBe('Side renamed');
       expect(mainPage.sceneGraph.getNode(main.id)?.name).toBe('Main renamed');
+    }
+  },
+);
+
+it.each(
+  [false, true].flatMap((sameWorkspace) =>
+    [false, true].map((pendingIO) => ({ sameWorkspace, pendingIO })),
+  ),
+)(
+  'detaches the bound Side text range on its captured source (same workspace: $sameWorkspace; I/O pending: $pendingIO)',
+  async ({ sameWorkspace, pendingIO }) => {
+    const mainDoc = await WorkspaceTesting.open({
+      workspaceId: `text-detach-main-${sameWorkspace}-${pendingIO}`,
+    });
+    const sideDoc = sameWorkspace
+      ? mainDoc
+      : await WorkspaceTesting.open({
+          workspaceId: `text-detach-side-${pendingIO}`,
+        });
+    documents.push(mainDoc);
+    if (!sameWorkspace) documents.push(sideDoc);
+    const mainPage = mainDoc.getPages()[0]!;
+    const sidePage = sameWorkspace
+      ? sideDoc.getPage(sideDoc.addPage('Reference'))!
+      : sideDoc.getPages()[0]!;
+    const mainId = 'bound-text';
+    const sideId = sameWorkspace ? mainId : 'side-bound-text';
+    for (const doc of new Set([mainDoc, sideDoc]))
+      addTestSet(doc.tokenStore, {
+        id: 'weights',
+        name: 'Weights',
+        tokens: {
+          'weight.seed': {
+            name: 'weight.seed',
+            type: 'fontWeight',
+            value: { type: 'fontWeight', source: '400' },
+          },
+        },
+      });
+    for (const [doc, page, id, name] of [
+      [mainDoc, mainPage, mainId, 'Main bound text'],
+      [sideDoc, sidePage, sideId, 'Side bound text'],
+    ] as const) {
+      const node = createNode('text', {
+        transform: { x: 100, y: 100, width: 200, height: 40, rotation: 0 },
+      });
+      node.id = id;
+      node.name = name;
+      node.components.text!.doc = buildTextDocFragment([
+        {
+          runs: [
+            {
+              text: 'Hello',
+              marks: [
+                {
+                  type: 'fontFamily',
+                  attrs: { value: 'Inter', tokenRef: null },
+                },
+                { type: 'fontWeight', attrs: { value: 400, tokenRef: null } },
+                { type: 'fontSize', attrs: { value: 16, tokenRef: null } },
+              ],
+            },
+          ],
+        },
+      ]);
+      page.sceneGraph.addNode(node);
+      expect(
+        (
+          await setNumericPropertySource({
+            doc,
+            pageId: page.id,
+            sceneTarget: { kind: 'node', nodeId: id },
+            target: { kind: 'text', field: 'fontWeight' },
+            text: '{weight.seed}',
+          })
+        ).ok,
+      ).toBe(true);
+    }
+    const binding = (page: typeof mainPage, id: string) =>
+      page.sceneGraph.getNode(id)?.components.valueSources?.sources[
+        'text:fontWeight'
+      ]?.source;
+    const weight = () =>
+      textFragmentToPmJson(
+        sidePage.sceneGraph.getNode(sideId)!.components.text!.doc,
+      ).content?.[0]?.content?.[0]?.marks?.find(
+        (mark: { type: string; attrs?: Record<string, unknown> }) =>
+          mark.type === 'fontWeight',
+      )?.attrs?.value;
+    const user = userEvent.setup();
+    if (sameWorkspace) render(<DocumentEditor doc={mainDoc} />);
+    else renderWorkspacePair(mainDoc, sideDoc);
+    await screen.findByText(
+      `Ready text-detach-main-${sameWorkspace}-${pendingIO}`,
+    );
+    if (sameWorkspace) {
+      await user.pointer({
+        keys: '[MouseRight]',
+        target: screen.getByRole('tab', { name: 'Reference' }),
+      });
+      await user.click(
+        await screen.findByRole('menuitem', { name: 'Open beside main' }),
+      );
+    } else await openWorkspaceMenu(user);
+    await user.click(
+      await screen.findByRole('button', { name: 'Show side layers' }),
+    );
+    const mainTree = screen.getByRole('tree', { name: 'Main layers' });
+    const sideTree = screen.getByRole('tree', { name: 'Side layers' });
+    await user.click(
+      within(mainTree).getByRole('treeitem', { name: 'Main bound text' }),
+    );
+    await user.click(
+      within(sideTree).getByRole('treeitem', { name: 'Side bound text' }),
+    );
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(getActiveTextEditingContext()?.view.hasFocus()).toBe(true),
+    );
+    expect(getActiveTextEditingContext()?.fragment).toBe(
+      sidePage.sceneGraph.getNode(sideId)!.components.text!.doc,
+    );
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}a{/Meta}' : '{Control>}a{/Control}',
+    );
+    expect(getActiveTextEditingContext()?.view.state.selection.empty).toBe(
+      false,
+    );
+    await awaitWorkspaceActionsIdle(sideDoc);
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pending = pendingIO
+      ? runWorkspaceAction(sideDoc, 'External I/O', () => hold)
+      : Promise.resolve();
+    try {
+      await user.click(
+        await screen.findByRole('combobox', { name: 'Font weight' }),
+      );
+      await user.click(
+        await screen.findByRole('option', { name: 'Semi Bold' }),
+      );
+      if (pendingIO) {
+        expect(binding(sidePage, sideId)).toBe('{weight.seed}');
+        expect(weight()).toBe(400);
+      }
+      await user.click(
+        within(mainTree).getByRole('treeitem', { name: 'Main bound text' }),
+      );
+      release();
+      await pending;
+      await awaitWorkspaceActionsIdle(sideDoc);
+      expect(binding(mainPage, mainId)).toBe('{weight.seed}');
+      await waitFor(() => expect(binding(sidePage, sideId)).toBeUndefined());
+      await waitFor(() => expect(weight()).toBe(600));
+      expect(
+        within(mainTree)
+          .getByRole('treeitem', { name: 'Main bound text' })
+          .getAttribute('aria-selected'),
+      ).toBe('true');
+      const sideCanvas = [...document.querySelectorAll('canvas')].find(
+        (canvas) =>
+          canvas !==
+          document.querySelector('[data-canvas-view="main-canvas"] canvas'),
+      )!;
+      await user.pointer({
+        keys: '[MouseLeft]',
+        target: sideCanvas,
+        coords: { clientX: 700, clientY: 550 },
+      });
+      await user.keyboard('{Escape}');
+      const undo = async () => {
+        await user.keyboard(
+          isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+        );
+        await awaitWorkspaceActionsIdle(sideDoc);
+      };
+      if (sideDoc.undo.peekUndoLabel() === 'Exit editing') await undo();
+      await undo();
+      await waitFor(() => expect(weight()).toBe(400));
+      expect(binding(sidePage, sideId)).toBeUndefined();
+      expect(sideDoc.undo.peekUndoLabel()).toBe('Unbind token');
+      expect(
+        sideDoc.undo.manager.undoStack.at(-1)?.meta.get(SELECTION_KEY),
+      ).toMatchObject({
+        targets: [{ kind: 'node', nodeId: sideId }],
+      });
+      await undo();
+      await waitFor(() =>
+        expect(binding(sidePage, sideId)).toBe('{weight.seed}'),
+      );
+      expect(binding(mainPage, mainId)).toBe('{weight.seed}');
+      await waitFor(() =>
+        expect(
+          within(sideTree)
+            .getByRole('treeitem', { name: 'Side bound text' })
+            .getAttribute('aria-selected'),
+        ).toBe('true'),
+      );
+    } finally {
+      release();
+      await pending;
     }
   },
 );
