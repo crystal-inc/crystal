@@ -703,7 +703,7 @@ describe('same-workspace split Pages', () => {
         profile: harness.automationProfile.id,
         controls,
         limits:
-          'Elapsed observations include harness input/IPC/polling. RSS is process resident CPU memory, excludes a GPU reclaim guarantee. Sparse typography fixture and 3 cycles are bounded evidence, not final memory/cadence/latency policy.',
+          'Elapsed observations include harness input/IPC/polling. RSS is process resident memory, including unified-memory mappings; it does not establish GPU reclaim. Sparse typography fixture and 3 cycles are bounded evidence, not final memory/cadence/latency policy.',
       }),
     );
   });

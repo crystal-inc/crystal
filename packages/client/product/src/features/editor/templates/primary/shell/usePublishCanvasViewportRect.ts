@@ -1,3 +1,4 @@
+import { splitEditorWidth } from '@/features/editor/core/editor-space/splitEditorWidth';
 import { useEffect, useRef, type RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
@@ -46,7 +47,7 @@ export function usePublishCanvasViewportRect(
       if (session && !session.binding.isCurrent()) return;
       const { x, y, width, height } = surface.getBoundingClientRect();
       publishWorkArea?.({ x, y, width, height });
-      const sideWidth = split ? width / 3 : 0;
+      const sideWidth = split ? splitEditorWidth(width).side : 0;
       useCanvasViewportSizeStore.getState().setVisible(
         { x, y, width: width - sideWidth, height },
         {

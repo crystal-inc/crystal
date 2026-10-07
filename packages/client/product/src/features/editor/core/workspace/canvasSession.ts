@@ -6,6 +6,12 @@ type LayoutResult = NonNullable<
 >;
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalScene } from '@repo/engine/scene';
+import type { BaseNode, NodeId } from '@repo/engine/nodes';
+import {
+  getEffectiveSceneNodeFrom,
+  subscribeEffectiveSceneNodeFrom,
+  type EffectiveSceneNodeSource,
+} from '../engine/currentLocalScene';
 import type { PresenceProvider, RenderCoreHost } from '@repo/renderer';
 import type { CanvasEngineResetPort } from '../engine/currentCanvasEngine';
 import { createStateProvider } from '../engine/stateProvider';
@@ -76,6 +82,22 @@ export function createCanvasSession(options: CanvasSessionOptions) {
   };
   let engine: CanvasEngineResetPort | null = null;
   let localScene: LocalScene | null = null;
+  const rendererListeners = new Set<() => void>();
+  const effectiveSource: EffectiveSceneNodeSource = {
+    getLocalScene: () => localScene,
+    getGraph: () => state.scene.getState().graph,
+    subscribeLocalScene(listener) {
+      rendererListeners.add(listener);
+      return () => rendererListeners.delete(listener);
+    },
+    subscribeGraph: (changed) =>
+      state.scene.subscribe((next, previous) => {
+        if (next.graph !== previous.graph) changed();
+      }),
+  };
+  const publishRendererSource = () => {
+    for (const listener of rendererListeners) listener();
+  };
   let textSources: {
     snapshot(nodeId: string): LayoutResult | null;
     metrics(): TextLayoutMetricsProvider | null;
@@ -134,6 +156,14 @@ export function createCanvasSession(options: CanvasSessionOptions) {
       ),
     getEngine: () => engine,
     getLocalScene: () => localScene,
+    getEffectiveNode: (nodeId: NodeId) =>
+      isCurrent()
+        ? getEffectiveSceneNodeFrom(effectiveSource, nodeId)
+        : undefined,
+    subscribeEffectiveNode: (nodeId: NodeId, listener: () => void) =>
+      options.signal.aborted
+        ? () => {}
+        : subscribeEffectiveSceneNodeFrom(effectiveSource, nodeId, listener),
     captureTextProperties:
       options.captureTextProperties ?? captureActiveTextCreationProperties,
     getTextLayoutSnapshot: (nodeId: string) =>
@@ -162,11 +192,13 @@ export function createCanvasSession(options: CanvasSessionOptions) {
       engine = port;
       localScene = scene;
       textSources = sources ?? null;
+      publishRendererSource();
       return () => {
         if (engine !== port) return;
         engine = null;
         localScene = null;
         textSources = null;
+        publishRendererSource();
       };
     },
   };
@@ -189,6 +221,8 @@ export interface CanvasSession {
   markRegisteredMain(): void;
   getEngine(): CanvasEngineResetPort | null;
   getLocalScene(): LocalScene | null;
+  getEffectiveNode(nodeId: NodeId): BaseNode | undefined;
+  subscribeEffectiveNode(nodeId: NodeId, listener: () => void): () => void;
   getTextLayoutSnapshot(nodeId: string): LayoutResult | null;
   getTextLayoutMetricsProvider(): TextLayoutMetricsProvider | null;
   captureTextProperties(): void;
