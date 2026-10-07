@@ -2997,3 +2997,66 @@ it.each(
     }
   },
 );
+
+it.each([false, true])(
+  'renames with F2 from the actual SidebarHomeView Main owner (Side visible: %s)',
+  async (showSide) => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `sidebar-f2-${showSide}`,
+    });
+    documents.push(doc);
+    const mainPage = doc.getPages()[0]!;
+    const main = createNode('rect');
+    main.name = 'Main rename';
+    mainPage.sceneGraph.addNode(main);
+    const sidePage = showSide ? doc.getPage(doc.addPage('Reference'))! : null;
+    const side = createNode('rect');
+    side.name = 'Side rename';
+    sidePage?.sceneGraph.addNode(side);
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} layers={<ActualSharedSidebar />} />);
+    await screen.findByText(`Ready sidebar-f2-${showSide}`);
+    if (showSide) {
+      await user.pointer({
+        keys: '[MouseRight]',
+        target: screen.getByRole('tab', { name: 'Reference' }),
+      });
+      await user.click(
+        await screen.findByRole('menuitem', { name: 'Open beside main' }),
+      );
+      await user.click(
+        await screen.findByRole('button', { name: 'Show side layers' }),
+      );
+    }
+    const mainTree = screen.getByRole('tree', { name: 'Main layers' });
+    await user.click(
+      within(mainTree).getByRole('treeitem', { name: 'Main rename' }),
+    );
+    await user.keyboard('{F2}');
+    const input = await within(mainTree).findByRole('textbox', {
+      name: 'Layer name',
+    });
+    await user.clear(input);
+    await user.type(input, 'Main renamed{Enter}');
+    await awaitWorkspaceActionsIdle(doc);
+    expect(mainPage.sceneGraph.getNode(main.id)?.name).toBe('Main renamed');
+    if (showSide) {
+      const sideTree = screen.getByRole('tree', { name: 'Side layers' });
+      await user.click(
+        within(sideTree).getByRole('treeitem', { name: 'Side rename' }),
+      );
+      await user.keyboard('{F2}');
+      const sideInput = await within(sideTree).findByRole('textbox', {
+        name: 'Layer name',
+      });
+      expect(
+        within(mainTree).queryByRole('textbox', { name: 'Layer name' }),
+      ).toBeNull();
+      await user.clear(sideInput);
+      await user.type(sideInput, 'Side renamed{Enter}');
+      await awaitWorkspaceActionsIdle(doc);
+      expect(sidePage!.sceneGraph.getNode(side.id)?.name).toBe('Side renamed');
+      expect(mainPage.sceneGraph.getNode(main.id)?.name).toBe('Main renamed');
+    }
+  },
+);
