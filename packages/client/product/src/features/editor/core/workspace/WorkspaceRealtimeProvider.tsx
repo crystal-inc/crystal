@@ -1,4 +1,10 @@
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  createContext,
+  use,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { WorkspaceDoc, type WorkspaceDocOptions } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
 import {
@@ -18,6 +24,7 @@ import {
   type WorkspaceHeadStore,
 } from './workspaceHead';
 import { workspaceHeadRegistry } from './workspaceHeadRegistry';
+import { awaitWorkspaceActionsIdle } from './workspaceActions';
 import { useDocumentSync } from './documentSync/DocumentSyncProvider';
 import {
   hydrateFromAuthority,
@@ -63,6 +70,8 @@ type OpenResource = Readonly<{
   connection: WorkspaceConnectionActions;
   /** Retracts this document's head from the application-lifetime registry. */
   unpublishHead: () => void;
+  disconnectSync: () => void;
+  connect: () => void;
 }>;
 
 type AwaitingAuthority = Readonly<{
@@ -99,17 +108,34 @@ function AwaitingAuthorityFallback({
 }
 
 interface DocumentLifecycle {
-  open(factory: () => Promise<OpenResource>): Promise<OpenResource>;
-  drain(opening: Promise<OpenResource>): Promise<void>;
+  open(id: string, factory: () => Promise<OpenResource>): Promise<OpenResource>;
+  drain(id: string, opening: Promise<OpenResource>): Promise<void>;
 }
 
 function createDocumentLifecycle(): DocumentLifecycle {
+  // Canonical owners, not a cache: one acquisition/client/head/sync attachment per
+  // live document. Last borrower drains immediately; no new retention policy.
+  const owners = new Map<
+    string,
+    { opening: Promise<OpenResource>; borrowers: number }
+  >();
   let barrier = Promise.resolve();
-  return Object.freeze({
-    open(factory: () => Promise<OpenResource>) {
-      return barrier.then(factory);
+  return {
+    open(id, factory) {
+      const existing = owners.get(id);
+      if (existing) {
+        existing.borrowers++;
+        return existing.opening;
+      }
+      const opening = barrier.then(factory);
+      owners.set(id, { opening, borrowers: 1 });
+      return opening;
     },
-    drain(opening: Promise<OpenResource>) {
+    drain(id, opening) {
+      const owner = owners.get(id);
+      if (!owner || owner.opening !== opening) return Promise.resolve();
+      if (--owner.borrowers > 0) return Promise.resolve();
+      owners.delete(id);
       const dispose = async (): Promise<void> => {
         let resource: OpenResource;
         try {
@@ -118,6 +144,8 @@ function createDocumentLifecycle(): DocumentLifecycle {
           return;
         }
         try {
+          await awaitWorkspaceActionsIdle(resource.document);
+          resource.disconnectSync();
           resource.unpublishHead();
           await resource.client.dispose();
         } finally {
@@ -127,7 +155,17 @@ function createDocumentLifecycle(): DocumentLifecycle {
       barrier = barrier.then(dispose, dispose).catch(() => undefined);
       return barrier;
     },
-  });
+  };
+}
+
+const RealtimeContext = createContext<{
+  lifecycle: DocumentLifecycle;
+  configuration: WorkspaceRealtimeProviderProps;
+} | null>(null);
+
+/** Additional documents inherit the same authenticated reads and socket policy. */
+export function useWorkspaceRealtimeConfiguration() {
+  return use(RealtimeContext)?.configuration ?? null;
 }
 
 function WorkspaceRealtimeDocumentProvider({
@@ -161,7 +199,6 @@ function WorkspaceRealtimeDocumentProvider({
 
   useMountEffect(() => {
     let cancelled = false;
-    let detachSync: (() => void) | undefined;
     let detachAuthority: (() => void) | undefined;
     const fail = (error: unknown) => {
       if (cancelled) return;
@@ -174,7 +211,7 @@ function WorkspaceRealtimeDocumentProvider({
       });
       onError?.(error);
     };
-    const opening = lifecycle.open(async () => {
+    const opening = lifecycle.open(documentId, async () => {
       // Only the sync runtime can report a missing document and seed it, so
       // without one a fresh document keeps its local seed.
       const document = await openDocument({
@@ -209,7 +246,26 @@ function WorkspaceRealtimeDocumentProvider({
             });
           },
         };
+        let connecting = false;
+        const connect = () => {
+          if (connecting) return;
+          connecting = true;
+          void client.start().catch((error: unknown) => {
+            connecting = false;
+            onError?.(error);
+          });
+        };
+        let disconnectSync = () => undefined as void;
+        let attached = false;
+        const attachConnection = () => {
+          if (attached) return;
+          attached = true;
+          if (sync) disconnectSync = sync.ensureConnected(document, connect);
+          else connect();
+        };
         return Object.freeze({
+          disconnectSync: () => disconnectSync(),
+          connect: attachConnection,
           document,
           head,
           client,
@@ -236,31 +292,20 @@ function WorkspaceRealtimeDocumentProvider({
           opened.head.store,
           fail,
         );
+        opened.connect();
         opened.document.whenHydrated().then(
           () => {
             if (!cancelled) setResource(opened);
           },
           () => undefined,
         );
-        let connecting = false;
-        const connect = () => {
-          if (cancelled || connecting) return;
-          connecting = true;
-          void opened.client.start().catch((error: unknown) => {
-            connecting = false;
-            if (!cancelled) onError?.(error);
-          });
-        };
-        if (sync) detachSync = sync.ensureConnected(opened.document, connect);
-        else connect();
       })
       .catch(fail);
 
     return () => {
       cancelled = true;
       detachAuthority?.();
-      detachSync?.();
-      void lifecycle.drain(opening);
+      void lifecycle.drain(documentId, opening);
     };
   });
 
@@ -300,22 +345,26 @@ function WorkspaceRealtimeDocumentProvider({
 }
 
 /**
- * One route-owned provider per open document. The keyed inner boundary lets a
- * document switch use mount-only acquisition while the stable lifecycle waits
- * for the prior socket/listeners/document to drain before opening the next IDB
- * document.
+ * An editor-scoped lifecycle owns each canonical document and connection.
+ * Nested views borrow that owner; only its final release drains it. The keyed
+ * inner boundary keeps mount-only acquisition and serialized route-switch
+ * teardown without replacing another still-borrowed document.
  */
 export function WorkspaceRealtimeProvider(
   props: WorkspaceRealtimeProviderProps,
 ) {
-  const [lifecycle] = useState(createDocumentLifecycle);
+  const inherited = use(RealtimeContext);
+  const [ownedLifecycle] = useState(createDocumentLifecycle);
+  const lifecycle = inherited?.lifecycle ?? ownedLifecycle;
   const [attempt, setAttempt] = useState(0);
   return (
-    <WorkspaceRealtimeDocumentProvider
-      key={JSON.stringify([props.documentId, attempt])}
-      {...props}
-      lifecycle={lifecycle}
-      retryOpening={() => setAttempt((value) => value + 1)}
-    />
+    <RealtimeContext value={{ lifecycle, configuration: props }}>
+      <WorkspaceRealtimeDocumentProvider
+        key={JSON.stringify([props.documentId, attempt])}
+        {...props}
+        lifecycle={lifecycle}
+        retryOpening={() => setAttempt((value) => value + 1)}
+      />
+    </RealtimeContext>
   );
 }

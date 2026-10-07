@@ -17,6 +17,12 @@ import { captureTextCreationProperties } from '../text-creation-properties/captu
 import { creationPropertyNodes } from '../creation-property-memory/currentCreationPropertyContext';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import type { EditorViewDescriptor } from '../editor-space/editorSpace';
+import { acquireTextHistoryOrigin } from './textHistoryOrigin';
+import { attachFontLoadObserver } from '@repo/renderer';
+import {
+  ensureDocumentFontsResident,
+  getSharedFontLoader,
+} from '../fonts/bootstrapWebFonts';
 
 /** A Page view borrows canonical data and owns only its view/renderer lifetime. */
 export function createPageCanvasSession(
@@ -83,6 +89,14 @@ export function createPageCanvasSession(
   return {
     session,
     attach() {
+      const releaseTextHistory = acquireTextHistoryOrigin(document);
+      const releaseFonts = attachFontLoadObserver({
+        scene: page.sceneGraph,
+        loader: getSharedFontLoader(),
+      });
+      void ensureDocumentFontsResident(page).catch((error: unknown) =>
+        console.warn('[side canvas] document font load failed', error),
+      );
       const releaseGraph = page.sceneGraph.subscribeAll(() =>
         scene.setState({
           version: page.sceneGraph.getVersion(),
@@ -105,6 +119,8 @@ export function createPageCanvasSession(
       return () => {
         releaseGraph();
         releaseEditing();
+        releaseFonts();
+        releaseTextHistory();
         viewport.getState().cancelAnimation();
       };
     },

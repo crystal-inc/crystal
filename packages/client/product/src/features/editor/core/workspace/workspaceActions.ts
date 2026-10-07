@@ -8,6 +8,11 @@ import {
 } from '@repo/workspace';
 import { devTrace, devTraceObjectId } from '@repo/shared';
 import { publishWorkspaceAction } from './workspaceActionEvents';
+import {
+  SELECTION_KEY,
+  SKIP_GLOBAL_SELECTION_KEY,
+  type SelectionSnapshot,
+} from './selectionSnapshot';
 
 const runners = new WeakMap<WorkspaceDoc, WorkspaceActionRunner>();
 const pendingActions = new WeakMap<WorkspaceDoc, Set<Promise<unknown>>>();
@@ -34,6 +39,7 @@ async function executeWorkspaceAction<T>(
   doc: WorkspaceDoc,
   label: string,
   action: (mutation: WorkspaceMutationContext) => T | Promise<T>,
+  captureSelection?: () => SelectionSnapshot,
 ): Promise<WorkspaceActionSuccess<T>> {
   const runner = runnerFor(doc);
   devTrace('workspace-actions.run.begin', () => ({
@@ -44,7 +50,21 @@ async function executeWorkspaceAction<T>(
   const pending = pendingActions.get(doc) ?? new Set<Promise<unknown>>();
   pendingActions.set(doc, pending);
   const eventId = {};
-  const operation = runner.run(label, (mutation) => {
+  let releaseSelection = () => {};
+  const operation = runner.run(label, (mutation, scope) => {
+    if (captureSelection)
+      releaseSelection = doc.undo.on('stack-item-added', (event) => {
+        if (
+          event.origin !== scope.origin ||
+          event.stackItem.meta.get(SKIP_GLOBAL_SELECTION_KEY) === true
+        )
+          return;
+        // Match the exact canonical action origin, including a queued action that
+        // writes after focus changed. The document-wide default may already have
+        // run; this source-owned snapshot replaces it and prevents later defaults.
+        event.stackItem.meta.set(SELECTION_KEY, captureSelection());
+        event.stackItem.meta.set(SKIP_GLOBAL_SELECTION_KEY, true);
+      });
     publishWorkspaceAction(doc, { id: eventId, label, phase: 'started' });
     return action(mutation);
   });
@@ -53,6 +73,7 @@ async function executeWorkspaceAction<T>(
   try {
     result = await operation;
   } finally {
+    releaseSelection();
     pending.delete(operation);
     if (pending.size === 0) pendingActions.delete(doc);
   }
@@ -77,8 +98,10 @@ export async function runWorkspaceAction<T>(
   doc: WorkspaceDoc,
   label: string,
   action: (mutation: WorkspaceMutationContext) => T | Promise<T>,
+  captureSelection?: () => SelectionSnapshot,
 ): Promise<T> {
-  return (await executeWorkspaceAction(doc, label, action)).value;
+  return (await executeWorkspaceAction(doc, label, action, captureSelection))
+    .value;
 }
 
 /** Run one action and identify its exact undo item for a later amendment. */
@@ -86,8 +109,14 @@ export async function runWorkspaceActionWithReceipt<T>(
   doc: WorkspaceDoc,
   label: string,
   action: (mutation: WorkspaceMutationContext) => T | Promise<T>,
+  captureSelection?: () => SelectionSnapshot,
 ): Promise<{ readonly value: T; readonly receipt: HistoryReceipt }> {
-  const result = await executeWorkspaceAction(doc, label, action);
+  const result = await executeWorkspaceAction(
+    doc,
+    label,
+    action,
+    captureSelection,
+  );
   return {
     value: result.value,
     receipt: doc.createHistoryReceipt(result.origin),
@@ -95,7 +124,9 @@ export async function runWorkspaceActionWithReceipt<T>(
 }
 
 /** Wait until every product-owned workspace action already in flight has settled. */
-export async function awaitWorkspaceActionsIdle(doc: WorkspaceDoc): Promise<void> {
+export async function awaitWorkspaceActionsIdle(
+  doc: WorkspaceDoc,
+): Promise<void> {
   while (true) {
     const pending = pendingActions.get(doc);
     if (!pending || pending.size === 0) return;
