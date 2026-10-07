@@ -518,3 +518,212 @@ it.each([
     ).toBe(true);
   },
 );
+
+it('captures a runtime Cyrillic subset beside a stored canonical Latin face after source close', async () => {
+  const family = 'Clipboard stored and runtime scripts';
+  const latin = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+    ),
+  );
+  const cyrillic = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
+    ),
+  );
+  const source = await bound('stored-runtime-source');
+  const target = await bound('stored-runtime-target');
+  try {
+    const a = await registerFont(family, new Uint8Array(latin).buffer, {
+      unicodeRange: 'U+0000-00FF',
+    });
+    const b = await registerFont(family, new Uint8Array(cyrillic).buffer, {
+      subsetTag: 'cyrillic',
+      unicodeRange: 'U+0400-04FF',
+      axes: { wght: 400 },
+    });
+    const text = createNode(
+      'text',
+      {},
+      {
+        creationProperties: {
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
+          fontFamily: family,
+        },
+        content: { textContent: 'Latin A and Cyrillic Ж' },
+      },
+    );
+    await source.doc.atomic('Source', () => {
+      source.doc.addFont({
+        id: 'stored-canonical-latin',
+        family,
+        weight: 400,
+        italic: false,
+        bytes: latin,
+      });
+      source.page.sceneGraph.addNode(text);
+    });
+    expect(source.doc.getFonts().map((font) => font.id)).toEqual([
+      'stored-canonical-latin',
+    ]);
+    const nodes = deepCloneSubtree(
+      source.page.sceneGraph,
+      text.id,
+      'independent',
+    );
+    const captured = source.port.capture(
+      source.state,
+      [
+        {
+          kind: 'subtree',
+          rootId: nodes[0]!.id,
+          nodes,
+          destinationParentId: null,
+        },
+      ],
+      new Map([[nodes[0]!.id, text.id]]),
+    );
+    await source.doc.destroy();
+    expect(() => source.doc.tokenStore).toThrow();
+    await registerFont(family, new Uint8Array(latin).buffer, {
+      subsetTag: 'cyrillic',
+      unicodeRange: 'U+0400-04FF',
+      axes: { wght: 700 },
+    });
+    const prepared = await target.port.preparePaste(target.state, captured);
+    await target.state.commit('Paste scripts', (graph) => {
+      prepared.stageResources();
+      const item = prepared.items[0]!;
+      if (item.kind !== 'subtree') throw new Error('Expected ordinary text');
+      graph.addNode(item.nodes[0]!);
+    });
+    const fonts = target.doc.getFonts();
+    expect(fonts.length).toBe(2);
+    expect(target.doc.getFont('stored-canonical-latin')?.id).toBe(
+      'stored-canonical-latin',
+    );
+    expect(
+      fonts.some(
+        (font) =>
+          font.bytes.length === latin.length &&
+          font.bytes.every((byte, index) => byte === latin[index]),
+      ),
+    ).toBe(true);
+    expect(
+      fonts.some(
+        (font) =>
+          font.bytes.length === cyrillic.length &&
+          font.bytes.every((byte, index) => byte === cyrillic[index]),
+      ),
+    ).toBe(true);
+    expect(
+      getAllRegistered().some(
+        (font) =>
+          font.family === family &&
+          font.subsetTag === undefined &&
+          font.hash === a,
+      ),
+    ).toBe(true);
+    expect(
+      getAllRegistered().some(
+        (font) =>
+          font.family === family &&
+          font.subsetTag === 'cyrillic' &&
+          font.hash === b,
+      ),
+    ).toBe(true);
+    const restored = getAllRegistered().find(
+      (font) => font.family === family && font.subsetTag === 'cyrillic',
+    )!;
+    expect(restored.unicodeRanges).toEqual([[1024, 1279]]);
+    expect(restored.defaultAxes).toEqual({ wght: 400 });
+    expect(target.page.sceneGraph.getAllNodes().size).toBe(1);
+  } finally {
+    await source.doc.destroy();
+    await target.doc.destroy();
+  }
+});
+
+it('reuses the stored body ID for distinct runtime registrations with identical bytes and ignores unrelated families', async () => {
+  const family = 'Clipboard shared-body registrations';
+  const body = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+    ),
+  );
+  const source = await bound('shared-body-source');
+  const target = await bound('shared-body-target');
+  await registerFont(family, new Uint8Array(body).buffer, {
+    unicodeRange: 'U+0000-00FF',
+  });
+  const hash = await registerFont(family, new Uint8Array(body).buffer, {
+    subsetTag: 'cyrillic',
+    unicodeRange: 'U+0400-04FF',
+    axes: { wght: 450 },
+  });
+  await registerFont(
+    'Clipboard unrelated registration',
+    new Uint8Array(body).buffer,
+  );
+  const text = createNode(
+    'text',
+    {},
+    {
+      creationProperties: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontFamily: family,
+      },
+      content: { textContent: 'A Ж' },
+    },
+  );
+  await source.doc.atomic('Stored face', () => {
+    source.doc.addFont({
+      id: 'shared-stored-face',
+      family,
+      weight: 400,
+      italic: false,
+      bytes: body,
+    });
+    source.page.sceneGraph.addNode(text);
+  });
+  const nodes = deepCloneSubtree(
+    source.page.sceneGraph,
+    text.id,
+    'independent',
+  );
+  const captured = source.port.capture(
+    source.state,
+    [
+      {
+        kind: 'subtree',
+        rootId: nodes[0]!.id,
+        nodes,
+        destinationParentId: null,
+      },
+    ],
+    new Map([[nodes[0]!.id, text.id]]),
+  );
+  await source.doc.destroy();
+  expect(() => source.doc.tokenStore).toThrow();
+  const prepared = await target.port.preparePaste(target.state, captured);
+  await target.state.commit('Shared body paste', (graph) => {
+    prepared.stageResources();
+    const item = prepared.items[0]!;
+    if (item.kind !== 'subtree') throw new Error('Expected text');
+    graph.addNode(item.nodes[0]!);
+  });
+  const resources = target.doc.getFonts();
+  expect(resources.map((font) => font.id)).toEqual(['shared-stored-face']);
+  expect(
+    resources[0]!.bytes.length === body.length &&
+      resources[0]!.bytes.every((byte, index) => byte === body[index]),
+  ).toBe(true);
+  const registrations = getAllRegistered().filter(
+    (font) => font.family === family,
+  );
+  expect(registrations.length).toBe(2);
+  expect(registrations.every((font) => font.hash === hash)).toBe(true);
+  expect(
+    registrations.find((font) => font.subsetTag === 'cyrillic')?.defaultAxes,
+  ).toEqual({ wght: 450 });
+});
