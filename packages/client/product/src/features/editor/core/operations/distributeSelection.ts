@@ -53,7 +53,10 @@ export async function distributeSelection(
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  return runWorkspaceAction(doc, LABELS[input.axis], () =>
-    _distributeSelection(input, context),
+  return runWorkspaceAction(
+    doc,
+    LABELS[input.axis],
+    () => _distributeSelection(input, context),
+    context?.captureSelection,
   );
 }

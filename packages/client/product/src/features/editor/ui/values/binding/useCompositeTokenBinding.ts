@@ -1,3 +1,4 @@
+import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
 import { useCallback, useMemo } from 'react';
 import type { SceneTarget } from '@repo/engine/scene';
 import { getNodeAwareResolutionSnapshot } from '@repo/workspace';
@@ -47,6 +48,7 @@ export function useCompositeTokenBinding({
   readonly property: CompositeProperty;
   readonly currentValue: TokenValue | null;
 }): CompositeTokenBinding {
+  const scene = useWorkspaceSceneContext();
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
   const tokenVersion = useTokenVersion();
@@ -64,6 +66,7 @@ export function useCompositeTokenBinding({
       if (!nodeId || !pageId) return false;
       const result = await setNumericPropertySource({
         doc,
+        captureSelection: scene?.captureSelection,
         pageId,
         sceneTarget: { kind: 'node', nodeId },
         target: { kind: 'composite', property },
@@ -76,12 +79,12 @@ export function useCompositeTokenBinding({
       }
       return result.ok;
     },
-    [doc, nodeId, pageId, property],
+    [doc, nodeId, pageId, property, scene],
   );
 
   const surfaces = useBindingSurfaces({
     currentValue: available ? currentValue : null,
-    bind: (token) => void write(`{${token.name}}`),
+    bind: (token) => write(`{${token.name}}`),
   });
   const { closePicker } = surfaces;
 

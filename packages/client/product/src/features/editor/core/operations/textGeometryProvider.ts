@@ -12,6 +12,10 @@
  * miss, SVG records its existing unpositioned-text degradation instead of
  * fabricating geometry.
  */
+import type {
+  TextLayoutSource,
+  TextLayoutOccurrence,
+} from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent } from '@repo/engine/nodes';
 import type {
@@ -29,7 +33,16 @@ import {
 
 export function createTextGeometryProvider(
   graph: SceneGraphLike,
+  source?: TextLayoutSource | null,
 ): TextGeometryProvider {
+  const readOccurrence = (occurrence: TextLayoutOccurrence) => {
+    if (source === undefined)
+      return resolveOccurrenceLayoutSnapshotFromSource(occurrence);
+    const result = source?.getLayoutSnapshotForOccurrence?.(occurrence);
+    return result?.key === occurrence.key && result.node === occurrence.node
+      ? result.layout
+      : null;
+  };
   return {
     getPositionedText(
       nodeId: string,
@@ -44,9 +57,11 @@ export function createTextGeometryProvider(
       // occurrences; the direct node is the exact materialization being
       // exported and therefore a valid same-call request.
       const layout = occurrence
-        ? resolveOccurrenceLayoutSnapshotFromSource(occurrence)
-        : (resolveLayoutSnapshotFromSource(nodeId) ??
-          resolveOccurrenceLayoutSnapshotFromSource({ key: nodeId, node }));
+        ? readOccurrence(occurrence)
+        : ((source === undefined
+            ? resolveLayoutSnapshotFromSource(nodeId)
+            : source?.getLayoutSnapshot(nodeId)) ??
+          readOccurrence({ key: nodeId, node }));
       if (layout === null) return null;
       const authored = flattenTextNode(node, () => 0);
       if (authored === undefined) return null;

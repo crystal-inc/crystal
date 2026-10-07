@@ -1,6 +1,7 @@
+import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useCallback, useMemo, useRef } from 'react';
 import { EDIT_LABEL, editLabelFor } from '@/features/editor/core/constants';
-import { useSceneNodes } from '@/features/editor/core/stores/scene';
+import { useSceneNodes } from '@/features/editor/core/hooks/useCanvasSceneNodes';
 import { useEditSelection } from './useEditSelection';
 import { useNodeReader } from './useNodeReader';
 import {
@@ -15,18 +16,15 @@ import {
   type FlexLayout,
   type FlexStacking,
 } from '@repo/engine/layout';
-import { applyAutoLayout as applyAutoLayoutOp } from '@/features/editor/core/operations/applyAutoLayout';
-import { removeAutoLayout as removeAutoLayoutOp } from '@/features/editor/core/operations/removeAutoLayout';
+import { applyAutoLayout as applyAutoLayoutOpRaw } from '@/features/editor/core/operations/applyAutoLayout';
+import { removeAutoLayout as removeAutoLayoutOpRaw } from '@/features/editor/core/operations/removeAutoLayout';
 import type { NodeId } from '@repo/engine/nodes';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
 import { LayoutLiveEditSession } from '@repo/renderer';
 import { useMountEffect } from '@repo/shared/react';
-import {
-  getCurrentLocalScene,
-  subscribeCurrentLocalScene,
-} from '@/features/editor/core/engine/currentLocalScene';
-import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
+import { subscribeCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { useCanvasRuntime } from '@/features/editor/core/hooks/useCanvasRuntime';
 import type { NumberEditBinding } from '../inputs/NumberEditBinding';
 import { PROPERTY_TARGET } from '../propertyTargets';
 import {
@@ -46,9 +44,12 @@ import {
   reduceLayoutChildSelection,
 } from '@/features/editor/core/operations/autoLayoutSelection';
 
-const layoutState = createStateProvider();
-
 function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
+  const {
+    capturePropertyEditState,
+    getLocalScene,
+    session: canvas,
+  } = useCanvasRuntime();
   const targetKey = targets
     .map(({ target }) => sceneTargetKey(target))
     .join('\0');
@@ -64,18 +65,19 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
   }, []);
   const begin = useCallback(() => {
     cancel();
-    const localScene = getCurrentLocalScene();
-    if (!localScene) return;
+    const localScene = getLocalScene();
+    const state = capturePropertyEditState();
+    if (!localScene || !state) return;
     const session = new LayoutLiveEditSession({
-      state: layoutState,
+      state,
       localScene,
     });
     session.begin();
     current.current = { session, targetKey };
-  }, [cancel, targetKey]);
+  }, [cancel, targetKey, getLocalScene, capturePropertyEditState]);
   const intents = useCallback(
     (edit: FlexLayoutEdit) => {
-      const localScene = getCurrentLocalScene();
+      const localScene = getLocalScene();
       return createAutoLayoutEditIntents(targets, edit, ({ node }) =>
         localScene
           ? localScene
@@ -84,7 +86,7 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
           : [],
       );
     },
-    [targets],
+    [targets, getLocalScene],
   );
   const write = useCallback(
     (nextLabel: string, edit: FlexLayoutEdit) => {
@@ -96,10 +98,11 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
       }
       active?.session.cancel();
       current.current = null;
-      const localScene = getCurrentLocalScene();
-      if (!localScene) return;
+      const localScene = getLocalScene();
+      const state = capturePropertyEditState();
+      if (!localScene || !state) return;
       const discrete = new LayoutLiveEditSession({
-        state: layoutState,
+        state,
         localScene,
       });
       discrete.begin();
@@ -108,7 +111,7 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
         console.error('[useAutoLayout] commit failed', error);
       });
     },
-    [intents, targetKey],
+    [intents, targetKey, getLocalScene, capturePropertyEditState],
   );
   const end = useCallback(() => {
     const active = current.current;
@@ -136,7 +139,9 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
   );
 
   useMountEffect(() => {
-    const unsubscribe = subscribeCurrentLocalScene(cancel);
+    const unsubscribe = canvas
+      ? canvas.subscribeRenderer(cancel)
+      : subscribeCurrentLocalScene(cancel);
     return () => {
       unsubscribe();
       cancel();
@@ -154,6 +159,8 @@ function layoutEq(a: FlexLayout | null, b: FlexLayout | null): boolean {
 
 export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
   const edit = useEditSelection(targets);
+  const applyAutoLayoutOp = useWorkspaceOperation(applyAutoLayoutOpRaw);
+  const removeAutoLayoutOp = useWorkspaceOperation(removeAutoLayoutOpRaw);
   const nodes = targets.map(({ node }) => node);
   const read = useNodeReader(nodes);
   const liveEdit = useLayoutLiveEdit(targets);
@@ -267,6 +274,7 @@ export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
 }
 
 export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
+  const { getLocalScene } = useCanvasRuntime();
   const editLayout = useLayoutEditSelection(targets);
   const nodes = targets.map(({ node }) => node);
   const read = useNodeReader(nodes);
@@ -313,7 +321,7 @@ export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
     value: FlexItemSizing,
   ) =>
     editLayout(EDIT_LABEL.layoutChildSizing, ({ target, node }) => {
-      const localScene = getCurrentLocalScene();
+      const localScene = getLocalScene();
       const parent = node.parentId
         ? (localScene?.getEffectiveNode(node.parentId) ??
           parentById.get(node.parentId) ??

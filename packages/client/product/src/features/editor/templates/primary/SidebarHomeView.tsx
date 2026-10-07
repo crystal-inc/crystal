@@ -12,6 +12,8 @@ import {
   EDITOR_STORAGE_KEYS,
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
+import { SharedLayers } from './SharedLayers';
+import { useSharedLayers } from '../../core/hooks/useSharedLayers';
 import { Layers } from '@/features/editor/ui/layers';
 import { TaskNameInput } from '@/features/editor/ui/tasks/TaskNameInput';
 import {
@@ -330,6 +332,7 @@ function SidebarHomeViewContent() {
     const run = workSpace.agentRun(task.id).state;
     if (run.kind === 'running') runningTaskIds.add(task.id);
   }
+  const sharedLayers = useSharedLayers();
   const rootLayerIds = useSceneRootIds();
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   // A region resizing is the column saying that every module's top edge may
@@ -342,7 +345,7 @@ function SidebarHomeViewContent() {
     () => setColumnLayoutVersion((version) => version + 1),
     [],
   );
-  const hasLayers = rootLayerIds.length > 0;
+  const hasLayers = rootLayerIds.length > 0 || sharedLayers.side !== null;
   const canvasTokensRequested = useCanvasTokensRequested();
   const { dismiss: dismissCanvasTokens } = useCanvasTokensActions();
   // Asked for, and the panel not already doing the job. The ask comes first:
@@ -743,7 +746,7 @@ function SidebarHomeViewContent() {
                 nested scrollers would fight over the same wheel.
               */}
               <div className='flex min-h-0 flex-1 flex-col'>
-                <Layers.Tree />
+                <SharedLayers />
               </div>
             </FloatingContainer>
           </SidebarModuleRegion>

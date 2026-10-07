@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { rgbaToHex, type RGBA, type Paint } from '@repo/paint';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useCanvasSceneStore } from '@/features/editor/core/hooks/useCanvasState';
 import { MAX_COLORS } from './constants';
 
 function extractSolidColor(paint: Paint): RGBA | null {
@@ -8,8 +8,8 @@ function extractSolidColor(paint: Paint): RGBA | null {
 }
 
 export function useDocumentColors(): RGBA[] {
-  const version = useSceneStore((s) => s.version);
-  const graph = useSceneStore((s) => s.graph);
+  const version = useCanvasSceneStore((s) => s.version);
+  const graph = useCanvasSceneStore((s) => s.graph);
 
   return useMemo(() => {
     const colorCounts = new Map<string, { color: RGBA; count: number }>();
@@ -42,6 +42,6 @@ export function useDocumentColors(): RGBA[] {
       .sort((a, b) => b.count - a.count)
       .slice(0, MAX_COLORS)
       .map((entry) => entry.color);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version]);
 }

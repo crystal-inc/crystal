@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type {
   RemoveAutoLayoutInput,
   OperationResult,
@@ -74,8 +75,9 @@ export async function _removeAutoLayout(
  */
 export async function removeAutoLayout(
   input: RemoveAutoLayoutInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ frameIds: NodeId[] }>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
@@ -83,9 +85,12 @@ export async function removeAutoLayout(
     };
   }
   try {
-    const graph = requireGraph();
-    return await runWorkspaceAction(doc, 'Remove auto-layout', () =>
-      _removeAutoLayout(input, graph),
+    const graph = context?.graph ?? requireGraph();
+    return await runWorkspaceAction(
+      doc,
+      'Remove auto-layout',
+      () => _removeAutoLayout(input, graph),
+      context?.captureSelection,
     );
   } catch (e) {
     return {

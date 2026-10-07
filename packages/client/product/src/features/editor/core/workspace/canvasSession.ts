@@ -4,6 +4,7 @@ import type { TextLayoutSource } from '@repo/renderer/render-core/readback/activ
 type LayoutResult = NonNullable<
   ReturnType<TextLayoutSource['getLayoutSnapshot']>
 >;
+import type { RasterExportChannel } from '../engine/editorExportCapability';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalScene } from '@repo/engine/scene';
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
@@ -101,6 +102,8 @@ export function createCanvasSession(options: CanvasSessionOptions) {
   let textSources: {
     snapshot(nodeId: string): LayoutResult | null;
     metrics(): TextLayoutMetricsProvider | null;
+    exportChannel?(): RasterExportChannel | null;
+    textLayoutSource?(): TextLayoutSource | null;
   } | null = null;
   let rendererOwner: object | null = null;
   let disposeMountedRenderer: (() => void) | null = null;
@@ -119,6 +122,7 @@ export function createCanvasSession(options: CanvasSessionOptions) {
   };
   const content: EditorContentAdapter = {
     descriptor: options.descriptor,
+    canvasSession: () => session,
     signal: options.signal,
     commands: {
       undo: () => runHistory(() => options.document.undo.undoAsync()),
@@ -154,6 +158,12 @@ export function createCanvasSession(options: CanvasSessionOptions) {
         options.document,
         options.main ?? false,
       ),
+    subscribeRenderer: (listener) => {
+      rendererListeners.add(listener);
+      return () => {
+        rendererListeners.delete(listener);
+      };
+    },
     getEngine: () => engine,
     getLocalScene: () => localScene,
     getEffectiveNode: (nodeId: NodeId) =>
@@ -166,6 +176,8 @@ export function createCanvasSession(options: CanvasSessionOptions) {
         : subscribeEffectiveSceneNodeFrom(effectiveSource, nodeId, listener),
     captureTextProperties:
       options.captureTextProperties ?? captureActiveTextCreationProperties,
+    getExportChannel: () => textSources?.exportChannel?.() ?? null,
+    getTextLayoutSource: () => textSources?.textLayoutSource?.() ?? null,
     getTextLayoutSnapshot: (nodeId: string) =>
       isCurrent() ? (textSources?.snapshot(nodeId) ?? null) : null,
     getTextLayoutMetricsProvider: () =>
@@ -187,6 +199,8 @@ export function createCanvasSession(options: CanvasSessionOptions) {
       sources?: {
         snapshot(nodeId: string): LayoutResult | null;
         metrics(): TextLayoutMetricsProvider | null;
+        exportChannel?(): RasterExportChannel | null;
+        textLayoutSource?(): TextLayoutSource | null;
       },
     ): () => void {
       engine = port;
@@ -219,10 +233,13 @@ export interface CanvasSession {
     canvas: HTMLCanvasElement,
   ): ReturnType<typeof createRenderCoreEngine>;
   markRegisteredMain(): void;
+  subscribeRenderer(listener: () => void): () => void;
   getEngine(): CanvasEngineResetPort | null;
   getLocalScene(): LocalScene | null;
   getEffectiveNode(nodeId: NodeId): BaseNode | undefined;
   subscribeEffectiveNode(nodeId: NodeId, listener: () => void): () => void;
+  getExportChannel(): RasterExportChannel | null;
+  getTextLayoutSource(): TextLayoutSource | null;
   getTextLayoutSnapshot(nodeId: string): LayoutResult | null;
   getTextLayoutMetricsProvider(): TextLayoutMetricsProvider | null;
   captureTextProperties(): void;
@@ -233,6 +250,8 @@ export interface CanvasSession {
     sources?: {
       snapshot(nodeId: string): LayoutResult | null;
       metrics(): TextLayoutMetricsProvider | null;
+      exportChannel?(): RasterExportChannel | null;
+      textLayoutSource?(): TextLayoutSource | null;
     },
   ): () => void;
 }

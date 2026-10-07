@@ -1,3 +1,9 @@
+import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
+import {
+  WorkSpaceContext,
+  useWorkSpaceValue,
+} from '@/features/editor/templates/primary/WorkSpaceContext';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { StrictMode, useState, type ReactNode } from 'react';
@@ -51,7 +57,10 @@ import { PageTabWorkSurfaceBridge } from '@/features/editor/templates/primary/pa
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
-import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
+import { SharedLayers } from '@/features/editor/templates/primary/SharedLayers';
+import { addTestSet } from '../../../_tokenTestUtils';
+import { WorkSpaceTokens } from '@/features/editor/templates/primary/WorkSpaceTokens';
+import { InspectorContent } from '@/features/editor/templates/primary/Inspector';
 import {
   DecodedPoolV2,
   applyDeltaV2ToPool,
@@ -240,9 +249,11 @@ afterEach(async () => {
 function DocumentEditor({
   doc,
   children,
+  layers = <SharedLayers />,
 }: {
   doc: WorkspaceDoc;
   children?: ReactNode;
+  layers?: ReactNode;
 }) {
   useZoomKeyboard();
   const boot = useBootstrapWorkspace(doc.id, doc);
@@ -258,10 +269,24 @@ function DocumentEditor({
           </PageTabWorkSurfaceBridge>
           <PrimaryToolbar />
           <EditorCanvases main={<Editor.Canvas />} />
-          <PrimaryPropertiesPanel />
+          {layers}
+          <InspectorContent />
         </Editor.Provider>
       </WorkspaceSurfaceProvider>
     </WorkspaceDocProvider>
+  );
+}
+
+function ActualSharedSidebar() {
+  const value = useWorkSpaceValue({
+    open: false,
+    toggle: () => {},
+    availableModels: [],
+  });
+  return (
+    <WorkSpaceContext value={value}>
+      <SidebarHomeView />
+    </WorkSpaceContext>
   );
 }
 
@@ -278,7 +303,7 @@ function DeferredDocumentEditor({ doc }: { doc: WorkspaceDoc }) {
           <Editor.Provider>
             <PrimaryToolbar />
             <Editor.Canvas />
-            <PrimaryPropertiesPanel />
+            <InspectorContent />
           </Editor.Provider>
         ) : (
           <p>Preparing replacement canvas</p>
@@ -1578,6 +1603,7 @@ function renderWorkspacePair(
   options: {
     openSide?: () => Promise<WorkspaceDoc>;
     createClient?: WorkspaceRealtimeProviderClientFactory;
+    children?: ReactNode;
   } = {},
 ) {
   const { catalog } = createFakeWorkspaceCatalog();
@@ -1661,6 +1687,7 @@ function renderWorkspacePair(
             <input aria-label='Clipboard source' defaultValue='image' />
             <DocumentEditor doc={main}>
               <TopBarWorkspace panelCloseVisible={false} />
+              {options.children}
             </DocumentEditor>
           </WorkspaceRealtimeProvider>
         </RouterProvider>
@@ -2389,3 +2416,584 @@ it('restores the invoking view after two PM requests queued behind external I/O'
     expect(side.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0),
   );
 });
+
+it('keeps shared Properties field edits on the clicked Page and returns to Main after Side closes', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'shared-properties-pages',
+  });
+  documents.push(doc);
+  const main = doc.getPages()[0]!;
+  const side = doc.getPage(await doc.addPage('Reference'))!;
+  const mainShape = createNode('rect');
+  mainShape.id = 'main-shape';
+  mainShape.name = 'Main shape';
+  main.sceneGraph.addNode(mainShape);
+  const sideShape = createNode('rect');
+  sideShape.id = 'side-shape';
+  sideShape.name = 'Side shape';
+  side.sceneGraph.addNode(sideShape);
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} />);
+  await screen.findByText('Ready shared-properties-pages');
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { name: 'Reference' }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  const mainCanvas = document.querySelector(
+    '[data-canvas-view="main-canvas"] canvas',
+  )!;
+  const sideCanvas = [...document.querySelectorAll('canvas')].find(
+    (canvas) => canvas !== mainCanvas,
+  )!;
+  await user.click(sideCanvas);
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}a{/Meta}' : '{Control>}a{/Control}',
+  );
+  const width = await screen.findByRole('textbox', { name: 'Width' });
+  await user.clear(width);
+  await user.type(width, '240{Enter}');
+  await waitFor(() =>
+    expect(
+      side.sceneGraph.getNode('side-shape')?.components.transform.width,
+    ).toBe(240),
+  );
+  expect(
+    main.sceneGraph.getNode('main-shape')?.components.transform.width,
+  ).toBe(100);
+  await user.click(mainCanvas);
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}a{/Meta}' : '{Control>}a{/Control}',
+  );
+  await user.clear(screen.getByRole('textbox', { name: 'Width' }));
+  await user.type(screen.getByRole('textbox', { name: 'Width' }), '180{Enter}');
+  await waitFor(() =>
+    expect(
+      main.sceneGraph.getNode('main-shape')?.components.transform.width,
+    ).toBe(180),
+  );
+  expect(
+    side.sceneGraph.getNode('side-shape')?.components.transform.width,
+  ).toBe(240);
+  await user.click(sideCanvas);
+  await user.click(screen.getByRole('button', { name: 'Close side canvas' }));
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: 'Width' })).toHaveProperty(
+      'value',
+      '180',
+    ),
+  );
+});
+
+it.each([false, true])(
+  'captures shared Properties scrub and queued fields while switching canvas target (same workspace: %s)',
+  async (sameWorkspace) => {
+    const mainDoc = await WorkspaceTesting.open({
+      workspaceId: `inspector-main-${sameWorkspace}`,
+    });
+    const sideDoc = sameWorkspace
+      ? mainDoc
+      : await WorkspaceTesting.open({ workspaceId: 'inspector-side' });
+    documents.push(mainDoc);
+    if (!sameWorkspace) documents.push(sideDoc);
+    const mainPage = mainDoc.getPages()[0]!;
+    const sidePage = sameWorkspace
+      ? sideDoc.getPage(await sideDoc.addPage('Reference'))!
+      : sideDoc.getPages()[0]!;
+    for (const [page, name] of [
+      [mainPage, 'Main shape'],
+      [sidePage, 'Side shape'],
+    ] as const) {
+      const node = createNode('rect');
+      node.id = 'colliding-shape';
+      node.name = name;
+      page.sceneGraph.addNode(node);
+    }
+    addTestSet(mainDoc.tokenStore, {
+      id: 'core',
+      name: 'Main tokens',
+      tokens: {
+        'space.seed': {
+          name: 'space.seed',
+          type: 'spacing',
+          value: { type: 'spacing', source: '8' },
+        },
+      },
+    });
+    if (!sameWorkspace)
+      addTestSet(sideDoc.tokenStore, {
+        id: 'core',
+        name: 'Side tokens',
+        tokens: {
+          'space.seed': {
+            name: 'space.seed',
+            type: 'spacing',
+            value: { type: 'spacing', source: '16' },
+          },
+        },
+      });
+    const user = userEvent.setup();
+    if (sameWorkspace)
+      render(
+        <DocumentEditor doc={mainDoc}>
+          <WorkSpaceTokens />
+        </DocumentEditor>,
+      );
+    else
+      renderWorkspacePair(mainDoc, sideDoc, { children: <WorkSpaceTokens /> });
+    await screen.findByText(`Ready inspector-main-${sameWorkspace}`);
+    if (sameWorkspace) {
+      await user.pointer({
+        keys: '[MouseRight]',
+        target: screen.getByRole('tab', { name: 'Reference' }),
+      });
+      await user.click(
+        await screen.findByRole('menuitem', { name: 'Open beside main' }),
+      );
+    } else await openWorkspaceMenu(user);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    expect(screen.queryByRole('tree', { name: 'Side layers' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+    const mainTree = screen.getByRole('tree', { name: 'Main layers' });
+    const sideTree = screen.getByRole('tree', { name: 'Side layers' });
+    await user.click(
+      within(mainTree).getByRole('treeitem', { name: 'Main shape' }),
+    );
+    await waitFor(() =>
+      expect(nativeViewportCalls[0]?.length).toBeGreaterThan(0),
+    );
+    // Observe camera commands at the existing renderer I/O boundary.
+    const mainCamera = [...nativeViewportCalls[0]!.at(-1)!];
+    await user.click(
+      within(sideTree).getByRole('treeitem', { name: 'Side shape' }),
+    );
+    expect(
+      within(mainTree)
+        .getByRole('treeitem', { name: 'Main shape' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+    const requestLock = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'requestPointerLock',
+    );
+    const exitLock = Object.getOwnPropertyDescriptor(
+      document,
+      'exitPointerLock',
+    );
+    Object.defineProperty(HTMLElement.prototype, 'requestPointerLock', {
+      configurable: true,
+      value: () => {},
+    });
+    Object.defineProperty(document, 'exitPointerLock', {
+      configurable: true,
+      value: () => {},
+    });
+    try {
+      await user.pointer({
+        keys: '[MouseLeft>]',
+        target: screen.getByText('W'),
+      });
+      // Browser pointer-lock movement is a host event userEvent cannot synthesize.
+      const move = new MouseEvent('mousemove', { bubbles: true });
+      Object.defineProperty(move, 'movementX', { value: 25 });
+      fireEvent(window, move);
+      expect(
+        sidePage.sceneGraph.getNode('colliding-shape')?.components.transform
+          .width,
+      ).toBe(100);
+      expect(
+        mainPage.sceneGraph.getNode('colliding-shape')?.components.transform
+          .width,
+      ).toBe(100);
+      expect(screen.getByRole('textbox', { name: 'Width' })).toHaveProperty(
+        'value',
+        '125',
+      );
+      await user.pointer({
+        keys: '[/MouseLeft]',
+        target: screen.getByText('W'),
+      });
+      // Model the ui-kit scrub's pointer-lock release at the browser host boundary.
+      fireEvent.mouseUp(window);
+      await waitFor(() =>
+        expect(
+          sidePage.sceneGraph.getNode('colliding-shape')?.components.transform
+            .width,
+        ).toBe(125),
+      );
+    } finally {
+      if (requestLock)
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'requestPointerLock',
+          requestLock,
+        );
+      else Reflect.deleteProperty(HTMLElement.prototype, 'requestPointerLock');
+      if (exitLock)
+        Object.defineProperty(document, 'exitPointerLock', exitLock);
+      else Reflect.deleteProperty(document, 'exitPointerLock');
+    }
+    let finishHostWork!: () => void;
+    const pendingHostWork = runWorkspaceAction(
+      sideDoc,
+      'External I/O',
+      async () => {
+        await new Promise<void>((resolve) => {
+          finishHostWork = resolve;
+        });
+      },
+    );
+    await waitFor(() => expect(finishHostWork).toBeTypeOf('function'));
+    await user.clear(screen.getByRole('textbox', { name: 'Width' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Width' }),
+      '333{Enter}',
+    );
+    await user.dblClick(
+      within(sideTree).getByRole('treeitem', { name: 'Side shape' }),
+    );
+    const layerName = screen.getByRole('textbox', { name: 'Layer name' });
+    await user.clear(layerName);
+    await user.type(layerName, 'Renamed side{Enter}');
+    await user.click(
+      within(mainTree).getByRole('treeitem', { name: 'Main shape' }),
+    );
+    await user.clear(screen.getByRole('textbox', { name: 'Width' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Width' }),
+      '180{Enter}',
+    );
+    finishHostWork();
+    await pendingHostWork;
+    await awaitWorkspaceActionsIdle(sideDoc);
+    await awaitWorkspaceActionsIdle(mainDoc);
+    await waitFor(() =>
+      expect(
+        mainPage.sceneGraph.getNode('colliding-shape')?.components.transform
+          .width,
+      ).toBe(180),
+    );
+    expect(
+      sidePage.sceneGraph.getNode('colliding-shape')?.components.transform
+        .width,
+    ).toBe(333);
+    expect(sidePage.sceneGraph.getNode('colliding-shape')!.name).toBe(
+      'Renamed side',
+    );
+    expect(mainPage.sceneGraph.getNode('colliding-shape')!.name).toBe(
+      'Main shape',
+    );
+    expect(nativeViewportCalls[0]!.at(-1)).toEqual(mainCamera);
+    expect(
+      within(mainTree)
+        .getByRole('treeitem', { name: 'Main shape' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+    await user.click(
+      within(sideTree).getByRole('treeitem', { name: 'Renamed side' }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Token binding: Corner radius' }),
+    );
+    await screen.findByRole('dialog', { name: 'Token picker' });
+    expect(
+      screen.queryByRole('button', { name: 'Create token from this value' }),
+    ).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Add token' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New Token' });
+    await user.click(within(dialog).getByRole('radio', { name: 'Spacing' }));
+    await user.type(within(dialog).getByLabelText('Name'), 'space.main');
+    await user.type(within(dialog).getByLabelText('Value'), '24');
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+    await waitFor(() =>
+      expect(mainDoc.tokenStore.getTokenAtPath('core', 'space.main').kind).toBe(
+        'Found',
+      ),
+    );
+    if (!sameWorkspace)
+      expect(
+        sideDoc.tokenStore.getTokenAtPath('core', 'space.main').kind,
+      ).not.toBe('Found');
+    expect(
+      sidePage.sceneGraph.getNode('colliding-shape')?.components.transform
+        .width,
+    ).toBe(333);
+  },
+);
+
+it('reveals Side layers while Main is empty and selects the Side row for subsequent Properties edits', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'empty-main-layers' });
+  documents.push(doc);
+  const page = doc.getPage(await doc.addPage('Reference'))!;
+  const node = createNode('rect');
+  node.name = 'Reference shape';
+  page.sceneGraph.addNode(node);
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} layers={<ActualSharedSidebar />} />);
+  await screen.findByText('Ready empty-main-layers');
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { name: 'Reference' }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await user.click(
+    await screen.findByRole('button', { name: 'Show side layers' }),
+  );
+  await user.click(
+    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+      'treeitem',
+      { name: 'Reference shape' },
+    ),
+  );
+  await user.clear(screen.getByRole('textbox', { name: 'Width' }));
+  await user.type(screen.getByRole('textbox', { name: 'Width' }), '222{Enter}');
+  await waitFor(() =>
+    expect(page.sceneGraph.getNode(node.id)?.components.transform.width).toBe(
+      222,
+    ),
+  );
+  expect(doc.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0);
+});
+
+it('retains the auto-layout field owner through another action awaiting external I/O', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'layout-field-pending',
+  });
+  documents.push(doc);
+  const page = doc.getPages()[0]!;
+  const node = createNode('frame', {
+    children: {
+      clipContent: true,
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        distribution: { mode: 'packed', gap: 8 },
+      },
+    },
+  });
+  node.id = 'layout-frame';
+  node.name = 'Layout frame';
+  page.sceneGraph.addNode(node);
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} />);
+  await screen.findByText('Ready layout-field-pending');
+  await user.click(
+    within(screen.getByRole('tree', { name: 'Main layers' })).getByRole(
+      'treeitem',
+      { name: 'Layout frame' },
+    ),
+  );
+  const gap = await screen.findByRole('textbox', { name: 'Gap' });
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const pending = runWorkspaceAction(doc, 'External I/O', () => hold);
+  try {
+    await user.clear(gap);
+    await user.type(gap, '24{Enter}');
+    expect(
+      page.sceneGraph.getNode(node.id)!.components.children!.flexLayout!
+        .distribution.gap,
+    ).toBe(8);
+    release();
+    await pending;
+    await waitFor(() =>
+      expect(
+        page.sceneGraph.getNode(node.id)!.components.children!.flexLayout!
+          .distribution.gap,
+      ).toBe(24),
+    );
+  } finally {
+    release();
+    await pending;
+  }
+});
+
+const queuedPropertyActions = [
+  'align',
+  'distribute',
+  'component',
+  'preset',
+] as const;
+it.each(
+  queuedPropertyActions.flatMap((action) =>
+    [false, true].map((sameWorkspace) => ({ action, sameWorkspace })),
+  ),
+)(
+  'captures pending Properties $action owner and Undo selection (same workspace: $sameWorkspace)',
+  async ({ action, sameWorkspace }) => {
+    const mainDoc = await WorkspaceTesting.open({
+      workspaceId: `queued-ui-main-${action}-${sameWorkspace}`,
+    });
+    const sideDoc = sameWorkspace
+      ? mainDoc
+      : await WorkspaceTesting.open({
+          workspaceId: `queued-ui-side-${action}`,
+        });
+    documents.push(mainDoc);
+    if (!sameWorkspace) documents.push(sideDoc);
+    const mainPage = mainDoc.getPages()[0]!;
+    const sidePage = sameWorkspace
+      ? sideDoc.getPage(await sideDoc.addPage('Reference'))!
+      : sideDoc.getPages()[0]!;
+    const mainNode = createNode('rect');
+    mainNode.id = 'queued-shape-0';
+    mainNode.name = 'Main shape';
+    mainPage.sceneGraph.addNode(mainNode);
+    for (let index = 0; index < 3; index++) {
+      const node = createNode('rect', {
+        transform: {
+          x: [10, 60, 400][index]!,
+          y: [10, 80, 200][index]!,
+          width: 40,
+          height: 40,
+        },
+      });
+      node.id = `queued-shape-${index}`;
+      node.name = `Side shape ${index}`;
+      sidePage.sceneGraph.addNode(node);
+    }
+    const user = userEvent.setup();
+    if (sameWorkspace) render(<DocumentEditor doc={mainDoc} />);
+    else renderWorkspacePair(mainDoc, sideDoc);
+    await screen.findByText(`Ready queued-ui-main-${action}-${sameWorkspace}`);
+    if (sameWorkspace) {
+      await user.pointer({
+        keys: '[MouseRight]',
+        target: screen.getByRole('tab', { name: 'Reference' }),
+      });
+      await user.click(
+        await screen.findByRole('menuitem', { name: 'Open beside main' }),
+      );
+    } else await openWorkspaceMenu(user);
+    await user.click(
+      await screen.findByRole('button', { name: 'Show side layers' }),
+    );
+    const mainTree = screen.getByRole('tree', { name: 'Main layers' });
+    const sideTree = screen.getByRole('tree', { name: 'Side layers' });
+    await user.click(
+      within(mainTree).getByRole('treeitem', { name: 'Main shape' }),
+    );
+    await user.click(
+      within(sideTree).getByRole('treeitem', { name: 'Side shape 0' }),
+    );
+    if (action !== 'component') {
+      await user.keyboard('{Shift>}');
+      await user.click(
+        within(sideTree).getByRole('treeitem', { name: 'Side shape 1' }),
+      );
+      await user.click(
+        within(sideTree).getByRole('treeitem', { name: 'Side shape 2' }),
+      );
+      await user.keyboard('{/Shift}');
+    }
+    const selectedCount = action === 'component' ? 1 : 3;
+    for (let index = 0; index < selectedCount; index++)
+      expect(
+        within(sideTree)
+          .getByRole('treeitem', { name: `Side shape ${index}` })
+          .getAttribute('aria-selected'),
+      ).toBe('true');
+    if (action === 'preset') await user.keyboard('f');
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pending = runWorkspaceAction(sideDoc, 'External I/O', () => hold);
+    try {
+      const label =
+        action === 'align'
+          ? 'Align left'
+          : action === 'distribute'
+            ? 'Distribute vertical'
+            : action === 'component'
+              ? 'Create component'
+              : 'iPhone 16 393 × 852';
+      await user.click(await screen.findByRole('button', { name: label }));
+      if (action === 'preset') await user.keyboard('v');
+      await user.click(
+        within(mainTree).getByRole('treeitem', { name: 'Main shape' }),
+      );
+      expect(sidePage.sceneGraph.getRootIds()).toHaveLength(3);
+      release();
+      await pending;
+      await awaitWorkspaceActionsIdle(sideDoc);
+      if (action === 'align')
+        await waitFor(() =>
+          expect(
+            sidePage.sceneGraph.getNode('queued-shape-1')!.components.transform
+              .x,
+          ).toBe(10),
+        );
+      if (action === 'distribute')
+        await waitFor(() =>
+          expect(
+            sidePage.sceneGraph.getNode('queued-shape-1')!.components.transform
+              .y,
+          ).toBe(105),
+        );
+      if (action === 'component')
+        await waitFor(() =>
+          expect(sidePage.sceneGraph.getRootIds()).not.toContain(
+            'queued-shape-0',
+          ),
+        );
+      if (action === 'preset')
+        await waitFor(() =>
+          expect(sidePage.sceneGraph.getRootIds()).toHaveLength(4),
+        );
+      expect(mainPage.sceneGraph.getRootIds()).toEqual(['queued-shape-0']);
+      expect(
+        mainPage.sceneGraph.getNode('queued-shape-0')!.components.transform.x,
+      ).toBe(0);
+      expect(
+        within(mainTree)
+          .getByRole('treeitem', { name: 'Main shape' })
+          .getAttribute('aria-selected'),
+      ).toBe('true');
+      const sideCanvas = [...document.querySelectorAll('canvas')].find(
+        (canvas) =>
+          canvas !==
+          document.querySelector('[data-canvas-view="main-canvas"] canvas'),
+      )!;
+      await user.pointer({
+        keys: '[MouseLeft]',
+        target: sideCanvas,
+        coords: { clientX: 700, clientY: 550 },
+      });
+      await user.keyboard('{Escape}');
+      for (let index = 0; index < selectedCount; index++)
+        expect(
+          within(sideTree)
+            .getByRole('treeitem', { name: `Side shape ${index}` })
+            .getAttribute('aria-selected'),
+        ).toBe('false');
+      await user.keyboard(
+        isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+      );
+      await waitFor(() => expect(sideDoc.undo.canRedo()).toBe(true));
+      await waitFor(() => {
+        for (let index = 0; index < selectedCount; index++)
+          expect(
+            within(sideTree)
+              .getByRole('treeitem', { name: `Side shape ${index}` })
+              .getAttribute('aria-selected'),
+          ).toBe('true');
+      });
+      expect(mainPage.sceneGraph.getRootIds()).toEqual(['queued-shape-0']);
+    } finally {
+      release();
+      await pending;
+    }
+  },
+);

@@ -195,7 +195,10 @@ export async function createComponent(
       },
     };
   }
-  return runWorkspaceAction(doc, 'Create component', () =>
-    _createComponent(input, graph),
+  return runWorkspaceAction(
+    doc,
+    'Create component',
+    () => _createComponent(input, graph),
+    context?.captureSelection,
   );
 }

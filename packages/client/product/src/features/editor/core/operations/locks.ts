@@ -49,16 +49,18 @@ export { useFrameLockStore };
  */
 export async function setEscapeLock(
   input: NodeLockInput,
+  scene?: SceneGraphLike,
+  store: ReturnType<
+    typeof useFrameLockStore.getState
+  > = useFrameLockStore.getState(),
 ): Promise<OperationResult> {
   try {
-    const graph = requireGraph();
+    const graph = scene ?? requireGraph();
     const itemBounds = getNodeWorldBounds(graph, input.nodeId);
     const frameBounds = getNodeWorldBounds(graph, input.parentId);
 
     if (overlapsFrame(itemBounds, frameBounds, DROP_OVERLAP_THRESHOLD)) {
-      useFrameLockStore
-        .getState()
-        .setLock(input.nodeId, input.parentId, 'escape');
+      store.setLock(input.nodeId, input.parentId, 'escape');
     }
     return { ok: true };
   } catch (e) {
@@ -83,16 +85,18 @@ export async function setEscapeLock(
  */
 export async function setEnterLock(
   input: NodeLockInput,
+  scene?: SceneGraphLike,
+  store: ReturnType<
+    typeof useFrameLockStore.getState
+  > = useFrameLockStore.getState(),
 ): Promise<OperationResult> {
   try {
-    const graph = requireGraph();
+    const graph = scene ?? requireGraph();
     const itemBounds = getNodeWorldBounds(graph, input.nodeId);
     const frameBounds = getNodeWorldBounds(graph, input.parentId);
 
     if (!overlapsFrame(itemBounds, frameBounds, DROP_OVERLAP_THRESHOLD)) {
-      useFrameLockStore
-        .getState()
-        .setLock(input.nodeId, input.parentId, 'enter');
+      store.setLock(input.nodeId, input.parentId, 'enter');
     }
     return { ok: true };
   } catch (e) {

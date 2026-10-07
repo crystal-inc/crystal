@@ -71,7 +71,10 @@ export async function alignSelection(
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  return runWorkspaceAction(doc, ANCHOR_LABELS[input.axis][input.anchor], () =>
-    _alignSelection(input, context),
+  return runWorkspaceAction(
+    doc,
+    ANCHOR_LABELS[input.axis][input.anchor],
+    () => _alignSelection(input, context),
+    context?.captureSelection,
   );
 }

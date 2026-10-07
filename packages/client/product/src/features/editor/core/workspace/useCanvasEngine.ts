@@ -298,6 +298,8 @@ export function useCanvasEngine(
           snapshot: (nodeId) =>
             live.getTextLayoutSource()?.getLayoutSnapshot(nodeId) ?? null,
           metrics: () => live.getTextLayoutMetricsProvider(),
+          exportChannel: () => live.getExportChannel(),
+          textLayoutSource: () => live.getTextLayoutSource(),
         }) ?? null;
       if (ownsMain()) resetPublicationRelease = publishOwnedCanvasEngine(port);
     }

@@ -1,3 +1,4 @@
+import type { SelectionSnapshot } from './selectionSnapshot';
 import {
   EditIntentRejectedError,
   planEditIntents,
@@ -10,7 +11,7 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { captureCreationProperties } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import { createCreationPropertyCaptureContext } from '@/features/editor/core/creation-property-memory/currentCreationPropertyContext';
-import { runWorkspaceAction } from './workspaceActions';
+import { runWorkspaceAction, submitWorkspaceAction } from './workspaceActions';
 
 /** Commit exact editor intents against the workspace page owning `graph`. */
 export async function commitEditIntents(
@@ -18,6 +19,8 @@ export async function commitEditIntents(
   intents: readonly EditIntent[],
   graph: SceneGraphLike = requireGraph(),
   document?: WorkspaceDoc,
+  captureSelection?: () => SelectionSnapshot,
+  topLevel = false,
 ): Promise<void> {
   if (intents.length === 0) return;
   const doc = document ?? getCurrentDoc();
@@ -43,8 +46,12 @@ export async function commitEditIntents(
   }
   if (planned.plans.length === 0) return;
 
-  await runWorkspaceAction(doc, label, (mutation) =>
-    applyEditIntents(doc, mutation, { pageId: page.id, intents }),
+  const selection = captureSelection?.();
+  await (topLevel ? submitWorkspaceAction : runWorkspaceAction)(
+    doc,
+    label,
+    (mutation) => applyEditIntents(doc, mutation, { pageId: page.id, intents }),
+    selection ? () => selection : undefined,
   );
   captureCreationProperties(
     intents.map((intent) => intent.target),
