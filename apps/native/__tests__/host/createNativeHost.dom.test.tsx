@@ -276,6 +276,26 @@ describe('createNativeHost', () => {
             previewUrl: 'asset:///Users/example/notes.md',
           },
         ],
+        picked: [
+          {
+            name: 'mockup.png',
+            localReference: {
+              path: '/Users/example/mockup.png',
+              name: 'mockup.png',
+              previewUrl: 'asset:///Users/example/mockup.png',
+            },
+            toFile: expect.any(Function),
+          },
+          {
+            name: 'notes.md',
+            localReference: {
+              path: '/Users/example/notes.md',
+              name: 'notes.md',
+              previewUrl: 'asset:///Users/example/notes.md',
+            },
+            toFile: expect.any(Function),
+          },
+        ],
       });
       expect(listener).toHaveBeenNthCalledWith(3, { type: 'leave' });
 
