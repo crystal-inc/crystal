@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { WorkspaceDoc } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDocProvider } from './WorkspaceDocContext';
+import { useOptionalCanvasSession } from './CanvasSessionContext';
 import {
   WorkspaceRealtimeProvider,
   useWorkspaceRealtimeConfiguration,
@@ -16,6 +17,15 @@ export function WorkspaceCanvasDocument({
   children: ReactNode;
 }) {
   const realtime = useWorkspaceRealtimeConfiguration();
+  const main = useOptionalCanvasSession();
+  // A same-workspace request borrows the existing canonical owner rather than
+  // acquiring another persistence/sync/history lifetime.
+  if (main?.document.id === workspaceId)
+    return (
+      <WorkspaceDocProvider value={main.document}>
+        {children}
+      </WorkspaceDocProvider>
+    );
   if (!realtime)
     return (
       <LocalCanvasDocument key={workspaceId} workspaceId={workspaceId}>

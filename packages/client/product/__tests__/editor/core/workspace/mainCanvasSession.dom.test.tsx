@@ -2201,3 +2201,191 @@ it('persists the Side workspace independently while keeping Main canonical data 
     pair.unmount();
   }
 });
+
+it.each([false, true])(
+  'restores the invoking PM view after queued Undo settles across focus (same document: %s)',
+  async (sameDocument) => {
+    const main = await WorkspaceTesting.open({
+      workspaceId: `pm-queue-main-${sameDocument}`,
+    });
+    const side = sameDocument
+      ? main
+      : await WorkspaceTesting.open({ workspaceId: 'pm-queue-side' });
+    documents.push(main);
+    if (side !== main) documents.push(side);
+    renderWorkspacePair(main, side);
+    const user = userEvent.setup();
+    await screen.findByText(`Ready ${main.id}`);
+    await openWorkspaceMenu(user);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    const [mainCanvas, sideCanvas] = [...document.querySelectorAll('canvas')];
+    await user.click(
+      within(screen.getByRole('toolbar', { name: 'Editor tools' })).getByRole(
+        'button',
+        { name: 'Text' },
+      ),
+    );
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: sideCanvas!,
+      coords: { clientX: 200, clientY: 180 },
+    });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector('[contenteditable="true"]'),
+      ),
+    );
+    await user.paste('Keep ');
+    side.undo.stopCapturing();
+    await user.paste('Undo');
+    const text = () =>
+      [...side.getPages()[0]!.sceneGraph.getAllNodes().values()]
+        .map((node) => node.components.text?.doc.toString() ?? '')
+        .join('');
+    await waitFor(() => expect(text()).toContain('Keep Undo'));
+    // Exercise the public canonical action queue while its application-owned
+    // operation awaits external I/O. No history/selection/editor module is mocked.
+    let releaseIO!: () => void;
+    let enteredIO!: () => void;
+    const externalIO = new Promise<void>((resolve) => {
+      releaseIO = resolve;
+    });
+    const entered = new Promise<void>((resolve) => {
+      enteredIO = resolve;
+    });
+    const pending = runWorkspaceAction(
+      side,
+      'Wait for external I/O',
+      async () => {
+        enteredIO();
+        await externalIO;
+      },
+    );
+    await entered;
+    try {
+      await user.keyboard(
+        isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+      );
+      await user.pointer({
+        keys: '[MouseLeft]',
+        target: sideCanvas!,
+        coords: { clientX: 700, clientY: 550 },
+      });
+      await user.pointer({
+        keys: '[MouseLeft]',
+        target: mainCanvas!,
+        coords: { clientX: 700, clientY: 550 },
+      });
+      await waitFor(() =>
+        expect(nativeWork.map((work) => work.selection)).toEqual([0, 0]),
+      );
+    } finally {
+      releaseIO();
+    }
+    await pending;
+    await awaitWorkspaceActionsIdle(side);
+    await waitFor(() => expect(side.undo.canRedo()).toBe(true));
+    // The queued exit is the latest tracked boundary. Undo retains typed text
+    // while selection restoration must still belong to its invoking Side view.
+    expect(text()).toContain('Keep Undo');
+    // This host I/O fixture has no text-layout readback: point-created text
+    // may retain zero bounds, so a chrome-outline count cannot observe selection.
+    // A navigation click focuses Side without clearing selection; Delete must
+    // then remove the text selected by the completed PM history operation.
+    await user.pointer({
+      keys: '[MouseMiddle]',
+      target: sideCanvas!,
+      coords: { clientX: 650, clientY: 500 },
+    });
+    await user.keyboard('{Delete}');
+    await waitFor(() =>
+      expect(side.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0),
+    );
+  },
+);
+
+it('restores the invoking view after two PM requests queued behind external I/O', async () => {
+  const main = await WorkspaceTesting.open({ workspaceId: 'pm-multiple-main' });
+  const side = await WorkspaceTesting.open({ workspaceId: 'pm-multiple-side' });
+  documents.push(main, side);
+  renderWorkspacePair(main, side);
+  const user = userEvent.setup();
+  await screen.findByText(`Ready ${main.id}`);
+  await openWorkspaceMenu(user);
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  const [mainCanvas, sideCanvas] = [...document.querySelectorAll('canvas')];
+  await user.click(
+    within(screen.getByRole('toolbar', { name: 'Editor tools' })).getByRole(
+      'button',
+      { name: 'Text' },
+    ),
+  );
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: sideCanvas!,
+    coords: { clientX: 200, clientY: 180 },
+  });
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      document.querySelector('[contenteditable="true"]'),
+    ),
+  );
+  await user.paste('Keep ');
+  side.undo.stopCapturing();
+  await user.paste('Undo');
+  let releaseFirst!: () => void;
+  let enteredFirst!: () => void;
+
+  const firstIO = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  const firstEntered = new Promise<void>((resolve) => {
+    enteredFirst = resolve;
+  });
+
+  const first = runWorkspaceAction(side, 'First external I/O', async () => {
+    enteredFirst();
+    await firstIO;
+  });
+  await firstEntered;
+  try {
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+    );
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+    );
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: sideCanvas!,
+      coords: { clientX: 700, clientY: 550 },
+    });
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: mainCanvas!,
+      coords: { clientX: 700, clientY: 550 },
+    });
+  } finally {
+    releaseFirst();
+  }
+  await first;
+  const text = () =>
+    [...side.getPages()[0]!.sceneGraph.getAllNodes().values()]
+      .map((node) => node.components.text?.doc.toString() ?? '')
+      .join('');
+  await waitFor(() => expect(text()).not.toContain('Undo'));
+  expect(text()).toContain('Keep');
+  await user.pointer({
+    keys: '[MouseMiddle]',
+    target: sideCanvas!,
+    coords: { clientX: 650, clientY: 500 },
+  });
+  await user.keyboard('{Delete}');
+  await waitFor(() =>
+    expect(side.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0),
+  );
+});
