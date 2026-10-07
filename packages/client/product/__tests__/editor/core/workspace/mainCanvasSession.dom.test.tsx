@@ -37,6 +37,7 @@ import { createNode } from '@repo/engine/nodes';
 import axios from 'axios';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -3689,78 +3690,133 @@ it('restores independent camera and validated selection for two retained views o
   expect(page.sceneGraph.getRootIds()).toHaveLength(0);
 });
 
-it('revalidates a retained Page after deletion and resource replacement with its camera', async () => {
-  const doc = await WorkspaceTesting.open({
-    workspaceId: 'retained-page-restore',
-  });
-  documents.push(doc);
-  const page = doc.getPage(doc.addPage('Reference'))!;
-  const shape = createNode('rect');
-  shape.name = 'Restored shape';
-  page.sceneGraph.addNode(shape);
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} />);
-  await screen.findByText('Ready retained-page-restore');
-  const mainTab = () =>
-    screen
-      .getAllByRole('tab', { name: 'Reference' })
-      .find((tab) => !tab.closest('[aria-label="Side canvases"]'))!;
-  await user.pointer({ keys: '[MouseRight]', target: mainTab() });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
-  await user.click(
-    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
-      'treeitem',
-      { name: 'Restored shape' },
-    ),
-  );
-  await user.keyboard('+');
-  await waitFor(() =>
-    expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
-  );
-  const camera = nativeViewportCalls[1]!.at(-1)!;
-  await user.pointer({ keys: '[MouseRight]', target: mainTab() });
-  await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-  await screen.findByRole('alert');
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(1),
-  );
-  await runWorkspaceAction(doc, 'Restore available Page', () => {
-    const restored = doc.getPage(doc.addPage('Reference', { id: page.id }))!;
-    const current = createNode('rect', {
-      transform: { width: 246, height: 100 },
+it.each([false, true])(
+  'revalidates a retained Page after deletion and resource replacement with its camera (batched transactions: %s)',
+  async (batched) => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'retained-page-restore',
     });
-    current.id = shape.id;
-    current.name = 'Restored shape';
-    restored.sceneGraph.addNode(current);
-  });
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  await waitFor(() =>
-    expect(nativeViewportCalls.at(-1)?.at(-1)).toEqual(camera),
-  );
-  await user.click(
-    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
-      'treeitem',
-      { name: 'Restored shape' },
-    ),
-  );
-  await user.clear(screen.getByRole('textbox', { name: 'Width' }));
-  await user.type(screen.getByRole('textbox', { name: 'Width' }), '321{Enter}');
-  await waitFor(() =>
-    expect(
-      doc.getPage(page.id)!.sceneGraph.getNode(shape.id)?.components.transform
-        .width,
-    ).toBe(321),
-  );
-  expect(doc.getPages()).toHaveLength(2);
-});
+    documents.push(doc);
+    const page = doc.getPage(doc.addPage('Reference'))!;
+    const shape = createNode('rect');
+    shape.name = 'Restored shape';
+    page.sceneGraph.addNode(shape);
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} />);
+    await screen.findByText('Ready retained-page-restore');
+    const mainTab = () =>
+      screen
+        .getAllByRole('tab', { name: 'Reference' })
+        .find((tab) => !tab.closest('[aria-label="Side canvases"]'))!;
+    await user.pointer({ keys: '[MouseRight]', target: mainTab() });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    );
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+    await user.click(
+      within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+        'treeitem',
+        { name: 'Restored shape' },
+      ),
+    );
+    await user.keyboard('+');
+    await waitFor(() =>
+      expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
+    );
+    const camera = nativeViewportCalls[1]!.at(-1)!;
+    const restore = () => {
+      const restored = doc.getPage(doc.addPage('Reference', { id: page.id }))!;
+      const current = createNode('rect', {
+        transform: { width: 246, height: 100 },
+      });
+      current.id = shape.id;
+      current.name = 'Restored shape';
+      restored.sceneGraph.addNode(current);
+    };
+    if (batched) {
+      // Production missingUpdates may apply separate canonical transactions before React commits.
+      act(() => {
+        doc.removePage(page.id);
+        restore();
+      });
+    } else {
+      await user.pointer({ keys: '[MouseRight]', target: mainTab() });
+      await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+      await screen.findByRole('alert');
+      await waitFor(() =>
+        expect(document.querySelectorAll('canvas')).toHaveLength(1),
+      );
+      await runWorkspaceAction(doc, 'Restore available Page', restore);
+    }
+    expect(doc.getPage(page.id)).not.toBe(page);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    await waitFor(() =>
+      expect(nativeViewportCalls.at(-1)?.at(-1)).toEqual(camera),
+    );
+    if (!batched)
+      await user.click(
+        within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+          'treeitem',
+          { name: 'Restored shape' },
+        ),
+      );
+    else {
+      await waitFor(() =>
+        expect(
+          nativeWork.filter((work) => !work.closed).at(-1)?.selection,
+        ).toBe(1),
+      );
+      // Runtime detach uses the existing Main focus fallback. Refocus the tab without reselecting a shape.
+      await user.click(
+        within(
+          screen.getByRole('tablist', { name: 'Side canvases' }),
+        ).getByRole('tab', { name: 'Reference' }),
+      );
+    }
+    // Batched replacement retains the valid selected ID without another row click.
+    await waitFor(() =>
+      expect(
+        screen.getByRole('textbox', { name: 'Width' }).getAttribute('value'),
+      ).toBe('246'),
+    );
+    await user.clear(screen.getByRole('textbox', { name: 'Width' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Width' }),
+      '321{Enter}',
+    );
+    await waitFor(() =>
+      expect(
+        doc.getPage(page.id)!.sceneGraph.getNode(shape.id)?.components.transform
+          .width,
+      ).toBe(321),
+    );
+    await waitFor(() => {
+      const liveSide = nativeScenes.filter(
+        (_, index) => index > 0 && !nativeWork[index]!.closed,
+      );
+      expect(liveSide).toHaveLength(1);
+      expect(
+        liveSide[0]!.sortedIds().some((id) => liveSide[0]!.get(id)?.w === 321),
+      ).toBe(true);
+    });
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+    );
+    await awaitWorkspaceActionsIdle(doc);
+    await waitFor(() =>
+      expect(
+        doc.getPage(page.id)!.sceneGraph.getNode(shape.id)?.components.transform
+          .width,
+      ).toBe(246),
+    );
+    expect(doc.getPages()).toHaveLength(2);
+  },
+);
 
 it('drains pending Properties edits before releasing the last local pooled Side lease', async () => {
   const main = await WorkspaceDoc.open({
