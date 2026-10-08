@@ -14,6 +14,8 @@ import {
 export interface MaterializeWorkspaceOptions {
   catalog: WorkspaceCatalog;
   workspaceName: string;
+  /** Hosted creation has already committed; materialize only its returned ID. */
+  registeredWorkspace?: Workspace;
   location: WorkspaceLocation;
   populate: (doc: WorkspaceDoc) => Promise<void>;
   generateId?: () => string;
@@ -28,18 +30,20 @@ export interface MaterializedWorkspace {
 
 /**
  * Creates the local document, populates it, and only then registers it in the
- * catalog, so every new workspace opens from a persisted document.
+ * catalog, so every new workspace opens from a persisted document. An explicitly
+ * pre-registered hosted workspace skips registration and uses its returned ID.
  */
 export async function materializeWorkspace({
   catalog,
   workspaceName,
+  registeredWorkspace,
   location,
   populate,
   generateId = defaultGenerateId,
   now = Date.now,
 }: MaterializeWorkspaceOptions): Promise<MaterializedWorkspace> {
   const identity = await catalog.getLocalIdentity();
-  const workspaceId = generateId() as WorkspaceId;
+  const workspaceId = registeredWorkspace?.id ?? (generateId() as WorkspaceId);
   const at = now();
   let workspace: Workspace | undefined;
 
@@ -48,13 +52,15 @@ export async function materializeWorkspace({
       workspaceId,
       workspaceName,
       register: async () => {
-        workspace = await catalog.createWorkspace({
-          id: workspaceId,
-          name: workspaceName,
-          location,
-          actorId: identity.userId,
-          at,
-        });
+        workspace =
+          registeredWorkspace ??
+          (await catalog.createWorkspace({
+            id: workspaceId,
+            name: workspaceName,
+            location,
+            actorId: identity.userId,
+            at,
+          }));
       },
     },
     populate,
