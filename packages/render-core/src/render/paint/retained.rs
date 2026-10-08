@@ -23,7 +23,7 @@ use std::collections::HashSet;
 /// CPU command ownership only: paths, picture records and owned containers.
 /// Images/shaders/fonts referenced by Skia handles remain resource-owner/GPU
 /// allocations, not an additive process-memory estimate.
-const MAX_RETAINED_BYTES: usize = 64 * 1024 * 1024;
+use crate::budget::MAX_RECORDED_PAINT_BYTES as MAX_RETAINED_BYTES;
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Key {
     scene: u64,

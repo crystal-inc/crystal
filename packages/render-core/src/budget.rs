@@ -43,6 +43,9 @@
 
 use crate::tiles::pool::{TILE_BYTES, TILE_POOL_BYTES};
 
+/// Maximum retained CPU command ownership for a renderer paint recording.
+pub(crate) const MAX_RECORDED_PAINT_BYTES: usize = 64 * 1024 * 1024;
+
 /// Absolute desktop VRAM ceiling: 512 MiB. A roomy laptop/desktop GPU budget —
 /// at this cap the 8a/8d bench peaks well under it (the heaviest, effects-2k,
 /// peaks ~80 MB; the lighter scenes far less), so this leaves wide margin while

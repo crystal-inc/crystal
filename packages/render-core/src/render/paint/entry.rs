@@ -24,6 +24,8 @@ use super::PaintPass;
 
 pub(crate) struct ViewportPaintPlan {
     tree: super::tree::PaintTree,
+    /// World-space padding matching the admitted blur sampling region.
+    pub(crate) sampling_outset: f32,
     retained: std::cell::RefCell<super::retained::RetainedProgramCache>,
 }
 
@@ -31,6 +33,7 @@ impl ViewportPaintPlan {
     pub(crate) fn new(relevant: &HashSet<u32>, pool: &ShapesPool) -> Self {
         Self {
             tree: super::tree::PaintTree::new(relevant, pool),
+            sampling_outset: 0.,
             retained: Default::default(),
         }
     }
@@ -495,7 +498,7 @@ fn paint_region_unit(
 /// generations. The ordinary paint walk still owns all clip, blend, opacity,
 /// instance, image, and text semantics.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn paint_viewport(
+pub(crate) fn paint_viewport<const CANONICAL: bool>(
     canvas: &Canvas,
     pool: &ShapesPool,
     modifiers: &Modifiers,
@@ -507,7 +510,7 @@ pub(crate) fn paint_viewport(
     fast_mode: bool,
     plan: &ViewportPaintPlan,
 ) {
-    paint_viewport_impl(
+    paint_viewport_impl::<CANONICAL>(
         canvas,
         pool,
         modifiers,
@@ -535,7 +538,7 @@ pub(crate) fn paint_viewport_oracle(
     fast_mode: bool,
     plan: &ViewportPaintPlan,
 ) {
-    paint_viewport_impl(
+    paint_viewport_impl::<false>(
         canvas,
         pool,
         modifiers,
@@ -551,7 +554,7 @@ pub(crate) fn paint_viewport_oracle(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn paint_viewport_impl(
+fn paint_viewport_impl<const CANONICAL: bool>(
     canvas: &Canvas,
     pool: &ShapesPool,
     modifiers: &Modifiers,
@@ -573,14 +576,23 @@ fn paint_viewport_impl(
         -viewport.ty,
         viewport.surface_w / factor,
         viewport.surface_h / factor,
-    );
+    )
+    .with_outset(if CANONICAL {
+        (plan.sampling_outset, plan.sampling_outset)
+    } else {
+        (0., 0.)
+    });
     let draw_start = crate::metrics::now();
     let pass = PaintPass {
         pool,
         modifiers,
         tile_world: world,
         factor,
-        blur_sigma_cap: f32::INFINITY,
+        blur_sigma_cap: if CANONICAL && plan.sampling_outset > 0. {
+            plan.sampling_outset / 3.
+        } else {
+            f32::INFINITY
+        },
         show_shadows: lod.show_shadows,
         screen_scale: viewport.scale,
         paint_slice_guides: true,

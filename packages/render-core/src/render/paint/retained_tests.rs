@@ -60,7 +60,7 @@ fn pixels_with(
     let painter = if oracle {
         paint_viewport_oracle
     } else {
-        paint_viewport
+        paint_viewport::<false>
     };
     painter(
         surface.canvas(),

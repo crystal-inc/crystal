@@ -714,12 +714,18 @@ fn canonical_delta_then_clean_paints_full_quality_once_and_matches_fresh_pixels(
     assert!(state.clean_modifiers());
     let outcome = terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
     assert!(!state.fast_mode_active_for_test(), "release renders full AA immediately");
-    assert_eq!(outcome, render_core::render::FrameType::Full);
+    assert_eq!(outcome, render_core::render::FrameType::Partial);
     let release_pixels = state.read_screen_rgba_for_test();
+    let mut completed = false;
     for _ in 0..8 {
-        terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
-        assert_eq!(frame_metrics().tiles_rerastered, 0, "no later presence falling-edge bake");
+        let outcome = terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+        assert!(release_pixels == state.read_screen_rgba_for_test(), "tile catchup must preserve the first full-quality release image");
+        if completed {
+            assert_eq!(frame_metrics().tiles_rerastered, 0, "no later presence falling-edge bake");
+        }
+        completed |= outcome == render_core::render::FrameType::Full;
     }
+    assert!(completed, "the release tile schedule must converge");
     assert_eq!(release_pixels, state.read_screen_rgba_for_test());
     for _ in 0..8 {
         terminal_quality_frame(&mut reference, 0.0, 0.0, 1.0);

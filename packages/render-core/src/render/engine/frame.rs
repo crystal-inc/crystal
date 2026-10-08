@@ -619,7 +619,11 @@ impl RenderState {
             .compositor_translation
             .is_some()
             .then(crate::scene::modifiers::Modifiers::new);
-        let defer_direct_tile_raster = state.direct_modifier_paint && !pending.is_empty();
+        // Build the atomic release image before spending this frame on its
+        // replaceable tile cache. The following frames drain the same schedule.
+        let defer_direct_tile_raster = (state.direct_modifier_paint && !pending.is_empty())
+            || (state.scene_presentation.needs_capture()
+                && (!pending.is_empty() || state.inflight_metatile.is_some()));
         let allow_resumable_metatile = deferred_decodes.is_empty()
             && state.deferred_bake_ids.is_empty()
             && state.deferred_text_ids.is_empty()
@@ -863,7 +867,13 @@ impl RenderState {
         // scale × dpr), so tiles baked at a different scale still fill the screen
         // (stretched) — never a blank frame mid-zoom. The helper times each compose
         // pass (blit_visible / blit_chrome / flush_submit).
-        time_compose_passes(state, &instance_images, &instance_hashes, interacting);
+        time_compose_passes(
+            state,
+            &instance_images,
+            &instance_hashes,
+            interacting,
+            pending_remaining == 0,
+        );
 
         // 8e.1 PLACEHOLDER-THEN-UPGRADE. The placeholder frame is now SUBMITTED, so
         // the deferred first-decode (the `from_encoded` stall) runs OFF the visible
@@ -1045,7 +1055,9 @@ impl RenderState {
         // has scheduled full-fidelity tiles. An explicit override is owned by
         // its caller and must not create an endless render loop.
         let fidelity_restore_owed = interacting && state.fast_mode_override.is_none();
-        let effective_type = if deferred_bakes
+        let handoff_bake_owed = state.scene_presentation.is_pending() && pending_remaining > 0;
+        let effective_type = if handoff_bake_owed
+            || deferred_bakes
             || upgraded_assets
             || retile_owed
             || fidelity_restore_owed

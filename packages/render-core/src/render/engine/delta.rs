@@ -238,7 +238,7 @@ impl RenderState {
         // A direct paint plan owns structural data from one exact scene
         // revision. Release it at the mutation boundary, including rejected
         // deltas, so a large old scene is not retained until a later render.
-        self.direct_paint_plan = None;
+        self.invalidate_paint_commands();
         // Resolve modifier ancestry while the old graph is still intact. A delta
         // can remove/reparent its seeds, including on partial body failure.
         self.invalidate_pending_modifiers();
@@ -265,6 +265,7 @@ impl RenderState {
         };
 
         if applied.bulk {
+            self.scene_presentation.clear();
             self.resource_needs = Default::default();
             // Full reset: new id space, new scene — rebuild the grid wholesale
             // and drop any Partial continuation (it was scheduled against the
