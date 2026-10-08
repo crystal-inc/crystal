@@ -4,7 +4,7 @@ import {
   DocumentSyncCoordinator,
   type DocumentSyncReceipt,
 } from './documentSyncCoordinator';
-import type { OutboxRecord } from './outbox';
+import type { DocumentSyncOrigin, OutboxRecord } from './outbox';
 
 export type LargeUpdateReceipt = Extract<
   DocumentSyncReceipt,
@@ -40,6 +40,7 @@ type Job = {
 /** Owns network work across route changes; holds live documents only while attached. */
 export function createDocumentSyncRuntime(input: {
   session: BrowserAuthSession;
+  captureOrigin?(workspaceId: string): DocumentSyncOrigin;
   probe(
     workspaceId: string,
     signal: AbortSignal,
@@ -60,6 +61,8 @@ export function createDocumentSyncRuntime(input: {
   const initial = input.session.getSnapshot();
   const accountId =
     initial.status === 'authenticated' ? initial.principal.userId : null;
+  const sessionId =
+    initial.status === 'authenticated' ? initial.principal.sessionId : null;
   const jobs = new Map<string, Job>();
   const waiting = new Map<
     string,
@@ -88,7 +91,8 @@ export function createDocumentSyncRuntime(input: {
     return (
       accountId !== null &&
       snapshot.status === 'authenticated' &&
-      snapshot.principal.userId === accountId
+      snapshot.principal.userId === accountId &&
+      snapshot.principal.sessionId === sessionId
     );
   };
   const available = () => started && authorized() && navigator.onLine;
@@ -244,7 +248,9 @@ export function createDocumentSyncRuntime(input: {
         }
       }
       if (!stillPending()) return;
+      const origin = input.captureOrigin?.(workspaceId);
       await coordinator.enqueueSeed({
+        origin,
         accountId: accountId!,
         workspaceId,
         bytes: job.bytes,
@@ -410,7 +416,11 @@ export function createDocumentSyncRuntime(input: {
       // Attach a rejection observer before asynchronous local persistence.
       void receipt.catch(() => undefined);
       try {
-        await coordinator.enqueueUpdate({ ...update, accountId });
+        await coordinator.enqueueUpdate({
+          ...update,
+          accountId,
+          origin: input.captureOrigin?.(update.workspaceId),
+        });
         requestDrain();
         return await receipt;
       } catch (error) {

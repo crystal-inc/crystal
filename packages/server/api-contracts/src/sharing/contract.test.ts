@@ -111,3 +111,31 @@ it('keeps team membership out of content grant, link and invitation mutations', 
     expect(schema.safeParse(input).success).toBe(false);
   }
 });
+
+it('limits every access-request input to content resources', () => {
+  const cases = [
+    [
+      sharingContract.accessRequests.create,
+      { resource: { kind: 'team', id: 'team' }, level: 'view' },
+    ],
+    [
+      sharingContract.accessRequests.list,
+      {
+        resource: { kind: 'team', id: 'team' },
+        page: { after: null, limit: 10 },
+      },
+    ],
+    [
+      sharingContract.accessRequests.approve,
+      { resource: { kind: 'team', id: 'team' }, requestId: 'request' },
+    ],
+    [
+      sharingContract.accessRequests.deny,
+      { resource: { kind: 'team', id: 'team' }, requestId: 'request' },
+    ],
+  ] as const;
+  for (const [procedure, value] of cases)
+    expect(procedure['~orpc'].inputSchema?.safeParse(value).success).toBe(
+      false,
+    );
+});

@@ -38,7 +38,13 @@ export function AuthBoundary({ children }: { readonly children: ReactNode }) {
     case 'authenticated':
       // Every account owns its own catalog and document runtime. A direct
       // account switch must release the previous account's providers.
-      return <Fragment key={snapshot.principal.userId}>{children}</Fragment>;
+      return (
+        <Fragment
+          key={`${snapshot.principal.userId}:${snapshot.principal.sessionId}`}
+        >
+          {children}
+        </Fragment>
+      );
     case 'unauthenticated':
       return <AuthScreen route={route} />;
     case 'failed':

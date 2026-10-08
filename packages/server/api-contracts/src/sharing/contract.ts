@@ -74,13 +74,13 @@ export const invitationAcceptanceSchema = z
   })
   .strict();
 export type InvitationAcceptance = z.infer<typeof invitationAcceptanceSchema>;
-export const createAccessRequestSchema = sharingResourceInputSchema.extend({
+export const createAccessRequestSchema = contentResourceInputSchema.extend({
   level: accessLevelSchema,
 });
-export const listAccessRequestsSchema = sharingResourceInputSchema.extend({
+export const listAccessRequestsSchema = contentResourceInputSchema.extend({
   page: pageInputSchema,
 });
-export const resolveAccessRequestSchema = sharingResourceInputSchema.extend({
+export const resolveAccessRequestSchema = contentResourceInputSchema.extend({
   requestId: resourceIdSchema,
 });
 
