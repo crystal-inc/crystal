@@ -1,3 +1,11 @@
+import { createEditorSpaceStorage } from '@/features/editor/core/storage/editorSpaceStorage';
+import {
+  editorStorage,
+  EDITOR_STORAGE_KEYS,
+} from '@/features/editor/core/storage/editorStorage';
+import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
+import { WorkspaceCanvas } from '@/features/editor/ui/editor/components/WorkspaceCanvas';
 import '../../../features/onboarding/_existingAccountRpc';
 import * as Y from 'yjs';
 import { ProductApp } from '@/ProductApp';
@@ -19,6 +27,7 @@ import { StrictMode, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   WorkspaceRealtimeProvider,
+  WorkspaceRealtimeScope,
   useWorkspaceRealtimeConfiguration,
   type WorkspaceRealtimeProviderClientFactory,
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
@@ -115,6 +124,7 @@ const nativeViewportCalls: Parameters<NativeRenderCoreHost['setViewport']>[][] =
   [];
 
 beforeEach(() => {
+  editorStorage.remove(`${EDITOR_STORAGE_KEYS.editorSpace}:test-user`);
   __resetForMeasurement();
   nativeViewportCalls.length = 0;
   nativeScenes.length = 0;
@@ -4871,3 +4881,527 @@ it('reconciles rapid split resize through the real native transport while a came
   await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(101));
   expect(main.sceneGraph.getRootIds()).toHaveLength(100);
 });
+
+/** Reload exercises a new product lifetime with the same real durable document pool. */
+function persistedProduct(docs: readonly WorkspaceDoc[]) {
+  const { catalog } = createFakeWorkspaceCatalog();
+  catalog.listWorkspaces = async () =>
+    docs.map((doc, index) => ({
+      id: doc.id as WorkspaceId,
+      name: index === 0 ? 'Main document' : 'Side document',
+      location: {
+        kind: 'project' as const,
+        teamId: fakeTeamId,
+        projectId: fakeProjectId,
+      },
+      sortKey: doc.id,
+      thumbnail: null,
+      createdBy: fakeUserId,
+      updatedBy: fakeUserId,
+      createdAt: 1,
+      updatedAt: 1,
+      trashedAt: null,
+      lastOpenedAt: 1,
+    }));
+  catalog.listProjects = async () => [
+    {
+      id: fakeProjectId,
+      teamId: fakeTeamId,
+      name: 'Main project',
+      sortKey: 'a',
+      createdBy: fakeUserId,
+      updatedBy: fakeUserId,
+      createdAt: 1,
+      updatedAt: 1,
+      trashedAt: null,
+    },
+  ];
+  class OfflineSocket extends EventTarget {
+    readyState = 0;
+    send() {}
+    close() {
+      this.readyState = 3;
+    }
+  }
+  vi.stubGlobal('WebSocket', OfflineSocket);
+  const local = createLocalProductServices();
+  function RoutedEditor() {
+    const doc = useWorkspaceDoc();
+    return (
+      <DocumentEditor doc={doc}>
+        <TopBarWorkspace panelCloseVisible={false} />
+      </DocumentEditor>
+    );
+  }
+  return (
+    <ProductApp
+      composition={{
+        screens: { editor: RoutedEditor },
+        services: {
+          ...local,
+          auth: signedInProductAuth(),
+          workspaceCatalog: {
+            ...local.workspaceCatalog,
+            createWorkspaceCatalog: async () => catalog,
+          },
+          workspacePreview: {
+            ...local.workspacePreview,
+            createRenderer: () => null,
+          },
+        },
+      }}
+    />
+  );
+}
+
+it('restores actual ProductApp cards, active canvas, split partition and camera in a new product lifetime', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `restart-main-${crypto.randomUUID()}`,
+  });
+  documents.push(doc);
+  const page = doc.getPage(doc.addPage('Restart reference'))!;
+  const node = createNode('rect');
+  node.name = 'Current canonical shape';
+  page.sceneGraph.addNode(node);
+  const user = userEvent.setup();
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  const product = persistedProduct([doc]);
+  const first = render(product);
+  await screen.findByText(`Ready ${doc.id}`);
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { name: 'Restart reference' }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  const separator = screen.getByRole('separator', {
+    name: 'Resize side canvas',
+  });
+  act(() => separator.focus());
+  await user.keyboard('{ArrowLeft}');
+  const partition = separator.getAttribute('aria-valuenow');
+  await user.click(document.querySelectorAll('canvas')[0]!);
+  await user.keyboard('+');
+  await waitFor(() =>
+    expect(nativeViewportCalls[0]!.at(-1)![2]).toBeGreaterThan(1.25),
+  );
+  const mainCamera = nativeViewportCalls[0]!.at(-1)!.slice(0, 3);
+  await user.click(document.querySelectorAll('canvas')[1]!);
+  await user.keyboard('+');
+  await waitFor(() =>
+    expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
+  );
+  const camera = nativeViewportCalls[1]!.at(-1)!.slice(0, 3);
+  const viewId = document
+    .querySelector('[data-canvas-view]:not([data-canvas-view="main-canvas"])')!
+    .getAttribute('data-canvas-view');
+  first.unmount();
+  await doc.destroy();
+  documents.splice(documents.indexOf(doc), 1);
+  await waitFor(() => expect(doc.ydoc.isDestroyed).toBe(true));
+  __resetForMeasurement();
+  nativeViewportCalls.length = 0;
+  // Destroy every lease and reopen from the real durable document store, as a fresh process would.
+  const restarted = await WorkspaceDoc.open({ workspaceId: doc.id });
+  documents.push(restarted);
+  expect(restarted).not.toBe(doc);
+  const currentPage = restarted.getPage(page.id)!;
+  expect(currentPage.sceneGraph.getNode(node.id)).toBeTruthy();
+  // A reload must resolve the CURRENT canonical Page, never a persisted content snapshot.
+  currentPage.sceneGraph.updateNode(node.id, {
+    name: 'Updated while the editor was closed',
+  });
+  render(persistedProduct([restarted]));
+  await screen.findByText(`Ready ${doc.id}`);
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  expect(
+    screen
+      .getByRole('separator', { name: 'Resize side canvas' })
+      .getAttribute('aria-valuenow'),
+  ).toBe(partition);
+  expect(
+    document
+      .querySelector(
+        '[data-canvas-view]:not([data-canvas-view="main-canvas"])',
+      )!
+      .getAttribute('data-canvas-view'),
+  ).toBe(viewId);
+  await waitFor(() =>
+    expect(nativeViewportCalls[1]!.at(-1)!.slice(0, 3)).toEqual(camera),
+  );
+  await waitFor(() =>
+    expect(nativeViewportCalls[0]!.at(-1)!.slice(0, 3)).toEqual(mainCamera),
+  );
+  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  expect(
+    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+      'treeitem',
+      { name: 'Updated while the editor was closed' },
+    ),
+  ).toBeTruthy();
+});
+
+async function openRestartPage(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
+      'tab',
+      { name },
+    ),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+}
+
+it.each(['maximized', 'hidden', 'closed'] as const)(
+  'restores %s organization after a StrictMode product restart without changing Main Tokens ownership',
+  async (organization) => {
+    const doc = await WorkspaceDoc.open({
+      workspaceId: `restart-${organization}-${crypto.randomUUID()}`,
+    });
+    documents.push(doc);
+    doc.addPage('Reference');
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    const product = <StrictMode>{persistedProduct([doc])}</StrictMode>;
+    const first = render(product);
+    await screen.findByText(`Ready ${doc.id}`);
+    await openRestartPage(user, 'Reference');
+    const action =
+      organization === 'maximized'
+        ? 'Maximize side canvas'
+        : organization === 'hidden'
+          ? 'Hide side panel'
+          : 'Close Reference view';
+    await user.click(screen.getByRole('button', { name: action }));
+    first.unmount();
+    __resetForMeasurement();
+    render(product);
+    await screen.findByText(`Ready ${doc.id}`);
+    if (organization === 'maximized') {
+      await screen.findByRole('button', { name: 'Restore split' });
+      expect(
+        screen.queryByRole('separator', { name: 'Resize side canvas' }),
+      ).toBeNull();
+      expect(
+        document
+          .querySelector('[data-canvas-view="main-canvas"]')
+          ?.closest('[inert]'),
+      ).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Restore split' }));
+      await screen.findByRole('separator', { name: 'Resize side canvas' });
+    } else if (organization === 'hidden') {
+      await screen.findByRole('button', { name: 'Show side panel' });
+      expect(document.querySelectorAll('canvas')).toHaveLength(1);
+      await user.click(screen.getByRole('button', { name: 'Show side panel' }));
+      await screen.findByRole('tablist', { name: 'Side canvases' });
+    } else {
+      expect(
+        screen.queryByRole('tablist', { name: 'Side canvases' }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: 'Show side panel' }),
+      ).toBeNull();
+    }
+    expect(doc.getPages()).toHaveLength(2);
+  },
+);
+
+it('restores ordered cards with their active view and separate same-Page cameras', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `restart-two-cameras-${crypto.randomUUID()}`,
+  });
+  documents.push(doc);
+  doc.addPage('Reference');
+  const user = userEvent.setup();
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  const product = persistedProduct([doc]);
+  const first = render(product);
+  await screen.findByText(`Ready ${doc.id}`);
+  await openRestartPage(user, 'Reference');
+  await user.click(document.querySelectorAll('canvas')[1]!);
+  await user.keyboard('+');
+  await waitFor(() =>
+    expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
+  );
+  const firstCamera = nativeViewportCalls[1]!.at(-1)!.slice(0, 3);
+  await openRestartPage(user, 'Reference');
+  await user.click(document.querySelectorAll('canvas')[1]!);
+  await user.keyboard('++');
+  await waitFor(() =>
+    expect(nativeViewportCalls[2]!.at(-1)![2]).toBeGreaterThan(2),
+  );
+  const secondCamera = nativeViewportCalls[2]!.at(-1)!.slice(0, 3);
+  first.unmount();
+  __resetForMeasurement();
+  nativeViewportCalls.length = 0;
+  render(product);
+  await screen.findByText(`Ready ${doc.id}`);
+  const tabs = within(
+    await screen.findByRole('tablist', { name: 'Side canvases' }),
+  ).getAllByRole('tab');
+  expect(tabs).toHaveLength(2);
+  expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual([
+    'false',
+    'true',
+  ]);
+  await waitFor(() =>
+    expect(nativeViewportCalls[1]!.at(-1)!.slice(0, 3)).toEqual(secondCamera),
+  );
+  await user.click(tabs[0]!);
+  await waitFor(() =>
+    expect(nativeViewportCalls[2]!.at(-1)!.slice(0, 3)).toEqual(firstCamera),
+  );
+});
+
+it('returns from the real dashboard to the retained cards and current Main Page with its camera', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `dashboard-restore-${crypto.randomUUID()}`,
+  });
+  documents.push(doc);
+  const pageId = doc.addPage('Reference');
+  const user = userEvent.setup();
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc]));
+  await screen.findByText(`Ready ${doc.id}`);
+  await openRestartPage(user, 'Reference');
+  await user.click(
+    within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
+      name: 'Reference',
+    }),
+  );
+  await user.click(document.querySelectorAll('canvas')[0]!);
+  await user.keyboard('+');
+  await waitFor(() =>
+    expect(nativeViewportCalls[0]!.at(-1)![2]).toBeGreaterThan(1.25),
+  );
+  const camera = nativeViewportCalls[0]!.at(-1)!.slice(0, 3);
+  await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
+  const returnLink = await screen.findByRole('link', {
+    name: /Open Main document/,
+  });
+  const restoredMainHost = nativeViewportCalls.length;
+  await user.click(returnLink);
+  await screen.findByText(`Ready ${doc.id}`);
+  await screen.findByRole('tablist', { name: 'Side canvases' });
+  expect(
+    within(screen.getByRole('tablist', { name: 'Pages' }))
+      .getByRole('tab', { name: 'Reference' })
+      .getAttribute('aria-selected'),
+  ).toBe('true');
+  await waitFor(() =>
+    expect(nativeViewportCalls[restoredMainHost]!.at(-1)!.slice(0, 3)).toEqual(
+      camera,
+    ),
+  );
+  expect(doc.getPage(pageId)).toBeTruthy();
+});
+
+it('keeps a deleted restored Page unavailable instead of resurrecting its content or binding another Page', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `deleted-restore-${crypto.randomUUID()}`,
+  });
+  documents.push(doc);
+  const pageId = doc.addPage('Deleted reference');
+  const user = userEvent.setup();
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  const product = persistedProduct([doc]);
+  const first = render(product);
+  await screen.findByText(`Ready ${doc.id}`);
+  await openRestartPage(user, 'Deleted reference');
+  first.unmount();
+  __resetForMeasurement();
+  doc.removePage(pageId);
+  render(product);
+  await screen.findByText(`Ready ${doc.id}`);
+  await screen.findByText('This workspace has no available Page.');
+  expect(document.querySelectorAll('canvas')).toHaveLength(1);
+  expect(
+    within(screen.getByRole('tablist', { name: 'Side canvases' })).getByRole(
+      'tab',
+      { name: 'Deleted reference' },
+    ),
+  ).toBeTruthy();
+  expect(doc.getPage(pageId)).toBeUndefined();
+});
+
+it.each([
+  ['revoked', "You don't have access to this workspace."],
+  ['failed', 'Could not load this workspace from the server.'],
+] as const)(
+  'restores an unavailable workspace (%s) through existing authority rules while Main stays editable',
+  async (connectivity, message) => {
+    const main = await WorkspaceTesting.open({
+      workspaceId: 'restored-authorized-main',
+    });
+    const side = await WorkspaceTesting.open({
+      workspaceId: 'restored-unauthorized-side',
+      onFreshDocument: async () => 'await-authority',
+    });
+    documents.push(main, side);
+    createEditorSpaceStorage('restored-reader').write({
+      version: 1,
+      panes: [
+        {
+          id: 'side',
+          activeViewId: 'saved-view',
+          hidden: false,
+          tabs: [
+            {
+              descriptor: {
+                viewId: 'saved-view',
+                paneId: 'side',
+                resource: {
+                  kind: 'canvas',
+                  key: side.id,
+                  workspaceId: side.id,
+                },
+              },
+              title: 'Access changed',
+              viewState: null,
+            },
+          ],
+        },
+      ],
+      layout: { shares: { main: 2 / 3, side: 1 / 3 }, maximizedPaneId: null },
+      mainViews: [],
+    });
+    const user = userEvent.setup();
+    render(
+      <WorkspaceRealtimeScope
+        configuration={{
+          endpoint: 'wss://crystal.test/realtime/workspace',
+          webSocketProtocols: ['crystal-workspace-v2'],
+          openDocument: async () => side,
+          createClient: ({ head }) => ({
+            start: async () => {
+              head.setConnectivity(connectivity);
+            },
+            dispose: async () => {},
+            retryConnection: async () => {},
+          }),
+        }}
+      >
+        <EditorSpaceProvider
+          persistence={{
+            ownerId: 'restored-reader',
+            content: {
+              canvas: (tab) =>
+                restoreWorkspaceCanvasContent(tab, (request) => (
+                  <WorkspaceCanvas request={request} />
+                )),
+            },
+          }}
+        >
+          <DocumentEditor doc={main} />
+        </EditorSpaceProvider>
+      </WorkspaceRealtimeScope>,
+    );
+    await screen.findByText(`Ready ${main.id}`);
+    await screen.findByText(message);
+    expect(document.querySelectorAll('canvas')).toHaveLength(1);
+    expect(side.isAwaitingAuthority()).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: document.querySelector('canvas')!,
+      coords: { clientX: 200, clientY: 180 },
+    });
+    await waitFor(() =>
+      expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
+    );
+  },
+);
+
+it.each(['workspace', 'page'] as const)(
+  'rejects a saved %s identity mismatch even when canonical Page and selection IDs collide',
+  async (mismatch) => {
+    const doc = await WorkspaceDoc.open({
+      workspaceId: `identity-main-${crypto.randomUUID()}`,
+    });
+    const foreign = await WorkspaceDoc.open({
+      workspaceId: `identity-foreign-${crypto.randomUUID()}`,
+    });
+    documents.push(doc, foreign);
+    const page = doc.getPage(
+      doc.addPage('Reference', { id: 'colliding-page' }),
+    )!;
+    const otherPage = doc.getPage(doc.addPage('Other Page'))!;
+    const foreignPage = foreign.getPage(
+      foreign.addPage('Foreign Page', { id: page.id }),
+    )!;
+    const node = createNode('rect');
+    node.name = 'Protected canonical shape';
+    page.sceneGraph.addNode(node);
+    otherPage.sceneGraph.addNode({ ...createNode('rect'), id: node.id });
+    foreignPage.sceneGraph.addNode({ ...createNode('rect'), id: node.id });
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    const product = persistedProduct([doc, foreign]);
+    const first = render(product);
+    await screen.findByText(`Ready ${doc.id}`);
+    await openRestartPage(user, 'Reference');
+    await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+    await user.click(
+      within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+        'treeitem',
+        { name: node.name },
+      ),
+    );
+    expect(screen.getByRole('textbox', { name: 'Width' })).toBeTruthy();
+    first.unmount();
+    __resetForMeasurement();
+    const storage = createEditorSpaceStorage('test-user');
+    const saved = storage.read();
+    if (!saved) throw new Error('The public restart checkpoint must exist');
+    const wrongSnapshot = {
+      workspaceId: mismatch === 'workspace' ? foreign.id : doc.id,
+      pageId: mismatch === 'workspace' ? page.id : otherPage.id,
+      camera: { x: 300, y: 400, scale: 6 },
+      selection: {
+        targets: [{ kind: 'node', nodeId: node.id }],
+        primaryKey: JSON.stringify(['node', node.id]),
+      },
+    };
+    storage.write({
+      ...saved,
+      panes: saved.panes.map((pane) => ({
+        ...pane,
+        tabs: pane.tabs.map((tab) => ({
+          ...tab,
+          viewState: { pageId: page.id, snapshot: wrongSnapshot },
+        })),
+      })),
+    });
+    render(product);
+    await screen.findByText(`Ready ${doc.id}`);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    // Focus through the card without hit-testing a rectangle at the canvas origin.
+    await user.click(
+      within(screen.getByRole('tablist', { name: 'Side canvases' })).getByRole(
+        'tab',
+        { name: 'Reference' },
+      ),
+    );
+    expect(screen.queryByRole('textbox', { name: 'Width' })).toBeNull();
+    await user.keyboard('{Delete}');
+    expect(page.sceneGraph.getNode(node.id)).toBeTruthy();
+    expect(otherPage.sceneGraph.getNode(node.id)).toBeTruthy();
+    expect(foreignPage.sceneGraph.getNode(node.id)).toBeTruthy();
+  },
+);

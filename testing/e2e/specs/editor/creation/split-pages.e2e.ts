@@ -589,6 +589,145 @@ describe('same-workspace split Pages', () => {
     await presented();
   });
 
+  it('restores native split cards, partition and independent cameras through current-session reload and Dashboard return', async () => {
+    // The existing E2E WebView is incognito. This proves an in-place reload;
+    // production process restart requires the persistent profile and remains deferred.
+    await harness.app.prepareScenario('empty', {
+      viewport: { x: 0, y: 0, scale: 1 },
+    });
+    await harness.editor.setPanels('closed');
+    const editorPath = await browser.execute(() => window.location.pathname);
+    const name = await addSidePage();
+    let side = await openBeside(name);
+    let main = (await panes()).find((pane) => pane.id === 'main-canvas')!;
+    await draw(main, 280, 220);
+    await draw(side);
+    await presented(main.outputId);
+    await presented(side.outputId);
+    const separator = await element(
+      '[role="separator"][aria-label="Resize side canvas"]',
+    );
+    await harness.input.clickControl(separator);
+    await harness.input.keyboard.press('ArrowLeft');
+    main = await assertGeometry(main.id);
+    side = await assertGeometry(side.id);
+    main = (await panes()).find((pane) => pane.id === main.id)!;
+    const partition = await separator.getAttribute('aria-valuenow');
+    const beforePan = await nodeRect(side.id);
+    await harness.input.wheel(side, {
+      deltaX: 40,
+      deltaY: 30,
+      at: { x: 0.4, y: 0.4 },
+    });
+    await browser.waitUntil(
+      async () => (await nodeRect(side.id)).x !== beforePan.x,
+    );
+    const mainCameraBounds = await nodeRect(main.id);
+    const sideCameraBounds = await nodeRect(side.id);
+    const sideFill = readCanvasPixel(
+      await readLiveNativeCanvasPng(side.outputId),
+      {
+        x:
+          (sideCameraBounds.x + sideCameraBounds.width / 2 - side.x) /
+          side.width,
+        y:
+          (sideCameraBounds.y + sideCameraBounds.height / 2 - side.y) /
+          side.height,
+      },
+    );
+    await harness.input.clickControl(
+      await element('button[aria-label="Maximize side canvas"]'),
+    );
+    await browser.waitUntil(async () =>
+      (await element('button[aria-label="Restore split"]')).isDisplayed(),
+    );
+    await harness.app.session.reloadCurrentSession();
+    await browser.waitUntil(
+      async () =>
+        (await element('button[aria-label="Restore split"]')).isDisplayed(),
+      {
+        timeoutMsg:
+          'saved Side maximize and active card restored after the real current-session reload',
+      },
+    );
+    expect((await panes()).find((pane) => pane.id !== main.id)!.id).toBe(
+      side.id,
+    );
+    await harness.input.clickControl(
+      await element('button[aria-label="Restore split"]'),
+    );
+    await browser.waitUntil(async () =>
+      (
+        await element('[role="separator"][aria-label="Resize side canvas"]')
+      ).isDisplayed(),
+    );
+    expect(
+      await (
+        await element('[role="separator"][aria-label="Resize side canvas"]')
+      ).getAttribute('aria-valuenow'),
+    ).toBe(partition);
+    main = await assertGeometry(main.id);
+    side = await assertGeometry(side.id);
+    await presented(main.outputId);
+    await presented(side.outputId);
+    expect(await nodeRect(main.id)).toEqual(mainCameraBounds);
+    expect(await nodeRect(side.id)).toEqual(sideCameraBounds);
+    const restoredFill = readCanvasPixel(
+      await readLiveNativeCanvasPng(side.outputId),
+      {
+        x:
+          (sideCameraBounds.x + sideCameraBounds.width / 2 - side.x) /
+          side.width,
+        y:
+          (sideCameraBounds.y + sideCameraBounds.height / 2 - side.y) /
+          side.height,
+      },
+    );
+    expect(channelDistance(restoredFill, sideFill)).toBeLessThanOrEqual(5);
+    await harness.input.clickControl(
+      await element('button[aria-label="Go to dashboard"]'),
+    );
+    const returnLinkSelector = `a[href="${editorPath}"]`;
+    await browser.waitUntil(
+      async () => (await element(returnLinkSelector)).isDisplayed(),
+      {
+        timeoutMsg:
+          'the current canonical workspace is available on the actual Dashboard',
+      },
+    );
+    await harness.input.clickControl(await element(returnLinkSelector));
+    await browser.waitUntil(async () => (await panes()).length === 2, {
+      timeoutMsg:
+        'retained Side card returns with the Main document after Dashboard navigation',
+    });
+    expect((await panes()).find((pane) => pane.id !== main.id)!.id).toBe(
+      side.id,
+    );
+    main = await assertGeometry(main.id);
+    side = await assertGeometry(side.id);
+    expect(await nodeRect(main.id)).toEqual(mainCameraBounds);
+    expect(await nodeRect(side.id)).toEqual(sideCameraBounds);
+    // A fresh edit must land on the restored current Page, rather than resurrect a stored scene.
+    await draw(side, 180, 240);
+    await browser.waitUntil(async () =>
+      browser.execute((viewId: string) => {
+        const root = Array.from(
+          document.querySelectorAll<HTMLElement>('[data-canvas-view]'),
+        ).find((value) => value.dataset.canvasView === viewId)!;
+        return root.querySelectorAll('[role="treeitem"]').length === 2;
+      }, side.id),
+    );
+    expect(
+      await browser.execute(
+        () =>
+          document
+            .querySelector('[data-canvas-view="main-canvas"]')!
+            .querySelectorAll('[role="treeitem"]').length,
+      ),
+    ).toBe(1);
+    await presented(side.outputId);
+  });
+
   it('records matched actual native hosting/resource lifecycle controls for one versus two copies of the text scene', async () => {
     await harness.app.prepareScenario('text-properties', {
       viewport: { x: 0, y: 0, scale: 1 },

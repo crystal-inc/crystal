@@ -7,7 +7,12 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
+import {
+  createEditorSpaceStorage,
+  type SavedEditorTab,
+} from '../storage/editorSpaceStorage';
 import { createPortal } from 'react-dom';
+import { createEditorSpacePersistence } from '../editor-space/editorSpacePersistence';
 import { createEditorPaneLayout } from '../editor-space/editorPaneLayout';
 import { useMountEffect } from '@repo/shared/react';
 import {
@@ -54,16 +59,108 @@ export function EditorContentPresentation({
     : children;
 }
 
+export interface EditorSpacePersistence {
+  readonly ownerId: string;
+  readonly content: Readonly<
+    Record<string, (tab: SavedEditorTab) => EditorPaneContent | null>
+  >;
+}
+
 /** Tabs own canonical content, while an outlet owns only the currently visible runtime. */
-function useOwnedEditorSpace(space: ReturnType<typeof createEditorSpace>) {
-  const [layoutOwner] = useState(createEditorPaneLayout);
+function useOwnedEditorSpace(
+  space: ReturnType<typeof createEditorSpace>,
+  persistence?: EditorSpacePersistence,
+) {
+  const [storage] = useState(() =>
+    persistence ? createEditorSpaceStorage(persistence.ownerId) : null,
+  );
+  const [initial] = useState(() => storage?.read() ?? null);
+  const [layoutOwner] = useState(() => createEditorPaneLayout(initial?.layout));
   const layout = useSyncExternalStore(
     layoutOwner.subscribe,
     layoutOwner.getSnapshot,
   );
-  const [panes, setPanes] = useState<readonly EditorPane[]>([]);
+  const [panes, setPanesState] = useState<readonly EditorPane[]>(
+    () =>
+      initial?.panes.flatMap((pane) => {
+        const tabs = pane.tabs.flatMap((tab) => {
+          const kind = tab.descriptor.resource.kind;
+          const restore =
+            persistence && Object.hasOwn(persistence.content, kind)
+              ? persistence.content[kind]
+              : undefined;
+          const restored = restore?.(tab);
+          return restored ? [restored] : [];
+        });
+        return tabs.length
+          ? [
+              {
+                ...pane,
+                tabs,
+                activeViewId: tabs.some(
+                  (tab) => tab.adapter.descriptor.viewId === pane.activeViewId,
+                )
+                  ? pane.activeViewId
+                  : tabs[0]!.adapter.descriptor.viewId,
+              },
+            ]
+          : [];
+      }) ?? [],
+  );
+  const panesRef = useRef(panes);
+  const mainViews = useRef(
+    new Map(initial?.mainViews.map((view) => [view.key, view.viewState]) ?? []),
+  );
+  const persistenceOwner = useRef<ReturnType<
+    typeof createEditorSpacePersistence
+  > | null>(null);
+  const getPersistenceOwner = () => {
+    // Events and mount lifecycle own checkpoint creation; rendering never reads the live refs.
+    if (!persistenceOwner.current)
+      persistenceOwner.current = createEditorSpacePersistence(() =>
+        storage?.write({
+          version: 1,
+          layout: layoutOwner.getSnapshot(),
+          panes: panesRef.current.map((pane) => ({
+            ...pane,
+            tabs: pane.tabs.map((tab) => ({
+              descriptor: tab.adapter.descriptor,
+              title: tab.title,
+              viewState: tab.adapter.captureViewState?.() ?? null,
+            })),
+          })),
+          mainViews: [...mainViews.current].map(([key, viewState]) => ({
+            key,
+            viewState,
+          })),
+        }),
+      );
+    return persistenceOwner.current;
+  };
+  const checkpoint = () => getPersistenceOwner().request();
+  const setPanes = (
+    update: (previous: readonly EditorPane[]) => readonly EditorPane[],
+  ) => {
+    panesRef.current = update(panesRef.current);
+    setPanesState(panesRef.current);
+    checkpoint();
+  };
   // Live view ownership, not a derived cache. Lifetime ends only on explicit close or product teardown.
-  const owners = useRef(new Map<string, EditorPaneContent>());
+  const owners = useRef(
+    new Map(
+      panes.flatMap((pane) =>
+        pane.tabs.map((tab) => [tab.adapter.descriptor.viewId, tab] as const),
+      ),
+    ),
+  );
+  const subscriptions = useRef(new Map<string, () => void>());
+  const observeContent = (content: EditorPaneContent) => {
+    const id = content.adapter.descriptor.viewId;
+    if (subscriptions.current.has(id)) return;
+    const release = content.adapter.subscribeViewState?.(checkpoint);
+    if (release) subscriptions.current.set(id, release);
+  };
+  const lifetime = useRef(0);
   const [outlets, setOutlets] = useState<ReadonlyMap<string, HTMLElement>>(
     new Map(),
   );
@@ -75,6 +172,7 @@ function useOwnedEditorSpace(space: ReturnType<typeof createEditorSpace>) {
     if (owners.current.has(viewId))
       throw new Error(`Editor tab ${viewId} is already open`);
     owners.current.set(viewId, content);
+    observeContent(content);
     layoutOwner.restore();
     mainFocus();
     setPanes((previous) => {
@@ -126,6 +224,8 @@ function useOwnedEditorSpace(space: ReturnType<typeof createEditorSpace>) {
       else mainFocus();
     }
     owners.current.delete(id);
+    subscriptions.current.get(id)?.();
+    subscriptions.current.delete(id);
     content.close();
     setPanes((previous) =>
       previous
@@ -185,9 +285,33 @@ function useOwnedEditorSpace(space: ReturnType<typeof createEditorSpace>) {
       ),
     [],
   );
-  useMountEffect(() => () => {
-    for (const content of owners.current.values()) content.close();
-    owners.current.clear();
+  useMountEffect(() => {
+    const owner = getPersistenceOwner();
+    const generation = ++lifetime.current;
+    for (const content of owners.current.values()) observeContent(content);
+    const maximizeId = layoutOwner.getSnapshot().maximizedPaneId;
+    const maximized = panesRef.current.find(
+      (pane) => pane.id === maximizeId && !pane.hidden,
+    );
+    if (maximizeId && !maximized) layoutOwner.restore();
+    if (maximized?.activeViewId)
+      space.focus(maximized.activeViewId, { awaitRegistration: true });
+    const releaseLayout = layoutOwner.subscribe(checkpoint);
+    window.addEventListener('pagehide', owner.flush);
+    return () => {
+      owner.flush();
+      releaseLayout();
+      window.removeEventListener('pagehide', owner.flush);
+      for (const release of subscriptions.current.values()) release();
+      subscriptions.current.clear();
+      // React may replay a mount cleanup. Terminal request close belongs to the actual lifetime.
+      queueMicrotask(() => {
+        if (lifetime.current !== generation) return;
+        owner.dispose();
+        for (const content of owners.current.values()) content.close();
+        owners.current.clear();
+      });
+    };
   });
   const sidePane = panes.find((pane) => pane.id === 'side');
   const side =
@@ -203,6 +327,13 @@ function useOwnedEditorSpace(space: ReturnType<typeof createEditorSpace>) {
     space.focus(pane.activeViewId, { awaitRegistration: true });
   };
   return {
+    persistenceEnabled: storage !== null,
+    checkpoint,
+    getMainViewState: (key: string) => mainViews.current.get(key),
+    saveMainViewState: (key: string, viewState: unknown) => {
+      mainViews.current.set(key, viewState);
+      checkpoint();
+    },
     maximize,
     restore: layoutOwner.restore,
     side,
@@ -231,13 +362,15 @@ const Context = createContext<ReturnType<typeof useOwnedEditorSpace> | null>(
 export function EditorSpaceProvider({
   space: supplied,
   children,
+  persistence,
 }: {
+  persistence?: EditorSpacePersistence;
   space?: ReturnType<typeof createEditorSpace>;
   main?: EditorContentAdapter;
   children: ReactNode;
 }) {
   const [owned] = useState(createEditorSpace);
-  const value = useOwnedEditorSpace(supplied ?? owned);
+  const value = useOwnedEditorSpace(supplied ?? owned, persistence);
   return (
     <Context value={value}>
       {children}

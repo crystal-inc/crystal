@@ -92,6 +92,9 @@ import {
   WorkspaceRealtimeProvider,
   WorkspaceRealtimeScope,
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
+import { WorkspaceCanvas } from '@/features/editor/ui/editor/components/WorkspaceCanvas';
+import { useSession } from '@/features/auth/core/hooks/useSession';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
@@ -256,6 +259,8 @@ function ProductEditorLifetime({
   children: React.ReactNode;
 }) {
   const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
+  const session = useSession();
+  if (session.status !== 'authenticated') return null;
   return (
     <WorkspaceRealtimeScope
       configuration={{
@@ -272,7 +277,19 @@ function ProductEditorLifetime({
         },
       }}
     >
-      <EditorSpaceProvider>{children}</EditorSpaceProvider>
+      <EditorSpaceProvider
+        persistence={{
+          ownerId: session.principal.userId,
+          content: {
+            canvas: (tab) =>
+              restoreWorkspaceCanvasContent(tab, (request) => (
+                <WorkspaceCanvas request={request} />
+              )),
+          },
+        }}
+      >
+        {children}
+      </EditorSpaceProvider>
     </WorkspaceRealtimeScope>
   );
 }

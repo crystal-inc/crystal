@@ -51,7 +51,7 @@ export function createPageCanvasSession(
     (targets) => captureCreationProperties(targets, captureContext),
   );
   const viewport = createViewportStore(selection);
-  if (initial) {
+  if (initial?.workspaceId === document.id && initial.pageId === page.id) {
     if (
       Number.isFinite(initial.camera.x) &&
       Number.isFinite(initial.camera.y) &&
