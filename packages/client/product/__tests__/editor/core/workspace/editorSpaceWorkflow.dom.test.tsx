@@ -5,7 +5,7 @@ import {
 } from '@/features/editor/core/workspace/workspaceActions';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { componentLayerId, resolveInstanceTree } from '@repo/engine/scene';
-import { nodeWorldAffine } from '@repo/engine/geometry';
+import { nodeWorldAffine, worldToScreen } from '@repo/engine/geometry';
 import { parseTokenId } from '@repo/engine/tokens';
 import { computeImageHash } from '@repo/shared';
 import { readFile } from 'node:fs/promises';
@@ -394,6 +394,7 @@ it('shares same-Page history and instance links, then materializes a foreign cop
   await user.keyboard('{Control>}z{/Control}');
   await waitFor(() => expect(page.sceneGraph.getRootIds()).toHaveLength(1));
   expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25);
+  const samePageCanvas = canvases[1]!;
   await user.click(
     screen.getByRole('button', { name: 'Main project / Main document' }),
   );
@@ -409,6 +410,11 @@ it('shares same-Page history and instance links, then materializes a foreign cop
       ).getAllByRole('tab'),
     ).toHaveLength(2),
   );
+  // Tabs publish before an asynchronously opened document attaches its canvas.
+  await waitFor(() => {
+    expect(samePageCanvas.isConnected).toBe(false);
+    expect(document.querySelectorAll('canvas')).toHaveLength(2);
+  });
   canvases = [...document.querySelectorAll('canvas')];
   await user.click(canvases[1]!);
   await user.paste(copied);
@@ -455,3 +461,120 @@ it('shares same-Page history and instance links, then materializes a foreign cop
   await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
   await waitFor(() => expect(graph.getAllNodes().size).toBe(bodyCount));
 });
+
+it.each(['immediate-hide', 'queued-hide', 'queued-align'])(
+  'captures canvas marquee selection at Layers and queued Properties admission: %s',
+  async (scenario) => {
+    const queued = scenario !== 'immediate-hide';
+    const aligning = scenario === 'queued-align';
+    const doc = await WorkspaceDoc.open({
+      workspaceId: `selection-admission-${scenario}-${crypto.randomUUID()}`,
+    });
+    documents.push(doc);
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const nodes = [50, 120, 220].map((x, index) => {
+      const node = createNode('rect', {
+        transform: { x, y: 50, width: 40, height: 40, rotation: 0 },
+      });
+      node.name = ['Marquee A', 'Marquee B', 'Unselected C'][index]!;
+      graph.addNode(node);
+      return node;
+    });
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    const user = userEvent.setup();
+    render(persistedProduct([doc]));
+    await screen.findByText(`Ready ${doc.id}`);
+    const tree = screen.getByRole('tree', { name: 'Main layers' });
+    const row = (name: string) => within(tree).getByRole('treeitem', { name });
+    for (const node of nodes)
+      expect(row(node.name).getAttribute('aria-selected')).toBe('false');
+    const canvas = document.querySelector<HTMLCanvasElement>(
+      '[data-canvas-view="main-canvas"] canvas',
+    )!;
+    await waitFor(() =>
+      expect(nativeViewportCalls[0]!.length).toBeGreaterThan(0),
+    );
+    const [x, y, scale] = nativeViewportCalls[0]!.at(-1)!;
+    const coords = (point: { x: number; y: number }) => {
+      const screen = worldToScreen(point, { x, y, scale });
+      const bounds = canvas.getBoundingClientRect();
+      return {
+        clientX: screen.x + bounds.left,
+        clientY: screen.y + bounds.top,
+      };
+    };
+    await user.pointer([
+      {
+        keys: '[MouseLeft>]',
+        target: canvas,
+        coords: coords({ x: 40, y: 40 }),
+      },
+      { target: canvas, coords: coords({ x: 180, y: 110 }) },
+      {
+        keys: '[/MouseLeft]',
+        target: canvas,
+        coords: coords({ x: 180, y: 110 }),
+      },
+    ]);
+    await waitFor(() => {
+      expect(row('Marquee A').getAttribute('aria-selected')).toBe('true');
+      expect(row('Marquee B').getAttribute('aria-selected')).toBe('true');
+    });
+    expect(row('Unselected C').getAttribute('aria-selected')).toBe('false');
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pending = queued
+      ? runWorkspaceAction(doc, 'Preceding external I/O', () => held)
+      : null;
+    try {
+      await user.click(
+        aligning
+          ? screen.getByRole('button', { name: 'Align left' })
+          : within(row('Unselected C')).getByRole('button', {
+              name: 'Hide layer Unselected C',
+            }),
+      );
+      if (queued) {
+        expect(graph.getNode(nodes[2]!.id)!.components.appearance.visible).toBe(
+          true,
+        );
+        await user.pointer({
+          keys: '[MouseLeft]',
+          target: canvas,
+          coords: coords({ x: 240, y: 70 }),
+        });
+        await waitFor(() =>
+          expect(row('Unselected C').getAttribute('aria-selected')).toBe(
+            'true',
+          ),
+        );
+        release();
+        await pending;
+      }
+      await awaitWorkspaceActionsIdle(doc);
+      await waitFor(() => {
+        if (aligning)
+          expect(graph.getNode(nodes[1]!.id)!.components.transform.x).toBe(50);
+        else
+          expect(
+            graph.getNode(nodes[2]!.id)!.components.appearance.visible,
+          ).toBe(false);
+      });
+      await user.keyboard('{Control>}z{/Control}');
+      await waitFor(() => {
+        expect(graph.getNode(nodes[2]!.id)!.components.appearance.visible).toBe(
+          true,
+        );
+        expect(row('Marquee A').getAttribute('aria-selected')).toBe('true');
+        expect(row('Marquee B').getAttribute('aria-selected')).toBe('true');
+      });
+      expect(row('Unselected C').getAttribute('aria-selected')).toBe('false');
+      expect(graph.getNode(nodes[1]!.id)!.components.transform.x).toBe(120);
+    } finally {
+      release();
+      await pending;
+    }
+  },
+);
