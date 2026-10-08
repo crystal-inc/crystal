@@ -18,6 +18,7 @@ import {
 import { materializeInstanceRoot } from '@repo/engine/operations';
 import {
   deepCloneSubtree,
+  isInsideComponentByLookup,
   generateComponentLayerId,
   nodeSceneTarget,
   resolveInstanceTreeResult,
@@ -407,18 +408,9 @@ export function materializeClipboardComponents(
       const sourceId = sourceIds.get(node.id);
       if (!sourceId) throw new Error('Copied node has no source context');
       if (node.components.instance) {
-        let parent = node.parentId ? byId.get(node.parentId) : undefined;
-        let inComponent = false;
-        while (parent) {
-          if (
-            parent.components.componentSet ||
-            parent.components.componentVariant
-          ) {
-            inComponent = true;
-            break;
-          }
-          parent = parent.parentId ? byId.get(parent.parentId) : undefined;
-        }
+        const inComponent = isInsideComponentByLookup(node.id, (id) =>
+          byId.get(id),
+        );
         const materialized = occurrence(sourceId, !inComponent);
         const previousRootId = materialized[0]!.id;
         materializedGeometry.delete(previousRootId);
