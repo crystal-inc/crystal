@@ -30,7 +30,9 @@ export function createAgentCanvasRuntime(input: {
     const changed = next.items !== state.items || next.ready !== state.ready;
     state = next;
     if (!changed) return;
-    visible = frozen ?? (state.ready ? visibleAgentCanvasActivity(state) : EMPTY_AGENT_CANVAS_ACTIVITY.items);
+    visible = frozen === null
+      ? (state.ready ? visibleAgentCanvasActivity(state) : EMPTY_AGENT_CANVAS_ACTIVITY.items)
+      : [...frozen, ...state.items.filter((item) => item.phase === 'awaiting-commit' && item.operation === 'remove')];
     for (const listener of listeners) listener();
   };
   const advance = (): void => {
@@ -71,10 +73,11 @@ export function createAgentCanvasRuntime(input: {
             frozen = null;
             publish({ ...state, ready: false, items: [] });
           } else if (snapshot.readyAtMs === undefined && state.ready) {
-            // Keep the last live working outlines while replay updates the private
-            // model. Replayed completions still cannot start fresh pulses.
+            // Keep live work and locally received receipts while replay updates
+            // the private model. Replayed completions cannot start fresh pulses;
+            // known removals stay visible until their workspace head or deadline.
             frozen = visible.filter((item) => item.phase === 'working');
-            publish({ ...state, ready: false, items: state.items.filter((item) => item.phase === 'working') });
+            publish({ ...state, ready: false, items: state.items.filter((item) => item.phase === 'working' || item.phase === 'awaiting-commit') });
           }
           scheduleExpiry();
         });
