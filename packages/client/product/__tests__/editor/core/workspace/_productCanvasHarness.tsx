@@ -110,11 +110,17 @@ export const fixture: {
   prepareNativeHost: () => Promise<void>;
   useProductionResourceBudget: boolean;
   pendingSideFrame: { entered: () => void; reply: Promise<number> } | null;
+  textMetrics:
+    | ((owner: number) => NativeRenderCoreHost['textLayoutMetrics'])
+    | null;
+  hostDeaths: Array<(reason: string) => void>;
 } = {
   pendingQuotaReply: null,
   prepareNativeHost: () => Promise.resolve(),
   useProductionResourceBudget: false,
   pendingSideFrame: null,
+  textMetrics: null,
+  hostDeaths: [],
 };
 export const nativeViewportCalls: Parameters<
   NativeRenderCoreHost['setViewport']
@@ -142,6 +148,8 @@ export function setupProductCanvasHarness(
     nativeWork.length = 0;
     fixture.prepareNativeHost = () => Promise.resolve();
     fixture.pendingSideFrame = null;
+    fixture.textMetrics = null;
+    fixture.hostDeaths.length = 0;
     // Existing PM DOM fixture seam: jsdom omits browser text geometry. Native
     // observations supply actual geometry; this fixture only permits real PM input.
     if (typeof document.elementFromPoint !== 'function')
@@ -183,7 +191,8 @@ export function setupProductCanvasHarness(
       ...host,
       renderer: {
         kind: 'native',
-        createHost: () => {
+        createHost: (options) => {
+          fixture.hostDeaths.push(options.onHostDead);
           const viewports: Parameters<NativeRenderCoreHost['setViewport']>[] =
             [];
           nativeViewportCalls.push(viewports);
@@ -237,6 +246,7 @@ export function setupProductCanvasHarness(
               },
             });
           return {
+            textLayoutMetrics: fixture.textMetrics?.(nativeWork.indexOf(work)),
             whenReady: fixture.prepareNativeHost,
             applyDeltas: (buffer) => {
               work.deltas++;

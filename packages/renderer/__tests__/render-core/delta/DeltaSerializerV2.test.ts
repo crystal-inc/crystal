@@ -14,6 +14,7 @@ import {
 } from '@repo/engine/scene';
 import {
   buildTextDocFragment,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
   createInstanceNode,
   createNode,
   setPlainTextOnYFragment,
@@ -3461,4 +3462,106 @@ describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', 
       latinExt,
     );
   });
+});
+
+it('owns resolved instance fonts and installed dependency faces only for its bound serializer lifetime', () => {
+  const graph = createStandaloneSceneGraph();
+  const source = createStandaloneSceneGraph();
+  const set = createTestNode('frame', {
+    componentSet: { defaultVariantId: 'font-variant', variantAxes: [] },
+  });
+  set.id = 'font-set';
+  const variant = createTestNode('frame', {
+    componentVariant: { coordinates: {} },
+  });
+  variant.id = 'font-variant';
+  const layerId = componentLayerId('font-label');
+  const label = createNode(
+    'text',
+    { componentLayer: { id: layerId } },
+    {
+      content: { textContent: 'Hello' },
+      creationProperties: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontFamily: 'Bound runtime face',
+        fontWeight: 400,
+      },
+    },
+  );
+  source.addNode(set);
+  source.addNode(variant, set.id);
+  source.addNode(label, variant.id);
+  const unrelated = createNode(
+    'text',
+    {},
+    {
+      content: { textContent: 'Unrelated' },
+      creationProperties: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontFamily: 'Uninstalled face',
+      },
+    },
+  );
+  source.addNode(unrelated);
+  const sourceIndex = createTestComponentIndex(source, 'source');
+  const components: ComponentIndexReader = {
+    ...sourceIndex,
+    resolveComponentSet: ({ pageId, nodeId }) =>
+      sourceIndex.resolveComponentSet({
+        pageId: pageId === 'consumer' ? 'source' : pageId,
+        nodeId,
+      }),
+  };
+  const instance = createInstanceNode({
+    transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    componentSetId: set.id,
+    variantId: variant.id,
+  });
+  graph.addNode(instance);
+  const serializer = new DeltaSerializerV2(graph, new LocalScene(graph), {
+    pageId: 'consumer',
+    components,
+  });
+  const latin = {
+    family: 'Bound runtime face',
+    weight: 400,
+    italic: false,
+    unicodeRanges: [[0, 255]] as const,
+  };
+  const cyrillic = { ...latin, unicodeRanges: [[0x400, 0x4ff]] as const };
+  expect(serializer.fontConsumerNodeIds(latin)).toEqual([instance.id]);
+  expect(serializer.usesFont(latin)).toBe(true);
+  serializer.serializeBulk();
+  expect(
+    serializer.usesFont({
+      family: 'Uninstalled face',
+      weight: 400,
+      italic: false,
+    }),
+  ).toBe(false);
+  graph.updateComponent(instance.id, 'instanceOverrides', {
+    properties: [
+      {
+        layerPath: [layerId],
+        property: { kind: 'text-field', field: 'content' },
+        value: { kind: 'value', value: 'Я' },
+      },
+    ],
+  });
+  serializer.serializeIncremental();
+  expect(serializer.fontConsumerNodeIds(latin)).toEqual([]);
+  expect(serializer.fontConsumerNodeIds(cyrillic)).toEqual([instance.id]);
+  // The installed definition still contains its original Latin payload.
+  expect(serializer.usesFont(latin)).toBe(true);
+  serializer.serializeBulk();
+  expect(serializer.usesFont(latin)).toBe(true);
+  const currentInstance = graph.getNode(instance.id)!;
+  graph.removeNode(instance.id);
+  serializer.serializeIncremental();
+  expect(serializer.usesFont(latin)).toBe(false);
+  graph.addNode(currentInstance);
+  expect(serializer.usesFont(cyrillic)).toBe(true);
+  serializer.dispose();
+  expect(serializer.usesFont(cyrillic)).toBe(false);
+  expect(serializer.fontConsumerNodeIds(cyrillic)).toEqual([]);
 });

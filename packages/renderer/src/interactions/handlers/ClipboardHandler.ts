@@ -28,7 +28,7 @@ import {
 } from '../../shortcuts/actions';
 import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
 import { selectedNodeIdsEligibility } from '../../selection/projectSceneSelection';
-import { materializeSceneGeometry } from '../../systems/SceneGeometryProjection';
+import { materializeEngineGeometry } from '../../systems/SceneGeometryProjection';
 
 const DEFAULT_IMAGE_SIZE_PX = 400;
 
@@ -485,7 +485,7 @@ export class ClipboardHandler extends BaseInputHandler {
       insertAtWorldPoint(graph, node, world.x, world.y);
       const parent = graph.getParent(node.id);
       if (parent && hasAutoLayout(parent)) {
-        materializeSceneGeometry(graph, [node.id]);
+        materializeEngineGeometry(this.context, graph, [node.id]);
       }
       state.select([nodeSceneTarget(node.id)]);
     });

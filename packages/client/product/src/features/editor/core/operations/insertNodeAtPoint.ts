@@ -54,7 +54,11 @@ async function _insertNodeAtPoint(
     point.value.x,
     point.value.y,
   );
-  materializeSceneGeometry(graph, [nodeId], projection);
+  materializeSceneGeometry(
+    graph,
+    [nodeId],
+    projection ?? context?.geometryProjection,
+  );
   return { ok: true, data: { nodeId: nodeId as NodeId } };
 }
 

@@ -12,7 +12,10 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
-import { materializeSceneGeometry } from '@repo/renderer';
+import {
+  materializeSceneGeometry,
+  type SceneGeometryProjection,
+} from '@repo/renderer';
 
 /**
  * Internal logic for moveSelection — pure work, no atomic boundary.
@@ -26,6 +29,7 @@ import { materializeSceneGeometry } from '@repo/renderer';
 export async function _moveSelection(
   input: MoveSelectionInput,
   graph: import('@repo/engine/scene').SceneGraph = requireGraph(),
+  projection?: SceneGeometryProjection,
 ): Promise<OperationResult> {
   if (input.nodeIds.length === 0) return { ok: true };
   const ordered = getLayerTreeOrder(graph, [...input.nodeIds]);
@@ -90,6 +94,7 @@ export async function _moveSelection(
   materializeSceneGeometry(
     graph,
     [...affectedIds].filter((id) => graph.getNode(id) !== undefined),
+    projection,
   );
   return { ok: true };
 }
@@ -119,7 +124,7 @@ export async function moveSelection(
     return await runWorkspaceAction(
       doc,
       label,
-      () => _moveSelection(input, context?.graph),
+      () => _moveSelection(input, context?.graph, context?.geometryProjection),
       context?.captureSelection,
     );
   } catch (e) {

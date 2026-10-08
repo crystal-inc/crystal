@@ -33,6 +33,11 @@ import {
 import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
 import { coreBlendMode } from './coreBlendWire';
 import type { AssetRegistry } from '../channels/assetRegistry';
+import {
+  textNodeIdsUsingFont,
+  textNodeUsesFont,
+  type ReadyFont,
+} from '../../shapes/text/fontReadyInvalidation';
 export { CONTAINER_WIRE_KINDS, coreBlendMode } from './coreBlendWire';
 
 function dependencyKey(pageId: string, setId: string): string {
@@ -134,6 +139,7 @@ export class DeltaSerializerV2 {
    * publishing bytes. The next successful call must therefore reseed the
    * native mirror with a BULK rather than continue that discarded delta. */
   private needsBulkReseed = false;
+  private disposed = false;
 
   /**
    * The set of overlay-affected ids the LAST active-overlay frame emitted, with
@@ -225,12 +231,65 @@ export class DeltaSerializerV2 {
    * pins the serializer + its old SceneGraph in the overlay's subscriber set).
    */
   dispose(): void {
+    this.disposed = true;
     devTrace('delta-serializer.disposed', () => ({
       serializerId: this.debugId,
     }));
     this.unsubscribeOverlay();
     this.unsubscribeComponents();
     this.cacheScope.dispose();
+  }
+
+  /** Font ownership follows this bound Page and its installed wire dependencies. */
+  usesFont(ready: ReadyFont): boolean {
+    if (this.disposed) return false;
+    if (this.fontConsumerNodeIds(ready).length > 0) return true;
+    for (const key of this.liveFontDependencyKeys()) {
+      const dependency = this.installedDependencies.get(key);
+      if (!dependency) continue;
+      for (const id of dependency.nodeIds) {
+        const node = dependency.source.scene.getNode(id);
+        if (node && textNodeUsesFont(node, ready)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Installed definitions retain faces only while reachable from this live view. */
+  private liveFontDependencyKeys(): ReadonlySet<string> {
+    const keys = new Set<string>();
+    const resolution = this.instanceResolution;
+    if (!resolution) return keys;
+    const visit = (node: BaseNode, pageId: string): void => {
+      const dependency = resolveInstanceWireDependency(
+        pageId,
+        resolution.components,
+        node,
+      );
+      if (!dependency) return;
+      const key = dependencyKey(
+        dependency.source.address.pageId,
+        dependency.source.address.nodeId,
+      );
+      if (keys.has(key)) return;
+      keys.add(key);
+      const installed = this.installedDependencies.get(key);
+      if (!installed) return;
+      for (const id of installed.nodeIds) {
+        const child = installed.source.scene.getNode(id);
+        if (child) visit(child, installed.source.address.pageId);
+      }
+    };
+    for (const entry of mergedEntries(this.localScene))
+      visit(entry.node, resolution.pageId);
+    return keys;
+  }
+
+  /** Dirty only active-scene seeds; foreign definition ids belong to another Page. */
+  fontConsumerNodeIds(ready: ReadyFont): string[] {
+    return this.disposed
+      ? []
+      : textNodeIdsUsingFont(this.graph, ready, this.instanceResolution);
   }
 
   /**
