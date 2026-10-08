@@ -85,8 +85,7 @@ impl<T> TexturePool<T> {
 
     /// Experiment-only target update. Existing surfaces stay owned until normal
     /// acquisition/pressure eviction; setting a target is not proof of release.
-    #[cfg(feature = "test-seams")]
-    pub(crate) fn set_experiment_budget_bytes(&mut self, bytes: usize) {
+    pub(crate) fn set_budget_bytes(&mut self, bytes: usize) {
         self.budget_bytes = bytes;
     }
 

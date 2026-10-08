@@ -1275,3 +1275,65 @@ mod metal_tests {
         assert_eq!(ticket.wait(), Err(HostDead));
     }
 }
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+mod production_resource_budget_tests {
+    use super::*;
+    use crate::{budget::VramBudget, render::Viewport, resource_budget::ResourceBudgetError};
+    #[test]
+    fn production_quota_and_derived_discard_preserve_sole_rgba_sources_and_fence_replaced_owners() {
+        let host = RenderHost::spawn(
+            || OffscreenTarget::build_metal(64, 64),
+            HostConfig {
+                viewport: Viewport {
+                    surface_w: 64.0,
+                    surface_h: 64.0,
+                    ..Default::default()
+                },
+                budget: Some(VramBudget::desktop()),
+                frame_budget_ms: 16.0,
+                render_drive: RenderDrivePolicy::Explicit,
+            },
+        )
+        .expect("actual Metal host required; unavailable is not pass");
+        host.register_asset_rgba(91, vec![255; 16], 2, 2).unwrap();
+        let original = host.claim_resource_budget(11).unwrap();
+        assert_eq!(original.reference_bytes, 512 * 1024 * 1024);
+        assert_eq!(original.cpu_rgba_bytes_estimate, 16);
+        let changed = host.set_resource_budget(11, 1, 16 * 1024 * 1024).unwrap();
+        assert!(original.host_instance.is_some());
+        assert_eq!(changed.host_instance, original.host_instance);
+        assert_eq!(changed.cap_bytes, 16 * 1024 * 1024);
+        assert_eq!(changed.tile_pool_bytes, 8 * 1024 * 1024);
+        assert_eq!(changed.cpu_decoded_limit_bytes, 16 * 1024 * 1024);
+        assert_eq!(changed.retained_text_limit_bytes, 16 * 1024 * 1024);
+        assert!(matches!(
+            host.set_resource_budget(11, 2, 1),
+            Err(ResourceBudgetError::InvalidBudget)
+        ));
+        host.set_resource_active(false).unwrap();
+        let trimmed = host.discard_derived_resources(11).unwrap();
+        assert_eq!(trimmed.cpu_rgba_bytes_estimate, 16);
+        host.claim_resource_budget(12).unwrap();
+        assert!(matches!(
+            host.set_resource_budget(11, 3, 32 * 1024 * 1024),
+            Err(ResourceBudgetError::StaleOwner)
+        ));
+        assert!(matches!(
+            host.discard_derived_resources(11),
+            Err(ResourceBudgetError::StaleOwner)
+        ));
+        assert_eq!(
+            host.read_resource_budget(12)
+                .unwrap()
+                .cpu_rgba_bytes_estimate,
+            16
+        );
+        host.set_resource_active(true).unwrap();
+        host.shutdown();
+        assert!(matches!(
+            host.read_resource_budget(12),
+            Err(ResourceBudgetError::HostDead)
+        ));
+    }
+}

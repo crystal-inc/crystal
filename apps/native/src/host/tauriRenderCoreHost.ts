@@ -1,3 +1,4 @@
+import { createNativeResourceBudget } from './render-core/NativeResourceBudget';
 /**
  * `TauriRenderCoreHost` — the IPC transport implementation of `RenderCoreHost`
  * (`@repo/renderer`) that drives the NATIVE Metal
@@ -42,10 +43,11 @@
  *     measurement-only WASM instance answers it while Metal paints; both receive
  *     font bytes through the single `registerFont` method below.
  *   - `samplePixel` returns the invoke promise directly (async eyedropper read).
- *   - `setCanvasActive` is EXEMPT from the dead-latch no-op: it touches only the
- *     injected `CAMetalLayer` on the main thread (never the RenderHost), so it
- *     stays valid after render-thread death — the dispose `false` must still
- *     reach native or a stale Metal frame remains visible after renderer death.
+ *   - `setCanvasActive` is EXEMPT from the dead-latch no-op: native updates
+ *     RenderHost admission best-effort and independently updates the injected
+ *     `CAMetalLayer` on the main thread. Layer cleanup remains valid after
+ *     render-thread death — dispose `false` must still reach native or a stale
+ *     Metal frame remains visible after renderer death.
  *   - `render` does not RENDER — the native side schedules its own frames. It is
  *     the frame boundary, and the one place a `frame_commit` is issued. It always
  *     reports Full (`0`): the render thread owns its own timeslicing, so there is
@@ -312,6 +314,7 @@ export function createTauriRenderCoreHost(
   let dead = false;
   let disposed = false;
   let ready = false;
+  let canvasVisible = true;
   const hostClosed = Symbol('host closed');
 
   const invokeQueue = new NativeInvokeQueue(
@@ -623,7 +626,15 @@ export function createTauriRenderCoreHost(
     );
   }
 
+  const resourceBudget = createNativeResourceBudget(
+    orderedInvoke,
+    isHostAlive,
+    flushFrame,
+    () => readCache.invalidateText(),
+    () => canvasVisible,
+  );
   host = {
+    resourceBudget: resourceBudget.port,
     outputId: opts.outputId,
     // Only the render thread's presented-drawable callback can complete a
     // capture; a decoder ACK is never a visible-frame receipt.
@@ -824,11 +835,12 @@ export function createTauriRenderCoreHost(
     },
 
     setCanvasActive(active): void {
+      canvasVisible = active;
       if (disposed) return;
       // EXEMPT from the dead-latch no-op (unlike every other void method):
-      // `set_canvas_active` touches ONLY the injected `CAMetalLayer` on the main
-      // thread — it never reaches the RenderHost — so it stays VALID after
-      // render-thread death. The dispose `false` must still reach native, or a
+      // `set_canvas_active` updates the injected CAMetalLayer independently of
+      // best-effort RenderHost admission, so it stays VALID after render-thread
+      // death. The dispose `false` must still reach native, or a
       // stale Metal frame remains visible after renderer death.
       // Rejections are caught + ignored so a fully-dead IPC can't throw; it never
       // latches dead (the latch is already set on that path, and a layer
@@ -856,6 +868,7 @@ export function createTauriRenderCoreHost(
       unregisterPixelReadbackCapability?.();
       unregisterPixelReadbackCapability = null;
       abandonFrame(0);
+      resourceBudget.dispose();
       readCache.dispose();
       textMeasurement.teardown();
     },

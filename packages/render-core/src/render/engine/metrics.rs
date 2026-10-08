@@ -192,11 +192,7 @@ impl RenderState {
     /// sources or synchronously drain the GPU. Normal rendering owns eviction.
     #[cfg(feature = "test-seams")]
     pub(crate) fn set_memory_experiment_budget(&mut self, budget: VramBudget) {
-        self.ctx
-            .set_resource_cache_limit(budget.skia_cache_limit_bytes());
-        self.textures
-            .set_experiment_budget_bytes(budget.tile_pool_bytes());
-        self.budget = budget;
+        self.set_resource_budget(budget);
     }
 
     /// The per-pool cross-pool eviction report from the MOST RECENT frame

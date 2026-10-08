@@ -1,3 +1,4 @@
+import { createSharedResourceBudget } from '@repo/renderer';
 import {
   createContext,
   use,
@@ -71,6 +72,7 @@ function useOwnedEditorSpace(
   space: ReturnType<typeof createEditorSpace>,
   persistence?: EditorSpacePersistence,
 ) {
+  const [resourceBudgets] = useState(createSharedResourceBudget);
   const [storage] = useState(() =>
     persistence ? createEditorSpaceStorage(persistence.ownerId) : null,
   );
@@ -334,6 +336,7 @@ function useOwnedEditorSpace(
       mainViews.current.set(key, viewState);
       checkpoint();
     },
+    resourceBudgets,
     maximize,
     restore: layoutOwner.restore,
     side,

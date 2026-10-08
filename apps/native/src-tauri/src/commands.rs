@@ -1051,6 +1051,11 @@ pub fn set_canvas_active(
     active: bool,
 ) -> Result<(), String> {
     let id = crate::canvas_outputs::output_id(&request)?.to_owned();
+    // Admission is renderer-owned, but layer cleanup must still work after a
+    // dead render thread so teardown never leaves its last Metal frame visible.
+    if let Ok(render) = crate::canvas_outputs::host(&app.state::<AppState>(), &id) {
+        let _ = render.set_resource_active(active);
+    }
     log_first_command("set_canvas_active");
     let handle = app.clone();
     if let Err(e) = app.run_on_main_thread(move || {

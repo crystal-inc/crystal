@@ -1,3 +1,8 @@
+import type {
+  ResourceBudgetObservation,
+  ResourceBudgetPort,
+} from '@repo/renderer';
+let nextWebResourceGeneration = 0;
 /**
  * Web host loader for the Skia/Rust WASM renderer (`@repo/render-core`).
  *
@@ -71,6 +76,14 @@ export interface RenderCoreModule {
    * reusing the GL context + caches. Called AFTER resizing `canvas.width/height`
    * on a container resize. Returns 0 ok, -1 uninit, 3 surface-wrap failed.
    */
+  _claim_resource_budget?: (generation: number) => number;
+  _read_resource_budget?: (generation: number) => number;
+  _set_resource_budget?: (
+    generation: number,
+    revision: number,
+    bytes: number,
+  ) => number;
+  _discard_derived_resources?: (generation: number) => number;
   _resize_surface: (width: number, height: number) => number;
   /** Returns 0 = Full frame, 1 = Partial (timesliced; re-arm rAF to finish). */
   _render: (nowMs: number, budgetMs: number) => number;
@@ -563,6 +576,10 @@ export async function loadRenderCore(
   >();
   const listenerCleanups: Array<() => void> = [];
   let disposed = false;
+  let resourceContextEpoch = 1;
+  let resourceVisible = true;
+  let claimedResourceEpoch = 0;
+  const resourceGeneration = ++nextWebResourceGeneration;
 
   const releaseContext = (owned: OwnedContext): void => {
     if (owned.released) return;
@@ -684,6 +701,7 @@ export async function loadRenderCore(
     try {
       glContext = acquireAndInit('reinit_gl');
       reinitOk = true;
+      resourceContextEpoch++;
     } catch {
       reinitOk = false;
     }
@@ -729,6 +747,127 @@ export async function loadRenderCore(
     throw error;
   }
 
+  const readResourceSnapshot = (ptr: number): ResourceBudgetObservation => {
+    if (
+      disposed ||
+      contextLost ||
+      ptr <= 0 ||
+      ptr + 13 * 8 > module.HEAPU8.length
+    )
+      throw new Error('Canvas resource owner unavailable');
+    const view = new DataView(
+      module.HEAPU8.buffer,
+      module.HEAPU8.byteOffset + ptr,
+      13 * 8,
+    );
+    const values = Array.from({ length: 13 }, (_, index) =>
+      view.getFloat64(index * 8, true),
+    );
+    if (values.some((value) => !Number.isSafeInteger(value) || value < 0))
+      throw new Error('Invalid resource observation');
+    return {
+      hostInstance: `web-canvas-${resourceGeneration}:${resourceContextEpoch}`,
+      revision: values[11]!,
+      referenceTargetBytes: values[0]!,
+      configuredTargetBytes: values[1]!,
+      cacheLimitBytes: values[2]!,
+      tilePoolBytes: values[3]!,
+      cpuDecodedLimitBytes: values[4]!,
+      retainedTextLimitBytes: values[5]!,
+      contextBudgetedBytes: values[6]!,
+      contextPurgeableBytes: values[7]!,
+      externalEffectBytes: values[8]!,
+      cpuEncodedBytesEstimate: values[9]!,
+      cpuRgbaBytesEstimate: values[10]!,
+      representableMinimumBytes: values[12]!,
+      deviceResidentBytes: null,
+      pinnedBytes: null,
+      inFlightBytes: null,
+      reclaimedBytes: null,
+      gpuCompleted: null,
+      auxiliaryDomains: [
+        { domain: 'document-cpu', sharing: 'independent', observedBytes: null },
+        {
+          domain: 'clipboard-cpu',
+          sharing: 'independent',
+          observedBytes: null,
+        },
+        { domain: 'drawable-gpu', sharing: 'independent', observedBytes: null },
+        {
+          domain: 'export-pinned-gpu',
+          sharing: 'context-subset',
+          observedBytes: null,
+        },
+      ],
+    };
+  };
+  const requireResourceOwner = (claimed: boolean): void => {
+    if (
+      disposed ||
+      contextLost ||
+      (claimed && claimedResourceEpoch !== resourceContextEpoch)
+    )
+      throw new Error('Canvas resource owner unavailable');
+  };
+  const resourceBudget: ResourceBudgetPort | undefined =
+    module._claim_resource_budget &&
+    module._read_resource_budget &&
+    module._set_resource_budget &&
+    module._discard_derived_resources
+      ? {
+          setVisible(visible) {
+            resourceVisible = visible;
+          },
+          async read() {
+            requireResourceOwner(false);
+            if (claimedResourceEpoch !== resourceContextEpoch) {
+              const snapshot = readResourceSnapshot(
+                module._claim_resource_budget!(resourceGeneration),
+              );
+              claimedResourceEpoch = resourceContextEpoch;
+              return snapshot;
+            }
+            return readResourceSnapshot(
+              module._read_resource_budget!(resourceGeneration),
+            );
+          },
+          async apply(intent) {
+            requireResourceOwner(true);
+            if (
+              !Number.isSafeInteger(intent.targetBytes) ||
+              intent.targetBytes <= 0 ||
+              !Number.isSafeInteger(intent.revision) ||
+              intent.revision <= 0
+            )
+              throw new Error('Invalid resource quota');
+            const snapshot = readResourceSnapshot(
+              module._set_resource_budget!(
+                resourceGeneration,
+                intent.revision,
+                intent.targetBytes,
+              ),
+            );
+            if (
+              snapshot.revision !== intent.revision ||
+              snapshot.configuredTargetBytes !== intent.targetBytes
+            )
+              throw new Error('Stale resource quota');
+            return {
+              revision: snapshot.revision,
+              hostInstance: snapshot.hostInstance,
+              observation: snapshot,
+            };
+          },
+          async discardDerived() {
+            requireResourceOwner(true);
+            if (!resourceVisible)
+              readResourceSnapshot(
+                module._discard_derived_resources!(resourceGeneration),
+              );
+          },
+        }
+      : undefined;
+
   const teardown = (): void => {
     gpuTiming.dispose();
     cleanup();
@@ -759,6 +898,7 @@ export async function loadRenderCore(
     // `module` satisfies `RenderCoreExportExports` structurally (`_export_node` /
     // `_export_step` / `_export_take` / `HEAPU8`) — same object, different typed name.
     rasterExport: module,
+    resourceBudget,
     isContextLost: () => contextLost,
     teardown,
     gpuTiming,
@@ -774,6 +914,7 @@ export async function loadRenderCore(
       module._set_viewport(x, y, scale, w, h, dpr),
     resizeSurface: (width, height) => module._resize_surface(width, height),
     render: (nowMs, budgetMs) => {
+      if (!resourceVisible) return 0;
       // The GPU-timing bracket sits HERE and nowhere else: everything the GPU
       // is asked to do for this frame is issued inside `_render`, which ends at
       // `flush_and_submit()`. Disabled, both calls return after one boolean
