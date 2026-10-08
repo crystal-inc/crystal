@@ -288,6 +288,40 @@ it('keeps the removing outline alive until the deletion is applied and then sett
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it.each(['edit', 'remove'] as const)('preserves a received %s commit across reconnect until the workspace catches up', (operation) => {
+  vi.useFakeTimers(); vi.setSystemTime(0);
+  const h = commitScenario(operation);
+  const { readyAtMs: _ready, ...snapshot } = h.stream.registry.getSnapshot('session');
+  h.stream.setSnapshot({ ...snapshot, connection: 'reconnecting' });
+  expect(h.runtime.hasActivity()).toBe(true);
+  expect(h.runtime.getSnapshot()).toHaveLength(operation === 'remove' ? 1 : 0);
+  vi.advanceTimersByTime(3_000);
+  h.head.publishApplied({ generation: 1, serverSequence: 8, stateHash: `sha256:${'a'.repeat(64)}` });
+  expect(h.runtime.getSnapshot()).toHaveLength(operation === 'remove' ? 1 : 0);
+  h.stream.ready();
+  expect(h.runtime.getSnapshot()).toMatchObject([{ phase: 'settled', expiresAtMs: 4_400 }]);
+  vi.advanceTimersByTime(1_399);
+  expect(h.runtime.getSnapshot()).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+  expect(h.runtime.hasActivity()).toBe(false);
+  h.release();
+});
+
+it('expires a received removal commit during a reconnect that never becomes ready', () => {
+  vi.useFakeTimers(); vi.setSystemTime(0);
+  const h = commitScenario('remove');
+  const { readyAtMs: _ready, ...snapshot } = h.stream.registry.getSnapshot('session');
+  h.stream.setSnapshot({ ...snapshot, connection: 'reconnecting' });
+  expect(h.runtime.getSnapshot()).toHaveLength(1);
+  vi.advanceTimersByTime(AGENT_CANVAS_COMMIT_WAIT_MS);
+  expect(h.runtime.getSnapshot()).toEqual([]);
+  expect(h.runtime.hasActivity()).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
+  h.stream.ready();
+  expect(h.runtime.getSnapshot()).toEqual([]);
+  h.release();
+});
+
 
 it('freezes working regions during reconnect replay, then reconciles the currently open scopes at ready', () => {
   const stream = source();
