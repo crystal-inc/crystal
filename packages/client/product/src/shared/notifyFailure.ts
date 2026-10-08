@@ -7,7 +7,7 @@ const FAILURE_TOAST_MS = 10_000;
 export function notifyFailure(error: unknown, fallback: string): void {
   const message =
     userMessage(error) ?? describeLocalStorageFailure(error) ?? fallback;
-  notify(message, { error: true, durationMs: FAILURE_TOAST_MS });
+  notify(message, { severity: 'error', durationMs: FAILURE_TOAST_MS });
 }
 
 function userMessage(error: unknown): string | null {

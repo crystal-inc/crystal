@@ -216,7 +216,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
                   (error: unknown) => {
                     console.error('.crystal export error:', error);
                     notify("Couldn't export workspace. Try again.", {
-                      error: true,
+                      severity: 'error',
                     });
                   },
                 );

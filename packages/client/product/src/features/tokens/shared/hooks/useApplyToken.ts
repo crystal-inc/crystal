@@ -264,7 +264,7 @@ export function useApplyToken() {
           describeLocalStorageFailure(error) ??
             `${label} failed. Please try again.`,
           {
-            error: true,
+            severity: 'error',
           },
         );
         return {
@@ -277,7 +277,7 @@ export function useApplyToken() {
 
       const n = outcome.succeeded.size;
       if (n === 0) {
-        notify(outcome.errors[0] ?? `${label} failed`, { error: true });
+        notify(outcome.errors[0] ?? `${label} failed`, { severity: 'error' });
         return {
           applied: 0,
           skipped: selectedTargets.length,
@@ -286,7 +286,7 @@ export function useApplyToken() {
         };
       }
       if (outcome.errors.length > 0) {
-        notify(outcome.errors[0]!, { error: true });
+        notify(outcome.errors[0]!, { severity: 'error' });
       }
       notify(`Applied “${token.name}” to ${countNoun(n, 'layer')}`);
 

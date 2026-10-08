@@ -104,7 +104,7 @@ it('requests one restart at a time and preserves the notice when restart fails',
   await vi.waitFor(() =>
     expect(bridge.notify).toHaveBeenLastCalledWith(
       'Couldn’t restart. Close and reopen the app to update.',
-      { error: true },
+      { severity: 'error' },
     ),
   );
   bridge.invoke.mockResolvedValueOnce(null);

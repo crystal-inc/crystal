@@ -44,8 +44,7 @@ export function useTokenPicker(
 
   const exactSceneTarget = useMemo(
     () =>
-      sceneTarget ??
-      (nodeId ? ({ kind: 'node', nodeId } as const) : undefined),
+      sceneTarget ?? (nodeId ? ({ kind: 'node', nodeId } as const) : undefined),
     [nodeId, sceneTarget],
   );
   const exactSceneTargetKey = exactSceneTarget
@@ -54,11 +53,7 @@ export function useTokenPicker(
   const targetKey = target ? bindingTargetKey(target) : '';
   const binding = useMemo(() => {
     if (!nodeId || !target) return undefined;
-    if (
-      pageId &&
-      exactSceneTarget &&
-      isPropertySourceTarget(target)
-    ) {
+    if (pageId && exactSceneTarget && isPropertySourceTarget(target)) {
       return doc.valueSourceIndex.getSource({
         pageId,
         sceneTarget: exactSceneTarget,
@@ -69,7 +64,15 @@ export function useTokenPicker(
     // Stable semantic keys keep this lookup reactive without depending on
     // freshly allocated target objects from the panel presentation model.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bindings, doc, exactSceneTargetKey, nodeId, pageId, sceneVersion, targetKey]);
+  }, [
+    bindings,
+    doc,
+    exactSceneTargetKey,
+    nodeId,
+    pageId,
+    sceneVersion,
+    targetKey,
+  ]);
 
   const openPicker = useCallback((e: MouseEvent) => {
     setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
@@ -97,7 +100,7 @@ export function useTokenPicker(
               message: 'Property source target is not in the active workspace',
             },
           };
-          notify(result.error.message, { error: true });
+          notify(result.error.message, { severity: 'error' });
           return result;
         }
         const result = await setNumericPropertySource({
@@ -109,7 +112,7 @@ export function useTokenPicker(
         });
         if (!result.ok) {
           notify(result.error?.message ?? 'Token binding failed', {
-            error: true,
+            severity: 'error',
           });
           return result;
         }
@@ -118,12 +121,7 @@ export function useTokenPicker(
       }
       try {
         const applied = await runWorkspaceAction(doc, 'Bind token', () =>
-          applyToken(
-            nodeId,
-            token,
-            { tokenStore: doc.tokenStore },
-            { target },
-          ),
+          applyToken(nodeId, token, { tokenStore: doc.tokenStore }, { target }),
         );
         if (!applied) {
           const result = {
@@ -133,7 +131,7 @@ export function useTokenPicker(
               message: 'This token cannot be bound to the selected Property',
             },
           };
-          notify(result.error.message, { error: true });
+          notify(result.error.message, { severity: 'error' });
           return result;
         }
         setAnchorRect(null);
@@ -144,12 +142,10 @@ export function useTokenPicker(
           error: {
             code: 'token-binding-failed',
             message:
-              error instanceof Error
-                ? error.message
-                : 'Token binding failed',
+              error instanceof Error ? error.message : 'Token binding failed',
           },
         };
-        notify(result.error.message, { error: true });
+        notify(result.error.message, { severity: 'error' });
         return result;
       }
     },
@@ -172,7 +168,7 @@ export function useTokenPicker(
             message: 'Property source target is not in the active workspace',
           },
         };
-        notify(result.error.message, { error: true });
+        notify(result.error.message, { severity: 'error' });
         return result;
       }
       const result = await setNumericPropertySource({
@@ -184,7 +180,7 @@ export function useTokenPicker(
       });
       if (!result.ok) {
         notify(result.error?.message ?? 'Unable to set Property source', {
-          error: true,
+          severity: 'error',
         });
         return result;
       }

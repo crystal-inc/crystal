@@ -18,14 +18,14 @@ export function useInsertTokenPreset() {
     try {
       const result = await insertStarterKit(doc, presetId);
       if (!result.ok) {
-        notify(result.error, { error: true });
+        notify(result.error, { severity: 'error' });
         return false;
       }
       notify(`${STARTER_KITS[presetId].name} tokens added`);
       return true;
     } catch (error) {
       console.error('Token preset insert failed', error);
-      notify('Could not add the preset tokens.', { error: true });
+      notify('Could not add the preset tokens.', { severity: 'error' });
       return false;
     } finally {
       insertingRef.current = false;

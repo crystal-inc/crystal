@@ -11,7 +11,7 @@ async function copyTokenName(path: string): Promise<void> {
     await navigator.clipboard.writeText(path);
     notify('Token name copied');
   } catch {
-    notify('Could not copy the Token name', { error: true });
+    notify('Could not copy the Token name', { severity: 'error' });
   }
 }
 

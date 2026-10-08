@@ -18,7 +18,7 @@ async function copyValue(text: string): Promise<void> {
     await navigator.clipboard.writeText(text);
     notify('Value copied');
   } catch {
-    notify('Could not copy the value', { error: true });
+    notify('Could not copy the value', { severity: 'error' });
   }
 }
 
@@ -32,12 +32,20 @@ export function FieldTokenMenu({
 }: FieldTokenMenuProps) {
   return (
     <ContextMenu>
-      <ContextMenu.Trigger className={className}>{children}</ContextMenu.Trigger>
+      <ContextMenu.Trigger className={className}>
+        {children}
+      </ContextMenu.Trigger>
       <ContextMenu.Content>
-        <ContextMenu.Item disabled={onBind === null} onSelect={() => onBind?.()}>
+        <ContextMenu.Item
+          disabled={onBind === null}
+          onSelect={() => onBind?.()}
+        >
           Bind token…
         </ContextMenu.Item>
-        <ContextMenu.Item disabled={onCreate === null} onSelect={() => onCreate?.()}>
+        <ContextMenu.Item
+          disabled={onCreate === null}
+          onSelect={() => onCreate?.()}
+        >
           Create token from value
         </ContextMenu.Item>
         <ContextMenu.Separator />
