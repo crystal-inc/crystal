@@ -332,3 +332,10 @@ export type {
   AutoLayoutSizingPreview,
   AutoLayoutSizingPreviewPort,
 } from './systems/autoLayoutSizingPreview';
+
+export {
+  resolveBoxLabelPlacementFromCorners,
+  projectBoxLabelPlacement,
+  boxLabelBounds,
+  type ScreenBoxLabelPlacement,
+} from './rendering/helpers/boxLabelPlacement';

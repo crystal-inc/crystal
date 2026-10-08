@@ -1,4 +1,7 @@
-import type { AgentAvailabilityDiagnostic, AgentSessionModelOption } from '@repo/api-contracts';
+import type {
+  AgentAvailabilityDiagnostic,
+  AgentSessionModelOption,
+} from '@repo/api-contracts';
 import type { PickedFile } from '@/platform';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import {
@@ -11,13 +14,23 @@ import {
   agentReviewScoreLine,
   agentSessionNotice,
   agentToolCardDetail,
+  agentToolCardDetailSeverity,
   agentToolCardLabel,
   agentTurnFailureNotice,
   agentServerUndoNotice,
   type AgentToolCardStatus,
   type AiNotice,
+  type AiNoticeSeverity,
 } from '@/features/ai-agent/domain/aiNotices';
-import type { AgentReview, AgentTimeline, AgentTimelineItem, AgentTimelineTurn, AgentTurnPhase } from './agentTimeline';
+import type {
+  AgentReview,
+  AgentTimeline,
+  AgentTimelineItem,
+  AgentTimelineTurn,
+  AgentTurnPhase,
+  AgentSubagentStatus,
+} from './agentTimeline';
+import type { AgentActivityTrace } from './agentActivity';
 
 export type AgentChatItemView =
   | Readonly<{ kind: 'text'; key: string; text: string; streaming: boolean }>
@@ -28,15 +41,31 @@ export type AgentChatItemView =
       statusLabel: string | null;
       status: AgentToolCardStatus;
       detail: string | null;
+      detailSeverity?: AiNoticeSeverity;
       changedIds: readonly string[];
       lookAssetRefs: readonly string[];
       name: string;
       photoAttribution: Readonly<{ credit: string; pageUrl: string }> | null;
-      photoAttributions?: readonly Readonly<{ credit: string; pageUrl: string }>[];
+      photoAttributions?: readonly Readonly<{
+        credit: string;
+        pageUrl: string;
+      }>[];
       subagents: readonly Extract<AgentChatItemView, { kind: 'child' }>[];
     }>
   | Readonly<{ kind: 'notice'; key: string; notice: AiNotice }>
-  | Readonly<{ kind: 'child'; key: string; label: string; statusLabel: string | null; done: boolean; childSessionId: string; frameId: string | null; brief: string | null; scoreLabel: string | null; items: readonly AgentChatItemView[] }>;
+  | Readonly<{
+      kind: 'child';
+      key: string;
+      label: string;
+      status: AgentSubagentStatus;
+      statusLabel: string | null;
+      done: boolean;
+      childSessionId: string;
+      frameId: string | null;
+      brief: string | null;
+      scoreLabel: string | null;
+      items: readonly AgentChatItemView[];
+    }>;
 
 export interface AgentReviewView {
   readonly lines: readonly string[];
@@ -50,8 +79,12 @@ export interface AgentChatTurnView {
   readonly attachmentCount: number;
   readonly pending: boolean;
   readonly phase: AgentTurnPhase;
-  readonly timing: Readonly<{ startedAtMs: number; endedAtMs: number | null }> | null;
+  readonly timing: Readonly<{
+    startedAtMs: number;
+    endedAtMs: number | null;
+  }> | null;
   readonly items: readonly AgentChatItemView[];
+  readonly activity?: AgentActivityTrace;
   readonly review: AgentReviewView | null;
   readonly outcome: AiNotice | null;
 }
@@ -96,50 +129,106 @@ export interface AgentChatValue {
   readonly meta: AgentChatMeta;
 }
 
-function itemViews(items: readonly AgentTimelineItem[], turnId: string, prefix: string): readonly AgentChatItemView[] {
-  const childPositions = new Map(items.filter((item) => item.kind === 'child').map((item, index) => [item.childSessionId, index]));
-  const attached = new Map<string, Extract<AgentTimelineItem, { kind: 'child' }>[]>();
+function itemViews(
+  items: readonly AgentTimelineItem[],
+  turnId: string,
+  prefix: string,
+): readonly AgentChatItemView[] {
+  const childPositions = new Map(
+    items
+      .filter((item) => item.kind === 'child')
+      .map((item, index) => [item.childSessionId, index]),
+  );
+  const attached = new Map<
+    string,
+    Extract<AgentTimelineItem, { kind: 'child' }>[]
+  >();
   for (const item of items) {
-    if (item.kind !== 'child' || item.toolCallId === null || !items.some((candidate) => candidate.kind === 'tool' && candidate.toolCallId === item.toolCallId)) continue;
+    if (
+      item.kind !== 'child' ||
+      item.toolCallId === null ||
+      !items.some(
+        (candidate) =>
+          candidate.kind === 'tool' && candidate.toolCallId === item.toolCallId,
+      )
+    )
+      continue;
     const list = attached.get(item.toolCallId) ?? [];
     list.push(item);
     attached.set(item.toolCallId, list);
   }
-  const childView = (item: Extract<AgentTimelineItem, { kind: 'child' }>): Extract<AgentChatItemView, { kind: 'child' }> => ({
+  const childView = (
+    item: Extract<AgentTimelineItem, { kind: 'child' }>,
+  ): Extract<AgentChatItemView, { kind: 'child' }> => ({
     kind: 'child',
     key: `${prefix}child:${item.childSessionId}`,
-    label: item.name ?? agentChildCardLabel(item.index ?? childPositions.get(item.childSessionId) ?? 0),
+    label:
+      item.name ??
+      agentChildCardLabel(
+        item.index ?? childPositions.get(item.childSessionId) ?? 0,
+      ),
     statusLabel: AGENT_SUBAGENT_STATUS_LABELS[item.status],
+    status: item.status,
     done: item.done,
     childSessionId: item.childSessionId,
     frameId: item.frameId,
     brief: item.brief,
-    scoreLabel: item.overall === null ? null : agentReviewScoreLine(item.overall),
+    scoreLabel:
+      item.overall === null ? null : agentReviewScoreLine(item.overall),
     items: itemViews(item.items, turnId, `${prefix}${item.childSessionId}/`),
   });
   return items.flatMap((item): AgentChatItemView[] => {
     switch (item.kind) {
       case 'text':
-        return [{ kind: 'text', key: `${prefix}text:${item.step}`, text: item.text, streaming: !item.final }];
-      case 'tool':
-        return [{
-          kind: 'tool',
-          key: `${prefix}tool:${item.toolCallId}`,
-          label: agentToolCardLabel(item),
-          statusLabel: AGENT_TOOL_STATUS_LABELS[item.status],
-          status: item.status,
-          detail: agentToolCardDetail(item),
-          changedIds: item.changedIds,
-          lookAssetRefs: item.lookAssetRefs,
-          name: item.name,
-          photoAttribution: item.photoAttribution,
-          ...(item.photoAttributions.length ? { photoAttributions: item.photoAttributions } : {}),
-          subagents: (attached.get(item.toolCallId) ?? []).sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).map(childView),
-        }];
+        return [
+          {
+            kind: 'text',
+            key: `${prefix}text:${item.step}`,
+            text: item.text,
+            streaming: !item.final,
+          },
+        ];
+      case 'tool': {
+        const detailSeverity = agentToolCardDetailSeverity(item);
+        return [
+          {
+            kind: 'tool',
+            key: `${prefix}tool:${item.toolCallId}`,
+            label: agentToolCardLabel(item),
+            statusLabel: AGENT_TOOL_STATUS_LABELS[item.status],
+            status: item.status,
+            detail: agentToolCardDetail(item),
+            ...(detailSeverity === 'info' ? {} : { detailSeverity }),
+            changedIds: item.changedIds,
+            lookAssetRefs: item.lookAssetRefs,
+            name: item.name,
+            photoAttribution: item.photoAttribution,
+            ...(item.photoAttributions.length
+              ? { photoAttributions: item.photoAttributions }
+              : {}),
+            subagents: (attached.get(item.toolCallId) ?? [])
+              .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+              .map(childView),
+          },
+        ];
+      }
       case 'notice':
-        return [{ kind: 'notice', key: `${prefix}notice:${item.seq}`, notice: agentSessionNotice(item.code, item.severity, `${turnId}:${item.seq}`) }];
+        return [
+          {
+            kind: 'notice',
+            key: `${prefix}notice:${item.seq}`,
+            notice: agentSessionNotice(
+              item.code,
+              item.severity,
+              `${turnId}:${item.seq}`,
+            ),
+          },
+        ];
       case 'child': {
-        return item.toolCallId !== null && attached.get(item.toolCallId)?.includes(item) ? [] : [childView(item)];
+        return item.toolCallId !== null &&
+          attached.get(item.toolCallId)?.includes(item)
+          ? []
+          : [childView(item)];
       }
     }
   });
@@ -149,10 +238,22 @@ function reviewView(review: AgentReview): AgentReviewView | null {
   if (review.lint.length === 0 && review.critiques.length === 0) return null;
   const last = review.critiques.at(-1);
   return {
-    lines: [...review.lint.map(agentReviewLintLine), ...review.critiques.map((critique) => agentReviewScoreLine(critique.overall))],
+    lines: [
+      ...review.lint.map(agentReviewLintLine),
+      ...review.critiques.map((critique) =>
+        agentReviewScoreLine(critique.overall),
+      ),
+    ],
     scores: last
       ? Object.keys(AGENT_CRITIC_CRITERION_LABELS).flatMap((criterion) =>
-          last.scores[criterion] === undefined ? [] : [{ label: AGENT_CRITIC_CRITERION_LABELS[criterion]!, score: last.scores[criterion]! }],
+          last.scores[criterion] === undefined
+            ? []
+            : [
+                {
+                  label: AGENT_CRITIC_CRITERION_LABELS[criterion]!,
+                  score: last.scores[criterion]!,
+                },
+              ],
         )
       : [],
     fixes: last?.fixes ?? [],
@@ -161,34 +262,65 @@ function reviewView(review: AgentReview): AgentReviewView | null {
 
 function outcome(turn: AgentTimelineTurn): AiNotice | null {
   if (turn.undone) return agentServerUndoNotice(turn.undone);
-  if (turn.phase === 'failed') return agentTurnFailureNotice(turn.failureCode ?? 'internal');
+  if (turn.phase === 'failed')
+    return agentTurnFailureNotice(turn.failureCode ?? 'internal');
   if (turn.phase === 'cancelled') return AGENT_TURN_CANCELLED_NOTICE;
   return null;
 }
 
+// Each immutable timeline turn owns its cached view through a weak key. A new
+// turn object invalidates it; pending text is checked separately on every read.
+// Retired turns and their views are released together, without a process cache.
+const turnViews = new WeakMap<AgentTimelineTurn, AgentChatTurnView>();
+
 /** The timeline in the words the chat shows; messages accepted but not yet logged come last. */
 export function buildAgentChatView(
-  input: Readonly<{ timeline: AgentTimeline; pending: readonly Readonly<{ turnId: string; text: string }>[] }>,
+  input: Readonly<{
+    timeline: AgentTimeline;
+    pending: readonly Readonly<{ turnId: string; text: string }>[];
+  }>,
 ): readonly AgentChatTurnView[] {
-  const pendingText = new Map(input.pending.map((turn) => [turn.turnId, turn.text]));
-  const logged = input.timeline.turns.map(
-    (turn): AgentChatTurnView => ({
+  const pendingText = new Map(
+    input.pending.map((turn) => [turn.turnId, turn.text]),
+  );
+  const logged = input.timeline.turns.map((turn): AgentChatTurnView => {
+    const userText = turn.userText ?? pendingText.get(turn.turnId) ?? null;
+    const cached = turnViews.get(turn);
+    if (cached && cached.userText === userText) return cached;
+    const view: AgentChatTurnView = {
       turnId: turn.turnId,
-      userText: turn.userText ?? pendingText.get(turn.turnId) ?? null,
+      userText,
       attachmentCount: turn.attachmentIds.length,
       pending: false,
       phase: turn.phase,
-      timing: turn.startedAtMs !== null && (turn.phase === 'running' || turn.endedAtMs !== null)
-        ? { startedAtMs: turn.startedAtMs, endedAtMs: turn.endedAtMs }
-        : null,
+      timing:
+        turn.startedAtMs !== null &&
+        (turn.phase === 'running' || turn.endedAtMs !== null)
+          ? { startedAtMs: turn.startedAtMs, endedAtMs: turn.endedAtMs }
+          : null,
       items: itemViews(turn.items, turn.turnId, ''),
+      ...(turn.activity ? { activity: turn.activity } : {}),
       review: reviewView(turn.review),
       outcome: outcome(turn),
-    }),
-  );
+    };
+    turnViews.set(turn, view);
+    return view;
+  });
   const known = new Set(input.timeline.turns.map((turn) => turn.turnId));
   const waiting = input.pending
     .filter((turn) => !known.has(turn.turnId))
-    .map((turn): AgentChatTurnView => ({ turnId: turn.turnId, userText: turn.text, attachmentCount: 0, pending: true, phase: 'queued', timing: null, items: [], review: null, outcome: null }));
+    .map(
+      (turn): AgentChatTurnView => ({
+        turnId: turn.turnId,
+        userText: turn.text,
+        attachmentCount: 0,
+        pending: true,
+        phase: 'queued',
+        timing: null,
+        items: [],
+        review: null,
+        outcome: null,
+      }),
+    );
   return [...logged, ...waiting];
 }

@@ -54,6 +54,8 @@ import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
 import { AgentChatPanel } from './AgentChatPanel';
+import { AgentCanvasActivity } from '@/features/agent/canvas/AgentCanvasActivity';
+import { useCanvasActivitySessions } from '@/features/agent/hooks/useCanvasActivitySessions';
 import { TopBarModeSwitch } from './TopBarModeSwitch';
 import { TopBarPages } from './TopBarPages';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
@@ -254,6 +256,7 @@ function PrimaryEditorBody({
     ...(initialSessionId ? { initialSessionId } : {}),
   });
   const chatView = workSpace.view.kind === 'tokens' ? null : workSpace.view;
+  const canvasActivity = useCanvasActivitySessions(workSpace.sessions, chatView?.kind === 'chat' ? chatView.sessionId : null);
   const chatTitle = chatView?.kind === 'chat'
     ? (workSpace.sessions.find((session) => session.id === chatView.sessionId)?.title ?? AGENT_SESSION_UNTITLED)
     : AGENT_SESSION_UNTITLED;
@@ -300,7 +303,12 @@ function PrimaryEditorBody({
               frame's inner box reports the visible hole left by opaque chrome.
               */}
             <div className='absolute inset-0 z-0'>
-              <Editor.Canvas />
+              <Editor.Canvas>
+                <AgentCanvasActivity
+                  sessionIds={canvasActivity.sessionIds}
+                  onActivityChange={canvasActivity.onActivityChange}
+                />
+              </Editor.Canvas>
             </div>
 
             <AppShell.Main
