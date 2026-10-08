@@ -388,8 +388,19 @@ export class AtomicContext {
           if (!transaction.local) {
             // A subsequent local write must undo back to this remote winner,
             // rather than to the value that preceded the whole async action.
-            for (const key of event.changes.keys.keys())
+            for (const key of event.changes.keys.keys()) {
               this.metadataJournal.get(map)?.delete(key);
+              // A tombstoned remote scalar only needs its scaffold while the
+              // journal can restore it. This remote change cancels that path;
+              // the live winner is tracked by observeRegistryOwnership below.
+              for (const support of this.remoteDependencies.keys())
+                if (
+                  support.deleted &&
+                  support.parent === map &&
+                  support.parentSub === key
+                )
+                  this.remoteDependencies.delete(support);
+            }
             return;
           }
           if (
