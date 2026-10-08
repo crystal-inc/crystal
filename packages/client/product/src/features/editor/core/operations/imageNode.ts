@@ -22,5 +22,12 @@ export function buildImageNode(
   scale: number,
 ): BaseNode {
   const maxSize = DEFAULT_SIZE_PX / scale;
-  return createImageNode(src, naturalWidth, naturalHeight, worldX, worldY, maxSize);
+  return createImageNode(
+    src,
+    naturalWidth,
+    naturalHeight,
+    worldX,
+    worldY,
+    maxSize,
+  );
 }

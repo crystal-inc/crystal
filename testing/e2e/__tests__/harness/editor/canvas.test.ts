@@ -1,28 +1,28 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import test from 'node:test';
 
-import { _setGlobal } from "@wdio/globals";
-import { encode } from "fast-png";
+import { _setGlobal } from '@wdio/globals';
+import { encode } from 'fast-png';
 
 import {
   MACOS_EMBEDDED_PROFILE,
   WEB_CHROMIUM_PROFILE,
-} from "../../../harness/core/runtime/automationProfile.ts";
+} from '../../../harness/core/runtime/automationProfile.ts';
 import {
   MACOS_TARGET,
   WEB_TARGET,
-} from "../../../harness/core/runtime/target.ts";
+} from '../../../harness/core/runtime/target.ts';
 import {
   createEditorCanvas,
   parseCanvasVisibleRect,
   resolveCanvasRoot,
-} from "../../../harness/editor/canvas.ts";
-import { decodeRgbaImage } from "../../../harness/editor/visual/pngComparison.ts";
-import { recordingPointerInput } from "../core/input/_fakeInput.ts";
-import { createInput } from "../../../harness/core/input/input.ts";
-import { testExecution } from "../../support/executionTestUtils.ts";
+} from '../../../harness/editor/canvas.ts';
+import { decodeRgbaImage } from '../../../harness/editor/visual/pngComparison.ts';
+import { recordingPointerInput } from '../core/input/_fakeInput.ts';
+import { createInput } from '../../../harness/core/input/input.ts';
+import { testExecution } from '../../support/executionTestUtils.ts';
 
-test("visible canvas geometry requires a positive finite rectangle", () => {
+test('visible canvas geometry requires a positive finite rectangle', () => {
   assert.deepEqual(
     parseCanvasVisibleRect(
       JSON.stringify({ x: 240, y: 42, width: 948, height: 752 }),
@@ -38,12 +38,12 @@ test("visible canvas geometry requires a positive finite rectangle", () => {
   );
 });
 
-test("canvas root waits through a transient empty accessibility snapshot", async () => {
-  const canvas = Symbol("canvas");
+test('canvas root waits through a transient empty accessibility snapshot', async () => {
+  const canvas = Symbol('canvas');
   let attempts = 0;
 
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$(selector: string) {
         assert.equal(
@@ -57,7 +57,7 @@ test("canvas root waits through a transient empty accessibility snapshot", async
         for (let attempt = 0; attempt < 3; attempt += 1) {
           if (await condition()) return true;
         }
-        throw new Error("fake timeout");
+        throw new Error('fake timeout');
       },
     },
     false,
@@ -70,30 +70,40 @@ test("canvas root waits through a transient empty accessibility snapshot", async
   assert.equal(attempts, 2);
 });
 
-test("Main canvas resolution still rejects duplicate Main roots", async () => {
-  _setGlobal("browser", {
-    async $$(selector: string) {
-      assert.equal(selector, '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]');
-      return [Symbol("first Main"), Symbol("duplicate Main")];
+test('Main canvas resolution still rejects duplicate Main roots', async () => {
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        assert.equal(
+          selector,
+          '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+        );
+        return [Symbol('first Main'), Symbol('duplicate Main')];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        return condition();
+      },
     },
-    async waitUntil(condition: () => Promise<boolean>) {
-      return condition();
-    },
-  }, false);
-  await assert.rejects(resolveCanvasRoot(WEB_TARGET, WEB_CHROMIUM_PROFILE), /Expected one canvas accessibility root, found 2/);
+    false,
+  );
+  await assert.rejects(
+    resolveCanvasRoot(WEB_TARGET, WEB_CHROMIUM_PROFILE),
+    /Expected one canvas accessibility root, found 2/,
+  );
 });
 
-test("waitForNodeCount resolves only when the accessible name count matches", async () => {
+test('waitForNodeCount resolves only when the accessible name count matches', async () => {
   // What the mirror publishes on each successive poll; the copy appears a
   // frame after the gesture commits, so the count must be reobserved.
   const publications = [
-    ["Copy Me", "Other"],
-    ["Copy Me", "Other"],
-    ["Copy Me", "Copy Me", "Other"],
+    ['Copy Me', 'Other'],
+    ['Copy Me', 'Other'],
+    ['Copy Me', 'Copy Me', 'Other'],
   ];
   let polls = 0;
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$(selector: string) {
         assert.equal(
@@ -105,7 +115,7 @@ test("waitForNodeCount resolves only when the accessible name count matches", as
         polls += 1;
         return names.map((name) => ({
           async getAttribute(attribute: string) {
-            assert.equal(attribute, "aria-label");
+            assert.equal(attribute, 'aria-label');
             return name;
           },
         }));
@@ -114,7 +124,7 @@ test("waitForNodeCount resolves only when the accessible name count matches", as
         for (let attempt = 0; attempt < 5; attempt += 1) {
           if (await condition()) return true;
         }
-        throw new Error("fake timeout");
+        throw new Error('fake timeout');
       },
     },
     false,
@@ -126,13 +136,13 @@ test("waitForNodeCount resolves only when the accessible name count matches", as
     testExecution(WEB_TARGET),
   );
 
-  await canvas.waitForNodeCount("Copy Me", 2);
+  await canvas.waitForNodeCount('Copy Me', 2);
 
   // The first two polls (one node) were rejected before the third satisfied it.
   assert.equal(polls, 3);
 });
 
-test("captureRectPng crops one fixed screen-space region from the canvas root", async () => {
+test('captureRectPng crops one fixed screen-space region from the canvas root', async () => {
   const width = 4;
   const height = 4;
   const data = new Uint8Array(width * height * 4);
@@ -143,24 +153,24 @@ test("captureRectPng crops one fixed screen-space region from the canvas root", 
   }
   const screenshot = Buffer.from(
     encode({ width, height, channels: 4, depth: 8, data }),
-  ).toString("base64");
+  ).toString('base64');
   let screenshotCalls = 0;
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$(selector: string) {
         assert.equal(
           selector,
           '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
         );
-        return [{ elementId: "canvas-root" }];
+        return [{ elementId: 'canvas-root' }];
       },
       async getElementRect(elementId: string) {
-        assert.equal(elementId, "canvas-root");
+        assert.equal(elementId, 'canvas-root');
         return { x: 10, y: 20, width: 4, height: 4 };
       },
       async takeElementScreenshot(elementId: string) {
-        assert.equal(elementId, "canvas-root");
+        assert.equal(elementId, 'canvas-root');
         screenshotCalls += 1;
         return screenshot;
       },
@@ -180,7 +190,7 @@ test("captureRectPng crops one fixed screen-space region from the canvas root", 
 
   const cropped = decodeRgbaImage(
     await canvas.captureRectPng({ x: 11, y: 21, width: 2, height: 2 }),
-    "cropped capture",
+    'cropped capture',
   );
 
   assert.equal(screenshotCalls, 1);
@@ -189,18 +199,18 @@ test("captureRectPng crops one fixed screen-space region from the canvas root", 
   assert.deepEqual([...cropped.data.slice(0, 4)], [20, 30, 100, 255]);
 });
 
-test("macOS node pixels read the native renderer beneath the transparent WebView", async () => {
-  const root = { elementId: "canvas-root" };
+test('macOS node pixels read the native renderer beneath the transparent WebView', async () => {
+  const root = { elementId: 'canvas-root' };
   const node = {
-    elementId: "rectangle",
+    elementId: 'rectangle',
     async getAttribute(name: string) {
-      assert.equal(name, "aria-label");
-      return "Rectangle";
+      assert.equal(name, 'aria-label');
+      return 'Rectangle';
     },
   };
   const samples: Array<readonly [number, number]> = [];
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$(selector: string) {
         if (
@@ -216,7 +226,7 @@ test("macOS node pixels read the native renderer beneath the transparent WebView
         return [node];
       },
       async getElementRect(elementId: string) {
-        return elementId === "canvas-root"
+        return elementId === 'canvas-root'
           ? { x: 10, y: 20, width: 100, height: 80 }
           : { x: 30, y: 40, width: 20, height: 10 };
       },
@@ -241,7 +251,7 @@ test("macOS node pixels read the native renderer beneath the transparent WebView
     testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
   );
 
-  assert.deepEqual(await canvas.nodePixel("Rectangle"), {
+  assert.deepEqual(await canvas.nodePixel('Rectangle'), {
     r: 12,
     g: 34,
     b: 56,
@@ -250,18 +260,18 @@ test("macOS node pixels read the native renderer beneath the transparent WebView
   assert.deepEqual(samples, [[60, 50]]);
 });
 
-test("macOS held creation pixels use the live drag bounds while the authored mirror is still at threshold size", async () => {
-  const root = { elementId: "canvas-root" };
+test('macOS held creation pixels use the live drag bounds while the authored mirror is still at threshold size', async () => {
+  const root = { elementId: 'canvas-root' };
   const node = {
-    elementId: "frame",
+    elementId: 'frame',
     async getAttribute(name: string) {
-      assert.equal(name, "aria-label");
-      return "Frame";
+      assert.equal(name, 'aria-label');
+      return 'Frame';
     },
   };
   const samples: Array<readonly [number, number]> = [];
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$(selector: string) {
         if (
@@ -277,7 +287,7 @@ test("macOS held creation pixels use the live drag bounds while the authored mir
         return [node];
       },
       async getElementRect(elementId: string) {
-        return elementId === "canvas-root"
+        return elementId === 'canvas-root'
           ? { x: 0, y: 0, width: 1200, height: 800 }
           : { x: 519, y: 298, width: 3, height: 3 };
       },
@@ -286,15 +296,15 @@ test("macOS held creation pixels use the live drag bounds while the authored mir
       },
       async crystalBeginNativePointer() {
         return {
-          status: "success",
+          status: 'success',
           protocolVersion: 1,
-          command: "perform",
-          programId: "held-drag",
+          command: 'perform',
+          programId: 'held-drag',
           executedEventCount: 3,
           elapsedDurationMs: 120,
           finalPointerState: {
             position: { x: 799, y: 538 },
-            pressedButtons: ["primary"],
+            pressedButtons: ['primary'],
             pressedModifiers: [],
           },
           nativeDispatchLog: [],
@@ -302,9 +312,9 @@ test("macOS held creation pixels use the live drag bounds while the authored mir
       },
       async crystalReleaseNativePointer() {
         return {
-          status: "success",
+          status: 'success',
           protocolVersion: 1,
-          command: "release_all",
+          command: 'release_all',
           executedEventCount: 1,
           elapsedDurationMs: 0,
           finalPointerState: {
@@ -338,7 +348,7 @@ test("macOS held creation pixels use the live drag bounds while the authored mir
   );
 
   try {
-    await canvas.nodePixel("Frame");
+    await canvas.nodePixel('Frame');
   } finally {
     await held.release();
   }
