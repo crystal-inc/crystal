@@ -18,6 +18,7 @@ import {
 } from '../profile/avatar';
 import { resourceInviteSchema } from '../sharing/types';
 import {
+  teamManagementSnapshotSchema,
   teamAvatarOperationStatusSchema,
   teamMemberSchema,
   teamSummarySchema,
@@ -42,6 +43,13 @@ export const listTeamMembersSchema = teamIdInputSchema.extend({
   page: pageInputSchema,
   search: z.string().max(256).optional(),
 });
+export const teamManagementInputSchema = teamIdInputSchema.extend({
+  members: z
+    .object({ page: pageInputSchema, search: z.string().max(256).optional() })
+    .strict(),
+  blocked: z.object({ page: pageInputSchema }).strict(),
+});
+export type TeamManagementInput = z.infer<typeof teamManagementInputSchema>;
 export const teamMemberInputSchema = teamIdInputSchema.extend({
   memberId: resourceIdSchema,
 });
@@ -74,6 +82,11 @@ export const finalizeTeamAvatarSchema = teamAvatarOperationInputSchema.extend({
 });
 
 export const teamsContract = {
+  management: {
+    get: oc
+      .input(teamManagementInputSchema)
+      .output(teamManagementSnapshotSchema),
+  },
   list: oc.output(z.array(teamSummarySchema).readonly()),
   get: oc.input(teamIdInputSchema).output(teamSummarySchema),
   create: oc.input(createTeamSchema).output(teamSummarySchema),
