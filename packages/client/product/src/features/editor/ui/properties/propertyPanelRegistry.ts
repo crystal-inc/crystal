@@ -1,4 +1,4 @@
-import { measureDevWork } from '@repo/shared';
+import { createCacheScope, measureDevWork } from '@repo/shared';
 import {
   propertyTargetKey,
   resolvePropertyAvailability,
@@ -47,6 +47,11 @@ export interface PropertyPanelSelection {
   readonly key: string;
   readonly sections: readonly PropertyPanelSectionState[];
   property(property: PropertyTarget): PanelPropertyAvailability;
+}
+
+export interface OwnedPropertyPanelSelection extends PropertyPanelSelection {
+  readonly disposed: boolean;
+  dispose(): void;
 }
 
 /** Product owns only section order and the canonical properties each section presents. */
@@ -152,17 +157,25 @@ function collectSections(
 export function createPropertyPanelSelection(
   targets: readonly ResolvedSceneTarget[],
   positionSource: 'snapshot' | 'canonical' = 'snapshot',
-): PropertyPanelSelection {
-  const properties = new Map<string, PanelPropertyAvailability>();
-  let sections: readonly PropertyPanelSectionState[] | undefined;
-  let resolveSelection:
-    | ReturnType<typeof preparePropertyAvailability>
-    | undefined;
+): OwnedPropertyPanelSelection {
+  // Owner: this immutable selection model. Property keys are bounded by the
+  // schema and requested collection rows; one section list and policy closure.
+  // The mounted inspector disposes on replacement/unmount. Saved readers retain
+  // their immutable inputs, but disposed models never retain derived answers.
+  const scope = createCacheScope();
+  const properties = scope.map<string, PanelPropertyAvailability>();
+  const sections = scope.slot<readonly PropertyPanelSectionState[] | undefined>(
+    undefined,
+  );
+  const resolveSelection = scope.slot<
+    ReturnType<typeof preparePropertyAvailability> | undefined
+  >(undefined);
   const property = (target: PropertyTarget): PanelPropertyAvailability => {
+    if (scope.disposed) return resolvePanelProperty(targets, target);
     const key = propertyTargetKey(target);
     const cached = properties.get(key);
     if (cached) return cached;
-    const prepared = resolveSelection;
+    const prepared = resolveSelection.current;
     const availability = prepared
       ? measureDevWork(
           'inspector.property-availability',
@@ -177,6 +190,10 @@ export function createPropertyPanelSelection(
     target.kind === 'node' ? [target.nodeId] : [],
   );
   return {
+    get disposed() {
+      return scope.disposed;
+    },
+    dispose: () => scope.dispose(),
     positionSource,
     targets,
     nodes: targets.map(({ node }) => node),
@@ -188,16 +205,20 @@ export function createPropertyPanelSelection(
     // section until requested; section discovery and fields share this snapshot's
     // decisions. Callers recreate the model when effective targets change.
     get sections() {
-      if (sections) return sections;
+      if (scope.disposed)
+        return collectSections((target) =>
+          resolvePanelProperty(targets, target),
+        );
+      if (sections.current) return sections.current;
       // Section discovery asks about many properties of the same immutable
       // selection. Compile its decision inputs once; a single-property style
       // reader still uses the ordinary exact-target decision.
-      resolveSelection = measureDevWork(
+      resolveSelection.current = measureDevWork(
         'inspector.prepare-property-policy',
         () => preparePropertyAvailability(targets),
         () => ({ targets: targets.length }),
       );
-      return (sections = collectSections(property));
+      return (sections.current = collectSections(property));
     },
     property,
   };

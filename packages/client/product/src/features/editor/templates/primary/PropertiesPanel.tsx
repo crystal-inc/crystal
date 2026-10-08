@@ -35,10 +35,8 @@ import {
   AlignDistributeSection,
   ExportSection,
 } from '@/features/editor/ui/properties/sections';
-import {
-  createPropertyPanelSelection,
-  type PropertyPanelSectionId,
-} from '@/features/editor/ui/properties/propertyPanelRegistry';
+import { type PropertyPanelSectionId } from '@/features/editor/ui/properties/propertyPanelRegistry';
+import { usePropertyPanelSelection } from '@/features/editor/ui/properties/hooks/usePropertyPanelSelection';
 import { PropertyDecisionBoundary } from '@/features/editor/ui/properties/PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
 
@@ -94,10 +92,7 @@ function SelectionInspector({
 }) {
   const { targets, addresses, ids, graph } =
     useSelectedScene('except-position');
-  const selection = useMemo(
-    () => createPropertyPanelSelection(targets, 'canonical'),
-    [targets],
-  );
+  const selection = usePropertyPanelSelection(targets);
   const singleTarget = targets.length === 1 ? targets[0] : undefined;
   const isMultiInstanceSelection =
     selection.nodeIds.length >= 2 &&
@@ -143,34 +138,13 @@ function SelectionInspector({
     targets,
     'except-position',
   );
-  const fillSelection = useMemo(
-    () =>
-      fillTargets === targets
-        ? selection
-        : createPropertyPanelSelection(fillTargets, 'canonical'),
-    [fillTargets, selection, targets],
+  const fillSelection = usePropertyPanelSelection(fillTargets, selection);
+  const strokeSelection = usePropertyPanelSelection(strokeTargets, selection);
+  const cornerRadiusSelection = usePropertyPanelSelection(
+    cornerRadiusTargets,
+    selection,
   );
-  const strokeSelection = useMemo(
-    () =>
-      strokeTargets === targets
-        ? selection
-        : createPropertyPanelSelection(strokeTargets, 'canonical'),
-    [strokeTargets, selection, targets],
-  );
-  const cornerRadiusSelection = useMemo(
-    () =>
-      cornerRadiusTargets === targets
-        ? selection
-        : createPropertyPanelSelection(cornerRadiusTargets, 'canonical'),
-    [cornerRadiusTargets, selection, targets],
-  );
-  const effectSelection = useMemo(
-    () =>
-      effectTargets === targets
-        ? selection
-        : createPropertyPanelSelection(effectTargets, 'canonical'),
-    [effectTargets, selection, targets],
-  );
+  const effectSelection = usePropertyPanelSelection(effectTargets, selection);
 
   if (targets.length === 0) return showPathEdit ? <PathEditSection /> : null;
 

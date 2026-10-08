@@ -103,6 +103,8 @@ export {
 } from './utils/modifiers';
 export {
   createCacheScope,
+  createCachedSnapshotSource,
+  type CachedSnapshotSource,
   type CacheScope,
   type CacheSlot,
 } from './utils/cacheScope';

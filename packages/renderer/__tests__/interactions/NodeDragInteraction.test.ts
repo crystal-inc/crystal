@@ -1499,6 +1499,21 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
     expect(localScene.isEmpty()).toBe(true);
   });
 
+  it('releases a no-change gesture even if releasing its document lock throws', async () => {
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    session.sample(at(90, 80));
+    session.sample(at(50, 50));
+    expect(s.presence.current).not.toBeNull();
+    s.state.tryReleaseLock = () => {
+      throw new Error('lock release failed');
+    };
+    await expect(session.finish()).rejects.toThrow('lock release failed');
+    expect(s.presence.current).toBeNull();
+    expect(s.localScene.isEmpty()).toBe(true);
+    expect(s.rec.commits).toHaveLength(0);
+  });
+
   it('clears an active gesture when the interaction is destroyed', () => {
     const { drag, presence, localScene, canvasRect } = setup({
       select: ['r1'],

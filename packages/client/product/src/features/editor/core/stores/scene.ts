@@ -11,7 +11,8 @@
  * this store entirely.
  */
 
-import { useCallback, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { createCachedSnapshotSource } from '@repo/shared';
 import { create } from 'zustand';
 import type { SceneGraph } from '@repo/workspace';
 import type {
@@ -181,38 +182,34 @@ export function useSceneNode(nodeId: string): BaseNode | undefined {
 const EMPTY_NODES: readonly BaseNode[] = Object.freeze([]);
 export function useSceneNodes(ids: readonly string[]): readonly BaseNode[] {
   const graph = useSceneStore((s) => s.graph);
-  const cacheRef = useRef<readonly BaseNode[]>(EMPTY_NODES);
   const idsKey = ids.join(',');
+  const source = useMemo(
+    () =>
+      createCachedSnapshotSource<readonly BaseNode[]>({
+        // Owner: graph/ID subscription; one latest node array, at most ids.length.
+        fallback: EMPTY_NODES,
+        equal: (previous, next) =>
+          previous.length === next.length &&
+          previous.every((node, index) => Object.is(node, next[index])),
+        subscribe: (notify) =>
+          graph ? graph.subscribeNodes(ids, notify) : NOOP_UNSUB,
+        read: () => {
+          if (!graph) return EMPTY_NODES;
+          const next: BaseNode[] = [];
+          for (const id of ids) {
+            const node = graph.getNode(id);
+            if (node) next.push(node);
+          }
+          return next;
+        },
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- idsKey is the stable proxy for the ids array
+    [graph, idsKey],
+  );
   return useSyncExternalStore(
-    useCallback(
-      (cb) => {
-        if (!graph) return NOOP_UNSUB;
-        return graph.subscribeNodes(ids, cb);
-      },
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- idsKey is the stable proxy for the ids array
-      [graph, idsKey],
-    ),
-    useCallback(() => {
-      if (!graph) {
-        if (cacheRef.current !== EMPTY_NODES) cacheRef.current = EMPTY_NODES;
-        return cacheRef.current;
-      }
-      const next: BaseNode[] = [];
-      for (const id of ids) {
-        const n = graph.getNode(id);
-        if (n) next.push(n);
-      }
-      const prev = cacheRef.current;
-      if (
-        prev.length === next.length &&
-        prev.every((n, i) => Object.is(n, next[i]))
-      ) {
-        return prev;
-      }
-      cacheRef.current = next;
-      return next;
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- idsKey is the stable proxy for the ids array
-    }, [graph, idsKey]),
+    source.subscribe,
+    source.getSnapshot,
+    source.getSnapshot,
   );
 }
 
