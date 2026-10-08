@@ -32,7 +32,7 @@ export function useTeamActions(teamId: string) {
   const generation = useRef(0);
   const currentScope = useRef(hosted?.scope.key);
   currentScope.current = hosted?.scope.key;
-  const busy = useRef(false);
+  const pendingAttempt = useRef<number | null>(null);
   useMountEffect(() => {
     alive.current = true;
     return () => {
@@ -60,9 +60,9 @@ export function useTeamActions(teamId: string) {
     command: (api: TeamsApi) => Promise<T>,
     complete?: (result: T, guard: () => void) => Promise<void>,
   ): Promise<T | null> => {
-    if (busy.current) return null;
+    if (pendingAttempt.current !== null) return null;
     const attempt = ++generation.current;
-    busy.current = true;
+    pendingAttempt.current = attempt;
     let result: T | null = null;
     try {
       await mutation.mutateAsync(async () => {
@@ -80,7 +80,7 @@ export function useTeamActions(teamId: string) {
     } catch {
       // The mutation retains its actionable failure. Obsolete completions return no result.
     } finally {
-      busy.current = false;
+      if (pendingAttempt.current === attempt) pendingAttempt.current = null;
     }
     return result;
   };
@@ -93,6 +93,7 @@ export function useTeamActions(teamId: string) {
     reset: mutation.reset,
     cancel: () => {
       generation.current += 1;
+      pendingAttempt.current = null;
       mutation.reset();
     },
     create: (name: string, idempotencyKey: string) => {

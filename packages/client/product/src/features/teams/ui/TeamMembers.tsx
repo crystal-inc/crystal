@@ -50,7 +50,7 @@ export function TeamMembers({
           <ul className='flex flex-col divide-y divide-border'>
             {query.data.members.items.map((row) => (
               <MemberRow
-                key={`${row.member.userId}:${row.member.role}:${row.member.contentAccess}`}
+                key={`${row.member.userId}:${row.member.role}:${row.member.contentAccess}:${row.commands.allowedRoles.join(',')}:${row.commands.canSetContentAccess}`}
                 row={row}
                 actions={actions}
                 confirm={(kind) =>
