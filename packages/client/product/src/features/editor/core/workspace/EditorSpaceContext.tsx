@@ -369,7 +369,6 @@ export function EditorSpaceProvider({
 }: {
   persistence?: EditorSpacePersistence;
   space?: ReturnType<typeof createEditorSpace>;
-  main?: EditorContentAdapter;
   children: ReactNode;
 }) {
   const [owned] = useState(createEditorSpace);

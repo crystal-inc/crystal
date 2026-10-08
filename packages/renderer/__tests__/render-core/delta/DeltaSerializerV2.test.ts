@@ -1439,12 +1439,13 @@ describe('DeltaSerializerV2', () => {
       getVariantLayer: () => undefined,
       getInstances: () => [],
     };
-    const serializer = new DeltaSerializerV2(
-      consumer,
-      new LocalScene(consumer),
-      { pageId: 'consumer', components },
-    );
-    serializer.serializeBulk();
+    const overlay = new LocalScene(consumer);
+    const serializer = new DeltaSerializerV2(consumer, overlay, {
+      pageId: 'consumer',
+      components,
+    });
+    const mirror = new DecodedPoolV2();
+    applyDeltaV2ToPool(mirror, serializer.serializeBulk());
 
     const instance = createInstanceNode({
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -1452,12 +1453,50 @@ describe('DeltaSerializerV2', () => {
       variantId: variant.id,
     });
     consumer.addNode(instance);
-    const view = new DataView(serializer.serializeIncremental());
+    const incremental = serializer.serializeIncremental();
+    const view = new DataView(incremental);
     const records = readRecords(view);
 
     expect(records.filter(({ op }) => op === OPS.UPSERT)).toHaveLength(3);
     expect(serializer.internedId(set.id)).toBeDefined();
     expect(serializer.internedId(variant.id)).toBeDefined();
+    applyDeltaV2ToPool(mirror, incremental);
+    expect(mirror.childrenOf(0)).toEqual([
+      serializer.internedId(set.id),
+      serializer.internedId(instance.id),
+    ]);
+    const sibling = createTestNode('rect');
+    consumer.addNode(sibling);
+    applyDeltaV2ToPool(mirror, serializer.serializeIncremental());
+    expect(mirror.childrenOf(0)).toEqual([
+      serializer.internedId(set.id),
+      serializer.internedId(instance.id),
+      serializer.internedId(sibling.id),
+    ]);
+    consumer.removeNode(sibling.id);
+    applyDeltaV2ToPool(mirror, serializer.serializeIncremental());
+    expect(mirror.childrenOf(0)).toEqual([
+      serializer.internedId(set.id),
+      serializer.internedId(instance.id),
+    ]);
+
+    const ghost = createTestNode('rect');
+    overlay.forOwner('test').addGhost(ghost, null, 'a');
+    applyDeltaV2ToPool(mirror, serializer.serializeIncremental());
+    expect(mirror.childrenOf(0)).toContain(serializer.internedId(set.id));
+    expect(mirror.childrenOf(0)).toContain(serializer.internedId(ghost.id));
+    overlay.forOwner('test').clear();
+    applyDeltaV2ToPool(mirror, serializer.serializeIncremental());
+    expect(mirror.childrenOf(0)).toEqual([
+      serializer.internedId(set.id),
+      serializer.internedId(instance.id),
+    ]);
+    applyDeltaV2ToPool(mirror, serializer.serializeBulk());
+    expect(mirror.childrenOf(0)).toEqual([
+      serializer.internedId(set.id),
+      serializer.internedId(instance.id),
+    ]);
+    serializer.dispose();
   });
 
   it('refreshes a foreign source and its consumer instance after a post-bulk edit', () => {
@@ -2061,6 +2100,25 @@ describe('DeltaSerializerV2', () => {
     );
     expect(view.getFloat32(instanceRecord.bodyOff + CORE_OFFSETS.h, true)).toBe(
       30,
+    );
+    const decoded = new DecodedPoolV2();
+    applyDeltaV2ToPool(decoded, serializer.serializeBulk());
+    const decodedInstanceId = serializer.internedId(instance.id);
+    if (decodedInstanceId === undefined)
+      throw new Error('Serialized instance has no wire identity');
+    expect(decoded.get(decodedInstanceId)?.instanceOverrides?.records).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sourceId: serializer.internedId(first.id),
+          x: 10,
+          y: 10,
+        }),
+        expect.objectContaining({
+          sourceId: serializer.internedId(second.id),
+          x: 50,
+          y: 10,
+        }),
+      ]),
     );
   });
 
