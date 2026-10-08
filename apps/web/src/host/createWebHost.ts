@@ -94,6 +94,10 @@ function pickBrowserFiles(request: PickFilesRequest): Promise<PickFilesResult> {
 export function createWebHost(options: CreateWebHostOptions = {}): ClientHost {
   return {
     navigation: createBrowserNavigation(),
+    publicApplicationOrigin: () =>
+      ['http:', 'https:'].includes(window.location.protocol)
+        ? window.location.origin
+        : null,
     files: {
       pickFiles: pickBrowserFiles,
       async save(data, filename, mimeType) {

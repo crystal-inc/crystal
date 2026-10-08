@@ -1,3 +1,4 @@
+import { publicApplicationOrigin } from './publicApplicationOrigin';
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -233,6 +234,8 @@ export function createNativeHost(
     : undefined;
   return {
     navigation: createWebviewNavigation(),
+    publicApplicationOrigin: () =>
+      publicApplicationOrigin(import.meta.env.VITE_PUBLIC_APP_URL),
     files: {
       pickFiles,
       exposesLocalFileReferences: true,

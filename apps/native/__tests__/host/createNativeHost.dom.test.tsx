@@ -483,3 +483,22 @@ it.each(['https:', 'tauri:'] as const)(
     }
   },
 );
+
+it('uses configured public application origin, never native webview or API origin', () => {
+  vi.stubEnv('VITE_PUBLIC_APP_URL', 'https://design.example.test');
+  try {
+    expect(createNativeHost().publicApplicationOrigin?.()).toBe(
+      'https://design.example.test',
+    );
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+it('missing public application configuration is explicitly unavailable', () => {
+  vi.stubEnv('VITE_PUBLIC_APP_URL', '');
+  try {
+    expect(createNativeHost().publicApplicationOrigin?.()).toBeNull();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

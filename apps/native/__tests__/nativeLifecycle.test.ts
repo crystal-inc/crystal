@@ -542,7 +542,10 @@ describe('native lifecycle', () => {
       command: 'pnpm',
       args: ['build:frontend'],
       cwd: '/workspace/crystal/apps/native',
-      env: { VITE_API_URL: 'http://localhost:3211' },
+      env: {
+        VITE_API_URL: 'http://localhost:3211',
+        VITE_PUBLIC_APP_URL: 'http://localhost:5373',
+      },
     });
   });
 

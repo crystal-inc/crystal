@@ -1,3 +1,5 @@
+import { WorkspaceAccessDeniedError } from '@/features/editor/core/workspace/hydrateFromAuthority';
+import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
 import { DraftsPage } from '@/features/workspace-dashboard/drafts/DraftsPage';
 import { SharedWithMePage } from '@/features/workspace-dashboard/shared-with-me/SharedWithMePage';
 import { PersonalCollectionPage } from '@/features/workspace-dashboard/personal/PersonalCollectionPage';
@@ -226,18 +228,26 @@ function AppRoutes({
               }
               fetchDocument={origin.fetch}
               currentUserId={currentUserId}
-              failed={(error, retry) => (
-                <EditorFailureScreen
-                  title='Workspace failed to open'
-                  message={error.message}
-                  onBack={backToDashboard}
-                  action={
-                    retry
-                      ? { label: 'Retry connection', onClick: retry }
-                      : undefined
-                  }
-                />
-              )}
+              failed={(error, retry) =>
+                error instanceof WorkspaceAccessDeniedError ? (
+                  <AccessRequestScreen
+                    resource={{ kind: 'workspace', id: route.workspaceId }}
+                    onBack={backToDashboard}
+                    onRetry={retry ?? undefined}
+                  />
+                ) : (
+                  <EditorFailureScreen
+                    title='Workspace failed to open'
+                    message={error.message}
+                    onBack={backToDashboard}
+                    action={
+                      retry
+                        ? { label: 'Retry connection', onClick: retry }
+                        : undefined
+                    }
+                  />
+                )
+              }
               offline={(retry) => (
                 <EditorFailureScreen
                   title="Can't reach the server"

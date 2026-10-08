@@ -413,6 +413,8 @@ export type SessionCarrier =
     }>;
 
 export interface ClientHost {
+  /** Public web product origin for portable sharing URLs; null means unavailable. */
+  publicApplicationOrigin?(): string | null;
   navigation: NavigationHost;
   files: FileHost;
   renderer: RendererHost;

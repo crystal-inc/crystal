@@ -12,6 +12,8 @@ import {
 } from '../catalog/types';
 import {
   accessRequestSchema,
+  accessRequestAvailabilitySchema,
+  resourceSharingDetailsSchema,
   resourceGrantSchema,
   resourceInviteSchema,
   resourceLinkModeSchema,
@@ -85,6 +87,9 @@ export const resolveAccessRequestSchema = contentResourceInputSchema.extend({
 });
 
 export const sharingContract = {
+  details: oc
+    .input(contentResourceInputSchema)
+    .output(resourceSharingDetailsSchema),
   inspect: oc
     .input(sharingResourceInputSchema)
     .output(resourceSharingSnapshotSchema),
@@ -114,6 +119,9 @@ export const sharingContract = {
       .output(invitationAcceptanceSchema),
   },
   accessRequests: {
+    availability: oc
+      .input(contentResourceInputSchema)
+      .output(accessRequestAvailabilitySchema),
     create: oc.input(createAccessRequestSchema).output(accessRequestSchema),
     list: oc
       .input(listAccessRequestsSchema)
@@ -156,3 +164,5 @@ export type ListAccessRequestsInput = z.infer<typeof listAccessRequestsSchema>;
 export type ResolveAccessRequestInput = z.infer<
   typeof resolveAccessRequestSchema
 >;
+
+export type ContentResourceInput = z.infer<typeof contentResourceInputSchema>;

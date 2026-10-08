@@ -358,7 +358,13 @@ export async function runNativeLifecycle(
       args: ['build:frontend'],
       cwd: nativeRoot,
       ...(env.VITE_API_URL === undefined
-        ? { env: { VITE_API_URL: currentDevStack(env).apiOrigin } }
+        ? {
+            env: {
+              VITE_API_URL: currentDevStack(env).apiOrigin,
+              VITE_PUBLIC_APP_URL:
+                env.VITE_PUBLIC_APP_URL ?? currentDevStack(env).webOrigin,
+            },
+          }
         : {}),
     });
     remove(releaseBundlePath);
