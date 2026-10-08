@@ -1,11 +1,23 @@
-import type { ProjectId } from '@repo/workspace';
+import type { ProjectId, TeamId } from '@repo/workspace';
 
 export type SettingsSection = 'profile' | 'appearance' | 'agents';
 
 export type Route =
   | { screen: 'dashboard' }
-  | { screen: 'project'; projectId: ProjectId }
-  | { screen: 'editor'; workspaceId: string; conversationId?: string }
+  | { screen: 'team'; teamId: TeamId }
+  | { screen: 'team-settings'; teamId: TeamId; section: string }
+  | { screen: 'drafts' }
+  | { screen: 'shared-with-me' }
+  | { screen: 'favorites' }
+  | { screen: 'resource-trash' }
+  | { screen: 'invitation'; token: string | null }
+  | { screen: 'project'; projectId: ProjectId; linkId?: string }
+  | {
+      screen: 'editor';
+      workspaceId: string;
+      conversationId?: string;
+      linkId?: string;
+    }
   | { screen: 'bench'; sceneId: string }
   | { screen: 'spike-tiling'; sceneId: string }
   | { screen: 'spike-integration' }
@@ -34,7 +46,18 @@ export type Route =
 
 export type SettingsReturnRoute = Extract<
   Route,
-  { screen: 'dashboard' | 'project' | 'editor' }
+  {
+    screen:
+      | 'dashboard'
+      | 'project'
+      | 'editor'
+      | 'team'
+      | 'team-settings'
+      | 'drafts'
+      | 'shared-with-me'
+      | 'favorites'
+      | 'resource-trash';
+  }
 >;
 
 export type AuthRoute = Extract<
@@ -71,7 +94,17 @@ export function isAuthRoute(route: Route): route is AuthRoute {
 
 export type DashboardRoute = Extract<
   Route,
-  { screen: 'dashboard' | 'project' }
+  {
+    screen:
+      | 'dashboard'
+      | 'project'
+      | 'team'
+      | 'team-settings'
+      | 'drafts'
+      | 'shared-with-me'
+      | 'favorites'
+      | 'resource-trash';
+  }
 >;
 
 interface RoutePattern {
@@ -96,6 +129,26 @@ const tokenPath = (path: string, token: string | null): string =>
   token === null ? path : `${path}?${new URLSearchParams({ token })}`;
 
 const routePatterns: RoutePattern[] = [
+  exact('/drafts', { screen: 'drafts' }),
+  exact('/shared-with-me', { screen: 'shared-with-me' }),
+  exact('/favorites', { screen: 'favorites' }),
+  exact('/trash', { screen: 'resource-trash' }),
+  {
+    match: (path) => {
+      const match = /^\/teams\/([^/]+)(?:\/settings(?:\/([^/]+))?)?$/.exec(
+        path,
+      );
+      if (!match) return null;
+      const teamId = decodeURIComponent(match[1]!) as TeamId;
+      return path !== `/teams/${match[1]}`
+        ? {
+            screen: 'team-settings',
+            teamId,
+            section: decodeURIComponent(match[2] ?? 'general'),
+          }
+        : { screen: 'team', teamId };
+    },
+  },
   exact('/spike-integration', { screen: 'spike-integration' }),
   exact('/spike-rendercore-engine', { screen: 'spike-rendercore-engine' }),
   exact('/spike-flip-gate', { screen: 'spike-flip-gate' }),
@@ -150,7 +203,10 @@ const routePatterns: RoutePattern[] = [
     match: (path) => {
       const match = path.match(/^\/projects\/([^/]+)$/);
       return match
-        ? { screen: 'project', projectId: match[1]! as ProjectId }
+        ? {
+            screen: 'project',
+            projectId: decodeURIComponent(match[1]!) as ProjectId,
+          }
         : null;
     },
   },
@@ -160,13 +216,45 @@ const routePatterns: RoutePattern[] = [
 ];
 
 /**
- * `query` is the raw query string, leading `?` optional. Only the mailed-link screens read it;
- * every other route parses identically with or without one.
+ * The host supplies path, query and fragment. Resource credentials remain navigation
+ * context; the authenticated server decides access. Invitation serialization uses fragments.
  */
-export function parseRoute(path: string, query: string = ''): Route {
+export function parseRoute(
+  path: string,
+  query: string = '',
+  hash: string = '',
+): Route {
+  if (path === '/invitations') {
+    const tokens = new URLSearchParams(query).getAll('token');
+    const fragment = new URLSearchParams(hash.replace(/^#/, '')).getAll(
+      'token',
+    );
+    const values = tokens.length ? tokens : fragment;
+    return {
+      screen: 'invitation',
+      token:
+        values.length === 1 && values[0] && values[0].length <= 256
+          ? values[0]
+          : null,
+    };
+  }
+  const alias = /^\/(workspace|project)\/([^/]+)$/.exec(path);
+  if (alias)
+    path = `/${alias[1] === 'workspace' ? 'editor' : 'projects'}/${alias[2]}`;
+  const links = new URLSearchParams(query).getAll('linkId');
+  const linkId =
+    links.length === 1 &&
+    links[0] &&
+    links[0].length <= 512 &&
+    !/[\r\n]/.test(links[0])
+      ? links[0]
+      : undefined;
   for (const pattern of routePatterns) {
     const route = pattern.match(path, query);
-    if (route) return route;
+    if (route)
+      return (route.screen === 'editor' || route.screen === 'project') && linkId
+        ? { ...route, linkId }
+        : route;
   }
   return { screen: 'dashboard' };
 }
@@ -175,12 +263,33 @@ export function routeToPath(route: Route): string {
   switch (route.screen) {
     case 'dashboard':
       return '/';
+    case 'team':
+      return `/teams/${encodeURIComponent(route.teamId)}`;
+    case 'team-settings':
+      return `/teams/${encodeURIComponent(route.teamId)}/settings/${encodeURIComponent(route.section)}`;
+    case 'drafts':
+      return '/drafts';
+    case 'shared-with-me':
+      return '/shared-with-me';
+    case 'favorites':
+      return '/favorites';
+    case 'resource-trash':
+      return '/trash';
+    case 'invitation':
+      return route.token
+        ? `/invitations#${new URLSearchParams({ token: route.token })}`
+        : '/invitations';
     case 'project':
-      return `/projects/${route.projectId}`;
+      return `/projects/${encodeURIComponent(route.projectId)}${route.linkId ? `?${new URLSearchParams({ linkId: route.linkId })}` : ''}`;
     case 'editor':
-      return route.conversationId
-        ? `/editor/${encodeURIComponent(route.workspaceId)}/conversations/${encodeURIComponent(route.conversationId)}`
-        : `/editor/${encodeURIComponent(route.workspaceId)}`;
+      return (
+        (route.conversationId
+          ? `/editor/${encodeURIComponent(route.workspaceId)}/conversations/${encodeURIComponent(route.conversationId)}`
+          : `/editor/${encodeURIComponent(route.workspaceId)}`) +
+        (route.linkId
+          ? `?${new URLSearchParams({ linkId: route.linkId })}`
+          : '')
+      );
     case 'bench':
       return `/bench/${route.sceneId}`;
     case 'spike-tiling':

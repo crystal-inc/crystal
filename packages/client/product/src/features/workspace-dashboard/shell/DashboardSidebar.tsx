@@ -1,3 +1,5 @@
+import { TeamSwitcher } from '@/features/teams/ui/TeamSwitcher';
+import { useTeamSelection } from '@/features/teams/core/hooks/useTeamSelection';
 import { useState, type ReactNode } from 'react';
 import { Clock, Folder, Plus } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -34,7 +36,11 @@ export const DASHBOARD_SIDEBAR_WIDTH = APP_NAVIGATION_SIDEBAR_WIDTH;
 export function DashboardSidebar({ route }: { route: DashboardRoute }) {
   const { navigate } = useNavigation();
   const currentTeam = useCurrentTeam();
-  const teamId = currentTeam.data?.id ?? null;
+  const selection = useTeamSelection();
+  const teamId =
+    route.screen === 'team' || route.screen === 'team-settings'
+      ? route.teamId
+      : (currentTeam.data?.id ?? null);
 
   return (
     <nav
@@ -42,11 +48,36 @@ export function DashboardSidebar({ route }: { route: DashboardRoute }) {
       className='flex shrink-0 flex-col overflow-y-auto pb-3 pl-3 pr-1.5'
       style={{ width: DASHBOARD_SIDEBAR_WIDTH }}
     >
+      <TeamSwitcher />
       <SidebarRow
         icon={<Clock aria-hidden='true' size={15} strokeWidth={1.75} />}
         label='Recents'
         active={route.screen === 'dashboard'}
         onClick={() => navigate({ screen: 'dashboard' })}
+      />
+      <SidebarRow
+        icon={<Folder size={15} />}
+        label='Drafts'
+        active={route.screen === 'drafts'}
+        onClick={selection.selectPersonalSpace}
+      />
+      <SidebarRow
+        icon={<Folder size={15} />}
+        label='Shared with me'
+        active={route.screen === 'shared-with-me'}
+        onClick={() => navigate({ screen: 'shared-with-me' })}
+      />
+      <SidebarRow
+        icon={<Folder size={15} />}
+        label='Favorites'
+        active={route.screen === 'favorites'}
+        onClick={() => navigate({ screen: 'favorites' })}
+      />
+      <SidebarRow
+        icon={<Folder size={15} />}
+        label='Personal trash'
+        active={route.screen === 'resource-trash'}
+        onClick={() => navigate({ screen: 'resource-trash' })}
       />
       <div className='select-none px-2 pb-1 pt-3 text-caption font-semibold uppercase tracking-wide text-foreground-muted'>
         Projects
@@ -54,7 +85,7 @@ export function DashboardSidebar({ route }: { route: DashboardRoute }) {
       <div className='flex min-h-0 flex-col gap-0.5 overflow-y-auto'>
         {teamId ? <ProjectRows teamId={teamId} route={route} /> : null}
       </div>
-      {teamId ? <NewProjectRow /> : null}
+      {teamId && teamId === currentTeam.data?.id ? <NewProjectRow /> : null}
       <AccountRow />
     </nav>
   );

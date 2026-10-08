@@ -14,6 +14,8 @@ function createBrowserNavigation(): NavigationHost {
   return {
     currentPath: () => window.location.pathname,
     currentQuery: () => window.location.search,
+    currentHash: () => window.location.hash,
+    replace: (path) => window.history.replaceState(null, '', path),
     push(path) {
       window.history.pushState(null, '', path);
     },

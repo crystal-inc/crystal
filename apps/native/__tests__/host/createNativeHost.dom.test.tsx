@@ -1,3 +1,10 @@
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { installClientHost } from '@repo/product/platform';
+import { RouterProvider } from '@/navigation/RouterProvider';
+import { AuthBoundary } from '@/features/auth/AuthBoundary';
+import { AuthServicesProvider } from '@/features/auth/core/authServices';
+import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -415,3 +422,64 @@ describe('createNativeHost', () => {
     await expect(pending).resolves.toEqual({ code: 'one-time' });
   });
 });
+
+// Exercise the actual host history adapter with the actual auth bootstrap owner.
+it.each(['https:', 'tauri:'] as const)(
+  'removes the invitation query before the first %s authentication network dispatch',
+  async (protocol) => {
+    const actEnvironment = Reflect.get(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+    Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+    window.history.replaceState(null, '', '/invitations?token=protected-proof');
+    const historyLength = window.history.length;
+    vi.mocked(invoke).mockImplementation(async () => {
+      expect(window.location.search).toBe('');
+      return 'kept-refresh';
+    });
+    const host = createNativeHost({ documentLocation: { protocol } });
+    const restoreHost = installClientHost(host);
+    const requests: string[] = [];
+    const session = createBrowserAuthSession({
+      baseUrl: 'https://crystal.test',
+      sessionCarrier: () => host.sessionCarrier,
+      fetch: async (url) => {
+        expect(window.location.search).toBe('');
+        expect(window.location.hash).toBe('#token=protected-proof');
+        requests.push(String(url));
+        return new Promise<Response>(() => {});
+      },
+    });
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          createElement(
+            RouterProvider,
+            null,
+            createElement(
+              AuthServicesProvider,
+              { session },
+              createElement(
+                AuthBoundary,
+                null,
+                createElement('p', null, 'product'),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(requests.length).toBeGreaterThan(0);
+      expect(window.history.length).toBe(historyLength);
+      expect(createNativeHost().navigation.currentHash()).toBe(
+        '#token=protected-proof',
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', actEnvironment);
+      restoreHost();
+      window.history.replaceState(null, '', '/');
+    }
+  },
+);

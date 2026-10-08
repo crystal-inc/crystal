@@ -49,6 +49,7 @@ const useCreateWorkspaceMutation = vi.hoisted(() =>
 );
 
 vi.mock('@/features/workspace-catalog', () => ({
+  useWorkspaceCatalog: () => ({ identity: { userId: 'user-1' } }),
   useCurrentTeam: () => currentTeam,
   useProjects: () => projects,
   useCreateWorkspaceMutation,
@@ -90,9 +91,7 @@ describe('WorkspaceTopBar', () => {
     expect(screen.queryByRole('heading')).toBeNull();
     expect(titlebar.textContent).toContain('Crystal');
     expect(
-      titlebar.contains(
-        screen.getByRole('button', { name: 'New workspace' }),
-      ),
+      titlebar.contains(screen.getByRole('button', { name: 'New workspace' })),
     ).toBe(true);
     // Identity lives in the sidebar's account row now, not in the bar.
     expect(screen.queryByRole('img', { name: 'Your profile' })).toBeNull();

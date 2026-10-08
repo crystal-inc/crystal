@@ -1,3 +1,4 @@
+import { useProjectRoute } from '../projects/core/hooks/useProjectRoute';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Plus } from '@repo/ui-kit/icons';
 import type { ProjectId, TeamId } from '@repo/workspace';
@@ -5,6 +6,7 @@ import {
   useCreateWorkspaceMutation,
   useCurrentTeam,
   useProjects,
+  useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
 import { useNavigation } from '@/navigation/RouterProvider';
 import type { DashboardRoute } from '@/navigation/routes';
@@ -22,7 +24,26 @@ import { APP_CORNER_RADIUS } from '@/shared/app-shell';
  */
 export function NewWorkspaceButton({ route }: { route: DashboardRoute }) {
   const currentTeam = useCurrentTeam();
-  const teamId = currentTeam.data?.id;
+  const { identity, hosted } = useWorkspaceCatalog();
+  const teamId = route.screen === 'team' ? route.teamId : currentTeam.data?.id;
+  if (
+    route.screen === 'drafts' ||
+    (route.screen === 'dashboard' && currentTeam.data === null)
+  )
+    return <CreatePersonalWorkspace userId={identity.userId} />;
+  if (route.screen === 'project' && hosted?.version === 2)
+    return (
+      <CreateHostedProjectWorkspace
+        projectId={route.projectId}
+        linkId={route.linkId}
+      />
+    );
+  if (
+    route.screen !== 'project' &&
+    route.screen !== 'team' &&
+    route.screen !== 'dashboard'
+  )
+    return null;
 
   if (!teamId) return <NewWorkspaceLabel disabled />;
   return <NewWorkspaceInTeam teamId={teamId} route={route} />;
@@ -40,8 +61,7 @@ function NewWorkspaceInTeam({
     route.screen === 'project'
       ? route.projectId
       : projects.data?.find(
-          (project) =>
-            project.teamId === teamId && project.trashedAt === null,
+          (project) => project.teamId === teamId && project.trashedAt === null,
         )?.id;
 
   if (!projectId) return <NewWorkspaceLabel disabled />;
@@ -100,5 +120,42 @@ function NewWorkspaceLabel({
     >
       New workspace
     </Button>
+  );
+}
+
+function CreatePersonalWorkspace({
+  userId,
+}: {
+  userId: import('@repo/workspace').UserId;
+}) {
+  const { navigate } = useNavigation();
+  const mutation = useCreateWorkspaceMutation({ kind: 'draft', userId });
+  return (
+    <NewWorkspaceLabel
+      disabled={mutation.isPending}
+      onClick={() =>
+        mutation.mutate(undefined, {
+          onSuccess: (workspace) =>
+            navigate({ screen: 'editor', workspaceId: workspace.id }),
+        })
+      }
+    />
+  );
+}
+function CreateHostedProjectWorkspace({
+  projectId,
+  linkId,
+}: {
+  projectId: ProjectId;
+  linkId?: string;
+}) {
+  const query = useProjectRoute(projectId, linkId);
+  return query.data?.project.capabilities.canCreateChild ? (
+    <CreateWorkspaceInProject
+      teamId={query.data.project.teamId as TeamId}
+      projectId={projectId}
+    />
+  ) : (
+    <NewWorkspaceLabel disabled />
   );
 }
