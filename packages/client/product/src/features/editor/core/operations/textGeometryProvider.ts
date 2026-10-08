@@ -12,10 +12,6 @@
  * miss, SVG records its existing unpositioned-text degradation instead of
  * fabricating geometry.
  */
-import type {
-  TextLayoutSource,
-  TextLayoutOccurrence,
-} from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent } from '@repo/engine/nodes';
 import type {
@@ -27,6 +23,8 @@ import { DEFAULT_FONT_FAMILY } from '@repo/engine/nodes';
 import { rgbaToCss } from '@repo/paint';
 import { flattenTextNode } from '@repo/renderer/render-core/readback/flattenTextDoc';
 import {
+  type TextLayoutSource,
+  type TextLayoutOccurrence,
   resolveLayoutSnapshotFromSource,
   resolveOccurrenceLayoutSnapshotFromSource,
 } from '@repo/renderer/render-core/readback/activeTextLayoutSource';

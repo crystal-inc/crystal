@@ -1,7 +1,9 @@
 import type { CanvasSession } from '../workspace/canvasSession';
 import type { FlipAxis } from '@repo/engine/geometry';
-import type { CanvasStateProvider } from '@repo/renderer';
-import { publishedSelectionFlipPatches } from '@repo/renderer';
+import {
+  publishedSelectionFlipPatches,
+  type CanvasStateProvider,
+} from '@repo/renderer';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';

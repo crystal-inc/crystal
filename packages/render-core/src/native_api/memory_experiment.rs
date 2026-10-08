@@ -88,8 +88,7 @@ impl MemoryExperimentControl {
 }
 
 pub(super) fn valid_cap(cap: usize) -> bool {
-    let budget = VramBudget::with_cap_bytes(cap);
-    cap > 0 && budget.tile_pool_bytes() <= cap && budget.skia_cache_limit_bytes() <= cap
+    crate::resource_budget::valid_budget(VramBudget::with_cap_bytes(cap))
 }
 
 fn distribute(
