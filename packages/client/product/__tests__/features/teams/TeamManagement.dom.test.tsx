@@ -3,6 +3,7 @@ import { transferableAbortController } from 'node:util';
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -1059,3 +1060,136 @@ it('catalog access-change events refresh management capabilities and retire revo
   );
   expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
 });
+
+it.each(['admin', 'owner'] as const)(
+  'discards a drafted %s promotion after owner-to-admin capability refresh',
+  async (draftedRole) => {
+    const app = fixture();
+    const original = app.handlers.get('teams/members/updateRole')!;
+    app.handlers.set('teams/members/updateRole', (value) => {
+      const input = updateTeamMemberRoleSchema.parse(value);
+      return input.role === 'member'
+        ? original(value)
+        : new Response('Denied', { status: 403 });
+    });
+    const before = within(
+      await screen.findByRole('form', { name: 'Manage Alice' }),
+    );
+    await app.user.selectOptions(
+      before.getByRole('combobox', { name: 'Role' }),
+      draftedRole,
+    );
+    app.team().role = 'admin';
+    app.team().capabilities.canTransfer = false;
+    app.rows[1]!.commands = {
+      ...app.rows[1]!.commands,
+      allowedRoles: ['member'],
+      canTransferOwnership: false,
+    };
+    act(() => vi.mocked(app.fake.catalog.subscribe).mock.calls[0]![0]());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Transfer ownership' }),
+      ).toBeNull(),
+    );
+    const alice = within(screen.getByRole('form', { name: 'Manage Alice' }));
+    expect(alice.queryByRole('combobox', { name: 'Role' })).toBeNull();
+    await app.user.selectOptions(
+      alice.getByRole('combobox', { name: 'Content access' }),
+      'edit',
+    );
+    await app.user.click(alice.getByRole('button', { name: 'Save member' }));
+    await waitFor(() =>
+      expect(app.calls).toContainEqual({
+        path: 'teams/members/updateRole',
+        input: {
+          teamId: 'test-team',
+          memberId: 'alice',
+          role: 'member',
+          contentAccess: 'edit',
+        },
+      }),
+    );
+    await waitFor(() => expect(app.rows[1]!.member.contentAccess).toBe('edit'));
+    expect(screen.queryByText(/team could not be updated/)).toBeNull();
+  },
+);
+
+it.each(['remove', 'block'] as const)(
+  'canceling deferred %s admits a new action and old completion cannot release its lock',
+  async (operation) => {
+    const app = fixture();
+    const old = deferred<{ ok: true }>();
+    const current = deferred<ManagedTeamMember['member']>();
+    app.handlers.set(`teams/members/${operation}`, () => old.promise);
+    app.handlers.set('teams/members/updateRole', () => current.promise);
+    await app.user.click(
+      await screen.findByRole('button', {
+        name: operation === 'remove' ? 'Remove' : 'Block',
+      }),
+    );
+    await app.user.click(
+      screen.getByRole('button', { name: `Confirm ${operation}` }),
+    );
+    await waitFor(() =>
+      expect(app.calls).toContainEqual({
+        path: `teams/members/${operation}`,
+        input: { teamId: 'test-team', memberId: 'alice' },
+      }),
+    );
+    await app.user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const form = screen.getByRole('form', { name: 'Manage Alice' });
+    const alice = within(form);
+    await app.user.selectOptions(
+      alice.getByRole('combobox', { name: 'Content access' }),
+      'edit',
+    );
+    await app.user.click(alice.getByRole('button', { name: 'Save member' }));
+    await waitFor(() =>
+      expect(
+        app.calls.filter((call) => call.path === 'teams/members/updateRole'),
+      ).toEqual([
+        {
+          path: 'teams/members/updateRole',
+          input: {
+            teamId: 'test-team',
+            memberId: 'alice',
+            role: 'member',
+            contentAccess: 'edit',
+          },
+        },
+      ]),
+    );
+    await act(async () => old.resolve({ ok: true }));
+    await waitFor(() =>
+      expect(app.client.getMutationCache().getAll()[0]!.state.status).toBe(
+        'error',
+      ),
+    );
+    expect(
+      alice
+        .getByRole('button', { name: 'Save member' })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+    // Submit directly to exercise the command lock independently of disabled controls.
+    await act(async () => fireEvent.submit(form));
+    expect(
+      app.calls.filter((call) => call.path === 'teams/members/updateRole'),
+    ).toHaveLength(1);
+    expect(screen.queryByText(/team could not be updated/)).toBeNull();
+    await act(async () => current.resolve(app.rows[1]!.member));
+    await waitFor(() =>
+      expect(
+        alice
+          .getByRole('button', { name: 'Save member' })
+          .hasAttribute('disabled'),
+      ).toBe(false),
+    );
+    await app.user.click(alice.getByRole('button', { name: 'Save member' }));
+    await waitFor(() =>
+      expect(
+        app.calls.filter((call) => call.path === 'teams/members/updateRole'),
+      ).toHaveLength(2),
+    );
+  },
+);
