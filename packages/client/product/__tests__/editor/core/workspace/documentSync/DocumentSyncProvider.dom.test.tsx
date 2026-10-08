@@ -15,7 +15,10 @@ import {
   DocumentSyncCoordinator,
   type DocumentSyncReceipt,
 } from '@/features/editor/core/workspace/documentSync/documentSyncCoordinator';
-import { DocumentSyncOutbox } from '@/features/editor/core/workspace/documentSync/outbox';
+import {
+  DocumentSyncOutbox,
+  type DocumentSyncOrigin,
+} from '@/features/editor/core/workspace/documentSync/outbox';
 import {
   WorkspaceRealtimeProvider,
   type WorkspaceRealtimeProviderClientFactory,
@@ -38,7 +41,13 @@ function Editor() {
   return <header aria-label='Editor titlebar'>{doc.id}</header>;
 }
 
-async function fixture({ awaitingAuthority = false } = {}) {
+async function fixture({
+  awaitingAuthority = false,
+  captureOrigin,
+}: {
+  awaitingAuthority?: boolean;
+  captureOrigin?: (workspaceId: string) => DocumentSyncOrigin;
+} = {}) {
   let userId = 'account-a';
   const session = createBrowserAuthSession({
     baseUrl: 'https://server',
@@ -104,6 +113,7 @@ async function fixture({ awaitingAuthority = false } = {}) {
     createDocumentSyncRuntime({
       session,
       probe,
+      captureOrigin,
       createCoordinator: (onReceipt) =>
         new DocumentSyncCoordinator({
           outbox,
@@ -333,16 +343,21 @@ it('waits for a missing document to be seeded before releasing agent creation', 
   f.probe.mockResolvedValue({ status: 'missing' });
   let finish!: () => void;
   f.upload.mockImplementation(
-    () => new Promise((resolve) => {
-      finish = () => resolve({ uploadId: 'ticket' });
-    }),
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ uploadId: 'ticket' });
+      }),
   );
   render(<f.App />);
   await waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
   const runtime = f.createDocumentSync.mock.results[0]!.value;
   let ready = false;
-  const waiting = runtime.waitForReady(f.doc.id).then(() => { ready = true; });
-  await act(async () => { await Promise.resolve(); });
+  const waiting = runtime.waitForReady(f.doc.id).then(() => {
+    ready = true;
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
   expect(ready).toBe(false);
   await act(async () => finish());
   await waiting;
@@ -633,4 +648,29 @@ it('seeds a document awaiting authority only after the server reports it missing
   );
   expect(seeded.getPages()).toHaveLength(1);
   await seeded.destroy();
+});
+
+it('freezes the seed origin before a delayed probe can observe a replacement link', async () => {
+  let linkId = 'first-link';
+  const f = await fixture({
+    captureOrigin: () => ({
+      endpoint: 'https://server/',
+      sessionId: 'session-account-a',
+      linkId,
+    }),
+  });
+  let finish!: (result: { status: 'missing' }) => void;
+  f.probe.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const view = render(<f.App />);
+  await waitFor(() => expect(f.probe).toHaveBeenCalledOnce());
+  linkId = 'replacement-link';
+  await act(async () => finish({ status: 'missing' }));
+  await waitFor(() => expect(f.commit).toHaveBeenCalledOnce());
+  expect(f.commit.mock.calls[0]?.[0].origin?.linkId).toBe('first-link');
+  view.unmount();
 });

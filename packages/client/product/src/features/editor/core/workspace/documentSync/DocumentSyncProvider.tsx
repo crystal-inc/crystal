@@ -26,9 +26,22 @@ function AuthenticatedDocumentSync({
   createDocumentSync: DocumentSyncFactory;
   children: ReactNode;
 }) {
-  const [runtime] = useState(() => createDocumentSync(session));
-  useMountEffect(() => runtime.start());
-  return <DocumentSyncContext value={runtime}>{children}</DocumentSyncContext>;
+  const [runtime, setRuntime] = useState<DocumentSyncRuntime | null>(null);
+  useMountEffect(() => {
+    // Acquisition owns subscribed scopes; React may discard render initializers and
+    // replay mount setup. Every setup therefore constructs and starts a fresh owner.
+    const acquired = createDocumentSync(session);
+    const stop = acquired.start();
+    setRuntime(acquired);
+    return () => {
+      stop();
+      setRuntime(null);
+    };
+  });
+  // Start is synchronous and does not wait for catalog, storage or network success.
+  return runtime ? (
+    <DocumentSyncContext value={runtime}>{children}</DocumentSyncContext>
+  ) : null;
 }
 
 export function DocumentSyncProvider({
@@ -49,7 +62,7 @@ export function DocumentSyncProvider({
   if (snapshot.status !== 'authenticated') return null;
   return (
     <AuthenticatedDocumentSync
-      key={snapshot.principal.userId}
+      key={`${snapshot.principal.userId}:${snapshot.principal.sessionId}`}
       session={session}
       createDocumentSync={createDocumentSync}
     >
