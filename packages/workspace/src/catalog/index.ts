@@ -80,3 +80,7 @@ export {
   type CatalogTeamAlias,
   type HostedCatalogBootstrap,
 } from './hostedCatalog';
+export {
+  HostedWorkspacePreviewRepository,
+  type HostedWorkspacePreviewClient,
+} from './hosted/HostedWorkspacePreviewRepository';
