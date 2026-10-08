@@ -91,7 +91,7 @@ function PluginPanelRoot() {
       actions.installLocal(await files[0].toFile());
     } catch (error) {
       console.error('Local plugin selection failed', error);
-      notify('Could not read the selected plugin file.', { error: true });
+      notify('Could not read the selected plugin file.', { severity: 'error' });
     }
   };
 

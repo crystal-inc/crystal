@@ -18,7 +18,6 @@ export interface ToastOptions {
   durationMs?: number;
   /** Shared feedback severity. Defaults to info. */
   severity?: NoticeSeverity;
-  error?: boolean;
   /** An action button. */
   button?: ToastButton;
   placement?: ToastPlacement;
@@ -44,7 +43,7 @@ export interface Toast {
 export function notify(message: string, opts: ToastOptions = {}): ToastHandle {
   const duration = opts.durationMs ?? 4000;
   const placement = opts.placement ?? 'bottom-center';
-  const severity = opts.error ? 'error' : (opts.severity ?? 'info');
+  const severity = opts.severity ?? 'info';
   const id = sonnerToast.custom(
     (id) =>
       createElement(ToastCard, {

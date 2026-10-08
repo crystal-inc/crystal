@@ -132,7 +132,7 @@ export async function runExport(
     return await runExportUnsafe(input);
   } catch (error) {
     console.error('runExport: export failed', error);
-    notify('Export failed', { error: true });
+    notify('Export failed', { severity: 'error' });
     return {
       ok: false,
       error: {
@@ -165,7 +165,7 @@ async function runExportUnsafe(
     });
     if (!result.ok) {
       const mapped = mapExportError('svg', result.error);
-      notify('SVG export failed', { error: true });
+      notify('SVG export failed', { severity: 'error' });
       return { ok: false, error: mapped };
     }
     const { svg, report } = result;
@@ -198,7 +198,7 @@ async function runExportUnsafe(
     notify(
       `${setting.format.toUpperCase()} export needs the render-core renderer`,
       {
-        error: true,
+        severity: 'error',
       },
     );
     return {
@@ -264,7 +264,9 @@ async function runExportUnsafe(
     // over-budget node, a cancellation, a hidden/degenerate root, or a dead native
     // host. A real failure, not "not implemented yet".
     const mapped = mapExportError(setting.format, result.error);
-    notify(`${setting.format.toUpperCase()} export failed`, { error: true });
+    notify(`${setting.format.toUpperCase()} export failed`, {
+      severity: 'error',
+    });
     return { ok: false, error: mapped };
   }
   const bytes = result.bytes;

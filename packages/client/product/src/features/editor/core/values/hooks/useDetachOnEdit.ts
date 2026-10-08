@@ -39,7 +39,7 @@ export function useDetachOnEdit(nodeId: string) {
         () => true,
         (e: unknown) => {
           notify(e instanceof Error ? e.message : 'Token unbinding failed', {
-            error: true,
+            severity: 'error',
           });
           return false;
         },

@@ -164,7 +164,7 @@ export function useUnbindToken() {
         notify(
           describeLocalStorageFailure(error) ??
             `Could not unbind ${token.name}. Please try again.`,
-          { error: true },
+          { severity: 'error' },
         );
         return { removed: 0, total };
       }

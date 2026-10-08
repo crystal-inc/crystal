@@ -45,7 +45,7 @@ export function useWorkspaceActions(
           return;
         }
         console.error('.crystal export error:', error);
-        notify("Couldn't export workspace. Try again.", { error: true });
+        notify("Couldn't export workspace. Try again.", { severity: 'error' });
       },
     );
   };
@@ -61,7 +61,7 @@ export function useWorkspaceActions(
         () => notify(`Moved ${workspace.name} to trash.`),
         () =>
           notify("Couldn't move workspace to trash. Try again.", {
-            error: true,
+            severity: 'error',
           }),
       );
     });
