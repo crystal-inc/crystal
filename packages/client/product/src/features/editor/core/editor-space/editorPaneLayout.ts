@@ -3,8 +3,8 @@ export interface EditorPaneLayout {
   readonly shares: Readonly<Record<string, number>>;
   readonly maximizedPaneId: string | null;
 }
-export function createEditorPaneLayout() {
-  let snapshot: EditorPaneLayout = {
+export function createEditorPaneLayout(initial?: EditorPaneLayout) {
+  let snapshot: EditorPaneLayout = initial ?? {
     shares: { main: 2 / 3, side: 1 / 3 },
     maximizedPaneId: null,
   };
