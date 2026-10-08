@@ -725,6 +725,43 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     expect(host.readFrameMetrics!().tilesPainted).toBe(9);
   });
 
+  it('retained estimates remain unavailable before a metrics reply, then report valid zero', async () => {
+    const host = make(async () => new Uint8Array(FRAME_METRICS_BYTES));
+    expect(host.readFrameMetrics!().vramRetainedEst).toBeNull();
+    await flush();
+    expect(host.readFrameMetrics!().vramRetainedEst).toBe(0);
+    host.teardown();
+    expect(host.readFrameMetrics!().vramRetainedEst).toBeNull();
+  });
+
+  it.each([0, 296])(
+    'keeps retained estimates unavailable for a %i-byte backend reply',
+    async (length) => {
+      const host = make(async () => new Uint8Array(length));
+      host.readFrameMetrics!();
+      await flush();
+      expect(host.readFrameMetrics!().vramRetainedEst).toBeNull();
+      host.teardown();
+    },
+  );
+
+  it('does not publish a retained estimate from a reply arriving after teardown', async () => {
+    let release: (value: unknown) => void = () => {};
+    const host = make(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    expect(host.readFrameMetrics!().vramRetainedEst).toBeNull();
+    host.teardown();
+    const bytes = new ArrayBuffer(FRAME_METRICS_BYTES);
+    new DataView(bytes).setFloat64(296, 8 * 1024 * 1024, true);
+    release(bytes);
+    await flush();
+    expect(host.readFrameMetrics!().vramRetainedEst).toBeNull();
+  });
+
   it('readFrameMetrics returns a zero snapshot on miss, then the parsed snapshot', async () => {
     const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
     new DataView(buf).setUint32(4, 9, true); // tilesPainted @ offset 4

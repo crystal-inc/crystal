@@ -222,6 +222,9 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
         if variant == "ReadPresentationState" {
             continue; // native drawable presentation receipt; wasm renders in-process
         }
+        if variant == "SetMemoryExperimentBudget" || variant == "ReadMemoryExperimentEvidence" {
+            continue; // feature-gated native experiment controls; no production wasm API
+        }
         if variant == "WaitUntilFull" {
             // Native-only explicit-drive control: the wasm host renders inside
             // the caller's own tick, so it has nothing to drain. See the
