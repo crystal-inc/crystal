@@ -2,6 +2,7 @@
 //! composition and filter-space mapping remain owned by the shared paint walk.
 
 use super::gaussian::{GaussianPlan, Page};
+use crate::budget::VramBudget;
 use skia_safe::{gpu, Canvas, Paint, Picture};
 
 pub(crate) enum Admission {
@@ -17,6 +18,8 @@ pub(crate) trait FilteredOutput {
 }
 
 pub(crate) trait EffectExecutor {
+    /// Retarget future admission without releasing submitted or retired resources.
+    fn set_budget(&mut self, budget: VramBudget);
     fn begin_frame(&mut self);
     /// External textures are not counted by Skia's budgeted-resource counter.
     fn transient_bytes(&self) -> usize {

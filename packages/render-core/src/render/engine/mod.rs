@@ -784,8 +784,9 @@ mod tile_diagnostics_tests;
 impl RenderState {
     pub(crate) fn set_effect_executor(
         &mut self,
-        executor: Box<dyn crate::render::effects::executor::EffectExecutor>,
+        mut executor: Box<dyn crate::render::effects::executor::EffectExecutor>,
     ) {
+        executor.set_budget(self.budget);
         self.effect_executor = Some(executor);
     }
     pub(crate) fn effect_budget(&self) -> VramBudget {

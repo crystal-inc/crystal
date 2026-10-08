@@ -1613,6 +1613,93 @@ fn production_metatile_keeps_old_tiles_until_all_effect_slices_finish() {
 }
 
 #[test]
+fn runtime_quota_retargets_installed_effect_admission_and_late_installation() {
+    use crate::budget::VramBudget;
+    use crate::render::effects::{executor::Admission, gaussian::GaussianPlan};
+    let mut metal = crate::platform::metal::make_context()
+        .expect("actual Metal device required; unavailable is not pass");
+    let queue = metal.queue.clone();
+    let screen = crate::platform::metal::offscreen_surface(&mut metal.skia, 128, 128)
+        .expect("actual Metal surface required");
+    let mut state = RenderState::new(
+        metal.skia,
+        screen,
+        Viewport {
+            surface_w: 128.0,
+            surface_h: 128.0,
+            ..Viewport::default()
+        },
+    );
+    assert!(crate::platform::metal::configure_renderer(
+        &mut state,
+        queue.clone()
+    ));
+    let plan = GaussianPlan::new([512, 512], [4.0; 2]).unwrap();
+    state.claim_resource_budget(13).unwrap();
+    let reference = state.budget.cap_bytes();
+    let identity = std::ptr::from_ref(state.effect_executor.as_deref().unwrap());
+    assert!(matches!(
+        state
+            .effect_executor
+            .as_mut()
+            .unwrap()
+            .admit(&state.ctx, &plan, 1),
+        Admission::Ready(_)
+    ));
+    let transient = state.effect_transient_bytes();
+    state.apply_resource_budget(13, 1, 1024 * 1024).unwrap();
+    assert!(std::ptr::eq(
+        identity,
+        std::ptr::from_ref(state.effect_executor.as_deref().unwrap())
+    ));
+    assert_eq!(
+        state.effect_transient_bytes(),
+        transient,
+        "retarget alone cannot credit release"
+    );
+    assert!(matches!(
+        state
+            .effect_executor
+            .as_mut()
+            .unwrap()
+            .admit(&state.ctx, &plan, 1),
+        Admission::Unsupported
+    ));
+    state.apply_resource_budget(13, 2, reference).unwrap();
+    assert!(matches!(
+        state
+            .effect_executor
+            .as_mut()
+            .unwrap()
+            .admit(&state.ctx, &plan, 1),
+        Admission::Ready(_)
+    ));
+    // A constructor's earlier budget must not overwrite the current owner quota.
+    state.apply_resource_budget(13, 3, 1024 * 1024).unwrap();
+    let stale =
+        crate::platform::metal::gaussian::GaussianExecutor::new(queue, VramBudget::desktop())
+            .expect("actual Gaussian executor required");
+    state.set_effect_executor(Box::new(stale));
+    assert!(matches!(
+        state
+            .effect_executor
+            .as_mut()
+            .unwrap()
+            .admit(&state.ctx, &plan, 1),
+        Admission::Unsupported
+    ));
+    state.apply_resource_budget(13, 4, reference).unwrap();
+    assert!(matches!(
+        state
+            .effect_executor
+            .as_mut()
+            .unwrap()
+            .admit(&state.ctx, &plan, 1),
+        Admission::Ready(_)
+    ));
+}
+
+#[test]
 fn quota_shrink_restarts_a_partial_metatile_without_losing_cached_repaint() {
     let (mut state, before) =
         seeded_production_state().expect("actual Metal device required; unavailable is not pass");
