@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { StrictMode } from 'react';
+import type { ResolvedSceneTarget } from '@repo/engine/scene';
+import { usePropertyPanelSelection } from '@/features/editor/ui/properties/hooks/usePropertyPanelSelection';
 import {
   canonicalLinearSegment,
   getNodeWorldCorners,
@@ -1142,3 +1151,41 @@ describe('PropertiesPanel — live authored edits', () => {
     );
   });
 });
+
+// Exercise the actual subscription lifecycle, including React's cleanup/remount.
+it.each([false, true])(
+  'releases replaced/unmounted inspector caches (StrictMode=%s)',
+  (strict) => {
+    const targets: readonly ResolvedSceneTarget[] = [];
+    const view = renderHook(
+      ({ targets }) => {
+        const main = usePropertyPanelSelection(targets);
+        const style = usePropertyPanelSelection(targets, main);
+        return { main, style };
+      },
+      {
+        initialProps: { targets },
+        wrapper: strict ? StrictMode : undefined,
+      },
+    );
+    const first = view.result.current.main;
+    expect(view.result.current.style).toBe(first);
+    const firstSections = first.sections;
+    expect(first.sections).toBe(firstSections);
+    view.rerender({ targets: [] });
+    const next = view.result.current.main;
+    expect(first.disposed).toBe(true);
+    expect(next).not.toBe(first);
+    expect(next.disposed).toBe(false);
+    expect(view.result.current.style).toBe(next);
+    expect(next.sections).toEqual(firstSections);
+    const sections = next.sections;
+    view.rerender({ targets: next.targets });
+    expect(view.result.current.main).toBe(next);
+    expect(next.sections).toBe(sections);
+    view.unmount();
+    expect(next.disposed).toBe(true);
+    expect(first.sections).not.toBe(firstSections);
+    expect(next.sections).not.toBe(sections);
+  },
+);
