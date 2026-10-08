@@ -27,6 +27,8 @@ export interface AgentModelCatalog {
 }
 
 export interface AgentSessionService {
+  /** Capture a foreground document reader before subscribing to existing history. */
+  openReader?(documentId: string, sessionId: string): void;
   listModels(): Promise<AgentModelCatalog>;
   listSessions(documentId: string): Promise<readonly AgentSessionSummary[]>;
   createSession(
@@ -83,12 +85,21 @@ export function createAgentSessionService(
   deps: AgentSessionServiceDependencies,
 ): AgentSessionService {
   const sessionRequests = new Map<string, AgentRequestCapture>();
+  const pendingSends = new Map<string, Set<Promise<boolean>>>();
+  const unresolvedSessions = new Set<string>();
+  const turnRecoveries = new Map<
+    string,
+    { sessionId: string; pending: Promise<AgentRequestCapture> }
+  >();
   const readerRequests = new Map<string, AgentRequestCapture>();
   const turnRequests = new Map<string, AgentRequestCapture>();
   let activeSignal: AbortSignal | undefined;
   const clearCaptured = () => {
     sessionRequests.clear();
     readerRequests.clear();
+    pendingSends.clear();
+    unresolvedSessions.clear();
+    turnRecoveries.clear();
     turnRequests.clear();
     sessionLocations.clear();
     reboundConnection.clear();
@@ -120,8 +131,9 @@ export function createAgentSessionService(
       );
     return deps;
   };
-  const forTurn = (turnId: string): AgentRequestCapture => {
-    const request = turnRequests.get(turnId);
+  const forTurn = async (turnId: string): Promise<AgentRequestCapture> => {
+    const request =
+      turnRequests.get(turnId) ?? (await turnRecoveries.get(turnId)?.pending);
     if (request) {
       request.signal?.throwIfAborted();
       return request;
@@ -131,6 +143,57 @@ export function createAgentSessionService(
         'Agent turn origin is unavailable. Reload its history first.',
       );
     return deps;
+  };
+  const rememberRecoveredTurn = (
+    sessionId: string,
+    turnId: string,
+    request: AgentRequestCapture,
+    signal: AbortSignal,
+  ) => {
+    if (turnRequests.has(turnId) || turnRecoveries.has(turnId)) return;
+    const sends = [...(pendingSends.get(sessionId) ?? [])];
+    if (!sends.length && !unresolvedSessions.has(sessionId)) {
+      turnRequests.set(turnId, request);
+      return;
+    }
+    const pending = (async () => {
+      const outcomes = await new Promise<boolean[]>((resolve, reject) => {
+        const abort = () => {
+          clean();
+          reject(new Error('Agent recovery reader retired.'));
+        };
+        const clean = () => {
+          signal.removeEventListener('abort', abort);
+          request.signal?.removeEventListener('abort', abort);
+        };
+        signal.addEventListener('abort', abort, { once: true });
+        request.signal?.addEventListener('abort', abort, { once: true });
+        if (signal.aborted || request.signal?.aborted) {
+          abort();
+          return;
+        }
+        void Promise.all(sends).then((outcomes) => {
+          clean();
+          resolve(outcomes);
+        });
+      });
+      signal.throwIfAborted();
+      request.signal?.throwIfAborted();
+      const original = turnRequests.get(turnId);
+      if (original) return original;
+      if (
+        unresolvedSessions.has(sessionId) ||
+        outcomes.some((success) => !success)
+      )
+        throw Object.assign(
+          new Error('Agent turn origin needs a fresh foreground recovery.'),
+          { code: 'AGENT_TURN_ORIGIN_UNRESOLVED' },
+        );
+      turnRequests.set(turnId, request);
+      return request;
+    })();
+    void pending.catch(() => undefined);
+    turnRecoveries.set(turnId, { sessionId, pending });
   };
   const sessionLocations = new Map<
     string,
@@ -198,8 +261,21 @@ export function createAgentSessionService(
   const timelines = createAgentTimelineRegistry({
     open: (sessionId) => {
       const request = readerRequests.get(sessionId) ?? forSession(sessionId);
-      return (sinceSeq, signal) =>
-        request.api.agent.events({ sessionId, sinceSeq }, { signal });
+      return async (sinceSeq, signal) => {
+        const events = await request.api.agent.events(
+          { sessionId, sinceSeq },
+          { signal },
+        );
+        return (async function* () {
+          for await (const event of events) {
+            if (disposed || signal.aborted || request.signal?.aborted) return;
+            // Recovered actions inherit this immutable reader, never a later URL/reader.
+            if (event.turnId)
+              rememberRecoveredTurn(sessionId, event.turnId, request, signal);
+            yield event;
+          }
+        })();
+      };
     },
     ...(deps.graceMs === undefined ? {} : { graceMs: deps.graceMs }),
     ...(deps.reconnectDelaysMs
@@ -214,6 +290,16 @@ export function createAgentSessionService(
     diagnostics: [diagnostic],
   });
   return {
+    openReader(documentId, sessionId) {
+      const request = capture(documentId);
+      unresolvedSessions.delete(sessionId);
+      for (const [turnId, recovery] of turnRecoveries)
+        if (recovery.sessionId === sessionId) turnRecoveries.delete(turnId);
+      if (!sessionRequests.has(sessionId))
+        sessionRequests.set(sessionId, request);
+      readerRequests.set(sessionId, request);
+      timelines.reset(sessionId);
+    },
     async listModels() {
       const request = capture();
       const device = await deps.connectDevice();
@@ -300,70 +386,97 @@ export function createAgentSessionService(
       attachmentIds: existingAttachmentIds = [],
     }) {
       const request = capture(documentId);
-      if (!sessionRequests.has(sessionId))
-        sessionRequests.set(sessionId, request);
-      readerRequests.set(sessionId, request);
-      timelines.reset(sessionId);
-      if (!sessionLocations.has(sessionId)) {
-        for (const session of (
-          await request.api.agent.listSessions({ documentId })
-        ).sessions)
-          sessionLocations.set(
-            session.sessionId,
-            session.model.executionLocation,
-          );
-      }
-      if (sessionLocations.get(sessionId) === 'device') {
-        const device = await deps.connectDevice();
-        if (device.kind === 'unavailable')
-          throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
-        await request.api.agent.rebindSession({
+      let complete!: (success: boolean) => void;
+      const settled = new Promise<boolean>((resolve) => {
+        complete = resolve;
+      });
+      const group = pendingSends.get(sessionId) ?? new Set<Promise<boolean>>();
+      group.add(settled);
+      pendingSends.set(sessionId, group);
+      let successful = false;
+      try {
+        if (!sessionRequests.has(sessionId))
+          sessionRequests.set(sessionId, request);
+        readerRequests.set(sessionId, request);
+        timelines.reset(sessionId);
+        if (!sessionLocations.has(sessionId)) {
+          for (const session of (
+            await request.api.agent.listSessions({ documentId })
+          ).sessions)
+            sessionLocations.set(
+              session.sessionId,
+              session.model.executionLocation,
+            );
+        }
+        if (sessionLocations.get(sessionId) === 'device') {
+          const device = await deps.connectDevice();
+          if (device.kind === 'unavailable')
+            throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+          await request.api.agent.rebindSession({
+            sessionId,
+            device: {
+              deviceId: device.deviceId,
+              connectionId: device.connectionId,
+            },
+          });
+          reboundConnection.set(sessionId, device.connectionId);
+        }
+        if (attachments.length > 0 && existingAttachmentIds.length > 0)
+          throw new Error('AGENT_ATTACHMENTS_AMBIGUOUS');
+        const attachmentIds =
+          existingAttachmentIds.length > 0
+            ? [...existingAttachmentIds]
+            : attachments.length === 0
+              ? []
+              : await uploadAgentAttachments({
+                  sessionId,
+                  attachments,
+                  gateway: request.api.agent,
+                  baseUrl: deps.uploadBaseUrl,
+                  getAuthorization: request.getAuthorization,
+                  ...(deps.upload ? { upload: deps.upload } : {}),
+                });
+        const { turnId } = await request.api.agent.sendMessage({
           sessionId,
-          device: {
-            deviceId: device.deviceId,
-            connectionId: device.connectionId,
+          text,
+          attachmentIds: [...attachmentIds],
+          editorContext: {
+            pageId: editorContext.pageId,
+            selectedIds: [...editorContext.selectedIds],
           },
         });
-        reboundConnection.set(sessionId, device.connectionId);
+        if (!turnRequests.has(turnId)) turnRequests.set(turnId, request);
+        successful = true;
+        timelines.notePending(sessionId, { turnId, text });
+        return { turnId };
+      } finally {
+        if (!successful && !request.signal?.aborted)
+          unresolvedSessions.add(sessionId);
+        group.delete(settled);
+        if (!group.size && pendingSends.get(sessionId) === group)
+          pendingSends.delete(sessionId);
+        complete(successful);
       }
-      if (attachments.length > 0 && existingAttachmentIds.length > 0)
-        throw new Error('AGENT_ATTACHMENTS_AMBIGUOUS');
-      const attachmentIds =
-        existingAttachmentIds.length > 0
-          ? [...existingAttachmentIds]
-          : attachments.length === 0
-            ? []
-            : await uploadAgentAttachments({
-                sessionId,
-                attachments,
-                gateway: request.api.agent,
-                baseUrl: deps.uploadBaseUrl,
-                getAuthorization: request.getAuthorization,
-                ...(deps.upload ? { upload: deps.upload } : {}),
-              });
-      const { turnId } = await request.api.agent.sendMessage({
-        sessionId,
-        text,
-        attachmentIds: [...attachmentIds],
-        editorContext: {
-          pageId: editorContext.pageId,
-          selectedIds: [...editorContext.selectedIds],
-        },
-      });
-      turnRequests.set(turnId, request);
-      timelines.notePending(sessionId, { turnId, text });
-      return { turnId };
     },
     cancelTurn: async (turnId) =>
-      (await forTurn(turnId).api.agent.cancelTurn({ turnId })).result,
+      (await (await forTurn(turnId)).api.agent.cancelTurn({ turnId })).result,
     listUndoableTurns: async (sessionId) => {
       const request = forSession(sessionId);
       const result = await request.api.agent.listUndoableTurns({ sessionId });
+      request.signal?.throwIfAborted();
       for (const turnId of result.turnIds)
-        if (!turnRequests.has(turnId)) turnRequests.set(turnId, request);
+        if (
+          !disposed &&
+          !turnRequests.has(turnId) &&
+          !turnRecoveries.has(turnId) &&
+          !pendingSends.get(sessionId)?.size &&
+          !unresolvedSessions.has(sessionId)
+        )
+          turnRequests.set(turnId, request);
       return result.turnIds;
     },
-    undoTurn: (turnId) => forTurn(turnId).api.agent.undoTurn({ turnId }),
+    undoTurn: async (turnId) =>
+      (await forTurn(turnId)).api.agent.undoTurn({ turnId }),
     readLookImage: async ({ sessionId, assetRef }) => {
       const request = readerRequests.get(sessionId) ?? forSession(sessionId);
       const revision = timelines.getRevision(sessionId);

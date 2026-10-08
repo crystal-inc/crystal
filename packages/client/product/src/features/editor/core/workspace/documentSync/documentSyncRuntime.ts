@@ -35,6 +35,7 @@ type Job = {
   running: boolean;
   listeners: Set<Listener>;
   bytes?: Uint8Array;
+  origin?: DocumentSyncOrigin;
 };
 
 /** Owns network work across route changes; holds live documents only while attached. */
@@ -248,9 +249,8 @@ export function createDocumentSyncRuntime(input: {
         }
       }
       if (!stillPending()) return;
-      const origin = input.captureOrigin?.(workspaceId);
       await coordinator.enqueueSeed({
-        origin,
+        origin: job.origin,
         accountId: accountId!,
         workspaceId,
         bytes: job.bytes,
@@ -318,7 +318,12 @@ export function createDocumentSyncRuntime(input: {
     ensureConnected(document, connected) {
       let job = jobs.get(document.id);
       if (!job) {
-        job = { status: 'pending', running: false, listeners: new Set() };
+        job = {
+          status: 'pending',
+          running: false,
+          listeners: new Set(),
+          origin: input.captureOrigin?.(document.id),
+        };
         jobs.set(document.id, job);
       }
       const listener = { document, connected };
@@ -366,6 +371,7 @@ export function createDocumentSyncRuntime(input: {
         readyWaiters.set(workspaceId, listeners);
         if (!jobs.has(workspaceId))
           jobs.set(workspaceId, {
+            origin: input.captureOrigin?.(workspaceId),
             status: 'pending',
             running: false,
             listeners: new Set(),
