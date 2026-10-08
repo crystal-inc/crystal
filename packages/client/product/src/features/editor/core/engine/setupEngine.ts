@@ -80,6 +80,7 @@ export function createRenderCoreEngine(
     new ClipboardHandler({
       clipboardTransfer: createWorkspaceClipboardTransfer(
         () => document ?? getCurrentDoc(),
+        () => engine.getTextLayoutMetricsProvider(),
       ),
       stageImagePaint: (file) => {
         const doc = document ?? getCurrentDoc();

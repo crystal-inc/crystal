@@ -22,6 +22,7 @@ import {
   preparePropertySource,
   resolveAndWriteSource,
   type TokenResolutionSnapshot,
+  type PropertySourceTokenSnapshot,
   type ValueSourceWritePort,
   type TextField,
   TEXT_FIELD_SCHEMA,
@@ -41,6 +42,14 @@ export function materializeClipboardTokens(
   if (!sources && !source.components.themeOverrides && !hasTextBindings)
     return source;
 
+  let preparedSnapshot: PropertySourceTokenSnapshot | undefined;
+  const tokenSnapshot = (): PropertySourceTokenSnapshot =>
+    (preparedSnapshot ??= {
+      values: new Map(
+        [...snapshot.flatContext].map(([path, token]) => [path, token.value]),
+      ),
+      enabledPaths: snapshot.enabledPaths,
+    });
   let node = cloneNode(source, 'independent');
   const preparedComposites = new Set<string>();
   const resolvedTextFields = new Set<string>();
@@ -76,15 +85,7 @@ export function materializeClipboardTokens(
         sceneTarget: { kind: 'node', nodeId: node.id },
         bindingTarget: canonicalTarget,
         authoredSource: value.source,
-        tokenSnapshot: {
-          values: new Map(
-            [...snapshot.flatContext].map(([path, token]) => [
-              path,
-              token.value,
-            ]),
-          ),
-          enabledPaths: snapshot.enabledPaths,
-        },
+        tokenSnapshot: tokenSnapshot(),
         environment: { baseFontSize },
         currentNode: node,
         ...(value.modifier === undefined ? {} : { modifier: value.modifier }),
@@ -126,6 +127,7 @@ export function materializeClipboardTokens(
       snapshot,
       baseFontSize,
       resolvedTextFields,
+      tokenSnapshot,
     );
     node.components.text.doc = createStandaloneTextFragment(json);
   }
@@ -204,6 +206,7 @@ function materializeTextMarks(
   snapshot: TokenResolutionSnapshot,
   baseFontSize: number,
   resolvedTextFields: ReadonlySet<string>,
+  tokenSnapshot: () => PropertySourceTokenSnapshot,
 ): void {
   for (const mark of json.marks ?? []) {
     const tokenRef = mark.attrs?.tokenRef;
@@ -215,15 +218,7 @@ function materializeTextMarks(
         sceneTarget: { kind: 'node', nodeId: node.id },
         bindingTarget: { kind: 'text', field: mark.type as TextField },
         authoredSource: `{${tokenRef}}`,
-        tokenSnapshot: {
-          values: new Map(
-            [...snapshot.flatContext].map(([path, token]) => [
-              path,
-              token.value,
-            ]),
-          ),
-          enabledPaths: snapshot.enabledPaths,
-        },
+        tokenSnapshot: tokenSnapshot(),
         environment: { baseFontSize },
         currentNode: node,
       });
@@ -245,6 +240,7 @@ function materializeTextMarks(
       snapshot,
       baseFontSize,
       resolvedTextFields,
+      tokenSnapshot,
     );
 }
 
