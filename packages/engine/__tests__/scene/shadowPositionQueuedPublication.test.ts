@@ -36,7 +36,7 @@ describe('position publication with queued canonical writes', () => {
       nodes.observeDeep(precedingObserver);
       const graph = new SceneGraph(doc, nodes, Symbol('queued-position'));
       graph.addNode(node);
-      graph.getRecentChangedNodeIds();
+      graph.getRecentNodeChanges();
       const beforeEpoch = graph.getNonPositionVersion();
       const publications: Array<{
         node: BaseNode | undefined;
@@ -99,7 +99,7 @@ describe('position publication with queued canonical writes', () => {
       graph.addNode(parentA);
       graph.addNode(parentB);
       graph.addNode(node, previousParent);
-      graph.getRecentChangedNodeIds();
+      graph.getRecentNodeChanges();
       // Prewarm every hierarchy projection before the queued move.
       graph.getChildIds(parentA.id);
       graph.getChildIds(parentB.id);

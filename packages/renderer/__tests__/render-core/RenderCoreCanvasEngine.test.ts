@@ -1391,7 +1391,7 @@ describe('RenderCoreCanvasEngine', () => {
     it('drains the engine graph changed-ids exactly ONCE per frame (shared-drain invariant)', () => {
       // The fix hands the DirtyTracker's already-flushed node-id set to the
       // serializer instead of letting the serializer re-pull
-      // `getRecentChangedNodeIds()` independently. Spying the engine graph's
+      // `getRecentNodeChanges()` independently. Spying the engine graph's
       // drain accumulator proves the single-drain: a committed-edit frame calls
       // it EXACTLY once (the DirtyTracker.poll), never twice (no independent
       // re-drain inside serializeIncremental). A reintroduced double-drain would

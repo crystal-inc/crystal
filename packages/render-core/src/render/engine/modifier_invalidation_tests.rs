@@ -1,45 +1,13 @@
 //! Public modifier inputs invalidate cached component consumers at shared batch boundaries.
 #![cfg(all(test, target_os = "macos", feature = "metal"))]
 use super::*;
-use crate::render::{FrameType, InstantClock, Viewport};
-use crate::scene::paint_data::{
-    LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
-};
+use crate::render::{test_fixtures::single_text, FrameType, InstantClock, Viewport};
 use crate::scene::shape::{Kind, PropValue, Shape};
 use crate::scene::shapes_pool::{ShapeSource, ROOT_PARENT};
-use crate::text::doc::{TextData, TextParagraph, TextSpan};
+use crate::text::doc::TextData;
 
 fn text_data(content: &str) -> TextData {
-    TextData {
-        paragraphs: vec![TextParagraph {
-            align: TextAlign::default(),
-            list_style: ListStyle::default(),
-            paragraph_spacing: 0.0,
-            paragraph_indent: 0.0,
-            list_level: 0,
-            spans: vec![TextSpan {
-                font_id: 0,
-                font_alias: "inter-400-normal".to_string(),
-                pm_start: 0,
-                text: content.to_string(),
-                font_size: 16.0,
-                font_weight: 400,
-                color: 0x000000FF,
-                letter_spacing: 0.0,
-                letter_spacing_unit: LetterSpacingUnit::default(),
-                line_height: 0.0,
-                line_height_unit: LineHeightUnit::default(),
-                italic: false,
-                text_case: TextCase::default(),
-                decoration: TextDecoration::default(),
-                decoration_style: 0,
-                decoration_color: 0,
-                decoration_thickness: 0.0,
-                decoration_offset: 0.0,
-            }],
-        }],
-        ..TextData::default()
-    }
+    single_text(content, 0, "inter-400-normal", 16., 0x000000ff)
 }
 
 fn fixture() -> RenderState {
@@ -778,24 +746,24 @@ fn repeat_drag_fixture() -> RenderState {
     state
 }
 
-fn repeat_drag_frame(state: &mut RenderState) -> FrameType {
+fn drag_frame(state: &mut RenderState) -> FrameType {
     let outcome = state.render(16., &InstantClock::new());
     state.ctx.flush_submit_and_sync_cpu();
     outcome
 }
 
-fn repeat_drag_rest(state: &mut RenderState) {
+fn drag_rest(state: &mut RenderState) {
     for _ in 0..300 {
-        if repeat_drag_frame(state) == FrameType::Full && !state.fast_mode_active_for_test() {
+        if drag_frame(state) == FrameType::Full && !state.fast_mode_active_for_test() {
             let first = state.read_screen_rgba_for_test();
             for _ in 0..8 {
-                assert_eq!(repeat_drag_frame(state), FrameType::Full);
+                assert_eq!(drag_frame(state), FrameType::Full);
                 assert_eq!(state.read_screen_rgba_for_test(), first, "idle pixels");
             }
             return;
         }
     }
-    panic!("consecutive drag did not reach a rested Full endpoint");
+    panic!("drag did not reach a rested Full endpoint within 300 frames");
 }
 
 fn repeat_drag_position(state: &mut RenderState, ids: &[u32], translation: (f32, f32)) {
@@ -839,15 +807,34 @@ fn repeat_drag_check_model(actual: &RenderState, reference: &RenderState) {
     other.sort_unstable();
     assert_eq!(ids, other);
     for id in ids {
-        assert_eq!(actual.pool.get(id), reference.pool.get(id), "canonical {id}");
-        assert_eq!(actual.grid.tiles_of(id), reference.grid.tiles_of(id), "grid {id}");
+        assert_eq!(
+            actual.pool.get(id),
+            reference.pool.get(id),
+            "canonical {id}"
+        );
+        assert_eq!(
+            actual.grid.tiles_of(id),
+            reference.grid.tiles_of(id),
+            "grid {id}"
+        );
     }
 }
 
-fn repeat_drag_check_motion(state: &RenderState, ids: &[u32], direct: bool, translation: (f32, f32)) {
-    assert!(!state.modifier_tiles_live, "a canonical cleanup is not a live overlay");
+fn repeat_drag_check_motion(
+    state: &RenderState,
+    ids: &[u32],
+    direct: bool,
+    translation: (f32, f32),
+) {
+    assert!(
+        !state.modifier_tiles_live,
+        "a canonical cleanup is not a live overlay"
+    );
     assert_eq!(state.direct_modifier_paint, direct);
-    assert_eq!(state.compositor_translation, (!direct).then_some(translation));
+    assert_eq!(
+        state.compositor_translation,
+        (!direct).then_some(translation)
+    );
     assert_eq!(state.modifiers.translation_group_value(), Some(translation));
     for id in ids {
         let shape = state.pool.get(*id).unwrap();
@@ -867,9 +854,12 @@ fn consecutive_translation_groups_preserve_ready_tiles_and_unsettled_motion() {
     ] {
         let mut actual = repeat_drag_fixture();
         let mut reference = repeat_drag_fixture();
-        repeat_drag_rest(&mut actual);
-        repeat_drag_rest(&mut reference);
-        assert_eq!(actual.read_screen_rgba_for_test(), reference.read_screen_rgba_for_test());
+        drag_rest(&mut actual);
+        drag_rest(&mut reference);
+        assert_eq!(
+            actual.read_screen_rgba_for_test(),
+            reference.read_screen_rgba_for_test()
+        );
         let mut ids = actual.pool.roots().to_vec();
         ids.sort_unstable();
         assert_eq!(ids.len(), 16);
@@ -878,8 +868,8 @@ fn consecutive_translation_groups_preserve_ready_tiles_and_unsettled_motion() {
         }
         assert!(actual.set_modifier_group(&ids, 19., 13.));
         assert!(reference.set_modifier_group(&ids, 19., 13.));
-        repeat_drag_frame(&mut actual);
-        repeat_drag_frame(&mut reference);
+        drag_frame(&mut actual);
+        drag_frame(&mut reference);
         repeat_drag_position(&mut actual, &ids, (19., 13.));
         repeat_drag_position(&mut reference, &ids, (19., 13.));
         let old_cleanup = actual.pending_modifier_ids.clone();
@@ -887,9 +877,9 @@ fn consecutive_translation_groups_preserve_ready_tiles_and_unsettled_motion() {
         assert!(!actual.set_modifier_group(&[], 0., 0.));
         assert_eq!(actual.pending_modifier_ids, old_cleanup);
         assert_eq!(actual.grid.membership_revision(), old_grid);
-        repeat_drag_rest(&mut reference);
+        drag_rest(&mut reference);
         if settled_a {
-            repeat_drag_rest(&mut actual);
+            drag_rest(&mut actual);
             assert!(!actual.modifier_tiles_live);
         }
         if changed_membership {
@@ -898,7 +888,10 @@ fn consecutive_translation_groups_preserve_ready_tiles_and_unsettled_motion() {
         let direct = !settled_a || a_subset || changed_membership;
         assert!(actual.set_modifier_group(&ids, -11., 7.));
         assert!(reference.set_modifier_group(&ids, -11., 7.));
-        for (index, translation) in [(-11f32, 7f32), (-23., 11.), (9., -7.)].into_iter().enumerate() {
+        for (index, translation) in [(-11f32, 7f32), (-23., 11.), (9., -7.)]
+            .into_iter()
+            .enumerate()
+        {
             if index != 0 {
                 assert!(actual.update_modifier_group(translation.0, translation.1));
                 assert!(reference.update_modifier_group(translation.0, translation.1));
@@ -913,17 +906,21 @@ fn consecutive_translation_groups_preserve_ready_tiles_and_unsettled_motion() {
             assert!(!actual.update_modifier_group(translation.0, translation.1));
             assert_eq!(actual.modifiers.revision(), revision);
             assert_eq!(actual.grid.membership_revision(), grid);
-            repeat_drag_frame(&mut actual);
-            repeat_drag_frame(&mut reference);
+            drag_frame(&mut actual);
+            drag_frame(&mut reference);
             assert_eq!(actual.read_screen_rgba_for_test(), reference.read_screen_rgba_for_test(),
                 "second gesture pixels: settled={settled_a}, subset={a_subset}, changed={changed_membership}, step={index}");
         }
         repeat_drag_position(&mut actual, &ids, (9., -7.));
         repeat_drag_position(&mut reference, &ids, (9., -7.));
-        repeat_drag_rest(&mut actual);
-        repeat_drag_rest(&mut reference);
+        drag_rest(&mut actual);
+        drag_rest(&mut reference);
         repeat_drag_check_model(&actual, &reference);
-        assert_eq!(actual.read_screen_rgba_for_test(), reference.read_screen_rgba_for_test(), "final canonical pixels");
+        assert_eq!(
+            actual.read_screen_rgba_for_test(),
+            reference.read_screen_rgba_for_test(),
+            "final canonical pixels"
+        );
     }
 }
 
@@ -1013,36 +1010,12 @@ fn late_compositor_register(state: &mut RenderState, font: bool) {
     }
 }
 
-fn late_compositor_frame(state: &mut RenderState) -> FrameType {
-    let outcome = state.render(16., &InstantClock::new());
-    state.ctx.flush_submit_and_sync_cpu();
-    outcome
-}
-
-fn late_compositor_rest(state: &mut RenderState) {
-    for _ in 0..300 {
-        if late_compositor_frame(state) == FrameType::Full && !state.fast_mode_active_for_test() {
-            let first = state.read_screen_rgba_for_test();
-            for _ in 0..8 {
-                assert_eq!(late_compositor_frame(state), FrameType::Full);
-                assert_eq!(
-                    state.read_screen_rgba_for_test(),
-                    first,
-                    "resource idle pixels"
-                );
-            }
-            return;
-        }
-    }
-    panic!("late resource did not reach a bounded rested Full endpoint");
-}
-
 fn late_compositor_control(font: bool, scalar_update: bool) {
     let mut actual = late_compositor_fixture(font);
     let mut reference = late_compositor_fixture(font);
-    late_compositor_rest(&mut actual);
+    drag_rest(&mut actual);
     late_compositor_register(&mut reference, font);
-    late_compositor_rest(&mut reference);
+    drag_rest(&mut reference);
     let mut roots = actual.pool.roots().to_vec();
     roots.sort_unstable();
     assert_eq!(roots, vec![1, 2]);
@@ -1067,8 +1040,8 @@ fn late_compositor_control(font: bool, scalar_update: bool) {
     reference.prepare_pending_modifiers_for_frame();
     assert_eq!(actual.compositor_translation, Some((520., 0.)));
     assert_eq!(reference.compositor_translation, Some((520., 0.)));
-    late_compositor_frame(&mut actual);
-    late_compositor_frame(&mut reference);
+    drag_frame(&mut actual);
+    drag_frame(&mut reference);
     assert_ne!(
         actual.read_screen_rgba_for_test(),
         reference.read_screen_rgba_for_test(),
@@ -1104,17 +1077,17 @@ fn late_compositor_control(font: bool, scalar_update: bool) {
     actual.prepare_pending_modifiers_for_frame();
     reference.prepare_pending_modifiers_for_frame();
     let grid_before_paint = actual.grid.tiles_of(1) == reference.grid.tiles_of(1);
-    late_compositor_frame(&mut actual);
-    late_compositor_frame(&mut reference);
-    late_compositor_rest(&mut actual);
-    late_compositor_rest(&mut reference);
+    drag_frame(&mut actual);
+    drag_frame(&mut reference);
+    drag_rest(&mut actual);
+    drag_rest(&mut reference);
     let completed_pixels_equal =
         actual.read_screen_rgba_for_test() == reference.read_screen_rgba_for_test();
     let completed_grid_equal = actual.grid.tiles_of(1) == reference.grid.tiles_of(1);
     assert!(actual.clean_modifiers());
     assert!(reference.clean_modifiers());
-    late_compositor_rest(&mut actual);
-    late_compositor_rest(&mut reference);
+    drag_rest(&mut actual);
+    drag_rest(&mut reference);
     let final_pixels_equal =
         actual.read_screen_rgba_for_test() == reference.read_screen_rgba_for_test();
     let final_grid_equal = actual.grid.tiles_of(1) == reference.grid.tiles_of(1);

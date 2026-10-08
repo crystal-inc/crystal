@@ -2,26 +2,15 @@ import { act, renderHook } from '@testing-library/react';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { expect, it, vi } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
-import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
-import { SceneLiveEditSession } from '@repo/renderer';
-import { renderWithDoc } from '@test/_test-utils';
+import { nodeSceneTarget } from '@repo/engine/scene';
+import {
+  renderEditorFixture,
+  createEditorPresenceSession,
+} from './_editorFixture';
 import {
   useSelectedScene,
   useResolvedSceneTargetGroups,
 } from '@/features/editor/core/hooks/useSelectedScene';
-import {
-  attachSceneGraph,
-  useSceneStore,
-} from '@/features/editor/core/stores/scene';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
-import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
-import {
-  clearLocalPresence,
-  presenceProvider,
-} from '@/features/editor/core/engine/presenceProvider';
 
 const projection = vi.hoisted(() => ({ calls: 0 }));
 vi.mock('@repo/renderer', async (importOriginal) => {
@@ -42,20 +31,9 @@ it.each([1, 2, 400])(
   async (count) => {
     const nodes = Array.from({ length: count }, () => createNode('rect'));
     const extra = createNode('rect');
-    let detach = () => {};
-    const mounted = await renderWithDoc(<div />, {
-      setup: (doc) => {
-        const page = doc.getPages()[0]!;
-        page.sceneGraph.batchUpdate(() => {
-          for (const node of [...nodes, extra]) page.sceneGraph.addNode(node);
-        });
-        detach = attachSceneGraph(page.sceneGraph);
-        setCurrentLocalScene(new LocalScene(page.sceneGraph));
-        useActivePageStore.setState({ activePageId: page.id });
-        useSelectionStore
-          .getState()
-          .setSelection(nodes.map((node) => nodeSceneTarget(node.id)));
-      },
+    const mounted = await renderEditorFixture(<div />, {
+      nodes: [...nodes, extra],
+      ids: nodes.map((node) => node.id),
     });
     const hook = renderHook(
       () => {
@@ -85,14 +63,7 @@ it.each([1, 2, 400])(
         ),
       },
     );
-    const session = new SceneLiveEditSession({
-      state: createStateProvider(),
-      preview: {
-        kind: 'presence',
-        presence: presenceProvider,
-        gestureKind: 'drag',
-      },
-    });
+    const session = createEditorPresenceSession();
     try {
       act(() => session.begin());
       projection.calls = 0;
@@ -139,15 +110,7 @@ it.each([1, 2, 400])(
     } finally {
       session.cancel();
       hook.unmount();
-      mounted.unmount();
-      clearLocalPresence();
-      useSelectionStore.getState().setSelection([]);
-      useActivePageStore.setState({ activePageId: null });
-      setCurrentLocalScene(null);
-      detach();
-      useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
-      setCurrentDoc(null);
-      await mounted.doc.destroy();
+      await mounted.close();
     }
   },
 );

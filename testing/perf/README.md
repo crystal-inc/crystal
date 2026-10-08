@@ -125,7 +125,7 @@ by calling `resetModuleGlobals()` (`src/env/resetGlobals.ts`) to put them back.
 
 **This is the harness's central claim, so it is measured rather than argued.**
 One script — boot, add a rect at a fixed world position, click its centre,
-count the chrome — run twice in one process, *before* any reset existed:
+count the chrome — run twice in one process, _before_ any reset existed:
 
 ```
 run 1   chromeBytes 270    camera at the default  0,     0    @ 1.25
@@ -151,7 +151,7 @@ What is reset, each through a seam owned by the module that owns the state
    click-created frame at 240 × 160. Its own `resetAll()` also clears the
    `sessionStorage` behind it.
 3. **`stateProvider`'s `cachedTheme` / `cachedThemeResult`** — a module-level
-   memo whose key (`theme|pattern|color`) does *not* cover the computed-style
+   memo whose key (`theme|pattern|color`) does _not_ cover the computed-style
    colors it stores, so it can serve a second run colors resolved against the
    first run's document. Those colors ride the chrome wire.
 
@@ -164,7 +164,7 @@ counter — resetting them would state a dependency the evidence does not suppor
   forced to 40-character ids, all produced `deltaBytes` 297.
 - **`Math.random()` jitter** in `jittered-fractional-indexing`, reached through
   `@repo/engine`'s `FractionalIndex`. `sys:index` keys vary run to run in
-  content *and length* (`a0vHb3n`, `a1zxUPoqG`, `ZzCT0rz`) with `deltaBytes`
+  content _and length_ (`a0vHb3n`, `a1zxUPoqG`, `ZzCT0rz`) with `deltaBytes`
   unmoved — REORDER records carry interned ids, not index strings. Stubbing
   `Math.random` globally would be a large hammer for a quantity nothing
   measured depends on.
@@ -176,7 +176,7 @@ counter — resetting them would state a dependency the evidence does not suppor
 `src/env/setupEnv.ts` is a separate concern with the same flavour: a vitest
 `setupFiles` entry, because zustand's `persist` resolves its storage once when
 the store module is imported, so the `localStorage` this environment lacks has
-to exist *before the product loads* rather than before each boot.
+to exist _before the product loads_ rather than before each boot.
 
 `clientId` is pinned to `1`. An unpinned Yjs client id changes the varint width
 baked into every scalar write, which moves delta byte counts with no product
@@ -435,13 +435,10 @@ The two reasons themselves:
 - `dirtyNodes` / `dirtyTouches` come from `DirtyTracker.flush()`, entirely
   private inside `RenderCoreCanvasEngine` (no getter; the flushed
   `DirtyFlags` is a local variable consumed and discarded inside one method).
-  The only technically-reachable underlying counters are
-  `SceneGraph.getRecentChangedNodeIds()` / `getRecentTouchedComponents()` —
-  and this package must NOT call them: they are the same drain-once
-  accumulators the live `DirtyTracker.poll()` depends on draining itself, in
-  a specific call order. Calling them from here would silently steal the
-  engine's own dirty signal rather than merely fail to measure it — a
-  correctness hazard, not a missing number.
+  The technically reachable `SceneGraph.getRecentNodeChanges()` is the same
+  drain-once journal consumed by `DirtyTracker.poll()`. This package must not
+  call it: an external drain would silently steal the engine's own dirty signal
+  rather than safely measure it.
 
 Closing either gap is a `@repo/renderer` change (a getter that exposes the
 already-computed last-frame counters, mirroring `setFrameMetricsSink`'s
@@ -472,14 +469,14 @@ The recording host implements the group methods deliberately, so the harness
 measures the same capability production web and native hosts expose instead of
 silently forcing the compatibility fallback. Measured per phase:
 
-| Script | modifier commands | modifier ids | `cleanModifiers` |
-| --- | ---: | ---: | ---: |
-| `drag-all` @ mixed-15006 | 20 | 10,005 | 1 |
-| `drag-many` @ mixed-4506 | 13 | 49 | 1 |
-| `drag-one` @ mixed-1506 | 20 | 20 | 1 |
-| `resize` @ mixed-1506 | 18 / 17 | 18 / 17 | 1 |
-| `rotate` @ mixed-1506 | 20 | 20 | 1 |
-| every other script | 0 | 0 | 0 |
+| Script                   | modifier commands | modifier ids | `cleanModifiers` |
+| ------------------------ | ----------------: | -----------: | ---------------: |
+| `drag-all` @ mixed-15006 |                20 |       10,005 |                1 |
+| `drag-many` @ mixed-4506 |                13 |           49 |                1 |
+| `drag-one` @ mixed-1506  |                20 |           20 |                1 |
+| `resize` @ mixed-1506    |           18 / 17 |      18 / 17 |                1 |
+| `rotate` @ mixed-1506    |                20 |           20 |                1 |
+| every other script       |                 0 |            0 |                0 |
 
 The `drag-many` compatibility path used to send `637` commands and `637` ids
 per phase for the same 49-element selection. The group path sends membership
@@ -537,7 +534,12 @@ this harness's counters are deterministic (see "Why counters, not timings"
 above), so the ratio between two runs is exact, not a regression estimate.
 
 ```ts
-export type ComplexityClass = 'O(1)' | 'O(log n)' | 'O(n)' | 'O(n log n)' | 'O(n^2)';
+export type ComplexityClass =
+  | 'O(1)'
+  | 'O(log n)'
+  | 'O(n)'
+  | 'O(n log n)'
+  | 'O(n^2)';
 
 export interface ScalingGate {
   metric: string; // a PerfMetric id, never one of the four UNAVAILABLE_METRICS
@@ -580,11 +582,11 @@ rather than silently treating a `null` value as a measured `0`.
 against `mixed-1506` and `mixed-4506` (a ~2.99x node-count separation —
 `4506 / 1506`, computed from `SCENE_MANIFEST`, not a round "3x"):
 
-| Metric | Script | Expected | Measured ratio |
-| --- | --- | --- | --- |
-| `effectiveSceneGraph` | `marquee` | `O(1)` | `12 / 12` = 1.000 |
-| `resolveSceneTarget` | `resize` | `O(1)` | `5 / 5` = 1.000 |
-| `framesSignalled` | `pan` | `O(1)` | `12 / 12` = 1.000 |
+| Metric                | Script    | Expected | Measured ratio    |
+| --------------------- | --------- | -------- | ----------------- |
+| `effectiveSceneGraph` | `marquee` | `O(1)`   | `12 / 12` = 1.000 |
+| `resolveSceneTarget`  | `resize`  | `O(1)`   | `5 / 5` = 1.000   |
+| `framesSignalled`     | `pan`     | `O(1)`   | `12 / 12` = 1.000 |
 
 All three are genuinely flat, not merely within a wide tolerance — `tolerance:
 1.3` on every gate. Resize replaces hover for the resolver gate because the
@@ -762,11 +764,11 @@ overwrite the other. Neither marker is a substring of the other.
 
 ### The two workflows
 
-| Workflow | Trigger | What it does |
-| --- | --- | --- |
-| `.github/workflows/perf-pr.yml` | `pull_request` | `bench`: probe the baseline branch, resolve the nearest ancestor baseline, measure HEAD, render, post/update the sticky comment. `timing`: opt-in behind the `perf-timing` label — a paired base-vs-head `--repeat 200` run on ONE runner, reported and never compared. |
-| `.github/workflows/perf-baseline.yml` | push to `main` | Record `baselines/<sha>.json`, publish it to the `perf-baselines` orphan branch, then re-diff every open pull request off its embedded results. |
-| `.github/workflows/test.yml` | `pull_request`, push to `main` | This package's own `test` / `check-types` / `lint`. |
+| Workflow                              | Trigger                        | What it does                                                                                                                                                                                                                                                            |
+| ------------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.github/workflows/perf-pr.yml`       | `pull_request`                 | `bench`: probe the baseline branch, resolve the nearest ancestor baseline, measure HEAD, render, post/update the sticky comment. `timing`: opt-in behind the `perf-timing` label — a paired base-vs-head `--repeat 200` run on ONE runner, reported and never compared. |
+| `.github/workflows/perf-baseline.yml` | push to `main`                 | Record `baselines/<sha>.json`, publish it to the `perf-baselines` orphan branch, then re-diff every open pull request off its embedded results.                                                                                                                         |
+| `.github/workflows/test.yml`          | `pull_request`, push to `main` | This package's own `test` / `check-types` / `lint`.                                                                                                                                                                                                                     |
 
 All three scope themselves with a step-level path check rather than
 `on: paths`, which would leave a required check permanently pending on an

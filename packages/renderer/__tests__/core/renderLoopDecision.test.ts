@@ -30,40 +30,14 @@ import { RenderScheduler } from '../../src/core/RenderScheduler';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import type { CanvasStateProvider } from '../../src/types';
 import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
-
-/** Project the existing independently-controlled fixture streams into one journal. */
-function fixtureNodeChanges(graph: {
-  getRecentChangedNodeIds(): ReadonlySet<string>;
-  getRecentTouchedComponents(): ReadonlyMap<string, ReadonlySet<string>>;
-  getRecentTransformPositionOnly?(): ReadonlyMap<string, boolean>;
-}) {
-  const touched = graph.getRecentTouchedComponents();
-  const positions = graph.getRecentTransformPositionOnly?.();
-  return new Map(
-    [...graph.getRecentChangedNodeIds()].map((id) => [
-      id,
-      {
-        touched: touched.get(id),
-        positionOnly: positions?.get(id),
-      },
-    ]),
-  );
-}
+import { createNodeChangesGraph } from '../_nodeChanges';
 
 function mockProvider(
   overrides: Partial<CanvasStateProvider> = {},
 ): CanvasStateProvider {
   return {
     getScene: () => ({ nodes: new Map(), rootIds: [] }),
-    getGraph: () =>
-      ({
-        getVersion: () => 0,
-        getRecentNodeChanges() {
-          return fixtureNodeChanges(this);
-        },
-        getRecentChangedNodeIds: () => new Set<string>(),
-        getRecentTouchedComponents: () => new Map(),
-      }) as any,
+    getGraph: () => createNodeChangesGraph() as any,
     getComponentIndex: () => emptyComponentIndex,
     getSelection: () => nodeSelection(),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
@@ -221,29 +195,17 @@ describe('render loop re-arm decision', () => {
 
   it('a scene version bump detected by poll renders this frame then sleeps', () => {
     let version = 0;
-    const changed = new Set<string>();
+    const graph = createNodeChangesGraph(() => version);
     const tracker = new DirtyTracker(
       mockProvider({
-        getGraph: () =>
-          ({
-            getVersion: () => version,
-            getRecentNodeChanges() {
-              return fixtureNodeChanges(this);
-            },
-            getRecentChangedNodeIds: () => {
-              const r = new Set(changed);
-              changed.clear();
-              return r;
-            },
-            getRecentTouchedComponents: () => new Map(),
-          }) as any,
+        getGraph: () => graph as any,
       }),
     );
     const scheduler = new RenderScheduler();
 
     // A store push woke us; the underlying scene also changed.
     version = 1;
-    changed.add('n1');
+    graph.changes.set('n1', { touched: undefined, positionOnly: undefined });
     scheduler.invalidate();
     // shouldRun must be true (dirty non-empty); after the frame, drained → sleep.
     tracker.poll();

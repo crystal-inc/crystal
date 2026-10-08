@@ -44,7 +44,7 @@
  *      So a `setText` wrote the fragment but never woke the render-on-demand loop
  *      → the engine slept through edits (the ~66ms = the harness's multi-frame
  *      wait). FIX: bridge `graph.subscribeAll → fire()` (see the init block).
- *   2. FORK BUG (DeltaSerializerV2 double-drain): `getRecentChangedNodeIds()` is a
+ *   2. FORK BUG (DeltaSerializerV2 double-drain): `getRecentNodeChanges()` is a
  *      DRAIN-ONCE accumulator. `DirtyTracker.poll()` drains it, THEN
  *      `serializeIncremental()` drained it AGAIN — getting an EMPTY set, silently
  *      dropping every committed edit (text never re-rasterized → first-frame +

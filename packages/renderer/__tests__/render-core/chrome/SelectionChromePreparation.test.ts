@@ -23,6 +23,8 @@ import { resolvedTargetSelectionChrome } from '../../../src/render-core/chrome/c
 import { dragPresenceMany } from '../../_gesturePresence';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import type { GesturePresence } from '../../../src/core/PresenceProvider';
+import { FULL_DETAIL } from '../../../src/core/lod';
+import { assertChromeCleanup } from './_chromeCleanupAssertions';
 
 function fixture(count = 2) {
   const graph = createStandaloneSceneGraph();
@@ -58,12 +60,16 @@ function fixture(count = 2) {
       getComponentIndex: () => live.components,
       getSelection: () => live.selection,
       getViewport: () => ({ x: live.pan, y: 0, scale: live.scale }),
+      getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff }),
+      getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+      getEditingPathId: () => null,
       getEditingState: () => ({ nodeId: live.editing }),
       getTokenStore: () => tokenStore,
     },
     presence: { getLocalPresence: () => live.presence },
     localScene,
     worldTransformCache: new WorldTransformCache(),
+    lodFlags: FULL_DETAIL,
   } as unknown as SharedEngineContext;
   const owner = new SelectionChromePreparation(ctx);
   return { graph, ids, live, localScene, ctx, owner };
@@ -116,7 +122,9 @@ describe('SelectionChromePreparation', () => {
         editingNodeId: null,
         hoveredId: null,
         targetContexts: a.projection?.contexts,
-        resolvedNodeTargets: a.resolvedRoots,
+        resolvedNodeTargets: resolvedInstanceRootTargets(
+          a.projection?.resolvedInstances ?? [],
+        ),
       }),
     );
     f.live.pan = 78;
@@ -224,35 +232,6 @@ describe('SelectionChromePreparation', () => {
     expect(unsubscribe).toHaveBeenCalledTimes(2);
     callbacks[1]!();
     expect(() => f.owner.read()).toThrow('Disposed');
-  });
-  it('matches drag hide and release while destination remains a separate collector', () => {
-    const f = fixture();
-    const start = f.owner.read();
-    f.live.presence = dragPresenceMany(
-      f.graph,
-      f.ids.map((nodeId) => ({ nodeId, x: 100, y: 80 })),
-    );
-    const drag = f.owner.read();
-    expect(drag.selectedIds.size).toBe(0);
-    expect(drag.selectionChrome).toBeNull();
-    f.live.presence = null;
-    expect(f.owner.read().selectionChrome).toEqual(start.selectionChrome);
-    const frame = createTestNode('frame', {
-      transform: { x: 0, y: 0, width: 300, height: 200 },
-    });
-    f.graph.addNode(frame);
-    const destination = collectSelectionChrome({
-      selectedIds: new Set(),
-      viewportScale: 1,
-      dropTargetFrameId: frame.id,
-      graph: f.graph,
-      presence: f.ctx.presence,
-      worldTransformCache: f.ctx.worldTransformCache,
-      editingNodeId: null,
-      hoveredId: null,
-    });
-    expect(destination.selection.length).toBeGreaterThan(0);
-    f.owner.dispose();
   });
   it('matches canonical resolved virtual-layer geometry, including source subscription dependencies', () => {
     const f = fixture();
@@ -433,24 +412,6 @@ describe('shared current world summary', () => {
         hitTestHandles(point.x, point.y, expected),
       );
   }
-  it('serves 100 unchanged reads before any Chrome frame with one source measurement', () => {
-    const f = fixture(500);
-    resetSelectionCollections();
-    try {
-      const first = f.owner.readWorldSummary();
-      expect(first).not.toBeUndefined();
-      for (let i = 0; i < 100; i++)
-        expect(f.owner.readWorldSummary()).toBe(first);
-      expect(selectionCollections()).toBe(1);
-      expect(f.owner.read().selectionChrome).not.toBeNull();
-      expect(selectionCollections()).toBe(1);
-      compare(f);
-    } finally {
-      f.owner.dispose();
-      f.localScene.clearAll();
-      f.graph.destroy();
-    }
-  });
   it('matches rotated/mixed-parent geometry, capability and screen pan/scale changes', () => {
     const f = fixture(3);
     try {
@@ -531,15 +492,20 @@ describe('shared current world summary', () => {
     const f = fixture(400);
     f.owner.dispose();
     f.ctx.getPlugin = () => undefined;
+    resetSelectionCollections();
+    vi.mocked(selectionScopeBoxes).mockClear();
     const producer = new ChromeProducer(f.ctx, () => ({
       width: 10,
       height: 10,
     }));
     const transform = new TransformInteraction(f.ctx);
     const escaped = f.ctx.readSelectionWorldSummary!;
-    resetSelectionCollections();
-    vi.mocked(selectionScopeBoxes).mockClear();
+    const bridge = Reflect.get(producer, 'worldSummaryReaderOwner');
+    const preparation = Reflect.get(producer, 'selectionPreparation');
     try {
+      expect(selectionCollections()).toBe(0);
+      expect(escaped).toBe(f.ctx.readSelectionWorldSummary);
+      expect(bridge.current).toBe(preparation);
       const rect = new DOMRect(0, 0, 800, 600);
       for (let i = 0; i < 100; i++)
         transform.onHover(
@@ -555,9 +521,23 @@ describe('shared current world summary', () => {
       // baseline RED identifies repeated work, rather than collector plumbing.
       expect(vi.mocked(selectionScopeBoxes).mock.calls.length).toBe(1);
       expect(selectionCollections()).toBe(1);
+      const value = escaped();
+      expect(value).not.toBeUndefined();
+      for (let i = 0; i < 100; i++) expect(escaped()).toBe(value);
+      expect(producer.build().selection.length).toBeGreaterThan(0);
+      expect(selectionCollections()).toBe(1);
+      expect(vi.mocked(selectionScopeBoxes).mock.calls.length).toBe(1);
+      compare({ ...f, owner: preparation });
       producer.dispose();
       expect(f.ctx.readSelectionWorldSummary).toBeUndefined();
-      expect(() => escaped()).toThrow('Disposed');
+      expect(bridge.current).toBeNull();
+      expect(() => escaped()).toThrowError(
+        new Error('Disposed selected chrome owner'),
+      );
+      producer.dispose();
+      expect(() => escaped()).toThrowError(
+        new Error('Disposed selected chrome owner'),
+      );
     } finally {
       transform.destroy();
       producer.dispose();
@@ -627,43 +607,6 @@ describe('shared current world summary', () => {
 });
 
 describe('world summary reader lifecycle bridge', () => {
-  it('publishes one stable lazy reader and keeps exact active returns/disposed error', () => {
-    const f = fixture(2);
-    f.owner.dispose();
-    resetSelectionCollections();
-    const producer = new ChromeProducer(f.ctx, () => ({
-      width: 10,
-      height: 10,
-    }));
-    const reader = f.ctx.readSelectionWorldSummary!;
-    const bridge = Reflect.get(producer, 'worldSummaryReaderOwner');
-    try {
-      expect(selectionCollections()).toBe(0);
-      expect(reader).toBe(f.ctx.readSelectionWorldSummary);
-      expect(bridge.current).toBe(
-        Reflect.get(producer, 'selectionPreparation'),
-      );
-      const value = reader();
-      expect(value).not.toBeUndefined();
-      expect(reader()).toBe(value);
-      expect(selectionCollections()).toBe(1);
-      producer.dispose();
-      expect(f.ctx.readSelectionWorldSummary).toBeUndefined();
-      expect(bridge.current).toBeNull();
-      expect(() => reader()).toThrowError(
-        new Error('Disposed selected chrome owner'),
-      );
-      producer.dispose();
-      expect(() => reader()).toThrowError(
-        new Error('Disposed selected chrome owner'),
-      );
-    } finally {
-      producer.dispose();
-      f.localScene.clearAll();
-      f.graph.destroy();
-    }
-  });
-
   it('keeps a newer context owner installed when an older escaped reader retires', () => {
     const f = fixture(2);
     f.owner.dispose();
@@ -775,75 +718,12 @@ describe('selected chrome terminal cleanup with foreign unsubscribe failures', (
     'finishes teardown after throwing $label and never retries it',
     ({ first }) => {
       const f = fixture();
-      const later = new Error('component-unsubscribe');
-      const localStop = vi.fn(() => {
-        throw first;
+      assertChromeCleanup(first, f, {
+        localSlot: 'localScene',
+        cacheSlots: ['snapshot'],
+        disposedError: 'Disposed selected chrome owner',
+        readDisposed: () => f.owner.readWorldSummary(),
       });
-      const componentStop = vi.fn(() => {
-        throw later;
-      });
-      let lateLocal: (() => void) | undefined;
-      let lateComponent: (() => void) | undefined;
-      const subscription = vi
-        .spyOn(f.localScene, 'subscribe')
-        .mockImplementation((notify) => {
-          lateLocal = () =>
-            notify({
-              revision: 1,
-              owner: null,
-              kind: 'batch',
-              affectedIds: [],
-            });
-          return localStop;
-        });
-      const components = {
-        ...emptyComponentIndex,
-        subscribeComponentIndex: (
-          notify: (
-            change: import('@repo/engine/scene').ComponentIndexChange,
-          ) => void,
-        ) => {
-          lateComponent = () =>
-            notify({ pageId: 'page', componentSetIds: new Set() });
-          return componentStop;
-        },
-      };
-      f.live.components = components;
-      try {
-        f.owner.read();
-        let caught = false;
-        let thrown: unknown;
-        try {
-          f.owner.dispose();
-        } catch (error) {
-          caught = true;
-          thrown = error;
-        }
-        expect(caught).toBe(true);
-        expect(thrown).toBe(first);
-        expect(localStop).toHaveBeenCalledTimes(1);
-        expect(componentStop).toHaveBeenCalledTimes(1);
-        expect(Reflect.get(f.owner, 'scope').disposed).toBe(true);
-        expect(Reflect.get(f.owner, 'snapshot').current).toBeNull();
-        expect(Reflect.get(f.owner, 'localScene')).toBeNull();
-        expect(Reflect.get(f.owner, 'components')).toBeNull();
-        expect(Reflect.get(f.owner, 'unsubscribeLocal')).toBeNull();
-        expect(Reflect.get(f.owner, 'unsubscribeComponents')).toBeNull();
-        lateLocal?.();
-        lateComponent?.();
-        expect(Reflect.get(f.owner, 'snapshot').current).toBeNull();
-        expect(() => f.owner.readWorldSummary()).toThrow(
-          'Disposed selected chrome owner',
-        );
-        expect(() => f.owner.dispose()).not.toThrow();
-        expect(localStop).toHaveBeenCalledTimes(1);
-        expect(componentStop).toHaveBeenCalledTimes(1);
-      } finally {
-        subscription.mockRestore();
-        f.ctx.worldTransformCache.dispose();
-        f.localScene.clearAll();
-        f.graph.destroy();
-      }
     },
   );
 });

@@ -83,10 +83,8 @@ function same(a: Key, b: Key): boolean {
 export interface PreparedSelectionChrome {
   readonly selectedIds: ReadonlySet<string>;
   readonly projection: SelectedTargetProjection | null;
-  readonly resolvedRoots: ReturnType<typeof resolvedInstanceRootTargets>;
   readonly resolvedGraph: SceneGraphLike;
   readonly visibility: SelectionVisibility | undefined;
-  readonly moveActive: boolean;
   readonly selectionChrome: CollectedSelectionChrome | null;
 }
 interface ReadySnapshot {
@@ -322,25 +320,14 @@ export class SelectionChromePreparation {
       revision.version === candidate.version &&
       revision.nonPositionVersion === seed.nonPositionVersion &&
       key.presence === null &&
-      key.graph === seed.key.graph &&
-      key.targets === seed.key.targets &&
-      key.page === seed.key.page &&
-      key.localScene === seed.key.localScene &&
-      key.components === seed.key.components &&
-      key.tokenStore === seed.key.tokenStore &&
-      key.tokenVersion === seed.key.tokenVersion &&
-      ctx.state === seed.provider &&
-      isCanonicalSelectionProvider(ctx.state) &&
-      LocalScene.readNativeEmptyBase(key.localScene, graph)
+      canCarryGeometryPolicy(seed, key, ctx.state, revision)
     ) {
       const summary = { ...seed.summary, box: candidate.box };
       const value: PreparedSelectionChrome = {
         selectedIds: selectedNodeIds(selection),
         projection: null,
-        resolvedRoots: EMPTY_ROOTS,
         resolvedGraph: effectiveSceneGraph(graph, key.localScene),
         visibility: undefined,
-        moveActive: false,
         selectionChrome: collectAggregateSelectionChromeFromSummary(
           summary,
           seed.usesComponentAccent,
@@ -458,10 +445,8 @@ export class SelectionChromePreparation {
     const value: PreparedSelectionChrome = {
       selectedIds,
       projection,
-      resolvedRoots,
       resolvedGraph,
       visibility,
-      moveActive,
       selectionChrome,
     };
     // Subscribed readers invalidate every component change. Only readers
@@ -662,9 +647,6 @@ export class SelectionChromePreparation {
     };
   }
 
-  invalidate(): void {
-    this.scope.clear();
-  }
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;

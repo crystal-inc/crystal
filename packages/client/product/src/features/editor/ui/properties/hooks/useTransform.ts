@@ -302,8 +302,6 @@ export function useTransform(targets: readonly ResolvedSceneTarget[]) {
   };
 
   return {
-    x: read((n) => getNodePanelPosition(n).x),
-    y: read((n) => getNodePanelPosition(n).y),
     width: read((n) => n.components.transform.width),
     height: read((n) => n.components.transform.height),
     rotation,

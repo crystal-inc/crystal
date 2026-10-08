@@ -1,23 +1,12 @@
 import { act } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
-import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
-import { SceneLiveEditSession } from '@repo/renderer';
-import { renderWithDoc } from '@test/_test-utils';
+import { nodeSceneTarget } from '@repo/engine/scene';
+import {
+  renderEditorFixture,
+  createEditorPresenceSession,
+} from './_editorFixture';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
-import {
-  attachSceneGraph,
-  useSceneStore,
-} from '@/features/editor/core/stores/scene';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
-import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
-import {
-  clearLocalPresence,
-  presenceProvider,
-} from '@/features/editor/core/engine/presenceProvider';
 const generation = vi.hoisted(() => ({ calls: 0, styleQueries: 0 }));
 vi.mock('@repo/engine/scene', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@repo/engine/scene')>();
@@ -47,29 +36,10 @@ it('does not rebuild style membership or assign handles when 400 selected shapes
       transform: { x: index * 20, y: 0, width: 15, height: 10, rotation: 0 },
     }),
   );
-  let detach = () => {};
-  const mounted = await renderWithDoc(<PrimaryPropertiesPanel />, {
-    setup: (doc) => {
-      const page = doc.getPages()[0]!;
-      page.sceneGraph.batchUpdate(() => {
-        for (const node of nodes) page.sceneGraph.addNode(node);
-      });
-      detach = attachSceneGraph(page.sceneGraph);
-      setCurrentLocalScene(new LocalScene(page.sceneGraph));
-      useActivePageStore.setState({ activePageId: page.id });
-      useSelectionStore
-        .getState()
-        .setSelection(nodes.map((node) => nodeSceneTarget(node.id)));
-    },
+  const mounted = await renderEditorFixture(<PrimaryPropertiesPanel />, {
+    nodes,
   });
-  const session = new SceneLiveEditSession({
-    state: createStateProvider(),
-    preview: {
-      kind: 'presence',
-      presence: presenceProvider,
-      gestureKind: 'drag',
-    },
-  });
+  const session = createEditorPresenceSession();
   try {
     act(() => session.begin());
     generation.calls = 0;
@@ -109,14 +79,6 @@ it('does not rebuild style membership or assign handles when 400 selected shapes
     ).toBe(0);
   } finally {
     act(() => session.cancel());
-    mounted.unmount();
-    clearLocalPresence();
-    useSelectionStore.getState().setSelection([]);
-    useActivePageStore.setState({ activePageId: null });
-    setCurrentLocalScene(null);
-    detach();
-    useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
-    setCurrentDoc(null);
-    await mounted.doc.destroy();
+    await mounted.close();
   }
 });

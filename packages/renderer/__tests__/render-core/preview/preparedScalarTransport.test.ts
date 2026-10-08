@@ -103,6 +103,11 @@ it('revokes transport capability on copied membership/maps, graph edits and disp
         .presence,
     };
     const old = new Map(first.overrides);
+    const source = Reflect.get(
+      Reflect.get(prepared, 'rootTranslation'),
+      'sourceGraph',
+    );
+    expect(source.current).toBe(graph);
     expect(getPreparedTranslationTransport(graph, first)).not.toBeNull();
     expect(
       getPreparedTranslationTransport(graph, {
@@ -122,6 +127,8 @@ it('revokes transport capability on copied membership/maps, graph edits and disp
     graph.updateComponent('n0', 'transform', { x: 90 });
     expect(getPreparedTranslationTransport(graph, first)).toBeNull();
     prepared.dispose();
+    expect(source.current).toBeNull();
+    expect(getPreparedTranslationTransport(graph, first)).toBeNull();
     expect(new Map(first.overrides)).toEqual(old);
   } finally {
     prepared.dispose();

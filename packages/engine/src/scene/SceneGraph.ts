@@ -430,51 +430,9 @@ export class SceneGraph {
     );
   }
 
-  /**
-   * Drains the set of ids changed since the last call. Accumulates across
-   * observer batches so a polling consumer (e.g. the renderer's
-   * `DirtyTracker`, which runs on the next rAF tick) sees every mutation
-   * even if several batches fired between polls.
-   *
-   * Side effect: also clears the touched-component and precise transform
-   * accumulators. Drain either before changed ids when needed.
-   */
-  getRecentChangedNodeIds(): ReadonlySet<string> {
-    return this.recentChanges.drainChangedNodeIds();
-  }
-
-  /**
-   * Drains the per-node component keys touched since the last call — the
-   * precise companion to `getRecentChangedNodeIds()`. Returns only nodes that
-   * received incremental component edits (`'touched'` op); nodes that were
-   * added / recreated / removed are ABSENT (a polling consumer treats "in
-   * changed-ids but absent here" as a full update). Accumulates (unions)
-   * across observer batches, then swap-and-clears so the next call starts
-   * fresh — mirrors `getRecentChangedNodeIds()`.
-   *
-   * NOTE: `getRecentChangedNodeIds()` clears this accumulator as a side effect
-   * (so the page-switch stale-discard path can't leak). Consumers draining
-   * BOTH in the same poll MUST call `getRecentTouchedComponents()` BEFORE
-   * `getRecentChangedNodeIds()`, or this returns empty.
-   */
-  getRecentTouchedComponents(): ReadonlyMap<
-    string,
-    ReadonlySet<keyof NodeComponents>
-  > {
-    return this.recentChanges.drainTouchedComponents();
-  }
-
   /** Precision can be revoked by a failed observer before the version advances. */
   hasCompleteShadowProjection(): boolean {
     return this.shadowProjectionComplete;
-  }
-
-  getRecentTransformPositionOnly(): ReadonlyMap<string, boolean> {
-    const precision = this.recentChanges.drainTransformPositionOnly();
-    if (this.shadowProjectionComplete) return precision;
-    // Revoke precision explicitly: a polling renderer may already hold a true
-    // witness from an earlier batch. Absence would leave that witness intact.
-    return new Map([...precision.keys()].map((id) => [id, false]));
   }
 
   // --- Writes ---

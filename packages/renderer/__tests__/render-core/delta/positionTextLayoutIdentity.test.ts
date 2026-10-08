@@ -5,6 +5,7 @@ import {
 } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { setPlainTextOnYFragment } from '@repo/engine/nodes';
+import { drainNodeChanges } from '../../_nodeChanges';
 import {
   DeltaSerializerV2,
   type CommittedPositionChanges,
@@ -49,14 +50,7 @@ function fixture(size = 1) {
     );
   serializer.serializeBulk();
   function changes(): CommittedPositionChanges {
-    const nodeTouches = graph.getRecentTouchedComponents();
-    const transformPositionOnly = graph.getRecentTransformPositionOnly();
-    return {
-      nodes: new Set(graph.getRecentChangedNodeIds()),
-      nodeTouches,
-      transformPositionOnly,
-      tokens: false,
-    };
+    return { ...drainNodeChanges(graph), tokens: false };
   }
   changes();
   disposables.push(() => {

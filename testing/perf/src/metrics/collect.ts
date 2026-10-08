@@ -8,7 +8,12 @@ import { loadScene } from '../scene/loadScene';
 import { runScript } from '../script/runScript';
 import type { Script, Step } from '../script/types';
 import { METRIC_LABELS } from './labels';
-import { METRIC_UNITS, PERF_METRICS, type PerfMetric, type PerfResult } from './result';
+import {
+  METRIC_UNITS,
+  PERF_METRICS,
+  type PerfMetric,
+  type PerfResult,
+} from './result';
 
 /**
  * The metrics in `PERF_METRICS` this harness cannot safely read, mapped to WHY (the string
@@ -33,17 +38,16 @@ export const UNAVAILABLE_METRICS: ReadonlyMap<PerfMetric, string> = new Map([
   [
     'dirtyNodes',
     'DirtyTracker.flush() is private inside RenderCoreCanvasEngine with no getter. ' +
-      'The only reachable underlying counter, SceneGraph.getRecentChangedNodeIds(), ' +
-      'is the SAME drain-once accumulator the live DirtyTracker.poll() depends on ' +
-      'draining itself, in a specific order — reading it from here would corrupt ' +
-      'the engine\'s own dirty tracking, not just fail to measure it.',
+      'SceneGraph.getRecentNodeChanges() drains the same coherent change journal ' +
+      'that the live DirtyTracker.poll() consumes. Reading it from here would ' +
+      "steal the engine's dirty signal rather than safely measure it.",
   ],
   [
     'dirtyTouches',
-    'Same hazard as dirtyNodes: SceneGraph.getRecentTouchedComponents() must be ' +
-      'drained by the live DirtyTracker.poll() BEFORE getRecentChangedNodeIds(), or ' +
-      'it returns empty — calling it externally would steal that drain from the ' +
-      'engine rather than add a second, safe read of it.',
+    'Same hazard as dirtyNodes: touched-component keys belong to the coherent ' +
+      'SceneGraph.getRecentNodeChanges() journal consumed by DirtyTracker.poll(). ' +
+      "An external drain would steal the engine's signal rather than provide " +
+      'an independent read.',
   ],
 ]);
 
@@ -124,7 +128,10 @@ function withFrameTally(booted: BootedEditor): {
  * value in a `finally`, never unconditionally disabled. `resolveSceneTarget` is a LOWER BOUND —
  * a call site that bypasses `countedResolveSceneTarget.ts` is invisible to it.
  */
-export async function runScenario(opts: { scene: string; script: Script }): Promise<PerfResult[]> {
+export async function runScenario(opts: {
+  scene: string;
+  script: Script;
+}): Promise<PerfResult[]> {
   const booted = await bootEditor({
     workspaceId: `perf-${opts.script.id}`,
     ...VIEWPORT,

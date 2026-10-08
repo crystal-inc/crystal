@@ -3,13 +3,13 @@ use super::*;
 use crate::render::{
     instances::EmptyInstanceProvider,
     paint::{paint_viewport_oracle, ViewportPaintPlan},
+    test_fixtures::single_text,
     InstantClock,
 };
 use crate::scene::{
     paint_data::{BlendMode, Fill, ImageRef, Paint as UserPaint},
     shape::{Kind, Shape},
 };
-use crate::text::doc::{TextData, TextParagraph, TextSpan};
 fn shape(id: u32, kind: Kind, x: f32, y: f32, w: f32, h: f32, color: u32) -> Shape {
     Shape {
         id,
@@ -51,39 +51,15 @@ fn fixture() -> RenderState {
         ..Default::default()
     });
     state.pool.upsert(image);
-    let span = TextSpan {
-        font_id: 11,
-        font_alias: "11-400-normal".into(),
-        pm_start: 0,
-        text: "Actual glyphs".into(),
-        font_size: 17.,
-        font_weight: 400,
-        color: 0x223344ff,
-        letter_spacing: 0.,
-        letter_spacing_unit: Default::default(),
-        line_height: 0.,
-        line_height_unit: Default::default(),
-        italic: false,
-        text_case: Default::default(),
-        decoration: Default::default(),
-        decoration_style: 0,
-        decoration_color: 0,
-        decoration_thickness: 0.,
-        decoration_offset: 0.,
-    };
     let mut text = shape(3, Kind::Text, 17.125, 93.375, 140., 43., 0);
     text.fills.clear();
-    text.text = Some(TextData {
-        paragraphs: vec![TextParagraph {
-            align: Default::default(),
-            list_style: Default::default(),
-            paragraph_spacing: 0.,
-            paragraph_indent: 0.,
-            list_level: 0,
-            spans: vec![span],
-        }],
-        ..Default::default()
-    });
+    text.text = Some(single_text(
+        "Actual glyphs",
+        11,
+        "11-400-normal",
+        17.,
+        0x223344ff,
+    ));
     state.pool.upsert(text);
     super::tiles::reindex_grid(&mut state);
     state
