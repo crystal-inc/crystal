@@ -7,28 +7,40 @@ import type {
 
 export const workspaceCatalogQueryKeys = {
   all: ['workspace-catalog'] as const,
-  currentTeam: (userId: UserId) =>
-    [...workspaceCatalogQueryKeys.all, 'current-team', userId] as const,
-  projects: (teamId: TeamId | null) =>
-    [...workspaceCatalogQueryKeys.all, 'projects', teamId] as const,
+  currentTeam: (userId: UserId, scope?: string) =>
+    [
+      ...workspaceCatalogQueryKeys.all,
+      'current-team',
+      userId,
+      ...(scope ? [scope] : []),
+    ] as const,
+  projects: (teamId: TeamId | null, scope?: string) =>
+    [
+      ...workspaceCatalogQueryKeys.all,
+      'projects',
+      teamId,
+      ...(scope ? [scope] : []),
+    ] as const,
   workspaceSummary: (
-    teamId: TeamId | null,
+    _teamId: TeamId | null,
     userId: UserId,
     workspaceId: WorkspaceId | null,
+    scope?: string,
   ) =>
     [
       ...workspaceCatalogQueryKeys.all,
       'workspace-summary',
-      teamId,
       userId,
       workspaceId,
+      ...(scope ? [scope] : []),
     ] as const,
   collections: () => [...workspaceCatalogQueryKeys.all, 'collections'] as const,
-  collection: (query: WorkspaceQuery) => {
+  collection: (query: WorkspaceQuery, scope?: string) => {
     switch (query.kind) {
       case 'recent':
         return [
           ...workspaceCatalogQueryKeys.collections(),
+          ...(scope ? [scope] : []),
           'recent',
           query.teamId,
           query.userId,
@@ -38,12 +50,14 @@ export const workspaceCatalogQueryKeys = {
       case 'favorites':
         return [
           ...workspaceCatalogQueryKeys.collections(),
+          ...(scope ? [scope] : []),
           query.kind,
           query.userId,
         ] as const;
       case 'project':
         return [
           ...workspaceCatalogQueryKeys.collections(),
+          ...(scope ? [scope] : []),
           'project',
           query.teamId,
           query.projectId,

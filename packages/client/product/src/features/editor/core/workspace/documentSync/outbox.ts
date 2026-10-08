@@ -1,6 +1,33 @@
+export interface DocumentSyncOrigin {
+  readonly endpoint: string;
+  readonly sessionId: string;
+  readonly linkId?: string;
+}
+/** Retained bytes require explicit recovery; the runner never rebinds their authority. */
+export class DocumentOriginBlockedError extends Error {
+  readonly code = 'DOCUMENT_ORIGIN_BLOCKED';
+  readonly status = 409;
+  readonly workspaceId: string;
+  readonly reason:
+    | 'missing-origin'
+    | 'session-changed'
+    | 'endpoint-changed'
+    | 'catalog-unavailable';
+  constructor(
+    workspaceId: string,
+    reason: DocumentOriginBlockedError['reason'],
+  ) {
+    super(
+      'Pending document bytes need origin recovery; they remain saved locally.',
+    );
+    this.workspaceId = workspaceId;
+    this.reason = reason;
+  }
+}
 import { hashFrozenBlob } from './hashFrozenBlob';
 
 type BaseRecord = Readonly<{
+  origin?: DocumentSyncOrigin;
   accountId: string;
   workspaceId: string;
   operationId: string;
@@ -17,7 +44,10 @@ export type OutboxRecord = BaseRecord &
     | Readonly<{ kind: 'seed'; generation: null; updateId: null }>
     | Readonly<{ kind: 'update'; generation: number; updateId: string }>
   );
-export type SeedInput = Pick<BaseRecord, 'accountId' | 'workspaceId' | 'bytes'>;
+export type SeedInput = Pick<
+  BaseRecord,
+  'accountId' | 'workspaceId' | 'bytes' | 'origin'
+>;
 export type UpdateInput = SeedInput & { generation: number; updateId: string };
 
 // IndexedDB clones Blob handles without synchronously serializing the binary

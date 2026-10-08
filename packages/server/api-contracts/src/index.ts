@@ -1,3 +1,4 @@
+import type { ContractRouterClient } from '@orpc/contract';
 import { teamsContract } from './teams/contract';
 import { catalogContract } from './catalog/contract';
 import { sharingContract } from './sharing/contract';
@@ -104,3 +105,6 @@ export * from './sharing/types';
 export * from './sharing/contract';
 export * from './notifications/types';
 export * from './notifications/contract';
+
+/** Typed client of the shared root contract, usable by neutral adapters. */
+export type ApiContractClient = ContractRouterClient<typeof apiContract>;

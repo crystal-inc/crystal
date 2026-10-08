@@ -7,14 +7,18 @@ export function previewViewFor(
   manifest: WorkspacePreviewManifest,
   src: string | null,
   theme: Theme,
+  policy?: 'hosted-passive',
 ): WorkspacePreviewView {
-  const currentVersion =
-    manifest.rendererVersion === workspacePreviewRendererVersion(theme);
+  const hosted = policy === 'hosted-passive';
+  const currentVersion = hosted
+    ? manifest.rendererVersion === '4:light' && manifest.status === 'fresh'
+    : manifest.rendererVersion === workspacePreviewRendererVersion(theme);
   const visibleSrc = currentVersion ? src : null;
   return {
     src: visibleSrc,
     hasPreview: visibleSrc !== null,
-    needsRepair: visibleSrc === null || manifest.status !== 'fresh',
+    needsRepair:
+      !hosted && (visibleSrc === null || manifest.status !== 'fresh'),
     status: manifest.status,
   };
 }

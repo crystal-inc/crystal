@@ -37,7 +37,12 @@ export type DocumentSyncReceipt =
   | z.infer<typeof updateReceipt>;
 type Dependencies = {
   outbox: DocumentSyncOutbox;
-  transport: TusTransport;
+  transport: {
+    upload(
+      record: OutboxRecord,
+      signal?: AbortSignal,
+    ): ReturnType<TusTransport['upload']>;
+  };
   getAccountId(): string | null;
   createTicket(
     record: OutboxRecord,
@@ -288,6 +293,8 @@ export function createDocumentSyncHttp(input: {
   session: RpcSessionAuthority;
   getAccountId(): string | null;
   fetch?: SendRequest;
+  authorizeOrigin?(record: OutboxRecord): Promise<Record<string, string>>;
+  assertOrigin?(record: OutboxRecord): void;
 }): Pick<Dependencies, 'createTicket' | 'commit'> {
   const base = new URL(input.baseUrl);
   async function request(
@@ -298,9 +305,11 @@ export function createDocumentSyncHttp(input: {
   ): Promise<unknown> {
     const assertAccount = () => {
       signal.throwIfAborted();
+      input.assertOrigin?.(record);
       if (input.getAccountId() !== record.accountId)
         throw new Error('The upload account changed.');
     };
+    const originHeaders = await input.authorizeOrigin?.(record);
     // Fenced again right before each send: authorizing may wait on a rotation.
     const fetch = createAuthorizedFetch(input.session, {
       fetch: input.fetch,
@@ -315,7 +324,7 @@ export function createDocumentSyncHttp(input: {
       {
         method: 'POST',
         signal,
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', ...originHeaders },
         body: JSON.stringify(body),
       },
     );
@@ -330,7 +339,9 @@ export function createDocumentSyncHttp(input: {
         },
       );
     }
-    return response.json();
+    const value: unknown = await response.json();
+    assertAccount();
+    return value;
   }
   return {
     async createTicket(record, signal) {

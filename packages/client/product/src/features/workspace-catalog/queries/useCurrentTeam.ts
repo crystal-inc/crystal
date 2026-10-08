@@ -7,9 +7,12 @@ interface UseCurrentTeamOptions {
 }
 
 export function useCurrentTeam({ enabled = true }: UseCurrentTeamOptions = {}) {
-  const { catalog, identity, queryOptions } = useWorkspaceCatalog();
+  const { catalog, identity, queryOptions, hosted } = useWorkspaceCatalog();
   return useQuery({
-    queryKey: workspaceCatalogQueryKeys.currentTeam(identity.userId),
+    queryKey: workspaceCatalogQueryKeys.currentTeam(
+      identity.userId,
+      hosted?.scope.key,
+    ),
     queryFn: () => catalog.getCurrentTeam(),
     ...queryOptions,
     enabled,

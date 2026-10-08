@@ -1,3 +1,4 @@
+import type { HostedCatalogRuntime } from '@/features/workspace-catalog/hostedCatalogApi';
 import type { ReactNode } from 'react';
 import type { WorkspaceCatalog } from '@repo/workspace';
 import type { WorkspacePreviewService } from '@/composition';
@@ -21,6 +22,7 @@ interface WorkspacePreviewRuntimeProviderProps {
 interface AcquireRuntimeOptions {
   service: WorkspacePreviewService;
   catalog: WorkspaceCatalog;
+  hosted?: HostedCatalogRuntime;
   invalidatePreviewQueries: () => Promise<void>;
   connectUrlLifecycle: (registry: WorkspacePreviewUrlRegistry) => () => void;
 }
@@ -38,7 +40,8 @@ export function WorkspacePreviewRuntimeProvider({
   service,
   children,
 }: WorkspacePreviewRuntimeProviderProps) {
-  const catalog = useOptionalWorkspaceCatalog()?.catalog ?? null;
+  const context = useOptionalWorkspaceCatalog();
+  const catalog = context?.catalog ?? null;
   const invalidatePreviewQueries = useWorkspacePreviewInvalidation();
   const connectUrlLifecycle = useWorkspacePreviewUrlLifecycle();
 
@@ -52,6 +55,7 @@ export function WorkspacePreviewRuntimeProvider({
               acquireRuntime({
                 service,
                 catalog,
+                hosted: context?.hosted,
                 invalidatePreviewQueries,
                 connectUrlLifecycle,
               })
@@ -66,12 +70,14 @@ export function WorkspacePreviewRuntimeProvider({
 function acquireRuntime({
   service,
   catalog,
+  hosted,
   invalidatePreviewQueries,
   connectUrlLifecycle,
 }: AcquireRuntimeOptions): Acquired<WorkspacePreviewRuntime> {
   // A host without a renderer still reads and displays previews another host
   // generated; only the generator is absent.
-  const renderer = service.createRenderer();
+  const passive = hosted?.version === 2;
+  const renderer = passive ? null : service.createRenderer();
   const urlRegistry = new WorkspacePreviewUrlRegistry();
   const generator = renderer
     ? new DefaultWorkspacePreviewGenerator({
@@ -81,7 +87,20 @@ function acquireRuntime({
         getTheme: () => useAppThemeStore.getState().theme,
       })
     : null;
+  let active = true;
+  const assertActive = () => {
+    if (!active) throw new Error('Preview runtime retired.');
+    hosted?.scope.assertActive();
+  };
+  const retire = () => {
+    active = false;
+    urlRegistry.destroy();
+  };
+  hosted?.scope.signal.addEventListener('abort', retire, { once: true });
   const value: WorkspacePreviewRuntime = {
+    policy: passive ? 'hosted-passive' : undefined,
+    scopeKey: hosted?.scope.key,
+    assertActive,
     repository: catalog.previews,
     generator,
     urlRegistry,
@@ -98,6 +117,8 @@ function acquireRuntime({
   return {
     value,
     release: () => {
+      retire();
+      hosted?.scope.signal.removeEventListener('abort', retire);
       releaseUrls();
       unsubscribe();
       urlRegistry.destroy();

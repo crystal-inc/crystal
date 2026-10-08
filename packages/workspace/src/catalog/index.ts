@@ -84,3 +84,8 @@ export {
   HostedWorkspacePreviewRepository,
   type HostedWorkspacePreviewClient,
 } from './hosted/HostedWorkspacePreviewRepository';
+
+export {
+  createHostedWorkspaceCatalog,
+  type HostedCatalogSession,
+} from './hosted/createHostedWorkspaceCatalog';

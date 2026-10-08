@@ -1,3 +1,4 @@
+import type { HostedCatalogRuntime } from './features/workspace-catalog/hostedCatalogApi';
 import type { ComponentType, LazyExoticComponent } from 'react';
 import type { WorkspaceCatalog } from '@repo/workspace';
 import type { DocumentSyncFactory } from './features/editor/core/workspace/documentSync/DocumentSyncProvider';
@@ -33,7 +34,10 @@ export interface ProductScreens {
 }
 
 export interface WorkspaceCatalogService {
-  createWorkspaceCatalog(): Promise<WorkspaceCatalog>;
+  createWorkspaceCatalog(signal?: AbortSignal): Promise<WorkspaceCatalog>;
+  getHostedRuntime?(
+    catalog: WorkspaceCatalog,
+  ): HostedCatalogRuntime | undefined;
   queryOptions: ProductQueryOptions;
   mutationOptions: ProductMutationOptions;
 }

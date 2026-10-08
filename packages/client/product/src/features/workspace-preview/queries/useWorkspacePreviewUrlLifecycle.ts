@@ -31,12 +31,16 @@ export function useWorkspacePreviewUrlLifecycle(): (
 }
 
 function previewDetailConsumer(key: readonly unknown[]): string | null {
-  const [namespace, scope, workspaceId, theme] = key;
+  const [namespace, scope, workspaceId, theme, accountScope] = key;
   const [detailNamespace, detailScope] = workspacePreviewQueryKeys.workspace(
     '' as WorkspaceId,
   );
   if (namespace !== detailNamespace || scope !== detailScope) return null;
   if (typeof workspaceId !== 'string') return null;
   if (theme !== 'light' && theme !== 'dark') return null;
-  return workspacePreviewQueryKeys.consumer(workspaceId as WorkspaceId, theme);
+  return workspacePreviewQueryKeys.consumer(
+    workspaceId as WorkspaceId,
+    theme,
+    typeof accountScope === 'string' ? accountScope : undefined,
+  );
 }

@@ -55,7 +55,9 @@ function renderBoundary(session: BrowserAuthSession) {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <RouterProvider>
       <QueryClientProvider client={queryClient}>
-        <AuthServicesProvider session={session}>{children}</AuthServicesProvider>
+        <AuthServicesProvider session={session}>
+          {children}
+        </AuthServicesProvider>
       </QueryClientProvider>
     </RouterProvider>
   );
@@ -137,7 +139,9 @@ describe('AuthBoundary', () => {
       <RouterProvider>
         <QueryClientProvider client={queryClient}>
           <AuthServicesProvider session={auth.session}>
-            <AuthBoundary><AccountProvider /></AuthBoundary>
+            <AuthBoundary>
+              <AccountProvider />
+            </AuthBoundary>
           </AuthServicesProvider>
         </QueryClientProvider>
       </RouterProvider>,
@@ -146,5 +150,48 @@ describe('AuthBoundary', () => {
     await act(async () => auth.publish(principal('second')));
     expect(released).toHaveBeenCalledTimes(1);
     expect(mounted).toHaveBeenCalledTimes(2);
+  });
+  it('releases same-user providers for a new session and preserves them during same-session refresh', async () => {
+    const signedIn = (sessionId: string): BrowserAuthSnapshot => ({
+      status: 'authenticated',
+      expiresAt: 10000,
+      refreshAfter: 9000,
+      providers: [],
+      principal: {
+        userId: 'same',
+        sessionId,
+        email: 'same@example.test',
+        roles: ['user'],
+      },
+    });
+    const auth = createSession(signedIn('first'));
+    const mounted = vi.fn();
+    const released = vi.fn();
+    function Provider() {
+      useMountEffect(() => {
+        mounted();
+        return released;
+      });
+      return <p>ready</p>;
+    }
+    const queryClient = new QueryClient();
+    render(
+      <RouterProvider>
+        <QueryClientProvider client={queryClient}>
+          <AuthServicesProvider session={auth.session}>
+            <AuthBoundary>
+              <Provider />
+            </AuthBoundary>
+          </AuthServicesProvider>
+        </QueryClientProvider>
+      </RouterProvider>,
+    );
+    await act(async () => auth.publish(signedIn('first')));
+    expect(mounted).toHaveBeenCalledTimes(1);
+    expect(released).not.toHaveBeenCalled();
+    await act(async () => auth.publish(signedIn('second')));
+    expect(mounted).toHaveBeenCalledTimes(2);
+    expect(released).toHaveBeenCalledTimes(1);
+    queryClient.clear();
   });
 });

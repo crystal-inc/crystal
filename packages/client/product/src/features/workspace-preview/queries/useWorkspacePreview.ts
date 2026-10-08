@@ -24,15 +24,27 @@ export function useWorkspacePreview(
   workspaceId: WorkspaceId,
   { enabled = true, onPreview }: UseWorkspacePreviewOptions = {},
 ) {
-  const { repository, urlRegistry, queryOptions } =
-    useWorkspacePreviewRuntime();
+  const {
+    repository,
+    urlRegistry,
+    queryOptions,
+    policy,
+    scopeKey,
+    assertActive,
+  } = useWorkspacePreviewRuntime();
   const theme = useAppThemeStore((state) => state.theme);
-  const consumer = workspacePreviewQueryKeys.consumer(workspaceId, theme);
+  const consumer = workspacePreviewQueryKeys.consumer(
+    workspaceId,
+    theme,
+    scopeKey,
+  );
   return useQuery({
-    queryKey: workspacePreviewQueryKeys.detail(workspaceId, theme),
+    queryKey: workspacePreviewQueryKeys.detail(workspaceId, theme, scopeKey),
     queryFn: async (): Promise<WorkspacePreviewView> => {
+      assertActive?.();
       debugWorkspacePreview('query.start', { workspaceId });
       const manifest = await repository.getManifest(workspaceId, Date.now());
+      assertActive?.();
       debugWorkspacePreview('query.manifest', {
         workspaceId,
         status: manifest?.status ?? 'missing',
@@ -45,7 +57,7 @@ export function useWorkspacePreview(
         const preview = {
           src: null,
           hasPreview: false,
-          needsRepair: true,
+          needsRepair: policy !== 'hosted-passive',
           status: 'missing',
         } satisfies WorkspacePreviewView;
         onPreview?.(preview);
@@ -57,6 +69,8 @@ export function useWorkspacePreview(
         repository,
         urlRegistry,
         theme,
+        policy,
+        assertActive,
       );
       debugWorkspacePreview('query.result', {
         workspaceId,
@@ -79,27 +93,41 @@ async function readPreviewView(
   repository: Pick<WorkspacePreviewRepository, 'readAsset'>,
   urlRegistry: ReturnType<typeof useWorkspacePreviewRuntime>['urlRegistry'],
   theme: Theme,
+  policy?: 'hosted-passive',
+  assertActive?: () => void,
 ): Promise<WorkspacePreviewView> {
+  if (
+    policy === 'hosted-passive' &&
+    (manifest.status !== 'fresh' || manifest.rendererVersion !== '4:light')
+  ) {
+    urlRegistry.release(consumer);
+    return previewViewFor(manifest, null, theme, policy);
+  }
   // The canvas colour is baked into the JPEG. Hide images from another theme
   // or renderer version while a matching preview is generated.
-  if (manifest.rendererVersion !== workspacePreviewRendererVersion(theme)) {
+  if (
+    policy !== 'hosted-passive' &&
+    manifest.rendererVersion !== workspacePreviewRendererVersion(theme)
+  ) {
     urlRegistry.release(consumer);
-    return previewViewFor(manifest, null, theme);
+    return previewViewFor(manifest, null, theme, policy);
   }
   if (!manifest.reference) {
     urlRegistry.release(consumer);
-    return previewViewFor(manifest, null, theme);
+    return previewViewFor(manifest, null, theme, policy);
   }
   let asset = null;
-  if (!manifest.reference.startsWith('https:')) {
+  if (policy === 'hosted-passive' || !manifest.reference.startsWith('https:')) {
     try {
       asset = await repository.readAsset(manifest.reference);
+      assertActive?.();
       debugWorkspacePreview('query.asset', {
         reference: manifest.reference,
         found: asset !== null,
         byteLength: asset?.bytes.byteLength ?? 0,
       });
     } catch (error) {
+      assertActive?.();
       debugWorkspacePreview('query.asset.failed', {
         reference: manifest.reference,
         error: error instanceof Error ? error.message : String(error),
@@ -107,9 +135,11 @@ async function readPreviewView(
       urlRegistry.release(consumer);
     }
   }
+  assertActive?.();
   return previewViewFor(
     manifest,
     urlRegistry.resolve(manifest.reference, asset, consumer),
     theme,
+    policy,
   );
 }

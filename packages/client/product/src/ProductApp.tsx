@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import {
@@ -89,7 +89,12 @@ import { env } from '@/env';
 import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
-import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
+import { createHostedCatalogScope } from '@/features/workspace-catalog/hostedCatalogTransport';
+import {
+  createResourceLinkContext,
+  createResourceOriginTransport,
+} from '@/features/workspace-catalog/resourceLinkContext';
+import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type {
   ProductAuthService,
   ProductComposition,
@@ -109,10 +114,36 @@ function maybeInstallProfilerFeed(): void {
   );
 }
 
-function workspaceRealtimeEndpoint(apiUrl: string): string {
-  const endpoint = new URL('/realtime/workspace', apiUrl);
-  endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:';
-  return endpoint.toString();
+function EditorOrigin({
+  workspaceId,
+  session,
+  children,
+}: {
+  workspaceId: string;
+  session: BrowserAuthSession;
+  children(origin: ReturnType<typeof createResourceOriginTransport>): ReactNode;
+}) {
+  const [origin, setOrigin] = useState<ReturnType<
+    typeof createResourceOriginTransport
+  > | null>(null);
+  useMountEffect(() => {
+    const scope = createHostedCatalogScope({
+      baseUrl: env.VITE_API_URL,
+      session,
+    });
+    const links = createResourceLinkContext({ scope });
+    setOrigin(
+      createResourceOriginTransport(
+        scope,
+        links.capture({ kind: 'workspace', id: workspaceId }),
+      ),
+    );
+    return () => {
+      setOrigin(null);
+      scope.destroy();
+    };
+  });
+  return origin ? children(origin) : null;
 }
 
 function AppRoutes({
@@ -125,7 +156,6 @@ function AppRoutes({
   const { route, navigate } = useNavigation();
   useSettingsShortcut();
   const EditorScreen = screens.editor ?? PrimaryLayout;
-  const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
   // Read when an update arrives, never captured: the session can change under an open editor.
   const currentUserId = () => {
     const snapshot = auth.session.getSnapshot();
@@ -146,49 +176,59 @@ function AppRoutes({
       // choreography. The editor opens over the realtime document the server
       // owns, on the session the boundary above has already established.
       return (
-        <WorkspaceRealtimeProvider
+        <EditorOrigin
           key={`${route.workspaceId}:${route.conversationId ?? ''}`}
-          documentId={route.workspaceId}
-          endpoint={workspaceRealtimeEndpoint(env.VITE_API_URL)}
-          webSocketProtocols={auth.session.requireRealtimeProtocols}
-          reauthorizeWebSocketProtocols={
-            auth.session.reauthorizeRealtimeProtocols
-          }
-          fetchDocument={documentFetch}
-          currentUserId={currentUserId}
-          failed={(error, retry) => (
-            <EditorFailureScreen
-              title='Workspace failed to open'
-              message={error.message}
-              onBack={backToDashboard}
-              action={
-                retry
-                  ? { label: 'Retry connection', onClick: retry }
-                  : undefined
-              }
-            />
-          )}
-          offline={(retry) => (
-            <EditorFailureScreen
-              title="Can't reach the server"
-              message='Still trying to open this workspace…'
-              onBack={backToDashboard}
-              action={{ label: 'Retry connection', onClick: retry }}
-            />
-          )}
-          fallback={
-            <main className='min-h-screen bg-bg flex items-center justify-center'>
-              <p className='text-title text-foreground-muted' role='status'>
-                Opening workspace…
-              </p>
-            </main>
-          }
+          workspaceId={route.workspaceId}
+          session={auth.session}
         >
-          <EditorScreen
-            workspaceId={route.workspaceId}
-            conversationId={route.conversationId}
-          />
-        </WorkspaceRealtimeProvider>
+          {(origin) => (
+            <WorkspaceRealtimeProvider
+              key={`${route.workspaceId}:${route.conversationId ?? ''}`}
+              documentId={route.workspaceId}
+              endpoint={origin.realtimeEndpoint(
+                new URL('/realtime/workspace', env.VITE_API_URL).href,
+              )}
+              webSocketProtocols={origin.webSocketProtocols}
+              reauthorizeWebSocketProtocols={
+                origin.reauthorizeWebSocketProtocols
+              }
+              fetchDocument={origin.fetch}
+              currentUserId={currentUserId}
+              failed={(error, retry) => (
+                <EditorFailureScreen
+                  title='Workspace failed to open'
+                  message={error.message}
+                  onBack={backToDashboard}
+                  action={
+                    retry
+                      ? { label: 'Retry connection', onClick: retry }
+                      : undefined
+                  }
+                />
+              )}
+              offline={(retry) => (
+                <EditorFailureScreen
+                  title="Can't reach the server"
+                  message='Still trying to open this workspace…'
+                  onBack={backToDashboard}
+                  action={{ label: 'Retry connection', onClick: retry }}
+                />
+              )}
+              fallback={
+                <main className='min-h-screen bg-bg flex items-center justify-center'>
+                  <p className='text-title text-foreground-muted' role='status'>
+                    Opening workspace…
+                  </p>
+                </main>
+              }
+            >
+              <EditorScreen
+                workspaceId={route.workspaceId}
+                conversationId={route.conversationId}
+              />
+            </WorkspaceRealtimeProvider>
+          )}
+        </EditorOrigin>
       );
     case 'bench':
       return (

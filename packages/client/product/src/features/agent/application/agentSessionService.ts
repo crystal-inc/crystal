@@ -16,7 +16,10 @@ import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment'
 import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
 import { orpcErrorCode } from '@/shared/api/orpcError';
 import { uploadAgentAttachments } from './uploadAgentAttachments';
-import { createAgentTimelineRegistry, type AgentTimelineRegistry } from './agentTimelineRegistry';
+import {
+  createAgentTimelineRegistry,
+  type AgentTimelineRegistry,
+} from './agentTimelineRegistry';
 
 export interface AgentModelCatalog {
   readonly models: readonly AgentSessionModelOption[];
@@ -26,21 +29,44 @@ export interface AgentModelCatalog {
 export interface AgentSessionService {
   listModels(): Promise<AgentModelCatalog>;
   listSessions(documentId: string): Promise<readonly AgentSessionSummary[]>;
-  createSession(input: Readonly<{ documentId: string; model: AgentSessionModelOption }>): Promise<AgentSessionSummary>;
-  sendMessage(input: Readonly<{ documentId: string; sessionId: string; text: string; editorContext: AgentEditorContext; attachments?: readonly AiAttachmentRef[]; attachmentIds?: readonly string[] }>): Promise<Readonly<{ turnId: string }>>;
+  createSession(
+    input: Readonly<{ documentId: string; model: AgentSessionModelOption }>,
+  ): Promise<AgentSessionSummary>;
+  sendMessage(
+    input: Readonly<{
+      documentId: string;
+      sessionId: string;
+      text: string;
+      editorContext: AgentEditorContext;
+      attachments?: readonly AiAttachmentRef[];
+      attachmentIds?: readonly string[];
+    }>,
+  ): Promise<Readonly<{ turnId: string }>>;
   cancelTurn(turnId: string): Promise<'requested' | 'already-ended'>;
   listUndoableTurns(sessionId: string): Promise<readonly string[]>;
   undoTurn(turnId: string): Promise<AgentUndoTurnResult>;
-  readLookImage(input: Readonly<{ sessionId: string; assetRef: string }>): Promise<AgentLookImage>;
+  readLookImage(
+    input: Readonly<{ sessionId: string; assetRef: string }>,
+  ): Promise<AgentLookImage>;
   readonly timelines: AgentTimelineRegistry;
   dispose(): void;
 }
 
+export interface AgentRequestCapture {
+  readonly api: Pick<ApiClient, 'agent'>;
+  getAuthorization(): Promise<RequestAuthorization>;
+  readonly signal?: AbortSignal;
+}
 export interface AgentSessionServiceDependencies {
+  captureRequest?(documentId?: string): AgentRequestCapture;
   readonly api: Pick<ApiClient, 'agent'>;
   connectDevice(): Promise<AiDeviceConnection>;
   discoverDeviceModels?(): Promise<readonly AgentAvailabilityDiagnostic[]>;
-  subscribeDeviceConnected?: (listener: (device: Extract<AiDeviceConnection, { kind: 'connected' }>) => void) => () => void;
+  subscribeDeviceConnected?: (
+    listener: (
+      device: Extract<AiDeviceConnection, { kind: 'connected' }>,
+    ) => void,
+  ) => () => void;
   readonly uploadBaseUrl: string;
   getAuthorization(): Promise<RequestAuthorization>;
   readonly upload?: typeof uploadStagedBytes;
@@ -53,26 +79,113 @@ export interface AgentSessionServiceDependencies {
  * The product's one client of the `agent` contract. Sessions are server state (no IndexedDB): this
  * lists, creates and drives them, and owns the live event streams the chat renders.
  */
-export function createAgentSessionService(deps: AgentSessionServiceDependencies): AgentSessionService {
-  const sessionLocations = new Map<string, AgentSessionSummary['model']['executionLocation']>();
+export function createAgentSessionService(
+  deps: AgentSessionServiceDependencies,
+): AgentSessionService {
+  const sessionRequests = new Map<string, AgentRequestCapture>();
+  const readerRequests = new Map<string, AgentRequestCapture>();
+  const turnRequests = new Map<string, AgentRequestCapture>();
+  let activeSignal: AbortSignal | undefined;
+  const clearCaptured = () => {
+    sessionRequests.clear();
+    readerRequests.clear();
+    turnRequests.clear();
+    sessionLocations.clear();
+    reboundConnection.clear();
+    for (const timer of rebindTimers.values()) clearTimeout(timer);
+    rebindTimers.clear();
+    timelines.dispose();
+  };
+  const capture = (documentId?: string): AgentRequestCapture => {
+    const request: AgentRequestCapture =
+      deps.captureRequest?.(documentId) ?? deps;
+    request.signal?.throwIfAborted();
+    if (request.signal !== activeSignal) {
+      activeSignal?.removeEventListener('abort', clearCaptured);
+      clearCaptured();
+      activeSignal = request.signal;
+      activeSignal?.addEventListener('abort', clearCaptured, { once: true });
+    }
+    return request;
+  };
+  const forSession = (sessionId: string): AgentRequestCapture => {
+    const request = sessionRequests.get(sessionId);
+    if (request) {
+      request.signal?.throwIfAborted();
+      return request;
+    }
+    if (deps.captureRequest)
+      throw new Error(
+        'Agent session origin is unavailable. Open its document first.',
+      );
+    return deps;
+  };
+  const forTurn = (turnId: string): AgentRequestCapture => {
+    const request = turnRequests.get(turnId);
+    if (request) {
+      request.signal?.throwIfAborted();
+      return request;
+    }
+    if (deps.captureRequest)
+      throw new Error(
+        'Agent turn origin is unavailable. Reload its history first.',
+      );
+    return deps;
+  };
+  const sessionLocations = new Map<
+    string,
+    AgentSessionSummary['model']['executionLocation']
+  >();
   let disposed = false;
-  let connectedDevice: Extract<AiDeviceConnection, { kind: 'connected' }> | null = null;
+  let connectedDevice: Extract<
+    AiDeviceConnection,
+    { kind: 'connected' }
+  > | null = null;
   const reboundConnection = new Map<string, string>();
   const rebindTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const rebindWhenConnected = (sessionId: string, device: Extract<AiDeviceConnection, { kind: 'connected' }>, waitMs = 0): void => {
+  const rebindWhenConnected = (
+    sessionId: string,
+    device: Extract<AiDeviceConnection, { kind: 'connected' }>,
+    waitMs = 0,
+    request = forSession(sessionId),
+  ): void => {
     if (reboundConnection.get(sessionId) === device.connectionId) return;
     const old = rebindTimers.get(sessionId);
     if (old !== undefined) clearTimeout(old);
-    if (disposed) return;
+    if (disposed || request.signal?.aborted) return;
     const timer = setTimeout(() => {
       rebindTimers.delete(sessionId);
-      if (disposed || connectedDevice?.connectionId !== device.connectionId) return;
-      void deps.api.agent.rebindSession({ sessionId, device: { deviceId: device.deviceId, connectionId: device.connectionId } })
-        .then(() => { reboundConnection.set(sessionId, device.connectionId); })
+      if (
+        disposed ||
+        request.signal?.aborted ||
+        connectedDevice?.connectionId !== device.connectionId
+      )
+        return;
+      void request.api.agent
+        .rebindSession({
+          sessionId,
+          device: {
+            deviceId: device.deviceId,
+            connectionId: device.connectionId,
+          },
+        })
+        .then(() => {
+          reboundConnection.set(sessionId, device.connectionId);
+        })
         .catch((error: unknown) => {
           const code = orpcErrorCode(error);
-          if (code !== 'AGENT_NOT_FOUND' && code !== 'AGENT_MODEL_UNAVAILABLE' && code !== 'UNAUTHORIZED' && code !== 'FORBIDDEN')
-            rebindWhenConnected(sessionId, device, deps.rebindRetryDelayMs ?? 1_000);
+          if (
+            code !== 'AGENT_NOT_FOUND' &&
+            code !== 'AGENT_MODEL_UNAVAILABLE' &&
+            code !== 'UNAUTHORIZED' &&
+            code !== 'FORBIDDEN'
+          )
+            rebindWhenConnected(
+              sessionId,
+              device,
+              deps.rebindRetryDelayMs ?? 1_000,
+              request,
+            );
         });
     }, waitMs);
     rebindTimers.set(sessionId, timer);
@@ -83,18 +196,29 @@ export function createAgentSessionService(deps: AgentSessionServiceDependencies)
       if (location === 'device') rebindWhenConnected(sessionId, device);
   });
   const timelines = createAgentTimelineRegistry({
-    open: (sessionId) => (sinceSeq, signal) => deps.api.agent.events({ sessionId, sinceSeq }, { signal }),
+    open: (sessionId) => {
+      const request = readerRequests.get(sessionId) ?? forSession(sessionId);
+      return (sinceSeq, signal) =>
+        request.api.agent.events({ sessionId, sinceSeq }, { signal });
+    },
     ...(deps.graceMs === undefined ? {} : { graceMs: deps.graceMs }),
-    ...(deps.reconnectDelaysMs ? { reconnectDelaysMs: deps.reconnectDelaysMs } : {}),
+    ...(deps.reconnectDelaysMs
+      ? { reconnectDelaysMs: deps.reconnectDelaysMs }
+      : {}),
   });
-  const crystalOnly = async (diagnostic: AgentAvailabilityDiagnostic): Promise<AgentModelCatalog> => ({
-    models: (await deps.api.agent.listModels({})).models,
+  const crystalOnly = async (
+    diagnostic: AgentAvailabilityDiagnostic,
+    request: AgentRequestCapture,
+  ): Promise<AgentModelCatalog> => ({
+    models: (await request.api.agent.listModels({})).models,
     diagnostics: [diagnostic],
   });
   return {
     async listModels() {
+      const request = capture();
       const device = await deps.connectDevice();
-      if (device.kind === 'unavailable') return crystalOnly(device.diagnostic);
+      if (device.kind === 'unavailable')
+        return crystalOnly(device.diagnostic, request);
       let diagnostics: readonly AgentAvailabilityDiagnostic[] = [];
       if (deps.discoverDeviceModels) {
         try {
@@ -104,71 +228,159 @@ export function createAgentSessionService(deps: AgentSessionServiceDependencies)
         }
       }
       try {
-        const { models } = await deps.api.agent.listModels({ device: { deviceId: device.deviceId, connectionId: device.connectionId } });
+        const { models } = await request.api.agent.listModels({
+          device: {
+            deviceId: device.deviceId,
+            connectionId: device.connectionId,
+          },
+        });
         return { models, diagnostics };
       } catch (error) {
         if (orpcErrorCode(error) !== 'AGENT_MODEL_UNAVAILABLE') throw error;
-        return crystalOnly(LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC);
+        return crystalOnly(LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC, request);
       }
     },
     async listSessions(documentId) {
-      const sessions = (await deps.api.agent.listSessions({ documentId })).sessions;
+      const request = capture(documentId);
+      const sessions = (await request.api.agent.listSessions({ documentId }))
+        .sessions;
       for (const session of sessions) {
-        sessionLocations.set(session.sessionId, session.model.executionLocation);
+        if (!sessionRequests.has(session.sessionId))
+          sessionRequests.set(session.sessionId, request);
+        sessionLocations.set(
+          session.sessionId,
+          session.model.executionLocation,
+        );
         if (session.model.executionLocation === 'device' && connectedDevice)
           rebindWhenConnected(session.sessionId, connectedDevice);
       }
-      if (sessions.some((session) => session.model.executionLocation === 'device') && !connectedDevice)
+      if (
+        sessions.some(
+          (session) => session.model.executionLocation === 'device',
+        ) &&
+        !connectedDevice
+      )
         void deps.connectDevice().catch(() => undefined);
       return sessions;
     },
     async createSession({ documentId, model }) {
+      const request = capture(documentId);
       let created: AgentSessionSummary;
-      if (model.executionLocation === 'crystal') created = await deps.api.agent.createSession({ documentId, model: { kind: 'crystal', modelId: model.id } });
+      if (model.executionLocation === 'crystal')
+        created = await request.api.agent.createSession({
+          documentId,
+          model: { kind: 'crystal', modelId: model.id },
+        });
       else {
         const device = await deps.connectDevice();
-        if (device.kind === 'unavailable') throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
-        created = await deps.api.agent.createSession({
+        if (device.kind === 'unavailable')
+          throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+        created = await request.api.agent.createSession({
           documentId,
-          model: { kind: 'device', offeringId: model.id, device: { deviceId: device.deviceId, connectionId: device.connectionId } },
+          model: {
+            kind: 'device',
+            offeringId: model.id,
+            device: {
+              deviceId: device.deviceId,
+              connectionId: device.connectionId,
+            },
+          },
         });
       }
+      sessionRequests.set(created.sessionId, request);
       sessionLocations.set(created.sessionId, created.model.executionLocation);
       return created;
     },
-    async sendMessage({ documentId, sessionId, text, editorContext, attachments = [], attachmentIds: existingAttachmentIds = [] }) {
+    async sendMessage({
+      documentId,
+      sessionId,
+      text,
+      editorContext,
+      attachments = [],
+      attachmentIds: existingAttachmentIds = [],
+    }) {
+      const request = capture(documentId);
+      if (!sessionRequests.has(sessionId))
+        sessionRequests.set(sessionId, request);
+      readerRequests.set(sessionId, request);
+      timelines.reset(sessionId);
       if (!sessionLocations.has(sessionId)) {
-        for (const session of (await deps.api.agent.listSessions({ documentId })).sessions)
-          sessionLocations.set(session.sessionId, session.model.executionLocation);
+        for (const session of (
+          await request.api.agent.listSessions({ documentId })
+        ).sessions)
+          sessionLocations.set(
+            session.sessionId,
+            session.model.executionLocation,
+          );
       }
       if (sessionLocations.get(sessionId) === 'device') {
         const device = await deps.connectDevice();
-        if (device.kind === 'unavailable') throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
-        await deps.api.agent.rebindSession({ sessionId, device: { deviceId: device.deviceId, connectionId: device.connectionId } });
+        if (device.kind === 'unavailable')
+          throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+        await request.api.agent.rebindSession({
+          sessionId,
+          device: {
+            deviceId: device.deviceId,
+            connectionId: device.connectionId,
+          },
+        });
         reboundConnection.set(sessionId, device.connectionId);
       }
-      if (attachments.length > 0 && existingAttachmentIds.length > 0) throw new Error('AGENT_ATTACHMENTS_AMBIGUOUS');
-      const attachmentIds = existingAttachmentIds.length > 0 ? [...existingAttachmentIds] : attachments.length === 0 ? [] : await uploadAgentAttachments({
-        sessionId, attachments, gateway: deps.api.agent, baseUrl: deps.uploadBaseUrl,
-        getAuthorization: deps.getAuthorization,
-        ...(deps.upload ? { upload: deps.upload } : {}),
-      });
-      const { turnId } = await deps.api.agent.sendMessage({
+      if (attachments.length > 0 && existingAttachmentIds.length > 0)
+        throw new Error('AGENT_ATTACHMENTS_AMBIGUOUS');
+      const attachmentIds =
+        existingAttachmentIds.length > 0
+          ? [...existingAttachmentIds]
+          : attachments.length === 0
+            ? []
+            : await uploadAgentAttachments({
+                sessionId,
+                attachments,
+                gateway: request.api.agent,
+                baseUrl: deps.uploadBaseUrl,
+                getAuthorization: request.getAuthorization,
+                ...(deps.upload ? { upload: deps.upload } : {}),
+              });
+      const { turnId } = await request.api.agent.sendMessage({
         sessionId,
         text,
         attachmentIds: [...attachmentIds],
-        editorContext: { pageId: editorContext.pageId, selectedIds: [...editorContext.selectedIds] },
+        editorContext: {
+          pageId: editorContext.pageId,
+          selectedIds: [...editorContext.selectedIds],
+        },
       });
+      turnRequests.set(turnId, request);
       timelines.notePending(sessionId, { turnId, text });
       return { turnId };
     },
-    cancelTurn: async (turnId) => (await deps.api.agent.cancelTurn({ turnId })).result,
-    listUndoableTurns: async (sessionId) => (await deps.api.agent.listUndoableTurns({ sessionId })).turnIds,
-    undoTurn: (turnId) => deps.api.agent.undoTurn({ turnId }),
-    readLookImage: ({ sessionId, assetRef }) => deps.api.agent.readLookImage({ sessionId, assetRef }),
+    cancelTurn: async (turnId) =>
+      (await forTurn(turnId).api.agent.cancelTurn({ turnId })).result,
+    listUndoableTurns: async (sessionId) => {
+      const request = forSession(sessionId);
+      const result = await request.api.agent.listUndoableTurns({ sessionId });
+      for (const turnId of result.turnIds)
+        if (!turnRequests.has(turnId)) turnRequests.set(turnId, request);
+      return result.turnIds;
+    },
+    undoTurn: (turnId) => forTurn(turnId).api.agent.undoTurn({ turnId }),
+    readLookImage: async ({ sessionId, assetRef }) => {
+      const request = readerRequests.get(sessionId) ?? forSession(sessionId);
+      const revision = timelines.getRevision(sessionId);
+      const image = await request.api.agent.readLookImage({
+        sessionId,
+        assetRef,
+      });
+      request.signal?.throwIfAborted();
+      if (timelines.getRevision(sessionId) !== revision)
+        throw new Error('Agent image reader retired.');
+      return image;
+    },
     timelines,
     dispose: () => {
       disposed = true;
+      activeSignal?.removeEventListener('abort', clearCaptured);
+      clearCaptured();
       unsubscribeDevice?.();
       for (const timer of rebindTimers.values()) clearTimeout(timer);
       rebindTimers.clear();
