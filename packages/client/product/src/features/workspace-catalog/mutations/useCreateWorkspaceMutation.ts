@@ -14,8 +14,20 @@ export function useCreateWorkspaceMutation(
       createWorkspace({
         catalog,
         location,
-        ...(hosted?.version === 2 && origin
-          ? { hosted: { runtime: hosted, origin } }
+        ...(hosted?.version === 2
+          ? {
+              hosted: {
+                runtime: hosted,
+                origin:
+                  origin ??
+                  (location.kind === 'project'
+                    ? hosted.links.capture({
+                        kind: 'project',
+                        id: location.projectId,
+                      })
+                    : undefined),
+              },
+            }
           : {}),
       }),
     ...mutationOptions,

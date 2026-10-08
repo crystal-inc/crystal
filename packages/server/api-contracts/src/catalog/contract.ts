@@ -35,9 +35,10 @@ export const catalogProjectIdInputSchema = z
 export const catalogWorkspaceIdInputSchema = z
   .object({ workspaceId: resourceIdSchema })
   .strict();
-export const listCatalogProjectsSchema = catalogPageInputSchema.extend({
-  teamId: resourceIdSchema,
-});
+export const listCatalogProjectsSchema = z.union([
+  catalogPageInputSchema.extend({ teamId: resourceIdSchema }),
+  catalogPageInputSchema.extend({ kind: z.literal('shared-with-me') }),
+]);
 export const createCatalogProjectSchema = z
   .object({
     id: resourceIdSchema,

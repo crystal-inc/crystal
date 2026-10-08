@@ -1,3 +1,4 @@
+import { hostedWorkspaceCacheKey } from '@/features/workspace-catalog/resourceLinkContext';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
 import {
@@ -256,6 +257,8 @@ function hostedFixture(
           capabilities,
         },
       });
+    if (path.endsWith('/projects/list'))
+      return Response.json({ json: { items: [], next: null } });
     if (path.endsWith('/trash/list'))
       return Response.json({ json: { items: [], next: null } });
     throw new Error(`Unexpected route RPC ${path}`);
@@ -973,6 +976,9 @@ it('carries a captured edit link through real hosted creation and the returned c
     ).toBe(true);
     const doc = await WorkspaceDoc.open({
       workspaceId: childId,
+      cacheKey: hostedWorkspaceCacheKey(
+        opened.runtime.links.capture({ kind: 'workspace', id: childId }),
+      ),
       onFreshDocument: async () => 'await-authority',
     });
     expect(doc.isAwaitingAuthority()).toBe(false);
@@ -983,8 +989,13 @@ it('carries a captured edit link through real hosted creation and the returned c
       created.resolve(new Response(null, { status: 403 }));
       await created.promise;
     });
+    const cacheKey = childId
+      ? hostedWorkspaceCacheKey(
+          opened.runtime.links.capture({ kind: 'workspace', id: childId }),
+        )
+      : undefined;
     mounted.unmount();
-    if (childId) claimImportHandoff(childId);
+    if (childId) claimImportHandoff(childId, cacheKey);
   }
 });
 

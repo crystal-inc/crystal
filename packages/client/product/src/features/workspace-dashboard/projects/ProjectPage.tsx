@@ -1,3 +1,15 @@
+import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
+import { useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Button } from '@repo/ui-kit/buttons/Button';
+import type { ProjectRecord } from '@repo/api-contracts';
+import type { ResourceOrigin } from '@/features/workspace-catalog/resourceLinkContext';
+import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
+import { ImportCrystalButton } from '@/features/crystal-file/ImportCrystalButton';
+import { useCrystalImport } from '@/features/crystal-file/useCrystalImport';
+import { ProjectSettingsDialog } from './ProjectSettingsDialog';
+import { TransferResourceDialog } from '../resource-transfer/TransferResourceDialog';
+import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
 import { useProjectRoute } from './core/hooks/useProjectRoute';
 import { useNavigation } from '@/navigation/RouterProvider';
@@ -46,6 +58,14 @@ function HostedProjectPage({
         <h1 className='text-title font-medium'>
           {query.isError ? 'Project' : (query.data?.project.name ?? 'Project')}
         </h1>
+        {!query.isError && query.data ? (
+          <HostedProjectActions
+            key={`${projectId}:${query.data.project.revision}`}
+            project={query.data.project}
+            origin={query.data.origin}
+            disabled={query.isFetching}
+          />
+        ) : null}
       </CollectionPage.Toolbar>
       <CollectionPage.Content>
         {query.isPending ? (
@@ -66,6 +86,7 @@ function HostedProjectPage({
               <WorkspaceCard
                 key={workspace.id}
                 workspace={workspace}
+                actionSurface={{ kind: 'project' }}
                 onNavigate={(workspaceId) =>
                   navigate({
                     screen: 'editor',
@@ -111,5 +132,118 @@ function LocalProjectPage({ projectId }: { projectId: ProjectId }) {
 
   return (
     <CurrentTeamProject projectId={projectId} teamId={currentTeam.data.id} />
+  );
+}
+
+function HostedProjectActions({
+  project,
+  origin,
+  disabled,
+}: {
+  project: ProjectRecord;
+  origin: ResourceOrigin;
+  disabled: boolean;
+}) {
+  const { hosted, mutationOptions } = useWorkspaceCatalog();
+  const { navigate, captureNavigation } = useNavigation();
+  const client = useQueryClient();
+  const [dialog, setDialog] = useState<'settings' | 'move' | 'share' | null>(
+    null,
+  );
+  const { confirm, element } = useConfirmDialog();
+  const importer = useCrystalImport(
+    {
+      kind: 'project',
+      projectId: project.id as ProjectId,
+      teamId: project.teamId as import('@repo/workspace').TeamId,
+    },
+    (workspaceId) => navigate({ screen: 'editor', workspaceId }),
+    origin,
+  );
+  const trash = useMutation({
+    ...mutationOptions,
+    retry: false,
+    mutationFn: async () => {
+      if (!hosted) throw new Error('Project unavailable');
+      const next = captureNavigation();
+      if (
+        !(await confirm({
+          title: 'Move project to trash?',
+          message:
+            'All files in this project will be unavailable until the project is restored. Recovery lasts 30 days from the original deletion.',
+          confirmLabel: 'Move project to trash',
+          destructive: true,
+        }))
+      )
+        return;
+      hosted.scope.assertActive();
+      await hosted.api.catalog.trash.move({
+        resource: { kind: 'project', id: project.id },
+      });
+      hosted.scope.assertActive();
+      await client.invalidateQueries({
+        queryKey: workspaceCatalogQueryKeys.all,
+      });
+      hosted.scope.assertActive();
+      next({
+        screen: 'team',
+        teamId: project.teamId as import('@repo/workspace').TeamId,
+      });
+    },
+  });
+  return (
+    <div className='flex flex-wrap items-center gap-2'>
+      {project.capabilities.canCreateChild && !disabled ? (
+        <ImportCrystalButton importer={importer} />
+      ) : null}
+      {project.capabilities.canView ? (
+        <Button disabled={disabled} onClick={() => setDialog('share')}>
+          Share project…
+        </Button>
+      ) : null}
+      {project.capabilities.canEdit || project.capabilities.canManageAccess ? (
+        <Button disabled={disabled} onClick={() => setDialog('settings')}>
+          Project settings
+        </Button>
+      ) : null}
+      {project.capabilities.canTransfer ? (
+        <Button disabled={disabled} onClick={() => setDialog('move')}>
+          Move project…
+        </Button>
+      ) : null}
+      {project.capabilities.canTrash ? (
+        <Button
+          disabled={disabled || trash.isPending}
+          onClick={() => void trash.mutateAsync().catch(() => undefined)}
+        >
+          Move project to trash
+        </Button>
+      ) : null}
+      {trash.isError ? (
+        <p role='alert'>Project could not be moved to trash. Try again.</p>
+      ) : null}
+      {dialog === 'share' ? (
+        <ShareDialog
+          resource={{ kind: 'project', id: project.id }}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog === 'settings' ? (
+        <ProjectSettingsDialog
+          projectId={project.id}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog === 'move' ? (
+        <TransferResourceDialog
+          resource={{ kind: 'project', id: project.id }}
+          onClose={() => setDialog(null)}
+          onTransferred={() => {
+            setDialog(null);
+          }}
+        />
+      ) : null}
+      {element}
+    </div>
   );
 }

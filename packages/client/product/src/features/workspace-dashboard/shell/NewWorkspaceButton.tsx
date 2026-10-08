@@ -139,17 +139,18 @@ function CreatePersonalWorkspace({
 }: {
   userId: import('@repo/workspace').UserId;
 }) {
-  const { navigate } = useNavigation();
+  const { captureNavigation } = useNavigation();
   const mutation = useCreateWorkspaceMutation({ kind: 'draft', userId });
   return (
     <NewWorkspaceLabel
       disabled={mutation.isPending}
-      onClick={() =>
+      onClick={() => {
+        const navigate = captureNavigation();
         mutation.mutate(undefined, {
           onSuccess: (workspace) =>
             navigate({ screen: 'editor', workspaceId: workspace.id }),
-        })
-      }
+        });
+      }}
     />
   );
 }
@@ -161,7 +162,9 @@ function CreateHostedProjectWorkspace({
   linkId?: string;
 }) {
   const query = useProjectRoute(projectId, linkId);
-  return query.data?.project.capabilities.canCreateChild ? (
+  return !query.isError &&
+    !query.isFetching &&
+    query.data?.project.capabilities.canCreateChild ? (
     <CreateWorkspaceInProject
       teamId={query.data.project.teamId as TeamId}
       projectId={projectId}

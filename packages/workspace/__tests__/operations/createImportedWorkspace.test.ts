@@ -1,3 +1,8 @@
+import * as Y from 'yjs';
+import {
+  installLocalMutationGuard,
+  LocalMutationDeniedError,
+} from '@repo/engine/scene';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BaseNode } from '@repo/engine/nodes';
 import { WorkspaceDoc } from '../../src/doc/WorkspaceDoc';
@@ -247,4 +252,99 @@ describe('createImportedWorkspace', () => {
       await reopened.destroy();
     }
   });
+});
+
+it('separates imports and handoff cleanup for identical resource IDs in different hosted cache identities', async () => {
+  const id = 'same-hosted-id';
+  const retiredA = vi.fn(),
+    retiredB = vi.fn();
+  const first = await createImportedWorkspace(
+    { ...options(id), cacheKey: 'account-A', prepare: async () => retiredA },
+    async () => undefined,
+  );
+  const second = await createImportedWorkspace(
+    { ...options(id), cacheKey: 'account-B', prepare: async () => retiredB },
+    async () => undefined,
+  );
+  try {
+    expect(await databaseExists(workspaceDbName(id, 'account-A'))).toBe(true);
+    expect(await databaseExists(workspaceDbName(id, 'account-B'))).toBe(true);
+    expect(await databaseExists(workspaceDbName(id))).toBe(false);
+    claimImportHandoff(id, 'account-A');
+    expect(retiredA).toHaveBeenCalledOnce();
+    expect(retiredB).not.toHaveBeenCalled();
+    first.dispose();
+    expect(retiredA).toHaveBeenCalledOnce();
+    claimImportHandoff(id, 'account-B');
+    expect(retiredB).toHaveBeenCalledOnce();
+  } finally {
+    first.dispose();
+    second.dispose();
+    await deleteDatabase(workspaceDbName(id, 'account-A'));
+    await deleteDatabase(workspaceDbName(id, 'account-B'));
+  }
+});
+it('failed hosted population retires its guard and deletes only its own cache', async () => {
+  const id = 'failed-hosted-id';
+  const retire = vi.fn();
+  const kept = await createImportedWorkspace(
+    { ...options(id), cacheKey: 'kept' },
+    async () => undefined,
+  );
+  try {
+    await expect(
+      createImportedWorkspace(
+        { ...options(id), cacheKey: 'failed', prepare: async () => retire },
+        async () => {
+          throw new Error('refused');
+        },
+      ),
+    ).rejects.toThrow('refused');
+    expect(retire).toHaveBeenCalledOnce();
+    expect(await databaseExists(workspaceDbName(id, 'kept'))).toBe(true);
+    expect(await databaseExists(workspaceDbName(id, 'failed'))).toBe(false);
+  } finally {
+    kept.dispose();
+    await deleteDatabase(workspaceDbName(id, 'kept'));
+  }
+});
+
+it('temporary import cleanup cannot remove a newer editor guard and retired import handles still accept genuine remote updates', async () => {
+  const id = 'owned-guard-import';
+  workspaceIds.add(id);
+  const result = await createImportedWorkspace(
+    {
+      workspaceId: id,
+      workspaceName: 'Guarded',
+      register: async () => {},
+      prepare: async (doc) => {
+        let retired = false;
+        installLocalMutationGuard(doc.ydoc, () => {
+          if (retired) throw new LocalMutationDeniedError('retired');
+        });
+        return () => {
+          retired = true;
+        };
+      },
+    },
+    async () => {},
+  );
+  const doc = await WorkspaceDoc.open({ workspaceId: id });
+  let allow = true;
+  const releaseEditor = installLocalMutationGuard(doc.ydoc, () => {
+    if (!allow) throw new LocalMutationDeniedError('editor denied');
+  });
+  result.dispose();
+  expect(() => doc.renamePage(doc.getPages()[0]!.id, 'Editor')).not.toThrow();
+  allow = false;
+  expect(() => doc.renamePage(doc.getPages()[0]!.id, 'Denied')).toThrow(
+    'editor denied',
+  );
+  const remote = new Y.Doc();
+  remote.getMap('remote-proof').set('value', 'canonical');
+  Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(remote), 'server');
+  expect(doc.ydoc.getMap('remote-proof').get('value')).toBe('canonical');
+  remote.destroy();
+  releaseEditor();
+  await doc.destroy();
 });

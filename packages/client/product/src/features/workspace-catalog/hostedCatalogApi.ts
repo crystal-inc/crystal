@@ -35,6 +35,7 @@ export interface HostedCatalogRuntime {
 export function createHostedCatalogApi(
   scope: HostedCatalogScope,
   origin?: ResourceOrigin,
+  destinationOrigin?: ResourceOrigin,
 ): ApiContractClient {
   const links = createResourceLinkContext({ scope });
   return createORPCClient(
@@ -86,9 +87,54 @@ export function createHostedCatalogApi(
               id: value.resource.id,
             });
         }
-        return captured
-          ? createResourceOriginTransport(scope, captured).headers()
-          : {};
+        const headers: Record<string, string> = {};
+        if (captured) {
+          const link = createResourceOriginTransport(scope, captured).headers()[
+            'x-crystal-resource-link'
+          ];
+          if (link) headers['x-crystal-resource-link'] = link;
+        }
+        if (
+          destinationOrigin &&
+          (_path.join('/') === 'catalog/transfers/preview' ||
+            _path.join('/') === 'catalog/transfers/commit')
+        ) {
+          createResourceOriginTransport(
+            scope,
+            destinationOrigin,
+          ).assertActive();
+          if (
+            !value ||
+            typeof value !== 'object' ||
+            !('resource' in value) ||
+            !value.resource ||
+            typeof value.resource !== 'object' ||
+            !('kind' in value.resource) ||
+            value.resource.kind !== 'workspace' ||
+            !('destination' in value) ||
+            !value.destination ||
+            typeof value.destination !== 'object' ||
+            !('kind' in value.destination) ||
+            value.destination.kind !== 'project' ||
+            !('projectId' in value.destination) ||
+            destinationOrigin.resource.kind !== 'project' ||
+            value.destination.projectId !== destinationOrigin.resource.id
+          )
+            throw new Error(
+              'Transfer destination does not match its acquired origin.',
+            );
+          if (destinationOrigin.linkId !== undefined) {
+            if (
+              !destinationOrigin.linkId.length ||
+              destinationOrigin.linkId.length > 512 ||
+              /[\r\n]/.test(destinationOrigin.linkId)
+            )
+              throw new Error('Invalid transfer destination link.');
+            headers['x-crystal-transfer-destination-link'] =
+              destinationOrigin.linkId;
+          }
+        }
+        return headers;
       },
       url: new URL('/rpc', scope.endpoint).href,
       fetch: async (request, init) => {

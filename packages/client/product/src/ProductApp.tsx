@@ -1,4 +1,4 @@
-import { sha256 } from '@repo/shared';
+import { hostedWorkspaceCacheKey } from '@/features/workspace-catalog/resourceLinkContext';
 import { decodeHostedCatalogBootstrap } from '@repo/workspace/catalog';
 import { createHostedCatalogApi } from '@/features/workspace-catalog/hostedCatalogApi';
 import type { WorkspaceRealtimeProviderProps } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
@@ -168,16 +168,7 @@ function EditorOrigin({
     const api = createHostedCatalogApi(scope, captured);
     setOrigin({
       ...createResourceOriginTransport(scope, captured),
-      cacheKey: sha256(
-        JSON.stringify([
-          'hosted-workspace-v2',
-          captured.endpoint,
-          captured.accountId,
-          captured.sessionId,
-          captured.resource.id,
-          captured.linkId ?? null,
-        ]),
-      ),
+      cacheKey: hostedWorkspaceCacheKey(captured),
       readAccess: async () => {
         try {
           return (await api.sharing.inspect({ resource })).access;
