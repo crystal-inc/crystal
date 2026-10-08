@@ -1,10 +1,9 @@
 import { ORPCError } from '@orpc/client';
 import type {
-  AvatarOperationStatus,
+  PrepareAvatarInput,
   AvatarUploadTicket,
   ImageCrop,
 } from '@repo/api-contracts';
-import type { ApiClient } from '@/shared/api/client';
 import type { RequestAuthorization } from '@/features/auth/authSession';
 import type { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
 
@@ -15,25 +14,46 @@ export interface AvatarAttempt {
   crop: ImageCrop;
   ticket?: AvatarUploadTicket;
 }
-export interface AvatarUploadDependencies {
-  api: ApiClient['profile']['avatar'];
+type AvatarStatus = {
+  state: 'pending' | 'published' | 'cancelled' | 'expired' | 'rejected';
+};
+export interface AvatarUploadDependencies<T extends AvatarStatus> {
+  api: {
+    prepare(
+      input: PrepareAvatarInput,
+      options: { signal: AbortSignal },
+    ): Promise<AvatarUploadTicket>;
+    status(
+      input: { operationId: string },
+      options: { signal: AbortSignal },
+    ): Promise<T>;
+    finalize(
+      input: { operationId: string; crop: ImageCrop },
+      options: { signal: AbortSignal },
+    ): Promise<T>;
+  };
+  busyErrorCode?: string;
+  conflictErrorCode?: string;
   upload: typeof uploadStagedBytes;
   getAuthorization(): Promise<RequestAuthorization>;
   apiBaseUrl: string;
   onStage?(stage: 'uploading' | 'finalizing' | 'reconciling'): void;
 }
-function requirePending(status: AvatarOperationStatus): void {
+function requirePending(
+  status: AvatarStatus,
+  conflictErrorCode = 'AVATAR_CONFLICT',
+): void {
   if (status.state !== 'pending')
-    throw new ORPCError('AVATAR_CONFLICT', {
+    throw new ORPCError(conflictErrorCode, {
       status: 409,
       message: 'This photo operation has ended. Choose another photo.',
     });
 }
-export async function uploadAvatar(
+export async function uploadAvatar<T extends AvatarStatus>(
   attempt: AvatarAttempt,
-  deps: AvatarUploadDependencies,
+  deps: AvatarUploadDependencies<T>,
   signal: AbortSignal,
-): Promise<AvatarOperationStatus> {
+): Promise<T> {
   signal.throwIfAborted();
   if (attempt.ticket) {
     const status = await deps.api.status(
@@ -41,7 +61,7 @@ export async function uploadAvatar(
       { signal },
     );
     if (status.state === 'published') return status;
-    requirePending(status);
+    requirePending(status, deps.conflictErrorCode);
   } else {
     attempt.ticket = await deps.api.prepare(
       {
@@ -77,14 +97,15 @@ export async function uploadAvatar(
       { operationId: attempt.operationId, crop: attempt.crop },
       { signal },
     );
-    if (status.state !== 'published') requirePending(status);
+    if (status.state !== 'published')
+      requirePending(status, deps.conflictErrorCode);
     return status;
   } catch (error) {
     signal.throwIfAborted();
     if (
       error instanceof ORPCError &&
       error.status < 500 &&
-      error.code !== 'AVATAR_BUSY'
+      error.code !== (deps.busyErrorCode ?? 'AVATAR_BUSY')
     )
       throw error;
     deps.onStage?.('reconciling');
@@ -93,7 +114,7 @@ export async function uploadAvatar(
       { signal },
     );
     if (status.state === 'published') return status;
-    requirePending(status);
+    requirePending(status, deps.conflictErrorCode);
     throw error;
   }
 }

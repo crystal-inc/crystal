@@ -1,8 +1,13 @@
+import { useState } from 'react';
+import { Button } from '@repo/ui-kit/buttons/Button';
+import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { CreateTeamDialog } from './CreateTeamDialog';
 import type { TeamId } from '@repo/workspace';
 import { useTeamSelection } from '../core/hooks/useTeamSelection';
 
 export function TeamSwitcher() {
   const selection = useTeamSelection();
+  const { hosted } = useWorkspaceCatalog();
   return (
     <div className='px-2 pb-3 pt-2'>
       <label
@@ -29,6 +34,9 @@ export function TeamSwitcher() {
           </option>
         ))}
       </select>
+      {hosted?.version === 2 ? (
+        <CreateTeamEntry key={hosted.scope.key} />
+      ) : null}
       {selection.isPending ? (
         <p role='status' className='text-caption text-foreground-muted'>
           Loading teams…
@@ -48,5 +56,21 @@ export function TeamSwitcher() {
         </p>
       ) : null}
     </div>
+  );
+}
+
+function CreateTeamEntry() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button
+        type='button'
+        className='mt-2 w-full'
+        onClick={() => setOpen(true)}
+      >
+        Create team
+      </Button>
+      {open ? <CreateTeamDialog onClose={() => setOpen(false)} /> : null}
+    </>
   );
 }

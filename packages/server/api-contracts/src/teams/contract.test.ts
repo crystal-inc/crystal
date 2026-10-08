@@ -46,6 +46,7 @@ it('publishes complete teams and membership procedures', () => {
     'invitations',
     'leave',
     'list',
+    'management',
     'members',
     'restore',
     'transferOwnership',
@@ -122,4 +123,29 @@ it('requires hosted membership projection and reuses the existing avatar protoco
   expect(status.safeParse({ state: 'published', profile: {} }).success).toBe(
     false,
   );
+});
+
+it('management pagination cannot supply authority and keeps privileged block absence explicit', () => {
+  const input = teamsContract.management.get['~orpc'].inputSchema!;
+  const request = {
+    teamId: 'team',
+    members: { page: { after: null, limit: 30 }, search: 'Ada' },
+    blocked: { page: { after: null, limit: 30 } },
+  };
+  expect(input.parse(request)).toEqual(request);
+  expect(input.safeParse({ ...request, activeOwnerCount: 2 }).success).toBe(
+    false,
+  );
+  expect(
+    input.safeParse({
+      ...request,
+      members: { ...request.members, actorId: 'other' },
+    }).success,
+  ).toBe(false);
+  expect(
+    input.safeParse({
+      ...request,
+      blocked: { page: { after: null, limit: 0 } },
+    }).success,
+  ).toBe(false);
 });

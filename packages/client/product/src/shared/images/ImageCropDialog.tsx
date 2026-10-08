@@ -6,6 +6,7 @@ import { ImageCropSchema, type ImageCrop } from '@repo/api-contracts';
 
 export function ImageCropDialog({
   sourceUrl,
+  title = 'Change profile photo',
   onConfirm,
   onCancel,
   isSaving,
@@ -14,6 +15,7 @@ export function ImageCropDialog({
   canRetry = true,
 }: {
   sourceUrl: string;
+  title?: string;
   onConfirm(crop: ImageCrop): void;
   onCancel(): void;
   isSaving: boolean;
@@ -32,12 +34,10 @@ export function ImageCropDialog({
     <Dialog
       open
       onClose={onCancel}
-      ariaLabel='Change profile photo'
+      ariaLabel={title}
       className='w-[440px] max-w-[calc(100vw-32px)] p-5'
     >
-      <h2 className='mb-4 text-title font-medium text-foreground'>
-        Change profile photo
-      </h2>
+      <h2 className='mb-4 text-title font-medium text-foreground'>{title}</h2>
       <div
         inert={editingDisabled}
         className={`relative h-72 overflow-hidden rounded-lg bg-app-control ${editingDisabled ? 'pointer-events-none' : ''}`}

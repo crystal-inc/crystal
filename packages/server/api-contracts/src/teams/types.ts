@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  pageSchema,
   accessLevelSchema,
   resourceCapabilitiesSchema,
   resourceDescriptionSchema,
@@ -51,4 +52,44 @@ export const teamAvatarOperationStatusSchema = z.discriminatedUnion('state', [
 ]);
 export type TeamAvatarOperationStatus = z.infer<
   typeof teamAvatarOperationStatusSchema
+>;
+
+/** Advisory command metadata from the same live read; mutations reauthorize. */
+export const teamMemberCommandsSchema = z
+  .object({
+    allowedRoles: z.array(teamRoleSchema).readonly(),
+    canSetContentAccess: z.boolean(),
+    canRemove: z.boolean(),
+    canBlock: z.boolean(),
+    canTransferOwnership: z.boolean(),
+  })
+  .strict();
+export const managedTeamMemberSchema = z
+  .object({
+    member: teamMemberSchema,
+    commands: teamMemberCommandsSchema,
+  })
+  .strict();
+export type ManagedTeamMember = z.infer<typeof managedTeamMemberSchema>;
+export const blockedTeamMemberSchema = z
+  .object({
+    userId: resourceIdSchema,
+    displayName: z.string().nullable(),
+    avatar: avatarReferenceSchema.nullable(),
+    canUnblock: z.boolean(),
+  })
+  .strict();
+export type BlockedTeamMember = z.infer<typeof blockedTeamMemberSchema>;
+export const teamManagementSnapshotSchema = z
+  .object({
+    team: teamSummarySchema,
+    activeOwnerCount: z.number().int().nonnegative(),
+    canLeave: z.boolean(),
+    members: pageSchema(managedTeamMemberSchema),
+    // null means this actor cannot inspect the blocked directory.
+    blocked: pageSchema(blockedTeamMemberSchema).nullable(),
+  })
+  .strict();
+export type TeamManagementSnapshot = z.infer<
+  typeof teamManagementSnapshotSchema
 >;
