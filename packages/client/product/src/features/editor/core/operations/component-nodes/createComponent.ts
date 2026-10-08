@@ -3,7 +3,6 @@ import type {
   OperationResult,
 } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
-import type { SceneGraph } from '@repo/engine/scene';
 import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -14,6 +13,7 @@ import {
   hasComponent,
 } from '@repo/engine/nodes';
 import {
+  type SceneGraph,
   filterToTopLevel,
   generateComponentLayerId,
   isInsideComponent,

@@ -1,8 +1,8 @@
 import { useMountEffect } from '@repo/shared/react';
 import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
-import type { SceneGraph } from '@repo/engine/scene';
 import { useLayersContext } from '../context/LayersContext';
 import {
+  type SceneGraph,
   nodeSceneTarget,
   sceneTargetKey,
   type SceneTarget,

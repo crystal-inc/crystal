@@ -1,11 +1,15 @@
 import { captureSelectionSnapshot } from '@/features/editor/core/workspace/captureSelection';
-import { nodeSceneTarget } from '@repo/engine/scene';
+import {
+  nodeSceneTarget,
+  sceneTargetKey,
+  type SceneTargetKey,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { useState, useMemo, useCallback } from 'react';
 import { useWindowEvent } from '@repo/shared/react';
 import type { DragEndEvent } from '@repo/ui-kit/list/drag';
 import { canAcceptChildInGraph, getParentingConfig } from '@repo/engine/nodes';
 import type { NodeId } from '@repo/engine/nodes';
-import { sceneTargetKey, type SceneTargetKey } from '@repo/engine/scene';
 import {
   moveNodePreservingWorldPosition,
   maybeAbsorbAfterPlace,
@@ -15,7 +19,6 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
 import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
 import type { CanvasViewStatePorts } from '@/features/editor/core/engine/canvasStateBinding';
-import type { SceneGraph } from '@repo/engine/scene';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { submitWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import {

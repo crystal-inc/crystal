@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  type SceneGraph,
   sceneTargetKey,
   type SceneTarget,
   type SceneTargetKey,
@@ -18,7 +19,6 @@ import {
 } from '@/features/editor/core/selection/sceneSelection';
 
 import { useSceneStore } from './scene';
-import type { SceneGraph } from '@repo/engine/scene';
 
 function normalizeSelection(
   selection: SceneSelection,

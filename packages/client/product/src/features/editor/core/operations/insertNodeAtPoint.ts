@@ -3,7 +3,6 @@ import type {
   OperationResult,
 } from '@repo/workspace/operations';
 import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
-import type { SceneGeometryProjection } from '@repo/renderer';
 import type { NodeId } from '@repo/engine/nodes';
 import {
   createNode,
@@ -14,7 +13,10 @@ import { insertAtWorldPoint } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import { materializeSceneGeometry } from '@repo/renderer';
+import {
+  materializeSceneGeometry,
+  type SceneGeometryProjection,
+} from '@repo/renderer';
 
 /**
  * Internal logic for insertNodeAtPoint — pure work, no atomic boundary.

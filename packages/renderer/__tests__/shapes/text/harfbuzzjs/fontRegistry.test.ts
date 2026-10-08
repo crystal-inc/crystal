@@ -37,6 +37,12 @@ function loadInterTtf(): ArrayBuffer {
   return interTtfBuffer.slice(0);
 }
 
+function loadInterBoldTtf(): ArrayBuffer {
+  const data = readFileSync(join(INTER_TTF_PATH, '../InterVariable-Bold.ttf'));
+  // Every call owns a fresh exact-byte buffer, independent of Node's buffer pool.
+  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+}
+
 async function importRegistry() {
   return import('../../../../src/shapes/text/harfbuzzjs/fontRegistry');
 }
@@ -82,13 +88,7 @@ describe('harfbuzzjs Font registry', () => {
     const { textNodeIdsUsingFont } =
       await import('../../../../src/shapes/text/fontReadyInvalidation');
     const original = loadInterTtf();
-    const data = readFileSync(
-      join(INTER_TTF_PATH, '../InterVariable-Bold.ttf'),
-    );
-    const other = data.buffer.slice(
-      data.byteOffset,
-      data.byteOffset + data.byteLength,
-    );
+    const other = loadInterBoldTtf();
     const family = 'Live clipboard owner';
     await registerFont(family, original);
     const before = getRegistered(family)!;
@@ -127,13 +127,7 @@ describe('harfbuzzjs Font registry', () => {
   it('conditional publication refuses a normal registration racing while the browser candidate loads', async () => {
     const { registerFont, getRegistered } = await importRegistry();
     const original = loadInterTtf();
-    const data = readFileSync(
-      join(INTER_TTF_PATH, '../InterVariable-Bold.ttf'),
-    );
-    const other = data.buffer.slice(
-      data.byteOffset,
-      data.byteOffset + data.byteLength,
-    );
+    const other = loadInterBoldTtf();
     const family = 'Racing clipboard owner';
     await registerFont(family, original);
     let release!: () => void;
@@ -175,13 +169,7 @@ describe('harfbuzzjs Font registry', () => {
     const { createFontPushChannel } =
       await import('../../../../src/render-core/channels/fontPushChannel');
     const original = loadInterTtf();
-    const data = readFileSync(
-      join(INTER_TTF_PATH, '../InterVariable-Bold.ttf'),
-    );
-    const other = data.buffer.slice(
-      data.byteOffset,
-      data.byteOffset + data.byteLength,
-    );
+    const other = loadInterBoldTtf();
     const family = 'Late live clipboard owner';
     await registerFont(family, original);
     const before = getRegistered(family)!;
@@ -232,13 +220,7 @@ describe('harfbuzzjs Font registry', () => {
       const family = `Failed clipboard ${stage}`;
       await registerFont(family, loadInterTtf());
       const before = getRegistered(family)!;
-      const data = readFileSync(
-        join(INTER_TTF_PATH, '../InterVariable-Bold.ttf'),
-      );
-      const other = data.buffer.slice(
-        data.byteOffset,
-        data.byteOffset + data.byteLength,
-      );
+      const other = loadInterBoldTtf();
       if (stage === 'load') {
         fontFaceCtor.mockImplementationOnce(
           (name: string, source: ArrayBuffer) => ({
@@ -297,13 +279,7 @@ describe('harfbuzzjs Font registry', () => {
       await importRegistry();
     const family = 'Retired clipboard candidate';
     await registerFont(family, loadInterTtf());
-    const data = readFileSync(
-      join(INTER_TTF_PATH, '../InterVariable-Bold.ttf'),
-    );
-    const other = data.buffer.slice(
-      data.byteOffset,
-      data.byteOffset + data.byteLength,
-    );
+    const other = loadInterBoldTtf();
     let release!: () => void;
     let entered!: () => void;
     const started = new Promise<void>((resolve) => {
@@ -416,13 +392,7 @@ describe('harfbuzzjs Font registry', () => {
       () => {},
       (entry) => textNodeIdsUsingFont(graph, entry).length > 0,
     );
-    const data = readFileSync(
-      join(INTER_TTF_PATH, '../InterVariable-Bold.ttf'),
-    );
-    const other = data.buffer.slice(
-      data.byteOffset,
-      data.byteOffset + data.byteLength,
-    );
+    const other = loadInterBoldTtf();
     await expect(
       registerFont('Clipboard fallback', other, {
         isFallback: true,
@@ -437,13 +407,7 @@ describe('harfbuzzjs Font registry', () => {
     const { registerFont, getRegisteredAllSubsets } = await importRegistry();
     const family = 'Ambiguous normal font slot';
     const original = loadInterTtf();
-    const data = readFileSync(
-      join(INTER_TTF_PATH, '../InterVariable-Bold.ttf'),
-    );
-    const other = data.buffer.slice(
-      data.byteOffset,
-      data.byteOffset + data.byteLength,
-    );
+    const other = loadInterBoldTtf();
     let release!: () => void;
     let entered!: () => void;
     const started = new Promise<void>((resolve) => {
@@ -514,13 +478,7 @@ describe('harfbuzzjs Font registry', () => {
       // The source registration is retired; only immutable captured bytes/options
       // remain when another canvas establishes its own canonical body.
       clearFontRegistry();
-      const data = readFileSync(
-        join(INTER_TTF_PATH, '../InterVariable-Bold.ttf'),
-      );
-      const liveBody = data.buffer.slice(
-        data.byteOffset,
-        data.byteOffset + data.byteLength,
-      );
+      const liveBody = loadInterBoldTtf();
       await registerFont(family, liveBody);
       const before = getRegistered(family)!;
       const graph = createStandaloneSceneGraph();
