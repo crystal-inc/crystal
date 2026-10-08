@@ -147,6 +147,13 @@ function u32s(record: DecodedRecord): number[] {
   );
 }
 
+function requireCapability<T>(value: T | undefined): T {
+  expect(value).toBeDefined();
+  if (value === undefined)
+    throw new Error('Required native capability unavailable');
+  return value;
+}
+
 describe('createTauriRenderCoreHost — void fire-and-forget + dead latch', () => {
   it('calls invoke synchronously for void methods and returns void', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(undefined);
@@ -980,7 +987,7 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
     const host = make(invoke);
 
     const applied = host.applyDeltas(new Uint8Array([1]).buffer);
-    host.render();
+    host.render(0, 16);
     const pdf = host.exportTransport!.submit({
       kind: 'pdf',
       nodeId: 9,
@@ -1066,7 +1073,7 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
 
     expect(onHostDead).toHaveBeenCalledTimes(1);
     invoke.mockClear();
-    host.setDebugTiles(true);
+    requireCapability(host.setDebugTiles)(true);
     expect(invoke).not.toHaveBeenCalled();
   });
 
@@ -1160,9 +1167,9 @@ describe('createTauriRenderCoreHost — teardown', () => {
     const host = make(invoke);
 
     const delta = host.applyDeltas(new Uint8Array([1]).buffer);
-    host.render();
+    host.render(0, 16);
     const pixel = host.samplePixel(3, 4);
-    host.setDebugTiles(true);
+    requireCapability(host.setDebugTiles)(true);
 
     expect(invoke).toHaveBeenCalledOnce();
     expect(invoke).toHaveBeenCalledWith('frame_commit', expect.anything());
@@ -1186,7 +1193,7 @@ describe('createTauriRenderCoreHost — teardown', () => {
       settlement = status;
     });
 
-    host.render();
+    host.render(0, 16);
     host.teardown();
     await flush();
 
@@ -1313,10 +1320,10 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
   it('keeps only the latest positive split geometry and camera while a frame is pending', async () => {
     const { host, calls, release } = withBlockedQueue();
     for (const width of [100, 800, 200, 700, 340, 350]) {
-      host.resizeSurface(width * 2, 1128);
+      requireCapability(host.resizeSurface)(width * 2, 1128);
       host.setViewport(10, 20, 1.5, width, 564, 2);
       host.render(0, 16);
-      host.setCanvasRect({
+      requireCapability(host.setCanvasRect)({
         x: 912 - width,
         y: 54,
         width,
@@ -1372,10 +1379,10 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
     async (barrier) => {
       const { host, calls, release } = withBlockedQueue();
       const geometry = (width: number) => {
-        host.resizeSurface(width * 2, 1128);
+        requireCapability(host.resizeSurface)(width * 2, 1128);
         host.setViewport(10, 20, 1.5, width, 564, 2);
         host.render(0, 16);
-        host.setCanvasRect({
+        requireCapability(host.setCanvasRect)({
           x: 912 - width,
           y: 54,
           width,
@@ -1394,7 +1401,10 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
       else if (barrier === 'clean') host.cleanModifiers();
       else if (barrier === 'visibility') host.setCanvasActive(false);
       else if (barrier === 'font')
-        host.registerFont(1, 1, new Uint8Array([1]), {});
+        host.registerFont(1, 1, new Uint8Array([1]), {
+          weight: 400,
+          italic: false,
+        });
       else if (barrier === 'asset') host.registerAsset(1, new Uint8Array([2]));
       else void host.samplePixel(1, 2);
       if (['delta', 'chrome', 'modifier', 'clean'].includes(barrier))
@@ -1435,9 +1445,9 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
   it('collapses superseded resize_surface pushes into the newest size', async () => {
     const { host, calls, release } = withBlockedQueue();
 
-    host.resizeSurface(100, 100);
-    host.resizeSurface(200, 200);
-    host.resizeSurface(300, 300);
+    requireCapability(host.resizeSurface)(100, 100);
+    requireCapability(host.resizeSurface)(200, 200);
+    requireCapability(host.resizeSurface)(300, 300);
 
     release(0);
     await flush();
@@ -1607,7 +1617,7 @@ describe('createTauriRenderCoreHost — frame batching (atomicity)', () => {
     // These are NOT part of a TS frame: the surface size is OS-driven (it must
     // repaint DURING a window drag, not wait for a frame), and font/asset bytes
     // must land before any frame whose delta references them.
-    host.resizeSurface(1600, 1200);
+    requireCapability(host.resizeSurface)(1600, 1200);
     host.registerFont(1, 1, new Uint8Array([1]), {
       weight: 400,
       italic: false,
@@ -1631,4 +1641,76 @@ describe('createTauriRenderCoreHost — frame batching (atomicity)', () => {
     // must not strand it — the frame reply carries the delta's status code.
     await expect(Promise.resolve(status)).resolves.toBe(0);
   });
+});
+
+describe('production resource budget lifecycle', () => {
+  it('orders quota intents as barriers and rejects a late owner receipt after teardown', async () => {
+    const calls: string[] = [];
+    let complete: (value: unknown) => void = () => {};
+    const invoke: TauriInvoke = async (command) => {
+      calls.push(command);
+      if (command === 'claim_canvas_resource_budget')
+        return new Promise((resolve) => {
+          complete = resolve;
+        });
+      return null;
+    };
+    const host = make(invoke);
+    const read = host.resourceBudget!.read();
+    await flush();
+    expect(calls).toContain('claim_canvas_resource_budget');
+    host.teardown();
+    complete({});
+    await expect(read).rejects.toThrow();
+  });
+});
+
+it('does not enqueue an obsolete hidden-cache discard after returning while native ownership is pending', async () => {
+  const calls: Array<{ command: string; args: unknown }> = [];
+  let releaseClaim: (value: unknown) => void = () => {};
+  const host = make(async (command, args) => {
+    calls.push({ command, args });
+    if (command === 'claim_canvas_resource_budget')
+      return new Promise((resolve) => {
+        releaseClaim = resolve;
+      });
+    return command === 'discard_canvas_derived_resources' ? snapshot : null;
+  });
+  host.setCanvasActive(false);
+  const discard = host.resourceBudget!.discardDerived();
+  await flush();
+  expect(
+    calls.some((call) => call.command === 'claim_canvas_resource_budget'),
+  ).toBe(true);
+  host.setCanvasActive(true);
+  const snapshot = {
+    hostInstance: 'owner-1',
+    revision: 0,
+    referenceTargetBytes: 100,
+    representableMinimumBytes: 10,
+    configuredTargetBytes: 100,
+    cacheLimitBytes: 0,
+    tilePoolBytes: 0,
+    cpuDecodedLimitBytes: 0,
+    retainedTextLimitBytes: 0,
+    contextBudgetedBytes: 0,
+    contextPurgeableBytes: 0,
+    externalEffectBytes: 0,
+    cpuEncodedBytesEstimate: 0,
+    cpuRgbaBytesEstimate: 0,
+    deviceResidentBytes: null,
+    pinnedBytes: null,
+    inFlightBytes: null,
+    reclaimedBytes: null,
+    gpuCompleted: null,
+  };
+  releaseClaim(snapshot);
+  await discard;
+  expect(
+    calls.filter((call) => call.command === 'set_canvas_active').at(-1)?.args,
+  ).toEqual({ active: true });
+  expect(
+    calls.some((call) => call.command === 'discard_canvas_derived_resources'),
+  ).toBe(false);
+  host.teardown();
 });

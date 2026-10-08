@@ -68,6 +68,7 @@ mod input;
 mod paint_bounds;
 mod providers;
 mod raster;
+mod resource_budget;
 mod resource_needs;
 mod resource_occurrence;
 mod resource_text;
@@ -374,6 +375,9 @@ pub struct RenderState {
     /// budget GATE asserts `vram_report().resource_bytes ≤ budget.cap_bytes()`.
     effect_executor: Option<Box<dyn crate::render::effects::executor::EffectExecutor>>,
     budget: VramBudget,
+    reference_budget: VramBudget,
+    resource_owner_generation: u64,
+    resource_budget_revision: u64,
     /// MONOTONIC FRAME COUNTER (phase 8b.2): bumped once per `render()`. The LRU
     /// timestamp on every cache entry — an asset/instance referenced by a visible
     /// node this frame stamps its `last_used` to this value, so cross-pool
@@ -623,6 +627,9 @@ impl RenderState {
             background: BackgroundSlot::default(),
             effect_executor: None,
             budget,
+            reference_budget: budget,
+            resource_owner_generation: 0,
+            resource_budget_revision: 0,
             frame_counter: 0,
             deferred_bake_ids: Vec::new(),
             deferred_text_ids: std::collections::HashSet::new(),

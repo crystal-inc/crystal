@@ -1,7 +1,4 @@
-use super::assets::{
-    decode_referenced_assets, enforce_cpu_asset_budget, upgrade_deferred_assets,
-    CPU_ASSET_BUDGET_BYTES,
-};
+use super::assets::{decode_referenced_assets, enforce_cpu_asset_budget, upgrade_deferred_assets};
 use super::compose::{
     continue_metatile_with_effects, paint_tile_batch_with_effects, time_compose_passes,
     MetatilePaintKey, TileBatchPaint,
@@ -892,7 +889,7 @@ impl RenderState {
         enforce_cpu_asset_budget(
             &mut state.assets,
             state.frame_counter,
-            CPU_ASSET_BUDGET_BYTES,
+            state.budget.cpu_decoded_limit_bytes(),
         );
 
         // Prune `bake_factors` to the pool's live keys: the LRU may have evicted

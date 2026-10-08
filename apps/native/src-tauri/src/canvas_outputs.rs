@@ -307,3 +307,102 @@ pub async fn capture_canvas_window(app: tauri::AppHandle) -> Result<tauri::ipc::
         Err("own-window compositor observation is only available in macOS E2E".to_owned())
     }
 }
+
+fn budget_json(
+    snapshot: render_core::resource_budget::ResourceBudgetSnapshot,
+) -> Result<serde_json::Value, String> {
+    let instance = snapshot
+        .host_instance
+        .ok_or_else(|| "native resource host identity unavailable".to_owned())?;
+    Ok(serde_json::json!({
+        "hostInstance": format!("{}:{}", instance, snapshot.owner_generation),
+        "revision": snapshot.revision,
+        "referenceTargetBytes": snapshot.reference_bytes,
+        "representableMinimumBytes": render_core::resource_budget::MINIMUM_CAP_BYTES,
+        "configuredTargetBytes": snapshot.cap_bytes,
+        "cacheLimitBytes": snapshot.cache_limit_bytes,
+        "tilePoolBytes": snapshot.tile_pool_bytes,
+        "cpuDecodedLimitBytes": snapshot.cpu_decoded_limit_bytes,
+        "retainedTextLimitBytes": snapshot.retained_text_limit_bytes,
+        "contextBudgetedBytes": snapshot.context_budgeted_bytes,
+        "contextPurgeableBytes": snapshot.context_purgeable_bytes,
+        "externalEffectBytes": snapshot.external_effect_bytes,
+        "cpuEncodedBytesEstimate": snapshot.cpu_encoded_bytes_estimate,
+        "cpuRgbaBytesEstimate": snapshot.cpu_rgba_bytes_estimate,
+        "deviceResidentBytes": null, "pinnedBytes": null, "inFlightBytes": null,
+        "reclaimedBytes": null, "gpuCompleted": null,
+        "auxiliaryDomains": [
+            { "domain": "measurement-cpu", "sharing": "independent", "observedBytes": null },
+            { "domain": "document-cpu", "sharing": "independent", "observedBytes": null },
+            { "domain": "clipboard-cpu", "sharing": "independent", "observedBytes": null },
+            { "domain": "native-drawable-gpu", "sharing": "independent", "observedBytes": null },
+            { "domain": "export-pinned-gpu", "sharing": "context-subset", "observedBytes": null }
+        ]
+    }))
+}
+#[tauri::command]
+pub async fn claim_canvas_resource_budget(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+    owner_generation: u64,
+) -> Result<serde_json::Value, String> {
+    let render = host(&app.state::<AppState>(), output_id(&request)?)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let snapshot = render
+            .claim_resource_budget(owner_generation)
+            .map_err(|e| format!("{e:?}"))?;
+        budget_json(snapshot)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn set_canvas_resource_budget(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+    owner_generation: u64,
+    revision: u64,
+    target_bytes: usize,
+) -> Result<serde_json::Value, String> {
+    let render = host(&app.state::<AppState>(), output_id(&request)?)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let snapshot = render
+            .set_resource_budget(owner_generation, revision, target_bytes)
+            .map_err(|e| format!("{e:?}"))?;
+        budget_json(snapshot)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn read_canvas_resource_budget(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+    owner_generation: u64,
+) -> Result<serde_json::Value, String> {
+    let render = host(&app.state::<AppState>(), output_id(&request)?)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let snapshot = render
+            .read_resource_budget(owner_generation)
+            .map_err(|e| format!("{e:?}"))?;
+        budget_json(snapshot)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn discard_canvas_derived_resources(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+    owner_generation: u64,
+) -> Result<serde_json::Value, String> {
+    let render = host(&app.state::<AppState>(), output_id(&request)?)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let snapshot = render
+            .discard_derived_resources(owner_generation)
+            .map_err(|e| format!("{e:?}"))?;
+        budget_json(snapshot)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

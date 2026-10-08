@@ -70,6 +70,7 @@ import * as platform from '@/platform';
 import type { NativeRenderCoreHost } from '@/platform';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import { Editor } from '@/features/editor/ui/editor';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
@@ -106,6 +107,8 @@ const originalRangeBounds = Object.getOwnPropertyDescriptor(
   'getBoundingClientRect',
 );
 const nativeWork: {
+  budgets: number[];
+  discards: number;
   renders: number;
   deltas: number;
   selection: number;
@@ -116,8 +119,14 @@ const nativeWork: {
   closed: boolean;
 }[] = [];
 const nativeScenes: DecodedPoolV2[] = [];
+const nativeBoundary: { owner: number; command: string; args: unknown }[] = [];
+let pendingQuotaReply: {
+  entered: (owner: number) => void;
+  reply: Promise<void>;
+} | null = null;
 let prepareNativeHost = () => Promise.resolve();
 let useRealNativeTransport = false;
+let useProductionResourceBudget = false;
 let pendingSideFrame: { entered: () => void; reply: Promise<number> } | null =
   null;
 const nativeViewportCalls: Parameters<NativeRenderCoreHost['setViewport']>[][] =
@@ -126,8 +135,11 @@ const nativeViewportCalls: Parameters<NativeRenderCoreHost['setViewport']>[][] =
 beforeEach(() => {
   editorStorage.remove(`${EDITOR_STORAGE_KEYS.editorSpace}:test-user`);
   __resetForMeasurement();
+  useProductionResourceBudget = false;
   nativeViewportCalls.length = 0;
   nativeScenes.length = 0;
+  nativeBoundary.length = 0;
+  pendingQuotaReply = null;
   nativeWork.length = 0;
   prepareNativeHost = () => Promise.resolve();
   useRealNativeTransport = false;
@@ -179,6 +191,8 @@ beforeEach(() => {
         const scene = new DecodedPoolV2();
         nativeScenes.push(scene);
         const work: (typeof nativeWork)[number] = {
+          budgets: [],
+          discards: 0,
           renders: 0,
           deltas: 0,
           selection: 0,
@@ -189,11 +203,67 @@ beforeEach(() => {
           closed: false,
         };
         nativeWork.push(work);
+        let resourceRevision = 0;
+        let resourceTarget = 512 * 1024 * 1024;
+        const resourceSnapshot = () => ({
+          hostInstance: `io-fixture-${nativeWork.indexOf(work)}`,
+          revision: resourceRevision,
+          referenceTargetBytes: 512 * 1024 * 1024,
+          representableMinimumBytes: 1024 * 1024,
+          configuredTargetBytes: resourceTarget,
+          cacheLimitBytes: 0,
+          tilePoolBytes: 0,
+          cpuDecodedLimitBytes: 0,
+          retainedTextLimitBytes: 0,
+          contextBudgetedBytes: 0,
+          contextPurgeableBytes: 0,
+          externalEffectBytes: 0,
+          cpuEncodedBytesEstimate: 0,
+          cpuRgbaBytesEstimate: 0,
+          deviceResidentBytes: null,
+          pinnedBytes: null,
+          inFlightBytes: null,
+          reclaimedBytes: null,
+          gpuCompleted: null,
+        });
         if (useRealNativeTransport)
           return {
             ...createTauriRenderCoreHost({
               textMeasurement: inertTextMeasurement(),
               invoke: async (command, args) => {
+                nativeBoundary.push({
+                  owner: nativeWork.indexOf(work),
+                  command,
+                  args,
+                });
+                if (
+                  useProductionResourceBudget &&
+                  [
+                    'claim_canvas_resource_budget',
+                    'read_canvas_resource_budget',
+                    'set_canvas_resource_budget',
+                    'discard_canvas_derived_resources',
+                  ].includes(command)
+                ) {
+                  if (command === 'set_canvas_resource_budget') {
+                    const intent = args as {
+                      revision: number;
+                      targetBytes: number;
+                    };
+                    resourceRevision = intent.revision;
+                    resourceTarget = intent.targetBytes;
+                    work.budgets.push(resourceTarget);
+                    if (pendingQuotaReply) {
+                      const pending = pendingQuotaReply;
+                      pendingQuotaReply = null;
+                      pending.entered(nativeWork.indexOf(work));
+                      await pending.reply;
+                    }
+                  }
+                  if (command === 'discard_canvas_derived_resources')
+                    work.discards++;
+                  return resourceSnapshot();
+                }
                 if (command === 'resize_surface') {
                   const dimensions = args as { width: number; height: number };
                   work.sizes.push([dimensions.width, dimensions.height]);
@@ -4513,6 +4583,9 @@ it('adjusts the split with pointer and keyboard without replacing either canvas 
 });
 
 it('maximizes Side in the same window and restores its partition, cards, cameras and first edit', async () => {
+  useRealNativeTransport = true;
+  useProductionResourceBudget = true;
+  const reconcile = measuredSplitGeometry();
   const doc = await WorkspaceTesting.open({ workspaceId: 'maximize-split' });
   documents.push(doc);
   const main = doc.getPages()[0]!;
@@ -4523,6 +4596,8 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
   const user = userEvent.setup();
   render(<DocumentEditor doc={doc} />);
   await screen.findByText('Ready maximize-split');
+  expect(nativeWork).toHaveLength(1);
+  expect(nativeWork[0]!.budgets).toEqual([]);
   await user.pointer({
     keys: '[MouseRight]',
     target: screen.getByRole('tab', { name: 'Reference' }),
@@ -4540,6 +4615,7 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
   act(() => separator.focus());
   await user.keyboard('{ArrowLeft}');
   const partition = separator.getAttribute('aria-valuenow');
+  reconcile();
   await user.click(screen.getByRole('button', { name: 'Show side layers' }));
   await user.click(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
@@ -4555,6 +4631,13 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
   await user.click(
     screen.getByRole('button', { name: 'Maximize side canvas' }),
   );
+  await waitFor(() => expect(nativeWork[0]!.discards).toBe(1));
+  expect(nativeWork[0]!.budgets.at(-1)).toBe(1024 * 1024);
+  expect(
+    nativeWork.every((work) =>
+      work.budgets.every((bytes) => bytes <= 512 * 1024 * 1024),
+    ),
+  ).toBe(true);
   expect(
     screen.queryByRole('separator', { name: 'Resize side canvas' }),
   ).toBeNull();
@@ -4572,6 +4655,10 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
       .getByRole('separator', { name: 'Resize side canvas' })
       .getAttribute('aria-valuenow'),
   ).toBe(partition);
+  reconcile();
+  await waitFor(() =>
+    expect(nativeWork[0]!.budgets.at(-1)).toBeGreaterThan(1024 * 1024),
+  );
   expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
   expect(nativeWork).toHaveLength(2);
   expect(nativeViewportCalls[1]!.at(-1)).toEqual(camera);
@@ -4597,6 +4684,200 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
     ).not.toBe(321),
   );
   expect(main.sceneGraph.getRootIds()).toHaveLength(0);
+});
+
+it('restores before a preceding quota reply and preserves admission, geometry and first edit Undo', async () => {
+  useRealNativeTransport = true;
+  useProductionResourceBudget = true;
+  const reconcile = measuredSplitGeometry();
+  const doc = await WorkspaceTesting.open({ workspaceId: 'quota-reply-split' });
+  documents.push(doc);
+  const main = doc.getPages()[0]!;
+  const side = doc.getPage(doc.addPage('Reference'))!;
+  const shape = createNode('rect');
+  shape.name = 'Reference shape';
+  side.sceneGraph.addNode(shape);
+  const user = userEvent.setup();
+  const spaces: NonNullable<ReturnType<typeof useEditorSpace>>[] = [];
+  function ObserveSpace() {
+    const space = useEditorSpace();
+    if (!space) throw new Error('Missing actual editor space');
+    spaces.splice(0, 1, space);
+    return null;
+  }
+  render(
+    <DocumentEditor doc={doc}>
+      <ObserveSpace />
+    </DocumentEditor>,
+  );
+  await screen.findByText('Ready quota-reply-split');
+  expect(nativeWork).toHaveLength(1);
+  expect(nativeWork[0]!.budgets).toEqual([]);
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { name: 'Reference' }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  const canvases = [...document.querySelectorAll('canvas')];
+  const separator = screen.getByRole('separator', {
+    name: 'Resize side canvas',
+  });
+  reconcile();
+  await waitFor(() =>
+    expect(nativeWork.some((work) => work.budgets.length > 0)).toBe(true),
+  );
+  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await user.click(
+    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+      'treeitem',
+      { name: 'Reference shape' },
+    ),
+  );
+  await user.keyboard('+');
+  await waitFor(() =>
+    expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
+  );
+  const camera = nativeViewportCalls[1]!.at(-1)!;
+  await spaces[0]!.resourceBudgets.whenIdle();
+  expect(spaces[0]!.resourceBudgets.read().owners).toHaveLength(2);
+  const canonical = JSON.stringify(
+    doc.getPages().map((page) => [...page.sceneGraph.getAllNodes().values()]),
+  );
+  let releaseQuota = () => {};
+  let quotaEntered = (_owner: number) => {};
+  const entered = new Promise<number>((resolve) => {
+    quotaEntered = resolve;
+  });
+  pendingQuotaReply = {
+    entered: quotaEntered,
+    reply: new Promise<void>((resolve) => {
+      releaseQuota = resolve;
+    }),
+  };
+  act(() => separator.focus());
+  await user.keyboard('{ArrowLeft}');
+  reconcile();
+  const heldOwner = await entered;
+  expect(nativeWork[heldOwner]!.budgets.length).toBeGreaterThan(0);
+  const restoredPartition = separator.getAttribute('aria-valuenow');
+  try {
+    await user.click(
+      screen.getByRole('button', { name: 'Maximize side canvas' }),
+    );
+    expect(
+      nativeWork.every((work) =>
+        work.budgets.every((bytes) => bytes <= 512 * 1024 * 1024),
+      ),
+    ).toBe(true);
+    expect(
+      screen.queryByRole('separator', { name: 'Resize side canvas' }),
+    ).toBeNull();
+    expect(screen.queryByRole('tree', { name: 'Main layers' })).toBeNull();
+    expect(screen.getByRole('tree', { name: 'Side layers' })).toBeTruthy();
+    expect(
+      document
+        .querySelector('[data-canvas-view="main-canvas"]')
+        ?.closest('[inert]'),
+    ).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Width' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Restore split' }));
+    expect(
+      document
+        .querySelector('[data-canvas-view="main-canvas"]')
+        ?.closest('[inert]'),
+    ).toBeNull();
+  } finally {
+    releaseQuota();
+  }
+  await waitFor(() =>
+    expect(nativeWork[0]!.active.slice(-2)).toEqual([false, true]),
+  );
+  expect(
+    screen
+      .getByRole('separator', { name: 'Resize side canvas' })
+      .getAttribute('aria-valuenow'),
+  ).toBe(restoredPartition);
+  reconcile();
+  await waitFor(() =>
+    expect(nativeWork[0]!.budgets.at(-1)).toBeGreaterThan(1024 * 1024),
+  );
+  expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
+  expect(nativeWork).toHaveLength(2);
+  expect(nativeViewportCalls[1]!.at(-1)!.slice(0, 3)).toEqual(
+    camera.slice(0, 3),
+  );
+  expect(nativeWork[1]!.rects.at(-1)?.width).toBe(
+    canvases[1]!.getBoundingClientRect().width,
+  );
+  expect(nativeWork[1]!.sizes.at(-1)).toEqual([
+    Math.round(canvases[1]!.clientWidth),
+    Math.round(canvases[1]!.clientHeight),
+  ]);
+  expect(
+    within(screen.getByRole('tablist', { name: 'Side canvases' }))
+      .getByRole('tab', { name: 'Reference' })
+      .getAttribute('aria-selected'),
+  ).toBe('true');
+  const width = screen.getByRole('textbox', { name: 'Width' });
+  await user.clear(width);
+  await user.type(width, '321{Enter}');
+  await waitFor(() =>
+    expect(side.sceneGraph.getNode(shape.id)?.components.transform?.width).toBe(
+      321,
+    ),
+  );
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+  );
+  await waitFor(() =>
+    expect(
+      side.sceneGraph.getNode(shape.id)?.components.transform?.width,
+    ).not.toBe(321),
+  );
+  await spaces[0]!.resourceBudgets.whenIdle();
+  expect(main.sceneGraph.getRootIds()).toHaveLength(0);
+  expect(
+    JSON.stringify(
+      doc.getPages().map((page) => [...page.sceneGraph.getAllNodes().values()]),
+    ),
+  ).toBe(canonical);
+  const mainBoundary = nativeBoundary.filter((item) => item.owner === 0);
+  const hiddenIndex = mainBoundary.findIndex(
+    (item) =>
+      item.command === 'set_canvas_active' &&
+      (item.args as { active: boolean }).active === false,
+  );
+  const returnedIndex = mainBoundary.findIndex(
+    (item, index) =>
+      index > hiddenIndex &&
+      item.command === 'set_canvas_active' &&
+      (item.args as { active: boolean }).active === true,
+  );
+  expect(hiddenIndex).toBeGreaterThan(-1);
+  expect(returnedIndex).toBeGreaterThan(hiddenIndex);
+  expect(
+    mainBoundary
+      .slice(hiddenIndex + 1, returnedIndex)
+      .some((item) => item.command === 'frame_commit'),
+  ).toBe(false);
+  expect(nativeWork.every((work) => !work.closed)).toBe(true);
+  expect(
+    spaces[0]!.resourceBudgets
+      .read()
+      .owners.every(
+        (owner) =>
+          owner.geometry.visible &&
+          owner.failure === null &&
+          owner.appliedBytes <= owner.reservationBytes,
+      ),
+  ).toBe(true);
+  // Returning before the quota barrier resolves cancels the obsolete hidden trim.
+  expect(nativeWork[0]!.discards).toBe(0);
 });
 
 it('publishes final split bounds and DPR through rapid reversal, maximize, restore and pending camera work', async () => {

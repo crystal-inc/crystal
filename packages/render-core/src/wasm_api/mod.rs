@@ -13,5 +13,6 @@ mod export;
 mod frame;
 mod measure;
 mod readback;
+mod resource_budget;
 mod resources;
 mod state;

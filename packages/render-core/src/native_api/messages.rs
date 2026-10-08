@@ -215,6 +215,48 @@ pub(crate) enum Msg {
         reply: Reply<super::MemoryExperimentEvidence>,
     },
 
+    ClaimResourceBudget {
+        generation: u64,
+        reply: Reply<
+            Result<
+                crate::resource_budget::ResourceBudgetSnapshot,
+                crate::resource_budget::ResourceBudgetError,
+            >,
+        >,
+    },
+    SetResourceBudget {
+        generation: u64,
+        revision: u64,
+        cap_bytes: usize,
+        reply: Reply<
+            Result<
+                crate::resource_budget::ResourceBudgetSnapshot,
+                crate::resource_budget::ResourceBudgetError,
+            >,
+        >,
+    },
+    ReadResourceBudget {
+        generation: u64,
+        reply: Reply<
+            Result<
+                crate::resource_budget::ResourceBudgetSnapshot,
+                crate::resource_budget::ResourceBudgetError,
+            >,
+        >,
+    },
+    DiscardDerivedResources {
+        generation: u64,
+        reply: Reply<
+            Result<
+                crate::resource_budget::ResourceBudgetSnapshot,
+                crate::resource_budget::ResourceBudgetError,
+            >,
+        >,
+    },
+    SetResourceActive {
+        active: bool,
+    },
+
     // ── read-backs (request-reply) ───────────────────────────────────────────
     SavedLayerCount {
         reply: Reply<u32>,

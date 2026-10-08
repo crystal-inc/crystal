@@ -1,3 +1,5 @@
+import { createSharedResourceBudget } from '@repo/renderer';
+import { wireCanvasResourceBudget } from '../engine/hosts/wireCanvasResourceBudget';
 /**
  * Initializes the live canvas engine inside the given container ref and wires:
  *  - canvas viewport-size tracking (ResizeObserver → useCanvasViewportSizeStore)
@@ -90,7 +92,8 @@ export function useCanvasEngine(
   workspaceSignal: AbortSignal,
   session?: CanvasSession,
 ): void {
-  const layoutOwner = useEditorSpace()?.layoutOwner;
+  const editorSpace = useEditorSpace();
+  const layoutOwner = editorSpace?.layoutOwner;
   useMountEffect(() => {
     const signal = session?.signal ?? workspaceSignal;
     const state = session?.binding.state ?? mainCanvasViewState;
@@ -98,6 +101,38 @@ export function useCanvasEngine(
     const container = containerRef.current;
     if (!container || signal.aborted) return;
     const renderer = getClientHost().renderer;
+    const resourceBudgets =
+      editorSpace?.resourceBudgets ?? createSharedResourceBudget();
+    const budgetVisibility = layoutOwner
+      ? {
+          isVisible: () => {
+            const maximized = layoutOwner.getSnapshot().maximizedPaneId;
+            return (
+              maximized === null ||
+              maximized === (session?.descriptor.paneId ?? 'main')
+            );
+          },
+          subscribe: layoutOwner.subscribe,
+        }
+      : undefined;
+    let releaseResourceBudget: (() => void) | null = null;
+    const attachResourceBudget = (
+      host: LoadedRenderCore | NativeRenderCoreHost,
+    ) => {
+      releaseResourceBudget?.();
+      releaseResourceBudget = wireCanvasResourceBudget(
+        host,
+        resourceBudgets,
+        container,
+        host === nativeHost
+          ? (nativeHost?.outputId ??
+              session?.descriptor.viewId ??
+              'main-canvas')
+          : (session?.descriptor.viewId ?? 'main-canvas'),
+        budgetVisibility,
+        () => engine?.markDirty(),
+      );
+    };
 
     let cancelled = false;
 
@@ -256,6 +291,8 @@ export function useCanvasEngine(
       exportCapabilityRelease?.();
       exportCapabilityRelease = null;
       if (import.meta.env.DEV && ownsPublication) setDevSamplePixel(null);
+      releaseResourceBudget?.();
+      releaseResourceBudget = null;
       engine?.destroy();
       engine = null;
       renderCore?.teardown();
@@ -334,6 +371,7 @@ export function useCanvasEngine(
             const restoredEngine = engine as RenderCoreCanvasEngine | null;
             restoredEngine?.reapplyAfterRestore?.();
             if (restoredEngine) publishExportChannel(restoredEngine);
+            if (renderCore) attachResourceBudget(renderCore);
           } else {
             // The re-acquired context couldn't be wrapped — render-core can't
             // paint and there is no fallback backend.
@@ -349,6 +387,7 @@ export function useCanvasEngine(
             return;
           }
           renderCore = loaded;
+          attachResourceBudget(loaded);
           try {
             const renderEngine = session
               ? session.createRenderCoreEngine(loaded, canvas)
@@ -473,6 +512,7 @@ export function useCanvasEngine(
         return;
       }
       try {
+        attachResourceBudget(host);
         container!.dataset.canvasOutput =
           host.outputId ?? session?.descriptor.viewId ?? 'main-canvas';
         const renderEngine = session
@@ -550,6 +590,7 @@ export function useCanvasEngine(
       detachAccessibility();
       resizeObserver.disconnect();
       teardownCurrentEngine();
+      if (!editorSpace) resourceBudgets.dispose();
     };
     const releaseRendererOwner = session?.ownRenderer(dispose);
     signal.addEventListener('abort', dispose, { once: true });
