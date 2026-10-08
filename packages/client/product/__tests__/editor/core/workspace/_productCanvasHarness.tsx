@@ -32,7 +32,6 @@ import { Editor } from '@/features/editor/ui/editor';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 import { RouterProvider } from '@/navigation/RouterProvider';
-import type { NativeRenderCoreHost } from '@/platform';
 import * as platform from '@/platform';
 import { ProductApp } from '@/ProductApp';
 import { __resetForMeasurement } from '@/testing';
@@ -93,7 +92,9 @@ export const nativeWork: {
   assets: Uint8Array[];
   sizes: [number, number][];
   active: boolean[];
-  rects: Parameters<NonNullable<NativeRenderCoreHost['setCanvasRect']>>[0][];
+  rects: Parameters<
+    NonNullable<platform.NativeRenderCoreHost['setCanvasRect']>
+  >[0][];
   closed: boolean;
 }[] = [];
 export const nativeScenes: DecodedPoolV2[] = [];
@@ -111,7 +112,7 @@ export const fixture: {
   useProductionResourceBudget: boolean;
   pendingSideFrame: { entered: () => void; reply: Promise<number> } | null;
   textMetrics:
-    | ((owner: number) => NativeRenderCoreHost['textLayoutMetrics'])
+    | ((owner: number) => platform.NativeRenderCoreHost['textLayoutMetrics'])
     | null;
   hostDeaths: Array<(reason: string) => void>;
 } = {
@@ -123,16 +124,16 @@ export const fixture: {
   hostDeaths: [],
 };
 export const nativeViewportCalls: Parameters<
-  NativeRenderCoreHost['setViewport']
+  platform.NativeRenderCoreHost['setViewport']
 >[][] = [];
 
 export type ProductCanvasHostFactory = (input: {
   work: (typeof nativeWork)[number];
   scene: DecodedPoolV2;
-  viewports: Parameters<NativeRenderCoreHost['setViewport']>[];
+  viewports: Parameters<platform.NativeRenderCoreHost['setViewport']>[];
   resourceSnapshot: () => import('@repo/renderer').ResourceBudgetObservation;
   setResourceTarget: (revision: number, target: number) => void;
-}) => NativeRenderCoreHost;
+}) => platform.NativeRenderCoreHost;
 
 export function setupProductCanvasHarness(
   createHost?: ProductCanvasHostFactory,
@@ -193,8 +194,9 @@ export function setupProductCanvasHarness(
         kind: 'native',
         createHost: (options) => {
           fixture.hostDeaths.push(options.onHostDead);
-          const viewports: Parameters<NativeRenderCoreHost['setViewport']>[] =
-            [];
+          const viewports: Parameters<
+            platform.NativeRenderCoreHost['setViewport']
+          >[] = [];
           nativeViewportCalls.push(viewports);
           const scene = new DecodedPoolV2();
           nativeScenes.push(scene);
@@ -289,7 +291,7 @@ export function setupProductCanvasHarness(
             teardown() {
               work.closed = true;
             },
-          } satisfies NativeRenderCoreHost;
+          } satisfies platform.NativeRenderCoreHost;
         },
       },
     });

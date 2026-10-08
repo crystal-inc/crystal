@@ -7,7 +7,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WorkspaceDoc } from '@repo/workspace';
 import { createPageCanvasSession } from '@repo/product/editor-engine';
-import { installClientHost } from '@repo/product/platform';
+import {
+  installClientHost,
+  type NativeRenderCoreHost,
+} from '@repo/product/platform';
 import { __resetForMeasurement } from '@repo/product/testing';
 import { useMountEffect } from '@repo/shared/react';
 import {
@@ -25,7 +28,6 @@ import {
   decodeTraceProducerId,
 } from '@repo/renderer/render-core/trace';
 import type { NativeInvokeTimingEvent } from '../../src/host/render-core/NativeInvokeQueue';
-import type { NativeRenderCoreHost } from '@repo/product/platform';
 import { createNativeTextMeasurementCore } from '../../src/host/render-core/textMeasurementCore';
 import {
   canvasMemoryWorkload,
