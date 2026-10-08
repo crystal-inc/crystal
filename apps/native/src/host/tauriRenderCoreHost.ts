@@ -356,12 +356,21 @@ export function createTauriRenderCoreHost(
       ? nativeInvokeDiagnostics(activeTrace.recorder, onNativeInvokeTiming)
       : undefined,
     (key, queuedArgs, incomingArgs) =>
-      key === 'frame_commit:state'
+      key === 'frame_commit:state' || key === 'frame_commit:viewport'
         ? mergeStateFrameCommits(
             queuedArgs as Uint8Array,
             incomingArgs as Uint8Array,
           )
         : incomingArgs,
+    // Only geometry and pure camera pushes commute within this output. Mixed
+    // chrome/modifier/reset frames and all content/I/O/lifecycle commands stay
+    // barriers; no in-flight work is cancelled.
+    (key) =>
+      key === 'resize_surface' ||
+      key === 'set_canvas_output_rect' ||
+      key === 'frame_commit:viewport'
+        ? 'canvas-geometry'
+        : null,
   );
   const orderedInvoke = invokeQueue.invoke.bind(invokeQueue);
 
@@ -508,10 +517,12 @@ export function createTauriRenderCoreHost(
       return;
     }
     const frameKey = frameRecords.every(
-      (record) => record.tag !== FRAME_RECORD.APPLY_DELTAS,
+      (record) => record.tag === FRAME_RECORD.SET_VIEWPORT,
     )
-      ? 'frame_commit:state'
-      : null;
+      ? 'frame_commit:viewport'
+      : frameRecords.every((record) => record.tag !== FRAME_RECORD.APPLY_DELTAS)
+        ? 'frame_commit:state'
+        : null;
     const committed =
       activeTrace !== null
         ? visualIdentity === null

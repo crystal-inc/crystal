@@ -4,9 +4,11 @@ import {
   useCallback,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { createEditorPaneLayout } from '../editor-space/editorPaneLayout';
 import { useMountEffect } from '@repo/shared/react';
 import {
   createEditorSpace,
@@ -54,6 +56,11 @@ export function EditorContentPresentation({
 
 /** Tabs own canonical content, while an outlet owns only the currently visible runtime. */
 function useOwnedEditorSpace(space: ReturnType<typeof createEditorSpace>) {
+  const [layoutOwner] = useState(createEditorPaneLayout);
+  const layout = useSyncExternalStore(
+    layoutOwner.subscribe,
+    layoutOwner.getSnapshot,
+  );
   const [panes, setPanes] = useState<readonly EditorPane[]>([]);
   // Live view ownership, not a derived cache. Lifetime ends only on explicit close or product teardown.
   const owners = useRef(new Map<string, EditorPaneContent>());
@@ -68,6 +75,7 @@ function useOwnedEditorSpace(space: ReturnType<typeof createEditorSpace>) {
     if (owners.current.has(viewId))
       throw new Error(`Editor tab ${viewId} is already open`);
     owners.current.set(viewId, content);
+    layoutOwner.restore();
     mainFocus();
     setPanes((previous) => {
       const pane = previous.find((value) => value.id === paneId);
@@ -99,7 +107,24 @@ function useOwnedEditorSpace(space: ReturnType<typeof createEditorSpace>) {
     if (!id) return;
     const content = owners.current.get(id);
     if (!content) return;
-    if (space.getFocusedViewId() === id) mainFocus();
+    if (
+      panes.find((pane) => pane.id === content.adapter.descriptor.paneId)?.tabs
+        .length === 1
+    )
+      layoutOwner.restore();
+    if (space.getFocusedViewId() === id) {
+      const pane = panes.find((value) => value.tabs.includes(content));
+      const siblings = pane?.tabs.filter((tab) => tab !== content) ?? [];
+      const replacement =
+        siblings[
+          Math.min(pane?.tabs.indexOf(content) ?? 0, siblings.length - 1)
+        ];
+      if (replacement && layoutOwner.getSnapshot().maximizedPaneId === pane?.id)
+        space.focus(replacement.adapter.descriptor.viewId, {
+          awaitRegistration: true,
+        });
+      else mainFocus();
+    }
     owners.current.delete(id);
     content.close();
     setPanes((previous) =>
@@ -122,6 +147,8 @@ function useOwnedEditorSpace(space: ReturnType<typeof createEditorSpace>) {
     );
   };
   const hide = (paneId = 'side') => {
+    if (layoutOwner.getSnapshot().maximizedPaneId === paneId)
+      layoutOwner.restore();
     mainFocus();
     setPanes((previous) =>
       previous.map((pane) =>
@@ -169,9 +196,19 @@ function useOwnedEditorSpace(space: ReturnType<typeof createEditorSpace>) {
           (tab) => tab.adapter.descriptor.viewId === sidePane.activeViewId,
         ) ?? null)
       : null;
+  const maximize = (paneId = 'side') => {
+    const pane = panes.find((value) => value.id === paneId);
+    if (!pane || pane.hidden || !pane.activeViewId) return;
+    layoutOwner.maximize(paneId);
+    space.focus(pane.activeViewId, { awaitRegistration: true });
+  };
   return {
+    maximize,
+    restore: layoutOwner.restore,
     side,
     sidePane,
+    layout,
+    layoutOwner,
     panes,
     outlets,
     open,

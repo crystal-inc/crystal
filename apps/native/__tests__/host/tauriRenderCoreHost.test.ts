@@ -1273,6 +1273,128 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
     return { host, calls, release };
   }
 
+  it('keeps only the latest positive split geometry and camera while a frame is pending', async () => {
+    const { host, calls, release } = withBlockedQueue();
+    for (const width of [100, 800, 200, 700, 340, 350]) {
+      host.resizeSurface(width * 2, 1128);
+      host.setViewport(10, 20, 1.5, width, 564, 2);
+      host.render(0, 16);
+      host.setCanvasRect({
+        x: 912 - width,
+        y: 54,
+        width,
+        height: 564,
+        dpr: 2,
+        viewportWidth: 1024,
+        viewportHeight: 768,
+      });
+      // Individual event tasks arrive while the original native frame remains blocked.
+      await flush();
+    }
+    expect(
+      calls.filter(([command]) => command === 'resize_surface'),
+    ).toHaveLength(0);
+    release(0);
+    await flush();
+    expect(
+      calls
+        .filter(([command]) => command === 'resize_surface')
+        .map(([, args]) => args),
+    ).toEqual([{ width: 700, height: 1128 }]);
+    expect(
+      calls
+        .filter(([command]) => command === 'set_canvas_output_rect')
+        .map(([, args]) => args),
+    ).toEqual([
+      {
+        rect: {
+          x: 562,
+          y: 54,
+          width: 350,
+          height: 564,
+          dpr: 2,
+          viewportWidth: 1024,
+          viewportHeight: 768,
+        },
+      },
+    ]);
+    host.teardown();
+  });
+
+  it.each([
+    'delta',
+    'chrome',
+    'modifier',
+    'clean',
+    'visibility',
+    'font',
+    'asset',
+    'read',
+  ] as const)(
+    'preserves the %s barrier between pending geometry segments',
+    async (barrier) => {
+      const { host, calls, release } = withBlockedQueue();
+      const geometry = (width: number) => {
+        host.resizeSurface(width * 2, 1128);
+        host.setViewport(10, 20, 1.5, width, 564, 2);
+        host.render(0, 16);
+        host.setCanvasRect({
+          x: 912 - width,
+          y: 54,
+          width,
+          height: 564,
+          dpr: 2,
+          viewportWidth: 1024,
+          viewportHeight: 768,
+        });
+      };
+      geometry(100);
+      let delta: number | Promise<number> | undefined;
+      if (barrier === 'delta')
+        delta = host.applyDeltas(new Uint8Array([1, 2, 3]).buffer);
+      else if (barrier === 'chrome') host.setChrome(new Uint8Array([0, 0]));
+      else if (barrier === 'modifier') host.setModifier(7, 1, 2);
+      else if (barrier === 'clean') host.cleanModifiers();
+      else if (barrier === 'visibility') host.setCanvasActive(false);
+      else if (barrier === 'font')
+        host.registerFont(1, 1, new Uint8Array([1]), {});
+      else if (barrier === 'asset') host.registerAsset(1, new Uint8Array([2]));
+      else void host.samplePixel(1, 2);
+      if (['delta', 'chrome', 'modifier', 'clean'].includes(barrier))
+        host.render(0, 16);
+      geometry(200);
+      geometry(350);
+      release(0);
+      await flush();
+      await flush();
+      if (delta !== undefined) expect(await delta).toBe(0);
+      expect(
+        calls
+          .filter(([command]) => command === 'resize_surface')
+          .map(([, args]) => args),
+      ).toEqual([
+        { width: 200, height: 1128 },
+        { width: 700, height: 1128 },
+      ]);
+      const frames = calls
+        .filter(([command]) => command === 'frame_commit')
+        .flatMap(([, body]) => decodeFrame(body));
+      if (barrier === 'delta')
+        expect(
+          frames
+            .filter((record) => record.tag === FRAME_RECORD.APPLY_DELTAS)
+            .map((record) => [...record.body]),
+        ).toEqual([[1, 2, 3]]);
+      if (barrier === 'clean')
+        expect(
+          frames.filter(
+            (record) => record.tag === FRAME_RECORD.CLEAN_MODIFIERS,
+          ),
+        ).toHaveLength(1);
+      host.teardown();
+    },
+  );
+
   it('collapses superseded resize_surface pushes into the newest size', async () => {
     const { host, calls, release } = withBlockedQueue();
 

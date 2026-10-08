@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useOpenPageBeside } from '@/features/editor/ui/editor/components/PageCanvas';
+import { useOpenPageBeside } from '@/features/editor/ui/editor/components/useOpenCanvasBeside';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import type { PageGroupColor, PageStripPage } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';

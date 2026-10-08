@@ -63,6 +63,7 @@ import {
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
+import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
 import { TopBarModeSwitch } from './TopBarModeSwitch';
 import { TopBarPages } from './TopBarPages';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
@@ -327,8 +328,10 @@ function PrimaryEditorBody({
     });
   const ownedWorkSpace = { ...workSpace, removeTask };
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
+  const mainTokens = useMainTokensEligibility();
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
+    mainTokens.eligible &&
     activePage?.emptyCanvasIntroPending === true &&
     rootIds.length === 0 &&
     designRunPanel?.checkpointPresentation?.status !== 'PROJECTED';
@@ -425,12 +428,14 @@ function PrimaryEditorBody({
                               {/* Pinning the Tokens to the canvas closes this
                                *  panel and records the ask — the only thing
                                *  that puts the module on the canvas. */}
-                              <TokensTitlebarActions
-                                onPinToCanvas={() => {
-                                  revealCanvasTokens();
-                                  workSpacePanel.actions.toggle();
-                                }}
-                              />
+                              {mainTokens.eligible ? (
+                                <TokensTitlebarActions
+                                  onPinToCanvas={() => {
+                                    revealCanvasTokens();
+                                    workSpacePanel.actions.toggle();
+                                  }}
+                                />
+                              ) : null}
                             </>
                           )}
                           <AppShell.PanelToggle

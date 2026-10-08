@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import { useOpenWorkspaceBeside } from '@/features/editor/ui/editor/components/WorkspaceCanvas';
+import { useOpenWorkspaceBeside } from '@/features/editor/ui/editor/components/useOpenCanvasBeside';
 import {
   Check,
   ChevronDown,
