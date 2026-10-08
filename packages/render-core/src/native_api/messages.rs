@@ -44,6 +44,9 @@
 //!     reply to wait for.
 //!
 //! `tests/native_api_parity.rs` exempts both explicitly.
+//! Feature-gated `SetMemoryExperimentBudget` and `ReadMemoryExperimentEvidence`
+//! are native experiment seams, not shipping wasm exports; that guard exempts
+//! them explicitly as well. They never coalesce across content or resources.
 
 use std::sync::mpsc::SyncSender;
 
@@ -202,6 +205,16 @@ pub(crate) enum Msg {
         reply: Reply<super::PresentationSnapshot>,
     },
 
+    /// Test-only ordered controls, not wasm exports or production policy.
+    #[cfg(feature = "test-seams")]
+    SetMemoryExperimentBudget {
+        budget: crate::budget::VramBudget,
+    },
+    #[cfg(feature = "test-seams")]
+    ReadMemoryExperimentEvidence {
+        reply: Reply<super::MemoryExperimentEvidence>,
+    },
+
     // ── read-backs (request-reply) ───────────────────────────────────────────
     SavedLayerCount {
         reply: Reply<u32>,
@@ -292,9 +305,13 @@ pub(crate) enum ReadDependency {
 impl Msg {
     pub(crate) fn read_dependency(&self) -> ReadDependency {
         match self {
-            Self::CaretRectFor { id, .. } | Self::SelectionRectsFor { id, .. } |
-            Self::PmPosAtPoint { id, .. } | Self::TextLayoutSnapshot { id, .. } => ReadDependency::Text(*id),
-            Self::ReadFrameMetrics { .. } | Self::SavedLayerCount { .. } => ReadDependency::LastFrame,
+            Self::CaretRectFor { id, .. }
+            | Self::SelectionRectsFor { id, .. }
+            | Self::PmPosAtPoint { id, .. }
+            | Self::TextLayoutSnapshot { id, .. } => ReadDependency::Text(*id),
+            Self::ReadFrameMetrics { .. } | Self::SavedLayerCount { .. } => {
+                ReadDependency::LastFrame
+            }
             Self::SamplePixels { .. } => ReadDependency::Surface,
             _ => ReadDependency::None,
         }
