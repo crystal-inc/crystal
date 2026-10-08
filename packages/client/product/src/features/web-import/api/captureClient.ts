@@ -17,8 +17,15 @@ import { resolveOrpcErrorMessage } from '@/shared/api/orpcError';
  * server's diagnostics (warnings + metrics). The caller threads the warnings to the UI; metrics are
  * observability-only. The viewport defaults to a 1440px-wide full-height render.
  */
-export function renderWebLayers(url: string, width = 1440): Promise<CaptureResult> {
-  return apiClient.capture.renderWebLayers({ url, viewport: { width, fullHeight: true } });
+export function renderWebLayers(
+  url: string,
+  width = 1440,
+): Promise<CaptureResult> {
+  return apiClient.capture.renderWebLayers({
+    url,
+    viewport: { width, fullHeight: true },
+    formatVersion: 2,
+  });
 }
 
 /**
