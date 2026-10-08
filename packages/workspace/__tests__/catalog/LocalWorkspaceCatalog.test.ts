@@ -478,7 +478,7 @@ describe('LocalWorkspaceCatalog', () => {
         id: projectId('pool-project'),
         teamId: team.id,
         name: 'Still alive',
-        actorId: team.createdBy,
+        actorId: (await second.getLocalIdentity()).userId,
         at: 1,
       });
       expect(firstListener).not.toHaveBeenCalled();

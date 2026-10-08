@@ -26,7 +26,8 @@ export interface WorkspaceCatalog {
   readonly previews: WorkspacePreviewRepository;
   getLocalIdentity(): Promise<LocalIdentity>;
   listTeams(): Promise<readonly TeamSummary[]>;
-  getCurrentTeam(): Promise<Team | null>;
+  /** Local records retain their persisted shape; hosted projections may have unknown attribution. */
+  getCurrentTeam(): Promise<Team | TeamSummary | null>;
   setCurrentTeam(id: TeamId | null): Promise<void>;
   getWorkspace(id: WorkspaceId): Promise<WorkspaceSummary | null>;
   listProjects(teamId: TeamId): Promise<readonly Project[]>;
