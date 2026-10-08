@@ -1,3 +1,4 @@
+import { messageForCode } from '@/shared/messageForCode';
 import type {
   AgentAvailabilityDiagnostic,
   AgentModelSummary,
@@ -45,10 +46,8 @@ type AvailabilityCode = NonNullable<AgentModelSummary['unavailableReason']>;
 
 const AVAILABILITY_MESSAGES: Readonly<Record<AvailabilityCode, string>> = {
   'agent.executable-missing': 'Install this provider’s CLI on this device.',
-  'agent.provider-not-authenticated':
-    'Sign in to this provider’s local CLI.',
-  'agent.process-startup-failed':
-    'Could not start this provider’s local CLI.',
+  'agent.provider-not-authenticated': 'Sign in to this provider’s local CLI.',
+  'agent.process-startup-failed': 'Could not start this provider’s local CLI.',
   'agent.unsupported-version': 'Update this provider’s local CLI.',
   'agent.device-required': 'Local AI requires the Crystal macOS app.',
   'agent.device-disconnected': 'Local AI is currently unavailable.',
@@ -184,7 +183,8 @@ const TRANSPORT_MESSAGES: Readonly<Record<string, string>> = {
   AGENT_NOT_FOUND: 'This conversation no longer exists.',
   AGENT_ACCESS_DENIED: 'You cannot ask the agent to work on this document.',
   AGENT_MODEL_UNAVAILABLE: 'This AI model is currently unavailable.',
-  AGENT_INPUT_INVALID: 'This message cannot be sent because it is empty or too long.',
+  AGENT_INPUT_INVALID:
+    'This message cannot be sent because it is empty or too long.',
 };
 
 /**
@@ -195,14 +195,22 @@ const TRANSPORT_MESSAGES: Readonly<Record<string, string>> = {
 const KNOWN_FAILURES: Readonly<Record<string, string>> = {
   ATTACHMENT_UPLOAD_UNREADABLE: 'Could not read the attachment. Add it again.',
   ATTACHMENT_UPLOAD_TOO_LARGE: 'The attachment is too large (10 MB limit).',
-  ATTACHMENT_UPLOAD_UNSUPPORTED: 'Supported attachments: PNG, JPEG, SVG, TXT, MD, CSV, HTML, and JSON.',
-  'AGENT_ATTACHMENT_REJECTED:unsupported-media-type': 'Supported attachments: PNG, JPEG, SVG, TXT, MD, CSV, HTML, and JSON.',
-  'AGENT_ATTACHMENT_REJECTED:too-large': 'The attachment is too large (10 MB limit).',
-  'AGENT_ATTACHMENT_REJECTED:media-type-mismatch': 'The file content does not match its type.',
-  'AGENT_ATTACHMENT_REJECTED:upload-unavailable': 'Could not upload the attachment. Try again.',
-  'AGENT_ATTACHMENT_REJECTED:invalid-url': 'This link must be a valid http(s) URL.',
-  'AGENT_ATTACHMENT_REJECTED:too-many': 'You can add up to 8 attachments to one message.',
-  'AGENT_ATTACHMENT_REJECTED:unknown-attachment': 'The attachment is no longer available. Add it again.',
+  ATTACHMENT_UPLOAD_UNSUPPORTED:
+    'Supported attachments: PNG, JPEG, SVG, TXT, MD, CSV, HTML, and JSON.',
+  'AGENT_ATTACHMENT_REJECTED:unsupported-media-type':
+    'Supported attachments: PNG, JPEG, SVG, TXT, MD, CSV, HTML, and JSON.',
+  'AGENT_ATTACHMENT_REJECTED:too-large':
+    'The attachment is too large (10 MB limit).',
+  'AGENT_ATTACHMENT_REJECTED:media-type-mismatch':
+    'The file content does not match its type.',
+  'AGENT_ATTACHMENT_REJECTED:upload-unavailable':
+    'Could not upload the attachment. Try again.',
+  'AGENT_ATTACHMENT_REJECTED:invalid-url':
+    'This link must be a valid http(s) URL.',
+  'AGENT_ATTACHMENT_REJECTED:too-many':
+    'You can add up to 8 attachments to one message.',
+  'AGENT_ATTACHMENT_REJECTED:unknown-attachment':
+    'The attachment is no longer available. Add it again.',
   LOCAL_AI_DEVICE_REQUIRED: AVAILABILITY_MESSAGES['agent.device-required'],
   LOCAL_AI_DEVICE_DISCONNECTED:
     AVAILABILITY_MESSAGES['agent.device-disconnected'],
@@ -216,7 +224,8 @@ const KNOWN_FAILURES: Readonly<Record<string, string>> = {
 
 const OFFLINE_MESSAGE =
   'Cannot connect to the Crystal server. Check your internet connection.';
-export const GENERIC_TURN_FAILURE = 'The agent could not complete its response.';
+export const GENERIC_TURN_FAILURE =
+  'The agent could not complete its response.';
 export const GENERIC_DELIVERY_FAILURE = 'Could not send the message.';
 
 /**
@@ -230,7 +239,7 @@ export function agentFailureMessage(
 ): string {
   const code = orpcErrorCode(error);
   if (code !== undefined) {
-    const known = TRANSPORT_MESSAGES[code];
+    const known = messageForCode(TRANSPORT_MESSAGES, code, undefined);
     if (known) return known;
   }
   if (error instanceof DOMException && error.name === 'AbortError')
@@ -241,7 +250,7 @@ export function agentFailureMessage(
   )
     return OFFLINE_MESSAGE;
   if (error instanceof Error) {
-    const known = KNOWN_FAILURES[error.message];
+    const known = messageForCode(KNOWN_FAILURES, error.message, undefined);
     if (known) return known;
   }
   return fallback;
@@ -262,7 +271,10 @@ export function composerNotices({
   imageAttachmentsInvisible = false,
 }: Readonly<{
   catalog?: Parameters<typeof modelCatalogNotice>[0];
-  selectedModel?: Readonly<{ models: readonly AgentModelSummary[]; id: string }>;
+  selectedModel?: Readonly<{
+    models: readonly AgentModelSummary[];
+    id: string;
+  }>;
   submissionFailure?: string | null;
   runInProgress?: boolean;
   imageAttachmentsInvisible?: boolean;
@@ -280,7 +292,13 @@ export function composerNotices({
       severity: 'error',
       message: submissionFailure,
     });
-  if (imageAttachmentsInvisible) notices.push({ id: 'attachments:not-visible', severity: 'info', message: 'This model cannot view images; it can only see their attachment names.' });
+  if (imageAttachmentsInvisible)
+    notices.push({
+      id: 'attachments:not-visible',
+      severity: 'info',
+      message:
+        'This model cannot view images; it can only see their attachment names.',
+    });
   const seen = new Set<string>();
   return notices.filter((notice) => {
     if (seen.has(notice.message)) return false;
@@ -311,7 +329,9 @@ export const AGENT_TOOL_STATUS_LABELS: Readonly<
   failed: 'Failed',
 };
 
-export const AGENT_SUBAGENT_STATUS_LABELS: Readonly<Record<AgentSubagentStatus, string | null>> = {
+export const AGENT_SUBAGENT_STATUS_LABELS: Readonly<
+  Record<AgentSubagentStatus, string | null>
+> = {
   running: null,
   completed: 'Done',
   failed: 'Failed',
@@ -351,13 +371,20 @@ export function agentToolCardLabel({
       return subject ? `Preview: ${subject}` : 'Preview';
     case 'guide':
       return subject ? `Guidance: ${subject}` : 'Guidance';
-    case 'search_icons': return 'Searching icons';
-    case 'place_icon': return subject ? `Icon: ${subject}` : 'Icon';
-    case 'search_images': return 'Searching photos (Pexels)';
-    case 'place_image': return subject ? `Photo: ${subject}` : 'Photo';
-    case 'place_attachment': return subject ? `Attachment: ${subject}` : 'Placing attachment';
-    case 'read_attachment': return 'Reading attachment';
-    case 'spawn_agents': return 'Subagents';
+    case 'search_icons':
+      return 'Searching icons';
+    case 'place_icon':
+      return subject ? `Icon: ${subject}` : 'Icon';
+    case 'search_images':
+      return 'Searching photos (Pexels)';
+    case 'place_image':
+      return subject ? `Photo: ${subject}` : 'Photo';
+    case 'place_attachment':
+      return subject ? `Attachment: ${subject}` : 'Placing attachment';
+    case 'read_attachment':
+      return 'Reading attachment';
+    case 'spawn_agents':
+      return 'Subagents';
     default:
       return subject ? `${name}: ${subject}` : name;
   }
@@ -374,7 +401,9 @@ export function agentToolCardDetail({
   if (status === 'failed') return 'Failed.';
   if (!lint) return null;
   const parts = [
-    ...(lint.errorCount > 0 ? [countWithNoun(lint.errorCount, ERROR_FORMS)] : []),
+    ...(lint.errorCount > 0
+      ? [countWithNoun(lint.errorCount, ERROR_FORMS)]
+      : []),
     ...(lint.warningCount > 0
       ? [countWithNoun(lint.warningCount, WARNING_FORMS)]
       : []),
@@ -382,6 +411,19 @@ export function agentToolCardDetail({
   return parts.length === 0
     ? 'Check: no issues'
     : `Check: ${parts.join(' · ')}`;
+}
+
+/** Tool checks use the same severity policy as the rest of the AI surface. */
+export function agentToolCardDetailSeverity({
+  status,
+  lint,
+}: Readonly<{
+  status: AgentToolCardStatus;
+  lint: Readonly<{ errorCount: number; warningCount: number }> | null;
+}>): AiNoticeSeverity {
+  if (status === 'failed' || (lint?.errorCount ?? 0) > 0) return 'error';
+  if ((lint?.warningCount ?? 0) > 0) return 'warning';
+  return 'info';
 }
 
 /** Why an agent turn ended `failed`, by the contract's closed code. */
@@ -400,13 +442,15 @@ const AGENT_TURN_FAILURE_MESSAGES: Readonly<
     'This conversation is too long for this model. Start a new conversation.',
   'model-output-truncated':
     'The AI model’s response was too long and was truncated. Try splitting your request.',
-  'model-failed': 'The AI model returned an error and did not complete its response.',
+  'model-failed':
+    'The AI model returned an error and did not complete its response.',
   'deadline-exceeded': 'The agent ran out of time for this turn.',
   'step-limit': 'The agent reached the step limit for this turn.',
   'token-budget': 'The agent used the full budget for this turn.',
   'no-progress': 'The agent stopped making progress and ended the turn.',
   'document-unavailable': 'The document was unavailable to the agent.',
-  'retries-exhausted': 'The agent could not complete this turn after several attempts.',
+  'retries-exhausted':
+    'The agent could not complete this turn after several attempts.',
   internal: 'The Crystal server encountered an error during this response.',
 };
 
@@ -431,11 +475,15 @@ const AGENT_SESSION_NOTICE_MESSAGES: Readonly<
 > = {
   'lint-unavailable': 'Could not check the design; lint was skipped.',
   'look-unavailable': 'Could not render the design preview.',
-  'critic-unavailable': 'Visual design review could not run. Quality and brief coverage are unverified.',
-  'review-bounded': 'Review stopped with unresolved findings. The design needs another pass.',
-  'output-truncated': 'The model response was truncated; the agent is continuing.',
+  'critic-unavailable':
+    'Visual design review could not run. Quality and brief coverage are unverified.',
+  'review-bounded':
+    'Review stopped with unresolved findings. The design needs another pass.',
+  'output-truncated':
+    'The model response was truncated; the agent is continuing.',
   'history-compacted': 'Older turns were summarized to fit the conversation.',
-  'attachments-not-visible': 'This model cannot view images; it can only see their attachment names.',
+  'attachments-not-visible':
+    'This model cannot view images; it can only see their attachment names.',
   'attachment-unavailable': 'An attachment is no longer available.',
 };
 
@@ -454,24 +502,26 @@ export function agentSessionNotice(
 export const AGENT_REVIEW_TITLE = 'Design review';
 
 /** The critic's rubric, in its order. An unknown criterion is not shown. */
-export const AGENT_CRITIC_CRITERION_LABELS: Readonly<Record<string, string>> =
-  {
-    hierarchy: 'Hierarchy',
-    spacing: 'Spacing',
-    alignment: 'Alignment',
-    typography: 'Typography',
-    color: 'Color',
-    fidelity: 'Request fidelity',
-    originality: 'Originality',
-    polish: 'Polish',
-  };
+export const AGENT_CRITIC_CRITERION_LABELS: Readonly<Record<string, string>> = {
+  hierarchy: 'Hierarchy',
+  spacing: 'Spacing',
+  alignment: 'Alignment',
+  typography: 'Typography',
+  color: 'Color',
+  fidelity: 'Request fidelity',
+  originality: 'Originality',
+  polish: 'Polish',
+};
 
 export function agentReviewLintLine(
   lint: Readonly<{ errorCount: number; warningCount: number }>,
 ): string {
-  if (lint.errorCount === 0 && lint.warningCount === 0) return 'Lint: no errors';
+  if (lint.errorCount === 0 && lint.warningCount === 0)
+    return 'Lint: no errors';
   const parts = [
-    ...(lint.errorCount > 0 ? [countWithNoun(lint.errorCount, ERROR_FORMS)] : []),
+    ...(lint.errorCount > 0
+      ? [countWithNoun(lint.errorCount, ERROR_FORMS)]
+      : []),
     ...(lint.warningCount > 0
       ? [countWithNoun(lint.warningCount, WARNING_FORMS)]
       : []),
@@ -508,18 +558,46 @@ export function agentUndoNotice(
 }
 
 /** Server Undo describes inverse patch operations, never layers or a tab-local stack. */
-export function agentServerUndoNotice(result: Readonly<{ result: AgentUndoTurnResult['result']; reverted: number; skipped: number }>): AiNotice {
+export function agentServerUndoNotice(
+  result: Readonly<{
+    result: AgentUndoTurnResult['result'];
+    reverted: number;
+    skipped: number;
+  }>,
+): AiNotice {
   switch (result.result) {
     case 'undone':
-      return { id: 'agent-undo:undone', severity: 'info', message: 'Changes from this turn were undone.' };
+      return {
+        id: 'agent-undo:undone',
+        severity: 'info',
+        message: 'Changes from this turn were undone.',
+      };
     case 'partial':
-      return { id: 'agent-undo:partial', severity: 'warning', message: 'Some changes were undone. The rest conflict with later edits.' };
+      return {
+        id: 'agent-undo:partial',
+        severity: 'warning',
+        message:
+          'Some changes were undone. The rest conflict with later edits.',
+      };
     case 'conflict':
-      return { id: 'agent-undo:conflict', severity: 'warning', message: 'The changes could not be undone because they conflict with later edits. You can try again.' };
+      return {
+        id: 'agent-undo:conflict',
+        severity: 'warning',
+        message:
+          'The changes could not be undone because they conflict with later edits. You can try again.',
+      };
     case 'already-undone':
-      return { id: 'agent-undo:already-undone', severity: 'info', message: 'Changes from this turn were already undone.' };
+      return {
+        id: 'agent-undo:already-undone',
+        severity: 'info',
+        message: 'Changes from this turn were already undone.',
+      };
     case 'no-writes':
-      return { id: 'agent-undo:no-writes', severity: 'info', message: 'This turn made no changes to the document.' };
+      return {
+        id: 'agent-undo:no-writes',
+        severity: 'info',
+        message: 'This turn made no changes to the document.',
+      };
   }
 }
 

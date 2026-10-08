@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { WorkspaceDoc, type WorkspaceDocOptions } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   WorkspaceConnectionProvider,
   WorkspaceDocProvider,
@@ -18,6 +19,7 @@ import {
   type WorkspaceHeadStore,
 } from './workspaceHead';
 import { workspaceHeadRegistry } from './workspaceHeadRegistry';
+import { workspaceOpenErrorMessage } from './workspaceOpenErrorMessage';
 import { useDocumentSync } from './documentSync/DocumentSyncProvider';
 import {
   hydrateFromAuthority,
@@ -88,12 +90,12 @@ function AwaitingAuthorityFallback({
   if (offline) return offline(awaiting.retry);
   return (
     <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
-      <p className='text-title text-foreground-muted' role='status'>
+      <InlineNotice appearance='surface'
+        severity='warning'
+        action={{ label: 'Retry connection', onClick: awaiting.retry }}
+      >
         Can&apos;t reach the server. Still trying to open this workspace…
-      </p>
-      <button type='button' onClick={awaiting.retry}>
-        Retry connection
-      </button>
+      </InlineNotice>
     </main>
   );
 }
@@ -269,12 +271,16 @@ function WorkspaceRealtimeDocumentProvider({
       return failed(failure.error, failure.retryable ? retryOpening : null);
     return (
       <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
-        <p role='alert'>{failure.error.message}</p>
-        {failure.retryable ? (
-          <button type='button' onClick={retryOpening}>
-            Retry connection
-          </button>
-        ) : null}
+        <InlineNotice appearance='surface'
+          severity='error'
+          action={
+            failure.retryable
+              ? { label: 'Retry connection', onClick: retryOpening }
+              : undefined
+          }
+        >
+          {workspaceOpenErrorMessage(failure.error)}
+        </InlineNotice>
       </main>
     );
   }

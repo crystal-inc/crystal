@@ -50,6 +50,37 @@ async function createDoc(workspaceId: string): Promise<WorkspaceDoc> {
 }
 
 describe('WorkspaceRealtimeProvider lifecycle', () => {
+  it('shows an English opening failure and keeps the default retry action', async () => {
+    const recovered = await createDoc('recovered-document');
+    const openDocument = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Nie można otworzyć dokumentu.'))
+      .mockResolvedValueOnce(recovered);
+    render(
+      <WorkspaceRealtimeProvider
+        documentId='recovered-document'
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+        openDocument={openDocument}
+        createClient={() => ({
+          start: async () => undefined,
+          dispose: async () => undefined,
+          retryConnection: async () => undefined,
+        })}
+      >
+        <Probe />
+      </WorkspaceRealtimeProvider>,
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Could not open this workspace. Please try again.',
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Retry connection' }));
+    expect((await screen.findByTestId('doc')).textContent).toBe(
+      'recovered-document',
+    );
+  });
+
   it('keeps the local document editable when realtime fails', async () => {
     const first = await createDoc('local-document');
     const onError = vi.fn();
@@ -415,7 +446,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     const { session } = await renderJoiningClient(async (options) => {
       options.head.setConnectivity('failed', 'document-integrity');
     });
-    expect((await screen.findByRole('alert')).textContent).toBe(
+    expect((await screen.findByRole('alert')).textContent).toContain(
       'Could not load this workspace from the server.',
     );
     expect(
@@ -429,7 +460,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     const { session } = await renderJoiningClient(async (options) => {
       options.head.setConnectivity('failed', 'protocol-retired');
     });
-    expect((await screen.findByRole('alert')).textContent).toBe(
+    expect((await screen.findByRole('alert')).textContent).toContain(
       'Update required: this version of Crystal can no longer sync with the server. Reload or update the app.',
     );
     // Retrying the same build cannot succeed, so no retry is offered.
@@ -444,7 +475,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     const { session } = await renderJoiningClient(async (options) => {
       options.head.setConnectivity('revoked');
     });
-    expect((await screen.findByRole('alert')).textContent).toBe(
+    expect((await screen.findByRole('alert')).textContent).toContain(
       "You don't have access to this workspace.",
     );
     expect(screen.queryByText('Opening workspace…')).toBeNull();
@@ -474,7 +505,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
       options.head.setConnectivity('offline');
     }, retryConnection);
     await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toBe(
+      expect(screen.getByRole('status').textContent).toContain(
         "Can't reach the server. Still trying to open this workspace…",
       ),
     );
@@ -483,7 +514,9 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     await user.click(screen.getByRole('button', { name: 'Retry connection' }));
     expect(retryConnection).toHaveBeenCalledOnce();
     act(() => head.setConnectivity('reconnecting'));
-    expect(screen.getByRole('status').textContent).toBe('Opening workspace…');
+    expect(screen.getByRole('status').textContent).toContain(
+      'Opening workspace…',
+    );
     session.invalidate();
   });
 
@@ -514,7 +547,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
         stateHash: `sha256:${'a'.repeat(64)}`,
       });
     });
-    expect((await screen.findByRole('alert')).textContent).toBe(
+    expect((await screen.findByRole('alert')).textContent).toContain(
       'Could not load this workspace from the server.',
     );
     session.invalidate();
