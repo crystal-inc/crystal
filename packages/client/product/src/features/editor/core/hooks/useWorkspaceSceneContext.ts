@@ -9,8 +9,6 @@ import { findScenePage } from '../engine/scenePage';
 export function useWorkspaceSceneContext() {
   const ports = useCanvasPorts();
   const session = useOptionalCanvasSession();
-  // Keep the immutable source store snapshot; materialize history targets only on an edit.
-  const selection = ports.selection.getState();
   const doc = useWorkspaceDoc();
   const graph = useSceneGraph();
   const page = graph ? findScenePage(doc, graph) : undefined;
@@ -25,7 +23,8 @@ export function useWorkspaceSceneContext() {
                 session.getTextLayoutMetricsProvider(),
             })
           : undefined,
-        captureSelection: () => captureSelectionSnapshot(selection),
+        captureSelection: () =>
+          captureSelectionSnapshot(ports.selection.getState()),
       }
     : undefined;
 }
