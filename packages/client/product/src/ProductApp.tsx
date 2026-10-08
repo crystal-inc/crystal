@@ -1,3 +1,8 @@
+import { DraftsPage } from '@/features/workspace-dashboard/drafts/DraftsPage';
+import { SharedWithMePage } from '@/features/workspace-dashboard/shared-with-me/SharedWithMePage';
+import { PersonalCollectionPage } from '@/features/workspace-dashboard/personal/PersonalCollectionPage';
+import { TeamPage } from '@/features/teams/ui/TeamPage';
+import { InvitationLanding } from '@/features/sharing/invitations/InvitationLanding';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
@@ -116,10 +121,12 @@ function maybeInstallProfilerFeed(): void {
 
 function EditorOrigin({
   workspaceId,
+  linkId,
   session,
   children,
 }: {
   workspaceId: string;
+  linkId?: string;
   session: BrowserAuthSession;
   children(origin: ReturnType<typeof createResourceOriginTransport>): ReactNode;
 }) {
@@ -132,6 +139,13 @@ function EditorOrigin({
       session,
     });
     const links = createResourceLinkContext({ scope });
+    if (linkId)
+      links.remember(
+        new URL(
+          `/workspace/${encodeURIComponent(workspaceId)}?${new URLSearchParams({ linkId })}`,
+          window.location.href,
+        ).href,
+      );
     setOrigin(
       createResourceOriginTransport(
         scope,
@@ -166,9 +180,26 @@ function AppRoutes({
   const backToDashboard = () => navigate({ screen: 'dashboard' });
 
   switch (route.screen) {
+    case 'team':
+    case 'team-settings':
+    case 'drafts':
+    case 'shared-with-me':
+    case 'favorites':
+    case 'resource-trash':
     case 'dashboard':
     case 'project':
       return <WorkspaceDashboard route={route} />;
+    case 'invitation':
+      return (
+        <RequireWorkspaceCatalog
+          pending={<p role='status'>Loading invitation…</p>}
+          failed={() => (
+            <p role='alert'>Invitation could not load. Reload to try again.</p>
+          )}
+        >
+          <InvitationLanding key={route.token} token={route.token} />
+        </RequireWorkspaceCatalog>
+      );
     case 'editor':
       // `key` forces a clean remount when the user navigates to a
       // different workspace — `useBootstrapWorkspace` then runs its
@@ -177,8 +208,9 @@ function AppRoutes({
       // owns, on the session the boundary above has already established.
       return (
         <EditorOrigin
-          key={`${route.workspaceId}:${route.conversationId ?? ''}`}
+          key={`${route.workspaceId}:${route.conversationId ?? ''}:${route.linkId ?? ''}`}
           workspaceId={route.workspaceId}
+          linkId={route.linkId}
           session={auth.session}
         >
           {(origin) => (
@@ -321,7 +353,25 @@ function DashboardRouteContent({ route }: { route: DashboardRoute }) {
     case 'dashboard':
       return <DashboardPage />;
     case 'project':
-      return <ProjectPage projectId={route.projectId} />;
+      return <ProjectPage projectId={route.projectId} linkId={route.linkId} />;
+    case 'team':
+      return <TeamPage key={route.teamId} teamId={route.teamId} />;
+    case 'team-settings':
+      return (
+        <TeamPage
+          key={route.teamId}
+          teamId={route.teamId}
+          section={route.section}
+        />
+      );
+    case 'drafts':
+      return <DraftsPage />;
+    case 'shared-with-me':
+      return <SharedWithMePage />;
+    case 'favorites':
+      return <PersonalCollectionPage kind='favorites' />;
+    case 'resource-trash':
+      return <PersonalCollectionPage kind='resource-trash' />;
   }
 
   return assertNeverRoute(route);

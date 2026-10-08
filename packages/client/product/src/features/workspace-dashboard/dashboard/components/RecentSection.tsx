@@ -10,7 +10,7 @@ import { SectionEmpty } from './SectionEmpty';
 
 const TITLE = 'Recents';
 
-export function RecentSection({ teamId }: { teamId: TeamId }) {
+export function RecentSection({ teamId }: { teamId: TeamId | null }) {
   const { navigate } = useNavigation();
   const recent = useRecentWorkspaces(teamId);
 

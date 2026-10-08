@@ -21,6 +21,12 @@ vi.mock('@/navigation/RouterProvider', () => ({
 }));
 
 vi.mock('@/features/workspace-catalog', () => ({
+  useWorkspaceCatalog: () => ({
+    identity: { userId: 'user-1' },
+    catalog: { listTeams: async () => [] },
+    queryOptions: { retry: false },
+    mutationOptions: { retry: false },
+  }),
   useCurrentTeam: () => ({
     data: undefined,
     isPending: false,

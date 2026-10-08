@@ -24,7 +24,7 @@ export function DashboardPage() {
     );
   }
 
-  if (currentTeam.isError || !currentTeam.data) {
+  if (currentTeam.isError) {
     return (
       <DashboardFrame>
         <CollectionError
@@ -37,7 +37,7 @@ export function DashboardPage() {
 
   return (
     <DashboardFrame>
-      <RecentSection teamId={currentTeam.data.id} />
+      <RecentSection teamId={currentTeam.data?.id ?? null} />
     </DashboardFrame>
   );
 }

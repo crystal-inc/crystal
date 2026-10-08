@@ -37,6 +37,8 @@ function createWebviewNavigation(): NavigationHost {
   return {
     currentPath: () => window.location.pathname,
     currentQuery: () => window.location.search,
+    currentHash: () => window.location.hash,
+    replace: (path) => window.history.replaceState(null, '', path),
     push(path) {
       window.history.pushState(null, '', path);
     },
@@ -250,8 +252,12 @@ export function createNativeHost(
     renderer: {
       kind: 'native',
       setCanvasCursor: (cursor) => {
-        if (!document.documentElement.classList.contains('native-macos')) return;
-        const custom = /^image-set\(url\("data:image\/svg\+xml,([^"]+)"\) 2x\) (\d+) (\d+), ([\w-]+)$/.exec(cursor);
+        if (!document.documentElement.classList.contains('native-macos'))
+          return;
+        const custom =
+          /^image-set\(url\("data:image\/svg\+xml,([^"]+)"\) 2x\) (\d+) (\d+), ([\w-]+)$/.exec(
+            cursor,
+          );
         if (cursor.startsWith('image-set(') && !custom) return;
         void invoke('set_canvas_cursor', {
           svg: custom ? decodeURIComponent(custom[1]!) : null,
@@ -263,7 +269,8 @@ export function createNativeHost(
         });
       },
       restoreCursorAfterShortcut: () => {
-        if (!document.documentElement.classList.contains('native-macos')) return;
+        if (!document.documentElement.classList.contains('native-macos'))
+          return;
         void invoke('restore_canvas_cursor').catch((error: unknown) => {
           console.error('[native cursor] Could not restore pointer', error);
         });

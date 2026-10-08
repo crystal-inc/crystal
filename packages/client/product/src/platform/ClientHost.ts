@@ -128,6 +128,9 @@ export interface NavigationHost {
    * path is the whole address.
    */
   currentQuery(): string;
+  currentHash(): string;
+  /** Replace the current entry, including removal of mailed credentials before network starts. */
+  replace(path: string): void;
   push(path: string): void;
   /** Step one entry back in the host's history stack. */
   back(): void;
