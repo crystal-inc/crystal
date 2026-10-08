@@ -1,3 +1,9 @@
+import { useState } from 'react';
+import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
+import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { Button } from '@repo/ui-kit/buttons/Button';
+import { useProjectRoute } from '../projects/core/hooks/useProjectRoute';
+import type { ProjectId } from '@repo/workspace';
 import type { DashboardRoute } from '@/navigation/routes';
 import {
   AppShell,
@@ -45,8 +51,47 @@ export function WorkspaceTopBar({ route }: { route: DashboardRoute }) {
         </div>
         {/* The empty run stays a drag region. */}
         <div className='min-w-0 flex-1' />
+        {route.screen === 'project' ? (
+          <ProjectShare
+            key={`${route.projectId}:${route.linkId ?? ''}`}
+            projectId={route.projectId}
+            linkId={route.linkId}
+          />
+        ) : null}
         <NewWorkspaceButton route={route} />
       </div>
     </AppShell.TopBar>
+  );
+}
+
+function ProjectShare({
+  projectId,
+  linkId,
+}: {
+  projectId: ProjectId;
+  linkId?: string;
+}) {
+  const { hosted } = useWorkspaceCatalog();
+  const query = useProjectRoute(projectId, linkId);
+  const [open, setOpen] = useState(false);
+  if (
+    hosted?.version !== 2 ||
+    query.isError ||
+    !query.data ||
+    !query.data.project.capabilities.canView
+  )
+    return null;
+  return (
+    <>
+      <Button disabled={query.isFetching} onClick={() => setOpen(true)}>
+        Share project
+      </Button>
+      {open ? (
+        <ShareDialog
+          resource={{ kind: 'project', id: projectId }}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
+    </>
   );
 }

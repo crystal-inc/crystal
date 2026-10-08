@@ -1,3 +1,6 @@
+import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
+import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
+import { Button } from '@repo/ui-kit/buttons/Button';
 import { Fragment, useState } from 'react';
 import { Check, ChevronDown, Download, Pencil } from '@repo/ui-kit/icons';
 import { notify } from '@repo/ui-kit/feedback/notify';
@@ -76,6 +79,7 @@ export function TopBarWorkspace({
     >
       <EditorBackButton onClick={() => navigate({ screen: 'dashboard' })} />
       <WorkspaceName />
+      <WorkspaceShare />
     </div>
   );
 }
@@ -307,6 +311,25 @@ function ProjectWorkspaceOptions({
           </button>
         );
       })}
+    </>
+  );
+}
+
+function WorkspaceShare() {
+  const doc = useOptionalWorkspaceDoc();
+  const context = useOptionalWorkspaceCatalog();
+  const [open, setOpen] = useState(false);
+  if (!doc || context?.hosted?.version !== 2) return null;
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Share</Button>
+      {open ? (
+        <ShareDialog
+          key={`${context.hosted.scope.key}:${doc.id}`}
+          resource={{ kind: 'workspace', id: doc.id }}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
     </>
   );
 }

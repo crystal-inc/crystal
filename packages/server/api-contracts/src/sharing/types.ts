@@ -1,6 +1,9 @@
 import { z } from 'zod';
+import { avatarReferenceSchema } from '../teams/types';
 import {
   accessLevelSchema,
+  fileAccessSchema,
+  projectAccessSchema,
   accessSourceSchema,
   resourceAccessResultSchema,
   resourceIdSchema,
@@ -102,3 +105,40 @@ export const transferImpactSchema = z
     { message: 'Transfer destination must match the resource kind' },
   );
 export type TransferImpact = z.infer<typeof transferImpactSchema>;
+
+/** No names or team metadata are exposed before resource authorization. */
+export const accessRequestAvailabilitySchema = z
+  .object({
+    canRequest: z.boolean(),
+    request: accessRequestSchema.nullable(),
+  })
+  .strict();
+export type AccessRequestAvailability = z.infer<
+  typeof accessRequestAvailabilitySchema
+>;
+export const sharingPersonSchema = z
+  .object({
+    userId: resourceIdSchema,
+    displayName: z.string().nullable(),
+    avatar: avatarReferenceSchema.nullable(),
+  })
+  .strict();
+export const resourceSharingDetailsSchema = z
+  .object({
+    sharing: resourceSharingSnapshotSchema,
+    audience: z
+      .discriminatedUnion('kind', [
+        z
+          .object({ kind: z.literal('project'), access: projectAccessSchema })
+          .strict(),
+        z
+          .object({ kind: z.literal('workspace'), access: fileAccessSchema })
+          .strict(),
+      ])
+      .nullable(),
+    people: z.array(sharingPersonSchema).readonly(),
+  })
+  .strict();
+export type ResourceSharingDetails = z.infer<
+  typeof resourceSharingDetailsSchema
+>;

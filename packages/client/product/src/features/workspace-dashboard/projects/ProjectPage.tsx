@@ -1,3 +1,4 @@
+import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
 import { useProjectRoute } from './core/hooks/useProjectRoute';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { WorkspaceCard } from '../workspace-collection/WorkspaceCard';
@@ -43,23 +44,18 @@ function HostedProjectPage({
     <CollectionPage.Frame aria-label='Project workspace collection'>
       <CollectionPage.Toolbar aria-label='Project actions'>
         <h1 className='text-title font-medium'>
-          {query.data?.project.name ?? 'Project'}
+          {query.isError ? 'Project' : (query.data?.project.name ?? 'Project')}
         </h1>
       </CollectionPage.Toolbar>
       <CollectionPage.Content>
         {query.isPending ? (
           <CollectionLoading name='Project' />
         ) : query.isError ? (
-          <>
-            <p role='alert'>
-              This project could not be opened. It may be unavailable to your
-              account.
-            </p>
-            <CollectionError
-              title='Project'
-              onRetry={() => void query.refetch()}
-            />
-          </>
+          <AccessRequestScreen
+            resource={{ kind: 'project', id: projectId }}
+            onRetry={() => void query.refetch()}
+            onBack={() => navigate({ screen: 'dashboard' })}
+          />
         ) : query.data.workspaces.length === 0 ? (
           <p className='text-label text-foreground-muted'>
             No workspaces in this project yet.

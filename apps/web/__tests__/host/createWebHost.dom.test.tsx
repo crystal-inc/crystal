@@ -249,3 +249,9 @@ it('removes the invitation query before the first authentication network dispatc
     window.history.replaceState(null, '', '/');
   }
 });
+
+it('shares the actual browser product origin', () => {
+  expect(createWebHost().publicApplicationOrigin?.()).toBe(
+    window.location.origin,
+  );
+});

@@ -52,6 +52,7 @@ it('discriminates project and file audiences and routes team invitations separat
 it('publishes sharing, links, invitations and access request procedures', () => {
   expect(Object.keys(sharingContract).sort()).toEqual([
     'accessRequests',
+    'details',
     'grant',
     'inspect',
     'invitations',
@@ -68,6 +69,7 @@ it('publishes sharing, links, invitations and access request procedures', () => 
   ]);
   expect(Object.keys(sharingContract.accessRequests).sort()).toEqual([
     'approve',
+    'availability',
     'create',
     'deny',
     'list',
@@ -138,4 +140,35 @@ it('limits every access-request input to content resources', () => {
     expect(procedure['~orpc'].inputSchema?.safeParse(value).success).toBe(
       false,
     );
+});
+
+it('keeps sharing details and availability content-scoped with no authority inputs', async () => {
+  for (const procedure of [
+    sharingContract.details,
+    sharingContract.accessRequests.availability,
+  ]) {
+    for (const resource of [
+      { kind: 'project', id: 'project' },
+      { kind: 'workspace', id: 'file' },
+    ])
+      expect(
+        (
+          await procedure['~orpc'].inputSchema!['~standard'].validate({
+            resource,
+          })
+        ).issues,
+      ).toBeUndefined();
+    for (const input of [
+      { resource: { kind: 'team', id: 'team' } },
+      { resource: { kind: 'workspace', id: 'file' }, actorId: 'other' },
+      {
+        resource: { kind: 'workspace', id: 'file' },
+        capabilities: { canManageAccess: true },
+      },
+    ])
+      expect(
+        (await procedure['~orpc'].inputSchema!['~standard'].validate(input))
+          .issues,
+      ).toBeDefined();
+  }
 });

@@ -25,6 +25,7 @@ const workspaceRoot = resolve(__dirname, '../..');
 /** Browser preview talks to its own origin (the proxy below) and to local documents. */
 export const browserPreviewEnv = {
   VITE_API_URL: devStack.nativeOrigin,
+  VITE_PUBLIC_APP_URL: devStack.webOrigin,
   VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
 } as const;
 
@@ -37,6 +38,8 @@ function browserPreviewEnvPlugin(): Plugin {
       if (command !== 'serve' || mode !== 'development') return;
       const loaded = loadEnv(mode, config.envDir || __dirname, 'VITE_');
       for (const [key, value] of Object.entries(browserPreviewEnv)) {
+        if (key === 'VITE_PUBLIC_APP_URL' && loaded.VITE_API_URL !== undefined)
+          continue;
         if (loaded[key] === undefined) process.env[key] = value;
       }
     },

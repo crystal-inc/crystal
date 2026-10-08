@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react';
+import { useSharingScopeActive } from '../../queries/useResourceSharing';
 import { useMountEffect } from '@repo/shared/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TeamId, ProjectId } from '@repo/workspace';
@@ -9,6 +10,8 @@ import { useNavigation } from '@/navigation/RouterProvider';
 export function useInvitationLanding(token: string | null) {
   const { hosted } = useWorkspaceCatalog();
   const { captureNavigation } = useNavigation();
+  const active = useSharingScopeActive(hosted);
+  const pending = useRef(false);
   const alive = useRef(false);
   const attempt = useRef(0);
   useMountEffect(() => {
@@ -21,8 +24,13 @@ export function useInvitationLanding(token: string | null) {
   const client = useQueryClient();
   const [opening] = useState(() => crypto.randomUUID());
   const inspection = useQuery({
-    queryKey: ['invitation-landing', hosted?.scope.key, opening],
-    enabled: !!token && hosted?.version === 2,
+    queryKey: [
+      'workspace-catalog',
+      'invitation-landing',
+      hosted?.scope.key,
+      opening,
+    ],
+    enabled: !!token && active,
     queryFn: () => {
       if (!hosted || !token) throw new Error('Invitation unavailable');
       return hosted.api.sharing.invitations.inspect(
@@ -53,6 +61,9 @@ export function useInvitationLanding(token: string | null) {
         { signal: hosted.scope.signal },
       );
     },
+    onSettled: () => {
+      pending.current = false;
+    },
     onSuccess: async ({ resource }, intent) => {
       if (!isCurrent(intent.attempt)) return;
       await client.invalidateQueries({ queryKey: ['workspace-catalog'] });
@@ -69,11 +80,22 @@ export function useInvitationLanding(token: string | null) {
   return {
     inspection,
     acceptance,
-    accept: () =>
+    accept: () => {
+      if (
+        pending.current ||
+        !active ||
+        inspection.isFetching ||
+        inspection.isError ||
+        !inspection.data ||
+        !['pending', 'accepted'].includes(inspection.data.status)
+      )
+        return;
+      pending.current = true;
       acceptance.mutate({
         attempt: ++attempt.current,
         navigate: captureNavigation(),
-      }),
-    unavailable: !token || hosted?.version !== 2,
+      });
+    },
+    unavailable: !token || !active,
   };
 }
