@@ -756,6 +756,20 @@ export function materializeSceneGeometry(
   return result;
 }
 
+/** View-routed mutations reuse the geometry system's bound measurement owner. */
+export function materializeEngineGeometry(
+  context: SharedEngineContext,
+  graph: SceneGraphLike,
+  invalidatedIds: readonly string[],
+): GeometryProjectionResult {
+  const system = context.getPlugin?.<SceneGeometrySystem>(
+    SCENE_GEOMETRY_SYSTEM_NAME,
+  );
+  return system
+    ? system.materialize(graph, invalidatedIds)
+    : materializeSceneGeometry(graph, invalidatedIds);
+}
+
 /** Whether {@link SceneGeometrySystem} writes this result (an admitted text prefix included). */
 function isWritableGeometry(result: GeometryProjectionResult): boolean {
   return result.diagnostics.every(
@@ -859,6 +873,14 @@ export class SceneGeometrySystem implements EngineSystem {
       this.dependencyGraph = null;
       this.dependencyStructuralVersion = undefined;
     });
+  }
+
+  /** Persist a semantic action using the same projection as this view's frames. */
+  materialize(
+    graph: SceneGraphLike,
+    invalidatedIds: readonly string[],
+  ): GeometryProjectionResult {
+    return materializeSceneGeometry(graph, invalidatedIds, this.projection);
   }
 
   init(context: SharedEngineContext): void {

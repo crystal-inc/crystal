@@ -23,7 +23,10 @@ import { convertNodeType } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import { materializeSceneGeometry } from '@repo/renderer';
+import {
+  materializeSceneGeometry,
+  type SceneGeometryProjection,
+} from '@repo/renderer';
 import { _wrapInContainer } from './wrapInContainer';
 
 /**
@@ -33,6 +36,7 @@ import { _wrapInContainer } from './wrapInContainer';
 export async function _applyAutoLayout(
   input: ApplyAutoLayoutInput,
   graph: SceneGraph = requireGraph(),
+  projection?: SceneGeometryProjection,
 ): Promise<OperationResult<{ frameIds: NodeId[] }>> {
   const topLevel = filterToTopLevel(graph, input.nodeIds);
   if (topLevel.length === 0) return { ok: true, data: { frameIds: [] } };
@@ -100,7 +104,7 @@ export async function _applyAutoLayout(
             input.config?.direction,
           ),
         );
-        materializeSceneGeometry(graph, [onlyId]);
+        materializeSceneGeometry(graph, [onlyId], projection);
         return { ok: true, data: { frameIds: [onlyId] } };
       }
     }
@@ -122,7 +126,7 @@ export async function _applyAutoLayout(
   const wrap = await _wrapInContainer({ nodeIds: ids, type: 'frame' }, graph);
   if (!wrap.ok) return { ok: false, error: wrap.error! };
   writeLayout(graph, wrap.data!.containerId, input.config, layout);
-  materializeSceneGeometry(graph, [wrap.data!.containerId]);
+  materializeSceneGeometry(graph, [wrap.data!.containerId], projection);
   return { ok: true, data: { frameIds: [wrap.data!.containerId] } };
 }
 
@@ -203,7 +207,7 @@ export async function applyAutoLayout(
     return await runWorkspaceAction(
       doc,
       'Apply auto-layout',
-      () => _applyAutoLayout(input, graph),
+      () => _applyAutoLayout(input, graph, context?.geometryProjection),
       context?.captureSelection,
     );
   } catch (e) {

@@ -27,7 +27,6 @@ import {
 } from '../../text-metrics/activeTextLayoutMetricsProvider';
 import { clearTextIntrinsicMetricsCache } from '../../systems/sceneGeometry/textIntrinsicSize';
 import type { RenderCoreHost } from '../RenderCoreHost';
-import { textNodeIdsUsingFont } from '../../shapes/text/fontReadyInvalidation';
 
 export interface RenderCoreGraphBindingHost {
   getCore(): RenderCoreHost | null;
@@ -67,11 +66,12 @@ export class RenderCoreGraphBinding {
     getCore: () => this.host.getCore(),
     getSerializer: () => this.serializer,
     usesFont: (entry) =>
-      this.graph !== null && textNodeIdsUsingFont(this.graph, entry).length > 0,
+      !this.host.isDestroyed() && this.serializer?.usesFont(entry) === true,
     fontReady: (ready) => {
-      const graph = this.graph;
-      if (!graph) return;
-      this.host.markNodesDirty(textNodeIdsUsingFont(graph, ready));
+      if (this.host.isDestroyed()) return;
+      this.host.markNodesDirty(
+        this.serializer?.fontConsumerNodeIds(ready) ?? [],
+      );
     },
     // A measurement taken before this face landed may have been against a
     // fallback, so every cached one is now stale.

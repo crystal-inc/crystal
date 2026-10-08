@@ -24,6 +24,7 @@ import { __resetForMeasurement } from '@/testing';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import {
   buildTextDocFragment,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
   createNode,
   textFragmentToPmJson,
 } from '@repo/engine/nodes';
@@ -4548,3 +4549,160 @@ it.each(['workspace', 'page'] as const)(
     expect(foreignPage.sceneGraph.getNode(node.id)).toBeTruthy();
   },
 );
+
+it('removes Side baseline layout with its live metrics after the unrelated Main host fails', async () => {
+  const main = await WorkspaceTesting.open({ workspaceId: 'baseline-main' });
+  const side = await WorkspaceTesting.open({ workspaceId: 'baseline-side' });
+  documents.push(main, side);
+  const mainPage = main.getPages()[0]!;
+  const page = side.getPages()[0]!;
+  const mainNode = createNode('rect');
+  mainPage.sceneGraph.addNode(mainNode);
+  const frame = createNode('frame', {
+    transform: { x: 0, y: 0, width: 120, height: 40, rotation: 0 },
+    children: {
+      clipContent: false,
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        direction: 'horizontal',
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        alignment: { horizontal: 'start', vertical: 'baseline' },
+        distribution: { mode: 'packed', gap: 0 },
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    },
+  });
+  frame.name = 'Side baseline row';
+  const small = createNode(
+    'text',
+    { transform: { x: 0, y: 0, width: 20, height: 12, rotation: 0 } },
+    {
+      content: { textContent: 'Small baseline' },
+      creationProperties: { ...DEFAULT_TEXT_CREATION_PROPERTIES, fontSize: 12 },
+    },
+  );
+  const large = createNode(
+    'text',
+    { transform: { x: 0, y: 0, width: 20, height: 24, rotation: 0 } },
+    {
+      content: { textContent: 'Large baseline' },
+      creationProperties: { ...DEFAULT_TEXT_CREATION_PROPERTIES, fontSize: 24 },
+    },
+  );
+  small.components.text!.autoResize = 'fixed';
+  large.components.text!.autoResize = 'fixed';
+  page.sceneGraph.addNode(frame);
+  page.sceneGraph.addNode(small, frame.id);
+  page.sceneGraph.addNode(large, frame.id);
+  const requests: number[] = [];
+  fixture.textMetrics = (owner) => (document, _width, _height, revision) => {
+    requests.push(owner);
+    const content = new TextDecoder().decode(document);
+    const isSmall = content.includes('Small baseline');
+    const bytes = new Uint8Array(28);
+    const view = new DataView(bytes.buffer);
+    view.setUint32(0, 1, true);
+    view.setUint32(4, revision, true);
+    view.setFloat32(8, 20, true);
+    view.setFloat32(12, isSmall ? 12 : 24, true);
+    view.setUint32(16, 1, true);
+    view.setFloat32(20, isSmall ? 12 : 24, true);
+    view.setFloat32(
+      24,
+      owner === 1 ? (isSmall ? 3 : 19) : isSmall ? 8 : 20,
+      true,
+    );
+    return bytes;
+  };
+  const user = userEvent.setup();
+  renderWorkspacePair(main, side);
+  await screen.findByText('Ready baseline-main');
+  await openWorkspaceMenu(user);
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  await waitFor(() =>
+    expect(page.sceneGraph.getNode(small.id)!.components.transform.y).toBe(16),
+  );
+  const before = [small.id, large.id].map((id) => ({
+    ...page.sceneGraph.getNode(id)!.components.transform,
+  }));
+  await act(async () =>
+    main.atomic('Main edit before host death', () =>
+      mainPage.sceneGraph.updateComponent(mainNode.id, 'transform', { x: 4 }),
+    ),
+  );
+  act(() => fixture.hostDeaths[0]!('fixture transport disconnected'));
+  await waitFor(() => expect(nativeWork[0]!.closed).toBe(true));
+  expect(nativeWork[1]!.closed).toBe(false);
+  const afterMainDeath = requests.length;
+  await act(async () =>
+    side.atomic('Refresh Side text after Main host death', () => {
+      page.sceneGraph.updateComponent(small.id, 'text', {
+        doc: buildTextDocFragment([
+          {
+            runs: [
+              {
+                text: 'Small baseline refreshed',
+                marks: [{ type: 'fontSize', attrs: { value: 12 } }],
+              },
+            ],
+          },
+        ]),
+      });
+    }),
+  );
+  await waitFor(() => expect(requests.length).toBeGreaterThan(afterMainDeath));
+  expect(requests.slice(afterMainDeath)).toContain(1);
+  expect(requests.slice(afterMainDeath).every((owner) => owner === 1)).toBe(
+    true,
+  );
+  await waitFor(() =>
+    expect(page.sceneGraph.getNode(small.id)!.components.transform.y).toBe(16),
+  );
+  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await user.click(
+    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+      'treeitem',
+      { name: 'Side baseline row' },
+    ),
+  );
+  await user.click(screen.getByRole('button', { name: 'No layout' }));
+  await waitFor(() =>
+    expect(
+      page.sceneGraph.getNode(frame.id)!.components.children!.flexLayout,
+    ).toBeUndefined(),
+  );
+  expect(
+    [small.id, large.id].map(
+      (id) => page.sceneGraph.getNode(id)!.components.transform,
+    ),
+  ).toEqual(before);
+  expect(requests.slice(afterMainDeath).every((owner) => owner === 1)).toBe(
+    true,
+  );
+  const reopened = await WorkspaceDoc.createEphemeralFromSnapshot(
+    side.captureSnapshot(),
+  );
+  documents.push(reopened);
+  expect(
+    [small.id, large.id].map(
+      (id) =>
+        reopened.getPages()[0]!.sceneGraph.getNode(id)!.components.transform,
+    ),
+  ).toEqual(before);
+  await user.keyboard('{Control>}z{/Control}');
+  await waitFor(() =>
+    expect(
+      page.sceneGraph.getNode(frame.id)!.components.children!.flexLayout,
+    ).toMatchObject({ alignment: { vertical: 'baseline' } }),
+  );
+  expect(
+    [small.id, large.id].map(
+      (id) => page.sceneGraph.getNode(id)!.components.transform,
+    ),
+  ).toEqual(before);
+  expect(mainPage.sceneGraph.getNode(mainNode.id)!.components.transform.x).toBe(
+    4,
+  );
+});

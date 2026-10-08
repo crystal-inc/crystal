@@ -2603,3 +2603,106 @@ it('preserves projected Hug clip bounds separately from the retained variant chi
   await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
   await waitFor(() => expect(graph.getRootIds()).toHaveLength(1));
 });
+
+it('preserves a live runtime-only font used only by an off-Page instance when foreign paste brings a colliding captured body', async () => {
+  const family = 'Live off-page clipboard face';
+  const sourceBody = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+    ),
+  );
+  const targetBody = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
+    ),
+  );
+  const source = await openDoc('off-page-font-copy');
+  const target = await openDoc('off-page-font-target');
+  const text = createNode(
+    'text',
+    {},
+    {
+      content: { textContent: 'Captured foreign font' },
+      creationProperties: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontFamily: family,
+        fontWeight: 400,
+      },
+    },
+  );
+  source.getPages()[0]!.sceneGraph.addNode(text);
+  await registerFont(family, sourceBody.slice().buffer, {
+    weight: 400,
+    italic: false,
+  });
+  const { page, definitions, variant, instance } =
+    await seedSimpleInstance(target);
+  const instanceText = createNode(
+    'text',
+    { componentLayer: { id: componentLayerId('off-page-live-text') } },
+    {
+      content: { textContent: 'Existing live target font' },
+      creationProperties: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontFamily: family,
+        fontWeight: 400,
+      },
+    },
+  );
+  definitions.sceneGraph.addNode(instanceText, variant.id);
+  expect(
+    [...page.sceneGraph.getAllNodes().values()].every(
+      (node) => node.type !== 'text',
+    ),
+  ).toBe(true);
+  expect(target.getFonts()).toEqual([]);
+  const user = userEvent.setup();
+  render(<OrdinaryNavigation source={source} target={target} />);
+  await screen.findByText('Ready off-page-font-copy');
+  const copied = await copyCanvas(user);
+  await user.click(
+    screen.getByRole('button', { name: 'Open target workspace' }),
+  );
+  await screen.findByText('Ready off-page-font-target');
+  await source.destroy();
+  await registerFont(family, targetBody.slice().buffer, {
+    weight: 400,
+    italic: false,
+  });
+  const published = getAllRegistered().find(
+    (font) => font.family === family && font.weight === 400 && !font.italic,
+  )!;
+  expect(new Uint8Array(published.buffer)).toEqual(targetBody);
+  const host = hostAssets.length - 1;
+  const before = hostFonts.length;
+  await user.click(document.querySelector('canvas')!);
+  await user.paste(copied);
+  // The existing global clipboard must refuse the collision before publishing
+  // either the foreign font face or a target document mutation.
+  await waitFor(() =>
+    expect(
+      getAllRegistered().find((font) => font.family === family)?.hash,
+    ).toBe(published.hash),
+  );
+  expect(getAllRegistered().find((font) => font.family === family)).toBe(
+    published,
+  );
+  expect(page.sceneGraph.getRootIds()).toEqual([instance.id]);
+  expect(target.getFonts()).toEqual([]);
+  expect(
+    hostFonts
+      .slice(before)
+      .filter((font) => font.hostIndex === host)
+      .some(
+        (font) =>
+          font.bytes.length === sourceBody.length &&
+          font.bytes.every((byte, index) => byte === sourceBody[index]),
+      ),
+  ).toBe(false);
+  await user.keyboard('{Control>}a{/Control}{Backspace}');
+  await waitFor(() => expect(page.sceneGraph.getRootIds()).toHaveLength(0));
+  await user.keyboard('{Control>}z{/Control}');
+  await waitFor(() =>
+    expect(page.sceneGraph.getRootIds()).toEqual([instance.id]),
+  );
+});

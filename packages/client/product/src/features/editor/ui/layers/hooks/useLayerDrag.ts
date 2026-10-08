@@ -12,6 +12,7 @@ import {
   pruneEmptyAncestors,
 } from '@repo/engine/operations';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
 import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
 import type { CanvasViewStatePorts } from '@/features/editor/core/engine/canvasStateBinding';
 import type { SceneGraph } from '@repo/engine/scene';
@@ -31,7 +32,10 @@ import {
   layerDropIndex,
 } from '@/features/editor/core/utils/layerDropIndex';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
-import { materializeSceneGeometry } from '@repo/renderer';
+import {
+  materializeSceneGeometry,
+  type SceneGeometryProjection,
+} from '@repo/renderer';
 
 type SetCollapsedKeys = (
   fn: (prev: Set<SceneTargetKey>) => Set<SceneTargetKey>,
@@ -60,6 +64,7 @@ function applySingleIntent(
   setCollapsedKeys: SetCollapsedKeys,
   graph: SceneGraph,
   ports: CanvasViewStatePorts,
+  projection?: SceneGeometryProjection,
 ): void {
   const oldParentId = graph.getNode(sourceId)?.parentId ?? null;
   const affectedIds = new Set<string>([sourceId]);
@@ -133,6 +138,7 @@ function applySingleIntent(
   materializeSceneGeometry(
     graph,
     [...affectedIds].filter((id) => graph.getNode(id) !== undefined),
+    projection,
   );
 
   if (
@@ -180,6 +186,7 @@ async function applyMultiIntent(
   setCollapsedKeys: SetCollapsedKeys,
   graph: SceneGraph,
   ports: CanvasViewStatePorts,
+  projection?: SceneGeometryProjection,
 ): Promise<void> {
   // Resolve target parent + drop index from the intent.
   let targetParentId: string | null;
@@ -230,6 +237,7 @@ async function applyMultiIntent(
       dropIndex,
     },
     graph,
+    projection,
   );
   if (!result.ok) return;
 
@@ -267,6 +275,7 @@ function applyIntent(
   setCollapsedKeys: SetCollapsedKeys,
   graph: SceneGraph,
   ports: CanvasViewStatePorts,
+  projection?: SceneGeometryProjection,
 ): void {
   const ids = resolveMultiSelectionIds(sourceId, ports);
   if (!ids) return;
@@ -276,7 +285,15 @@ function applyIntent(
       doc,
       'Move layers',
       () =>
-        applyMultiIntent(sourceId, ids, intent, setCollapsedKeys, graph, ports),
+        applyMultiIntent(
+          sourceId,
+          ids,
+          intent,
+          setCollapsedKeys,
+          graph,
+          ports,
+          projection,
+        ),
       () => selection,
     ).catch((err) => console.error('Failed to move layers', err));
   } else {
@@ -284,7 +301,14 @@ function applyIntent(
       doc,
       'Move layer',
       () => {
-        applySingleIntent(sourceId, intent, setCollapsedKeys, graph, ports);
+        applySingleIntent(
+          sourceId,
+          intent,
+          setCollapsedKeys,
+          graph,
+          ports,
+          projection,
+        );
       },
       () => selection,
     ).catch((err) => console.error('Failed to move layer', err));
@@ -298,6 +322,7 @@ export function useLayerDrag(
 ) {
   const doc = useWorkspaceDoc();
   const ports = useCanvasPorts();
+  const projection = useWorkspaceSceneContext()?.geometryProjection;
   const graph = ports.scene.getState().graph;
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [intent, setIntent] = useState<DropIntent>(null);
@@ -374,9 +399,10 @@ export function useLayerDrag(
           setCollapsedKeys,
           graph,
           ports,
+          projection,
         );
     },
-    [doc, controller, setCollapsedKeys, graph, ports],
+    [doc, controller, setCollapsedKeys, graph, ports, projection],
   );
 
   const getDragGroup = useCallback(

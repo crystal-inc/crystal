@@ -30,7 +30,7 @@ import {
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import { pastedPosition } from '../interactions/helpers/pastePlacement';
 import { selectedNodeIdsEligibility } from '../selection/projectSceneSelection';
-import { materializeSceneGeometry } from '../systems/SceneGeometryProjection';
+import { materializeEngineGeometry } from '../systems/SceneGeometryProjection';
 
 /**
  * In-memory clipboard for canvas-node copy. The system clipboard is
@@ -173,7 +173,8 @@ export async function handleDelete(
       components,
       nodeIds: deletionIds,
     });
-    materializeSceneGeometry(
+    materializeEngineGeometry(
+      context,
       graph,
       [...affectedIds].filter((id) => graph.getNode(id) !== undefined),
     );
@@ -371,7 +372,7 @@ export function pasteInternalClipboard(
     // ClipboardHandler invokes this inside its single Paste commit. Persist the
     // current Flex fixpoint here so clone semantics and both nested/owning
     // islands are one replayable receipt rather than a later render side effect.
-    materializeSceneGeometry(updatedGraph, survivingIds);
+    materializeEngineGeometry(context, updatedGraph, survivingIds);
   }
   return survivingIds;
 }

@@ -6,7 +6,10 @@ import type {
 import type { SceneGraph } from '@repo/engine/scene';
 import type { NodeId } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
-import { materializeSceneGeometry } from '@repo/renderer';
+import {
+  materializeSceneGeometry,
+  type SceneGeometryProjection,
+} from '@repo/renderer';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
@@ -18,6 +21,7 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
 export async function _removeAutoLayout(
   input: RemoveAutoLayoutInput,
   graph: SceneGraph = requireGraph(),
+  projection?: SceneGeometryProjection,
 ): Promise<OperationResult<{ frameIds: NodeId[] }>> {
   const scene = graph;
   if (
@@ -46,7 +50,7 @@ export async function _removeAutoLayout(
 
     const flexLayout = node.components.children.flexLayout;
     if (flexLayout) {
-      materializeSceneGeometry(graph, [id]);
+      materializeSceneGeometry(graph, [id], projection);
     }
 
     for (const childId of graph.getChildIds(id)) {
@@ -89,7 +93,7 @@ export async function removeAutoLayout(
     return await runWorkspaceAction(
       doc,
       'Remove auto-layout',
-      () => _removeAutoLayout(input, graph),
+      () => _removeAutoLayout(input, graph, context?.geometryProjection),
       context?.captureSelection,
     );
   } catch (e) {
