@@ -549,18 +549,7 @@ export function useCanvasEngine(
         const releaseActive = wireCanvasActive(
           host,
           host.outputId ?? session?.descriptor.viewId,
-          layoutOwner
-            ? {
-                isVisible: () => {
-                  const maximized = layoutOwner.getSnapshot().maximizedPaneId;
-                  return (
-                    maximized === null ||
-                    maximized === (session?.descriptor.paneId ?? 'main')
-                  );
-                },
-                subscribe: layoutOwner.subscribe,
-              }
-            : undefined,
+          budgetVisibility,
         );
         nativeCanvasActiveDispose = () => {
           geometryWatcher.destroy();
