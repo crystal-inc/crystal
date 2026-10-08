@@ -16,6 +16,8 @@ export interface MaterializeWorkspaceOptions {
   workspaceName: string;
   /** Hosted creation has already committed; materialize only its returned ID. */
   registeredWorkspace?: Workspace;
+  cacheKey?: string;
+  prepare?: (doc: WorkspaceDoc) => Promise<() => void>;
   location: WorkspaceLocation;
   populate: (doc: WorkspaceDoc) => Promise<void>;
   generateId?: () => string;
@@ -37,6 +39,8 @@ export async function materializeWorkspace({
   catalog,
   workspaceName,
   registeredWorkspace,
+  cacheKey,
+  prepare,
   location,
   populate,
   generateId = defaultGenerateId,
@@ -51,6 +55,8 @@ export async function materializeWorkspace({
     {
       workspaceId,
       workspaceName,
+      cacheKey,
+      prepare,
       register: async () => {
         workspace =
           registeredWorkspace ??

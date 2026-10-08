@@ -1,3 +1,5 @@
+import { NotificationCenter } from '@/features/notifications/ui/NotificationCenter';
+import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { useState } from 'react';
 import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
@@ -58,6 +60,7 @@ export function WorkspaceTopBar({ route }: { route: DashboardRoute }) {
             linkId={route.linkId}
           />
         ) : null}
+        <NotificationsButton />
         <NewWorkspaceButton route={route} />
       </div>
     </AppShell.TopBar>
@@ -94,4 +97,25 @@ function ProjectShare({
       ) : null}
     </>
   );
+}
+
+function NotificationsButton() {
+  const { hosted } = useWorkspaceCatalog();
+  const [open, setOpen] = useState(false);
+  return hosted?.version === 2 ? (
+    <>
+      <Button onClick={() => setOpen(true)}>Notifications</Button>
+      {open ? (
+        <Dialog
+          open
+          onClose={() => setOpen(false)}
+          ariaLabel='Notifications'
+          className='w-[520px] max-w-[calc(100vw-32px)] max-h-[calc(100dvh-48px)] overflow-y-auto p-4'
+        >
+          <Button onClick={() => setOpen(false)}>Close</Button>
+          <NotificationCenter key={hosted.scope.key} />
+        </Dialog>
+      ) : null}
+    </>
+  ) : null;
 }

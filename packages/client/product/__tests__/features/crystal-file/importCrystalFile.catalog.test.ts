@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceDoc, workspaceDbName } from '@repo/workspace';
-import { emptyDocument, MAX_CONTAINER_BYTES, pack, print } from '@repo/crystal-format';
+import {
+  emptyDocument,
+  MAX_CONTAINER_BYTES,
+  pack,
+  print,
+} from '@repo/crystal-format';
 import {
   createFakeWorkspaceCatalog,
   fakeProjectId,
@@ -10,7 +15,11 @@ import {
 import { CrystalImportError, importCrystalFile } from '@/features/crystal-file';
 import { fileOf, removeZipEntry, seededBundleBytes } from './_crystalFixtures';
 
-const location = { kind: 'project' as const, teamId: fakeTeamId, projectId: fakeProjectId };
+const location = {
+  kind: 'project' as const,
+  teamId: fakeTeamId,
+  projectId: fakeProjectId,
+};
 const created = new Set<string>();
 afterEach(async () => {
   for (const id of created) {
@@ -29,12 +38,15 @@ const crystalText = (body: string) =>
 describe('importCrystalFile', () => {
   it('registers the workspace under the file name, case-insensitively', async () => {
     const fake = createFakeWorkspaceCatalog();
-    const result = await importCrystalFile(fileOf(await seededBundleBytes(), 'Launch.CRYSTAL'), {
-      catalog: fake.catalog,
-      location,
-      generateId: () => 'id-1',
-      now: () => 50,
-    });
+    const result = await importCrystalFile(
+      fileOf(await seededBundleBytes(), 'Launch.CRYSTAL'),
+      {
+        catalog: fake.catalog,
+        location,
+        generateId: () => 'id-1',
+        now: () => 50,
+      },
+    );
     created.add(result.workspaceId);
     result.dispose();
     expect(fake.catalog.createWorkspace).toHaveBeenCalledWith({
@@ -49,7 +61,9 @@ describe('importCrystalFile', () => {
   it('reports rounded geometry and still imports', async () => {
     const fake = createFakeWorkspaceCatalog();
     const bytes = pack({
-      text: crystalText('    <Rect id="a" name="A" x={12.5} y={0} w={100} h={40.25} />\n'),
+      text: crystalText(
+        '    <Rect id="a" name="A" x={12.5} y={0} w={100} h={40.25} />\n',
+      ),
       images: new Map(),
       fonts: [],
     });
@@ -60,10 +74,16 @@ describe('importCrystalFile', () => {
     });
     created.add(result.workspaceId);
     expect(result.warnings).toEqual([
-      { feature: 'Geometry', reason: '2 fractional position/size values were rounded to whole pixels.' },
+      {
+        feature: 'Geometry',
+        reason:
+          '2 fractional position/size values were rounded to whole pixels.',
+      },
     ]);
     const doc = await WorkspaceDoc.open({ workspaceId: 'id-2' });
-    expect(doc.getPages()[0]!.sceneGraph.getNode('a')?.components.transform.x).toBe(13);
+    expect(
+      doc.getPages()[0]!.sceneGraph.getNode('a')?.components.transform.x,
+    ).toBe(13);
     await doc.destroy();
     result.dispose();
   });
@@ -71,7 +91,10 @@ describe('importCrystalFile', () => {
   it('refuses a malformed container and a strict-parse failure without creating a workspace', async () => {
     const fake = createFakeWorkspaceCatalog();
     await expect(
-      importCrystalFile(fileOf(new Uint8Array([1, 2, 3]), 'x.crystal'), { catalog: fake.catalog, location }),
+      importCrystalFile(fileOf(new Uint8Array([1, 2, 3]), 'x.crystal'), {
+        catalog: fake.catalog,
+        location,
+      }),
     ).rejects.toBeInstanceOf(CrystalImportError);
     const bad = pack({
       text: crystalText('    <Rect id="a" x={1} y={0} w={10} h={10}\n'),
@@ -79,27 +102,47 @@ describe('importCrystalFile', () => {
       fonts: [],
     });
     await expect(
-      importCrystalFile(fileOf(bad, 'y.crystal'), { catalog: fake.catalog, location }),
+      importCrystalFile(fileOf(bad, 'y.crystal'), {
+        catalog: fake.catalog,
+        location,
+      }),
     ).rejects.toMatchObject({ code: 'parse' });
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   });
 
   it('refuses a container whose manifest names an image the zip lacks', async () => {
     const fake = createFakeWorkspaceCatalog();
-    const good = pack({ text: crystalText(''), images: new Map([['sha256:x', new Uint8Array([1])]]), fonts: [] });
+    const good = pack({
+      text: crystalText(''),
+      images: new Map([['sha256:x', new Uint8Array([1])]]),
+      fonts: [],
+    });
     const tampered = removeZipEntry(good, 'assets/images/sha256:x');
     await expect(
-      importCrystalFile(fileOf(tampered, 'z.crystal'), { catalog: fake.catalog, location }),
+      importCrystalFile(fileOf(tampered, 'z.crystal'), {
+        catalog: fake.catalog,
+        location,
+      }),
     ).rejects.toMatchObject({ code: 'container' });
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   });
 
   it('refuses a design with no pages, which the editor could not open', async () => {
     const fake = createFakeWorkspaceCatalog();
-    const bytes = pack({ text: print(emptyDocument()), images: new Map(), fonts: [] });
+    const bytes = pack({
+      text: print(emptyDocument()),
+      images: new Map(),
+      fonts: [],
+    });
     await expect(
-      importCrystalFile(fileOf(bytes, 'empty.crystal'), { catalog: fake.catalog, location }),
-    ).rejects.toMatchObject({ code: 'parse', message: 'design.crystal has no pages' });
+      importCrystalFile(fileOf(bytes, 'empty.crystal'), {
+        catalog: fake.catalog,
+        location,
+      }),
+    ).rejects.toMatchObject({
+      code: 'parse',
+      message: 'design.crystal has no pages',
+    });
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   });
 
@@ -133,9 +176,121 @@ describe('importCrystalFile', () => {
     created.add(result.workspaceId);
     expect(
       result.warnings.some(
-        (warning) => warning.feature === 'Import' && warning.reason.startsWith('cannot-accept-child'),
+        (warning) =>
+          warning.feature === 'Import' &&
+          warning.reason.startsWith('cannot-accept-child'),
       ),
     ).toBe(true);
     result.dispose();
   });
+});
+
+it('hosted import freezes its parent before file hydration and materializes only the actual returned child in the V2 cache', async () => {
+  const { createHostedCatalogScope } =
+    await import('@/features/workspace-catalog/hostedCatalogTransport');
+  const { createHostedCatalogApi } =
+    await import('@/features/workspace-catalog/hostedCatalogApi');
+  const { createResourceLinkContext, hostedWorkspaceCacheKey } =
+    await import('@/features/workspace-catalog/resourceLinkContext');
+  const { signedInProductAuth } = await import('../auth/_testProductRuntime');
+  const fake = createFakeWorkspaceCatalog();
+  const requests: Request[] = [];
+  const id = 'actual-hosted-child';
+  const metadata = {
+    id,
+    name: 'Imported design',
+    location,
+    sortKey: 'a',
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 1,
+    trashedAt: null,
+    capabilities: { canEdit: true },
+  };
+  const scope = createHostedCatalogScope({
+    baseUrl: 'https://api.test',
+    session: signedInProductAuth().session,
+    fetch: async (request) => {
+      requests.push(request);
+      return Response.json({ json: metadata });
+    },
+  });
+  const runtime = {
+    scope,
+    version: 2 as const,
+    api: createHostedCatalogApi(scope),
+    links: createResourceLinkContext({ scope }),
+  };
+  runtime.links.remember(
+    `https://app.test/project/${location.projectId}?linkId=initial`,
+  );
+  const origin = runtime.links.capture({
+    kind: 'project',
+    id: location.projectId,
+  });
+
+  const bytes = await seededBundleBytes();
+  let release!: () => void;
+  const file = new File([new Uint8Array(bytes)], 'Imported design.crystal');
+  vi.spyOn(file, 'arrayBuffer').mockImplementation(async () => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return new Uint8Array(bytes).buffer;
+  });
+  const importing = importCrystalFile(file, {
+    catalog: fake.catalog,
+    location,
+    hosted: { runtime, origin },
+    generateId: () => 'requested-child',
+  });
+  await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+  expect(requests).toHaveLength(0);
+  runtime.links.remember(
+    `https://app.test/project/${location.projectId}?linkId=replacement`,
+  );
+  release();
+  let imported: Awaited<ReturnType<typeof importCrystalFile>> | undefined;
+  let doc: WorkspaceDoc | undefined;
+  const childOrigin = {
+    ...origin,
+    resource: { kind: 'workspace' as const, id },
+  };
+  const cacheKey = hostedWorkspaceCacheKey(childOrigin);
+  try {
+    imported = await importing;
+    expect(imported.workspaceId).toBe(id);
+    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+    expect(requests[0]?.headers.get('x-crystal-resource-link')).toBe('initial');
+    expect((await requests[0]!.clone().json()).json.id).toBe('requested-child');
+    expect(
+      requests.every(
+        (request) =>
+          request.headers.get('x-crystal-resource-link') === 'initial',
+      ),
+    ).toBe(true);
+    doc = await WorkspaceDoc.open({
+      workspaceId: id,
+      cacheKey,
+      onFreshDocument: async () => 'await-authority',
+    });
+    expect(doc.isAwaitingAuthority()).toBe(false);
+    expect(doc.getPages().length).toBeGreaterThan(0);
+    expect(
+      (await indexedDB.databases()).some(
+        (db) => db.name === workspaceDbName(id),
+      ),
+    ).toBe(false);
+    scope.destroy();
+    expect(() => doc!.renamePage(doc!.getPages()[0]!.id, 'Stale')).toThrow();
+  } finally {
+    imported?.dispose();
+    await doc?.destroy();
+    scope.destroy();
+    await new Promise<void>((resolve) => {
+      const request = indexedDB.deleteDatabase(workspaceDbName(id, cacheKey));
+      request.onsuccess = () => resolve();
+    });
+  }
 });

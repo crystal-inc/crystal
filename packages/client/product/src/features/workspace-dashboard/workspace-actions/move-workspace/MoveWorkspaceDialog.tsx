@@ -1,3 +1,5 @@
+import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { TransferResourceDialog } from '../../resource-transfer/TransferResourceDialog';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { notify } from '@repo/ui-kit/feedback/notify';
@@ -15,7 +17,19 @@ interface MoveWorkspaceDialogProps {
   onClose: () => void;
 }
 
-export function MoveWorkspaceDialog({
+export function MoveWorkspaceDialog(props: MoveWorkspaceDialogProps) {
+  const { hosted } = useWorkspaceCatalog();
+  return hosted?.version === 2 ? (
+    <TransferResourceDialog
+      resource={{ kind: 'workspace', id: props.workspace.id }}
+      onClose={props.onClose}
+      onTransferred={props.onClose}
+    />
+  ) : (
+    <LocalMoveWorkspaceDialog {...props} />
+  );
+}
+function LocalMoveWorkspaceDialog({
   workspace,
   onClose,
 }: MoveWorkspaceDialogProps) {

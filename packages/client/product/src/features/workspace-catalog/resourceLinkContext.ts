@@ -1,3 +1,4 @@
+import { sha256 } from '@repo/shared';
 import { resourceIdSchema } from '@repo/api-contracts';
 import type { HostedCatalogScope } from './hostedCatalogTransport';
 
@@ -137,4 +138,18 @@ export function createResourceOriginTransport(
       return scope.session.reauthorizeRealtimeProtocols(rejected);
     },
   };
+}
+
+/** Same immutable identity for imported population and the editor's acquired V2 document. */
+export function hostedWorkspaceCacheKey(origin: ResourceOrigin): string {
+  return sha256(
+    JSON.stringify([
+      'hosted-workspace-v2',
+      origin.endpoint,
+      origin.accountId,
+      origin.sessionId,
+      origin.resource.id,
+      origin.linkId ?? null,
+    ]),
+  );
 }

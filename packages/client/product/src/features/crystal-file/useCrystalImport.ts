@@ -1,3 +1,6 @@
+import type { ResourceOrigin } from '@/features/workspace-catalog/resourceLinkContext';
+import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { useNavigation } from '@/navigation/RouterProvider';
 import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import type { WorkspaceLocation } from '@repo/workspace';
@@ -25,12 +28,16 @@ export interface CrystalImporter {
 export function useCrystalImport(
   location: WorkspaceLocation,
   onImported: (workspaceId: string) => void,
+  origin?: ResourceOrigin,
 ): CrystalImporter {
+  const { hosted } = useWorkspaceCatalog();
+  const { captureNavigation } = useNavigation();
+  const pendingOpen = useRef<(() => void) | null>(null);
   const [pending, setPending] = useState<CrystalImportResult | null>(null);
   const pendingRef = useRef<CrystalImportResult | null>(null);
   const mountedRef = useRef(true);
   const generationRef = useRef(0);
-  const mutation = useImportCrystalFileMutation(location);
+  const mutation = useImportCrystalFileMutation(location, origin);
 
   useMountEffect(() => {
     mountedRef.current = true;
@@ -53,25 +60,51 @@ export function useCrystalImport(
     if (!result) return;
     pendingRef.current = null;
     setPending(null);
-    onImported(result.workspaceId);
+    pendingOpen.current?.();
+    pendingOpen.current = null;
   };
 
-  const importFile = async (file: File) => {
+  const importFile = async (
+    file: File,
+    preparedNavigate = hosted?.version === 2 ? captureNavigation() : null,
+    captured = mutation.capture(),
+  ) => {
     const generation = ++generationRef.current;
     try {
       discard();
       mutation.reset();
-      const result = await mutation.mutateAsync(file);
-      if (!mountedRef.current || generation !== generationRef.current) {
+      const result = await mutation.mutateAsync({ file, options: captured });
+      const openResult = () => {
+        if (hosted?.version === 2) {
+          hosted.scope.assertActive();
+          preparedNavigate?.({
+            screen: 'editor',
+            workspaceId: result.workspaceId,
+            ...(captured.hosted?.origin?.linkId
+              ? { linkId: captured.hosted.origin.linkId }
+              : {}),
+          });
+        } else onImported(result.workspaceId);
+      };
+      if (
+        !mountedRef.current ||
+        generation !== generationRef.current ||
+        hosted?.scope.signal.aborted
+      ) {
         result.dispose();
       } else if (result.warnings.length > 0) {
+        pendingOpen.current = openResult;
         pendingRef.current = result;
         setPending(result);
       } else {
-        onImported(result.workspaceId);
+        openResult();
       }
     } catch (error) {
-      if (mountedRef.current && generation === generationRef.current) {
+      if (
+        mountedRef.current &&
+        generation === generationRef.current &&
+        !hosted?.scope.signal.aborted
+      ) {
         console.error('.crystal import error:', error);
         notifyFailure(error, 'Import failed');
       }
@@ -80,14 +113,19 @@ export function useCrystalImport(
 
   const pick = async () => {
     try {
+      const navigate = hosted?.version === 2 ? captureNavigation() : null;
+      const captured = mutation.capture();
       const files = await pickFilesWithFeedback({
         selection: 'single',
         filters: [{ label: 'Crystal', extensions: ['crystal'] }],
       });
       if (!files) return;
-      await importFile(await files[0].toFile());
+      if (!mountedRef.current || hosted?.scope.signal.aborted) return;
+      const file = await files[0].toFile();
+      if (!mountedRef.current || hosted?.scope.signal.aborted) return;
+      await importFile(file, navigate, captured);
     } catch (error) {
-      if (mountedRef.current) {
+      if (mountedRef.current && !hosted?.scope.signal.aborted) {
         console.error('.crystal import error:', error);
         notifyFailure(error, 'Import failed');
       }

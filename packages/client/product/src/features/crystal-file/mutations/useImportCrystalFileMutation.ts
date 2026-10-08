@@ -1,12 +1,39 @@
+import type { ResourceOrigin } from '@/features/workspace-catalog/resourceLinkContext';
+import type { ImportCrystalFileOptions } from '../importCrystalFile';
 import { useMutation } from '@tanstack/react-query';
 import type { WorkspaceLocation } from '@repo/workspace';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { importCrystalFile } from '../importCrystalFile';
-
-export function useImportCrystalFileMutation(location: WorkspaceLocation) {
-  const { catalog, mutationOptions } = useWorkspaceCatalog();
-  return useMutation({
-    mutationFn: (file: File) => importCrystalFile(file, { catalog, location }),
+export function useImportCrystalFileMutation(
+  location: WorkspaceLocation,
+  origin?: ResourceOrigin,
+) {
+  const { catalog, hosted, mutationOptions } = useWorkspaceCatalog();
+  const mutation = useMutation({
     ...mutationOptions,
+    mutationFn: (input: { file: File; options: ImportCrystalFileOptions }) =>
+      importCrystalFile(input.file, input.options),
   });
+  return {
+    ...mutation,
+    capture: (): ImportCrystalFileOptions => ({
+      catalog,
+      location,
+      ...(hosted?.version === 2
+        ? {
+            hosted: {
+              runtime: hosted,
+              origin:
+                origin ??
+                (location.kind === 'project'
+                  ? hosted.links.capture({
+                      kind: 'project',
+                      id: location.projectId,
+                    })
+                  : undefined),
+            },
+          }
+        : {}),
+    }),
+  };
 }

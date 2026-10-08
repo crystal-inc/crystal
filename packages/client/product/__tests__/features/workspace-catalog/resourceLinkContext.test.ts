@@ -138,3 +138,64 @@ it('binds a project collection query to its project URL without granting unrelat
   ).toEqual(['project-link', null]);
   scope.destroy();
 });
+
+it('transfer destination hints remain independent, frozen, exact-target scoped and absent on unrelated RPCs', async () => {
+  const { createHostedCatalogApi } =
+    await import('@/features/workspace-catalog/hostedCatalogApi');
+  const requests: Request[] = [];
+  const scope = createHostedCatalogScope({
+    baseUrl: 'https://api.test',
+    session: signedInProductAuth().session,
+    fetch: async (request) => {
+      requests.push(request);
+      return Response.json({ json: {} });
+    },
+  });
+  const links = context.createResourceLinkContext({ scope });
+  links.remember('https://app.test/workspace/file?linkId=source');
+  links.remember('https://app.test/project/target?linkId=target-original');
+  const source = links.capture({ kind: 'workspace', id: 'file' }),
+    target = links.capture({ kind: 'project', id: 'target' });
+  const api = createHostedCatalogApi(scope, source, target);
+  links.remember('https://app.test/project/target?linkId=replacement');
+  const input = {
+    resource: { kind: 'workspace' as const, id: 'file' },
+    destination: { kind: 'project' as const, projectId: 'target' },
+  };
+  await api.catalog.transfers.preview(input);
+  await api.catalog.transfers.commit({ ...input, expectedVersion: 'v1' });
+  await api.catalog.workspaces.get({ workspaceId: 'file' });
+  expect(
+    requests.map((request) =>
+      request.headers.get('x-crystal-transfer-destination-link'),
+    ),
+  ).toEqual(['target-original', 'target-original', null]);
+  expect(
+    requests.map((request) => request.headers.get('x-crystal-resource-link')),
+  ).toEqual(['source', 'source', 'source']);
+  await expect(
+    api.catalog.transfers.preview({
+      ...input,
+      destination: { kind: 'project', projectId: 'other' },
+    }),
+  ).rejects.toThrow();
+  await expect(
+    api.catalog.transfers.preview({
+      ...input,
+      resource: { kind: 'project', id: 'file' },
+    }),
+  ).rejects.toThrow();
+  await expect(
+    api.catalog.transfers.preview({ ...input, destination: { kind: 'draft' } }),
+  ).rejects.toThrow();
+  await expect(
+    createHostedCatalogApi(scope, source, {
+      ...target,
+      sessionId: 'other',
+    }).catalog.transfers.preview(input),
+  ).rejects.toThrow();
+  expect(requests).toHaveLength(3);
+  scope.destroy();
+  await expect(api.catalog.transfers.preview(input)).rejects.toThrow();
+  expect(requests).toHaveLength(3);
+});

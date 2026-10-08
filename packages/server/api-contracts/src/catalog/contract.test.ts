@@ -12,6 +12,7 @@ import {
 
 import {
   catalogContract,
+  listCatalogProjectsSchema,
   createCatalogWorkspaceSchema,
   updateCatalogProjectSchema,
   transferPreviewSchema,
@@ -186,4 +187,29 @@ it('separates creating a child resource from editing existing content', () => {
     canExport: true,
   };
   expect(resourceCapabilitiesSchema.parse(capabilities)).toEqual(capabilities);
+});
+
+it('lists shared projects without a Team directory while retaining strict legacy Team input', () => {
+  const page = { after: null, limit: 20 };
+  expect(
+    listCatalogProjectsSchema.parse({ kind: 'shared-with-me', page }),
+  ).toEqual({ kind: 'shared-with-me', page });
+  expect(listCatalogProjectsSchema.parse({ teamId: 'team', page })).toEqual({
+    teamId: 'team',
+    page,
+  });
+  for (const extra of [
+    { teamId: 'team' },
+    { actorId: 'other' },
+    { tenantId: 'foreign' },
+    { capabilities: { canView: true } },
+  ])
+    expect(
+      listCatalogProjectsSchema.safeParse({
+        kind: 'shared-with-me',
+        page,
+        ...extra,
+      }).success,
+    ).toBe(false);
+  expect(listCatalogProjectsSchema.safeParse({ page }).success).toBe(false);
 });
