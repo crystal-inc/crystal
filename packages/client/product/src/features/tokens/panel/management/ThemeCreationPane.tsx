@@ -1,5 +1,6 @@
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { UNGROUPED_TOKEN_THEME_GROUP_ID } from '@repo/engine/tokens';
 import type { TokenSetStatus } from '@repo/engine/tokens';
 import { Button } from '@repo/ui-kit/buttons/Button';
@@ -32,6 +33,7 @@ export function ThemeCreationPane({
   const activeId = activeThemes.get(groupId);
   const active = activeId ? themes.get(activeId) : undefined;
   const [name, setName] = useState('');
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [selectedGroupId, setSelectedGroupId] = useState(groupId);
   const [membership, setMembership] = useState<
     ReadonlyMap<string, TokenSetStatus>
@@ -61,7 +63,9 @@ export function ThemeCreationPane({
     }));
     const failure = nameError;
     if (failure) {
-      setError({ kind: 'name', message: failure });
+      // Commit the quiet description before focus exposes the error.
+      flushSync(() => setError({ kind: 'name', message: failure }));
+      nameInputRef.current?.focus();
       return;
     }
     setSaving(true);
@@ -87,6 +91,7 @@ export function ThemeCreationPane({
       <label className='flex flex-col gap-3'>
         <span className='text-property-label text-app-label-muted'>Name</span>
         <input
+          ref={nameInputRef}
           autoFocus
           aria-label='New theme name'
           aria-invalid={error?.kind === 'name' ? true : undefined}

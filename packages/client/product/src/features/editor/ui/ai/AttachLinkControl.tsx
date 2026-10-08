@@ -1,4 +1,5 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
@@ -8,6 +9,7 @@ export function AttachLinkControl({
   onAttach,
 }: Readonly<{ onAttach(url: string): void }>) {
   const errorId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [value, setValue] = useState('');
   const [invalid, setInvalid] = useState(false);
@@ -42,7 +44,9 @@ export function AttachLinkControl({
               event.preventDefault();
               const url = normalizeLinkInput(value);
               if (!url) {
-                setInvalid(true);
+                // Commit the quiet description before focus exposes the error.
+                flushSync(() => setInvalid(true));
+                inputRef.current?.focus();
                 return;
               }
               onAttach(url);
@@ -52,6 +56,7 @@ export function AttachLinkControl({
             <label className='flex flex-col gap-1.5 text-label text-foreground'>
               <span>Link</span>
               <input
+                ref={inputRef}
                 type='text'
                 inputMode='url'
                 autoFocus
