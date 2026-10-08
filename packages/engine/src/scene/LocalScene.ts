@@ -68,6 +68,8 @@ function stateIsEmpty(state: OwnerState): boolean {
 }
 
 /** Effective scene projection with explicit, independently releasable owners. */
+const nativeLocalScenes = new WeakSet<object>();
+
 export class LocalScene implements LocalSceneView {
   private readonly debugId = devTraceId('local-scene');
   private readonly ownerDebugIds = new Map<OverlayOwner, string>();
@@ -78,12 +80,23 @@ export class LocalScene implements LocalSceneView {
   private mainScene: SceneGraphLike;
   private revision = 0;
 
+  /** Closed owner fact; foreign/subclass/overridden reads decline without getters. */
+  static readNativeEmptyBase(value: LocalSceneView, graph: object): boolean {
+    if (!isNativeLocalScene(value)) return false;
+    for (const [name, method] of nativeLocalReadMethods) {
+      if (Object.getOwnPropertyDescriptor(value, name) !== undefined ||
+          Object.getOwnPropertyDescriptor(LocalScene.prototype, name)?.value !== method) return false;
+    }
+    return value.mainScene === graph && value.isEmpty();
+  }
+
   /** Identify the canonical graph behind this overlay during canvas rebinding. */
   isBasedOn(graph: object): boolean {
     return this.mainScene === graph;
   }
 
   constructor(mainScene: SceneGraphLike) {
+    if (new.target === LocalScene) nativeLocalScenes.add(this);
     this.mainScene = mainScene;
     devTrace('local-scene.created', () => ({
       localSceneId: this.debugId,
@@ -800,4 +813,15 @@ function mergeComponentPatches(
         : value;
   }
   return result as LocalSceneComponentPatch;
+}
+
+const nativeLocalReadMethods = [
+  ['isEmpty', LocalScene.prototype.isEmpty],
+  ['isBasedOn', LocalScene.prototype.isBasedOn],
+  ['getEffectiveNode', LocalScene.prototype.getEffectiveNode],
+  ['getEffectiveParent', LocalScene.prototype.getEffectiveParent],
+] as const;
+
+function isNativeLocalScene(value: LocalSceneView): value is LocalScene {
+  return nativeLocalScenes.has(value);
 }

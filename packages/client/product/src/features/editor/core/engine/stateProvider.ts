@@ -1,3 +1,4 @@
+import { registerCanonicalSelectionProvider } from '@repo/renderer/core/CanonicalSelectionSpatialFold';
 import type { CanvasStateProvider } from '@repo/renderer';
 import type { ComponentIndexReader } from '@repo/engine/scene';
 import type { NodeComponents } from '@repo/engine/nodes';
@@ -124,7 +125,7 @@ function requireActiveWorkspaceScene() {
 export function createStateProvider(): AppCanvasStateProvider {
   const providerId = devTraceId('state-provider');
   devTrace('state-provider.created', () => ({ providerId }));
-  return {
+  const provider: AppCanvasStateProvider = {
     // Scene reads
     getScene: () => {
       const graph = requireGraph();
@@ -143,7 +144,6 @@ export function createStateProvider(): AppCanvasStateProvider {
       const s = useSelectionStore.getState();
       return {
         targets: s.selection.targets,
-        primaryKey: s.selection.primaryKey,
         hoveredTarget: s.hoveredTarget,
         dropTargetFrameId: s.dropTargetFrameId,
       };
@@ -309,11 +309,16 @@ export function createStateProvider(): AppCanvasStateProvider {
     },
 
     // Selection mutations
-    select: (targets, preferredPrimaryKey) =>
-      useSelectionStore.getState().setSelection(targets, preferredPrimaryKey),
-    deselect: (target) => useSelectionStore.getState().deselect(target),
-    toggleSelect: (target) => useSelectionStore.getState().toggleSelect(target),
-    clearSelection: () => useSelectionStore.getState().clearSelection(),
+    beginSelectionInteraction: () =>
+      useSelectionStore.getState().beginSelectionInteraction(),
+    select: (targets, presentation) =>
+      useSelectionStore.getState().setSelection(targets, presentation),
+    deselect: (target, presentation) =>
+      useSelectionStore.getState().deselect(target, presentation),
+    toggleSelect: (target, presentation) =>
+      useSelectionStore.getState().toggleSelect(target, presentation),
+    clearSelection: (presentation) =>
+      useSelectionStore.getState().clearSelection(presentation),
     setHovered: (target) => useSelectionStore.getState().setHovered(target),
     setDropTargetFrame: (id) =>
       useSelectionStore.getState().setDropTargetFrame(id),
@@ -401,7 +406,16 @@ export function createStateProvider(): AppCanvasStateProvider {
       };
       const unsubs = [
         useSceneStore.subscribe(notify),
-        useSelectionStore.subscribe(notify),
+        useSelectionStore.subscribe((state, previous) => {
+          // Layers-only completion is not a canvas selection/hover mutation.
+          if (
+            state.selection !== previous.selection ||
+            state.hoveredTarget !== previous.hoveredTarget ||
+            state.dropTargetFrameId !== previous.dropTargetFrameId ||
+            state.editingPathId !== previous.editingPathId
+          )
+            notify();
+        }),
         useViewportStore.subscribe(notify),
         useToolStore.subscribe(notify),
         useAppThemeStore.subscribe(notify),
@@ -413,4 +427,6 @@ export function createStateProvider(): AppCanvasStateProvider {
       return () => unsubs.forEach((u) => u());
     },
   };
+  registerCanonicalSelectionProvider(provider);
+  return provider;
 }

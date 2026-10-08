@@ -8,7 +8,7 @@ import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
   getCurrentEffectiveNode,
-  subscribeEffectiveSceneNode,
+  subscribeEffectiveSceneNodes,
 } from '@/features/editor/core/engine/currentLocalScene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 
@@ -28,12 +28,7 @@ export function useOverlayOnlySceneNodes(
     useCallback(
       (notify) => {
         if (ids.length === 0) return NOOP_UNSUB;
-        const unsubscribes = ids.map((id) =>
-          subscribeEffectiveSceneNode(id, notify),
-        );
-        return () => {
-          for (const unsubscribe of unsubscribes) unsubscribe();
-        };
+        return subscribeEffectiveSceneNodes(ids, notify);
       },
       // eslint-disable-next-line react-hooks/exhaustive-deps -- idsKey is the stable proxy for the ids array
       [idsKey],

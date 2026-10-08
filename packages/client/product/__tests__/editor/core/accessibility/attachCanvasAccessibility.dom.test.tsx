@@ -64,7 +64,6 @@ describe('attachCanvasAccessibility', () => {
       getViewport: () => ({ x: 0, y: 0, scale: 1 }),
       getSelection: () => ({
         targets: emptySelection.targets,
-        primaryKey: emptySelection.primaryKey,
         hoveredTarget: null,
         dropTargetFrameId: null,
       }),

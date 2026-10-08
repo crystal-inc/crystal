@@ -590,7 +590,10 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
 
     await click(s, PRESS.full, primaryModifierEvent());
 
-    expect(s.state.select).toHaveBeenCalledWith([nodeSceneTarget('full')]);
+    expect(s.state.select).toHaveBeenCalledWith(
+      [nodeSceneTarget('full')],
+      'preview',
+    );
     expect(s.selectedIds).toEqual(new Set(['full']));
   });
 
@@ -632,7 +635,10 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
 
     await click(s, PRESS.full, { shiftKey: true });
 
-    expect(s.state.toggleSelect).toHaveBeenCalledWith(nodeSceneTarget('frame'));
+    expect(s.state.toggleSelect).toHaveBeenCalledWith(
+      nodeSceneTarget('frame'),
+      'preview',
+    );
     expect(s.selectedIds).toEqual(new Set(['frame']));
   });
 
@@ -646,7 +652,10 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     // spending the pair the guard was holding.
     await click(s, PRESS.full, { shiftKey: true });
 
-    expect(s.state.toggleSelect).toHaveBeenCalledWith(nodeSceneTarget('frame'));
+    expect(s.state.toggleSelect).toHaveBeenCalledWith(
+      nodeSceneTarget('frame'),
+      'preview',
+    );
     expect(s.selectedIds).toEqual(new Set());
   });
 

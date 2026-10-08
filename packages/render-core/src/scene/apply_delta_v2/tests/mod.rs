@@ -8,6 +8,7 @@ mod component_props;
 mod instance_overrides;
 mod sections;
 mod validation;
+mod position;
 
 use super::component_props::{PROP_VALUE_BOOL, PROP_VALUE_REF, PROP_VALUE_TEXT};
 use crate::delta::generated_layout_v2::{

@@ -13,15 +13,12 @@ export function nodeSelection(
   dropTargetFrameId: string | null = null,
 ): RendererSceneSelection {
   const targets = new Map<SceneTargetKey, SceneTarget>();
-  let primaryKey: SceneTargetKey | null = null;
   for (const nodeId of nodeIds) {
     const target = nodeSceneTarget(nodeId);
-    primaryKey = sceneTargetKey(target);
-    targets.set(primaryKey, target);
+    targets.set(sceneTargetKey(target), target);
   }
   return {
     targets,
-    primaryKey,
     hoveredTarget: hoveredId === null ? null : nodeSceneTarget(hoveredId),
     dropTargetFrameId,
   };
@@ -33,12 +30,10 @@ export function targetSelection(
   dropTargetFrameId: string | null = null,
 ): RendererSceneSelection {
   const targets = new Map<SceneTargetKey, SceneTarget>();
-  let primaryKey: SceneTargetKey | null = null;
   for (const target of selected) {
-    primaryKey = sceneTargetKey(target);
-    targets.set(primaryKey, target);
+    targets.set(sceneTargetKey(target), target);
   }
-  return { targets, primaryKey, hoveredTarget, dropTargetFrameId };
+  return { targets, hoveredTarget, dropTargetFrameId };
 }
 
 export function nodeIdsFromTargets(targets: readonly SceneTarget[]): string[] {

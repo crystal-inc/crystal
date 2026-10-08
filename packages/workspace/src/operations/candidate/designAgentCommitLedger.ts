@@ -497,11 +497,19 @@ function itemAtId(
 ): Y.Item | null {
   const decoded = decodedItems.get(id.client);
   if (decoded) {
-    for (const item of decoded) {
-      if (id.clock >= item.id.clock && id.clock < item.id.clock + item.length) {
-        return item;
-      }
+    // Decoded items are sorted by clock but may contain gaps (GC or partial
+    // updates). Find the last start at/before the clock, then check coverage.
+    // Root resolution performs this lookup repeatedly for every decoded item;
+    // a linear scan here makes a large snapshot inspection quadratic.
+    let low = 0;
+    let high = decoded.length;
+    while (low < high) {
+      const middle = low + Math.floor((high - low) / 2);
+      if (decoded[middle]!.id.clock <= id.clock) low = middle + 1;
+      else high = middle;
     }
+    const item = decoded[low - 1];
+    if (item && id.clock < item.id.clock + item.length) return item;
   }
   const integrated = doc.store.clients.get(id.client);
   if (!integrated || integrated.length === 0) return null;

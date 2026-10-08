@@ -1,3 +1,4 @@
+import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { resolveEditDecision } from '@repo/engine/nodes';
 import { mapAffinePoint, transformAffine } from '@repo/engine/geometry';
 import { resolveAutoLayoutCanvasState } from '../../src/render-core/chrome/autoLayoutCanvasState';
@@ -981,6 +982,9 @@ describe('SelectionHandler — async transform terminal serialization', () => {
       const gate = new Promise<void>((resolve) => {
         releaseFirst = resolve;
       });
+      const finishSelection = vi.fn();
+      const beginSelection = vi.fn(() => finishSelection);
+      Object.assign(state, { beginSelectionInteraction: beginSelection });
       let commitCount = 0;
       const commit: CanvasStateProvider['commit'] = vi.fn(
         async (_label, finalize) => {
@@ -1022,6 +1026,8 @@ describe('SelectionHandler — async transform terminal serialization', () => {
           canvas,
         );
         await applied;
+        expect(beginSelection).toHaveBeenCalledTimes(1);
+        expect(finishSelection).not.toHaveBeenCalled();
         expect(graph.getNode('a')!.components.transform.width).toBe(150);
 
         layer.route(
@@ -1041,6 +1047,7 @@ describe('SelectionHandler — async transform terminal serialization', () => {
           canvas,
         );
 
+        expect(beginSelection).toHaveBeenCalledTimes(1);
         releaseFirst();
         await vi.waitFor(() => expect(handler.isTransforming).toBe(false));
         layer.route(
@@ -1053,6 +1060,7 @@ describe('SelectionHandler — async transform terminal serialization', () => {
         );
 
         expect(commit).toHaveBeenCalledTimes(1);
+        expect(finishSelection).toHaveBeenCalledExactlyOnceWith(true);
         expect(graph.getNode('a')!.components.transform.width).toBe(150);
         expect(presence.getLocalPresence()).toBeNull();
 
@@ -1274,7 +1282,10 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
     );
 
     expect(state.toggleSelect).toHaveBeenCalledTimes(1);
-    expect(state.toggleSelect).toHaveBeenCalledWith(nodeSceneTarget('a'));
+    expect(state.toggleSelect).toHaveBeenCalledWith(
+      nodeSceneTarget('a'),
+      'preview',
+    );
     expect(selectedIds.has('a')).toBe(true);
   });
 
@@ -1290,7 +1301,10 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
       canvas,
     );
 
-    expect(state.toggleSelect).toHaveBeenCalledWith(nodeSceneTarget('a'));
+    expect(state.toggleSelect).toHaveBeenCalledWith(
+      nodeSceneTarget('a'),
+      'preview',
+    );
     expect(selectedIds.has('a')).toBe(false);
     expect(selectedIds.has('b')).toBe(true);
   });
@@ -1381,7 +1395,10 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
       canvas,
     );
 
-    expect(state.select).toHaveBeenCalledWith([nodeSceneTarget('a')]);
+    expect(state.select).toHaveBeenCalledWith(
+      [nodeSceneTarget('a')],
+      'preview',
+    );
     expect(state.toggleSelect).not.toHaveBeenCalled();
     expect(selectedIds.has('a')).toBe(true);
     expect(selectedIds.has('b')).toBe(false);
@@ -1426,7 +1443,10 @@ describe('SelectionHandler — container label is a grab surface', () => {
 
     // grab the label...
     handler.onPointerDown(pointerEvent('pointerdown', labelPoint), canvas);
-    expect(state.select).toHaveBeenCalledWith([nodeSceneTarget('f')]);
+    expect(state.select).toHaveBeenCalledWith(
+      [nodeSceneTarget('f')],
+      'preview',
+    );
 
     // ...and drag +50,+50 (well past MIN_DRAG_THRESHOLD)
     handler.onPointerMove(
@@ -1452,7 +1472,10 @@ describe('SelectionHandler — container label is a grab surface', () => {
     handler.onPointerDown(pointerEvent('pointerdown', labelPoint), canvas);
     await handler.onPointerUp(pointerEvent('pointerup', labelPoint), canvas);
 
-    expect(state.select).toHaveBeenCalledWith([nodeSceneTarget('f')]);
+    expect(state.select).toHaveBeenCalledWith(
+      [nodeSceneTarget('f')],
+      'preview',
+    );
     // a click that never moved leaves the frame exactly where it was
     expect(graph.getNode('f')!.components.transform.x).toBe(400);
     expect(graph.getNode('f')!.components.transform.y).toBe(400);
@@ -2195,9 +2218,10 @@ describe('SelectionHandler — Escape cancels visible gestures', () => {
       pointerEvent('pointerup', { clientX: 530, clientY: 30 }),
       canvas,
     );
-    expect(state.select).toHaveBeenLastCalledWith([
-      nodeSceneTarget(innerFrame.id),
-    ]);
+    expect(state.select).toHaveBeenLastCalledWith(
+      [nodeSceneTarget(innerFrame.id)],
+      'preview',
+    );
 
     handler.onPointerDown(
       pointerEvent('pointerdown', { clientX: 530, clientY: 30 }),
@@ -2207,9 +2231,10 @@ describe('SelectionHandler — Escape cancels visible gestures', () => {
       pointerEvent('pointerup', { clientX: 530, clientY: 30 }),
       canvas,
     );
-    expect(state.select).toHaveBeenLastCalledWith([
-      nodeSceneTarget(instance.id),
-    ]);
+    expect(state.select).toHaveBeenLastCalledWith(
+      [nodeSceneTarget(instance.id)],
+      'preview',
+    );
 
     handler.onPointerMove(
       pointerEvent('pointermove', { clientX: 530, clientY: 30 }),
@@ -2221,7 +2246,7 @@ describe('SelectionHandler — Escape cancels visible gestures', () => {
       pointerEvent('pointerdown', { clientX: 530, clientY: 30 }),
       canvas,
     );
-    expect(state.select).toHaveBeenLastCalledWith([target]);
+    expect(state.select).toHaveBeenLastCalledWith([target], 'preview');
   });
 
   it('points at a hairline inside an instance from exactly where it points at one outside', () => {
@@ -3402,6 +3427,266 @@ describe('SelectionHandler — the layer abandons a drag with the cause it named
       expectAbandoned(harness, before);
     } finally {
       layer.destroy();
+    }
+  });
+});
+
+describe('pending pointer burst contract', () => {
+  function gate() {
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { promise, release };
+  }
+
+  async function pendingControl() {
+    const t = setup(['a'], { undoable: true });
+    const finished = vi.fn();
+    const begin = vi.fn(() => finished);
+    Object.assign(t.state, { beginSelectionInteraction: begin });
+    const applied = gate(),
+      paused = gate();
+    const originalCommit = t.state.commit;
+    const commit: CanvasStateProvider['commit'] = vi.fn(
+      async (label, finalize) => {
+        await originalCommit(label, finalize);
+        applied.release();
+        await paused.promise;
+      },
+    );
+    Object.assign(t.state, { commit });
+    t.handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 100, clientY: 50 }),
+      t.canvas,
+    );
+    t.handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 150, clientY: 50 }),
+      t.canvas,
+    );
+    const terminal = t.handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 150, clientY: 50 }),
+      t.canvas,
+    );
+    if (!terminal)
+      throw new Error('fixture must enter asynchronous control terminal');
+    await applied.promise;
+    expect(t.undo!.undoStack).toHaveLength(1);
+    expect(t.graph.getNode('a')!.components.transform.width).toBe(150);
+    return { ...t, terminal, release: paused.release, commit, begin, finished };
+  }
+
+  it('skips scene/handle reads for queued moves and refreshes latest hover once after settle', async () => {
+    const t = await pendingControl();
+    const hover = vi.spyOn(TransformInteraction.prototype, 'onHover');
+    const reads = vi.spyOn(t.graph, 'getNode');
+    const search = vi.spyOn(t.ctx.spatialIndex, 'search');
+    const presentBefore = t.presence.getLocalPresence();
+    try {
+      for (let i = 0; i < 100; i++)
+        t.handler.onPointerMove(
+          pointerEvent('pointermove', { clientX: 300 + i, clientY: 300 + i }),
+          t.canvas,
+        );
+      t.handler.onPointerMove(
+        pointerEvent('pointermove', { clientX: 220, clientY: 220 }),
+        t.canvas,
+      );
+      expect(hover).not.toHaveBeenCalled();
+      expect(reads).not.toHaveBeenCalled();
+      expect(search).not.toHaveBeenCalled();
+      expect(t.commit).toHaveBeenCalledTimes(1);
+      expect(t.begin).toHaveBeenCalledTimes(1);
+      expect(t.finished).not.toHaveBeenCalled();
+      expect(t.presence.getLocalPresence()).toBe(presentBefore);
+      expect(t.undo!.undoStack).toHaveLength(1);
+      t.release();
+      await t.terminal;
+      expect(hover).toHaveBeenCalledTimes(1);
+      const last = hover.mock.calls[0]![0];
+      expect([last.clientX, last.clientY]).toEqual([220, 220]);
+      expect(t.state.setHovered).toHaveBeenLastCalledWith(nodeSceneTarget('b'));
+      expect(t.finished).toHaveBeenCalledExactlyOnceWith(true);
+      expect(t.undo!.undoStack).toHaveLength(1);
+      expect(t.presence.getLocalPresence()).toBeNull();
+    } finally {
+      t.release();
+      await t.terminal;
+      hover.mockRestore();
+      reads.mockRestore();
+      search.mockRestore();
+      t.handler.destroy();
+      t.graph.destroy();
+      t.undo!.destroy();
+      t.ydoc!.destroy();
+    }
+  });
+
+  it('retains the latest point for modifier-key hover without starting a new interaction', async () => {
+    const t = await pendingControl();
+    const hover = vi.spyOn(TransformInteraction.prototype, 'onHover');
+    try {
+      t.handler.onPointerMove(
+        pointerEvent('pointermove', { clientX: 220, clientY: 220 }),
+        t.canvas,
+      );
+      expect(hover).not.toHaveBeenCalled();
+      t.pressKeydown(
+        new KeyboardEvent('keydown', { key: 'Shift', shiftKey: true }),
+      );
+      expect(t.state.setHovered).toHaveBeenLastCalledWith(nodeSceneTarget('b'));
+      expect(t.commit).toHaveBeenCalledTimes(1);
+      expect(t.begin).toHaveBeenCalledTimes(1);
+      t.release();
+      await t.terminal;
+      expect(hover).toHaveBeenCalledTimes(1);
+      expect(t.undo!.undoStack).toHaveLength(1);
+    } finally {
+      t.release();
+      await t.terminal;
+      hover.mockRestore();
+      t.handler.destroy();
+      t.graph.destroy();
+      t.undo!.destroy();
+      t.ydoc!.destroy();
+    }
+  });
+
+  it('disposal suppresses both queued move DOM access and late control refresh', async () => {
+    const t = await pendingControl();
+    t.handler.destroy();
+    const hover = vi.spyOn(TransformInteraction.prototype, 'onHover');
+    const rect = vi
+      .spyOn(t.canvas, 'getBoundingClientRect')
+      .mockImplementation(() => {
+        throw new Error('disposed DOM must not be touched');
+      });
+    try {
+      expect(() =>
+        t.handler.onPointerMove(
+          pointerEvent('pointermove', { clientX: 220, clientY: 220 }),
+          t.canvas,
+        ),
+      ).not.toThrow();
+      expect(rect).not.toHaveBeenCalled();
+      expect(hover).not.toHaveBeenCalled();
+      t.release();
+      await t.terminal;
+      expect(rect).not.toHaveBeenCalled();
+      expect(hover).not.toHaveBeenCalled();
+      expect(t.stateSubscriberCount()).toBe(0);
+      expect(t.presence.getLocalPresence()).toBeNull();
+      expect(t.undo!.undoStack).toHaveLength(1);
+    } finally {
+      t.release();
+      await t.terminal;
+      rect.mockRestore();
+      hover.mockRestore();
+      t.graph.destroy();
+      t.undo!.destroy();
+      t.ydoc!.destroy();
+    }
+  });
+
+  it('a rejected terminal stays owned during the burst and permits a fresh stream afterward', async () => {
+    const t = setup(['a'], { undoable: true });
+    const paused = gate();
+    const commit: CanvasStateProvider['commit'] = vi.fn(async () => {
+      await paused.promise;
+      throw new Error('burst transaction rejected');
+    });
+    Object.assign(t.state, { commit });
+    t.handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 100, clientY: 50 }),
+      t.canvas,
+    );
+    t.handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 150, clientY: 50 }),
+      t.canvas,
+    );
+    const terminal = t.handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 150, clientY: 50 }),
+      t.canvas,
+    );
+    const hover = vi.spyOn(TransformInteraction.prototype, 'onHover');
+    try {
+      for (let i = 0; i < 25; i++)
+        t.handler.onPointerMove(
+          pointerEvent('pointermove', { clientX: 220 + i, clientY: 220 }),
+          t.canvas,
+        );
+      expect(hover).not.toHaveBeenCalled();
+      expect(t.undo!.undoStack).toHaveLength(0);
+      paused.release();
+      await expect(terminal).rejects.toThrow('burst transaction rejected');
+      expect(hover).not.toHaveBeenCalled();
+      expect(t.presence.getLocalPresence()).toBeNull();
+      expect(t.graph.getNode('a')!.components.transform.width).toBe(100);
+      const successful: CanvasStateProvider['commit'] = vi.fn(
+        async (_label, finalize) => {
+          t.graph.batchUpdate(() =>
+            finalize(t.graph, createTestSceneGraphsByPage(t.graph, 'page-1')),
+          );
+        },
+      );
+      Object.assign(t.state, { commit: successful });
+      t.handler.onPointerDown(
+        pointerEvent('pointerdown', {
+          clientX: 100,
+          clientY: 50,
+          pointerId: 2,
+        }),
+        t.canvas,
+      );
+      t.handler.onPointerMove(
+        pointerEvent('pointermove', {
+          clientX: 130,
+          clientY: 50,
+          pointerId: 2,
+        }),
+        t.canvas,
+      );
+      await t.handler.onPointerUp(
+        pointerEvent('pointerup', { clientX: 130, clientY: 50, pointerId: 2 }),
+        t.canvas,
+      );
+      expect(successful).toHaveBeenCalledTimes(1);
+      expect(t.graph.getNode('a')!.components.transform.width).toBe(130);
+      expect(t.undo!.undoStack).toHaveLength(1);
+      expect(t.presence.getLocalPresence()).toBeNull();
+    } finally {
+      paused.release();
+      if (terminal) await terminal.catch(() => {});
+      hover.mockRestore();
+      t.handler.destroy();
+      t.graph.destroy();
+      t.undo!.destroy();
+      t.ydoc!.destroy();
+    }
+  });
+
+  it('normal available-hover exceptions still propagate and do not write canonical state', () => {
+    const t = setup(['a'], { undoable: true });
+    const hover = vi
+      .spyOn(TransformInteraction.prototype, 'onHover')
+      .mockImplementation(() => {
+        throw new Error('available hover failed');
+      });
+    try {
+      expect(() =>
+        t.handler.onPointerMove(
+          pointerEvent('pointermove', { clientX: 220, clientY: 220 }),
+          t.canvas,
+        ),
+      ).toThrow('available hover failed');
+      expect(t.undo!.undoStack).toHaveLength(0);
+      expect(t.graph.getNode('a')!.components.transform.width).toBe(100);
+    } finally {
+      hover.mockRestore();
+      t.handler.destroy();
+      t.graph.destroy();
+      t.undo!.destroy();
+      t.ydoc!.destroy();
     }
   });
 });

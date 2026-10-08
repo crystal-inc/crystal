@@ -165,7 +165,7 @@ export function useSceneNode(nodeId: string): BaseNode | undefined {
 
 /**
  * Multi-node companion to `useSceneNode`. Subscribes to every id via
- * `graph.subscribeNode(id, cb)` — precise updates (no spurious re-renders
+ * `graph.subscribeNodes(ids, cb)` — one precise invalidation per batch (no spurious re-renders
  * when unrelated nodes change), no `version`-selector caching pitfall.
  * Missing ids are filtered out.
  *
@@ -187,10 +187,7 @@ export function useSceneNodes(ids: readonly string[]): readonly BaseNode[] {
     useCallback(
       (cb) => {
         if (!graph) return NOOP_UNSUB;
-        const unsubs = ids.map((id) => graph.subscribeNode(id, cb));
-        return () => {
-          for (const u of unsubs) u();
-        };
+        return graph.subscribeNodes(ids, cb);
       },
       // eslint-disable-next-line react-hooks/exhaustive-deps -- idsKey is the stable proxy for the ids array
       [graph, idsKey],
@@ -220,6 +217,11 @@ export function useSceneNodes(ids: readonly string[]): readonly BaseNode[] {
 }
 
 let activeSceneGraphOwner: symbol | null = null;
+
+/** Opaque attachment identity, with no reference to a retired graph. */
+export function getSceneGraphAttachmentToken(): symbol | null {
+  return activeSceneGraphOwner;
+}
 
 /**
  * Called by the workspace bootstrap after mounting a `WorkspaceDoc`.

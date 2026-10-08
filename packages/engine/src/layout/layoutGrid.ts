@@ -107,17 +107,57 @@ export function computeGridLines(
   grid: LayoutGrid,
   frameSize: { width: number; height: number },
 ): GridLines {
+  return computeGridLinesImpl(grid, frameSize);
+}
+
+/** Call-local accumulator: a definition can emit bands after geometry changes. */
+export interface GridGeometrySourceSummary {
+  hasGeometrySensitiveSources: boolean;
+}
+
+/**
+ * Collect the same geometry while accumulating its source capability. Captures
+ * the existing metadata reads; it does not re-read grid fields or change the
+ * public computeGridLines return shape. The caller owns and resets the summary.
+ */
+export function computeGridLinesWithSourceSummary(
+  grid: LayoutGrid,
+  frameSize: { width: number; height: number },
+  summary: GridGeometrySourceSummary,
+): GridLines {
+  return computeGridLinesImpl(grid, frameSize, summary);
+}
+
+function computeGridLinesImpl(
+  grid: LayoutGrid,
+  frameSize: { width: number; height: number },
+  summary?: GridGeometrySourceSummary,
+): GridLines {
   switch (grid.pattern) {
-    case 'columns':
-      return { axis: 'x', bands: axisBands(grid, frameSize.width) };
-    case 'rows':
-      return { axis: 'y', bands: axisBands(grid, frameSize.height) };
-    case 'grid':
-      return {
-        axis: 'both',
-        bands: gridCells(grid.size, frameSize.width),
-        crossBands: gridCells(grid.size, frameSize.height),
-      };
+    case 'columns': {
+      const bands = axisBands(grid, frameSize.width);
+      // Axis-band count depends only on metadata, never the frame extent.
+      if (summary && bands.length > 0) summary.hasGeometrySensitiveSources = true;
+      return { axis: 'x', bands };
+    }
+    case 'rows': {
+      const bands = axisBands(grid, frameSize.height);
+      if (summary && bands.length > 0) summary.hasGeometrySensitiveSources = true;
+      return { axis: 'y', bands };
+    }
+    case 'grid': {
+      // Preserve both existing size reads and their order, including custom
+      // getter/error behavior. Positive sizes can emit cells at a later extent.
+      const xSize = grid.size;
+      const bands = gridCells(xSize, frameSize.width);
+      const ySize = grid.size;
+      const crossBands = gridCells(ySize, frameSize.height);
+      // Match the existing <= 0 guard; unexpected NaN stays conservative.
+      if (summary && !(xSize <= 0) && !(ySize <= 0)) {
+        summary.hasGeometrySensitiveSources = true;
+      }
+      return { axis: 'both', bands, crossBands };
+    }
   }
 }
 

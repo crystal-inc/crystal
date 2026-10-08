@@ -143,7 +143,6 @@ function makeProvider(
     getViewport: () => viewport,
     getSelection: () => ({
       targets: selection.targets,
-      primaryKey: selection.primaryKey,
       hoveredTarget,
       dropTargetFrameId: null,
     }),

@@ -7,9 +7,22 @@
  * corner outward vectors) is produced by the selection renderer each frame and
  * handed in — this module is pure, no engine/renderer state.
  */
-import type { Point, HandlePosition, ViewportState } from '@repo/engine/geometry';
-import { mapAffinePoint, screenDistanceToWorld, transformAffine } from '@repo/engine/geometry';
-import { GRAB_HIT_PADDING, CORNER_RADIUS_HANDLE_HIT, SELECTION_HANDLE_SIZE, SELECTION_ROTATE_ZONE } from '../../config';
+import type {
+  Point,
+  HandlePosition,
+  ViewportState,
+} from '@repo/engine/geometry';
+import {
+  mapAffinePoint,
+  screenDistanceToWorld,
+  transformAffine,
+} from '@repo/engine/geometry';
+import {
+  GRAB_HIT_PADDING,
+  CORNER_RADIUS_HANDLE_HIT,
+  SELECTION_HANDLE_SIZE,
+  SELECTION_ROTATE_ZONE,
+} from '../../config';
 import { labelQuadContains } from '../../rendering/helpers/boxLabelPlacement';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 
@@ -72,8 +85,12 @@ function rotateHitRadius(handleSize: number): number {
 }
 
 /** A guaranteed physical target at the radial midpoint of a corner's rotate band. */
-export function rotationControlScreenPoint(corner: OutwardCorner, handleSize: number = SELECTION_HANDLE_SIZE): Point {
-  const radius = (resizeHitRadius(handleSize) + rotateHitRadius(handleSize)) / 2;
+export function rotationControlScreenPoint(
+  corner: OutwardCorner,
+  handleSize: number = SELECTION_HANDLE_SIZE,
+): Point {
+  const radius =
+    (resizeHitRadius(handleSize) + rotateHitRadius(handleSize)) / 2;
   return {
     x: corner.pos.x + corner.outX * radius,
     y: corner.pos.y + corner.outY * radius,
@@ -81,14 +98,20 @@ export function rotationControlScreenPoint(corner: OutwardCorner, handleSize: nu
 }
 
 /** Screen distance to a resize control, shared by hit testing and press arbitration. */
-export function resizeControlDistance(screenX: number, screenY: number, handle: HandleHitInfo): number {
+export function resizeControlDistance(
+  screenX: number,
+  screenY: number,
+  handle: HandleHitInfo,
+): number {
   if (handle.edge) {
     const [start, end] = handle.edge;
     const dx = end.x - start.x;
     const dy = end.y - start.y;
     const lengthSquared = dx * dx + dy * dy;
-    const projection = lengthSquared === 0 ? 0 :
-      ((screenX - start.x) * dx + (screenY - start.y) * dy) / lengthSquared;
+    const projection =
+      lengthSquared === 0
+        ? 0
+        : ((screenX - start.x) * dx + (screenY - start.y) * dy) / lengthSquared;
     const t = Math.max(0, Math.min(1, projection));
     return Math.hypot(screenX - start.x - t * dx, screenY - start.y - t * dy);
   }
@@ -105,7 +128,9 @@ export function resizeControlDistance(screenX: number, screenY: number, handle: 
  * rotate arc is the band just OUTSIDE each corner, gated on the point lying in
  * the corner's outward cone (dot-product > 0.3) so the inner box stays free.
  */
-export function hitTestHandles(screenX: number, screenY: number, geometry: SelectionHitGeometry): SelectionHit {
+export function hitTestHandles<
+  T extends Pick<SelectionHitGeometry, 'handles' | 'corners'>,
+>(screenX: number, screenY: number, geometry: T): SelectionHit {
   const hitRadius = resizeHitRadius(SELECTION_HANDLE_SIZE);
 
   // Corner controls have priority over their adjoining edge bands.
@@ -114,7 +139,11 @@ export function hitTestHandles(screenX: number, screenY: number, geometry: Selec
     const dx = screenX - handle.screenX;
     const dy = screenY - handle.screenY;
     if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-      return { type: 'handle', position: handle.position, scopeIndex: handle.scopeIndex };
+      return {
+        type: 'handle',
+        position: handle.position,
+        scopeIndex: handle.scopeIndex,
+      };
     }
   }
 
@@ -129,7 +158,11 @@ export function hitTestHandles(screenX: number, screenY: number, geometry: Selec
     }
   }
   if (closestEdge) {
-    return { type: 'handle', position: closestEdge.position, scopeIndex: closestEdge.scopeIndex };
+    return {
+      type: 'handle',
+      position: closestEdge.position,
+      scopeIndex: closestEdge.scopeIndex,
+    };
   }
 
   const rotateRadius = rotateHitRadius(SELECTION_HANDLE_SIZE);
@@ -233,7 +266,9 @@ const MIN_HANDLE_OFFSET = 16;
  * shear — the divergence nobody sees until a sheared node's handles are already
  * in the wrong place. There is one converter, so there is nothing to diverge.
  */
-export function cornerHandleScreenPositions(input: CornerHandleGeometryInput): CornerHandleScreenInfo[] {
+export function cornerHandleScreenPositions(
+  input: CornerHandleGeometryInput,
+): CornerHandleScreenInfo[] {
   const { x, y, width, height, rotation, skew, radii, viewport } = input;
   const boxToWorld = transformAffine({ x, y, width, height, rotation, skew });
   const maxRadius = Math.min(width, height) / 2;
@@ -272,7 +307,10 @@ export function hitTestCornerHandles(
   for (const handle of handles) {
     const dx = screenX - handle.screenX;
     const dy = screenY - handle.screenY;
-    if (dx * dx + dy * dy <= CORNER_RADIUS_HANDLE_HIT * CORNER_RADIUS_HANDLE_HIT) {
+    if (
+      dx * dx + dy * dy <=
+      CORNER_RADIUS_HANDLE_HIT * CORNER_RADIUS_HANDLE_HIT
+    ) {
       return { type: 'cornerRadius', cornerIndex: handle.cornerIndex };
     }
   }
@@ -319,23 +357,44 @@ export interface LabelHitInfo {
  * Walks `labels` in order and returns the first hit — the caller orders them
  * front-to-back (reverse paint order) so the topmost label wins.
  */
-export function hitTestLabel(screenX: number, screenY: number, labels: readonly LabelHitInfo[]): string | null {
+export function hitTestLabel(
+  screenX: number,
+  screenY: number,
+  labels: readonly LabelHitInfo[],
+): string | null {
   const point: Point = { x: screenX, y: screenY };
   for (const label of labels) {
-    if (labelQuadContains(label.quad, point, GRAB_HIT_PADDING)) return label.nodeId;
+    if (labelQuadContains(label.quad, point, GRAB_HIT_PADDING))
+      return label.nodeId;
   }
   return null;
 }
 
 /** Distance to the painted oriented label, excluding its grab allowance. */
-export function labelHitDistance(screenX: number, screenY: number, quad: LabelHitInfo['quad']): number {
+export function labelHitDistance(
+  screenX: number,
+  screenY: number,
+  quad: LabelHitInfo['quad'],
+): number {
   const point = { x: screenX, y: screenY };
   if (labelQuadContains(quad, point, 0)) return 0;
-  return Math.min(...quad.map((a, index) => {
-    const b = quad[(index + 1) % 4]!;
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const length = dx * dx + dy * dy;
-    const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length));
-    return Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy);
-  }));
+  return Math.min(
+    ...quad.map((a, index) => {
+      const b = quad[(index + 1) % 4]!;
+      const dx = b.x - a.x,
+        dy = b.y - a.y;
+      const length = dx * dx + dy * dy;
+      const t =
+        length === 0
+          ? 0
+          : Math.max(
+              0,
+              Math.min(
+                1,
+                ((point.x - a.x) * dx + (point.y - a.y) * dy) / length,
+              ),
+            );
+      return Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy);
+    }),
+  );
 }

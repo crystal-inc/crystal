@@ -1,0 +1,145 @@
+/** Resolve captured addresses against their current source when an action runs. */
+import { useMemo, useSyncExternalStore } from 'react';
+import {
+  resolveSceneTargets,
+  sceneTargetKey,
+  type ResolvedSceneTarget,
+} from '@repo/engine/scene';
+import { WorldTransformCache } from '@repo/engine/geometry';
+import {
+  effectiveSceneGraph,
+  getActiveAuthoredEditProjection,
+  createEffectiveTransformFrame,
+  projectAuthoredEditNode,
+} from '@repo/renderer';
+import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import {
+  getCurrentDoc,
+  subscribeCurrentDoc,
+} from '@/features/editor/core/engine/currentDoc';
+import {
+  getCurrentLocalScene,
+  subscribeCurrentLocalScene,
+} from '@/features/editor/core/engine/currentLocalScene';
+import { resolveScenePageId } from '@/features/editor/core/engine/scenePage';
+import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+
+export function useLiveSceneTargets(targets: readonly ResolvedSceneTarget[]) {
+  const doc = useWorkspaceDoc();
+  const graph = useSceneGraph();
+  const activePageId = useActivePageStore((s) => s.activePageId);
+  const localScene = useSyncExternalStore(
+    subscribeCurrentLocalScene,
+    getCurrentLocalScene,
+    () => null,
+  );
+  const pageId = graph
+    ? resolveScenePageId(doc, graph, activePageId)
+    : undefined;
+  const addressKey = targets
+    .map(({ target }) => sceneTargetKey(target))
+    .join('\n');
+  // Authority is canonical lifecycle state, not a node cache. Every source
+  // replacement retires previously captured actions, including A→B→A, unmount
+  // and StrictMode cleanup. No listener runs for ordinary scene revisions.
+  const authority = useMemo(() => {
+    let generation = 0,
+      mounted = false;
+    const isCurrent = () =>
+      graph !== null &&
+      pageId !== undefined &&
+      getCurrentDoc() === doc &&
+      useSceneStore.getState().graph === graph &&
+      doc.getPage(pageId)?.sceneGraph === graph &&
+      resolveScenePageId(
+        doc,
+        graph,
+        useActivePageStore.getState().activePageId,
+      ) === pageId &&
+      getCurrentLocalScene() === localScene &&
+      (!localScene || (graph !== null && localScene.isBasedOn(graph)));
+    return {
+      read: () => addressKey + ':' + generation,
+      allows: (lease: string) =>
+        mounted && lease === addressKey + ':' + generation && isCurrent(),
+      subscribe: (notify: () => void) => {
+        mounted = true;
+        const retire = () => {
+          generation++;
+          notify();
+        };
+        const unsubscribeRebind = localScene?.subscribe((change) => {
+          if (change.kind === 'rebind') retire();
+        });
+        const removers = [
+          () => unsubscribeRebind?.(),
+          subscribeCurrentDoc(retire),
+          subscribeCurrentLocalScene(retire),
+          useSceneStore.subscribe((next, prev) => {
+            if (next.graph !== prev.graph) retire();
+          }),
+          useActivePageStore.subscribe((next, prev) => {
+            if (next.activePageId !== prev.activePageId) retire();
+          }),
+        ];
+        return () => {
+          mounted = false;
+          generation++;
+          for (const remove of removers) remove();
+        };
+      },
+    };
+  }, [doc, graph, pageId, localScene, addressKey]);
+  const lease = useSyncExternalStore(
+    authority.subscribe,
+    authority.read,
+    authority.read,
+  );
+  return useMemo(() => {
+    const addresses = targets.map(({ target }) => target);
+    return (): readonly ResolvedSceneTarget[] => {
+      if (!graph || !pageId || !authority.allows(lease)) return [];
+      // Overlay reads are admitted only for addresses absent from canonical graph:
+      // using a scrub's own override here feeds the field its own preview.
+      const ghosts = addresses.some(
+        (target) => target.kind === 'node' && !graph.getNode(target.nodeId),
+      );
+      const source =
+        ghosts && localScene ? effectiveSceneGraph(graph, localScene) : graph;
+      const resolved = resolveSceneTargets({
+        pageId,
+        graph: source,
+        components: doc.componentIndex,
+        targets: addresses,
+      });
+      if (resolved.length !== addresses.length) return [];
+      const presence = getActiveAuthoredEditProjection(presenceProvider);
+      if (!presence || presence.overrides.size === 0) return resolved;
+      // Call-local cache lives only through this action. Preserve authored preview
+      // semantics without retaining a mutable React snapshot or a second cache map.
+      const world = new WorldTransformCache();
+      try {
+        const frame = createEffectiveTransformFrame(presence);
+        return resolved.map((target) =>
+          target.target.kind === 'node'
+            ? {
+                ...target,
+                node: projectAuthoredEditNode(
+                  source,
+                  world,
+                  target.node,
+                  presence,
+                  frame,
+                ),
+              }
+            : target,
+        );
+      } finally {
+        world.dispose();
+      }
+    };
+  }, [doc, graph, pageId, localScene, targets, authority, lease]);
+}

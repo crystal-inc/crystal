@@ -1188,6 +1188,28 @@ describe('SceneGraph MVP', () => {
       expect(calls).toEqual(['remove:r', 'add:r']);
     });
 
+    it('publishes every removal before additions in a mixed recreation batch', () => {
+      const { graph } = freshGraph();
+      for (const id of ['a', 'b', 'removed']) graph.addNode(makeRect(id));
+      const calls: string[] = [];
+      graph.setHooks({
+        onNodeAdded: (node) => calls.push(`add:${node.id}`),
+        onNodeRemoved: (id) => calls.push(`remove:${id}`),
+      });
+      graph.batchUpdate(() => {
+        graph.removeNode('a');
+        graph.addNode(makeRect('a'));
+        graph.removeNode('b');
+        graph.addNode(makeRect('b'));
+        graph.removeNode('removed');
+        graph.addNode(makeRect('new'));
+      });
+      expect(calls).toEqual([
+        'remove:a', 'remove:b', 'remove:removed',
+        'add:a', 'add:b', 'add:new',
+      ]);
+    });
+
     it('rebuilds node fully when remove+add happen in one transaction', () => {
       const { ydoc, yNodes, graph } = freshGraph();
       graph.addNode({

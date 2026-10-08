@@ -1,3 +1,4 @@
+import type { SceneGraphLike } from '@repo/engine/scene';
 import { useRef, useState } from 'react';
 import { Component } from '@repo/ui-kit/icons';
 import type { NodeType } from '@repo/engine/nodes';
@@ -11,24 +12,22 @@ import { useEditSelection } from '../hooks/useEditSelection';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { InstanceOptionsMenu } from '../instance-menu';
 import { useTransform } from '../hooks/useTransform';
-import { PropertyInput } from '../inputs';
-import { valueOrFallback } from '@/features/editor/core/utils/mixed';
-
-const COORDINATE_INPUT_CLASSNAME =
-  'coordinate-input !h-5 !gap-0.5 !px-1 !text-caption cursor-text [&_input]:!text-left [&_input]:text-caption [&_input]:font-[350] [&_input]:text-foreground-subtle focus-within:[&_input]:text-foreground-secondary';
+import { TransformPositionInputs } from '../components/TransformPositionInputs';
 
 /** Selected-node header — a compact panel header with a leading 24×24 icon,
  *  name, coordinates, and a trailing create-component action. */
 export function NodeNameInput({
   selection,
+  graph,
 }: {
   selection: PropertyPanelSelection;
+  graph?: SceneGraphLike | null;
 }) {
   const resolved = selection.targets[0];
   const nodeName = resolved?.node.name;
   const nodeType = resolved?.node.type;
   const edit = useEditSelection(selection.targets);
-  const { x, y, setX, setY, positionReadOnly, exists } = useTransform(
+  const { setX, setY, positionReadOnly, exists } = useTransform(
     selection.targets,
   );
   const [isEditing, setIsEditing] = useState(false);
@@ -74,50 +73,12 @@ export function NodeNameInput({
           )}
         </PropertyDecisionBoundary>
         {exists && (
-          <div className='-ml-1 -mt-0.5 flex min-w-0 items-center gap-1'>
-            <PropertyDecisionBoundary
-              availability={selection.property(PROPERTY_TARGET.transform.x)}
-            >
-              <PropertyInput
-                nodeId={positionReadOnly ? undefined : selection.bindingNodeId}
-                sceneTarget={resolved?.target}
-                target={
-                  positionReadOnly
-                    ? undefined
-                    : { kind: 'transform', field: 'x' }
-                }
-                label='X'
-                showUnboundTokenPicker={false}
-                invalidSourcePolicy='discard'
-                value={valueOrFallback<number>(x, 0)}
-                onChange={setX}
-                readOnly={positionReadOnly}
-                variant='inline'
-                className={COORDINATE_INPUT_CLASSNAME}
-              />
-            </PropertyDecisionBoundary>
-            <PropertyDecisionBoundary
-              availability={selection.property(PROPERTY_TARGET.transform.y)}
-            >
-              <PropertyInput
-                nodeId={positionReadOnly ? undefined : selection.bindingNodeId}
-                sceneTarget={resolved?.target}
-                target={
-                  positionReadOnly
-                    ? undefined
-                    : { kind: 'transform', field: 'y' }
-                }
-                label='Y'
-                showUnboundTokenPicker={false}
-                invalidSourcePolicy='discard'
-                value={valueOrFallback<number>(y, 0)}
-                onChange={setY}
-                readOnly={positionReadOnly}
-                variant='inline'
-                className={COORDINATE_INPUT_CLASSNAME}
-              />
-            </PropertyDecisionBoundary>
-          </div>
+          <TransformPositionInputs
+            graph={graph}
+            selection={selection}
+            placement='header'
+            binding={{ setX, setY, positionReadOnly }}
+          />
         )}
       </div>
 

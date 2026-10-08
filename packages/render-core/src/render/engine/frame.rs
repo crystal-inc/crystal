@@ -236,16 +236,20 @@ impl RenderState {
         //     `FAST_MODE_VIEWPORT_SUSTAIN_FRAMES` consecutive frames (hysteresis), so
         //     a single jittery frame never flips effects, while a continuous sweep
         //     crosses it in ~2 frames (preserving ARCH-2's heavy-zoom jank fix).
-        // A motion-engaged frame resets the idle counter; a fully-idle frame climbs
-        // it. `interacting` is true while the idle counter is under the settle
-        // window OR an explicit shell override forces it on. Interaction mode
+        // Each channel owns its settle counter. Without CLEAN, the minimum of
+        // these counters equals the former combined counter on every frame.
+        // CLEAN ends only presence; viewport and explicit overrides retain their
+        // existing lifetimes. `interacting` is true while either channel is under
+        // its settle window OR an explicit shell override forces it on. Interaction mode
         // changes edge anti-aliasing only; shadows and blur remain full-fidelity
         // so moving content never changes its authored appearance. False at rest
         // keeps goldens byte-identical (a golden frame moves nothing + sets no
         // override).
-        let presence_motion = state.fast_presence_this_frame;
+        let presence_motion =
+            state.fast_presence_this_frame && !state.fast_presence_ended_this_frame;
         let viewport_motion = state.fast_viewport_motion_this_frame;
         state.fast_presence_this_frame = false;
+        state.fast_presence_ended_this_frame = false;
         state.fast_viewport_motion_this_frame = false;
         // Sustain / hysteresis on the VIEWPORT channel only.
         if viewport_motion {
@@ -255,17 +259,20 @@ impl RenderState {
         }
         let viewport_engaged =
             state.fast_viewport_motion_frames >= FAST_MODE_VIEWPORT_SUSTAIN_FRAMES;
-        // A frame counts as "in motion" for the idle/settle counter when EITHER
-        // channel engages this frame (presence immediately, viewport once sustained).
-        let motion_engaged = presence_motion || viewport_engaged;
-        if motion_engaged {
-            state.fast_idle_frames = 0;
+        if presence_motion {
+            state.fast_presence_idle_frames = 0;
         } else {
-            state.fast_idle_frames = state.fast_idle_frames.saturating_add(1);
+            state.fast_presence_idle_frames = state.fast_presence_idle_frames.saturating_add(1);
         }
-        let interacting = state
-            .fast_mode_override
-            .unwrap_or(state.fast_idle_frames < FAST_MODE_IDLE_FRAMES);
+        if viewport_engaged {
+            state.fast_viewport_idle_frames = 0;
+        } else {
+            state.fast_viewport_idle_frames = state.fast_viewport_idle_frames.saturating_add(1);
+        }
+        let interacting = state.fast_mode_override.unwrap_or(
+            state.fast_presence_idle_frames < FAST_MODE_IDLE_FRAMES
+                || state.fast_viewport_idle_frames < FAST_MODE_IDLE_FRAMES,
+        );
         // TEST-ONLY mirror of the fast-mode decision (see the field doc).
         state.last_interacting_for_test = interacting;
 

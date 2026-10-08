@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { Panel } from '@/shared/panel';
 import {
   useInspectorContent,
-  useResolvedSceneTargets,
+  useResolvedSceneTargetGroups,
   useSelectedScene,
 } from '@/features/editor/core/hooks';
 import { hasComponent } from '@repo/engine/nodes';
@@ -92,9 +92,10 @@ function PropertiesPanelContent() {
  * instance layers through the same property schema.
  */
 function SelectionInspector() {
-  const { targets, graph } = useSelectedScene();
+  const { targets, addresses, ids, graph } =
+    useSelectedScene('except-position');
   const selection = useMemo(
-    () => createPropertyPanelSelection(targets),
+    () => createPropertyPanelSelection(targets, 'canonical'),
     [targets],
   );
   const singleTarget = targets.length === 1 ? targets[0] : undefined;
@@ -113,55 +114,62 @@ function SelectionInspector() {
   // Resolve every style property through the engine's explicit policy so reads,
   // mixed-state detection, writes, and future callers cannot drift apart.
   const styleSceneTargets = useMemo(() => {
-    const selectedSceneTargets = targets.map(({ target }) => target);
-    if (!graph || selection.nodeIds.length !== targets.length) {
+    if (!graph || ids.length !== addresses.length) {
       return {
-        fill: selectedSceneTargets,
-        stroke: selectedSceneTargets,
-        cornerRadius: selectedSceneTargets,
-        effect: selectedSceneTargets,
+        fill: addresses,
+        stroke: addresses,
+        cornerRadius: addresses,
+        effect: addresses,
       };
     }
     const resolve = (
       property: Parameters<typeof resolveStyleTargetIds>[2],
     ): SceneTarget[] =>
-      resolveStyleTargetIds(graph, selection.nodeIds, property).map(
-        nodeSceneTarget,
-      );
+      resolveStyleTargetIds(graph, ids, property).map(nodeSceneTarget);
     return {
       fill: resolve('fill'),
       stroke: resolve('stroke'),
       cornerRadius: resolve('cornerRadius'),
       effect: resolve('effect'),
     };
-  }, [graph, selection.nodeIds, targets]);
-  const { targets: fillTargets } = useResolvedSceneTargets(
-    styleSceneTargets.fill,
-  );
-  const { targets: strokeTargets } = useResolvedSceneTargets(
-    styleSceneTargets.stroke,
-  );
-  const { targets: cornerRadiusTargets } = useResolvedSceneTargets(
-    styleSceneTargets.cornerRadius,
-  );
-  const { targets: effectTargets } = useResolvedSceneTargets(
-    styleSceneTargets.effect,
+  }, [graph, ids, addresses]);
+  const {
+    fill: fillTargets,
+    stroke: strokeTargets,
+    cornerRadius: cornerRadiusTargets,
+    effect: effectTargets,
+  } = useResolvedSceneTargetGroups(
+    styleSceneTargets,
+    targets,
+    'except-position',
   );
   const fillSelection = useMemo(
-    () => createPropertyPanelSelection(fillTargets),
-    [fillTargets],
+    () =>
+      fillTargets === targets
+        ? selection
+        : createPropertyPanelSelection(fillTargets, 'canonical'),
+    [fillTargets, selection, targets],
   );
   const strokeSelection = useMemo(
-    () => createPropertyPanelSelection(strokeTargets),
-    [strokeTargets],
+    () =>
+      strokeTargets === targets
+        ? selection
+        : createPropertyPanelSelection(strokeTargets, 'canonical'),
+    [strokeTargets, selection, targets],
   );
   const cornerRadiusSelection = useMemo(
-    () => createPropertyPanelSelection(cornerRadiusTargets),
-    [cornerRadiusTargets],
+    () =>
+      cornerRadiusTargets === targets
+        ? selection
+        : createPropertyPanelSelection(cornerRadiusTargets, 'canonical'),
+    [cornerRadiusTargets, selection, targets],
   );
   const effectSelection = useMemo(
-    () => createPropertyPanelSelection(effectTargets),
-    [effectTargets],
+    () =>
+      effectTargets === targets
+        ? selection
+        : createPropertyPanelSelection(effectTargets, 'canonical'),
+    [effectTargets, selection, targets],
   );
 
   if (targets.length === 0) return null;
@@ -181,11 +189,15 @@ function SelectionInspector() {
             }
           />
         )}
-      {singleTarget && <NodeNameInput selection={selection} />}
+      {singleTarget && <NodeNameInput graph={graph} selection={selection} />}
       {singleTarget && <ComponentSection selection={selection} />}
       {has('transform') && (
         <ReactProfilerBoundary id='inspector-transform'>
-          <TransformInputs selection={selection} showPosition={!singleTarget} />
+          <TransformInputs
+            graph={graph}
+            selection={selection}
+            showPosition={!singleTarget}
+          />
         </ReactProfilerBoundary>
       )}
       {/* Layout-grid authoring is unfinished and not needed right now, so its

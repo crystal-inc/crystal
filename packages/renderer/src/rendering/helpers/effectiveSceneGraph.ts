@@ -1,3 +1,4 @@
+import { placementOfNode } from '@repo/engine/scene';
 import {
   hasComponent,
   type BaseNode,
@@ -97,6 +98,7 @@ export function effectiveSceneGraph(
 
   return Object.assign(Object.create(graph) as SceneGraphLike, {
     getNode,
+    getNodePlacement: (id: string) => placementOfNode(getNode(id)),
     getNodeLive: getNode,
     getParent,
     getChildren,
@@ -175,6 +177,7 @@ export function effectiveInstanceRootGraph(input: {
   };
   return Object.assign(Object.create(input.graph) as SceneGraphLike, {
     getNode,
+    getNodePlacement: (id: string) => placementOfNode(getNode(id)),
     getNodeLive: getNode,
     getChildren,
     getParent,

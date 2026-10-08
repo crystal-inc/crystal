@@ -1310,3 +1310,35 @@ describe('cross-language v2 delta fixtures (generator + drift guard)', () => {
     });
   }
 });
+
+// Explicit precise changes here attest a baseline in this standalone wire fixture.
+// Product admission is exercised independently through actual binding receipts.
+it('v2-position-retained: actual serializer fixture retains untouched sections', () => {
+  const graph = createStandaloneSceneGraph();
+  for (const type of ['text', 'image', 'path', 'frame', 'rect'] as const)
+    graph.addNode(createNode(type));
+  const local = new LocalScene(graph),
+    serializer = new DeltaSerializerV2(graph, local);
+  const bulk = serializer.serializeBulk();
+  graph.getRecentTouchedComponents();
+  graph.getRecentTransformPositionOnly();
+  graph.getRecentChangedNodeIds();
+  for (const id of graph.getRootIds())
+    graph.updateComponent(id, 'transform', { x: 0.173, y: -0.211 });
+  const nodeTouches = graph.getRecentTouchedComponents(),
+    transformPositionOnly = graph.getRecentTransformPositionOnly();
+  const nodes = new Set(graph.getRecentChangedNodeIds());
+  const position = serializer.serializeIncremental(nodes, {
+    nodes,
+    nodeTouches,
+    transformPositionOnly,
+  });
+  reconcileFixture('v2-position-retained', {
+    bins: [
+      { file: 'v2-position-retained.bulk.bin', buf: bulk },
+      { file: 'v2-position-retained.delta.bin', buf: position },
+    ],
+    expectedJson: dumpBuffersJsonV2([bulk, position]),
+  });
+  serializer.dispose();
+});

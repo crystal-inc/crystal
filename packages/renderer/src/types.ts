@@ -17,7 +17,6 @@ import type {
   CollectionKey,
   CollectionItem,
   SceneTarget,
-  SceneTargetKey,
 } from '@repo/engine/scene';
 import type { RendererSceneSelection } from './selection/projectSceneSelection';
 
@@ -197,13 +196,15 @@ export interface CanvasStateProvider {
   canCommitDerivedGeometry?(): boolean;
 
   // Selection mutations
+  /** Host-owned completion of one accepted selection gesture, not a document write. */
+  beginSelectionInteraction?(): (committed: boolean) => void;
   select(
     targets: readonly SceneTarget[],
-    preferredPrimaryKey?: SceneTargetKey | null,
+    presentation?: 'preview' | 'settled',
   ): void;
-  deselect(target: SceneTarget): void;
-  toggleSelect(target: SceneTarget): void;
-  clearSelection(): void;
+  deselect(target: SceneTarget, presentation?: 'preview' | 'settled'): void;
+  toggleSelect(target: SceneTarget, presentation?: 'preview' | 'settled'): void;
+  clearSelection(presentation?: 'preview' | 'settled'): void;
   setHovered(target: SceneTarget | null): void;
   setDropTargetFrame(id: string | null): void;
 
@@ -287,8 +288,12 @@ export interface DirtyFlags {
    * resync.
    */
   readonly nodeTouches: Map<string, Set<keyof NodeComponents>>;
-  /** True only if every observed transform field was x/y across this flush. */
-  readonly transformPositionOnly?: ReadonlyMap<string, boolean>;
+  /**
+   * True only if every transform write in this flush was x/y. Like nodeTouches,
+   * this owned per-flush map is mutable: derived geometry must revoke a prior
+   * position witness when it adds size/basis fields later in the systems pass.
+   */
+  readonly transformPositionOnly?: Map<string, boolean>;
   readonly viewport: boolean;
   readonly selection: boolean;
   readonly background: boolean;

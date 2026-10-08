@@ -1,3 +1,4 @@
+import { placementOfNode } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 
@@ -67,6 +68,7 @@ export function projectedSceneGraph(
 
   return Object.assign(Object.create(graph) as SceneGraphLike, {
     getNode: project,
+    getNodePlacement: (id: string) => placementOfNode(project(id)),
     getNodeLive: project,
     getParent,
     getChildren,
