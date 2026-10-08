@@ -1,5 +1,6 @@
+import type { SceneGraphLike } from '@repo/engine/scene';
 import { useAutoLayoutCanvasPreview } from '../hooks/useAutoLayoutCanvasPreview';
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { RotateCw, FlipHorizontal2, FlipVertical2 } from '@repo/ui-kit/icons';
 import type { FlexContainerSizing, FlexItemSizing } from '@repo/engine/layout';
 import { getAutoLayoutConfigByType } from '@repo/engine/nodes';
@@ -20,11 +21,8 @@ import {
   valueOrFallback,
   type WithMixed,
 } from '@/features/editor/core/utils/mixed';
-import {
-  MixedValuesPopover,
-  type MixedValueItem,
-} from '../components/MixedValuesPopover';
-import { getNodePanelPosition } from '../utils/nodePanelPosition';
+import { MixedValuesPopover } from '../components/MixedValuesPopover';
+import { TransformPositionInputs } from '../components/TransformPositionInputs';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '../propertyTargets';
@@ -118,14 +116,14 @@ function SizeField({
 
 export function TransformInputs({
   selection,
+  graph,
   showPosition = true,
 }: {
   selection: PropertyPanelSelection;
+  graph?: SceneGraphLike | null;
   showPosition?: boolean;
 }) {
   const {
-    x,
-    y,
     width,
     height,
     rotation,
@@ -173,26 +171,26 @@ export function TransformInputs({
     selection.targets.length === 1 ? selection.targets[0]?.target : undefined;
   const { nodes } = selection;
 
-  // Per-node value lists for the Mixed popover. Only built when ids.length > 1
-  // and the field is MIXED — empty array when not needed.
-  const mixedItems = useMemo(() => {
-    if (selection.targets.length < 2) return null;
-    const make = (
-      display: (n: (typeof nodes)[number]) => ReactNode,
-    ): MixedValueItem[] =>
-      nodes.map((n) => ({ id: n.id, name: n.name, display: display(n) }));
-    return {
-      x: make((n) => roundPanelValue(getNodePanelPosition(n).x)),
-      y: make((n) => roundPanelValue(getNodePanelPosition(n).y)),
-      width: make((n) => roundPanelValue(n.components.transform.width)),
-      height: make((n) => roundPanelValue(n.components.transform.height)),
-      rotation: make(
-        (n) => `${roundPanelValue(n.components.transform.rotation)}°`,
-      ),
-    };
-  }, [nodes, selection.targets.length]);
-  const popover = (kind: keyof NonNullable<typeof mixedItems>) =>
-    mixedItems ? <MixedValuesPopover items={mixedItems[kind]} /> : undefined;
+  const display = {
+    width: (n: (typeof nodes)[number]): ReactNode =>
+      roundPanelValue(n.components.transform.width),
+    height: (n: (typeof nodes)[number]): ReactNode =>
+      roundPanelValue(n.components.transform.height),
+    rotation: (n: (typeof nodes)[number]): ReactNode =>
+      `${roundPanelValue(n.components.transform.rotation)}°`,
+  };
+  const popover = (kind: keyof typeof display) =>
+    selection.targets.length < 2 ? undefined : (
+      <MixedValuesPopover
+        getItems={() =>
+          nodes.map((n) => ({
+            id: n.id,
+            name: n.name,
+            display: display[kind](n),
+          }))
+        }
+      />
+    );
   const firstNodeType = nodes[0]?.type;
   if (!exists) return null;
 
@@ -473,57 +471,11 @@ export function TransformInputs({
         )}
 
         {showPosition && (
-          <Properties.Field>
-            <div
-              data-transform-column='position'
-              className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
-            >
-              <div className='min-w-0 pr-2'>
-                <PropertyDecisionBoundary
-                  availability={selection.property(PROPERTY_TARGET.transform.x)}
-                >
-                  <PropertyInput
-                    nodeId={positionReadOnly ? undefined : firstId}
-                    sceneTarget={singleSceneTarget}
-                    target={
-                      positionReadOnly
-                        ? undefined
-                        : { kind: 'transform', field: 'x' }
-                    }
-                    label='X'
-                    showUnboundTokenPicker={false}
-                    value={valueOrFallback<number>(x, 0)}
-                    onChange={setX}
-                    readOnly={positionReadOnly}
-                    mixed={isMixed(x)}
-                    mixedDetails={popover('x')}
-                  />
-                </PropertyDecisionBoundary>
-              </div>
-              <div className='min-w-0 pl-2'>
-                <PropertyDecisionBoundary
-                  availability={selection.property(PROPERTY_TARGET.transform.y)}
-                >
-                  <PropertyInput
-                    nodeId={positionReadOnly ? undefined : firstId}
-                    sceneTarget={singleSceneTarget}
-                    target={
-                      positionReadOnly
-                        ? undefined
-                        : { kind: 'transform', field: 'y' }
-                    }
-                    label='Y'
-                    showUnboundTokenPicker={false}
-                    value={valueOrFallback<number>(y, 0)}
-                    onChange={setY}
-                    readOnly={positionReadOnly}
-                    mixed={isMixed(y)}
-                    mixedDetails={popover('y')}
-                  />
-                </PropertyDecisionBoundary>
-              </div>
-            </div>
-          </Properties.Field>
+          <TransformPositionInputs
+            graph={graph}
+            selection={selection}
+            binding={{ setX, setY, positionReadOnly }}
+          />
         )}
 
         <PropertyDecisionBoundary

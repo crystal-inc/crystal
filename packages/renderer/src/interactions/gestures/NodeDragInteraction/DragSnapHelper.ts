@@ -1,3 +1,4 @@
+import { measureDevWork } from '@repo/shared';
 import {
   getSnapTargets,
   getObjectSnapThreshold,
@@ -68,24 +69,30 @@ export class DragSnapSession {
     graph: SceneGraphLike,
     constraints?: SnapConstraints,
   ): { dx: number; dy: number } {
-    if (this.graph !== graph || this.graphVersion !== graph.getVersion()) {
-      this.rebuild(graph);
-    }
-    const viewport = this.context.state.getViewport();
-    const threshold = getObjectSnapThreshold(viewport);
-    const snapResult = this.targetIndex.compute(
-      movingBounds,
-      threshold,
-      constraints,
+    return measureDevWork(
+      'drag.snap',
+      () => {
+        if (this.graph !== graph || this.graphVersion !== graph.getVersion()) {
+          this.rebuild(graph);
+        }
+        const viewport = this.context.state.getViewport();
+        const threshold = getObjectSnapThreshold(viewport);
+        const snapResult = this.targetIndex.compute(
+          movingBounds,
+          threshold,
+          constraints,
+        );
+
+        const snapGuideStore = this.context.getPlugin<SnapGuideStore>('snap');
+        snapGuideStore?.setGuides(snapResult.guides);
+
+        return {
+          dx: snapResult.x - movingBounds.x,
+          dy: snapResult.y - movingBounds.y,
+        };
+      },
+      () => ({ anchors: this.anchorIds.length }),
     );
-
-    const snapGuideStore = this.context.getPlugin<SnapGuideStore>('snap');
-    snapGuideStore?.setGuides(snapResult.guides);
-
-    return {
-      dx: snapResult.x - movingBounds.x,
-      dy: snapResult.y - movingBounds.y,
-    };
   }
 
   private rebuild(graph: SceneGraphLike): void {
@@ -95,8 +102,17 @@ export class DragSnapSession {
   }
 
   private buildIndex(graph: SceneGraphLike): SnapTargetIndex {
-    return new SnapTargetIndex(
-      getSnapTargets(graph, [...this.anchorIds], this.excludeIds),
+    return measureDevWork(
+      'drag.snap-index',
+      () => {
+        return new SnapTargetIndex(
+          getSnapTargets(graph, [...this.anchorIds], this.excludeIds),
+        );
+      },
+      () => ({
+        anchors: this.anchorIds.length,
+        excluded: this.excludeIds.length,
+      }),
     );
   }
 }

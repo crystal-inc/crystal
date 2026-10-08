@@ -114,3 +114,12 @@ export {
   isRasterImageFile,
   looksLikeSvgMarkup,
 } from './utils/fileType';
+
+export {
+  createDevWorkTimingRecorder,
+  measureDevWork,
+  startDevWorkTiming,
+  type DevWorkTiming,
+  type DevWorkTimingBatch,
+  type DevWorkTimingRecorder,
+} from './utils/devWorkTiming';

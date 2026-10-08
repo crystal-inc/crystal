@@ -13,8 +13,8 @@ import { resolvedTargetVisualBounds } from './resolvedSelectionGeometry';
 
 /** Renderer-facing read model; Product owns mutation and ordering semantics. */
 export interface RendererSceneSelection {
+  /** Immutable between selection writes; hover and drop-target changes retain it. */
   readonly targets: ReadonlyMap<SceneTargetKey, SceneTarget>;
-  readonly primaryKey: SceneTargetKey | null;
   readonly hoveredTarget: SceneTarget | null;
   readonly dropTargetFrameId: string | null;
 }
@@ -184,7 +184,9 @@ export function instanceAwareNodeBounds(
 ): (nodeId: string) => Bounds {
   return (nodeId) => {
     const resolved = resolveInstanceRoot(input, nodeId);
-    return resolved === undefined ? fallback(nodeId) : resolvedTargetVisualBounds(resolved);
+    return resolved === undefined
+      ? fallback(nodeId)
+      : resolvedTargetVisualBounds(resolved);
   };
 }
 

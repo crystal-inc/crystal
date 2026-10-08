@@ -744,3 +744,410 @@ fn resource_replacement_while_detached_converges_to_fresh_pixels() {
     assert!(differences(&initial, &reference) > 16);
     assert_eq!(differences(&actual, &reference), 0);
 }
+
+// Append to render/engine/modifier_invalidation_tests.rs. The existing module
+// already owns a macOS+Metal test boundary and imports super::* / Shape / Kind.
+// No production test accessor or native frame alias is required.
+fn repeat_drag_fixture() -> RenderState {
+    let (ctx, surface) = crate::platform::metal::offscreen_pair(512, 512)
+        .expect("consecutive native drag regression requires real Metal");
+    let mut state = RenderState::new(ctx, surface, Viewport::default());
+    state.set_background(0x00ffffff, 0, 1);
+    state.set_viewport(0., 0., 1., 512., 512., 1.);
+    for id in 1u32..=16 {
+        state.pool.upsert(Shape {
+            id,
+            parent: ROOT_PARENT,
+            kind: Kind::Rect,
+            x: 20. + ((id - 1) % 4) as f32 * 130.,
+            y: 20. + ((id - 1) / 4) as f32 * 130.,
+            w: 15.,
+            h: 10.,
+            visible: true,
+            opacity: 1.,
+            fills: vec![crate::scene::paint_data::Fill {
+                visible: true,
+                opacity: 1.,
+                blend_mode: crate::scene::paint_data::BlendMode::Normal,
+                paint: crate::scene::paint_data::Paint::Solid { rgba: 0xf02030ff },
+            }],
+            ..Default::default()
+        });
+    }
+    tiles::reindex_grid(&mut state);
+    state
+}
+
+fn repeat_drag_frame(state: &mut RenderState) -> FrameType {
+    let outcome = state.render(16., &InstantClock::new());
+    state.ctx.flush_submit_and_sync_cpu();
+    outcome
+}
+
+fn repeat_drag_rest(state: &mut RenderState) {
+    for _ in 0..300 {
+        if repeat_drag_frame(state) == FrameType::Full && !state.fast_mode_active_for_test() {
+            let first = state.read_screen_rgba_for_test();
+            for _ in 0..8 {
+                assert_eq!(repeat_drag_frame(state), FrameType::Full);
+                assert_eq!(state.read_screen_rgba_for_test(), first, "idle pixels");
+            }
+            return;
+        }
+    }
+    panic!("consecutive drag did not reach a rested Full endpoint");
+}
+
+fn repeat_drag_position(state: &mut RenderState, ids: &[u32], translation: (f32, f32)) {
+    use crate::delta::generated_layout_v2 as layout;
+    let mut bytes = layout::DELTA_MAGIC_BYTES.to_vec();
+    bytes.extend_from_slice(&layout::DELTA_V2_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&(ids.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&0u16.to_le_bytes());
+    for id in ids {
+        let shape = state.pool.get(*id).unwrap();
+        bytes.push(layout::OP_POSITION);
+        bytes.extend_from_slice(&[0; 3]);
+        bytes.extend_from_slice(&(layout::POSITION_RECORD_SIZE as u32).to_le_bytes());
+        bytes.extend_from_slice(&id.to_le_bytes());
+        bytes.extend_from_slice(&(shape.x + translation.0).to_le_bytes());
+        bytes.extend_from_slice(&(shape.y + translation.1).to_le_bytes());
+    }
+    assert_eq!(state.apply_deltas(&bytes), 0);
+    assert!(state.clean_modifiers());
+}
+
+// Independent renderer owns rested canonical A. Select the expected drawing
+// representation without repeating the admission logic under review. No source
+// data/textures are borrowed from the candidate and no AA setting is overridden.
+fn repeat_drag_reference(state: &mut RenderState, direct: bool, translation: (f32, f32)) {
+    state.pending_modifier_ids.clear();
+    state.modifier_group_changed = false;
+    state.modifier_tiles_live = false;
+    state.direct_modifier_paint = direct;
+    state.compositor_translation = (!direct).then_some(translation);
+    state.compositor_uses_group = !direct;
+    if !direct {
+        state.direct_paint_plan = None;
+    }
+}
+
+fn repeat_drag_check_model(actual: &RenderState, reference: &RenderState) {
+    let mut ids: Vec<_> = actual.pool.ids().collect();
+    ids.sort_unstable();
+    let mut other: Vec<_> = reference.pool.ids().collect();
+    other.sort_unstable();
+    assert_eq!(ids, other);
+    for id in ids {
+        assert_eq!(actual.pool.get(id), reference.pool.get(id), "canonical {id}");
+        assert_eq!(actual.grid.tiles_of(id), reference.grid.tiles_of(id), "grid {id}");
+    }
+}
+
+fn repeat_drag_check_motion(state: &RenderState, ids: &[u32], direct: bool, translation: (f32, f32)) {
+    assert!(!state.modifier_tiles_live, "a canonical cleanup is not a live overlay");
+    assert_eq!(state.direct_modifier_paint, direct);
+    assert_eq!(state.compositor_translation, (!direct).then_some(translation));
+    assert_eq!(state.modifiers.translation_group_value(), Some(translation));
+    for id in ids {
+        let shape = state.pool.get(*id).unwrap();
+        let effective = state.modifiers.effective_local(shape);
+        assert_eq!(effective.x.to_bits(), (shape.x + translation.0).to_bits());
+        assert_eq!(effective.y.to_bits(), (shape.y + translation.1).to_bits());
+    }
+}
+
+#[test]
+fn consecutive_translation_groups_preserve_ready_tiles_and_unsettled_motion() {
+    for (settled_a, a_subset, changed_membership) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let mut actual = repeat_drag_fixture();
+        let mut reference = repeat_drag_fixture();
+        repeat_drag_rest(&mut actual);
+        repeat_drag_rest(&mut reference);
+        assert_eq!(actual.read_screen_rgba_for_test(), reference.read_screen_rgba_for_test());
+        let mut ids = actual.pool.roots().to_vec();
+        ids.sort_unstable();
+        assert_eq!(ids.len(), 16);
+        if a_subset {
+            ids.pop();
+        }
+        assert!(actual.set_modifier_group(&ids, 19., 13.));
+        assert!(reference.set_modifier_group(&ids, 19., 13.));
+        repeat_drag_frame(&mut actual);
+        repeat_drag_frame(&mut reference);
+        repeat_drag_position(&mut actual, &ids, (19., 13.));
+        repeat_drag_position(&mut reference, &ids, (19., 13.));
+        let old_cleanup = actual.pending_modifier_ids.clone();
+        let old_grid = actual.grid.membership_revision();
+        assert!(!actual.set_modifier_group(&[], 0., 0.));
+        assert_eq!(actual.pending_modifier_ids, old_cleanup);
+        assert_eq!(actual.grid.membership_revision(), old_grid);
+        repeat_drag_rest(&mut reference);
+        if settled_a {
+            repeat_drag_rest(&mut actual);
+            assert!(!actual.modifier_tiles_live);
+        }
+        if changed_membership {
+            ids.pop();
+        }
+        let direct = !settled_a || a_subset || changed_membership;
+        assert!(actual.set_modifier_group(&ids, -11., 7.));
+        assert!(reference.set_modifier_group(&ids, -11., 7.));
+        for (index, translation) in [(-11f32, 7f32), (-23., 11.), (9., -7.)].into_iter().enumerate() {
+            if index != 0 {
+                assert!(actual.update_modifier_group(translation.0, translation.1));
+                assert!(reference.update_modifier_group(translation.0, translation.1));
+            }
+            actual.prepare_pending_modifiers_for_frame();
+            repeat_drag_reference(&mut reference, direct, translation);
+            repeat_drag_check_model(&actual, &reference);
+            repeat_drag_check_motion(&actual, &ids, direct, translation);
+            let revision = actual.modifiers.revision();
+            let grid = actual.grid.membership_revision();
+            assert!(!actual.set_modifier_group(&ids, translation.0, translation.1));
+            assert!(!actual.update_modifier_group(translation.0, translation.1));
+            assert_eq!(actual.modifiers.revision(), revision);
+            assert_eq!(actual.grid.membership_revision(), grid);
+            repeat_drag_frame(&mut actual);
+            repeat_drag_frame(&mut reference);
+            assert_eq!(actual.read_screen_rgba_for_test(), reference.read_screen_rgba_for_test(),
+                "second gesture pixels: settled={settled_a}, subset={a_subset}, changed={changed_membership}, step={index}");
+        }
+        repeat_drag_position(&mut actual, &ids, (9., -7.));
+        repeat_drag_position(&mut reference, &ids, (9., -7.));
+        repeat_drag_rest(&mut actual);
+        repeat_drag_rest(&mut reference);
+        repeat_drag_check_model(&actual, &reference);
+        assert_eq!(actual.read_screen_rgba_for_test(), reference.read_screen_rgba_for_test(), "final canonical pixels");
+    }
+}
+
+// A resource becoming ready during composited motion must not move the tile grid.
+fn late_compositor_fixture(font: bool) -> RenderState {
+    use crate::scene::paint_data::{BlendMode, Fill, ImageRef, Paint};
+    let (ctx, surface) = crate::platform::metal::offscreen_pair(1200, 512)
+        .expect("late compositor resource control requires real Metal");
+    let mut state = RenderState::new(ctx, surface, Viewport::default());
+    state.set_background(0x00ffffff, 0, 1);
+    state.set_viewport(0., 0., 1., 1200., 512., 1.);
+    let mut resource = Shape {
+        id: 1,
+        parent: ROOT_PARENT,
+        kind: if font { Kind::Text } else { Kind::Rect },
+        x: 24.,
+        y: 24.,
+        w: if font { 180. } else { 80. },
+        h: 60.,
+        visible: true,
+        opacity: 1.,
+        ..Default::default()
+    };
+    if font {
+        let mut text = text_data("AV late faces");
+        for paragraph in &mut text.paragraphs {
+            for span in &mut paragraph.spans {
+                span.font_id = 77;
+                span.font_alias = "77-400-normal".into();
+                span.font_size = 24.;
+            }
+        }
+        resource.text = Some(text);
+    } else {
+        resource.fills = vec![Fill {
+            visible: true,
+            opacity: 1.,
+            blend_mode: BlendMode::Normal,
+            paint: Paint::Image {
+                image: ImageRef {
+                    asset_id: 77,
+                    ..Default::default()
+                },
+            },
+        }];
+        state.register_asset_rgba(77, vec![220, 20, 80, 255], 1, 1);
+    }
+    state.pool.upsert(resource);
+    state.pool.upsert(Shape {
+        id: 2,
+        parent: ROOT_PARENT,
+        kind: Kind::Rect,
+        x: 400.,
+        y: 220.,
+        w: 40.,
+        h: 30.,
+        visible: true,
+        opacity: 1.,
+        fills: vec![Fill {
+            visible: true,
+            opacity: 1.,
+            blend_mode: BlendMode::Normal,
+            paint: Paint::Solid { rgba: 0x3050e0ff },
+        }],
+        ..Default::default()
+    });
+    tiles::reindex_grid(&mut state);
+    state
+}
+
+fn late_compositor_register(state: &mut RenderState, font: bool) {
+    if font {
+        state.register_font(
+            77,
+            501,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf"
+            )),
+            400,
+            0,
+            0,
+        );
+        assert!(state.fonts.uses_family("77-400-normal"));
+    } else {
+        state.register_asset_rgba(77, vec![20, 220, 60, 255], 1, 1);
+    }
+}
+
+fn late_compositor_frame(state: &mut RenderState) -> FrameType {
+    let outcome = state.render(16., &InstantClock::new());
+    state.ctx.flush_submit_and_sync_cpu();
+    outcome
+}
+
+fn late_compositor_rest(state: &mut RenderState) {
+    for _ in 0..300 {
+        if late_compositor_frame(state) == FrameType::Full && !state.fast_mode_active_for_test() {
+            let first = state.read_screen_rgba_for_test();
+            for _ in 0..8 {
+                assert_eq!(late_compositor_frame(state), FrameType::Full);
+                assert_eq!(
+                    state.read_screen_rgba_for_test(),
+                    first,
+                    "resource idle pixels"
+                );
+            }
+            return;
+        }
+    }
+    panic!("late resource did not reach a bounded rested Full endpoint");
+}
+
+fn late_compositor_control(font: bool, scalar_update: bool) {
+    let mut actual = late_compositor_fixture(font);
+    let mut reference = late_compositor_fixture(font);
+    late_compositor_rest(&mut actual);
+    late_compositor_register(&mut reference, font);
+    late_compositor_rest(&mut reference);
+    let mut roots = actual.pool.roots().to_vec();
+    roots.sort_unstable();
+    assert_eq!(roots, vec![1, 2]);
+    if !font {
+        assert!(
+            actual.resource_needs.users.get(&1).unwrap().contains(&77),
+            "positive known asset user"
+        );
+    } else {
+        assert!(
+            !actual.fonts.uses_family("77-400-normal"),
+            "actual must begin with fallback face"
+        );
+        assert!(
+            actual.text_layout.contains_key(&1),
+            "actual must own warmed fallback layout"
+        );
+    }
+    assert!(actual.set_modifier_group(&[1, 2], 520., 0.));
+    assert!(reference.set_modifier_group(&[1, 2], 520., 0.));
+    actual.prepare_pending_modifiers_for_frame();
+    reference.prepare_pending_modifiers_for_frame();
+    assert_eq!(actual.compositor_translation, Some((520., 0.)));
+    assert_eq!(reference.compositor_translation, Some((520., 0.)));
+    late_compositor_frame(&mut actual);
+    late_compositor_frame(&mut reference);
+    assert_ne!(
+        actual.read_screen_rgba_for_test(),
+        reference.read_screen_rgba_for_test(),
+        "positive resource witness: replacement font/image must change visible output"
+    );
+    let mut source_shapes: Vec<_> = actual
+        .pool
+        .ids()
+        .map(|id| (id, actual.pool.get(id).unwrap().clone()))
+        .collect();
+    source_shapes.sort_unstable_by_key(|(id, _)| *id);
+    late_compositor_register(&mut actual, font);
+    let mut arrived_shapes: Vec<_> = actual
+        .pool
+        .ids()
+        .map(|id| (id, actual.pool.get(id).unwrap().clone()))
+        .collect();
+    arrived_shapes.sort_unstable_by_key(|(id, _)| *id);
+    assert_eq!(
+        arrived_shapes, source_shapes,
+        "resource channel must not rewrite authored shapes"
+    );
+    let grid_after_arrival = actual.grid.tiles_of(1) == reference.grid.tiles_of(1);
+    let translation = if scalar_update {
+        (560., 0.)
+    } else {
+        (520., 0.)
+    };
+    if scalar_update {
+        assert!(actual.update_modifier_group(translation.0, translation.1));
+        assert!(reference.update_modifier_group(translation.0, translation.1));
+    }
+    actual.prepare_pending_modifiers_for_frame();
+    reference.prepare_pending_modifiers_for_frame();
+    let grid_before_paint = actual.grid.tiles_of(1) == reference.grid.tiles_of(1);
+    late_compositor_frame(&mut actual);
+    late_compositor_frame(&mut reference);
+    late_compositor_rest(&mut actual);
+    late_compositor_rest(&mut reference);
+    let completed_pixels_equal =
+        actual.read_screen_rgba_for_test() == reference.read_screen_rgba_for_test();
+    let completed_grid_equal = actual.grid.tiles_of(1) == reference.grid.tiles_of(1);
+    assert!(actual.clean_modifiers());
+    assert!(reference.clean_modifiers());
+    late_compositor_rest(&mut actual);
+    late_compositor_rest(&mut reference);
+    let final_pixels_equal =
+        actual.read_screen_rgba_for_test() == reference.read_screen_rgba_for_test();
+    let final_grid_equal = actual.grid.tiles_of(1) == reference.grid.tiles_of(1);
+    for id in [1, 2] {
+        assert_eq!(
+            actual.pool.get(id),
+            reference.pool.get(id),
+            "canonical shape unchanged {id}"
+        );
+    }
+    assert!(
+        grid_after_arrival && grid_before_paint && completed_grid_equal && final_grid_equal,
+        "canonical resource grid must not adopt compositor translation"
+    );
+    assert!(
+        completed_pixels_equal && final_pixels_equal,
+        "completed resource pixels at identical canonical/group pose must be exact"
+    );
+}
+
+#[test]
+fn late_resource_arrival_compositor_image_without_update() {
+    late_compositor_control(false, false);
+}
+#[test]
+fn late_resource_arrival_compositor_image_with_scalar_update() {
+    late_compositor_control(false, true);
+}
+#[test]
+fn late_resource_arrival_compositor_font_without_update() {
+    late_compositor_control(true, false);
+}
+#[test]
+fn late_resource_arrival_compositor_font_with_scalar_update() {
+    late_compositor_control(true, true);
+}

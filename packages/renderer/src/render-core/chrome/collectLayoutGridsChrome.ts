@@ -22,7 +22,10 @@
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { computeGridLines } from '@repo/engine/layout';
+import {
+  computeGridLines,
+  computeGridLinesWithSourceSummary,
+} from '@repo/engine/layout';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
 import { packRgbaStraight } from '../delta/encodeSections';
@@ -34,6 +37,12 @@ export interface CollectLayoutGridsChromeInputs {
   worldTransformCache: WorldTransformCache;
 }
 
+/** One collection result; source presence is independent of emitted geometry. */
+export interface LayoutGridsChromeCollection {
+  readonly bands: readonly FlatLayoutGrid[];
+  readonly hasGeometrySensitiveSources: boolean;
+}
+
 /**
  * Build the world-space overlay bands for every frame carrying a visible layout
  * grid. Empty array when no frame has a grid (the common case). Each grid's bands
@@ -41,9 +50,20 @@ export interface CollectLayoutGridsChromeInputs {
  */
 export function collectLayoutGridsChrome(
   inputs: CollectLayoutGridsChromeInputs,
-): FlatLayoutGrid[] {
+): FlatLayoutGrid[];
+export function collectLayoutGridsChrome(
+  inputs: CollectLayoutGridsChromeInputs,
+  options: { includeSourceSummary: true },
+): LayoutGridsChromeCollection;
+export function collectLayoutGridsChrome(
+  inputs: CollectLayoutGridsChromeInputs,
+  options?: { includeSourceSummary: true },
+): FlatLayoutGrid[] | LayoutGridsChromeCollection {
   const { graph, presence, worldTransformCache } = inputs;
   const out: FlatLayoutGrid[] = [];
+  const sourceSummary = options?.includeSourceSummary
+    ? { hasGeometrySensitiveSources: false }
+    : null;
 
   for (const [id, node] of graph.getAllNodes()) {
     if (!hasComponent(node, 'layoutGrids')) continue;
@@ -56,7 +76,11 @@ export function collectLayoutGridsChrome(
 
     for (const grid of grids) {
       if (!grid.visible) continue;
-      const lines = computeGridLines(grid, frameSize);
+      // Reuse the existing visibility read. Source capability is accumulated
+      // within geometry's existing metadata reads, not inferred from output.
+      const lines = sourceSummary === null
+        ? computeGridLines(grid, frameSize)
+        : computeGridLinesWithSourceSummary(grid, frameSize, sourceSummary);
       const color = packRgbaStraight(grid.color);
 
       if (lines.axis === 'x') {
@@ -100,5 +124,10 @@ export function collectLayoutGridsChrome(
     }
   }
 
-  return out;
+  return sourceSummary === null
+    ? out
+    : {
+        bands: out,
+        hasGeometrySensitiveSources: sourceSummary.hasGeometrySensitiveSources,
+      };
 }

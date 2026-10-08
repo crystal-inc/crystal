@@ -42,7 +42,7 @@ export class WorkspacePreviewCheckpointScheduler {
   private latestRevision: string | null = null;
   private changedAt = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
-  private inFlight: Promise<void> | null = null;
+  private inFlight = false;
   private pendingFinalCheckpoint: WorkspacePreviewCheckpoint | null = null;
   private retryAt: number | null = null;
   private captureAllowed = true;
@@ -134,7 +134,8 @@ export class WorkspacePreviewCheckpointScheduler {
       }
       return;
     }
-    this.inFlight = this.capture(revision, force);
+    this.inFlight = true;
+    void this.capture(revision, force);
   }
 
   private async capture(
@@ -160,11 +161,12 @@ export class WorkspacePreviewCheckpointScheduler {
       });
       // Future document observations and explicit repairs are the retry paths.
     } finally {
-      this.inFlight = null;
+      this.inFlight = false;
       const pendingFinalCheckpoint = this.pendingFinalCheckpoint;
       this.pendingFinalCheckpoint = null;
       if (pendingFinalCheckpoint) {
-        this.inFlight = this.capture(
+        this.inFlight = true;
+        void this.capture(
           pendingFinalCheckpoint.snapshot.revision,
           true,
           pendingFinalCheckpoint,

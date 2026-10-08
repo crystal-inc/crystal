@@ -24,12 +24,14 @@ use super::PaintPass;
 
 pub(crate) struct ViewportPaintPlan {
     tree: super::tree::PaintTree,
+    retained: std::cell::RefCell<super::retained::RetainedProgramCache>,
 }
 
 impl ViewportPaintPlan {
     pub(crate) fn new(relevant: &HashSet<u32>, pool: &ShapesPool) -> Self {
         Self {
             tree: super::tree::PaintTree::new(relevant, pool),
+            retained: Default::default(),
         }
     }
 }
@@ -505,6 +507,63 @@ pub(crate) fn paint_viewport(
     fast_mode: bool,
     plan: &ViewportPaintPlan,
 ) {
+    paint_viewport_impl(
+        canvas,
+        pool,
+        modifiers,
+        viewport,
+        images,
+        instances,
+        text_layout,
+        lod,
+        fast_mode,
+        plan,
+        true,
+    );
+}
+
+#[cfg(test)]
+pub(crate) fn paint_viewport_oracle(
+    canvas: &Canvas,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    viewport: &Viewport,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    text_layout: &dyn TextLayoutProvider,
+    lod: LodFlags,
+    fast_mode: bool,
+    plan: &ViewportPaintPlan,
+) {
+    paint_viewport_impl(
+        canvas,
+        pool,
+        modifiers,
+        viewport,
+        images,
+        instances,
+        text_layout,
+        lod,
+        fast_mode,
+        plan,
+        false,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_viewport_impl(
+    canvas: &Canvas,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    viewport: &Viewport,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    text_layout: &dyn TextLayoutProvider,
+    lod: LodFlags,
+    fast_mode: bool,
+    plan: &ViewportPaintPlan,
+    retained: bool,
+) {
     let factor = viewport.factor();
     if factor <= 0.0 {
         return;
@@ -537,6 +596,11 @@ pub(crate) fn paint_viewport(
     canvas.save();
     canvas.translate((viewport.tx * factor, viewport.ty * factor));
     canvas.scale((factor, factor));
+    if retained && plan.retained.borrow_mut().paint(canvas, &pass, &plan.tree) {
+        canvas.restore();
+        crate::metrics::with_metrics(|m| m.direct_draw_us = crate::metrics::elapsed_us(draw_start));
+        return;
+    }
     let identity = Matrix::new_identity();
     let roots = plan.tree.children_of(ROOT_PARENT);
     let mut active = ActivePath::default();
@@ -1074,4 +1138,17 @@ fn paint_filtered_units(
         }
     }
     next
+}
+
+#[cfg(test)]
+impl ViewportPaintPlan {
+    pub(crate) fn retained_limit_for_test(&self, limit: usize) {
+        *self.retained.borrow_mut() = super::retained::RetainedProgramCache::with_byte_limit(limit);
+    }
+    pub(crate) fn retained_bytes_for_test(&self) -> usize {
+        self.retained.borrow().bytes()
+    }
+    pub(crate) fn retained_builds_for_test(&self) -> usize {
+        self.retained.borrow().builds()
+    }
 }

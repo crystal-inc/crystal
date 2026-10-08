@@ -1,3 +1,4 @@
+import type { SelectionWorldSummary } from './SelectionWorldSummary';
 // packages/renderer/src/core/EnginePlugin.ts
 import type {
   CanvasStateProvider,
@@ -55,6 +56,9 @@ export interface TextEditingShim {
  * + presence, not by a display list the plugins touch.
  */
 export interface SharedEngineContext {
+  /** Pure current-source service. Undefined declines; null is ready-empty.
+   * Available before a Chrome frame; never reads presented renderer state. */
+  readSelectionWorldSummary?: () => SelectionWorldSummary | null | undefined;
   canvas: HTMLCanvasElement;
   /**
    * DOM surface that owns canvas-local interactions. Unlike the GL canvas,

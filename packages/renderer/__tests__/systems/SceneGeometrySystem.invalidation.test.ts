@@ -2,6 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { createNode, type NodeType } from '@repo/engine/nodes';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { LocalScene } from '@repo/engine/scene';
+import { DeltaSerializerV2 } from '../../src/render-core/delta/DeltaSerializerV2';
+import {
+  DecodedPoolV2,
+  applyDeltaV2ToPool,
+  dumpPoolJsonV2,
+} from '../render-core/delta/_deltaDecodeV2';
 import { GeometryResourcePendingError } from '../../src/geometry-projection';
 import {
   SceneGeometryProjection,
@@ -31,7 +38,7 @@ function drain(graph: Graph): DirtyFlags {
     nodeTouches: new Map(
       [...nodeTouches].map(([id, keys]) => [id, new Set(keys)]),
     ),
-    transformPositionOnly,
+    transformPositionOnly: new Map(transformPositionOnly),
     viewport: false,
     selection: false,
     background: false,
@@ -184,6 +191,45 @@ describe('SceneGeometrySystem semantic invalidation', () => {
       }
     },
   );
+
+  it('revokes root XY precision when derived geometry resizes an auto-fitting group', () => {
+    const { graph, system } = seed('group', false, false);
+    const local = new LocalScene(graph);
+    const baseline = new DeltaSerializerV2(graph, local);
+    const candidate = new DeltaSerializerV2(graph, local);
+    const fullPool = new DecodedPoolV2();
+    const precisePool = new DecodedPoolV2();
+    try {
+      applyDeltaV2ToPool(fullPool, baseline.serializeBulk());
+      applyDeltaV2ToPool(precisePool, candidate.serializeBulk());
+      const before = graph.getNode('root')!.components.transform.width;
+      graph.batchUpdate(() => {
+        graph.updateComponent('root', 'transform', { x: 250, y: -130 });
+        graph.updateComponent('nested', 'transform', {
+          width: graph.getNode('nested')!.components.transform.width + 37,
+        });
+      });
+      const dirty = drain(graph);
+      expect(dirty.transformPositionOnly?.get('root')).toBe(true);
+      system.update(dirty);
+      expect(graph.getNode('root')!.components.transform.width).not.toBe(
+        before,
+      );
+      expect(dirty.transformPositionOnly?.get('root')).toBe(false);
+      applyDeltaV2ToPool(fullPool, baseline.serializeIncremental(dirty.nodes));
+      applyDeltaV2ToPool(
+        precisePool,
+        candidate.serializeIncremental(dirty.nodes, dirty),
+      );
+      expect(dumpPoolJsonV2(precisePool)).toBe(dumpPoolJsonV2(fullPool));
+    } finally {
+      baseline.dispose();
+      candidate.dispose();
+      local.clearAll();
+      system.destroy();
+      graph.destroy();
+    }
+  });
 
   it('retries unresolved geometry on a root translation', () => {
     const graph = createStandaloneSceneGraph();

@@ -1,5 +1,11 @@
 import type { OverlayOwner } from '@repo/engine/scene';
-import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
+import {
+  measureDevWork,
+  startDevWorkTiming,
+  devTrace,
+  devTraceId,
+  devTraceObjectId,
+} from '@repo/shared';
 
 export type LiveEditCancelReason =
   | 'cancel'
@@ -157,28 +163,48 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
   }
 
   previewBatch(intents: readonly TIntent[]): void {
-    if (this.state !== 'active' || intents.length === 0) return;
-    const wasFirstIntent = !this.hasIntent;
-    const previewBatch = this.options.projection.previewBatch;
-    if (previewBatch) {
-      if (!this.options.projection.prepareBatchCommit) {
-        throw new Error(
-          'A batch live-edit projection must define prepareBatchCommit',
-        );
-      }
-      previewBatch.call(this.options.projection, this.options.owner, intents);
-      this.latestBatch = [...intents];
-    } else {
-      for (const intent of intents) {
-        this.options.projection.preview(this.options.owner, intent);
-      }
-      this.latestBatch = null;
-    }
-    this.latestIntent = intents[intents.length - 1];
-    this.hasIntent = true;
-    if (wasFirstIntent) {
-      devTrace('live-edit.preview-first', () => ({ sessionId: this.debugId }));
-    }
+    return measureDevWork(
+      'live-edit.preview',
+      () => {
+        if (this.state !== 'active' || intents.length === 0) return;
+        const wasFirstIntent = !this.hasIntent;
+        const previewBatch = this.options.projection.previewBatch;
+        if (previewBatch) {
+          if (!this.options.projection.prepareBatchCommit) {
+            throw new Error(
+              'A batch live-edit projection must define prepareBatchCommit',
+            );
+          }
+          previewBatch.call(
+            this.options.projection,
+            this.options.owner,
+            intents,
+          );
+          this.latestBatch = measureDevWork(
+            'preview.retain-intents',
+            () => [...intents],
+            () => ({ intents: intents.length }),
+          );
+        } else {
+          for (const intent of intents) {
+            this.options.projection.preview(this.options.owner, intent);
+          }
+          this.latestBatch = null;
+        }
+        this.latestIntent = intents[intents.length - 1];
+        this.hasIntent = true;
+        if (wasFirstIntent) {
+          devTrace('live-edit.preview-first', () => ({
+            sessionId: this.debugId,
+          }));
+        }
+      },
+      () => ({
+        sessionId: this.debugId,
+        owner: String(this.options.owner),
+        intents: intents.length,
+      }),
+    );
   }
 
   commit(label: string): Promise<void> {
@@ -202,20 +228,41 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
       return Promise.resolve();
     }
 
+    const endCommit = startDevWorkTiming('live-edit.commit-elapsed', () => ({
+      sessionId: this.debugId,
+      owner: String(this.options.owner),
+      label,
+      intents: this.latestBatch?.length ?? 1,
+    }));
+    let commitFailed = false;
+    const finishCommit = () => {
+      try {
+        this.finish();
+      } catch (error) {
+        commitFailed = true;
+        throw error;
+      } finally {
+        endCommit(commitFailed ? 'threw' : 'completed');
+      }
+    };
     this.state = 'committing';
     const intent = this.latestIntent as TIntent;
     const snapshot = this.snapshot as TSnapshot;
     try {
       this.assertCurrentCommitIdentity();
       const latest = this.options.readLatest();
-      const plan =
-        this.latestBatch === null
-          ? this.options.projection.prepareCommit(intent, snapshot, latest)
-          : this.options.projection.prepareBatchCommit!(
-              this.latestBatch,
-              snapshot,
-              latest,
-            );
+      const plan = measureDevWork(
+        'live-edit.prepare-commit',
+        () =>
+          this.latestBatch === null
+            ? this.options.projection.prepareCommit(intent, snapshot, latest)
+            : this.options.projection.prepareBatchCommit!(
+                this.latestBatch,
+                snapshot,
+                latest,
+              ),
+        () => ({ sessionId: this.debugId, owner: String(this.options.owner) }),
+      );
       devTrace('live-edit.plan-prepared', () => ({
         sessionId: this.debugId,
         label,
@@ -226,8 +273,15 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
           label,
         }));
         this.terminalPromise = Promise.resolve()
-          .then(() => this.options.projection.afterCommit?.(plan))
-          .finally(() => this.finish());
+          .then(() => {
+            try {
+              this.options.projection.afterCommit?.(plan);
+            } catch (error) {
+              commitFailed = true;
+              throw error;
+            }
+          })
+          .finally(finishCommit);
         return this.terminalPromise;
       }
       this.terminalPromise = this.options
@@ -241,7 +295,14 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
             mutation: devTraceObjectId(mutation as object, 'mutation'),
           }));
           this.assertCurrentCommitIdentity();
-          return this.options.projection.applyCommit(plan, mutation);
+          return measureDevWork(
+            'live-edit.apply-sync',
+            () => this.options.projection.applyCommit(plan, mutation),
+            () => ({
+              sessionId: this.debugId,
+              owner: String(this.options.owner),
+            }),
+          );
         })
         .then(
           () => {
@@ -249,9 +310,15 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
               sessionId: this.debugId,
               label,
             }));
-            this.options.projection.afterCommit?.(plan);
+            try {
+              this.options.projection.afterCommit?.(plan);
+            } catch (error) {
+              commitFailed = true;
+              throw error;
+            }
           },
           (error) => {
+            commitFailed = true;
             devTrace('live-edit.action-rejected', () => ({
               sessionId: this.debugId,
               label,
@@ -260,14 +327,15 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
             throw error;
           },
         )
-        .finally(() => this.finish());
+        .finally(finishCommit);
     } catch (error) {
+      commitFailed = true;
       devTrace('live-edit.commit-setup-rejected', () => ({
         sessionId: this.debugId,
         label,
         error,
       }));
-      this.finish();
+      finishCommit();
       throw error;
     }
     return this.terminalPromise;
@@ -284,16 +352,22 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
   }
 
   private finish(): void {
-    devTrace('live-edit.finish', () => ({
-      sessionId: this.debugId,
-      previousState: this.state,
-      alreadyReleased: this.released,
-    }));
-    this.state = 'finished';
-    if (this.released) return;
-    this.released = true;
-    this.options.projection.release(this.options.owner);
-    devTrace('live-edit.released', () => ({ sessionId: this.debugId }));
+    return measureDevWork(
+      'live-edit.release',
+      () => {
+        devTrace('live-edit.finish', () => ({
+          sessionId: this.debugId,
+          previousState: this.state,
+          alreadyReleased: this.released,
+        }));
+        this.state = 'finished';
+        if (this.released) return;
+        this.released = true;
+        this.options.projection.release(this.options.owner);
+        devTrace('live-edit.released', () => ({ sessionId: this.debugId }));
+      },
+      () => ({ sessionId: this.debugId, owner: String(this.options.owner) }),
+    );
   }
 
   private assertCurrentCommitIdentity(): void {

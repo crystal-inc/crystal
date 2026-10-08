@@ -1,6 +1,8 @@
+import { measureDevWork } from '@repo/shared';
 import {
   propertyTargetKey,
   resolvePropertyAvailability,
+  preparePropertyAvailability,
   type PropertyAvailability,
   type EditTargetContext,
   type PropertyTarget,
@@ -36,6 +38,8 @@ export interface PropertyPanelSectionState {
 }
 
 export interface PropertyPanelSelection {
+  /** Explicit immutable presentation/readout split; omitted means supplied snapshot. */
+  readonly positionSource?: 'snapshot' | 'canonical';
   readonly targets: readonly ResolvedSceneTarget[];
   readonly nodes: readonly ResolvedSceneTarget['node'][];
   readonly nodeIds: readonly string[];
@@ -119,7 +123,11 @@ export function resolvePanelProperty(
   targets: readonly EditTargetContext[],
   property: PropertyTarget,
 ): PanelPropertyAvailability {
-  return resolvePropertyAvailability({ property, targets });
+  return measureDevWork(
+    'inspector.property-availability',
+    () => resolvePropertyAvailability({ property, targets }),
+    () => ({ targets: targets.length }),
+  );
 }
 
 /** Hide unsupported sections; keep supported-but-restricted sections disabled. */
@@ -143,14 +151,25 @@ function collectSections(
 /** Build the immutable presentation model every panel section consumes. */
 export function createPropertyPanelSelection(
   targets: readonly ResolvedSceneTarget[],
+  positionSource: 'snapshot' | 'canonical' = 'snapshot',
 ): PropertyPanelSelection {
   const properties = new Map<string, PanelPropertyAvailability>();
   let sections: readonly PropertyPanelSectionState[] | undefined;
+  let resolveSelection:
+    | ReturnType<typeof preparePropertyAvailability>
+    | undefined;
   const property = (target: PropertyTarget): PanelPropertyAvailability => {
     const key = propertyTargetKey(target);
     const cached = properties.get(key);
     if (cached) return cached;
-    const availability = resolvePanelProperty(targets, target);
+    const prepared = resolveSelection;
+    const availability = prepared
+      ? measureDevWork(
+          'inspector.property-availability',
+          () => prepared(target),
+          () => ({ targets: targets.length }),
+        )
+      : resolvePanelProperty(targets, target);
     properties.set(key, availability);
     return availability;
   };
@@ -158,6 +177,7 @@ export function createPropertyPanelSelection(
     target.kind === 'node' ? [target.nodeId] : [],
   );
   return {
+    positionSource,
     targets,
     nodes: targets.map(({ node }) => node),
     nodeIds,
@@ -168,7 +188,16 @@ export function createPropertyPanelSelection(
     // section until requested; section discovery and fields share this snapshot's
     // decisions. Callers recreate the model when effective targets change.
     get sections() {
-      return (sections ??= collectSections(property));
+      if (sections) return sections;
+      // Section discovery asks about many properties of the same immutable
+      // selection. Compile its decision inputs once; a single-property style
+      // reader still uses the ordinary exact-target decision.
+      resolveSelection = measureDevWork(
+        'inspector.prepare-property-policy',
+        () => preparePropertyAvailability(targets),
+        () => ({ targets: targets.length }),
+      );
+      return (sections = collectSections(property));
     },
     property,
   };

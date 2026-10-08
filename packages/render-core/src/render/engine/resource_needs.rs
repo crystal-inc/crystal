@@ -456,6 +456,10 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
 /// including cached users outside the current region. Existing variant ownership
 /// propagation remains the authority for nested/shared snapshot invalidation.
 pub(super) fn invalidate_resource_users(state: &mut RenderState, asset: u32) {
+    // Local command bodies may retain a placeholder or a replaced texture.
+    // Registration AND actual upload/readiness transitions enter this owner.
+    state.direct_paint_plan = None;
+
     let roots = state
         .resource_needs
         .users

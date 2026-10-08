@@ -1,3 +1,4 @@
+import { readNodePlacement } from '@repo/engine/scene';
 /**
  * One canvas drag, from press to its single labeled commit. Option toggles
  * Move/Duplicate per sample against the same frozen press anchor; nothing
@@ -45,9 +46,14 @@ import {
 } from '@repo/engine/layout';
 import { reconcileSnapGuides } from '@repo/engine/snapping';
 import type { SnapGuideStore } from '../../../render-core/chrome/SnapGuideStore';
-import type { CanvasModifiers } from '@repo/shared';
+import {
+  createCacheScope,
+  measureDevWork,
+  type CanvasModifiers,
+} from '@repo/shared';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import { buildDragPreview } from './DragPreview';
+import { PreparedDragTranslation } from './PreparedDragTranslation';
 import { effectiveSceneGraph } from '../../../rendering/helpers/effectiveSceneGraph';
 import { NodeLiveEditSession } from '../../NodeLiveEditSession';
 import { DragTracker } from '../../helpers/DragTracker';
@@ -222,6 +228,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private readonly dropHighlight: DropHighlight;
   private readonly dwell: DwellTimer;
   private readonly multiSelect = new MultiSelectDrag();
+  // Owner: one drag. Capacity: one compiled placement frame, bounded by its
+  // carried roots. Valid only for the unchanged begin graph and hierarchy;
+  // clear on a structural/mode preview and dispose on every terminal exit.
+  private readonly translationScope = createCacheScope();
+  private readonly translation = this.translationScope.slot<{
+    readonly prepared: PreparedDragTranslation | null;
+  } | null>(null);
   private readonly snap: DragSnapHelper;
   /** Snap targets prepared once per gesture and mode (Duplicate excludes nothing). */
   private readonly snapSessions = new Map<DragMode, DragSnapSession>();
@@ -246,6 +259,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private terminal: Promise<NodeDragOutcome> | null = null;
 
   constructor(context: SharedEngineContext, origin: NodeDragOrigin) {
+    this.translationScope.own(() =>
+      this.translation.current?.prepared?.dispose(),
+    );
     this.context = context;
     this.dropHighlight = new DropHighlight(context);
     this.snap = new DragSnapHelper(context);
@@ -256,7 +272,23 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       this.enterPreviewParent(frameId),
     );
 
-    this.beginDrag(origin);
+    measureDevWork(
+      'drag.begin',
+      () => this.beginDrag(origin),
+      () => ({ roots: origin.rootIds.length }),
+    );
+  }
+
+  /** Small diagnostic metadata, constructed only while a DEV recorder is active. */
+  private timingDetails() {
+    return {
+      owner: String(this.active?.owner),
+      gestureId: this.context.presence.getLocalPresence()?.gestureId ?? null,
+      roots: this.active?.sourceRootIds.length ?? 0,
+      duplicate: this.duplicateVisible,
+      reflow: this.active?.siblingReflow.size ?? 0,
+      zoom: this.context.state.getViewport().scale,
+    };
   }
 
   /** Dwell expiry and release-before-expiry share one preview-only reparent. */
@@ -266,7 +298,19 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.setPreviewParent(frameId);
     // Re-apply with the held keys so an Auto Layout parent places the node.
     const sample = active.lastSample;
-    if (!sample || this.applySample(sample)) this.publishPreview();
+    if (
+      !sample ||
+      measureDevWork(
+        'drag.sample',
+        () => this.applySample(sample),
+        () => this.timingDetails(),
+      )
+    )
+      measureDevWork(
+        'drag.publish-preview',
+        () => this.publishPreview(),
+        () => this.timingDetails(),
+      );
     this.dropHighlight.set(active.previewParentId);
   }
 
@@ -285,7 +329,18 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     // A switch applies this sample itself (or aborts the gesture on failure).
     if (this.switchMode(wanted, sample)) return;
 
-    if (this.applySample(sample)) this.publishPreview();
+    if (
+      measureDevWork(
+        'drag.sample',
+        () => this.applySample(sample),
+        () => this.timingDetails(),
+      )
+    )
+      measureDevWork(
+        'drag.publish-preview',
+        () => this.publishPreview(),
+        () => this.timingDetails(),
+      );
   }
 
   finish(): Promise<NodeDragOutcome> {
@@ -304,7 +359,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       reason: cause,
     });
     this.dwell.cancel();
-    this.release();
+    measureDevWork(
+      'drag.release',
+      () => this.release(),
+      () => this.timingDetails(),
+    );
   }
 
   /** End a gesture that can no longer be honoured; writes nothing, restores selection. */
@@ -316,7 +375,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       reason,
     });
     this.dwell.cancel();
-    this.release();
+    measureDevWork(
+      'drag.release',
+      () => this.release(),
+      () => this.timingDetails(),
+    );
   }
 
   /** The terminal act; everything it reads is captured before the first `await`. */
@@ -324,7 +387,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const active = this.active;
     if (!active) {
       // Nothing was ever carried (press on a node not in the scene).
-      this.release();
+      measureDevWork(
+        'drag.release',
+        () => this.release(),
+        () => this.timingDetails(),
+      );
       return { kind: 'click' };
     }
 
@@ -336,10 +403,15 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.dwell.cancel();
 
     const effectiveGraph = this.effectiveGraph();
-    const plan = this.buildPlan(active, {
-      terminal: true,
-      graph: effectiveGraph,
-    });
+    const plan = measureDevWork(
+      'drag.plan',
+      () =>
+        this.buildPlan(active, {
+          terminal: true,
+          graph: effectiveGraph,
+        }),
+      () => ({ ...this.timingDetails(), terminal: true }),
+    );
     const nodeId = active.nodeId;
     const reparented = plan.primaryParentId !== active.originalParentId;
 
@@ -357,6 +429,21 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         node.parentId,
         autoLayoutAffine,
       ).toWorld(transform, transform);
+      // Preserve the original exact-world no-motion decision BEFORE applying
+      // write normalization: authored fractional click positions are supported.
+      if (target.x === world.x && target.y === world.y) return false;
+      if (node.parentId === null) {
+        // Page-root placement is identity. Decide no-op in the same authored
+        // coordinate domain as updateComponent's transform writer; the world
+        // preview may deliberately retain subpixel flow-child coordinates.
+        const payload = normalizeTransformForWrite(node.type, {
+          x: target.x,
+          y: target.y,
+        });
+        // Preserve original no-action equivalence for signed zero; NaN
+        // remains conservatively different without a special new policy.
+        return payload.x !== transform.x || payload.y !== transform.y;
+      }
       return target.x !== world.x || target.y !== world.y;
     });
     // Read before `release()` ends the tracker.
@@ -366,7 +453,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       // No-op gesture: clear overlays without a commit. What a click selects is
       // `SelectionHandler`'s call, settled from the outcome.
       state.tryReleaseLock(nodeId);
-      this.release();
+      measureDevWork(
+        'drag.release',
+        () => this.release(),
+        () => this.timingDetails(),
+      );
       return travelled ? { kind: 'no-change' } : { kind: 'click' };
     }
 
@@ -374,7 +465,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const invariant = this.preflight(plan, effectiveGraph);
     if (invariant !== null) {
       state.tryReleaseLock(nodeId);
-      this.release();
+      measureDevWork(
+        'drag.release',
+        () => this.release(),
+        () => this.timingDetails(),
+      );
       return { kind: 'failed', reason: invariant };
     }
 
@@ -413,7 +508,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       }
     } finally {
       state.tryReleaseLock(nodeId);
-      this.release();
+      measureDevWork(
+        'drag.release',
+        () => this.release(),
+        () => this.timingDetails(),
+      );
     }
     const failure = forestResult.failure;
     if (failure !== null) return { kind: 'failed', reason: failure.kind };
@@ -521,7 +620,18 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.restartPresenceFrame(active);
     // Same preview parent, re-claimed for whatever is carried now.
     this.setPreviewParent(active.previewParentId);
-    if (this.applySample(sample)) this.publishPreview();
+    if (
+      measureDevWork(
+        'drag.sample',
+        () => this.applySample(sample),
+        () => this.timingDetails(),
+      )
+    )
+      measureDevWork(
+        'drag.publish-preview',
+        () => this.publishPreview(),
+        () => this.timingDetails(),
+      );
     return true;
   }
 
@@ -686,21 +796,31 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     if (parentLayout && isFlowChild) {
       candidateParentId = this.duplicateVisible
         ? node.parentId
-        : this.findDropTarget(
-            effectiveGraph,
-            node,
-            draggedBounds,
-            active.excludeIds,
-            lockedCursor,
+        : measureDevWork(
+            'drag.drop-target',
+            () =>
+              this.findDropTarget(
+                effectiveGraph,
+                node,
+                draggedBounds,
+                active.excludeIds,
+                lockedCursor,
+              ),
+            () => this.timingDetails(),
           );
       if (candidateParentId === node.parentId) {
         // The locked cursor, not the node's box, picks the insertion slot.
-        this.reorderInAutoLayout(
-          carriedId,
-          lockedCursor.x,
-          lockedCursor.y,
-          node.parentId!,
-          graph,
+        measureDevWork(
+          'drag.reorder',
+          () =>
+            this.reorderInAutoLayout(
+              carriedId,
+              lockedCursor.x,
+              lockedCursor.y,
+              node.parentId!,
+              graph,
+            ),
+          () => this.timingDetails(),
         );
         return true;
       }
@@ -712,12 +832,17 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       active.siblingReflow.clear();
       if (!canReparent) candidateParentId = active.originalParentId;
     } else if (canReparent) {
-      candidateParentId = this.findDropTarget(
-        effectiveGraph,
-        node,
-        draggedBounds,
-        active.excludeIds,
-        lockedCursor,
+      candidateParentId = measureDevWork(
+        'drag.drop-target',
+        () =>
+          this.findDropTarget(
+            effectiveGraph,
+            node,
+            draggedBounds,
+            active.excludeIds,
+            lockedCursor,
+          ),
+        () => this.timingDetails(),
       );
     } else {
       candidateParentId = active.originalParentId;
@@ -926,13 +1051,98 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const active = this.active;
     if (!active) return;
     const graph = this.effectiveGraph();
-    const plan = this.buildPlan(active, { terminal: false, graph });
-    this.applySelection(plan.selection);
-    const indexReady =
+    const sourceCurrent =
       this.context.state.getGraph() === this.beginGraph &&
-      graph.getVersion() === this.beginGraphVersion &&
+      graph.getVersion() === this.beginGraphVersion;
+    const indexReady =
+      sourceCurrent &&
       this.context.insertionIndexGraph === this.beginGraph &&
       this.context.insertionIndexVersion === this.beginGraphVersion;
+    if (
+      this.subject().mode === 'Move' &&
+      this.context.localScene.isEmpty() &&
+      active.previewParentId === active.originalParentId &&
+      active.reorderIntent === null &&
+      active.siblingReflow.size === 0 &&
+      sourceCurrent
+    ) {
+      if (this.translation.current === null) {
+        this.translation.current = {
+          prepared: measureDevWork(
+            'drag.prepare-translation',
+            () =>
+              PreparedDragTranslation.prepare({
+                graph,
+                sourceGraph: this.beginGraph,
+                sourceVersion: this.beginGraphVersion,
+                primaryId: active.nodeId,
+                primaryStart: {
+                  x: active.nodeStartWorldX,
+                  y: active.nodeStartWorldY,
+                },
+                otherStarts: this.multiSelect.getStartPositions(),
+                carriedIds: active.excludeIds,
+                autoLayoutAffine: (id) =>
+                  autoLayoutWorldAffine(this.context, graph, id),
+              }),
+            () => this.timingDetails(),
+          ),
+        };
+      }
+      const prepared = this.translation.current.prepared;
+      if (prepared) {
+        const frame = measureDevWork(
+          'drag.project-translation',
+          () =>
+            prepared.project({ x: active.lastTargetX, y: active.lastTargetY }),
+          () => this.timingDetails(),
+        );
+        measureDevWork(
+          'drag.selection',
+          () => this.applySelection(this.sourceSelection),
+          () => this.timingDetails(),
+        );
+        // Position readout depends on the canonical source, whereas the rigid
+        // query hint also requires a reconciled spatial index. Keep the exact
+        // overrides map: it owns the prepared readout's frame provenance.
+        active.gesture.previewPresenceFrame(
+          indexReady
+            ? frame.presence
+            : {
+                nodeIds: frame.presence.nodeIds,
+                overrides: frame.presence.overrides,
+                transformSpace: frame.presence.transformSpace,
+              },
+        );
+        const store = this.context.getPlugin<SnapGuideStore>('snap');
+        if (store?.getGuides) {
+          measureDevWork(
+            'drag.guide-bounds',
+            () =>
+              store.setGuides(
+                reconcileSnapGuides(frame.bounds, store.getGuides()),
+              ),
+            () => ({
+              roots: active.sourceRootIds.length,
+              guides: store.getGuides().length,
+            }),
+          );
+        }
+        return;
+      }
+    } else {
+      this.translationScope.clear();
+    }
+    const plan = measureDevWork(
+      'drag.plan',
+      () => this.buildPlan(active, { terminal: false, graph }),
+      () => ({ ...this.timingDetails(), terminal: false }),
+    );
+    measureDevWork(
+      'drag.selection',
+      () => this.applySelection(plan.selection),
+      () => this.timingDetails(),
+    );
     const rigidSource =
       plan.mode === 'Move' &&
       plan.worldTargets.size === this.multiSelect.getAllDraggedIds().length &&
@@ -954,36 +1164,49 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
             dy: active.lastTargetY - active.nodeStartWorldY,
           }
         : undefined;
-    const preview = buildDragPreview(graph, plan, rigidSource);
+    const preview = measureDevWork(
+      'drag.build-intents',
+      () => buildDragPreview(graph, plan, rigidSource),
+      () => ({ targets: plan.worldTargets.size }),
+    );
     active.gesture.previewBatch(preview.intents, preview.rigidTranslation);
     const store = this.context.getPlugin<SnapGuideStore>('snap');
     if (!store?.getGuides) return;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    let hasRoots = false;
-    for (const id of this.duplicateVisible
-      ? (this.duplicate?.rootIds ?? [])
-      : active.sourceRootIds) {
-      const target = plan.worldTargets.get(id);
-      const node = target ? graph.getNode(id) : null;
-      if (!target || !node) continue;
-      const x2 = target.x + node.components.transform.width;
-      const y2 = target.y + node.components.transform.height;
-      minX = Math.min(minX, target.x, x2);
-      minY = Math.min(minY, target.y, y2);
-      maxX = Math.max(maxX, target.x, x2);
-      maxY = Math.max(maxY, target.y, y2);
-      hasRoots = true;
-    }
-    if (hasRoots)
-      store.setGuides(
-        reconcileSnapGuides(
-          { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
-          store.getGuides(),
-        ),
-      );
+    measureDevWork(
+      'drag.guide-bounds',
+      () => {
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        let hasRoots = false;
+        for (const id of this.duplicateVisible
+          ? (this.duplicate?.rootIds ?? [])
+          : active.sourceRootIds) {
+          const target = plan.worldTargets.get(id);
+          const node = target ? graph.getNode(id) : null;
+          if (!target || !node) continue;
+          const x2 = target.x + node.components.transform.width;
+          const y2 = target.y + node.components.transform.height;
+          minX = Math.min(minX, target.x, x2);
+          minY = Math.min(minY, target.y, y2);
+          maxX = Math.max(maxX, target.x, x2);
+          maxY = Math.max(maxY, target.y, y2);
+          hasRoots = true;
+        }
+        if (hasRoots)
+          store.setGuides(
+            reconcileSnapGuides(
+              { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+              store.getGuides(),
+            ),
+          );
+      },
+      () => ({
+        roots: active.sourceRootIds.length,
+        guides: store.getGuides().length,
+      }),
+    );
   }
 
   /** Select the plan's selection, only when it changes. */
@@ -993,7 +1216,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.appliedSelection = selection;
     if (key === this.appliedSelectionKey) return;
     this.appliedSelectionKey = key;
-    this.context.state.select(selection);
+    this.context.state.select(selection, 'preview');
   }
 
   /** Reselect the sources when copies were shown but not landed; a no-op otherwise. */
@@ -1003,12 +1226,17 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     if (this.duplicateCommitted) return;
     // Filter against the BEGIN graph: after a document swap the current one
     // would find no sources and clear the selection.
-    this.applySelection(
-      nodeSceneTargets(
-        this.multiSelect
-          .getAllDraggedIds()
-          .filter((id) => this.beginGraph.getNode(id)),
-      ),
+    measureDevWork(
+      'drag.selection',
+      () =>
+        this.applySelection(
+          nodeSceneTargets(
+            this.multiSelect
+              .getAllDraggedIds()
+              .filter((id) => this.beginGraph.getNode(id)),
+          ),
+        ),
+      () => this.timingDetails(),
     );
   }
 
@@ -1214,6 +1442,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.dropHighlight.set(null);
     this.snap.clearGuides();
     this.snapSessions.clear();
+    this.translationScope.dispose();
     this.multiSelect.clear();
     this.sourceSelection = [];
     this.appliedSelection = null;
@@ -1327,13 +1556,13 @@ function applyDragPlacementPlan(
   //    were already authored in step 1.
   for (const [id, target] of plan.worldTargets) {
     if (plan.rootPlacements.has(id)) continue;
-    const node = graph.getNode(id);
-    if (!node) continue;
+    const placement = readNodePlacement(graph, id);
+    if (!placement) continue;
     const { x, y } = parentPlacement(
       graph,
-      node.parentId,
+      placement.parentId,
       input.autoLayoutAffine,
-    ).toLocal(target, node.components.transform);
+    ).toLocal(target, placement.transform);
     state.updateComponent(id, 'transform', { x, y });
   }
   // 4. Apply the recorded auto-layout reorder (if the parent still holds exactly

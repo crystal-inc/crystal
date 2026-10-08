@@ -287,3 +287,25 @@ export function arraysEqual(
   }
   return true;
 }
+
+/** Compose desired authored paint order with roots already emitted outside
+ * the authored scene. The caller supplies its live predicted receiver list,
+ * after REMOVE/reparent filtering. No derived state survives this call.
+ * Receiver-only roots keep their slots and relative order where possible. */
+export function preserveReceiverRootOrder(
+  authoredOrder: string[],
+  predictedOrder: readonly string[],
+): string[] {
+  const authoredIds = new Set(authoredOrder);
+  if (predictedOrder.every((id) => authoredIds.has(id))) return authoredOrder;
+  const receiverOrder: string[] = [];
+  let nextAuthored = 0;
+  for (const id of predictedOrder) {
+    if (!authoredIds.has(id)) receiverOrder.push(id);
+    else if (nextAuthored < authoredOrder.length)
+      receiverOrder.push(authoredOrder[nextAuthored++]!);
+  }
+  while (nextAuthored < authoredOrder.length)
+    receiverOrder.push(authoredOrder[nextAuthored++]!);
+  return receiverOrder;
+}

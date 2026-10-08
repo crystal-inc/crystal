@@ -356,7 +356,11 @@ export interface FrameMetricsSnapshot {
 export interface NativeGpuMetrics {
   /** `0` unsupported, `1` warming up, `2` measured. Read this BEFORE `gpuMs`. */
   readonly state: number;
-  /** GPU-side elapsed time for {@link frameId} (ms); `null` unless measured. */
+  /**
+   * GPU-clock span between frame markers (ms); `null` unless measured.
+   * Includes gaps while CPU prepares/submits drawing between those markers,
+   * so this is an upper bound on GPU execution, not isolated GPU work time.
+   */
   readonly gpuMs: number | null;
   /** The presented-frame ordinal this measurement belongs to. */
   readonly frameId: number;

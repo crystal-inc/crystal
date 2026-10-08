@@ -34,9 +34,9 @@ describe('selection text-property capture ownership', () => {
     useSelectionStore.getState().setSelection([target]);
 
     expect(captureCurrentCreationProperties).toHaveBeenCalledOnce();
-    expect([
-      ...captureCurrentCreationProperties.mock.calls[0]![0],
-    ]).toEqual([target]);
+    expect([...captureCurrentCreationProperties.mock.calls[0]![0]]).toEqual([
+      target,
+    ]);
   });
 
   it('keeps exact instance-layer identity when capturing text properties', () => {
@@ -54,16 +54,12 @@ describe('selection text-property capture ownership', () => {
   it('restores history-owned selection without sampling text properties', () => {
     const snapshot = {
       targets: [nodeTarget('text-a'), nodeTarget('text-b')],
-      primaryKey: '["node","text-a"]' as never,
     };
     useSelectionStore.getState().restoreSelection(snapshot);
 
     expect(
       sceneSelectionTargets(useSelectionStore.getState().selection),
     ).toEqual(snapshot.targets);
-    expect(useSelectionStore.getState().selection.primaryKey).toBe(
-      snapshot.primaryKey,
-    );
     expect(captureCurrentCreationProperties).not.toHaveBeenCalled();
   });
 

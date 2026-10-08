@@ -1,3 +1,5 @@
+import type { RecentNodeChange } from './RecentChanges';
+import type { NodePlacement } from './nodePlacement';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type {
   BaseNode,
@@ -65,6 +67,9 @@ export interface SceneGraphsByPage {
 export interface SceneGraphLike {
   // --- Reads ---
   getNode(id: string): BaseNode | undefined;
+  /** Authoritative parent and transform, including earlier same-batch writes.
+   * Read-only projections must derive this through their own node projection. */
+  getNodePlacement?(id: string): NodePlacement | undefined;
   /**
    * LIVE node value, correct even mid-write-batch before the observer has
    * rebuilt the shadow. Prefer `getNode` unless a caller must read its own
@@ -96,7 +101,10 @@ export interface SceneGraphLike {
   getVersion(): number;
   /** Changes when node membership, parentage, or sibling ordering changes. */
   getStructuralVersion?(): number;
-  /** Ids changed during the most recent observer batch. Empty outside a batch. */
+  /** Atomically drain membership, touched prefixes and transform precision
+   * accumulated across observer batches since the previous polling drain. */
+  getRecentNodeChanges(): ReadonlyMap<string, RecentNodeChange>;
+  /** Drain accumulated changed ids, discarding their associated metadata. */
   getRecentChangedNodeIds(): ReadonlySet<string>;
   /**
    * Per-node component keys touched by incremental edits since the last call —
@@ -108,6 +116,9 @@ export interface SceneGraphLike {
     string,
     ReadonlySet<keyof NodeComponents>
   >;
+  /** Whether precise transform reuse is still backed by complete hydration.
+   * A failed observer may revoke this without advancing the graph version. */
+  hasCompleteShadowProjection?(): boolean;
   /** Optional precise transform journal; drain before changed node ids. */
   getRecentTransformPositionOnly?(): ReadonlyMap<string, boolean>;
 

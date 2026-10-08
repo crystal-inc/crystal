@@ -49,18 +49,37 @@ export function getCurrentEffectiveNode(nodeId: NodeId): BaseNode | undefined {
  * the canonical invalidation seam for DOM overlays that consume LocalScene;
  * callers do not combine graph and overlay subscriptions independently.
  */
-export function subscribeEffectiveSceneNode(nodeId: NodeId, listener: () => void): () => void {
+export function subscribeEffectiveSceneNode(
+  nodeId: NodeId,
+  listener: () => void,
+): () => void {
+  return subscribeEffectiveSceneNodes([nodeId], listener);
+}
+
+/**
+ * One invalidation for a multi-node snapshot per canonical or overlay batch.
+ * The subscription owns its membership and releases it with all bound listeners;
+ * no derived node data is retained. Owner changes rebind before notifying.
+ */
+export function subscribeEffectiveSceneNodes(
+  nodeIds: Iterable<NodeId>,
+  listener: () => void,
+): () => void {
+  const ids = new Set(nodeIds);
+  if (ids.size === 0) return () => {};
   let unsubscribeScene: (() => void) | undefined;
   let unsubscribeGraph: (() => void) | undefined;
   const bindScene = (): void => {
     unsubscribeScene?.();
     unsubscribeScene = current?.subscribe((change) => {
-      if (change.affectedIds.includes(nodeId)) listener();
+      if (change.affectedIds.some((id) => ids.has(id))) listener();
     });
   };
   const bindGraph = (): void => {
     unsubscribeGraph?.();
-    unsubscribeGraph = useSceneStore.getState().graph?.subscribeNode(nodeId, listener);
+    unsubscribeGraph = useSceneStore
+      .getState()
+      .graph?.subscribeNodes(ids, listener);
   };
   const unsubscribeCurrent = subscribeCurrentLocalScene(() => {
     bindScene();

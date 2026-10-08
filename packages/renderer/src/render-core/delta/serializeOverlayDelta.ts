@@ -9,6 +9,7 @@ import {
 import {
   appendTo,
   arraysEqual,
+  preserveReceiverRootOrder,
   type DeltaWireRegistry,
 } from './deltaWireRegistry';
 import { orderedEffectiveChildEntries } from '../preview/mergeLocalScene';
@@ -99,6 +100,8 @@ export interface OverlayContext {
   overlayPrev: Map<string, OverlayEmitState>;
   /** The committed-graph dirty-pull (already drained + dependent-expanded). */
   committedChanged: ReadonlySet<string>;
+  /** Foreign definitions contribute live receiver roots outside this scene. */
+  hasForeignRoots: boolean;
 }
 
 /** What the overlay diff hands back: the delta bytes + the next-frame state. */
@@ -217,6 +220,7 @@ export function serializeOverlayIncremental(
       parent,
       arrivals.get(parent),
       records,
+      ctx.hasForeignRoots,
     );
   }
 
@@ -390,6 +394,7 @@ function reconcileEffectiveChildOrder(
   parent: string | null,
   arrived: readonly string[] | undefined,
   records: RecordV2[],
+  hasForeignRoots: boolean,
 ): void {
   if (parent !== null && !registry.isInterned(parent)) {
     registry.childOrder.delete(parent);
@@ -414,12 +419,16 @@ function reconcileEffectiveChildOrder(
     }
   }
 
-  if (!arraysEqual(actual, predicted)) {
+  const receiverOrder =
+    parent === null && hasForeignRoots
+      ? preserveReceiverRootOrder(actual, predicted)
+      : actual;
+  if (!arraysEqual(receiverOrder, predicted)) {
     records.push({
       op: OPS.REORDER,
       parent: parent === null ? 0 : registry.intern(parent),
-      childIds: actual.map((id) => registry.intern(id)),
+      childIds: receiverOrder.map((id) => registry.intern(id)),
     });
   }
-  registry.childOrder.set(parent, actual);
+  registry.childOrder.set(parent, receiverOrder);
 }

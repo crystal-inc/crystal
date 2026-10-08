@@ -1,3 +1,4 @@
+import { measureDevWork, startDevWorkTiming } from '@repo/shared';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 // packages/renderer/__tests__/render-core/RenderCoreCanvasEngine.test.ts
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -27,6 +28,8 @@ import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { MarqueeInteraction } from '../../src/interactions/gestures/MarqueeInteraction';
 import {
+  OPS,
+  HEADER_SIZE,
   CHROME_HEADER_FLAGS,
   CHROME_HEADER_OFFSETS,
 } from '../../src/render-core/generated/deltaLayoutV2';
@@ -835,6 +838,46 @@ describe('RenderCoreCanvasEngine', () => {
     engine.destroy();
   });
 
+  it('reapplies an unchanged live preview after an internal recovery bulk resets the host', () => {
+    const { core, calls } = recordingCore(undefined, [0, -5, 0]);
+    const graph = seedGraph();
+    const { provider } = makeStateProvider(graph);
+    const presence = makePresence();
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.init(document.createElement('div'), provider, presence);
+    flushFrames(1);
+    const selected = graph.getRootIds()[0]!;
+    presence.setLocalPresence({
+      gestureId: 'retained-drag',
+      kind: 'drag',
+      nodeIds: [selected],
+      overrides: new Map([
+        [
+          selected,
+          {
+            transform: {
+              ...graph.getNode(selected)!.components.transform,
+              x: 30.173,
+              y: 40.173,
+            },
+          },
+        ],
+      ]),
+    });
+    flushFrames(1);
+    expect(calls.filter((c) => c.kind === 'setModifier')).toHaveLength(1);
+    calls.length = 0;
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    graph.updateComponent(graph.getRootIds()[1]!, 'transform', { x: 201 });
+    engine.markDirty();
+    flushFrames(1);
+    expect(calls.filter((c) => c.kind === 'applyDeltas')).toHaveLength(2);
+    expect(calls.filter((c) => c.kind === 'setModifier')).toHaveLength(1);
+    errorSpy.mockRestore();
+    engine.destroy();
+    graph.destroy();
+  });
+
   describe('apply_deltas status-code recovery ladder (render-core-audit P0 #19)', () => {
     /**
      * Drive the engine past its init BULK frame with a `recordingCore` whose
@@ -1298,7 +1341,7 @@ describe('RenderCoreCanvasEngine', () => {
       // Drive past the init bulk frame to a quiescent state.
       for (let i = 0; i < 10 && rafQueue.length > 0; i++) flushFrames(1);
 
-      const drainSpy = vi.spyOn(graph, 'getRecentChangedNodeIds');
+      const drainSpy = vi.spyOn(graph, 'getRecentNodeChanges');
 
       // One committed-edit frame: poll drains once; the serializer consumes the
       // handed-down set without touching the graph accumulator again.
@@ -1687,6 +1730,53 @@ describe('RenderCoreCanvasEngine', () => {
           expect(isInteractionCostRecording()).toBe(false);
         } finally {
           engine.setFrameMetricsSink(null);
+          engine.destroy();
+          vi.unstubAllEnvs();
+        }
+      },
+    );
+
+    it.each([false, true])(
+      'owns DEV work timing through sink replacement and teardown (DEV=%s)',
+      (development) => {
+        vi.stubEnv('DEV', development);
+        const { core } = metricsCore();
+        const graph = seedGraph();
+        const sp = makeStateProvider(graph);
+        const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+        engine.init(document.createElement('div'), sp.provider, makePresence());
+        const samples: FrameMetricsSample[] = [];
+        try {
+          engine.setFrameMetricsSink((sample) => samples.push(sample));
+          measureDevWork('test.first', () => 42);
+          engine.markDirty();
+          flushFrames(1);
+          expect(
+            samples.some((sample) =>
+              sample.workTiming?.spans.some(
+                (span) => span.stage === 'test.first',
+              ),
+            ),
+          ).toBe(development);
+          const late = startDevWorkTiming('test.old-session');
+          engine.setFrameMetricsSink(null);
+          engine.setFrameMetricsSink((sample) => samples.push(sample));
+          late();
+          engine.markDirty();
+          flushFrames(1);
+          expect(
+            samples.some((sample) =>
+              sample.workTiming?.spans.some(
+                (span) => span.stage === 'test.old-session',
+              ),
+            ),
+          ).toBe(false);
+          engine.destroy();
+          const now = vi.spyOn(performance, 'now');
+          measureDevWork('test.after-destroy', () => 0);
+          expect(now).not.toHaveBeenCalled();
+          now.mockRestore();
+        } finally {
           engine.destroy();
           vi.unstubAllEnvs();
         }
@@ -2792,4 +2882,40 @@ it('clears and repaints Auto Layout pointer chrome when the canvas is left witho
   expect(handler.autoLayoutPointer).toBeNull();
   expect(markCounts.at(-1)).toBe(0);
   engine.destroy();
+});
+
+describe('acknowledged canonical position updates', () => {
+  it('forwards actual DirtyTracker precision through the frame driver and canvas engine', () => {
+    const { core } = recordingCore(),
+      graph = seedGraph(),
+      sp = makeStateProvider(graph);
+    const buffers: ArrayBuffer[] = [],
+      original = core.applyDeltas;
+    core.applyDeltas = (buffer) => {
+      buffers.push(buffer);
+      return original(buffer);
+    };
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    try {
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(4);
+      const id = graph.getRootIds()[0]!;
+      graph.updateComponent(id, 'transform', { x: 12.173, y: 19.789 });
+      sp.fire();
+      flushFrames(4);
+      expect(new DataView(buffers.at(-1)!).getUint8(HEADER_SIZE)).toBe(
+        OPS.POSITION,
+      );
+      // A later unclassified metadata change must erase XY precision before publication.
+      graph.updateComponent(id, 'transform', { x: 13.173 });
+      graph.updateNode(id, { name: 'renamed' });
+      sp.fire();
+      flushFrames(4);
+      expect(new DataView(buffers.at(-1)!).getUint8(HEADER_SIZE)).toBe(
+        OPS.UPSERT,
+      );
+    } finally {
+      engine.destroy();
+    }
+  });
 });

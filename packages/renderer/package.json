@@ -45,7 +45,8 @@
     "./render-core/instrumentation/flipGateMetrics": "./src/render-core/instrumentation/flipGateMetrics.ts",
     "./render-core/generated/deltaLayoutV2": "./src/render-core/generated/deltaLayoutV2.ts",
     "./render-core/browserCandidateRuntime": "./src/render-core/browserCandidateRuntime/index.ts",
-    "./render-core/RenderCoreHost": "./src/render-core/RenderCoreHost.ts"
+    "./render-core/RenderCoreHost": "./src/render-core/RenderCoreHost.ts",
+    "./core/CanonicalSelectionSpatialFold": "./src/core/CanonicalSelectionSpatialFold.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -67,6 +68,7 @@
     "@fast-check/vitest": "catalog:testing",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@repo/workspace": "workspace:^",
     "eslint": "catalog:eslint-9",
     "fake-indexeddb": "^6.0.0",
     "fast-check": "catalog:testing",

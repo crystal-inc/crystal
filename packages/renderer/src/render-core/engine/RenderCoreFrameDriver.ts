@@ -1,3 +1,8 @@
+import {
+  createDevWorkTimingRecorder,
+  measureDevWork,
+  type DevWorkTimingRecorder,
+} from '@repo/shared';
 import { RenderScheduler } from '../../core/RenderScheduler';
 import type { FrameMetricsSnapshot } from '../readback/FrameMetricsSnapshot';
 import type { GpuFrameTiming } from '../gpu';
@@ -62,6 +67,7 @@ export class RenderCoreFrameDriver {
   private corePartialPending = false;
   private readonly scheduler = new RenderScheduler();
   private metricsSink: FrameMetricsSink | null = null;
+  private workTiming: DevWorkTimingRecorder | null = null;
   private lastMetricsTimestamp = 0;
   /**
    * Wake attribution, accumulated between emitted samples. Three preallocated
@@ -141,7 +147,9 @@ export class RenderCoreFrameDriver {
     return true;
   }
 
-  setMetricsSink(sink: FrameMetricsSink | null): void {
+  setMetricsSink(sink: FrameMetricsSink | null, recordWork = false): void {
+    this.workTiming?.dispose();
+    this.workTiming = sink && recordWork ? createDevWorkTimingRecorder() : null;
     this.metricsSink = sink;
     this.lastMetricsTimestamp = 0;
     // Counting never stops, so without this the first sample after the overlay
@@ -177,10 +185,13 @@ export class RenderCoreFrameDriver {
       gpu: this.host.takeGpuTimings(),
       latency: samples,
       interactions: drainInteractionEventCosts(),
+      workTiming: this.workTiming?.drain(),
     });
   }
 
   destroy(): void {
+    this.workTiming?.dispose();
+    this.workTiming = null;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -197,7 +208,9 @@ export class RenderCoreFrameDriver {
   };
 
   private driveFrame(): void {
-    const result = this.host.renderCoreFrame();
+    const result = measureDevWork('frame.ts-and-host-submit', () =>
+      this.host.renderCoreFrame(),
+    );
     this.corePartialPending = result.partial;
     // EVERY tick emits, rendered or not. A tick that woke the loop and produced
     // no frame is the state most worth seeing: it is what an awake-but-idle
@@ -242,7 +255,10 @@ export class RenderCoreFrameDriver {
     const wake = this.takeWakeAttribution();
     if (!snapshot) return;
     const timestampMs = performance.now();
-    const deltaMs = this.lastMetricsTimestamp > 0 ? timestampMs - this.lastMetricsTimestamp : 0;
+    const deltaMs =
+      this.lastMetricsTimestamp > 0
+        ? timestampMs - this.lastMetricsTimestamp
+        : 0;
     this.lastMetricsTimestamp = timestampMs;
     sink({
       snapshot,
@@ -260,6 +276,7 @@ export class RenderCoreFrameDriver {
         result.visualIdentity,
       ),
       interactions: drainInteractionEventCosts(),
+      workTiming: this.workTiming?.drain(),
     });
   }
 }

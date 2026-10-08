@@ -536,3 +536,79 @@ describe('NodeLiveEditSession', () => {
     expect(state.commit).not.toHaveBeenCalled();
   });
 });
+
+describe('complete presence preview frames', () => {
+  it('publishes a complete frame without expanding its members and preserves old snapshots on replacement/cancel', () => {
+    const { localScene, presence, state } = setup();
+    const session = new NodeLiveEditSession({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('complete-frame')),
+      overlay: 'presence',
+      gestureId: 'complete-frame',
+      kind: 'drag',
+    });
+    session.begin();
+    const transform = { x: 10, y: 20, width: 100, height: 100, rotation: 0 };
+    const overrides = new Map([['rect', { transform }]]);
+    const ids = ['rect'];
+    const iterate = vi.spyOn(overrides, Symbol.iterator);
+    session.previewPresenceFrame({
+      nodeIds: ids,
+      overrides,
+      transformSpace: 'world',
+    });
+    const first = presence.getLocalPresence()!;
+    expect(first.nodeIds).toBe(ids);
+    expect(first.overrides).toBe(overrides);
+    expect(iterate).not.toHaveBeenCalled();
+    session.previewPresenceFrame({
+      nodeIds: [],
+      overrides: new Map(),
+      transformSpace: 'world',
+    });
+    expect(presence.getLocalPresence()!.overrides.size).toBe(0);
+    expect(first.overrides.get('rect')!.transform).toEqual(transform);
+    session.cancel();
+    expect(presence.getLocalPresence()).toBeNull();
+    expect(first.overrides.size).toBe(1);
+  });
+  it('uses the same commit/error cleanup lifecycle and rejects the wrong coordinate space', async () => {
+    const { localScene, presence, state } = setup(
+      vi.fn(async () => {
+        throw new Error('commit failed');
+      }),
+    );
+    const session = new NodeLiveEditSession({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('frame-commit')),
+      overlay: 'presence',
+      kind: 'drag',
+    });
+    session.begin();
+    expect(() =>
+      session.previewPresenceFrame({
+        nodeIds: ['rect'],
+        overrides: new Map(),
+        transformSpace: 'local',
+      }),
+    ).toThrow(/space/);
+    const overrides = new Map([
+      [
+        'rect',
+        { transform: { x: 1, y: 2, width: 100, height: 100, rotation: 0 } },
+      ],
+    ]);
+    session.previewPresenceFrame({
+      nodeIds: ['rect'],
+      overrides,
+      transformSpace: 'world',
+    });
+    await expect(session.commit('Move', () => undefined)).rejects.toThrow(
+      'commit failed',
+    );
+    expect(presence.getLocalPresence()).toBeNull();
+    expect(overrides.size).toBe(1);
+  });
+});

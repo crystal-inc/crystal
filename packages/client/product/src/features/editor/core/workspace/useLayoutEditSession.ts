@@ -1,3 +1,4 @@
+import { useLiveSceneTargets } from '../hooks/useLiveSceneTargets';
 import type { LayoutEditIntent } from '@repo/engine/operations';
 import type { ResolvedSceneTarget } from '@repo/engine/scene';
 import { LayoutLiveEditSession } from '@repo/renderer';
@@ -43,9 +44,10 @@ export function useLayoutEditSelection(
     target: ResolvedSceneTarget,
   ) => LayoutEditIntent | readonly LayoutEditIntent[] | undefined,
 ) => void {
+  const readTargets = useLiveSceneTargets(targets);
   return useCallback(
     (label, intentsFor) => {
-      const intents = collectLayoutEditIntents(targets, intentsFor);
+      const intents = collectLayoutEditIntents(readTargets(), intentsFor);
       if (intents === null) return;
       const session = createSession();
       if (!session) return;
@@ -55,7 +57,7 @@ export function useLayoutEditSelection(
         console.error('[useLayoutEditSelection] commit failed', error);
       });
     },
-    [targets],
+    [readTargets],
   );
 }
 

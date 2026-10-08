@@ -9,6 +9,7 @@
  */
 
 import * as Y from 'yjs';
+import type { NodePlacement } from './nodePlacement';
 import type {
   AppearanceComponent,
   ArrowheadComponent,
@@ -30,6 +31,7 @@ import type {
   ValueSource,
   ValueSourcesComponent,
   TokenThemeOverridesComponent,
+  TransformComponent,
 } from '../nodes/types';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type { FlexItemLayout, FlexLayout } from '../layout/types';
@@ -229,6 +231,66 @@ export function rebuildShadow(
   return node;
 }
 
+/** Rebuild a shadow whose exact canonical changes are only transform:x/y.
+ * The scene observer must exclude full/structural changes and retain the same
+ * node identity before using this path. Unchanged fields have already been
+ * decoded and validated by this owner; no derived cache or approximation is
+ * introduced. Every component except transform retains its previous identity.
+ */
+export function rebuildPositionShadow(
+  yNode: Y.Map<unknown>,
+  previous: BaseNode,
+): BaseNode {
+  return {
+    ...previous,
+    components: {
+      ...previous.components,
+      transform: {
+        ...previous.components.transform,
+        x: yNode.get(TRANSFORM_X) as number,
+        y: yNode.get(TRANSFORM_Y) as number,
+      },
+    },
+  };
+}
+
+/** Decode the same canonical geometry for full nodes and placement reads. */
+function readTransformComponent(yNode: Y.Map<unknown>): TransformComponent {
+  const flipH = !!(yNode.get(TRANSFORM_FLIP_HORIZONTAL) as boolean | undefined);
+  // Like `flipHorizontal`, the default is omitted from the POJO so an
+  // unsheared node reads back exactly as it was authored. Decoded rather
+  // than cast: this is where bytes written by a REMOTE peer or by an
+  // earlier session first become a TransformComponent the geometry layer
+  // will trust, and the local write guard cannot speak for those.
+  const basis = decodeCanonicalTransformBasis(yNode.get(TRANSFORM_BASIS));
+  const transform: TransformComponent = {
+    x: yNode.get(TRANSFORM_X) as number,
+    y: yNode.get(TRANSFORM_Y) as number,
+    width: yNode.get(TRANSFORM_WIDTH) as number,
+    height: yNode.get(TRANSFORM_HEIGHT) as number,
+    rotation: basis.rotation,
+    ...(basis.skew === 0 ? {} : { skew: basis.skew }),
+    ...(flipH ? { flipHorizontal: true } : {}),
+  };
+  return transform;
+}
+
+/** Authoritative transaction placement; intentionally does not inspect paint
+ * collections or text documents which cannot influence this projection. */
+export function rebuildNodePlacement(
+  yNode: Y.Map<unknown>,
+): NodePlacement | undefined {
+  if (
+    typeof yNode.get(SYS_ID) !== 'string' ||
+    typeof yNode.get(SYS_TYPE) !== 'string'
+  )
+    return undefined;
+  return {
+    parentId: (yNode.get(SYS_PARENT_ID) as string | null | undefined) ?? null,
+    transform: readTransformComponent(yNode),
+  };
+}
+
 /** Read one component's POJO from its Y.Map keys into the passed slot. */
 function assignComponent(
   components: { [K in keyof NodeComponents]?: NodeComponents[K] },
@@ -236,27 +298,9 @@ function assignComponent(
   prefix: keyof NodeComponents,
 ): void {
   switch (prefix) {
-    case 'transform': {
-      const flipH = !!(yNode.get(TRANSFORM_FLIP_HORIZONTAL) as
-        | boolean
-        | undefined);
-      // Like `flipHorizontal`, the default is omitted from the POJO so an
-      // unsheared node reads back exactly as it was authored. Decoded rather
-      // than cast: this is where bytes written by a REMOTE peer or by an
-      // earlier session first become a TransformComponent the geometry layer
-      // will trust, and the local write guard cannot speak for those.
-      const basis = decodeCanonicalTransformBasis(yNode.get(TRANSFORM_BASIS));
-      components.transform = {
-        x: yNode.get(TRANSFORM_X) as number,
-        y: yNode.get(TRANSFORM_Y) as number,
-        width: yNode.get(TRANSFORM_WIDTH) as number,
-        height: yNode.get(TRANSFORM_HEIGHT) as number,
-        rotation: basis.rotation,
-        ...(basis.skew === 0 ? {} : { skew: basis.skew }),
-        ...(flipH ? { flipHorizontal: true } : {}),
-      };
+    case 'transform':
+      components.transform = readTransformComponent(yNode);
       return;
-    }
     case 'appearance':
       components.appearance = {
         opacity: yNode.get(APPEARANCE_OPACITY) as number,

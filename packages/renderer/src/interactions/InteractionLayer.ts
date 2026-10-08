@@ -1,3 +1,4 @@
+import { measureDevWork } from '@repo/shared';
 import type { EnginePlugin, SharedEngineContext } from '../core/EnginePlugin';
 import { EngineLayer } from '../core/EngineLayer';
 import type { InteractionMode } from '../types';
@@ -37,9 +38,18 @@ export interface InputHandler extends EnginePlugin {
   readonly priority: number;
   isActiveInMode(mode: InteractionMode): boolean;
   canHandle(event: PointerEvent, canvas: HTMLCanvasElement): boolean;
-  onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void | Promise<void>;
-  onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void | Promise<void>;
-  onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): void | Promise<void>;
+  onPointerDown(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void>;
+  onPointerMove(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void>;
+  onPointerUp(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void>;
   onEscape(context: EscapeContext): EscapeResolution;
   onCancel(
     reason: InteractionCancelReason,
@@ -236,13 +246,22 @@ export class InteractionLayer extends EngineLayer {
     const started = measuring ? performance.now() : 0;
     let dispatched: InteractionDispatchResult;
     try {
-      dispatched = this.dispatch(event, canvas, (handler) => {
-        if (latencyReservation !== null) return;
-        const gesture = handler.latencyGesture?.(event) ?? null;
-        if (gesture !== null) {
-          latencyReservation = this.reserveLatency(gesture, event, canvas);
-        }
-      });
+      dispatched = measureDevWork(
+        'input.dispatch',
+        () =>
+          this.dispatch(event, canvas, (handler) => {
+            if (latencyReservation !== null) return;
+            const gesture = handler.latencyGesture?.(event) ?? null;
+            if (gesture !== null) {
+              latencyReservation = this.reserveLatency(gesture, event, canvas);
+            }
+          }),
+        () => ({
+          eventType: event.type,
+          eventTimestampMs: event.timeStamp,
+          activeHandler: activeBefore?.name ?? null,
+        }),
+      );
     } catch (error) {
       if (measuring) drainInteractionOps();
       if (latencyReservation !== null) {
@@ -328,7 +347,9 @@ export class InteractionLayer extends EngineLayer {
           handler: activeHandler.name,
         }));
         beforeHandle(activeHandler);
-        return this.handled(this.track(activeHandler.onPointerDown(event, canvas)));
+        return this.handled(
+          this.track(activeHandler.onPointerDown(event, canvas)),
+        );
       }
       for (const plugin of this.plugins) {
         const handler = plugin as InputHandler;
@@ -436,6 +457,7 @@ export class InteractionLayer extends EngineLayer {
     event?: PointerEvent,
     canvas: HTMLCanvasElement | null = this.activeCanvas,
   ): void {
+    this.context?.interactionTasks.cancelPresentation();
     const handler = this.activeHandler;
     const cancellationEvent = event ?? this.activeEvent ?? undefined;
     const latencyCanvas = canvas ?? this.context?.canvas ?? null;
@@ -557,7 +579,7 @@ export class InteractionLayer extends EngineLayer {
       })
       .catch((error: unknown) => {
         console.error('[InteractionLayer] Escape finalization failed', error);
-      })
+      });
   }
 
   private escapeContext(): EscapeContext {
@@ -585,11 +607,11 @@ export class InteractionLayer extends EngineLayer {
   private escapeHandler(): InputHandler | null {
     if (this.activeHandler) return this.activeHandler;
     return (
-      this.plugins.find((plugin) => {
+      (this.plugins.find((plugin) => {
         const handler = plugin as InputHandler;
         return handler.isActiveInMode(this.mode) && handler.isEscapeActive();
-      }) as InputHandler | undefined
-    ) ?? null;
+      }) as InputHandler | undefined) ?? null
+    );
   }
 
   private captureContext(): void {

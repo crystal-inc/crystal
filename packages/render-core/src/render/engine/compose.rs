@@ -1494,3 +1494,8 @@ fn paint_filtered_batch(
     publish_metatile(ctx, textures, &mut scratch, batch, bucket);
     TileBatchPaint::Complete
 }
+
+#[cfg(test)]
+impl DirectPaintPlan {
+    pub(super) fn retained_bytes_for_test(&self)->usize {self.paint.retained_bytes_for_test()}
+}

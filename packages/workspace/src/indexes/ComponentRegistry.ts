@@ -13,6 +13,14 @@ import type {
   SceneGraph,
 } from '@repo/engine/scene';
 
+interface PendingComponentChange {
+  allNodes: boolean;
+  readonly nodeIds: Set<string>;
+  readonly componentSetIds: Set<string>;
+  readonly dependentInstances: Map<string, ComponentNodeAddress>;
+  hasDependentSnapshot: boolean;
+}
+
 interface IndexedLayer {
   readonly variantId: string;
   readonly pathKey: string;
@@ -28,6 +36,7 @@ interface IndexedNode {
 
 interface PageComponentIndex {
   graph: SceneGraph;
+  complete: boolean;
   readonly componentSetIds: Set<string>;
   readonly componentSetIdByVariantId: Map<string, string>;
   readonly variantIdsByComponentSetId: Map<string, Set<string>>;
@@ -55,6 +64,10 @@ export class ComponentRegistry
   implements ComponentIndexReader, ComponentIndexChangeSource
 {
   private revision = 0;
+  // Publication queue owned by this registry; only survives a synchronous hook
+  // phase, bounded by its changed pages/nodes, and drained before scene fan-out.
+  private batchDepth = 0;
+  private readonly pendingChanges = new Map<string, PendingComponentChange>();
   private readonly pages = new Map<string, PageComponentIndex>();
   private readonly reverseInstances = new Map<
     string,
@@ -80,6 +93,16 @@ export class ComponentRegistry
   /** Stable scalar snapshot for reactive cross-page index consumers. */
   getRevision(): number {
     return this.revision;
+  }
+
+  /** Authoritative per-page instance presence after complete index hydration.
+   * Unknown, incomplete, or replaced graphs return undefined so callers retain
+   * full invalidation. Reads only this registry's maintained instance map. */
+  getPageInstanceCount(pageId: string, graph: SceneGraph): number | undefined {
+    const page = this.pages.get(pageId);
+    return page?.graph === graph && page.complete
+      ? page.instanceComponentSetIdByNodeId.size
+      : undefined;
   }
 
   resolveComponentSet(
@@ -198,25 +221,25 @@ export class ComponentRegistry
   ): NodeLifecycleHooks {
     this.ensurePage(pageId, getGraph());
     return {
+      withBatch: (publish) => this.withBatch(publish),
       onNodeAdded: (node) => {
         const graph = getGraph();
         const page = this.ensurePage(pageId, graph);
         this.reindexNodes(page, [node]);
-        this.notify(
-          pageId,
-          new Set([node.id]),
-          componentSetAncestors(graph, node),
-        );
+        this.notify(pageId, node.id, componentSetAncestors(graph, node));
       },
       onNodeRemoved: (nodeId, node) => {
         const page = this.pages.get(pageId);
         if (page && this.untrackNode(page, nodeId))
           this.reverseInstancesDirty = true;
-        this.notify(
-          pageId,
-          new Set([nodeId]),
-          componentSetAncestors(getGraph(), node),
-        );
+        this.notify(pageId, nodeId, componentSetAncestors(getGraph(), node));
+      },
+      onNodeMetadataChanged: (nodeId) => {
+        const graph = getGraph();
+        const previous = this.pages.get(pageId)?.indexedByNodeId.get(nodeId);
+        const sourceSets = componentSetAncestors(graph, graph.getNode(nodeId));
+        if (previous?.componentSet) sourceSets.add(nodeId);
+        this.notify(pageId, nodeId, sourceSets);
       },
       onComponentChanged: (nodeId, componentKey) => {
         const graph = getGraph();
@@ -236,7 +259,7 @@ export class ComponentRegistry
         }
         const sourceSets = componentSetAncestors(graph, graph.getNode(nodeId));
         if (previous?.componentSet) sourceSets.add(nodeId);
-        this.notify(pageId, new Set([nodeId]), sourceSets);
+        this.notify(pageId, nodeId, sourceSets);
         if (
           componentKey !== 'componentSet' &&
           componentKey !== 'componentVariant' &&
@@ -252,7 +275,7 @@ export class ComponentRegistry
         const sourceSets = componentSetAncestors(graph, graph.getNode(nodeId));
         addEnclosingComponentSet(graph, previousParentId, sourceSets);
         this.reindexSubtree(pageId, graph, nodeId);
-        this.notify(pageId, new Set([nodeId]), sourceSets);
+        this.notify(pageId, nodeId, sourceSets);
       },
     };
   }
@@ -262,6 +285,7 @@ export class ComponentRegistry
     this.pages.delete(pageId);
     const page = this.ensurePage(pageId, graph);
     for (const node of graph.getAllNodes().values()) this.indexNode(page, node);
+    page.complete = true;
     this.reverseInstancesDirty = true;
     this.notify(pageId, undefined, new Set(page.componentSetIds));
   }
@@ -278,6 +302,10 @@ export class ComponentRegistry
       const page = this.ensurePage(pageId, graph);
       for (const node of graph.getAllNodes().values())
         this.indexNode(page, node);
+    }
+    // Commit completeness only after every hydrated page has been indexed.
+    for (const { pageId } of pageEntries) {
+      this.pages.get(pageId)!.complete = true;
     }
     this.reverseInstancesDirty = true;
     for (const { pageId } of pageEntries) {
@@ -323,28 +351,105 @@ export class ComponentRegistry
 
   private notify(
     pageId: string,
-    nodeIds: ReadonlySet<string> | undefined,
+    nodeId: string | undefined,
     componentSetIds: ReadonlySet<string>,
     dependentInstances?: readonly ComponentNodeAddress[],
   ): void {
+    if (this.batchDepth === 0) {
+      this.publish({
+        pageId,
+        ...(nodeId === undefined ? {} : { nodeIds: new Set([nodeId]) }),
+        componentSetIds,
+        ...(dependentInstances ? { dependentInstances } : {}),
+      });
+      return;
+    }
+    let pending = this.pendingChanges.get(pageId);
+    if (pending === undefined) {
+      pending = {
+        allNodes: false,
+        nodeIds: new Set(),
+        componentSetIds: new Set(),
+        dependentInstances: new Map(),
+        hasDependentSnapshot: false,
+      };
+      this.pendingChanges.set(pageId, pending);
+    }
+    if (nodeId === undefined) pending.allNodes = true;
+    else pending.nodeIds.add(nodeId);
+    for (const id of componentSetIds) pending.componentSetIds.add(id);
+    if (dependentInstances !== undefined) {
+      pending.hasDependentSnapshot = true;
+      for (const address of dependentInstances)
+        pending.dependentInstances.set(
+          componentNodeAddressKey(address),
+          address,
+        );
+    }
+  }
+
+  private withBatch(publish: () => void): void {
+    this.batchDepth += 1;
+    try {
+      publish();
+    } finally {
+      this.batchDepth -= 1;
+      if (this.batchDepth === 0) this.flushChanges();
+    }
+  }
+
+  private flushChanges(): void {
+    // Detach before dispatch: a failing/reentrant listener cannot retain an old
+    // payload into a later observer phase.
+    const publications = [...this.pendingChanges];
+    this.pendingChanges.clear();
+    for (const [pageId, pending] of publications) {
+      if (pending.hasDependentSnapshot) {
+        // Explicit removal snapshots must not hide live consumers of other
+        // sources folded into the same publication.
+        for (const nodeId of pending.componentSetIds)
+          for (const address of this.getInstances({ pageId, nodeId }))
+            pending.dependentInstances.set(
+              componentNodeAddressKey(address),
+              address,
+            );
+      }
+      this.publish({
+        pageId,
+        ...(pending.allNodes ? {} : { nodeIds: pending.nodeIds }),
+        componentSetIds: pending.componentSetIds,
+        ...(pending.hasDependentSnapshot
+          ? { dependentInstances: [...pending.dependentInstances.values()] }
+          : {}),
+      });
+    }
+  }
+
+  private publish(change: ComponentIndexChange): void {
     this.revision += 1;
-    const change: ComponentIndexChange = {
-      pageId,
-      ...(nodeIds ? { nodeIds } : {}),
-      componentSetIds,
-      ...(dependentInstances ? { dependentInstances } : {}),
-    };
-    for (const listener of this.listeners) listener(change);
+    // Match scene observer dispatch: one broken listener must not suppress the
+    // coherent update for every other subscriber or interrupt index maintenance.
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(change);
+      } catch (error) {
+        console.error('[ComponentRegistry] subscriber failed', error);
+      }
+    }
   }
 
   private ensurePage(pageId: string, graph: SceneGraph): PageComponentIndex {
     const existing = this.pages.get(pageId);
     if (existing) {
-      existing.graph = graph;
+      if (existing.graph !== graph) {
+        existing.graph = graph;
+        existing.complete = false;
+      }
       return existing;
     }
     const created: PageComponentIndex = {
       graph,
+      complete: false,
       componentSetIds: new Set(),
       componentSetIdByVariantId: new Map(),
       variantIdsByComponentSetId: new Map(),
@@ -563,8 +668,9 @@ function addEnclosingComponentSet(
   parentId: string | null,
   result: Set<string>,
 ): void {
-  const visited = new Set<string>();
   let current = parentId === null ? undefined : graph.getNode(parentId);
+  if (current === undefined) return;
+  const visited = new Set<string>();
   while (current !== undefined) {
     if (visited.has(current.id)) return;
     visited.add(current.id);

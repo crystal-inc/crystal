@@ -28,6 +28,7 @@ import {
   EMPTY_BUDGET_SPLIT,
   computeTsStageBreakdown,
   computeCurrentFrameSummary,
+  computeGpuReadout,
   summarizePaintBreakdown,
   isLaneBackedUp,
   laneReadout,
@@ -110,6 +111,39 @@ function frame(
 ): ProfilerFrame {
   return { snapshot: snap(over), timestampMs, deltaMs };
 }
+
+it('labels native frame brackets as an upper bound and web timer queries as GPU work', () => {
+  expect(
+    computeGpuReadout([
+      frame({
+        nativeGpu: {
+          state: 2,
+          gpuMs: 50,
+          frameId: 1,
+          lagFrames: 1,
+          sampledFrames: 1,
+          droppedSamples: 0,
+        },
+      }),
+    ]),
+  ).toMatchObject({ gpuMs: 50, measured: false });
+  expect(
+    computeGpuReadout([
+      {
+        ...frame({}),
+        gpu: [
+          {
+            kind: 'measured',
+            method: 'timer-query',
+            gpuMs: 5,
+            frameId: 1,
+            lagFrames: 1,
+          },
+        ],
+      },
+    ]),
+  ).toMatchObject({ gpuMs: 5, measured: true });
+});
 
 /** A `TsEngineTiming` from per-stage overrides; `totalMs` defaults to the Σ. */
 function ts(over: Partial<TsEngineTiming> = {}): TsEngineTiming {

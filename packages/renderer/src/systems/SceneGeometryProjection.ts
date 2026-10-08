@@ -1,4 +1,8 @@
-import { getParentingConfig, type NodeComponents } from '@repo/engine/nodes';
+import {
+  getParentingConfig,
+  isAutoFittingContainer,
+  type NodeComponents,
+} from '@repo/engine/nodes';
 import {
   EditIntentRejectedError,
   editIntentKey,
@@ -12,6 +16,7 @@ import type {
   OwnedLocalScene,
   SceneGraphLike,
 } from '@repo/engine/scene';
+import { SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../types';
 import type { DirtyFlags } from '../types';
 import type { SharedEngineContext } from '../core/EnginePlugin';
@@ -27,6 +32,15 @@ import {
 } from '../rendering/helpers/effectiveSceneGraph';
 import { projectPlannedEditIntents } from '../interactions/projectPlannedEditIntents';
 import { DEFAULT_GEOMETRY_STAGES } from './sceneGeometry/defaultStages';
+
+// Module-owned canonical identities; later exported stage/vector mutation cannot grant authority.
+const CANONICAL_DEFAULT_STAGE_METHODS = DEFAULT_GEOMETRY_STAGES.map(
+  (stage) => ({
+    stage,
+    name: Object.getOwnPropertyDescriptor(stage, 'name')?.value,
+    project: Object.getOwnPropertyDescriptor(stage, 'project')?.value,
+  }),
+);
 import {
   GeometryInvalidInputError,
   GeometryMissingBoundsError,
@@ -183,14 +197,14 @@ export function geometryInvalidationsForDirty(
   ): void => {
     for (const quantity of quantities) facts.push({ nodeId, quantity, reason });
   };
-  for (const nodeId of [...dirty.nodes].sort(compareCodeUnits)) {
+  for (const nodeId of dirty.nodes) {
     if (!graph.getNode(nodeId)) return undefined;
     const touched = dirty.nodeTouches.get(nodeId);
     if (!touched || touched.size === 0) {
       add(nodeId, GEOMETRY_QUANTITIES, 'node-change');
       continue;
     }
-    for (const component of [...touched].sort(compareCodeUnits)) {
+    for (const component of touched) {
       switch (component) {
         case 'text':
           add(
@@ -215,6 +229,7 @@ export function geometryInvalidationsForDirty(
         case 'transform':
           if (
             allowTranslation &&
+            graph.hasCompleteShadowProjection?.() !== false &&
             touched.size === 1 &&
             dirty.transformPositionOnly?.get(nodeId) === true &&
             graph.getNode(nodeId)?.parentId == null
@@ -277,6 +292,9 @@ export function geometryInvalidationsForDirty(
       }
     }
   }
+  // Only the returned frontier needs canonical ordering. Sorting input nodes
+  // and component keys duplicates that work, including an empty frontier.
+  if (facts.length === 0) return facts;
   const unique = new Map<string, GeometryInvalidationFact>();
   for (const fact of facts) {
     unique.set(
@@ -421,6 +439,34 @@ export class SceneGeometryProjection {
           : DEFAULT_GEOMETRY_STAGES)),
     ]);
     this.maxPasses = options.maxPasses ?? 8;
+  }
+
+  /** Closed authority: names and subclass overrides do not grant default-stage semantics. */
+  static hasCanonicalDefaultStages(
+    projection: SceneGeometryProjection,
+  ): boolean {
+    return (
+      Object.getPrototypeOf(projection) === SceneGeometryProjection.prototype &&
+      Object.getOwnPropertyDescriptor(projection, 'project') === undefined &&
+      Object.getOwnPropertyDescriptor(
+        SceneGeometryProjection.prototype,
+        'project',
+      )?.value === CANONICAL_PROJECTION_PROJECT &&
+      projection.stages.length === CANONICAL_DEFAULT_STAGE_METHODS.length &&
+      projection.stages.every((stage, index) => {
+        const canonical = CANONICAL_DEFAULT_STAGE_METHODS[index];
+        return (
+          canonical !== undefined &&
+          stage === canonical.stage &&
+          typeof canonical.project === 'function' &&
+          typeof canonical.name === 'string' &&
+          Object.getOwnPropertyDescriptor(stage, 'project')?.value ===
+            canonical.project &&
+          Object.getOwnPropertyDescriptor(stage, 'name')?.value ===
+            canonical.name
+        );
+      })
+    );
   }
 
   project(
@@ -817,6 +863,11 @@ export function projectCommitGeometry(
  */
 export const SCENE_GEOMETRY_SYSTEM_NAME = 'sceneGeometry';
 
+const CANONICAL_PROJECTION_PROJECT = Object.getOwnPropertyDescriptor(
+  SceneGeometryProjection.prototype,
+  'project',
+)?.value;
+
 /** The sole production writer for derived scene geometry. */
 export class SceneGeometrySystem implements EngineSystem {
   readonly name = SCENE_GEOMETRY_SYSTEM_NAME;
@@ -826,6 +877,14 @@ export class SceneGeometrySystem implements EngineSystem {
   private version = -1;
   private geometryDeferred = false;
   private readonly cacheScope = createCacheScope();
+  /** Owner: this system, capacity1 scalar epoch. Certifies a successful zero-patch
+   * default sync of an instance/Flex/auto-fit/auto-text-free native scene. Valid only
+   * while its complete native non-position epoch is unchanged. Rebind/full retry
+   * revoke it; terminal cacheScope.dispose clears it. No document/node refs. */
+  private readonly fixedFreeTranslationEpoch = this.cacheScope.slot<
+    number | null
+  >(null);
+
   private dependencyGraph:
     | GeometryDependencyGraph
     | GeometryDependencyIndex
@@ -870,6 +929,7 @@ export class SceneGeometrySystem implements EngineSystem {
     const graph = this.context.state.getGraph();
     if (graph !== this.graph) this.rebind(graph);
     if (this.context.state.canCommitDerivedGeometry?.() === false) {
+      this.fixedFreeTranslationEpoch.current = null;
       // Remote checkpoints already contain canonical geometry. Remember their
       // current sizes so resuming does not replay a stale parent resize.
       this.previousContainerSizes = this.captureContainerSizes(graph);
@@ -881,13 +941,20 @@ export class SceneGeometrySystem implements EngineSystem {
     const hasGeometryDirty = !!dirty && (dirty.nodes.size > 0 || dirty.editing);
     if (!versionChanged && !hasGeometryDirty && !this.geometryDeferred) return;
 
+    const nativeBefore = SceneGraph.readNativeRevision(graph);
+    if (this.canSkipFixedFreeTranslation(graph, dirty, nativeBefore)) {
+      this.version = graph.getVersion();
+      return;
+    }
+
     const invalidations =
       this.version < 0 || this.geometryDeferred
         ? undefined
         : geometryInvalidationsForDirty(
             graph,
             dirty,
-            !dirty?.editing &&
+            SceneGeometryProjection.hasCanonicalDefaultStages(this.projection) &&
+              !dirty?.editing &&
               !dirty?.tokens &&
               !dirty?.viewport &&
               this.diagnostics.length === 0 &&
@@ -928,6 +995,8 @@ export class SceneGeometrySystem implements EngineSystem {
       return;
     }
 
+    const previousFixedFreeEpoch = this.fixedFreeTranslationEpoch.current;
+    this.fixedFreeTranslationEpoch.current = null;
     const readGraph = this.geometryReadGraph(graph);
     const currentSizes = this.captureContainerSizes(readGraph);
     const rejectedInstanceId = instanceResolutionRejection(readGraph);
@@ -1007,11 +1076,29 @@ export class SceneGeometrySystem implements EngineSystem {
       );
       this.refeed(dirty, result.patches);
     }
+    const census = { simple: true };
     this.previousContainerSizes = this.captureContainerSizes(
       this.geometryReadGraph(graph),
+      census,
     );
     this.version = graph.getVersion();
     this.geometryDeferred = false;
+    const nativeAfter = SceneGraph.readNativeRevision(graph);
+    if (
+      !this.cacheScope.disposed &&
+      census.simple &&
+      result.patches.size === 0 &&
+      result.diagnostics.length === 0 &&
+      nativeBefore?.complete === true &&
+      nativeAfter?.complete === true &&
+      nativeBefore.version === nativeAfter.version &&
+      nativeBefore.nonPositionVersion === nativeAfter.nonPositionVersion &&
+      SceneGeometryProjection.hasCanonicalDefaultStages(this.projection) &&
+      (this.hasSettledCanonicalContext() ||
+        previousFixedFreeEpoch === nativeAfter.nonPositionVersion)
+    ) {
+      this.fixedFreeTranslationEpoch.current = nativeAfter.nonPositionVersion;
+    }
   }
 
   getDiagnostics(): readonly GeometryProjectionDiagnostic[] {
@@ -1047,6 +1134,7 @@ export class SceneGeometrySystem implements EngineSystem {
   }
 
   private rebind(graph: SceneGraphLike): void {
+    this.fixedFreeTranslationEpoch.current = null;
     this.graph = graph;
     this.dependencyGraph = null;
     this.dependencyStructuralVersion = undefined;
@@ -1076,14 +1164,104 @@ export class SceneGeometrySystem implements EngineSystem {
 
   private captureContainerSizes(
     graph: SceneGraphLike,
+    census?: { simple: boolean },
   ): Map<string, GeometrySize> {
     const result = new Map<string, GeometrySize>();
     for (const [id, node] of graph.getAllNodes()) {
+      if (
+        census &&
+        (node.components.instance !== undefined ||
+          node.components.instanceOverrides !== undefined ||
+          node.components.children?.flexLayout !== undefined ||
+          isAutoFittingContainer(node) ||
+          (node.components.text !== undefined &&
+            node.components.text.autoResize !== 'fixed'))
+      )
+        census.simple = false;
       if (!getParentingConfig(node).acceptsChildren) continue;
       const { width, height } = node.components.transform;
       result.set(id, { width, height });
     }
     return result;
+  }
+
+  private hasSettledCanonicalContext(): boolean {
+    return (
+      !this.geometryDeferred &&
+      this.diagnostics.length === 0 &&
+      this.context.state.getEditingState().nodeId === null &&
+      this.context.localScene?.isEmpty() === true &&
+      this.context.presence?.getLocalPresence() === null &&
+      this.context.presence?.getRemotePresences().size === 0
+    );
+  }
+
+  private hasSettledFixedFreeContext(dirty: DirtyFlags | undefined): boolean {
+    return (
+      !dirty?.editing &&
+      !dirty?.tokens &&
+      !dirty?.viewport &&
+      this.hasSettledCanonicalContext()
+    );
+  }
+
+  private canSkipFixedFreeTranslation(
+    graph: SceneGraphLike,
+    dirty: DirtyFlags | undefined,
+    native: ReturnType<typeof SceneGraph.readNativeRevision>,
+  ): boolean {
+    const epoch = this.fixedFreeTranslationEpoch.current;
+    if (
+      this.cacheScope.disposed ||
+      epoch === null ||
+      native?.complete !== true ||
+      native.nonPositionVersion !== epoch ||
+      !dirty ||
+      dirty.nodes.size === 0 ||
+      dirty.nodes.has(ALL_SENTINEL) ||
+      !SceneGeometryProjection.hasCanonicalDefaultStages(this.projection) ||
+      !this.hasSettledFixedFreeContext(dirty)
+    )
+      return false;
+    // Call-local only; one parent read for a flat cohort, no retained membership cache.
+    const parents = new Map<string, ReturnType<SceneGraphLike['getNode']>>();
+    for (const id of dirty.nodes) {
+      const touched = dirty.nodeTouches.get(id);
+      if (
+        touched?.size !== 1 ||
+        !touched.has('transform') ||
+        dirty.transformPositionOnly?.get(id) !== true
+      )
+        return false;
+      const node = graph.getNode(id);
+      // Roots keep the original shortcut/fallback. Mixed root/child sets decline.
+      if (
+        !node ||
+        node.parentId === null ||
+        node.parentId === undefined ||
+        isAutoFittingContainer(node)
+      )
+        return false;
+      let parent = parents.get(node.parentId);
+      if (!parents.has(node.parentId)) {
+        parent = graph.getNode(node.parentId);
+        parents.set(node.parentId, parent);
+      }
+      if (
+        !parent ||
+        !getParentingConfig(parent).acceptsChildren ||
+        parent.components.children?.flexLayout !== undefined ||
+        isAutoFittingContainer(parent)
+      )
+        return false;
+    }
+    const current = SceneGraph.readNativeRevision(graph);
+    return (
+      !this.cacheScope.disposed &&
+      current?.complete === true &&
+      current.version === native.version &&
+      current.nonPositionVersion === native.nonPositionVersion
+    );
   }
 
   private refeed(
@@ -1100,6 +1278,15 @@ export class SceneGeometrySystem implements EngineSystem {
       }
       for (const key of Object.keys(patch) as (keyof NodeComponents)[])
         touched.add(key);
+      // This flush may already certify an authored XY write. Geometry can
+      // subsequently resize that same node; narrow the witness alongside its
+      // component touches before the serializer consumes the final frame.
+      if (
+        patch.transform &&
+        Object.keys(patch.transform).some((key) => key !== 'x' && key !== 'y')
+      ) {
+        dirty.transformPositionOnly?.set(id, false);
+      }
     }
   }
 }

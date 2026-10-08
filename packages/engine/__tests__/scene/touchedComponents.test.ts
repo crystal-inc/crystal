@@ -39,7 +39,9 @@ describe('getRecentTouchedComponents', () => {
 
   it('a transform edit reports exactly {transform}', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(node);
     // Drain the structural "added" change first.
     graph.getRecentChangedNodeIds();
@@ -54,7 +56,9 @@ describe('getRecentTouchedComponents', () => {
 
   it('a fills edit reports {fills} and NOT transform', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(node);
     graph.getRecentChangedNodeIds();
     graph.getRecentTouchedComponents();
@@ -70,7 +74,9 @@ describe('getRecentTouchedComponents', () => {
 
   it('unions component keys across multiple batches before a single drain', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(node);
     graph.getRecentChangedNodeIds();
     graph.getRecentTouchedComponents();
@@ -86,7 +92,9 @@ describe('getRecentTouchedComponents', () => {
 
   it('a freshly ADDED node is in changed-ids but ABSENT from touched (structural = full)', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(node);
 
     const changed = graph.getRecentChangedNodeIds();
@@ -98,7 +106,9 @@ describe('getRecentTouchedComponents', () => {
 
   it('drain clears: a second immediate read returns empty', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(node);
     graph.getRecentChangedNodeIds();
     graph.getRecentTouchedComponents();
@@ -114,7 +124,9 @@ describe('getRecentTouchedComponents', () => {
 
   it('draining changed-ids also drains the touched map (lockstep / no stale leak)', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(node);
     graph.getRecentChangedNodeIds();
     graph.getRecentTouchedComponents();
@@ -127,5 +139,52 @@ describe('getRecentTouchedComponents', () => {
     graph.getRecentChangedNodeIds();
 
     expect(graph.getRecentTouchedComponents().size).toBe(0);
+  });
+});
+
+describe('full changes dominate incremental precision until drain', () => {
+  it.each([
+    'added',
+    'recreated',
+    'removed',
+    'renamed',
+    'type-changed',
+    'type-and-position-in-one-batch',
+  ] as const)('%s is not downgraded to a position-only update', (change) => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('rect');
+    if (change !== 'added') {
+      graph.addNode(node);
+      graph.getRecentChangedNodeIds();
+      graph.updateComponent(node.id, 'transform', { x: 10 });
+    }
+    if (change === 'added') graph.addNode(node);
+    if (change === 'recreated')
+      graph.batchUpdate(() => {
+        graph.removeNodeOnly(node.id);
+        graph.addNode({ ...createNode('ellipse'), id: node.id });
+      });
+    if (change === 'removed') graph.removeNodeOnly(node.id);
+    if (change === 'renamed') graph.updateNode(node.id, { name: 'New name' });
+    if (change === 'type-changed')
+      graph.updateNode(node.id, { type: 'ellipse' });
+    if (change === 'type-and-position-in-one-batch')
+      graph.batchUpdate(() => {
+        graph.updateNode(node.id, { type: 'ellipse' });
+        graph.updateComponent(node.id, 'transform', { y: 15 });
+      });
+    if (change !== 'removed')
+      graph.updateComponent(node.id, 'transform', { y: 20 });
+    expect(graph.getRecentTouchedComponents().has(node.id)).toBe(false);
+    expect(graph.getRecentTransformPositionOnly().has(node.id)).toBe(false);
+    expect(graph.getRecentChangedNodeIds().has(node.id)).toBe(true);
+    if (change !== 'removed') {
+      graph.updateComponent(node.id, 'transform', { x: 30 });
+      expect(graph.getRecentTouchedComponents().get(node.id)).toEqual(
+        new Set(['transform']),
+      );
+      expect(graph.getRecentTransformPositionOnly().get(node.id)).toBe(true);
+    }
+    graph.destroy();
   });
 });

@@ -5,6 +5,7 @@ import { useSceneWithStructure } from '@/features/editor/core/hooks';
 import {
   useSceneStore,
   requireGraph,
+  getSceneGraphAttachmentToken,
 } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
@@ -12,8 +13,10 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 import { useLayersContext } from '../context/LayersContext';
 import { useLayerDrag } from '../hooks/useLayerDrag';
 import { useRevealSelection } from '../hooks/useRevealSelection';
+import { useLayerMetadataRevision } from '../hooks/useLayerMetadataRevision';
 import { LayersDragRow } from './DragRow';
 import { LayersRow } from './Row';
+import { SelectionReveal } from './SelectionReveal';
 import { buildLayerTreeProjection } from '../layerTreeProjection';
 import { LAYER_ROW_SLOT_PX } from '../layerRowMetrics';
 
@@ -32,15 +35,15 @@ export function LayersTree() {
     state: { collapsedKeys },
     actions: { setCollapsedKeys },
   } = useLayersContext();
-  useRevealSelection();
+  const selectionReveal = useRevealSelection();
   const doc = useWorkspaceDoc();
   const { getRootIds, structuralVersion } = useSceneWithStructure();
-  const version = useSceneStore((s) => s.version);
   const activePageId = useActivePageStore((s) => s.activePageId);
 
   const rootIds = getRootIds();
-  const graph = requireGraph();
+  const graph = useSceneStore((s) => s.graph) ?? requireGraph();
   const pageId = activePageId ?? findScenePage(doc, graph)?.id ?? '';
+  const version = useLayerMetadataRevision(doc, graph, pageId);
 
   const { intent, handleDragEnd, getDragGroup, handleDragStart } =
     useLayerDrag(setCollapsedKeys);
@@ -69,6 +72,11 @@ export function LayersTree() {
     getItemKey: (index) => flatItems[index]!.key,
   });
   const virtualRows = virtualizer.getVirtualItems();
+  const revealIndex =
+    selectionReveal?.pending &&
+    selectionReveal.attachment === getSceneGraphAttachmentToken()
+      ? flatItems.findIndex((item) => item.key === selectionReveal.key)
+      : -1;
 
   if (rootIds.length === 0) {
     return (
@@ -99,6 +107,16 @@ export function LayersTree() {
         // below it. Filling as a flex item asks no such question.
         className='min-h-0 flex-1 overflow-auto scrollbar-themed'
       >
+        {selectionReveal && revealIndex >= 0 && (
+          <SelectionReveal
+            key={selectionReveal.version}
+            index={revealIndex}
+            request={selectionReveal}
+            scrollToIndex={(index) =>
+              virtualizer.scrollToIndex(index, { align: 'auto' })
+            }
+          />
+        )}
         {/*
           The spacer carries the full scroll height; the block inside holds only
           the rows in the window and is translated to where they belong.

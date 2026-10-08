@@ -31,6 +31,25 @@ import { DirtyTracker } from '../../src/core/DirtyTracker';
 import type { CanvasStateProvider } from '../../src/types';
 import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
 
+/** Project the existing independently-controlled fixture streams into one journal. */
+function fixtureNodeChanges(graph: {
+  getRecentChangedNodeIds(): ReadonlySet<string>;
+  getRecentTouchedComponents(): ReadonlyMap<string, ReadonlySet<string>>;
+  getRecentTransformPositionOnly?(): ReadonlyMap<string, boolean>;
+}) {
+  const touched = graph.getRecentTouchedComponents();
+  const positions = graph.getRecentTransformPositionOnly?.();
+  return new Map(
+    [...graph.getRecentChangedNodeIds()].map((id) => [
+      id,
+      {
+        touched: touched.get(id),
+        positionOnly: positions?.get(id),
+      },
+    ]),
+  );
+}
+
 function mockProvider(
   overrides: Partial<CanvasStateProvider> = {},
 ): CanvasStateProvider {
@@ -39,6 +58,9 @@ function mockProvider(
     getGraph: () =>
       ({
         getVersion: () => 0,
+        getRecentNodeChanges() {
+          return fixtureNodeChanges(this);
+        },
         getRecentChangedNodeIds: () => new Set<string>(),
         getRecentTouchedComponents: () => new Map(),
       }) as any,
@@ -205,6 +227,9 @@ describe('render loop re-arm decision', () => {
         getGraph: () =>
           ({
             getVersion: () => version,
+            getRecentNodeChanges() {
+              return fixtureNodeChanges(this);
+            },
             getRecentChangedNodeIds: () => {
               const r = new Set(changed);
               changed.clear();

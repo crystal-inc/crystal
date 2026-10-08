@@ -652,7 +652,10 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
 
       await click(s, ON_A, { shiftKey: true });
 
-      expect(s.state.toggleSelect).toHaveBeenCalledWith(nodeSceneTarget('a'));
+      expect(s.state.toggleSelect).toHaveBeenCalledWith(
+        nodeSceneTarget('a'),
+        'preview',
+      );
       expect(s.selectedIds).toEqual(new Set(['b']));
     });
 

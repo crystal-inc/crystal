@@ -14,6 +14,7 @@ export {
   propertyTargetKey,
   resolveEditDecision,
   resolvePropertyAvailability,
+  preparePropertyAvailability,
 } from './propertySchema/accessors';
 export {
   NODE_FIELD_SCHEMA,
@@ -115,10 +116,7 @@ export {
   type UsedFontUsage,
 } from './text/scanDocFonts';
 export { fontTupleKey } from './text/fontTupleKey';
-export {
-  MAX_TEXT_LINES,
-  normalizeTextMaxLines,
-} from './text/maxLines';
+export { MAX_TEXT_LINES, normalizeTextMaxLines } from './text/maxLines';
 export {
   DEFAULT_TEXT_CREATION_PROPERTIES,
   DEFAULT_TEXT_FONT_SIZE,

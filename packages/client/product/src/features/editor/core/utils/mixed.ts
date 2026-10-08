@@ -8,19 +8,19 @@ export const MIXED: unique symbol = Symbol('MIXED');
 export type WithMixed<T> = T | typeof MIXED;
 
 /**
- * Reduce a per-id read to either the common value or `MIXED`. `undefined` when
- * `ids` is empty (no selection). Equality defaults to `Object.is` — pass a
+ * Reduce a per-item read to either the common value or `MIXED`. `undefined` when
+ * `items` is empty (no selection). Equality defaults to `Object.is` — pass a
  * custom predicate when comparing structural values (paints, transforms, …).
  */
-export function commonOrMixed<T>(
-  ids: readonly string[],
-  read: (id: string) => T,
+export function commonOrMixed<T, Item = string>(
+  items: readonly Item[],
+  read: (item: Item) => T,
   eq: (a: T, b: T) => boolean = Object.is,
 ): WithMixed<T> | undefined {
-  if (ids.length === 0) return undefined;
-  const first = read(ids[0]);
-  for (let i = 1; i < ids.length; i++) {
-    if (!eq(first, read(ids[i]))) return MIXED;
+  if (items.length === 0) return undefined;
+  const first = read(items[0]!);
+  for (let i = 1; i < items.length; i++) {
+    if (!eq(first, read(items[i]!))) return MIXED;
   }
   return first;
 }
