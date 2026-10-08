@@ -48,7 +48,11 @@ it('presents a completed update once whether it arrives before or during subscri
         durationMs: 0,
         placement: 'bottom-right',
         dismissible: true,
-        button: { text: 'Restart now', action: expect.any(Function) },
+        button: {
+          text: 'Restart now',
+          variant: 'primary',
+          action: expect.any(Function),
+        },
       },
     );
     cleanup();

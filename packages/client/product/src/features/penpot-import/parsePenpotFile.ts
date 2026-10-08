@@ -1,3 +1,4 @@
+import { PenpotImportError } from './PenpotImportError';
 import JSZip, { type JSZipObject } from 'jszip';
 import { Inflate } from 'pako';
 
@@ -124,11 +125,15 @@ function uuid(value: string, label: string): string {
 }
 
 function importError(detail: string): Error {
-  return new Error(`Invalid .penpot file: ${detail}`);
+  return new PenpotImportError(
+    'invalid-design',
+    `Invalid .penpot file: ${detail}`,
+  );
 }
 
 function budgetError(detail: string): Error {
-  return new Error(
+  return new PenpotImportError(
+    'limit-exceeded',
     `This .penpot file is too large or compressed too heavily (${detail}).`,
   );
 }
@@ -432,12 +437,20 @@ export async function parsePenpotFile(
   const limits = { ...DEFAULT_PENPOT_IMPORT_LIMITS, ...overrides };
   if (file.size > limits.maxInputBytes)
     throw budgetError('input-size limit exceeded');
-  let zip: JSZip;
-  try {
-    zip = await JSZip.loadAsync(await file.arrayBuffer());
-  } catch {
-    throw importError('expected the current ZIP+JSON export format');
-  }
+  const buffer = await file.arrayBuffer();
+  const signature = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 2));
+  if (signature[0] !== 80 || signature[1] !== 75)
+    throw new PenpotImportError(
+      'unsupported-format',
+      'expected the current ZIP+JSON export format',
+    );
+  const zip = await JSZip.loadAsync(buffer).catch((cause: unknown) => {
+    throw new PenpotImportError(
+      'invalid-design',
+      'Invalid .penpot ZIP archive',
+      { cause },
+    );
+  });
   const { advertised, ledger } = validateEntries(zip, limits);
   const manifestEntry = zip.file('manifest.json');
   if (!manifestEntry) throw importError('manifest.json is missing');

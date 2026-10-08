@@ -1,7 +1,11 @@
 import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
-import { installPlugin, type PluginVm, type PluginVmSession } from '@crystal/plugin-runtime';
+import {
+  installPlugin,
+  type PluginVm,
+  type PluginVmSession,
+} from '@crystal/plugin-runtime';
 import { usePluginHostStore } from '@/features/plugin-host/core/pluginHostStore';
 import {
   IndexedDbPluginArtifactStore,
@@ -50,7 +54,11 @@ async function installFixture(): Promise<void> {
   });
   expect(result.ok).toBe(true);
   const stored = await new IndexedDbPluginArtifactStore().listActive();
-  expect(stored.ok ? stored.value[0]?.artifact.pluginId : JSON.stringify(stored.error)).toBe('plugin.test');
+  expect(
+    stored.ok
+      ? stored.value[0]?.artifact.pluginId
+      : JSON.stringify(stored.error),
+  ).toBe('plugin.test');
 }
 
 beforeEach(async () => {
@@ -77,9 +85,14 @@ describe('PluginPanel', () => {
     await installFixture();
     const { user } = await renderWithDoc(<PluginsView />);
 
-    await user.click(await screen.findByRole('button', { name: 'Run Test plugin' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Run Test plugin' }),
+    );
 
-    expect((await screen.findByRole('status')).textContent).toMatch(/runtime is unavailable/i);
+    expect((await screen.findByRole('status')).textContent).toMatch(
+      /runtime is unavailable/i,
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByTitle('Plugin UI')).toBeNull();
   });
 
@@ -87,7 +100,9 @@ describe('PluginPanel', () => {
     await installFixture();
     const { user } = await renderWithDoc(<PluginsView />);
 
-    await user.click(await screen.findByRole('button', { name: 'Remove Test plugin' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove Test plugin' }),
+    );
 
     await waitFor(() => expect(screen.queryByText('Test plugin')).toBeNull());
     expect(await new IndexedDbPluginArtifactStore().listActive()).toEqual({
@@ -100,10 +115,16 @@ describe('PluginPanel', () => {
     await installFixture();
     const { user } = await renderWithDoc(<PluginsView />);
 
-    await user.click(await screen.findByRole('button', { name: 'Revoke access for Test plugin' }));
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Revoke access for Test plugin',
+      }),
+    );
 
     await waitFor(async () => {
-      const active = await new IndexedDbPluginArtifactStore().getActive('plugin.test');
+      const active = await new IndexedDbPluginArtifactStore().getActive(
+        'plugin.test',
+      );
       expect(active).toMatchObject({
         ok: true,
         value: { grants: { permissions: [], networkOrigins: [] } },
@@ -129,8 +150,12 @@ describe('PluginPanel', () => {
       </PluginPanel.Provider>,
     );
 
-    await user.click(await screen.findByRole('button', { name: 'Run Test plugin' }));
-    await user.click(screen.getByRole('button', { name: 'Revoke access for Test plugin' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Run Test plugin' }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Revoke access for Test plugin' }),
+    );
     expect(await store.getActive('plugin.test')).toMatchObject({
       ok: true,
       value: { grants: { permissions: ['document.read'] } },

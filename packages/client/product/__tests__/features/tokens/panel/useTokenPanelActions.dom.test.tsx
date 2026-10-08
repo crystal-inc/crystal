@@ -276,7 +276,7 @@ describe('useTokenPanelActions', () => {
     await waitFor(() =>
       expect(getToastsSnapshot()).toEqual([
         expect.objectContaining({
-          error: true,
+          severity: 'error',
           message: expect.stringContaining('duplicate'),
         }),
       ]),
@@ -325,7 +325,7 @@ describe('useTokenPanelActions', () => {
     await waitFor(() =>
       expect(getToastsSnapshot()).toEqual([
         expect.objectContaining({
-          error: true,
+          severity: 'error',
           message: expect.stringContaining('rename'),
         }),
       ]),
@@ -363,7 +363,7 @@ describe('useTokenPanelActions', () => {
     await waitFor(() =>
       expect(getToastsSnapshot()).toEqual([
         expect.objectContaining({
-          error: true,
+          severity: 'error',
           message: expect.stringContaining('rename'),
         }),
       ]),

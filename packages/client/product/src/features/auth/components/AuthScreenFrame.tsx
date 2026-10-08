@@ -1,3 +1,4 @@
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import type { ReactNode, Ref } from 'react';
 import { CrystalMark } from '@/shared/components/CrystalMark';
 
@@ -85,17 +86,9 @@ export function AuthTextField({
 }
 
 export function AuthAlert({ children }: { readonly children: ReactNode }) {
-  return (
-    <p role='alert' className='text-section-label text-foreground-muted'>
-      {children}
-    </p>
-  );
+  return <InlineNotice appearance='plain' severity='error'>{children}</InlineNotice>;
 }
 
 export function AuthStatus({ children }: { readonly children: ReactNode }) {
-  return (
-    <p role='status' className='text-label text-foreground-muted'>
-      {children}
-    </p>
-  );
+  return <InlineNotice appearance='plain' severity='info'>{children}</InlineNotice>;
 }

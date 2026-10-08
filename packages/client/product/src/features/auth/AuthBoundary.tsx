@@ -1,6 +1,6 @@
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { Fragment, useSyncExternalStore, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { Button } from '@repo/ui-kit/buttons/Button';
 import { useNavigation } from '@/navigation/RouterProvider';
 import type { Route } from '@/navigation/routes';
 import { useAuthServices } from './core/authServices';
@@ -44,25 +44,21 @@ export function AuthBoundary({ children }: { readonly children: ReactNode }) {
     case 'failed':
       return (
         <main className='auth-screen min-h-dvh bg-app-shell flex flex-col items-center justify-center gap-4 px-6'>
-          <p className='text-title text-foreground' role='alert'>
-            Crystal could not restore your session.
-          </p>
-          <Button
-            type='button'
-            variant='primary'
-            className='!h-10 px-4 text-title focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-ink'
-            onClick={() => void session.bootstrap()}
+          <InlineNotice appearance='surface'
+            severity='error'
+            action={{
+              label: 'Try again',
+              onClick: () => void session.bootstrap(),
+            }}
           >
-            Try again
-          </Button>
+            Crystal could not restore your session.
+          </InlineNotice>
         </main>
       );
     case 'bootstrapping':
       return (
         <main className='auth-screen min-h-dvh bg-app-shell flex items-center justify-center'>
-          <p className='text-title text-foreground-muted' role='status'>
-            Restoring your session…
-          </p>
+          <InlineNotice appearance='plain' severity='info'>Restoring your session…</InlineNotice>
         </main>
       );
   }

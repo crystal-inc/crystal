@@ -1,3 +1,4 @@
+import type { AriaAttributes } from 'react';
 import type {
   TokenValue,
   TokenType,
@@ -8,9 +9,17 @@ import { useSyncedText } from '@/features/editor/core/values/hooks';
 import { tokenValueToSourceText } from '@/features/editor/core/values/resolve/format';
 
 /** All numeric-resolving types -- shown as autocomplete suggestions in number inputs. */
-const NUMERIC_TYPES: TokenType[] = ['number', 'dimension', 'opacity', 'fontWeight'];
+const NUMERIC_TYPES: TokenType[] = [
+  'number',
+  'dimension',
+  'opacity',
+  'fontWeight',
+];
 
-interface TextValueInputProps {
+interface TextValueInputProps extends Pick<
+  AriaAttributes,
+  'aria-describedby' | 'aria-invalid'
+> {
   value: TokenValue;
   onChange: (value: TokenValue) => void;
   /** Actual token type -- used for expectedType on references. */
@@ -27,8 +36,11 @@ export function TextValueInput({
   tokenType,
   excludePath,
   numeric = false,
+  ...accessibility
 }: TextValueInputProps) {
-  const { text, setText, setEditing } = useSyncedText(tokenValueToSourceText(value));
+  const { text, setText, setEditing } = useSyncedText(
+    tokenValueToSourceText(value),
+  );
   const effectiveType = tokenType ?? (numeric ? 'number' : 'keyword');
 
   function handleCommit(committed: string) {
@@ -49,6 +61,7 @@ export function TextValueInput({
 
   return (
     <ValueSourceInput
+      {...accessibility}
       text={text}
       onTextChange={(t) => {
         setEditing(true);

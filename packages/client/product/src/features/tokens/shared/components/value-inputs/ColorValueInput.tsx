@@ -1,10 +1,5 @@
-import { useState } from 'react';
-import {
-  rgbaToHex8,
-  cssToRgba,
-  type Paint,
-  type RGBA,
-} from '@repo/paint';
+import { useState, type AriaAttributes } from 'react';
+import { rgbaToHex8, cssToRgba, type Paint, type RGBA } from '@repo/paint';
 import { ColorSwatch } from '@repo/ui-kit/color';
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import {
@@ -34,12 +29,15 @@ const TOKEN_COLOR_PICKER = {
 /** The text field's accessible name — see `ColorSourceInput`. */
 const COLOR_SOURCE_LABEL = 'Color value';
 
-interface Props {
+interface Props extends Pick<
+  AriaAttributes,
+  'aria-describedby' | 'aria-invalid'
+> {
   value: PrimitiveTokenValue<'color'>;
   onChange: (value: PrimitiveTokenValue<'color'>) => void;
 }
 
-export function ColorValueInput({ value, onChange }: Props) {
+export function ColorValueInput({ value, onChange, ...accessibility }: Props) {
   const isRef = asPureReference(value.source) !== null;
   const isExpr = !isRef && containsReference(value.source);
 
@@ -57,6 +55,7 @@ export function ColorValueInput({ value, onChange }: Props) {
             value={value}
             onChange={onChange}
             className='flex-1'
+            {...accessibility}
           />
         </div>
         <ColorModifierAdvanced
@@ -67,7 +66,9 @@ export function ColorValueInput({ value, onChange }: Props) {
     );
   }
 
-  return <RawColorEditor value={value} onChange={onChange} />;
+  return (
+    <RawColorEditor value={value} onChange={onChange} {...accessibility} />
+  );
 }
 
 /** Write a modifier onto the value, dropping the key entirely when removed. */
@@ -77,20 +78,12 @@ function applyModifier(
   onChange: (value: PrimitiveTokenValue<'color'>) => void,
 ) {
   onChange(
-    modifier
-      ? { ...value, modifier }
-      : { type: 'color', source: value.source },
+    modifier ? { ...value, modifier } : { type: 'color', source: value.source },
   );
 }
 
 /** Swatch + source field for a literal color token. */
-function RawColorEditor({
-  value,
-  onChange,
-}: {
-  value: PrimitiveTokenValue<'color'>;
-  onChange: (value: PrimitiveTokenValue<'color'>) => void;
-}) {
+function RawColorEditor({ value, onChange, ...accessibility }: Props) {
   const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
   const rgba: RGBA = cssToRgba(value.source) ?? { r: 0, g: 0, b: 0, a: 1 };
   const paint: Paint = { type: 'solid', color: rgba };
@@ -125,7 +118,12 @@ function RawColorEditor({
          *  What the Token finally produces is shown by its row and its chip. */}
         <ColorSwatch paint={paint} size={24} />
       </button>
-      <ColorSourceInput value={value} onChange={onChange} className='flex-1' />
+      <ColorSourceInput
+        value={value}
+        onChange={onChange}
+        className='flex-1'
+        {...accessibility}
+      />
       {anchorElement && (
         <EditorColorPickerPopover
           anchorElement={anchorElement}
@@ -169,11 +167,9 @@ function ColorSourceInput({
   value,
   onChange,
   className,
-}: {
-  value: PrimitiveTokenValue<'color'>;
-  onChange: (value: PrimitiveTokenValue<'color'>) => void;
-  className?: string;
-}) {
+  'aria-describedby': describedBy,
+  'aria-invalid': invalid,
+}: Props & { className?: string }) {
   const { error, bindings } = useDraftEditor<
     PrimitiveTokenValue<'color'>,
     string
@@ -188,7 +184,8 @@ function ColorSourceInput({
     <TokenInput
       className={className}
       aria-label={COLOR_SOURCE_LABEL}
-      aria-invalid={error !== null || undefined}
+      aria-invalid={invalid || error !== null || undefined}
+      aria-describedby={describedBy}
       title={error ?? undefined}
       {...bindings}
     />

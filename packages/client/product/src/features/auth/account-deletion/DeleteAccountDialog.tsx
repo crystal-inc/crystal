@@ -1,3 +1,4 @@
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
@@ -81,10 +82,10 @@ export function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
           Delete account
         </h2>
         {request.isSuccess ? (
-          <p role='status' className='text-label text-foreground-secondary'>
+          <InlineNotice appearance='plain' severity='info'>
             Check your email to confirm this action. Your account stays active
             until you confirm.
-          </p>
+          </InlineNotice>
         ) : (
           <>
             <p className='text-label text-foreground-muted'>
@@ -94,15 +95,20 @@ export function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
               available.
             </p>
             {review.isLoading ? (
-              <p role='status'>Reviewing your account…</p>
+              <InlineNotice appearance='plain' severity='info'>
+                Reviewing your account…
+              </InlineNotice>
             ) : null}
             {review.isError ? (
-              <div className='flex flex-col gap-2'>
-                <p role='alert'>
-                  Couldn&apos;t review your account. No changes were made.
-                </p>
-                <Button onClick={() => void review.refetch()}>Try again</Button>
-              </div>
+              <InlineNotice appearance='surface'
+                severity='error'
+                action={{
+                  label: 'Try again',
+                  onClick: () => void review.refetch(),
+                }}
+              >
+                Couldn&apos;t review your account. No changes were made.
+              </InlineNotice>
             ) : null}
             {!review.isFetching
               ? scope?.teams.map((item) => (
@@ -112,10 +118,10 @@ export function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
                   >
                     {item.requiresTransfer ||
                     (item.memberCount === 1 && !item.canDelete) ? (
-                      <p role='alert'>
+                      <InlineNotice appearance='surface' severity='warning'>
                         Transfer ownership of team {item.teamId} to an active
                         member before deleting your account.
-                      </p>
+                      </InlineNotice>
                     ) : item.memberCount === 1 ? (
                       <label className='flex items-start gap-2'>
                         <input
@@ -166,10 +172,10 @@ export function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
                         </span>
                       </label>
                     ) : item.requiresTransfer ? (
-                      <p role='alert'>
+                      <InlineNotice appearance='surface' severity='warning'>
                         Transfer ownership of document {item.documentId} before
                         continuing.
-                      </p>
+                      </InlineNotice>
                     ) : (
                       <p>
                         {item.canDelete && item.memberCount === 1
@@ -194,10 +200,10 @@ export function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
               </span>
             </label>
             {request.isError ? (
-              <p role='alert' className='text-label text-danger'>
+              <InlineNotice appearance='surface' severity='error'>
                 Couldn&apos;t request deletion. The account or document access
                 may have changed. Close this window and review again.
-              </p>
+              </InlineNotice>
             ) : null}
           </>
         )}

@@ -302,6 +302,7 @@
 
   /* Danger / error (toasts, destructive affordances) */
   --danger: #ef4444;
+  --success: #15803d;
   /* Warning (degraded or blocked-but-recoverable states) */
   --warning: #d97706;
 
@@ -518,6 +519,7 @@
 
   /* Danger / error (toasts, destructive affordances) */
   --danger: #f87171;
+  --success: #4ade80;
   /* Warning (degraded or blocked-but-recoverable states) */
   --warning: #fbbf24;
 

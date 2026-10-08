@@ -109,7 +109,7 @@ describe('detachInstanceFromSelection', () => {
     expect(isInstance(graph, instanceB)).toBe(true);
     expect(doc.undo.undoStackLength).toBe(before);
     // And the user is told, because nothing on screen moved to tell them.
-    expect(getToastsSnapshot().map((t) => t.error)).toEqual([true]);
+    expect(getToastsSnapshot().map((t) => t.severity)).toEqual(['error']);
   });
 
   it('does nothing and says nothing with an empty selection', async () => {
@@ -135,7 +135,7 @@ describe('detachInstanceFromSelection', () => {
 
     await detachInstanceFromSelection();
 
-    expect(getToastsSnapshot().map((t) => t.error)).toEqual([true]);
+    expect(getToastsSnapshot().map((t) => t.severity)).toEqual(['error']);
   });
 
   it('leaves the other instances of the same component alone', async () => {

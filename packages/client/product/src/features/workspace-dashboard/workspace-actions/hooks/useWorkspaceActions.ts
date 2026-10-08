@@ -40,7 +40,7 @@ export function useWorkspaceActions(
       (error: unknown) => {
         if (error instanceof CrystalExportError && error.code === 'not-local') {
           notify('Open this workspace once before exporting it.', {
-            error: true,
+            severity: 'warning',
           });
           return;
         }

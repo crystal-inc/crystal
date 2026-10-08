@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import {
@@ -90,6 +91,8 @@ import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/Work
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
+import { workspaceOpenErrorMessage } from '@/features/editor/core/workspace/workspaceOpenErrorMessage';
+import { describeLocalStorageFailure } from '@/shared/describeLocalStorageFailure';
 import type {
   ProductAuthService,
   ProductComposition,
@@ -159,7 +162,7 @@ function AppRoutes({
           failed={(error, retry) => (
             <EditorFailureScreen
               title='Workspace failed to open'
-              message={error.message}
+              message={workspaceOpenErrorMessage(error)}
               onBack={backToDashboard}
               action={
                 retry
@@ -170,6 +173,7 @@ function AppRoutes({
           )}
           offline={(retry) => (
             <EditorFailureScreen
+              severity='warning'
               title="Can't reach the server"
               message='Still trying to open this workspace…'
               onBack={backToDashboard}
@@ -178,9 +182,7 @@ function AppRoutes({
           )}
           fallback={
             <main className='min-h-screen bg-bg flex items-center justify-center'>
-              <p className='text-title text-foreground-muted' role='status'>
-                Opening workspace…
-              </p>
+              <InlineNotice appearance='plain' severity='info'>Opening workspace…</InlineNotice>
             </main>
           }
         >
@@ -252,8 +254,15 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
   // acquisition rather than a screen.
   return (
     <RequireWorkspaceCatalog
-      pending={<p role='status'>Loading workspace catalog…</p>}
-      failed={(error) => <p role='alert'>{error.message}</p>}
+      pending={
+        <InlineNotice appearance='plain' severity='info'>Loading workspace catalog…</InlineNotice>
+      }
+      failed={(error) => (
+        <InlineNotice appearance='surface' severity='error'>
+          {describeLocalStorageFailure(error) ??
+            'Could not load your workspace catalog. Please try again.'}
+        </InlineNotice>
+      )}
     >
       <RequireWorkspacePreviewRuntime>
         <ReactProfilerBoundary id='dashboard'>

@@ -1,3 +1,4 @@
+import { messageForCode } from '@/shared/messageForCode';
 import type { ApplyRejection, CrystalDocument, ParseDiagnostic } from '@repo/crystal-format';
 import { shouldWriteExactTransformByType } from '@repo/engine/nodes';
 import type { ImportWarning } from '@repo/engine/import';
@@ -46,11 +47,16 @@ export function parseErrorMessage(diagnostics: readonly ParseDiagnostic[]): stri
 export class CrystalImportError extends Error {
   readonly code: 'container' | 'parse';
   readonly diagnostics: readonly ParseDiagnostic[];
+  readonly userMessage: string;
 
   constructor(code: 'container' | 'parse', message: string, diagnostics: readonly ParseDiagnostic[] = []) {
     super(message);
     this.name = 'CrystalImportError';
     this.code = code;
+    this.userMessage = messageForCode({
+      container: 'This is not a valid .crystal file. Try exporting it again.',
+      parse: 'This .crystal file contains invalid design data.',
+    }, code, 'Could not import this .crystal file. Please try again.');
     this.diagnostics = diagnostics;
   }
 }

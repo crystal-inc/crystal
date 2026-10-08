@@ -1,3 +1,4 @@
+import { messageForCode } from '@/shared/messageForCode';
 import { ORPCError } from '@orpc/client';
 
 const GENERAL = "Couldn't save your changes. Try again.";
@@ -14,10 +15,7 @@ const INVALID_FIELD: Readonly<Record<string, string>> = Object.freeze({
 
 export function profileSaveErrorMessage(error: unknown): string {
   if (error instanceof ORPCError && error.code === 'PROFILE_INVALID') {
-    const message: unknown = error.message;
-    if (typeof message === 'string' && Object.hasOwn(INVALID_FIELD, message)) {
-      return INVALID_FIELD[message]!;
-    }
+    return messageForCode(INVALID_FIELD, error.message, GENERAL);
   }
   return GENERAL;
 }

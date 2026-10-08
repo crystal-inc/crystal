@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { FileUp, Link, Play, ShieldOff, Trash2, X } from '@repo/ui-kit/icons';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { notify } from '@repo/ui-kit/feedback/notify';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   PluginPanelProvider,
   usePluginPanel,
@@ -97,18 +98,20 @@ function PluginPanelRoot() {
   return (
     <div className='flex flex-1 min-h-0 flex-col gap-3 p-3'>
       {state.issue && (
-        <div
-          role='status'
-          className='rounded-lg border border-border p-2 text-label text-foreground-secondary'
+        <InlineNotice
+          appearance='surface'
+          severity={state.issue.kind === 'unavailable' ? 'warning' : 'error'}
         >
           {state.issue.message}
-        </div>
+        </InlineNotice>
       )}
 
       <InstallConfirmation />
 
       {state.catalogStatus === 'loading' && (
-        <p className='text-label text-foreground-muted'>Loading plugins…</p>
+        <InlineNotice appearance='plain' severity='info'>
+          Loading plugins…
+        </InlineNotice>
       )}
       {state.catalogStatus === 'ready' && state.plugins.length === 0 && (
         <p className='text-label text-foreground-muted'>

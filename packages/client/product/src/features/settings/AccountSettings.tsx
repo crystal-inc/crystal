@@ -1,3 +1,4 @@
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useState } from 'react';
 import { ChangeEmailDialog } from '@/features/auth/email-change/ChangeEmailDialog';
 import { DeleteAccountDialog } from '@/features/auth/account-deletion/DeleteAccountDialog';
@@ -12,19 +13,15 @@ export function AccountSettings() {
   return (
     <div className='flex flex-col gap-4'>
       {isLoading ? (
-        <p role='status' className='text-label text-foreground-muted'>
-          Loading account…
-        </p>
+        <InlineNotice appearance='plain' severity='info'>Loading account…</InlineNotice>
       ) : null}
       {error ? (
-        <div className='flex items-center gap-3'>
-          <p role='alert' className='text-label text-foreground-muted'>
-            Couldn&apos;t load your account.
-          </p>
-          <Button type='button' onClick={() => void refetch()}>
-            Try again
-          </Button>
-        </div>
+        <InlineNotice appearance='surface'
+          severity='error'
+          action={{ label: 'Try again', onClick: () => void refetch() }}
+        >
+          Couldn&apos;t load your account.
+        </InlineNotice>
       ) : null}
       <section
         className='flex flex-col gap-3'

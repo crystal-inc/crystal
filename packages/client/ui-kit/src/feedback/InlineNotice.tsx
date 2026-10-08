@@ -1,13 +1,17 @@
 import type { ReactNode } from 'react';
-import { AlertCircle, AlertTriangle, Info } from '../icons';
 import { cn } from '../utils/cn';
+import {
+  noticeActionClassName,
+  noticePresentation,
+  type NoticeSeverity,
+} from './noticePresentation';
 
 /**
  * A notice's weight. It picks the icon, the accent and — for assistive
  * technology — the live-region politeness: an `error` interrupts
  * (`role="alert"`), `info` and `warning` wait their turn (`role="status"`).
  */
-export type InlineNoticeSeverity = 'info' | 'warning' | 'error';
+export type InlineNoticeSeverity = NoticeSeverity;
 
 export interface InlineNoticeAction {
   label: string;
@@ -15,63 +19,90 @@ export interface InlineNoticeAction {
 }
 
 export interface InlineNoticeProps {
+  id?: string;
   severity: InlineNoticeSeverity;
+  /** Field captions and loading text keep their layout without a card or icon. */
+  appearance?: 'surface' | 'plain';
+  /** Field descriptions are non-live; severity still owns their visual weight. */
+  live?: 'polite' | 'assertive' | 'off';
   children: ReactNode;
   /** One follow-up the reader can take right here — retry, reload, … */
   action?: InlineNoticeAction;
   className?: string;
 }
 
-const ICONS = {
-  info: Info,
-  warning: AlertTriangle,
-  error: AlertCircle,
-} as const;
-
-/** Accent per severity. Theme tokens only; the host app defines the values. */
-const ACCENTS: Record<InlineNoticeSeverity, string> = {
-  info: 'text-[var(--foreground-subtle)]',
-  warning: 'text-[var(--warning)]',
-  error: 'text-[var(--danger)]',
-};
-
 /**
  * An inline, in-flow notice: icon + message + optional action, in the flow
- * of the surface it describes rather than floating over it. Transparent — it
- * takes the surface it sits on; the icon's accent carries the severity. The in-place
+ * of the surface it describes rather than floating over it. A quiet, themed
+ * surface keeps copy readable; the icon's accent carries severity. The in-place
  * counterpart of a toast — use it when the message belongs to one surface and
  * must stay visible until its cause goes away.
  */
 export function InlineNotice({
+  id,
   severity,
+  appearance = 'surface',
+  live,
   children,
   action,
   className,
 }: InlineNoticeProps): React.JSX.Element {
-  const Icon = ICONS[severity];
+  const {
+    icon: Icon,
+    accent,
+    role: defaultRole,
+  } = noticePresentation[severity];
+  const role =
+    live === 'off'
+      ? undefined
+      : live === 'polite'
+        ? 'status'
+        : live === 'assertive'
+          ? 'alert'
+          : defaultRole;
   return (
     <div
-      role={severity === 'error' ? 'alert' : 'status'}
+      id={id}
+      role={role}
+      aria-live={live}
+      aria-atomic={live === 'off' ? undefined : true}
       className={cn(
-        'flex items-start gap-2 px-2 text-label leading-5 text-[var(--foreground)]',
+        'flex min-w-0 items-start',
+        appearance === 'surface'
+          ? 'gap-2.5 rounded-lg border border-[var(--panel-separator)] bg-[var(--panel-input-bg)]/50 px-3 py-2.5 text-label leading-5 text-[var(--foreground)]'
+          : cn(
+              'text-caption leading-4',
+              severity === 'info' ? 'text-[var(--foreground-muted)]' : accent,
+            ),
         className,
       )}
     >
-      <Icon
-        aria-hidden='true'
-        size={14}
-        className={cn('mt-[3px] shrink-0', ACCENTS[severity])}
-      />
-      <span className='min-w-0 flex-1 break-words'>{children}</span>
-      {action ? (
-        <button
-          type='button'
-          onClick={() => action.onClick()}
-          className='shrink-0 cursor-pointer font-medium text-[var(--foreground)] underline underline-offset-2 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--foreground)]'
-        >
-          {action.label}
-        </button>
+      {appearance === 'surface' ? (
+        <Icon
+          aria-hidden='true'
+          size={14}
+          className={cn('mt-[3px] shrink-0', accent)}
+        />
       ) : null}
+      <div className='flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-1'>
+        <div
+          className={cn(
+            'min-w-0 [overflow-wrap:anywhere]',
+            appearance === 'plain' ? 'flex-1' : 'flex-[1_1_12rem]',
+          )}
+        >
+          {children}
+        </div>
+        {action ? (
+          <button
+            type='button'
+            onClick={() => action.onClick()}
+            className={cn('shrink-0 -my-1', noticeActionClassName)}
+          >
+            {action.label}
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

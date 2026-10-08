@@ -1,3 +1,4 @@
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
@@ -31,10 +32,10 @@ export function AccountRecoveryDialog({ onClose }: { onClose: () => void }) {
           Recover account
         </h2>
         {request.isSuccess ? (
-          <p role='status' className='text-label text-foreground-secondary'>
+          <InlineNotice appearance='plain' severity='info'>
             If this account is still in its recovery period, we have sent a
             single-use link. Check your email.
-          </p>
+          </InlineNotice>
         ) : (
           <>
             <p className='text-label text-foreground-muted'>
@@ -63,9 +64,9 @@ export function AccountRecoveryDialog({ onClose }: { onClose: () => void }) {
               </span>
             </label>
             {request.isError ? (
-              <p role='alert' className='text-label text-danger'>
+              <InlineNotice appearance='surface' severity='error'>
                 Couldn&apos;t send your request. Please try again.
-              </p>
+              </InlineNotice>
             ) : null}
           </>
         )}

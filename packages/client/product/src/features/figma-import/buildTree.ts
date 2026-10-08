@@ -1,3 +1,4 @@
+import { FigImportError } from './FigImportError';
 import type { FigmaNodeChange as NodeChange } from './parseFigFile';
 
 export interface FigmaTreeNode {
@@ -17,7 +18,10 @@ export function buildTree(nodeChanges: NodeChange[]): FigmaTreeNode {
     if (!nc.guid) continue;
     const key = guidKey(nc.guid);
     if (nodeMap.has(key)) {
-      throw new Error(`Invalid .fig tree: duplicate GUID ${key}`);
+      throw new FigImportError(
+        'invalid-hierarchy',
+        `Invalid .fig tree: duplicate GUID ${key}`,
+      );
     }
     nodeMap.set(key, { node: nc, type: nc.type ?? 'NONE', children: [] });
   }
@@ -29,7 +33,11 @@ export function buildTree(nodeChanges: NodeChange[]): FigmaTreeNode {
     if (!nc.guid || !nc.parentIndex) continue;
     const key = guidKey(nc.guid);
     const parentKey = guidKey(nc.parentIndex.guid);
-    if (key === parentKey) throw new Error(`Invalid .fig tree: self-parent ${key}`);
+    if (key === parentKey)
+      throw new FigImportError(
+        'invalid-hierarchy',
+        `Invalid .fig tree: self-parent ${key}`,
+      );
     if (nodeMap.has(parentKey)) parents.set(key, parentKey);
   }
   const done = new Set<string>();
@@ -38,7 +46,11 @@ export function buildTree(nodeChanges: NodeChange[]): FigmaTreeNode {
     const path = new Set<string>();
     let current: string | undefined = start;
     while (current && !done.has(current)) {
-      if (path.has(current)) throw new Error(`Invalid .fig tree: parent cycle at ${current}`);
+      if (path.has(current))
+        throw new FigImportError(
+          'invalid-hierarchy',
+          `Invalid .fig tree: parent cycle at ${current}`,
+        );
       path.add(current);
       current = parents.get(current);
     }
@@ -73,7 +85,10 @@ export function buildTree(nodeChanges: NodeChange[]): FigmaTreeNode {
   }
 
   if (!root) {
-    throw new Error('No DOCUMENT root node found in .fig file');
+    throw new FigImportError(
+      'missing-document',
+      'No DOCUMENT root node found in .fig file',
+    );
   }
 
   return root;

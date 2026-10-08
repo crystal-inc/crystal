@@ -164,9 +164,10 @@ describe('TokenCellEditor', () => {
     });
     await user.clear(field);
     await user.keyboard('{Enter}');
-    expect((await screen.findByRole('alert')).textContent).toMatch(
-      /cannot be empty/,
-    );
+    const error = await screen.findByText(/cannot be empty/);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toBe(error.textContent);
     expect(onDone).not.toHaveBeenCalled();
     expect(source(doc)).toEqual({ type: 'color', source: '#3b5bfdff' });
   });
@@ -191,9 +192,8 @@ describe('TokenCellEditor', () => {
     });
     await user.clear(field);
     await user.type(field, 'ink');
-    expect(screen.getByRole('alert').textContent).toBe(
-      'A token with this name already exists in this set',
-    );
+    expect(screen.getByRole('textbox', { name: 'Name of brand.primary', description: 'A token with this name already exists in this set' })).toBe(field);
+    expect(screen.queryByRole('alert')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Outside' }));
     expect(onDone).toHaveBeenCalledExactlyOnceWith(null);
     await settle();

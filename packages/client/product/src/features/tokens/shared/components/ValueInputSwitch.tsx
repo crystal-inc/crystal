@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, AriaAttributes } from 'react';
 import type {
   TokenType,
   TokenValue,
@@ -15,7 +15,10 @@ import {
   CompositeValueInput,
 } from './value-inputs';
 
-interface Props {
+interface Props extends Pick<
+  AriaAttributes,
+  'aria-describedby' | 'aria-invalid'
+> {
   type: TokenType;
   value: TokenValue;
   onChange: (value: TokenValue) => void;
@@ -49,7 +52,11 @@ export function ValueInputSwitch(props: Props) {
 
   if (authoring.kind === 'fields') {
     return (
-      <fieldset className='flex flex-col gap-1.5'>
+      <fieldset
+        className='flex flex-col gap-1.5'
+        aria-describedby={props['aria-describedby']}
+        aria-invalid={props['aria-invalid']}
+      >
         <legend className={labelClassName}>{label}</legend>
         <ValueControl {...props} />
       </fieldset>
@@ -76,13 +83,20 @@ function ValueControl({
   value,
   onChange,
   editingPath,
+  'aria-describedby': describedBy,
+  'aria-invalid': invalid,
 }: Props): ReactElement {
+  const accessibility = {
+    'aria-describedby': describedBy,
+    'aria-invalid': invalid,
+  };
   const { authoring } = tokenTypeSummary(type);
 
   switch (authoring.kind) {
     case 'color':
       return (
         <ColorValueInput
+          {...accessibility}
           value={value as PrimitiveTokenValue<'color'>}
           onChange={onChange as (v: PrimitiveTokenValue<'color'>) => void}
         />
@@ -91,6 +105,7 @@ function ValueControl({
     case 'select':
       return (
         <SelectValueInput
+          {...accessibility}
           value={value}
           onChange={onChange}
           options={authoring.options}
@@ -100,6 +115,7 @@ function ValueControl({
     case 'number-source':
       return (
         <TextValueInput
+          {...accessibility}
           value={value}
           onChange={onChange}
           tokenType={type}
@@ -111,6 +127,7 @@ function ValueControl({
     case 'text':
       return (
         <TextValueInput
+          {...accessibility}
           value={value}
           onChange={onChange}
           tokenType={type}
