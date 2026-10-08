@@ -74,6 +74,8 @@ export interface CanvasBackgroundState {
 }
 
 export interface CanvasStateProvider {
+  /** Current host permission; read-only navigation and remote updates remain available. */
+  isEditable(): boolean;
   // Scene reads
   getScene(): {
     nodes: ReadonlyMap<string, BaseNode>;

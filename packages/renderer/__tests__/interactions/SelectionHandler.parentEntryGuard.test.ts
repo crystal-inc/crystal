@@ -129,6 +129,7 @@ function makeProvider(
       nodes: graph.getAllNodes(),
       rootIds: graph.getRootIds(),
     }),
+    isEditable: () => true,
     getGraph: () => graph,
     getComponentIndex: () => createTestComponentIndex(graph, 'page-1'),
     getSelection: () => targetSelection(selectedTargets),

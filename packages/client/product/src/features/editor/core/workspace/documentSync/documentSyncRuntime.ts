@@ -16,7 +16,28 @@ export type LargeUpdateInput = Readonly<{
   updateId: string;
   bytes: Uint8Array;
 }>;
+export type DocumentSyncStatus = Readonly<{
+  status: 'synced' | 'unsynced' | 'retrying';
+  error: string | null;
+}>;
+const SYNCED: DocumentSyncStatus = { status: 'synced', error: null };
 export interface DocumentSyncRuntime {
+  getStatus?(workspaceId: string): DocumentSyncStatus;
+  subscribeStatus?(listener: () => void): () => void;
+  retryWorkspace?(workspaceId: string): Promise<void>;
+  freezeRealtimeUpdate?(
+    document: WorkspaceDoc,
+    input: LargeUpdateInput,
+  ): Promise<void>;
+  acknowledgeRealtimeUpdate?(
+    document: WorkspaceDoc,
+    input: LargeUpdateInput,
+    receipt: LargeUpdateReceipt,
+  ): Promise<void>;
+  enqueueDocumentUpdate?(
+    document: WorkspaceDoc,
+    input: LargeUpdateInput,
+  ): Promise<LargeUpdateReceipt>;
   start(): () => void;
   /** Detach the editor without cancelling the application-owned job. */
   ensureConnected(document: WorkspaceDoc, onConnected: () => void): () => void;
@@ -48,6 +69,7 @@ export function createDocumentSyncRuntime(input: {
   ): Promise<{ status: 'existing' | 'missing' }>;
   createCoordinator(
     onReceipt: (record: OutboxRecord, receipt: DocumentSyncReceipt) => void,
+    onBlocked: (record: OutboxRecord, error: unknown) => void,
   ): Pick<
     DocumentSyncCoordinator,
     | 'enqueueSeed'
@@ -56,7 +78,17 @@ export function createDocumentSyncRuntime(input: {
     | 'hasPendingUpdate'
     | 'resume'
     | 'stop'
-  >;
+  > &
+    Partial<
+      Pick<
+        DocumentSyncCoordinator,
+        | 'retryDocument'
+        | 'freezeRealtimeUpdate'
+        | 'acknowledgeRealtimeUpdate'
+        | 'releaseRealtimeUpdate'
+        | 'hasPendingRecovery'
+      >
+    >;
   openDocument?: typeof WorkspaceDoc.open;
 }): DocumentSyncRuntime {
   const initial = input.session.getSnapshot();
@@ -64,7 +96,28 @@ export function createDocumentSyncRuntime(input: {
     initial.status === 'authenticated' ? initial.principal.userId : null;
   const sessionId =
     initial.status === 'authenticated' ? initial.principal.sessionId : null;
+  const statuses = new Map<string, DocumentSyncStatus>();
+  const statusListeners = new Set<() => void>();
+  const statusRevisions = new Map<string, number>();
+  const pendingFreezes = new Map<string, number>();
+  function publishStatus(workspaceId: string, next: DocumentSyncStatus) {
+    if (!authorized()) return;
+    statuses.set(workspaceId, next);
+    statusRevisions.set(
+      workspaceId,
+      (statusRevisions.get(workspaceId) ?? 0) + 1,
+    );
+    for (const listener of [...statusListeners]) listener();
+  }
   const jobs = new Map<string, Job>();
+  const documentOrigins = new WeakMap<
+    WorkspaceDoc,
+    DocumentSyncOrigin | undefined
+  >();
+  const documentUpdates = new WeakMap<
+    WorkspaceDoc,
+    Map<string, LargeUpdateInput>
+  >();
   const waiting = new Map<
     string,
     {
@@ -108,40 +161,77 @@ export function createDocumentSyncRuntime(input: {
     }
     for (const listener of job.listeners) listener.connected();
   }
-  const coordinator = input.createCoordinator((record, receipt) => {
-    if (!authorized() || record.accountId !== accountId) return;
-    retryDelay = 500;
-    if ('documentId' in receipt) {
-      // Both seed publication and an authenticated existing outcome release
-      // only the connection gate. Realtime reconciles the retained local doc
-      // by state vector; an existing outcome does not ACK its local edits.
-      // Recovery can finish before an editor has attached. Remember completion
-      // so a subsequently attached route cannot recreate this seed.
-      const job = jobs.get(record.workspaceId) ?? {
-        status: 'ready',
-        running: false,
-        listeners: new Set<Listener>(),
-      };
-      jobs.set(record.workspaceId, job);
-      job.status = 'ready';
-      job.bytes = undefined;
-      notify(record.workspaceId, job);
-    } else {
-      const key = updateKey({
-        ...record,
-        generation: receipt.generation,
-        updateId: receipt.updateId,
+  const coordinator = input.createCoordinator(
+    (record, receipt) => {
+      if (!authorized() || record.accountId !== accountId) return;
+      retryDelay = 500;
+      void refreshStatus(record.workspaceId).catch(retry);
+      if ('documentId' in receipt) {
+        // Both seed publication and an authenticated existing outcome release
+        // only the connection gate. Realtime reconciles the retained local doc
+        // by state vector; an existing outcome does not ACK its local edits.
+        // Recovery can finish before an editor has attached. Remember completion
+        // so a subsequently attached route cannot recreate this seed.
+        const job = jobs.get(record.workspaceId) ?? {
+          status: 'ready',
+          running: false,
+          listeners: new Set<Listener>(),
+        };
+        jobs.set(record.workspaceId, job);
+        job.status = 'ready';
+        job.bytes = undefined;
+        notify(record.workspaceId, job);
+      } else {
+        const key = updateKey({
+          ...record,
+          generation: receipt.generation,
+          updateId: receipt.updateId,
+        });
+        waiting.get(key)?.resolve(receipt);
+        waiting.delete(key);
+        void releaseOutgoing(record.workspaceId).catch(retry);
+      }
+    },
+    (record, error) => {
+      if (!authorized() || record.accountId !== accountId) return;
+      publishStatus(record.workspaceId, {
+        status: 'unsynced',
+        error:
+          error instanceof Error
+            ? error.message
+            : 'These changes could not be synced.',
       });
-      waiting.get(key)?.resolve(receipt);
-      waiting.delete(key);
-      void releaseOutgoing(record.workspaceId).catch(retry);
-    }
-  });
+    },
+  );
+
+  async function refreshStatus(workspaceId: string) {
+    if (!authorized() || accountId === null) return;
+    const revision = statusRevisions.get(workspaceId);
+    const [update, seed] = await Promise.all([
+      coordinator.hasPendingUpdate(accountId, workspaceId),
+      coordinator.hasPendingSeed(accountId, workspaceId),
+    ]);
+    // A lookup begun before another capture/error cannot overwrite its status.
+    if (!authorized() || statusRevisions.get(workspaceId) !== revision) return;
+    publishStatus(
+      workspaceId,
+      update || seed || pendingFreezes.has(workspaceId)
+        ? {
+            status: 'unsynced',
+            error: statuses.get(workspaceId)?.error ?? null,
+          }
+        : SYNCED,
+    );
+  }
 
   async function releaseOutgoing(workspaceId: string) {
     const listeners = outgoingWaiters.get(workspaceId);
     if (!listeners || !authorized() || accountId === null) return;
-    if (await coordinator.hasPendingUpdate(accountId, workspaceId)) return;
+    if (
+      await (coordinator.hasPendingRecovery?.(accountId, workspaceId) ??
+        coordinator.hasPendingUpdate(accountId, workspaceId))
+    )
+      return;
     // An enqueue is registered before its first await; include bytes that are
     // still being frozen and not yet visible in the durable identity index.
     if (
@@ -283,7 +373,119 @@ export function createDocumentSyncRuntime(input: {
     controller = new AbortController();
     void coordinator.stop();
   }
+  const boundInput = (document: WorkspaceDoc, update: LargeUpdateInput) => {
+    if (
+      !authorized() ||
+      accountId === null ||
+      update.workspaceId !== document.id ||
+      !documentOrigins.has(document)
+    )
+      throw new Error('The original document sync lifetime ended.');
+    return { ...update, accountId, origin: documentOrigins.get(document) };
+  };
+  async function enqueueUpdate(
+    update: LargeUpdateInput,
+    origin: DocumentSyncOrigin | undefined,
+  ): Promise<LargeUpdateReceipt> {
+    if (!authorized() || accountId === null)
+      throw new Error('The upload account changed.');
+    const key = updateKey(update);
+    if (waiting.has(key)) throw new Error('This update is already queued.');
+    const receipt = new Promise<LargeUpdateReceipt>((resolve, reject) => {
+      waiting.set(key, { workspaceId: update.workspaceId, resolve, reject });
+    });
+    void receipt.catch(() => undefined);
+    try {
+      publishStatus(update.workspaceId, { status: 'unsynced', error: null });
+      await coordinator.enqueueUpdate({ ...update, accountId, origin });
+      requestDrain();
+      return await receipt;
+    } catch (error) {
+      waiting.delete(key);
+      void releaseOutgoing(update.workspaceId).catch(retry);
+      throw error;
+    }
+  }
   return {
+    async freezeRealtimeUpdate(document, update) {
+      const frozen = boundInput(document, {
+        ...update,
+        bytes: update.bytes.slice(),
+      });
+      if (!coordinator.freezeRealtimeUpdate)
+        throw new Error('Durable realtime storage is unavailable.');
+      const updates =
+        documentUpdates.get(document) ?? new Map<string, LargeUpdateInput>();
+      documentUpdates.set(document, updates);
+      updates.set(updateKey(update), frozen);
+      pendingFreezes.set(
+        update.workspaceId,
+        (pendingFreezes.get(update.workspaceId) ?? 0) + 1,
+      );
+      publishStatus(update.workspaceId, { status: 'unsynced', error: null });
+      try {
+        await coordinator.freezeRealtimeUpdate(frozen);
+        publishStatus(update.workspaceId, {
+          status: 'unsynced',
+          error: statuses.get(update.workspaceId)?.error ?? null,
+        });
+      } catch (error) {
+        publishStatus(update.workspaceId, {
+          status: 'unsynced',
+          error:
+            error instanceof Error
+              ? error.message
+              : 'Could not save this change.',
+        });
+        throw error;
+      } finally {
+        const remaining = (pendingFreezes.get(update.workspaceId) ?? 1) - 1;
+        if (remaining === 0) pendingFreezes.delete(update.workspaceId);
+        else pendingFreezes.set(update.workspaceId, remaining);
+      }
+      if (!documentOrigins.has(document)) {
+        coordinator.releaseRealtimeUpdate?.(frozen);
+        requestDrain();
+      }
+    },
+    async acknowledgeRealtimeUpdate(document, update, receipt) {
+      const frozen = boundInput(document, update);
+      if (!coordinator.acknowledgeRealtimeUpdate)
+        throw new Error('Durable realtime storage is unavailable.');
+      await coordinator.acknowledgeRealtimeUpdate(frozen, receipt);
+      documentUpdates.get(document)?.delete(updateKey(update));
+    },
+    enqueueDocumentUpdate(document, update) {
+      return enqueueUpdate(update, boundInput(document, update).origin);
+    },
+    getStatus: (workspaceId) =>
+      authorized() ? (statuses.get(workspaceId) ?? SYNCED) : SYNCED,
+    subscribeStatus(listener) {
+      statusListeners.add(listener);
+      return () => {
+        statusListeners.delete(listener);
+      };
+    },
+    async retryWorkspace(workspaceId) {
+      if (!authorized() || accountId === null || !coordinator.retryDocument)
+        throw new Error('Recovery is unavailable for this account.');
+      publishStatus(workspaceId, { status: 'retrying', error: null });
+      try {
+        await coordinator.retryDocument(accountId, workspaceId);
+        if (!authorized()) return;
+        await refreshStatus(workspaceId);
+        wake();
+      } catch (error) {
+        publishStatus(workspaceId, {
+          status: 'unsynced',
+          error:
+            error instanceof Error
+              ? error.message
+              : 'Recovery could not finish.',
+        });
+        throw error;
+      }
+    },
     start() {
       started = true;
       const recover = () => {
@@ -313,9 +515,15 @@ export function createDocumentSyncRuntime(input: {
           for (const listener of listeners)
             listener.reject(new Error('DOCUMENT_SYNC_PENDING'));
         readyWaiters.clear();
+        statuses.clear();
+        statusRevisions.clear();
+        pendingFreezes.clear();
+        statusListeners.clear();
       };
     },
     ensureConnected(document, connected) {
+      if (!documentOrigins.has(document))
+        documentOrigins.set(document, input.captureOrigin?.(document.id));
       let job = jobs.get(document.id);
       if (!job) {
         job = {
@@ -335,6 +543,18 @@ export function createDocumentSyncRuntime(input: {
       else schedule();
       return () => {
         job.listeners.delete(listener);
+        const origin = documentOrigins.get(document);
+        documentOrigins.delete(document);
+        for (const update of documentUpdates.get(document)?.values() ?? []) {
+          if (accountId !== null)
+            coordinator.releaseRealtimeUpdate?.({
+              ...update,
+              accountId,
+              origin,
+            });
+        }
+        documentUpdates.delete(document);
+        requestDrain();
       };
     },
     waitForReady(workspaceId) {
@@ -411,29 +631,8 @@ export function createDocumentSyncRuntime(input: {
         void releaseOutgoing(workspaceId).catch(listener.reject);
       });
     },
-    async enqueueLargeUpdate(update) {
-      if (!authorized() || accountId === null)
-        throw new Error('The upload account changed.');
-      const key = updateKey(update);
-      if (waiting.has(key)) throw new Error('This update is already queued.');
-      const receipt = new Promise<LargeUpdateReceipt>((resolve, reject) => {
-        waiting.set(key, { workspaceId: update.workspaceId, resolve, reject });
-      });
-      // Attach a rejection observer before asynchronous local persistence.
-      void receipt.catch(() => undefined);
-      try {
-        await coordinator.enqueueUpdate({
-          ...update,
-          accountId,
-          origin: input.captureOrigin?.(update.workspaceId),
-        });
-        requestDrain();
-        return await receipt;
-      } catch (error) {
-        waiting.delete(key);
-        void releaseOutgoing(update.workspaceId).catch(retry);
-        throw error;
-      }
+    enqueueLargeUpdate(update) {
+      return enqueueUpdate(update, input.captureOrigin?.(update.workspaceId));
     },
   };
 }

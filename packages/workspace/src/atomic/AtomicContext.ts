@@ -1,3 +1,12 @@
+import * as Y from 'yjs';
+import {
+  runLocalMutationRollback,
+  SYS_NAME,
+  SYS_INDEX,
+  SYS_PARENT_ID,
+} from '@repo/engine/scene';
+import { bindWorkspaceRoots } from '../doc/workspaceRoots';
+import { GROUP_COLOR } from '../doc/WorkspacePageGroups';
 import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import type { LocalOrigin } from '@repo/engine/scene';
 import { NetworkUpdateBuffer } from './NetworkUpdateBuffer';
@@ -40,6 +49,27 @@ export class AtomicContext {
   private readonly networkBuffer: NetworkUpdateBuffer;
   private redoScope: AtomicRedoScope | null = null;
   private unsubscribeStackItem: (() => void) | null = null;
+  private structuralUndo: Y.UndoManager | null = null;
+  private readonly createdRegistryItems = new Map<
+    Y.Item,
+    ReadonlySet<Y.Item>
+  >();
+  private readonly remoteDependencyItems = new Set<Y.Item>();
+  private readonly metadataCleanup: Array<() => void> = [];
+  private readonly metadataJournal = new Map<
+    Y.Map<unknown>,
+    Map<
+      string,
+      {
+        present: boolean;
+        value: unknown;
+        item: Y.Item | null | undefined;
+        deleted: boolean;
+        parent: Y.Map<Y.Map<unknown>>;
+        id: string;
+      }
+    >
+  >();
   private readonly beforeRollback: (() => void) | null;
 
   constructor(
@@ -76,6 +106,89 @@ export class AtomicContext {
     let listenerAttached = false;
     let networkOpened = false;
     try {
+      const roots = bindWorkspaceRoots(this.doc.ydoc);
+      this.structuralUndo = new Y.UndoManager([roots.pages, roots.pageGroups], {
+        trackedOrigins: new Set([this.doc, this.localOrigin]),
+        captureTimeout: 0,
+        deleteFilter: (item) => !this.remoteDependencyItems.has(item),
+        captureTransaction: (transaction) => {
+          const changed: ReadonlyMap<unknown, unknown> = transaction.changed;
+          return (
+            transaction.local &&
+            (transaction.origin === this.doc ||
+              transaction.origin === this.localOrigin) &&
+            (changed.has(roots.pages) || changed.has(roots.pageGroups))
+          );
+        },
+      });
+      const observeRegistryOwnership = (transaction: Y.Transaction) => {
+        if (transaction.local) {
+          if (
+            transaction.origin !== this.doc &&
+            transaction.origin !== this.localOrigin
+          )
+            return;
+          const changed: ReadonlyMap<
+            unknown,
+            ReadonlySet<string | null>
+          > = transaction.changed;
+          for (const registry of [roots.pages, roots.pageGroups]) {
+            for (const key of changed.get(registry) ?? []) {
+              if (key === null) continue;
+              const item = registry.get(key)?._item;
+              if (
+                item &&
+                item.id.client === this.doc.ydoc.clientID &&
+                item.id.clock >=
+                  (transaction.beforeState.get(item.id.client) ?? 0)
+              )
+                this.createdRegistryItems.set(
+                  item,
+                  new Set([item, ...registry.get(key)!._map.values()]),
+                );
+            }
+          }
+          return;
+        }
+        const isRemoteSurvivor = (item: Y.Item | null | undefined) =>
+          item !== null &&
+          item !== undefined &&
+          !item.deleted &&
+          item.id.client !== this.doc.ydoc.clientID &&
+          item.id.clock + item.length >
+            (transaction.beforeState.get(item.id.client) ?? 0);
+        for (const [type, keys] of transaction.changed) {
+          let survives = [...keys].some(
+            (key) => key !== null && isRemoteSurvivor(type._map.get(key)),
+          );
+          if (keys.has(null)) {
+            for (
+              let sequence = type._start;
+              sequence && !survives;
+              sequence = sequence.right
+            )
+              survives = isRemoteSurvivor(sequence);
+          }
+          if (!survives) continue;
+          let item = type._item;
+          const ancestors: Y.Item[] = [];
+          while (item) {
+            ancestors.push(item);
+            const scaffold = this.createdRegistryItems.get(item);
+            if (scaffold) {
+              for (const dependency of [...ancestors, ...scaffold])
+                this.remoteDependencyItems.add(dependency);
+            }
+            item =
+              item.parent instanceof Y.AbstractType ? item.parent._item : null;
+          }
+        }
+      };
+      this.doc.ydoc.on('afterTransaction', observeRegistryOwnership);
+      this.metadataCleanup.push(() =>
+        this.doc.ydoc.off('afterTransaction', observeRegistryOwnership),
+      );
+      this.observeMetadata();
       this.doc.undo.stopCapturing();
       this.redoScope = this.doc.undo.beginAtomicRedoScope();
       this.doc.undo.addTrackedOrigin(this.localOrigin);
@@ -110,6 +223,7 @@ export class AtomicContext {
         label: this.label,
         error: e,
       }));
+      this.releaseMetadata();
       // Unwind in reverse order of mutation.
       if (networkOpened) this.networkBuffer.discard();
       if (listenerAttached && this.unsubscribeStackItem) {
@@ -165,6 +279,7 @@ export class AtomicContext {
     // action sidecars, and discard both forward and inverse Yjs updates
     // without leaking a partial action to collaborators.
     this.networkBuffer.commit();
+    this.releaseMetadata();
     devTrace('atomic-context.commit.end', () => ({
       contextId: this.debugId,
       label: this.label,
@@ -173,6 +288,12 @@ export class AtomicContext {
   }
 
   rollback(reconcileUntrackedMetadata?: () => void): void {
+    runLocalMutationRollback(this.doc.ydoc, () =>
+      this.rollbackWithin(reconcileUntrackedMetadata),
+    );
+  }
+
+  private rollbackWithin(reconcileUntrackedMetadata?: () => void): void {
     devTrace('atomic-context.rollback.begin', () => ({
       contextId: this.debugId,
       label: this.label,
@@ -192,6 +313,11 @@ export class AtomicContext {
       }
     };
     if (this.beforeRollback) step(this.beforeRollback);
+    // Restore registry identity first; ordinary node Undo can then resolve
+    // deleted/recreated page types through Yjs redo links.
+    step(() => {
+      while (this.structuralUndo?.undoStack.length) this.structuralUndo.undo();
+    });
     step(() => {
       while (this.doc.undo.undoStackLength > this.baselineUndoStackLen) {
         this.doc.undo.undoImmediately();
@@ -201,6 +327,7 @@ export class AtomicContext {
     // after tracked writes are back at the baseline, but before their buffered
     // network updates are discarded. `step` guarantees cleanup continues if a
     // reconciler fails.
+    step(() => this.restoreMetadata());
     if (reconcileUntrackedMetadata) step(reconcileUntrackedMetadata);
     step(() => {
       if (!this.redoScope) return;
@@ -208,6 +335,7 @@ export class AtomicContext {
       this.redoScope = null;
     });
     step(() => this.networkBuffer.discard());
+    step(() => this.releaseMetadata());
     step(() => this.releaseListener());
     step(() => this.doc.undo.removeTrackedOrigin(this.localOrigin));
     // Mirror `commit()`'s post-step boundary: the undo-loop above pops the
@@ -226,6 +354,109 @@ export class AtomicContext {
       label: this.label,
       undoStackLength: this.doc.undo.undoStackLength,
     }));
+  }
+
+  private observeMetadata(): void {
+    const roots = bindWorkspaceRoots(this.doc.ydoc);
+    const observed = new WeakSet<Y.Map<unknown>>();
+    for (const parent of [roots.pages, roots.pageGroups]) {
+      const observeMap = (map: Y.Map<unknown>, id: string) => {
+        if (observed.has(map)) return;
+        observed.add(map);
+        const observer = (
+          event: Y.YMapEvent<unknown>,
+          transaction: Y.Transaction,
+        ) => {
+          if (!transaction.local) {
+            // A subsequent local write must undo back to this remote winner,
+            // rather than to the value that preceded the whole async action.
+            for (const key of event.changes.keys.keys())
+              this.metadataJournal.get(map)?.delete(key);
+            return;
+          }
+          if (
+            transaction.origin !== this.doc &&
+            transaction.origin !== this.localOrigin
+          )
+            return;
+          for (const [key, change] of event.changes.keys) {
+            if (
+              ![SYS_NAME, SYS_INDEX, SYS_PARENT_ID, GROUP_COLOR].includes(key)
+            )
+              continue;
+            let entries = this.metadataJournal.get(map);
+            if (!entries) {
+              entries = new Map();
+              this.metadataJournal.set(map, entries);
+            }
+            const item = map._map.get(key);
+            const previous = entries.get(key);
+            entries.set(key, {
+              present: previous?.present ?? change.action !== 'add',
+              value: previous ? previous.value : change.oldValue,
+              item,
+              deleted: item?.deleted ?? true,
+              parent,
+              id,
+            });
+          }
+        };
+        // Deep observers on pages corrupt nested SceneGraph event paths.
+        map.observe(observer);
+        this.metadataCleanup.push(() => map.unobserve(observer));
+      };
+      parent.forEach(observeMap);
+      const observeNewMaps = (event: Y.YMapEvent<Y.Map<unknown>>) => {
+        for (const key of event.keysChanged) {
+          const map = parent.get(key);
+          if (map) observeMap(map, key);
+        }
+      };
+      parent.observe(observeNewMaps);
+      this.metadataCleanup.push(() => parent.unobserve(observeNewMaps));
+    }
+  }
+
+  private restoreMetadata(): void {
+    // Stop recording the compensation, but retain the journal through every
+    // potentially failing commit step so attachAtomic can still roll back.
+    for (const dispose of this.metadataCleanup.splice(0)) dispose();
+    this.doc.ydoc.transact(() => {
+      const restoredItem = (original: Y.Item | null | undefined) => {
+        let item = original;
+        while (item?.redone) item = Y.getItem(this.doc.ydoc.store, item.redone);
+        return item;
+      };
+      for (const [map, entries] of this.metadataJournal) {
+        for (const [key, previous] of entries) {
+          const live = previous.parent.get(previous.id);
+          if (!live || (live !== map && live._item !== restoredItem(map._item)))
+            continue;
+          const item = live._map.get(key);
+          // Identity, not value equality: a remote write of the same scalar
+          // belongs to its remote author and must survive this rollback.
+          if (
+            item !== restoredItem(previous.item) ||
+            (item?.deleted ?? true) !== previous.deleted
+          )
+            continue;
+          if (previous.present) live.set(key, previous.value);
+          else live.delete(key);
+        }
+      }
+    }, this.localOrigin);
+  }
+
+  private releaseMetadata(): void {
+    if (this.structuralUndo) {
+      this.structuralUndo.clear();
+      this.structuralUndo.destroy();
+      this.structuralUndo = null;
+    }
+    for (const dispose of this.metadataCleanup.splice(0)) dispose();
+    this.metadataJournal.clear();
+    this.createdRegistryItems.clear();
+    this.remoteDependencyItems.clear();
   }
 
   private releaseListener(): void {

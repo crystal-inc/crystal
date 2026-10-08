@@ -1,3 +1,5 @@
+import { getCurrentDoc } from '../engine/currentDoc';
+import { isWorkspaceEditable } from '../workspace/workspaceEditAuthority';
 /**
  * Global keyboard shortcuts for selection-driven actions:
  *
@@ -124,7 +126,7 @@ export function useSelectionShortcuts(): void {
       // --- Distribute (Alt+Cmd+H/V) — checked BEFORE align so it wins on H/V.
       for (const combo of DISTRIBUTE_COMBOS) {
         if (matchesShortcut(e, combo)) {
-          if (ids.length < 3) return;
+          if (ids.length < 3 || !isWorkspaceEditable(getCurrentDoc())) return;
           e.preventDefault();
           distributeFromSelection(combo.axis);
           return;
@@ -134,7 +136,7 @@ export function useSelectionShortcuts(): void {
       // --- Align (Alt+A/D/W/S/H/V)
       for (const combo of ALIGN_COMBOS) {
         if (matchesShortcut(e, combo)) {
-          if (ids.length < 2) return;
+          if (ids.length < 2 || !isWorkspaceEditable(getCurrentDoc())) return;
           e.preventDefault();
           alignFromSelection(combo.axis, combo.anchor);
           return;

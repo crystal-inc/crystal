@@ -1,3 +1,4 @@
+import { LocalMutationDeniedError } from '@repo/engine/scene';
 import {
   devTrace,
   devTraceId,
@@ -304,6 +305,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
 /** Node-domain specialization of the generic LiveEditSession lifecycle. */
 export class NodeLiveEditSession {
   private readonly debugId = devTraceId('node-live-edit');
+  private readonly isEditable: () => boolean;
   private readonly projection: NodeLiveEditProjection;
   private readonly session: LiveEditSession<
     NodeLiveEditIntent,
@@ -324,6 +326,7 @@ export class NodeLiveEditSession {
     readonly publishAuthoredEdit?: boolean;
     readonly owner?: OverlayOwner;
   }) {
+    this.isEditable = () => options.state.isEditable();
     this.projection = new NodeLiveEditProjection(options);
     this.session = new LiveEditSession({
       owner: options.owner ?? Symbol('node-live-edit'),
@@ -341,6 +344,7 @@ export class NodeLiveEditSession {
   }
 
   begin(nodeIds?: readonly string[]): void {
+    if (!this.isEditable()) return;
     devTrace('node-live-edit.begin', () => ({
       sessionId: this.debugId,
       nodeIds,
@@ -350,6 +354,10 @@ export class NodeLiveEditSession {
   }
 
   preview(intent: NodeLiveEditIntent): void {
+    if (!this.isEditable()) {
+      this.cancel();
+      return;
+    }
     devTrace('node-live-edit.preview', () => ({
       sessionId: this.debugId,
       nodeId: intent.id,
@@ -359,10 +367,20 @@ export class NodeLiveEditSession {
   }
 
   previewBatch(intents: readonly NodeLiveEditIntent[]): void {
+    if (!this.isEditable()) {
+      this.cancel();
+      return;
+    }
     this.session.previewBatch(intents);
   }
 
   commit(label: string, finalize: NodeLiveEditFinalize): Promise<void> {
+    if (!this.isEditable()) {
+      this.cancel();
+      return Promise.reject(
+        new LocalMutationDeniedError('This workspace is read only.'),
+      );
+    }
     devTrace('node-live-edit.commit', () => ({
       sessionId: this.debugId,
       label,

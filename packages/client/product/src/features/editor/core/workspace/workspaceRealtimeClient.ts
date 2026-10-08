@@ -28,10 +28,7 @@ import {
   transport,
   type CanonicalUpdate,
 } from './documentSync/readCanonicalUpdates';
-import {
-  MAX_RETRY_AFTER_MS,
-  parseRetryAfter,
-} from './documentSync/retryAfter';
+import { MAX_RETRY_AFTER_MS, parseRetryAfter } from './documentSync/retryAfter';
 import {
   agentOriginFor,
   isAgentOrigin,
@@ -273,6 +270,10 @@ export interface WorkspaceRealtimeClientOptions {
     | readonly [string, ...string[]]
     | (() => Promise<readonly [string, ...string[]]>);
   readonly head: WorkspaceHeadController;
+  /** Refresh actual current resource capabilities before resuming local publication. */
+  readonly refreshAccess?: (reason?: 'reconnect') => Promise<void>;
+  /** Compatibility host consumes only authenticated room access; V2 uses current resource reads. */
+  readonly onRoomAccess?: (access: RoomAccess) => void;
   readonly webSocketFactory?: (
     endpoint: string,
     protocols: readonly string[],
@@ -283,6 +284,11 @@ export interface WorkspaceRealtimeClientOptions {
   readonly reconnectBackoff?: ReconnectBackoff;
   /** Delay policy for retrying a transiently failed replay on the same socket. */
   readonly replayRetryBackoff?: ReconnectBackoff;
+  readonly freezeRealtimeUpdate?: (input: LargeUpdateInput) => Promise<void>;
+  readonly acknowledgeRealtimeUpdate?: (
+    input: LargeUpdateInput,
+    receipt: LargeUpdateReceipt,
+  ) => Promise<void>;
   readonly enqueueLargeUpdate?: (
     input: LargeUpdateInput,
   ) => Promise<LargeUpdateReceipt>;
@@ -320,6 +326,8 @@ export class WorkspaceRealtimeProtocolError extends Error {
 type PendingUpdate = Readonly<{
   updateId: string;
   update: Uint8Array;
+  generation: number | null;
+  durable: { ready: boolean };
 }>;
 
 type ReconcileTarget = Readonly<{
@@ -766,7 +774,10 @@ export function createWorkspaceRealtimeClient(
     socket = null;
     socketProtocols = null;
     clearSocketListeners();
-    failedSocket?.close(CLOSE.protocolViolation, 'workspace protocol violation');
+    failedSocket?.close(
+      CLOSE.protocolViolation,
+      'workspace protocol violation',
+    );
   };
 
   const currentGeneration = (): number | null =>
@@ -801,6 +812,7 @@ export function createWorkspaceRealtimeClient(
   const enqueueLocalUpdate = (
     update: Uint8Array,
     placement: 'front' | 'back' = 'back',
+    capturedGeneration = options.head.store.getSnapshot().generation,
   ): string => {
     const protection = inspectRawWorkspaceUpdateProtection(
       options.document,
@@ -822,14 +834,41 @@ export function createWorkspaceRealtimeClient(
     ) {
       throw new WorkspaceRealtimeProtocolError('UPDATE_ID_REUSED');
     }
-    const item = { updateId, update: update.slice() };
+    const generation = capturedGeneration;
+    const item = {
+      updateId,
+      update: update.slice(),
+      generation,
+      durable: { ready: !options.freezeRealtimeUpdate },
+    };
     if (placement === 'front') pending.unshift(item);
     else pending.push(item);
+    if (options.freezeRealtimeUpdate) {
+      if (generation === null)
+        throw new WorkspaceRealtimeProtocolError(
+          'AUTHORITATIVE_GENERATION_REQUIRED',
+        );
+      const frozen = options.freezeRealtimeUpdate({
+        workspaceId: documentId,
+        generation,
+        updateId,
+        bytes: item.update.slice(),
+      });
+      void frozen
+        .then(() => {
+          item.durable.ready = true;
+          if (!disposed) pump();
+        })
+        .catch((error) => {
+          if (!disposed) failProtocol(error);
+        });
+    }
     return updateId;
   };
 
   const queueCachedStateMissingFromServer = (
     serverStateVector: Uint8Array,
+    generation: number,
   ): void => {
     if (!outgoingReady) {
       bootstrapWhileWaiting = true;
@@ -844,7 +883,7 @@ export function createWorkspaceRealtimeClient(
         cachedStateAtAttach = null;
         return;
       }
-      cachedPendingUpdateId = enqueueLocalUpdate(missing, 'front');
+      cachedPendingUpdateId = enqueueLocalUpdate(missing, 'front', generation);
     } finally {
       cachedDocument.destroy();
     }
@@ -909,20 +948,36 @@ export function createWorkspaceRealtimeClient(
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
     applyCanonicalUpdate(update, author, frame.serverSeq);
-    seenUpdates.set(
-      frame.updateId,
-      {
-        serverSequence: frame.serverSeq,
-        updateHash: hashUpdate(update),
-        stateHash: frame.stateHash,
-      },
-    );
+    seenUpdates.set(frame.updateId, {
+      serverSequence: frame.serverSeq,
+      updateHash: hashUpdate(update),
+      stateHash: frame.stateHash,
+    });
     publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
     return 'applied';
   };
 
-  const settleLocalUpdate = (updateId: string): void => {
+  const settleLocalUpdate = (
+    updateId: string,
+    receipt: LargeUpdateReceipt,
+  ): void => {
     const index = pending.findIndex((item) => item.updateId === updateId);
+    const item = pending[index];
+    if (item && options.acknowledgeRealtimeUpdate) {
+      void options
+        .acknowledgeRealtimeUpdate(
+          {
+            workspaceId: documentId,
+            generation: receipt.generation,
+            updateId,
+            bytes: item.update.slice(),
+          },
+          receipt,
+        )
+        .catch((error) => {
+          if (!disposed) failProtocol(error);
+        });
+    }
     if (index >= 0) pending.splice(index, 1);
     stagedReceipts.delete(updateId);
     stagedUpdates.delete(updateId);
@@ -983,7 +1038,13 @@ export function createWorkspaceRealtimeClient(
         updateHash: row.updateHash,
         stateHash: row.stateHash,
       });
-      if (local) settleLocalUpdate(row.updateId);
+      if (local)
+        settleLocalUpdate(row.updateId, {
+          generation: row.generation,
+          updateId: row.updateId,
+          serverSeq: row.serverSeq,
+          stateHash: row.stateHash,
+        });
     }
     publishApplied(row.generation, row.serverSeq, row.stateHash);
   };
@@ -1192,13 +1253,15 @@ export function createWorkspaceRealtimeClient(
     ) {
       return;
     }
-    if (access !== 'owner' && access !== 'editor') {
+    if (access !== 'owner' && access !== 'editor') return;
+    const next = pending[0]!;
+    if (!next.durable.ready) return;
+    if (next.generation !== null && next.generation !== head.generation) {
       failProtocol(
-        new WorkspaceRealtimeProtocolError('DOCUMENT_WRITE_ACCESS_REQUIRED'),
+        new WorkspaceRealtimeProtocolError('DOCUMENT_GENERATION_MISMATCH'),
       );
       return;
     }
-    const next = pending[0]!;
     const receipt = stagedReceipts.get(next.updateId);
     if (receipt) {
       handleAcceptedUpdate(
@@ -1279,15 +1342,12 @@ export function createWorkspaceRealtimeClient(
     ) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
-    seenUpdates.set(
-      frame.updateId,
-      {
-        serverSequence: frame.serverSeq,
-        updateHash: hashOfPending(update),
-        stateHash: frame.stateHash,
-      },
-    );
-    settleLocalUpdate(frame.updateId);
+    seenUpdates.set(frame.updateId, {
+      serverSequence: frame.serverSeq,
+      updateHash: hashOfPending(update),
+      stateHash: frame.stateHash,
+    });
+    settleLocalUpdate(frame.updateId, frame);
     inFlightUpdateId = null;
     if (frame.serverSeq > head.serverSequence)
       publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
@@ -1370,7 +1430,7 @@ export function createWorkspaceRealtimeClient(
         stateVector,
       );
       Y.applyUpdate(options.document.ydoc, sync, REMOTE_WORKSPACE_ORIGIN);
-      queueCachedStateMissingFromServer(stateVector);
+      queueCachedStateMissingFromServer(stateVector, frame.generation);
       publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
     } else if (frame.kind === 'needsFullSnapshot') {
       const snapshot = base64ToBytes(frame.snapshot);
@@ -1387,7 +1447,7 @@ export function createWorkspaceRealtimeClient(
         stateVector,
       );
       Y.applyUpdate(options.document.ydoc, snapshot, REMOTE_WORKSPACE_ORIGIN);
-      queueCachedStateMissingFromServer(stateVector);
+      queueCachedStateMissingFromServer(stateVector, frame.generation);
       publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
     } else {
       if (
@@ -1424,6 +1484,7 @@ export function createWorkspaceRealtimeClient(
         applied.stateHash!,
       );
     }
+    if (access !== null) options.onRoomAccess?.(access);
     resolveHandshake();
     markConnectionSettled();
     pump();
@@ -1586,7 +1647,9 @@ export function createWorkspaceRealtimeClient(
       if (!isCurrent()) return;
       if (!response.ok) {
         const code =
-          response.status === 500 ? await readDocumentErrorCode(response) : null;
+          response.status === 500
+            ? await readDocumentErrorCode(response)
+            : null;
         // A stop or dispose during the body read aborted it; nothing may retry.
         if (!isCurrent()) return;
         if (code === DOCUMENT_UPDATE_INTEGRITY) {
@@ -1653,8 +1716,9 @@ export function createWorkspaceRealtimeClient(
     );
     Y.applyUpdate(options.document.ydoc, bytes, REMOTE_WORKSPACE_ORIGIN);
     access = frame.access;
-    queueCachedStateMissingFromServer(stateVector);
+    queueCachedStateMissingFromServer(stateVector, frame.generation);
     publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
+    if (access !== null) options.onRoomAccess?.(access);
     resolveHandshake();
     markConnectionSettled();
     pump();
@@ -1696,7 +1760,14 @@ export function createWorkspaceRealtimeClient(
           throw new WorkspaceRealtimeProtocolError('UNKNOWN_UPDATE_REJECTION');
         }
         inFlightUpdateId = null;
-        if (frame.reason === 'stale-permission') retryFromServer();
+        if (frame.reason === 'forbidden') {
+          access = 'viewer';
+          if (options.refreshAccess)
+            return options.refreshAccess().then(() => {
+              if (access !== null) options.onRoomAccess?.(access);
+            });
+          if (access !== null) options.onRoomAccess?.(access);
+        } else if (frame.reason === 'stale-permission') retryFromServer();
         else
           failProtocol(
             new WorkspaceRealtimeProtocolError(
@@ -1711,6 +1782,12 @@ export function createWorkspaceRealtimeClient(
       case 'permissionChanged':
         assertDocumentFence(frame, documentId, currentGeneration());
         access = frame.access;
+        if (options.refreshAccess)
+          return options.refreshAccess().then(() => {
+            if (access !== null) options.onRoomAccess?.(access);
+            pump();
+          });
+        if (access !== null) options.onRoomAccess?.(access);
         pump();
         return;
       case 'kicked':
@@ -1787,7 +1864,7 @@ export function createWorkspaceRealtimeClient(
       origin === REMOTE_WORKSPACE_ORIGIN ||
       isAgentOrigin(origin) ||
       disposed ||
-      !outgoingReady
+      (!outgoingReady && !options.freezeRealtimeUpdate)
     )
       return;
     try {
@@ -1800,9 +1877,10 @@ export function createWorkspaceRealtimeClient(
 
   const attachDocument = (): void => {
     if (attached) return;
-    cachedStateAtAttach = outgoingReady
-      ? Y.encodeStateAsUpdate(options.document.ydoc)
-      : null;
+    cachedStateAtAttach =
+      outgoingReady || options.freezeRealtimeUpdate
+        ? Y.encodeStateAsUpdate(options.document.ydoc)
+        : null;
     options.document.ydoc.on('update', onLocalUpdate);
     attached = true;
   };
@@ -1832,7 +1910,8 @@ export function createWorkspaceRealtimeClient(
           outgoingReady = true;
           // Include edits made during the wait, then ask for the server's vector
           // after its original durable operation; never re-upload the old diff.
-          cachedStateAtAttach = Y.encodeStateAsUpdate(options.document.ydoc);
+          if (!options.freezeRealtimeUpdate)
+            cachedStateAtAttach = Y.encodeStateAsUpdate(options.document.ydoc);
           if (bootstrapWhileWaiting) retryFromServer();
         })
         .catch((error: unknown) => {
@@ -1886,7 +1965,10 @@ export function createWorkspaceRealtimeClient(
 
       const onOpen = (): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
-        armHandshakeTimer(FIRST_FRAME_TIMEOUT_MS, 'workspace handshake timeout');
+        armHandshakeTimer(
+          FIRST_FRAME_TIMEOUT_MS,
+          'workspace handshake timeout',
+        );
         if (!outgoingReady) bootstrapWhileWaiting = true;
         nextSocket.send(
           JSON.stringify({
@@ -1990,10 +2072,22 @@ export function createWorkspaceRealtimeClient(
       if (typeof options.webSocketProtocols === 'function') {
         void options
           .webSocketProtocols()
-          .then(openSocket)
+          .then((protocols) =>
+            options.refreshAccess
+              ? options
+                  .refreshAccess('reconnect')
+                  .then(() => openSocket(protocols))
+              : openSocket(protocols),
+          )
           .catch(failConnection);
       } else {
-        openSocket(options.webSocketProtocols);
+        const protocols = options.webSocketProtocols;
+        if (options.refreshAccess)
+          void options
+            .refreshAccess('reconnect')
+            .then(() => openSocket(protocols))
+            .catch(failConnection);
+        else openSocket(protocols);
       }
     } catch (error) {
       failConnection(error);

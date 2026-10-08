@@ -701,12 +701,18 @@ export class SelectionHandler extends BaseInputHandler {
 
     // Arbitrate only when a visible AL control overlaps the press. Other
     // selections retain the established control/label dispatch untouched.
-    const spacingPress = this.isAutoLayoutPointerRelevant()
-      ? this.spacingPressAt(worldPoint, { x: canvasX, y: canvasY }, rawHitId, {
-          graph,
-          unindexed,
-        })
-      : null;
+    const spacingPress =
+      this.context.state.isEditable() && this.isAutoLayoutPointerRelevant()
+        ? this.spacingPressAt(
+            worldPoint,
+            { x: canvasX, y: canvasY },
+            rawHitId,
+            {
+              graph,
+              unindexed,
+            },
+          )
+        : null;
     const spacingHit = spacingPress?.state.editHit;
     let spacingWinner: AutoLayoutCompetitor | null = null;
     const pressedLabelId = labelHitId;
@@ -778,7 +784,9 @@ export class SelectionHandler extends BaseInputHandler {
     // Controls are painted above the selected body, so they own the press
     // before body-level modifier semantics (the primary drill / Shift toggle).
     // This is also what lets a resize begin with either modifier already held.
-    for (const interaction of spacingWinner ? [] : this.controlInteractions) {
+    for (const interaction of spacingWinner || !this.context.state.isEditable()
+      ? []
+      : this.controlInteractions) {
       if (interaction.onPointerDown(event, worldPoint, canvasRect)) {
         this.activeInteraction = interaction;
         return;
@@ -917,7 +925,11 @@ export class SelectionHandler extends BaseInputHandler {
       // Double-click: select the inner node (enters component) + handle text/path editing
       this.context.state.select([hitTarget]);
 
-      if (hitTarget.kind === 'instance-layer') return;
+      if (
+        hitTarget.kind === 'instance-layer' ||
+        !this.context.state.isEditable()
+      )
+        return;
 
       const node = graph.getNode(hitTarget.nodeId);
       const inlineEditMode = getInlineEditMode(node);
@@ -978,6 +990,7 @@ export class SelectionHandler extends BaseInputHandler {
    * selection writes, so the gesture carries the selection the user sees.
    */
   private armDrag(primaryId: string, anchorWorld: Point): boolean {
+    if (!this.context.state.isEditable()) return false;
     const origin: NodeDragOrigin = {
       primaryId,
       rootIds: [...selectedNodeIds(this.context.state.getSelection())],
@@ -1022,6 +1035,7 @@ export class SelectionHandler extends BaseInputHandler {
     }
 
     if (!graph.getNode(nodeId)) return false;
+    if (!state.isEditable()) return true;
     return this.armDrag(nodeId, worldPoint);
   }
 

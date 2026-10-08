@@ -1,3 +1,8 @@
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import {
+  getWorkspaceEditAuthority,
+  isWorkspaceEditable,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 import {
   AllSelection,
   EditorState,
@@ -377,7 +382,11 @@ export function mountTextEditor(
 
   const state = EditorState.create({ schema: textSchema, plugins });
 
+  const workspaceDocument = getCurrentDoc();
+  const canEdit = () =>
+    workspaceDocument === null || isWorkspaceEditable(workspaceDocument);
   const view: EditorView = new EditorView(hostElement, {
+    editable: canEdit,
     state,
     handlePaste(view, event) {
       const text = plainTextFromPaste(event);
@@ -404,6 +413,7 @@ export function mountTextEditor(
     // (ySyncPlugin _forceRerender dispatches a transaction from inside
     // `new EditorView(...)`).
     dispatchTransaction(this: EditorView, tr: Transaction) {
+      if (tr.docChanged && !isPassiveYjsTransaction(tr) && !canEdit()) return;
       const marks = uniformSelectedMarks(this.state);
       const horizontalAlignment = uniformSelectedHorizontalAlignment(
         this.state,
@@ -572,9 +582,15 @@ export function mountTextEditor(
     );
   }
 
+  const releaseAuthority = workspaceDocument
+    ? getWorkspaceEditAuthority(workspaceDocument)?.subscribe(() => {
+        view.setProps({ editable: canEdit });
+      })
+    : undefined;
   return {
     view,
     destroy: () => {
+      releaseAuthority?.();
       view.destroy();
     },
   };

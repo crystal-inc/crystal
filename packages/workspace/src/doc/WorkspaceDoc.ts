@@ -1371,9 +1371,11 @@ export class WorkspaceDoc {
     // and stale entries from peers who dropped without clean disconnect.
     await attempt(() => {
       if (this.runtimeInitialized) {
-        this.ephemeralLive(() => {
+        // Terminal presence cleanup owns this one deletion; it must not restore
+        // edit authority on the retired document for any retained caller.
+        this.ydoc.transact(() => {
           deleteLocalEditingSlot(this.ydoc, this.yEditingSessions);
-        });
+        }, DRAG_ORIGIN);
       }
     });
     // Pages manager owns the pageObserver + per-page meta observers + the

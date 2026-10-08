@@ -37,9 +37,18 @@ export interface InputHandler extends EnginePlugin {
   readonly priority: number;
   isActiveInMode(mode: InteractionMode): boolean;
   canHandle(event: PointerEvent, canvas: HTMLCanvasElement): boolean;
-  onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void | Promise<void>;
-  onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void | Promise<void>;
-  onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): void | Promise<void>;
+  onPointerDown(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void>;
+  onPointerMove(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void>;
+  onPointerUp(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void>;
   onEscape(context: EscapeContext): EscapeResolution;
   onCancel(
     reason: InteractionCancelReason,
@@ -140,6 +149,7 @@ export class InteractionLayer extends EngineLayer {
   private activePageId: string | null = null;
   private activeGraph: unknown = null;
   private context: SharedEngineContext | null = null;
+  private activeEditable = false;
   private unsubscribeState: (() => void) | null = null;
   private unsubscribeKeyboard: (() => void) | null = null;
   private escapeTaskPending = false;
@@ -328,11 +338,16 @@ export class InteractionLayer extends EngineLayer {
           handler: activeHandler.name,
         }));
         beforeHandle(activeHandler);
-        return this.handled(this.track(activeHandler.onPointerDown(event, canvas)));
+        return this.handled(
+          this.track(activeHandler.onPointerDown(event, canvas)),
+        );
       }
       for (const plugin of this.plugins) {
         const handler = plugin as InputHandler;
         if (
+          (this.context?.state.isEditable() ||
+            handler.name === 'selection' ||
+            handler.name === 'navigation') &&
           handler.isActiveInMode(this.mode) &&
           handler.canHandle(event, canvas)
         ) {
@@ -557,7 +572,7 @@ export class InteractionLayer extends EngineLayer {
       })
       .catch((error: unknown) => {
         console.error('[InteractionLayer] Escape finalization failed', error);
-      })
+      });
   }
 
   private escapeContext(): EscapeContext {
@@ -585,17 +600,18 @@ export class InteractionLayer extends EngineLayer {
   private escapeHandler(): InputHandler | null {
     if (this.activeHandler) return this.activeHandler;
     return (
-      this.plugins.find((plugin) => {
+      (this.plugins.find((plugin) => {
         const handler = plugin as InputHandler;
         return handler.isActiveInMode(this.mode) && handler.isEscapeActive();
-      }) as InputHandler | undefined
-    ) ?? null;
+      }) as InputHandler | undefined) ?? null
+    );
   }
 
   private captureContext(): void {
     const state = this.context?.state;
     this.activePageId = state?.getActivePageId() ?? null;
     this.activeGraph = state?.getGraph() ?? null;
+    this.activeEditable = state?.isEditable() ?? false;
   }
 
   private reconcileContext(): void {
@@ -621,6 +637,10 @@ export class InteractionLayer extends EngineLayer {
       this.cancelPendingLatencyReservations(context.canvas);
     }
     if (!handler) return;
+    if (this.activeEditable && !state.isEditable()) {
+      this.cancelActive('context-changed');
+      return;
+    }
     if (pageId !== this.activePageId || graph !== this.activeGraph) {
       devTrace('interaction.context-changed', () => ({
         handler: handler.name,

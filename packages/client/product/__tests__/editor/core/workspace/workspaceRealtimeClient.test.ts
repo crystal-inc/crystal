@@ -23,7 +23,10 @@ import {
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
-import { BASE_URL, createFakeAuthServer } from '../../../features/auth/_fakeAuthServer';
+import {
+  BASE_URL,
+  createFakeAuthServer,
+} from '../../../features/auth/_fakeAuthServer';
 import { createMemorySessionCarrier } from '../../../features/auth/_memorySessionCarrier';
 
 vi.mock('@/shared/stores/theme', () => ({
@@ -147,6 +150,8 @@ async function startConnected(input: {
   doc: WorkspaceDoc;
   socket?: FakeSocket;
   enqueueLargeUpdate?: WorkspaceRealtimeClientOptions['enqueueLargeUpdate'];
+  freezeRealtimeUpdate?: WorkspaceRealtimeClientOptions['freezeRealtimeUpdate'];
+  acknowledgeRealtimeUpdate?: WorkspaceRealtimeClientOptions['acknowledgeRealtimeUpdate'];
   fetch?: WorkspaceRealtimeClientOptions['fetch'];
   scheduleReconnect?: WorkspaceRealtimeClientOptions['scheduleReconnect'];
   reconnectBackoff?: WorkspaceRealtimeClientOptions['reconnectBackoff'];
@@ -174,6 +179,8 @@ async function startConnected(input: {
     reconnectBackoff: input.reconnectBackoff,
     replayRetryBackoff: input.replayRetryBackoff,
     enqueueLargeUpdate: input.enqueueLargeUpdate,
+    freezeRealtimeUpdate: input.freezeRealtimeUpdate,
+    acknowledgeRealtimeUpdate: input.acknowledgeRealtimeUpdate,
     fetch: input.fetch,
     setTimer: input.setTimer,
     reauthorizeWebSocketProtocols: input.reauthorizeWebSocketProtocols,
@@ -1117,15 +1124,18 @@ describe('authenticated WorkspaceDoc realtime client', () => {
         release = resolve;
       });
       const { client, head, schedule, sockets, started } =
-        await snapshotBootstrap(async () => ({
-          ok: false,
-          status: 500,
-          headers: new Headers(),
-          json: async () => {
-            await gate;
-            throw new DOMException('aborted', 'AbortError');
-          },
-        }) as unknown as Response);
+        await snapshotBootstrap(
+          async () =>
+            ({
+              ok: false,
+              status: 500,
+              headers: new Headers(),
+              json: async () => {
+                await gate;
+                throw new DOMException('aborted', 'AbortError');
+              },
+            }) as unknown as Response,
+        );
       await Promise.resolve();
       await Promise.resolve();
       if (ending === 'kicked')
@@ -1526,7 +1536,10 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       'wss://crystal.test/realtime/workspace',
       ['crystal-workspace-v2', 'rotated'],
     );
-    expect(reauthorize).toHaveBeenLastCalledWith(['crystal-workspace-v2', 'initial']);
+    expect(reauthorize).toHaveBeenLastCalledWith([
+      'crystal-workspace-v2',
+      'initial',
+    ]);
     sockets[1]!.open();
     sockets[1]!.message(accepted(doc));
     sockets[1]!.serverClose(4401);
@@ -2834,7 +2847,9 @@ describe('canonical head reconciliation', () => {
       const doc = await openDoc();
       const rows = twoEdits(doc);
       const fetchPage =
-        failure === 'no-digest' ? replayServer(rows) : failingOnce(rows, failure);
+        failure === 'no-digest'
+          ? replayServer(rows)
+          : failingOnce(rows, failure);
       if (failure === 'no-digest')
         vi.stubGlobal('crypto', {
           randomUUID: () => crypto.randomUUID(),
@@ -3146,8 +3161,7 @@ describe('canonical head reconciliation', () => {
       );
       const healthy = replayServer(rows);
       const fetchPage = vi.fn(async (input: string, init?: RequestInit) =>
-        scope === 'page' ||
-        /\/updates\/\d+/.test(new URL(input).pathname)
+        scope === 'page' || /\/updates\/\d+/.test(new URL(input).pathname)
           ? new Response(
               JSON.stringify({ error: 'DOCUMENT_UPDATE_INTEGRITY' }),
               { status: 500 },
@@ -3188,7 +3202,9 @@ describe('canonical head reconciliation', () => {
     const healthy = replayServer(rows);
     const fetchPage = vi.fn(async (input: string, init?: RequestInit) => {
       const response = await healthy(input, init);
-      const page = (await response.json()) as { items: Array<{ updateHash: string }> };
+      const page = (await response.json()) as {
+        items: Array<{ updateHash: string }>;
+      };
       page.items[0]!.updateHash = digest('f');
       return new Response(JSON.stringify(page));
     });
@@ -3636,9 +3652,7 @@ describe('realtime reconnect backoff', () => {
       serverSeq: 8,
       stateHash: digest('e'),
     });
-    await vi.waitFor(() =>
-      expect(timer.delays).toEqual([250, 500, 1000, 250]),
-    );
+    await vi.waitFor(() => expect(timer.delays).toEqual([250, 500, 1000, 250]));
     await client.dispose();
   });
 
@@ -3786,12 +3800,9 @@ describe('reconnect cursor (workspace protocol v2)', () => {
     expect(updates(socket)).toHaveLength(0);
     expect(head.store.getSnapshot()).toMatchObject({
       serverSequence: 5,
-      connectivity: 'failed',
+      connectivity: 'online',
     });
-    expect(socket.closeCalls.at(-1)).toEqual([
-      4400,
-      'workspace protocol violation',
-    ]);
+    expect(socket.closeCalls.some(([code]) => code === 4400)).toBe(false);
     await client.dispose();
   });
 
@@ -4155,7 +4166,10 @@ describe('a session behind the realtime socket', () => {
       sessionCarrier,
     });
     await session.bootstrap();
-    const signedIn = await api.signIn({ email: 'ada@example.com', password: PASSWORD });
+    const signedIn = await api.signIn({
+      email: 'ada@example.com',
+      password: PASSWORD,
+    });
     if (!signedIn.ok) throw new Error(signedIn.code);
     await session.establish(signedIn.issued);
 
@@ -4184,7 +4198,16 @@ describe('a session behind the realtime socket', () => {
     await started;
     const refreshes = () =>
       server.received.filter((entry) => entry.endsWith('/refresh')).length;
-    return { server, keychain, session, client, head, sockets, opened, refreshes };
+    return {
+      server,
+      keychain,
+      session,
+      client,
+      head,
+      sockets,
+      opened,
+      refreshes,
+    };
   }
 
   it('refreshes a bearer session once and reconnects with the new token instead of signing out', async () => {
@@ -4233,7 +4256,9 @@ describe('a session behind the realtime socket', () => {
     const retried = await session.reauthorize(rejected);
 
     await vi.waitFor(() => expect(sockets).toHaveLength(2));
-    expect(retried?.credential).toBe(session.requireRequestAuthorization().credential);
+    expect(retried?.credential).toBe(
+      session.requireRequestAuthorization().credential,
+    );
     // A second refresh would have presented the token the first one spent: a replay, which the
     // server answers by revoking the whole family.
     expect(refreshes()).toBe(1);
@@ -4278,4 +4303,137 @@ describe('a session behind the realtime socket', () => {
     expect(sockets).toHaveLength(1);
     await client.dispose();
   });
+});
+
+it('freezes small local bytes before WebSocket send and settles only the verified chained acceptance', async () => {
+  const doc = await openDoc();
+  let finish!: () => void;
+  const freeze = vi.fn<
+    NonNullable<WorkspaceRealtimeClientOptions['freezeRealtimeUpdate']>
+  >(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const acknowledge = vi.fn(async () => undefined);
+  const { client, socket } = await startConnected({
+    doc,
+    freezeRealtimeUpdate: freeze,
+    acknowledgeRealtimeUpdate: acknowledge,
+  });
+  doc.ydoc.getMap('meta').set('name', 'Small offline-safe edit');
+  expect(freeze).toHaveBeenCalledOnce();
+  expect(
+    socket.sent
+      .map((value) => JSON.parse(value))
+      .filter((value) => value.kind === 'update'),
+  ).toHaveLength(0);
+  finish();
+  await vi.waitFor(() =>
+    expect(
+      socket.sent
+        .map((value) => JSON.parse(value))
+        .filter((value) => value.kind === 'update'),
+    ).toHaveLength(1),
+  );
+  const input = freeze.mock.calls[0]![0];
+  socket.message({
+    kind: 'updateAccepted',
+    documentId,
+    generation: 3,
+    updateId: input.updateId,
+    serverSeq: 6,
+    stateHash: nextStateHash(digest('a'), input.bytes),
+  });
+  await vi.waitFor(() =>
+    expect(acknowledge).toHaveBeenCalledWith(
+      input,
+      expect.objectContaining({
+        updateId: input.updateId,
+        generation: 3,
+        serverSeq: 6,
+      }),
+    ),
+  );
+  await client.dispose();
+});
+
+it('freezes edits made before recovery readiness with their original IDs and sends them FIFO after reconnect', async () => {
+  const doc = await openDoc();
+  const baseline = accepted(doc);
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const sockets = [new FakeSocket(), new FakeSocket()];
+  let at = 0;
+  let ordinal = 0;
+  const freeze = vi.fn<
+    NonNullable<WorkspaceRealtimeClientOptions['freezeRealtimeUpdate']>
+  >(async () => undefined);
+  const acknowledge = vi.fn(async () => undefined);
+  const client = createWorkspaceRealtimeClient({
+    document: doc,
+    endpoint: 'wss://crystal.test/realtime/workspace',
+    webSocketProtocols: ['crystal-workspace-v2', 'proof'],
+    head: createWorkspaceHeadController(doc.id),
+    webSocketFactory: () => sockets[at++]!,
+    scheduleReconnect: () => () => undefined,
+    waitForPendingUpdates: () => ready,
+    freezeRealtimeUpdate: freeze,
+    acknowledgeRealtimeUpdate: acknowledge,
+    createUpdateId: () => `captured-${++ordinal}`,
+  });
+  const started = client.start();
+  sockets[0]!.open();
+  sockets[0]!.message(baseline);
+  await started;
+  doc.ydoc.getMap('meta').set('before-readiness', 'first');
+  sockets[0]!.serverClose();
+  doc.ydoc.getMap('meta').set('while-offline', 'second');
+  expect(freeze).toHaveBeenCalledTimes(2);
+  const inputs = freeze.mock.calls.map((call) => call[0]);
+  expect(inputs).toMatchObject([
+    { updateId: 'captured-1', generation: 3 },
+    { updateId: 'captured-2', generation: 3 },
+  ]);
+  release();
+  await vi.waitFor(() => expect(at).toBe(2));
+  sockets[1]!.open();
+  sockets[1]!.message(baseline);
+  const sent = () =>
+    sockets[1]!.sent
+      .map((value) => JSON.parse(value))
+      .filter((value) => value.kind === 'update');
+  await vi.waitFor(() => expect(sent()).toHaveLength(1));
+  expect(sent()[0]).toMatchObject({
+    updateId: 'captured-1',
+    update: toBase64(inputs[0]!.bytes),
+  });
+  const hash = nextStateHash(digest('a'), inputs[0]!.bytes);
+  sockets[1]!.message({
+    kind: 'updateAccepted',
+    documentId,
+    generation: 3,
+    updateId: 'captured-1',
+    serverSeq: 6,
+    stateHash: hash,
+  });
+  await vi.waitFor(() => expect(sent()).toHaveLength(2));
+  expect(sent()[1]).toMatchObject({
+    updateId: 'captured-2',
+    update: toBase64(inputs[1]!.bytes),
+  });
+  sockets[1]!.message({
+    kind: 'updateAccepted',
+    documentId,
+    generation: 3,
+    updateId: 'captured-2',
+    serverSeq: 7,
+    stateHash: nextStateHash(hash, inputs[1]!.bytes),
+  });
+  await vi.waitFor(() => expect(acknowledge).toHaveBeenCalledTimes(2));
+  expect(freeze).toHaveBeenCalledTimes(2);
+  await client.dispose();
 });

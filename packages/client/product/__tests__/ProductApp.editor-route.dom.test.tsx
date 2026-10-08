@@ -1,3 +1,5 @@
+import { transferableAbortController } from 'node:util';
+import type { WorkspaceRealtimeProviderProps } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import './features/onboarding/_existingAccountRpc';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -37,9 +39,14 @@ vi.mock('@/features/editor/templates/primary', async () => {
 // The editor always opens over the realtime document now, and opening it is a socket this test
 // is not about: the route's own chrome contexts are. Passing the children straight through keeps
 // the route synchronous, as the editor is once its document is open.
+const editorAuthority = vi.hoisted(() => ({
+  readAccess: undefined as WorkspaceRealtimeProviderProps['readAccess'],
+}));
 vi.mock('@/features/editor/core/workspace/WorkspaceRealtimeProvider', () => ({
-  WorkspaceRealtimeProvider: ({ children }: { children: React.ReactNode }) =>
-    children,
+  WorkspaceRealtimeProvider: (props: WorkspaceRealtimeProviderProps) => {
+    editorAuthority.readAccess = props.readAccess;
+    return props.children;
+  },
 }));
 
 vi.mock('@repo/ui-kit/feedback/Toaster', () => ({
@@ -106,6 +113,8 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
   vi.clearAllMocks();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  editorAuthority.readAccess = undefined;
 });
 
 describe('ProductApp editor route composition', () => {
@@ -183,4 +192,104 @@ describe('ProductApp editor route composition', () => {
     ).toBeNull();
     expect(screen.queryByText('IndexedDB unavailable')).toBeNull();
   });
+});
+
+const legacyBootstrap = {
+  capabilities: { catalog: 1, teamsEnabled: false },
+  bootstrapIds: {
+    userId: 'test-user',
+    teamId: 'legacy-team',
+    projectId: 'legacy-project',
+    workspaceId: 'legacy-workspace',
+  },
+  teamAliases: [],
+};
+async function readEditorAccess(
+  inspectStatus: number,
+  bootstrap: () => Response,
+) {
+  vi.stubGlobal(
+    'AbortSignal',
+    Object.getPrototypeOf(transferableAbortController().signal).constructor,
+  );
+  vi.stubGlobal(
+    'AbortController',
+    class {
+      constructor() {
+        return transferableAbortController();
+      }
+    },
+  );
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: RequestInfo | URL) => {
+      const url = request instanceof Request ? request.url : String(request);
+      if (url.endsWith('/rpc/sharing/inspect'))
+        return inspectStatus === 200
+          ? Response.json({
+              json: {
+                access: {
+                  authorizationVersion: 'live',
+                  capabilities: { canView: true, canEdit: true },
+                },
+              },
+            })
+          : new Response(null, { status: inspectStatus });
+      if (url.endsWith('/rpc/catalog/bootstrap')) return bootstrap();
+      return new Response(null, { status: 503 });
+    }),
+  );
+  renderEditorRoute(async () => {
+    throw new Error('Catalog storage unavailable');
+  });
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  return editorAuthority.readAccess!();
+}
+it('reads permitted V2 access independently of unavailable catalog storage/bootstrap', async () => {
+  await expect(
+    readEditorAccess(200, () => {
+      throw new Error('unavailable');
+    }),
+  ).resolves.toMatchObject({
+    authorizationVersion: 'live',
+    capabilities: { canEdit: true },
+  });
+});
+it('selects cap1 only from a decoded authenticated marker for the same account', async () => {
+  await expect(
+    readEditorAccess(404, () => Response.json(legacyBootstrap)),
+  ).resolves.toEqual({ kind: 'legacy-realtime' });
+});
+it.each([401, 503])(
+  'preserves bootstrap authentication/infrastructure failure %s instead of the earlier inspect404',
+  async (status) => {
+    await expect(
+      readEditorAccess(404, () => new Response(null, { status })),
+    ).rejects.toMatchObject({ status });
+  },
+);
+it.each([
+  {},
+  { capabilities: { catalog: 1 } },
+  {
+    capabilities: { catalog: 2, teamsEnabled: false },
+    userId: 'test-user',
+    selectedTeamId: null,
+  },
+  {
+    ...legacyBootstrap,
+    bootstrapIds: { ...legacyBootstrap.bootstrapIds, userId: 'other-account' },
+  },
+])(
+  'never upgrades missing/malformed/v2/other-account bootstrap to cap1 %#',
+  async (bootstrap) => {
+    await expect(
+      readEditorAccess(404, () => Response.json(bootstrap)),
+    ).rejects.toThrow();
+  },
+);
+it('does not mask an explicit denied V2 resource read with a legacy catalog marker', async () => {
+  await expect(
+    readEditorAccess(403, () => Response.json(legacyBootstrap)),
+  ).rejects.toMatchObject({ status: 403 });
 });

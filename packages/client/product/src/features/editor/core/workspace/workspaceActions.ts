@@ -7,6 +7,7 @@ import {
   type WorkspaceMutationContext,
 } from '@repo/workspace';
 import { devTrace, devTraceObjectId } from '@repo/shared';
+import { assertWorkspaceCanEdit } from './workspaceEditAuthority';
 import { publishWorkspaceAction } from './workspaceActionEvents';
 
 const runners = new WeakMap<WorkspaceDoc, WorkspaceActionRunner>();
@@ -35,6 +36,7 @@ async function executeWorkspaceAction<T>(
   label: string,
   action: (mutation: WorkspaceMutationContext) => T | Promise<T>,
 ): Promise<WorkspaceActionSuccess<T>> {
+  assertWorkspaceCanEdit(doc);
   const runner = runnerFor(doc);
   devTrace('workspace-actions.run.begin', () => ({
     label,
@@ -46,7 +48,15 @@ async function executeWorkspaceAction<T>(
   const eventId = {};
   const operation = runner.run(label, (mutation) => {
     publishWorkspaceAction(doc, { id: eventId, label, phase: 'started' });
-    return action(mutation);
+    assertWorkspaceCanEdit(doc);
+    const value = action(mutation);
+    if (value instanceof Promise)
+      return value.then((result) => {
+        assertWorkspaceCanEdit(doc);
+        return result;
+      });
+    assertWorkspaceCanEdit(doc);
+    return value;
   });
   pending.add(operation);
   let result: Awaited<typeof operation>;
@@ -95,7 +105,9 @@ export async function runWorkspaceActionWithReceipt<T>(
 }
 
 /** Wait until every product-owned workspace action already in flight has settled. */
-export async function awaitWorkspaceActionsIdle(doc: WorkspaceDoc): Promise<void> {
+export async function awaitWorkspaceActionsIdle(
+  doc: WorkspaceDoc,
+): Promise<void> {
   while (true) {
     const pending = pendingActions.get(doc);
     if (!pending || pending.size === 0) return;

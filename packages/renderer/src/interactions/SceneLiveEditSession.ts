@@ -1,3 +1,4 @@
+import { LocalMutationDeniedError } from '@repo/engine/scene';
 import {
   EditIntentRejectedError,
   editIntentKey,
@@ -184,15 +185,21 @@ export class SceneLiveEditSession {
     SceneEditCommitPlan,
     SceneEditCommit
   >;
+  private readonly isEditable: () => boolean;
   private readonly intentsByKey = new Map<string, EditIntent>();
 
   constructor(options: {
     readonly state: Pick<
       CanvasStateProvider,
-      'getGraph' | 'getActivePageId' | 'getComponentIndex' | 'commitEditIntents'
+      | 'isEditable'
+      | 'getGraph'
+      | 'getActivePageId'
+      | 'getComponentIndex'
+      | 'commitEditIntents'
     >;
     readonly preview: SceneLiveEditPreview;
   }) {
+    this.isEditable = () => options.state.isEditable();
     const readLatest = (): SceneEditRead => ({
       pageId: options.state.getActivePageId(),
       graph: options.state.getGraph(),
@@ -221,11 +228,16 @@ export class SceneLiveEditSession {
   }
 
   begin(): void {
+    if (!this.isEditable()) return;
     this.intentsByKey.clear();
     this.session.begin();
   }
 
   preview(intents: readonly EditIntent[]): void {
+    if (!this.isEditable()) {
+      this.cancel();
+      return;
+    }
     const next = new Map(this.intentsByKey);
     for (const intent of intents) next.set(editIntentKey(intent), intent);
     const batch = [...next.values()];
@@ -235,6 +247,10 @@ export class SceneLiveEditSession {
   }
 
   async commit(label: string): Promise<void> {
+    if (!this.isEditable()) {
+      this.cancel();
+      throw new LocalMutationDeniedError('This workspace is read only.');
+    }
     try {
       await this.session.commit(label);
     } finally {

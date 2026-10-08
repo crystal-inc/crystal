@@ -1,3 +1,5 @@
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { getWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import type {
   AgentAvailabilityDiagnostic,
   AgentEditorContext,
@@ -84,6 +86,11 @@ export interface AgentSessionServiceDependencies {
 export function createAgentSessionService(
   deps: AgentSessionServiceDependencies,
 ): AgentSessionService {
+  const mutationGuards = new WeakMap<AgentRequestCapture, () => void>();
+  const assertMutation = (request: AgentRequestCapture) => {
+    request.signal?.throwIfAborted();
+    mutationGuards.get(request)?.();
+  };
   const sessionRequests = new Map<string, AgentRequestCapture>();
   const pendingSends = new Map<string, Set<Promise<boolean>>>();
   const unresolvedSessions = new Set<string>();
@@ -108,8 +115,15 @@ export function createAgentSessionService(
     timelines.dispose();
   };
   const capture = (documentId?: string): AgentRequestCapture => {
-    const request: AgentRequestCapture =
-      deps.captureRequest?.(documentId) ?? deps;
+    const source = deps.captureRequest?.(documentId) ?? deps;
+    const request: AgentRequestCapture = {
+      ...source,
+      getAuthorization: () => source.getAuthorization(),
+    };
+    const doc = getCurrentDoc();
+    const authority =
+      doc && doc.id === documentId ? getWorkspaceEditAuthority(doc) : undefined;
+    if (authority) mutationGuards.set(request, authority.assertCanEdit);
     request.signal?.throwIfAborted();
     if (request.signal !== activeSignal) {
       activeSignal?.removeEventListener('abort', clearCaptured);
@@ -351,6 +365,7 @@ export function createAgentSessionService(
     },
     async createSession({ documentId, model }) {
       const request = capture(documentId);
+      assertMutation(request);
       let created: AgentSessionSummary;
       if (model.executionLocation === 'crystal')
         created = await request.api.agent.createSession({
@@ -361,6 +376,7 @@ export function createAgentSessionService(
         const device = await deps.connectDevice();
         if (device.kind === 'unavailable')
           throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+        assertMutation(request);
         created = await request.api.agent.createSession({
           documentId,
           model: {
@@ -386,6 +402,7 @@ export function createAgentSessionService(
       attachmentIds: existingAttachmentIds = [],
     }) {
       const request = capture(documentId);
+      assertMutation(request);
       let complete!: (success: boolean) => void;
       const settled = new Promise<boolean>((resolve) => {
         complete = resolve;
@@ -423,6 +440,7 @@ export function createAgentSessionService(
         }
         if (attachments.length > 0 && existingAttachmentIds.length > 0)
           throw new Error('AGENT_ATTACHMENTS_AMBIGUOUS');
+        assertMutation(request);
         const attachmentIds =
           existingAttachmentIds.length > 0
             ? [...existingAttachmentIds]
@@ -436,6 +454,7 @@ export function createAgentSessionService(
                   getAuthorization: request.getAuthorization,
                   ...(deps.upload ? { upload: deps.upload } : {}),
                 });
+        assertMutation(request);
         const { turnId } = await request.api.agent.sendMessage({
           sessionId,
           text,
@@ -475,8 +494,11 @@ export function createAgentSessionService(
           turnRequests.set(turnId, request);
       return result.turnIds;
     },
-    undoTurn: async (turnId) =>
-      (await forTurn(turnId)).api.agent.undoTurn({ turnId }),
+    undoTurn: async (turnId) => {
+      const request = await forTurn(turnId);
+      assertMutation(request);
+      return request.api.agent.undoTurn({ turnId });
+    },
     readLookImage: async ({ sessionId, assetRef }) => {
       const request = readerRequests.get(sessionId) ?? forSession(sessionId);
       const revision = timelines.getRevision(sessionId);

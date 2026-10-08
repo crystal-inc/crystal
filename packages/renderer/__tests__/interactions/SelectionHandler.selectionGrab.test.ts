@@ -93,6 +93,7 @@ function makeProvider(
       nodes: graph.getAllNodes(),
       rootIds: graph.getRootIds(),
     }),
+    isEditable: () => true,
     getGraph: () => graph,
     getComponentIndex: () => emptyComponentIndex,
     getSelection: () => nodeSelection(selectedIds),

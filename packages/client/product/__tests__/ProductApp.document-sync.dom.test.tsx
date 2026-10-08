@@ -1,7 +1,9 @@
+import { claimImportHandoff } from '@repo/workspace/operations';
+import { transferableAbortController } from 'node:util';
 import './features/onboarding/_existingAccountRpc';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceDoc } from '@repo/workspace';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createWorkspace } from '@/features/workspace-catalog';
@@ -40,11 +42,43 @@ vi.mock('@/features/workspace-preview/generation/previewRenderer', () => ({
   createWorkspacePreviewRenderer: () => null,
 }));
 
+beforeEach(() => {
+  vi.stubGlobal(
+    'AbortSignal',
+    Object.getPrototypeOf(transferableAbortController().signal).constructor,
+  );
+  vi.stubGlobal(
+    'AbortController',
+    class {
+      constructor() {
+        return transferableAbortController();
+      }
+    },
+  );
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: RequestInfo | URL) => {
+      const url = request instanceof Request ? request.url : String(request);
+      if (url.endsWith('/rpc/sharing/inspect'))
+        return Response.json({
+          json: {
+            access: {
+              authorizationVersion: 'verified-resource-read',
+              capabilities: { canView: true, canEdit: true },
+            },
+          },
+        });
+      return new Response(null, { status: 503 });
+    }),
+  );
+});
+
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, '', '/');
   vi.clearAllMocks();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('ProductApp document sync on the editor route', () => {
@@ -117,6 +151,8 @@ describe('ProductApp document sync on the editor route', () => {
       await screen.findByRole('banner', { name: 'Editor titlebar' }),
     ).toBeTruthy();
     await waitFor(() => expect(probe).toHaveBeenCalledOnce());
+    // The substituted canvas does not run useBootstrapWorkspace, which owns this handoff in production.
+    claimImportHandoff(created.id);
     expect(capture).not.toHaveBeenCalled();
     await user.click(
       await screen.findByRole('button', { name: 'Go to dashboard' }),

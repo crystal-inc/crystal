@@ -42,6 +42,7 @@ function mockProvider(
 ): CanvasStateProvider {
   return {
     getScene: () => ({ nodes: new Map(), rootIds: [] }),
+    isEditable: () => true,
     getGraph: () =>
       ({
         getVersion: () => 0,
@@ -185,6 +186,7 @@ describe('DirtyTracker', () => {
     let version = 0;
     const changedIds = new Set<string>();
     const provider = mockProvider({
+      isEditable: () => true,
       getGraph: () =>
         ({
           getVersion: () => version,
@@ -368,6 +370,7 @@ describe('DirtyTracker', () => {
     const changedIds = new Set<string>();
 
     const provider = mockProvider({
+      isEditable: () => true,
       getGraph: () =>
         ({
           getVersion: () => version,
@@ -491,7 +494,9 @@ describe('DirtyTracker', () => {
         return out;
       },
     };
-    const tracker = new DirtyTracker(mockProvider({ getGraph: () => graph as any }));
+    const tracker = new DirtyTracker(
+      mockProvider({ getGraph: () => graph as any }),
+    );
     tracker.flush();
 
     version = 1;
