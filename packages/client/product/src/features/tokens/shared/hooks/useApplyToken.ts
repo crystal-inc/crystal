@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
+import { describeLocalStorageFailure } from '@/shared/describeLocalStorageFailure';
 import {
   defaultTargetsForToken,
   type BindingTarget,
@@ -9,16 +10,13 @@ import {
   nodeAcceptsCompositePropertySource,
   type PropertySourceTarget,
 } from '@repo/engine/tokens';
-import {
-  sceneTargetKey,
-  type ResolvedSceneTarget,
-} from '@repo/engine/scene';
-import {
-  setPropertySource,
-  type ConsumerAddress,
-} from '@repo/workspace';
+import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
+import { setPropertySource, type ConsumerAddress } from '@repo/workspace';
 import type { BaseNode } from '@repo/engine/nodes';
-import { applyToken, isTokenApplied } from '@/features/editor/core/operations/values';
+import {
+  applyToken,
+  isTokenApplied,
+} from '@/features/editor/core/operations/values';
 import { useScenePageId, useSelectedScene } from '@/features/editor/core/hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
@@ -140,7 +138,9 @@ export function useApplyToken() {
 
       if (applicable.length === 0) {
         // The product-wide toast host surfaces token-application feedback.
-        notify(`No selected layer accepts “${token.name}”`);
+        notify(`No selected layer accepts “${token.name}”`, {
+          severity: 'warning',
+        });
         return {
           applied: 0,
           skipped: selectedTargets.length,
@@ -260,9 +260,13 @@ export function useApplyToken() {
           return { succeeded, errors };
         });
       } catch (error) {
-        notify(error instanceof Error ? error.message : `${label} failed`, {
-          error: true,
-        });
+        notify(
+          describeLocalStorageFailure(error) ??
+            `${label} failed. Please try again.`,
+          {
+            error: true,
+          },
+        );
         return {
           applied: 0,
           skipped: selectedTargets.length,

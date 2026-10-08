@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo } from 'react';
+import { useState, useRef, useMemo, type AriaAttributes } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { useDebouncedCallback } from '@repo/shared/react';
@@ -15,7 +15,10 @@ import { extractPartialRef } from '@/features/editor/core/values/autocomplete/ex
 
 export const MAX_AUTOCOMPLETE_SUGGESTIONS = 5;
 
-interface ValueSourceInputProps {
+interface ValueSourceInputProps extends Pick<
+  AriaAttributes,
+  'aria-describedby' | 'aria-invalid'
+> {
   /** Native input id used by an external label. */
   id?: string;
   /** Current text value of the input */
@@ -78,6 +81,8 @@ export function ValueSourceInput({
   containerClassName,
   placeholder,
   ariaLabel,
+  'aria-describedby': describedBy,
+  'aria-invalid': invalid,
   onFocus,
   onCancel,
 }: ValueSourceInputProps) {
@@ -203,6 +208,8 @@ export function ValueSourceInput({
         value={text}
         placeholder={placeholder}
         aria-label={ariaLabel}
+        aria-describedby={describedBy}
+        aria-invalid={invalid}
         onChange={(e) => handleChange(e.target.value)}
         onFocus={handleFocus}
         onBlur={handleBlur}
@@ -248,7 +255,7 @@ export function ValueSourceInput({
       {/* Resolved value hint */}
       {resolvedHint !== null && !showSuggestions && (
         <div
-          className={`absolute -bottom-4 left-0 text-caption truncate max-w-full ${resolvedHint.error ? 'text-red-400/70' : 'text-[var(--foreground-muted)]'}`}
+          className={`absolute -bottom-4 left-0 text-caption truncate max-w-full ${resolvedHint.error ? 'text-danger/70' : 'text-[var(--foreground-muted)]'}`}
         >
           = {resolvedHint.text}
         </div>

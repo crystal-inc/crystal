@@ -49,10 +49,10 @@ export async function readTokenFile(file: File): Promise<ReadTokenFileResult> {
   let json: unknown;
   try {
     json = JSON.parse(await file.text());
-  } catch (error) {
+  } catch {
     return {
       ok: false,
-      error: `Invalid JSON in ${file.name}: ${error instanceof Error ? error.message : String(error)}`,
+      error: `Could not read valid JSON from ${file.name}. Check the file and try again.`,
     };
   }
   const classified = classifyTokenFile(json, file.name);

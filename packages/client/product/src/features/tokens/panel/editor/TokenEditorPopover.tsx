@@ -1,3 +1,4 @@
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { Button } from '@repo/ui-kit/buttons/Button';
@@ -204,6 +205,14 @@ export function TokenEditorPopover({
   const setName =
     target.mode === 'edit' ? (allSets.get(target.setId)?.name ?? '') : '';
 
+  const nameError = draft.isDuplicate
+    ? 'A Token with this name already exists'
+    : draft.validationField === 'name'
+      ? draft.validationError
+      : null;
+  const valueError =
+    draft.validationField === 'value' ? draft.validationError : null;
+
   return (
     <FloatingPortal>
       <FloatingFocusManager
@@ -253,11 +262,10 @@ export function TokenEditorPopover({
 
           <div className='flex flex-col gap-2 px-3 pb-3'>
             {draft.resolutionError ? (
-              <p role='alert' className='text-caption text-danger'>
+              <InlineNotice appearance='surface' severity='error'>
                 {draft.resolutionError}
-              </p>
+              </InlineNotice>
             ) : null}
-
             {target.mode === 'create' ? (
               <TokenTypeGrid
                 value={typeChosen ? draft.type : null}
@@ -274,6 +282,10 @@ export function TokenEditorPopover({
                 ref={nameRef}
                 list={listId}
                 className={cn(INPUT, draft.isDuplicate && 'ring-1 ring-danger')}
+                aria-invalid={nameError ? true : undefined}
+                aria-describedby={
+                  nameError ? `${listId}-name-error` : undefined
+                }
                 value={draft.name}
                 onChange={(event) => draft.setName(event.target.value)}
                 placeholder='e.g. brand.primary'
@@ -284,10 +296,15 @@ export function TokenEditorPopover({
                 ))}
               </datalist>
             </label>
-            {draft.isDuplicate ? (
-              <p className='text-caption text-danger'>
-                A Token with this name already exists
-              </p>
+            {nameError ? (
+              <InlineNotice
+                appearance='plain'
+                severity='error'
+                live='off'
+                id={`${listId}-name-error`}
+              >
+                {nameError}
+              </InlineNotice>
             ) : null}
 
             {draft.showConsentRow ? (
@@ -310,6 +327,10 @@ export function TokenEditorPopover({
                   value={draft.value}
                   onChange={draft.setValue}
                   editingPath={target.mode === 'edit' ? target.path : undefined}
+                  aria-invalid={valueError ? true : undefined}
+                  aria-describedby={
+                    valueError ? `${listId}-value-error` : undefined
+                  }
                   label='Value'
                   labelClassName={FIELD_LABEL}
                 />
@@ -366,15 +387,20 @@ export function TokenEditorPopover({
               )
             ) : null}
 
-            {draft.validationError && !draft.isDuplicate && !draft.isEmpty ? (
-              <p className='text-caption text-danger'>
-                {draft.validationError}
-              </p>
+            {valueError ? (
+              <InlineNotice
+                appearance='plain'
+                severity='error'
+                live='off'
+                id={`${listId}-value-error`}
+              >
+                {valueError}
+              </InlineNotice>
             ) : null}
             {draft.saveError ? (
-              <p role='alert' className='text-caption text-danger'>
+              <InlineNotice appearance='plain' severity='error'>
                 {draft.saveError}
-              </p>
+              </InlineNotice>
             ) : null}
           </div>
 

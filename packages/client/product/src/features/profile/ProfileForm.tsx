@@ -1,3 +1,4 @@
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useId, useState, type FormEvent } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import {
@@ -79,9 +80,7 @@ export function ProfileForm({
         </SettingsRow>
       </SettingsGroup>
       {saveError ? (
-        <p role='alert' className='text-label text-foreground-muted'>
-          {saveError}
-        </p>
+        <InlineNotice appearance='surface' severity='error'>{saveError}</InlineNotice>
       ) : null}
       <div className='flex justify-end'>
         <Button

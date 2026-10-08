@@ -2,7 +2,7 @@ import { ProviderConnector } from '@/features/ai-agent/connectors/ui/ProviderCon
 import { PROVIDER_CONNECTORS } from '@/features/ai-agent/connectors/catalog/definitions';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { getClientHost, type LocalAiHost } from '@/platform';
-import { Button } from '@repo/ui-kit/buttons/Button';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { SettingsGroup } from './components/SettingsGroup';
 
@@ -50,12 +50,12 @@ function ManagedAgentsSettings({
         Connect your accounts to use agents in Crystal.
       </p>
       {unavailable ? (
-        <div className='flex items-center gap-3'>
-          <p role='alert' className='text-label text-foreground-muted'>
-            Couldn&apos;t reach your agents. Try again in a moment.
-          </p>
-          <Button onClick={() => void refetch()}>Try again</Button>
-        </div>
+        <InlineNotice appearance='surface'
+          severity='error'
+          action={{ label: 'Try again', onClick: () => void refetch() }}
+        >
+          Couldn&apos;t reach your agents. Try again in a moment.
+        </InlineNotice>
       ) : null}
       <SettingsGroup>
         {PROVIDER_CONNECTORS.map((definition) => {
@@ -64,8 +64,8 @@ function ManagedAgentsSettings({
             !unavailable &&
             data?.models.some(
               (model) =>
-              model.executionLocation === 'device' &&
-              model.id.startsWith(`device:${adapterId}:`) &&
+                model.executionLocation === 'device' &&
+                model.id.startsWith(`device:${adapterId}:`) &&
                 model.availability === 'available',
             ),
           );
@@ -74,8 +74,8 @@ function ManagedAgentsSettings({
           else if (
             !data ||
             (isFetching &&
-              !data.models.some(
-                (model) => model.id.startsWith(`device:${adapterId}:`),
+              !data.models.some((model) =>
+                model.id.startsWith(`device:${adapterId}:`),
               ))
           )
             status = 'Checking…';
@@ -108,7 +108,9 @@ function ManagedAgentsSettings({
                         aria-hidden='true'
                         className={cn(
                           'size-1.5 rounded-full',
-                          ready ? 'bg-emerald-500' : 'bg-foreground-muted/40',
+                          ready
+                            ? 'bg-[var(--success)]'
+                            : 'bg-foreground-muted/40',
                         )}
                       />
                       {status}

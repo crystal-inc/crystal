@@ -1,3 +1,4 @@
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import type { ApiClient } from '@/shared/api/client';
 import type { ReactNode } from 'react';
 import { OnboardingScreen } from './OnboardingScreen';
@@ -23,22 +24,21 @@ export function OnboardingBoundary({
     return (
       <main className='auth-screen flex min-h-dvh items-center justify-center bg-app-shell px-6 text-app-ink'>
         {onboarding.isError ? (
-          <div className='space-y-4 text-center'>
-            <p role='alert'>We couldn’t load your account. Please try again.</p>
-            <button
-              type='button'
-              onClick={() => void onboarding.refetch()}
-              className='rounded-lg bg-app-ink px-5 py-3 text-app-shell'
-            >
-              Try again
-            </button>
-          </div>
+          <InlineNotice appearance='surface'
+            severity='error'
+            action={{
+              label: 'Try again',
+              onClick: () => void onboarding.refetch(),
+            }}
+          >
+            We couldn’t load your account. Please try again.
+          </InlineNotice>
         ) : (
-          <p role='status'>
+          <InlineNotice appearance='plain' severity='info'>
             {onboarding.fetchStatus === 'paused'
               ? 'Waiting for a connection…'
               : 'Getting Crystal ready…'}
-          </p>
+          </InlineNotice>
         )}
       </main>
     );

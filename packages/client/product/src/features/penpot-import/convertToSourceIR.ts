@@ -1,3 +1,4 @@
+import { PenpotImportError } from './PenpotImportError';
 import type {
   ImportWarning,
   SourceImportIR,
@@ -48,7 +49,10 @@ function warning(
 function finite(value: unknown, fallback: number, label: string): number {
   if (value === undefined || value === null) return fallback;
   if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new Error(`Invalid .penpot file: ${label} must be a finite number`);
+    throw new PenpotImportError(
+      'invalid-design',
+      `Invalid .penpot file: ${label} must be a finite number`,
+    );
   }
   return Object.is(value, -0) ? 0 : value;
 }
@@ -80,7 +84,8 @@ function mapType(shape: ParsedPenpotShape): NodeType {
     case 'svg-raw':
       return 'path';
     default:
-      throw new Error(
+      throw new PenpotImportError(
+        'invalid-design',
         `Invalid .penpot file: unsupported shape type ${JSON.stringify(shape.type)}`,
       );
   }
@@ -89,7 +94,8 @@ function mapType(shape: ParsedPenpotShape): NodeType {
 function sourceSizing(value: unknown, label: string): PenpotSizing {
   if (value === undefined) return 'fix';
   if (value === 'fill' || value === 'auto' || value === 'fix') return value;
-  throw new Error(
+  throw new PenpotImportError(
+    'invalid-design',
     `Invalid .penpot file: ${label} has unsupported value ${JSON.stringify(value)}`,
   );
 }
@@ -106,7 +112,8 @@ function sourceAlignment(
     value === 'stretch'
     ? value
     : (() => {
-        throw new Error(
+        throw new PenpotImportError(
+          'invalid-design',
           `Invalid .penpot file: ${label} has unsupported value ${JSON.stringify(value)}`,
         );
       })();
@@ -120,7 +127,8 @@ function sourceAlignSelf(value: unknown, label: string): PenpotAlignSelf {
     value === 'stretch'
     ? value
     : (() => {
-        throw new Error(
+        throw new PenpotImportError(
+          'invalid-design',
           `Invalid .penpot file: ${label} has unsupported value ${JSON.stringify(value)}`,
         );
       })();
@@ -148,7 +156,8 @@ function sourceDistribution(
     case 'stretch':
       return 'stretch';
     default:
-      throw new Error(
+      throw new PenpotImportError(
+        'invalid-design',
         `Invalid .penpot file: ${label} has unsupported value ${JSON.stringify(value)}`,
       );
   }
@@ -360,7 +369,8 @@ function inspectPenpotTransform(
     matrix.length !== 6 ||
     matrix.some((value) => typeof value !== 'number' || !Number.isFinite(value))
   ) {
-    throw new Error(
+    throw new PenpotImportError(
+      'invalid-design',
       `Invalid .penpot file: shape ${shape.id}.transform must be a finite matrix`,
     );
   }
@@ -501,7 +511,10 @@ function convertBaseNodes(
     sourceById.get(PENPOT_ROOT_ID) ??
     page.shapes.find((shape) => shape.parentId === shape.id);
   if (!rootShape)
-    throw new Error(`Invalid .penpot file: page ${page.id} has no root frame`);
+    throw new PenpotImportError(
+      'invalid-design',
+      `Invalid .penpot file: page ${page.id} has no root frame`,
+    );
   const nodesById = new Map<string, BaseNode>();
   const convert = (shape: ParsedPenpotShape): BaseNode => {
     const parent = sourceById.get(shape.parentId);
@@ -620,7 +633,11 @@ function orderParentsFirst(
   const visit = (id: string): void => {
     if (seen.has(id)) return;
     const node = nodesById.get(id);
-    if (!node) throw new Error(`Invalid .penpot file: child ${id} is missing`);
+    if (!node)
+      throw new PenpotImportError(
+        'invalid-design',
+        `Invalid .penpot file: child ${id} is missing`,
+      );
     seen.add(id);
     result.push(node);
     for (const childId of childOrderByParent.get(id) ?? []) visit(childId);
@@ -628,7 +645,8 @@ function orderParentsFirst(
   for (const id of roots) visit(id);
   if (seen.size !== nodesById.size) {
     const missing = [...nodesById.keys()].find((id) => !seen.has(id));
-    throw new Error(
+    throw new PenpotImportError(
+      'invalid-design',
       `Invalid .penpot file: shape ${missing ?? 'unknown'} is disconnected from the page root`,
     );
   }
@@ -666,7 +684,8 @@ function normalizeFlexLayouts(
   for (const shape of flexFrames) {
     const container = nodesById.get(shape.id);
     if (!container || container.type !== 'frame') {
-      throw new Error(
+      throw new PenpotImportError(
+        'invalid-design',
         `Invalid .penpot file: Flex container ${shape.id} is not an importable frame`,
       );
     }
@@ -675,7 +694,10 @@ function normalizeFlexLayouts(
       const source = sourceById.get(id);
       const node = nodesById.get(id);
       if (!source || !node)
-        throw new Error(`Invalid .penpot file: Flex child ${id} is missing`);
+        throw new PenpotImportError(
+          'invalid-design',
+          `Invalid .penpot file: Flex child ${id} is missing`,
+        );
       const margin = source.layoutItemMargin;
       const simpleMargin = source.layoutItemMarginType !== 'multiple';
       const top = recordNumber(margin, 'm1');
@@ -761,7 +783,8 @@ function normalizeFlexLayouts(
       const detail = normalized.diagnostics
         .map((entry) => `${entry.field}: ${entry.reason}`)
         .join('; ');
-      throw new Error(
+      throw new PenpotImportError(
+        'invalid-design',
         `Invalid .penpot file: Flex layout ${shape.id} could not normalize (${detail})`,
       );
     }
@@ -823,7 +846,8 @@ function convertPage(
       const detail = settled.diagnostics
         .map((entry) => `${entry.field}: ${entry.reason}`)
         .join('; ');
-      throw new Error(
+      throw new PenpotImportError(
+        'invalid-design',
         `Invalid .penpot file: page ${page.id} could not settle (${detail})`,
       );
     }
@@ -857,6 +881,9 @@ export function convertPenpotFileToSourceIR(
     file.pages.map((page) => convertPage(page, environment, warnings)),
   );
   if (pages.length === 0)
-    throw new Error('Invalid .penpot file: no pages found');
+    throw new PenpotImportError(
+      'invalid-design',
+      'Invalid .penpot file: no pages found',
+    );
   return { pages, assets: new Map(), warnings };
 }

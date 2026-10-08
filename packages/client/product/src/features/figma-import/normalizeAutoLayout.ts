@@ -1,3 +1,4 @@
+import { FigImportError } from './FigImportError';
 import {
   getAutoLayoutConfig,
   hasComponent,
@@ -185,7 +186,10 @@ function assertSourceGeometry(
     Math.abs(value) > MAX_FLEX_MAGNITUDE ||
     (nonNegative && value < 0)
   ) {
-    throw new Error(`Invalid Figma Auto Layout ${label}`);
+    throw new FigImportError(
+      'invalid-layout',
+      `Invalid Figma Auto Layout ${label}`,
+    );
   }
 }
 
@@ -198,7 +202,10 @@ function assertCompleteSourceGeometry(
   assertSourceGeometry(container.size?.x, 'container size.x', true);
   assertSourceGeometry(container.size?.y, 'container size.y', true);
   if (!container.transform)
-    throw new Error('Invalid Figma Auto Layout container transform');
+    throw new FigImportError(
+      'invalid-layout',
+      'Invalid Figma Auto Layout container transform',
+    );
   for (const field of ['m00', 'm01', 'm02', 'm10', 'm11', 'm12'] as const) {
     assertSourceGeometry(
       container.transform[field],
@@ -229,7 +236,8 @@ function assertCompleteSourceGeometry(
       continue;
     }
     if (!source?.size || !source.transform) {
-      throw new Error(
+      throw new FigImportError(
+        'invalid-layout',
         `Invalid Figma Auto Layout child geometry for ${child.id}: size and transform are required`,
       );
     }

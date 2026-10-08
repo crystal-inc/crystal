@@ -1,3 +1,4 @@
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useId, useRef, useState } from 'react';
 import Cropper from 'react-easy-crop';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
@@ -98,9 +99,9 @@ export function ImageCropDialog({
         />
       </div>
       {error || imageFailed ? (
-        <p role='alert' className='mt-3 text-label text-foreground-muted'>
+        <InlineNotice appearance='surface' severity='error' className='mt-3'>
           {error ?? 'Could not open this photo. Choose another image.'}
-        </p>
+        </InlineNotice>
       ) : null}
       <div className='mt-5 flex justify-end gap-2'>
         <Button type='button' onClick={onCancel}>

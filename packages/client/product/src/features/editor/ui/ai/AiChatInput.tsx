@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useRef, type ReactNode, type Ref } from 'react';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ChevronRight, Plus } from '@repo/ui-kit/icons';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
@@ -21,6 +21,7 @@ export interface AiChatInputProps {
   inputDisabled?: boolean;
   submitDisabled?: boolean;
   descriptionId?: string;
+  inputRef?: Ref<HTMLTextAreaElement>;
   onStop?(): void;
   actionLeading?: ReactNode;
   attachmentActions?: ReactNode;
@@ -44,6 +45,7 @@ export function AiChatInput({
   inputDisabled = disabled,
   submitDisabled = disabled,
   descriptionId,
+  inputRef,
   onStop,
   actionLeading,
   attachmentActions,
@@ -93,6 +95,7 @@ export function AiChatInput({
           </div>
         ) : null}
         <textarea
+          ref={inputRef}
           autoFocus={autoFocus}
           disabled={inputDisabled}
           aria-label='Ask AI'

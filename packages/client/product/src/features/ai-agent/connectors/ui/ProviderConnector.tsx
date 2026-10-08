@@ -1,6 +1,7 @@
 import type { LocalAiHost } from '@/platform';
 import type { ProviderConnectorDefinition } from '../catalog/definitions';
 import { Button } from '@repo/ui-kit/buttons/Button';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useProviderConnection } from '../core/hooks/useProviderConnection';
 import { useProviderPreparation } from '../core/hooks/useProviderPreparation';
 import type { ReactNode } from 'react';
@@ -105,13 +106,23 @@ export function ProviderConnector({
             >
               {methods.find((option) => option.id === method)?.connectLabel}
             </Button>
-            {connectionStatus ? <p role='status'>{connectionStatus}</p> : null}
-            {connectionError ? <p role='alert'>{connectionError}</p> : null}
+            {connectionStatus ? (
+              <InlineNotice appearance='plain' severity='info'>
+                {connectionStatus}
+              </InlineNotice>
+            ) : null}
+            {connectionError ? (
+              <InlineNotice appearance='surface' severity='error'>
+                {connectionError}
+              </InlineNotice>
+            ) : null}
           </>
         ) : null}
         {progress?.phase === 'starting' ? (
           <>
-            <p role='status'>Starting {name} download…</p>
+            <InlineNotice appearance='plain' severity='info'>
+              Starting {name} download…
+            </InlineNotice>
             <progress
               aria-label={`Preparing ${name}`}
               className={progressClassName}
@@ -120,22 +131,31 @@ export function ProviderConnector({
         ) : null}
         {progress?.phase === 'downloading' ? (
           <>
-            <p role='status'>
-              Downloading {name}…{' '}
-              {Math.floor((progress.receivedBytes / progress.totalBytes) * 100)}
-              %
-            </p>
+            <InlineNotice appearance='plain' severity='info'>
+              Downloading {name}…
+            </InlineNotice>
             <progress
               aria-label={`Downloading ${name}`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.floor(
+                (progress.receivedBytes / progress.totalBytes) * 100,
+              )}
               value={progress.receivedBytes}
               max={progress.totalBytes}
               className={progressClassName}
             />
+            <span aria-hidden='true'>
+              {Math.floor((progress.receivedBytes / progress.totalBytes) * 100)}
+              %
+            </span>
           </>
         ) : null}
         {progress?.phase === 'verifying' ? (
           <>
-            <p role='status'>Verifying {name}…</p>
+            <InlineNotice appearance='plain' severity='info'>
+              Verifying {name}…
+            </InlineNotice>
             <progress
               aria-label={`Verifying ${name}`}
               className={progressClassName}
@@ -143,15 +163,18 @@ export function ProviderConnector({
           </>
         ) : null}
         {progress?.phase === 'ready' && !connectionStatus ? (
-          <p role='status'>{name} is installed.</p>
+          <InlineNotice appearance='plain' severity='info'>
+            {name} is installed.
+          </InlineNotice>
         ) : null}
         {error ? (
-          <>
-            <p role='alert'>{error}</p>
-            <Button variant='ghost' onClick={() => void start()}>
-              Try again
-            </Button>
-          </>
+          <InlineNotice
+            appearance='surface'
+            severity='error'
+            action={{ label: 'Try again', onClick: () => void start() }}
+          >
+            {error}
+          </InlineNotice>
         ) : null}
       </div>
     </details>

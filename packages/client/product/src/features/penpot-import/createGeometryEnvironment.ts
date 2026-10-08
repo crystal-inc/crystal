@@ -1,3 +1,4 @@
+import { PenpotImportError } from './PenpotImportError';
 import {
   createDefaultGeometryStages,
   type GeometryProjectionEnvironment,
@@ -6,7 +7,8 @@ import {
 export function createPenpotImportGeometryEnvironment(): GeometryProjectionEnvironment {
   const context = document.createElement('canvas').getContext('2d');
   if (!context) {
-    throw new Error(
+    throw new PenpotImportError(
+      'unsupported-environment',
       'Penpot import requires a browser text-measurement context',
     );
   }

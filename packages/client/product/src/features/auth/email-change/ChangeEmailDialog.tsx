@@ -1,3 +1,5 @@
+import { messageForCode } from '@/shared/messageForCode';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
@@ -17,10 +19,7 @@ function errorMessage(error: unknown): string {
     AUTH_EMAIL_DELIVERY_FAILED:
       'Could not send the confirmation. Please wait a minute and try again.',
   };
-  return (
-    (error instanceof Error && messages[error.message]) ||
-    'Could not request the email change. Please try again.'
-  );
+  return messageForCode(messages, error instanceof Error ? error.message : undefined, 'Could not request the email change. Please try again.');
 }
 export function ChangeEmailDialog({
   currentEmail,
@@ -56,11 +55,11 @@ export function ChangeEmailDialog({
           Change email
         </h2>
         {request.isSuccess ? (
-          <p role='status' className='text-label text-foreground-secondary'>
+          <InlineNotice appearance='plain' severity='info'>
             Check your new email for a confirmation link. Your address changes
             only after confirmation. Other devices will be signed out; this
             session stays signed in.
-          </p>
+          </InlineNotice>
         ) : (
           <>
             <p className='text-label text-foreground-muted'>
@@ -90,9 +89,9 @@ export function ChangeEmailDialog({
               disabled={request.isPending}
             />
             {request.isError ? (
-              <p role='alert' className='text-label text-danger'>
+              <InlineNotice appearance='surface' severity='error'>
                 {errorMessage(request.error)}
-              </p>
+              </InlineNotice>
             ) : null}
           </>
         )}

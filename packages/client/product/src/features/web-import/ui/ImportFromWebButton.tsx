@@ -10,6 +10,7 @@
  * scheme are accepted (`stripe.com`) — `importWebPage` prepends `https://`.
  */
 import { useRef, useState, type ReactNode } from 'react';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { Globe, Loader2, X } from '@repo/ui-kit/icons';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useMountEffect } from '@repo/shared/react';
@@ -212,14 +213,7 @@ export function ImportFromWebButton({
 
           {importing && <CaptureStatus />}
 
-          {error && (
-            <div
-              role='alert'
-              className='p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-section-label text-red-400'
-            >
-              {error}
-            </div>
-          )}
+          {error && <InlineNotice appearance='surface' severity='error'>{error}</InlineNotice>}
 
           {pending && <ImportWarningsSummary warnings={pending.warnings} />}
         </div>

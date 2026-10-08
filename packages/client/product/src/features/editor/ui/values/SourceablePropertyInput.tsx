@@ -1,3 +1,4 @@
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   useId,
   useRef,
@@ -457,7 +458,7 @@ export function SourceablePropertyInput({
   }
 
   return (
-    <div className='relative'>
+    <div className='relative min-w-0'>
       <Input.Provider
         value={value}
         onChange={handleScrub}
@@ -489,6 +490,14 @@ export function SourceablePropertyInput({
           >
             <ScrubAwareValueSourceInput
               id={inputId}
+              aria-invalid={
+                error && invalidSourcePolicy === 'retain' ? true : undefined
+              }
+              aria-describedby={
+                error && invalidSourcePolicy === 'retain'
+                  ? `${inputId}-error`
+                  : undefined
+              }
               focused={focused}
               draft={draft}
               precision={precision}
@@ -526,12 +535,15 @@ export function SourceablePropertyInput({
       </Input.Provider>
 
       {error && invalidSourcePolicy === 'retain' && (
-        <div
-          role='alert'
-          className='absolute -bottom-4 left-0 text-caption truncate max-w-full text-red-400/70'
+        <InlineNotice
+          appearance='plain'
+          severity='error'
+          live='off'
+          id={`${inputId}-error`}
+          className='absolute -bottom-4 left-0 max-w-full truncate'
         >
           Invalid value
-        </div>
+        </InlineNotice>
       )}
     </div>
   );

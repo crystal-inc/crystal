@@ -301,5 +301,6 @@ function notifyApproximations(filename: string, report: ExportReport): void {
   if (dropped === 0) return;
   notify(
     `Exported ${filename} with ${dropped} approximation${dropped === 1 ? '' : 's'}`,
+    { severity: 'warning' },
   );
 }

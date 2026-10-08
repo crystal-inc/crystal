@@ -17,17 +17,33 @@ describe('orpcErrorCode', () => {
 });
 
 describe('resolveOrpcErrorMessage', () => {
+  it.each(['toString', 'constructor', '__proto__'])(
+    'falls back for inherited property code %s',
+    (code) => {
+      expect(
+        resolveOrpcErrorMessage(new ORPCError(code), MESSAGES, 'fallback'),
+      ).toBe('fallback');
+    },
+  );
   it('maps a known code to its message', () => {
-    expect(resolveOrpcErrorMessage(new ORPCError('KNOWN_CODE'), MESSAGES, 'fallback')).toBe(
-      'A friendly message.',
-    );
+    expect(
+      resolveOrpcErrorMessage(
+        new ORPCError('KNOWN_CODE'),
+        MESSAGES,
+        'fallback',
+      ),
+    ).toBe('A friendly message.');
   });
 
   it('falls back for an unknown code', () => {
-    expect(resolveOrpcErrorMessage(new ORPCError('OTHER'), MESSAGES, 'fallback')).toBe('fallback');
+    expect(
+      resolveOrpcErrorMessage(new ORPCError('OTHER'), MESSAGES, 'fallback'),
+    ).toBe('fallback');
   });
 
   it('falls back for a network / non-oRPC throw', () => {
-    expect(resolveOrpcErrorMessage(new Error('network down'), MESSAGES, 'fallback')).toBe('fallback');
+    expect(
+      resolveOrpcErrorMessage(new Error('network down'), MESSAGES, 'fallback'),
+    ).toBe('fallback');
   });
 });

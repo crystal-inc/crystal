@@ -1,11 +1,14 @@
 import { createElement, isValidElement } from 'react';
 import { toast as sonnerToast } from 'sonner';
 import { ToastCard } from './ToastCard';
+import type { NoticeSeverity } from './noticePresentation';
 
 /** An optional action button on a toast. Returning `false` from `action` keeps the toast open. */
 export interface ToastButton {
   text: string;
   action: () => boolean | void;
+  /** Filled recovery action by default; callers may choose a quiet text link. */
+  variant?: 'primary' | 'link';
 }
 
 export type ToastPlacement = 'bottom-center' | 'bottom-right';
@@ -13,7 +16,8 @@ export type ToastPlacement = 'bottom-center' | 'bottom-right';
 export interface ToastOptions {
   /** Auto-dismiss delay in ms. `0`, negative, or non-finite → sticky (no auto-dismiss). Default 4000. */
   durationMs?: number;
-  /** Error styling (an accent). */
+  /** Shared feedback severity. Defaults to info. */
+  severity?: NoticeSeverity;
   error?: boolean;
   /** An action button. */
   button?: ToastButton;
@@ -30,7 +34,7 @@ export interface ToastHandle {
 export interface Toast {
   id: number | string;
   message: string;
-  error: boolean;
+  severity: NoticeSeverity;
   placement: ToastPlacement;
   dismissible: boolean;
   button?: ToastButton;
@@ -40,13 +44,14 @@ export interface Toast {
 export function notify(message: string, opts: ToastOptions = {}): ToastHandle {
   const duration = opts.durationMs ?? 4000;
   const placement = opts.placement ?? 'bottom-center';
+  const severity = opts.error ? 'error' : (opts.severity ?? 'info');
   const id = sonnerToast.custom(
     (id) =>
       createElement(ToastCard, {
         toast: {
           id,
           message,
-          error: opts.error ?? false,
+          severity,
           button: opts.button,
           placement,
           dismissible: opts.dismissible ?? false,

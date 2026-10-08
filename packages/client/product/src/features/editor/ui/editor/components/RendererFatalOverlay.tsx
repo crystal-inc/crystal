@@ -28,7 +28,6 @@ export function RendererFatalOverlay({ onBack }: { onBack(): void }) {
       placement='overlay'
       title='Canvas renderer unavailable'
       message='The graphics engine could not start. Your work is safe — reload the page to try again.'
-      detail={status.reason}
       onBack={onBack}
     />
   );
