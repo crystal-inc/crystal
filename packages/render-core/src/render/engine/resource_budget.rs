@@ -44,6 +44,9 @@ impl RenderState {
             cancel_inflight_metatile(self);
             self.bleed_scratches = Default::default();
         }
+        if let Some(executor) = self.effect_executor.as_mut() {
+            executor.set_budget(budget);
+        }
         self.ctx
             .set_resource_cache_limit(budget.skia_cache_limit_bytes());
         self.textures.set_budget_bytes(budget.tile_pool_bytes());
