@@ -1,4 +1,3 @@
-import { placementOfNode } from '@repo/engine/scene';
 import {
   hasComponent,
   type BaseNode,
@@ -67,48 +66,12 @@ export function effectiveSceneGraph(
     project(localScene.getEffectiveNode(id));
   const getChildIds = (parentId: string | null): readonly string[] =>
     localScene.getEffectiveChildIds(parentId);
-  const getChildren = (parentId: string): BaseNode[] =>
-    getChildIds(parentId)
-      .map(getNode)
-      .filter((node): node is BaseNode => node !== undefined);
-  const getParent = (id: string): BaseNode | null => {
-    const parentId = getNode(id)?.parentId;
-    return parentId ? (getNode(parentId) ?? null) : null;
-  };
-  const getAncestors = (id: string): BaseNode[] => {
-    const ancestors: BaseNode[] = [];
-    let current = getParent(id);
-    while (current) {
-      ancestors.push(current);
-      current = getParent(current.id);
-    }
-    return ancestors;
-  };
-  const getDescendants = (id: string): BaseNode[] => {
-    const descendants: BaseNode[] = [];
-    const visit = (parentId: string): void => {
-      for (const child of getChildren(parentId)) {
-        descendants.push(child);
-        visit(child.id);
-      }
-    };
-    visit(id);
-    return descendants;
-  };
-
-  return Object.assign(Object.create(graph) as SceneGraphLike, {
-    getNode,
-    getNodePlacement: (id: string) => placementOfNode(getNode(id)),
-    getNodeLive: getNode,
-    getParent,
-    getChildren,
+  return projectedSceneGraph(graph, getNode, {
     getChildIds,
     getChildEntries: (parentId: string | null) =>
       localScene
         .getEffectiveChildEntries(parentId)
         .map(({ id, index }) => ({ id, index })),
-    getAncestors,
-    getDescendants,
     getRootIds: () => getChildIds(null),
     getAllNodes: () => {
       const nodes = new Map<string, BaseNode>();
@@ -146,43 +109,7 @@ export function effectiveInstanceRootGraph(input: {
     projected.set(id, node);
     return node;
   };
-  const getChildren = (parentId: string): BaseNode[] =>
-    input.graph
-      .getChildIds(parentId)
-      .map(getNode)
-      .filter((node): node is BaseNode => node !== undefined);
-  const getParent = (id: string): BaseNode | null => {
-    const parentId = getNode(id)?.parentId;
-    return parentId ? (getNode(parentId) ?? null) : null;
-  };
-  const getAncestors = (id: string): BaseNode[] => {
-    const ancestors: BaseNode[] = [];
-    let current = getParent(id);
-    while (current) {
-      ancestors.push(current);
-      current = getParent(current.id);
-    }
-    return ancestors;
-  };
-  const getDescendants = (id: string): BaseNode[] => {
-    const descendants: BaseNode[] = [];
-    const visit = (parentId: string): void => {
-      for (const child of getChildren(parentId)) {
-        descendants.push(child);
-        visit(child.id);
-      }
-    };
-    visit(id);
-    return descendants;
-  };
-  return Object.assign(Object.create(input.graph) as SceneGraphLike, {
-    getNode,
-    getNodePlacement: (id: string) => placementOfNode(getNode(id)),
-    getNodeLive: getNode,
-    getChildren,
-    getParent,
-    getAncestors,
-    getDescendants,
+  return projectedSceneGraph(input.graph, getNode, {
     getAllNodes: () => {
       const nodes = new Map<string, BaseNode>();
       for (const [id, node] of input.graph.getAllNodes()) {

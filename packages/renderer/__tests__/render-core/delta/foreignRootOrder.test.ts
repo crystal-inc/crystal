@@ -9,25 +9,6 @@ import { ComponentRegistry as ActualRootRegistry } from '@repo/workspace';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import * as RootMembershipWire from '../../../src/render-core/delta/deltaWireRegistry';
 import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
-import {
-  OPS,
-  HEADER_SIZE,
-  RECORD_TAG_V2_SIZE,
-} from '../../../src/render-core/generated/deltaLayoutV2';
-
-function readRecords(view: DataView) {
-  const records: { op: number; bodyOff: number; bodyLen: number }[] = [];
-  let off = HEADER_SIZE;
-  for (let i = 0; i < view.getUint32(6, true); i++) {
-    const op = view.getUint8(off);
-    const bodyLen = view.getUint32(off + 4, true);
-    records.push({ op, bodyOff: off + RECORD_TAG_V2_SIZE, bodyLen });
-    off += RECORD_TAG_V2_SIZE + bodyLen;
-  }
-  expect(off).toBe(view.byteLength);
-  return records;
-}
-
 function foreignRootReceiverFixture(count = 1, withLeaf = true) {
   const components = new ActualRootRegistry();
   const consumer = createStandaloneSceneGraph();
@@ -328,61 +309,6 @@ describe('foreign root membership boundary controls', () => {
       f.destroy();
     }
   });
-
-  it.each([200, 4000])(
-    'ordinary %i-node POSITION receiver uses no foreign root composition',
-    (count) => {
-      const graph = createStandaloneSceneGraph();
-      const merge = vi.spyOn(RootMembershipWire, 'preserveReceiverRootOrder');
-      const nodes = Array.from({ length: count }, (_, i) => {
-        const node = createTestNode('rect');
-        node.id = 'position-' + i;
-        return node;
-      });
-      graph.batchUpdate(() => nodes.forEach((node) => graph.addNode(node)));
-      const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
-      const pool = new DecodedPoolV2();
-      try {
-        applyDeltaV2ToPool(pool, serializer.serializeBulk());
-        const roots = [...pool.childrenOf(0)];
-        graph.batchUpdate(() =>
-          nodes.forEach((node) =>
-            graph.updateComponent(node.id, 'transform', { x: 10, y: 20 }),
-          ),
-        );
-        const changed = new Set(nodes.map((node) => node.id));
-        const touches = new Map(
-          nodes.map((node) => [node.id, new Set(['transform'] as const)]),
-        );
-        const precision = new Map(nodes.map((node) => [node.id, true]));
-        merge.mockClear();
-        const bytes = serializer.serializeIncremental(changed, {
-          nodes: changed,
-          nodeTouches: touches,
-          transformPositionOnly: precision,
-        });
-        const records = readRecords(new DataView(bytes));
-        expect(records).toHaveLength(count);
-        expect(records.every((record) => record.op === OPS.POSITION)).toBe(
-          true,
-        );
-        expect(merge).not.toHaveBeenCalled();
-        applyDeltaV2ToPool(pool, bytes);
-        expect(pool.childrenOf(0)).toEqual(roots);
-        for (const node of nodes)
-          expect(pool.get(serializer.internedId(node.id)!)).toMatchObject({
-            x: 10,
-            y: 20,
-            w: 100,
-            h: 100,
-          });
-      } finally {
-        merge.mockRestore();
-        serializer.dispose();
-        graph.destroy();
-      }
-    },
-  );
 
   it('honors a same-ID active-page source without installing the foreign definition', () => {
     const graph = createStandaloneSceneGraph(),

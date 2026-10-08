@@ -289,7 +289,6 @@ pub(super) fn paint_subtree_scope(
         world_opacity,
         captures_source,
     );
-    let needs_group_layer = !captures_source && node_scope.group_paint.is_some();
     let body_opacity = node_scope.body_opacity;
     let child_opacity = body_opacity;
     let aabb = world_matrix.map_rect(node_scope.body_rect).0;
@@ -329,11 +328,6 @@ pub(super) fn paint_subtree_scope(
     // GROUP COMPOSITION LAYER (C.4 — D2/D4): pushed OUTSIDE the blur layer so a
     // group's opacity/blend applies to the FINAL (already-blurred) result. One
     // layer carries both the alpha and any real blend.
-    let mut group_paint = node_scope.group_paint.clone();
-    if needs_group_layer {
-        let paint = group_paint.take().expect("group composition paint");
-        tracked_save_layer(canvas, &paint);
-    }
 
     // LAYER BLUR (C.1): one save_layer per visible blur effect, wrapping the
     // node's whole scope — shadows, body, and children (see the module's
@@ -360,23 +354,7 @@ pub(super) fn paint_subtree_scope(
     // case skips the save_layer entirely — the σ rides the fill paint as a
     // mask or image filter (exact coverage-color relation for solid fills).
     let fused_blur = node_scope.fused_blur;
-    let blur_bounds = node_scope.blur_bounds;
-    let blur_layers = if captures_source || fused_blur.is_some() {
-        0
-    } else {
-        push_effect_layers_at(
-            canvas,
-            s,
-            &eff,
-            EffectScope::AroundSubtree,
-            pass.blur_sigma_cap,
-            blur_bounds,
-        )
-    };
-    bump_save_layer_count(blur_layers as u32);
-    crate::metrics::with_paint(|p| {
-        p.blur_layers = p.blur_layers.saturating_add(blur_layers as u32)
-    });
+    let layers = node_scope.begin_layers(canvas, pass, || Some(s), &eff);
 
     if intersects {
         paint_body(
@@ -410,12 +388,7 @@ pub(super) fn paint_subtree_scope(
     // — `clip_path` over a rect path is equivalent to `clip_rect`, so radius-0
     // clipping (the tile_paint golden's frame) stays binary-identical. AA on
     // the clip remains anti-aliased.
-    if clips {
-        if let Some(path) = node_scope.clip_path.as_ref() {
-            canvas.clip_path(&path, skia_safe::ClipOp::Intersect, true);
-            crate::metrics::with_paint(|p| p.clips = p.clips.saturating_add(1));
-        }
-    }
+    node_scope.clip_children(canvas);
 
     let children = pass
         .relevant
@@ -462,22 +435,14 @@ pub(super) fn paint_subtree_scope(
     // body is in the tile (`intersects`) — the inner shadow is the shape's own
     // silhouette, never a child's. A non-slice kind only (slices are markers).
     // Renders in fast-mode too — a cached tile must carry its inner shadow.
-    if intersects && shadows_visible && !matches!(s.kind, Kind::Slice) {
-        draw_effects_at(canvas, s, &eff, EffectScope::OverSubtree, body_opacity);
-    }
-
     // Pop the blur layers (each restore composites one blurred layer), then the
     // group composition layer (D2/D4 — composites the flattened/blended unit),
     // then the node's matrix/clip scope.
-    for _ in 0..blur_layers {
-        canvas.restore();
-    }
-    if needs_group_layer {
-        canvas.restore();
-    }
+    let captured_group =
+        node_scope.finish_layers(canvas, &s.kind, || Some(s), &eff, intersects, layers);
     canvas.restore();
     active.leave(id);
-    walk_error.map_or_else(|| Ok(if captures_source { group_paint } else { None }), Err)
+    walk_error.map_or_else(|| Ok(captured_group), Err)
 }
 
 /// Static decisions of a node scope. Their inputs do not change when only a
@@ -485,12 +450,105 @@ pub(super) fn paint_subtree_scope(
 pub(super) struct NodeScope {
     pub body_opacity: f32,
     pub body_rect: Rect,
-    pub group_paint: Option<Paint>,
+    group_paint: Option<Paint>,
     pub clips: bool,
     pub clip_path: Option<skia_safe::Path>,
     pub shadows_visible: bool,
     pub fused_blur: Option<f32>,
-    pub blur_bounds: Option<Rect>,
+    blur_bounds: Option<Rect>,
+    captures_source: bool,
+}
+
+/// Only this owner interprets group/effect/clip lifetime. Traversals own their
+/// matrix placement and the enclosing save, including the compiled leaf shortcut.
+#[derive(Clone, Copy, Default)]
+pub(super) struct ScopeLayers {
+    blur_layers: usize,
+}
+
+impl NodeScope {
+    pub(super) fn needs_canvas_scope(&self) -> bool {
+        self.clips || (!self.captures_source && self.group_paint.is_some())
+    }
+
+    pub(super) fn begin_layers<'a>(
+        &self,
+        canvas: &Canvas,
+        pass: &PaintPass,
+        effect_shape: impl FnOnce() -> Option<&'a crate::scene::shape::Shape>,
+        eff: &crate::scene::modifiers::EffectiveLocal,
+    ) -> ScopeLayers {
+        // Group opacity/blend encloses the already-blurred result. Source capture
+        // returns that paint to its caller instead of applying either outer layer.
+        if !self.captures_source {
+            if let Some(paint) = self.group_paint.as_ref() {
+                tracked_save_layer(canvas, paint);
+            }
+        }
+        let blur_layers = if self.captures_source || self.fused_blur.is_some() {
+            0
+        } else {
+            effect_shape().map_or(0, |shape| {
+                push_effect_layers_at(
+                    canvas,
+                    shape,
+                    eff,
+                    EffectScope::AroundSubtree,
+                    pass.blur_sigma_cap,
+                    self.blur_bounds,
+                )
+            })
+        };
+        bump_save_layer_count(blur_layers as u32);
+        crate::metrics::with_paint(|p| {
+            p.blur_layers = p.blur_layers.saturating_add(blur_layers as u32)
+        });
+        ScopeLayers { blur_layers }
+    }
+
+    pub(super) fn clip_children(&self, canvas: &Canvas) {
+        if self.clips {
+            if let Some(path) = self.clip_path.as_ref() {
+                canvas.clip_path(path, skia_safe::ClipOp::Intersect, true);
+                crate::metrics::with_paint(|p| p.clips = p.clips.saturating_add(1));
+            }
+        }
+    }
+
+    pub(super) fn finish_layers<'a>(
+        &self,
+        canvas: &Canvas,
+        kind: &Kind,
+        effect_shape: impl FnOnce() -> Option<&'a crate::scene::shape::Shape>,
+        eff: &crate::scene::modifiers::EffectiveLocal,
+        intersects: bool,
+        layers: ScopeLayers,
+    ) -> Option<Paint> {
+        // Inner shadows follow the body and clipped children, before the blur
+        // and group layers are popped. An unclipped body's miss never skips children.
+        if intersects && self.shadows_visible && !matches!(kind, Kind::Slice) {
+            if let Some(shape) = effect_shape() {
+                draw_effects_at(
+                    canvas,
+                    shape,
+                    eff,
+                    EffectScope::OverSubtree,
+                    self.body_opacity,
+                );
+            }
+        }
+        for _ in 0..layers.blur_layers {
+            canvas.restore();
+        }
+        if self.captures_source {
+            self.group_paint.clone()
+        } else {
+            if self.group_paint.is_some() {
+                canvas.restore();
+            }
+            None
+        }
+    }
 }
 pub(super) fn prepare_node_scope(
     pass: &PaintPass,
@@ -558,6 +616,7 @@ pub(super) fn prepare_node_scope(
         shadows_visible: pass.show_shadows || shadow_perceptible(s, pass.factor),
         fused_blur,
         blur_bounds,
+        captures_source,
     }
 }
 

@@ -1,8 +1,8 @@
 /** One frame of live node translation, including its indexed pointing hint. */
 import type { Point } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { RigidGestureTranslation } from '../../../core/PresenceProvider';
-import type { NodeLiveEditIntent } from '../../NodeLiveEditSession';
+import type { NodeComponentOverride } from '../../../core/PresenceProvider';
+import type { NodePresenceFrame } from '../../NodeLiveEditSession';
 import type { DragPlacementPlan } from './DragPlacementPlan';
 
 /** Present only when the committed index and every carried root are stable. */
@@ -17,23 +17,19 @@ export interface RigidDragSource {
   readonly dy: number;
 }
 
-export interface DragPreview {
-  readonly intents: readonly NodeLiveEditIntent[];
-  readonly rigidTranslation?: RigidGestureTranslation;
-}
-
 /**
  * Convert the placement plan once for presence. A rigid Move also describes
  * how the same committed R-tree can answer pointing questions at its live
  * position. Rounding differences are measured during the already-required
- * intent walk; if they exceed one world unit, use the general search instead.
+ * override walk; if they exceed one world unit, use the general search instead.
+ * An empty plan has no preview, preserving the current presence frame.
  */
 export function buildDragPreview(
   graph: SceneGraphLike,
   plan: DragPlacementPlan,
   rigidSource?: RigidDragSource,
-): DragPreview {
-  const intents: NodeLiveEditIntent[] = [];
+): NodePresenceFrame | null {
+  const overrides = new Map<string, NodeComponentOverride>();
   let rigid = rigidSource !== undefined;
   let errorX = 0;
   let errorY = 0;
@@ -43,12 +39,8 @@ export function buildDragPreview(
       rigid = false;
       continue;
     }
-    intents.push({
-      kind: 'node',
-      id,
-      patch: {
-        transform: { ...node.components.transform, x: target.x, y: target.y },
-      },
+    overrides.set(id, {
+      transform: { ...node.components.transform, x: target.x, y: target.y },
     });
     if (rigid && rigidSource) {
       const start =
@@ -69,11 +61,17 @@ export function buildDragPreview(
       }
     }
   }
+  if (overrides.size === 0) return null;
+  const frame: NodePresenceFrame = {
+    nodeIds: [...overrides.keys()],
+    overrides,
+    transformSpace: 'world',
+  };
   // A translation whose roots need substantially different displacements is
   // not a tight inverse query; the general live-bounds search handles it.
-  if (!rigid || !rigidSource || errorX > 1 || errorY > 1) return { intents };
+  if (!rigid || !rigidSource || errorX > 1 || errorY > 1) return frame;
   return {
-    intents,
+    ...frame,
     rigidTranslation: {
       sourceGraph: rigidSource.graph,
       sourceVersion: rigidSource.version,

@@ -3,16 +3,12 @@
 //! paint walk. No raster snapshots or selection regrouping are introduced.
 use super::{
     cull::{gradient_below_perceptible, is_subpixel_leaf, rects_touch},
-    telemetry::{self, bump_save_layer_count, tracked_save_layer},
+    telemetry::{self, bump_save_layer_count},
     tree::PaintTree,
-    walk::{self, ActivePath, NodeScope},
+    walk::{self, ActivePath, NodeScope, ScopeLayers},
     PaintPass,
 };
-use crate::render::{
-    effects::{draw_effects_at, push_effect_layers_at, EffectScope},
-    geometry::silhouette_lod,
-    transform::local_matrix,
-};
+use crate::render::{geometry::silhouette_lod, transform::local_matrix};
 use crate::scene::{
     modifiers::EffectiveLocal,
     paint_data::Paint as UserPaint,
@@ -138,7 +134,6 @@ struct Node {
     subpixel: bool,
     scope: Option<NodeScope>,
     body: Body,
-    effects: bool,
     fallback: bool,
     has_children: bool,
     inherited_opacity: f32,
@@ -149,7 +144,7 @@ struct Runtime {
     world: Matrix,
     ctm: M44,
     intersects: bool,
-    blur_layers: usize,
+    layers: ScopeLayers,
     saved: bool,
     eff: Option<EffectiveLocal>,
 }
@@ -159,7 +154,7 @@ impl Default for Runtime {
             world: Matrix::new_identity(),
             ctm: M44::default(),
             intersects: false,
-            blur_layers: 0,
+            layers: ScopeLayers::default(),
             saved: false,
             eff: None,
         }
@@ -245,7 +240,6 @@ impl Program {
         if let Some(path) = scope.as_ref().and_then(|s| s.clip_path.as_ref()) {
             self.bytes = self.bytes.checked_add(path.approximate_bytes_used())?;
         }
-        let effects = !s.effects.is_empty();
         let has_children = !tree.children_of(id).is_empty();
         self.nodes.push(Node {
             id,
@@ -258,7 +252,6 @@ impl Program {
             subpixel: is_subpixel_leaf(s, pass.pool, pass.factor),
             scope,
             body,
-            effects,
             fallback,
             has_children,
             inherited_opacity: opacity,
@@ -439,41 +432,22 @@ impl Program {
             }
             let ctm = &parent_ctm * &M44::from(local);
             canvas.set_matrix(&ctm);
-            let saved =
-                node.has_children || scope.group_paint.is_some() || node.effects || scope.clips;
+            let live_body = matches!(node.body, Body::Live);
+            let saved = node.has_children || live_body || scope.needs_canvas_scope();
             if saved {
                 canvas.save();
             }
-            if let Some(paint) = &scope.group_paint {
-                tracked_save_layer(canvas, paint);
-            }
-            let blur_layers = if scope.fused_blur.is_some() {
-                0
-            } else {
-                if node.effects {
-                    pass.pool.get(node.id).map_or(0, |s| {
-                        push_effect_layers_at(
-                            canvas,
-                            s,
-                            &eff,
-                            EffectScope::AroundSubtree,
-                            pass.blur_sigma_cap,
-                            scope.blur_bounds,
-                        )
-                    })
-                } else {
-                    0
-                }
-            };
-            bump_save_layer_count(blur_layers as u32);
-            crate::metrics::with_paint(|p| {
-                p.blur_layers = p.blur_layers.saturating_add(blur_layers as u32)
-            });
+            let layers = scope.begin_layers(
+                canvas,
+                pass,
+                || live_body.then(|| pass.pool.get(node.id)).flatten(),
+                &eff,
+            );
             self.runtime[index] = Runtime {
                 world,
                 ctm,
                 intersects,
-                blur_layers,
+                layers,
                 saved,
                 eff: Some(eff),
             };
@@ -522,10 +496,7 @@ impl Program {
                     }
                 }
             }
-            if let Some(path) = scope.clip_path.as_ref() {
-                canvas.clip_path(path, skia_safe::ClipOp::Intersect, true);
-                crate::metrics::with_paint(|p| p.clips = p.clips.saturating_add(1));
-            }
+            scope.clip_children(canvas);
             if node.has_children {
                 self.exits.push(index);
             } else {
@@ -541,28 +512,18 @@ impl Program {
         let node = &self.nodes[index];
         let runtime = &self.runtime[index];
         let scope = node.scope.as_ref().expect("compiled scope");
-        if node.has_children || node.effects {
+        let live_body = matches!(node.body, Body::Live);
+        if node.has_children || live_body {
             canvas.set_matrix(&runtime.ctm);
         }
-        if runtime.intersects && scope.shadows_visible && !matches!(node.kind, Kind::Slice) {
-            if node.effects {
-                if let Some(s) = pass.pool.get(node.id) {
-                    draw_effects_at(
-                        canvas,
-                        s,
-                        runtime.eff.as_ref().expect("live effective local"),
-                        EffectScope::OverSubtree,
-                        scope.body_opacity,
-                    );
-                }
-            }
-        }
-        for _ in 0..runtime.blur_layers {
-            canvas.restore();
-        }
-        if scope.group_paint.is_some() {
-            canvas.restore();
-        }
+        let _ = scope.finish_layers(
+            canvas,
+            &node.kind,
+            || live_body.then(|| pass.pool.get(node.id)).flatten(),
+            runtime.eff.as_ref().expect("live effective local"),
+            runtime.intersects,
+            runtime.layers,
+        );
         if runtime.saved {
             canvas.restore();
         }

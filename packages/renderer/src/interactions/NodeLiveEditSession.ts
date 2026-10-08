@@ -74,7 +74,6 @@ class NodeLiveEditProjection implements LiveEditProjection<
   private readonly authoredEditPublisher: AuthoredEditProjectionPublisher | null;
   private overrides: ReadonlyMap<string, NodeComponentOverride> = new Map();
   private frameNodeIds: readonly string[] | undefined;
-  private transformSpaces = new Map<string, 'world' | 'local'>();
   private usedPresence = false;
   private seedNodeIds: readonly string[] | undefined;
   private finalizeCommit: NodeLiveEditFinalize | undefined;
@@ -132,7 +131,6 @@ class NodeLiveEditProjection implements LiveEditProjection<
     this.rigidTranslation = undefined;
     this.overrides = new Map();
     this.frameNodeIds = undefined;
-    this.transformSpaces.clear();
     this.usedPresence = false;
     devTrace('node-projection.begin', () => ({
       projectionId: this.debugId,
@@ -167,9 +165,8 @@ class NodeLiveEditProjection implements LiveEditProjection<
     const intent = input;
     this.frameNodeIds = undefined;
     this.rigidTranslation = undefined;
-    const transformSpaces = new Map(this.transformSpaces);
-    this.validateTransformSpace(intent, transformSpaces);
-    this.transformSpaces = transformSpaces;
+    if (intent.patch.transform !== undefined)
+      this.validateTransformSpace(intent.transformSpace ?? 'world');
     // Every published frame owns its map. Copy before the incremental edit so
     // subscribers may retain the previous snapshot without seeing it mutate.
     const nextOverrides = new Map(this.overrides);
@@ -186,80 +183,6 @@ class NodeLiveEditProjection implements LiveEditProjection<
       this.localScene.overrideNode(intent.id, intent.patch);
     }
     this.publishCurrentFrame();
-  }
-
-  previewBatch(
-    _owner: OverlayOwner,
-    intents: readonly NodeLiveEditIntent[],
-  ): void {
-    return measureDevWork(
-      'preview.batch',
-      () => {
-        if (intents.length === 0) return;
-        // A batch is one complete preview frame. Build it independently so an id
-        // omitted by the next frame cannot retain a stale transform/appearance.
-        const transformSpaces = new Map<string, 'world' | 'local'>();
-        measureDevWork(
-          'preview.validate-spaces',
-          () => {
-            for (const intent of intents)
-              this.validateTransformSpace(intent, transformSpaces);
-          },
-          () => ({ intents: intents.length }),
-        );
-        const nextOverrides = new Map<string, NodeComponentOverride>();
-        let routedToPresence = false;
-        const addIntent = (intent: NodeLiveEditIntent): void => {
-          const previous = nextOverrides.get(intent.id);
-          nextOverrides.set(
-            intent.id,
-            previous ? { ...previous, ...intent.patch } : intent.patch,
-          );
-        };
-        measureDevWork('preview.build-overrides', () => {
-          if (this.overlay === 'presence') {
-            // This owner never places component overrides in LocalScene. Releasing
-            // every previous id there would be 10k no-op lookups on each drag sample.
-            for (const intent of intents) {
-              addIntent(intent);
-            }
-            routedToPresence = true;
-          } else {
-            const previousOverrideIds = [...this.overrides.keys()];
-            this.localScene.batch(() => {
-              for (const id of previousOverrideIds) {
-                this.localScene.releaseOverride(id);
-              }
-              for (const intent of intents) {
-                addIntent(intent);
-                if (this.backendFor(intent.patch) === 'presence') {
-                  routedToPresence = true;
-                } else {
-                  this.localScene.overrideNode(intent.id, intent.patch);
-                }
-              }
-            });
-          }
-        });
-        this.overrides = nextOverrides;
-        this.frameNodeIds = undefined;
-        this.transformSpaces = transformSpaces;
-
-        if (routedToPresence) {
-          this.usedPresence = true;
-        }
-        this.publishCurrentFrame();
-      },
-      () => ({
-        gestureId: this.gestureId,
-        intents: intents.length,
-        overlay: this.overlay ?? 'routed',
-      }),
-    );
-  }
-
-  setRigidTranslation(translation: RigidGestureTranslation | undefined): void {
-    this.rigidTranslation = translation;
   }
 
   private publishCurrentFrame(): void {
@@ -284,18 +207,10 @@ class NodeLiveEditProjection implements LiveEditProjection<
       throw new Error(
         'A complete presence frame requires the presence backend',
       );
-    const expected =
-      this.kind === 'creation' || this.kind === 'local-transform'
-        ? 'local'
-        : 'world';
-    if (frame.transformSpace !== expected)
-      throw new Error(
-        `NodeLiveEditSession transform space '${frame.transformSpace}' conflicts with '${this.kind}' gesture`,
-      );
+    this.validateTransformSpace(frame.transformSpace);
     this.overrides = frame.overrides;
     this.frameNodeIds = frame.nodeIds;
     this.rigidTranslation = frame.rigidTranslation;
-    this.transformSpaces.clear();
     this.usedPresence = true;
     this.publishCurrentFrame();
   }
@@ -328,10 +243,6 @@ class NodeLiveEditProjection implements LiveEditProjection<
       throw new Error('Node overlay commit requires an explicit finalize');
     }
     return { finalize: this.finalizeCommit };
-  }
-
-  prepareBatchCommit(): NodeCommitPlan {
-    return this.prepareCommit();
   }
 
   applyCommit(plan: NodeCommitPlan, graph: SceneGraphLike): void {
@@ -374,7 +285,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
         // Do not mutate the map owned by the last published snapshot.
         this.overrides = new Map();
         this.frameNodeIds = undefined;
-        this.transformSpaces.clear();
+        this.rigidTranslation = undefined;
         this.usedPresence = false;
         devTrace('node-projection.release.end', () => ({
           projectionId: this.debugId,
@@ -392,28 +303,16 @@ class NodeLiveEditProjection implements LiveEditProjection<
       : 'localScene';
   }
 
-  private validateTransformSpace(
-    intent: NodeLiveEditIntent,
-    transformSpaces: Map<string, 'world' | 'local'>,
-  ): void {
-    if (intent.patch.transform === undefined) return;
+  private validateTransformSpace(space: 'world' | 'local'): void {
     const expected =
       this.kind === 'creation' || this.kind === 'local-transform'
         ? 'local'
         : 'world';
-    const space = intent.transformSpace ?? 'world';
     if (space !== expected) {
       throw new Error(
         `NodeLiveEditSession transform space '${space}' conflicts with '${this.kind}' gesture`,
       );
     }
-    const previous = transformSpaces.get(intent.id);
-    if (previous !== undefined && previous !== space) {
-      throw new Error(
-        `NodeLiveEditSession transform space changed from '${previous}' to '${space}' for '${intent.id}'`,
-      );
-    }
-    transformSpaces.set(intent.id, space);
   }
 }
 
@@ -472,18 +371,6 @@ export class NodeLiveEditSession {
       patchKeys: Object.keys(intent.patch),
     }));
     this.session.preview(intent);
-  }
-
-  previewBatch(
-    intents: readonly NodeLiveEditIntent[],
-    rigidTranslation?: RigidGestureTranslation,
-  ): void {
-    this.projection.setRigidTranslation(rigidTranslation);
-    try {
-      this.session.previewBatch(intents);
-    } finally {
-      this.projection.setRigidTranslation(undefined);
-    }
   }
 
   previewPresenceFrame(frame: NodePresenceFrame): void {

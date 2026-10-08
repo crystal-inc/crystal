@@ -226,7 +226,11 @@ describe('SelectionChromePreparation', () => {
     callbacks[0]!();
     expect(f.owner.read()).toBe(c);
     f.live.components = reader;
-    f.owner.read();
+    const rebound = f.owner.read();
+    callbacks[0]!();
+    expect(f.owner.read()).toBe(rebound);
+    callbacks[1]!();
+    expect(f.owner.read()).not.toBe(rebound);
     f.owner.dispose();
     f.owner.dispose();
     expect(unsubscribe).toHaveBeenCalledTimes(2);
@@ -719,7 +723,6 @@ describe('selected chrome terminal cleanup with foreign unsubscribe failures', (
     ({ first }) => {
       const f = fixture();
       assertChromeCleanup(first, f, {
-        localSlot: 'localScene',
         cacheSlots: ['snapshot'],
         disposedError: 'Disposed selected chrome owner',
         readDisposed: () => f.owner.readWorldSummary(),
