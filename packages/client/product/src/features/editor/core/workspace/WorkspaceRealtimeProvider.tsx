@@ -1,5 +1,9 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
-import { WorkspaceDoc, type WorkspaceDocOptions } from '@repo/workspace';
+import {
+  WorkspaceDoc,
+  workspaceDbName,
+  type WorkspaceDocOptions,
+} from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
 import {
   WorkspaceConnectionProvider,
@@ -33,6 +37,7 @@ import {
 
 export type WorkspaceRealtimeOpenDocument = (input: {
   workspaceId: string;
+  cacheKey?: string;
   onFreshDocument?: WorkspaceDocOptions['onFreshDocument'];
 }) => Promise<WorkspaceDoc>;
 
@@ -47,6 +52,8 @@ export type WorkspaceAccessReadResult =
   | Readonly<{ kind: 'legacy-realtime' }>;
 
 export interface WorkspaceRealtimeProviderProps {
+  /** Frozen hosted acquisition identity. Positive legacy selection keeps the default cache. */
+  readonly cacheKey?: string;
   /** Hosted acquisition must supply the current resource read. Local runtimes omit this callback. */
   readonly readAccess?: () => Promise<WorkspaceAccessReadResult>;
   readonly subscribeAccessChanges?: (refresh: () => void) => () => void;
@@ -176,6 +183,7 @@ function WorkspaceRealtimeDocumentProvider({
   fetchDocument,
   currentUserId,
   readAccess,
+  cacheKey,
   subscribeAccessChanges,
 }: WorkspaceRealtimeProviderProps & {
   readonly lifecycle: DocumentLifecycle;
@@ -210,6 +218,7 @@ function WorkspaceRealtimeDocumentProvider({
     let refreshEpoch = 0;
     let generationReady = !readAccess;
     let legacyRealtime = false;
+    let poolKey = workspaceDbName(documentId, cacheKey);
     let legacyViewVerified = false;
     let openedResource: OpenResource | undefined;
     let acquiredDocument: WorkspaceDoc | undefined;
@@ -280,7 +289,7 @@ function WorkspaceRealtimeDocumentProvider({
           error: new WorkspaceAccessDeniedError(),
           retryable: true,
         });
-      if (opening) void lifecycle.drain(documentId, opening);
+      if (opening) void lifecycle.drain(poolKey, opening);
     };
     const refreshAccess = async (reason?: 'reconnect') => {
       if (cancelled || retired || !readAccess) return;
@@ -337,84 +346,92 @@ function WorkspaceRealtimeDocumentProvider({
       });
       onError?.(error);
     };
-    const opening = lifecycle.open(documentId, async () => {
+    const opening = (async () => {
       await refreshAccess();
       if (cancelled || retired) throw new WorkspaceAccessDeniedError();
-      // Only the sync runtime can report a missing document and seed it, so
-      // without one a fresh document keeps its local seed.
-      const document = await openDocument({
-        workspaceId: documentId,
-        onFreshDocument: sync ? awaitAuthority : undefined,
+      const selectedCacheKey = legacyRealtime ? undefined : cacheKey;
+      poolKey = workspaceDbName(documentId, selectedCacheKey);
+      return lifecycle.open(poolKey, async () => {
+        if (cancelled || retired) throw new WorkspaceAccessDeniedError();
+        // Only the sync runtime can report a missing document and seed it, so
+        // without one a fresh document keeps its local seed.
+        const document = await openDocument({
+          workspaceId: documentId,
+          ...(selectedCacheKey === undefined
+            ? {}
+            : { cacheKey: selectedCacheKey }),
+          onFreshDocument: sync ? awaitAuthority : undefined,
+        });
+        let unpublishHead: (() => void) | undefined;
+        try {
+          const head = createWorkspaceHeadController(documentId);
+          // Publish before the socket starts: anything composed at application
+          // lifetime reads the head through the registry, and must observe the
+          // real store from the first authoritative frame onwards.
+          unpublishHead = workspaceHeadRegistry.publish(documentId, head.store);
+          acquiredDocument = document;
+          // An uninitialized document has no interactive runtime. Its server-confirmed
+          // seed/hydration must complete before binding the local mutation guard.
+          if (!document.isAwaitingAuthority() || cancelled || retired)
+            bindDocument();
+          const client = createClient({
+            refreshAccess,
+            onRoomAccess: (access) => {
+              if (!legacyRealtime || cancelled || retired) return;
+              legacyViewVerified = true;
+              currentAccess = {
+                authorizationVersion: '',
+                capabilities: {
+                  canView: true,
+                  canEdit: access === 'owner' || access === 'editor',
+                },
+              };
+              publishAccess();
+              exposeHydrated();
+            },
+            document,
+            roomId,
+            endpoint,
+            webSocketProtocols,
+            head,
+            reauthorizeWebSocketProtocols,
+            fetch: fetchDocument,
+            currentUserId,
+            freezeRealtimeUpdate: sync?.freezeRealtimeUpdate
+              ? (input) => sync.freezeRealtimeUpdate!(document, input)
+              : undefined,
+            acknowledgeRealtimeUpdate: sync?.acknowledgeRealtimeUpdate
+              ? (input, receipt) =>
+                  sync.acknowledgeRealtimeUpdate!(document, input, receipt)
+              : undefined,
+            enqueueLargeUpdate: sync?.enqueueDocumentUpdate
+              ? (input) => sync.enqueueDocumentUpdate!(document, input)
+              : sync?.enqueueLargeUpdate,
+            waitForPendingUpdates: sync
+              ? (signal) => sync.waitForPendingUpdates(documentId, signal)
+              : undefined,
+          });
+          const connection = {
+            retry: () => {
+              void client.retryConnection().catch((error: unknown) => {
+                onError?.(error);
+              });
+            },
+          };
+          return Object.freeze({
+            document,
+            head,
+            client,
+            connection,
+            unpublishHead,
+          });
+        } catch (error) {
+          unpublishHead?.();
+          await document.destroy();
+          throw error;
+        }
       });
-      let unpublishHead: (() => void) | undefined;
-      try {
-        const head = createWorkspaceHeadController(documentId);
-        // Publish before the socket starts: anything composed at application
-        // lifetime reads the head through the registry, and must observe the
-        // real store from the first authoritative frame onwards.
-        unpublishHead = workspaceHeadRegistry.publish(documentId, head.store);
-        acquiredDocument = document;
-        // An uninitialized document has no interactive runtime. Its server-confirmed
-        // seed/hydration must complete before binding the local mutation guard.
-        if (!document.isAwaitingAuthority() || cancelled || retired)
-          bindDocument();
-        const client = createClient({
-          refreshAccess,
-          onRoomAccess: (access) => {
-            if (!legacyRealtime || cancelled || retired) return;
-            legacyViewVerified = true;
-            currentAccess = {
-              authorizationVersion: '',
-              capabilities: {
-                canView: true,
-                canEdit: access === 'owner' || access === 'editor',
-              },
-            };
-            publishAccess();
-            exposeHydrated();
-          },
-          document,
-          roomId,
-          endpoint,
-          webSocketProtocols,
-          head,
-          reauthorizeWebSocketProtocols,
-          fetch: fetchDocument,
-          currentUserId,
-          freezeRealtimeUpdate: sync?.freezeRealtimeUpdate
-            ? (input) => sync.freezeRealtimeUpdate!(document, input)
-            : undefined,
-          acknowledgeRealtimeUpdate: sync?.acknowledgeRealtimeUpdate
-            ? (input, receipt) =>
-                sync.acknowledgeRealtimeUpdate!(document, input, receipt)
-            : undefined,
-          enqueueLargeUpdate: sync?.enqueueDocumentUpdate
-            ? (input) => sync.enqueueDocumentUpdate!(document, input)
-            : sync?.enqueueLargeUpdate,
-          waitForPendingUpdates: sync
-            ? (signal) => sync.waitForPendingUpdates(documentId, signal)
-            : undefined,
-        });
-        const connection = {
-          retry: () => {
-            void client.retryConnection().catch((error: unknown) => {
-              onError?.(error);
-            });
-          },
-        };
-        return Object.freeze({
-          document,
-          head,
-          client,
-          connection,
-          unpublishHead,
-        });
-      } catch (error) {
-        unpublishHead?.();
-        await document.destroy();
-        throw error;
-      }
-    });
+    })();
 
     void opening
       .then((opened) => {
@@ -471,7 +488,7 @@ function WorkspaceRealtimeDocumentProvider({
       detachSync?.();
       detachChanges?.();
       detachHead?.();
-      if (!retired) void lifecycle.drain(documentId, opening);
+      if (!retired) void lifecycle.drain(poolKey, opening);
     };
   });
 

@@ -156,12 +156,14 @@ it('an explicit legacy capability still waits for authenticated room access befo
   const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
   docs.push(doc);
   let options!: WorkspaceRealtimeClientOptions;
+  const openDocument = vi.fn(async () => doc);
   render(
     <WorkspaceRealtimeProvider
       documentId={doc.id}
+      cacheKey='unused-v2-cache'
       endpoint='wss://crystal.test/realtime/workspace'
       webSocketProtocols={['crystal-workspace-v2', 'proof']}
-      openDocument={async () => doc}
+      openDocument={openDocument}
       readAccess={async () => ({ kind: 'legacy-realtime' })}
       createClient={(input) => {
         options = input;
@@ -177,6 +179,10 @@ it('an explicit legacy capability still waits for authenticated room access befo
     </WorkspaceRealtimeProvider>,
   );
   await waitFor(() => expect(options).toBeDefined());
+  expect(openDocument).toHaveBeenCalledWith({
+    workspaceId: doc.id,
+    onFreshDocument: undefined,
+  });
   expect(screen.queryByText('Private document contents')).toBeNull();
   const { getWorkspaceEditAuthority } =
     await import('@/features/editor/core/workspace/workspaceEditAuthority');

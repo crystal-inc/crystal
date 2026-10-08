@@ -57,6 +57,8 @@ type Job = {
   listeners: Set<Listener>;
   bytes?: Uint8Array;
   origin?: DocumentSyncOrigin;
+  cacheKey?: string;
+  cacheBound?: boolean;
 };
 
 /** Owns network work across route changes; holds live documents only while attached. */
@@ -322,10 +324,18 @@ export function createDocumentSyncRuntime(input: {
       if (!job.bytes) {
         // Navigation may have closed the route document during the probe.
         // Reopen local persistence only if no editor is currently attached.
-        const attached = job.listeners.values().next().value?.document;
+        // An origin-bearing seed never adopts the old unbound cache. Wait for
+        // its own acquisition to bind a cache before reopening after navigation.
+        if (job.origin && !job.cacheBound) return;
+        const attached = [...job.listeners].find(
+          (listener) => listener.document.cacheKey === job.cacheKey,
+        )?.document;
         const document =
           attached ??
-          (await (input.openDocument ?? WorkspaceDoc.open)({ workspaceId }));
+          (await (input.openDocument ?? WorkspaceDoc.open)({
+            workspaceId,
+            ...(job.cacheKey === undefined ? {} : { cacheKey: job.cacheKey }),
+          }));
         try {
           if (!stillPending()) return;
           // A document awaiting authority is seeded only once the server
@@ -530,9 +540,21 @@ export function createDocumentSyncRuntime(input: {
           status: 'pending',
           running: false,
           listeners: new Set(),
-          origin: input.captureOrigin?.(document.id),
+          origin: documentOrigins.get(document),
+          cacheKey: document.cacheKey,
+          cacheBound: true,
         };
         jobs.set(document.id, job);
+      }
+      const origin = documentOrigins.get(document);
+      if (
+        !job.cacheBound &&
+        job.origin?.endpoint === origin?.endpoint &&
+        job.origin?.sessionId === origin?.sessionId &&
+        job.origin?.linkId === origin?.linkId
+      ) {
+        job.cacheKey = document.cacheKey;
+        job.cacheBound = true;
       }
       const listener = { document, connected };
       job.listeners.add(listener);

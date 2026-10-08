@@ -19,7 +19,10 @@ import {
 import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import type { PickedFile } from '@/platform';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
-import { startAgentChat } from '../application/startAgentChat';
+import {
+  captureAgentChatLaunch,
+  startAgentChat,
+} from '../application/startAgentChat';
 import {
   attachmentFromLink,
   attachmentFromPickedFile,
@@ -144,16 +147,21 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           (candidate) => candidate.id === selectedModelId,
         );
         if (!model) throw new Error('AI_EXECUTION_UNAVAILABLE');
+        const launch = captureAgentChatLaunch(service, input.documentId);
         await documentSync?.waitForReady(input.documentId);
-        const started = await startAgentChat(service, {
-          documentId: input.documentId,
-          model,
-          text: trimmed,
-          editorContext: editorContext(),
-          ...(selectedAttachments.length
-            ? { attachments: selectedAttachments }
-            : {}),
-        });
+        const started = await startAgentChat(
+          service,
+          {
+            documentId: input.documentId,
+            model,
+            text: trimmed,
+            editorContext: editorContext(),
+            ...(selectedAttachments.length
+              ? { attachments: selectedAttachments }
+              : {}),
+          },
+          launch,
+        );
         queryCache.rememberOpenedSessionModel(
           input.documentId,
           started.sessionId,

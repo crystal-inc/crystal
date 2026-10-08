@@ -54,7 +54,7 @@ export class AtomicContext {
     Y.Item,
     ReadonlySet<Y.Item>
   >();
-  private readonly remoteDependencyItems = new Set<Y.Item>();
+  private readonly remoteDependencies = new Map<Y.Item, ReadonlySet<Y.Item>>();
   private readonly metadataCleanup: Array<() => void> = [];
   private readonly metadataJournal = new Map<
     Y.Map<unknown>,
@@ -110,7 +110,10 @@ export class AtomicContext {
       this.structuralUndo = new Y.UndoManager([roots.pages, roots.pageGroups], {
         trackedOrigins: new Set([this.doc, this.localOrigin]),
         captureTimeout: 0,
-        deleteFilter: (item) => !this.remoteDependencyItems.has(item),
+        deleteFilter: (item) =>
+          ![...this.remoteDependencies.values()].some((dependencies) =>
+            dependencies.has(item),
+          ),
         captureTransaction: (transaction) => {
           const changed: ReadonlyMap<unknown, unknown> = transaction.changed;
           return (
@@ -150,34 +153,49 @@ export class AtomicContext {
           }
           return;
         }
+        // A rejected local deletion is compensated below; it must not erase
+        // the scaffold needed to restore remote content. Actual remote deletion
+        // of the supporting item (or its structural ancestor) removes support.
+        for (const support of this.remoteDependencies.keys()) {
+          let item: Y.Item | null = support;
+          while (item) {
+            if (Y.isDeleted(transaction.deleteSet, item.id)) {
+              this.remoteDependencies.delete(support);
+              break;
+            }
+            item =
+              item.parent instanceof Y.AbstractType ? item.parent._item : null;
+          }
+        }
         const isRemoteSurvivor = (item: Y.Item | null | undefined) =>
           item !== null &&
           item !== undefined &&
           !item.deleted &&
-          item.id.client !== this.doc.ydoc.clientID &&
-          item.id.clock + item.length >
-            (transaction.beforeState.get(item.id.client) ?? 0);
+          item.id.client !== this.doc.ydoc.clientID;
         for (const [type, keys] of transaction.changed) {
-          let survives = [...keys].some(
-            (key) => key !== null && isRemoteSurvivor(type._map.get(key)),
-          );
+          const supports: Y.Item[] = [];
+          for (const key of keys) {
+            const item = key === null ? undefined : type._map.get(key);
+            if (item && isRemoteSurvivor(item)) supports.push(item);
+          }
           if (keys.has(null)) {
             for (
               let sequence = type._start;
-              sequence && !survives;
+              sequence;
               sequence = sequence.right
             )
-              survives = isRemoteSurvivor(sequence);
+              if (isRemoteSurvivor(sequence)) supports.push(sequence);
           }
-          if (!survives) continue;
+          if (!supports.length) continue;
           let item = type._item;
           const ancestors: Y.Item[] = [];
           while (item) {
             ancestors.push(item);
             const scaffold = this.createdRegistryItems.get(item);
             if (scaffold) {
-              for (const dependency of [...ancestors, ...scaffold])
-                this.remoteDependencyItems.add(dependency);
+              const dependencies = new Set([...ancestors, ...scaffold]);
+              for (const support of supports)
+                this.remoteDependencies.set(support, dependencies);
             }
             item =
               item.parent instanceof Y.AbstractType ? item.parent._item : null;
@@ -456,7 +474,7 @@ export class AtomicContext {
     for (const dispose of this.metadataCleanup.splice(0)) dispose();
     this.metadataJournal.clear();
     this.createdRegistryItems.clear();
-    this.remoteDependencyItems.clear();
+    this.remoteDependencies.clear();
   }
 
   private releaseListener(): void {

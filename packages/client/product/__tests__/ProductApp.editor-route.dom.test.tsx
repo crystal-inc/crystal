@@ -288,8 +288,29 @@ it.each([
     ).rejects.toThrow();
   },
 );
-it('does not mask an explicit denied V2 resource read with a legacy catalog marker', async () => {
+it('recognizes the registered sharing403 of an authenticated unmigrated cap1 deployment', async () => {
   await expect(
     readEditorAccess(403, () => Response.json(legacyBootstrap)),
+  ).resolves.toEqual({ kind: 'legacy-realtime' });
+});
+
+it('keeps a registered sharing403 denied when authenticated bootstrap selects V2', async () => {
+  await expect(
+    readEditorAccess(403, () =>
+      Response.json({
+        capabilities: { catalog: 2, teamsEnabled: false },
+        userId: 'test-user',
+        selectedTeamId: null,
+      }),
+    ),
   ).rejects.toMatchObject({ status: 403 });
 });
+
+it.each([401, 503])(
+  'never selects cap1 after an inspect authentication/infrastructure failure %s',
+  async (status) => {
+    await expect(
+      readEditorAccess(status, () => Response.json(legacyBootstrap)),
+    ).rejects.toMatchObject({ status });
+  },
+);

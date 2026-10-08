@@ -315,6 +315,8 @@ describe('agent session service', () => {
   });
 
   it('starts a chat as one operation and shows its message while it is queued', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'd1' });
+    setCurrentDoc(doc);
     const { agent, service } = setup();
     await expect(
       startAgentChat(service, {
@@ -334,6 +336,8 @@ describe('agent session service', () => {
       { turnId: 't1', text: 'Make a hero' },
     ]);
     service.dispose();
+    setCurrentDoc(null);
+    await doc.destroy();
   });
 
   it('forwards durable Undo eligibility and returns the server result', async () => {
@@ -382,5 +386,97 @@ it('viewer agent launch and direct send never start a server turn', async () => 
     service.dispose();
     setCurrentDoc(null);
     await doc.destroy();
+  }
+});
+
+it.each(['replacement', 'closed'] as const)(
+  'does not continue an original launch after delayed creation and %s acquisition',
+  async (next) => {
+    const original = await WorkspaceTesting.open({ workspaceId: 'd1' });
+    const authority = createWorkspaceEditAuthority({
+      capabilities: { canView: true, canEdit: true },
+      authorizationVersion: 'original-link',
+    });
+    const retire = bindWorkspaceEditAuthority(original, authority);
+    setCurrentDoc(original);
+    const { service, agent } = setup();
+    let complete!: (value: AgentSessionSummary) => void;
+    agent.createSession.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
+    const pending = startAgentChat(service, {
+      documentId: 'd1',
+      model: crystal,
+      text: 'Queued original',
+      editorContext,
+      attachments: [
+        {
+          id: 'link',
+          name: 'attachment',
+          kind: 'link',
+          url: 'https://original.example/',
+        },
+      ],
+    });
+    const outcome = pending.then(
+      () => 'accepted',
+      () => 'denied',
+    );
+    retire();
+    const replacement =
+      next === 'replacement'
+        ? await WorkspaceTesting.open({ workspaceId: 'd1' })
+        : null;
+    if (replacement)
+      bindWorkspaceEditAuthority(
+        replacement,
+        createWorkspaceEditAuthority({
+          capabilities: { canView: true, canEdit: true },
+          authorizationVersion: 'replacement-link',
+        }),
+      );
+    setCurrentDoc(replacement);
+    try {
+      complete(summary);
+      expect(await outcome).toBe('denied');
+      expect(agent.attachUrl).not.toHaveBeenCalled();
+      expect(agent.sendMessage).not.toHaveBeenCalled();
+      if (replacement) {
+        await startAgentChat(service, {
+          documentId: 'd1',
+          model: crystal,
+          text: 'Explicit fresh launch',
+          editorContext,
+        });
+        expect(agent.sendMessage).toHaveBeenCalledOnce();
+      }
+    } finally {
+      setCurrentDoc(null);
+      service.dispose();
+      await original.destroy();
+      await replacement?.destroy();
+    }
+  },
+);
+
+it('refuses a new launch without an acquired foreground document before any server mutation', async () => {
+  setCurrentDoc(null);
+  const { service, agent } = setup();
+  try {
+    await expect(
+      startAgentChat(service, {
+        documentId: 'd1',
+        model: crystal,
+        text: 'No acquisition',
+        editorContext,
+      }),
+    ).rejects.toThrow();
+    expect(agent.createSession).not.toHaveBeenCalled();
+    expect(agent.sendMessage).not.toHaveBeenCalled();
+  } finally {
+    service.dispose();
   }
 });
