@@ -3,7 +3,6 @@ import {
   scanTextNodeFonts,
   type BaseNode,
 } from '@repo/engine/nodes';
-import { nodeSceneTarget } from '@repo/engine/scene';
 import {
   getAllRegistered,
   registerFont,
@@ -13,12 +12,12 @@ import {
   type RegisteredFont,
 } from '@repo/renderer';
 import {
-  getNodeAwareResolutionSnapshot,
   type WorkspaceDoc,
   type WorkspaceBinaryResourceBundle,
 } from '@repo/workspace';
+import type { TextLayoutMetricsProvider } from '@repo/renderer/geometry-projection';
 import { findScenePage } from '../engine/scenePage';
-import { materializeClipboardTokens } from './materializeClipboardTokens';
+import { materializeClipboardComponents } from './materializeClipboardComponents';
 import { materializeClipboardImages } from './materializeClipboardImages';
 type ClipboardTransferPort = NonNullable<
   NonNullable<
@@ -37,6 +36,7 @@ interface CapturedFont {
 /** One process clipboard; each engine contributes only its bound document port. */
 export function createWorkspaceClipboardTransfer(
   getDocument: () => WorkspaceDoc | null | undefined,
+  getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null,
 ): ClipboardTransferPort {
   const documentFor = (state: CanvasStateProvider): WorkspaceDoc => {
     const doc = getDocument();
@@ -49,32 +49,19 @@ export function createWorkspaceClipboardTransfer(
       const doc = documentFor(state);
       const page = findScenePage(doc, state.getGraph())!;
       let literalFailure: unknown;
-      const literals = items.map((item) => {
-        if (item.kind !== 'subtree') return item;
-        return {
-          ...item,
-          nodes: item.nodes.map((node) => {
-            if (literalFailure) return node;
-            try {
-              const sourceId = sourceNodeIds.get(node.id);
-              if (!sourceId)
-                throw new Error('Copied node has no source context');
-              return materializeClipboardTokens(
-                node,
-                getNodeAwareResolutionSnapshot(
-                  doc,
-                  page.id,
-                  nodeSceneTarget(sourceId),
-                ),
-                doc.tokenStore.getBaseFontSize(),
-              );
-            } catch (error) {
-              literalFailure = error;
-              return node;
-            }
-          }),
-        };
-      });
+      let literals = items;
+      try {
+        literals = materializeClipboardComponents(
+          doc,
+          page.id,
+          state,
+          items,
+          sourceNodeIds,
+          getTextLayoutMetrics?.(),
+        );
+      } catch (error) {
+        literalFailure = error;
+      }
       const nodes = [...items, ...literals].flatMap((item) =>
         item.kind === 'subtree' ? item.nodes : [],
       );
@@ -209,16 +196,6 @@ class WorkspaceClipboardSnapshot {
   }
   itemsFor(targetWorkspaceId: string): ClipboardItems {
     if (this.workspaceId === targetWorkspaceId) return this.authored;
-    if (
-      this.authored.some(
-        (item) =>
-          item.kind === 'variant' || item.nodes.some(hasComponentDependency),
-      )
-    ) {
-      throw new Error(
-        'Cross-workspace components require component clipboard conversion (CRY-269)',
-      );
-    }
     if (this.literalFailure) throw this.literalFailure;
     if (this.resources.missingImages.length > 0)
       throw new Error(
@@ -362,19 +339,6 @@ class WorkspaceClipboardSnapshot {
       )
     );
   }
-}
-
-function hasComponentDependency(node: BaseNode): boolean {
-  const c = node.components;
-  return (
-    c.instance !== undefined ||
-    c.instanceOverrides !== undefined ||
-    c.componentSet !== undefined ||
-    c.componentVariant !== undefined ||
-    c.componentProperties !== undefined ||
-    c.componentPropertyDefs !== undefined ||
-    c.componentLayer !== undefined
-  );
 }
 
 function captureResources(doc: WorkspaceDoc, nodes: readonly BaseNode[]) {

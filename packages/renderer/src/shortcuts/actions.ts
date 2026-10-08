@@ -51,6 +51,8 @@ export type InternalClipboardItem =
       readonly destinationParentId: string | null;
       readonly rootId: string;
       readonly nodes: readonly BaseNode[];
+      /** Exact derived occurrence geometry, owned by these snapshot node IDs. */
+      readonly materializedGeometryNodeIds?: readonly string[];
     }
   | {
       readonly kind: 'variant';
@@ -312,6 +314,18 @@ export function pasteInternalClipboard(
     );
     if (clones.length === 0) continue;
 
+    const materializedGeometry = new Set(
+      item.materializedGeometryNodeIds ?? [],
+    );
+    const addClone = (index: number, parentId: string | null) => {
+      const node = clones[index]!;
+      if (materializedGeometry.has(item.nodes[index]!.id))
+        graph.addNode(node, parentId ?? undefined, undefined, {
+          preserveFractionalTransform: true,
+        });
+      else context.state.addNode(node, parentId);
+    };
+
     clones[0]!.components.transform = {
       ...clones[0]!.components.transform,
       ...pastedPosition(clones[0]!.components.transform),
@@ -326,14 +340,18 @@ export function pasteInternalClipboard(
       canAcceptChildInGraph(graph, destinationParent, clones[0]!)
         ? destinationParent.id
         : null;
-    context.state.addNode(clones[0]!, parentId);
+    addClone(0, parentId);
     newIds.push(clones[0]!.id);
     allCloneIds.push(clones[0]!.id);
     maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
 
     for (let i = 1; i < clones.length; i++) {
-      context.state.addNode(clones[i]!, clones[i]!.parentId);
-      allCloneIds.push(clones[i]!.id);
+      const child = clones[i]!;
+      const parent = child.parentId ? graph.getNode(child.parentId) : undefined;
+      if (!parent || !canAcceptChildInGraph(graph, parent, child))
+        throw new Error('Clipboard child has an invalid destination parent');
+      addClone(i, child.parentId);
+      allCloneIds.push(child.id);
     }
   }
 
