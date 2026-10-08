@@ -69,7 +69,7 @@ describe('WorkspaceCatalog domain types', () => {
     expectTypeOf<DraftWorkspaceLocation['userId']>().toEqualTypeOf<UserId>();
     expectTypeOf<
       ReturnType<WorkspaceCatalog['getCurrentTeam']>
-    >().toEqualTypeOf<Promise<Team | null>>();
+    >().toEqualTypeOf<Promise<Team | TeamSummary | null>>();
     expectTypeOf<ReturnType<WorkspaceCatalog['listTeams']>>().toEqualTypeOf<
       Promise<readonly TeamSummary[]>
     >();

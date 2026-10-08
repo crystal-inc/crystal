@@ -20,7 +20,8 @@ export const teamSummarySchema = z
     name: resourceNameSchema,
     description: resourceDescriptionSchema,
     avatar: avatarReferenceSchema.nullable(),
-    createdBy: resourceIdSchema,
+    // Historical creator attribution can be unknown; membership supplies authority.
+    createdBy: resourceIdSchema.nullable(),
     createdAt: resourceTimestampSchema,
     updatedAt: resourceTimestampSchema,
     role: teamRoleSchema,

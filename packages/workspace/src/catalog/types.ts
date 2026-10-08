@@ -36,18 +36,20 @@ export interface Team {
   updatedAt: number;
 }
 
-export type TeamSummary = Team & {
+export type TeamSummary = Omit<Team, 'createdBy'> & {
   description: string | null;
   avatar: AvatarReference | null;
 } & (
     | {
         authority: 'local';
+        createdBy: UserId;
         role: null;
         contentAccess: null;
         capabilities: null;
       }
     | {
         authority: 'hosted';
+        createdBy: UserId | null;
         role: TeamRole;
         contentAccess: AccessLevel;
         capabilities: ResourceCapabilities;
