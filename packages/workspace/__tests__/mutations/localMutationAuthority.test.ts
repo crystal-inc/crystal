@@ -65,6 +65,9 @@ async function revokeDuring(
         allowed = false;
       }),
     ).rejects.toThrow();
+    expect(allowed, 'the action must reach the permission revocation').toBe(
+      false,
+    );
   } finally {
     release();
   }
@@ -526,3 +529,143 @@ it('keeps surviving remote text after a later remote deletion splits its origina
       ?.toString(),
   ).toBe('eep');
 });
+
+it.each(['page', 'group'] as const)(
+  'removes rejected %s after remote R1, local L, remote R2 and remote deletion cancel scalar restoration',
+  async (kind) => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: crypto.randomUUID(),
+    });
+    docs.push(doc);
+    const original = doc.getPages()[0]!;
+    original.sceneGraph.addNode({
+      ...createTestNode('rect'),
+      id: 'history',
+      name: 'Original',
+    });
+    doc.undo.clear();
+    await doc.atomic('Saved history', () =>
+      original.sceneGraph.updateNode('history', { name: 'Saved' }),
+    );
+    await doc.undo.undoAsync();
+    let created = '';
+    let sidecar = 'baseline';
+    await revokeDuring(doc, async () => {
+      created =
+        kind === 'page'
+          ? doc.addPage('Denied page')
+          : doc.addPageGroup('Denied group', 'gray', [original.id]);
+      sidecar = 'pending';
+      doc.registerAtomicRollback(() => {
+        sidecar = 'baseline';
+      });
+      const peer = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: crypto.randomUUID() },
+        Y.encodeStateAsUpdate(doc.ydoc),
+      );
+      docs.push(peer);
+      const registry = (owner: WorkspaceDoc) =>
+        kind === 'page'
+          ? bindWorkspaceRoots(owner.ydoc).pages
+          : bindWorkspaceRoots(owner.ydoc).pageGroups;
+      let vector = Y.encodeStateVector(doc.ydoc);
+      peer.ydoc.transact(
+        () => registry(peer).get(created)!.set(SYS_NAME, 'R1'),
+        peer,
+      );
+      Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, vector));
+      doc.ydoc.transact(
+        () => registry(doc).get(created)!.set(SYS_NAME, 'L'),
+        doc,
+      );
+      Y.applyUpdate(peer.ydoc, Y.encodeStateAsUpdate(doc.ydoc));
+      vector = Y.encodeStateVector(doc.ydoc);
+      peer.ydoc.transact(
+        () => registry(peer).get(created)!.set(SYS_NAME, 'R2'),
+        peer,
+      );
+      peer.renamePage(original.id, 'Unrelated remote survives');
+      Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, vector));
+      vector = Y.encodeStateVector(doc.ydoc);
+      peer.ydoc.transact(
+        () => registry(peer).get(created)!.delete(SYS_NAME),
+        peer,
+      );
+      Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, vector));
+    });
+    expect(doc.getPage(created)).toBeUndefined();
+    expect(
+      doc.getPageGroups().find((group) => group.id === created),
+    ).toBeUndefined();
+    expect(doc.getPage(original.id)!.groupId).toBeNull();
+    expect(doc.getPage(original.id)!.name).toBe('Unrelated remote survives');
+    expect(sidecar).toBe('baseline');
+    expect(doc.undo.undoStackLength).toBe(0);
+    await doc.undo.redoAsync();
+    expect(doc.getPage(original.id)!.sceneGraph.getNode('history')?.name).toBe(
+      'Saved',
+    );
+  },
+);
+
+it.each([
+  ['page', 'restore-R1'],
+  ['group', 'restore-R1'],
+  ['page', 'keep-R2'],
+  ['group', 'keep-R2'],
+] as const)(
+  'preserves %s scaffold for actual post-compensation %s while another remote key changes',
+  async (kind, result) => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: crypto.randomUUID(),
+    });
+    docs.push(doc);
+    let created = '';
+    await revokeDuring(doc, async () => {
+      created =
+        kind === 'page'
+          ? doc.addPage('Local scaffold')
+          : doc.addPageGroup('Local scaffold', 'gray', [doc.getPages()[0]!.id]);
+      const registry = (owner: WorkspaceDoc) =>
+        kind === 'page'
+          ? bindWorkspaceRoots(owner.ydoc).pages
+          : bindWorkspaceRoots(owner.ydoc).pageGroups;
+      const peer = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: crypto.randomUUID() },
+        Y.encodeStateAsUpdate(doc.ydoc),
+      );
+      docs.push(peer);
+      let vector = Y.encodeStateVector(doc.ydoc);
+      peer.ydoc.transact(
+        () => registry(peer).get(created)!.set(SYS_NAME, 'R1'),
+        peer,
+      );
+      Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, vector));
+      doc.ydoc.transact(
+        () => registry(doc).get(created)!.set(SYS_NAME, 'L'),
+        doc,
+      );
+      Y.applyUpdate(peer.ydoc, Y.encodeStateAsUpdate(doc.ydoc));
+      vector = Y.encodeStateVector(doc.ydoc);
+      peer.ydoc.transact(() => {
+        if (result === 'keep-R2')
+          registry(peer).get(created)!.set(SYS_NAME, 'R2');
+        registry(peer).get(created)!.set('remote:other', 'Unrelated winner');
+      }, peer);
+      Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, vector));
+      vector = Y.encodeStateVector(doc.ydoc);
+      peer.ydoc.transact(
+        () => registry(peer).get(created)!.delete('remote:other'),
+        peer,
+      );
+      Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, vector));
+    });
+    const map = (
+      kind === 'page'
+        ? bindWorkspaceRoots(doc.ydoc).pages
+        : bindWorkspaceRoots(doc.ydoc).pageGroups
+    ).get(created);
+    expect(map?.get(SYS_NAME)).toBe(result === 'restore-R1' ? 'R1' : 'R2');
+    expect(map?.get('remote:other')).toBeUndefined();
+  },
+);
