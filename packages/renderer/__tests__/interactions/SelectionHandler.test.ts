@@ -62,7 +62,7 @@ import { SelectionRotationSession } from '../../src/interactions/SelectionRotati
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
 import { resizeCursorValue } from '../../src/interactions/cursors/arrowPairGlyph';
-import { ROTATE_CURSOR } from '../../src/interactions/cursors/rotateCursor';
+import { rotateCursorForWorldBox } from '../../src/interactions/cursors/rotateCursor';
 import { selectionScopeBoxes } from '../../src/rendering/helpers/selectionScopeBoxes';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import {
@@ -669,14 +669,19 @@ describe('SelectionHandler — rotation session ownership', () => {
       hoveredId: null,
     });
     const point = rotationControlScreenPoint(geometry.corners[0]!);
+    const expectedCursor = rotateCursorForWorldBox(
+      geometry.corners[0]!.position,
+      geometry.scopes[0]!.box,
+      t.ctx.state.getViewport(),
+    );
     const event = (type: 'pointermove' | 'pointerdown' | 'pointerup') =>
       pointerEvent(type, { clientX: point.x, clientY: point.y });
 
     t.handler.onPointerMove(event('pointermove'), t.canvas);
-    expect(cursor).toBe(ROTATE_CURSOR);
+    expect(cursor).toBe(expectedCursor);
     t.handler.onPointerDown(event('pointerdown'), t.canvas);
     await t.handler.onPointerUp(event('pointerup'), t.canvas);
-    expect(cursor).toBe(ROTATE_CURSOR);
+    expect(cursor).toBe(expectedCursor);
     t.handler.destroy();
   });
 
@@ -699,10 +704,10 @@ describe('SelectionHandler — rotation session ownership', () => {
       pointerEvent(type, { clientX: 100, clientY: 50 });
 
     t.handler.onPointerMove(event('pointermove'), t.canvas);
-    expect(cursor).toMatch(/^url\(/);
+    expect(cursor).toMatch(/^image-set\(/);
     t.handler.onPointerDown(event('pointerdown'), t.canvas);
     await t.handler.onPointerUp(event('pointerup'), t.canvas);
-    expect(cursor).toMatch(/^url\(/);
+    expect(cursor).toMatch(/^image-set\(/);
     t.handler.destroy();
   });
 
@@ -3531,15 +3536,25 @@ describe('pending pointer burst contract', () => {
         t.canvas,
       );
       expect(hover).not.toHaveBeenCalled();
+      const hoverCallsBeforeModifier = vi.mocked(t.state.setHovered).mock.calls
+        .length;
       t.pressKeydown(
         new KeyboardEvent('keydown', { key: 'Shift', shiftKey: true }),
       );
-      expect(t.state.setHovered).toHaveBeenLastCalledWith(nodeSceneTarget('b'));
+      expect(vi.mocked(t.state.setHovered).mock.calls).toHaveLength(
+        hoverCallsBeforeModifier,
+      );
       expect(t.commit).toHaveBeenCalledTimes(1);
       expect(t.begin).toHaveBeenCalledTimes(1);
       t.release();
       await t.terminal;
       expect(hover).toHaveBeenCalledTimes(1);
+      expect(hover.mock.calls[0]![0]).toMatchObject({
+        clientX: 220,
+        clientY: 220,
+        shiftKey: true,
+      });
+      expect(t.state.setHovered).toHaveBeenLastCalledWith(nodeSceneTarget('b'));
       expect(t.undo!.undoStack).toHaveLength(1);
     } finally {
       t.release();

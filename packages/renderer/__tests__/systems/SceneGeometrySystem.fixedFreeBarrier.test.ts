@@ -237,14 +237,12 @@ describe('fixed FREE parent barrier full-output oracle', () => {
         Object.assign(dirty, { presence: true });
       }
       if (cause === 'localScene')
-        a.local
-          .forOwner(Symbol('overlay'))
-          .overrideNode('c', {
-            transform: {
-              ...a.graph.getNode('c')!.components.transform,
-              x: 1000,
-            },
-          });
+        a.local.forOwner(Symbol('overlay')).overrideNode('c', {
+          transform: {
+            ...a.graph.getNode('c')!.components.transform,
+            x: 1000,
+          },
+        });
       if (cause === 'unknown-touches') dirty.nodeTouches.clear();
       if (cause === 'unknown-reader') {
         const read = a.graph.getNode;
@@ -560,9 +558,10 @@ describe('root translation canonical projection admission', () => {
           return super.project(...args);
         }
       }
-      const projection = kind === 'subclass'
-        ? new Derived({ textLayoutMetrics: null })
-        : new SceneGeometryProjection({ textLayoutMetrics: null });
+      const projection =
+        kind === 'subclass'
+          ? new Derived({ textLayoutMetrics: null })
+          : new SceneGeometryProjection({ textLayoutMetrics: null });
       if (kind === 'own-method') {
         const original = projection.project;
         Object.defineProperty(projection, 'project', {

@@ -316,6 +316,39 @@ describe('useCanvasEngine — one render-core backend', () => {
     expect(readEditorExportChannel()).toBeNull();
   });
 
+  it('restores the native pointer after a canvas shortcut, but not while editing text', () => {
+    const restoreCursorAfterShortcut = vi.fn();
+    clientHost.get.mockReturnValue({
+      renderer: {
+        kind: 'native',
+        createHost: () => ({ setCanvasActive: vi.fn(), teardown: vi.fn() }),
+        restoreCursorAfterShortcut,
+      },
+    });
+
+    const { result, div } = mountWithContainer();
+    const canvas = div.querySelector('canvas')!;
+    let hovered = true;
+    vi.spyOn(canvas, 'matches').mockImplementation((selector) =>
+      selector === ':hover' && hovered,
+    );
+
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'r' }));
+    expect(restoreCursorAfterShortcut).toHaveBeenCalledOnce();
+
+    const input = document.createElement('input');
+    div.appendChild(input);
+    input.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+    hovered = false;
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'r' }));
+    expect(restoreCursorAfterShortcut).toHaveBeenCalledOnce();
+
+    result.unmount();
+    hovered = true;
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'r' }));
+    expect(restoreCursorAfterShortcut).toHaveBeenCalledOnce();
+  });
+
   it('starts the native engine only once its host reports ready', async () => {
     let release: () => void = () => {};
     const ready = new Promise<void>((resolve) => {

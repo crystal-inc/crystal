@@ -1,4 +1,12 @@
+export { MAIN_CURSOR } from './mainCursor';
+export { DUPLICATE_CURSOR } from './duplicateCursor';
 export { CREATION_CURSOR } from './creationCursor';
-export { ROTATE_CURSOR } from './rotateCursor';
+export {
+  ROTATE_CURSOR_STEP_DEG,
+  rotateCursorAngleForWorldBox,
+  rotateCursorForWorldBox,
+  rotateCursorValue,
+} from './rotateCursor';
 export { resizeCursorForWorldBox } from './resizeCursor';
-export { resizeCursorValue } from './arrowPairGlyph';
+export { RESIZE_CURSOR_STEP_DEG, resizeCursorValue } from './arrowPairGlyph';
+export { svgCursorValue } from './svgCursor';

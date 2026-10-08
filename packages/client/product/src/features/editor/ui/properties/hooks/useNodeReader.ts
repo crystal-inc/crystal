@@ -1,5 +1,8 @@
 import type { BaseNode } from '@repo/engine/nodes';
-import { commonOrMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
+import {
+  commonOrMixed,
+  type WithMixed,
+} from '@/features/editor/core/utils/mixed';
 
 /**
  * Per-target reader that reduces resolved node values to a common value.

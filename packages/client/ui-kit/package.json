@@ -33,6 +33,7 @@
     "./layout/PropertyGrid": "./src/layout/PropertyGrid.tsx",
     "./feedback/notify": "./src/feedback/notify.ts",
     "./feedback/Toaster": "./src/feedback/Toaster.tsx",
+    "./feedback/InlineNotice": "./src/feedback/InlineNotice.tsx",
     "./list/drag": "./src/list/drag/index.ts",
     "./color": "./src/color/index.ts",
     "./overlays": "./src/overlays/index.ts",
@@ -70,6 +71,7 @@
     "framer-motion": "^12.42.0",
     "iconoir-react": "catalog:",
     "react": "catalog:react-19",
-    "react-dom": "catalog:react-19"
+    "react-dom": "catalog:react-19",
+    "sonner": "2.0.8"
   }
 }

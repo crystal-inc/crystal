@@ -1,10 +1,10 @@
 import {
   cleanup,
-  fireEvent,
   render,
   screen,
   within,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AgentModelSummary } from '@repo/api-contracts';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
@@ -33,15 +33,17 @@ const models: AgentModelSummary[] = [
   },
 ];
 
-it('groups equal display names by execution location and keeps unavailable selections visible', () => {
+it('groups equal display names by execution location and never offers an unavailable model', async () => {
+  const user = userEvent.setup();
   const onChange = vi.fn();
   render(
     <AiModelSelect models={models} value='missing-cli' onChange={onChange} />,
   );
-  expect(screen.getByRole('status').textContent).toContain('Zainstaluj CLI');
-  fireEvent.click(screen.getByRole('combobox', { name: 'AI model' }));
+  // Availability is the composer's notice, not a caption under the picker.
+  expect(screen.queryByRole('status')).toBeNull();
+  await user.click(screen.getByRole('combobox', { name: 'AI model' }));
   const list = screen.getByRole('listbox');
-  expect(within(list).getByText('Na tym urządzeniu')).toBeTruthy();
+  expect(within(list).getByText('On this device')).toBeTruthy();
   expect(within(list).getByText('AI Crystal')).toBeTruthy();
   expect(
     within(list).getAllByRole('option', { name: 'Same name' }),
@@ -49,13 +51,14 @@ it('groups equal display names by execution location and keeps unavailable selec
   expect(
     within(list).queryByRole('option', { name: 'Missing CLI' }),
   ).toBeNull();
-  fireEvent.click(
+  await user.click(
     within(list).getAllByRole('option', { name: 'Same name' })[1]!,
   );
   expect(onChange).toHaveBeenCalledWith('crystal');
 });
 
-it('explains when a web or iOS host cannot execute local AI', () => {
+it('explains a missing local executor only inside the empty local group', async () => {
+  const user = userEvent.setup();
   render(
     <AiModelSelect
       models={[models[1]!]}
@@ -66,23 +69,28 @@ it('explains when a web or iOS host cannot execute local AI', () => {
       ]}
     />,
   );
-  expect(screen.getByRole('status').textContent).toContain('macOS');
-  fireEvent.click(screen.getByRole('combobox', { name: 'AI model' }));
+  expect(screen.queryByText(/macOS/)).toBeNull();
+  await user.click(screen.getByRole('combobox', { name: 'AI model' }));
+  const list = screen.getByRole('listbox');
+  expect(within(list).getByText('On this device')).toBeTruthy();
+  expect(screen.queryByText('Connect Codex')).toBeNull();
   expect(
-    within(screen.getByRole('listbox')).getByText('Na tym urządzeniu'),
+    within(list).getByText('Available in the Crystal macOS app.'),
   ).toBeTruthy();
-  expect(
-    within(screen.getByRole('listbox')).getByText('AI Crystal'),
-  ).toBeTruthy();
+  // The note is not a choice.
+  expect(within(list).getAllByRole('option')).toHaveLength(1);
+  expect(within(list).queryByText('Device required')).toBeNull();
 });
 
 it.each([
-  ['agent.executable-missing', 'Zainstaluj CLI'],
-  ['agent.provider-not-authenticated', 'Zaloguj się'],
-  ['agent.unsupported-version', 'Zaktualizuj'],
+  ['agent.executable-missing', 'Install this provider’s CLI'],
+  ['agent.provider-not-authenticated', 'Sign in'],
+  ['agent.unsupported-version', 'Update'],
+  ['agent.process-startup-failed', 'Could not start'],
 ] as const)(
-  'shows local %s diagnostics while Crystal AI remains selected',
-  (code, message) => {
+  'explains local %s under the local group while Crystal AI stays selected',
+  async (code, message) => {
+    const user = userEvent.setup();
     render(
       <AiModelSelect
         models={[models[1]!]}
@@ -91,6 +99,10 @@ it.each([
         diagnostics={[{ code, message: 'Unavailable' }]}
       />,
     );
-    expect(screen.getByRole('status').textContent).toContain(message);
+    expect(screen.queryByRole('status')).toBeNull();
+    await user.click(screen.getByRole('combobox', { name: 'AI model' }));
+    expect(
+      within(screen.getByRole('listbox')).getByText(new RegExp(message)),
+    ).toBeTruthy();
   },
 );

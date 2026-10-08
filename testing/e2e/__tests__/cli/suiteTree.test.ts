@@ -53,19 +53,6 @@ test("components is a sibling of creation below editor", () => {
   });
 });
 
-test("design-agent is an independently selectable full-product branch", () => {
-  const designAgent = flattenSuiteTree(SUITE_TREE).find(
-    (entry) => entry.kind === "suite" && entry.name === "design-agent",
-  );
-
-  assert.deepEqual(designAgent, {
-    kind: "suite",
-    name: "design-agent",
-    depth: 2,
-    ancestors: ["full"],
-  });
-});
-
 test("auth is an independently selectable full-product branch", () => {
   const auth = flattenSuiteTree(SUITE_TREE).find(
     (entry) => entry.kind === "suite" && entry.name === "auth",

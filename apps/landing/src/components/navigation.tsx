@@ -7,26 +7,28 @@ export function Navigation(): JSX.Element {
   return (
     <>
       <a
-        className="fixed top-2.5 left-3 z-[100] -translate-y-[160%] rounded-lg border border-black/10 bg-white px-3.5 py-2.5 text-sm font-medium no-underline transition-transform focus-visible:translate-y-0 motion-reduce:transition-none"
-        href="#main-content"
+        className='fixed top-2.5 left-3 z-[100] -translate-y-[160%] rounded-lg border border-black/10 bg-white px-3.5 py-2.5 text-sm font-medium no-underline transition-transform focus-visible:translate-y-0 motion-reduce:transition-none'
+        href='#main-content'
+        data-tour-chrome
       >
         {landingCopy.skipLink}
       </a>
       <nav
         aria-label={landingCopy.navigationLabel}
-        className="absolute inset-x-(--panel-inline-inset) top-(--panel-inline-inset) z-40"
+        className='landing-container landing-navigation relative z-40'
+        data-tour-chrome
       >
-        <div className="flex items-center justify-between">
+        <div className='flex items-center justify-between'>
           <a
             aria-label={landingCopy.brandName}
-            className="inline-flex items-center text-ink no-underline"
-            href="#main-content"
+            className='inline-flex min-h-11 items-center text-ink no-underline'
+            href='#main-content'
           >
-            <CrystalMark className="size-[26px] flex-none" solid />
+            <CrystalMark className='size-6 flex-none' solid />
           </a>
           <WaitlistTrigger
-            className="cursor-pointer rounded-full bg-ink px-5 py-[11px] text-sm font-medium tracking-tight text-white transition duration-150 ease-out hover:scale-[1.045] hover:bg-black active:scale-[0.96]"
-            placement="navigation"
+            className='landing-button cursor-pointer rounded-full bg-ink font-medium text-white transition-colors hover:bg-black'
+            placement='navigation'
           >
             {landingCopy.framer.navigation.action}
           </WaitlistTrigger>

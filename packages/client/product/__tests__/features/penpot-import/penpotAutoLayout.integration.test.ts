@@ -8,6 +8,7 @@ import {
 import { createNode, type BaseNode } from '@repo/engine/nodes';
 import {
   componentLayerId,
+  LocalScene,
   resolveInstanceTreeResult,
 } from '@repo/engine/scene';
 import {
@@ -15,6 +16,8 @@ import {
   projectSceneGeometry,
   type GeometryProjectionEnvironment,
 } from '@repo/renderer/geometry-projection';
+import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
+import type { WorkspaceDoc } from '@repo/workspace';
 import { finalizeSourceImport } from '@repo/workspace/operations';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { normalizePenpotAutoLayout } from '@/features/penpot-import/normalizeAutoLayout';
@@ -53,6 +56,24 @@ function childManifest(
         .map((node) => node.id),
     ]),
   );
+}
+
+function expectRenderablePage(doc: WorkspaceDoc): void {
+  const page = doc.getPages()[0]!;
+  const serializer = new DeltaSerializerV2(
+    page.sceneGraph,
+    new LocalScene(page.sceneGraph),
+    {
+      pageId: page.id,
+      components: doc.componentIndex,
+    },
+  );
+  try {
+    const bulk = serializer.serializeBulk();
+    expect(serializer.serializeBulk()).toEqual(bulk);
+  } finally {
+    serializer.dispose();
+  }
 }
 
 describe('Penpot boundary → SourceIR → current geometry projection', () => {
@@ -164,6 +185,7 @@ describe('Penpot boundary → SourceIR → current geometry projection', () => {
       workspaceId: 'penpot-fill-occurrence-settlement',
     });
     await finalizeSourceImport(doc, ir, { label: 'Import Penpot file' });
+    expectRenderablePage(doc);
     const graph = doc.getPages()[0]!.sceneGraph;
     const occurrence = resolveInstanceTreeResult({
       pageId: doc.getPages()[0]!.id,
@@ -397,6 +419,7 @@ describe('Penpot boundary → SourceIR → current geometry projection', () => {
       workspaceId: 'penpot-current-layout-settlement',
     });
     await finalizeSourceImport(doc, ir, { label: 'Import Penpot file' });
+    expectRenderablePage(doc);
     const graph = doc.getPages()[0]!.sceneGraph;
     const allowedNodeIds = settled.nodes.map((node) => node.id);
     expect(

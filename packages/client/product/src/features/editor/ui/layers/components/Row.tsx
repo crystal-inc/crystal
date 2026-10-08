@@ -173,7 +173,7 @@ export function LayersRow({
       }}
       className={`flex items-center justify-between w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
         isDropTarget
-          ? 'ring-1 ring-inset ring-primary bg-primary/8 text-primary'
+          ? 'ring-1 ring-inset ring-foreground bg-primary/8 text-primary'
           : isSelected
             ? ''
             : 'hover:bg-foreground/4'

@@ -41,7 +41,8 @@ export function useFill(targets: readonly ResolvedSceneTarget[]) {
     () =>
       commonOrMixed(
         targets,
-        ({ target }) => itemsByTarget.get(sceneTargetKey(target)) ?? EMPTY_FILLS,
+        ({ target }) =>
+          itemsByTarget.get(sceneTargetKey(target)) ?? EMPTY_FILLS,
         sameFillList,
       ) ?? EMPTY_FILLS,
     [itemsByTarget, targets],

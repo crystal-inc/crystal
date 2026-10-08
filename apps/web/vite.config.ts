@@ -12,9 +12,11 @@ import { currentDevStack } from '../../scripts/dev-stack.ts';
 
 export default defineConfig({
   server: {
-    host: '127.0.0.1',
+    host: 'localhost',
     port: currentDevStack().webPort,
     strictPort: true,
+    // Match native development: macOS FSEvents can miss workspace edits.
+    watch: { useFsEvents: false },
   },
   resolve: {
     dedupe: ['react', 'react-dom'],

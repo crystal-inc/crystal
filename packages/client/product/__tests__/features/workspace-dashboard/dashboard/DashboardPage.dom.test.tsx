@@ -1,3 +1,4 @@
+import '../../onboarding/_existingAccountRpc';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -74,7 +75,7 @@ function renderDashboard(catalog: WorkspaceCatalog) {
         screens: { editor: editorScreen },
         services: {
           auth: signedInProductAuth(),
-          conversations: localServices.conversations,
+          agent: localServices.agent,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
@@ -119,18 +120,20 @@ describe('Dashboard page', () => {
     });
 
     expect(within(recents).getByText('Atlas')).toBeTruthy();
-    expect(within(sidebar).getByRole('button', { name: 'Launch' })).toBeTruthy();
+    expect(
+      within(sidebar).getByRole('button', { name: 'Launch' }),
+    ).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Projects' })).toBeNull();
     // Identity anchors the sidebar's foot — the signed-in account, and its menu.
-    const account = within(sidebar).getByRole('button', { name: 'Account' });
+    const account = within(sidebar).getByRole('button', {
+      name: 'Account menu',
+    });
     expect(within(account).getByText('test@crystal.local')).toBeTruthy();
     // No route title in the bar: the page's first section IS its title.
     expect(
       screen.getByRole('heading', { level: 1, name: 'Recents' }),
     ).toBeTruthy();
-    expect(
-      screen.queryByRole('heading', { name: 'Dashboard' }),
-    ).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Dashboard' })).toBeNull();
   });
 
   it('states the collection is empty rather than hiding the section', async () => {

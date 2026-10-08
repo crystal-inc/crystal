@@ -20,7 +20,7 @@ export function AiAttachmentPreview({
 
   return (
     <div
-      title={attachment.path}
+      title={attachment.path ?? attachment.url ?? attachment.name}
       className='relative flex size-[84px] shrink-0 items-center justify-center overflow-hidden rounded-md border border-border/60 bg-app-control-hover'
     >
       {isImagePreview ? (

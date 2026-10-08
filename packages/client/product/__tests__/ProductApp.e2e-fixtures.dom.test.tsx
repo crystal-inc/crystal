@@ -1,3 +1,4 @@
+import './features/onboarding/_existingAccountRpc';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLocalProductServices } from '@/createLocalProductServices';
@@ -5,7 +6,10 @@ import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCa
 import { signedInProductAuth } from './features/auth/_testProductRuntime';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
-import { BASE_URL, createFakeAuthServer } from './features/auth/_fakeAuthServer';
+import {
+  BASE_URL,
+  createFakeAuthServer,
+} from './features/auth/_fakeAuthServer';
 
 vi.mock('@/features/e2e-fixtures/E2EWorkspaceLauncher', () => ({
   E2EWorkspaceLauncher: () => <button type='button'>Open E2E workspace</button>,
@@ -56,7 +60,7 @@ describe('ProductApp E2E fixture composition', () => {
           screens: {},
           services: {
             auth: signedInProductAuth(),
-            conversations: localServices.conversations,
+            agent: localServices.agent,
             workspaceCatalog: {
               ...localServices.workspaceCatalog,
               createWorkspaceCatalog: async () => catalog,
@@ -67,9 +71,7 @@ describe('ProductApp E2E fixture composition', () => {
       />,
     );
 
-    expect(
-      await screen.findByRole('region', { name: 'Recents' }),
-    ).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Recents' })).toBeTruthy();
     expect(
       await screen.findByRole('button', {
         name: 'Open E2E workspace',
@@ -94,9 +96,12 @@ describe('ProductApp E2E fixture composition', () => {
                 baseUrl: BASE_URL,
                 fetch: server.fetch,
               }),
-              api: createPasswordAuthApi({ baseUrl: BASE_URL, fetch: server.fetch }),
+              api: createPasswordAuthApi({
+                baseUrl: BASE_URL,
+                fetch: server.fetch,
+              }),
             },
-            conversations: localServices.conversations,
+            agent: localServices.agent,
             workspaceCatalog: localServices.workspaceCatalog,
             workspacePreview: localServices.workspacePreview,
           },
@@ -131,9 +136,12 @@ describe('ProductApp E2E fixture composition', () => {
                 baseUrl: BASE_URL,
                 fetch: server.fetch,
               }),
-              api: createPasswordAuthApi({ baseUrl: BASE_URL, fetch: server.fetch }),
+              api: createPasswordAuthApi({
+                baseUrl: BASE_URL,
+                fetch: server.fetch,
+              }),
             },
-            conversations: localServices.conversations,
+            agent: localServices.agent,
             workspaceCatalog: localServices.workspaceCatalog,
             workspacePreview: localServices.workspacePreview,
           },
@@ -144,6 +152,8 @@ describe('ProductApp E2E fixture composition', () => {
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy();
     // Checked only once an E2E build would have drawn the controls (see the test above).
     await settleE2EAuthBridge();
-    expect(screen.queryByRole('button', { name: 'Sign in E2E account' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Sign in E2E account' }),
+    ).toBeNull();
   }, 30_000);
 });

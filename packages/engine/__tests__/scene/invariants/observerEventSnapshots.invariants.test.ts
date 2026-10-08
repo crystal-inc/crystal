@@ -67,8 +67,16 @@ it('retains its own computed key snapshots across local, remote, transient and n
         });
         Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc));
         const retained: {
-          keys: Map<string, { action: 'add' | 'update' | 'delete'; oldValue: unknown }>;
-          snapshot: ReadonlyArray<readonly [string, { action: 'add' | 'update' | 'delete'; oldValue: unknown }]>;
+          keys: Map<
+            string,
+            { action: 'add' | 'update' | 'delete'; oldValue: unknown }
+          >;
+          snapshot: ReadonlyArray<
+            readonly [
+              string,
+              { action: 'add' | 'update' | 'delete'; oldValue: unknown },
+            ]
+          >;
         }[] = [];
         nodes.observeDeep((events) => {
           scanEvents(events, nodes, new Map());
@@ -76,7 +84,9 @@ it('retains its own computed key snapshots across local, remote, transient and n
             const keys = event.keys;
             retained.push({
               keys,
-              snapshot: [...keys].map(([key, change]) => [key, { ...change }] as const),
+              snapshot: [...keys].map(
+                ([key, change]) => [key, { ...change }] as const,
+              ),
             });
           }
         });

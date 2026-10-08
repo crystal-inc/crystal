@@ -21,10 +21,15 @@ import {
 const generation = vi.hoisted(() => ({ calls: 0, styleQueries: 0 }));
 vi.mock('@repo/engine/scene', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@repo/engine/scene')>();
-  return { ...actual, resolveStyleTargetIds: (...args: Parameters<typeof actual.resolveStyleTargetIds>) => {
-    generation.styleQueries++;
-    return actual.resolveStyleTargetIds(...args);
-  } };
+  return {
+    ...actual,
+    resolveStyleTargetIds: (
+      ...args: Parameters<typeof actual.resolveStyleTargetIds>
+    ) => {
+      generation.styleQueries++;
+      return actual.resolveStyleTargetIds(...args);
+    },
+  };
 });
 vi.mock('@repo/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@repo/shared')>();
@@ -89,9 +94,13 @@ it('does not rebuild style membership or assign handles when 400 selected shapes
     }
     act(() => session.cancel());
     generation.styleQueries = 0;
-    act(() => mounted.doc.getPages()[0]!.sceneGraph.updateComponent(
-      nodes[0]!.id, 'appearance', { opacity: 0.5 },
-    ));
+    act(() =>
+      mounted.doc
+        .getPages()[0]!
+        .sceneGraph.updateComponent(nodes[0]!.id, 'appearance', {
+          opacity: 0.5,
+        }),
+    );
     expect(generation.styleQueries).toBeGreaterThan(0);
     expect(mounted.container.textContent).toContain('Fill');
     expect(

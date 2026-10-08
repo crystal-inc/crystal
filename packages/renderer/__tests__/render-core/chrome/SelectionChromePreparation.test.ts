@@ -771,52 +771,79 @@ describe('selected chrome terminal cleanup with foreign unsubscribe failures', (
   it.each([
     { label: 'an Error', first: new Error('local-unsubscribe') },
     { label: 'undefined', first: undefined },
-  ])('finishes teardown after throwing $label and never retries it', ({ first }) => {
-    const f = fixture();
-    const later = new Error('component-unsubscribe');
-    const localStop = vi.fn(() => { throw first; });
-    const componentStop = vi.fn(() => { throw later; });
-    let lateLocal: (() => void) | undefined;
-    let lateComponent: (() => void) | undefined;
-    const subscription = vi.spyOn(f.localScene, 'subscribe').mockImplementation((notify) => {
-      lateLocal = () => notify({ revision: 1, owner: null, kind: 'batch', affectedIds: [] });
-      return localStop;
-    });
-    const components = {
-      ...emptyComponentIndex,
-      subscribeComponentIndex: (notify: (change: import('@repo/engine/scene').ComponentIndexChange) => void) => {
-        lateComponent = () => notify({ pageId: 'page', componentSetIds: new Set() });
-        return componentStop;
-      },
-    };
-    f.live.components = components;
-    try {
-      f.owner.read();
-      let caught = false;
-      let thrown: unknown;
-      try { f.owner.dispose(); } catch (error) { caught = true; thrown = error; }
-      expect(caught).toBe(true);
-      expect(thrown).toBe(first);
-      expect(localStop).toHaveBeenCalledTimes(1);
-      expect(componentStop).toHaveBeenCalledTimes(1);
-      expect(Reflect.get(f.owner, 'scope').disposed).toBe(true);
-      expect(Reflect.get(f.owner, 'snapshot').current).toBeNull();
-      expect(Reflect.get(f.owner, 'localScene')).toBeNull();
-      expect(Reflect.get(f.owner, 'components')).toBeNull();
-      expect(Reflect.get(f.owner, 'unsubscribeLocal')).toBeNull();
-      expect(Reflect.get(f.owner, 'unsubscribeComponents')).toBeNull();
-      lateLocal?.();
-      lateComponent?.();
-      expect(Reflect.get(f.owner, 'snapshot').current).toBeNull();
-      expect(() => f.owner.readWorldSummary()).toThrow('Disposed selected chrome owner');
-      expect(() => f.owner.dispose()).not.toThrow();
-      expect(localStop).toHaveBeenCalledTimes(1);
-      expect(componentStop).toHaveBeenCalledTimes(1);
-    } finally {
-      subscription.mockRestore();
-      f.ctx.worldTransformCache.dispose();
-      f.localScene.clearAll();
-      f.graph.destroy();
-    }
-  });
+  ])(
+    'finishes teardown after throwing $label and never retries it',
+    ({ first }) => {
+      const f = fixture();
+      const later = new Error('component-unsubscribe');
+      const localStop = vi.fn(() => {
+        throw first;
+      });
+      const componentStop = vi.fn(() => {
+        throw later;
+      });
+      let lateLocal: (() => void) | undefined;
+      let lateComponent: (() => void) | undefined;
+      const subscription = vi
+        .spyOn(f.localScene, 'subscribe')
+        .mockImplementation((notify) => {
+          lateLocal = () =>
+            notify({
+              revision: 1,
+              owner: null,
+              kind: 'batch',
+              affectedIds: [],
+            });
+          return localStop;
+        });
+      const components = {
+        ...emptyComponentIndex,
+        subscribeComponentIndex: (
+          notify: (
+            change: import('@repo/engine/scene').ComponentIndexChange,
+          ) => void,
+        ) => {
+          lateComponent = () =>
+            notify({ pageId: 'page', componentSetIds: new Set() });
+          return componentStop;
+        },
+      };
+      f.live.components = components;
+      try {
+        f.owner.read();
+        let caught = false;
+        let thrown: unknown;
+        try {
+          f.owner.dispose();
+        } catch (error) {
+          caught = true;
+          thrown = error;
+        }
+        expect(caught).toBe(true);
+        expect(thrown).toBe(first);
+        expect(localStop).toHaveBeenCalledTimes(1);
+        expect(componentStop).toHaveBeenCalledTimes(1);
+        expect(Reflect.get(f.owner, 'scope').disposed).toBe(true);
+        expect(Reflect.get(f.owner, 'snapshot').current).toBeNull();
+        expect(Reflect.get(f.owner, 'localScene')).toBeNull();
+        expect(Reflect.get(f.owner, 'components')).toBeNull();
+        expect(Reflect.get(f.owner, 'unsubscribeLocal')).toBeNull();
+        expect(Reflect.get(f.owner, 'unsubscribeComponents')).toBeNull();
+        lateLocal?.();
+        lateComponent?.();
+        expect(Reflect.get(f.owner, 'snapshot').current).toBeNull();
+        expect(() => f.owner.readWorldSummary()).toThrow(
+          'Disposed selected chrome owner',
+        );
+        expect(() => f.owner.dispose()).not.toThrow();
+        expect(localStop).toHaveBeenCalledTimes(1);
+        expect(componentStop).toHaveBeenCalledTimes(1);
+      } finally {
+        subscription.mockRestore();
+        f.ctx.worldTransformCache.dispose();
+        f.localScene.clearAll();
+        f.graph.destroy();
+      }
+    },
+  );
 });

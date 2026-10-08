@@ -1,7 +1,10 @@
-import { createORPCClient } from '@orpc/client';
+import { createORPCClient, ORPCError } from '@orpc/client';
 import type { ContractRouterClient } from '@orpc/contract';
 import { apiContract } from '@repo/api-contracts';
-import { rpcLink } from './rpcLink';
+import { env } from '@/env';
+import type { BrowserAuthSession } from '@/features/auth/authSession';
+import type { SendRequest } from '@/features/auth/authorizedFetch';
+import { createAuthenticatedRpcLink, rpcLink } from './rpcLink';
 
 /**
  * The ONE typed oRPC client for the whole backend. Derived from the FULL `apiContract`, so calls are
@@ -13,3 +16,33 @@ import { rpcLink } from './rpcLink';
 export type ApiClient = ContractRouterClient<typeof apiContract>;
 
 export const apiClient: ApiClient = createORPCClient(rpcLink);
+
+/** An account-owned request must never recover using a different account's credential. */
+export function createAccountApiClient({
+  session,
+  userId,
+  url = `${env.VITE_API_URL}/rpc`,
+  fetch,
+}: {
+  session: BrowserAuthSession;
+  userId: string;
+  url?: string;
+  fetch?: SendRequest;
+}): ApiClient {
+  return createORPCClient(
+    createAuthenticatedRpcLink({
+      url,
+      session,
+      fetch,
+      beforeSend: () => {
+        const current = session.getSnapshot();
+        if (
+          current.status !== 'authenticated' ||
+          current.principal.userId !== userId
+        ) {
+          throw new ORPCError('UNAUTHORIZED');
+        }
+      },
+    }),
+  );
+}

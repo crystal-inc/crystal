@@ -25,7 +25,7 @@ import {
   type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
-import { hasComponent, isTextEditable } from '@repo/engine/nodes';
+import { getInlineEditMode, hasComponent } from '@repo/engine/nodes';
 import { normalizeCanvasModifiers, type CanvasModifiers } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
 import type { InputGesture } from '../../render-core/latency';
@@ -236,6 +236,13 @@ export class SelectionHandler extends BaseInputHandler {
     this.context.requestRender();
   }
 
+  clearPointerHover(): void {
+    this.lastHoverPoint = null;
+    this.lastHoverEvent = null;
+    this.clearAutoLayoutPointer();
+    this.setHoverTarget(null);
+  }
+
   private updateAutoLayoutPointer(point: Point, force = false): void {
     const selectionKey = this.currentAutoLayoutSelectionKey();
     const toolIsMove = this.context.state.getActiveTool().activeTool === 'move';
@@ -381,6 +388,7 @@ export class SelectionHandler extends BaseInputHandler {
   private unsubscribeModifierKeys: (() => void) | null = null;
   /** Where hover was last asked, so a modifier key can re-ask it without a move. */
   private lastHoverPoint: { canvasX: number; canvasY: number } | null = null;
+  private lastHoverEvent: PointerEvent | KeyboardEvent | null = null;
   private marqueeInteraction!: MarqueeInteraction;
   private nodeDrag!: NodeDragInteraction;
   private lastPointerDownTime = 0;
@@ -454,7 +462,7 @@ export class SelectionHandler extends BaseInputHandler {
     );
     const onModifierKey = (e: KeyboardEvent) => {
       if (!isModifierKeyEvent(e) || this.lastHoverPoint === null) return;
-      if (this.activeInteraction === this.marqueeInteraction) return;
+      this.lastHoverEvent = e;
       const { canvasX, canvasY } = this.lastHoverPoint;
       this.updateHover(
         canvasX,
@@ -479,7 +487,25 @@ export class SelectionHandler extends BaseInputHandler {
     this.spacingInteraction = new AutoLayoutSpacingInteraction(
       context,
       (task) => {
-        void context.interactionTasks.track(this.trackTerminalTask(task)!);
+        const terminal = this.trackTerminalTask(task)!;
+        void context.interactionTasks.track(
+          terminal.then(() => {
+            const point = this.lastHoverPoint;
+            if (this.disposed || this.isHoverSuppressed || !point) return;
+            this.updateHover(
+              point.canvasX,
+              point.canvasY,
+              screenToWorld(
+                point.canvasX,
+                point.canvasY,
+                context.state.getViewport(),
+              ),
+              this.lastHoverEvent
+                ? normalizeCanvasModifiers(this.lastHoverEvent).primary
+                : false,
+            );
+          }),
+        );
       },
     );
     this.controlInteractions = [
@@ -927,11 +953,12 @@ export class SelectionHandler extends BaseInputHandler {
       if (hitTarget.kind === 'instance-layer') return;
 
       const node = graph.getNode(hitTarget.nodeId);
-      if (isTextEditable(node) && textEditing) {
+      const inlineEditMode = getInlineEditMode(node);
+      if (inlineEditMode === 'text' && textEditing) {
         textEditing.enterEditing(hitTarget.nodeId);
         return;
       }
-      if (node && hasComponent(node, 'path')) {
+      if (inlineEditMode === 'contour') {
         this.context.state.setEditingPathId(hitTarget.nodeId);
         return;
       }
@@ -1100,6 +1127,7 @@ export class SelectionHandler extends BaseInputHandler {
 
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
     if (this.disposed) return;
+    this.lastHoverEvent = event;
     if (this.terminalTask !== null) {
       // New input cannot start an interaction while its predecessor commits.
       // Retain only the latest hover point; do not rebuild the selection's
@@ -1137,6 +1165,13 @@ export class SelectionHandler extends BaseInputHandler {
     const canvasY = event.clientY - canvasRect.top;
     const worldPoint = screenToWorld(canvasX, canvasY, viewport);
 
+    this.updateHover(
+      canvasX,
+      canvasY,
+      worldPoint,
+      normalizeCanvasModifiers(event).primary,
+    );
+
     // Pending shift-click on a hit node: if the pointer moves past the drag
     // threshold, cancel the toggle. An already-selected node becomes a
     // Shift-modified node drag; an unselected hit becomes marquee-extend with
@@ -1169,36 +1204,6 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
-    // Spacing reflows children in LocalScene during this very sample. Resolve
-    // hover afterwards so it describes the geometry this event will render.
-    if (this.activeInteraction === this.spacingInteraction) {
-      this.spacingInteraction.onPointerMove(event, worldPoint);
-      this.updateHover(
-        canvasX,
-        canvasY,
-        worldPoint,
-        normalizeCanvasModifiers(event).primary,
-      );
-      return;
-    }
-
-    // Hover update — runs alongside gesture dispatch. Suppressed only during
-    // marquee (cursor is "selecting empty space", not pointing at anything).
-    const isMarquee = this.activeInteraction === this.marqueeInteraction;
-    if (isMarquee) {
-      this.clearAutoLayoutPointer();
-      if (this.context.state.getSelection().hoveredTarget !== null) {
-        this.context.state.setHovered(null);
-      }
-    } else {
-      this.updateHover(
-        canvasX,
-        canvasY,
-        worldPoint,
-        normalizeCanvasModifiers(event).primary,
-      );
-    }
-
     if (this.activeInteraction) {
       this.activeInteraction.onPointerMove(event, worldPoint, canvasRect);
       return;
@@ -1225,9 +1230,15 @@ export class SelectionHandler extends BaseInputHandler {
     worldPoint: { x: number; y: number },
     primary: boolean,
   ): void {
-    this.updateAutoLayoutPointer({ x: canvasX, y: canvasY });
     const state = this.context.state;
     this.lastHoverPoint = { canvasX, canvasY };
+    if (this.isHoverSuppressed) {
+      // Keep the spacing control being edited; other idle pointer chrome goes.
+      if (!this.spacingInteraction?.activeHit) this.clearAutoLayoutPointer();
+      this.setHoverTarget(null);
+      return;
+    }
+    this.updateAutoLayoutPointer({ x: canvasX, y: canvasY });
 
     // Skip hover entirely when the user is in a non-move tool — creation,
     // pen, pencil all have their own preview UX. Reads activeTool through
@@ -1328,15 +1339,13 @@ export class SelectionHandler extends BaseInputHandler {
     try {
       const task = this.processPointerUp(event, canvas);
       if (task)
-        return this.trackTerminalTask(
-          Promise.resolve(task).then(
-            () =>
-              this.finishSelectionIntent(event.type !== 'pointercancel', owner),
-            (error) => {
-              this.finishSelectionIntent(false, owner);
-              throw error;
-            },
-          ),
+        return Promise.resolve(task).then(
+          () =>
+            this.finishSelectionIntent(event.type !== 'pointercancel', owner),
+          (error) => {
+            this.finishSelectionIntent(false, owner);
+            throw error;
+          },
         );
       this.finishSelectionIntent(event.type !== 'pointercancel', owner);
     } catch (error) {
@@ -1378,8 +1387,11 @@ export class SelectionHandler extends BaseInputHandler {
     // Whether a drag release was a click is the gesture's own answer (see
     // `releasedAsClick`); a sub-threshold nudge still commits a Move yet is a click.
     if (interaction === this.nodeDrag) {
-      return this.trackTerminalTask(
-        this.settleNodeDragRelease(event, canvas, deferred, guardedEntry),
+      return this.refreshAfterRelease(
+        this.settleNodeDragRelease(event, deferred, guardedEntry),
+        event,
+        canvas,
+        interaction,
       );
     }
 
@@ -1393,41 +1405,64 @@ export class SelectionHandler extends BaseInputHandler {
     }
     // A plain press or a control gesture (transform, spacing, corner, marquee):
     // none owes a travel check, so only a cancellation stops `settleClick` from
-    // settling what the press left pending and re-deriving hover.
-    this.settleClick(event.type !== 'pointercancel', canvas, {
-      event,
+    // settling what the press left pending.
+    this.settleClick(event.type !== 'pointercancel', {
       deferred,
       guardedEntry,
     });
-    if (
-      interaction &&
-      this.controlInteractions.includes(interaction) &&
-      event.type !== 'pointercancel'
-    ) {
-      const canvasRect = canvas.getBoundingClientRect();
-      this.lastHoverPoint = {
-        canvasX: event.clientX - canvasRect.left,
-        canvasY: event.clientY - canvasRect.top,
-      };
-      return this.trackTerminalTask(
-        Promise.resolve(task).then(() => {
-          if (this.disposed || this.activeInteraction !== null) return;
-          const point = this.lastHoverPoint;
-          if (!point) return;
-          const rect = canvas.getBoundingClientRect();
-          // The controlled interaction has settled; this one internal hover
-          // refresh precedes the tracking promise's final ownership release.
-          this.processAvailablePointerMove(
-            new PointerEvent('pointermove', {
-              clientX: rect.left + point.canvasX,
-              clientY: rect.top + point.canvasY,
-            }),
-            canvas,
-          );
+    return this.refreshAfterRelease(task, event, canvas, interaction);
+  }
+
+  private refreshAfterRelease(
+    task: void | Promise<void>,
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+    interaction: CanvasInteraction | null,
+  ): void | Promise<void> {
+    const terminal = this.trackTerminalTask(task);
+    if (event.type === 'pointercancel') return terminal;
+    this.lastHoverEvent = event;
+    const rect = canvas.getBoundingClientRect();
+    this.lastHoverPoint = {
+      canvasX: event.clientX - rect.left,
+      canvasY: event.clientY - rect.top,
+    };
+    const refresh = () => {
+      if (this.disposed || this.isHoverSuppressed) return;
+      const point = this.lastHoverPoint;
+      if (!point) return;
+      const modifiers = this.lastHoverEvent ?? event;
+      // Only a released control needs to re-hit its resize/rotate cursor.
+      // Other edits restore scene hover without re-running control geometry.
+      if (!interaction || !this.controlInteractions.includes(interaction)) {
+        this.updateHover(
+          point.canvasX,
+          point.canvasY,
+          screenToWorld(
+            point.canvasX,
+            point.canvasY,
+            this.context.state.getViewport(),
+          ),
+          normalizeCanvasModifiers(modifiers).primary,
+        );
+        return;
+      }
+      const currentRect = canvas.getBoundingClientRect();
+      this.onPointerMove(
+        new PointerEvent('pointermove', {
+          clientX: currentRect.left + point.canvasX,
+          clientY: currentRect.top + point.canvasY,
+          ctrlKey: modifiers.ctrlKey,
+          metaKey: modifiers.metaKey,
+          shiftKey: modifiers.shiftKey,
+          altKey: modifiers.altKey,
         }),
+        canvas,
       );
-    }
-    return this.trackTerminalTask(task);
+    };
+    // The terminal barrier must be released before resolving idle hover.
+    if (terminal) return terminal.then(refresh);
+    refresh();
   }
 
   /**
@@ -1436,7 +1471,6 @@ export class SelectionHandler extends BaseInputHandler {
    */
   private async settleNodeDragRelease(
     event: PointerEvent,
-    canvas: HTMLCanvasElement,
     deferred: DeferredBoxClick | null,
     guardedEntry: SceneTarget | null,
   ): Promise<void> {
@@ -1450,8 +1484,7 @@ export class SelectionHandler extends BaseInputHandler {
       this.lastPointerDownTargetKey = null;
       this.lastPointerDownTime = 0;
     }
-    this.settleClick(completedClick, canvas, {
-      event,
+    this.settleClick(completedClick, {
       deferred,
       guardedEntry,
     });
@@ -1463,9 +1496,7 @@ export class SelectionHandler extends BaseInputHandler {
    */
   private settleClick(
     completedClick: boolean,
-    canvas: HTMLCanvasElement,
     pending: {
-      event: PointerEvent;
       deferred: DeferredBoxClick | null;
       guardedEntry: SceneTarget | null;
     },
@@ -1479,22 +1510,6 @@ export class SelectionHandler extends BaseInputHandler {
     } else if (pending.deferred !== null) {
       this.applyDeferredBoxClick(pending.deferred);
     }
-
-    // WHAT THE POINTER IS OVER IS A FUNCTION OF WHAT IS SELECTED — the drill
-    // scope opens as the selection moves, so a click that changes the selection
-    // changes the hover answer for a pointer that never moved. Clicking a group
-    // enters it, and the very same point now points at the child inside.
-    //
-    // Only `pointermove` re-derives hover, so until this ran the outline
-    // appeared a nudge late: the user clicked, saw nothing, and had to jiggle
-    // the mouse to be shown what the click had already made reachable. Asking
-    // again here, from the release's own coordinates, lands the click and the
-    // highlight together.
-    //
-    // Gated on the same completed click as the settlements above. A drag is
-    // excluded deliberately: its commit can still be in flight, so hover
-    // resolved now would read geometry the release has not finished moving.
-    this.refreshHoverInPlace(pending.event, canvas);
   }
 
   /**
@@ -1631,6 +1646,16 @@ export class SelectionHandler extends BaseInputHandler {
 
   get marquee(): MarqueeState | null {
     return this.marqueeInteraction?.getState() ?? null;
+  }
+
+  /** A captured edit owns pointing until its commit or cancellation settles. */
+  get isHoverSuppressed(): boolean {
+    return (
+      this.activeInteraction !== null ||
+      this.terminalTask !== null ||
+      this.pendingShiftToggleTarget !== null ||
+      this.spacingInteraction?.activeHit != null
+    );
   }
 
   get isTransforming(): boolean {

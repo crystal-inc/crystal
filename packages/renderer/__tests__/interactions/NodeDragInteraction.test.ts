@@ -41,6 +41,7 @@ import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
+import { DUPLICATE_CURSOR } from '../../src/interactions/cursors';
 import { ChromeProducer } from '../../src/render-core/chrome/ChromeProducer';
 import { readAutoLayoutInsertion } from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { collectAutoLayoutCanvasChrome } from '../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
@@ -205,6 +206,10 @@ interface Setup {
   selectedIds: Set<string>;
   rec: Recording;
   canvasRect: DOMRect;
+  cursorManager: {
+    setTemporary: ReturnType<typeof vi.fn>;
+    resetTemporary: ReturnType<typeof vi.fn>;
+  };
   /**
    * Deliver a real modifier keydown/keyup to whatever the gesture subscribed,
    * so a test can change the mode by the key alone, without a pointer move.
@@ -383,6 +388,10 @@ function setup(
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
 
   const presence = makePresence();
+  const cursorManager = {
+    setTemporary: vi.fn(),
+    resetTemporary: vi.fn(),
+  };
   const keydownCbs = new Set<(e: KeyboardEvent) => void>();
   const keyupCbs = new Set<(e: KeyboardEvent) => void>();
 
@@ -410,7 +419,9 @@ function setup(
     getPlugin: (name: string) =>
       name === 'snap'
         ? { setGuides: vi.fn(), clearGuides: vi.fn(), getGuides: () => [] }
-        : undefined,
+        : name === 'cursorManager'
+          ? cursorManager
+          : undefined,
     requestRender: vi.fn(),
     textEditing: null,
     worldTransformCache: new WorldTransformCache(),
@@ -430,6 +441,7 @@ function setup(
     selectedIds,
     rec,
     canvasRect: RECT,
+    cursorManager,
     context: ctx,
     fireKeydown: (e) => {
       for (const cb of keydownCbs) cb(e as KeyboardEvent);
@@ -2251,6 +2263,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
     const copyId = ghostIdsOf(s)[0];
     expect(copyId).toBeDefined();
     expect(ghostIdsOf(s)).toHaveLength(1);
+    expect(s.cursorManager.setTemporary).toHaveBeenCalledWith(DUPLICATE_CURSOR);
     // The copy is carried at the position the pointer was ALREADY at.
     expect(s.presence.current!.overrides.get(copyId!)!.transform).toMatchObject(
       {
@@ -2277,6 +2290,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
     });
 
     expect(ghostIdsOf(s)).toEqual([]);
+    expect(s.cursorManager.resetTemporary).toHaveBeenCalledOnce();
     // The ORIGINAL is back, at that same position — no jump either way.
     expect(s.presence.current!.overrides.get('r1')!.transform).toMatchObject({
       x: 100,
@@ -2298,6 +2312,9 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
 
     await s.drag.finish(pup());
 
+    expect(s.cursorManager.setTemporary).toHaveBeenCalledTimes(2);
+    expect(s.cursorManager.resetTemporary).toHaveBeenCalledTimes(2);
+
     expect(s.rec.commits).toEqual([{ label: 'Duplicate' }]);
     expect(s.graph.getAllNodes().size).toBe(2);
     expect(s.graph.getNode(copyId!)!.components.transform).toMatchObject({
@@ -2316,6 +2333,8 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
     session.sample(inMode('Duplicate', 50.5, 50.5));
+
+    expect(s.cursorManager.setTemporary).not.toHaveBeenCalled();
 
     expect(ghostIdsOf(s)).toEqual([]);
     expect(s.selectedIds).toEqual(new Set(['r1']));

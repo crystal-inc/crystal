@@ -67,13 +67,21 @@ function fixedBands(
  * at `extent - margin`. A degenerate case (gutters/margins exceed the extent)
  * clamps each band length to `>= 0`.
  */
-function stretchBands(count: number, gutter: number, margin: number, extent: number): GridBand[] {
+function stretchBands(
+  count: number,
+  gutter: number,
+  margin: number,
+  extent: number,
+): GridBand[] {
   const available = extent - 2 * margin;
   const totalGutter = gutter * (count - 1);
   const bandLength = Math.max(0, (available - totalGutter) / count);
   const bands: GridBand[] = [];
   for (let i = 0; i < count; i++) {
-    bands.push({ start: margin + i * (bandLength + gutter), length: bandLength });
+    bands.push({
+      start: margin + i * (bandLength + gutter),
+      length: bandLength,
+    });
   }
   return bands;
 }
@@ -92,10 +100,18 @@ function gridCells(size: number, extent: number): GridBand[] {
 function axisBands(grid: LayoutGrid, extent: number): GridBand[] {
   // count guard is shared; a non-positive count yields no bands on any alignment.
   if (grid.count <= 0) return [];
-  if (grid.alignment === 'stretch') return stretchBands(grid.count, grid.gutter, grid.margin, extent);
+  if (grid.alignment === 'stretch')
+    return stretchBands(grid.count, grid.gutter, grid.margin, extent);
   // Fixed-size alignments need a positive size.
   if (grid.size <= 0) return [];
-  return fixedBands(grid.count, grid.size, grid.gutter, grid.margin, extent, grid.alignment);
+  return fixedBands(
+    grid.count,
+    grid.size,
+    grid.gutter,
+    grid.margin,
+    extent,
+    grid.alignment,
+  );
 }
 
 /**
@@ -137,12 +153,14 @@ function computeGridLinesImpl(
     case 'columns': {
       const bands = axisBands(grid, frameSize.width);
       // Axis-band count depends only on metadata, never the frame extent.
-      if (summary && bands.length > 0) summary.hasGeometrySensitiveSources = true;
+      if (summary && bands.length > 0)
+        summary.hasGeometrySensitiveSources = true;
       return { axis: 'x', bands };
     }
     case 'rows': {
       const bands = axisBands(grid, frameSize.height);
-      if (summary && bands.length > 0) summary.hasGeometrySensitiveSources = true;
+      if (summary && bands.length > 0)
+        summary.hasGeometrySensitiveSources = true;
       return { axis: 'y', bands };
     }
     case 'grid': {

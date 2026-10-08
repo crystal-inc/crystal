@@ -69,6 +69,12 @@ export interface EncodeContext {
     LocalScene,
     'getEffectiveNode' | 'getEffectiveParentId' | 'getEffectiveChildEntries'
   >;
+  /**
+   * Told which instances' occurrence text this batch could not admit (see
+   * `InstanceTextLayoutProjection.deferredInstanceIds`), once per batch that
+   * deferred any. The owner re-encodes them in a later batch.
+   */
+  onDeferredInstanceText?: (instanceIds: ReadonlySet<string>) => void;
 }
 
 /**
@@ -265,6 +271,12 @@ export function encodeRecords(
     (n, p) => n + RECORD_TAG_V2_SIZE + p.bodyLen,
     HEADER_SIZE,
   );
+  if (
+    instanceTextProjection !== undefined &&
+    instanceTextProjection.deferredInstanceIds.size > 0
+  ) {
+    ctx.onDeferredInstanceText?.(instanceTextProjection.deferredInstanceIds);
+  }
   const buf = new ArrayBuffer(total);
   const view = new DataView(buf);
   writeHeaderV2(view, records.length, headerFlags);

@@ -15,7 +15,12 @@ type WorldCorners = readonly [Point, Point, Point, Point];
 function projectNodeWorldBox<T>(
   graph: SceneGraphLike,
   id: string,
-  project: (world: Affine2D, width: number, height: number, envelope?: AffineBoxEnvelope) => T | null,
+  project: (
+    world: Affine2D,
+    width: number,
+    height: number,
+    envelope?: AffineBoxEnvelope,
+  ) => T | null,
   envelope?: AffineBoxEnvelope,
 ): T | null {
   const node = graph.getNode(id);

@@ -190,6 +190,16 @@ export class DeltaSerializerV2 {
   private needsBulkReseed = false;
 
   /**
+   * Instances whose occurrence text a previous batch deferred (its per-batch
+   * measurement budget ran out). They went out with source boxes and are owed
+   * a re-encode: the next incremental includes them, and the graph binding
+   * wakes the loop for them. Empty once every occurrence has been measured.
+   */
+  private deferredInstanceText: ReadonlySet<string> = new Set();
+  /** Collects the current batch's deferrals; `null` outside a serialize call. */
+  private collectingDeferred: Set<string> | null = null;
+
+  /**
    * The set of overlay-affected ids the LAST active-overlay frame emitted, with
    * what it emitted (effective parent + a content key of the serialized node).
    * The incremental overlay diff compares the CURRENT overlay-affected set
@@ -373,6 +383,9 @@ export class DeltaSerializerV2 {
       graph: this.graph,
       coreBlendMode,
       effectiveScene: this.localScene,
+      onDeferredInstanceText: (ids) => {
+        for (const id of ids) this.collectingDeferred?.add(id);
+      },
       instanceResolution:
         this.instanceResolution === undefined
           ? undefined
@@ -393,14 +406,31 @@ export class DeltaSerializerV2 {
    * `entry.parentId` (the effective parent), never `node.parentId`.
    */
   serializeBulk(): ArrayBuffer {
+    const collected = new Set<string>();
+    this.collectingDeferred = collected;
     try {
       const buffer = this.serializeBulkAttempt();
       this.needsBulkReseed = false;
+      this.deferredInstanceText = collected;
       return buffer;
     } catch (error) {
       this.needsBulkReseed = true;
       throw error;
+    } finally {
+      this.collectingDeferred = null;
     }
+  }
+
+  /**
+   * Instances still owed an occurrence-text re-encode (see
+   * `deferredInstanceText`). The engine's graph binding marks them dirty after
+   * each push so the loop wakes for them; a standalone caller keeps calling
+   * `serializeIncremental()` until this is empty.
+   */
+  pendingInstanceTextIds(): readonly string[] {
+    return [...this.deferredInstanceText].filter((id) =>
+      this.graph.getNode(id),
+    );
   }
 
   private serializeBulkAttempt(): ArrayBuffer {
@@ -778,14 +808,37 @@ export class DeltaSerializerV2 {
     positionWitness?: CommittedPositionChanges,
   ): ArrayBuffer {
     if (this.needsBulkReseed) return this.serializeBulk();
-    this.positionWitness = positionWitness;
+    const owed = this.pendingInstanceTextIds();
+    let changed = changedIds;
+    let tailOnly = false;
+    if (owed.length > 0) {
+      const owedSet = new Set(owed);
+      const incoming = changedIds ?? this.drainGraphChanges();
+      tailOnly = [...incoming].every((id) => owedSet.has(id));
+      changed = new Set([...incoming, ...owed]);
+    }
+    const collected = new Set<string>();
+    this.collectingDeferred = collected;
     try {
-      return this.serializeIncrementalAttempt(changedIds);
+      this.positionWitness = positionWitness;
+      const buffer = this.serializeIncrementalAttempt(changed);
+      // Progress is the ledger's: a fresh batch admits any request within the
+      // per-request limit, an oversized one is never deferred, and an
+      // occurrence already measured is recognised without being charged
+      // (materialized text is identity-stable per source and override). The
+      // stall rule is the backstop for whatever could still charge ahead of
+      // the owed instances every batch: a batch that re-encoded only what was
+      // owed and still owes as many drops the debt rather than spinning —
+      // those occurrences keep their source boxes.
+      const stalled = tailOnly && collected.size >= owed.length;
+      this.deferredInstanceText = stalled ? new Set() : collected;
+      return buffer;
     } catch (error) {
       this.needsBulkReseed = true;
       throw error;
     } finally {
       this.positionWitness = undefined;
+      this.collectingDeferred = null;
     }
   }
 

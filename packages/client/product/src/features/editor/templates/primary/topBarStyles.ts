@@ -2,7 +2,7 @@ const TOP_BAR_BUTTON_SURFACE_CLASS_NAME =
   'shrink-0 items-center rounded-[9px] text-foreground-secondary transition-[color,background-color,transform] hover:bg-app-control-hover hover:text-foreground active:scale-95';
 
 const TOP_BAR_BUTTON_FOCUS_CLASS_NAME =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30';
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
 
 export const TOP_BAR_ICON_BUTTON_BASE_CLASS_NAME = `flex size-[30px] justify-center ${TOP_BAR_BUTTON_SURFACE_CLASS_NAME}`;
 

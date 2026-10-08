@@ -1,14 +1,22 @@
-import { screenDistanceToWorld, type Point } from '@repo/engine/geometry';
-import { createSetStructureIntent } from '@repo/engine/operations';
-import type { PathVertex, SubPath } from '@repo/engine/nodes';
+import {
+  invertAffine,
+  mapAffinePoint,
+  mapAffineVector,
+  nodeWorldAffine,
+  screenDistanceToWorld,
+  type Affine2D,
+  type Point,
+} from '@repo/engine/geometry';
+import { planContourEdit, type EditIntent } from '@repo/engine/operations';
+import type { PathVertexRef } from '@repo/engine/paths';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { SceneLiveEditSession } from '../SceneLiveEditSession';
+import { drawnSceneRead } from '../helpers/drawnSceneRead';
 import { isKey } from '../../shortcuts/matching';
 
 const HIT_RADIUS_PX = 8;
 const DOUBLE_CLICK_THRESHOLD = 300;
-const DEFAULT_HANDLE_LENGTH = 30;
 
 interface SelectedElement {
   type: 'vertex' | 'handleIn' | 'handleOut';
@@ -20,11 +28,11 @@ export class PathEditInteraction implements CanvasInteraction {
   private context: SharedEngineContext;
   private selected: SelectedElement | null = null;
   private dragStart: Point | null = null;
-  private originalVertex: PathVertex | null = null;
+  private dragWorldToLocal: Affine2D | null = null;
 
   // Multi-select support
   private selectedVertices: Set<string> = new Set();
-  private originalVertices: Map<string, PathVertex> = new Map();
+  private dragVertices: PathVertexRef[] = [];
 
   // Double-click tracking
   private lastClickTime = 0;
@@ -58,10 +66,18 @@ export class PathEditInteraction implements CanvasInteraction {
     return `${si}-${vi}`;
   }
 
+  private selectedVertexRefs(): PathVertexRef[] {
+    return [...this.selectedVertices].map((key) => {
+      const [subPathIndex, vertexIndex] = key.split('-').map(Number);
+      return { subPathIndex: subPathIndex!, vertexIndex: vertexIndex! };
+    });
+  }
+
   /** Arm a fresh live-edit session for a vertex/handle drag. The default overlay
    *  (no `overlay` option) auto-routes the `path` patch to the owned projection
    *  — the generic component-override overlay both renderers merge natively. */
-  private beginDrag(): void {
+  private beginDrag(worldToLocal: Affine2D): void {
+    this.dragWorldToLocal = worldToLocal;
     this.gesture = new SceneLiveEditSession({
       state: this.context.state,
       preview: {
@@ -76,8 +92,8 @@ export class PathEditInteraction implements CanvasInteraction {
   private resetDrag(): void {
     this.selected = null;
     this.dragStart = null;
-    this.originalVertex = null;
-    this.originalVertices.clear();
+    this.dragWorldToLocal = null;
+    this.dragVertices = [];
     this.gesture = null;
   }
 
@@ -87,18 +103,8 @@ export class PathEditInteraction implements CanvasInteraction {
     this.resetDrag();
   }
 
-  private commitSubPaths(pathId: string, subPaths: SubPath[]): void {
-    const task = this.context.state.commitEditIntents('Edit path', [
-      createSetStructureIntent(
-        { kind: 'node', nodeId: pathId },
-        {
-          kind: 'component-field',
-          component: 'path',
-          path: ['subPaths'],
-        },
-        subPaths,
-      ),
-    ]);
+  private commitContourIntent(intent: EditIntent): void {
+    const task = this.context.state.commitEditIntents('Edit path', [intent]);
     void this.context.interactionTasks.track(task).catch((error: unknown) => {
       console.error('[PathEditInteraction] path edit failed', error);
     });
@@ -114,42 +120,19 @@ export class PathEditInteraction implements CanvasInteraction {
     const node = this.context.state.getScene().nodes.get(pathId);
     if (!node || !node.components.path) return;
 
-    const pathComp = node.components.path;
-    const subPaths = pathComp.subPaths.map((sp) => ({
-      ...sp,
-      vertices: sp.vertices.map((v) => cloneVertex(v)),
-    }));
+    const planned = planContourEdit(node, {
+      kind: 'remove-vertices',
+      vertices: this.selectedVertexRefs(),
+    });
 
-    // Collect indices to remove per subpath, sorted descending for safe splice
-    const toRemove = new Map<number, number[]>();
-    for (const key of this.selectedVertices) {
-      const [siStr, viStr] = key.split('-');
-      const si = Number(siStr);
-      const vi = Number(viStr);
-      if (!toRemove.has(si)) toRemove.set(si, []);
-      toRemove.get(si)!.push(vi);
-    }
-
-    for (const [si, indices] of toRemove) {
-      const subPath = subPaths[si];
-      if (!subPath) continue;
-      // Sort descending so indices remain valid during removal
-      indices.sort((a, b) => b - a);
-      for (const vi of indices) {
-        subPath.vertices.splice(vi, 1);
-      }
-    }
-
-    // Remove empty subpaths
-    const filtered = subPaths.filter((sp) => sp.vertices.length > 0);
-
-    if (filtered.length === 0) {
+    if (planned.kind === 'empty') {
       // All vertices deleted — exit edit mode
       this.context.state.setEditingPathId(null);
       return;
     }
+    if (planned.kind !== 'edit') return;
 
-    this.commitSubPaths(pathId, filtered);
+    this.commitContourIntent(planned.intent);
     this.selectedVertices.clear();
     this.selected = null;
   }
@@ -162,28 +145,12 @@ export class PathEditInteraction implements CanvasInteraction {
     const node = this.context.state.getScene().nodes.get(pathId);
     if (!node || !node.components.path) return;
 
-    const pathComp = node.components.path;
-    const subPaths = pathComp.subPaths.map((sp) => ({
-      ...sp,
-      vertices: sp.vertices.map((v) => cloneVertex(v)),
-    }));
-
-    const v = subPaths[si]?.vertices[vi];
-    if (!v) return;
-
-    if (v.vertexType === 'straight' || (!v.handleIn && !v.handleOut)) {
-      // Straight -> mirrored with default handles
-      v.vertexType = 'mirrored';
-      v.handleIn = { x: -DEFAULT_HANDLE_LENGTH, y: 0 };
-      v.handleOut = { x: DEFAULT_HANDLE_LENGTH, y: 0 };
-    } else {
-      // Has handles -> straight
-      v.vertexType = 'straight';
-      v.handleIn = null;
-      v.handleOut = null;
-    }
-
-    this.commitSubPaths(pathId, subPaths);
+    if (!node.components.path.subPaths[si]?.vertices[vi]) return;
+    const planned = planContourEdit(node, {
+      kind: 'toggle-vertex-type',
+      at: { subPathIndex: si, vertexIndex: vi },
+    });
+    if (planned.kind === 'edit') this.commitContourIntent(planned.intent);
   }
 
   onPointerDown(
@@ -194,11 +161,18 @@ export class PathEditInteraction implements CanvasInteraction {
     const pathId = this.context.state.getEditingPathId();
     if (!pathId) return false;
 
-    const node = this.context.state.getScene().nodes.get(pathId);
+    const graph = drawnSceneRead(this.context).graph;
+    const node = graph.getNode(pathId);
     if (!node || !node.components.path) return false;
 
     const pathComp = node.components.path;
-    const t = node.components.transform;
+    const localToWorld = nodeWorldAffine(graph, pathId);
+    let worldToLocal: Affine2D;
+    try {
+      worldToLocal = invertAffine(localToWorld);
+    } catch {
+      return false;
+    }
 
     // Hit-test vertices and handles (in world space, zoom-adjusted)
     const viewport = this.context.state.getViewport();
@@ -207,38 +181,40 @@ export class PathEditInteraction implements CanvasInteraction {
       const subPath = pathComp.subPaths[si]!;
       for (let vi = 0; vi < subPath.vertices.length; vi++) {
         const v = subPath.vertices[vi]!;
-        const vWorld = { x: v.x + t.x, y: v.y + t.y };
+        const vWorld = mapAffinePoint(localToWorld, v);
 
         // Check handleIn
         if (v.handleIn) {
-          const hx = vWorld.x + v.handleIn.x;
-          const hy = vWorld.y + v.handleIn.y;
-          if (distance(worldPoint, { x: hx, y: hy }) < hitRadius) {
+          const handleWorld = mapAffinePoint(localToWorld, {
+            x: v.x + v.handleIn.x,
+            y: v.y + v.handleIn.y,
+          });
+          if (distance(worldPoint, handleWorld) < hitRadius) {
             this.selected = {
               type: 'handleIn',
               subPathIndex: si,
               vertexIndex: vi,
             };
             this.dragStart = worldPoint;
-            this.originalVertex = cloneVertex(v);
-            this.beginDrag();
+            this.beginDrag(worldToLocal);
             return true;
           }
         }
 
         // Check handleOut
         if (v.handleOut) {
-          const hx = vWorld.x + v.handleOut.x;
-          const hy = vWorld.y + v.handleOut.y;
-          if (distance(worldPoint, { x: hx, y: hy }) < hitRadius) {
+          const handleWorld = mapAffinePoint(localToWorld, {
+            x: v.x + v.handleOut.x,
+            y: v.y + v.handleOut.y,
+          });
+          if (distance(worldPoint, handleWorld) < hitRadius) {
             this.selected = {
               type: 'handleOut',
               subPathIndex: si,
               vertexIndex: vi,
             };
             this.dragStart = worldPoint;
-            this.originalVertex = cloneVertex(v);
-            this.beginDrag();
+            this.beginDrag(worldToLocal);
             return true;
           }
         }
@@ -277,22 +253,9 @@ export class PathEditInteraction implements CanvasInteraction {
 
           this.selected = { type: 'vertex', subPathIndex: si, vertexIndex: vi };
           this.dragStart = worldPoint;
-          this.originalVertex = cloneVertex(v);
+          this.dragVertices = this.selectedVertexRefs();
 
-          // Store originals for all selected vertices
-          this.originalVertices.clear();
-          for (const selKey of this.selectedVertices) {
-            const [selSi, selVi] = selKey.split('-').map(Number);
-            const selSubPath = pathComp.subPaths[selSi!];
-            if (selSubPath) {
-              const selV = selSubPath.vertices[selVi!];
-              if (selV) {
-                this.originalVertices.set(selKey, cloneVertex(selV));
-              }
-            }
-          }
-
-          this.beginDrag();
+          this.beginDrag(worldToLocal);
           return true;
         }
       }
@@ -308,7 +271,7 @@ export class PathEditInteraction implements CanvasInteraction {
     worldPoint: Point,
     _canvasRect: DOMRect,
   ): void {
-    if (!this.selected || !this.dragStart || !this.originalVertex) return;
+    if (!this.selected || !this.dragStart || !this.dragWorldToLocal) return;
 
     const pathId = this.context.state.getEditingPathId();
     if (!pathId) return;
@@ -316,87 +279,33 @@ export class PathEditInteraction implements CanvasInteraction {
     const node = this.context.state.getScene().nodes.get(pathId);
     if (!node || !node.components.path) return;
 
-    const dx = worldPoint.x - this.dragStart.x;
-    const dy = worldPoint.y - this.dragStart.y;
+    const { x: dx, y: dy } = mapAffineVector(this.dragWorldToLocal, {
+      x: worldPoint.x - this.dragStart.x,
+      y: worldPoint.y - this.dragStart.y,
+    });
 
-    // Deep clone subPaths for immutable update
-    const pathComp = node.components.path;
-    const subPaths = pathComp.subPaths.map((sp) => ({
-      ...sp,
-      vertices: sp.vertices.map((v) => cloneVertex(v)),
-    }));
+    const planned =
+      this.selected.type === 'vertex'
+        ? planContourEdit(node, {
+            kind: 'translate-vertices',
+            vertices: this.dragVertices,
+            dx,
+            dy,
+          })
+        : planContourEdit(node, {
+            kind: 'translate-handle',
+            at: {
+              subPathIndex: this.selected.subPathIndex,
+              vertexIndex: this.selected.vertexIndex,
+            },
+            handle: this.selected.type === 'handleIn' ? 'in' : 'out',
+            dx,
+            dy,
+          });
 
-    if (this.selected.type === 'vertex') {
-      // Move all selected vertices
-      for (const key of this.selectedVertices) {
-        const [si, vi] = key.split('-').map(Number);
-        const orig = this.originalVertices.get(key);
-        const v = subPaths[si!]?.vertices[vi!];
-        if (v && orig) {
-          v.x = orig.x + dx;
-          v.y = orig.y + dy;
-        }
-      }
-    } else {
-      const v =
-        subPaths[this.selected.subPathIndex]!.vertices[
-          this.selected.vertexIndex
-        ]!;
-
-      if (this.selected.type === 'handleOut') {
-        const newHandleOut = {
-          x: this.originalVertex.handleOut!.x + dx,
-          y: this.originalVertex.handleOut!.y + dy,
-        };
-        v.handleOut = newHandleOut;
-        if (v.vertexType === 'mirrored') {
-          v.handleIn = { x: -newHandleOut.x, y: -newHandleOut.y };
-        } else if (v.vertexType === 'asymmetric' && v.handleIn) {
-          const inLen = Math.sqrt(v.handleIn.x ** 2 + v.handleIn.y ** 2);
-          const outLen = Math.sqrt(newHandleOut.x ** 2 + newHandleOut.y ** 2);
-          if (outLen > 0 && inLen > 0) {
-            v.handleIn = {
-              x: (-newHandleOut.x / outLen) * inLen,
-              y: (-newHandleOut.y / outLen) * inLen,
-            };
-          }
-        }
-      } else if (this.selected.type === 'handleIn') {
-        const newHandleIn = {
-          x: this.originalVertex.handleIn!.x + dx,
-          y: this.originalVertex.handleIn!.y + dy,
-        };
-        v.handleIn = newHandleIn;
-        if (v.vertexType === 'mirrored') {
-          v.handleOut = { x: -newHandleIn.x, y: -newHandleIn.y };
-        } else if (v.vertexType === 'asymmetric' && v.handleOut) {
-          const outLen = Math.sqrt(v.handleOut.x ** 2 + v.handleOut.y ** 2);
-          const inLen = Math.sqrt(newHandleIn.x ** 2 + newHandleIn.y ** 2);
-          if (inLen > 0 && outLen > 0) {
-            v.handleOut = {
-              x: (-newHandleIn.x / inLen) * outLen,
-              y: (-newHandleIn.y / inLen) * outLen,
-            };
-          }
-        }
-      }
-    }
-
-    // Preview the moved path on the ephemeral overlay — the committed graph is
-    // NEVER written mid-drag. `{ ...pathComp, subPaths }` is the FULL path
-    // component (new subPaths, committed fillRule); the gesture auto-routes it
-    // to the owned projection, which both renderers merge live.
-    this.gesture?.preview([
-      createSetStructureIntent(
-        { kind: 'node', nodeId: pathId },
-        {
-          kind: 'component-field',
-          component: 'path',
-          path: ['subPaths'],
-        },
-        subPaths,
-      ),
-    ]);
+    // Preview the moved path on the ephemeral overlay; the committed graph is
+    // written only when the gesture lands.
+    if (planned.kind === 'edit') this.gesture?.preview([planned.intent]);
   }
 
   async onPointerUp(event: PointerEvent): Promise<void> {
@@ -424,22 +333,10 @@ export class PathEditInteraction implements CanvasInteraction {
 
   destroy(): void {
     this.gesture?.cancel();
-    this.selected = null;
+    this.resetDrag();
     this.selectedVertices.clear();
-    this.originalVertices.clear();
-    this.gesture = null;
     this.unsubKeyboard?.();
   }
-}
-
-function cloneVertex(v: PathVertex): PathVertex {
-  return {
-    x: v.x,
-    y: v.y,
-    handleIn: v.handleIn ? { ...v.handleIn } : null,
-    handleOut: v.handleOut ? { ...v.handleOut } : null,
-    vertexType: v.vertexType,
-  };
 }
 
 function distance(a: Point, b: Point): number {

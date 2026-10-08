@@ -7,11 +7,11 @@ use skia_safe::{
     ImageFilter, MaskFilter, Paint, PathBuilder, PathOp,
 };
 
-use crate::render::geometry::silhouette;
+use crate::render::geometry::{body_is_stroke_only, silhouette};
 use crate::render::paints::{apply_user_blend, unpack_color4f};
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::EffectKind;
-use crate::scene::shape::{Kind, Shape};
+use crate::scene::shape::Shape;
 
 use super::shadow_sigma;
 
@@ -165,7 +165,7 @@ pub fn draw_inner_shadows(
     eff: &EffectiveLocal,
     world_opacity: f32,
 ) {
-    if matches!(shape.kind, Kind::Line | Kind::Arrow) {
+    if body_is_stroke_only(&shape.kind) {
         return;
     }
     if !shape
@@ -216,6 +216,7 @@ pub fn draw_inner_shadows(
 mod analytic_rect_tests {
     use super::*;
     use crate::scene::paint_data::{BlendMode, Effect};
+    use crate::scene::shape::Kind;
     use skia_safe::{surfaces, AlphaType, Color, ColorType, ImageInfo, Matrix, Paint, Path, Rect};
 
     const W: i32 = 240;

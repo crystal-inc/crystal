@@ -94,6 +94,11 @@ describe('pillPreview', () => {
   it('marks anything unresolved', () => {
     expect(pillPreview('color', { kind: 'Missing', path: 'x' })).toEqual({
       kind: 'unresolved',
+      swatch: true,
+    });
+    expect(pillPreview('spacing', { kind: 'Missing', path: 'x' })).toEqual({
+      kind: 'unresolved',
+      swatch: false,
     });
     expect(pillPreview('spacing', ok('abc' as unknown as number))).toEqual({
       kind: 'value',

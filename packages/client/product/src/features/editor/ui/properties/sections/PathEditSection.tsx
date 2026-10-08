@@ -8,10 +8,10 @@ import {
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import type { VertexType } from '@repo/engine/nodes';
-import { createSetStructureIntent } from '@repo/engine/operations';
+import { planContourEdit } from '@repo/engine/operations';
+import type { PathEdit } from '@repo/engine/paths';
 import { useEditSelection } from '../hooks/useEditSelection';
 import { nodeSceneTarget } from '@repo/engine/scene';
-import { PROPERTY_TARGET } from '../propertyTargets';
 
 const VERTEX_TYPES: { value: VertexType; label: string }[] = [
   { value: 'straight', label: 'Straight' },
@@ -49,14 +49,16 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
   const pathComp = node.components.path;
   const subPaths = pathComp.subPaths;
 
-  const writeSubPaths = (next: typeof subPaths) =>
-    edit('Edit path', () =>
-      createSetStructureIntent(
-        { kind: 'node', nodeId: editingPathId },
-        PROPERTY_TARGET.path.subPaths,
-        next,
-      ),
-    );
+  const writeContourEdit = (change: PathEdit): boolean => {
+    const planned = planContourEdit(node, change);
+    if (planned.kind === 'empty') {
+      setEditingPathId(null);
+      return false;
+    }
+    if (planned.kind !== 'edit') return false;
+    edit('Edit path', () => planned.intent);
+    return true;
+  };
 
   const sel =
     selectedVertex ??
@@ -71,58 +73,23 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
     vi: number,
     changes: Partial<{ x: number; y: number; vertexType: VertexType }>,
   ) => {
-    const newSubPaths = subPaths.map((sp, spIdx) => ({
-      ...sp,
-      vertices: sp.vertices.map((v, vIdx) => {
-        if (spIdx === si && vIdx === vi) {
-          const updated = { ...v, ...changes };
-          if (changes.vertexType === 'straight') {
-            updated.handleIn = null;
-            updated.handleOut = null;
-          }
-          if (
-            changes.vertexType &&
-            changes.vertexType !== 'straight' &&
-            !v.handleIn &&
-            !v.handleOut
-          ) {
-            updated.handleIn = { x: -30, y: 0 };
-            updated.handleOut = { x: 30, y: 0 };
-          }
-          return updated;
-        }
-        return v;
-      }),
-    }));
-    writeSubPaths(newSubPaths);
+    writeContourEdit({
+      kind: 'set-vertex',
+      at: { subPathIndex: si, vertexIndex: vi },
+      changes,
+    });
   };
 
   const toggleClosed = (si: number) => {
-    const newSubPaths = subPaths.map((sp, idx) => {
-      if (idx === si) return { ...sp, closed: !sp.closed };
-      return sp;
-    });
-    writeSubPaths(newSubPaths);
+    writeContourEdit({ kind: 'toggle-closed', subPathIndex: si });
   };
 
   const deleteVertex = (si: number, vi: number) => {
-    const newSubPaths = subPaths
-      .map((sp, spIdx) => {
-        if (spIdx !== si) return sp;
-        return {
-          ...sp,
-          vertices: sp.vertices.filter((_, vIdx) => vIdx !== vi),
-        };
-      })
-      .filter((sp) => sp.vertices.length > 0);
-
-    if (newSubPaths.length === 0) {
-      setEditingPathId(null);
-      return;
-    }
-
-    writeSubPaths(newSubPaths);
-    setSelectedVertex(null);
+    const wrote = writeContourEdit({
+      kind: 'remove-vertices',
+      vertices: [{ subPathIndex: si, vertexIndex: vi }],
+    });
+    if (wrote) setSelectedVertex(null);
   };
 
   const vertexOptions: { si: number; vi: number; label: string }[] = [];
@@ -146,7 +113,7 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
                 const [si, vi] = e.target.value.split('-').map(Number);
                 setSelectedVertex({ si: si!, vi: vi! });
               }}
-              className='flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground'
+              className='flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-foreground text-foreground'
               style={{ background: 'var(--panel-input-bg)' }}
             >
               {vertexOptions.map((opt) => (
@@ -190,7 +157,7 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
                       vertexType: e.target.value as VertexType,
                     })
                   }
-                  className='flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground'
+                  className='flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-foreground text-foreground'
                   style={{ background: 'var(--panel-input-bg)' }}
                 >
                   {VERTEX_TYPES.map((vt) => (

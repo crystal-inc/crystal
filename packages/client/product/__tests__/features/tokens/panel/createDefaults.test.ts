@@ -10,6 +10,28 @@ const statuses = new Map<string, TokenSetStatus>([
 const orderedSetIds = ['base', 'core', 'acme'];
 
 describe('defaultCreateSetId', () => {
+  it('prefers the Set the caller asked for over the filter and last-used Set', () => {
+    expect(
+      defaultCreateSetId({
+        requestedSetId: 'core',
+        filterSetId: 'acme',
+        lastUsedSetId: 'acme',
+        orderedSetIds,
+        statuses,
+      }),
+    ).toBe('core');
+  });
+  it('falls back past a requested Set that no longer exists', () => {
+    expect(
+      defaultCreateSetId({
+        requestedSetId: 'gone',
+        filterSetId: 'acme',
+        lastUsedSetId: null,
+        orderedSetIds,
+        statuses,
+      }),
+    ).toBe('acme');
+  });
   it('prefers the narrowed filter', () => {
     expect(
       defaultCreateSetId({
@@ -39,6 +61,21 @@ describe('defaultCreateSetId', () => {
         statuses,
       }),
     ).toBe('core');
+  });
+  it('skips a disabled last-used Set unless the caller explicitly requested it', () => {
+    const input = {
+      filterSetId: null,
+      lastUsedSetId: 'light',
+      orderedSetIds: ['light', 'dark'],
+      statuses: new Map<string, TokenSetStatus>([
+        ['light', 'disabled'],
+        ['dark', 'enabled'],
+      ]),
+    };
+    expect(defaultCreateSetId(input)).toBe('dark');
+    expect(defaultCreateSetId({ ...input, requestedSetId: 'light' })).toBe(
+      'light',
+    );
   });
   it('then the first Set when none is enabled', () => {
     expect(

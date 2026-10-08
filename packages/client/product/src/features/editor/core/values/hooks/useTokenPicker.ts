@@ -21,7 +21,7 @@ import { getBindingForTarget } from '@/features/editor/core/values/sources/value
 
 /**
  * State machine shared by every input that surfaces a `{token}` pill +
- * picker popover — ColorInput, PropertyInput, TokenBindTrigger, etc. The
+ * picker popover — ColorInput, PropertyInput, TokenDraftField, etc. The
  * hook wraps:
  *
  *  - looking up the current binding for `(nodeId, target)`

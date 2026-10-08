@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
-import { nativeDevOrigin, nativeDevServer } from './scripts/devFrontend';
+import { nativeDevOrigin, nativeDevServer } from './scripts/dev/devFrontend';
 // Bundle this TypeScript helper with the config instead of externalizing it to Node.
 import {
   e2eBuildFlagPlugin,
@@ -46,6 +46,12 @@ function browserPreviewEnvPlugin(): Plugin {
 export default defineConfig({
   server: {
     ...nativeDevServer,
+    // FSEvents misses edits in macOS worktrees; Node's event watcher also
+    // invalidates shared modules without polling the filesystem.
+    watch: {
+      useFsEvents: false,
+      ignored: ['**/src-tauri/target/**'],
+    },
     // The signed dev app keeps its native document origin and loads modules
     // from Vite. Restrict cross-origin asset access to that app and this preview.
     origin: nativeDevOrigin,

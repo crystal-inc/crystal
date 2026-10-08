@@ -6,6 +6,9 @@ import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { EFFECT_TYPES } from '@repo/paint';
 import { EffectRow, EFFECT_LABELS } from './EffectRow';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
+import { shadowTokenValue } from '@/features/editor/core/values/binding';
+import { CompositeTokenSlot } from '@/features/editor/ui/values/binding/CompositeTokenSlot';
+import { useCompositeTokenBinding } from '@/features/editor/ui/values/binding/useCompositeTokenBinding';
 
 /** Displays the list of effects applied to a node and provides an add-effect picker. */
 export function EffectsInputs({
@@ -15,6 +18,16 @@ export function EffectsInputs({
 }) {
   const { effects, addEffect, removeEffect, updateEffect } = useEffects(
     selection.targets,
+  );
+  // Spec §5.3 / deviation 2: a Shadow Token is the node's whole shadow list, so
+  // it binds on the section header rather than on one row.
+  const shadowStyle = useCompositeTokenBinding({
+    nodeId: selection.bindingNodeId,
+    property: 'effect.boxShadow',
+    currentValue: shadowTokenValue(effects),
+  });
+  const hasShadow = effects.some(
+    (effect) => effect.type === 'dropShadow' || effect.type === 'innerShadow',
   );
   const [showPicker, setShowPicker] = useState(false);
   const [triggerEl, setTriggerEl] = useState<HTMLDivElement | null>(null);
@@ -38,41 +51,46 @@ export function EffectsInputs({
       empty={effects.length === 0}
       action={
         selection.targets.length >= 1 ? (
-          <div className='relative' ref={setTriggerEl}>
-            <SectionAddButton
-              label='Add effect'
-              onClick={() => setShowPicker((v) => !v)}
-            />
-            {showPicker && (
-              <FloatingPortal>
-                <div
-                  ref={setFloating}
-                  {...getFloatingProps()}
-                  className='z-50 w-40 max-w-[calc(100vw-1rem)] rounded-md p-1 outline-none'
-                  style={{
-                    ...floatingStyles,
-                    background: 'var(--panel-bg)',
-                    border: '0.5px solid var(--panel-border)',
-                    boxShadow: 'var(--panel-shadow)',
-                  }}
-                >
-                  {EFFECT_TYPES.map((type) => (
-                    <button
-                      key={type}
-                      type='button'
-                      role='menuitem'
-                      onClick={() => {
-                        addEffect(type);
-                        setShowPicker(false);
-                      }}
-                      className='flex h-7 w-full cursor-pointer items-center rounded-[5px] px-2 text-left text-label text-foreground-secondary outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus:bg-surface-hover focus:text-foreground'
-                    >
-                      {EFFECT_LABELS[type]}
-                    </button>
-                  ))}
-                </div>
-              </FloatingPortal>
-            )}
+          <div className='flex items-center gap-1'>
+            {hasShadow && selection.bindingNodeId ? (
+              <CompositeTokenSlot binding={shadowStyle} name='Shadow style' />
+            ) : null}
+            <div className='relative' ref={setTriggerEl}>
+              <SectionAddButton
+                label='Add effect'
+                onClick={() => setShowPicker((v) => !v)}
+              />
+              {showPicker && (
+                <FloatingPortal>
+                  <div
+                    ref={setFloating}
+                    {...getFloatingProps()}
+                    className='z-50 w-40 max-w-[calc(100vw-1rem)] rounded-md p-1 outline-none'
+                    style={{
+                      ...floatingStyles,
+                      background: 'var(--panel-bg)',
+                      border: '0.5px solid var(--panel-border)',
+                      boxShadow: 'var(--panel-shadow)',
+                    }}
+                  >
+                    {EFFECT_TYPES.map((type) => (
+                      <button
+                        key={type}
+                        type='button'
+                        role='menuitem'
+                        onClick={() => {
+                          addEffect(type);
+                          setShowPicker(false);
+                        }}
+                        className='flex h-7 w-full cursor-pointer items-center rounded-[5px] px-2 text-left text-label text-foreground-secondary outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus:bg-surface-hover focus:text-foreground'
+                      >
+                        {EFFECT_LABELS[type]}
+                      </button>
+                    ))}
+                  </div>
+                </FloatingPortal>
+              )}
+            </div>
           </div>
         ) : null
       }

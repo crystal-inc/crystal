@@ -1,7 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import {
-  nodeSceneTargets,
-} from '@repo/engine/scene';
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';

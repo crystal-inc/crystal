@@ -183,7 +183,6 @@ describe('EditorDevtools', () => {
 
     const performanceTab = screen.getByRole('tab', { name: 'Performance' });
     const logsTab = screen.getByRole('tab', { name: 'Logs' });
-    const designRunTab = screen.getByRole('tab', { name: 'Design run' });
     const autocompleteTab = screen.getByRole('tab', { name: 'Autocomplete' });
     performanceTab.focus();
 
@@ -192,10 +191,6 @@ describe('EditorDevtools', () => {
     expect(document.activeElement).toBe(logsTab);
 
     fireEvent.keyDown(logsTab, { key: 'ArrowRight' });
-    expect(designRunTab.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(designRunTab);
-
-    fireEvent.keyDown(designRunTab, { key: 'ArrowRight' });
     expect(autocompleteTab.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(autocompleteTab);
 

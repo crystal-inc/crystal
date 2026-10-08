@@ -132,7 +132,9 @@ function sizeBadge(
   };
 }
 
-export function collectSelectionChrome(inputs: CollectSelectionChromeInputs): CollectedSelectionChrome {
+export function collectSelectionChrome(
+  inputs: CollectSelectionChromeInputs,
+): CollectedSelectionChrome {
   return collectSelectionChromeCore(inputs);
 }
 /** Private owner entry. Generic entry retains its original one-argument callback surface. */
@@ -145,7 +147,10 @@ export function collectCanonicalSelectionChrome(
 }
 function collectSelectionChromeCore(
   inputs: CollectSelectionChromeInputs,
-  qualify?: (id: string, node: import('@repo/engine/nodes').BaseNode) => boolean,
+  qualify?: (
+    id: string,
+    node: import('@repo/engine/nodes').BaseNode,
+  ) => boolean,
   captureQualification?: (qualified: boolean) => void,
 ): CollectedSelectionChrome {
   const {
@@ -177,21 +182,29 @@ function collectSelectionChromeCore(
   let qualification = qualify !== undefined && scopeBoxes.length > 0;
   let contextIndex = 0;
   // Generic branch is the original loop: no extra source/context reads.
-  const allMembers = qualify === undefined
-    ? scopeBoxes.flatMap(({ scope }) => scope.members.map(({ id }) => id))
-    : scopeBoxes.flatMap(({ scope }) => {
-        if (scope.parentId !== null) qualification = false;
-        return scope.members.map(({ id }) => {
-          if (qualification) {
-            const context = targetContexts?.[contextIndex];
-            if (!context || context.target.kind !== 'node' || context.target.nodeId !== id ||
-                !qualify(id, context.node)) qualification = false;
-          }
-          contextIndex++;
-          return id;
+  const allMembers =
+    qualify === undefined
+      ? scopeBoxes.flatMap(({ scope }) => scope.members.map(({ id }) => id))
+      : scopeBoxes.flatMap(({ scope }) => {
+          if (scope.parentId !== null) qualification = false;
+          return scope.members.map(({ id }) => {
+            if (qualification) {
+              const context = targetContexts?.[contextIndex];
+              if (
+                !context ||
+                context.target.kind !== 'node' ||
+                context.target.nodeId !== id ||
+                !qualify(id, context.node)
+              )
+                qualification = false;
+            }
+            contextIndex++;
+            return id;
+          });
         });
-      });
-  qualification &&= allMembers.length === selectedIds.size && (resolvedNodeTargets?.size ?? 0) === 0;
+  qualification &&=
+    allMembers.length === selectedIds.size &&
+    (resolvedNodeTargets?.size ?? 0) === 0;
   const combinedAccent = scopeUsesComponentAccent(graph, allMembers);
   const drawsOutlines = selectionOutlineVisible(gestureVisibility);
   const drawsIndividualOutlines =
@@ -394,20 +407,37 @@ function collectSelectionChromeCore(
 
 /** Existing aggregate branch from already-certified current world geometry. */
 export function collectAggregateSelectionChromeFromSummary(
-  summary: SelectionWorldSummary, usesComponentAccent: boolean, viewportScale: number,
+  summary: SelectionWorldSummary,
+  usesComponentAccent: boolean,
+  viewportScale: number,
 ): CollectedSelectionChrome {
   const box = summary.box;
   const resize = summary.resize;
   const handleMask = resize.visible
-    ? maskOverlappingCornerHandles(resize.handleMask,
-        rotatedScreenCorners(screenBoxFromWorld(box, { x: 0, y: 0, scale: viewportScale })))
+    ? maskOverlappingCornerHandles(
+        resize.handleMask,
+        rotatedScreenCorners(
+          screenBoxFromWorld(box, { x: 0, y: 0, scale: viewportScale }),
+        ),
+      )
     : resize.handleMask;
-  const selection: FlatChromeSelection[] = [{
-    bbox: { x: box.x, y: box.y, w: box.width, h: box.height,
-      rotation: degToRad(box.rotation), skew: degToRad(box.skew) },
-    usesComponentAccent, isPrimary: true, showHandles: resize.visible,
-    isDropTarget: false, handleMask,
-  }];
+  const selection: FlatChromeSelection[] = [
+    {
+      bbox: {
+        x: box.x,
+        y: box.y,
+        w: box.width,
+        h: box.height,
+        rotation: degToRad(box.rotation),
+        skew: degToRad(box.skew),
+      },
+      usesComponentAccent,
+      isPrimary: true,
+      showHandles: resize.visible,
+      isDropTarget: false,
+      handleMask,
+    },
+  ];
   const badge = sizeBadge(box, false, usesComponentAccent);
   return { selection, sizeBadges: badge ? [badge] : [] };
 }

@@ -36,8 +36,11 @@ export interface HandleHit extends ScopeIndexed {
   position: HandlePosition;
 }
 
+export type CornerPosition = Extract<HandlePosition, 'nw' | 'ne' | 'se' | 'sw'>;
+
 export interface RotateHit extends ScopeIndexed {
   type: 'rotate';
+  position: CornerPosition;
 }
 
 export type SelectionHit = HandleHit | RotateHit | null;
@@ -59,7 +62,9 @@ export interface OutwardCorner {
 }
 
 /** An {@link OutwardCorner} on a known scope's box. */
-export interface CornerHitInfo extends OutwardCorner, ScopeIndexed {}
+export interface CornerHitInfo extends OutwardCorner, ScopeIndexed {
+  position: CornerPosition;
+}
 
 /**
  * The screen geometry needed to hit-test one selection's chrome, plus the
@@ -174,7 +179,11 @@ export function hitTestHandles<
       const len = Math.sqrt(dist);
       const dotProduct = (dx / len) * corner.outX + (dy / len) * corner.outY;
       if (dotProduct > 0.3) {
-        return { type: 'rotate', scopeIndex: corner.scopeIndex };
+        return {
+          type: 'rotate',
+          position: corner.position,
+          scopeIndex: corner.scopeIndex,
+        };
       }
     }
   }

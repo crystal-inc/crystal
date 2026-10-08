@@ -1,3 +1,4 @@
+pub mod provider_tools;
 mod process;
 mod protocol;
 
@@ -16,9 +17,6 @@ async fn expect_kind(state: &LocalAiProcessState, payload: Value, expected: &str
 pub async fn local_ai_bind_principal(principal_id: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     if let Some(id) = &principal_id {
         if id.is_empty() || id.len() > 512 { return Err("LOCAL_AI_INVALID_PRINCIPAL".into()); }
-    } else {
-        state.shutdown();
-        return Ok(());
     }
     expect_kind(&state, json!({"kind":"bind-principal","principalId":principal_id}), "ok").await?;
     Ok(())
@@ -44,24 +42,20 @@ pub async fn local_ai_sign_challenge(bytes: String, state: State<'_, LocalAiProc
 }
 
 #[tauri::command]
-pub async fn local_ai_discover(state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
-    Ok(expect_kind(&state, json!({"kind":"discover"}), "discovered").await?["discovery"].clone())
+pub async fn local_ai_discover(provider: Option<provider_tools::Provider>, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+    let mut payload = json!({"kind":"discover"});
+    if let Some(provider) = provider { payload["provider"] = serde_json::to_value(provider).map_err(|_| "LOCAL_AI_UNKNOWN_PROVIDER")?; }
+    Ok(expect_kind(&state, payload, "discovered").await?["discovery"].clone())
 }
 
 #[tauri::command]
-pub fn local_ai_execute(assignment: Value, request_id: String, channel: Channel<Value>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
-    state.execute(request_id, assignment, channel)
+pub async fn local_ai_execute(assignment: Value, request_id: String, channel: Channel<Value>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+    state.execute(request_id, assignment, channel).await
 }
 
 #[tauri::command]
 pub async fn local_ai_cancel(fence: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     expect_kind(&state, json!({"kind":"cancel","fence":fence}), "ok").await?;
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn local_ai_media_chunk(chunk: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
-    expect_kind(&state, json!({"kind":"media-chunk","chunk":chunk}), "ok").await?;
     Ok(())
 }
 
@@ -77,16 +71,21 @@ pub async fn local_ai_status(fence: Value, state: State<'_, LocalAiProcessState>
 }
 
 #[tauri::command]
-pub fn local_ai_canvas_subscribe(channel: Channel<Value>, state: State<'_, LocalAiProcessState>) {
-    state.subscribe_canvas(channel);
-}
-
-#[tauri::command]
-pub fn local_ai_canvas_respond(request_id: String, result: Option<Value>, error: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
-    state.canvas_response(request_id, result, error)
-}
-
-#[tauri::command]
 pub fn local_ai_dispose(state: State<'_, LocalAiProcessState>) {
     state.shutdown();
+}
+
+#[tauri::command]
+pub async fn local_ai_connect_provider(provider: String, request: Value, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+    if provider != "codex" && provider != "claude" { return Err("LOCAL_AI_UNKNOWN_PROVIDER".into()); }
+    Ok(expect_kind(&state, json!({"kind":"provider-connect","provider":provider,"request":request}), "provider-connection").await?["result"].clone())
+}
+
+/// Profile credential startup is independent of Crystal-account authorization.
+pub fn start_auth_discovery(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = app.state::<LocalAiProcessState>().request(json!({"kind":"provider-auth-startup"})).await;
+    });
 }

@@ -9,32 +9,54 @@ import type {
 } from '@repo/renderer/render-core/trace';
 import type {
   AgentModelDiscovery,
+  ManagedProvider,
+  ProviderConnectionRequest,
+  ProviderConnectionResult,
   LocalAiAssignment,
   LocalAiAssignmentFence,
   LocalAiAssignmentStatus,
-  LocalAiCanvasRequest,
-  LocalAiMediaChunk,
   LocalAiPublication,
 } from '@repo/api-contracts';
 
+export type { ManagedProvider } from '@repo/api-contracts';
+
+export type ProviderPreparationProgress =
+  | { phase: 'downloading'; receivedBytes: number; totalBytes: number }
+  | { phase: 'verifying' }
+  | { phase: 'ready' };
+
 export interface LocalAiHost {
+  /** Verified provider installations are ready; refresh account/model readiness. */
+  onProviderToolsReady?(listener: () => void): Promise<() => void>;
+
+  connectProvider?(
+    provider: ManagedProvider,
+    request: Extract<ProviderConnectionRequest, { action: 'start' }>,
+    signal: AbortSignal,
+    /** Called only after the platform successfully opens the sign-in browser. */
+    onBrowserOpened?: () => void,
+  ): Promise<ProviderConnectionResult>;
+
+  prepareProvider?(
+    provider: ManagedProvider,
+    onProgress: (progress: ProviderPreparationProgress) => void,
+  ): Promise<void>;
   bindPrincipal(principalId: string | null): Promise<void>;
   deviceId(): Promise<string>;
   publicKey(): Promise<string>;
   signDeviceChallenge(bytes: string): Promise<string>;
-  discover(signal?: AbortSignal): Promise<AgentModelDiscovery>;
+  discover(
+    signal?: AbortSignal,
+    provider?: ManagedProvider,
+  ): Promise<AgentModelDiscovery>;
   execute(
     assignment: LocalAiAssignment,
     signal: AbortSignal,
   ): AsyncIterable<LocalAiPublication>;
-  receiveMedia(chunk: LocalAiMediaChunk): Promise<void>;
   acknowledge(fence: LocalAiAssignmentFence, sequence: number): Promise<void>;
   status(
     fence: LocalAiAssignmentFence,
   ): Promise<LocalAiAssignmentStatus | null>;
-  onCanvasRequest(
-    handler: (request: LocalAiCanvasRequest) => Promise<unknown>,
-  ): () => void;
   dispose(): Promise<void>;
 }
 
@@ -94,6 +116,7 @@ export type LocalFileDragEvent =
       readonly type: 'drop';
       readonly position: LocalFileDragPosition;
       readonly files: readonly LocalFileReference[];
+      readonly picked?: readonly PickedFile[];
     }
   | { readonly type: 'leave' };
 
@@ -347,6 +370,8 @@ export type RendererHost =
         onReady(): void;
         onHostDead(reason: string): void;
       }): NativeRenderCoreHost;
+      restoreCursorAfterShortcut?(): void;
+      setCanvasCursor?(cursor: string): void;
     };
 
 /**

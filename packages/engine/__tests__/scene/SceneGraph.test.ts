@@ -1205,8 +1205,12 @@ describe('SceneGraph MVP', () => {
         graph.addNode(makeRect('new'));
       });
       expect(calls).toEqual([
-        'remove:a', 'remove:b', 'remove:removed',
-        'add:a', 'add:b', 'add:new',
+        'remove:a',
+        'remove:b',
+        'remove:removed',
+        'add:a',
+        'add:b',
+        'add:new',
       ]);
     });
 

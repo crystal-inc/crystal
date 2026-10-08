@@ -1,18 +1,25 @@
-import { useId, type ReactNode } from 'react';
-import { Braces } from '@repo/ui-kit/icons';
+import { useId, useState, type ReactNode } from 'react';
 import { Input } from '@repo/ui-kit/inputs/Input';
-import {
-  asPureReference,
-  bindingTargetKey,
-  type BindingTarget,
-} from '@repo/engine/tokens';
-import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
-import { useTokenPicker } from '@/features/editor/core/values/hooks';
-import { TokenBindingPill } from '@/features/editor/ui/values/binding/TokenBindingPill';
-import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
-import { TokenPicker } from '@/features/tokens/picker/components/TokenPicker';
-import type { NumberEditBinding } from './NumberEditBinding';
+import { cn } from '@repo/ui-kit/utils/cn';
+import { resizeCursorValue } from '@repo/renderer/cursors';
+import { bindingTargetKey, type BindingTarget } from '@repo/engine/tokens';
 import type { SceneTarget } from '@repo/engine/scene';
+import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
+import {
+  createTokenTypeForTarget,
+  numberTokenValue,
+} from '@/features/editor/core/values/binding';
+import { formatFieldNumber } from '@/features/editor/core/values/resolve/format';
+import { BoundTokenPill } from '@/features/editor/ui/values/binding/BoundTokenPill';
+import { FieldTokenMenu } from '@/features/editor/ui/values/binding/FieldTokenMenu';
+import { FieldTokenOverlays } from '@/features/editor/ui/values/binding/FieldTokenOverlays';
+import { FieldTokenTrigger } from '@/features/editor/ui/values/binding/FieldTokenTrigger';
+import { IdleValueCell } from '@/features/editor/ui/values/binding/IdleValueCell';
+import { useFieldTokenBinding } from '@/features/editor/ui/values/binding/useFieldTokenBinding';
+import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
+import type { NumberEditBinding } from './NumberEditBinding';
+
+const PROPERTY_RESIZE_CURSOR = resizeCursorValue(0);
 
 interface PropertyInputProps {
   label?: ReactNode;
@@ -76,144 +83,179 @@ export function PropertyInput({
   invalidSourcePolicy,
 }: PropertyInputProps) {
   const inputId = useId();
-  const {
-    binding,
-    anchorRect,
-    openPicker,
-    closePicker,
-    bind,
-    setSource,
-    detach: detachBinding,
-  } = useTokenPicker(nodeId, target, sceneTarget);
+  // The field's box anchors its picker and editor. Held as state (a callback
+  // ref) so handlers built during render may read it.
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const { begin, end, cancel } = useOwnedLiveEditSession();
   const stringLabel = typeof label === 'string' ? label : undefined;
-  const inputAriaLabel =
+
+  // A field is "sourceable" only when it carries both a node id and a binding
+  // target — then advanced values (math, units, refs) and Token binding make
+  // sense. Without a target the plain-number fast path stays.
+  const sourceable = !!(nodeId && target);
+  const fieldName =
+    ariaLabel ??
+    stringLabel ??
+    (target ? bindingTargetKey(target) : 'property');
+  const tokenType = target ? createTokenTypeForTarget(target) : null;
+  const field = useFieldTokenBinding({
+    nodeId,
+    target,
+    sceneTarget,
+    currentValue:
+      sourceable && showUnboundTokenPicker && !mixed && tokenType !== null
+        ? numberTokenValue(tokenType, value, suffix)
+        : null,
+  });
+  const boundPath = sourceable ? field.boundPath : null;
+  const offersBinding =
+    sourceable && (boundPath !== null || showUnboundTokenPicker);
+  const anchor = () => root?.getBoundingClientRect() ?? new DOMRect();
+
+  // An atomic binding shows its pill over the idle value, and the pill is then
+  // the field's binding readout and control. A part of a composite style keeps
+  // showing its number (the style is named in the section header), so its
+  // trigger stays pinned beside the label. Unbound, the trigger appears beside
+  // the label on hover. The label itself stays the plain scrub handle.
+  //
+  // A labelled field puts the trigger over the empty left edge of its
+  // right-aligned value, reserving no width. A field with no label (a paint's
+  // opacity) is too narrow for that — the value would run under it — so its
+  // trigger keeps a small slot of its own where a label would sit.
+  const labelled = Boolean(label);
+  const pill = boundPath !== null && !field.fromComposite;
+  const valueOverlay = pill ? (
+    <BoundTokenPill
+      path={boundPath}
+      openLabel={`Token binding: ${fieldName}`}
+      openValue={boundPath}
+      openRef={field.triggerRef}
+      detachLabel={`Detach token from ${fieldName}`}
+      onOpen={field.openPicker}
+      onDetach={field.detach}
+    />
+  ) : null;
+  const trigger =
+    offersBinding && !pill ? (
+      <FieldTokenTrigger
+        binding={field}
+        triggerRef={field.triggerRef}
+        fieldLabel={fieldName}
+        pinned={boundPath !== null}
+        placement={labelled ? 'value-start' : 'inline'}
+        className={labelled ? undefined : 'w-3'}
+        anchor={anchor}
+      />
+    ) : null;
+  const valueLeading = labelled ? trigger : null;
+  const beforeValue = labelled ? null : trigger;
+
+  const plainInputAriaLabel =
     ariaLabel !== undefined && ariaLabel !== stringLabel
       ? ariaLabel
       : undefined;
 
-  // A field is "sourceable" only when it carries both a node id and a binding
-  // target — then advanced values (math, units, refs) + the token picker
-  // make sense. Without a target there's nowhere to store a source string, so
-  // the plain-number fast path stays.
-  const sourceable = !!(nodeId && target);
-  const boundPath = binding ? asPureReference(binding.source) : null;
-  const bindingAccessibleName = `Token binding: ${
-    ariaLabel ?? stringLabel ?? (target ? bindingTargetKey(target) : 'property')
-  }`;
+  const plain = (
+    <Input.Provider
+      value={value}
+      onChange={editBinding?.write ?? onChange}
+      onScrubStart={editBinding?.begin ?? begin}
+      onScrubEnd={editBinding?.end ?? end}
+      onScrubCancel={editBinding?.cancel ?? cancel}
+      min={min}
+      max={max}
+      step={step}
+      precision={precision}
+      readOnly={readOnly}
+      mixed={mixed}
+      mixedDetails={mixedDetails}
+      displayValueOverride={displayValueOverride}
+      onSpecialTextCommit={onSpecialTextCommit}
+    >
+      <Input.Root variant={variant} className={cn('group/field', className)}>
+        {label && (
+          <Input.DragLabel
+            htmlFor={stringLabel === undefined ? undefined : inputId}
+            cursor={PROPERTY_RESIZE_CURSOR}
+          >
+            {label}
+          </Input.DragLabel>
+        )}
+        {beforeValue}
+        {valueOverlay || valueLeading ? (
+          <IdleValueCell
+            overlay={valueOverlay}
+            leading={valueLeading}
+            className='min-w-0'
+          >
+            <Input.Value id={inputId} aria-label={plainInputAriaLabel} />
+          </IdleValueCell>
+        ) : (
+          <Input.Value id={inputId} aria-label={plainInputAriaLabel} />
+        )}
+        {suffix && <Input.Suffix>{suffix}</Input.Suffix>}
+      </Input.Root>
+    </Input.Provider>
+  );
 
-  // The token picker affordance — a pill when a pure-reference binding
-  // exists, else a hover-only `Braces` trigger. Rendered INSIDE the input row
-  // (the sourceable path slots it into `SourceablePropertyInput`'s `Input.Root`
-  // via the `affordance` prop; the plain path renders it directly).
-  const affordance =
-    boundPath !== null ? (
-      <Input.Action
-        aria-label={bindingAccessibleName}
-        value={boundPath}
-        onClick={openPicker}
-        className='max-w-[60px] flex-1 justify-end'
-      >
-        <TokenBindingPill path={boundPath} />
-      </Input.Action>
-    ) : showUnboundTokenPicker ? (
-      <Input.HoverAction
-        aria-label={bindingAccessibleName}
-        value='unbound'
-        onClick={openPicker}
-      >
-        <Braces size={10} />
-      </Input.HoverAction>
-    ) : null;
+  if (!sourceable || !nodeId || !target) return plain;
 
-  // The picker popover — shared by both paths once an anchor rect is set.
-  const picker = anchorRect && sourceable && target && (
-    <TokenPicker
-      target={target}
+  const body = readOnly ? (
+    plain
+  ) : (
+    <SourceablePropertyInput
+      nodeId={nodeId}
       sceneTarget={sceneTarget ?? { kind: 'node', nodeId }}
-      anchorRect={anchorRect}
-      currentBinding={boundPath ?? undefined}
-      currentSource={binding?.source}
-      onBind={bind}
-      onSourceCommit={setSource}
-      onDetach={detachBinding}
-      onClose={closePicker}
+      target={target}
+      value={value}
+      onChange={onChange}
+      label={label}
+      suffix={suffix}
+      min={min}
+      max={max}
+      step={step}
+      precision={precision}
+      mixed={mixed}
+      className={className}
+      variant={variant}
+      inputId={inputId}
+      ariaLabel={ariaLabel}
+      valueLeading={valueLeading}
+      beforeValue={beforeValue}
+      valueOverlay={valueOverlay}
+      onTokenPickerRequest={
+        offersBinding ? () => field.openPicker(anchor()) : undefined
+      }
+      editBinding={editBinding}
+      invalidSourcePolicy={invalidSourcePolicy}
+      displayValueOverride={displayValueOverride}
+      onSpecialTextCommit={onSpecialTextCommit}
     />
   );
 
-  // Sourceable: delegate the value cell + scrub to SourceablePropertyInput
-  // (it owns px↔source editing, fail-closed commit, the quiet `=` glyph, and
-  // the scrub-collapse). It keeps the `=` glyph suppressed for a pure-reference
-  // source, and the pill renders in its place via `affordance` — so there's
-  // never a pill + glyph double-up. A read-only field has no advanced editing,
-  // so it falls back to the plain path below.
-  if (sourceable && nodeId && target && !readOnly) {
-    return (
-      <>
-        <SourceablePropertyInput
-          nodeId={nodeId}
-          sceneTarget={sceneTarget ?? { kind: 'node', nodeId }}
-          target={target}
-          value={value}
-          onChange={onChange}
-          label={label}
-          suffix={suffix}
-          min={min}
-          max={max}
-          step={step}
-          precision={precision}
-          mixed={mixed}
-          className={className}
-          variant={variant}
-          inputId={inputId}
-          ariaLabel={inputAriaLabel}
-          affordance={affordance}
-          editBinding={editBinding}
-          invalidSourcePolicy={invalidSourcePolicy}
-          displayValueOverride={displayValueOverride}
-          onSpecialTextCommit={onSpecialTextCommit}
-        />
-        {picker}
-      </>
-    );
-  }
-
-  // Non-sourceable (no node/target) or read-only: the original plain-number
-  // path, unchanged. Still surfaces the picker affordance when sourceable
-  // (read-only fields can still be bound/unbound from a token).
   return (
     <>
-      <Input.Provider
-        value={value}
-        onChange={editBinding?.write ?? onChange}
-        onScrubStart={editBinding?.begin ?? begin}
-        onScrubEnd={editBinding?.end ?? end}
-        onScrubCancel={editBinding?.cancel ?? cancel}
-        min={min}
-        max={max}
-        step={step}
-        precision={precision}
-        readOnly={readOnly}
-        mixed={mixed}
-        mixedDetails={mixedDetails}
-        displayValueOverride={displayValueOverride}
-        onSpecialTextCommit={onSpecialTextCommit}
+      <FieldTokenMenu
+        className='min-w-0'
+        onBind={offersBinding ? () => field.openPicker(anchor()) : null}
+        onCreate={
+          field.createFromValue ? () => field.createFromValue?.(anchor()) : null
+        }
+        copyText={
+          mixed
+            ? null
+            : `${formatFieldNumber(value, precision ?? 0)}${suffix ?? ''}`
+        }
       >
-        <Input.Root variant={variant} className={className}>
-          {label && (
-            <Input.DragLabel
-              htmlFor={stringLabel === undefined ? undefined : inputId}
-            >
-              {label}
-            </Input.DragLabel>
-          )}
-          <Input.Value id={inputId} aria-label={inputAriaLabel} />
-          {sourceable && affordance}
-          {suffix && <Input.Suffix>{suffix}</Input.Suffix>}
-        </Input.Root>
-      </Input.Provider>
-
-      {picker}
+        <div ref={setRoot} className='min-w-0'>
+          {body}
+        </div>
+      </FieldTokenMenu>
+      <FieldTokenOverlays
+        binding={field}
+        accepts={{ kind: 'binding', target }}
+        sceneTarget={sceneTarget ?? { kind: 'node', nodeId }}
+      />
     </>
   );
 }

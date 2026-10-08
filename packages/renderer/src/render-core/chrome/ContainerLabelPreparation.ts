@@ -127,7 +127,8 @@ export class ContainerLabelPreparation {
     }
   }
   read(): LabelSource {
-    if (this.disposed || this.scope.disposed) throw new Error('Disposed label owner');
+    if (this.disposed || this.scope.disposed)
+      throw new Error('Disposed label owner');
     const ctx = this.ctx,
       committed = ctx.state.getGraph(),
       components = ctx.state.getComponentIndex();

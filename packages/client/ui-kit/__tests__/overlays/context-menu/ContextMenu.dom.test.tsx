@@ -447,6 +447,49 @@ describe('ContextMenu.ButtonTrigger — keyboard', () => {
   });
 });
 
+describe('ContextMenu.Item — icon', () => {
+  it('keeps icon rows accessible by command name and reachable through typeahead', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(
+      <ContextMenu>
+        <ContextMenu.ButtonTrigger label='Account'>
+          Account
+        </ContextMenu.ButtonTrigger>
+        <ContextMenu.Content>
+          <ContextMenu.Item onSelect={() => {}}>Appearance</ContextMenu.Item>
+          <ContextMenu.Item
+            icon={<span>Decorative gear</span>}
+            onSelect={onSelect}
+          >
+            Settings
+          </ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Account' });
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('menuitem', { name: 'Appearance' }),
+      ),
+    );
+
+    await user.keyboard('s');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('menuitem', { name: 'Settings' }),
+      ),
+    );
+    await user.keyboard('{Enter}');
+
+    expect(onSelect).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+});
+
 describe('ContextMenu.Item — shortcut hint', () => {
   function ShortcutMenuFixture() {
     return (
@@ -467,11 +510,15 @@ describe('ContextMenu.Item — shortcut hint', () => {
     await user.click(screen.getByRole('button', { name: 'Options' }));
 
     // The hint is a decorative slot: it is painted…
-    const item = await screen.findByRole('menuitem', { name: /Detach instance/ });
+    const item = await screen.findByRole('menuitem', {
+      name: /Detach instance/,
+    });
     expect(item.textContent).toContain('⌥⌘B');
     // …but it is not part of what the row is called, so callers (and the
     // typeahead label) keep addressing the command by its own name.
-    expect(screen.getByRole('menuitem', { name: 'Detach instance' })).toBe(item);
+    expect(screen.getByRole('menuitem', { name: 'Detach instance' })).toBe(
+      item,
+    );
   });
 
   it('still selects and closes when the row carrying a hint is clicked', async () => {
@@ -489,7 +536,9 @@ describe('ContextMenu.Item — shortcut hint', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Options' }));
 
-    await user.click(await screen.findByRole('menuitem', { name: 'Detach instance' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Detach instance' }),
+    );
 
     expect(onSelect).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
@@ -532,7 +581,9 @@ describe('ContextMenu.SubTrigger — disabled', () => {
     await user.hover(subTrigger());
     await user.click(subTrigger());
 
-    await new Promise((resolve) => setTimeout(resolve, PAST_HOVER_OPEN_DELAY_MS));
+    await new Promise((resolve) =>
+      setTimeout(resolve, PAST_HOVER_OPEN_DELAY_MS),
+    );
     expect(screen.queryByRole('menuitem', { name: 'Fill' })).toBeNull();
   });
 
@@ -550,7 +601,9 @@ describe('ContextMenu.SubTrigger — disabled', () => {
     // listeners with it, so the row that used to open no longer does.
     rerender(<DisabledSubFixture disabled />);
     await user.hover(subTrigger());
-    await new Promise((resolve) => setTimeout(resolve, PAST_HOVER_OPEN_DELAY_MS));
+    await new Promise((resolve) =>
+      setTimeout(resolve, PAST_HOVER_OPEN_DELAY_MS),
+    );
     expect(screen.queryByRole('menuitem', { name: 'Fill' })).toBeNull();
 
     // Disabled → enabled: the reference reattaches and hover opens it again.
