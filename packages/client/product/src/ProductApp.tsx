@@ -1,3 +1,4 @@
+import { sha256 } from '@repo/shared';
 import { decodeHostedCatalogBootstrap } from '@repo/workspace/catalog';
 import { createHostedCatalogApi } from '@/features/workspace-catalog/hostedCatalogApi';
 import type { WorkspaceRealtimeProviderProps } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
@@ -137,7 +138,7 @@ function EditorOrigin({
     origin: ReturnType<typeof createResourceOriginTransport> &
       Pick<
         WorkspaceRealtimeProviderProps,
-        'readAccess' | 'subscribeAccessChanges'
+        'readAccess' | 'subscribeAccessChanges' | 'cacheKey'
       >,
   ): ReactNode;
 }) {
@@ -145,7 +146,7 @@ function EditorOrigin({
     | (ReturnType<typeof createResourceOriginTransport> &
         Pick<
           WorkspaceRealtimeProviderProps,
-          'readAccess' | 'subscribeAccessChanges'
+          'readAccess' | 'subscribeAccessChanges' | 'cacheKey'
         >)
     | null
   >(null);
@@ -167,17 +168,28 @@ function EditorOrigin({
     const api = createHostedCatalogApi(scope, captured);
     setOrigin({
       ...createResourceOriginTransport(scope, captured),
+      cacheKey: sha256(
+        JSON.stringify([
+          'hosted-workspace-v2',
+          captured.endpoint,
+          captured.accountId,
+          captured.sessionId,
+          captured.resource.id,
+          captured.linkId ?? null,
+        ]),
+      ),
       readAccess: async () => {
         try {
           return (await api.sharing.inspect({ resource })).access;
         } catch (error) {
-          // A missing V2 method may be an older authenticated deployment.
-          // Explicit denial, authentication failures and outages stay failures.
+          // Registered sharing denies unmigrated legacy targets as well as V2
+          // targets. Only independent authenticated cap1 selects room authority;
+          // neither this denial nor the marker grants document access.
           const status =
             error && typeof error === 'object' && 'status' in error
               ? error.status
               : undefined;
-          if (status !== 404 && status !== 501) throw error;
+          if (status !== 403 && status !== 404 && status !== 501) throw error;
           const response = await scope.fetch(
             new URL('/rpc/catalog/bootstrap', scope.endpoint),
             { method: 'POST' },
@@ -316,6 +328,7 @@ function AppRoutes({
               }
               fetchDocument={origin.fetch}
               readAccess={origin.readAccess}
+              cacheKey={origin.cacheKey}
               subscribeAccessChanges={origin.subscribeAccessChanges}
               currentUserId={currentUserId}
               failed={(error, retry) =>

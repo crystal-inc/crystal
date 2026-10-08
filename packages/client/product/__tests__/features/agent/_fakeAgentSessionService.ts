@@ -21,7 +21,10 @@ export const SCRIPTED_MODEL: AgentSessionModelOption = {
  * the test with `emit`. Every RPC method is a `vi.fn` so a test can assert or override it.
  */
 export function createFakeAgentSessionService(
-  options: { models?: readonly AgentSessionModelOption[]; sessions?: readonly AgentSessionSummary[] } = {},
+  options: {
+    models?: readonly AgentSessionModelOption[];
+    sessions?: readonly AgentSessionSummary[];
+  } = {},
 ) {
   const logs = new Map<string, AgentSessionEvent[]>();
   const wakers = new Map<string, Set<() => void>>();
@@ -35,7 +38,9 @@ export function createFakeAgentSessionService(
       (async function* () {
         let cursor = sinceSeq;
         while (!signal.aborted) {
-          for (const event of (logs.get(sessionId) ?? []).filter((candidate) => candidate.seq > cursor)) {
+          for (const event of (logs.get(sessionId) ?? []).filter(
+            (candidate) => candidate.seq > cursor,
+          )) {
             cursor = event.seq;
             yield event;
           }
@@ -49,8 +54,14 @@ export function createFakeAgentSessionService(
       })(),
   });
   const service: AgentSessionService = {
+    captureLaunch: () => ({
+      createSession: (input) => service.createSession(input),
+      sendMessage: (input) => service.sendMessage(input),
+    }),
     listModels: vi.fn(async () => ({ models, diagnostics: [] })),
-    listSessions: vi.fn(async (documentId: string) => sessions.filter((session) => session.documentId === documentId)),
+    listSessions: vi.fn(async (documentId: string) =>
+      sessions.filter((session) => session.documentId === documentId),
+    ),
     createSession: vi.fn(async ({ documentId, model }) => {
       let sessionId: string;
       do {
@@ -75,14 +86,33 @@ export function createFakeAgentSessionService(
     }),
     cancelTurn: vi.fn(async () => 'requested' as const),
     listUndoableTurns: vi.fn(async () => [] as readonly string[]),
-    undoTurn: vi.fn(async () => ({ result: 'undone' as const, reverted: 1, skipped: 0 as const })),
-    readLookImage: vi.fn(async () => ({ mediaType: 'image/png' as const, base64: 'iVBORw0KGgo=' })),
+    undoTurn: vi.fn(async () => ({
+      result: 'undone' as const,
+      reverted: 1,
+      skipped: 0 as const,
+    })),
+    readLookImage: vi.fn(async () => ({
+      mediaType: 'image/png' as const,
+      base64: 'iVBORw0KGgo=',
+    })),
     timelines,
     dispose: () => timelines.dispose(),
   };
-  const emitAtPath = (sessionId: string, turnId: string | null, sessionPath: readonly string[], payloads: readonly AgentSessionEventPayload[]) => {
+  const emitAtPath = (
+    sessionId: string,
+    turnId: string | null,
+    sessionPath: readonly string[],
+    payloads: readonly AgentSessionEventPayload[],
+  ) => {
     const log = logs.get(sessionId) ?? [];
-    for (const payload of payloads) log.push({ seq: log.length + 1, turnId, sessionPath: [...sessionPath], payload, createdAt: new Date(0).toISOString() });
+    for (const payload of payloads)
+      log.push({
+        seq: log.length + 1,
+        turnId,
+        sessionPath: [...sessionPath],
+        payload,
+        createdAt: new Date(0).toISOString(),
+      });
     logs.set(sessionId, log);
     const set = wakers.get(sessionId);
     wakers.delete(sessionId);
@@ -90,10 +120,19 @@ export function createFakeAgentSessionService(
   };
   return {
     service,
-    emit(sessionId: string, turnId: string | null, ...payloads: AgentSessionEventPayload[]) {
+    emit(
+      sessionId: string,
+      turnId: string | null,
+      ...payloads: AgentSessionEventPayload[]
+    ) {
       emitAtPath(sessionId, turnId, [], payloads);
     },
-    emitChild(sessionId: string, turnId: string | null, sessionPath: readonly string[], ...payloads: AgentSessionEventPayload[]) {
+    emitChild(
+      sessionId: string,
+      turnId: string | null,
+      sessionPath: readonly string[],
+      ...payloads: AgentSessionEventPayload[]
+    ) {
       emitAtPath(sessionId, turnId, sessionPath, payloads);
     },
     setModels(next: readonly AgentSessionModelOption[]) {

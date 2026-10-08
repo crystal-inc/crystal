@@ -84,6 +84,8 @@ import {
 export interface WorkspaceDocOptions {
   workspaceId: string;
   workspaceName?: string;
+  /** Host-selected persistence identity, independent of the shared document id. */
+  readonly cacheKey?: string;
   /**
    * Pin the underlying `Y.Doc`'s client id.
    *
@@ -390,6 +392,7 @@ export class WorkspaceDoc {
     return this.requireRoots().pluginData;
   }
   private readonly workspaceId: string;
+  readonly cacheKey: string | undefined;
   private readonly workspaceName: string;
   /** `true` when the shared document pool owns this instance's lifecycle. */
   private readonly pooled: boolean;
@@ -434,17 +437,22 @@ export class WorkspaceDoc {
    * `WorkspaceTesting.open(...)` from `@repo/workspace/testing`.
    */
   static open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
-    return docPool.acquire(opts.workspaceId, async () => {
-      const doc = new WorkspaceDoc(opts, true);
-      try {
-        await doc.attachPersistence(workspaceDbName(opts.workspaceId));
-        await doc.initializeAfterHydration();
-        return doc;
-      } catch (error) {
-        await doc.teardown(error);
-        throw error;
-      }
-    });
+    return docPool.acquire(
+      workspaceDbName(opts.workspaceId, opts.cacheKey),
+      async () => {
+        const doc = new WorkspaceDoc(opts, true);
+        try {
+          await doc.attachPersistence(
+            workspaceDbName(opts.workspaceId, opts.cacheKey),
+          );
+          await doc.initializeAfterHydration();
+          return doc;
+        } catch (error) {
+          await doc.teardown(error);
+          throw error;
+        }
+      },
+    );
   }
 
   /**
@@ -551,7 +559,10 @@ export class WorkspaceDoc {
     });
     let error: unknown;
     try {
-      await doc.attachPersistence(workspaceDbName(opts.workspaceId), factory);
+      await doc.attachPersistence(
+        workspaceDbName(opts.workspaceId, opts.cacheKey),
+        factory,
+      );
       await doc.initializeAfterHydration();
     } catch (caught) {
       error = caught;
@@ -629,6 +640,7 @@ export class WorkspaceDoc {
       this.ydoc.clientID = opts.clientId;
     }
     this.workspaceId = opts.workspaceId;
+    this.cacheKey = opts.cacheKey;
     this.workspaceName = opts.workspaceName ?? 'Untitled';
     this.onFreshDocument = opts.onFreshDocument;
     // Observed so a document destroyed while awaiting never reports unhandled.
@@ -664,7 +676,7 @@ export class WorkspaceDoc {
    * Construction and synchronization failures reject the open operation so
    * callers never receive a document that silently fell back to memory only.
    *
-   * Private — call `WorkspaceDoc.open({ ..., persistence: { dbName } })`
+   * Private — call `WorkspaceDoc.open({ ..., cacheKey })`
    * instead. The open-time factory guarantees correct sequencing of
    * construct → attach → sync → seed.
    */
@@ -1334,7 +1346,9 @@ export class WorkspaceDoc {
     // release. An ephemeral document has no pool entry — releasing its id
     // would decrement a ref count that belongs to somebody else's instance.
     return this.pooled
-      ? docPool.release(this.workspaceId, () => this.teardown())
+      ? docPool.release(workspaceDbName(this.workspaceId, this.cacheKey), () =>
+          this.teardown(),
+        )
       : this.teardown();
   }
 

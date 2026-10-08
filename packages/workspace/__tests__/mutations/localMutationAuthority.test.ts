@@ -342,13 +342,11 @@ it('keeps a remote node and its required page scaffold when rolling back local p
   let created = '';
   await revokeDuring(doc, async () => {
     created = doc.addPage('Local page');
-    doc
-      .getPage(created)!
-      .sceneGraph.addNode({
-        ...createTestNode('rect'),
-        id: 'denied-local-node',
-        name: 'Local sibling',
-      });
+    doc.getPage(created)!.sceneGraph.addNode({
+      ...createTestNode('rect'),
+      id: 'denied-local-node',
+      name: 'Local sibling',
+    });
     const peer = await WorkspaceTesting.openFromUpdate(
       { workspaceId: crypto.randomUUID() },
       Y.encodeStateAsUpdate(doc.ydoc),
@@ -391,4 +389,140 @@ it('does not retain a denied local page for a remote deletion with no surviving 
     Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, vector));
   });
   expect(doc.getPage(created)).toBeUndefined();
+});
+
+it.each(['page', 'group'] as const)(
+  'removes rejected local %s after its remote dependency is inserted then remotely deleted',
+  async (kind) => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: crypto.randomUUID(),
+    });
+    docs.push(doc);
+    const original = doc.getPages()[0]!;
+    original.sceneGraph.addNode({
+      ...createTestNode('rect'),
+      id: 'history',
+      name: 'Original',
+    });
+    doc.undo.clear();
+    await doc.atomic('Saved history', () =>
+      original.sceneGraph.updateNode('history', { name: 'Saved' }),
+    );
+    await doc.undo.undoAsync();
+    let created = '';
+    await revokeDuring(doc, async () => {
+      created =
+        kind === 'page'
+          ? doc.addPage('Denied page')
+          : doc.addPageGroup('Denied group', 'gray', [original.id]);
+      const peer = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: crypto.randomUUID() },
+        Y.encodeStateAsUpdate(doc.ydoc),
+      );
+      docs.push(peer);
+      let vector = Y.encodeStateVector(doc.ydoc);
+      if (kind === 'page')
+        peer.getPage(created)!.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'transient-remote',
+        });
+      else
+        peer.ydoc.transact(() =>
+          bindWorkspaceRoots(peer.ydoc)
+            .pageGroups.get(created)!
+            .set('remote:temporary', 'value'),
+        );
+      peer.renamePage(original.id, 'Unrelated remote name');
+      Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, vector));
+      vector = Y.encodeStateVector(doc.ydoc);
+      if (kind === 'page')
+        peer.getPage(created)!.sceneGraph.removeNode('transient-remote');
+      else
+        peer.ydoc.transact(() =>
+          bindWorkspaceRoots(peer.ydoc)
+            .pageGroups.get(created)!
+            .delete('remote:temporary'),
+        );
+      Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, vector));
+    });
+    expect(doc.getPage(created)).toBeUndefined();
+    expect(
+      doc.getPageGroups().find((group) => group.id === created),
+    ).toBeUndefined();
+    expect(doc.getPage(original.id)!.groupId).toBeNull();
+    expect(doc.getPage(original.id)!.name).toBe('Unrelated remote name');
+    await doc.undo.redoAsync();
+    expect(doc.getPage(original.id)!.sceneGraph.getNode('history')?.name).toBe(
+      'Saved',
+    );
+  },
+);
+
+it('preserves a remote child when its deletion was part of the rejected local action', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+  docs.push(doc);
+  let created = '';
+  await revokeDuring(doc, async () => {
+    created = doc.addPage('Required scaffold');
+    const peer = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: crypto.randomUUID() },
+      Y.encodeStateAsUpdate(doc.ydoc),
+    );
+    docs.push(peer);
+    const vector = Y.encodeStateVector(doc.ydoc);
+    peer.getPage(created)!.sceneGraph.addNode({
+      ...createTestNode('rect'),
+      id: 'surviving-remote',
+    });
+    Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, vector));
+    doc.getPage(created)!.sceneGraph.removeNode('surviving-remote');
+    // A peer may echo this local tombstone while adding an unrelated remote edit.
+    // Its wire delete set does not prove a new remote deletion of this child.
+    Y.applyUpdate(peer.ydoc, Y.encodeStateAsUpdate(doc.ydoc));
+    peer.renamePage(
+      doc.getPages().find((page) => page.id !== created)!.id,
+      'Remote echo',
+    );
+    Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc));
+  });
+  expect(
+    doc.getPage(created)?.sceneGraph.getNode('surviving-remote'),
+  ).toBeDefined();
+});
+
+it('keeps surviving remote text after a later remote deletion splits its original item', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+  docs.push(doc);
+  let created = '';
+  await revokeDuring(doc, async () => {
+    created = doc.addPage('Required text scaffold');
+    doc.ydoc.transact(
+      () =>
+        bindWorkspaceRoots(doc.ydoc)
+          .pages.get(created)!
+          .set('remote:text', new Y.Text()),
+      doc,
+    );
+    const peer = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: crypto.randomUUID() },
+      Y.encodeStateAsUpdate(doc.ydoc),
+    );
+    docs.push(peer);
+    const text = bindWorkspaceRoots(peer.ydoc)
+      .pages.get(created)!
+      .get('remote:text');
+    if (!(text instanceof Y.Text)) throw new Error('Missing text fixture');
+    let vector = Y.encodeStateVector(doc.ydoc);
+    text.insert(0, 'keep');
+    Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, vector));
+    vector = Y.encodeStateVector(doc.ydoc);
+    text.delete(0, 1);
+    Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, vector));
+  });
+  expect(
+    bindWorkspaceRoots(doc.ydoc)
+      .pages.get(created)
+      ?.get('remote:text')
+      ?.toString(),
+  ).toBe('eep');
 });

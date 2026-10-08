@@ -1,5 +1,9 @@
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { getWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
+import {
+  assertWorkspaceCanEdit,
+  WorkspaceEditDeniedError,
+  getWorkspaceEditAuthority,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 import type {
   AgentAvailabilityDiagnostic,
   AgentEditorContext,
@@ -28,7 +32,14 @@ export interface AgentModelCatalog {
   readonly diagnostics: readonly AgentAvailabilityDiagnostic[];
 }
 
+export type AgentChatLaunch = Pick<
+  AgentSessionService,
+  'createSession' | 'sendMessage'
+>;
+
 export interface AgentSessionService {
+  /** One original document/request acquisition for session creation and its first send. */
+  captureLaunch(documentId: string): AgentChatLaunch;
   /** Capture a foreground document reader before subscribing to existing history. */
   openReader?(documentId: string, sessionId: string): void;
   listModels(): Promise<AgentModelCatalog>;
@@ -303,7 +314,149 @@ export function createAgentSessionService(
     models: (await request.api.agent.listModels({})).models,
     diagnostics: [diagnostic],
   });
+  const createSession = async (
+    { documentId, model }: Parameters<AgentSessionService['createSession']>[0],
+    request = capture(documentId),
+  ): Promise<AgentSessionSummary> => {
+    assertMutation(request);
+    let created: AgentSessionSummary;
+    if (model.executionLocation === 'crystal')
+      created = await request.api.agent.createSession({
+        documentId,
+        model: { kind: 'crystal', modelId: model.id },
+      });
+    else {
+      const device = await deps.connectDevice();
+      if (device.kind === 'unavailable')
+        throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+      assertMutation(request);
+      created = await request.api.agent.createSession({
+        documentId,
+        model: {
+          kind: 'device',
+          offeringId: model.id,
+          device: {
+            deviceId: device.deviceId,
+            connectionId: device.connectionId,
+          },
+        },
+      });
+    }
+    assertMutation(request);
+    sessionRequests.set(created.sessionId, request);
+    sessionLocations.set(created.sessionId, created.model.executionLocation);
+    return created;
+  };
+
+  const sendMessage = async (
+    {
+      documentId,
+      sessionId,
+      text,
+      editorContext,
+      attachments = [],
+      attachmentIds: existingAttachmentIds = [],
+    }: Parameters<AgentSessionService['sendMessage']>[0],
+    request = capture(documentId),
+  ) => {
+    assertMutation(request);
+    let complete!: (success: boolean) => void;
+    const settled = new Promise<boolean>((resolve) => {
+      complete = resolve;
+    });
+    const group = pendingSends.get(sessionId) ?? new Set<Promise<boolean>>();
+    group.add(settled);
+    pendingSends.set(sessionId, group);
+    let successful = false;
+    try {
+      if (!sessionRequests.has(sessionId))
+        sessionRequests.set(sessionId, request);
+      readerRequests.set(sessionId, request);
+      timelines.reset(sessionId);
+      if (!sessionLocations.has(sessionId)) {
+        for (const session of (
+          await request.api.agent.listSessions({ documentId })
+        ).sessions)
+          sessionLocations.set(
+            session.sessionId,
+            session.model.executionLocation,
+          );
+      }
+      if (sessionLocations.get(sessionId) === 'device') {
+        const device = await deps.connectDevice();
+        if (device.kind === 'unavailable')
+          throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+        await request.api.agent.rebindSession({
+          sessionId,
+          device: {
+            deviceId: device.deviceId,
+            connectionId: device.connectionId,
+          },
+        });
+        reboundConnection.set(sessionId, device.connectionId);
+      }
+      if (attachments.length > 0 && existingAttachmentIds.length > 0)
+        throw new Error('AGENT_ATTACHMENTS_AMBIGUOUS');
+      assertMutation(request);
+      const attachmentIds =
+        existingAttachmentIds.length > 0
+          ? [...existingAttachmentIds]
+          : attachments.length === 0
+            ? []
+            : await uploadAgentAttachments({
+                sessionId,
+                attachments,
+                gateway: request.api.agent,
+                baseUrl: deps.uploadBaseUrl,
+                getAuthorization: request.getAuthorization,
+                ...(deps.upload ? { upload: deps.upload } : {}),
+              });
+      assertMutation(request);
+      const { turnId } = await request.api.agent.sendMessage({
+        sessionId,
+        text,
+        attachmentIds: [...attachmentIds],
+        editorContext: {
+          pageId: editorContext.pageId,
+          selectedIds: [...editorContext.selectedIds],
+        },
+      });
+      if (!turnRequests.has(turnId)) turnRequests.set(turnId, request);
+      successful = true;
+      timelines.notePending(sessionId, { turnId, text });
+      return { turnId };
+    } finally {
+      if (!successful && !request.signal?.aborted)
+        unresolvedSessions.add(sessionId);
+      group.delete(settled);
+      if (!group.size && pendingSends.get(sessionId) === group)
+        pendingSends.delete(sessionId);
+      complete(successful);
+    }
+  };
+
   return {
+    captureLaunch(documentId) {
+      const doc = getCurrentDoc();
+      if (!doc || doc.id !== documentId) throw new WorkspaceEditDeniedError();
+      assertWorkspaceCanEdit(doc);
+      const request = capture(documentId);
+      const assertOriginal = (id: string) => {
+        if (id !== documentId) throw new WorkspaceEditDeniedError();
+        assertWorkspaceCanEdit(doc);
+        assertMutation(request);
+      };
+      return {
+        createSession(input) {
+          assertOriginal(input.documentId);
+          return createSession(input, request);
+        },
+        sendMessage(input) {
+          assertOriginal(input.documentId);
+          return sendMessage(input, request);
+        },
+      };
+    },
     openReader(documentId, sessionId) {
       const request = capture(documentId);
       unresolvedSessions.delete(sessionId);
@@ -363,120 +516,8 @@ export function createAgentSessionService(
         void deps.connectDevice().catch(() => undefined);
       return sessions;
     },
-    async createSession({ documentId, model }) {
-      const request = capture(documentId);
-      assertMutation(request);
-      let created: AgentSessionSummary;
-      if (model.executionLocation === 'crystal')
-        created = await request.api.agent.createSession({
-          documentId,
-          model: { kind: 'crystal', modelId: model.id },
-        });
-      else {
-        const device = await deps.connectDevice();
-        if (device.kind === 'unavailable')
-          throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
-        assertMutation(request);
-        created = await request.api.agent.createSession({
-          documentId,
-          model: {
-            kind: 'device',
-            offeringId: model.id,
-            device: {
-              deviceId: device.deviceId,
-              connectionId: device.connectionId,
-            },
-          },
-        });
-      }
-      sessionRequests.set(created.sessionId, request);
-      sessionLocations.set(created.sessionId, created.model.executionLocation);
-      return created;
-    },
-    async sendMessage({
-      documentId,
-      sessionId,
-      text,
-      editorContext,
-      attachments = [],
-      attachmentIds: existingAttachmentIds = [],
-    }) {
-      const request = capture(documentId);
-      assertMutation(request);
-      let complete!: (success: boolean) => void;
-      const settled = new Promise<boolean>((resolve) => {
-        complete = resolve;
-      });
-      const group = pendingSends.get(sessionId) ?? new Set<Promise<boolean>>();
-      group.add(settled);
-      pendingSends.set(sessionId, group);
-      let successful = false;
-      try {
-        if (!sessionRequests.has(sessionId))
-          sessionRequests.set(sessionId, request);
-        readerRequests.set(sessionId, request);
-        timelines.reset(sessionId);
-        if (!sessionLocations.has(sessionId)) {
-          for (const session of (
-            await request.api.agent.listSessions({ documentId })
-          ).sessions)
-            sessionLocations.set(
-              session.sessionId,
-              session.model.executionLocation,
-            );
-        }
-        if (sessionLocations.get(sessionId) === 'device') {
-          const device = await deps.connectDevice();
-          if (device.kind === 'unavailable')
-            throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
-          await request.api.agent.rebindSession({
-            sessionId,
-            device: {
-              deviceId: device.deviceId,
-              connectionId: device.connectionId,
-            },
-          });
-          reboundConnection.set(sessionId, device.connectionId);
-        }
-        if (attachments.length > 0 && existingAttachmentIds.length > 0)
-          throw new Error('AGENT_ATTACHMENTS_AMBIGUOUS');
-        assertMutation(request);
-        const attachmentIds =
-          existingAttachmentIds.length > 0
-            ? [...existingAttachmentIds]
-            : attachments.length === 0
-              ? []
-              : await uploadAgentAttachments({
-                  sessionId,
-                  attachments,
-                  gateway: request.api.agent,
-                  baseUrl: deps.uploadBaseUrl,
-                  getAuthorization: request.getAuthorization,
-                  ...(deps.upload ? { upload: deps.upload } : {}),
-                });
-        assertMutation(request);
-        const { turnId } = await request.api.agent.sendMessage({
-          sessionId,
-          text,
-          attachmentIds: [...attachmentIds],
-          editorContext: {
-            pageId: editorContext.pageId,
-            selectedIds: [...editorContext.selectedIds],
-          },
-        });
-        if (!turnRequests.has(turnId)) turnRequests.set(turnId, request);
-        successful = true;
-        timelines.notePending(sessionId, { turnId, text });
-        return { turnId };
-      } finally {
-        if (!successful && !request.signal?.aborted)
-          unresolvedSessions.add(sessionId);
-        group.delete(settled);
-        if (!group.size && pendingSends.get(sessionId) === group)
-          pendingSends.delete(sessionId);
-        complete(successful);
-      }
-    },
+    createSession: (input) => createSession(input),
+    sendMessage: (input) => sendMessage(input),
     cancelTurn: async (turnId) =>
       (await (await forTurn(turnId)).api.agent.cancelTurn({ turnId })).result,
     listUndoableTurns: async (sessionId) => {

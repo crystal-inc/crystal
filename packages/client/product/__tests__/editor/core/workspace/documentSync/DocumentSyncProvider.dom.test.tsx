@@ -45,11 +45,13 @@ function Editor() {
 
 async function fixture({
   awaitingAuthority = false,
+  cacheKey,
   captureOrigin,
   hostedAccess = false,
   readAccess,
 }: {
   awaitingAuthority?: boolean;
+  cacheKey?: string;
   hostedAccess?: boolean;
   readAccess?: WorkspaceRealtimeProviderProps['readAccess'];
   captureOrigin?: (workspaceId: string) => DocumentSyncOrigin;
@@ -78,6 +80,7 @@ async function fixture({
   await session.bootstrap();
   sessions.push(session);
   const doc = await WorkspaceDoc.open({
+    cacheKey,
     workspaceId: `local-draft-${crypto.randomUUID()}`,
     onFreshDocument: awaitingAuthority
       ? async () => 'await-authority'
@@ -112,7 +115,10 @@ async function fixture({
       firstOpen = false;
       return doc;
     }
-    const reopened = await WorkspaceDoc.open({ workspaceId: doc.id });
+    const reopened = await WorkspaceDoc.open({
+      workspaceId: doc.id,
+      cacheKey: doc.cacheKey,
+    });
     return reopened;
   };
   const authorizeRecovery = vi.fn(
@@ -153,6 +159,7 @@ async function fixture({
         {editor ? (
           <WorkspaceRealtimeProvider
             documentId={doc.id}
+            cacheKey={cacheKey}
             readAccess={
               readAccess ??
               (hostedAccess
@@ -941,4 +948,88 @@ it('does not mark an in-progress durable capture synced when explicit retry find
   release();
   await saving;
   expect(status).toBe('unsynced');
+});
+
+it('reopens only the original bound hosted cache after navigation and a replacement-link probe', async () => {
+  let linkId = 'original-link';
+  const f = await fixture({
+    cacheKey: 'original-cache',
+    captureOrigin: () => ({
+      endpoint: 'https://server/',
+      sessionId: 'session-account-a',
+      linkId,
+    }),
+  });
+  let finish!: () => void;
+  f.probe.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ status: 'missing' });
+      }),
+  );
+  f.upload.mockImplementation(() => new Promise(() => undefined));
+  const view = render(<f.App />);
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  await waitFor(() => expect(f.probe).toHaveBeenCalledOnce());
+  f.doc.ydoc.getMap('meta').set('original-cache-edit', 'original');
+  view.rerender(<f.App editor={false} />);
+  await waitFor(() => expect(f.doc.ydoc.isDestroyed).toBe(true));
+  const replacement = await WorkspaceDoc.open({
+    workspaceId: f.doc.id,
+    cacheKey: 'replacement-cache',
+  });
+  replacement.ydoc.getMap('meta').set('replacement-cache-edit', 'replacement');
+  const unbound = await WorkspaceDoc.open({ workspaceId: f.doc.id });
+  unbound.ydoc.getMap('meta').set('unbound-cache-edit', 'unbound');
+  linkId = 'replacement-link';
+  await act(async () => finish());
+  await waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
+  const [seed] = await f.outbox.list('account-a');
+  const captured = new Y.Doc();
+  Y.applyUpdate(captured, seed!.bytes);
+  expect(captured.getMap('meta').toJSON()).toMatchObject({
+    'original-cache-edit': 'original',
+  });
+  expect(captured.getMap('meta').has('replacement-cache-edit')).toBe(false);
+  expect(captured.getMap('meta').has('unbound-cache-edit')).toBe(false);
+  expect(seed!.origin?.linkId).toBe('original-link');
+  captured.destroy();
+  await replacement.destroy();
+  await unbound.destroy();
+  view.unmount();
+});
+
+it('waits for original acquisition provenance before seeding a hosted missing document from persistence', async () => {
+  const f = await fixture({
+    cacheKey: 'verified-acquisition',
+    captureOrigin: () => ({
+      endpoint: 'https://server/',
+      sessionId: 'session-account-a',
+      linkId: 'original',
+    }),
+  });
+  f.doc.ydoc.getMap('meta').set('bound', 'original');
+  const unbound = await WorkspaceDoc.open({ workspaceId: f.doc.id });
+  unbound.ydoc.getMap('meta').set('unbound', 'must not adopt');
+  f.probe.mockResolvedValue({ status: 'missing' });
+  f.upload.mockImplementation(() => new Promise(() => undefined));
+  const runtime = f.createDocumentSync();
+  const stop = runtime.start();
+  const ready = runtime.waitForReady(f.doc.id).catch(() => undefined);
+  await waitFor(() => expect(f.probe).toHaveBeenCalledOnce());
+  expect(await f.outbox.list('account-a')).toEqual([]);
+  expect(f.upload).not.toHaveBeenCalled();
+  const detach = runtime.ensureConnected(f.doc, () => {});
+  await waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
+  const [seed] = await f.outbox.list('account-a');
+  const captured = new Y.Doc();
+  Y.applyUpdate(captured, seed!.bytes);
+  expect(captured.getMap('meta').get('bound')).toBe('original');
+  expect(captured.getMap('meta').has('unbound')).toBe(false);
+  captured.destroy();
+  detach();
+  stop();
+  await ready;
+  await f.doc.destroy();
+  await unbound.destroy();
 });
