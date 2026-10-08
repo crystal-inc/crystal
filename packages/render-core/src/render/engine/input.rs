@@ -119,6 +119,7 @@ impl RenderState {
         let Some(screen) = build(&mut self.ctx) else {
             return false;
         };
+        self.scene_presentation.invalidate();
         self.coverage.clear();
         self.screen = screen;
         self.viewport.surface_w = width;
@@ -255,6 +256,7 @@ impl RenderState {
             self.fast_viewport_motion_this_frame = true;
         }
 
+        self.scene_presentation.invalidate();
         self.viewport.tx = x;
         self.viewport.ty = y;
         self.viewport.scale = scale;
@@ -461,6 +463,7 @@ impl RenderState {
         if !self.modifiers.set_modifier(id, tx, ty) {
             return false;
         }
+        self.scene_presentation.resume();
         self.fast_presence_ended_this_frame = false;
         self.mark_modifier_changed(id);
         true
@@ -493,6 +496,7 @@ impl RenderState {
             return false;
         }
         if self.modifiers.translation_group_membership_revision() != membership_revision {
+            self.scene_presentation.clear();
             self.direct_paint_plan = None;
         }
         if let Some(previously_rasterized_ids) = previously_rasterized_ids {
@@ -501,6 +505,7 @@ impl RenderState {
         self.pending_modifier_ids.extend(ids.iter().copied());
         self.modifier_group_changed = true;
         self.fast_presence_this_frame = true;
+        self.scene_presentation.resume();
         self.fast_presence_ended_this_frame = false;
         true
     }
@@ -511,6 +516,7 @@ impl RenderState {
         }
         self.modifier_group_changed = true;
         self.fast_presence_this_frame = true;
+        self.scene_presentation.resume();
         self.fast_presence_ended_this_frame = false;
         true
     }
@@ -546,6 +552,7 @@ impl RenderState {
         // FAST-MODE (B1): a resize/rotate/scale gesture in flight — latch the
         // presence channel (immediate engage, see `set_modifier`).
         self.fast_presence_this_frame = true;
+        self.scene_presentation.resume();
         self.fast_presence_ended_this_frame = false;
         self.mark_modifier_changed(id);
         true
@@ -567,6 +574,7 @@ impl RenderState {
         // FAST-MODE (B1): a corner-radius gesture in flight — latch the presence
         // channel (immediate engage, see `set_modifier`).
         self.fast_presence_this_frame = true;
+        self.scene_presentation.resume();
         self.fast_presence_ended_this_frame = false;
         self.mark_modifier_changed(id);
         true
@@ -618,6 +626,9 @@ impl RenderState {
         self.fast_presence_this_frame = false;
         self.fast_presence_ended_this_frame = true;
         self.fast_presence_idle_frames = super::FAST_MODE_IDLE_FRAMES;
+        if !self.modifiers.is_empty() {
+            self.scene_presentation.finish();
+        }
         let dirty_ids = self.modifiers.clean();
         if dirty_ids.is_empty() {
             return false;

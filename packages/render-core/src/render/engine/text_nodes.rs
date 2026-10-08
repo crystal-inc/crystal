@@ -328,7 +328,7 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
             let _retain_timer = PhaseTimer::start(Phase::Retain);
             #[cfg(debug_assertions)]
             diagnostics::record(|d| d.cache_removed = d.cache_removed.saturating_add(state.text_layout.len() as u64));
-            state.direct_paint_plan = None;
+            state.invalidate_paint_commands();
             state.text_layout.clear();
         }
         state.retained_text_layout.clear();
@@ -384,14 +384,14 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     for &id in visible {
         if let Some(cached) = state.retained_text_layout.take(id) {
             if layout_is_current(&state.pool, &state.modifiers, id, &cached) {
-                state.direct_paint_plan = None;
+                state.invalidate_paint_commands();
                 state.text_layout.insert(id, cached);
             }
         }
     }
     let outgoing: Vec<u32> = state.text_layout.keys()
         .filter(|id| !visible.contains(id)).copied().collect();
-    if !outgoing.is_empty() {state.direct_paint_plan = None;}
+    if !outgoing.is_empty() {state.invalidate_paint_commands();}
     for id in outgoing {
         let cached = state.text_layout.remove(&id).expect("outgoing layout");
         if layout_is_current(&state.pool, &state.modifiers, id, &cached) {
@@ -462,7 +462,7 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
 
 /// Publish through the same invalidation path for frame preparation and local reads.
 fn publish_text_layout_batch(state: &mut RenderState, fresh: TextLayoutCache, result: TextLayoutBatchResult) {
-    if !fresh.is_empty() {state.direct_paint_plan = None;}
+    if !fresh.is_empty() {state.invalidate_paint_commands();}
 
     #[cfg(debug_assertions)]
     let _reindex_timer = PhaseTimer::start(Phase::Reindex);
