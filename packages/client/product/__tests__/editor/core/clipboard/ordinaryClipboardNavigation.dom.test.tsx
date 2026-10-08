@@ -2,7 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import {
+  WorkspaceRealtimeProvider,
+  useWorkspaceRealtimeConfiguration,
+} from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
@@ -189,7 +192,29 @@ afterEach(async () => {
   setInternalClipboard([]);
 });
 
-function DocumentEditor({
+function DocumentEditor(props: { doc: WorkspaceDoc; children?: ReactNode }) {
+  const existing = useWorkspaceRealtimeConfiguration();
+  if (existing) return <ReadyDocumentEditor {...props} />;
+  // An ephemeral real document needs the same canonical acquisition authority
+  // as ProductApp; Side must borrow this owner, never open an unrelated IDB copy.
+  return (
+    <WorkspaceRealtimeProvider
+      documentId={props.doc.id}
+      endpoint='wss://crystal.test/realtime/workspace'
+      webSocketProtocols={['crystal-workspace-v2']}
+      openDocument={async () => props.doc}
+      createClient={() => ({
+        start: async () => {},
+        dispose: async () => {},
+        retryConnection: async () => {},
+      })}
+    >
+      <ReadyDocumentEditor {...props} />
+    </WorkspaceRealtimeProvider>
+  );
+}
+
+function ReadyDocumentEditor({
   doc,
   children,
 }: {

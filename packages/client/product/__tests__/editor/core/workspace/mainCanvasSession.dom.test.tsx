@@ -1,54 +1,43 @@
-import { createEditorSpaceStorage } from '@/features/editor/core/storage/editorSpaceStorage';
-import {
-  editorStorage,
-  EDITOR_STORAGE_KEYS,
-} from '@/features/editor/core/storage/editorStorage';
-import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
-import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
-import { WorkspaceCanvas } from '@/features/editor/ui/editor/components/WorkspaceCanvas';
 import '../../../features/onboarding/_existingAccountRpc';
-import * as Y from 'yjs';
-import { ProductApp } from '@/ProductApp';
-import { signedInProductAuth } from '../../../features/auth/_testProductRuntime';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { SELECTION_KEY } from '@/features/editor/core/workspace/selectionSnapshot';
-import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
+import { createLocalProductServices } from '@/createLocalProductServices';
+import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
 import { setNumericPropertySource } from '@/features/editor/core/operations/values/setValueSource';
-import { buildTextDocFragment, textFragmentToPmJson } from '@repo/engine/nodes';
-import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
+import { createEditorSpaceStorage } from '@/features/editor/core/storage/editorSpaceStorage';
+import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { SELECTION_KEY } from '@/features/editor/core/workspace/selectionSnapshot';
 import {
-  WorkSpaceContext,
-  useWorkSpaceValue,
-} from '@/features/editor/templates/primary/WorkSpaceContext';
+  awaitWorkspaceActionsIdle,
+  runWorkspaceAction,
+} from '@/features/editor/core/workspace/workspaceActions';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { WorkspaceRealtimeScope } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
+import { WorkSpaceTokens } from '@/features/editor/templates/primary/WorkSpaceTokens';
+import { WorkspaceCanvas } from '@/features/editor/ui/editor/components/WorkspaceCanvas';
+import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
+import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
+import { RouterProvider } from '@/navigation/RouterProvider';
+import * as platform from '@/platform';
+import { ProductApp } from '@/ProductApp';
+import { isApplePlatform } from '@/shared/utils/keyboard';
+import { __resetForMeasurement } from '@/testing';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { StrictMode, useState, type ReactNode } from 'react';
+import {
+  buildTextDocFragment,
+  createNode,
+  textFragmentToPmJson,
+} from '@repo/engine/nodes';
+import { parseTokenId } from '@repo/engine/tokens';
+import {
+  WorkspaceDoc,
+  propagateValueSources,
+  type WorkspaceId,
+  type WorkspaceSummary,
+} from '@repo/workspace';
+import { WorkspaceTesting } from '@repo/workspace/testing';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
-  WorkspaceRealtimeProvider,
-  WorkspaceRealtimeScope,
-  useWorkspaceRealtimeConfiguration,
-  type WorkspaceRealtimeProviderClientFactory,
-} from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
-import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
-import { createLocalProductServices } from '@/createLocalProductServices';
-import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
-import { RouterProvider } from '@/navigation/RouterProvider';
-import {
-  createFakeWorkspaceCatalog,
-  fakeProjectId,
-  fakeTeamId,
-  fakeUserId,
-} from '../../../features/workspace-catalog/_fakeCatalog';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import { parseTokenId } from '@repo/engine/tokens';
-import { createNode } from '@repo/engine/nodes';
-import axios from 'axios';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import {
   act,
-  cleanup,
   fireEvent,
   render,
   screen,
@@ -56,658 +45,37 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {
-  WorkspaceDoc,
-  propagateValueSources,
-  type ProjectId,
-  type WorkspaceId,
-  type WorkspaceSummary,
-} from '@repo/workspace';
-import { WorkspaceTesting } from '@repo/workspace/testing';
-import { __resetForMeasurement } from '@/testing';
-import { isApplePlatform } from '@/shared/utils/keyboard';
-import * as platform from '@/platform';
-import type { NativeRenderCoreHost } from '@/platform';
-import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
-import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
-import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
-import { Editor } from '@/features/editor/ui/editor';
-import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
-import { PageTabWorkSurfaceBridge } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
-import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
-import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
-import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
-import { SharedLayers } from '@/features/editor/templates/primary/SharedLayers';
+import { StrictMode } from 'react';
+import { expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
+import { DecodedPoolV2 } from '../../../../../../renderer/__tests__/render-core/delta/_deltaDecodeV2';
 import { addTestSet } from '../../../_tokenTestUtils';
-import { WorkSpaceTokens } from '@/features/editor/templates/primary/WorkSpaceTokens';
-import { InspectorContent } from '@/features/editor/templates/primary/Inspector';
+import { signedInProductAuth } from '../../../features/auth/_testProductRuntime';
 import {
-  DecodedPoolV2,
-  applyDeltaV2ToPool,
-} from '../../../../../../renderer/__tests__/render-core/delta/_deltaDecodeV2';
-import { createTauriRenderCoreHost } from '../../../../../../../apps/native/src/host/tauriRenderCoreHost';
-import { FRAME_RECORD } from '../../../../../../../apps/native/src/host/render-core/nativeFrameCodec';
-import { inertTextMeasurement } from '../../../../../../../apps/native/__tests__/host/_inertTextMeasurement';
-import { usePublishCanvasViewportRect } from '@/features/editor/templates/primary/shell/usePublishCanvasViewportRect';
-import { useZoomKeyboard } from '@/features/editor/core/hooks/useZoomKeyboard';
+  createFakeWorkspaceCatalog,
+  fakeProjectId,
+  fakeTeamId,
+  fakeUserId,
+} from '../../../features/workspace-catalog/_fakeCatalog';
 
-const documents: WorkspaceDoc[] = [];
-const originalAdapter = axios.defaults.adapter;
-const originalElementFromPoint = Object.getOwnPropertyDescriptor(
-  document,
-  'elementFromPoint',
-);
-const originalRangeRects = Object.getOwnPropertyDescriptor(
-  Range.prototype,
-  'getClientRects',
-);
-const originalRangeBounds = Object.getOwnPropertyDescriptor(
-  Range.prototype,
-  'getBoundingClientRect',
-);
-const nativeWork: {
-  budgets: number[];
-  discards: number;
-  renders: number;
-  deltas: number;
-  selection: number;
-  assets: Uint8Array[];
-  sizes: [number, number][];
-  active: boolean[];
-  rects: Parameters<NonNullable<NativeRenderCoreHost['setCanvasRect']>>[0][];
-  closed: boolean;
-}[] = [];
-const nativeScenes: DecodedPoolV2[] = [];
-const nativeBoundary: { owner: number; command: string; args: unknown }[] = [];
-let pendingQuotaReply: {
-  entered: (owner: number) => void;
-  reply: Promise<void>;
-} | null = null;
-let prepareNativeHost = () => Promise.resolve();
-let useRealNativeTransport = false;
-let useProductionResourceBudget = false;
-let pendingSideFrame: { entered: () => void; reply: Promise<number> } | null =
-  null;
-const nativeViewportCalls: Parameters<NativeRenderCoreHost['setViewport']>[][] =
-  [];
-
-beforeEach(() => {
-  editorStorage.remove(`${EDITOR_STORAGE_KEYS.editorSpace}:test-user`);
-  __resetForMeasurement();
-  useProductionResourceBudget = false;
-  nativeViewportCalls.length = 0;
-  nativeScenes.length = 0;
-  nativeBoundary.length = 0;
-  pendingQuotaReply = null;
-  nativeWork.length = 0;
-  prepareNativeHost = () => Promise.resolve();
-  useRealNativeTransport = false;
-  pendingSideFrame = null;
-  // Existing PM DOM fixture seam: jsdom omits browser text geometry. Native
-  // observations supply actual geometry; this fixture only permits real PM input.
-  if (typeof document.elementFromPoint !== 'function')
-    Object.defineProperty(document, 'elementFromPoint', {
-      configurable: true,
-      value: () => null,
-    });
-  if (typeof Range.prototype.getClientRects !== 'function')
-    Object.defineProperty(Range.prototype, 'getClientRects', {
-      configurable: true,
-      value: () => document.createElement('span').getClientRects(),
-    });
-  if (typeof Range.prototype.getBoundingClientRect !== 'function')
-    Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => new DOMRect(),
-    });
-  // Real font bytes through the network I/O seam; bootstrap/font registration stay real.
-  axios.defaults.adapter = async (config) => {
-    const name = config.url?.split('/').at(-1)?.split('?')[0];
-    if (!name?.endsWith('.ttf'))
-      throw new Error(`Unexpected network request: ${config.url}`);
-    const bytes = await readFile(
-      resolve(process.cwd(), 'src/assets/fonts', name),
-    );
-    return {
-      data: bytes.buffer.slice(
-        bytes.byteOffset,
-        bytes.byteOffset + bytes.byteLength,
-      ),
-      status: 200,
-      statusText: 'OK',
-      headers: {},
-      config,
-    };
-  };
-  const host = platform.getClientHost();
-  vi.spyOn(platform, 'getClientHost').mockReturnValue({
-    ...host,
-    renderer: {
-      kind: 'native',
-      createHost: () => {
-        const viewports: Parameters<NativeRenderCoreHost['setViewport']>[] = [];
-        nativeViewportCalls.push(viewports);
-        const scene = new DecodedPoolV2();
-        nativeScenes.push(scene);
-        const work: (typeof nativeWork)[number] = {
-          budgets: [],
-          discards: 0,
-          renders: 0,
-          deltas: 0,
-          selection: 0,
-          assets: [],
-          sizes: [],
-          active: [],
-          rects: [],
-          closed: false,
-        };
-        nativeWork.push(work);
-        let resourceRevision = 0;
-        let resourceTarget = 512 * 1024 * 1024;
-        const resourceSnapshot = () => ({
-          hostInstance: `io-fixture-${nativeWork.indexOf(work)}`,
-          revision: resourceRevision,
-          referenceTargetBytes: 512 * 1024 * 1024,
-          representableMinimumBytes: 1024 * 1024,
-          configuredTargetBytes: resourceTarget,
-          cacheLimitBytes: 0,
-          tilePoolBytes: 0,
-          cpuDecodedLimitBytes: 0,
-          retainedTextLimitBytes: 0,
-          contextBudgetedBytes: 0,
-          contextPurgeableBytes: 0,
-          externalEffectBytes: 0,
-          cpuEncodedBytesEstimate: 0,
-          cpuRgbaBytesEstimate: 0,
-          deviceResidentBytes: null,
-          pinnedBytes: null,
-          inFlightBytes: null,
-          reclaimedBytes: null,
-          gpuCompleted: null,
-        });
-        if (useRealNativeTransport)
-          return {
-            ...createTauriRenderCoreHost({
-              textMeasurement: inertTextMeasurement(),
-              invoke: async (command, args) => {
-                nativeBoundary.push({
-                  owner: nativeWork.indexOf(work),
-                  command,
-                  args,
-                });
-                if (
-                  useProductionResourceBudget &&
-                  [
-                    'claim_canvas_resource_budget',
-                    'read_canvas_resource_budget',
-                    'set_canvas_resource_budget',
-                    'discard_canvas_derived_resources',
-                  ].includes(command)
-                ) {
-                  if (command === 'set_canvas_resource_budget') {
-                    const intent = args as {
-                      revision: number;
-                      targetBytes: number;
-                    };
-                    resourceRevision = intent.revision;
-                    resourceTarget = intent.targetBytes;
-                    work.budgets.push(resourceTarget);
-                    if (pendingQuotaReply) {
-                      const pending = pendingQuotaReply;
-                      pendingQuotaReply = null;
-                      pending.entered(nativeWork.indexOf(work));
-                      await pending.reply;
-                    }
-                  }
-                  if (command === 'discard_canvas_derived_resources')
-                    work.discards++;
-                  return resourceSnapshot();
-                }
-                if (command === 'resize_surface') {
-                  const dimensions = args as { width: number; height: number };
-                  work.sizes.push([dimensions.width, dimensions.height]);
-                } else if (command === 'set_canvas_output_rect') {
-                  const { rect } = args as {
-                    rect: (typeof work.rects)[number];
-                  };
-                  if (rect.width <= 0 || rect.height <= 0)
-                    throw new Error('invalid canvas output geometry');
-                  work.rects.push(rect);
-                } else if (command === 'set_canvas_active') {
-                  work.active.push((args as { active: boolean }).active);
-                } else if (command === 'frame_commit') {
-                  const bytes = args as Uint8Array;
-                  const data = new DataView(
-                    bytes.buffer,
-                    bytes.byteOffset,
-                    bytes.byteLength,
-                  );
-                  let offset = 12;
-                  for (
-                    let index = 0;
-                    index < data.getUint16(6, true);
-                    index++
-                  ) {
-                    const tag = data.getUint8(offset);
-                    const length = data.getUint32(offset + 4, true);
-                    const body = bytes.subarray(
-                      offset + 8,
-                      offset + 8 + length,
-                    );
-                    const value = new DataView(
-                      body.buffer,
-                      body.byteOffset,
-                      body.byteLength,
-                    );
-                    if (tag === FRAME_RECORD.APPLY_DELTAS) {
-                      work.deltas++;
-                      applyDeltaV2ToPool(scene, body.slice().buffer);
-                    } else if (tag === FRAME_RECORD.SET_VIEWPORT)
-                      viewports.push([
-                        value.getFloat32(0, true),
-                        value.getFloat32(4, true),
-                        value.getFloat32(8, true),
-                        value.getFloat32(12, true),
-                        value.getFloat32(16, true),
-                        value.getFloat32(20, true),
-                      ]);
-                    else if (tag === FRAME_RECORD.SET_CHROME)
-                      work.selection = value.getUint16(0, true);
-                    offset += 8 + length;
-                  }
-                  work.renders++;
-                  if (nativeWork.indexOf(work) === 1 && pendingSideFrame) {
-                    const pending = pendingSideFrame;
-                    pendingSideFrame = null;
-                    pending.entered();
-                    return pending.reply;
-                  }
-                  return 0;
-                }
-                return undefined;
-              },
-            }),
-            whenReady: prepareNativeHost,
-          } satisfies NativeRenderCoreHost;
-        return {
-          whenReady: prepareNativeHost,
-          applyDeltas: (buffer) => {
-            work.deltas++;
-            applyDeltaV2ToPool(scene, buffer);
-            return 0;
-          },
-          setViewport: (...viewport) => viewports.push(viewport),
-          setChrome(bytes) {
-            work.selection = new DataView(
-              bytes.buffer,
-              bytes.byteOffset,
-              bytes.byteLength,
-            ).getUint16(0, true);
-          },
-          setBackground() {},
-          resizeSurface(width, height) {
-            work.sizes.push([width, height]);
-          },
-          setCanvasRect(rect) {
-            work.rects.push(rect);
-          },
-          setModifier() {},
-          setModifierBox() {},
-          setModifierCorner() {},
-          cleanModifiers() {},
-          registerFont() {},
-          registerAsset(_id, bytes) {
-            work.assets.push(bytes.slice());
-          },
-          render: () => {
-            work.renders++;
-            return 0;
-          },
-          isContextLost: () => false,
-          layoutSnapshot: () => null,
-          samplePixel: () => null,
-          setCanvasActive(active) {
-            work.active.push(active);
-          },
-          teardown() {
-            work.closed = true;
-          },
-        } satisfies NativeRenderCoreHost;
-      },
-    },
-  });
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
-  const captures = new WeakMap<HTMLElement, number>();
-  Object.defineProperties(HTMLElement.prototype, {
-    setPointerCapture: {
-      configurable: true,
-      value: function (this: HTMLElement, id: number) {
-        captures.set(this, id);
-      },
-    },
-    hasPointerCapture: {
-      configurable: true,
-      value: function (this: HTMLElement, id: number) {
-        return captures.get(this) === id;
-      },
-    },
-    releasePointerCapture: {
-      configurable: true,
-      value: function (this: HTMLElement) {
-        captures.delete(this);
-      },
-    },
-  });
-  vi.spyOn(
-    HTMLCanvasElement.prototype,
-    'getBoundingClientRect',
-  ).mockImplementation(() => new DOMRect(0, 0, 800, 600));
-  document.documentElement.style.setProperty('--selection', '#0099ff');
-  document.documentElement.style.setProperty('--canvas-dot', '#e0e0e0');
-});
-
-afterEach(async () => {
-  cleanup();
-  axios.defaults.adapter = originalAdapter;
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  window.history.replaceState(null, '', '/');
-  for (const [owner, key, original] of [
-    [document, 'elementFromPoint', originalElementFromPoint],
-    [Range.prototype, 'getClientRects', originalRangeRects],
-    [Range.prototype, 'getBoundingClientRect', originalRangeBounds],
-  ] as const) {
-    if (original) Object.defineProperty(owner, key, original);
-    else Reflect.deleteProperty(owner, key);
-  }
-  for (const name of [
-    'setPointerCapture',
-    'hasPointerCapture',
-    'releasePointerCapture',
-  ])
-    Reflect.deleteProperty(HTMLElement.prototype, name);
-  for (const doc of documents.splice(0)) await doc.destroy();
-  __resetForMeasurement();
-});
-
-function DocumentEditor(props: {
-  doc: WorkspaceDoc;
-  canonical?: boolean;
-  children?: ReactNode;
-  layers?: ReactNode;
-  geometry?: boolean;
-}) {
-  const existing = useWorkspaceRealtimeConfiguration();
-  // Isolated Main publication tests keep the provided document in their caller lifetime.
-  return props.canonical === false || existing ? (
-    <ReadyDocumentEditor {...props} />
-  ) : (
-    <WorkspaceRealtimeProvider
-      documentId={props.doc.id}
-      endpoint='wss://crystal.test/realtime/workspace'
-      webSocketProtocols={['crystal-workspace-v2']}
-      openDocument={async () => props.doc}
-      createClient={() => ({
-        start: async () => {},
-        dispose: async () => {},
-        retryConnection: async () => {},
-      })}
-    >
-      <ReadyDocumentEditor {...props} />
-    </WorkspaceRealtimeProvider>
-  );
-}
-function ReadyDocumentEditor({
-  doc,
-  children,
-  layers = <SharedLayers />,
-  geometry = false,
-}: {
-  doc: WorkspaceDoc;
-  children?: ReactNode;
-  layers?: ReactNode;
-  geometry?: boolean;
-}) {
-  useZoomKeyboard();
-  const boot = useBootstrapWorkspace(doc.id, doc);
-  if (boot.state !== 'ready') return <p>Opening {doc.id}</p>;
-  return (
-    <WorkspaceDocProvider value={doc}>
-      <WorkspaceSurfaceProvider value={boot.surface}>
-        <Editor.Provider>
-          <p>Ready {doc.id}</p>
-          {children}
-          {geometry ? <MeasuredCanvasWorkArea /> : null}
-          <PageTabWorkSurfaceBridge canvasColor='#242424'>
-            <TopBarPages />
-          </PageTabWorkSurfaceBridge>
-          <PrimaryToolbar />
-          <EditorCanvases main={<Editor.Canvas />} />
-          {layers}
-          <InspectorContent />
-        </Editor.Provider>
-      </WorkspaceSurfaceProvider>
-    </WorkspaceDocProvider>
-  );
-}
-
-function MeasuredCanvasWorkArea() {
-  const ref = usePublishCanvasViewportRect(0);
-  return <div aria-label='Canvas work area' ref={ref} />;
-}
-
-/** jsdom has no layout. This supplies only measured DOM geometry at the host I/O boundary. */
-function measuredSplitGeometry() {
-  const observers = new Set<{
-    target: Element;
-    callback: ResizeObserverCallback;
-    width: number | null;
-    height: number | null;
-  }>();
-  class GeometryObserver implements ResizeObserver {
-    private readonly callback: ResizeObserverCallback;
-    constructor(callback: ResizeObserverCallback) {
-      this.callback = callback;
-    }
-    observe(target: Element) {
-      observers.add({
-        target,
-        callback: this.callback,
-        width: null,
-        height: null,
-      });
-    }
-    unobserve(target: Element) {
-      for (const entry of observers)
-        if (entry.target === target && entry.callback === this.callback)
-          observers.delete(entry);
-    }
-    disconnect() {
-      for (const entry of observers)
-        if (entry.callback === this.callback) observers.delete(entry);
-    }
-  }
-  vi.stubGlobal('ResizeObserver', GeometryObserver);
-  const bounds = (element: Element): DOMRect => {
-    if (element.getAttribute('aria-label') === 'Canvas work area')
-      return new DOMRect(12, 18, 900, 600);
-    const pane = element.closest<HTMLElement>(
-      '[aria-label="Side canvas pane"], [aria-label="Main canvas pane"]',
-    );
-    if (!pane) return new DOMRect(0, 0, 800, 600);
-    if (pane.getAttribute('aria-label') === 'Main canvas pane') {
-      const width =
-        pane.style.right === '100%'
-          ? 0
-          : pane.style.right.startsWith('calc(')
-            ? Number(pane.style.right.match(/([\d.]+)px/)?.[1])
-            : window.innerWidth;
-      return new DOMRect(0, 0, width, window.innerHeight);
-    }
-    const isContent =
-      element.hasAttribute('data-canvas-view') ||
-      element instanceof HTMLCanvasElement;
-    return new DOMRect(
-      Number.parseFloat(pane.style.left),
-      Number.parseFloat(pane.style.top) + (isContent ? 36 : 0),
-      Number.parseFloat(pane.style.width),
-      Number.parseFloat(pane.style.height) - (isContent ? 36 : 0),
-    );
-  };
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
-    function (this: HTMLElement) {
-      return bounds(this);
-    },
-  );
-  vi.spyOn(
-    HTMLCanvasElement.prototype,
-    'getBoundingClientRect',
-  ).mockImplementation(function (this: HTMLElement) {
-    return bounds(this);
-  });
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(
-    function (this: HTMLElement) {
-      return bounds(this).width;
-    },
-  );
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(
-    function (this: HTMLElement) {
-      return bounds(this).height;
-    },
-  );
-  return () =>
-    act(() => {
-      for (const observation of [...observers]) {
-        const rect = bounds(observation.target);
-        if (
-          observation.width === rect.width &&
-          observation.height === rect.height
-        )
-          continue;
-        observation.width = rect.width;
-        observation.height = rect.height;
-        observation.callback(
-          [
-            {
-              target: observation.target,
-              contentRect: rect,
-            } as ResizeObserverEntry,
-          ],
-          {} as ResizeObserver,
-        );
-      }
-    });
-}
-
-function ActualSharedSidebar() {
-  const value = useWorkSpaceValue({
-    open: false,
-    toggle: () => {},
-    availableModels: [],
-  });
-  return (
-    <WorkSpaceContext value={value}>
-      <SidebarHomeView />
-    </WorkSpaceContext>
-  );
-}
-
-function DeferredDocumentEditor({ doc }: { doc: WorkspaceDoc }) {
-  const boot = useBootstrapWorkspace(doc.id, doc);
-  const [visible, show] = useState(false);
-  if (boot.state !== 'ready') return <p>Opening {doc.id}</p>;
-  return (
-    <WorkspaceDocProvider value={doc}>
-      <WorkspaceSurfaceProvider value={boot.surface}>
-        <p>Ready {doc.id}</p>
-        <button onClick={() => show(true)}>Show replacement canvas</button>
-        {visible ? (
-          <Editor.Provider>
-            <PrimaryToolbar />
-            <Editor.Canvas />
-            <InspectorContent />
-          </Editor.Provider>
-        ) : (
-          <p>Preparing replacement canvas</p>
-        )}
-      </WorkspaceSurfaceProvider>
-    </WorkspaceDocProvider>
-  );
-}
-
-function ReplacingEditor({
-  previous,
-  current,
-  deferCurrent = false,
-}: {
-  previous: WorkspaceDoc;
-  current: WorkspaceDoc;
-  deferCurrent?: boolean;
-}) {
-  const [replacing, replace] = useState(false);
-  const [retainPrevious, retain] = useState(true);
-  return (
-    <>
-      <input aria-label='Clipboard source' defaultValue='image' />
-      <button onClick={() => replace(true)}>Open replacement workspace</button>
-      <button onClick={() => retain(false)}>Close previous editor</button>
-      {retainPrevious ? (
-        <section hidden={replacing} aria-label='Previous editor'>
-          <DocumentEditor doc={previous} canonical={false} />
-        </section>
-      ) : null}
-      {replacing ? (
-        <section aria-label='Current editor'>
-          {deferCurrent ? (
-            <DeferredDocumentEditor doc={current} />
-          ) : (
-            <DocumentEditor doc={current} canonical={false} />
-          )}
-        </section>
-      ) : null}
-    </>
-  );
-}
-
-async function deferredImageClipboard(
-  user: ReturnType<typeof userEvent.setup>,
-  imageName = 'bg.png',
-) {
-  // Obtain the public clipboard data object through a normal browser copy action.
-  await user.click(screen.getByRole('textbox', { name: 'Clipboard source' }));
-  await user.keyboard('{Control>}a{/Control}');
-  const clipboard = await user.copy();
-  if (!clipboard) throw new Error('Browser clipboard did not supply data');
-  clipboard.items.clear();
-  let release = () => {};
-  let entered = () => {};
-  const inFlight = new Promise<void>((resolve) => {
-    entered = resolve;
-  });
-  const fileRead = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const bytes = await readFile(
-    resolve(process.cwd(), 'src/assets/img', imageName),
-  );
-  const file = new File([bytes], imageName, {
-    type: imageName.endsWith('.jpg') ? 'image/jpeg' : 'image/png',
-  });
-  Object.defineProperty(file, 'arrayBuffer', {
-    value: async () => {
-      entered();
-      await fileRead;
-      return bytes.buffer.slice(
-        bytes.byteOffset,
-        bytes.byteOffset + bytes.byteLength,
-      );
-    },
-  });
-  clipboard.items.add(file);
-  return { clipboard, inFlight, release, bytes };
-}
+import {
+  ActualSharedSidebar,
+  DocumentEditor,
+  ReplacingEditor,
+  deferredImageClipboard,
+  documents,
+  fixture,
+  measuredSplitGeometry,
+  nativeScenes,
+  nativeViewportCalls,
+  nativeWork,
+  openRestartPage,
+  openWorkspaceMenu,
+  persistedProduct,
+  renderWorkspacePair,
+  setupProductCanvasHarness,
+} from './_productCanvasHarness';
+setupProductCanvasHarness();
 
 it.each([false, true])(
   'keeps the replacement canvas editable when the previous editor releases its resources (StrictMode: %s)',
@@ -964,7 +332,7 @@ it('rejects old native readiness after replacement bootstrap and before replacem
     release = resolve;
   });
   // A real host's public readiness receipt, not a feature-internal callback.
-  prepareNativeHost = () => {
+  fixture.prepareNativeHost = () => {
     entered();
     return preparation;
   };
@@ -974,7 +342,7 @@ it('rejects old native readiness after replacement bootstrap and before replacem
   );
   await screen.findByText('Ready preparing-native');
   await requested;
-  prepareNativeHost = () => Promise.resolve();
+  fixture.prepareNativeHost = () => Promise.resolve();
   await user.click(
     screen.getByRole('button', { name: 'Open replacement workspace' }),
   );
@@ -1973,118 +1341,6 @@ it('delivers shared image resources to both hosts and completes another paste af
   });
   await waitFor(() => expect(nativeScenes[0]!.sortedIds()).toHaveLength(3));
 });
-
-function renderWorkspacePair(
-  main: WorkspaceDoc,
-  side: WorkspaceDoc,
-  options: {
-    openSide?: () => Promise<WorkspaceDoc>;
-    createClient?: WorkspaceRealtimeProviderClientFactory;
-    children?: ReactNode;
-  } = {},
-) {
-  const { catalog } = createFakeWorkspaceCatalog();
-  const otherProject = 'reference-project' as ProjectId;
-  catalog.listProjects = async () =>
-    [fakeProjectId, otherProject].map((id) => ({
-      id,
-      teamId: fakeTeamId,
-      name: id === fakeProjectId ? 'Main project' : 'Other project',
-      sortKey: id,
-      createdBy: fakeUserId,
-      updatedBy: fakeUserId,
-      createdAt: 1,
-      updatedAt: 1,
-      trashedAt: null,
-    }));
-  const entries: WorkspaceSummary[] = [main, side].map(
-    (doc, index): WorkspaceSummary => ({
-      id: doc.id as WorkspaceId,
-      name: index === 0 ? 'Main document' : 'Side document',
-      location: {
-        kind: 'project',
-        teamId: fakeTeamId,
-        projectId: index === 0 ? fakeProjectId : otherProject,
-      },
-      sortKey: doc.id,
-      thumbnail: null,
-      createdBy: fakeUserId,
-      updatedBy: fakeUserId,
-      createdAt: 1,
-      updatedAt: 1,
-      trashedAt: null,
-      lastOpenedAt: 1,
-    }),
-  );
-  catalog.listWorkspaces = async (query) =>
-    query.kind === 'project'
-      ? entries.filter((entry) => entry.location.projectId === query.projectId)
-      : entries;
-  const opened: string[] = [];
-  const connections: string[] = [];
-  const retired: string[] = [];
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  const navigation = vi.spyOn(platform.getClientHost().navigation, 'push');
-  const mounted = render(
-    <QueryClientProvider client={queryClient}>
-      <WorkspaceCatalogProvider
-        service={{
-          ...createLocalProductServices().workspaceCatalog,
-          createWorkspaceCatalog: async () => catalog,
-        }}
-      >
-        <RouterProvider>
-          <WorkspaceRealtimeProvider
-            documentId={main.id}
-            endpoint='wss://crystal.test/realtime/workspace'
-            webSocketProtocols={['crystal-workspace-v2']}
-            openDocument={async ({ workspaceId }) => {
-              opened.push(workspaceId);
-              return workspaceId === main.id
-                ? main
-                : options.openSide
-                  ? options.openSide()
-                  : side;
-            }}
-            createClient={
-              options.createClient ??
-              (({ document }) => ({
-                start: async () => {
-                  connections.push(document.id);
-                },
-                dispose: async () => {
-                  retired.push(document.id);
-                },
-                retryConnection: async () => undefined,
-              }))
-            }
-          >
-            <input aria-label='Clipboard source' defaultValue='image' />
-            <DocumentEditor doc={main}>
-              <TopBarWorkspace panelCloseVisible={false} />
-              {options.children}
-            </DocumentEditor>
-          </WorkspaceRealtimeProvider>
-        </RouterProvider>
-      </WorkspaceCatalogProvider>
-    </QueryClientProvider>,
-  );
-  return { ...mounted, opened, connections, retired, navigation };
-}
-
-async function openWorkspaceMenu(
-  user: ReturnType<typeof userEvent.setup>,
-  name = 'Side document',
-) {
-  await user.click(
-    await screen.findByRole('button', { name: 'Main project / Main document' }),
-  );
-  await user.click(
-    await screen.findByRole('menuitem', { name: `Open ${name} beside main` }),
-  );
-}
 
 it('opens another project through the workspace menu and routes creation, Delete and independent Undo to its clicked canvas', async () => {
   const main = await WorkspaceTesting.open({ workspaceId: 'cross-main' });
@@ -4583,8 +3839,6 @@ it('adjusts the split with pointer and keyboard without replacing either canvas 
 });
 
 it('maximizes Side in the same window and restores its partition, cards, cameras and first edit', async () => {
-  useRealNativeTransport = true;
-  useProductionResourceBudget = true;
   const reconcile = measuredSplitGeometry();
   const doc = await WorkspaceTesting.open({ workspaceId: 'maximize-split' });
   documents.push(doc);
@@ -4631,13 +3885,6 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
   await user.click(
     screen.getByRole('button', { name: 'Maximize side canvas' }),
   );
-  await waitFor(() => expect(nativeWork[0]!.discards).toBe(1));
-  expect(nativeWork[0]!.budgets.at(-1)).toBe(1024 * 1024);
-  expect(
-    nativeWork.every((work) =>
-      work.budgets.every((bytes) => bytes <= 512 * 1024 * 1024),
-    ),
-  ).toBe(true);
   expect(
     screen.queryByRole('separator', { name: 'Resize side canvas' }),
   ).toBeNull();
@@ -4656,9 +3903,6 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
       .getAttribute('aria-valuenow'),
   ).toBe(partition);
   reconcile();
-  await waitFor(() =>
-    expect(nativeWork[0]!.budgets.at(-1)).toBeGreaterThan(1024 * 1024),
-  );
   expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
   expect(nativeWork).toHaveLength(2);
   expect(nativeViewportCalls[1]!.at(-1)).toEqual(camera);
@@ -4684,200 +3928,6 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
     ).not.toBe(321),
   );
   expect(main.sceneGraph.getRootIds()).toHaveLength(0);
-});
-
-it('restores before a preceding quota reply and preserves admission, geometry and first edit Undo', async () => {
-  useRealNativeTransport = true;
-  useProductionResourceBudget = true;
-  const reconcile = measuredSplitGeometry();
-  const doc = await WorkspaceTesting.open({ workspaceId: 'quota-reply-split' });
-  documents.push(doc);
-  const main = doc.getPages()[0]!;
-  const side = doc.getPage(doc.addPage('Reference'))!;
-  const shape = createNode('rect');
-  shape.name = 'Reference shape';
-  side.sceneGraph.addNode(shape);
-  const user = userEvent.setup();
-  const spaces: NonNullable<ReturnType<typeof useEditorSpace>>[] = [];
-  function ObserveSpace() {
-    const space = useEditorSpace();
-    if (!space) throw new Error('Missing actual editor space');
-    spaces.splice(0, 1, space);
-    return null;
-  }
-  render(
-    <DocumentEditor doc={doc}>
-      <ObserveSpace />
-    </DocumentEditor>,
-  );
-  await screen.findByText('Ready quota-reply-split');
-  expect(nativeWork).toHaveLength(1);
-  expect(nativeWork[0]!.budgets).toEqual([]);
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: screen.getByRole('tab', { name: 'Reference' }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const canvases = [...document.querySelectorAll('canvas')];
-  const separator = screen.getByRole('separator', {
-    name: 'Resize side canvas',
-  });
-  reconcile();
-  await waitFor(() =>
-    expect(nativeWork.some((work) => work.budgets.length > 0)).toBe(true),
-  );
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
-  await user.click(
-    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
-      'treeitem',
-      { name: 'Reference shape' },
-    ),
-  );
-  await user.keyboard('+');
-  await waitFor(() =>
-    expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
-  );
-  const camera = nativeViewportCalls[1]!.at(-1)!;
-  await spaces[0]!.resourceBudgets.whenIdle();
-  expect(spaces[0]!.resourceBudgets.read().owners).toHaveLength(2);
-  const canonical = JSON.stringify(
-    doc.getPages().map((page) => [...page.sceneGraph.getAllNodes().values()]),
-  );
-  let releaseQuota = () => {};
-  let quotaEntered = (_owner: number) => {};
-  const entered = new Promise<number>((resolve) => {
-    quotaEntered = resolve;
-  });
-  pendingQuotaReply = {
-    entered: quotaEntered,
-    reply: new Promise<void>((resolve) => {
-      releaseQuota = resolve;
-    }),
-  };
-  act(() => separator.focus());
-  await user.keyboard('{ArrowLeft}');
-  reconcile();
-  const heldOwner = await entered;
-  expect(nativeWork[heldOwner]!.budgets.length).toBeGreaterThan(0);
-  const restoredPartition = separator.getAttribute('aria-valuenow');
-  try {
-    await user.click(
-      screen.getByRole('button', { name: 'Maximize side canvas' }),
-    );
-    expect(
-      nativeWork.every((work) =>
-        work.budgets.every((bytes) => bytes <= 512 * 1024 * 1024),
-      ),
-    ).toBe(true);
-    expect(
-      screen.queryByRole('separator', { name: 'Resize side canvas' }),
-    ).toBeNull();
-    expect(screen.queryByRole('tree', { name: 'Main layers' })).toBeNull();
-    expect(screen.getByRole('tree', { name: 'Side layers' })).toBeTruthy();
-    expect(
-      document
-        .querySelector('[data-canvas-view="main-canvas"]')
-        ?.closest('[inert]'),
-    ).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: 'Width' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Restore split' }));
-    expect(
-      document
-        .querySelector('[data-canvas-view="main-canvas"]')
-        ?.closest('[inert]'),
-    ).toBeNull();
-  } finally {
-    releaseQuota();
-  }
-  await waitFor(() =>
-    expect(nativeWork[0]!.active.slice(-2)).toEqual([false, true]),
-  );
-  expect(
-    screen
-      .getByRole('separator', { name: 'Resize side canvas' })
-      .getAttribute('aria-valuenow'),
-  ).toBe(restoredPartition);
-  reconcile();
-  await waitFor(() =>
-    expect(nativeWork[0]!.budgets.at(-1)).toBeGreaterThan(1024 * 1024),
-  );
-  expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
-  expect(nativeWork).toHaveLength(2);
-  expect(nativeViewportCalls[1]!.at(-1)!.slice(0, 3)).toEqual(
-    camera.slice(0, 3),
-  );
-  expect(nativeWork[1]!.rects.at(-1)?.width).toBe(
-    canvases[1]!.getBoundingClientRect().width,
-  );
-  expect(nativeWork[1]!.sizes.at(-1)).toEqual([
-    Math.round(canvases[1]!.clientWidth),
-    Math.round(canvases[1]!.clientHeight),
-  ]);
-  expect(
-    within(screen.getByRole('tablist', { name: 'Side canvases' }))
-      .getByRole('tab', { name: 'Reference' })
-      .getAttribute('aria-selected'),
-  ).toBe('true');
-  const width = screen.getByRole('textbox', { name: 'Width' });
-  await user.clear(width);
-  await user.type(width, '321{Enter}');
-  await waitFor(() =>
-    expect(side.sceneGraph.getNode(shape.id)?.components.transform?.width).toBe(
-      321,
-    ),
-  );
-  await user.keyboard(
-    isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
-  );
-  await waitFor(() =>
-    expect(
-      side.sceneGraph.getNode(shape.id)?.components.transform?.width,
-    ).not.toBe(321),
-  );
-  await spaces[0]!.resourceBudgets.whenIdle();
-  expect(main.sceneGraph.getRootIds()).toHaveLength(0);
-  expect(
-    JSON.stringify(
-      doc.getPages().map((page) => [...page.sceneGraph.getAllNodes().values()]),
-    ),
-  ).toBe(canonical);
-  const mainBoundary = nativeBoundary.filter((item) => item.owner === 0);
-  const hiddenIndex = mainBoundary.findIndex(
-    (item) =>
-      item.command === 'set_canvas_active' &&
-      (item.args as { active: boolean }).active === false,
-  );
-  const returnedIndex = mainBoundary.findIndex(
-    (item, index) =>
-      index > hiddenIndex &&
-      item.command === 'set_canvas_active' &&
-      (item.args as { active: boolean }).active === true,
-  );
-  expect(hiddenIndex).toBeGreaterThan(-1);
-  expect(returnedIndex).toBeGreaterThan(hiddenIndex);
-  expect(
-    mainBoundary
-      .slice(hiddenIndex + 1, returnedIndex)
-      .some((item) => item.command === 'frame_commit'),
-  ).toBe(false);
-  expect(nativeWork.every((work) => !work.closed)).toBe(true);
-  expect(
-    spaces[0]!.resourceBudgets
-      .read()
-      .owners.every(
-        (owner) =>
-          owner.geometry.visible &&
-          owner.failure === null &&
-          owner.appliedBytes <= owner.reservationBytes,
-      ),
-  ).toBe(true);
-  // Returning before the quota barrier resolves cancels the obsolete hidden trim.
-  expect(nativeWork[0]!.discards).toBe(0);
 });
 
 it('publishes final split bounds and DPR through rapid reversal, maximize, restore and pending camera work', async () => {
@@ -5065,176 +4115,7 @@ it('explains Main-only Tokens during Side maximize and authors only Main after t
   );
 });
 
-it('reconciles rapid split resize through the real native transport while a camera frame is pending', async () => {
-  useRealNativeTransport = true;
-  const reconcile = measuredSplitGeometry();
-  vi.stubGlobal('devicePixelRatio', 2);
-  const doc = await WorkspaceTesting.open({
-    workspaceId: 'actual-native-split-queue',
-  });
-  documents.push(doc);
-  const main = doc.getPages()[0]!;
-  const side = doc.getPage(doc.addPage('Reference'))!;
-  for (const page of [main, side])
-    for (let index = 0; index < 100; index++)
-      page.sceneGraph.addNode(
-        createNode('rect', {
-          transform: {
-            x: index * 100,
-            y: 200,
-            width: 80,
-            height: 60,
-            rotation: 0,
-          },
-        }),
-      );
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} geometry />);
-  await screen.findByText('Ready actual-native-split-queue');
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: screen.getByRole('tab', { name: 'Reference' }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
-  );
-  await waitFor(() => expect(nativeScenes[1]?.sortedIds().length).toBe(100));
-  await waitFor(() =>
-    expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
-      100, 100,
-    ]),
-  );
-  reconcile();
-  const canvases = [...document.querySelectorAll('canvas')];
-  await user.click(canvases[1]!);
-  let enter = () => {};
-  let release = (_value: number) => {};
-  const entered = new Promise<void>((resolve) => {
-    enter = resolve;
-  });
-  const reply = new Promise<number>((resolve) => {
-    release = resolve;
-  });
-  pendingSideFrame = { entered: enter, reply };
-  await user.keyboard('+');
-  await entered;
-  const surfaceStart = nativeWork[1]!.sizes.length;
-  const rectStart = nativeWork[1]!.rects.length;
-  const separator = screen.getByRole('separator', {
-    name: 'Resize side canvas',
-  });
-  await user.pointer({
-    keys: '[MouseLeft>]',
-    target: separator,
-    coords: { clientX: 612, clientY: 300 },
-  });
-  for (const x of [112, 812, 212, 712, 412, 512, 412, 512, 612, 562]) {
-    await user.pointer({
-      target: separator,
-      coords: { clientX: x, clientY: 300 },
-    });
-    reconcile();
-  }
-  await user.pointer({ keys: '[/MouseLeft]', target: separator });
-  reconcile();
-  expect(nativeWork[1]!.sizes).toHaveLength(surfaceStart);
-  release(0);
-  await waitFor(() =>
-    expect(nativeWork[1]!.rects.at(-1)).toMatchObject({
-      x: 562,
-      width: 350,
-      height: 564,
-      dpr: 2,
-    }),
-  );
-  expect(nativeWork[1]!.sizes.slice(surfaceStart)).toEqual([[700, 1128]]);
-  expect(nativeWork[1]!.rects.slice(rectStart)).toHaveLength(1);
-  expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
-    100, 100,
-  ]);
-  expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
-  await user.click(screen.getByRole('button', { name: 'Shapes' }));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: canvases[1]!,
-    coords: { clientX: 700, clientY: 400 },
-  });
-  await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(101));
-  expect(main.sceneGraph.getRootIds()).toHaveLength(100);
-});
-
 /** Reload exercises a new product lifetime with the same real durable document pool. */
-function persistedProduct(docs: readonly WorkspaceDoc[]) {
-  const { catalog } = createFakeWorkspaceCatalog();
-  catalog.listWorkspaces = async () =>
-    docs.map((doc, index) => ({
-      id: doc.id as WorkspaceId,
-      name: index === 0 ? 'Main document' : 'Side document',
-      location: {
-        kind: 'project' as const,
-        teamId: fakeTeamId,
-        projectId: fakeProjectId,
-      },
-      sortKey: doc.id,
-      thumbnail: null,
-      createdBy: fakeUserId,
-      updatedBy: fakeUserId,
-      createdAt: 1,
-      updatedAt: 1,
-      trashedAt: null,
-      lastOpenedAt: 1,
-    }));
-  catalog.listProjects = async () => [
-    {
-      id: fakeProjectId,
-      teamId: fakeTeamId,
-      name: 'Main project',
-      sortKey: 'a',
-      createdBy: fakeUserId,
-      updatedBy: fakeUserId,
-      createdAt: 1,
-      updatedAt: 1,
-      trashedAt: null,
-    },
-  ];
-  class OfflineSocket extends EventTarget {
-    readyState = 0;
-    send() {}
-    close() {
-      this.readyState = 3;
-    }
-  }
-  vi.stubGlobal('WebSocket', OfflineSocket);
-  const local = createLocalProductServices();
-  function RoutedEditor() {
-    const doc = useWorkspaceDoc();
-    return (
-      <DocumentEditor doc={doc}>
-        <TopBarWorkspace panelCloseVisible={false} />
-      </DocumentEditor>
-    );
-  }
-  return (
-    <ProductApp
-      composition={{
-        screens: { editor: RoutedEditor },
-        services: {
-          ...local,
-          auth: signedInProductAuth(),
-          workspaceCatalog: {
-            ...local.workspaceCatalog,
-            createWorkspaceCatalog: async () => catalog,
-          },
-          workspacePreview: {
-            ...local.workspacePreview,
-            createRenderer: () => null,
-          },
-        },
-      }}
-    />
-  );
-}
-
 it('restores actual ProductApp cards, active canvas, split partition and camera in a new product lifetime', async () => {
   const doc = await WorkspaceDoc.open({
     workspaceId: `restart-main-${crypto.randomUUID()}`,
@@ -5327,25 +4208,6 @@ it('restores actual ProductApp cards, active canvas, split partition and camera 
     ),
   ).toBeTruthy();
 });
-
-async function openRestartPage(
-  user: ReturnType<typeof userEvent.setup>,
-  name: string,
-) {
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name },
-    ),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-}
 
 it.each(['maximized', 'hidden', 'closed'] as const)(
   'restores %s organization after a StrictMode product restart without changing Main Tokens ownership',

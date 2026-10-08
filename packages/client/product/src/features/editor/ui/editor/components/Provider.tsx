@@ -26,9 +26,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       {editor ? (
         children
       ) : (
-        <EditorSpaceProvider space={space} main={session.content}>
-          {children}
-        </EditorSpaceProvider>
+        <EditorSpaceProvider space={space}>{children}</EditorSpaceProvider>
       )}
     </CanvasSessionProvider>
   );
