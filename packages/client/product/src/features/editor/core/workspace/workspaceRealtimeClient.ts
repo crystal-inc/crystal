@@ -30,10 +30,7 @@ import {
   transport,
   type CanonicalUpdate,
 } from './documentSync/readCanonicalUpdates';
-import {
-  MAX_RETRY_AFTER_MS,
-  parseRetryAfter,
-} from './documentSync/retryAfter';
+import { MAX_RETRY_AFTER_MS, parseRetryAfter } from './documentSync/retryAfter';
 import {
   agentOriginFor,
   isAgentOrigin,
@@ -806,7 +803,10 @@ export function createWorkspaceRealtimeClient(
     socket = null;
     socketProtocols = null;
     clearSocketListeners();
-    failedSocket?.close(CLOSE.protocolViolation, 'workspace protocol violation');
+    failedSocket?.close(
+      CLOSE.protocolViolation,
+      'workspace protocol violation',
+    );
   };
 
   const currentGeneration = (): number | null =>
@@ -950,14 +950,11 @@ export function createWorkspaceRealtimeClient(
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
     applyCanonicalUpdate(update, author, frame.serverSeq);
-    seenUpdates.set(
-      frame.updateId,
-      {
-        serverSequence: frame.serverSeq,
-        updateHash: hashUpdate(update),
-        stateHash: frame.stateHash,
-      },
-    );
+    seenUpdates.set(frame.updateId, {
+      serverSequence: frame.serverSeq,
+      updateHash: hashUpdate(update),
+      stateHash: frame.stateHash,
+    });
     publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
     return 'applied';
   };
@@ -1320,14 +1317,11 @@ export function createWorkspaceRealtimeClient(
     ) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
-    seenUpdates.set(
-      frame.updateId,
-      {
-        serverSequence: frame.serverSeq,
-        updateHash: hashOfPending(update),
-        stateHash: frame.stateHash,
-      },
-    );
+    seenUpdates.set(frame.updateId, {
+      serverSequence: frame.serverSeq,
+      updateHash: hashOfPending(update),
+      stateHash: frame.stateHash,
+    });
     settleLocalUpdate(frame.updateId);
     inFlightUpdateId = null;
     if (frame.serverSeq > head.serverSequence)
@@ -1627,7 +1621,9 @@ export function createWorkspaceRealtimeClient(
       if (!isCurrent()) return;
       if (!response.ok) {
         const code =
-          response.status === 500 ? await readDocumentErrorCode(response) : null;
+          response.status === 500
+            ? await readDocumentErrorCode(response)
+            : null;
         // A stop or dispose during the body read aborted it; nothing may retry.
         if (!isCurrent()) return;
         if (code === DOCUMENT_UPDATE_INTEGRITY) {
@@ -1927,7 +1923,10 @@ export function createWorkspaceRealtimeClient(
 
       const onOpen = (): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
-        armHandshakeTimer(FIRST_FRAME_TIMEOUT_MS, 'workspace handshake timeout');
+        armHandshakeTimer(
+          FIRST_FRAME_TIMEOUT_MS,
+          'workspace handshake timeout',
+        );
         if (!outgoingReady) bootstrapWhileWaiting = true;
         nextSocket.send(
           JSON.stringify({

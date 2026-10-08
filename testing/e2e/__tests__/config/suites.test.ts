@@ -158,7 +158,11 @@ test('every frozen design-agent scenario is registered without skip or environme
 });
 
 test('creation profile metadata and explicit native gates are registered', () => {
-  assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES, SPLIT_PAGES_SPEC, LIVE_AI_SPEC]);
+  assert.deepEqual(EXPLICIT_ONLY_SPECS, [
+    ...NATIVE_GATES,
+    SPLIT_PAGES_SPEC,
+    LIVE_AI_SPEC,
+  ]);
   assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), [
     'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts',
     'specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts',
