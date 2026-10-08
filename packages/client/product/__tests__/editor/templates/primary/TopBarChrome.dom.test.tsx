@@ -14,7 +14,6 @@ import { save } from '../../../_setup/clientHost';
 import { TopBarModeSwitch } from '@/features/editor/templates/primary/TopBarModeSwitch';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { TopBarPlay } from '@/features/editor/templates/primary/TopBarPlay';
-import { TopBarProfile } from '@/shared/components/TopBarProfile';
 import { TopBarResources } from '@/features/editor/templates/primary/TopBarResources';
 import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
 import { PageTabWorkSurfaceBridge } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
@@ -68,8 +67,6 @@ const teamProjects = vi.hoisted(() => ({
   isError: false,
 }));
 
-// Partial: `TopBarProfile`'s test relies on the REAL
-// `useOptionalWorkspaceCatalog` returning null with no provider mounted.
 vi.mock('@/features/workspace-catalog', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useProjects: () => teamProjects,
@@ -266,9 +263,7 @@ describe('primary editor top-bar chrome', () => {
     expect(menu.getAttribute('data-tone')).toBe('inverted');
     // Group headings have room, so they keep the FULL project name.
     expect(within(menu).getByText("Default's project")).toBeTruthy();
-    await user.click(
-      screen.getByRole('menuitemradio', { name: 'Mobile app' }),
-    );
+    await user.click(screen.getByRole('menuitemradio', { name: 'Mobile app' }));
     expect(navigation.navigate).toHaveBeenCalledWith({
       screen: 'editor',
       workspaceId: 'w-other',
@@ -307,9 +302,7 @@ describe('primary editor top-bar chrome', () => {
         name: "Default's project / Landing redesign",
       }),
     );
-    await user.click(
-      screen.getByRole('menuitem', { name: 'Export .crystal' }),
-    );
+    await user.click(screen.getByRole('menuitem', { name: 'Export .crystal' }));
 
     await waitFor(() =>
       expect(mocks.exportCrystalDocument).toHaveBeenCalledWith(
@@ -327,17 +320,6 @@ describe('primary editor top-bar chrome', () => {
     );
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByRole('menu')).toBeNull();
-  });
-
-  it('marks identity with a non-interactive profile picture', () => {
-    render(<TopBarProfile />);
-
-    const profile = screen.getByRole('img', { name: 'Your profile' });
-    expect(profile.classList.contains('rounded-full')).toBe(true);
-    expect(profile.classList.contains('object-cover')).toBe(true);
-    expect(profile.getAttribute('src')).toBeTruthy();
-    // A mark, not a control — there is no account surface to open yet.
-    expect(screen.queryByRole('button', { name: 'Your profile' })).toBeNull();
   });
 
   it('renders nothing while no view is surfaced at window level', () => {

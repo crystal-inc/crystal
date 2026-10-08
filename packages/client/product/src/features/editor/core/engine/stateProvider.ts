@@ -36,6 +36,7 @@ import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasP
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
 import { createCurrentCreationPropertyCapture } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
+import { getClientHost } from '@/platform';
 
 import { cssToRgb24, cssToRgba32 } from '@repo/paint';
 
@@ -332,8 +333,11 @@ export function createStateProvider(): AppCanvasStateProvider {
     setActiveTool: (tool) => useToolStore.getState().setTool(tool as ToolId),
     setActiveSubTool: (tool, subTool) =>
       useToolStore.getState().setSubTool(tool as ToolId, subTool),
-    setCursor: () => {
-      // Canvas manages cursor directly via CSS on the canvas element.
+    setCursor: (cursor) => {
+      const renderer = getClientHost().renderer;
+      if (renderer.kind === 'native' && cursor) {
+        renderer.setCanvasCursor?.(cursor);
+      }
     },
     setLock: (nodeId, frameId, kind) =>
       useFrameLockStore.getState().setLock(nodeId, frameId, kind),

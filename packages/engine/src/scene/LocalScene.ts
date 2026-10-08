@@ -84,8 +84,12 @@ export class LocalScene implements LocalSceneView {
   static readNativeEmptyBase(value: LocalSceneView, graph: object): boolean {
     if (!isNativeLocalScene(value)) return false;
     for (const [name, method] of nativeLocalReadMethods) {
-      if (Object.getOwnPropertyDescriptor(value, name) !== undefined ||
-          Object.getOwnPropertyDescriptor(LocalScene.prototype, name)?.value !== method) return false;
+      if (
+        Object.getOwnPropertyDescriptor(value, name) !== undefined ||
+        Object.getOwnPropertyDescriptor(LocalScene.prototype, name)?.value !==
+          method
+      )
+        return false;
     }
     return value.mainScene === graph && value.isEmpty();
   }

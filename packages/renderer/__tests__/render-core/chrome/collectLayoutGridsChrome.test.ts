@@ -30,12 +30,30 @@ function makeFrame(
   grids?: LayoutGrid[],
 ): BaseNode {
   const components: Record<string, unknown> = {
-    transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0, ...transform },
-    appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+    transform: {
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 100,
+      rotation: 0,
+      ...transform,
+    },
+    appearance: {
+      opacity: 1,
+      visible: true,
+      locked: false,
+      blendMode: 'normal',
+    },
     children: { clipContent: true },
   };
   if (grids !== undefined) components.layoutGrids = { grids };
-  return { id, type: 'frame', name: id, parentId: null, components } as unknown as BaseNode;
+  return {
+    id,
+    type: 'frame',
+    name: id,
+    parentId: null,
+    components,
+  } as unknown as BaseNode;
 }
 
 function makeGraph(nodes: Record<string, BaseNode>): SceneGraphLike {
@@ -127,13 +145,23 @@ describe('collectLayoutGridsChrome', () => {
     expect(bands).toContainEqual({ x: 0, y: 0, w: 50, h: 50, color: RED_U32 });
     expect(bands).toContainEqual({ x: 50, y: 0, w: 50, h: 50, color: RED_U32 });
     expect(bands).toContainEqual({ x: 0, y: 50, w: 50, h: 30, color: RED_U32 });
-    expect(bands).toContainEqual({ x: 50, y: 50, w: 50, h: 30, color: RED_U32 });
+    expect(bands).toContainEqual({
+      x: 50,
+      y: 50,
+      w: 50,
+      h: 30,
+      color: RED_U32,
+    });
   });
 
   it('walks EVERY frame-with-grids, not just one (reference-tool parity)', () => {
     const graph = makeGraph({
-      a: makeFrame('a', { x: 0, y: 0, width: 200, height: 100 }, [grid({ count: 1, size: 40 })]),
-      b: makeFrame('b', { x: 300, y: 0, width: 200, height: 100 }, [grid({ count: 1, size: 40 })]),
+      a: makeFrame('a', { x: 0, y: 0, width: 200, height: 100 }, [
+        grid({ count: 1, size: 40 }),
+      ]),
+      b: makeFrame('b', { x: 300, y: 0, width: 200, height: 100 }, [
+        grid({ count: 1, size: 40 }),
+      ]),
       plain: makeFrame('plain', { x: 0, y: 300 }), // no grid
     });
     const bands = collectLayoutGridsChrome({ ...baseInputs(), graph });
@@ -143,36 +171,62 @@ describe('collectLayoutGridsChrome', () => {
   });
 });
 
-
 describe('collectLayoutGridsChrome — source summary', () => {
   it.each([
     { name: 'no definitions', definitions: undefined },
     { name: 'empty definitions', definitions: [] },
     { name: 'hidden grid', definitions: [grid({ visible: false })] },
-    { name: 'collapsed grid', definitions: [grid({ pattern: 'grid', size: 8 })] },
+    {
+      name: 'collapsed grid',
+      definitions: [grid({ pattern: 'grid', size: 8 })],
+    },
     { name: 'zero-count grid', definitions: [grid({ count: 0 })] },
-    { name: 'zero-size grid', definitions: [grid({ pattern: 'grid', size: 0 })] },
-  ])('distinguishes source presence from output for $name', ({ name, definitions }) => {
-    const graph = makeGraph({ a: makeFrame('a', { width: 0 }, definitions) });
-    expect(collectLayoutGridsChrome({ ...baseInputs(), graph }, {
-      includeSourceSummary: true,
-    })).toEqual({
-      bands: [],
-      hasGeometrySensitiveSources: name === 'collapsed grid',
-    });
-  });
+    {
+      name: 'zero-size grid',
+      definitions: [grid({ pattern: 'grid', size: 0 })],
+    },
+  ])(
+    'distinguishes source presence from output for $name',
+    ({ name, definitions }) => {
+      const graph = makeGraph({ a: makeFrame('a', { width: 0 }, definitions) });
+      expect(
+        collectLayoutGridsChrome(
+          { ...baseInputs(), graph },
+          {
+            includeSourceSummary: true,
+          },
+        ),
+      ).toEqual({
+        bands: [],
+        hasGeometrySensitiveSources: name === 'collapsed grid',
+      });
+    },
+  );
 
   it('keeps band order and custom grid getter reads identical to the array API', () => {
     function fixture() {
       const reads: string[] = [];
       const hidden = grid({ visible: false });
       Object.defineProperty(hidden, 'visible', {
-        get() { reads.push('hidden.visible'); return false; },
+        get() {
+          reads.push('hidden.visible');
+          return false;
+        },
       });
       const visible = grid({ count: 2 });
       Object.defineProperties(visible, {
-        visible: { get() { reads.push('visible.visible'); return true; } },
-        color: { get() { reads.push('visible.color'); return RED; } },
+        visible: {
+          get() {
+            reads.push('visible.visible');
+            return true;
+          },
+        },
+        color: {
+          get() {
+            reads.push('visible.color');
+            return RED;
+          },
+        },
       });
       const graph = makeGraph({
         a: makeFrame('a', { x: 5, y: 6 }, [hidden, visible]),
@@ -193,7 +247,9 @@ describe('collectLayoutGridsChrome — source summary', () => {
     expect(summary.bands.map((band) => band.x)).toEqual([5, 65, 300]);
     expect(summaryFixture.reads).toEqual(arrayFixture.reads);
     expect(summaryFixture.reads).toEqual([
-      'hidden.visible', 'visible.visible', 'visible.color',
+      'hidden.visible',
+      'visible.visible',
+      'visible.color',
     ]);
   });
 
@@ -203,23 +259,30 @@ describe('collectLayoutGridsChrome — source summary', () => {
       let reads = 0;
       const definition = grid({});
       Object.defineProperty(definition, 'visible', {
-        get() { reads += 1; throw failure; },
+        get() {
+          reads += 1;
+          throw failure;
+        },
       });
       const inputs = {
         ...baseInputs(),
         graph: makeGraph({ a: makeFrame('a', {}, [definition]) }),
       };
-      expect(() => includeSourceSummary
-        ? collectLayoutGridsChrome(inputs, { includeSourceSummary: true })
-        : collectLayoutGridsChrome(inputs)).toThrow(failure);
+      expect(() =>
+        includeSourceSummary
+          ? collectLayoutGridsChrome(inputs, { includeSourceSummary: true })
+          : collectLayoutGridsChrome(inputs),
+      ).toThrow(failure);
       expect(reads).toBe(1);
     }
   });
 });
 
-
 describe('collectLayoutGridsChrome — source metadata receipt parity', () => {
-  function metadataFixture(pattern: LayoutGrid['pattern'], failureField?: string) {
+  function metadataFixture(
+    pattern: LayoutGrid['pattern'],
+    failureField?: string,
+  ) {
     const receipt: string[] = [];
     const values = grid({ pattern, size: 8, count: 2 });
     const definition = grid({});
@@ -256,7 +319,9 @@ describe('collectLayoutGridsChrome — source metadata receipt parity', () => {
       expect(actual.hasGeometrySensitiveSources).toBe(true);
       expect(summarized.receipt).toEqual(ordinary.receipt);
       if (pattern === 'grid') {
-        expect(summarized.receipt.filter((field) => field === 'size')).toHaveLength(2);
+        expect(
+          summarized.receipt.filter((field) => field === 'size'),
+        ).toHaveLength(2);
       }
     },
   );
@@ -265,17 +330,23 @@ describe('collectLayoutGridsChrome — source metadata receipt parity', () => {
     { pattern: 'columns' as const, field: 'count' },
     { pattern: 'columns' as const, field: 'size' },
     { pattern: 'grid' as const, field: 'size' },
-  ])('preserves $pattern metadata errors at $field with the same receipt', ({ pattern, field }) => {
-    const ordinary = metadataFixture(pattern, field);
-    expect(() => collectLayoutGridsChrome(ordinary.inputs)).toThrow(ordinary.failure);
-    const summarized = metadataFixture(pattern, field);
-    expect(() => collectLayoutGridsChrome(summarized.inputs, {
-      includeSourceSummary: true,
-    })).toThrow(summarized.failure);
-    expect(summarized.receipt).toEqual(ordinary.receipt);
-  });
+  ])(
+    'preserves $pattern metadata errors at $field with the same receipt',
+    ({ pattern, field }) => {
+      const ordinary = metadataFixture(pattern, field);
+      expect(() => collectLayoutGridsChrome(ordinary.inputs)).toThrow(
+        ordinary.failure,
+      );
+      const summarized = metadataFixture(pattern, field);
+      expect(() =>
+        collectLayoutGridsChrome(summarized.inputs, {
+          includeSourceSummary: true,
+        }),
+      ).toThrow(summarized.failure);
+      expect(summarized.receipt).toEqual(ordinary.receipt);
+    },
+  );
 });
-
 
 describe('collectLayoutGridsChrome — source capability compatibility edges', () => {
   it('keeps stretch grids renderable when their configured fixed size is zero', () => {
@@ -284,9 +355,12 @@ describe('collectLayoutGridsChrome — source capability compatibility edges', (
         grid({ pattern: 'columns', alignment: 'stretch', count: 1, size: 0 }),
       ]),
     });
-    const summary = collectLayoutGridsChrome({ ...baseInputs(), graph }, {
-      includeSourceSummary: true,
-    });
+    const summary = collectLayoutGridsChrome(
+      { ...baseInputs(), graph },
+      {
+        includeSourceSummary: true,
+      },
+    );
     expect(summary.hasGeometrySensitiveSources).toBe(true);
     expect(summary.bands).toHaveLength(1);
   });
@@ -315,11 +389,15 @@ describe('collectLayoutGridsChrome — source capability compatibility edges', (
       };
     }
     const ordinary = fixture();
-    expect(() => collectLayoutGridsChrome(ordinary.inputs)).toThrow(ordinary.failure);
+    expect(() => collectLayoutGridsChrome(ordinary.inputs)).toThrow(
+      ordinary.failure,
+    );
     const summarized = fixture();
-    expect(() => collectLayoutGridsChrome(summarized.inputs, {
-      includeSourceSummary: true,
-    })).toThrow(summarized.failure);
+    expect(() =>
+      collectLayoutGridsChrome(summarized.inputs, {
+        includeSourceSummary: true,
+      }),
+    ).toThrow(summarized.failure);
     expect(summarized.receipt).toEqual(ordinary.receipt);
     expect(summarized.receipt).toEqual(['size', 'size']);
   });

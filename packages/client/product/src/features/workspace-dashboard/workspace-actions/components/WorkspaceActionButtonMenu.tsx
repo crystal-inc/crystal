@@ -44,7 +44,7 @@ export function WorkspaceActionButtonMenu({
         <ContextMenu.Trigger>
           <ContextMenu.ButtonTrigger
             label={`Actions for ${workspaceName}`}
-            className='flex size-8 items-center justify-center rounded-[12px] bg-app-control/90 text-foreground opacity-0 shadow-sm transition-opacity hover:bg-app-control-hover focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 group-hover:opacity-100'
+            className='flex size-8 items-center justify-center rounded-[12px] bg-app-control/90 text-foreground opacity-0 shadow-sm transition-opacity hover:bg-app-control-hover focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 group-hover:opacity-100'
           >
             <MoreHorizontal size={DOTS_ICON_SIZE} aria-hidden />
           </ContextMenu.ButtonTrigger>

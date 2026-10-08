@@ -1,3 +1,4 @@
+import '../onboarding/_existingAccountRpc';
 import { StrictMode, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
@@ -221,7 +222,7 @@ describe('WorkspaceCatalogProvider', () => {
           screens: {},
           services: {
             auth: signedInProductAuth(),
-            conversations: createLocalProductServices().conversations,
+            agent: createLocalProductServices().agent,
             workspaceCatalog: createService(createWorkspaceCatalog),
             workspacePreview: createLocalProductServices().workspacePreview,
           },

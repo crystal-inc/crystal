@@ -7,6 +7,8 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
+import { cn } from '@repo/ui-kit/utils/cn';
+import { resizeCursorValue } from '@repo/renderer/cursors';
 import {
   asPureReference,
   bindingTargetKey,
@@ -32,9 +34,13 @@ import { useScenePageId } from '@/features/editor/core/hooks';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
+import { formatFieldNumber } from '@/features/editor/core/values/resolve/format';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
+import { IdleValueCell } from '@/features/editor/ui/values/binding/IdleValueCell';
 import type { NumberEditBinding } from '@/features/editor/ui/properties/inputs/NumberEditBinding';
 import { compatibleTokenTypesForTarget } from '@/features/editor/core/values/autocomplete/filterTokens';
+
+const PROPERTY_RESIZE_CURSOR = resizeCursorValue(0);
 
 interface SourceablePropertyInputProps {
   nodeId: string;
@@ -72,15 +78,14 @@ interface SourceablePropertyInputProps {
   /** Stable id supplied by a composing property field. Direct callers get a
    * generated id so a string drag label can still use native label semantics. */
   inputId?: string;
-  /**
-   * Optional affordance rendered inside the input row, between the value cell
-   * (`=` glyph included) and the suffix. The parent (`PropertyInput`) uses this
-   * slot to mount the token-binding pill / picker trigger so it sits inside
-   * the shared `Input.Root` (gets the `group` hover behavior + the same
-   * baseline). Pure-reference bindings own the pill here; this component keeps
-   * the `=` glyph suppressed for them, so there's never a pill + glyph double-up.
-   */
-  affordance?: ReactNode;
+  /** Drawn at the value cell's left edge, just right of the label (the Token trigger). */
+  valueLeading?: ReactNode;
+  /** Drawn between the label and the value cell, taking its own width (a label-less field's trigger). */
+  beforeValue?: ReactNode;
+  /** Drawn over the idle value (the bound Token's pill); hidden while editing or scrubbing. */
+  valueOverlay?: ReactNode;
+  /** Typing `{` as the first edit hands the field to its Token picker. */
+  onTokenPickerRequest?: () => void;
   /** Domain-owned lifecycle for semantic previews such as text marks. */
   editBinding?: NumberEditBinding;
   /** Position fields discard invalid edits; other fields retain diagnostics. */
@@ -89,13 +94,6 @@ interface SourceablePropertyInputProps {
   displayValueOverride?: string;
   /** Domain command such as Auto, handled before numeric/source parsing. */
   onSpecialTextCommit?: (text: string) => boolean;
-}
-
-/** Round/format a px number the same way `Input.Provider` displays it. */
-function formatPx(value: number, precision: number): string {
-  return precision > 0
-    ? String(Number(value.toFixed(precision)))
-    : String(Math.round(value));
 }
 
 type ScrubAwareValueSourceInputProps = Omit<
@@ -119,7 +117,7 @@ function ScrubAwareValueSourceInput({
   ...props
 }: ScrubAwareValueSourceInputProps) {
   const { state } = useInputContext();
-  const displayText = formatPx(Number(state.displayValue), precision);
+  const displayText = formatFieldNumber(Number(state.displayValue), precision);
   // A mixed field shows NOTHING while it is not being edited, so its "Mixed"
   // placeholder is what the reader sees.
   //
@@ -172,8 +170,14 @@ function ScrubAwareValueSourceInput({
  *   graph was never touched during the drag).
  *
  * A very subtle `=` glyph indicates a non-trivial source entry (a unit literal
- * or expression) exists. A pure-reference entry is rendered by the parent's
- * `TokenBindingPill` instead, and a plain number shows no glyph.
+ * or expression) exists. A pure-reference entry is drawn by the parent as the
+ * bound Token's pill, passed in as `valueOverlay` over the idle value, and a
+ * plain number shows no glyph.
+ *
+ * `valueLeading` (the field's Token trigger) sits just right of the label,
+ * over the empty left edge of the right-aligned value, and with
+ * `onTokenPickerRequest` typing `{` as the first edit of a focus hands the
+ * field to that picker instead of starting a reference by hand.
  *
  * `@repo/ui-kit` stays untouched — the scrub handle (`Input.DragLabel` +
  * `useScrub` inside `Input.Provider`) is composed as-is, while the value cell
@@ -202,7 +206,10 @@ export function SourceablePropertyInput({
   variant,
   ariaLabel,
   inputId: suppliedInputId,
-  affordance,
+  valueLeading,
+  beforeValue,
+  valueOverlay,
+  onTokenPickerRequest,
   editBinding,
   invalidSourcePolicy = 'retain',
   displayValueOverride,
@@ -258,7 +265,7 @@ export function SourceablePropertyInput({
   const hasNonTrivialSource =
     entrySource !== null && asPureReference(entrySource) === null;
 
-  const pxText = formatPx(value, precision);
+  const pxText = formatFieldNumber(value, precision);
 
   function seedDraftOnFocus() {
     // Seed the editable draft from the stored source string, or the formatted
@@ -340,7 +347,9 @@ export function SourceablePropertyInput({
         text: authoredSource,
         invalidSourcePolicy,
       });
-      setError(!result.ok);
+      // `no-op` means the text already matches the Property (a focus and
+      // blur with no edit) — nothing to write, and nothing invalid.
+      setError(!result.ok && result.error?.code !== 'no-op');
       return;
     }
     if (sceneTarget) {
@@ -416,6 +425,26 @@ export function SourceablePropertyInput({
   }
 
   function handleDraftChange(next: string) {
+    // `{` as the first edit of this focus asks for the picker rather than
+    // starting a reference by hand — wherever the caret sat (a click on a
+    // right-aligned field can leave it at the start); `{` after other edits (an
+    // expression) keeps the inline autocomplete. Leave editing without
+    // committing and hand the keyboard to the picker.
+    if (
+      onTokenPickerRequest &&
+      isPickerRequestEdit(initialDraft.current, next)
+    ) {
+      flushSync(() => {
+        setFocused(false);
+        setDraft('');
+        setError(false);
+      });
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      onTokenPickerRequest();
+      return;
+    }
     // The label's pointerdown deliberately preserves DOM focus. If the user
     // types again after scrubbing, re-enter source editing on that first input.
     // Keep the controlled DOM value synchronized before the next native key
@@ -441,38 +470,47 @@ export function SourceablePropertyInput({
         precision={precision}
         mixed={mixed}
       >
-        <Input.Root variant={variant} className={className}>
+        <Input.Root variant={variant} className={cn('group/field', className)}>
           {label && (
             <Input.DragLabel
               htmlFor={stringLabel === undefined ? undefined : inputId}
+              cursor={PROPERTY_RESIZE_CURSOR}
             >
               {label}
             </Input.DragLabel>
           )}
+          {beforeValue}
 
-          <ScrubAwareValueSourceInput
-            id={inputId}
-            focused={focused}
-            draft={draft}
-            precision={precision}
-            mixed={mixed}
-            displayValueOverride={displayValueOverride}
-            onTextChange={handleDraftChange}
-            onCommit={commit}
-            onFocus={seedDraftOnFocus}
-            tokenType={tokenType}
-            compatibleTypes={[...compatibleTypes]}
-            directBindingOnly
-            ariaLabel={inputAriaLabel}
-            placeholder={mixed ? 'Mixed' : undefined}
-            // The wrapper is the flex child of `Input.Root` — it must grow/shrink
-            // to the cell (`flex-1 min-w-0`); the input then fills the wrapper
-            // (`w-full min-w-0`). Putting `flex-1` on the input instead is inert
-            // (its parent is the block `relative` wrapper) and the input overflows
-            // the cell to the right.
-            containerClassName='min-w-8 flex-1'
-            className='w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums'
-          />
+          <IdleValueCell
+            overlay={valueOverlay}
+            leading={valueLeading}
+            editing={focused}
+            className='min-w-8'
+          >
+            <ScrubAwareValueSourceInput
+              id={inputId}
+              focused={focused}
+              draft={draft}
+              precision={precision}
+              mixed={mixed}
+              displayValueOverride={displayValueOverride}
+              onTextChange={handleDraftChange}
+              onCommit={commit}
+              onFocus={seedDraftOnFocus}
+              tokenType={tokenType}
+              compatibleTypes={[...compatibleTypes]}
+              directBindingOnly
+              ariaLabel={inputAriaLabel}
+              placeholder={mixed ? 'Mixed' : undefined}
+              // The wrapper is the flex child of the value cell — it must grow/shrink
+              // to the cell (`flex-1 min-w-0`); the input then fills the wrapper
+              // (`w-full min-w-0`). Putting `flex-1` on the input instead is inert
+              // (its parent is the block `relative` wrapper) and the input overflows
+              // the cell to the right.
+              containerClassName='min-w-0 flex-1'
+              className='w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums'
+            />
+          </IdleValueCell>
 
           {hasNonTrivialSource && !focused && (
             <span
@@ -482,8 +520,6 @@ export function SourceablePropertyInput({
               =
             </span>
           )}
-
-          {affordance}
 
           {suffix && <Input.Suffix>{suffix}</Input.Suffix>}
         </Input.Root>
@@ -499,4 +535,19 @@ export function SourceablePropertyInput({
       )}
     </div>
   );
+}
+
+/**
+ * Whether `next` is the unedited `initial` draft with exactly one `{` inserted
+ * (at any caret position), or a lone `{` — the first-edit picker request.
+ */
+function isPickerRequestEdit(initial: string, next: string): boolean {
+  if (next.trim() === '{') return true;
+  if (next.length !== initial.length + 1) return false;
+  for (let i = 0; i < next.length; i++) {
+    if (next[i] === '{' && next.slice(0, i) + next.slice(i + 1) === initial) {
+      return true;
+    }
+  }
+  return false;
 }

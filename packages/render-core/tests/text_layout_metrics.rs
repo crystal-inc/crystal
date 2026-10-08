@@ -112,6 +112,51 @@ fn payload(text: &str, alias: &str, line_height: (f32, LineHeightUnit), spacing:
 
 const AUTO: (f32, LineHeightUnit) = (0.0, LineHeightUnit::Auto);
 
+#[test]
+fn auto_width_alignment_keeps_ink_in_the_content_box() {
+    let fonts = fonts();
+    for mode in [AutoResize::AutoWidth, AutoResize::AutoBoth] {
+        for align in [
+            TextAlign::Left,
+            TextAlign::Center,
+            TextAlign::Right,
+            TextAlign::Justify,
+        ] {
+            let mut text = payload(REFERENCE, INTER, AUTO, 0.0);
+            text.auto_resize = mode;
+            text.paragraphs[0].align = align;
+            let stroke = render_core::render::text::TextStroke {
+                width: 2.0,
+                color: 0x000000FF,
+                position: render_core::scene::paint_data::StrokePosition::Center,
+            };
+            let mut cached = layout_text(
+                &fonts,
+                &text,
+                layout_width(mode, 0.0),
+                120.0,
+                1,
+                Some(stroke),
+            );
+            let ink = cached.paint_ink.expect("reference paints glyphs");
+            assert!(
+                ink.x.abs() < 200.0 && ink.x + ink.width < 1000.0,
+                "{mode:?}/{align:?}: auto-width alignment escaped the content box: {ink:?}"
+            );
+            for paragraph in cached.stroke_paragraphs.as_mut().unwrap() {
+                paragraph.extended_visit(|_, info| {
+                    if let Some(info) = info {
+                        assert!(
+                            info.origin().x.abs() < 1000.0,
+                            "stroke must align in the same bounded content box"
+                        );
+                    }
+                });
+            }
+        }
+    }
+}
+
 fn measure(fonts: &FontStore, text: &TextData) -> TextLayoutMetrics {
     measure_text_layout(fonts, text, 0.0, f32::MAX, 1)
 }

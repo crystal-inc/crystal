@@ -27,7 +27,10 @@ import {
   computeGridLinesWithSourceSummary,
 } from '@repo/engine/layout';
 import type { PresenceProvider } from '../../core/PresenceProvider';
-import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
+import {
+  getEffectiveLocalSize,
+  getEffectiveWorldTransform,
+} from '../../core/effectiveTransform';
 import { packRgbaStraight } from '../delta/encodeSections';
 import type { FlatLayoutGrid } from './encodeChrome';
 
@@ -70,17 +73,24 @@ export function collectLayoutGridsChrome(
     const grids = node.components.layoutGrids.grids;
     if (grids.length === 0) continue;
 
-    const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
-    const size = getEffectiveLocalSize(graph, presence, id) ?? node.components.transform;
+    const world = getEffectiveWorldTransform(
+      graph,
+      worldTransformCache,
+      presence,
+      id,
+    );
+    const size =
+      getEffectiveLocalSize(graph, presence, id) ?? node.components.transform;
     const frameSize = { width: size.width, height: size.height };
 
     for (const grid of grids) {
       if (!grid.visible) continue;
       // Reuse the existing visibility read. Source capability is accumulated
       // within geometry's existing metadata reads, not inferred from output.
-      const lines = sourceSummary === null
-        ? computeGridLines(grid, frameSize)
-        : computeGridLinesWithSourceSummary(grid, frameSize, sourceSummary);
+      const lines =
+        sourceSummary === null
+          ? computeGridLines(grid, frameSize)
+          : computeGridLinesWithSourceSummary(grid, frameSize, sourceSummary);
       const color = packRgbaStraight(grid.color);
 
       if (lines.axis === 'x') {

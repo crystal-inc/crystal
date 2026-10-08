@@ -92,20 +92,27 @@ describe('Token Set status availability', () => {
   it('offers only enabled Tokens in the direct Property picker', async () => {
     await renderWithDoc(
       <TokenPicker
-        target={{ kind: 'transform', field: 'width' }}
+        accepts={{ kind: 'binding', target: { kind: 'transform', field: 'width' } }}
         anchorRect={new DOMRect(0, 0, 100, 20)}
-        onBind={vi.fn()}
+        currentPath={null}
+        onPick={vi.fn()}
         onDetach={vi.fn()}
         onClose={vi.fn()}
       />,
       { setup: seedStatuses },
     );
 
-    expect(await screen.findByTitle(/^enabled\.token/)).toBeTruthy();
-    expect(screen.queryByTitle(/^reference\.token/)).toBeNull();
-    expect(screen.queryByTitle(/^cascade\.token/)).toBeNull();
-    expect(screen.queryByTitle(/^shadowed\.token/)).toBeNull();
-    expect(screen.queryByTitle(/^disabled\.token/)).toBeNull();
+    expect(
+      await screen.findByRole('button', { name: 'enabled.token' }),
+    ).toBeTruthy();
+    for (const hidden of [
+      'reference.token',
+      'cascade.token',
+      'shadowed.token',
+      'disabled.token',
+    ]) {
+      expect(screen.queryByRole('button', { name: hidden })).toBeNull();
+    }
   });
 
   it('offers enabled and Reference-only Tokens to alias autocomplete, never disabled', async () => {

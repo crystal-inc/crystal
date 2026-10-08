@@ -236,21 +236,28 @@ export class SpatialIndexSystem implements EngineSystem {
     const graph = this.context.state.getGraph();
     const pageId = this.context.state.getActivePageId();
     const components = this.context.state.getComponentIndex();
-    const fold = dirty.nodes.size === 0 ? null :
-      beginCanonicalSelectionSpatialFold(this.context, graph, pageId, components);
+    const fold =
+      dirty.nodes.size === 0
+        ? null
+        : beginCanonicalSelectionSpatialFold(
+            this.context,
+            graph,
+            pageId,
+            components,
+          );
     try {
-    reconcileSpatialIndex(
-      graph,
-      this.context.spatialIndex,
-      expandComponentGeometryDirtyIds(graph, pageId, components, dirty.nodes),
-      instanceAwareNodeBounds({ pageId, graph, components }, (id) =>
-        getNodeRotatedVisualBounds(graph, id, fold?.geometry),
-      ),
-    );
-    reconcileInsertionIndex(graph, this.context.insertionIndex, dirty.nodes);
-    this.context.insertionIndexGraph = graph;
-    this.context.insertionIndexVersion = graph.getVersion();
-    fold?.finish();
+      reconcileSpatialIndex(
+        graph,
+        this.context.spatialIndex,
+        expandComponentGeometryDirtyIds(graph, pageId, components, dirty.nodes),
+        instanceAwareNodeBounds({ pageId, graph, components }, (id) =>
+          getNodeRotatedVisualBounds(graph, id, fold?.geometry),
+        ),
+      );
+      reconcileInsertionIndex(graph, this.context.insertionIndex, dirty.nodes);
+      this.context.insertionIndexGraph = graph;
+      this.context.insertionIndexVersion = graph.getVersion();
+      fold?.finish();
     } finally {
       fold?.abort();
     }

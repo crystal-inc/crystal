@@ -50,7 +50,7 @@ function publicCommandSurface(plan: E2ECommandPlan): E2ECommandPlan {
   };
 }
 
-function expectedBuild(target: 'web' | 'macos'): ChildCommand {
+function expectedBuild(target: 'web' | 'macos', serverDocument = false): ChildCommand {
   return {
     label: `Build ${target} E2E artifact`,
     executable: process.execPath,
@@ -61,7 +61,7 @@ function expectedBuild(target: 'web' | 'macos'): ChildCommand {
     ],
     cwd: repoRoot,
     // Both builds talk to the E2E API server; see the dedicated test below.
-    env: { VITE_API_URL: 'http://localhost:3021' },
+    env: { VITE_API_URL: 'http://localhost:3021', ...(serverDocument ? { VITE_LOCAL_DOCUMENT_CONNECTION: 'true' } : {}) },
   };
 }
 
@@ -88,7 +88,7 @@ function expectedRunner(
 
 test('web default compiles one build and one full-suite WDIO runner', async () => {
   assert.deepEqual(publicCommandSurface(await compile('web')), {
-    build: expectedBuild('web'),
+    build: expectedBuild('web', true),
     runners: [expectedRunner('web-chromium', 'web.ts', [], 'owned')],
   });
 });
@@ -241,7 +241,7 @@ test('visual baseline updates are forwarded to the automatically owned runner', 
 
 test('both builds bake the E2E API origin', async () => {
   const web = await compile('web');
-  assert.deepEqual(web.build?.env, { VITE_API_URL: 'http://localhost:3021' });
+  assert.deepEqual(web.build?.env, { VITE_API_URL: 'http://localhost:3021', VITE_LOCAL_DOCUMENT_CONNECTION: 'true' });
 
   const movedPort = compileE2ECommandPlan(
     await parseE2ECliOptions('web', []),
@@ -249,12 +249,21 @@ test('both builds bake the E2E API origin', async () => {
   );
   assert.deepEqual(movedPort.build?.env, {
     VITE_API_URL: 'http://localhost:3055',
+    VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
   });
 
   // The packaged app has no dev-server proxy: its webview at tauri://localhost calls the API
   // directly, so the origin has to be baked in exactly as it is for the web page.
   const macos = await compile('macos');
   assert.deepEqual(macos.build?.env, { VITE_API_URL: 'http://localhost:3021' });
+});
+
+test('agent web spec builds with authoritative document sync', async () => {
+  const plan = await compile('web', ['--spec', 'specs/editor/agent/agent-turn.e2e.ts']);
+  assert.deepEqual(plan.build?.env, {
+    VITE_API_URL: 'http://localhost:3021',
+    VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+  });
 });
 
 test('builds invoke pnpm.cjs through Node and require npm_execpath', async () => {

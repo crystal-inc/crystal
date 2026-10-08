@@ -6,10 +6,12 @@ import {
   LocalAiDeviceFrameSchema,
 } from '@repo/api-contracts';
 
+type ConnectionBinding = { deviceId: string; connectionId: string };
+
 export interface LocalAiConnection {
-  start(): Promise<{ deviceId: string; connectionId: string }>;
+  start(): Promise<ConnectionBinding>;
   dispose(): Promise<void>;
-  current(): { deviceId: string; connectionId: string } | null;
+  current(): ConnectionBinding | null;
 }
 
 /** Owns one authenticated device connection and its publication receipts. */
@@ -17,19 +19,19 @@ export function createLocalAiConnection({
   host,
   session,
   api,
+  onDisconnected,
 }: {
   host: LocalAiHost;
   session: BrowserAuthSession;
   api: ApiClient;
+  onDisconnected?: () => void;
 }): LocalAiConnection {
   let disposed = false;
   let boundUser: string | null = null;
-  let active: { deviceId: string; connectionId: string } | null = null;
-  let opening: Promise<{ deviceId: string; connectionId: string }> | null =
-    null;
+  let active: ConnectionBinding | null = null;
+  let opening: Promise<ConnectionBinding> | null = null;
   let controller: AbortController | null = null;
   let processing: Promise<void> | null = null;
-  let removeCanvas: (() => void) | null = null;
   const owned = new Map<string, Promise<void>>();
 
   const samePrincipal = (userId: string, sessionId: string): boolean => {
@@ -99,7 +101,7 @@ export function createLocalAiConnection({
             throw new Error('LOCAL_AI_SESSION_CHANGED');
           const deviceId = await host.deviceId();
           const publicKey = await host.publicKey();
-          const discovery = await host.discover();
+          const discovery = { models: [], diagnostics: [] };
           const challenge = await api.localAi.deviceChallenge({
             deviceId,
             publicKey,
@@ -135,25 +137,12 @@ export function createLocalAiConnection({
             throw new Error('LOCAL_AI_CONNECT_FAILED');
           const binding = { deviceId, connectionId: connected.connectionId };
           active = binding;
-          const unsubscribeCanvas = host.onCanvasRequest(async (request) => {
-            if (
-              !active ||
-              request.deviceId !== active.deviceId ||
-              request.connectionId !== active.connectionId ||
-              !samePrincipal(userId, sessionId)
-            )
-              throw new Error('LOCAL_AI_STALE_CANVAS_REQUEST');
-            return api.localAi.canvas(request);
-          });
-          removeCanvas = unsubscribeCanvas;
           processing = (async () => {
             try {
               while (!abort.signal.aborted) {
                 const nextFrame = await iterator.next();
                 if (nextFrame.done) break;
                 const frame = LocalAiDeviceFrameSchema.parse(nextFrame.value);
-                if (frame.kind === 'media-chunk')
-                  await host.receiveMedia(frame.chunk);
                 if (frame.kind === 'assignment') {
                   void executeAssignment(
                     frame.assignment,
@@ -165,11 +154,10 @@ export function createLocalAiConnection({
               }
             } finally {
               if (controller === abort) controller = null;
-              if (active === binding) active = null;
-              if (removeCanvas === unsubscribeCanvas) {
-                removeCanvas();
-                removeCanvas = null;
-              }
+              const wasActive = active === binding;
+              if (wasActive) active = null;
+              abort.abort();
+              if (wasActive && !disposed && samePrincipal(userId, sessionId)) onDisconnected?.();
               await Promise.allSettled(owned.values());
             }
           })();
@@ -179,8 +167,6 @@ export function createLocalAiConnection({
           controller?.abort();
           controller = null;
           active = null;
-          removeCanvas?.();
-          removeCanvas = null;
           await host.bindPrincipal(null).catch(() => undefined);
           boundUser = null;
           throw error;
@@ -197,8 +183,6 @@ export function createLocalAiConnection({
       disposed = true;
       controller?.abort();
       active = null;
-      removeCanvas?.();
-      removeCanvas = null;
       await host.bindPrincipal(null).catch(() => undefined);
       await Promise.allSettled(
         [opening, processing, ...owned.values()].filter(

@@ -144,15 +144,21 @@ export function connectPageTabWorkSurfaceGeometry(
   const candidateObserver = new ResizeObserver(scheduleCandidate);
   const frameObserver = new ResizeObserver(scheduleFrame);
   const strip = candidate.closest<HTMLElement>('[role="tablist"]');
+  // Workspace/project crumbs are preceding siblings of the strip. Loading or
+  // renaming them can move the tab without resizing it or the frame, so observe
+  // the row that owns those layout inputs. The decorative titlebar surface is
+  // outside this row, keeping geometry publication out of this observation.
+  const layoutRoot =
+    candidate.closest<HTMLElement>('[data-editor-canvas-titlebar]') ?? strip;
   const mutationObserver =
-    strip && typeof MutationObserver !== 'undefined'
+    layoutRoot && typeof MutationObserver !== 'undefined'
       ? new MutationObserver(scheduleSettledFull)
       : null;
 
   candidateObserver.observe(candidate);
   frameObserver.observe(frame);
-  if (mutationObserver && strip) {
-    mutationObserver.observe(strip, {
+  if (mutationObserver && layoutRoot) {
+    mutationObserver.observe(layoutRoot, {
       attributes: true,
       attributeFilter: ['class', 'style', 'hidden'],
       characterData: true,

@@ -1,5 +1,8 @@
 import { completeChromeCleanup } from './completeChromeCleanup';
-import { isCanonicalSelectionProvider, type CanonicalSelectionSpatialFold } from '../../core/CanonicalSelectionSpatialFold';
+import {
+  isCanonicalSelectionProvider,
+  type CanonicalSelectionSpatialFold,
+} from '../../core/CanonicalSelectionSpatialFold';
 import { sceneTargetKey, nodeSceneTarget } from '@repo/engine/scene';
 import { selectionUsesAggregateOutline } from './selectionOutlinePolicy';
 import { LocalScene, SceneGraph } from '@repo/engine/scene';
@@ -108,50 +111,105 @@ interface FoldCandidate {
   readonly version: number;
   readonly box: SelectionWorldSummary['box'];
 }
-type Snapshot = ReadySnapshot | {
-  readonly kind: 'policy'; readonly seed: PolicySeed; readonly candidate?: FoldCandidate;
-};
+type Snapshot =
+  | ReadySnapshot
+  | {
+      readonly kind: 'policy';
+      readonly seed: PolicySeed;
+      readonly candidate?: FoldCandidate;
+    };
 
 const foldXYFields = ['x', 'y'] as const;
 const foldRoles = ['instance', 'componentSet', 'componentVariant'] as const;
-const foldGeometryFields = ['x', 'y', 'width', 'height', 'rotation', 'skew', 'flipHorizontal'] as const;
-function qualifyInitialGeometry(id: string, node: import('@repo/engine/nodes').BaseNode): boolean {
+const foldGeometryFields = [
+  'x',
+  'y',
+  'width',
+  'height',
+  'rotation',
+  'skew',
+  'flipHorizontal',
+] as const;
+function qualifyInitialGeometry(
+  id: string,
+  node: import('@repo/engine/nodes').BaseNode,
+): boolean {
   const parent = Object.getOwnPropertyDescriptor(node, 'parentId');
   const ownId = Object.getOwnPropertyDescriptor(node, 'id');
   const type = Object.getOwnPropertyDescriptor(node, 'type');
   const c = Object.getOwnPropertyDescriptor(node, 'components');
   const components = c && 'value' in c ? c.value : undefined;
-  const transform = components ? Object.getOwnPropertyDescriptor(components, 'transform') : undefined;
+  const transform = components
+    ? Object.getOwnPropertyDescriptor(components, 'transform')
+    : undefined;
   const t = transform && 'value' in transform ? transform.value : undefined;
-  if (!parent || !('value' in parent) || parent.value !== null ||
-      !ownId || !('value' in ownId) || ownId.value !== id ||
-      !type || !('value' in type) || typeof type.value !== 'string' || !t ||
-      Object.getPrototypeOf(t) !== Object.prototype ||
-      foldRoles.some(name => Object.getOwnPropertyDescriptor(components, name) !== undefined)) return false;
+  if (
+    !parent ||
+    !('value' in parent) ||
+    parent.value !== null ||
+    !ownId ||
+    !('value' in ownId) ||
+    ownId.value !== id ||
+    !type ||
+    !('value' in type) ||
+    typeof type.value !== 'string' ||
+    !t ||
+    Object.getPrototypeOf(t) !== Object.prototype ||
+    foldRoles.some(
+      (name) => Object.getOwnPropertyDescriptor(components, name) !== undefined,
+    )
+  )
+    return false;
   for (const name of foldGeometryFields) {
     const field = Object.getOwnPropertyDescriptor(t, name);
     if (field && !('value' in field)) return false;
     // Optional defaults must not hide inherited volatile accessors/values.
-    if (!field && (name === 'skew' || name === 'flipHorizontal') &&
-        Object.getOwnPropertyDescriptor(Object.prototype, name) !== undefined) return false;
-    if (name === 'flipHorizontal') { if (field?.value) return false; }
-    else if (name !== 'skew' || field?.value !== undefined) {
-      if (!field || typeof field.value !== 'number' || !Number.isFinite(field.value)) return false;
+    if (
+      !field &&
+      (name === 'skew' || name === 'flipHorizontal') &&
+      Object.getOwnPropertyDescriptor(Object.prototype, name) !== undefined
+    )
+      return false;
+    if (name === 'flipHorizontal') {
+      if (field?.value) return false;
+    } else if (name !== 'skew' || field?.value !== undefined) {
+      if (
+        !field ||
+        typeof field.value !== 'number' ||
+        !Number.isFinite(field.value)
+      )
+        return false;
     }
   }
   return true;
 }
-function canCarryGeometryPolicy(seed: PolicySeed, key: Key,
-  provider: SharedEngineContext['state'], revision: ReturnType<typeof SceneGraph.readNativeRevision>): boolean {
-  return revision?.complete === true && revision.nonPositionVersion === seed.nonPositionVersion &&
-    key.graph === seed.key.graph && key.targets === seed.key.targets && key.page === seed.key.page &&
-    key.components === seed.key.components && key.localScene === seed.key.localScene &&
-    key.tokenStore === seed.key.tokenStore && key.tokenVersion === seed.key.tokenVersion &&
-    provider === seed.provider && isCanonicalSelectionProvider(provider) &&
-    LocalScene.readNativeEmptyBase(key.localScene, key.graph);
+function canCarryGeometryPolicy(
+  seed: PolicySeed,
+  key: Key,
+  provider: SharedEngineContext['state'],
+  revision: ReturnType<typeof SceneGraph.readNativeRevision>,
+): boolean {
+  return (
+    revision?.complete === true &&
+    revision.nonPositionVersion === seed.nonPositionVersion &&
+    key.graph === seed.key.graph &&
+    key.targets === seed.key.targets &&
+    key.page === seed.key.page &&
+    key.components === seed.key.components &&
+    key.localScene === seed.key.localScene &&
+    key.tokenStore === seed.key.tokenStore &&
+    key.tokenVersion === seed.key.tokenVersion &&
+    provider === seed.provider &&
+    isCanonicalSelectionProvider(provider) &&
+    LocalScene.readNativeEmptyBase(key.localScene, key.graph)
+  );
 }
 function copySummary(value: SelectionWorldSummary): SelectionWorldSummary {
-  return { box: { ...value.box }, resize: { ...value.resize }, rotation: { ...value.rotation } };
+  return {
+    box: { ...value.box },
+    resize: { ...value.resize },
+    rotation: { ...value.rotation },
+  };
 }
 const EMPTY_IDS: ReadonlySet<string> = new Set();
 const EMPTY_ROOTS: ReturnType<typeof resolvedInstanceRootTargets> = new Map();
@@ -210,7 +268,8 @@ export class SelectionChromePreparation {
   }
 
   read(): PreparedSelectionChrome {
-    if (this.disposed || this.scope.disposed) throw new Error('Disposed selected chrome owner');
+    if (this.disposed || this.scope.disposed)
+      throw new Error('Disposed selected chrome owner');
     const ctx = this.context;
     const graph = ctx.state.getGraph();
     const selection = ctx.state.getSelection();
@@ -218,6 +277,10 @@ export class SelectionChromePreparation {
     const components = ctx.state.getComponentIndex();
     this.observe(ctx.localScene, components);
     const tokenStore = ctx.state.getTokenStore?.();
+    const hoverSuppressed =
+      presence !== null ||
+      ctx.getPlugin?.<{ readonly isHoverSuppressed: boolean }>('selection')
+        ?.isHoverSuppressed === true;
     const key: Key = {
       tokenStore,
       tokenVersion: tokenStore?.getVersion() ?? null,
@@ -233,7 +296,9 @@ export class SelectionChromePreparation {
       scale: ctx.state.getViewport().scale,
       editing: ctx.state.getEditingState().nodeId,
       soleHovered:
-        selection.targets.size === 1 ? hoveredNodeId(selection) : null,
+        selection.targets.size === 1 && !hoverSuppressed
+          ? hoveredNodeId(selection)
+          : null,
     };
     const old = this.snapshot.current;
     // Missing source resolution is still a dependency: an instance/layer can
@@ -247,27 +312,50 @@ export class SelectionChromePreparation {
 
     const seed = old?.seed;
     const candidate = old?.candidate;
-    const revision = seed && candidate ? SceneGraph.readNativeRevision(graph) : null;
-    if (seed && candidate && candidate.graph === graph &&
-        revision?.complete === true && revision.version === candidate.version &&
-        revision.nonPositionVersion === seed.nonPositionVersion &&
-        key.presence === null && key.graph === seed.key.graph &&
-        key.targets === seed.key.targets && key.page === seed.key.page &&
-        key.localScene === seed.key.localScene && key.components === seed.key.components &&
-        key.tokenStore === seed.key.tokenStore && key.tokenVersion === seed.key.tokenVersion &&
-        ctx.state === seed.provider && isCanonicalSelectionProvider(ctx.state) &&
-        LocalScene.readNativeEmptyBase(key.localScene, graph)) {
+    const revision =
+      seed && candidate ? SceneGraph.readNativeRevision(graph) : null;
+    if (
+      seed &&
+      candidate &&
+      candidate.graph === graph &&
+      revision?.complete === true &&
+      revision.version === candidate.version &&
+      revision.nonPositionVersion === seed.nonPositionVersion &&
+      key.presence === null &&
+      key.graph === seed.key.graph &&
+      key.targets === seed.key.targets &&
+      key.page === seed.key.page &&
+      key.localScene === seed.key.localScene &&
+      key.components === seed.key.components &&
+      key.tokenStore === seed.key.tokenStore &&
+      key.tokenVersion === seed.key.tokenVersion &&
+      ctx.state === seed.provider &&
+      isCanonicalSelectionProvider(ctx.state) &&
+      LocalScene.readNativeEmptyBase(key.localScene, graph)
+    ) {
       const summary = { ...seed.summary, box: candidate.box };
       const value: PreparedSelectionChrome = {
-        selectedIds: selectedNodeIds(selection), projection: null,
+        selectedIds: selectedNodeIds(selection),
+        projection: null,
         resolvedRoots: EMPTY_ROOTS,
         resolvedGraph: effectiveSceneGraph(graph, key.localScene),
-        visibility: undefined, moveActive: false,
+        visibility: undefined,
+        moveActive: false,
         selectionChrome: collectAggregateSelectionChromeFromSummary(
-          summary, seed.usesComponentAccent, key.scale),
+          summary,
+          seed.usesComponentAccent,
+          key.scale,
+        ),
       };
-      this.snapshot.current = { kind: 'ready', key, value, needsComponents: false,
-        worldSummary: summary, seed: { ...seed, key, summary: copySummary(summary) }, candidate: undefined };
+      this.snapshot.current = {
+        kind: 'ready',
+        key,
+        value,
+        needsComponents: false,
+        worldSummary: summary,
+        seed: { ...seed, key, summary: copySummary(summary) },
+        candidate: undefined,
+      };
       return value;
     }
 
@@ -294,18 +382,31 @@ export class SelectionChromePreparation {
     const transformCache = useLocalGeometry
       ? new WorldTransformCache()
       : ctx.worldTransformCache;
-    const summaryRevision = presence === null && !useLocalGeometry
-      ? SceneGraph.readNativeRevision(graph) : null;
+    const summaryRevision =
+      presence === null && !useLocalGeometry
+        ? SceneGraph.readNativeRevision(graph)
+        : null;
     const summaryEligible = summaryRevision?.complete === true;
-    const reusedQualification = seed && canCarryGeometryPolicy(seed, key, ctx.state, summaryRevision)
-      ? seed : undefined;
+    const reusedQualification =
+      seed && canCarryGeometryPolicy(seed, key, ctx.state, summaryRevision)
+        ? seed
+        : undefined;
     let geometryQualified = reusedQualification?.geometryQualified ?? false;
-    const needInitialQualification = summaryEligible && reusedQualification === undefined &&
-      selectionUsesAggregateOutline(key.targets.size) && isCanonicalSelectionProvider(ctx.state) &&
+    const needInitialQualification =
+      summaryEligible &&
+      reusedQualification === undefined &&
+      selectionUsesAggregateOutline(key.targets.size) &&
+      isCanonicalSelectionProvider(ctx.state) &&
       LocalScene.readNativeEmptyBase(key.localScene, graph);
     const collectConcrete = needInitialQualification
-      ? (inputs: Parameters<typeof collectSelectionChrome>[0]) => collectCanonicalSelectionChrome(
-          inputs, qualifyInitialGeometry, value => { geometryQualified = value; })
+      ? (inputs: Parameters<typeof collectSelectionChrome>[0]) =>
+          collectCanonicalSelectionChrome(
+            inputs,
+            qualifyInitialGeometry,
+            (value) => {
+              geometryQualified = value;
+            },
+          )
       : collectSelectionChrome;
     const summaryCapture: { current: SelectionWorldSummary | null } = {
       current: null,
@@ -379,25 +480,48 @@ export class SelectionChromePreparation {
       );
     const finalRevision = SceneGraph.readNativeRevision(graph);
     const freshSummary = summaryEligible ? summaryCapture.current : undefined;
-    const freshSeed = freshSummary && finalRevision?.complete === true &&
-      finalRevision.version === key.version && isCanonicalSelectionProvider(ctx.state) &&
+    const freshSeed =
+      freshSummary &&
+      finalRevision?.complete === true &&
+      finalRevision.version === key.version &&
+      isCanonicalSelectionProvider(ctx.state) &&
       LocalScene.readNativeEmptyBase(key.localScene, graph) &&
       selectionUsesAggregateOutline(key.targets.size)
-      ? { key, provider: ctx.state, nonPositionVersion: finalRevision.nonPositionVersion, geometryQualified,
-          summary: copySummary(freshSummary),
-          usesComponentAccent: selectionChrome?.selection.find((record) => record.isPrimary)?.usesComponentAccent ?? false }
-      : undefined;
-    const carriedSeed = seed && canCarryGeometryPolicy(seed, key, ctx.state, finalRevision) ? seed : undefined;
-    this.snapshot.current = { kind: 'ready', key, value, needsComponents,
-      worldSummary: freshSummary, seed: freshSeed ?? carriedSeed,
-      candidate: carriedSeed && candidate?.version === finalRevision?.version ? candidate : undefined };
+        ? {
+            key,
+            provider: ctx.state,
+            nonPositionVersion: finalRevision.nonPositionVersion,
+            geometryQualified,
+            summary: copySummary(freshSummary),
+            usesComponentAccent:
+              selectionChrome?.selection.find((record) => record.isPrimary)
+                ?.usesComponentAccent ?? false,
+          }
+        : undefined;
+    const carriedSeed =
+      seed && canCarryGeometryPolicy(seed, key, ctx.state, finalRevision)
+        ? seed
+        : undefined;
+    this.snapshot.current = {
+      kind: 'ready',
+      key,
+      value,
+      needsComponents,
+      worldSummary: freshSummary,
+      seed: freshSeed ?? carriedSeed,
+      candidate:
+        carriedSeed && candidate?.version === finalRevision?.version
+          ? candidate
+          : undefined,
+    };
 
     return value;
   }
 
   /** Read current source state, even before any Chrome frame has run. */
   readWorldSummary(): SelectionWorldSummary | null | undefined {
-    if (this.disposed || this.scope.disposed) throw new Error('Disposed selected chrome owner');
+    if (this.disposed || this.scope.disposed)
+      throw new Error('Disposed selected chrome owner');
     const ctx = this.context;
     if (ctx.state.getSelection().targets.size === 0) return null;
     if (ctx.presence.getLocalPresence() !== null || !ctx.localScene.isEmpty())
@@ -407,8 +531,11 @@ export class SelectionChromePreparation {
     // An earlier foreign/replaced reader may have populated the ordinary
     // Chrome value without the native summary capability. Upgrade once after
     // it becomes eligible; do not fall back on every unchanged hover forever.
-    if (this.snapshot.current?.kind === 'ready' &&
-        this.snapshot.current.worldSummary === undefined && !this.snapshot.current.seed)
+    if (
+      this.snapshot.current?.kind === 'ready' &&
+      this.snapshot.current.worldSummary === undefined &&
+      !this.snapshot.current.seed
+    )
       this.snapshot.current = null;
     this.read();
     const snapshot = this.snapshot.current;
@@ -432,23 +559,43 @@ export class SelectionChromePreparation {
   }
 
   /** Provisional geometry only. No new state/presence/token callbacks before Chrome. */
-  beginCanonicalIndexFold(graph: SceneGraphLike, page: string,
-    components: ComponentIndexReader): CanonicalSelectionSpatialFold | null {
+  beginCanonicalIndexFold(
+    graph: SceneGraphLike,
+    page: string,
+    components: ComponentIndexReader,
+  ): CanonicalSelectionSpatialFold | null {
     const snapshot = this.snapshot.current;
     const seed = snapshot?.seed;
     const revision = SceneGraph.readNativeRevision(graph);
-    if (this.scope.disposed || !seed || !seed.geometryQualified || seed.key.graph !== graph || seed.key.page !== page ||
-        seed.key.components !== components || revision?.complete !== true ||
-        revision.nonPositionVersion !== seed.nonPositionVersion ||
-        !LocalScene.readNativeEmptyBase(seed.key.localScene, graph) ||
-        !selectionUsesAggregateOutline(seed.key.targets.size)) return null;
-    const envelope = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+    if (
+      this.scope.disposed ||
+      !seed ||
+      !seed.geometryQualified ||
+      seed.key.graph !== graph ||
+      seed.key.page !== page ||
+      seed.key.components !== components ||
+      revision?.complete !== true ||
+      revision.nonPositionVersion !== seed.nonPositionVersion ||
+      !LocalScene.readNativeEmptyBase(seed.key.localScene, graph) ||
+      !selectionUsesAggregateOutline(seed.key.targets.size)
+    )
+      return null;
+    const envelope = {
+      minX: Infinity,
+      minY: Infinity,
+      maxX: -Infinity,
+      maxY: -Infinity,
+    };
     let seen = 0;
     let invalid = false;
     let closed = false;
-    const selected = (id: string) => seed.key.targets.has(sceneTargetKey(nodeSceneTarget(id)));
+    const selected = (id: string) =>
+      seed.key.targets.has(sceneTargetKey(nodeSceneTarget(id)));
     const geometry = {
-      envelopeForNode: (id: string, node: import('@repo/engine/nodes').BaseNode) => {
+      envelopeForNode: (
+        id: string,
+        node: import('@repo/engine/nodes').BaseNode,
+      ) => {
         if (!selected(id)) return undefined;
         seen++;
         // Closed native non-position publication preserves qualified metadata.
@@ -457,32 +604,60 @@ export class SelectionChromePreparation {
         const t = node.components.transform;
         for (const name of foldXYFields) {
           const field = Object.getOwnPropertyDescriptor(t, name);
-          if (!field || !('value' in field) || typeof field.value !== 'number' ||
-              !Number.isFinite(field.value)) { invalid = true; return undefined; }
+          if (
+            !field ||
+            !('value' in field) ||
+            typeof field.value !== 'number' ||
+            !Number.isFinite(field.value)
+          ) {
+            invalid = true;
+            return undefined;
+          }
         }
         return envelope;
       },
-      invalidNode: (id: string) => { if (selected(id)) invalid = true; },
+      invalidNode: (id: string) => {
+        if (selected(id)) invalid = true;
+      },
     };
     return {
       geometry,
-      abort: () => { closed = true; },
+      abort: () => {
+        closed = true;
+      },
       finish: () => {
         if (closed) return;
         closed = true;
         const current = SceneGraph.readNativeRevision(graph);
         const width = envelope.maxX - envelope.minX;
         const height = envelope.maxY - envelope.minY;
-        if (invalid || seen !== seed.key.targets.size || !current?.complete ||
-            current.version !== revision.version ||
-            current.nonPositionVersion !== seed.nonPositionVersion ||
-            this.snapshot.current !== snapshot ||
-            !LocalScene.readNativeEmptyBase(seed.key.localScene, graph) ||
-            ![envelope.minX, envelope.minY, width, height].every(Number.isFinite)) return;
-        this.snapshot.current = { kind: 'policy', seed, candidate: {
-          graph, version: current.version,
-          box: { x: envelope.minX, y: envelope.minY, width, height, rotation: 0, skew: 0 },
-        } };
+        if (
+          invalid ||
+          seen !== seed.key.targets.size ||
+          !current?.complete ||
+          current.version !== revision.version ||
+          current.nonPositionVersion !== seed.nonPositionVersion ||
+          this.snapshot.current !== snapshot ||
+          !LocalScene.readNativeEmptyBase(seed.key.localScene, graph) ||
+          ![envelope.minX, envelope.minY, width, height].every(Number.isFinite)
+        )
+          return;
+        this.snapshot.current = {
+          kind: 'policy',
+          seed,
+          candidate: {
+            graph,
+            version: current.version,
+            box: {
+              x: envelope.minX,
+              y: envelope.minY,
+              width,
+              height,
+              rotation: 0,
+              skew: 0,
+            },
+          },
+        };
       },
     };
   }

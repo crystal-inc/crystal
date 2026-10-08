@@ -1,0 +1,62 @@
+import { z } from 'zod';
+import { ManagedProviderSchema } from './providers/identity';
+import { LOCAL_AI_LIMITS, LocalAiEnvelopeSchema } from './execution';
+import { LocalAiIdSchema } from './id';
+import {
+  ProviderConnectionRequestSchema,
+  ProviderConnectionResultSchema,
+} from './provider-connection';
+
+export * from './provider-connection';
+
+/** Local webview/Rust/helper IPC only. Never mount this schema on a server route. */
+const ProviderControlEnvelopeSchema = z
+  .object({
+    version: z.literal(1),
+    requestId: LocalAiIdSchema,
+    sequence: z.number().int().nonnegative().safe(),
+    payload: z.discriminatedUnion('kind', [
+      z
+        .object({
+          kind: z.literal('provider-connect'),
+          provider: ManagedProviderSchema,
+          request: ProviderConnectionRequestSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('provider-connection'),
+          result: ProviderConnectionResultSchema,
+        })
+        .strict(),
+      // Internal native/helper binding; paths come only from the native verifier.
+      z.object({ kind: z.literal('provider-auth-startup') }).strict(),
+      z
+        .object({
+          kind: z.literal('provider-binaries'),
+          codex: z.string().startsWith('/').max(4096).optional(),
+          claude: z.string().startsWith('/').max(4096).optional(),
+        })
+        .strict(),
+    ]),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.payload.kind !== 'provider-binaries' ||
+      value.payload.codex !== undefined ||
+      value.payload.claude !== undefined,
+    'At least one verified provider binding is required',
+  )
+  .refine(
+    (value) =>
+      new TextEncoder().encode(JSON.stringify(value)).byteLength <=
+      LOCAL_AI_LIMITS.envelopeBytes,
+    'Local AI envelope exceeds byte limit',
+  );
+
+export const LocalAiHelperEnvelopeSchema = z.union([
+  LocalAiEnvelopeSchema,
+  ProviderControlEnvelopeSchema,
+]);
+export type LocalAiHelperEnvelope = z.infer<typeof LocalAiHelperEnvelopeSchema>;

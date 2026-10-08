@@ -65,7 +65,7 @@ export function TokenTypeGrid({ value, onChange }: TokenTypeGridProps) {
           type='button'
           aria-expanded={false}
           onClick={() => setShowMore(true)}
-          className='self-start text-caption text-foreground-muted hover:text-foreground'
+          className='self-start text-caption text-app-label-muted hover:text-foreground'
         >
           More
         </button>

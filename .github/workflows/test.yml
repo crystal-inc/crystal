@@ -124,7 +124,7 @@ jobs:
           submodules: false
           fetch-depth: 0
 
-      - name: Skip unless render-core or this workflow changed
+      - name: Skip unless render-core, its WASM adapters or this workflow changed
         id: scope
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -140,7 +140,7 @@ jobs:
           run=true
           if [ -n "$RANGE" ]; then
             if CHANGED=$(git diff --name-only "$RANGE"); then
-              grep -qE '^(packages/render-core/|\.github/workflows/test\.yml$)' <<< "$CHANGED" || run=false
+              grep -qE '^(packages/render-core/|packages/renderer/src/render-core/readback/|apps/(web|native)/src/host/|\.github/workflows/test\.yml$)' <<< "$CHANGED" || run=false
             else
               echo "::warning title=Effect test scope undetermined::git diff $RANGE failed — running the tests"
             fi
@@ -170,3 +170,7 @@ jobs:
       - name: Test position protocol fixtures end to end
         if: steps.scope.outputs.run == 'true'
         run: cargo test --manifest-path packages/render-core/Cargo.toml --locked --test fixtures_roundtrip
+
+      - name: Check WASM exports against Rust and host adapters
+        if: steps.scope.outputs.run == 'true'
+        run: 'cargo test --manifest-path packages/render-core/Cargo.toml --locked --test wasm_exports_consistency'

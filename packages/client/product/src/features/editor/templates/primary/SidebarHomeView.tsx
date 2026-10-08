@@ -13,7 +13,7 @@ import {
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
 import { Layers } from '@/features/editor/ui/layers';
-import { TaskNameInput } from '@/features/editor/ui/tasks/TaskNameInput';
+import { AiNotices } from '@/features/editor/ui/ai';
 import {
   AppShell,
   CONTROL_HEIGHT,
@@ -23,7 +23,6 @@ import {
   WORK_SURFACE_GUTTER,
   useAppShellLeftPanelController,
 } from '@/shared/app-shell';
-import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useActiveSetApplicableTokens } from '@/features/tokens/shared/hooks';
 import { useWorkSpace } from './WorkSpaceContext';
@@ -264,7 +263,7 @@ const COLUMN_BOTTOM_INSET = 80;
 const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
 
 const ACTION_CONTROL_CLASS =
-  'flex shrink-0 items-center justify-center rounded-[12px] bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
+  'flex shrink-0 items-center justify-center rounded-[12px] bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:ring-offset-2';
 
 function AiFlowTaskStatus({
   running,
@@ -325,13 +324,7 @@ function SidebarHomeViewContent() {
       sizeKey: EDITOR_STORAGE_KEYS.sidebarTokensWidth,
     }),
   });
-  const runningTaskIds = new Set<string>();
-  for (const task of workSpace.tasks) {
-    const run = workSpace.agentRun(task.id).state;
-    if (run.kind === 'running') runningTaskIds.add(task.id);
-  }
   const rootLayerIds = useSceneRootIds();
-  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   // A region resizing is the column saying that every module's top edge may
   // have moved. Broadcast the fact rather than making a module wait for its
   // OWN box to resize: an automatic Tasks card can grow into spare room and
@@ -351,7 +344,7 @@ function SidebarHomeViewContent() {
   const canvasTokensShown =
     canvasTokensRequested &&
     !(workSpace.open && workSpace.view.kind === 'tokens');
-  const hasTasks = workSpace.tasks.length > 0;
+  const hasTasks = workSpace.sessions.length > 0;
 
   // What the Tokens module has to show, asked here as well as inside the module
   // because it is the COLUMN that has to know: a module with nothing in it
@@ -566,31 +559,23 @@ function SidebarHomeViewContent() {
             type='button'
             className={`${ACTION_CONTROL_CLASS} gap-2 px-2.5 text-section-label font-medium disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`}
             style={{ height: CONTROL_HEIGHT }}
-            onClick={workSpace.createTask}
-            disabled={!workSpace.canCreateTask}
+            onClick={() => workSpace.newChat()}
+            disabled={!workSpace.canCreateChat}
           >
             <ChatAdd aria-hidden='true' size={16} strokeWidth={1.5} />
             <span className='truncate text-foreground-subtle font-medium'>
               New task
             </span>
           </button>
-          {!workSpace.canCreateTask &&
-          workSpace.agentAvailabilityDiagnostics.length > 0 ? (
-            <div
-              role='status'
-              aria-label='Agent availability'
-              className='max-w-44 text-section-label leading-tight text-foreground-secondary'
-            >
-              {workSpace.agentAvailabilityDiagnostics.map(
-                (diagnostic, index) => (
-                  <p key={`${diagnostic.code}:${index}`}>
-                    {diagnostic.message}
-                  </p>
-                ),
-              )}
-            </div>
-          ) : null}
         </div>
+        {workSpace.modelCatalogNotice ? (
+          <AiNotices
+            scope='workspace-actions-notice'
+            className='pointer-events-auto w-72 max-w-full shrink-0 rounded-[10px] bg-app-surface py-2 shadow-sm'
+            notices={[workSpace.modelCatalogNotice]}
+            handlers={{ 'reload-models': workSpace.reloadModels }}
+          />
+        ) : null}
 
         {hasTasks ? (
           // Never shrinks, so the column's give-way order is unchanged; the
@@ -634,49 +619,20 @@ function SidebarHomeViewContent() {
                 now, so there is a place for the overflow to go. */}
               <ScrollArea className='min-h-0 flex-1'>
                 <div className='flex flex-col gap-0.5 px-1 pb-1'>
-                  {/* The menu stays mounted and only its CHILD swaps for the
-                  rename input. Unmounting the menu instead makes its
-                  focus-return land on whatever is left, which blurs the
-                  freshly-focused input and drops straight back out of edit
-                  mode. */}
-                  {workSpace.tasks.map((task) => (
-                    <RenameDuplicateDeleteMenu
-                      key={task.id}
-                      onRename={() => setEditingTaskId(task.id)}
-                      onDuplicate={() => workSpace.duplicateTask(task.id)}
-                      onDelete={() => {
-                        workSpace.removeTask(task.id);
-                        setEditingTaskId((current) =>
-                          current === task.id ? null : current,
-                        );
-                      }}
+                  {workSpace.sessions.map((session) => (
+                    <AppShell.Menu.Button
+                      key={session.id}
+                      emphasis='content'
+                      pressed={
+                        workSpace.open &&
+                        workSpace.view.kind === 'chat' &&
+                        workSpace.view.sessionId === session.id
+                      }
+                      onClick={() => workSpace.selectSession(session.id)}
                     >
-                      {task.id === editingTaskId ? (
-                        <TaskNameInput
-                          title={task.title}
-                          onRename={(title) =>
-                            workSpace.renameTask(task.id, title)
-                          }
-                          onFinish={() => setEditingTaskId(null)}
-                        />
-                      ) : (
-                        <AppShell.Menu.Button
-                          emphasis='content'
-                          pressed={
-                            workSpace.open &&
-                            workSpace.view.kind === 'chat' &&
-                            workSpace.view.taskId === task.id
-                          }
-                          onClick={() => workSpace.selectTask(task.id)}
-                          onDoubleClick={() => setEditingTaskId(task.id)}
-                        >
-                          <span className='truncate'>{task.title}</span>
-                          <AiFlowTaskStatus
-                            running={runningTaskIds.has(task.id)}
-                          />
-                        </AppShell.Menu.Button>
-                      )}
-                    </RenameDuplicateDeleteMenu>
+                      <span className='truncate'>{session.title}</span>
+                      <AiFlowTaskStatus running={session.running} />
+                    </AppShell.Menu.Button>
                   ))}
                 </div>
               </ScrollArea>

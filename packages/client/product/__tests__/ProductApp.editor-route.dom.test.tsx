@@ -1,3 +1,4 @@
+import './features/onboarding/_existingAccountRpc';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -80,7 +81,7 @@ function renderEditorRoute(
         screens: {},
         services: {
           auth: signedInProductAuth(),
-          conversations: localServices.conversations,
+          agent: localServices.agent,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog,
@@ -172,7 +173,7 @@ describe('ProductApp editor route composition', () => {
     // The Home control does not depend on the catalog, so the route remains
     // navigable even when workspace metadata cannot be opened.
     expect(
-      screen.getByRole('banner', { name: 'Editor titlebar' }),
+      await screen.findByRole('banner', { name: 'Editor titlebar' }),
     ).toBeTruthy();
     expect(
       await screen.findByRole('button', { name: 'Go to dashboard' }),

@@ -50,17 +50,23 @@ function quarterTurn(): Map<string, Partial<TransformComponent>> {
     0,
     { x: PIVOT.x, y: PIVOT.y + 100 },
     false,
-  );
+  ).updates;
 }
 
-function centreOf(patch: Partial<TransformComponent>, member: TransformComponent) {
+function centreOf(
+  patch: Partial<TransformComponent>,
+  member: TransformComponent,
+) {
   return {
     x: patch.x! + member.width / 2,
     y: patch.y! + member.height / 2,
   };
 }
 
-function distance(p: { x: number; y: number }, q: { x: number; y: number }): number {
+function distance(
+  p: { x: number; y: number },
+  q: { x: number; y: number },
+): number {
   return Math.hypot(p.x - q.x, p.y - q.y);
 }
 

@@ -25,14 +25,9 @@ import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBoots
 import {
   WorkspaceDocProvider,
   useOptionalWorkspaceDoc,
+  useWorkspaceDoc,
 } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import {
-  DesignRunWorkspaceProvider,
-  useDesignRunWorkspacePanel,
-} from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
-import { createDesignRunCanvasGeneration } from '@/features/design-agent/canvas-work/designRunCanvasGeneration';
 import { CanvasAutocomplete } from '@/features/canvas-autocomplete/CanvasAutocomplete';
-import { DesignRunCanvasReview } from '@/features/design-agent/ui/DesignRunCanvasReview';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import {
   useCanvasTokensActions,
@@ -55,17 +50,13 @@ import {
   RequireWorkspacePreviewRuntime,
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
-import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
-import {
-  currentCanvasWorkTarget,
-  useCanvasWorkExecutor,
-} from '@/features/canvas-work';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
+import { AgentChatPanel } from './AgentChatPanel';
 import { TopBarModeSwitch } from './TopBarModeSwitch';
 import { TopBarPages } from './TopBarPages';
-import { TopBarProfile } from '@/shared/components/TopBarProfile';
+import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { TopBarPlay } from './TopBarPlay';
 import { TopBarResources } from './TopBarResources';
 import { TopBarSyncStatus } from './TopBarSyncStatus';
@@ -85,13 +76,9 @@ import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerB
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
 import { EditorLoadingSkeleton } from './EditorLoadingSkeleton';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
-import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
+import { useAgentModels } from '@/features/agent/queries/useAgentModels';
+import { AGENT_SESSION_UNTITLED, type AgentModelCatalogStatus } from '@/features/ai-agent/domain/aiNotices';
 import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
-import {
-  useEditorConversationPersistence,
-  WorkspaceConversationBoundary,
-  type WorkspaceConversationSeed,
-} from '@/features/conversations';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -173,26 +160,14 @@ export function PrimaryLayout({
       <RequireWorkspacePreviewRuntime>
         <WorkspacePreviewLifecycle workspace={boot.doc} />
       </RequireWorkspacePreviewRuntime>
-      {/*
-        The document's design-run session. Bound per open document and above
-        the editor body, so a run outlives panel switches and remounts; without
-        a composed runtime it publishes no panel and AI canvas work reports unavailable.
-      */}
-      <DesignRunWorkspaceProvider
-        key={JSON.stringify([workspaceId, boot.doc.id])}
-        workspaceId={workspaceId}
-        documentId={boot.doc.id}
-      >
-        <ReactProfilerBoundary id='editor'>
-          <PrimaryEditor
-            workspaceId={workspaceId}
-            conversationId={conversationId}
-            back={back}
-            forward={forward}
-            returnToDashboard={() => navigate({ screen: 'dashboard' })}
-          />
-        </ReactProfilerBoundary>
-      </DesignRunWorkspaceProvider>
+      <ReactProfilerBoundary id='editor'>
+        <PrimaryEditor
+          conversationId={conversationId}
+          back={back}
+          forward={forward}
+          returnToDashboard={() => navigate({ screen: 'dashboard' })}
+        />
+      </ReactProfilerBoundary>
     </WorkspaceSurfaceProvider>
   );
   return realtimeDocument === null ? (
@@ -204,27 +179,19 @@ export function PrimaryLayout({
 
 /** Inner component — only mounts after the doc is ready. */
 function PrimaryEditor({
-  workspaceId,
   conversationId,
   back,
   forward,
   returnToDashboard,
-}: NavigationActions & { workspaceId: string; conversationId?: string }) {
+}: NavigationActions & { conversationId?: string }) {
   return (
     <PrimaryNavProvider>
-      <WorkspaceConversationBoundary
-        workspaceId={workspaceId}
-        selectedConversationId={conversationId}
-      >
-        {(conversationPersistence) => (
-          <PrimaryEditorBody
-            back={back}
-            forward={forward}
-            returnToDashboard={returnToDashboard}
-            conversationPersistence={conversationPersistence}
-          />
-        )}
-      </WorkspaceConversationBoundary>
+      <PrimaryEditorBody
+        back={back}
+        forward={forward}
+        returnToDashboard={returnToDashboard}
+        initialSessionId={conversationId}
+      />
     </PrimaryNavProvider>
   );
 }
@@ -234,16 +201,19 @@ function PrimaryEditorBody({
   back,
   forward,
   returnToDashboard,
-  conversationPersistence,
-}: NavigationActions & {
-  conversationPersistence: WorkspaceConversationSeed;
-}) {
+  initialSessionId,
+}: NavigationActions & { initialSessionId?: string }) {
   const { pages, activePageId } = usePages();
-  const persistedConversations = useEditorConversationPersistence({
-    ...conversationPersistence,
-    canvasTargetId: activePageId,
-  });
-  const { data: modelDiscovery } = useAvailableAgentModels();
+  const doc = useWorkspaceDoc();
+  const modelQuery = useAgentModels();
+  const modelDiscovery = modelQuery.data;
+  const modelCatalogStatus: AgentModelCatalogStatus = modelDiscovery
+    ? 'ready'
+    : modelQuery.isError
+      ? 'error'
+      : 'loading';
+  // Stable across renders (a TanStack observer method).
+  const reloadModels = modelQuery.refetch;
   const availableModels = modelDiscovery?.models ?? EMPTY_AGENT_MODELS;
   const agentAvailabilityDiagnostics =
     modelDiscovery?.diagnostics ?? EMPTY_AGENT_DIAGNOSTICS;
@@ -266,7 +236,7 @@ function PrimaryEditorBody({
     persistence: editorPanelPersistence({
       sizeKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
     }),
-    openInitially: conversationPersistence.selectedConversationId !== undefined,
+    openInitially: initialSessionId !== undefined,
   });
   // The work space is the one panel that takes its width OUT of the canvas
   // frame, so the frame's own measurement no longer says where the shell put
@@ -275,61 +245,32 @@ function PrimaryEditorBody({
   const canvasViewportRef = usePublishCanvasViewportRect(
     workSpacePanel.state.collapsed ? 0 : workSpacePanel.state.size,
   );
-  // With a composed design runtime the agent's canvas work runs as a durable
-  // server-owned design run. The document binding supplies live reads without
-  // consulting whichever document happens to be open when admission finishes.
-  const designRunPanel = useDesignRunWorkspacePanel();
-  const canvasWork = useCanvasWorkExecutor(
-    currentCanvasWorkTarget,
-    designRunPanel === null
-      ? undefined
-      : () =>
-          createDesignRunCanvasGeneration({
-            session: designRunPanel.session,
-            getSnapshot: designRunPanel.getSnapshot,
-            start: designRunPanel.onStart,
-          }),
-  );
   // The space's own panel context is scoped to the work row. Chrome that lives
   // outside it (the left panel's nav) toggles the space through this value.
   const workSpace = useWorkSpaceValue({
     open: !workSpacePanel.state.collapsed,
     toggle: workSpacePanel.actions.toggle,
-    availableModels,
-    agentAvailabilityDiagnostics,
-    conversationPersistence: persistedConversations,
-    connectCanvasWorkScope: canvasWork.connectScope,
-    steerCanvasWork: canvasWork.steerOwnedBy,
+    documentId: doc.id,
+    ...(initialSessionId ? { initialSessionId } : {}),
   });
-  const activeView = workSpace.view;
-  const activeTask =
-    activeView.kind === 'chat'
-      ? (workSpace.tasks.find((task) => task.id === activeView.taskId) ?? null)
-      : null;
+  const chatView = workSpace.view.kind === 'tokens' ? null : workSpace.view;
+  const chatTitle = chatView?.kind === 'chat'
+    ? (workSpace.sessions.find((session) => session.id === chatView.sessionId)?.title ?? AGENT_SESSION_UNTITLED)
+    : AGENT_SESSION_UNTITLED;
   const [toolbarResetVersion, resetToolbarTransientState] = useReducer(
     (version: number) => version + 1,
     0,
   );
   usePublishEditorTransientStateResetPort({
-    resetCanvasWork: async () => {
-      await canvasWork.reset();
-    },
     resetWorkspace: workSpace.reset,
     resetPanel: workSpacePanel.actions.reset,
     resetToolbarTransientState,
   });
-  const removeTask = (taskId: string) =>
-    workSpace.removeTask(taskId, () => {
-      canvasWork.cancelOwnedBy(taskId);
-    });
-  const ownedWorkSpace = { ...workSpace, removeTask };
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
-    activePage?.emptyCanvasIntroPending === true &&
-    rootIds.length === 0 &&
-    designRunPanel?.checkpointPresentation?.status !== 'PROJECTED';
-  const closeWorkSpaceLabel = activeTask ? 'Close AI chat' : 'Close Tokens';
+    activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
+  const closeWorkSpaceLabel = chatView ? 'Close AI chat' : 'Close Tokens';
   const workSpaceTitlebarEnterStyle: AppShellPanelEnterStyle = {
     width: workSpacePanel.state.size,
     '--app-shell-panel-entry-width': '0px',
@@ -350,7 +291,7 @@ function PrimaryEditorBody({
         }}
         meta={{}}
       >
-        <WorkSpaceContext value={ownedWorkSpace}>
+        <WorkSpaceContext value={workSpace}>
           <AppShell.Frame aria-label='Editor shell'>
             {/*
               One full-window renderer layer under the whole shell, never inside
@@ -400,17 +341,10 @@ function PrimaryEditorBody({
                               paddingRight: WORK_SURFACE_GUTTER,
                             }}
                           >
-                            {activeTask ? (
-                              <AiChatHeader
-                                task={activeTask}
-                                onRename={(title) =>
-                                  workSpace.renameTask(activeTask.id, title)
-                                }
-                                onDuplicate={() =>
-                                  workSpace.duplicateTask(activeTask.id)
-                                }
-                                onDelete={() => removeTask(activeTask.id)}
-                              />
+                            {chatView ? (
+                              <h2 className='translate-y-px min-w-0 flex-1 truncate text-title font-normal text-foreground'>
+                                {chatTitle}
+                              </h2>
                             ) : (
                               /* The work-space titlebar names whichever surface
                                the space holds. Tokens has no task to rename, so
@@ -507,7 +441,7 @@ function PrimaryEditorBody({
                           <TopBarResources />
                           <TopBarModeSwitch />
                           <TopBarPlay />
-                          <TopBarProfile />
+                          <AccountMenu compact />
                         </div>
                       </div>
                     </AppShell.TopBar>
@@ -517,38 +451,19 @@ function PrimaryEditorBody({
                     <div className='flex min-h-0 min-w-0 flex-1'>
                       <Panel.Provider {...workSpacePanel}>
                         <AppShell.WorkSpace
-                          aria-label={activeTask ? 'AI chat' : 'Tokens'}
+                          aria-label={chatView ? 'AI chat' : 'Tokens'}
                           variant='flush'
                         >
-                          {activeTask ? (
-                            <AiChatSpace
-                              key={activeTask.id}
-                              task={activeTask}
-                              composerDraft={workSpace.draft(activeTask.id)}
-                              recoverySaveError={workSpace.recoverySaveError}
-                              onReviewPendingMessage={(messageId) =>
-                                workSpace.reviewPendingMessage(
-                                  activeTask.id,
-                                  messageId,
-                                )
-                              }
-                              onDraftChange={(update) =>
-                                workSpace.updateDraft(activeTask.id, update)
-                              }
-                              availableModels={availableModels}
-                              agentAvailabilityDiagnostics={
-                                agentAvailabilityDiagnostics
-                              }
-                              onSelectModel={(model) =>
-                                workSpace.selectTaskModel(activeTask.id, model)
-                              }
-                              onSendMessage={(content) =>
-                                workSpace.sendMessage(activeTask.id, content)
-                              }
-                              pendingMessages={workSpace.pendingMessages(
-                                activeTask.id,
-                              )}
-                              agentRun={workSpace.agentRun(activeTask.id)}
+                          {chatView ? (
+                            <AgentChatPanel
+                              key={chatView.kind === 'chat' ? chatView.sessionId : `new-chat:${chatView.error ?? ''}`}
+                              documentId={workSpace.documentId}
+                              sessionId={chatView.kind === 'chat' ? chatView.sessionId : null}
+                              draftModelId={chatView.kind === 'new-chat' ? chatView.modelId : null}
+                              {...(chatView.kind === 'new-chat' && chatView.draft !== undefined ? { initialDraft: chatView.draft } : {})}
+                              {...(chatView.kind === 'new-chat' && chatView.error !== undefined ? { initialError: chatView.error } : {})}
+                              onOpenSession={workSpace.openSession}
+                              onNewChat={workSpace.newChat}
                             />
                           ) : (
                             <WorkSpaceTokens />
@@ -613,7 +528,9 @@ function PrimaryEditorBody({
                               agentAvailabilityDiagnostics={
                                 agentAvailabilityDiagnostics
                               }
-                              onSubmitAiPrompt={workSpace.createTaskAndSend}
+                              modelCatalogStatus={modelCatalogStatus}
+                              onReloadModels={reloadModels}
+                              onSubmitAiPrompt={workSpace.startChat}
                             />
                           </div>
                         </div>
@@ -669,7 +586,6 @@ function PrimaryEditorBody({
                 outrank the empty-canvas mark (z-10) — from inside the canvas's
                 own `z-0` layer no z-index could. */}
             <CanvasAutocomplete />
-            <DesignRunCanvasReview />
             <RendererFatalOverlay onBack={returnToDashboard} />
           </AppShell.Frame>
         </WorkSpaceContext>

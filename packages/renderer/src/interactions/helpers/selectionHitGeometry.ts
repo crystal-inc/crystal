@@ -88,11 +88,18 @@ function cornersFrom(
   cy: number,
   scopeIndex: number,
 ): CornerHitInfo[] {
-  return corners.map((c) => {
+  const positions = ['nw', 'ne', 'se', 'sw'] as const;
+  return corners.map((c, index) => {
     const dx = c.x - cx;
     const dy = c.y - cy;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
-    return { pos: c, outX: dx / len, outY: dy / len, scopeIndex };
+    return {
+      pos: c,
+      outX: dx / len,
+      outY: dy / len,
+      position: positions[index]!,
+      scopeIndex,
+    };
   });
 }
 

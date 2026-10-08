@@ -316,6 +316,7 @@ function connectedSync(): DocumentSyncRuntime {
       queueMicrotask(connected);
       return () => undefined;
     },
+    waitForReady: vi.fn(async () => undefined),
     enqueueLargeUpdate: vi.fn(),
     waitForPendingUpdates: vi.fn(async () => undefined),
   };
@@ -383,7 +384,6 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
           generation: 1,
           serverSequence: 1,
           stateHash: `sha256:${'a'.repeat(64)}`,
-          lastDesignAgentReceipt: null,
         });
       },
     );
@@ -512,7 +512,6 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
         generation: 1,
         serverSequence: 1,
         stateHash: `sha256:${'a'.repeat(64)}`,
-        lastDesignAgentReceipt: null,
       });
     });
     expect((await screen.findByRole('alert')).textContent).toBe(

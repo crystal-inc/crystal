@@ -48,7 +48,8 @@ export function useStroke(targets: readonly ResolvedSceneTarget[]) {
     () =>
       commonOrMixed(
         targets,
-        ({ target }) => itemsByTarget.get(sceneTargetKey(target)) ?? EMPTY_STROKES,
+        ({ target }) =>
+          itemsByTarget.get(sceneTargetKey(target)) ?? EMPTY_STROKES,
         sameStrokeList,
       ) ?? EMPTY_STROKES,
     [itemsByTarget, targets],

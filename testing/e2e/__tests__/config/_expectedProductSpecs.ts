@@ -47,9 +47,6 @@ export const NATIVE_GATES = [
 export const OPTION_DRAG_DUPLICATION_SPEC =
   'specs/editor/transforms/option-drag-duplication.e2e.ts';
 
-export const LIVE_AI_SPEC =
-  'specs/editor/design-agent/live-prompt-to-commit.e2e.ts';
-
 export const TRANSFORM_SPECS = [
   OPTION_DRAG_DUPLICATION_SPEC,
   'specs/editor/transforms/selection-transforms.e2e.ts',
@@ -65,10 +62,12 @@ export const TOKENS_SPECS = [
   'specs/editor/tokens/tokens.apply-targets.e2e.ts',
   'specs/editor/tokens/tokens.cascade.e2e.ts',
   'specs/editor/tokens/tokens.edges.e2e.ts',
+  'specs/editor/tokens/tokens.inspector.e2e.ts',
   'specs/editor/tokens/tokens.instance-ownership.e2e.ts',
   'specs/editor/tokens/tokens.persistence.e2e.ts',
   'specs/editor/tokens/tokens.selection.e2e.ts',
   'specs/editor/tokens/tokens.sets.e2e.ts',
+  'specs/editor/tokens/tokens.table.e2e.ts',
   'specs/editor/tokens/tokens.type-scope.e2e.ts',
 ] as const;
 
@@ -80,14 +79,12 @@ export const AUTOCOMPLETE_SPECS = [
   'specs/editor/autocomplete/tab-accepts-ghost.e2e.ts',
 ] as const;
 
-export const RENDERER_SPECS = [
-  'specs/renderer/candidate-render.exact-png.e2e.ts',
+export const AGENT_SPECS = [
+  'specs/editor/agent/agent-turn.e2e.ts',
 ] as const;
 
-export const DESIGN_AGENT_SPECS = [
-  'specs/design-agent/commit-rollback.e2e.ts',
-  'specs/design-agent/prompt-to-design.e2e.ts',
-  'specs/design-agent/reconnect-control.e2e.ts',
+export const RENDERER_SPECS = [
+  'specs/renderer/candidate-render.exact-png.e2e.ts',
 ] as const;
 
 export const AUTH_SPECS = [
@@ -103,13 +100,12 @@ export const ORDINARY_PRODUCT_SPECS = [
   ...TOKENS_SPECS,
   ...FILE_SPECS,
   ...AUTOCOMPLETE_SPECS,
+  ...AGENT_SPECS,
 ].toSorted();
 
 export const ALL_PRODUCT_SPECS = [
   ...ORDINARY_PRODUCT_SPECS,
   ...NATIVE_GATES,
-  LIVE_AI_SPEC,
-  ...DESIGN_AGENT_SPECS,
   ...RENDERER_SPECS,
   ...AUTH_SPECS,
 ].toSorted();

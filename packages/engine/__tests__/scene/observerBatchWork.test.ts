@@ -44,7 +44,9 @@ it('retains its own computed key snapshot after observer classification', () => 
     node.set('transform:x', 0);
     node.set('transform:y', 0);
   });
-  let retained: Map<string, { action: 'add' | 'update' | 'delete'; oldValue: unknown }> | undefined;
+  let retained:
+    | Map<string, { action: 'add' | 'update' | 'delete'; oldValue: unknown }>
+    | undefined;
   nodes.observeDeep((events) => {
     scanEvents(events, nodes, new Map());
     retained = events[0]!.keys;

@@ -16,17 +16,22 @@ import {
 } from '../hooks';
 import { boundLayerCountForSet } from '../domain/deletionImpact';
 import { countNoun } from '@/shared/utils/countNoun';
-import { InlineRenameInput } from './InlineRenameInput';
+import { FolderRenameInput } from './FolderRenameInput';
 import { SetRow } from './SetRow';
 import type { SetRowControl } from './SetRowControl';
 import { TokenSetFolderRow } from './TokenSetFolderRow';
 import { TokenSetRowMenu } from './TokenSetRowMenu';
+import type { TokenSetRowAppearance } from './tokenSetRowStyles';
 
 interface TokenSetListProps {
+  registerFlush?: (flush: () => Promise<boolean>) => () => void;
+  beforeEdit?: () => Promise<boolean>;
+  /** Management uses the same tiles and control metrics as the main view. */
+  appearance?: TokenSetRowAppearance;
   activeSetId: string | null;
   /**
-   * A row's name was clicked. What that MEANS is the surface's: the panel
-   * selects the Set, the Token Theme form answers its own question about it.
+   * A row's name was clicked. What that MEANS is the surface's: the List
+   * selects the Set, the Table shows it.
    */
   onRowClick: (id: string) => void;
   /**
@@ -63,20 +68,22 @@ interface TokenSetListProps {
  * drag-to-reorder, per-row rename, the row menu, the inline create row and the
  * empty line.
  *
- * Shared by every surface that shows Sets — the Tokens panel and the Token
- * Theme form — because the same rows, the same tree and the same actions have
- * to be available on all of them; two renderings of one list can only ever be
- * LIKELY to agree, and the Token Theme form's private copy had already drifted
- * in typography, spacing, hover and accessible naming.
+ * Shared by every surface that shows Sets — the List view's Sets section and
+ * the Table's Sets column — because the same rows, the same tree and the same
+ * actions have to be available on all of them; two renderings of one list can
+ * only ever be LIKELY to agree.
  *
- * What legitimately differs between surfaces is the QUESTION each row asks
- * (`control`) and what clicking a name means (`onRowClick`). Everything else,
- * including the row menu, lives here rather than being supplied per surface.
+ * Surfaces choose the row appearance, the QUESTION each row asks (`control`),
+ * and what clicking a name means (`onRowClick`). Rendering and actions,
+ * including the row menu, stay here rather than being supplied per surface.
  *
  * Every mutation goes through the canonical commands and is reported on failure
  * through one path, so no surface can silently swallow a rejected action.
  */
 export function TokenSetList({
+  appearance = 'default',
+  registerFlush,
+  beforeEdit,
   activeSetId,
   onRowClick,
   onActiveSetDeleted,
@@ -147,11 +154,15 @@ export function TokenSetList({
           if (node.kind === 'folder') {
             return (
               <TokenSetFolderRow
+                appearance={appearance}
                 key={`folder:${node.path}`}
                 label={node.label}
                 level={node.level}
                 collapsed={isFolderCollapsed(node.path)}
-                onToggle={() => toggleFolder(node.path)}
+                onToggle={async () => {
+                  if (beforeEdit && !(await beforeEdit())) return;
+                  toggleFolder(node.path);
+                }}
               />
             );
           }
@@ -173,10 +184,12 @@ export function TokenSetList({
               }
             >
               <SetRow
+                appearance={appearance}
                 name={node.label}
                 level={node.level}
                 selected={set.id === activeSetId}
                 isRenaming={renamingSetId === set.id}
+                registerFlush={registerFlush}
                 onRename={(next) =>
                   runNotifiedAction('rename Token Set', () =>
                     updateTokenSet(set.id, { name: next }),
@@ -199,7 +212,10 @@ export function TokenSetList({
                       setId: set.id,
                       index: setOrder.indexOf(set.id),
                       setCount: sets.size,
-                      startRename: () => setRenamingSetId(set.id),
+                      startRename: async () => {
+                        if (beforeEdit && !(await beforeEdit())) return;
+                        setRenamingSetId(set.id);
+                      },
                       moveSet: (delta) => moveSet(set.id, delta),
                       deleteSet: () => deleteSet(set.id),
                     }}
@@ -216,11 +232,14 @@ export function TokenSetList({
         {/* The new Set is named where it will live, at the end of the list it is
          *  joining. Enter commits, Escape and an empty name abandon it. */}
         {create?.isCreating && (
-          <InlineRenameInput
-            name=''
-            aria-label='New Token Set name'
+          <FolderRenameInput
+            currentPath=''
+            label='New Token Set name'
             placeholder='Enter name (use "/" to group)'
-            className='px-2'
+            appearance={appearance}
+            registerFlush={registerFlush}
+            failureMessage='Could not create the set'
+            cancelWhenBlurredEmpty
             onCommit={create.commit}
             onCancel={create.cancel}
           />
@@ -230,7 +249,7 @@ export function TokenSetList({
          *  search that matches nothing is not an empty document. And a user in
          *  the act of making the first Set is not told there are none. */}
         {setOrder.length === 0 && !create?.isCreating && (
-          <p className='px-2 py-1 text-caption text-[var(--foreground-muted)]'>
+          <p className='px-2 py-1 text-caption text-app-label-muted'>
             No Token Sets yet
           </p>
         )}

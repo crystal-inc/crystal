@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider, focusManager } from '@tanstack/react-query';
+import { useMountEffect } from '@repo/shared/react';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { env } from '@/env';
 import { createQueryClient } from './queryClient';
@@ -14,6 +15,19 @@ import { createQueryClient } from './queryClient';
  */
 export function ApiProvider({ children }: { children: ReactNode }) {
   const [queryClient] = useState(createQueryClient);
+  useMountEffect(() => {
+    // Query owns teardown and reinstallation as its subscribers mount/unmount.
+    // A separate mail window can return focus without changing visibility.
+    focusManager.setEventListener((onFocus) => {
+      const notify = () => onFocus();
+      window.addEventListener('focus', notify);
+      window.addEventListener('visibilitychange', notify);
+      return () => {
+        window.removeEventListener('focus', notify);
+        window.removeEventListener('visibilitychange', notify);
+      };
+    });
+  });
   const showQueryDevtools =
     import.meta.env.DEV && env.VITE_QUERY_DEVTOOLS === 'true';
 

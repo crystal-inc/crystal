@@ -20,14 +20,15 @@ import {
   applyToken,
   applyTokenFromMenu,
   authorToken,
+  authorTokenTheme,
   createTokenSet,
   libraryNumberText,
   librarySwatch,
   libraryTokenOfType,
   openTokenForm,
-  openTokenThemeManager,
   prepareTokensLibrary,
   prepareTokensScenario,
+  readBoundTokenPillTitle,
   readPropertyValue,
   readTokenBinding,
   readTokenChipLines,
@@ -36,10 +37,12 @@ import {
   saveTokenForm,
   selectNode,
   solidPixel,
+  tokenBindingControl,
   tokenChipControl,
   unbindToken,
   waitForPropertyValue,
   waitForTokenBinding,
+  waitForTokenChipAbsent,
 } from './_tokensTestKit.ts';
 
 /**
@@ -81,8 +84,6 @@ const DELETE_TOKEN_DIALOG = 'Delete Token';
 /** The Token colour picker, as the Token form names its two controls. */
 const EDIT_TOKEN_COLOR = 'Edit token color';
 const HEX_COLOR = 'Hex color';
-
-const SAVE = 'Save';
 
 /** The seeded `Rectangle`'s colour properties and box, as the panel reports them. */
 const SEEDED_RECTANGLE = {
@@ -285,39 +286,6 @@ async function makeFirstFillGradient(harness: Harness): Promise<void> {
     harness.target,
     harness.automationProfile,
     'Color picker',
-  );
-}
-
-// ── Themes ──────────────────────────────────────────────────────────────────
-
-/**
- * Author one Theme that enables exactly one Set, through the real Themes UI.
- *
- * A Theme Group is created by NAMING one — typing a name that does not exist
- * yet makes it, typing one that does joins it — which is why both Themes below
- * are written with the same Group name and end up exclusive of each other.
- *
- * The Set rows are cycled `enabled → reference-only → disabled`, and every Set
- * a Theme has never been told about reads as `disabled`, so one press on a
- * fresh row is what turns it on.
- */
-async function authorTheme(
-  harness: Harness,
-  theme: Readonly<{ group: string; name: string; enables: string }>,
-): Promise<void> {
-  const manager = harness.editor.dialog('Manage themes');
-  await manager.waitForOpen();
-  await (await harness.editor.property('New Theme')).click();
-  await (await manager.property('Theme Group')).setValue(theme.group);
-  await (await manager.property('Theme name')).setValue(theme.name);
-  await (await manager.property(theme.enables)).click();
-  await (await harness.editor.property(SAVE)).click();
-  // The form is gone before the next Theme starts — otherwise a second
-  // "New Theme" could land on a form the first one has not finished closing.
-  await waitForAbsentByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    'Theme Group',
   );
 }
 
@@ -629,19 +597,18 @@ describe('editor tokens — edge cases', () => {
         value: '#0000FF',
       });
 
-      await openTokenThemeManager(harness);
-      await authorTheme(harness, {
+      // One Group, two Themes: naming the same Group twice is what makes the
+      // two exclusive of each other.
+      await authorTokenTheme(harness, {
         group: 'Mode',
         name: 'First',
-        enables: 'Brand A',
+        enables: ['Brand A'],
       });
-      await authorTheme(harness, {
+      await authorTokenTheme(harness, {
         group: 'Mode',
         name: 'Second',
-        enables: 'Brand B',
+        enables: ['Brand B'],
       });
-      await harness.input.keyboard.press('Escape');
-      await harness.editor.dialog('Manage themes').waitForClosed();
 
       await activateTokenThemes(harness, ['Second']);
 
@@ -721,26 +688,26 @@ describe('editor tokens — edge cases', () => {
       await deleteToken(harness, SIZING);
       await deleteToken(harness, BRAND_COLOUR);
 
-      // The Tokens are gone from the panel — a chip is named by the LEAF of its
-      // path, which is what disappears…
-      await waitForAbsentByAccessibleName(
-        harness.target,
-        harness.automationProfile,
-        'card',
-      );
-      await waitForAbsentByAccessibleName(
-        harness.target,
-        harness.automationProfile,
-        '500',
-      );
+      // The Tokens are gone from the Tokens panel's list. Only the list: their
+      // bindings still name them in the inspector, which is the next claim.
+      await waitForTokenChipAbsent(harness, SIZING);
+      await waitForTokenChipAbsent(harness, BRAND_COLOUR);
       // …and the node still SAYS what it is asking for. A deleted Token becomes
       // a broken reference the designer can see and repair, not a property that
       // quietly kept a value nobody can trace.
+      // Deleting a bound Token is EXPECTED to leave unresolved pills: each
+      // still names its path and says it no longer resolves.
       expect(await readTokenBinding(harness, 'Width')).toBe(SIZING);
+      expect(
+        await readBoundTokenPillTitle(harness, tokenBindingControl('Width')),
+      ).toBe(`${SIZING} — unresolved`);
       expect(await readPropertyValue(harness, 'Width')).toBe(
         libraryNumberText(SIZING),
       );
       expect(await readTokenBinding(harness, FILL_1_COLOR)).toBe(BRAND_COLOUR);
+      expect(
+        await readBoundTokenPillTitle(harness, tokenBindingControl(FILL_1_COLOR)),
+      ).toBe(`${BRAND_COLOUR} — unresolved`);
       expect(await readPaint(harness, 'fill', 1)).toBe(
         librarySwatch(BRAND_COLOUR),
       );

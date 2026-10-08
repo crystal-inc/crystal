@@ -752,6 +752,8 @@ export const UNBOUND = 'unbound';
 
 const TOKENS_WORKSPACE_CONTROL = 'Tokens';
 const ADD_TOKEN = 'Add token';
+/** The empty state's create action: while there are no Tokens it is the only one. */
+const CREATE_FIRST_TOKEN = 'Create first token';
 const ADD_TOKEN_SET = 'Add token set';
 const NEW_TOKEN_SET_NAME = 'New Token Set name';
 const TOKEN_NAME_FIELD = 'Name';
@@ -764,9 +766,22 @@ const CLOSE_TOKEN_EDITOR = 'Close token editor';
 const MORE_TYPES = 'More';
 const SET_FILTER = 'Set filter';
 const MORE_MENU = 'More token options';
-const MANAGE_SETS = 'Manage sets';
-const CLOSE_MANAGE_SETS = 'Close Manage sets';
-const MANAGE_THEMES = 'Manage themes';
+const VIEW_TABLE = 'Table';
+const VIEW_LIST = 'List';
+/** The List | Table segment; its two choices are only unambiguous inside it. */
+const VIEW_SWITCH_SELECTOR = '[role="group"][aria-label="View"]';
+const TOKEN_SETS_REGION = 'Token sets';
+const TOKEN_THEMES_REGION = 'Token themes';
+const TOKEN_TABLE_REGION = 'Token table';
+const COLUMNS = 'Columns';
+const CHANGE_SET_STATUS_DIALOG = 'Change set status';
+const CHANGE_STATUS = 'Change status';
+const ADD_THEME_GROUP = 'Add theme group';
+const NEW_THEME_GROUP_NAME = 'New theme group name';
+const NEW_THEME_NAME = 'New theme name';
+const BACK_TO_TOKENS = 'Back to tokens';
+/** The segment that includes a Set in a Theme (spec §6). */
+const INCLUDED = 'Included';
 
 /** How the Token editor names itself, per what it is doing. */
 const NEW_TOKEN_DIALOG = 'New Token';
@@ -921,10 +936,11 @@ export async function runTokensCase(
 /**
  * Open the Tokens work space, if it is not already open.
  *
- * "Open" is read from the panel's own create action rather than from the
+ * "Open" is read from the panel titlebar's own `⋯` rather than from the
  * button's pressed state: the control that toggles the space is one of several
- * things in the document called `Tokens`, while `Add token` exists only while
- * the panel is on screen.
+ * things in the document called `Tokens`, while `More token options` exists
+ * only while the panel is on screen — with or without Tokens, where `Add token`
+ * gives way to the empty state's `Create first token`.
  */
 export async function openTokensPanel(harness: Harness): Promise<void> {
   if (await isTokensPanelOpen(harness)) return;
@@ -932,7 +948,7 @@ export async function openTokensPanel(harness: Harness): Promise<void> {
   await waitForUniqueByAccessibleName(
     harness.target,
     harness.automationProfile,
-    ADD_TOKEN,
+    MORE_MENU,
   );
 }
 
@@ -943,7 +959,7 @@ export async function closeTokensPanel(harness: Harness): Promise<void> {
   await waitForAbsentByAccessibleName(
     harness.target,
     harness.automationProfile,
-    ADD_TOKEN,
+    MORE_MENU,
   );
 }
 
@@ -951,54 +967,194 @@ async function isTokensPanelOpen(harness: Harness): Promise<boolean> {
   const controls = await findAllByAccessibleName(
     harness.target,
     harness.automationProfile,
-    ADD_TOKEN,
+    MORE_MENU,
     browser,
   );
   return controls.length > 0;
 }
 
-// ── Manage sets ─────────────────────────────────────────────────────────────
+// ── The Table view ──────────────────────────────────────────────────────────
 
 /**
- * Open "Manage sets" from the titlebar `⋯` menu — the temporary home of Set
- * management until the Table view ships.
- *
- * The `⋯` is a menu BUTTON, opened by a plain click; only the choice inside it
- * goes through the menu harness.
+ * Show the Tokens panel's Table — where Sets and Themes are managed (spec §6).
+ * Settles on the Table segment publishing itself as pressed.
  */
-export async function openTokenSetManager(
-  harness: Harness,
-): Promise<DialogHarness> {
-  await harness.input.clickControl(await namedControl(harness, MORE_MENU));
-  await harness.editor.contextMenu.select([MANAGE_SETS]);
-  const manager = harness.editor.dialog(MANAGE_SETS);
-  await manager.waitForOpen();
-  return manager;
+export async function openTokensTable(harness: Harness): Promise<void> {
+  await showView(harness, VIEW_TABLE);
 }
 
-/** Put "Manage sets" away and settle on it going. */
-export async function closeTokenSetManager(
-  manager: DialogHarness,
-): Promise<void> {
-  await (await manager.property(CLOSE_MANAGE_SETS)).click();
-  await manager.waitForClosed();
+/** Back to the List, where Tokens are applied and the Theme rows live. */
+export async function openTokensList(harness: Harness): Promise<void> {
+  await showView(harness, VIEW_LIST);
 }
 
-/** Run `body` with "Manage sets" open, and put it away afterwards. */
-export async function withTokenSetManager<T>(
+async function showView(harness: Harness, name: string): Promise<void> {
+  const segment = () => namedControl(harness, name, viewSwitchRoot);
+  if ((await (await segment()).getAttribute('aria-pressed')) === 'true') return;
+  await harness.input.clickControl(await segment());
+  await waitUntil(
+    async () =>
+      (await (await segment()).getAttribute('aria-pressed')) === 'true',
+    { description: `the Tokens ${name} view to show` },
+  );
+}
+
+/**
+ * Run `body` in the Table and come back to the List afterwards — every other
+ * command in this kit reads the List (pills, Set filter, Theme rows).
+ */
+export async function withTokensTable<T>(
   harness: Harness,
-  body: (manager: DialogHarness) => Promise<T>,
+  body: () => Promise<T>,
 ): Promise<T> {
-  const manager = await openTokenSetManager(harness);
+  await openTokensTable(harness);
   try {
-    return await body(manager);
+    return await body();
   } finally {
-    await closeTokenSetManager(manager);
+    await openTokensList(harness);
   }
 }
 
 /**
- * Found a Token Set by name, inside Manage sets.
+ * The one element matching `selector`, as a search root. A Set's or a Theme's
+ * name is also what other controls say (the Set filter, the Theme rows, the
+ * membership pane), so a row is only unambiguous inside its own region.
+ */
+function elementRoot(
+  selector: string,
+  description: string,
+): () => Promise<WebdriverIO.Element> {
+  return () =>
+    waitUntilValue(
+      async () => {
+        try {
+          const matches = await findAllElements<WebdriverIO.Element>(
+            browser,
+            selector,
+          );
+          const match = matches[0];
+          return matches.length === 1 && match !== undefined
+            ? observedValue(match)
+            : retryableObservation(
+                new Error(
+                  `Expected one ${description}, found ${matches.length}`,
+                ),
+              );
+        } catch (error: unknown) {
+          if (isRetryableElementLookupError(error)) {
+            return retryableObservation(error);
+          }
+          throw error;
+        }
+      },
+      () => true,
+      { description },
+    );
+}
+
+/** One named region (`aria-label`) as a search root. */
+function regionRoot(label: string): () => Promise<WebdriverIO.Element> {
+  return elementRoot(
+    `[aria-label=${JSON.stringify(label)}]`,
+    `${JSON.stringify(label)} region`,
+  );
+}
+
+const viewSwitchRoot = elementRoot(
+  VIEW_SWITCH_SELECTOR,
+  'Tokens view switch',
+);
+const tokenSetsRoot = regionRoot(TOKEN_SETS_REGION);
+const tokenThemesRoot = regionRoot(TOKEN_THEMES_REGION);
+const tokenTableRoot = regionRoot(TOKEN_TABLE_REGION);
+
+/** Show one Set's Tokens in the Table (precondition: the Table is showing). */
+export async function showTableSet(
+  harness: Harness,
+  name: string,
+): Promise<void> {
+  await harness.input.clickControl(await tokenSetRowControl(harness, name));
+  await waitForUniqueByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    `Tokens in ${name}`,
+  );
+}
+
+/**
+ * What one Table cell button says, and its `title`: `Resolved: …` on a Value
+ * cell, the resolved value then `Set: …` on a Theme column's cell.
+ */
+export async function readTableCell(
+  harness: Harness,
+  name: string,
+): Promise<{ readonly text: string; readonly title: string }> {
+  const cell = await namedControl(harness, name, tokenTableRoot);
+  return Object.freeze({
+    text: (await cell.getText()).trim(),
+    title: (await cell.getAttribute('title')) ?? '',
+  });
+}
+
+/** Settle on one Table cell's `title` matching `expected`. */
+export async function waitForTableCellTitle(
+  harness: Harness,
+  name: string,
+  expected: RegExp,
+): Promise<void> {
+  await waitUntil(
+    async () => expected.test((await readTableCell(harness, name)).title),
+    { description: `${JSON.stringify(name)} to read ${String(expected)}` },
+  );
+}
+
+/**
+ * Edit one cell the way a spreadsheet is edited: click it, type, Enter. The
+ * editing field carries the cell's own name ("Value of color.bg"), and the edit
+ * settles on that field closing — the cell's button, which answers to the same
+ * name, is not a form control.
+ */
+export async function editTableCell(
+  harness: Harness,
+  name: string,
+  text: string,
+): Promise<void> {
+  requireText(text, 'cell text');
+  await harness.input.clickControl(
+    await namedControl(harness, name, tokenTableRoot),
+  );
+  // `setValue` ends with Enter — the cell's own commit.
+  await (await harness.editor.property(name)).setValue(text);
+  await waitUntil(
+    async () =>
+      (
+        await findAllFormControlsByAccessibleName(
+          harness.target,
+          harness.automationProfile,
+          name,
+          browser,
+        )
+      ).length === 0,
+    { description: `the ${JSON.stringify(name)} field to close` },
+  );
+}
+
+/** Choose the Table's columns ("Columns: Value", "Columns: Mode"). */
+export async function chooseTableColumns(
+  harness: Harness,
+  label: string,
+): Promise<void> {
+  await harness.input.clickControl(await namedControl(harness, COLUMNS));
+  await harness.input.clickControl(await listboxOption(label));
+  await waitUntil(
+    async () =>
+      (await (await namedControl(harness, COLUMNS)).getText()).includes(label),
+    { description: `the Table to show ${JSON.stringify(label)}` },
+  );
+}
+
+/**
+ * Found a Token Set by name, in the Table's Sets column.
  *
  * The name IS the whole of a new Set, so this is the `+`, the name, and Enter —
  * the same three moves a designer makes. Settles on the Set's row appearing.
@@ -1010,7 +1166,7 @@ export async function createTokenSet(
   name: string,
 ): Promise<void> {
   requireText(name, 'Token Set name');
-  await withTokenSetManager(harness, async () => {
+  await withTokensTable(harness, async () => {
     const begin = async () =>
       (await harness.editor.property(ADD_TOKEN_SET)).click();
     const waitForCreateInput = () =>
@@ -1052,8 +1208,8 @@ export async function createTokenSet(
       }
     }
     await (await harness.editor.property(NEW_TOKEN_SET_NAME)).setValue(name);
-    // Asked inside the manager: founding the Set narrows the list to it, so
-    // the Set filter outside says the same name.
+    // Asked inside the Sets column: founding the Set narrows the list to it,
+    // so the Set filter says the same name.
     await tokenSetRowControl(harness, name);
   });
 }
@@ -1073,7 +1229,7 @@ export async function showTokenSet(
 ): Promise<void> {
   requireText(name, 'Token Set name');
   await harness.input.clickControl(await namedControl(harness, SET_FILTER));
-  await harness.input.clickControl(await listboxOption(name));
+  await harness.input.clickControl(await listboxOption(name, SET_STATUS_SUFFIXES));
   await waitUntil(
     async () =>
       (await (await namedControl(harness, SET_FILTER)).getText()).includes(
@@ -1107,12 +1263,12 @@ export function tokenSetRowControl(
   name: string,
 ): Promise<WebdriverIO.Element> {
   requireText(name, 'Token Set name');
-  return namedControl(harness, name, tokenSetManagerRoot);
+  return namedControl(harness, name, tokenSetsRoot);
 }
 
 /**
- * Move one Set one place along the cascade, through the row's own menu inside
- * Manage sets.
+ * Move one Set one place along the cascade, through the row's own menu in the
+ * Table's Sets column.
  *
  * The menu rather than the grip: reordering is ONE command with two
  * affordances — the row's drag handle and this pair of entries both call
@@ -1125,7 +1281,7 @@ export async function moveTokenSet(
   name: string,
   move: TokenSetMove,
 ): Promise<void> {
-  await withTokenSetManager(harness, async () => {
+  await withTokensTable(harness, async () => {
     await harness.editor.contextMenu.openOn(
       await tokenSetRowControl(harness, name),
     );
@@ -1134,8 +1290,8 @@ export async function moveTokenSet(
 }
 
 /**
- * Delete one Set through the row's own menu inside Manage sets, and settle on
- * its row going.
+ * Delete one Set through the row's own menu in the Table's Sets column, and
+ * settle on its row going.
  *
  * The deletion is confirmed in the dialog that states what it removes. The
  * product allows deleting even the last Set, because a document may hold none
@@ -1145,7 +1301,7 @@ export async function deleteTokenSet(
   harness: Harness,
   name: string,
 ): Promise<void> {
-  await withTokenSetManager(harness, async () => {
+  await withTokensTable(harness, async () => {
     await harness.editor.contextMenu.openOn(
       await tokenSetRowControl(harness, name),
     );
@@ -1171,60 +1327,124 @@ export const TOKEN_SET_STATUS_LABEL = {
 
 export type TokenSetStatusName = keyof typeof TOKEN_SET_STATUS_LABEL;
 
+function statusControlName(name: string, status: TokenSetStatusName): string {
+  return `Status of ${name}: ${TOKEN_SET_STATUS_LABEL[status]}`;
+}
+
 /**
- * Switch the ONE Set currently showing `status` to the other of the two states
- * a click reaches (`enabled` ⇄ `disabled`), inside Manage sets.
- *
- * Addressed by the status it is SHOWING, because that is the only name the
- * product gives it: `Set status: Enabled` names the answer and never the Set,
- * so three enabled Sets are three controls answering to one name. That is a
- * real accessibility gap and is reported as one; until it is closed, this
- * command is usable only where exactly one Set is in the named status, and
- * fails loudly ("expected one property control") rather than guessing when it
- * is not.
+ * The status control of one Set — named after the Set AND the status it shows
+ * (`Status of Brand: Enabled`), so it is found by trying the three statuses.
+ * Precondition: the Table is showing.
  */
-export async function toggleOnlyTokenSetStatus(
+async function tokenSetStatusControl(
   harness: Harness,
+  name: string,
+): Promise<{
+  readonly element: WebdriverIO.Element;
+  readonly status: TokenSetStatusName;
+}> {
+  requireText(name, 'Token Set name');
+  return waitUntilValue(
+    async () => {
+      try {
+        for (const status of Object.keys(
+          TOKEN_SET_STATUS_LABEL,
+        ) as TokenSetStatusName[]) {
+          const found = await findAllByAccessibleName(
+            harness.target,
+            harness.automationProfile,
+            statusControlName(name, status),
+            await tokenSetsRoot(),
+          );
+          const element = found[0];
+          if (found.length === 1 && element !== undefined) {
+            return observedValue(Object.freeze({ element, status }));
+          }
+        }
+        return retryableObservation(
+          new Error(`Set ${JSON.stringify(name)} has no status control`),
+        );
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    () => true,
+    { description: `the status control of Set ${JSON.stringify(name)}` },
+  );
+}
+
+/**
+ * Set one Set's status by hand, in the Table. Every status is one click and one
+ * menu choice away. While a Theme is active the product asks first — pass
+ * `confirmThemes` to answer "Change status"; the active Themes are then off.
+ */
+export async function setTokenSetStatus(
+  harness: Harness,
+  name: string,
   status: TokenSetStatusName,
+  options: { readonly confirmThemes?: boolean } = {},
 ): Promise<void> {
-  await withTokenSetManager(harness, async () => {
-    await (
-      await harness.editor.property(
-        `Set status: ${TOKEN_SET_STATUS_LABEL[status]}`,
-      )
-    ).click();
-    await waitForAbsentByAccessibleName(
-      harness.target,
-      harness.automationProfile,
-      `Set status: ${TOKEN_SET_STATUS_LABEL[status]}`,
+  await withTokensTable(harness, async () => {
+    const { element } = await tokenSetStatusControl(harness, name);
+    await harness.input.clickControl(element);
+    await harness.editor.contextMenu.select([TOKEN_SET_STATUS_LABEL[status]]);
+    if (options.confirmThemes === true) {
+      const confirmation = harness.editor.dialog(CHANGE_SET_STATUS_DIALOG);
+      await confirmation.waitForOpen();
+      await (await confirmation.property(CHANGE_STATUS)).click();
+      await confirmation.waitForClosed();
+    }
+    await waitUntil(
+      async () => {
+        if ((await tokenSetStatusControl(harness, name)).status === status) {
+          return true;
+        }
+        // Unasked, the product's question would sit there until the timeout;
+        // say what happened instead. Its confirm button is the one control
+        // that exists only while it is asking.
+        if (
+          options.confirmThemes !== true &&
+          (
+            await findAllByAccessibleName(
+              harness.target,
+              harness.automationProfile,
+              CHANGE_STATUS,
+              browser,
+            )
+          ).length > 0
+        ) {
+          throw new Error(
+            `Setting Set ${JSON.stringify(name)} to ${TOKEN_SET_STATUS_LABEL[status]} ` +
+              `asked "${CHANGE_SET_STATUS_DIALOG}" because a Theme is active — ` +
+              'pass { confirmThemes: true } to answer it',
+          );
+        }
+        return false;
+      },
+      {
+        description: `Set ${JSON.stringify(name)} to read ${TOKEN_SET_STATUS_LABEL[status]}`,
+      },
     );
   });
 }
 
-// ── Token Themes ────────────────────────────────────────────────────────────
-
-const THEME_MANAGER_DIALOG = 'Manage themes';
-const NEW_THEME = 'New Theme';
-const THEME_GROUP_FIELD = 'Theme Group';
-const THEME_NAME_FIELD = 'Theme name';
-/** The Theme form's commit — the Theme form still saves; the Token editor creates. */
-const SAVE_THEME = 'Save';
-
-/**
- * Open the Themes manager from the titlebar `⋯` menu. One route whether the
- * document holds Themes yet or not.
- */
-export async function openTokenThemeManager(
+/** What one Set's status control says, read in the Table. */
+export async function readTokenSetStatus(
   harness: Harness,
-): Promise<DialogHarness> {
-  await harness.input.clickControl(await namedControl(harness, MORE_MENU));
-  await harness.editor.contextMenu.select([MANAGE_THEMES]);
-  const manager = harness.editor.dialog(THEME_MANAGER_DIALOG);
-  await manager.waitForOpen();
-  return manager;
+  name: string,
+): Promise<TokenSetStatusName> {
+  return withTokensTable(
+    harness,
+    async () => (await tokenSetStatusControl(harness, name)).status,
+  );
 }
 
-/** One Token Theme to write, in what the form asks for. */
+// ── Token Themes ────────────────────────────────────────────────────────────
+
+/** One Token Theme to write, in what the Table's Themes column asks for. */
 export interface TokenThemeSpec {
   /**
    * The Group it joins. Naming a Group that does not exist yet MAKES it, and
@@ -1238,47 +1458,88 @@ export interface TokenThemeSpec {
 }
 
 /**
- * Write one Token Theme through the real Themes form.
+ * Write one Token Theme through the Table's Themes column: its group (made when
+ * it does not exist yet — which is how two Themes become exclusive of each
+ * other), the Theme itself, and each Set it switches on in the Theme's Sets
+ * pane. A new Theme starts with every Set off, so `enables` is the whole of
+ * what it turns on.
  *
- * Every lookup is scoped to the manager: its Set list is THE panel's Set list,
- * asking a different question of the same rows, so each Set's name is on screen
- * twice while the dialog is open and only the dialog can say which one is meant.
- *
- * A Set is switched on through its membership control rather than by clicking
- * the row — the control names the SET (`<name> in this Theme`) where the panel's
- * status pill names only the status, and a Theme's rows all start at "not
- * included", so one press is what turns one on.
+ * A Set's membership row is a `role="group"` named after the Set that also
+ * shows the name as text, so both would answer to the Set's name: the row is
+ * found by its attribute instead, and `Included` is looked up inside it.
  */
 export async function authorTokenTheme(
   harness: Harness,
-  manager: DialogHarness,
   theme: TokenThemeSpec,
 ): Promise<void> {
   requireText(theme.group, 'Theme Group name');
   requireText(theme.name, 'Theme name');
-  await (await manager.property(NEW_THEME)).click();
-  await (await manager.property(THEME_GROUP_FIELD)).setValue(theme.group);
-  await (await manager.property(THEME_NAME_FIELD)).setValue(theme.name);
-  for (const setName of theme.enables) {
-    await (await manager.property(`${setName} in this Theme`)).click();
-  }
-  await (await manager.property(SAVE_THEME)).click();
-  // The form is gone before the next Theme starts — otherwise a second
-  // "New Theme" could land on a form the first has not finished closing.
-  await waitForAbsentByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    THEME_GROUP_FIELD,
-  );
+  await withTokensTable(harness, async () => {
+    const existing = await findAllByAccessibleName(
+      harness.target,
+      harness.automationProfile,
+      theme.group,
+      await tokenThemesRoot(),
+    );
+    if (existing.length === 0) {
+      await harness.input.clickControl(
+        await namedControl(harness, ADD_THEME_GROUP, tokenThemesRoot),
+      );
+      await (await harness.editor.property(NEW_THEME_GROUP_NAME)).setValue(
+        theme.group,
+      );
+      await namedControl(harness, theme.group, tokenThemesRoot);
+    }
+    await harness.input.clickControl(
+      await namedControl(
+        harness,
+        `Add theme to ${theme.group}`,
+        tokenThemesRoot,
+      ),
+    );
+    await (await harness.editor.property(NEW_THEME_NAME)).setValue(theme.name);
+    await harness.input.clickControl(
+      await namedControl(harness, theme.name, tokenThemesRoot),
+    );
+
+    const paneLabel = `Sets in ${theme.name}`;
+    for (const setName of theme.enables) {
+      const row = elementRoot(
+        `[aria-label=${JSON.stringify(paneLabel)}] [role="group"][aria-label=${JSON.stringify(setName)}]`,
+        `${JSON.stringify(setName)} row of ${JSON.stringify(paneLabel)}`,
+      );
+      const included = () => namedControl(harness, INCLUDED, row);
+      await harness.input.clickControl(await included());
+      await waitUntil(
+        async () =>
+          (await (await included()).getAttribute('aria-pressed')) === 'true',
+        {
+          description: `${JSON.stringify(setName)} to be included in ${JSON.stringify(theme.name)}`,
+        },
+      );
+    }
+    await harness.input.clickControl(
+      await namedControl(harness, BACK_TO_TOKENS, regionRoot(paneLabel)),
+    );
+  });
 }
 
-/** Close the Themes manager and settle on it going. */
-export async function closeTokenThemeManager(
+/**
+ * Whether the Theme named `name` is its group's ACTIVE Theme, read off its
+ * segment in the List header's Theme row (a group of up to three Themes).
+ *
+ * Scoped by VIEW: the Table's Themes column has a row per Theme that is also
+ * `aria-pressed` — meaning "shown in the right pane", not "active" — and that
+ * column is not in the document while the List is showing, so the List's
+ * segment is then the only control answering to the Theme's name.
+ */
+export async function readTokenThemeActive(
   harness: Harness,
-  manager: DialogHarness,
-): Promise<void> {
-  await harness.input.keyboard.press('Escape');
-  await manager.waitForClosed();
+  name: string,
+): Promise<boolean> {
+  await openTokensList(harness);
+  const segment = await namedControl(harness, name);
+  return (await segment.getAttribute('aria-pressed')) === 'true';
 }
 
 /**
@@ -1325,13 +1586,27 @@ async function listboxOptions(): Promise<
   );
 }
 
-function listboxOption(name: string): Promise<WebdriverIO.Element> {
+/**
+ * What the Set filter appends to a Set it would show dimmed (`Base · reference`,
+ * `Old · disabled`). The kit names a Set by its name alone.
+ */
+const SET_STATUS_SUFFIXES = [' · reference', ' · disabled'] as const;
+
+/**
+ * The open list's option for `name` — its label exactly, or `name` followed by
+ * one of `suffixes`.
+ */
+function listboxOption(
+  name: string,
+  suffixes: readonly string[] = [],
+): Promise<WebdriverIO.Element> {
   requireText(name, 'option name');
+  const accepted = new Set([name, ...suffixes.map((suffix) => name + suffix)]);
   return waitUntilValue(
     async () => {
       try {
         const options = await listboxOptions();
-        const matches = options.filter((option) => option.label === name);
+        const matches = options.filter((option) => accepted.has(option.label));
         if (matches.length > 1) {
           throw new Error(
             `Expected one option ${JSON.stringify(name)}, found ${matches.length}`,
@@ -1406,7 +1681,17 @@ export async function openNewTokenForm(
   harness: Harness,
   type: TokenType,
 ): Promise<DialogHarness> {
-  await (await harness.editor.property(ADD_TOKEN)).click();
+  const addControls = await findAllByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    ADD_TOKEN,
+    browser,
+  );
+  await (
+    await harness.editor.property(
+      addControls.length > 0 ? ADD_TOKEN : CREATE_FIRST_TOKEN,
+    )
+  ).click();
   const form = harness.editor.dialog(NEW_TOKEN_DIALOG);
   await form.waitForOpen();
   const label = TOKEN_TYPE_LABEL[type];
@@ -1689,6 +1974,55 @@ export async function readTokenChipLines(
   return typeof tooltip === 'string' ? tooltip.split('\n') : [];
 }
 
+/**
+ * Wait until the Tokens panel has no chip for this path — the Token itself is
+ * gone. Scoped to the panel's list on purpose: a deleted Token's bindings
+ * still NAME it elsewhere (the inspector's unresolved pills), and that is the
+ * product working, not the Token surviving.
+ */
+export async function waitForTokenChipAbsent(
+  harness: Harness,
+  path: string,
+): Promise<void> {
+  requireText(path, 'Token path');
+  await waitUntilValue(
+    async () => {
+      try {
+        const candidates = await findAllElements<WebdriverIO.Element>(
+          browser,
+          TOKEN_CHIP_SELECTOR,
+        );
+        const tooltips = await Promise.all(
+          candidates.map((candidate) => candidate.getAttribute('title')),
+        );
+        return tooltips.some((tooltip) => firstLine(tooltip) === path)
+          ? retryableObservation(
+              new Error(`Token ${JSON.stringify(path)} is still in the panel`),
+            )
+          : observedValue(true);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    () => true,
+    { description: `no Token chip for ${JSON.stringify(path)}` },
+  );
+}
+
+/**
+ * The tooltip of a bound Token pill, found by the pill's accessible name. A
+ * pill whose Token is gone says `<path> — unresolved`.
+ */
+export async function readBoundTokenPillTitle(
+  harness: Harness,
+  pillName: string,
+): Promise<string | null> {
+  return (await namedControl(harness, pillName)).getAttribute('title');
+}
+
 async function tokenChipElement(
   harness: Harness,
   path: string,
@@ -1920,6 +2254,98 @@ export async function waitForPropertyValue(
   await (await harness.editor.property(name)).waitForValue(expected);
 }
 
+// ── Binding from the inspector ──────────────────────────────────────────────
+
+const TOKEN_PICKER = 'Token picker';
+const COLOR_PICKER = 'Color picker';
+const DETACH_TOKEN = 'Detach';
+const CREATE_TOKEN_FROM_VALUE = 'Create token from value';
+
+/**
+ * Open a property's Token picker through its binding control — the Token
+ * trigger beside its label while unbound, its pill once bound — the control
+ * that also reads the binding back, so a spec opens the picker the way it reads.
+ */
+export async function openInspectorTokenPicker(
+  harness: Harness,
+  field: string,
+): Promise<DialogHarness> {
+  await (await harness.editor.property(tokenBindingControl(field))).click();
+  const picker = harness.editor.dialog(TOKEN_PICKER);
+  await picker.waitForOpen();
+  return picker;
+}
+
+/** Bind a property to a Token from its own picker; the picker closes on choice. */
+export async function bindTokenFromInspector(
+  harness: Harness,
+  field: string,
+  path: string,
+): Promise<void> {
+  requireText(path, 'Token path');
+  const picker = await openInspectorTokenPicker(harness, field);
+  await (await picker.property(path)).click();
+  await picker.waitForClosed();
+}
+
+/** Take a Token off a property through its picker's Detach. */
+export async function detachTokenFromInspector(
+  harness: Harness,
+  field: string,
+): Promise<void> {
+  const picker = await openInspectorTokenPicker(harness, field);
+  await (await picker.property(DETACH_TOKEN)).click();
+  await picker.waitForClosed();
+}
+
+/**
+ * The keyboard route to the same picker: click into the field and type `{` as
+ * the first edit. Hands the picker back with its search focused.
+ */
+export async function openInspectorTokenPickerByBrace(
+  harness: Harness,
+  field: string,
+): Promise<DialogHarness> {
+  await harness.input.clickControl(await namedControl(harness, field));
+  await harness.input.keyboard.type('{');
+  const picker = harness.editor.dialog(TOKEN_PICKER);
+  await picker.waitForOpen();
+  return picker;
+}
+
+/**
+ * Right-click a field → "Create token from value", name the Token the editor
+ * opens holding the field's value, and create it; the field is bound to it.
+ */
+export async function createTokenFromField(
+  harness: Harness,
+  field: string,
+  path: string,
+): Promise<void> {
+  requireText(path, 'Token path');
+  await harness.editor.contextMenu.openOn(await namedControl(harness, field));
+  await harness.editor.contextMenu.select([CREATE_TOKEN_FROM_VALUE]);
+  const form = harness.editor.dialog(NEW_TOKEN_DIALOG);
+  await form.waitForOpen();
+  await (await form.property(TOKEN_NAME_FIELD)).typeValue(path);
+  await saveToken(form);
+  await form.waitForClosed();
+}
+
+/** Bind a colour property from the Tokens tab its colour value opens. */
+export async function bindColorTokenFromInspector(
+  harness: Harness,
+  field: string,
+  path: string,
+): Promise<void> {
+  requireText(path, 'Token path');
+  await (await harness.editor.property(tokenBindingControl(field))).click();
+  const picker = harness.editor.dialog(COLOR_PICKER);
+  await picker.waitForOpen();
+  await (await picker.property(path)).click();
+  await picker.waitForClosed();
+}
+
 // ── Shared plumbing ─────────────────────────────────────────────────────────
 
 /**
@@ -2018,45 +2444,6 @@ async function interactiveWhenAmbiguous(
   // Nothing operable among several matches is still an ambiguity; hand the
   // original list back so the caller fails loudly instead of finding nothing.
   return kept.length === 0 ? elements : kept;
-}
-
-/**
- * The open "Manage sets" dialog, as a search root. A Set's name is also what
- * the Set filter shows once the list is narrowed to it, so a Set ROW is only
- * unambiguous inside the manager.
- */
-async function tokenSetManagerRoot(): Promise<WebdriverIO.Element> {
-  return waitUntilValue(
-    async () => {
-      try {
-        const dialogs = await findAllElements<WebdriverIO.Element>(
-          browser,
-          '[role="dialog"]',
-        );
-        const labels = await Promise.all(
-          dialogs.map((dialog) => dialog.getAttribute('aria-label')),
-        );
-        const matches = dialogs.filter(
-          (_, index) => labels[index] === MANAGE_SETS,
-        );
-        const match = matches[0];
-        return matches.length === 1 && match !== undefined
-          ? observedValue(match)
-          : retryableObservation(
-              new Error(
-                `Expected one open ${JSON.stringify(MANAGE_SETS)} dialog, found ${matches.length}`,
-              ),
-            );
-      } catch (error: unknown) {
-        if (isRetryableElementLookupError(error)) {
-          return retryableObservation(error);
-        }
-        throw error;
-      }
-    },
-    () => true,
-    { description: `the ${JSON.stringify(MANAGE_SETS)} dialog` },
-  );
 }
 
 /**

@@ -29,6 +29,18 @@ function normalizeSelection(selection: SceneSelection): SceneSelection {
   return graph ? normalizeSceneSelection(selection, graph) : selection;
 }
 
+/** Contour editing belongs to one selected node, not to an independent layer. */
+function editingPathForSelection(
+  editingPathId: string | null,
+  selection: SceneSelection,
+): string | null {
+  if (!editingPathId || selection.targets.size !== 1) return null;
+  const target = selection.targets.values().next().value;
+  return target?.kind === 'node' && target.nodeId === editingPathId
+    ? editingPathId
+    : null;
+}
+
 interface SelectionState {
   selection: SceneSelection;
   /** Settled UI intent; live membership is published independently. */
@@ -119,14 +131,21 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
     settleExplicitSelection(presentation);
     set((state) => {
       const key = sceneTargetKey(target);
+      const selection = createSceneSelection([target]);
+      const editingPathId = editingPathForSelection(
+        state.editingPathId,
+        selection,
+      );
       if (
         state.selection.targets.size === 1 &&
-        state.selection.targets.has(key)
+        state.selection.targets.has(key) &&
+        state.editingPathId === editingPathId
       ) {
         return state;
       }
       return {
-        selection: createSceneSelection([target]),
+        selection,
+        editingPathId,
         ...selectionIntent(state, presentation),
       };
     });
@@ -140,24 +159,45 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
     // would wake every consumer for a write that changed nothing, so an
     // unchanged selection is not published. Capture still runs — `select`
     // re-captures on a no-op too, and this is only about who is notified.
-    if (!sceneSelectionEquals(get().selection, selection))
-      set((state) => ({ selection, ...selectionIntent(state, presentation) }));
+    set((state) => {
+      const editingPathId = editingPathForSelection(
+        state.editingPathId,
+        selection,
+      );
+      return sceneSelectionEquals(state.selection, selection) &&
+        state.editingPathId === editingPathId
+        ? state
+        : { selection, editingPathId, ...selectionIntent(state, presentation) };
+    });
     captureCurrentCreationProperties(sceneSelectionTargets(selection));
   },
   restoreSelection: (snapshot) => {
     settleExplicitSelection('settled');
-    const selection = normalizeSelection(restoreSceneSelection(snapshot));
-    if (!sceneSelectionEquals(get().selection, selection))
-      set((state) => ({ selection, ...selectionIntent(state, 'settled') }));
+    set((state) => {
+      const selection = normalizeSelection(restoreSceneSelection(snapshot));
+      const editingPathId = editingPathForSelection(
+        state.editingPathId,
+        selection,
+      );
+      return sceneSelectionEquals(state.selection, selection) &&
+        state.editingPathId === editingPathId
+        ? state
+        : { selection, editingPathId, ...selectionIntent(state, 'settled') };
+    });
   },
 
   deselect: (target, presentation = 'settled') => {
     settleExplicitSelection(presentation);
     set((state) => {
       const selection = removeSceneSelectionTarget(state.selection, target);
-      return selection === state.selection
+      const editingPathId = editingPathForSelection(
+        state.editingPathId,
+        selection,
+      );
+      return selection === state.selection &&
+        state.editingPathId === editingPathId
         ? state
-        : { selection, ...selectionIntent(state, presentation) };
+        : { selection, editingPathId, ...selectionIntent(state, presentation) };
     });
     captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
   },
@@ -165,19 +205,27 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
   clearSelection: (presentation = 'settled') => {
     settleExplicitSelection(presentation);
     const selection = createSceneSelection();
-    if (get().selection.targets.size > 0)
-      set((state) => ({ selection, ...selectionIntent(state, presentation) }));
+    if (get().selection.targets.size > 0 || get().editingPathId !== null)
+      set((state) => ({
+        selection,
+        editingPathId: null,
+        ...selectionIntent(state, presentation),
+      }));
     captureCurrentCreationProperties(sceneSelectionTargets(selection));
   },
 
   toggleSelect: (target, presentation = 'settled') => {
     settleExplicitSelection(presentation);
-    set((state) => ({
-      selection: normalizeSelection(
+    set((state) => {
+      const selection = normalizeSelection(
         toggleSceneSelectionTarget(state.selection, target),
-      ),
-      ...selectionIntent(state, presentation),
-    }));
+      );
+      return {
+        selection,
+        editingPathId: editingPathForSelection(state.editingPathId, selection),
+        ...selectionIntent(state, presentation),
+      };
+    });
     captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
   },
 

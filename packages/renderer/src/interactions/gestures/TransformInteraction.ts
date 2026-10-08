@@ -64,7 +64,12 @@ import {
   type SelectionHitGeometry,
 } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
-import { resizeCursorForWorldBox, ROTATE_CURSOR } from '../cursors';
+import {
+  resizeCursorForWorldBox,
+  rotateCursorAngleForWorldBox,
+  rotateCursorForWorldBox,
+  rotateCursorValue,
+} from '../cursors';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { normalizeCanvasModifiers } from '@repo/shared';
@@ -174,6 +179,8 @@ interface TransformState {
   rotationPlacements: readonly RotationScopePlacement[];
   /** Which placement supplied the handle that anchors cursor angle and snap. */
   rotationAnchorIndex: number;
+  /** Cursor direction at grab time; the gesture's snapped delta turns it live. */
+  rotationCursorStartAngle: number | null;
   /** The stable world pivot of the grabbed scope, absent for non-rotation modes. */
   rotatePivot: Point | null;
   /** Selection epoch captured at rotate pointerdown, absent for other modes. */
@@ -686,6 +693,7 @@ export class TransformInteraction implements CanvasInteraction {
     }
     let rotationPlacements: readonly RotationScopePlacement[] = [];
     let rotationAnchorIndex = -1;
+    let rotationCursorStartAngle: number | null = null;
     let rotatePivot: Point | null = null;
     let rotationEpoch: number | null = null;
     let rotationCommitToken: RotationCommitToken | null = null;
@@ -706,6 +714,11 @@ export class TransformInteraction implements CanvasInteraction {
       }
       rotationPlacements = rotationStart.placements;
       rotationAnchorIndex = hit.scopeIndex;
+      rotationCursorStartAngle = rotateCursorAngleForWorldBox(
+        hit.position,
+        geometry.scopes[hit.scopeIndex]!.box,
+        this.context.state.getViewport(),
+      );
       rotatePivot = rotationStart.anchorWorldPivot;
       rotationEpoch = rotationStart.epoch;
       rotationCommitToken = rotationStart.commitToken;
@@ -815,6 +828,7 @@ export class TransformInteraction implements CanvasInteraction {
       scopeBoxes,
       rotationPlacements,
       rotationAnchorIndex,
+      rotationCursorStartAngle,
       rotatePivot,
       rotationEpoch,
       rotationCommitToken,
@@ -831,6 +845,12 @@ export class TransformInteraction implements CanvasInteraction {
     };
     this.lastWorldPoint = worldPoint;
     this.isActive = true;
+    if (rotationCursorStartAngle !== null) {
+      this.getCursorManager()?.setTemporary(
+        rotateCursorValue(rotationCursorStartAngle),
+      );
+      this.cursorSet = true;
+    }
     this.unsubKeyDown = this.context.keyboard.onKeydown(this.onKeyChange);
     this.unsubKeyUp = this.context.keyboard.onKeyup(this.onKeyChange);
     return true;
@@ -862,6 +882,7 @@ export class TransformInteraction implements CanvasInteraction {
       scopeBoxes,
       rotationPlacements,
       rotationAnchorIndex,
+      rotationCursorStartAngle,
       rotatePivot,
       startAngle,
     } = this.state;
@@ -910,7 +931,7 @@ export class TransformInteraction implements CanvasInteraction {
     ) {
       const anchorPlacement = rotationPlacements[rotationAnchorIndex];
       if (!anchorPlacement) return;
-      updates = rotateSelectionScopes(
+      const rotation = rotateSelectionScopes(
         rotationPlacements,
         anchorPlacement.scope,
         rotatePivot,
@@ -918,6 +939,15 @@ export class TransformInteraction implements CanvasInteraction {
         worldPoint,
         shift,
       );
+      updates = rotation.updates;
+      if (rotationCursorStartAngle !== null) {
+        this.getCursorManager()?.setTemporary(
+          rotateCursorValue(
+            rotationCursorStartAngle + (rotation.deltaDeg * Math.PI) / 180,
+          ),
+        );
+        this.cursorSet = true;
+      }
     } else {
       return;
     }
@@ -1478,7 +1508,9 @@ export class TransformInteraction implements CanvasInteraction {
       );
       this.cursorSet = true;
     } else if (hit?.type === 'rotate') {
-      cursorManager?.setTemporary(ROTATE_CURSOR);
+      cursorManager?.setTemporary(
+        rotateCursorForWorldBox(hit.position, summary.box, viewport),
+      );
       this.cursorSet = true;
     } else if (this.cursorSet) {
       cursorManager?.resetTemporary();
@@ -1527,7 +1559,14 @@ export class TransformInteraction implements CanvasInteraction {
       );
       this.cursorSet = true;
     } else if (hit?.type === 'rotate') {
-      cursorManager?.setTemporary(ROTATE_CURSOR);
+      const { box } = geometry.scopes[hit.scopeIndex]!;
+      cursorManager?.setTemporary(
+        rotateCursorForWorldBox(
+          hit.position,
+          box,
+          this.context.state.getViewport(),
+        ),
+      );
       this.cursorSet = true;
     } else if (this.cursorSet) {
       cursorManager?.resetTemporary();

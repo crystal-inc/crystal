@@ -20,6 +20,8 @@ export interface DocumentSyncRuntime {
   start(): () => void;
   /** Detach the editor without cancelling the application-owned job. */
   ensureConnected(document: WorkspaceDoc, onConnected: () => void): () => void;
+  /** An agent session needs server document authority before it can be created. */
+  waitForReady(workspaceId: string): Promise<void>;
   enqueueLargeUpdate(input: LargeUpdateInput): Promise<LargeUpdateReceipt>;
   waitForPendingUpdates(
     workspaceId: string,
@@ -71,6 +73,10 @@ export function createDocumentSyncRuntime(input: {
     string,
     Set<{ resolve(): void; reject(error: unknown): void }>
   >();
+  const readyWaiters = new Map<
+    string,
+    Set<{ resolve(): void; reject(error: unknown): void }>
+  >();
   let started = false;
   let controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -88,8 +94,13 @@ export function createDocumentSyncRuntime(input: {
   const available = () => started && authorized() && navigator.onLine;
   const updateKey = (value: LargeUpdateInput) =>
     JSON.stringify([value.workspaceId, value.generation, value.updateId]);
-  function notify(job: Job) {
+  function notify(workspaceId: string, job: Job) {
     if (!available()) return;
+    const waiters = readyWaiters.get(workspaceId);
+    if (waiters) {
+      readyWaiters.delete(workspaceId);
+      for (const waiter of waiters) waiter.resolve();
+    }
     for (const listener of job.listeners) listener.connected();
   }
   const coordinator = input.createCoordinator((record, receipt) => {
@@ -109,7 +120,7 @@ export function createDocumentSyncRuntime(input: {
       jobs.set(record.workspaceId, job);
       job.status = 'ready';
       job.bytes = undefined;
-      notify(job);
+      notify(record.workspaceId, job);
     } else {
       const key = updateKey({
         ...record,
@@ -210,7 +221,7 @@ export function createDocumentSyncRuntime(input: {
       if (probe.status === 'existing') {
         retryDelay = 500;
         job.status = 'ready';
-        notify(job);
+        notify(workspaceId, job);
         return;
       }
       if (!job.bytes) {
@@ -253,7 +264,7 @@ export function createDocumentSyncRuntime(input: {
     if (!available()) return;
     requestDrain();
     for (const [id, job] of jobs) {
-      if (job.status === 'ready') notify(job);
+      if (job.status === 'ready') notify(id, job);
       else void prepare(id, job);
     }
     for (const id of outgoingWaiters.keys())
@@ -292,6 +303,10 @@ export function createDocumentSyncRuntime(input: {
           for (const listener of listeners)
             listener.reject(new Error('The document sync session ended.'));
         outgoingWaiters.clear();
+        for (const listeners of readyWaiters.values())
+          for (const listener of listeners)
+            listener.reject(new Error('DOCUMENT_SYNC_PENDING'));
+        readyWaiters.clear();
       };
     },
     ensureConnected(document, connected) {
@@ -310,6 +325,47 @@ export function createDocumentSyncRuntime(input: {
       return () => {
         job.listeners.delete(listener);
       };
+    },
+    waitForReady(workspaceId) {
+      if (!authorized())
+        return Promise.reject(new Error('DOCUMENT_SYNC_PENDING'));
+      if (available() && jobs.get(workspaceId)?.status === 'ready')
+        return Promise.resolve();
+      return new Promise<void>((resolve, reject) => {
+        const listeners = readyWaiters.get(workspaceId) ?? new Set();
+        const timeout = setTimeout(
+          () => listener.reject(new Error('DOCUMENT_SYNC_PENDING')),
+          60_000,
+        );
+        const cleanup = () => {
+          clearTimeout(timeout);
+          listeners.delete(listener);
+          if (
+            listeners.size === 0 &&
+            readyWaiters.get(workspaceId) === listeners
+          )
+            readyWaiters.delete(workspaceId);
+        };
+        const listener = {
+          resolve() {
+            cleanup();
+            resolve();
+          },
+          reject(error: unknown) {
+            cleanup();
+            reject(error);
+          },
+        };
+        listeners.add(listener);
+        readyWaiters.set(workspaceId, listeners);
+        if (!jobs.has(workspaceId))
+          jobs.set(workspaceId, {
+            status: 'pending',
+            running: false,
+            listeners: new Set(),
+          });
+        schedule();
+      });
     },
     waitForPendingUpdates(workspaceId, signal) {
       if (signal.aborted) return Promise.reject(signal.reason);

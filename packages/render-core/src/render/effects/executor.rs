@@ -4,6 +4,7 @@
 use super::gaussian::{GaussianPlan, Page};
 use skia_safe::{gpu, Canvas, Paint, Picture};
 
+#[cfg_attr(not(feature = "metal"), allow(dead_code))]
 pub(crate) enum Admission {
     Ready(Page),
     /// Submitted work or this frame's budget must drain before continuing.

@@ -6,7 +6,7 @@ import { documentEquals } from '../../../src/model/document';
 import { disjointScopes, documentArb, mutatedDocumentArb } from '../../text/invariants/_arbitraries';
 
 /** A base and two mutations of it that touch DISJOINT node subtrees and token sets. */
-const disjointArb = documentArb.filter((a) => disjointScopes(a).every((scope) => scope.ownedRoots.size > 0)).chain((a) => {
+const disjointArb = documentArb.filter((a) => disjointScopes(a).every((scope) => scope.scopeRoots.size > 0)).chain((a) => {
   const [ours, theirs] = disjointScopes(a);
   return fc.tuple(
     fc.constant(a),

@@ -6,9 +6,9 @@ import {
   type TransformBox,
 } from '@repo/engine/geometry';
 import {
+  getInlineEditMode,
   hasComponent,
   isInertContainer,
-  isTextEditable,
   type BaseNode,
 } from '@repo/engine/nodes';
 import {
@@ -59,7 +59,7 @@ function transformBoxOf(resolved: ResolvedSceneTarget): TransformBox {
  * handing either a coverage guard would take a gesture away rather than add one.
  */
 function ownsItsSecondClick(node: BaseNode): boolean {
-  return isTextEditable(node) || hasComponent(node, 'path');
+  return getInlineEditMode(node) !== null;
 }
 
 /**

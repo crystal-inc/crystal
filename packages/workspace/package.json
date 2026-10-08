@@ -9,7 +9,9 @@
     "./catalog": "./src/catalog/index.ts",
     "./surface": "./src/surface/index.ts",
     "./operations": "./src/operations/index.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./web-import": "./src/web-import/index.ts",
+    "./web-import/testing": "./src/web-import/testing.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -33,6 +35,8 @@
     "@repo/shared": "workspace:*",
     "y-indexeddb": "^9.0.12",
     "y-prosemirror": "catalog:prosemirror",
-    "yjs": "catalog:"
+    "yjs": "catalog:",
+    "@repo/api-contracts": "workspace:*",
+    "@repo/paint": "workspace:*"
   }
 }

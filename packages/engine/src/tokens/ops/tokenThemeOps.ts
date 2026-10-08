@@ -24,12 +24,14 @@ import { TOKEN_THEME_GROUP_THEME_IDS, TOKEN_THEME_GROUP_ID, TOKEN_THEME_SET_STAT
 import { transact } from '../../crdt/transact';
 import type { NameOwnershipIndex } from '../NameOwnershipIndex';
 import type { TokenStoreInternals } from '../tokenStoreInternals';
+import { UNGROUPED_TOKEN_THEME_GROUP_ID } from '../ungroupedThemes';
 
 export function findTokenThemeGroupNameConflict(
   ownershipIndex: NameOwnershipIndex,
   name: string,
   exceptId: string,
 ): NameConflictFailure<'ThemeGroupNameConflict'> | undefined {
+  if (exceptId === UNGROUPED_TOKEN_THEME_GROUP_ID) return undefined;
   const conflictingIds = ownershipIndex
     .getTokenThemeGroupNameOwners(name)
     .filter((id) => id !== exceptId);
@@ -188,7 +190,7 @@ export function updateTokenThemeGroup(
   partial: Partial<Omit<TokenThemeGroup, 'id'>>,
 ): TokenThemeGroupRecordUpdateResult {
   assertValidIdentityString(id, 'collections.id');
-  const current = internals.getTokenThemeGroupShadow().get(id);
+  const current = internals.getTokenThemeGroups().get(id);
   if (!current) return freezeResult({ ok: false, reason: 'Missing' });
   const preparedCollection = prepareTokenThemeGroup({
     ...current,
@@ -229,7 +231,7 @@ export function setActiveTokenTheme(
 ): void {
   assertValidIdentityString(themeGroupId, 'activeModes.collection');
   assertValidIdentityString(themeId, 'activeModes.mode');
-  const collection = internals.getTokenThemeGroupShadow().get(themeGroupId);
+  const collection = internals.getTokenThemeGroups().get(themeGroupId);
   if (
     !collection ||
     !internals.getTokenThemeShadow().has(themeId) ||

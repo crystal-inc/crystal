@@ -14,6 +14,9 @@ export interface SelectOption {
 export interface SelectGroup {
   label: string;
   options: SelectNode[];
+  /** A non-selectable explanatory line under the header — e.g. why the group
+   *  is empty here. Not navigable and not part of typeahead. */
+  note?: string;
 }
 
 export type SelectNode = SelectOption | SelectGroup;
@@ -26,6 +29,7 @@ export function isSelectGroup(node: SelectNode): node is SelectGroup {
  *  only they carry a sequential `navIndex`; `depth` drives indentation. */
 export type SelectRenderItem =
   | { kind: 'group'; label: string; depth: number; key: string }
+  | { kind: 'note'; text: string; depth: number; key: string }
   | { kind: 'option'; value: string; label: string; depth: number; navIndex: number; key: string };
 
 /**
@@ -48,6 +52,7 @@ export function flattenSelect(nodes: SelectNode[]): {
       const key = `${prefix}.${i}`;
       if (isSelectGroup(node)) {
         items.push({ kind: 'group', label: node.label, depth, key });
+        if (node.note) items.push({ kind: 'note', text: node.note, depth: depth + 1, key: `${key}.note` });
         walk(node.options, depth + 1, key);
       } else {
         items.push({ kind: 'option', value: node.value, label: node.label, depth, navIndex: leafValues.length, key });

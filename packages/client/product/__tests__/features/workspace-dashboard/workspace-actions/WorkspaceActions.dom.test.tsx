@@ -1,3 +1,5 @@
+import { Toaster } from '@repo/ui-kit/feedback/Toaster';
+import '../../onboarding/_existingAccountRpc';
 import {
   cleanup,
   fireEvent,
@@ -28,10 +30,7 @@ import {
 } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
-import {
-  fakeTeamId,
-  fakeUserId,
-} from '../../workspace-catalog/_fakeCatalog';
+import { fakeTeamId, fakeUserId } from '../../workspace-catalog/_fakeCatalog';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
 import { save } from '../../../_setup/clientHost';
 
@@ -217,20 +216,23 @@ function renderRoute(
   window.history.replaceState(null, '', path);
   const localServices = createLocalProductServices();
   return render(
-    <ProductApp
-      composition={{
-        screens: { editor: editorScreen },
-        services: {
-          auth: signedInProductAuth(),
-          conversations: localServices.conversations,
-          workspaceCatalog: {
-            ...localServices.workspaceCatalog,
-            createWorkspaceCatalog: async () => catalog,
+    <>
+      <Toaster />
+      <ProductApp
+        composition={{
+          screens: { editor: editorScreen },
+          services: {
+            auth: signedInProductAuth(),
+            agent: localServices.agent,
+            workspaceCatalog: {
+              ...localServices.workspaceCatalog,
+              createWorkspaceCatalog: async () => catalog,
+            },
+            workspacePreview: localServices.workspacePreview,
           },
-          workspacePreview: localServices.workspacePreview,
-        },
-      }}
-    />,
+        }}
+      />
+    </>,
   );
 }
 

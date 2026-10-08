@@ -510,8 +510,50 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
         maxBytes: 4096,
         admittedBytes: 4060,
         firstRejectedBytes: 580,
+        // The untouched tail is named, so the next frame projects exactly it.
+        deferredIds: nodeIds
+          .filter((id) => graph.getNode(id)!.components.transform.width === 300)
+          .sort(),
       }),
     ]);
+  });
+
+  it('lets an off-thread caller raise the per-pass text budget, within a hard ceiling', () => {
+    const graph = createStandaloneSceneGraph();
+    const nodeIds: string[] = [];
+    for (let index = 0; index < 10; index += 1) {
+      const node = createNode('text', {
+        transform: { x: 0, y: index * 100, width: 300, height: 80, rotation: 0 },
+      });
+      graph.addNode(node);
+      graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
+      writeContent(graph, node.id, paragraphJSON('a'.repeat(500)));
+      nodeIds.push(node.id);
+    }
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+    });
+    install(provider);
+
+    // 10 × 580 bytes: over the interactive 4,096-byte ceiling, inside 8 KiB.
+    const result = new SceneGeometryProjection({
+      maxTextMeasurementBytesPerPass: 8 * 1024,
+    }).project(graphGeometryRead(graph));
+    expect(result.diagnostics).toEqual([]);
+    expect(nodeIds.map((id) => result.patches.get(id)?.transform?.width)).toEqual(
+      nodeIds.map(() => 130),
+    );
+
+    expect(
+      () => new SceneGeometryProjection({ maxTextMeasurementBytesPerPass: 1024 }),
+    ).toThrow(RangeError);
+    expect(
+      () =>
+        new SceneGeometryProjection({
+          maxTextMeasurementBytesPerPass: 64 * 1024 * 1024,
+        }),
+    ).toThrow(RangeError);
   });
 
   it('reuses an intrinsic measurement when the same pass asks for its baseline', () => {
@@ -840,5 +882,244 @@ describe('text intrinsic sizing — first-frame lifecycle', () => {
     // reads the same flattening.
     expect(provider.requests[0]).not.toHaveProperty('emptyDocumentStyle');
     expect(provider.requests[0]!.document.byteLength).toBeGreaterThan(0);
+  });
+});
+
+describe('text intrinsic sizing — a large remote update settles across frames', () => {
+  /**
+   * The engine's frame loop, reduced to what Scene Geometry sees: each frame
+   * drains the graph's dirty accumulators (touched components FIRST, as the
+   * DirtyTracker does), unions whatever a system `markNode`-ed during the
+   * previous frame, and runs `update` only when that set is non-empty — an
+   * empty dirty set is a frame the engine sleeps through.
+   */
+  function frameLoop(graph: ReturnType<typeof createStandaloneSceneGraph>) {
+    const marked = new Set<string>();
+    const { state } = makeContext(graph);
+    const system = new SceneGeometrySystem();
+    system.init({
+      state,
+      dirtyTracker: {
+        flush: () => {
+          throw new Error('not used');
+        },
+        markAll: () => {
+          throw new Error('not used');
+        },
+        markNode: (id: string) => marked.add(id),
+      },
+    } as never);
+    graph.getRecentTouchedComponents();
+    graph.getRecentChangedNodeIds();
+    system.update();
+    marked.clear();
+    /** Run one frame; `false` when the loop would have slept instead. */
+    const frame = (): boolean => {
+      const touches = graph.getRecentTouchedComponents();
+      const nodes = new Set([...graph.getRecentChangedNodeIds(), ...marked]);
+      marked.clear();
+      if (nodes.size === 0) return false;
+      const nodeTouches = new Map<string, Set<never>>();
+      for (const id of nodes) {
+        const touched = touches.get(id);
+        if (touched) nodeTouches.set(id, new Set(touched) as Set<never>);
+      }
+      system.update({
+        isEmpty: false,
+        nodes,
+        nodeTouches,
+        viewport: false,
+        selection: false,
+        background: false,
+        cursor: false,
+        editing: false,
+        tokens: false,
+        presence: false,
+      });
+      return true;
+    };
+    return { system, frame };
+  }
+
+  function addTextNodes(
+    graph: ReturnType<typeof createStandaloneSceneGraph>,
+    count: number,
+    parentId?: string,
+  ): string[] {
+    const ids: string[] = [];
+    graph.batchUpdate(() => {
+      for (let index = 0; index < count; index += 1) {
+        const node = createNode('text', {
+          transform: { x: 0, y: index * 40, width: 7, height: 7, rotation: 0 },
+        });
+        graph.addNode(node, parentId);
+        graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
+        writeContent(graph, node.id, paragraphJSON(`Line ${index} `.repeat(6)));
+        ids.push(node.id);
+      }
+    });
+    return ids;
+  }
+
+  it('sizes every text node of a one-update 200-node design, not just the first 4 KiB', () => {
+    const graph = createStandaloneSceneGraph();
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+    });
+    install(provider);
+    const { frame, system } = frameLoop(graph);
+
+    const ids = addTextNodes(graph, 200);
+    let frames = 0;
+    let largestFrame = 0;
+    for (let before = 0; frame(); before = provider.requests.length) {
+      largestFrame = Math.max(largestFrame, provider.requests.length - before);
+      frames += 1;
+      if (frames > 200) throw new Error('never went back to sleep');
+    }
+
+    // Each node is laid out exactly once, and no frame lays out more than one
+    // 4 KiB budget of it (every request here is 128–134 bytes).
+    expect(provider.requests).toHaveLength(200);
+    expect(largestFrame).toBeLessThanOrEqual(Math.floor(4096 / 128));
+    // Progress every frame: ~27 KiB settles in seven budgets plus the frame
+    // that confirms the last writes, not in one frame per node.
+    expect(frames).toBeLessThanOrEqual(9);
+    const unsized = ids.filter((id) => {
+      const { width, height } = graph.getNode(id)!.components.transform;
+      return width !== 130 || height !== 122;
+    });
+    expect(unsized).toEqual([]);
+    expect(system.getDiagnostics()).toEqual([]);
+  });
+
+  /** A vertical hugging stack with no padding or gap, so its box is exactly its children. */
+  function addHuggingStack(
+    graph: ReturnType<typeof createStandaloneSceneGraph>,
+  ): string {
+    const stack = createNode('frame', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    });
+    graph.batchUpdate(() => {
+      graph.addNode(stack);
+      graph.updateComponent(stack.id, 'children', {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'vertical',
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          distribution: { mode: 'packed', gap: 0 },
+        },
+      });
+    });
+    return stack.id;
+  }
+
+  function settle(frame: () => boolean): number {
+    let frames = 0;
+    while (frame()) {
+      frames += 1;
+      if (frames > 200) throw new Error('never went back to sleep');
+    }
+    return frames;
+  }
+
+  it('keeps the loop awake when the admitted prefix changes no box', () => {
+    const graph = createStandaloneSceneGraph();
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+    });
+    install(provider);
+    const { frame } = frameLoop(graph);
+
+    const ids = addTextNodes(graph, 200);
+    // Every node but the last ten (in the order the stage visits them) is
+    // already at its measured box, so the first frames admit text whose
+    // measurement writes nothing — nothing the graph echoes back as dirty.
+    const owed = [...ids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).slice(-10);
+    graph.batchUpdate(() => {
+      for (const id of ids) {
+        if (owed.includes(id)) continue;
+        graph.updateComponent(id, 'transform', { width: 130, height: 122 });
+      }
+    });
+    settle(frame);
+
+    expect(
+      owed.filter((id) => graph.getNode(id)!.components.transform.width !== 130),
+    ).toEqual([]);
+  });
+
+  it('is not held back by a sibling too large for any single measurement', () => {
+    const graph = createStandaloneSceneGraph();
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+    });
+    install(provider);
+    const { frame, system } = frameLoop(graph);
+
+    const stackId = addHuggingStack(graph);
+    // Created first, so it is the first child every layout pass reads.
+    const [huge] = addTextNodes(graph, 1, stackId);
+    writeContent(graph, huge!, paragraphJSON('x'.repeat(10_000)));
+    const ids = addTextNodes(graph, 200, stackId);
+    settle(frame);
+
+    expect(
+      ids.filter((id) => graph.getNode(id)!.components.transform.width !== 130),
+    ).toEqual([]);
+    // The oversized node keeps its box and stays reported, not owed.
+    expect(graph.getNode(huge!)!.components.transform.width).toBe(7);
+    expect(system.getDiagnostics()).toEqual([
+      expect.objectContaining({
+        kind: 'text-measurement-limit',
+        firstRejectedNodeId: huge,
+      }),
+    ]);
+    expect(system.getDiagnostics()[0]!.deferredIds).toBeUndefined();
+  });
+
+  it('settles a hugging auto-layout frame whose 200 text children exceed one pass', () => {
+    const graph = createStandaloneSceneGraph();
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+    });
+    install(provider);
+    const { frame } = frameLoop(graph);
+
+    const stack = createNode('frame', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    });
+    graph.batchUpdate(() => {
+      graph.addNode(stack);
+      graph.updateComponent(stack.id, 'children', {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'vertical',
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          distribution: { mode: 'packed', gap: 0 },
+        },
+      });
+    });
+    const ids = addTextNodes(graph, 200, stack.id);
+    let frames = 0;
+    while (frame()) {
+      frames += 1;
+      if (frames > 200) throw new Error('never went back to sleep');
+    }
+
+    expect(
+      ids.filter((id) => graph.getNode(id)!.components.transform.width !== 130),
+    ).toEqual([]);
+    const box = graph.getNode(stack.id)!.components.transform;
+    expect({ width: box.width, height: box.height }).toEqual({
+      width: 130,
+      height: 200 * 122,
+    });
   });
 });

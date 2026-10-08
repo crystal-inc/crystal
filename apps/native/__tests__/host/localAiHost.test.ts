@@ -11,11 +11,10 @@ const assignment = {
   deviceId: 'device-1',
   offeringId: 'offer-1',
   command: {
-    kind: 'inference.run' as const,
-    prompt: 'hello',
-    instruction: 'answer',
-    outputSchema: null,
-    outputKind: 'text' as const,
+    kind: 'session.open' as const,
+    workspaceId: 'agent',
+    continuity: { kind: 'ephemeral' as const },
+    interaction: 'bounded-turn' as const,
   },
 };
 
@@ -35,7 +34,7 @@ it('delivers only matching sequenced publications and never exposes provider rec
             publication: {
               fence: assignment.fence,
               sequence: 1,
-              event: { kind: 'text-chunk', text: 'answer' },
+              event: { kind: 'bounded-event', event: { kind: 'message.delta', delta: 'answer' } },
             },
           },
         });
@@ -64,7 +63,7 @@ it('delivers only matching sequenced publications and never exposes provider rec
   ))
     events.push(event);
   expect(events.map((event) => event.event.kind)).toEqual([
-    'text-chunk',
+    'bounded-event',
     'completed',
   ]);
   expect(invoke).toHaveBeenCalledWith(
@@ -81,7 +80,7 @@ it('accepts a contiguous receipt replay after an acknowledged prefix', async () 
           onmessage: (value: unknown) => void;
         };
         for (const [sequence, event] of [
-          [2, { kind: 'text-chunk', text: 'remaining' }],
+          [2, { kind: 'bounded-event', event: { kind: 'message.delta', delta: 'remaining' } }],
           [3, { kind: 'completed', outcome: 'uncertain' }],
         ] as const) {
           channel.onmessage({
@@ -109,25 +108,27 @@ it('accepts a contiguous receipt replay after an acknowledged prefix', async () 
 });
 
 it('rejects a gap after the first replayed publication', async () => {
-  const invoke = vi.fn(async (command: string, args?: Record<string, unknown>) => {
-    if (command !== 'local_ai_execute') return null;
-    const channel = args?.channel as { onmessage: (value: unknown) => void };
-    for (const sequence of [2, 4])
-      channel.onmessage({
-        version: 1,
-        requestId: args?.requestId,
-        sequence,
-        payload: {
-          kind: 'publication',
-          publication: {
-            fence: assignment.fence,
-            sequence,
-            event: { kind: 'text-chunk', text: 'part' },
+  const invoke = vi.fn(
+    async (command: string, args?: Record<string, unknown>) => {
+      if (command !== 'local_ai_execute') return null;
+      const channel = args?.channel as { onmessage: (value: unknown) => void };
+      for (const sequence of [2, 4])
+        channel.onmessage({
+          version: 1,
+          requestId: args?.requestId,
+          sequence,
+          payload: {
+            kind: 'publication',
+            publication: {
+              fence: assignment.fence,
+              sequence,
+              event: { kind: 'bounded-event', event: { kind: 'message.delta', delta: 'part' } },
+            },
           },
-        },
-      });
-    return null;
-  });
+        });
+      return null;
+    },
+  );
   const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
   await expect(
     (async () => {
@@ -176,4 +177,214 @@ it('fails closed on a wrong request ID instead of accepting a foreign stream', a
       }
     })(),
   ).rejects.toThrow();
+});
+
+it.each(['codex', 'claude'] as const)(
+  'prepares managed %s with real progress at the native boundary',
+  async (provider) => {
+    const updates: unknown[] = [];
+    const host = createNativeLocalAiHost(
+      async (command, args) => {
+        if (command === 'local_ai_prepare_provider') {
+          expect(args?.provider).toBe(provider);
+          const channel = args?.channel as { onmessage(value: unknown): void };
+          channel.onmessage({
+            phase: 'downloading',
+            receivedBytes: 40,
+            totalBytes: 100,
+          });
+          channel.onmessage({ phase: 'verifying' });
+          channel.onmessage({ phase: 'ready' });
+        }
+        return null;
+      },
+      (onmessage) => ({ onmessage }),
+    );
+    await host.prepareProvider!(provider, (progress) => updates.push(progress));
+    expect(updates).toEqual([
+      { phase: 'downloading', receivedBytes: 40, totalBytes: 100 },
+      { phase: 'verifying' },
+      { phase: 'ready' },
+    ]);
+  },
+);
+
+it.each(['codex', 'claude'] as const)(
+  'cancels abandoned %s login before opening its browser and sends only local auth commands',
+  async (provider) => {
+    let finish!: (value: unknown) => void;
+    const invoke = vi.fn(
+      async (_command: string, args?: Record<string, unknown>) => {
+        if ((args?.request as { action: string })?.action === 'start')
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        return { phase: 'cancelled' };
+      },
+    );
+    const open = vi.fn(async () => undefined);
+    const host = createNativeLocalAiHost(
+      invoke,
+      (onmessage) => ({ onmessage }),
+      open,
+    );
+    const controller = new AbortController();
+    const running = host.connectProvider!(
+      provider,
+      { action: 'start', method: 'subscription' },
+      controller.signal,
+    );
+    const rejected = expect(running).rejects.toThrow();
+    controller.abort();
+    finish({
+      phase: 'pending',
+      attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
+      authUrl:
+        provider === 'codex'
+          ? 'https://auth.openai.com/authorize?fixture=true'
+          : 'https://claude.ai/oauth/authorize?fixture=true',
+    });
+    await rejected;
+    expect(open).not.toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledWith('local_ai_connect_provider', {
+      provider,
+      request: {
+        action: 'cancel',
+        attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
+      },
+    });
+  },
+);
+
+it.each([
+  'https://claude.ai/new-sign-in?fixture=true',
+  'https://claude.com/cai/oauth/authorize?fixture=true',
+])(
+  'opens the trusted CLI callback through the active host: %s',
+  async (authUrl) => {
+    vi.useFakeTimers();
+    let finishOpening!: () => void;
+    const open = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishOpening = resolve;
+        }),
+    );
+    const onBrowserOpened = vi.fn();
+    const host = createNativeLocalAiHost(
+      async (_command, args) =>
+        (args?.request as { action: string }).action === 'start'
+          ? {
+              phase: 'pending',
+              attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
+              authUrl,
+            }
+          : { phase: 'connected', method: 'subscription', accountLabel: null },
+      (onmessage) => ({ onmessage }),
+      open,
+    );
+    try {
+      const running = host.connectProvider!(
+        'claude',
+        { action: 'start', method: 'subscription' },
+        new AbortController().signal,
+        onBrowserOpened,
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(open).toHaveBeenCalledWith(authUrl);
+      expect(onBrowserOpened).not.toHaveBeenCalled();
+      finishOpening();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await running).toEqual({
+        phase: 'connected',
+        method: 'subscription',
+        accountLabel: null,
+      });
+      expect(onBrowserOpened).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.each([
+  'https://claude.com.evil.test/cai/oauth/authorize',
+  'https://login.claude.com/cai/oauth/authorize',
+  'https://claude.com:8443/cai/oauth/authorize',
+  'https://user@claude.com/cai/oauth/authorize',
+  'http://claude.com/cai/oauth/authorize',
+])(
+  'never opens an invalid Claude authorization address: %s',
+  async (authUrl) => {
+    const open = vi.fn(async () => undefined);
+    const host = createNativeLocalAiHost(
+      async () => ({
+        phase: 'pending',
+        attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
+        authUrl,
+      }),
+      (onmessage) => ({ onmessage }),
+      open,
+    );
+    await expect(
+      host.connectProvider!(
+        'claude',
+        { action: 'start', method: 'subscription' },
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('AUTH_INVALID_URL');
+    expect(open).not.toHaveBeenCalled();
+  },
+);
+
+it('reports browser-open failure without announcing a successful browser handoff', async () => {
+  const onBrowserOpened = vi.fn();
+  const host = createNativeLocalAiHost(
+    async () => ({
+      phase: 'pending',
+      attemptId: 'c9963663-4d78-40e4-b97a-b1d53d35f9b5',
+      authUrl: 'https://claude.com/cai/oauth/authorize?fixture=true',
+    }),
+    (onmessage) => ({ onmessage }),
+    async () => {
+      throw new Error('opener failed');
+    },
+  );
+  await expect(
+    host.connectProvider!(
+      'claude',
+      { action: 'start', method: 'subscription' },
+      new AbortController().signal,
+      onBrowserOpened,
+    ),
+  ).rejects.toThrow('AUTH_BROWSER_UNAVAILABLE');
+  expect(onBrowserOpened).not.toHaveBeenCalled();
+});
+
+it('forwards verified tool readiness and cleans up a subscription that resolves after disposal', async () => {
+  let ready: (() => void) | undefined;
+  let finish!: (stop: () => void) => void;
+  const registration = new Promise<() => void>((resolve) => {
+    finish = resolve;
+  });
+  const stop = vi.fn();
+  const host = createNativeLocalAiHost(
+    async () => undefined,
+    (onmessage) => ({ onmessage }),
+    async () => undefined,
+    async (listener) => {
+      ready = listener;
+      return registration;
+    },
+  );
+  const listener = vi.fn();
+  const subscribing = host.onProviderToolsReady!(listener);
+  ready?.();
+  expect(listener).toHaveBeenCalledOnce();
+  await host.dispose();
+  ready?.();
+  expect(listener).toHaveBeenCalledOnce();
+  finish(stop);
+  await expect(subscribing).rejects.toThrow('LOCAL_AI_DISPOSED');
+  expect(stop).toHaveBeenCalledOnce();
 });

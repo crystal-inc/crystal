@@ -86,7 +86,8 @@ describe('local position event admission', () => {
         const event = events[0]!;
         expect(event.transaction.local).toBe(false);
         expect(event).toBeInstanceOf(Y.YMapEvent);
-        if (!(event instanceof Y.YMapEvent)) throw new Error('expected map event');
+        if (!(event instanceof Y.YMapEvent))
+          throw new Error('expected map event');
         expect(event.keysChanged).toEqual(new Set([TRANSFORM_X]));
         const { batch, reads } = inspect(events, winnerNodes, f.shadow);
         expect(reads).toEqual([1]);
@@ -103,7 +104,8 @@ describe('local position event admission', () => {
       });
       try {
         const update = Y.encodeStateAsUpdate(loser);
-        if (outerTransaction) winner.transact(() => Y.applyUpdate(winner, update));
+        if (outerTransaction)
+          winner.transact(() => Y.applyUpdate(winner, update));
         else Y.applyUpdate(winner, update);
         expect(publications).toBe(1);
         expect(winnerNodes.get(f.node.id)!.get(TRANSFORM_X)).toBe(winningValue);
@@ -151,7 +153,10 @@ describe('local position event admission', () => {
       f.doc.transact(() => f.raw.set(TRANSFORM_X, 31));
     });
     const graph = new SceneGraph(f.doc, f.nodes, Symbol('queued-restoration'));
-    const publications: Array<{ node: BaseNode | undefined; canonical: BaseNode | null }> = [];
+    const publications: Array<{
+      node: BaseNode | undefined;
+      canonical: BaseNode | null;
+    }> = [];
     graph.subscribeNode(f.node.id, (node) => {
       publications.push({ node, canonical: rebuildShadow(f.raw) });
     });
@@ -166,11 +171,17 @@ describe('local position event admission', () => {
       expect(f.raw.has(TRANSFORM_X)).toBe(true);
       expect(batches).toHaveLength(2);
       expect(batches[0]!.reads).toEqual([1]);
-      expect(batches[0]!.batch.nodeChanges.get(f.node.id)?.touched).toEqual(new Set());
-      expect(batches[0]!.batch.nodeChanges.get(f.node.id)?.positionOnly).toBeUndefined();
+      expect(batches[0]!.batch.nodeChanges.get(f.node.id)?.touched).toEqual(
+        new Set(),
+      );
+      expect(
+        batches[0]!.batch.nodeChanges.get(f.node.id)?.positionOnly,
+      ).toBeUndefined();
       expect(batches[0]!.batch.transformOnly).toBe(false);
       expect(batches[1]!.reads).toEqual([1]);
-      expect(batches[1]!.batch.nodeChanges.get(f.node.id)?.positionOnly).toBe(true);
+      expect(batches[1]!.batch.nodeChanges.get(f.node.id)?.positionOnly).toBe(
+        true,
+      );
       expect(publications).toHaveLength(2);
       expect(publications[0]!.node).toEqual(publications[0]!.canonical);
       expect(publications[0]!.node?.components.transform.x).toBe(31);
@@ -187,7 +198,9 @@ describe('local position event admission', () => {
     f.nodes.observeDeep((events) => {
       const { batch, reads } = inspect(events, f.nodes, f.shadow);
       expect(reads).toEqual([1]);
-      expect(batch.nodeChanges.get(f.node.id)?.touched).toEqual(new Set(['transform']));
+      expect(batch.nodeChanges.get(f.node.id)?.touched).toEqual(
+        new Set(['transform']),
+      );
       expect(batch.nodeChanges.get(f.node.id)?.positionOnly).toBe(true);
       publications++;
     });
@@ -204,29 +217,34 @@ describe('local position event admission', () => {
     [TRANSFORM_WIDTH, 231, true, false],
     [TRANSFORM_BASIS, { rotation: 31, skew: -12 }, true, false],
     [SYS_NAME, 'renamed', false, true],
-  ] as const)('retains net-key classification for %s beside XY', (key, value, transformOnly, precision) => {
-    const f = fixture();
-    let publications = 0;
-    f.nodes.observeDeep((events) => {
-      const { batch, reads } = inspect(events, f.nodes, f.shadow);
-      expect(reads).toEqual([1]);
-      expect(batch.nodeChanges.get(f.node.id)?.touched).toEqual(new Set(['transform']));
-      expect(batch.nodeChanges.get(f.node.id)?.positionOnly).toBe(precision);
-      expect(batch.transformOnly).toBe(transformOnly);
-      expect(batch.fullUpdateNodes.has(f.node.id)).toBe(key === SYS_NAME);
-      publications++;
-    });
-    try {
-      f.doc.transact(() => {
-        f.raw.set(TRANSFORM_X, 17);
-        f.raw.set(TRANSFORM_Y, 23);
-        f.raw.set(key, value);
+  ] as const)(
+    'retains net-key classification for %s beside XY',
+    (key, value, transformOnly, precision) => {
+      const f = fixture();
+      let publications = 0;
+      f.nodes.observeDeep((events) => {
+        const { batch, reads } = inspect(events, f.nodes, f.shadow);
+        expect(reads).toEqual([1]);
+        expect(batch.nodeChanges.get(f.node.id)?.touched).toEqual(
+          new Set(['transform']),
+        );
+        expect(batch.nodeChanges.get(f.node.id)?.positionOnly).toBe(precision);
+        expect(batch.transformOnly).toBe(transformOnly);
+        expect(batch.fullUpdateNodes.has(f.node.id)).toBe(key === SYS_NAME);
+        publications++;
       });
-      expect(publications).toBe(1);
-    } finally {
-      f.doc.destroy();
-    }
-  });
+      try {
+        f.doc.transact(() => {
+          f.raw.set(TRANSFORM_X, 17);
+          f.raw.set(TRANSFORM_Y, 23);
+          f.raw.set(key, value);
+        });
+        expect(publications).toBe(1);
+      } finally {
+        f.doc.destroy();
+      }
+    },
+  );
 
   it('keeps nested transform-cell precision false beside direct XY', () => {
     const f = fixture();
@@ -236,7 +254,9 @@ describe('local position event admission', () => {
     f.nodes.observeDeep((events) => {
       const { batch, reads } = inspect(events, f.nodes, f.shadow);
       expect(reads.some((count) => count === 1)).toBe(true);
-      expect(batch.nodeChanges.get(f.node.id)?.touched).toEqual(new Set(['transform']));
+      expect(batch.nodeChanges.get(f.node.id)?.touched).toEqual(
+        new Set(['transform']),
+      );
       expect(batch.nodeChanges.get(f.node.id)?.positionOnly).toBe(false);
       publications++;
     });
@@ -265,7 +285,10 @@ describe('local position event admission', () => {
     try {
       f.doc.transact(() => {
         f.raw.set(TRANSFORM_X, 17);
-        f.nodes.set(f.node.id, buildNodeYMap({ ...f.node, name: 'replacement' }, null, 'a0'));
+        f.nodes.set(
+          f.node.id,
+          buildNodeYMap({ ...f.node, name: 'replacement' }, null, 'a0'),
+        );
       });
       expect(publications).toBe(1);
     } finally {
@@ -275,13 +298,17 @@ describe('local position event admission', () => {
 
   it('keeps local set/delete/set, undo and redo precise when both fields survive', () => {
     const f = fixture();
-    const undo = new Y.UndoManager(f.nodes, { trackedOrigins: new Set([null]) });
+    const undo = new Y.UndoManager(f.nodes, {
+      trackedOrigins: new Set([null]),
+    });
     let publications = 0;
     f.nodes.observeDeep((events) => {
       const { batch, reads } = inspect(events, f.nodes, f.shadow);
       expect(reads).toEqual([0]);
       expect(batch.nodeChanges.get(f.node.id)?.positionOnly).toBe(true);
-      expect(batch.nodeChanges.get(f.node.id)?.touched).toEqual(new Set(['transform']));
+      expect(batch.nodeChanges.get(f.node.id)?.touched).toEqual(
+        new Set(['transform']),
+      );
       publications++;
     });
     try {
