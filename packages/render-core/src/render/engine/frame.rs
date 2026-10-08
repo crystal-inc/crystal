@@ -140,6 +140,16 @@ fn update_lod_flags(state: &mut RenderState) {
     // over-eviction — an extra re-bake storm on the next far-zoom frame).
 }
 
+/// Cancelling private metatile pixels must return its consumed tile work to
+/// the canonical dirty grid, even when old current-factor textures still exist.
+pub(super) fn cancel_inflight_metatile(state: &mut RenderState) {
+    if let Some(job) = state.inflight_metatile.take() {
+        for tile in job.batch().tiles() {
+            mark_bake_tile_dirty(&mut state.grid, tile, job.bake_factor());
+        }
+    }
+}
+
 impl RenderState {
     /// Live viewport for committed content pixels. A compositor translation is
     /// equivalent to extra world pan for tile visibility/culling, while the real
@@ -430,10 +440,7 @@ impl RenderState {
                     .tiles()
                     .any(|tile| visible.contains(tile) || interest.contains(tile))
         }) {
-            let job = state.inflight_metatile.take().expect("checked above");
-            for tile in job.batch().tiles() {
-                mark_bake_tile_dirty(&mut state.grid, tile, job.bake_factor());
-            }
+            cancel_inflight_metatile(state);
         }
 
         // BLANK-ON-SCREEN metric (dev-tools) — computed EVERY frame. Visible tiles

@@ -1,4 +1,7 @@
-use super::{assets::enforce_cpu_asset_budget, tiles::drop_tile, RenderState};
+use super::{
+    assets::enforce_cpu_asset_budget, frame::cancel_inflight_metatile, tiles::drop_tile,
+    RenderState,
+};
 use crate::budget::VramBudget;
 use crate::resource_budget::{valid_budget, ResourceBudgetError, ResourceBudgetSnapshot};
 use skia_safe::gpu;
@@ -38,7 +41,7 @@ impl RenderState {
             // A continuation's private pixels are discarded and its full-fidelity
             // tile group will be scheduled again; canonical scene is unchanged.
             self.coverage.clear();
-            self.inflight_metatile = None;
+            cancel_inflight_metatile(self);
             self.bleed_scratches = Default::default();
         }
         self.ctx
@@ -77,7 +80,7 @@ impl RenderState {
         }
         self.retained_prev.clear();
         self.coverage.clear();
-        self.inflight_metatile = None;
+        cancel_inflight_metatile(self);
         self.bleed_scratches = Default::default();
         self.phantom_temp = None;
         self.direct_paint_plan = None;
