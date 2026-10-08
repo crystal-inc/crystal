@@ -1,7 +1,14 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
+import {
+  getWorkspaceEditAuthority,
+  isWorkspaceEditable,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { useMountEffect } from '@repo/shared/react';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
-import { useSceneNode, requireGraph } from '@/features/editor/core/stores/scene';
+import {
+  useSceneNode,
+  requireGraph,
+} from '@/features/editor/core/stores/scene';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { getWorldTransform } from '@repo/engine/geometry';
 import {
@@ -24,7 +31,11 @@ import type { TextEditingEntrySelection } from '@repo/renderer';
  *
  * Inverse of screenToWorld: screenX = worldX * scale + x
  */
-function worldToScreen(worldX: number, worldY: number, viewport: ViewportState) {
+function worldToScreen(
+  worldX: number,
+  worldY: number,
+  viewport: ViewportState,
+) {
   return {
     screenX: worldX * viewport.scale + viewport.x,
     screenY: worldY * viewport.scale + viewport.y,
@@ -42,7 +53,10 @@ interface ScreenRect {
   scale: number;
 }
 
-function computeNodeScreenRect(nodeId: string, viewport: ViewportState): ScreenRect | null {
+function computeNodeScreenRect(
+  nodeId: string,
+  viewport: ViewportState,
+): ScreenRect | null {
   try {
     const graph = requireGraph();
     const node = graph.getNode(nodeId);
@@ -224,6 +238,15 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
  * useSceneNode is never subscribed to the empty-string sentinel.
  */
 function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
+  const doc = getCurrentDoc();
+  const editable = useSyncExternalStore(
+    (listener) =>
+      doc
+        ? (getWorkspaceEditAuthority(doc)?.subscribe(listener) ??
+          (() => undefined))
+        : () => undefined,
+    () => isWorkspaceEditable(doc),
+  );
   const node = useSceneNode(nodeId);
 
   // Track when the catcher was first rendered so we can ignore pointer events
@@ -236,7 +259,7 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
 
   // Only mount for text nodes — other edit states (path editing, etc.) must
   // not trigger the PM overlay.
-  if (!node?.components.text) return null;
+  if (!node?.components.text || !editable) return null;
 
   return (
     <>

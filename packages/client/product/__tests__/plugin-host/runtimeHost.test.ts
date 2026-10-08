@@ -1,3 +1,9 @@
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import {
+  bindWorkspaceEditAuthority,
+  createWorkspaceEditAuthority,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { describe, expect, it, vi } from 'vitest';
 import {
   PLUGIN_CATALOG_VERSION,
@@ -14,7 +20,9 @@ import {
 import { createPluginRpcBridge } from '@/features/plugin-host/core/bridge';
 import { openPlugin } from '@/features/plugin-host/core/openPlugin';
 
-const artifact = (permissions: readonly string[] = ['document.read']): InstalledPluginArtifact => ({
+const artifact = (
+  permissions: readonly string[] = ['document.read'],
+): InstalledPluginArtifact => ({
   catalogVersion: PLUGIN_CATALOG_VERSION,
   pluginId: 'plugin.test',
   version: '1.0.0',
@@ -33,7 +41,9 @@ const artifact = (permissions: readonly string[] = ['document.read']): Installed
   trust: { status: 'Unverified' },
 });
 
-function storeWith(value: InstalledPluginArtifact | undefined): PluginArtifactStore {
+function storeWith(
+  value: InstalledPluginArtifact | undefined,
+): PluginArtifactStore {
   const installation: PluginInstallation | undefined = value
     ? {
         artifact: value,
@@ -46,14 +56,26 @@ function storeWith(value: InstalledPluginArtifact | undefined): PluginArtifactSt
       }
     : undefined;
   return {
-    getActive: vi.fn<PluginArtifactStore['getActive']>(async () => ({ ok: true, value: installation })),
+    getActive: vi.fn<PluginArtifactStore['getActive']>(async () => ({
+      ok: true,
+      value: installation,
+    })),
     listActive: vi.fn<PluginArtifactStore['listActive']>(async () => ({
       ok: true,
       value: installation ? [installation] : [],
     })),
-    activate: vi.fn<PluginArtifactStore['activate']>(async () => ({ ok: true, value: undefined })),
-    updateGrants: vi.fn<PluginArtifactStore['updateGrants']>(async () => ({ ok: true, value: undefined })),
-    remove: vi.fn<PluginArtifactStore['remove']>(async () => ({ ok: true, value: undefined })),
+    activate: vi.fn<PluginArtifactStore['activate']>(async () => ({
+      ok: true,
+      value: undefined,
+    })),
+    updateGrants: vi.fn<PluginArtifactStore['updateGrants']>(async () => ({
+      ok: true,
+      value: undefined,
+    })),
+    remove: vi.fn<PluginArtifactStore['remove']>(async () => ({
+      ok: true,
+      value: undefined,
+    })),
   };
 }
 
@@ -170,4 +192,52 @@ describe('web plugin runtime contract', () => {
       },
     });
   });
+});
+
+it('refuses a granted plugin write after resource edit is revoked without rebinding to the next editor', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'plugin-authority' });
+  const authority = createWorkspaceEditAuthority({
+    capabilities: { canView: true, canEdit: true },
+    authorizationVersion: 'original',
+  });
+  bindWorkspaceEditAuthority(doc, authority);
+  setCurrentDoc(doc);
+  const dispatch = vi.fn(async () => null);
+  const sent: Uint8Array[] = [];
+  const bridge = createPluginRpcBridge({
+    sessionId: 'plugin-session',
+    artifact: artifact(['document.write']),
+    grantedPermissions: ['document.write'],
+    dispatch,
+    send: async (bytes) => {
+      sent.push(bytes);
+    },
+  });
+  authority.update({
+    capabilities: { canView: true, canEdit: false },
+    authorizationVersion: 'changed',
+  });
+  setCurrentDoc(null);
+  const request = encodeRpcEnvelope({
+    protocol: RPC_PROTOCOL,
+    version: RPC_PROTOCOL_VERSION,
+    kind: 'request',
+    sessionId: 'plugin-session',
+    requestId: 'write',
+    method: 'workspace.applyOperations',
+    params: { operations: [{ kind: 'remove', id: 'node' }] },
+  });
+  try {
+    if (!request.ok) throw new Error('Invalid fixture request');
+    await bridge.receive(request.bytes);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(decodeRpcEnvelope(sent[0]!)).toMatchObject({
+      ok: true,
+      envelope: {
+        terminal: { status: 'error', error: { kind: 'PermissionDenied' } },
+      },
+    });
+  } finally {
+    await doc.destroy();
+  }
 });

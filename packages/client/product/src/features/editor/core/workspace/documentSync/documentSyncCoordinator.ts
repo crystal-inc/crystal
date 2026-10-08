@@ -49,6 +49,8 @@ type Dependencies = {
     signal: AbortSignal,
   ): Promise<{ uploadId: string; url: string }>;
   commit(record: OutboxRecord, signal: AbortSignal): Promise<unknown>;
+  authorizeRecovery?(record: OutboxRecord): Promise<void>;
+  onBlocked?(record: OutboxRecord, error: unknown): void;
   onReceipt?(record: OutboxRecord, receipt: DocumentSyncReceipt): void;
 };
 
@@ -60,6 +62,104 @@ export class DocumentSyncCoordinator {
     promise: Promise<void>;
   } | null = null;
   private readonly dependencies: Dependencies;
+  private readonly realtime = new Map<
+    string,
+    {
+      workspaceId: string;
+      accountId: string;
+      operationId?: string;
+      released: boolean;
+      frozen: Promise<OutboxRecord>;
+    }
+  >();
+  private updateKey(input: UpdateInput): string {
+    return JSON.stringify([
+      input.accountId,
+      input.workspaceId,
+      input.generation,
+      input.updateId,
+    ]);
+  }
+  private realtimeHolds(
+    operationId: string,
+    workspaceId: string,
+    accountId: string,
+  ): boolean {
+    return [...this.realtime.values()].some(
+      (value) =>
+        !value.released &&
+        value.accountId === accountId &&
+        (value.operationId === operationId ||
+          (!value.operationId && value.workspaceId === workspaceId)),
+    );
+  }
+  freezeRealtimeUpdate(input: UpdateInput): Promise<void> {
+    // Capture bytes/origin and reserve the WS owner before the first await. IDB also freezes synchronously.
+    const key = this.updateKey(input);
+    const frozen = this.dependencies.outbox.freezeUpdate(input);
+    const value = {
+      workspaceId: input.workspaceId,
+      accountId: input.accountId,
+      released: false,
+      frozen,
+      operationId: undefined as string | undefined,
+    };
+    this.realtime.set(key, value);
+    return frozen.then(
+      (record) => {
+        value.operationId = record.operationId;
+        if (
+          record.origin?.endpoint !== input.origin?.endpoint ||
+          record.origin?.sessionId !== input.origin?.sessionId ||
+          record.origin?.linkId !== input.origin?.linkId
+        )
+          throw Object.assign(
+            new Error(
+              'The frozen operation belongs to a different original connection.',
+            ),
+            { status: 409 },
+          );
+      },
+      (error) => {
+        if (this.realtime.get(key) === value) this.realtime.delete(key);
+        throw error;
+      },
+    );
+  }
+  releaseRealtimeUpdate(input: UpdateInput): void {
+    const key = this.updateKey(input);
+    const value = this.realtime.get(key);
+    if (!value) return;
+    value.released = true;
+    this.realtime.delete(key);
+  }
+  /** The caller has proved this exact receipt against the canonical hash chain/op-log. */
+  async acknowledgeRealtimeUpdate(
+    input: UpdateInput,
+    receipt: Extract<DocumentSyncReceipt, { updateId: string }>,
+  ): Promise<void> {
+    const parsed = updateReceipt.parse(receipt);
+    if (
+      parsed.generation !== input.generation ||
+      parsed.updateId !== input.updateId
+    )
+      throw new Error('The realtime receipt does not match the frozen update.');
+    const value = this.realtime.get(this.updateKey(input));
+    if (!value) return; // Staged recovery may already have consumed this exact identity.
+    const record = await value.frozen;
+    if (value.released || this.realtime.get(this.updateKey(input)) !== value)
+      return;
+    if (this.dependencies.getAccountId() !== input.accountId)
+      throw new Error('The upload account changed.');
+    if (
+      record.bytes.length !== input.bytes.length ||
+      record.bytes.some((byte, index) => byte !== input.bytes[index])
+    )
+      throw new Error('The realtime receipt bytes do not match.');
+    await this.dependencies.outbox.remove(record.operationId);
+    this.releaseRealtimeUpdate(input);
+    this.dependencies.onReceipt?.(record, parsed);
+  }
 
   constructor(dependencies: Dependencies) {
     this.dependencies = dependencies;
@@ -73,12 +173,50 @@ export class DocumentSyncCoordinator {
     return this.dependencies.outbox.hasSeed(accountId, workspaceId);
   }
 
+  async hasPendingRecovery(
+    accountId: string,
+    workspaceId: string,
+  ): Promise<boolean> {
+    return (await this.dependencies.outbox.listEntries(accountId)).some(
+      (entry) =>
+        entry.workspaceId === workspaceId &&
+        entry.kind === 'update' &&
+        !this.realtimeHolds(entry.operationId, workspaceId, accountId),
+    );
+  }
+
   hasPendingUpdate(accountId: string, workspaceId: string): Promise<boolean> {
     return this.dependencies.outbox.hasUpdate(accountId, workspaceId);
   }
 
   async enqueueUpdate(input: UpdateInput): Promise<void> {
     await this.dependencies.outbox.freezeUpdate(input);
+    this.releaseRealtimeUpdate(input);
+  }
+
+  /** Deliberate retry retains each immutable operation and checks its original authority. */
+  async retryDocument(accountId: string, workspaceId: string): Promise<void> {
+    if (this.dependencies.getAccountId() !== accountId)
+      throw new Error('The upload account changed.');
+    if (!this.dependencies.authorizeRecovery)
+      throw new Error('Fresh recovery authorization is unavailable.');
+    const entries = await this.dependencies.outbox.listEntries(accountId);
+    for (const entry of entries.filter(
+      (entry) => entry.workspaceId === workspaceId,
+    )) {
+      const record = await this.dependencies.outbox.get(entry.operationId);
+      if (!record) continue;
+      await this.dependencies.authorizeRecovery(record);
+      if (this.dependencies.getAccountId() !== accountId)
+        throw new Error('The upload account changed.');
+    }
+    for (const [key, value] of this.realtime) {
+      if (value.workspaceId === workspaceId && value.accountId === accountId) {
+        value.released = true;
+        this.realtime.delete(key);
+      }
+    }
+    await this.resume(accountId);
   }
 
   resume(accountId: string): Promise<void> {
@@ -137,9 +275,25 @@ export class DocumentSyncCoordinator {
           Number(a.kind !== 'seed') - Number(b.kind !== 'seed') ||
           a.sequence - b.sequence,
       );
-      const entry = records.find(
-        (candidate) => !blockedDocuments.has(candidate.workspaceId),
-      );
+      const heldDocuments = new Set<string>();
+      const entry = records.find((candidate) => {
+        if (
+          blockedDocuments.has(candidate.workspaceId) ||
+          heldDocuments.has(candidate.workspaceId)
+        )
+          return false;
+        if (
+          this.realtimeHolds(
+            candidate.operationId,
+            candidate.workspaceId,
+            accountId,
+          )
+        ) {
+          heldDocuments.add(candidate.workspaceId);
+          return false;
+        }
+        return true;
+      });
       if (!entry) {
         // Report the retained failure only after unrelated documents have drained.
         if (blockedDocuments.size) throw blockedDocuments.values().next().value;
@@ -157,6 +311,8 @@ export class DocumentSyncCoordinator {
         continue;
       }
       if (!record) continue;
+      if (this.realtimeHolds(record.operationId, record.workspaceId, accountId))
+        continue;
       try {
         assertAccount();
         if (!record.uploadUrl) {
@@ -251,6 +407,7 @@ export class DocumentSyncCoordinator {
         // Retain the failed operation and every later operation for this document.
         // A future explicit drain may retry it; this pass must not spin on it.
         blockedDocuments.set(record.workspaceId, error);
+        this.dependencies.onBlocked?.(record, error);
       }
     }
   }

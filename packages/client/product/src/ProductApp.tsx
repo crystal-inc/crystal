@@ -1,3 +1,6 @@
+import { decodeHostedCatalogBootstrap } from '@repo/workspace/catalog';
+import { createHostedCatalogApi } from '@/features/workspace-catalog/hostedCatalogApi';
+import type { WorkspaceRealtimeProviderProps } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { WorkspaceAccessDeniedError } from '@/features/editor/core/workspace/hydrateFromAuthority';
 import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
 import { DraftsPage } from '@/features/workspace-dashboard/drafts/DraftsPage';
@@ -130,11 +133,22 @@ function EditorOrigin({
   workspaceId: string;
   linkId?: string;
   session: BrowserAuthSession;
-  children(origin: ReturnType<typeof createResourceOriginTransport>): ReactNode;
+  children(
+    origin: ReturnType<typeof createResourceOriginTransport> &
+      Pick<
+        WorkspaceRealtimeProviderProps,
+        'readAccess' | 'subscribeAccessChanges'
+      >,
+  ): ReactNode;
 }) {
-  const [origin, setOrigin] = useState<ReturnType<
-    typeof createResourceOriginTransport
-  > | null>(null);
+  const [origin, setOrigin] = useState<
+    | (ReturnType<typeof createResourceOriginTransport> &
+        Pick<
+          WorkspaceRealtimeProviderProps,
+          'readAccess' | 'subscribeAccessChanges'
+        >)
+    | null
+  >(null);
   useMountEffect(() => {
     const scope = createHostedCatalogScope({
       baseUrl: env.VITE_API_URL,
@@ -148,12 +162,86 @@ function EditorOrigin({
           window.location.href,
         ).href,
       );
-    setOrigin(
-      createResourceOriginTransport(
-        scope,
-        links.capture({ kind: 'workspace', id: workspaceId }),
-      ),
-    );
+    const resource = { kind: 'workspace' as const, id: workspaceId };
+    const captured = links.capture(resource);
+    const api = createHostedCatalogApi(scope, captured);
+    setOrigin({
+      ...createResourceOriginTransport(scope, captured),
+      readAccess: async () => {
+        try {
+          return (await api.sharing.inspect({ resource })).access;
+        } catch (error) {
+          // A missing V2 method may be an older authenticated deployment.
+          // Explicit denial, authentication failures and outages stay failures.
+          const status =
+            error && typeof error === 'object' && 'status' in error
+              ? error.status
+              : undefined;
+          if (status !== 404 && status !== 501) throw error;
+          const response = await scope.fetch(
+            new URL('/rpc/catalog/bootstrap', scope.endpoint),
+            { method: 'POST' },
+          );
+          scope.assertActive();
+          if (!response.ok)
+            throw Object.assign(
+              new Error('Could not verify server catalog capability'),
+              { status: response.status },
+            );
+          const raw: unknown = await response.json();
+          scope.assertActive();
+          if (
+            !raw ||
+            typeof raw !== 'object' ||
+            !('capabilities' in raw) ||
+            !raw.capabilities ||
+            typeof raw.capabilities !== 'object' ||
+            !('catalog' in raw.capabilities) ||
+            raw.capabilities.catalog !== 1
+          )
+            throw error;
+          const bootstrap = decodeHostedCatalogBootstrap(raw);
+          if (bootstrap.bootstrapIds.userId !== scope.userId)
+            throw new Error(
+              'Catalog account does not match the editor session',
+            );
+          return { kind: 'legacy-realtime' as const };
+        }
+      },
+      subscribeAccessChanges: (refresh) => {
+        const controller = new AbortController();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let sinceSeq = 0;
+        const signal = AbortSignal.any([controller.signal, scope.signal]);
+        const connect = async () => {
+          try {
+            const events = await api.catalog.events({ sinceSeq }, { signal });
+            if (signal.aborted) {
+              await events.return?.();
+              return;
+            }
+            refresh();
+            for await (const event of events) {
+              if (signal.aborted) return;
+              sinceSeq = event.seq;
+              refresh();
+            }
+          } catch {
+            /* The next connection refreshes current permission. */
+          } finally {
+            if (!signal.aborted)
+              timer = setTimeout(() => {
+                void connect();
+              }, 1000);
+          }
+        };
+        void connect();
+        return () => {
+          controller.abort();
+          clearTimeout(timer);
+        };
+      },
+    });
     return () => {
       setOrigin(null);
       scope.destroy();
@@ -227,6 +315,8 @@ function AppRoutes({
                 origin.reauthorizeWebSocketProtocols
               }
               fetchDocument={origin.fetch}
+              readAccess={origin.readAccess}
+              subscribeAccessChanges={origin.subscribeAccessChanges}
               currentUserId={currentUserId}
               failed={(error, retry) =>
                 error instanceof WorkspaceAccessDeniedError ? (

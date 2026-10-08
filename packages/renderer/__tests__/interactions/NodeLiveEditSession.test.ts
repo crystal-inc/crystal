@@ -57,6 +57,7 @@ function setup(commit?: CanvasStateProvider['commit']) {
   const localScene = new LocalScene(graph);
   const presence = new FakePresence();
   const state = {
+    isEditable: () => true,
     getGraph: () => graph,
     commit:
       commit ??
@@ -535,4 +536,30 @@ describe('NodeLiveEditSession', () => {
     expect(graph.getNode('rect')?.components.transform).toEqual(original);
     expect(state.commit).not.toHaveBeenCalled();
   });
+});
+
+it('drops the gesture preview and never commits when edit is revoked before pointer release', async () => {
+  const { graph, localScene, presence, state } = setup();
+  const session = new NodeLiveEditSession({
+    state,
+    presence,
+    localScene: localScene.forOwner(Symbol('revoked')),
+  });
+  session.begin(['rect']);
+  session.preview({
+    kind: 'node',
+    id: 'rect',
+    patch: {
+      transform: { ...graph.getNode('rect')!.components.transform, x: 70 },
+    },
+  });
+  state.isEditable = () => false;
+  await expect(
+    session.commit('Denied drag', (scene) =>
+      scene.updateComponent('rect', 'transform', { x: 70 }),
+    ),
+  ).rejects.toThrow();
+  expect(state.commit).not.toHaveBeenCalled();
+  expect(graph.getNode('rect')?.components.transform.x).toBe(0);
+  expect(localScene.isOverridden('rect')).toBe(false);
 });

@@ -1,3 +1,4 @@
+import { createHostedCatalogApi } from '@/features/workspace-catalog/hostedCatalogApi';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import { createHostedCatalogScope } from '@/features/workspace-catalog/hostedCatalogTransport';
 import { createResourceLinkContext } from '@/features/workspace-catalog/resourceLinkContext';
@@ -136,7 +137,7 @@ export function createLocalDocumentSync(input: {
           : {};
       },
     }),
-    createCoordinator: (onReceipt) =>
+    createCoordinator: (onReceipt, onBlocked) =>
       new DocumentSyncCoordinator({
         ...createDocumentSyncHttp({
           ...authority,
@@ -152,6 +153,32 @@ export function createLocalDocumentSync(input: {
           },
         },
         onReceipt,
+        onBlocked,
+        authorizeRecovery: async (record) => {
+          // Validate identity before constructing a client with this operation's exact origin.
+          await origin.authorizeOrigin(record);
+          if (!record.origin)
+            throw new DocumentOriginBlockedError(
+              record.workspaceId,
+              'missing-origin',
+            );
+          const api = createHostedCatalogApi(scope, {
+            endpoint: record.origin.endpoint,
+            accountId: record.accountId,
+            sessionId: record.origin.sessionId,
+            resource: { kind: 'workspace', id: record.workspaceId },
+            ...(record.origin.linkId ? { linkId: record.origin.linkId } : {}),
+          });
+          const access = await api.sharing.inspect({
+            resource: { kind: 'workspace', id: record.workspaceId },
+          });
+          origin.assertOrigin(record);
+          if (!access.access.capabilities.canEdit)
+            throw Object.assign(
+              new Error('Edit access is required to sync these saved changes.'),
+              { status: 403 },
+            );
+        },
       }),
   });
   return {

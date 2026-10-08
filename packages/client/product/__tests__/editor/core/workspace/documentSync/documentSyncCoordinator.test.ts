@@ -397,11 +397,13 @@ it('continues another document when a retained local blob cannot be read', async
     'NotFoundError',
   );
   const get = f.outbox.get.bind(f.outbox);
-  const read = vi.spyOn(f.outbox, 'get').mockImplementation((operationId) =>
-    operationId === unreadable.operationId
-      ? Promise.reject(error)
-      : get(operationId),
-  );
+  const read = vi
+    .spyOn(f.outbox, 'get')
+    .mockImplementation((operationId) =>
+      operationId === unreadable.operationId
+        ? Promise.reject(error)
+        : get(operationId),
+    );
   await expect(f.make().resume('a')).rejects.toBe(error);
   expect(f.createTicket).toHaveBeenCalledTimes(1);
   expect(f.upload).toHaveBeenCalledTimes(1);
@@ -880,4 +882,123 @@ it('renews an update without changing its generation or update ID', async () => 
     sha256: update.sha256,
   });
   expect(await f.outbox.get(update.operationId)).toBeNull();
+});
+
+it('explicit recovery rechecks the retained origin and preserves bytes, ticket and IDs when edit is still denied', async () => {
+  const { outbox, upload, commit, createTicket } = fixture();
+  const record = await outbox.freezeUpdate({
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 1,
+    updateId: 'old-update',
+    bytes: new Uint8Array([1, 2]),
+    origin: {
+      endpoint: 'https://original.test',
+      sessionId: 'original-session',
+      linkId: 'original-link',
+    },
+  });
+  const retained = await outbox.setTransfer(record.operationId, {
+    uploadUrl: 'https://original.test/ticket',
+    uploadId: 'original-ticket',
+    state: 'committing',
+  });
+  const authorizeRecovery = vi.fn(async () => {
+    throw Object.assign(new Error('View only'), { status: 403 });
+  });
+  const coordinator = new DocumentSyncCoordinator({
+    outbox,
+    transport: { upload },
+    commit,
+    createTicket,
+    getAccountId: () => 'a',
+    authorizeRecovery,
+  });
+  await expect(coordinator.retryDocument('a', 'w')).rejects.toThrow(
+    'View only',
+  );
+  expect(authorizeRecovery).toHaveBeenCalledWith(retained);
+  expect(await outbox.get(record.operationId)).toEqual(retained);
+  expect(commit).not.toHaveBeenCalled();
+  expect(upload).not.toHaveBeenCalled();
+});
+
+it('freezes a small realtime operation under its original origin without HTTP draining it, and recovers the exact bytes after ownership ends', async () => {
+  const f = fixture();
+  const coordinator = f.make();
+  const input = {
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 7,
+    updateId: 'small-original',
+    bytes: new Uint8Array([4, 5]),
+    origin: {
+      endpoint: 'https://original.test',
+      sessionId: 'original-session',
+      linkId: 'original-link',
+    },
+  };
+  await coordinator.freezeRealtimeUpdate(input);
+  await coordinator.enqueueSeed({
+    accountId: 'a',
+    workspaceId: 'other',
+    bytes: new Uint8Array([7]),
+  });
+  await coordinator.resume('a');
+  const entries = await f.outbox.listEntries('a');
+  expect(entries).toHaveLength(1);
+  const record = await f.outbox.get(entries[0]!.operationId);
+  expect(record).toMatchObject(input);
+  expect(f.commit.mock.calls.map(([value]) => value.workspaceId)).toEqual([
+    'other',
+  ]);
+  coordinator.releaseRealtimeUpdate(input);
+  f.commit.mockResolvedValueOnce({
+    generation: 7,
+    updateId: input.updateId,
+    serverSeq: 1,
+    stateHash: `sha256:${'a'.repeat(64)}`,
+  } as never);
+  await coordinator.resume('a');
+  expect(f.commit.mock.calls[1]![0]).toMatchObject(input);
+  expect(await f.outbox.listEntries('a')).toEqual([]);
+});
+
+it('only a matching verified realtime receipt settles the frozen identity and leaves sibling bytes intact', async () => {
+  const f = fixture();
+  const coordinator = f.make();
+  const input = {
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 7,
+    updateId: 'first',
+    bytes: new Uint8Array([4]),
+  };
+  await coordinator.freezeRealtimeUpdate(input);
+  await coordinator.freezeRealtimeUpdate({
+    ...input,
+    updateId: 'second',
+    bytes: new Uint8Array([5]),
+  });
+  const receipt = {
+    generation: 7,
+    updateId: 'first',
+    serverSeq: 2,
+    stateHash: `sha256:${'a'.repeat(64)}`,
+  };
+  await expect(
+    coordinator.acknowledgeRealtimeUpdate(input, {
+      ...receipt,
+      updateId: 'wrong',
+    }),
+  ).rejects.toThrow();
+  expect(await f.outbox.listEntries('a')).toHaveLength(2);
+  await coordinator.acknowledgeRealtimeUpdate(input, receipt);
+  const entries = await f.outbox.listEntries('a');
+  expect(entries).toHaveLength(1);
+  expect(await f.outbox.get(entries[0]!.operationId)).toMatchObject({
+    updateId: 'second',
+    bytes: new Uint8Array([5]),
+  });
+  expect(f.commit).not.toHaveBeenCalled();
 });

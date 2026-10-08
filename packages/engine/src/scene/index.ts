@@ -51,6 +51,10 @@ export {
 } from './resolvedInstanceTree';
 export {
   transact,
+  installLocalMutationGuard,
+  assertLocalMutationAllowed,
+  runLocalMutationRollback,
+  LocalMutationDeniedError,
   type LocalOrigin,
   type LocalOriginKind,
 } from '../crdt/transact';

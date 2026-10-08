@@ -1,3 +1,7 @@
+import {
+  isWorkspaceEditable,
+  getWorkspaceEditAuthority,
+} from '../workspace/workspaceEditAuthority';
 import type { CanvasStateProvider } from '@repo/renderer';
 import type { ComponentIndexReader } from '@repo/engine/scene';
 import type { NodeComponents } from '@repo/engine/nodes';
@@ -126,6 +130,7 @@ export function createStateProvider(): AppCanvasStateProvider {
   const providerId = devTraceId('state-provider');
   devTrace('state-provider.created', () => ({ providerId }));
   return {
+    isEditable: () => isWorkspaceEditable(getCurrentDoc()),
     // Scene reads
     getScene: () => {
       const graph = requireGraph();
@@ -134,7 +139,10 @@ export function createStateProvider(): AppCanvasStateProvider {
     getGraph: () => requireGraph(),
     canCommitDerivedGeometry: () => {
       const doc = getCurrentDoc();
-      return doc === null || canCommitAutomaticGeometry(doc.id);
+      return (
+        isWorkspaceEditable(doc) &&
+        (doc === null || canCommitAutomaticGeometry(doc.id))
+      );
     },
     getComponentIndex: () =>
       getCurrentDoc()?.componentIndex ?? EMPTY_COMPONENT_INDEX,
@@ -355,6 +363,7 @@ export function createStateProvider(): AppCanvasStateProvider {
       };
     },
     enterEditing: (nodeId, initialTextCreationProperties, entrySelection) =>
+      isWorkspaceEditable(getCurrentDoc()) &&
       useEditingStore
         .getState()
         .enterEditing(nodeId, initialTextCreationProperties, entrySelection),
@@ -403,7 +412,12 @@ export function createStateProvider(): AppCanvasStateProvider {
       const notify = () => {
         if (useSceneStore.getState().graph !== null) listener();
       };
+      const doc = getCurrentDoc();
+      const detachAuthority = doc
+        ? getWorkspaceEditAuthority(doc)?.subscribe(notify)
+        : undefined;
       const unsubs = [
+        ...(detachAuthority ? [detachAuthority] : []),
         useSceneStore.subscribe(notify),
         useSelectionStore.subscribe(notify),
         useViewportStore.subscribe(notify),

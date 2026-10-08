@@ -1,3 +1,7 @@
+import {
+  bindWorkspaceEditAuthority,
+  createWorkspaceEditAuthority,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 /**
  * dispatchTransaction must push the PM selection into useEditingStore so the
  * rest of the editor UI (caret renderer, scrub label, etc.) reflects the
@@ -9,7 +13,7 @@
  *    null. When it's a range, both numbers are populated.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { cleanup, waitFor } from '@testing-library/react';
+import { act, cleanup, waitFor } from '@testing-library/react';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment, ySyncPluginKey } from 'y-prosemirror';
 import { AllSelection, EditorState, TextSelection } from 'prosemirror-state';
@@ -949,4 +953,29 @@ describe('EditorMount — engine-driven arrow navigation', () => {
     expect(anchor).toBe(7); // anchor preserved
     expect(head).toBe(1); // head at line start
   });
+});
+
+it('refuses a retained ProseMirror local text transaction immediately when authority changes to View', async () => {
+  const { doc } = await renderWithDoc(<TextEditorOverlay />);
+  const nodeId = await seedTextNode(doc, 'Original');
+  const authority = createWorkspaceEditAuthority({
+    capabilities: { canView: true, canEdit: true },
+    authorizationVersion: 'edit',
+  });
+  bindWorkspaceEditAuthority(doc, authority);
+  useEditingStore.getState().enterEditing(nodeId);
+  await findProseMirror();
+  const view = useTextEditMode.getState().mountedEditor!.view;
+  const before = doc.getRevision();
+  await act(async () => {
+    authority.update({
+      capabilities: { canView: true, canEdit: false },
+      authorizationVersion: 'view',
+    });
+    expect(view.editable).toBe(false);
+    view.dispatch(view.state.tr.insertText('Denied', 1));
+    expect(view.state.doc.textContent).toBe('Original');
+  });
+  expect(doc.getRevision()).toBe(before);
+  expect(document.querySelector('.ProseMirror')).toBeNull();
 });

@@ -36,6 +36,7 @@ function mockProvider(
 ): CanvasStateProvider {
   return {
     getScene: () => ({ nodes: new Map(), rootIds: [] }),
+    isEditable: () => true,
     getGraph: () =>
       ({
         getVersion: () => 0,
@@ -202,6 +203,7 @@ describe('render loop re-arm decision', () => {
     const changed = new Set<string>();
     const tracker = new DirtyTracker(
       mockProvider({
+        isEditable: () => true,
         getGraph: () =>
           ({
             getVersion: () => version,

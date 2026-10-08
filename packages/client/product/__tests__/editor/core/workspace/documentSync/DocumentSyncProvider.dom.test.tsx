@@ -1,3 +1,5 @@
+import userEvent from '@testing-library/user-event';
+import type { WorkspaceRealtimeProviderProps } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Blob as CloneableBlob } from 'node:buffer';
@@ -44,8 +46,12 @@ function Editor() {
 async function fixture({
   awaitingAuthority = false,
   captureOrigin,
+  hostedAccess = false,
+  readAccess,
 }: {
   awaitingAuthority?: boolean;
+  hostedAccess?: boolean;
+  readAccess?: WorkspaceRealtimeProviderProps['readAccess'];
   captureOrigin?: (workspaceId: string) => DocumentSyncOrigin;
 } = {}) {
   let userId = 'account-a';
@@ -109,17 +115,22 @@ async function fixture({
     const reopened = await WorkspaceDoc.open({ workspaceId: doc.id });
     return reopened;
   };
+  const authorizeRecovery = vi.fn(
+    async (_record: Awaited<ReturnType<typeof outbox.freezeSeed>>) => undefined,
+  );
   const createDocumentSync = vi.fn(() =>
     createDocumentSyncRuntime({
       session,
       probe,
       captureOrigin,
-      createCoordinator: (onReceipt) =>
+      createCoordinator: (onReceipt, onBlocked) =>
         new DocumentSyncCoordinator({
           outbox,
           transport: { upload },
           commit,
           onReceipt,
+          onBlocked,
+          authorizeRecovery,
           getAccountId: () => {
             const snapshot = session.getSnapshot();
             return snapshot.status === 'authenticated'
@@ -142,6 +153,15 @@ async function fixture({
         {editor ? (
           <WorkspaceRealtimeProvider
             documentId={doc.id}
+            readAccess={
+              readAccess ??
+              (hostedAccess
+                ? async () => ({
+                    authorizationVersion: 'live-resource',
+                    capabilities: { canView: true, canEdit: true },
+                  })
+                : undefined)
+            }
             endpoint='wss://server'
             webSocketProtocols={['crystal-workspace-v2', 'proof']}
             openDocument={openDocument}
@@ -167,6 +187,7 @@ async function fixture({
     session,
     createDocumentSync,
     createClient,
+    authorizeRecovery,
     switchAccount: async () => {
       userId = 'account-b';
       await session.refresh();
@@ -322,7 +343,7 @@ it('keeps a frozen seed uploading across dashboard navigation and starts realtim
   await waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
   const [seed] = await f.outbox.list('account-a');
   expect(seed?.bytes.length).toBeGreaterThan(0);
-  f.doc.ydoc.getMap('later-edit').set('text', 'Edited after freezing');
+  f.doc.ydoc.getMap('meta').set('text', 'Edited after freezing');
   expect((await f.outbox.list('account-a'))[0]?.bytes).toEqual(seed?.bytes);
   view.rerender(<f.App editor={false} />);
   expect(await screen.findByText('Dashboard')).toBeTruthy();
@@ -370,14 +391,14 @@ it('renders offline and connects on recovery without losing local edits', async 
   const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
   render(<f.App />);
   await screen.findByRole('banner', { name: 'Editor titlebar' });
-  f.doc.ydoc.getMap('offline-edit').set('text', 'Local change');
+  f.doc.ydoc.getMap('meta').set('text', 'Local change');
   expect(f.probe).not.toHaveBeenCalled();
   online.mockReturnValue(true);
   await act(async () => {
     window.dispatchEvent(new Event('online'));
   });
   await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
-  expect(f.doc.ydoc.getMap('offline-edit').get('text')).toBe('Local change');
+  expect(f.doc.ydoc.getMap('meta').get('text')).toBe('Local change');
 });
 
 it('pauses revoked authentication with frozen bytes intact and no sync alert', async () => {
@@ -436,7 +457,7 @@ it('reads persisted local edits when navigation closes the editor before a missi
   const view = render(<f.App />);
   await screen.findByRole('banner', { name: 'Editor titlebar' });
   await waitFor(() => expect(f.probe).toHaveBeenCalledOnce());
-  f.doc.ydoc.getMap('local-edit').set('text', 'Written before navigation');
+  f.doc.ydoc.getMap('meta').set('text', 'Written before navigation');
   const destroy = vi.spyOn(f.doc, 'destroy');
   view.rerender(<f.App editor={false} />);
   await waitFor(() => expect(destroy).toHaveBeenCalledOnce());
@@ -445,9 +466,7 @@ it('reads persisted local edits when navigation closes the editor before a missi
   const [seed] = await f.outbox.list('account-a');
   const saved = new Y.Doc();
   Y.applyUpdate(saved, seed!.bytes);
-  expect(saved.getMap('local-edit').get('text')).toBe(
-    'Written before navigation',
-  );
+  expect(saved.getMap('meta').get('text')).toBe('Written before navigation');
   saved.destroy();
   // WorkspaceDoc.open may reacquire the same pooled document instance.
   expect(f.capture).toHaveBeenCalledOnce();
@@ -458,8 +477,8 @@ it('reopens the losing local seed after a lost existing response and releases it
   const f = await fixture();
   const canonical = new Y.Doc();
   Y.applyUpdate(canonical, f.doc.captureSnapshot().update);
-  canonical.getMap('local-edit').set('remote', 'Winner edit');
-  f.doc.ydoc.getMap('local-edit').set('local', 'Losing seed edit');
+  canonical.getMap('meta').set('remote', 'Winner edit');
+  f.doc.ydoc.getMap('meta').set('local', 'Losing seed edit');
   const seed = await f.outbox.freezeSeed({
     accountId: 'account-a',
     workspaceId: f.doc.id,
@@ -476,7 +495,7 @@ it('reopens the losing local seed after a lost existing response and releases it
   const first = render(<f.App />);
   await waitFor(() => expect(f.commit).toHaveBeenCalled());
   expect(f.start).not.toHaveBeenCalled();
-  f.doc.ydoc.getMap('local-edit').set('later', 'After seed freeze');
+  f.doc.ydoc.getMap('meta').set('later', 'After seed freeze');
   first.unmount();
   f.commit.mockResolvedValue(outcome);
   // A fresh provider/runtime resumes the durable operation and opens local storage.
@@ -487,7 +506,7 @@ it('reopens the losing local seed after a lost existing response and releases it
   expect(await f.outbox.list('account-a')).toHaveLength(0);
   const reopened = f.createClient.mock.calls.at(-1)![0].document;
   expect(reopened.id).toBe(seed.workspaceId);
-  expect(reopened.ydoc.getMap('local-edit').toJSON()).toEqual({
+  expect(reopened.ydoc.getMap('meta').toJSON()).toMatchObject({
     local: 'Losing seed edit',
     later: 'After seed freeze',
   });
@@ -503,13 +522,13 @@ it('reopens the losing local seed after a lost existing response and releases it
   );
   Y.applyUpdate(canonical, localDelta);
   Y.applyUpdate(reopened.ydoc, remoteDelta);
-  expect(canonical.getMap('local-edit').toJSON()).toEqual({
+  expect(canonical.getMap('meta').toJSON()).toMatchObject({
     remote: 'Winner edit',
     local: 'Losing seed edit',
     later: 'After seed freeze',
   });
-  expect(reopened.ydoc.getMap('local-edit').toJSON()).toEqual(
-    canonical.getMap('local-edit').toJSON(),
+  expect(reopened.ydoc.getMap('meta').toJSON()).toEqual(
+    canonical.getMap('meta').toJSON(),
   );
   second.unmount();
   canonical.destroy();
@@ -536,7 +555,7 @@ it('keeps the resumed seed receipt authoritative when preparation persistence cr
     bytes: f.doc.captureSnapshot().update,
   });
   f.capture.mockClear();
-  f.doc.ydoc.getMap('later-edit').set('text', 'Newer than the frozen seed');
+  f.doc.ydoc.getMap('meta').set('text', 'Newer than the frozen seed');
   f.probe.mockResolvedValue({ status: 'missing' });
   let completeUpload!: () => void;
   f.upload.mockImplementationOnce(
@@ -673,4 +692,253 @@ it('freezes the seed origin before a delayed probe can observe a replacement lin
   await waitFor(() => expect(f.commit).toHaveBeenCalledOnce());
   expect(f.commit.mock.calls[0]?.[0].origin?.linkId).toBe('first-link');
   view.unmount();
+});
+
+it('retains the acquired document origin for small edits and recovers its exact identity after leaving the editor', async () => {
+  let linkId = 'original-link';
+  const f = await fixture({
+    captureOrigin: () => ({
+      endpoint: 'https://server/',
+      sessionId: 'session-account-a',
+      linkId,
+    }),
+  });
+  const view = render(<f.App />);
+  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  const runtime = f.createDocumentSync.mock.results[0]!.value;
+  const input = {
+    workspaceId: f.doc.id,
+    generation: 2,
+    updateId: 'frozen-small',
+    bytes: new Uint8Array([2, 4]),
+  };
+  linkId = 'replacement-link';
+  await act(async () => {
+    await runtime.freezeRealtimeUpdate?.(f.doc, input);
+  });
+  expect(await screen.findByText('Unsynced changes.')).toBeTruthy();
+  const entries = await f.outbox.listEntries('account-a');
+  const original = await f.outbox.get(entries[0]!.operationId);
+  expect(original).toMatchObject({
+    ...input,
+    origin: {
+      linkId: 'original-link',
+      sessionId: 'session-account-a',
+      endpoint: 'https://server/',
+    },
+  });
+  expect(f.commit).not.toHaveBeenCalled();
+  f.commit.mockImplementation(async (record) => ({
+    generation: record.generation!,
+    updateId: record.updateId!,
+    serverSeq: 1,
+    stateHash: `sha256:${'a'.repeat(64)}`,
+  }));
+  view.rerender(<f.App editor={false} />);
+  await waitFor(() => expect(f.commit).toHaveBeenCalledOnce());
+  expect(f.commit.mock.calls[0]![0]).toMatchObject({
+    ...input,
+    operationId: original!.operationId,
+    origin: original!.origin,
+  });
+  await waitFor(async () =>
+    expect(await f.outbox.listEntries('account-a')).toEqual([]),
+  );
+});
+
+it('new frozen realtime bytes do not deadlock the older recovery readiness gate', async () => {
+  const f = await fixture();
+  render(<f.App />);
+  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  const runtime = f.createDocumentSync.mock.results[0]!.value;
+  await runtime.freezeRealtimeUpdate?.(f.doc, {
+    workspaceId: f.doc.id,
+    generation: 2,
+    updateId: 'new-live',
+    bytes: new Uint8Array([3]),
+  });
+  await expect(
+    runtime.waitForPendingUpdates(f.doc.id, new AbortController().signal),
+  ).resolves.toBeUndefined();
+  expect(await f.outbox.listEntries('account-a')).toHaveLength(1);
+});
+
+it('seeds a server-confirmed missing document before exposing a hosted editor with initial View authority', async () => {
+  const f = await fixture({ awaitingAuthority: true, hostedAccess: true });
+  f.probe.mockResolvedValue({ status: 'missing' });
+  render(<f.App />);
+  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  expect(
+    await screen.findByRole('banner', { name: 'Editor titlebar' }),
+  ).toBeTruthy();
+  expect(f.doc.isAwaitingAuthority()).toBe(false);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('keeps status unsynced after the first receipt while a second small update is still freezing or retained', async () => {
+  const f = await fixture();
+  render(<f.App />);
+  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  const runtime = f.createDocumentSync.mock.results[0]!.value;
+  const first = {
+    workspaceId: f.doc.id,
+    generation: 2,
+    updateId: 'first-small',
+    bytes: new Uint8Array([1]),
+  };
+  const second = {
+    ...first,
+    updateId: 'second-small',
+    bytes: new Uint8Array([2]),
+  };
+  await runtime.freezeRealtimeUpdate!(f.doc, first);
+  let release!: () => void;
+  const freeze = f.outbox.freezeUpdate.bind(f.outbox);
+  vi.spyOn(f.outbox, 'freezeUpdate').mockImplementationOnce(async (input) => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return freeze(input);
+  });
+  const pending = runtime.freezeRealtimeUpdate!(f.doc, second);
+  await waitFor(() => expect(release).toBeTypeOf('function'));
+  await act(async () => {
+    await runtime.acknowledgeRealtimeUpdate!(f.doc, first, {
+      generation: 2,
+      updateId: first.updateId,
+      serverSeq: 1,
+      stateHash: `sha256:${'a'.repeat(64)}`,
+    });
+  });
+  await waitFor(() =>
+    expect(runtime.getStatus!(f.doc.id).status).toBe('unsynced'),
+  );
+  release();
+  await pending;
+  expect(runtime.getStatus!(f.doc.id).status).toBe('unsynced');
+  expect(await f.outbox.listEntries('account-a')).toHaveLength(1);
+  await act(async () => {
+    await runtime.acknowledgeRealtimeUpdate!(f.doc, second, {
+      generation: 2,
+      updateId: second.updateId,
+      serverSeq: 2,
+      stateHash: `sha256:${'b'.repeat(64)}`,
+    });
+  });
+  await waitFor(() =>
+    expect(runtime.getStatus!(f.doc.id).status).toBe('synced'),
+  );
+});
+
+it('removes revoked private content while explicit recovery keeps and rechecks the original saved operation', async () => {
+  let linkId = 'original-link';
+  const readAccess = vi.fn(async () => ({
+    authorizationVersion: 'live',
+    capabilities: { canView: true, canEdit: true },
+  }));
+  const f = await fixture({
+    readAccess,
+    captureOrigin: () => ({
+      endpoint: 'https://server/',
+      sessionId: 'session-account-a',
+      linkId,
+    }),
+  });
+  f.commit.mockRejectedValue(
+    Object.assign(new Error('Access revoked'), { status: 403 }),
+  );
+  render(<f.App />);
+  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  const runtime = f.createDocumentSync.mock.results[0]!.value;
+  const input = {
+    workspaceId: f.doc.id,
+    generation: 2,
+    updateId: 'retained-after-revoke',
+    bytes: new Uint8Array([3, 2, 1]),
+  };
+  await act(async () => {
+    await runtime.freezeRealtimeUpdate!(f.doc, input);
+  });
+  const original = (await f.outbox.list('account-a'))[0]!;
+  linkId = 'replacement-link';
+  readAccess.mockResolvedValue({
+    authorizationVersion: 'revoked',
+    capabilities: { canView: false, canEdit: false },
+  });
+  await act(async () => {
+    await f.createClient.mock.calls[0]![0].refreshAccess!();
+  });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('banner', { name: 'Editor titlebar' }),
+    ).toBeNull(),
+  );
+  await waitFor(() => expect(f.commit).toHaveBeenCalledOnce());
+  expect(await screen.findByText('Unsynced changes.')).toBeTruthy();
+  f.authorizeRecovery.mockRejectedValueOnce(
+    Object.assign(new Error('Still no edit access'), { status: 403 }),
+  );
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole('button', { name: 'Check access and retry sync' }),
+  );
+  expect(await screen.findByText('Still no edit access')).toBeTruthy();
+  expect(await f.outbox.get(original.operationId)).toMatchObject({
+    ...input,
+    origin: original.origin,
+    operationId: original.operationId,
+  });
+  expect(f.commit).toHaveBeenCalledOnce();
+  f.commit.mockImplementation(async (record) => ({
+    generation: record.generation!,
+    updateId: record.updateId!,
+    serverSeq: 1,
+    stateHash: `sha256:${'a'.repeat(64)}`,
+  }));
+  await user.click(
+    screen.getByRole('button', { name: 'Check access and retry sync' }),
+  );
+  await waitFor(async () =>
+    expect(await f.outbox.get(original.operationId)).toBeNull(),
+  );
+  expect(
+    f.authorizeRecovery.mock.calls.every(
+      ([record]) =>
+        record.origin?.linkId === 'original-link' &&
+        record.operationId === original.operationId,
+    ),
+  ).toBe(true);
+  expect(f.commit.mock.calls[1]![0]).toMatchObject({
+    bytes: original.bytes,
+    updateId: original.updateId,
+    origin: original.origin,
+  });
+  expect(screen.queryByRole('banner', { name: 'Editor titlebar' })).toBeNull();
+});
+
+it('does not mark an in-progress durable capture synced when explicit retry finds no frozen record yet', async () => {
+  const f = await fixture();
+  render(<f.App />);
+  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  const runtime = f.createDocumentSync.mock.results[0]!.value;
+  const freeze = f.outbox.freezeUpdate.bind(f.outbox);
+  let release!: () => void;
+  vi.spyOn(f.outbox, 'freezeUpdate').mockImplementationOnce(async (input) => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return freeze(input);
+  });
+  const saving = runtime.freezeRealtimeUpdate!(f.doc, {
+    workspaceId: f.doc.id,
+    generation: 2,
+    updateId: 'pending-capture',
+    bytes: new Uint8Array([1]),
+  });
+  await waitFor(() => expect(release).toBeTypeOf('function'));
+  await runtime.retryWorkspace!(f.doc.id);
+  const status = runtime.getStatus!(f.doc.id).status;
+  release();
+  await saving;
+  expect(status).toBe('unsynced');
 });

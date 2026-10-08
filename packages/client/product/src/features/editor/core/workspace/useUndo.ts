@@ -1,3 +1,7 @@
+import {
+  getWorkspaceEditAuthority,
+  isWorkspaceEditable,
+} from './workspaceEditAuthority';
 /**
  * Reactive bindings for the WorkspaceDoc's undo manager.
  *
@@ -91,21 +95,23 @@ export function useUndo(doc: WorkspaceDoc): {
 
   const subscribe = useMemo(
     () => (cb: () => void) => {
+      const offAuthority = getWorkspaceEditAuthority(doc)?.subscribe(cb);
       const offAdded = undoManager.on('stack-item-added', cb);
       const offPopped = undoManager.on('stack-item-popped', cb);
       return () => {
+        offAuthority?.();
         offAdded();
         offPopped();
       };
     },
-    [undoManager],
+    [undoManager, doc],
   );
 
   const getSnapshot = useMemo(
     () => () => {
       const next: UndoSnapshot = {
-        canUndo: undoManager.canUndo(),
-        canRedo: undoManager.canRedo(),
+        canUndo: isWorkspaceEditable(doc) && undoManager.canUndo(),
+        canRedo: isWorkspaceEditable(doc) && undoManager.canRedo(),
         undoLabel: undoManager.peekUndoLabel() ?? null,
         redoLabel: undoManager.peekRedoLabel() ?? null,
       };
@@ -122,14 +128,18 @@ export function useUndo(doc: WorkspaceDoc): {
       snapshotRef.current = next;
       return next;
     },
-    [undoManager],
+    [undoManager, doc],
   );
 
   const snap = useSyncExternalStore(subscribe, getSnapshot);
 
   return {
-    undo: () => undoManager.undo(),
-    redo: () => undoManager.redo(),
+    undo: () => {
+      if (isWorkspaceEditable(doc)) undoManager.undo();
+    },
+    redo: () => {
+      if (isWorkspaceEditable(doc)) undoManager.redo();
+    },
     canUndo: snap.canUndo,
     canRedo: snap.canRedo,
     undoLabel: snap.undoLabel,
@@ -177,7 +187,9 @@ export function useUndoSelectionSidecar(doc: WorkspaceDoc): void {
     };
 
     const onPopped = (event: UndoEvent) => {
-      const snap = event.stackItem.meta.get(SELECTION_KEY) as SelectionSnapshot | undefined;
+      const snap = event.stackItem.meta.get(SELECTION_KEY) as
+        | SelectionSnapshot
+        | undefined;
       if (snap) restoreSelection(snap);
     };
 

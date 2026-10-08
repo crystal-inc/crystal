@@ -1,5 +1,9 @@
 import { cloneNode, type BaseNode } from '@repo/engine/nodes';
-import type { LocalSceneView, OverlayOwner, OwnedLocalScene } from '@repo/engine/scene';
+import type {
+  LocalSceneView,
+  OverlayOwner,
+  OwnedLocalScene,
+} from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../types';
 
 export interface StagedPathCreationOptions {
@@ -20,7 +24,10 @@ export class StagedPathCreation {
   private readonly state: CanvasStateProvider;
   private readonly owner: OverlayOwner;
   private overlay: OwnedLocalScene;
-  private staged: { readonly node: BaseNode; readonly parentId: string | null } | null = null;
+  private staged: {
+    readonly node: BaseNode;
+    readonly parentId: string | null;
+  } | null = null;
   private terminal = false;
 
   constructor(options: StagedPathCreationOptions) {
@@ -39,7 +46,12 @@ export class StagedPathCreation {
   }
 
   preview(node: BaseNode, parentId: string | null): void {
-    if (this.terminal) throw new Error('StagedPathCreation is already terminal');
+    if (!this.state.isEditable()) {
+      this.cancel();
+      return;
+    }
+    if (this.terminal)
+      throw new Error('StagedPathCreation is already terminal');
     const snapshot = cloneNode(node, 'variant');
     const previous = this.staged;
     if (previous && previous.node.id !== snapshot.id) {
@@ -50,13 +62,18 @@ export class StagedPathCreation {
     } else {
       this.overlay.batch(() => {
         this.overlay.overrideNode(snapshot.id, snapshot.components);
-        if (previous.parentId !== parentId) this.overlay.reparent(snapshot.id, parentId);
+        if (previous.parentId !== parentId)
+          this.overlay.reparent(snapshot.id, parentId);
       });
     }
     this.staged = Object.freeze({ node: snapshot, parentId });
   }
 
   async commit(label: string): Promise<BaseNode | null> {
+    if (!this.state.isEditable()) {
+      this.cancel();
+      return null;
+    }
     if (this.terminal) return null;
     const staged = this.staged;
     this.terminal = true;
