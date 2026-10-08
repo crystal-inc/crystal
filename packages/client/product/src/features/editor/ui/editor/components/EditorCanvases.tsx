@@ -1,8 +1,9 @@
-import { useCallback } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { splitEditorWidth } from '@/features/editor/core/editor-space/splitEditorWidth';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useCanvasSplitGeometry } from '@/features/editor/core/workspace/useCanvasSplitGeometry';
-import type { ReactNode } from 'react';
+import { Panel } from '@/shared/panel';
+import { useCanvasSplitResize } from '@/features/editor/core/hooks/useCanvasSplitResize';
 
 export function EditorCanvases({ main }: { main: ReactNode }) {
   const editor = useEditorSpace();
@@ -17,19 +18,39 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
     visible.width > 0
       ? visible
       : { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
-  const widths = splitEditorWidth(rect.width);
+  const widths = splitEditorWidth(rect.width, editor?.layout);
+  const resize = useCanvasSplitResize(rect.width);
   const splitX = rect.x + widths.main;
+  const maximized = !!side && editor?.layout.maximizedPaneId === 'side';
+  // Hidden Main retains a valid positive host rect. Native visibility, never a
+  // zero-sized output, suppresses its surface during another pane's maximize.
+  const mainEdge =
+    rect.x +
+    splitEditorWidth(
+      rect.width,
+      editor ? { ...editor.layout, maximizedPaneId: null } : undefined,
+    ).main;
   return (
     <>
       <div
+        role='region'
+        aria-label='Main canvas pane'
+        aria-hidden={maximized || undefined}
+        inert={maximized}
         className='absolute inset-0 z-0'
-        style={{ right: side ? `calc(100% - ${splitX}px)` : 0 }}
+        style={{
+          right: side ? `calc(100% - ${maximized ? mainEdge : splitX}px)` : 0,
+          visibility: maximized ? 'hidden' : undefined,
+        }}
       >
         {main}
       </div>
       {side ? (
         <div
-          className='absolute z-0 overflow-hidden border-l border-border'
+          id='side-canvas-pane'
+          role='region'
+          aria-label='Side canvas pane'
+          className='absolute z-0'
           style={{
             left: splitX,
             top: rect.y,
@@ -37,7 +58,19 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
             height: rect.height,
           }}
         >
-          <div className='absolute inset-x-0 bottom-0 top-9' ref={outlet} />
+          <Panel.Provider {...resize}>
+            {maximized ? null : (
+              <Panel.ResizeHandle
+                label='Resize side canvas'
+                controls='side-canvas-pane'
+                showSeparator
+              />
+            )}
+          </Panel.Provider>
+          <div
+            className='absolute inset-x-0 bottom-0 top-9 overflow-hidden'
+            ref={outlet}
+          />
           <div
             role='tablist'
             aria-label='Side canvases'
@@ -67,6 +100,14 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
                 </button>
               </div>
             ))}
+            <button
+              type='button'
+              aria-label={maximized ? 'Restore split' : 'Maximize side canvas'}
+              onClick={() => (maximized ? editor.restore() : editor.maximize())}
+              className='px-2 text-label'
+            >
+              {maximized ? 'Restore' : 'Maximize'}
+            </button>
             <button
               type='button'
               aria-label='Hide side panel'

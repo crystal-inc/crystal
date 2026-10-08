@@ -51,7 +51,7 @@ export function SharedLayers() {
   const layers = useSharedLayers();
   return (
     <MainLayersOwner>
-      {layers.side ? (
+      {layers.side && !layers.maximized ? (
         <button
           type='button'
           aria-expanded={layers.visible}
@@ -61,7 +61,7 @@ export function SharedLayers() {
           {layers.visible ? 'Hide side layers' : 'Show side layers'}
         </button>
       ) : null}
-      {main ? (
+      {layers.maximized ? null : main ? (
         <ScopedLayers session={main}>
           <CanvasLayers
             label='Main'

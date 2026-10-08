@@ -25,6 +25,7 @@
 
 import type { RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
+import { useEditorSpace } from './EditorSpaceContext';
 import {
   installCanvasDensityWatcher,
   type RenderCoreCanvasEngine,
@@ -89,6 +90,7 @@ export function useCanvasEngine(
   workspaceSignal: AbortSignal,
   session?: CanvasSession,
 ): void {
+  const layoutOwner = useEditorSpace()?.layoutOwner;
   useMountEffect(() => {
     const signal = session?.signal ?? workspaceSignal;
     const state = session?.binding.state ?? mainCanvasViewState;
@@ -507,6 +509,18 @@ export function useCanvasEngine(
         const releaseActive = wireCanvasActive(
           host,
           host.outputId ?? session?.descriptor.viewId,
+          layoutOwner
+            ? {
+                isVisible: () => {
+                  const maximized = layoutOwner.getSnapshot().maximizedPaneId;
+                  return (
+                    maximized === null ||
+                    maximized === (session?.descriptor.paneId ?? 'main')
+                  );
+                },
+                subscribe: layoutOwner.subscribe,
+              }
+            : undefined,
         );
         nativeCanvasActiveDispose = () => {
           geometryWatcher.destroy();

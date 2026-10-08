@@ -2,24 +2,44 @@ import type { NativeRenderCoreHost } from '@/platform';
 
 const owners = new Set<object>();
 const outputOwners = new Map<string, object>();
-
-/** Each output owns its own visibility; page transparency follows all live outputs. */
+interface CanvasOutputVisibility {
+  isVisible(): boolean;
+  subscribe(listener: () => void): () => void;
+}
+/** Each output owns its visibility; page transparency follows all visible outputs. */
 export function wireCanvasActive(
   host: NativeRenderCoreHost,
   outputId = 'main-canvas',
+  visibility?: CanvasOutputVisibility,
 ): () => void {
   const owner = {};
-  owners.add(owner);
   outputOwners.set(outputId, owner);
-  host.setCanvasActive(true);
-  document.documentElement.classList.add('native-canvas-active');
+  let active: boolean | null = null;
+  const publish = () => {
+    if (outputOwners.get(outputId) !== owner) return;
+    const next = visibility?.isVisible() ?? true;
+    if (active === next) return;
+    active = next;
+    if (next) owners.add(owner);
+    else owners.delete(owner);
+    host.setCanvasActive(next);
+    document.documentElement.classList.toggle(
+      'native-canvas-active',
+      owners.size > 0,
+    );
+  };
+  const unsubscribe = visibility?.subscribe(publish);
+  publish();
   return () => {
+    unsubscribe?.();
     owners.delete(owner);
     if (outputOwners.get(outputId) === owner) {
       outputOwners.delete(outputId);
       host.setCanvasActive(false);
     }
-    if (owners.size === 0)
-      document.documentElement.classList.remove('native-canvas-active');
+    document.documentElement.classList.toggle(
+      'native-canvas-active',
+      owners.size > 0,
+    );
   };
 }

@@ -3,21 +3,10 @@ import type { CanvasViewSnapshot } from '@/features/editor/core/workspace/canvas
 import type { RefObject } from 'react';
 import { useWorkspaceCanvasResource } from '@/features/editor/core/hooks/useWorkspaceCanvasResource';
 import { EditorContentPresentation } from '@/features/editor/core/workspace/EditorSpaceContext';
-import {
-  useOpenWorkspaceCanvasBeside,
-  type WorkspaceCanvasRequest,
-} from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
+import { type WorkspaceCanvasRequest } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
 import { WorkspaceCanvasDocument } from '@/features/editor/core/workspace/WorkspaceCanvasDocument';
 import { useWorkspaceCanvasSession } from '@/features/editor/core/hooks/useWorkspaceCanvasSession';
 import { PageCanvas } from './PageCanvas';
-
-export function useOpenWorkspaceBeside() {
-  const open = useOpenWorkspaceCanvasBeside((request) => (
-    <WorkspaceCanvas key={request.descriptor.viewId} request={request} />
-  ));
-  return (workspaceId: string, title?: string) =>
-    open(workspaceId, undefined, title);
-}
 
 export function WorkspaceCanvas({
   request,

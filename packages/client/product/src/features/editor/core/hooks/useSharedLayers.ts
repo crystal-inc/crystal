@@ -17,7 +17,10 @@ export function useSharedLayers() {
   );
   return {
     side,
-    visible: requested && side !== null,
+    maximized:
+      editor?.layout.maximizedPaneId === 'side' && editor.side !== null,
+    visible:
+      (requested || editor?.layout.maximizedPaneId === 'side') && side !== null,
     toggle: () => setRequested((value) => !value),
     focus: (viewId: string) => editor?.focus(viewId),
   };

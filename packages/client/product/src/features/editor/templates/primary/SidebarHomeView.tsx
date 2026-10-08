@@ -13,6 +13,8 @@ import {
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
 import { SharedLayers } from './SharedLayers';
+import { MainTokensUnavailable } from './MainTokensUnavailable';
+import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
 import { useSharedLayers } from '../../core/hooks/useSharedLayers';
 import { Layers } from '@/features/editor/ui/layers';
 import { TaskNameInput } from '@/features/editor/ui/tasks/TaskNameInput';
@@ -333,6 +335,7 @@ function SidebarHomeViewContent() {
     if (run.kind === 'running') runningTaskIds.add(task.id);
   }
   const sharedLayers = useSharedLayers();
+  const mainTokens = useMainTokensEligibility();
   const rootLayerIds = useSceneRootIds();
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   // A region resizing is the column saying that every module's top edge may
@@ -788,16 +791,20 @@ function SidebarHomeViewContent() {
              *  to a floor; told the height was CHOSEN, it fills it, because a
              *  card stopping short of the rule the reader just dragged reads
              *  as the drag not taking. `pinned` is which of the two. */}
-            <CanvasTokensModule
-              maxHeight={tokensHeight.height ?? TOKENS_MAX_HEIGHT}
-              minHeight={tokensHeight.height ?? TOKENS_MIN_HEIGHT}
-              pinned={tokensHeight.height !== null}
-              // The same act as the workspace-actions Tokens button above, and
-              // deliberately the same call: the module standing in for the
-              // panel must not have a second way of opening it.
-              onOpenPanel={workSpace.showTokens}
-              onDismiss={dismissCanvasTokens}
-            />
+            {mainTokens.eligible ? (
+              <CanvasTokensModule
+                maxHeight={tokensHeight.height ?? TOKENS_MAX_HEIGHT}
+                minHeight={tokensHeight.height ?? TOKENS_MIN_HEIGHT}
+                pinned={tokensHeight.height !== null}
+                // The same act as the workspace-actions Tokens button above, and
+                // deliberately the same call: the module standing in for the
+                // panel must not have a second way of opening it.
+                onOpenPanel={workSpace.showTokens}
+                onDismiss={dismissCanvasTokens}
+              />
+            ) : (
+              <MainTokensUnavailable />
+            )}
           </SidebarModuleRegion>
         ) : null}
       </div>
