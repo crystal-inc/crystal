@@ -1,3 +1,4 @@
+import type { ResourceOrigin } from '@/features/workspace-catalog/resourceLinkContext';
 import { useProjectRoute } from '../projects/core/hooks/useProjectRoute';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Plus } from '@repo/ui-kit/icons';
@@ -71,26 +72,36 @@ function NewWorkspaceInTeam({
 function CreateWorkspaceInProject({
   teamId,
   projectId,
+  origin,
 }: {
   teamId: TeamId;
   projectId: ProjectId;
+  origin?: ResourceOrigin;
 }) {
-  const { navigate } = useNavigation();
-  const createMutation = useCreateWorkspaceMutation({
-    kind: 'project',
-    teamId,
-    projectId,
-  });
+  const { captureNavigation } = useNavigation();
+  const createMutation = useCreateWorkspaceMutation(
+    {
+      kind: 'project',
+      teamId,
+      projectId,
+    },
+    origin,
+  );
 
   return (
     <NewWorkspaceLabel
       disabled={createMutation.isPending}
-      onClick={() =>
+      onClick={() => {
+        const navigate = captureNavigation();
         createMutation.mutate(undefined, {
           onSuccess: (workspace) =>
-            navigate({ screen: 'editor', workspaceId: workspace.id }),
-        })
-      }
+            navigate({
+              screen: 'editor',
+              workspaceId: workspace.id,
+              ...(origin?.linkId ? { linkId: origin.linkId } : {}),
+            }),
+        });
+      }}
     />
   );
 }
@@ -154,6 +165,7 @@ function CreateHostedProjectWorkspace({
     <CreateWorkspaceInProject
       teamId={query.data.project.teamId as TeamId}
       projectId={projectId}
+      origin={query.data.origin}
     />
   ) : (
     <NewWorkspaceLabel disabled />

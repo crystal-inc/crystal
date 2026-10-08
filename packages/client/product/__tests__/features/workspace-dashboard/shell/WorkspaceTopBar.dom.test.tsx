@@ -9,6 +9,7 @@ import { APP_CORNER_RADIUS, AppShell } from '@/shared/app-shell';
 const navigation = vi.hoisted(() => ({
   route: { screen: 'dashboard' } as const,
   navigate: vi.fn(),
+  captureNavigation: () => navigation.navigate,
   back: vi.fn(),
   forward: vi.fn(),
 }));
@@ -125,11 +126,14 @@ describe('WorkspaceTopBar', () => {
 
     // The dashboard names no project, so the workspace lands in the team's
     // first visible one and the editor opens on the result.
-    expect(useCreateWorkspaceMutation).toHaveBeenCalledWith({
-      kind: 'project',
-      teamId: 'team-1',
-      projectId: 'project-1',
-    });
+    expect(useCreateWorkspaceMutation).toHaveBeenCalledWith(
+      {
+        kind: 'project',
+        teamId: 'team-1',
+        projectId: 'project-1',
+      },
+      undefined,
+    );
     expect(navigation.navigate).toHaveBeenCalledWith({
       screen: 'editor',
       workspaceId: 'workspace-new',
@@ -142,10 +146,13 @@ describe('WorkspaceTopBar', () => {
 
     await user.click(screen.getByRole('button', { name: 'New workspace' }));
 
-    expect(useCreateWorkspaceMutation).toHaveBeenCalledWith({
-      kind: 'project',
-      teamId: 'team-1',
-      projectId: 'project-2',
-    });
+    expect(useCreateWorkspaceMutation).toHaveBeenCalledWith(
+      {
+        kind: 'project',
+        teamId: 'team-1',
+        projectId: 'project-2',
+      },
+      undefined,
+    );
   });
 });

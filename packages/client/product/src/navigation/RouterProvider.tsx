@@ -1,6 +1,7 @@
 import {
   createContext,
   useState,
+  useRef,
   useCallback,
   use,
   type ReactNode,
@@ -13,6 +14,8 @@ interface RouterContextValue {
   route: Route;
   pendingTarget: Route | null;
   resumeAfterSignIn(): void;
+  /** Claim a user intent; completion navigates only while that exact intent is current. */
+  captureNavigation(): (route: Route) => void;
   navigate(route: Route): void;
   /** Step back through the HOST's history stack (browser or webview). The
    *  `popstate` subscription below feeds the resulting route back into state. */
@@ -25,6 +28,8 @@ const RouterContext = createContext<RouterContextValue | null>(null);
 
 export function RouterProvider({ children }: { children: ReactNode }) {
   const navigation = getClientHost().navigation;
+  const revision = useRef(0);
+  const alive = useRef(false);
   // This runs before any child renders/effects (including auth bootstrap). Fragments
   // survive reload but are never sent as HTTP request targets or Referer credentials.
   const readRoute = () => {
@@ -48,6 +53,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   const { route, pendingTarget } = state;
   const navigate = useCallback(
     (next: Route) => {
+      revision.current += 1;
       navigation.push(routeToPath(next));
       setState((previous) => ({
         route: next,
@@ -61,24 +67,45 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   );
   const resumeAfterSignIn = () => {
     if (!pendingTarget) return;
+    revision.current += 1;
     navigation.replace(routeToPath(pendingTarget));
     setState({ route: pendingTarget, pendingTarget: null });
   };
 
-  const back = useCallback(() => navigation.back(), [navigation]);
-  const forward = useCallback(() => navigation.forward(), [navigation]);
+  const captureNavigation = useCallback(() => {
+    const intent = ++revision.current;
+    return (next: Route) => {
+      if (!alive.current || revision.current !== intent) return;
+      navigate(next);
+    };
+  }, [navigate]);
+  const back = useCallback(() => {
+    revision.current += 1;
+    navigation.back();
+  }, [navigation]);
+  const forward = useCallback(() => {
+    revision.current += 1;
+    navigation.forward();
+  }, [navigation]);
 
-  useMountEffect(() =>
-    navigation.subscribe(() =>
+  useMountEffect(() => {
+    alive.current = true;
+    const unsubscribe = navigation.subscribe(() => {
+      revision.current += 1;
       setState((previous) => {
         const next = readRoute();
         return {
           route: next,
           pendingTarget: isAuthRoute(next) ? previous.pendingTarget : null,
         };
-      }),
-    ),
-  );
+      });
+    });
+    return () => {
+      alive.current = false;
+      revision.current += 1;
+      unsubscribe();
+    };
+  });
 
   return (
     <RouterContext
@@ -86,6 +113,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
         route,
         pendingTarget,
         resumeAfterSignIn,
+        captureNavigation,
         navigate,
         back,
         forward,

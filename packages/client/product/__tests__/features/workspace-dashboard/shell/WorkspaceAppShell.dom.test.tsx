@@ -10,6 +10,7 @@ import { signedInProductAuth } from '../../auth/_testProductRuntime';
 const navigation = vi.hoisted(() => ({
   route: { screen: 'dashboard' } as const,
   navigate: vi.fn(),
+  captureNavigation: () => navigation.navigate,
   back: vi.fn(),
   forward: vi.fn(),
 }));

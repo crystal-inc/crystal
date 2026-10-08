@@ -4,7 +4,8 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { useInvitationLanding } from '../core/hooks/useInvitationLanding';
 export function InvitationLanding({ token }: { token: string | null }) {
   const { navigate } = useNavigation();
-  const { inspection, acceptance, unavailable } = useInvitationLanding(token);
+  const { inspection, acceptance, accept, unavailable } =
+    useInvitationLanding(token);
   return (
     <main
       className='flex min-h-dvh flex-col items-center justify-center gap-4 bg-bg px-6'
@@ -38,10 +39,7 @@ export function InvitationLanding({ token }: { token: string | null }) {
           </p>
           {inspection.data.status === 'pending' ||
           inspection.data.status === 'accepted' ? (
-            <Button
-              disabled={acceptance.isPending}
-              onClick={() => acceptance.mutate()}
-            >
+            <Button disabled={acceptance.isPending} onClick={accept}>
               {acceptance.isPending
                 ? 'Accepting…'
                 : inspection.data.status === 'accepted'

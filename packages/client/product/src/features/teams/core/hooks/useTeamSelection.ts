@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TeamId } from '@repo/workspace';
 import {
@@ -12,7 +14,25 @@ export function useTeamSelection() {
   const { catalog, identity, hosted, queryOptions, mutationOptions } =
     useWorkspaceCatalog();
   const client = useQueryClient();
-  const { navigate } = useNavigation();
+  const { captureNavigation } = useNavigation();
+  const alive = useRef(false);
+  const attempt = useRef(0);
+  useMountEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      attempt.current += 1;
+    };
+  });
+  const isCurrent = (id: number) => {
+    if (!alive.current || attempt.current !== id) return false;
+    try {
+      hosted?.scope.assertActive();
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const current = useCurrentTeam();
   const teams = useQuery({
     queryKey: [
@@ -25,16 +45,24 @@ export function useTeamSelection() {
   });
   const selection = useMutation({
     ...mutationOptions,
-    mutationFn: (teamId: TeamId | null) => catalog.setCurrentTeam(teamId),
-    onSuccess: async (_result, teamId) => {
-      hosted?.scope.assertActive();
+    mutationFn: ({
+      teamId,
+    }: {
+      teamId: TeamId | null;
+      attempt: number;
+      navigate: ReturnType<typeof captureNavigation>;
+    }) => catalog.setCurrentTeam(teamId),
+    onSuccess: async (_result, intent) => {
+      const { teamId } = intent;
+      if (!isCurrent(intent.attempt)) return;
       await client.invalidateQueries({
         queryKey: workspaceCatalogQueryKeys.currentTeam(
           identity.userId,
           hosted?.scope.key,
         ),
       });
-      navigate(
+      if (!isCurrent(intent.attempt)) return;
+      intent.navigate(
         teamId === null ? { screen: 'drafts' } : { screen: 'team', teamId },
       );
     },
@@ -50,7 +78,17 @@ export function useTeamSelection() {
       void current.refetch();
       void teams.refetch();
     },
-    selectTeam: (teamId: TeamId) => selection.mutate(teamId),
-    selectPersonalSpace: () => selection.mutate(null),
+    selectTeam: (teamId: TeamId) =>
+      selection.mutate({
+        teamId,
+        attempt: ++attempt.current,
+        navigate: captureNavigation(),
+      }),
+    selectPersonalSpace: () =>
+      selection.mutate({
+        teamId: null,
+        attempt: ++attempt.current,
+        navigate: captureNavigation(),
+      }),
   };
 }

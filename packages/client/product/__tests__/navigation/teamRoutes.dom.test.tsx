@@ -6,17 +6,21 @@ import {
 } from '../features/auth/_fakeAuthServer';
 import '../features/onboarding/_existingAccountRpc';
 import { StrictMode } from 'react';
+import { QueryClient } from '@tanstack/react-query';
 import { transferableAbortController } from 'node:util';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
-import { useNavigation } from '@/navigation/RouterProvider';
+import { RouterProvider, useNavigation } from '@/navigation/RouterProvider';
 import { useWorkspaceSummary } from '@/features/workspace-catalog';
 import { signedInProductAuth } from '../features/auth/_testProductRuntime';
 import { createFakeWorkspaceCatalog } from '../features/workspace-catalog/_fakeCatalog';
 import { createHostedCatalogScope } from '@/features/workspace-catalog/hostedCatalogTransport';
+import { WorkspaceDoc } from '@repo/workspace';
+import { claimImportHandoff } from '@repo/workspace/operations';
+import { openHostedWorkspaceCatalog } from '@/features/workspace-catalog/hostedCatalogApi';
 import { createHostedCatalogApi } from '@/features/workspace-catalog/hostedCatalogApi';
 import { createResourceLinkContext } from '@/features/workspace-catalog/resourceLinkContext';
 import type { BrowserAuthSnapshot } from '@/features/auth/authSession';
@@ -68,6 +72,7 @@ afterEach(() => {
   cleanup();
   disposals.splice(0).forEach((dispose) => dispose());
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 function mutableAuth(
   initial: BrowserAuthSnapshot = { status: 'unauthenticated' },
@@ -204,7 +209,10 @@ const capabilities = {
   canExport: true,
   canCreateChild: false,
 };
-function hostedFixture(auth = signedInProductAuth()) {
+function hostedFixture(
+  auth = signedInProductAuth(),
+  intercept?: (request: Request) => Promise<Response> | undefined,
+) {
   const f = fixture(auth);
   const calls: Request[] = [];
   const invitation = {
@@ -221,6 +229,8 @@ function hostedFixture(auth = signedInProductAuth()) {
   const fetch = vi.fn(async (request: Request) => {
     calls.push(request);
     expect(window.location.search).not.toContain('token=');
+    const intercepted = intercept?.(request);
+    if (intercepted) return intercepted;
     const path = new URL(request.url).pathname;
     if (path.endsWith('/invitations/inspect'))
       return Response.json({ json: invitation });
@@ -695,3 +705,416 @@ it('keeps the legacy project collection and creation when a hosted runtime selec
   );
   expect(f.calls).toHaveLength(0);
 });
+
+function deferredResult<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+it.each(['home', 'replacement token'] as const)(
+  'does not navigate after accepting an invitation whose landing left for %s',
+  async (destination) => {
+    window.history.replaceState(null, '', '/invitations#token=first-token');
+    const accepted = deferredResult<Response>();
+    const f = hostedFixture(undefined, (request) =>
+      request.url.endsWith('/invitations/accept')
+        ? accepted.promise
+        : undefined,
+    );
+    render(<ProductApp composition={f.composition} />);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Accept invitation' }),
+    );
+    await waitFor(() =>
+      expect(
+        f.calls.some((call) => call.url.endsWith('/invitations/accept')),
+      ).toBe(true),
+    );
+    if (destination === 'home') {
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Back to home' }),
+      );
+      await screen.findByRole('heading', { name: 'Recents' });
+    } else {
+      await act(async () => {
+        window.history.pushState(null, '', '/invitations#token=second-token');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await screen.findByRole('button', { name: 'Accept invitation' });
+    }
+    const finalAddress = window.location.href;
+    await act(async () => {
+      accepted.resolve(
+        Response.json({
+          json: {
+            resource: { kind: 'workspace', id: 'accepted-first' },
+            status: 'accepted',
+          },
+        }),
+      );
+      await accepted.promise;
+    });
+    await waitFor(() =>
+      expect(
+        f.calls.filter((call) => call.url.endsWith('/invitations/accept')),
+      ).toHaveLength(1),
+    );
+    expect(window.location.href).toBe(finalAddress);
+  },
+);
+it.each(['account', 'session'] as const)(
+  'does not navigate from old team selection after %s replacement during invalidation',
+  async (change) => {
+    window.history.replaceState(null, '', '/drafts');
+    const initial = signedInProductAuth().session.getSnapshot();
+    if (initial.status !== 'authenticated')
+      throw new Error('Expected authenticated fixture');
+    const session = mutableAuth(initial);
+    const f = hostedFixture(session.auth);
+    vi.mocked(f.fake.catalog.listTeams).mockResolvedValue([
+      {
+        ...f.fake.team,
+        id: 'Beta' as TeamId,
+        name: 'Beta',
+        authority: 'local',
+        description: null,
+        avatar: null,
+        role: null,
+        contentAccess: null,
+        capabilities: null,
+      },
+    ]);
+    const invalidation = deferredResult<void>();
+    const realInvalidate = QueryClient.prototype.invalidateQueries;
+    const invalidate = vi
+      .spyOn(QueryClient.prototype, 'invalidateQueries')
+      .mockImplementation(async function (this: QueryClient, ...args) {
+        await realInvalidate.apply(this, args);
+        await invalidation.promise;
+      });
+    render(<ProductApp composition={f.composition} />);
+    await screen.findByRole('option', { name: 'Beta' });
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Workspace context' }),
+      'Beta',
+    );
+    await waitFor(() => expect(invalidate).toHaveBeenCalled());
+    await act(async () =>
+      session.publish({
+        ...initial,
+        principal: {
+          ...initial.principal,
+          ...(change === 'account' ? { userId: 'replacement-user' } : {}),
+          sessionId: 'replacement-session',
+        },
+      }),
+    );
+    await act(async () => {
+      invalidation.resolve();
+      await invalidation.promise;
+    });
+    expect(f.fake.catalog.setCurrentTeam).toHaveBeenCalledWith('Beta');
+    expect(window.location.pathname).toBe('/drafts');
+    invalidate.mockRestore();
+  },
+);
+
+it('carries a captured edit link through real hosted creation and the returned child materialization and origin', async () => {
+  window.history.replaceState(
+    null,
+    '',
+    '/project/parent-project?linkId=creation-proof',
+  );
+  const auth = signedInProductAuth();
+  const calls: Request[] = [];
+  const created = deferredResult<Response>();
+  let childId = '';
+  const child = () => ({
+    id: childId,
+    name: 'Untitled',
+    location: {
+      kind: 'project',
+      teamId: 'external-team',
+      projectId: 'parent-project',
+    },
+    sortKey: 'a',
+    createdBy: 'test-user',
+    updatedBy: 'test-user',
+    createdAt: 1,
+    updatedAt: 1,
+    trashedAt: null,
+    lastOpenedAt: null,
+    thumbnail: null,
+    revision: 1,
+    projectAccess: 'inherit',
+    capabilities: { ...capabilities, canEdit: true },
+  });
+  const opened = await openHostedWorkspaceCatalog({
+    baseUrl: 'https://crystal.test',
+    session: auth.session,
+    fetch: async (request) => {
+      calls.push(request);
+      const path = new URL(request.url).pathname;
+      if (path.endsWith('/bootstrap'))
+        return Response.json({
+          userId: 'test-user',
+          selectedTeamId: null,
+          capabilities: { catalog: 2, teamsEnabled: true },
+        });
+      if (path.endsWith('/teams/list')) return Response.json({ json: [] });
+      if (path.endsWith('/projects/get'))
+        return Response.json({
+          json: {
+            id: 'parent-project',
+            teamId: 'external-team',
+            name: 'Editable linked parent',
+            description: null,
+            sortKey: 'a',
+            createdBy: 'owner',
+            updatedBy: 'owner',
+            createdAt: 1,
+            updatedAt: 1,
+            trashedAt: null,
+            teamAccess: 'invited-only',
+            revision: 1,
+            capabilities: {
+              ...capabilities,
+              canEdit: true,
+              canCreateChild: true,
+            },
+          },
+        });
+      if (path.endsWith('/workspaces/list'))
+        return Response.json({ json: { items: [], next: null } });
+      if (path.endsWith('/workspaces/create')) {
+        const payload = await request.clone().json();
+        childId = payload.json.id;
+        return created.promise;
+      }
+      if (path.endsWith('/workspaces/get'))
+        return Response.json({ json: child() });
+      if (path.endsWith('/workspaces/recordVisit'))
+        return Response.json({ json: { ok: true } });
+      return new Response(null, { status: 404 });
+    },
+  });
+  disposals.push(() => {
+    void opened.catalog.destroy();
+  });
+  const local = createLocalProductServices();
+  const mounted = render(
+    <ProductApp
+      composition={{
+        screens: { editor: Editor },
+        services: {
+          ...local,
+          auth,
+          workspaceCatalog: {
+            ...local.workspaceCatalog,
+            createWorkspaceCatalog: async () => opened.catalog,
+            getHostedRuntime: () => opened.runtime,
+          },
+        },
+      }}
+    />,
+  );
+  try {
+    await screen.findByRole('button', { name: 'New workspace' });
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: 'New workspace' })
+          .hasAttribute('disabled'),
+      ).toBe(false),
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'New workspace' }),
+    );
+    await waitFor(() => expect(childId).not.toBe(''));
+    const request = calls.find((call) =>
+      call.url.endsWith('/workspaces/create'),
+    )!;
+    expect(request.headers.get('x-crystal-resource-link')).toBe(
+      'creation-proof',
+    );
+    expect(
+      opened.runtime.links.capture({ kind: 'workspace', id: childId }).linkId,
+    ).toBeUndefined();
+    opened.runtime.links.remember(
+      window.location.origin +
+        '/project/parent-project?linkId=replacement-proof',
+    );
+    await act(async () => {
+      created.resolve(Response.json({ json: child() }));
+      await created.promise;
+    });
+    await screen.findByTestId('realtime');
+    expect(window.location.pathname).toBe('/editor/' + childId);
+    expect(screen.getByTestId('realtime').dataset.endpoint).toContain(
+      'linkId=creation-proof',
+    );
+    expect(
+      opened.runtime.links.capture({ kind: 'workspace', id: childId }).linkId,
+    ).toBe('creation-proof');
+    expect(
+      calls.filter((call) => call.url.endsWith('/workspaces/create')),
+    ).toHaveLength(1);
+    const childGets = calls.filter((call) =>
+      call.url.endsWith('/workspaces/get'),
+    );
+    expect(childGets.length).toBeGreaterThan(0);
+    expect(
+      childGets.every(
+        (call) =>
+          call.headers.get('x-crystal-resource-link') === 'creation-proof',
+      ),
+    ).toBe(true);
+    const doc = await WorkspaceDoc.open({
+      workspaceId: childId,
+      onFreshDocument: async () => 'await-authority',
+    });
+    expect(doc.isAwaitingAuthority()).toBe(false);
+    expect(doc.getPages()).toHaveLength(1);
+    await doc.destroy();
+  } finally {
+    await act(async () => {
+      created.resolve(new Response(null, { status: 403 }));
+      await created.promise;
+    });
+    mounted.unmount();
+    if (childId) claimImportHandoff(childId);
+  }
+});
+
+it('does not navigate from invitation acceptance after leaving during catalog invalidation', async () => {
+  window.history.replaceState(null, '', '/invitations#token=first-token');
+  const f = hostedFixture();
+  const pending = deferredResult<void>();
+  const invalidate = vi
+    .spyOn(QueryClient.prototype, 'invalidateQueries')
+    .mockImplementation(() => pending.promise);
+  render(<ProductApp composition={f.composition} />);
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Accept invitation' }),
+  );
+  await waitFor(() => expect(invalidate).toHaveBeenCalled());
+  await userEvent.click(screen.getByRole('button', { name: 'Back to home' }));
+  await screen.findByRole('heading', { name: 'Recents' });
+  await act(async () => {
+    pending.resolve();
+    await pending.promise;
+  });
+  expect(window.location.pathname).toBe('/');
+});
+it.each(['newer personal selection', 'leave and return'] as const)(
+  'does not navigate from an older team intent after %s',
+  async (action) => {
+    window.history.replaceState(null, '', '/drafts');
+    const f = fixture();
+    vi.mocked(f.fake.catalog.listTeams).mockResolvedValue([
+      {
+        ...f.fake.team,
+        id: 'Beta' as TeamId,
+        name: 'Beta',
+        authority: 'local',
+        description: null,
+        avatar: null,
+        role: null,
+        contentAccess: null,
+        capabilities: null,
+      },
+    ]);
+    const pending = deferredResult<void>();
+    vi.mocked(f.fake.catalog.setCurrentTeam).mockImplementation((id) =>
+      id === 'Beta' ? pending.promise : Promise.resolve(),
+    );
+    render(<ProductApp composition={f.composition} />);
+    await screen.findByRole('option', { name: 'Beta' });
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Workspace context' }),
+      'Beta',
+    );
+    await waitFor(() =>
+      expect(f.fake.catalog.setCurrentTeam).toHaveBeenCalledWith('Beta'),
+    );
+    if (action === 'newer personal selection') {
+      await userEvent.click(screen.getByRole('button', { name: 'Drafts' }));
+      await waitFor(() =>
+        expect(f.fake.catalog.setCurrentTeam).toHaveBeenCalledWith(null),
+      );
+    } else {
+      await userEvent.click(screen.getByRole('button', { name: 'Recents' }));
+      await screen.findByRole('heading', { name: 'Recents' });
+      await act(async () => {
+        window.history.pushState(null, '', '/drafts');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+    }
+    await screen.findByRole('heading', { name: 'Drafts' });
+    await act(async () => {
+      pending.resolve();
+      await pending.promise;
+    });
+    expect(window.location.pathname).toBe('/drafts');
+  },
+);
+
+it.each([
+  'push',
+  'back',
+  'forward',
+  'resume',
+  'unmount',
+  'newer intent',
+] as const)(
+  'retires captured navigation after %s without moving the newer destination',
+  async (action) => {
+    window.history.replaceState(null, '', '/drafts');
+    let complete: (() => void) | undefined;
+    function Probe() {
+      const router = useNavigation();
+      return (
+        <>
+          <button
+            onClick={() => {
+              const navigate = router.captureNavigation();
+              complete = () =>
+                navigate({ screen: 'team', teamId: 'obsolete' as TeamId });
+            }}
+          >
+            Capture
+          </button>
+          <button onClick={() => router.navigate({ screen: 'sign-in' })}>
+            Sign in
+          </button>
+          <button
+            onClick={() => {
+              if (action === 'push') router.navigate({ screen: 'favorites' });
+              if (action === 'back') router.back();
+              if (action === 'forward') router.forward();
+              if (action === 'resume') router.resumeAfterSignIn();
+              if (action === 'newer intent') router.captureNavigation();
+            }}
+          >
+            Advance
+          </button>
+        </>
+      );
+    }
+    const mounted = render(
+      <RouterProvider>
+        <Probe />
+      </RouterProvider>,
+    );
+    if (action === 'resume')
+      await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Capture' }));
+    if (action === 'unmount') mounted.unmount();
+    else await userEvent.click(screen.getByRole('button', { name: 'Advance' }));
+    const current = window.location.href;
+    await act(async () => complete?.());
+    expect(window.location.href).toBe(current);
+  },
+);

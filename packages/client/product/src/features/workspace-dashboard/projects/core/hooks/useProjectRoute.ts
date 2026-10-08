@@ -45,7 +45,7 @@ export function useProjectRoute(projectId: ProjectId, linkId?: string) {
               window.location.href,
             ).href,
           );
-      return { project, workspaces, linkId: origin.linkId };
+      return { project, workspaces, origin, linkId: origin.linkId };
     },
     ...queryOptions,
   });
