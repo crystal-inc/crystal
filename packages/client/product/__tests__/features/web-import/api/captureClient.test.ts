@@ -1,6 +1,28 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ORPCError } from '@orpc/client';
-import { captureErrorMessage } from '@/features/web-import/api/captureClient';
+import {
+  captureErrorMessage,
+  renderWebLayers,
+} from '@/features/web-import/api/captureClient';
+
+const { capture } = vi.hoisted(() => ({ capture: vi.fn() }));
+vi.mock('@/shared/api/client', () => ({
+  apiClient: { capture: { renderWebLayers: capture } },
+}));
+
+it('requests the editable layer format so the server can safely support older clients', async () => {
+  capture.mockResolvedValueOnce({
+    layerTree: { root: {} },
+    warnings: [],
+    metrics: {},
+  });
+  await renderWebLayers('https://example.com', 800);
+  expect(capture).toHaveBeenCalledWith({
+    url: 'https://example.com',
+    viewport: { width: 800, fullHeight: true },
+    formatVersion: 2,
+  });
+});
 
 describe('captureErrorMessage', () => {
   it('maps UNSAFE_URL to a safety message', () => {

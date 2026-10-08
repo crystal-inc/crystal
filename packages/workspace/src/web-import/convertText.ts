@@ -1,4 +1,4 @@
-import { rgbaToHex } from '@repo/paint';
+import { rgbaToHex, rgbaToHex8 } from '@repo/paint';
 import type { WebImportLayerNode } from '@repo/api-contracts';
 import {
   buildTextDocFragment,
@@ -53,6 +53,7 @@ function resolveAutoResize(
   node: WebTextNode,
   fontSize: number,
 ): TextComponent['autoResize'] {
+  if (node.text.measured) return 'auto-width';
   const { lineHeight, textAlign } = node.text;
   const lineHeightPx = effectiveLineHeightPx(fontSize, lineHeight);
   // `< 1.6 ×` line box ⇒ effectively a single line (slack covers tight padding).
@@ -79,7 +80,7 @@ export function convertText(node: WebTextNode, resolveFontFamily: FontFamilyReso
     node.text;
   const fontSize =
     canonicalizeTextFontSize(node.text.fontSize) ?? DEFAULT_TEXT_FONT_SIZE;
-  const colorHex = rgbaToHex({ r: color.r, g: color.g, b: color.b, a: color.a });
+  const colorHex = color.a < 1 ? rgbaToHex8(color) : rgbaToHex(color);
 
   const marks: { type: string; attrs: { value: unknown; tokenRef: null } }[] = [
     { type: 'fontSize', attrs: { value: fontSize, tokenRef: null } },

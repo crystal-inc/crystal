@@ -18,11 +18,18 @@ export const CaptureResultSchema = z.object({
   layerTree: WebImportLayerTreeSchema,
   warnings: z.array(CaptureWarningSchema).default([]),
   metrics: CaptureMetricsSchema,
-})
-export type CaptureResult = z.infer<typeof CaptureResultSchema>
+});
+export type CaptureResult = z.infer<typeof CaptureResultSchema>;
+
+/** Absent formatVersion keeps older native clients' closed paint/effect unions valid. */
+export const CaptureInputSchema = z.object({
+  url: z.string().url(),
+  viewport: ViewportSchema.default({ width: 1440, fullHeight: true }),
+  formatVersion: z.union([z.literal(1), z.literal(2)]).optional(),
+});
 
 export const renderWebLayersContract = oc
-  .input(z.object({ url: z.string().url(), viewport: ViewportSchema.default({ width: 1440, fullHeight: true }) }))
-  .output(CaptureResultSchema)
+  .input(CaptureInputSchema)
+  .output(CaptureResultSchema);
 
 export const captureContract = { renderWebLayers: renderWebLayersContract }

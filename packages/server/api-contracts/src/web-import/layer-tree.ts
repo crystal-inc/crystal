@@ -1,24 +1,69 @@
 import { z } from 'zod'
 
-export const ColorSchema = z.object({ r: z.number(), g: z.number(), b: z.number(), a: z.number() })
-export const RectSchema = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() })
+export const ColorSchema = z.object({
+  r: z.number(),
+  g: z.number(),
+  b: z.number(),
+  a: z.number(),
+});
+export const RectSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+});
+
+const GradientStopsSchema = z
+  .array(z.object({ position: z.number().min(0).max(1), color: ColorSchema }))
+  .min(2);
+const GradientTransformSchema = z.tuple([
+  z.number(),
+  z.number(),
+  z.number(),
+  z.number(),
+  z.number(),
+  z.number(),
+]);
 
 export const FillSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('solid'), color: ColorSchema }),
-  z.object({ type: z.literal('image'), assetId: z.string() }),
-])
+  z.object({
+    type: z.literal('image'),
+    assetId: z.string(),
+    scaleMode: z.enum(['fill', 'fit', 'crop', 'tile']).optional(),
+    cropTransform: GradientTransformSchema.optional(),
+  }),
+  z.object({
+    type: z.literal('linear-gradient'),
+    stops: GradientStopsSchema,
+    angle: z.number(),
+    transform: GradientTransformSchema.optional(),
+  }),
+  z.object({
+    type: z.literal('radial-gradient'),
+    stops: GradientStopsSchema,
+    center: z.object({ x: z.number(), y: z.number() }),
+    radius: z.object({ x: z.number().positive(), y: z.number().positive() }),
+  }),
+]);
 
 /** A solid border. Vendor-neutral: CSS borders and inside-aligned strokes both map here. */
 export const StrokeSchema = z.object({ color: ColorSchema, weight: z.number().nonnegative() })
 
 /** A drop/inner shadow (CSS `box-shadow`). Blur radius + spread in px; offset in px. */
-export const EffectSchema = z.object({
-  type: z.enum(['drop-shadow', 'inner-shadow']),
-  color: ColorSchema,
-  offset: z.object({ x: z.number(), y: z.number() }),
-  blur: z.number().nonnegative().default(0),
-  spread: z.number().default(0),
-})
+export const EffectSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.enum(['drop-shadow', 'inner-shadow']),
+    color: ColorSchema,
+    offset: z.object({ x: z.number(), y: z.number() }),
+    blur: z.number().nonnegative().default(0),
+    spread: z.number().default(0),
+  }),
+  z.object({
+    type: z.enum(['layer-blur', 'background-blur']),
+    blur: z.number().nonnegative(),
+  }),
+]);
 
 /** Corner radius: a single value, or per-corner `[topLeft, topRight, bottomRight, bottomLeft]`. */
 export const CornerRadiusSchema = z.union([
@@ -34,6 +79,27 @@ export const TextDimensionSchema = z.object({
 
 const BaseNode = z.object({
   name: z.string(),
+  rotation: z.number().optional(),
+  blendMode: z
+    .enum([
+      'normal',
+      'multiply',
+      'screen',
+      'overlay',
+      'darken',
+      'lighten',
+      'color-dodge',
+      'color-burn',
+      'hard-light',
+      'soft-light',
+      'difference',
+      'exclusion',
+      'hue',
+      'saturation',
+      'color',
+      'luminosity',
+    ])
+    .optional(),
   rect: RectSchema,
   opacity: z.number().min(0).max(1).default(1),
   fills: z.array(FillSchema).default([]),
@@ -64,35 +130,45 @@ export type WebImportLayerNode =
   | (z.infer<typeof BaseNode> & { kind: 'frame'; children: WebImportLayerNode[] })
   | (z.infer<typeof BaseNode> & { kind: 'rect' })
   | (z.infer<typeof BaseNode> & { kind: 'ellipse' })
-  | (z.infer<typeof BaseNode> & { kind: 'image'; assetId: string })
+  | (z.infer<typeof BaseNode> & {
+      kind: 'image';
+      assetId: string;
+      imageFit?: 'fill' | 'contain' | 'cover';
+    })
   | (z.infer<typeof BaseNode> & { kind: 'svg'; svg: string })
   | (z.infer<typeof BaseNode> & {
       kind: 'text'
       text: {
-        characters: string
-        fontSize: number
-        fontFamily: string
-        color: z.infer<typeof ColorSchema>
-        fontWeight?: number
-        fontStyle?: 'normal' | 'italic'
-        lineHeight?: z.infer<typeof TextDimensionSchema>
-        letterSpacing?: z.infer<typeof TextDimensionSchema>
-        textAlign?: 'left' | 'center' | 'right' | 'justify'
-        textCase?: 'none' | 'upper' | 'lower' | 'title' | 'small-caps'
-        textDecoration?: 'none' | 'underline' | 'strike'
-      }
-    })
+        measured?: boolean;
+        characters: string;
+        fontSize: number;
+        fontFamily: string;
+        color: z.infer<typeof ColorSchema>;
+        fontWeight?: number;
+        fontStyle?: 'normal' | 'italic';
+        lineHeight?: z.infer<typeof TextDimensionSchema>;
+        letterSpacing?: z.infer<typeof TextDimensionSchema>;
+        textAlign?: 'left' | 'center' | 'right' | 'justify';
+        textCase?: 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
+        textDecoration?: 'none' | 'underline' | 'strike';
+      };
+    });
 
 export const WebImportLayerNodeSchema: z.ZodType<WebImportLayerNode, z.ZodTypeDef, unknown> = z.lazy(() =>
   z.discriminatedUnion('kind', [
     BaseNode.extend({ kind: z.literal('frame'), children: z.array(WebImportLayerNodeSchema).default([]) }),
     BaseNode.extend({ kind: z.literal('rect') }),
     BaseNode.extend({ kind: z.literal('ellipse') }),
-    BaseNode.extend({ kind: z.literal('image'), assetId: z.string() }),
+    BaseNode.extend({
+      kind: z.literal('image'),
+      assetId: z.string(),
+      imageFit: z.enum(['fill', 'contain', 'cover']).optional(),
+    }),
     BaseNode.extend({ kind: z.literal('svg'), svg: z.string() }),
     BaseNode.extend({
       kind: z.literal('text'),
       text: z.object({
+        measured: z.boolean().optional(),
         characters: z.string(),
         fontSize: z.number(),
         fontFamily: z.string(),

@@ -32,6 +32,14 @@ function readDoc(node: WebTextNode) {
 }
 
 describe('convertText', () => {
+  it('preserves translucent text colors', () => {
+    expect(
+      readDoc(
+        textNode({ characters: 'alpha', color: { r: 1, g: 0, b: 0, a: 0.25 } }),
+      ).marks.color,
+    ).toBe('#ff000040');
+  });
+
   it('emits lineHeight / letterSpacing / textDecoration / textCase marks + paragraph align', () => {
     const { textAlign, marks } = readDoc(
       textNode({
@@ -86,9 +94,12 @@ describe('convertText', () => {
   });
 
   it('canonicalizes captured fontSize before marks and layout consume it', () => {
-    expect(readDoc(textNode({ characters: 'small', fontSize: 0 })).marks.fontSize).toBe(1);
     expect(
-      readDoc(textNode({ characters: 'large', fontSize: 200_000 })).marks.fontSize,
+      readDoc(textNode({ characters: 'small', fontSize: 0 })).marks.fontSize,
+    ).toBe(1);
+    expect(
+      readDoc(textNode({ characters: 'large', fontSize: 200_000 })).marks
+        .fontSize,
     ).toBe(100_000);
     expect(
       readDoc(textNode({ characters: 'invalid', fontSize: Number.NaN })).marks.fontSize,
