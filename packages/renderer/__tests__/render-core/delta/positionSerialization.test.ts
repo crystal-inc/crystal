@@ -28,6 +28,7 @@ import {
   type RecordV2,
 } from '../../../src/render-core/delta/encodeDeltaBuffer';
 import { DeltaWireRegistry } from '../../../src/render-core/delta/deltaWireRegistry';
+import * as RootMembershipWire from '../../../src/render-core/delta/deltaWireRegistry';
 import { coreBlendMode } from '../../../src/render-core/delta/coreBlendWire';
 const disposables: (() => void)[] = [];
 afterEach(() => {
@@ -36,16 +37,17 @@ afterEach(() => {
 function recordOps(buffer: ArrayBuffer) {
   const view = new DataView(buffer),
     result: number[] = [];
-  for (let cursor = HEADER_SIZE; cursor < buffer.byteLength; ) {
+  let cursor = HEADER_SIZE;
+  for (let i = 0; i < view.getUint32(6, true); i++) {
     result.push(view.getUint8(cursor));
     cursor += RECORD_TAG_V2_SIZE + view.getUint32(cursor + 4, true);
   }
+  expect(cursor).toBe(buffer.byteLength);
   return result;
 }
-function fixture() {
+function fixture(node = createTestNode('rect')) {
   const graph = createStandaloneSceneGraph(),
     local = new LocalScene(graph);
-  const node = createTestNode('rect');
   graph.addNode(node);
   const baseline = new DeltaSerializerV2(graph, local),
     candidate = new DeltaSerializerV2(graph, local);
@@ -62,10 +64,20 @@ function fixture() {
   return { graph, local, node, baseline, candidate, changes };
 }
 describe('exact committed POSITION serialization', () => {
-  it.each([1, 2, 400, 6400, 10000])(
-    'preserves complete decoded scene and text receipts at %s roots',
-    (size) => {
-      const f = fixture();
+  it.each([
+    [1, false],
+    [2, false],
+    [400, false],
+    [6400, false],
+    [10000, false],
+    [200, true],
+    [4000, true],
+  ] as const)(
+    'preserves complete decoded scene, root order and text receipts at %i roots, ordinary=%s',
+    (size, ordinary) => {
+      const f = fixture(
+        ordinary ? { ...createTestNode('rect'), id: 'position-0' } : undefined,
+      );
       const kinds = [
         'rect',
         'text',
@@ -78,45 +90,83 @@ describe('exact committed POSITION serialization', () => {
         'section',
       ] as const;
       f.graph.batchUpdate(() => {
-        for (let i = 1; i < size; i++)
-          f.graph.addNode(createTestNode(kinds[i % kinds.length]!));
+        for (let i = 1; i < size; i++) {
+          const node = createTestNode(
+            ordinary ? 'rect' : kinds[i % kinds.length]!,
+          );
+          if (ordinary) node.id = `position-${i}`;
+          f.graph.addNode(node);
+        }
       });
       const a = new DecodedPoolV2(),
         b = new DecodedPoolV2();
       applyDeltaV2ToPool(a, f.baseline.serializeBulk());
       applyDeltaV2ToPool(b, f.candidate.serializeBulk());
+      const roots = [...b.childrenOf(0)];
       f.changes();
-      // Rect creation/writes snap fractional geometry. Moves must also cross
-      // that boundary; otherwise full-vs-POSITION could compare no-op positions.
-      for (const delta of [2.173, -3.211]) {
-        const previous = f.graph.getNode(f.node.id)!.components.transform;
-        f.graph.batchUpdate(() => {
-          for (const id of f.graph.getRootIds()) {
-            const t = f.graph.getNode(id)!.components.transform;
-            f.graph.updateComponent(id, 'transform', {
-              x: t.x + delta,
-              y: t.y - delta,
-            });
-          }
-        });
-        const translated = f.graph.getNode(f.node.id)!.components.transform;
-        expect(translated.x).not.toBe(previous.x);
-        expect(translated.y).not.toBe(previous.y);
-        const dirty = f.changes();
-        const full = f.baseline.serializeIncremental(dirty.nodes),
-          position = f.candidate.serializeIncremental(dirty.nodes, dirty);
-        expect(recordOps(position).every((op) => op === OPS.POSITION)).toBe(
-          true,
-        );
-        applyDeltaV2ToPool(a, full);
-        applyDeltaV2ToPool(b, position);
-        expect(dumpPoolJsonV2(b)).toBe(dumpPoolJsonV2(a));
-        for (const node of f.graph.getAllNodes().values())
-          if (node.type === 'text') {
-            expect(f.candidate.expectedTextLayoutRevision(node.id)).toBe(
-              f.baseline.expectedTextLayoutRevision(node.id),
-            );
-          }
+      const merge = vi.spyOn(RootMembershipWire, 'preserveReceiverRootOrder');
+      try {
+        // Fractional moves cross rect snapping; the ordinary rows retain the
+        // original absolute 10/20 receiver regression and synthetic witness.
+        for (const delta of ordinary ? [null] : [2.173, -3.211]) {
+          const previous = f.graph.getNode(f.node.id)!.components.transform;
+          f.graph.batchUpdate(() => {
+            for (const id of f.graph.getRootIds()) {
+              const t = f.graph.getNode(id)!.components.transform;
+              f.graph.updateComponent(id, 'transform', {
+                x: delta === null ? 10 : t.x + delta,
+                y: delta === null ? 20 : t.y - delta,
+              });
+            }
+          });
+          const translated = f.graph.getNode(f.node.id)!.components.transform;
+          expect(translated.x).not.toBe(previous.x);
+          expect(translated.y).not.toBe(previous.y);
+          const dirty = f.changes();
+          const full = f.baseline.serializeIncremental(dirty.nodes);
+          merge.mockClear();
+          const hint = ordinary
+            ? {
+                nodes: dirty.nodes,
+                nodeTouches: new Map(
+                  [...dirty.nodes].map((id) => [
+                    id,
+                    new Set(['transform'] as const),
+                  ]),
+                ),
+                transformPositionOnly: new Map(
+                  [...dirty.nodes].map((id) => [id, true]),
+                ),
+              }
+            : dirty;
+          const position = f.candidate.serializeIncremental(dirty.nodes, hint);
+          expect(recordOps(position)).toEqual(
+            Array.from({ length: size }, () => OPS.POSITION),
+          );
+          expect(merge).not.toHaveBeenCalled();
+          applyDeltaV2ToPool(a, full);
+          applyDeltaV2ToPool(b, position);
+          expect(dumpPoolJsonV2(b)).toBe(dumpPoolJsonV2(a));
+          expect(b.childrenOf(0)).toEqual(roots);
+          for (const node of f.graph.getAllNodes().values())
+            if (ordinary) {
+              expect(b.get(f.candidate.internedId(node.id)!)).toMatchObject({
+                x: 10,
+                y: 20,
+                w: 100,
+                h: 100,
+              });
+            } else if (node.type === 'text') {
+              expect(f.candidate.expectedTextLayoutRevision(node.id)).toBe(
+                f.baseline.expectedTextLayoutRevision(node.id),
+              );
+            }
+        }
+      } finally {
+        merge.mockRestore();
+        f.baseline.dispose();
+        f.candidate.dispose();
+        f.graph.destroy();
       }
     },
     60000,

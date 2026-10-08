@@ -1,3 +1,4 @@
+import { canvasStateFixture } from '../_canvasStateFixture';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { resolveEditDecision } from '@repo/engine/nodes';
 import { mapAffinePoint, transformAffine } from '@repo/engine/geometry';
@@ -34,7 +35,6 @@ import {
 import {
   buildTextDocFragment,
   createNode,
-  DEFAULT_TEXT_CREATION_PROPERTIES,
   textFragmentToPmJson,
 } from '@repo/engine/nodes';
 import {
@@ -117,15 +117,13 @@ function makeProvider(
     }
     return Promise.resolve();
   });
-  const provider: CanvasStateProvider = {
+  const provider: CanvasStateProvider = canvasStateFixture({
     getScene: () => ({
       nodes: graph.getAllNodes(),
       rootIds: graph.getRootIds(),
     }),
     getGraph: () => graph,
-    getComponentIndex: () => emptyComponentIndex,
     getSelection: () => nodeSelection(selectedIds),
-    getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
       theme: 'light',
@@ -136,16 +134,8 @@ function makeProvider(
       canvasColor: '#fff',
     }),
     getEditingPathId,
-    getCreationProperties: ((type) =>
-      type === 'text'
-        ? DEFAULT_TEXT_CREATION_PROPERTIES
-        : null) as CanvasStateProvider['getCreationProperties'],
     getPages: () => [{ id: 'page-1', name: 'Page 1' }],
     getActivePageId: () => 'page-1',
-    getLocks: () => ({
-      isEscapeLocked: () => false,
-      isEnterLocked: () => false,
-    }),
     addNode: (n, p) => graph.addNode(n, p),
     removeNode: (id) => graph.removeNode(id),
     moveNode: (id, p, i) => graph.moveNode(id, p, i),
@@ -157,9 +147,7 @@ function makeProvider(
     insertCollectionItem: (id, c, item, i) =>
       graph.insertCollectionItem(id, c, item, i),
     removeCollectionItem: (id, c, i) => graph.removeCollectionItem(id, c, i),
-    toggleAutoLayoutOnSelection: vi.fn(),
     commit,
-    commitWithHistoryReceipt: async () => ({ amend: () => {} }),
     commitEditIntents: (label, intents) =>
       commit(label, () => applySemanticNodeEdits(graph, intents)),
     commitEphemeral: (fn) => fn(),
@@ -182,20 +170,7 @@ function makeProvider(
       selectedIds.clear();
       notify();
     }),
-    setHovered: vi.fn(),
-    setDropTargetFrame: vi.fn(),
-    setViewport: vi.fn(),
-    setActiveTool: vi.fn(),
-    setActiveSubTool: vi.fn(),
-    setCursor: vi.fn(),
-    setActivePage: vi.fn(),
-    setLock: vi.fn(),
-    clearLock: vi.fn(),
-    tryReleaseLock: vi.fn(),
-    setEditingPathId: vi.fn(),
-    createComponentFromSelection: vi.fn(),
     createInstance: vi.fn(() => null),
-    removeComponent: vi.fn(),
     getEditingState: () => ({
       nodeId: null,
       cursorPos: 0,
@@ -203,14 +178,11 @@ function makeProvider(
       selectionEnd: null,
       cursorVisible: true,
     }),
-    enterEditing: vi.fn(),
-    exitEditing: vi.fn(),
-    updateEditingCursor: vi.fn(),
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-  };
+  });
   return {
     provider,
     subscriberCount: () => listeners.size,

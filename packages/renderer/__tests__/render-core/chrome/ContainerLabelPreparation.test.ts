@@ -264,6 +264,13 @@ describe('label source/pose prototype', () => {
     f.graph.addNode(instance);
     const unresolved = f.owner.read();
     expect(f.owner.read()).not.toBe(unresolved);
+    const missingSubscription = {
+      ...emptyComponentIndex,
+      subscribeComponentIndex: vi.fn<() => () => void>(),
+    };
+    f.live.components = missingSubscription;
+    const withoutStop = f.owner.read();
+    expect(f.owner.read()).not.toBe(withoutStop);
     let callback: () => void = () => {};
     const unsubscribe = vi.fn();
     const subscribed = {
@@ -508,7 +515,6 @@ describe('label terminal cleanup with foreign unsubscribe failures', () => {
     ({ first }) => {
       const f = fixture();
       assertChromeCleanup(first, f, {
-        localSlot: 'local',
         cacheSlots: ['topology', 'pose'],
         disposedError: 'Disposed label owner',
       });

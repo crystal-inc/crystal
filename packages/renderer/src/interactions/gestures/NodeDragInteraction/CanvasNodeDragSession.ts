@@ -1168,11 +1168,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
           }
         : undefined;
     const preview = measureDevWork(
-      'drag.build-intents',
+      'drag.build-presence',
       () => buildDragPreview(graph, plan, rigidSource),
       () => ({ targets: plan.worldTargets.size }),
     );
-    active.gesture.previewBatch(preview.intents, preview.rigidTranslation);
+    if (preview) active.gesture.previewPresenceFrame(preview);
     const store = this.context.getPlugin<SnapGuideStore>('snap');
     if (!store?.getGuides) return;
     measureDevWork(

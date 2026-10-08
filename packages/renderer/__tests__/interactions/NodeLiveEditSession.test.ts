@@ -68,7 +68,7 @@ function setup(commit?: CanvasStateProvider['commit']) {
 }
 
 describe('NodeLiveEditSession', () => {
-  it('publishes one coherent presence frame for a batch preview', () => {
+  it('publishes one coherent presence frame for multiple nodes', () => {
     const { localScene, presence, state } = setup();
     const publish = vi.spyOn(presence, 'setLocalPresence');
     const session = new NodeLiveEditSession({
@@ -81,22 +81,20 @@ describe('NodeLiveEditSession', () => {
     });
 
     session.begin();
-    session.previewBatch([
-      {
-        kind: 'node',
-        id: 'rect-a',
-        patch: {
-          transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
-        },
-      },
-      {
-        kind: 'node',
-        id: 'rect-b',
-        patch: {
-          transform: { x: 30, y: 40, width: 100, height: 100, rotation: 0 },
-        },
-      },
-    ]);
+    session.previewPresenceFrame({
+      nodeIds: ['rect-a', 'rect-b'],
+      overrides: new Map([
+        [
+          'rect-a',
+          { transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 } },
+        ],
+        [
+          'rect-b',
+          { transform: { x: 30, y: 40, width: 100, height: 100, rotation: 0 } },
+        ],
+      ]),
+      transformSpace: 'world',
+    });
 
     expect(publish).toHaveBeenCalledOnce();
     expect(presence.getLocalPresence()?.nodeIds).toEqual(['rect-a', 'rect-b']);
@@ -116,7 +114,7 @@ describe('NodeLiveEditSession', () => {
     session.cancel();
   });
 
-  it('replaces a coherent batch so omitted nodes cannot keep stale overrides', () => {
+  it('replaces a coherent frame so omitted nodes cannot keep stale overrides', () => {
     const { localScene, presence, state } = setup();
     const session = new NodeLiveEditSession({
       presence,
@@ -135,14 +133,20 @@ describe('NodeLiveEditSession', () => {
     });
 
     session.begin();
-    session.previewBatch([
-      { kind: 'node', id: 'rect-a', patch: { transform: transform(10) } },
-      { kind: 'node', id: 'rect-b', patch: { transform: transform(20) } },
-    ]);
+    session.previewPresenceFrame({
+      nodeIds: ['rect-a', 'rect-b'],
+      overrides: new Map([
+        ['rect-a', { transform: transform(10) }],
+        ['rect-b', { transform: transform(20) }],
+      ]),
+      transformSpace: 'world',
+    });
     const firstFrame = presence.getLocalPresence();
-    session.previewBatch([
-      { kind: 'node', id: 'rect-a', patch: { transform: transform(30) } },
-    ]);
+    session.previewPresenceFrame({
+      nodeIds: ['rect-a'],
+      overrides: new Map([['rect-a', { transform: transform(30) }]]),
+      transformSpace: 'world',
+    });
 
     expect(presence.getLocalPresence()?.nodeIds).toEqual(['rect-a']);
     expect(presence.getLocalPresence()?.overrides.has('rect-b')).toBe(false);
@@ -156,7 +160,7 @@ describe('NodeLiveEditSession', () => {
     expect(firstFrame?.overrides.get('rect-a')?.transform?.x).toBe(10);
   });
 
-  it('rejects a batch atomically before publishing any partial preview', async () => {
+  it('rejects a frame atomically before publishing any partial preview', async () => {
     const { localScene, presence, state } = setup();
     const session = new NodeLiveEditSession({
       presence,
@@ -168,23 +172,24 @@ describe('NodeLiveEditSession', () => {
     session.begin();
 
     expect(() =>
-      session.previewBatch([
-        {
-          kind: 'node',
-          id: 'valid',
-          patch: {
-            transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
-          },
-        },
-        {
-          kind: 'node',
-          id: 'invalid',
-          patch: {
-            transform: { x: 30, y: 40, width: 100, height: 100, rotation: 0 },
-          },
-          transformSpace: 'local',
-        },
-      ]),
+      session.previewPresenceFrame({
+        nodeIds: ['valid', 'invalid'],
+        overrides: new Map([
+          [
+            'valid',
+            {
+              transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
+            },
+          ],
+          [
+            'invalid',
+            {
+              transform: { x: 30, y: 40, width: 100, height: 100, rotation: 0 },
+            },
+          ],
+        ]),
+        transformSpace: 'local',
+      }),
     ).toThrow(/transform space/i);
     expect(presence.getLocalPresence()).toBeNull();
 

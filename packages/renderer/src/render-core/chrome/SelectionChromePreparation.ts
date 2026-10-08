@@ -1,4 +1,4 @@
-import { completeChromeCleanup } from './completeChromeCleanup';
+import { ChromeSourceSubscriptions } from './ChromeSourceSubscriptions';
 import {
   isCanonicalSelectionProvider,
   type CanonicalSelectionSpatialFold,
@@ -14,7 +14,6 @@ import { createCacheScope } from '@repo/shared';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import {
-  isComponentIndexChangeSource,
   type ComponentIndexReader,
   type LocalSceneView,
   type SceneGraphLike,
@@ -219,50 +218,15 @@ export class SelectionChromePreparation {
   private readonly scope = createCacheScope();
   private disposed = false;
   private readonly snapshot = this.scope.slot<Snapshot | null>(null);
-  private localScene: LocalSceneView | null = null;
-  private localRevision = 0;
-  private components: ComponentIndexReader | null = null;
-  private componentRevision = 0;
-  private unsubscribeLocal: (() => void) | null = null;
-  private unsubscribeComponents: (() => void) | null = null;
-
+  private readonly sources = new ChromeSourceSubscriptions(this.scope, () =>
+    this.invalidateToPolicy(),
+  );
   private readonly context: SharedEngineContext;
   private readonly contourCache: HoverContourCache | undefined;
 
   constructor(context: SharedEngineContext, contourCache?: HoverContourCache) {
     this.context = context;
     this.contourCache = contourCache;
-  }
-
-  private observe(
-    localScene: LocalSceneView,
-    components: ComponentIndexReader,
-  ): void {
-    if (localScene !== this.localScene) {
-      this.unsubscribeLocal?.();
-      this.localScene = localScene;
-      this.localRevision += 1;
-      this.scope.clear();
-      this.unsubscribeLocal = localScene.subscribe(() => {
-        // An event queued before unsubscribe must not invalidate a newer owner.
-        if (this.scope.disposed || this.localScene !== localScene) return;
-        this.localRevision += 1;
-        this.invalidateToPolicy();
-      });
-    }
-    if (components !== this.components) {
-      this.unsubscribeComponents?.();
-      this.components = components;
-      this.componentRevision += 1;
-      this.scope.clear();
-      this.unsubscribeComponents = isComponentIndexChangeSource(components)
-        ? components.subscribeComponentIndex(() => {
-            if (this.scope.disposed || this.components !== components) return;
-            this.componentRevision += 1;
-            this.invalidateToPolicy();
-          })
-        : null;
-    }
   }
 
   read(): PreparedSelectionChrome {
@@ -273,7 +237,7 @@ export class SelectionChromePreparation {
     const selection = ctx.state.getSelection();
     const presence = ctx.presence.getLocalPresence();
     const components = ctx.state.getComponentIndex();
-    this.observe(ctx.localScene, components);
+    this.sources.observe(ctx.localScene, components);
     const tokenStore = ctx.state.getTokenStore?.();
     const hoverSuppressed =
       presence !== null ||
@@ -288,9 +252,9 @@ export class SelectionChromePreparation {
       targets: selection.targets,
       presence,
       localScene: ctx.localScene,
-      localRevision: this.localRevision,
+      localRevision: this.sources.localRevision,
       components,
-      componentRevision: this.componentRevision,
+      componentRevision: this.sources.componentRevision,
       scale: ctx.state.getViewport().scale,
       editing: ctx.state.getEditingState().nodeId,
       soleHovered:
@@ -304,7 +268,7 @@ export class SelectionChromePreparation {
     if (
       old?.kind === 'ready' &&
       same(old.key, key) &&
-      (!old.needsComponents || this.unsubscribeComponents !== null)
+      (!old.needsComponents || this.sources.notifyingComponents)
     )
       return old.value;
 
@@ -452,7 +416,7 @@ export class SelectionChromePreparation {
     // Subscribed readers invalidate every component change. Only readers
     // without notifications need to inspect targets before reusing a snapshot.
     const needsComponents =
-      this.unsubscribeComponents === null &&
+      !this.sources.notifyingComponents &&
       !moveActive &&
       [...selection.targets.values()].some(
         (target) =>
@@ -650,16 +614,6 @@ export class SelectionChromePreparation {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    const unsubscribeLocal = this.unsubscribeLocal;
-    const unsubscribeComponents = this.unsubscribeComponents;
-    this.unsubscribeLocal = null;
-    this.unsubscribeComponents = null;
-    this.localScene = null;
-    this.components = null;
-    completeChromeCleanup([
-      () => unsubscribeLocal?.(),
-      () => unsubscribeComponents?.(),
-      () => this.scope.dispose(),
-    ]);
+    this.sources.dispose();
   }
 }

@@ -1,16 +1,11 @@
-import { completeChromeCleanup } from './completeChromeCleanup';
+import { ChromeSourceSubscriptions } from './ChromeSourceSubscriptions';
 import { createCacheScope } from '@repo/shared';
 import {
   hasComponent,
   type BaseNode,
   type TransformComponent,
 } from '@repo/engine/nodes';
-import {
-  isComponentIndexChangeSource,
-  type ComponentIndexReader,
-  type LocalSceneView,
-  type SceneGraphLike,
-} from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
 import {
@@ -93,38 +88,13 @@ export class ContainerLabelPreparation {
   private disposed = false;
   private readonly topology = this.scope.slot<Topology | null>(null);
   private readonly pose = this.scope.slot<Pose | null>(null);
-  private local: LocalSceneView | null = null;
-  private components: ComponentIndexReader | null = null;
-  private unsubscribeLocal: (() => void) | null = null;
-  private unsubscribeComponents: (() => void) | null = null;
+  private readonly sources = new ChromeSourceSubscriptions(this.scope, () =>
+    this.scope.clear(),
+  );
   private readonly ctx: SharedEngineContext;
 
   constructor(ctx: SharedEngineContext) {
     this.ctx = ctx;
-  }
-  private observe(
-    local: LocalSceneView,
-    components: ComponentIndexReader,
-  ): void {
-    if (local !== this.local) {
-      this.unsubscribeLocal?.();
-      this.local = local;
-      this.scope.clear();
-      this.unsubscribeLocal = local.subscribe(() => {
-        if (!this.scope.disposed && this.local === local) this.scope.clear();
-      });
-    }
-    if (components !== this.components) {
-      this.unsubscribeComponents?.();
-      this.components = components;
-      this.scope.clear();
-      this.unsubscribeComponents = isComponentIndexChangeSource(components)
-        ? components.subscribeComponentIndex(() => {
-            if (!this.scope.disposed && this.components === components)
-              this.scope.clear();
-          })
-        : null;
-    }
   }
   read(): LabelSource {
     if (this.disposed || this.scope.disposed)
@@ -132,7 +102,7 @@ export class ContainerLabelPreparation {
     const ctx = this.ctx,
       committed = ctx.state.getGraph(),
       components = ctx.state.getComponentIndex();
-    this.observe(ctx.localScene, components);
+    this.sources.observe(ctx.localScene, components);
     const version = committed.getVersion(),
       page = ctx.state.getActivePageId(),
       tokens = ctx.state.getTokenStore?.(),
@@ -145,7 +115,7 @@ export class ContainerLabelPreparation {
       topology.page !== page ||
       topology.tokens !== tokens ||
       topology.tokenVersion !== tokenVersion ||
-      (!this.unsubscribeComponents && topology.hasInstances)
+      (!this.sources.notifyingComponents && topology.hasInstances)
     ) {
       const graph = effectiveInstanceRootGraph({
         pageId: page,
@@ -280,16 +250,6 @@ export class ContainerLabelPreparation {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    const unsubscribeLocal = this.unsubscribeLocal;
-    const unsubscribeComponents = this.unsubscribeComponents;
-    this.unsubscribeLocal = null;
-    this.unsubscribeComponents = null;
-    this.local = null;
-    this.components = null;
-    completeChromeCleanup([
-      () => unsubscribeLocal?.(),
-      () => unsubscribeComponents?.(),
-      () => this.scope.dispose(),
-    ]);
+    this.sources.dispose();
   }
 }

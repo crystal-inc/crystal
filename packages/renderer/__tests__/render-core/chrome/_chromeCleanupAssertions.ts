@@ -18,7 +18,6 @@ export function assertChromeCleanup(
   first: unknown,
   f: CleanupFixture,
   options: {
-    localSlot: string;
     cacheSlots: readonly string[];
     disposedError: string;
     readDisposed?: () => unknown;
@@ -70,13 +69,13 @@ export function assertChromeCleanup(
     expect(componentStop).toHaveBeenCalledTimes(1);
     expect(Reflect.get(f.owner, 'scope').disposed).toBe(true);
     releasedCaches();
-    for (const slot of [
-      options.localSlot,
-      'components',
-      'unsubscribeLocal',
-      'unsubscribeComponents',
-    ])
-      expect(Reflect.get(f.owner, slot)).toBeNull();
+    const registry = Reflect.get(Reflect.get(f.owner, 'sources'), 'state');
+    expect(registry.invalidate).toBeNull();
+    for (const source of [registry.local, registry.components]) {
+      expect(source.source).toBeNull();
+      expect(source.token).toBeNull();
+      expect(source.stop).toBeNull();
+    }
     lateLocal?.();
     lateComponent?.();
     releasedCaches();

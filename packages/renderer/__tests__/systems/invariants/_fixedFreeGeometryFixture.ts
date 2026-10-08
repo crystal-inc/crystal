@@ -27,6 +27,7 @@ import {
   type DirtyFlags,
 } from '../../../src/types';
 import type { GeometryStage } from '../../../src/systems/sceneGeometry/types';
+import { DEFAULT_GEOMETRY_STAGES } from '../../../src/systems/sceneGeometry/defaultStages';
 import { drainNodeChanges } from '../../_nodeChanges';
 
 export function drain(graph: SceneGraph): DirtyFlags {
@@ -380,6 +381,119 @@ export function fixture(seed: Uint8Array, stages?: readonly GeometryStage[]) {
       doc.destroy();
     },
   };
+}
+type GeometryOwner = Pick<
+  ReturnType<typeof fixture>,
+  'graph' | 'system' | 'close'
+>;
+export function withGeometryPair<Owner extends GeometryOwner>(
+  create: () => Owner,
+  run: (candidate: Owner, reference: Owner) => void,
+) {
+  const candidate = create(),
+    reference = create();
+  try {
+    run(candidate, reference);
+  } finally {
+    candidate.close();
+    reference.close();
+  }
+}
+export function projectConservatively(
+  owner: Pick<GeometryOwner, 'graph' | 'system'>,
+) {
+  const dirty = drain(owner.graph);
+  owner.system.update({
+    ...dirty,
+    transformPositionOnly: new Map([...dirty.nodes].map((id) => [id, false])),
+  });
+}
+export function positionWidthStage(id: string, settled = false): GeometryStage {
+  return {
+    name: 'auto-layout',
+    project({ read, affectedIds }) {
+      const node = read.getNode(id);
+      if (!node || !affectedIds.has(id)) return new Map();
+      const width = Math.abs(node.components.transform.x) + 100;
+      return settled && node.components.transform.width === width
+        ? new Map()
+        : new Map([
+            [id, { transform: { ...node.components.transform, width } }],
+          ]);
+    },
+  };
+}
+export function assertProjectionAuthority(
+  seed: Uint8Array,
+  scope: 'root' | 'free-child',
+  kind: 'custom-stage' | 'subclass' | 'own-method' | 'clone' | 'default',
+  x = 72,
+) {
+  const id = scope === 'root' ? 'r' : 'c';
+  let calls = 0;
+  class Derived extends SceneGeometryProjection {
+    override project(...args: Parameters<SceneGeometryProjection['project']>) {
+      calls++;
+      return super.project(...args);
+    }
+  }
+  const override = kind === 'subclass' || kind === 'own-method';
+  const projection =
+    kind === 'subclass'
+      ? new Derived({ textLayoutMetrics: null })
+      : new SceneGeometryProjection({ textLayoutMetrics: null });
+  if (kind === 'own-method') {
+    const original = projection.project;
+    Object.defineProperty(projection, 'project', {
+      configurable: true,
+      value(...args: Parameters<SceneGeometryProjection['project']>) {
+        calls++;
+        return original.apply(projection, args);
+      },
+    });
+  }
+  const stages =
+    kind === 'custom-stage'
+      ? [positionWidthStage(id, scope === 'root')]
+      : kind === 'clone'
+        ? DEFAULT_GEOMETRY_STAGES.map((stage) => ({ ...stage }))
+        : undefined;
+  const owner = fixture(seed, stages);
+  const system = override ? new SceneGeometrySystem(projection) : owner.system;
+  try {
+    if (override) {
+      system.init(owner.context);
+      system.update(allDirty());
+      system.takeFrameStats();
+      drain(owner.graph);
+    }
+    calls = 0;
+    if (scope === 'root' && kind === 'custom-stage') {
+      expect(owner.graph.getNode(id)!.parentId).toBeNull();
+      expect(system.getDiagnostics()).toEqual([]);
+    }
+    owner.graph.updateComponent(id, 'transform', { x });
+    const dirty = drain(owner.graph);
+    if (scope === 'root' && kind === 'custom-stage')
+      expect(dirty.transformPositionOnly?.get(id)).toBe(true);
+    system.update(dirty);
+    if (kind === 'custom-stage')
+      expect(owner.graph.getNode(id)!.components.transform.width).toBe(
+        Math.abs(x) + 100,
+      );
+    if (override) expect(calls).toBeGreaterThan(0);
+    if (kind === 'default') {
+      expect(owner.graph.getNode(id)!.components.transform).toMatchObject({
+        x,
+        width: 110,
+      });
+      expect(system.getDiagnostics()).toEqual([]);
+      expect(system.takeFrameStats().passes).toBe(0);
+    } else expect(system.takeFrameStats().passes).toBeGreaterThan(0);
+  } finally {
+    if (override) system.destroy();
+    owner.close();
+  }
 }
 export function full(owner: ReturnType<typeof fixture>) {
   const result = new SceneGeometryProjection({

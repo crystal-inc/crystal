@@ -1,3 +1,4 @@
+import { canvasStateFixture } from '../_canvasStateFixture';
 /**
  * SelectionHandler — the parent-coverage entry guard.
  *
@@ -19,10 +20,7 @@ import {
   createTestComponentIndex,
   createTestSceneGraphsByPage,
 } from '@repo/engine/testing';
-import {
-  createNode,
-  DEFAULT_TEXT_CREATION_PROPERTIES,
-} from '@repo/engine/nodes';
+import { createNode } from '@repo/engine/nodes';
 import { SpatialIndex, WorldTransformCache } from '@repo/engine/geometry';
 import {
   componentLayerId,
@@ -124,7 +122,7 @@ function makeProvider(
     selectedTargets.filter(
       (held) => sceneTargetKey(held) !== sceneTargetKey(target),
     );
-  return {
+  return canvasStateFixture({
     getScene: () => ({
       nodes: graph.getAllNodes(),
       rootIds: graph.getRootIds(),
@@ -143,17 +141,8 @@ function makeProvider(
       backgroundPattern: 'dots',
       canvasColor: '#fff',
     }),
-    getEditingPathId: () => null,
-    getCreationProperties: ((type) =>
-      type === 'text'
-        ? DEFAULT_TEXT_CREATION_PROPERTIES
-        : null) as CanvasStateProvider['getCreationProperties'],
     getPages: () => [{ id: 'page-1', name: 'Page 1' }],
     getActivePageId: () => 'page-1',
-    getLocks: () => ({
-      isEscapeLocked: () => false,
-      isEnterLocked: () => false,
-    }),
     addNode: (n, p) => graph.addNode(n, p),
     removeNode: (id) => graph.removeNode(id),
     moveNode: (id, p, i) => graph.moveNode(id, p, i),
@@ -165,15 +154,12 @@ function makeProvider(
     insertCollectionItem: (id, c, item, i) =>
       graph.insertCollectionItem(id, c, item, i),
     removeCollectionItem: (id, c, i) => graph.removeCollectionItem(id, c, i),
-    toggleAutoLayoutOnSelection: vi.fn(),
     commit: (_label, fn) => {
       graph.batchUpdate(() =>
         fn(graph, createTestSceneGraphsByPage(graph, 'page-1')),
       );
       return Promise.resolve();
     },
-    commitWithHistoryReceipt: async () => ({ amend: () => {} }),
-    commitEditIntents: async () => undefined,
     commitEphemeral: (fn) => fn(),
     select: vi.fn((targets) => setSelection(targets)),
     deselect: vi.fn((target) => setSelection(without(target))),
@@ -186,20 +172,7 @@ function makeProvider(
       );
     }),
     clearSelection: vi.fn(() => setSelection([])),
-    setHovered: vi.fn(),
-    setDropTargetFrame: vi.fn(),
-    setViewport: vi.fn(),
-    setActiveTool: vi.fn(),
-    setActiveSubTool: vi.fn(),
-    setCursor: vi.fn(),
-    setActivePage: vi.fn(),
-    setLock: vi.fn(),
-    clearLock: vi.fn(),
-    tryReleaseLock: vi.fn(),
-    setEditingPathId: vi.fn(),
-    createComponentFromSelection: vi.fn(),
     createInstance: vi.fn(() => null),
-    removeComponent: vi.fn(),
     getEditingState: () => ({
       nodeId: null,
       cursorPos: 0,
@@ -207,11 +180,7 @@ function makeProvider(
       selectionEnd: null,
       cursorVisible: true,
     }),
-    enterEditing: vi.fn(),
-    exitEditing: vi.fn(),
-    updateEditingCursor: vi.fn(),
-    subscribe: () => () => {},
-  };
+  });
 }
 
 interface Setup {

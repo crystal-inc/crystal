@@ -14,8 +14,11 @@ import {
   SceneGeometryProjection,
   SceneGeometrySystem,
 } from '../../src/systems/SceneGeometryProjection';
-import type { DirtyFlags } from '../../src/types';
-import { drainNodeChanges } from '../_nodeChanges';
+import {
+  drain,
+  projectConservatively,
+  withGeometryPair,
+} from './invariants/_fixedFreeGeometryFixture';
 
 type Graph = ReturnType<typeof createStandaloneSceneGraph>;
 
@@ -27,21 +30,6 @@ function context(graph: Graph) {
       commitEphemeral: (write: () => void) => write(),
     },
   } as never;
-}
-
-function drain(graph: Graph): DirtyFlags {
-  const changes = drainNodeChanges(graph);
-  return {
-    isEmpty: changes.nodes.size === 0,
-    ...changes,
-    viewport: false,
-    selection: false,
-    background: false,
-    cursor: false,
-    editing: false,
-    tokens: false,
-    presence: false,
-  };
 }
 
 function seed(type: NodeType, flex = false, rotated = true) {
@@ -79,7 +67,14 @@ function seed(type: NodeType, flex = false, rotated = true) {
   system.update();
   system.takeFrameStats();
   drain(graph);
-  return { graph, system };
+  return {
+    graph,
+    system,
+    close() {
+      system.destroy();
+      graph.destroy();
+    },
+  };
 }
 
 function geometry(graph: Graph) {
@@ -140,8 +135,6 @@ describe('SceneGeometrySystem semantic invalidation', () => {
       // A rotated auto-fit group's conservative reprojection has a separate
       // rounding drift. The translation-invariance test above pins that case;
       // this oracle uses an unsheared group to compare later layout operations.
-      const optimized = seed(type, flex, type !== 'group');
-      const conservative = seed(type, flex, type !== 'group');
       const edits = [
         (graph: Graph) =>
           graph.updateComponent('root', 'transform', { x: 250, y: -130 }),
@@ -159,31 +152,23 @@ describe('SceneGeometrySystem semantic invalidation', () => {
           }),
         (graph: Graph) => graph.moveNode('child', 'root'),
       ];
-      try {
-        for (const edit of edits) {
-          edit(optimized.graph);
-          edit(conservative.graph);
-          optimized.system.update(drain(optimized.graph));
-          const dirty = drain(conservative.graph);
-          conservative.system.update({
-            ...dirty,
-            transformPositionOnly: new Map(
-              [...dirty.nodes].map((id) => [id, false]),
-            ),
-          });
-          expect(geometry(optimized.graph)).toEqual(
-            geometry(conservative.graph),
-          );
-          expect(optimized.system.getDiagnostics()).toEqual(
-            conservative.system.getDiagnostics(),
-          );
-        }
-      } finally {
-        for (const owner of [optimized, conservative]) {
-          owner.system.destroy();
-          owner.graph.destroy();
-        }
-      }
+      withGeometryPair(
+        () => seed(type, flex, type !== 'group'),
+        (optimized, conservative) => {
+          for (const edit of edits) {
+            edit(optimized.graph);
+            edit(conservative.graph);
+            optimized.system.update(drain(optimized.graph));
+            projectConservatively(conservative);
+            expect(geometry(optimized.graph)).toEqual(
+              geometry(conservative.graph),
+            );
+            expect(optimized.system.getDiagnostics()).toEqual(
+              conservative.system.getDiagnostics(),
+            );
+          }
+        },
+      );
     },
   );
 

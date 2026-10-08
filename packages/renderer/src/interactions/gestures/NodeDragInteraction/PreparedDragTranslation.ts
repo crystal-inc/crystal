@@ -153,26 +153,34 @@ export class PreparedDragTranslation {
     const dx = primaryTarget.x - this.primaryStart.x;
     const dy = primaryTarget.y - this.primaryStart.y;
     const rootFrame = this.rootTranslation?.project(primaryTarget);
-    if (rootFrame) {
-      this.readout.register(rootFrame.overrides, primaryTarget);
-      return {
-        presence: {
-          nodeIds: this.nodeIds,
-          overrides: rootFrame.overrides,
-          transformSpace: 'world',
-          rigidTranslation: {
-            sourceGraph: this.sourceGraph,
-            sourceVersion: this.sourceVersion,
-            dx,
-            dy,
-            errorX: rootFrame.error + 1e-6,
-            errorY: rootFrame.error + 1e-6,
-            nodeIds: this.carriedIds,
-          },
-        },
-        bounds: rootFrame.bounds,
-      };
-    }
+    const { overrides, bounds, errorX, errorY } = rootFrame
+      ? { ...rootFrame, errorX: rootFrame.error, errorY: rootFrame.error }
+      : this.projectMembers(primaryTarget, dx, dy);
+    this.readout.register(overrides, primaryTarget);
+    return {
+      presence: {
+        nodeIds: this.nodeIds,
+        overrides,
+        transformSpace: 'world',
+        ...(errorX <= 1 && errorY <= 1
+          ? {
+              rigidTranslation: {
+                sourceGraph: this.sourceGraph,
+                sourceVersion: this.sourceVersion,
+                dx,
+                dy,
+                errorX: errorX + 1e-6,
+                errorY: errorY + 1e-6,
+                nodeIds: this.carriedIds,
+              },
+            }
+          : {}),
+      },
+      bounds,
+    };
+  }
+
+  private projectMembers(primaryTarget: Point, dx: number, dy: number) {
     const overrides = new Map<string, NodeComponentOverride>();
     let errorX = 0,
       errorY = 0,
@@ -210,27 +218,11 @@ export class PreparedDragTranslation {
       maxX = Math.max(maxX, x, x2);
       maxY = Math.max(maxY, y, y2);
     }
-    this.readout.register(overrides, primaryTarget);
     return {
-      presence: {
-        nodeIds: this.nodeIds,
-        overrides,
-        transformSpace: 'world',
-        ...(errorX <= 1 && errorY <= 1
-          ? {
-              rigidTranslation: {
-                sourceGraph: this.sourceGraph,
-                sourceVersion: this.sourceVersion,
-                dx,
-                dy,
-                errorX: errorX + 1e-6,
-                errorY: errorY + 1e-6,
-                nodeIds: this.carriedIds,
-              },
-            }
-          : {}),
-      },
+      overrides,
       bounds: { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+      errorX,
+      errorY,
     };
   }
 }
