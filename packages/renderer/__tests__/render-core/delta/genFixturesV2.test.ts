@@ -23,6 +23,7 @@
 
 import { perSideValue, uniformValue, perCornerValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
+import { drainNodeChanges } from '../../_nodeChanges';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1320,19 +1321,11 @@ it('v2-position-retained: actual serializer fixture retains untouched sections',
   const local = new LocalScene(graph),
     serializer = new DeltaSerializerV2(graph, local);
   const bulk = serializer.serializeBulk();
-  graph.getRecentTouchedComponents();
-  graph.getRecentTransformPositionOnly();
-  graph.getRecentChangedNodeIds();
+  graph.getRecentNodeChanges();
   for (const id of graph.getRootIds())
     graph.updateComponent(id, 'transform', { x: 0.173, y: -0.211 });
-  const nodeTouches = graph.getRecentTouchedComponents(),
-    transformPositionOnly = graph.getRecentTransformPositionOnly();
-  const nodes = new Set(graph.getRecentChangedNodeIds());
-  const position = serializer.serializeIncremental(nodes, {
-    nodes,
-    nodeTouches,
-    transformPositionOnly,
-  });
+  const changes = drainNodeChanges(graph);
+  const position = serializer.serializeIncremental(changes.nodes, changes);
   reconcileFixture('v2-position-retained', {
     bins: [
       { file: 'v2-position-retained.bulk.bin', buf: bulk },

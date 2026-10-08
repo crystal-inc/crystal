@@ -4,30 +4,17 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
 import {
   getWorldTransform,
-  nodeWorldAffine,
   getNodeAuthoredPosition,
 } from '@repo/engine/geometry';
-import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
-import { PreparedDragTranslation } from '../../../../../../renderer/src/interactions/gestures/NodeDragInteraction/PreparedDragTranslation';
-import { NodeLiveEditSession } from '../../../../../../renderer/src/interactions/NodeLiveEditSession';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { useSelectedScene } from '@/features/editor/core/hooks/useSelectedScene';
 import { useAuthoredPosition } from '@/features/editor/core/hooks/useAuthoredPosition';
-import {
-  presenceProvider,
-  clearLocalPresence,
-} from '@/features/editor/core/engine/presenceProvider';
-import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
-import {
-  attachSceneGraph,
-  useSceneStore,
-} from '@/features/editor/core/stores/scene';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { renderWithDoc } from '@test/_test-utils';
+import {
+  renderEditorFixture,
+  prepareEditorDrag,
+  createNodePresenceSession,
+} from './_editorFixture';
 
 const counts = vi.hoisted(() => ({ projected: 0 }));
 vi.mock('@repo/renderer', async (original) => {
@@ -44,70 +31,29 @@ vi.mock('@repo/renderer', async (original) => {
 });
 const value = (name: string) =>
   (screen.getByLabelText(name) as HTMLInputElement).value;
-afterEach(() => {
-  cleanup();
-  clearLocalPresence();
-  useSelectionStore.getState().setSelection([]);
-  useActivePageStore.setState({ activePageId: null });
-  setCurrentLocalScene(null);
-  useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
-});
+afterEach(cleanup);
 
 it.each([1, 2, 400])(
   'keeps live XY isolated for %i selected nodes; resize, source updates and cancel remain reactive in StrictMode',
   async (count) => {
-    let detach = () => {};
-    let local!: LocalScene;
-    const mounted = await renderWithDoc(
-      <StrictMode>
-        <PrimaryPropertiesPanel />
-      </StrictMode>,
-      {
-        setup: (doc) => {
-          const page = doc.getPages()[0]!;
-          page.sceneGraph.batchUpdate(() => {
-            for (let i = 0; i < count; i++)
-              page.sceneGraph.addNode({
-                ...createNode('rect', {
-                  transform: { x: 10, y: 20, width: 100, height: 80 },
-                }),
-                id: `r${i}`,
-              });
-          });
-          detach = attachSceneGraph(page.sceneGraph);
-          local = new LocalScene(page.sceneGraph);
-          setCurrentLocalScene(local);
-          useActivePageStore.setState({ activePageId: page.id });
-          useSelectionStore
-            .getState()
-            .setSelection(
-              Array.from({ length: count }, (_, i) => nodeSceneTarget(`r${i}`)),
-            );
-        },
-      },
-    );
-    const graph = mounted.doc.getPages()[0]!.sceneGraph,
-      nodes = Array.from({ length: count }, (_, i) => graph.getNode(`r${i}`)!);
-    const start = getWorldTransform(graph, 'r0'),
-      prepared = PreparedDragTranslation.prepare({
-        graph,
-        sourceGraph: graph,
-        sourceVersion: graph.getVersion(),
-        primaryId: 'r0',
-        primaryStart: start,
-        otherStarts: new Map(
-          nodes.slice(1).map((n) => [n.id, getWorldTransform(graph, n.id)]),
-        ),
-        carriedIds: new Set(nodes.map((n) => n.id)),
-        autoLayoutAffine: (id) => nodeWorldAffine(graph, id),
-      })!;
-    const session = new NodeLiveEditSession({
-      presence: presenceProvider,
-      state: createStateProvider(),
-      localScene: local.forOwner(Symbol('test')),
-      overlay: 'presence',
-      kind: 'drag',
+    const mounted = await renderEditorFixture(<PrimaryPropertiesPanel />, {
+      strict: true,
+      nodes: Array.from({ length: count }, (_, i) => ({
+        ...createNode('rect', {
+          transform: { x: 10, y: 20, width: 100, height: 80 },
+        }),
+        id: `r${i}`,
+      })),
     });
+    const { graph, local } = mounted;
+    const nodes = Array.from(
+      { length: count },
+      (_, i) => graph.getNode(`r${i}`)!,
+    );
+    const { start, prepared, session } = prepareEditorDrag(
+      mounted,
+      nodes.map((n) => n.id),
+    );
     try {
       act(() => session.begin());
       act(() =>
@@ -142,13 +88,7 @@ it.each([1, 2, 400])(
       );
       expect(value('X')).toBe('30');
       act(() => session.cancel());
-      const resize = new NodeLiveEditSession({
-        presence: presenceProvider,
-        state: createStateProvider(),
-        localScene: local.forOwner(Symbol('resize')),
-        overlay: 'presence',
-        kind: 'resize',
-      });
+      const resize = createNodePresenceSession(local, 'resize');
       try {
         act(() => {
           resize.begin();
@@ -191,27 +131,21 @@ it.each([1, 2, 400])(
     } finally {
       session.cancel();
       prepared.dispose();
-      mounted.unmount();
-      detach();
-      setCurrentDoc(null);
-      await mounted.doc.destroy();
+      await mounted.close();
     }
   },
 );
 
 it('uses the effective graph for duplicate ghosts under an offset and rotated parent', async () => {
-  let local!: LocalScene,
-    detach = () => {};
-  const mounted = await renderWithDoc(<PrimaryPropertiesPanel />, {
-    setup: (doc) => {
-      const page = doc.getPages()[0]!;
-      page.sceneGraph.addNode({
+  const mounted = await renderEditorFixture(<PrimaryPropertiesPanel />, {
+    nodes: [
+      {
         ...createNode('frame', { transform: { x: 100, y: -30, rotation: 27 } }),
         id: 'parent',
-      });
-      detach = attachSceneGraph(page.sceneGraph);
-      local = new LocalScene(page.sceneGraph);
-      setCurrentLocalScene(local);
+      },
+    ],
+    ids: ['ghost'],
+    setup: (_graph, local) =>
       local.forOwner(Symbol('ghost')).addGhost(
         {
           ...createNode('rect', {
@@ -220,10 +154,7 @@ it('uses the effective graph for duplicate ghosts under an offset and rotated pa
           id: 'ghost',
         },
         'parent',
-      );
-      useActivePageStore.setState({ activePageId: page.id });
-      useSelectionStore.getState().setSelection([nodeSceneTarget('ghost')]);
-    },
+      ),
   });
   const hook = renderHook(() => useSelectedScene(), {
     wrapper: ({ children }) => (
@@ -232,13 +163,7 @@ it('uses the effective graph for duplicate ghosts under an offset and rotated pa
       </WorkspaceDocProvider>
     ),
   });
-  const session = new NodeLiveEditSession({
-    presence: presenceProvider,
-    state: createStateProvider(),
-    localScene: local.forOwner(Symbol('test')),
-    overlay: 'presence',
-    kind: 'drag',
-  });
+  const session = createNodePresenceSession(mounted.local);
   try {
     const graph = hook.result.current.graph!,
       node = hook.result.current.targets[0]!.node,
@@ -271,26 +196,13 @@ it('uses the effective graph for duplicate ghosts under an offset and rotated pa
   } finally {
     session.cancel();
     hook.unmount();
-    mounted.unmount();
-    detach();
-    setCurrentDoc(null);
-    await mounted.doc.destroy();
+    await mounted.close();
   }
 });
 
 it('does not retain an old selection or frame when the scalar reader is unmounted/remounted', async () => {
-  let local!: LocalScene,
-    detach = () => {};
-  const mounted = await renderWithDoc(<div />, {
-    setup: (doc) => {
-      const page = doc.getPages()[0]!;
-      page.sceneGraph.addNode({ ...createNode('rect'), id: 'r' });
-      detach = attachSceneGraph(page.sceneGraph);
-      local = new LocalScene(page.sceneGraph);
-      setCurrentLocalScene(local);
-      useActivePageStore.setState({ activePageId: page.id });
-      useSelectionStore.getState().setSelection([nodeSceneTarget('r')]);
-    },
+  const mounted = await renderEditorFixture(<div />, {
+    nodes: [{ ...createNode('rect'), id: 'r' }],
   });
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <StrictMode>
@@ -304,13 +216,7 @@ it('does not retain an old selection or frame when the scalar reader is unmounte
     return useAuthoredPosition(selected.graph, selected.targets);
   };
   const hook = renderHook(usePosition, { wrapper });
-  const session = new NodeLiveEditSession({
-    presence: presenceProvider,
-    state: createStateProvider(),
-    localScene: local.forOwner(Symbol('test')),
-    overlay: 'presence',
-    kind: 'local-transform',
-  });
+  const session = createNodePresenceSession(mounted.local, 'local-transform');
   try {
     act(() => {
       session.begin();
@@ -331,55 +237,19 @@ it('does not retain an old selection or frame when the scalar reader is unmounte
     again.unmount();
   } finally {
     session.cancel();
-    mounted.unmount();
-    detach();
-    setCurrentDoc(null);
-    await mounted.doc.destroy();
+    await mounted.close();
   }
 });
 
 it('keeps an open Mixed list current when a prepared drag leaves the common value Mixed', async () => {
-  let local!: LocalScene,
-    detach = () => {};
-  const mounted = await renderWithDoc(<PrimaryPropertiesPanel />, {
-    setup: (doc) => {
-      const page = doc.getPages()[0]!;
-      for (let i = 0; i < 2; i++)
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 10 + i * 10, y: 20 + i * 20 },
-          }),
-          id: `r${i}`,
-          name: `Mixed node ${i}`,
-        });
-      detach = attachSceneGraph(page.sceneGraph);
-      local = new LocalScene(page.sceneGraph);
-      setCurrentLocalScene(local);
-      useActivePageStore.setState({ activePageId: page.id });
-      useSelectionStore
-        .getState()
-        .setSelection([nodeSceneTarget('r0'), nodeSceneTarget('r1')]);
-    },
+  const mounted = await renderEditorFixture(<PrimaryPropertiesPanel />, {
+    nodes: Array.from({ length: 2 }, (_, i) => ({
+      ...createNode('rect', { transform: { x: 10 + i * 10, y: 20 + i * 20 } }),
+      id: `r${i}`,
+      name: `Mixed node ${i}`,
+    })),
   });
-  const graph = mounted.doc.getPages()[0]!.sceneGraph,
-    start = getWorldTransform(graph, 'r0');
-  const prepared = PreparedDragTranslation.prepare({
-    graph,
-    sourceGraph: graph,
-    sourceVersion: graph.getVersion(),
-    primaryId: 'r0',
-    primaryStart: start,
-    otherStarts: new Map([['r1', getWorldTransform(graph, 'r1')]]),
-    carriedIds: new Set(['r0', 'r1']),
-    autoLayoutAffine: (id) => nodeWorldAffine(graph, id),
-  })!;
-  const session = new NodeLiveEditSession({
-    presence: presenceProvider,
-    state: createStateProvider(),
-    localScene: local.forOwner(Symbol('test')),
-    overlay: 'presence',
-    kind: 'drag',
-  });
+  const { start, prepared, session } = prepareEditorDrag(mounted, ['r0', 'r1']);
   try {
     await mounted.user.click(screen.getByLabelText('X'));
     expect(screen.getByText('Mixed node 1').closest('li')?.textContent).toBe(
@@ -405,9 +275,6 @@ it('keeps an open Mixed list current when a prepared drag leaves the common valu
   } finally {
     act(() => session.cancel());
     prepared.dispose();
-    mounted.unmount();
-    detach();
-    setCurrentDoc(null);
-    await mounted.doc.destroy();
+    await mounted.close();
   }
 });

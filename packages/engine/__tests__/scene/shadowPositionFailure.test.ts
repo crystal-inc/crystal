@@ -74,7 +74,7 @@ describe('XY source witness failure recovery', () => {
       b = createNode('rect');
     graph.addNode(a);
     graph.addNode(b);
-    graph.getRecentChangedNodeIds();
+    graph.getRecentNodeChanges();
     try {
       expect(() =>
         doc.transact(() => {
@@ -93,11 +93,10 @@ describe('XY source witness failure recovery', () => {
       expect(graph.getNode(b.id)).toEqual(rebuildShadow(nodes.get(b.id)!));
       expect(graph.getNode(b.id)?.components.transform.width).toBe(231);
       expect(fullPublication).toBe(false);
-      expect(graph.getRecentTouchedComponents().get(b.id)).toEqual(
-        new Set(['transform']),
-      );
-      expect(graph.getRecentTransformPositionOnly().get(b.id)).toBe(false);
-      expect(graph.getRecentChangedNodeIds().has(b.id)).toBe(true);
+      const changes = graph.getRecentNodeChanges();
+      expect(changes.get(b.id)?.touched).toEqual(new Set(['transform']));
+      expect(changes.get(b.id)?.positionOnly).toBe(false);
+      expect(changes.has(b.id)).toBe(true);
       unsubscribe();
     } finally {
       graph.destroy();
@@ -126,7 +125,7 @@ describe('XY source witness failure recovery', () => {
       raw.set('transform:x', 23);
       expect(graph.getNonPositionVersion()).toBe(nonPositionEpoch + 1);
       expect(graph.getNode(node.id)).toEqual(rebuildShadow(raw));
-      expect(graph.getRecentTransformPositionOnly().get(node.id)).not.toBe(
+      expect(graph.getRecentNodeChanges().get(node.id)?.positionOnly).not.toBe(
         true,
       );
     } finally {
@@ -168,20 +167,19 @@ describe('XY source witness failure recovery', () => {
         raw.set('transform:basis', { rotation: 0, skew: 90 }),
       ).toThrow(SceneSchemaError);
       raw.set('transform:basis', { rotation: 19, skew: 12 });
-      graph.getRecentChangedNodeIds();
+      graph.getRecentNodeChanges();
       raw.set('transform:x', 17);
       expect(graph.getNode(node.id)).toEqual(rebuildShadow(raw));
-      expect(graph.getRecentTouchedComponents().get(node.id)).toEqual(
-        new Set(['transform']),
-      );
-      expect(graph.getRecentTransformPositionOnly().get(node.id)).toBe(false);
+      const changes = graph.getRecentNodeChanges();
+      expect(changes.get(node.id)?.touched).toEqual(new Set(['transform']));
+      expect(changes.get(node.id)?.positionOnly).toBe(false);
       const rehydrated = new SceneGraph(doc, nodes, Symbol('rehydrated'));
       try {
         raw.set('transform:x', 23);
         expect(rehydrated.getNode(node.id)).toEqual(rebuildShadow(raw));
-        expect(rehydrated.getRecentTransformPositionOnly().get(node.id)).toBe(
-          true,
-        );
+        expect(
+          rehydrated.getRecentNodeChanges().get(node.id)?.positionOnly,
+        ).toBe(true);
       } finally {
         rehydrated.destroy();
       }

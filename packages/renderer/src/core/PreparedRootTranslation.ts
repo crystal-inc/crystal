@@ -158,7 +158,9 @@ export class PreparedRootTranslation {
 
   private readonly primaryId: string;
   private readonly nodeIds: readonly string[];
-  private readonly sourceGraph: SceneGraphLike;
+  // Owner: this plan; one graph identity until disposal revokes provenance.
+  // Retained frame values own only immutable member data after that boundary.
+  private readonly sourceGraph = this.scope.slot<SceneGraphLike | null>(null);
   private readonly sourceVersion: number;
 
   constructor(
@@ -171,7 +173,7 @@ export class PreparedRootTranslation {
   ) {
     this.primaryId = primaryId;
     this.nodeIds = nodeIds;
-    this.sourceGraph = sourceGraph;
+    this.sourceGraph.current = sourceGraph;
     this.sourceVersion = sourceVersion;
     this.members = new Map(members.map((member) => [member.id, member]));
     this.primary = this.members.get(primaryId)!;
@@ -223,7 +225,7 @@ export class PreparedRootTranslation {
   isCurrent(graph: SceneGraphLike): boolean {
     return (
       !this.scope.disposed &&
-      graph === this.sourceGraph &&
+      graph === this.sourceGraph.current &&
       graph.getVersion() === this.sourceVersion
     );
   }

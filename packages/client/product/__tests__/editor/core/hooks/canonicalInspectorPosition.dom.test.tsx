@@ -1,4 +1,3 @@
-import { StrictMode } from 'react';
 import { act, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
@@ -9,11 +8,11 @@ import {
   type ResolvedSceneTarget,
 } from '@repo/engine/scene';
 import { createSetPropertyIntent } from '@repo/engine/operations';
-import { getWorldTransform, nodeWorldAffine } from '@repo/engine/geometry';
-import { PreparedDragTranslation } from '../../../../../../renderer/src/interactions/gestures/NodeDragInteraction/PreparedDragTranslation';
-import { SceneLiveEditSession } from '@repo/renderer';
-import { NodeLiveEditSession } from '../../../../../../renderer/src/interactions/NodeLiveEditSession';
-import { renderWithDoc } from '@test/_test-utils';
+import {
+  renderEditorFixture,
+  prepareEditorDrag,
+  createEditorPresenceSession,
+} from './_editorFixture';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { useSelectedScene } from '@/features/editor/core/hooks/useSelectedScene';
 import { useAuthoredPosition } from '@/features/editor/core/hooks/useAuthoredPosition';
@@ -28,19 +27,10 @@ import {
 } from '@repo/engine/layout';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useLiveSceneTargets } from '@/features/editor/core/hooks/useLiveSceneTargets';
-import {
-  attachSceneGraph,
-  useSceneStore,
-} from '@/features/editor/core/stores/scene';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
-import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
-import {
-  presenceProvider,
-  clearLocalPresence,
-} from '@/features/editor/core/engine/presenceProvider';
 import { getNodePanelPosition } from '@/features/editor/ui/properties/utils/nodePanelPosition';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
@@ -112,52 +102,17 @@ async function fixture(
   nodes: readonly BaseNode[],
   options: { strict?: boolean; ids?: readonly string[] } = {},
 ) {
-  let detach = () => {},
-    local!: LocalScene;
-  const ui = (
+  const mounted = await renderEditorFixture(
     <>
       <PrimaryPropertiesPanel />
       <Probe />
-    </>
+    </>,
+    { nodes, ...options },
   );
-  const mounted = await renderWithDoc(
-    options.strict ? <StrictMode>{ui}</StrictMode> : ui,
-    {
-      setup: (doc) => {
-        const page = doc.getPages()[0]!;
-        page.sceneGraph.batchUpdate(() => {
-          for (const node of nodes)
-            page.sceneGraph.addNode(node, node.parentId);
-        });
-        detach = attachSceneGraph(page.sceneGraph);
-        local = new LocalScene(page.sceneGraph);
-        setCurrentLocalScene(local);
-        useActivePageStore.setState({ activePageId: page.id });
-        useSelectionStore
-          .getState()
-          .setSelection(
-            (options.ids ?? nodes.map((n) => n.id)).map(nodeSceneTarget),
-          );
-      },
-    },
-  );
-  const page = mounted.doc.getPages()[0]!,
-    graph = page.sceneGraph;
   return {
     ...mounted,
-    page,
-    graph,
-    local,
     async close() {
-      mounted.unmount();
-      clearLocalPresence();
-      useSelectionStore.getState().setSelection([]);
-      useActivePageStore.setState({ activePageId: null });
-      setCurrentLocalScene(null);
-      detach();
-      useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
-      setCurrentDoc(null);
-      await mounted.doc.destroy();
+      await mounted.close();
       probe = undefined;
     },
   };
@@ -382,14 +337,7 @@ it('instance/source component publication retains full resolution and inherited 
 it('undo redo and back-to-back committed/cancelled gestures keep live positions', async () => {
   const node = rect();
   const f = await fixture([node]);
-  let session = new SceneLiveEditSession({
-    state: createStateProvider(),
-    preview: {
-      kind: 'presence',
-      presence: presenceProvider,
-      gestureKind: 'drag',
-    },
-  });
+  let session = createEditorPresenceSession();
   try {
     const snapshot = probe!.targets;
     act(() => {
@@ -421,14 +369,7 @@ it('undo redo and back-to-back committed/cancelled gestures keep live positions'
       await f.doc.undo.redo();
     });
     expect(probe!.position.x).toBe(25);
-    session = new SceneLiveEditSession({
-      state: createStateProvider(),
-      preview: {
-        kind: 'presence',
-        presence: presenceProvider,
-        gestureKind: 'drag',
-      },
-    });
+    session = createEditorPresenceSession();
     act(() => {
       session.begin();
       session.preview([
@@ -604,24 +545,7 @@ it('retained layout recipes read current bounds and preserve current flex fields
 it('canonical scalar checks LocalScene ownership and projection completeness before cached compiled answer', async () => {
   const node = rect();
   const f = await fixture([node]);
-  const start = getWorldTransform(f.graph, node.id);
-  const prepared = PreparedDragTranslation.prepare({
-    graph: f.graph,
-    sourceGraph: f.graph,
-    sourceVersion: f.graph.getVersion(),
-    primaryId: node.id,
-    primaryStart: start,
-    otherStarts: new Map(),
-    carriedIds: new Set([node.id]),
-    autoLayoutAffine: (id) => nodeWorldAffine(f.graph, id),
-  })!;
-  const session = new NodeLiveEditSession({
-    presence: presenceProvider,
-    state: createStateProvider(),
-    localScene: f.local.forOwner(Symbol('owner-control')),
-    overlay: 'presence',
-    kind: 'drag',
-  });
+  const { prepared, session } = prepareEditorDrag(f, [node.id]);
   let foreignId!: string;
   try {
     const frame = prepared.project({ x: 25, y: 35 }).presence;

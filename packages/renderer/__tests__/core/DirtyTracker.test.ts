@@ -23,6 +23,7 @@ import {
   nodeSelection,
   targetSelection,
 } from '../_sceneSelection';
+import { createNodeChangesGraph } from '../_nodeChanges';
 
 /** Minimal presence whose keyed slots the test drives directly. */
 function makeKeyedPresence(): PresenceProvider & {
@@ -46,39 +47,12 @@ function makeKeyedPresence(): PresenceProvider & {
   };
 }
 
-/** Project the existing independently-controlled fixture streams into one journal. */
-function fixtureNodeChanges(graph: {
-  getRecentChangedNodeIds(): ReadonlySet<string>;
-  getRecentTouchedComponents(): ReadonlyMap<string, ReadonlySet<string>>;
-  getRecentTransformPositionOnly?(): ReadonlyMap<string, boolean>;
-}) {
-  const touched = graph.getRecentTouchedComponents();
-  const positions = graph.getRecentTransformPositionOnly?.();
-  return new Map(
-    [...graph.getRecentChangedNodeIds()].map((id) => [
-      id,
-      {
-        touched: touched.get(id),
-        positionOnly: positions?.get(id),
-      },
-    ]),
-  );
-}
-
 function mockProvider(
   overrides: Partial<CanvasStateProvider> = {},
 ): CanvasStateProvider {
   return {
     getScene: () => ({ nodes: new Map(), rootIds: [] }),
-    getGraph: () =>
-      ({
-        getVersion: () => 0,
-        getRecentNodeChanges() {
-          return fixtureNodeChanges(this);
-        },
-        getRecentChangedNodeIds: () => new Set<string>(),
-        getRecentTouchedComponents: () => new Map(),
-      }) as any,
+    getGraph: () => createNodeChangesGraph() as any,
     getComponentIndex: () => emptyComponentIndex,
     getSelection: () => nodeSelection(),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
@@ -250,26 +224,17 @@ describe('DirtyTracker', () => {
 
   it('detects scene version change via poll', () => {
     let version = 0;
-    const changedIds = new Set<string>();
+    const graph = createNodeChangesGraph(() => version);
     const provider = mockProvider({
-      getGraph: () =>
-        ({
-          getVersion: () => version,
-          getRecentNodeChanges() {
-            return fixtureNodeChanges(this);
-          },
-          getRecentChangedNodeIds: () => {
-            const result = new Set(changedIds);
-            changedIds.clear();
-            return result;
-          },
-          getRecentTouchedComponents: () => new Map(),
-        }) as any,
+      getGraph: () => graph as any,
     });
     const dt = new DirtyTracker(provider);
     dt.flush();
     version = 1;
-    changedIds.add('__all__');
+    graph.changes.set('__all__', {
+      touched: undefined,
+      positionOnly: undefined,
+    });
     dt.poll();
     const flags = dt.flush();
     expect(flags.nodes.has('__all__')).toBe(true);
@@ -403,23 +368,11 @@ describe('DirtyTracker', () => {
 
   it('reports specific dirty node IDs instead of __all__ on property changes', () => {
     let version = 0;
-    const changedIds = new Set<string>();
 
     // Stable graph reference — DirtyTracker uses reference inequality on
     // getGraph() as a page-switch signal that forces __all__. Returning a
     // fresh object per call would mask the "specific-ids" path being tested.
-    const graph = {
-      getVersion: () => version,
-      getRecentNodeChanges() {
-        return fixtureNodeChanges(this);
-      },
-      getRecentChangedNodeIds: () => {
-        const result = new Set(changedIds);
-        changedIds.clear();
-        return result;
-      },
-      getRecentTouchedComponents: () => new Map(),
-    };
+    const graph = createNodeChangesGraph(() => version);
 
     const provider = mockProvider({ getGraph: () => graph as any });
 
@@ -427,7 +380,10 @@ describe('DirtyTracker', () => {
 
     // Simulate a single node property change
     version = 1;
-    changedIds.add('node_1');
+    graph.changes.set('node_1', {
+      touched: undefined,
+      positionOnly: undefined,
+    });
     dt.poll();
     const flags = dt.flush();
 
@@ -438,114 +394,69 @@ describe('DirtyTracker', () => {
 
   it('reports __all__ on structural changes', () => {
     let version = 0;
-    const changedIds = new Set<string>();
+    const graph = createNodeChangesGraph(() => version);
 
     const provider = mockProvider({
-      getGraph: () =>
-        ({
-          getVersion: () => version,
-          getRecentNodeChanges() {
-            return fixtureNodeChanges(this);
-          },
-          getRecentChangedNodeIds: () => {
-            const result = new Set(changedIds);
-            changedIds.clear();
-            return result;
-          },
-          getRecentTouchedComponents: () => new Map(),
-        }) as any,
+      getGraph: () => graph as any,
     });
 
     const dt = new DirtyTracker(provider);
 
     version = 1;
-    changedIds.add('__all__');
+    graph.changes.set('__all__', {
+      touched: undefined,
+      positionOnly: undefined,
+    });
     dt.poll();
     const flags = dt.flush();
 
     expect(flags.nodes.has('__all__')).toBe(true);
   });
 
-  it('populates nodeTouches from the engine, draining touched BEFORE ids', () => {
+  it('populates nodes, touches and precision from one coherent engine snapshot', () => {
     let version = 0;
-    const changedIds = new Set<string>();
-    const touched = new Map<string, Set<string>>();
-    const callOrder: string[] = [];
-
-    // Stable graph reference (avoid the page-switch __all__ path). The touched
-    // getter records its call order; the ids getter clears `touched` to mirror
-    // the engine's lockstep side effect. If DirtyTracker called ids first,
-    // the touched map would already be empty by the time it reads it.
-    const graph = {
-      getVersion: () => version,
-      getRecentTouchedComponents: () => {
-        callOrder.push('touched');
-        const out = new Map(touched);
-        touched.clear();
-        return out;
-      },
-      getRecentNodeChanges() {
-        return fixtureNodeChanges(this);
-      },
-      getRecentChangedNodeIds: () => {
-        callOrder.push('ids');
-        const out = new Set(changedIds);
-        changedIds.clear();
-        // Engine side effect: draining ids clears the touched accumulator.
-        touched.clear();
-        return out;
-      },
-    };
+    const graph = createNodeChangesGraph(() => version);
+    const drain = vi.spyOn(graph, 'getRecentNodeChanges');
     const provider = mockProvider({ getGraph: () => graph as any });
 
     const dt = new DirtyTracker(provider);
     dt.flush();
 
     version = 1;
-    changedIds.add('node_1');
-    touched.set('node_1', new Set(['transform']));
+    graph.changes.set('node_1', {
+      touched: new Set(['transform']),
+      positionOnly: true,
+    });
     dt.poll();
     const flags = dt.flush();
 
-    expect(callOrder).toEqual(['touched', 'ids']);
+    expect(drain).toHaveBeenCalledTimes(1);
     expect(flags.nodes.has('node_1')).toBe(true);
     expect(flags.nodeTouches.get('node_1')).toEqual(new Set(['transform']));
+    expect(flags.transformPositionOnly?.get('node_1')).toBe(true);
+    drain.mockRestore();
   });
 
   it('unions nodeTouches across multiple polls before a flush', () => {
     let version = 0;
-    const changedIds = new Set<string>();
-    const touched = new Map<string, Set<string>>();
-    const graph = {
-      getVersion: () => version,
-      getRecentTouchedComponents: () => {
-        const out = new Map(touched);
-        touched.clear();
-        return out;
-      },
-      getRecentNodeChanges() {
-        return fixtureNodeChanges(this);
-      },
-      getRecentChangedNodeIds: () => {
-        const out = new Set(changedIds);
-        changedIds.clear();
-        touched.clear();
-        return out;
-      },
-    };
+    const graph = createNodeChangesGraph(() => version);
     const provider = mockProvider({ getGraph: () => graph as any });
 
     const dt = new DirtyTracker(provider);
     dt.flush();
 
     version = 1;
-    changedIds.add('node_1');
-    touched.set('node_1', new Set(['transform']));
+    graph.changes.set('node_1', {
+      touched: new Set(['transform']),
+      positionOnly: undefined,
+    });
     dt.poll();
 
     version = 2;
-    changedIds.add('node_1');
-    touched.set('node_1', new Set(['fills']));
+    graph.changes.set('node_1', {
+      touched: new Set(['fills']),
+      positionOnly: undefined,
+    });
     dt.poll();
 
     const flags = dt.flush();
@@ -556,75 +467,51 @@ describe('DirtyTracker', () => {
 
   it('keeps a later width edit from being classified as position-only', () => {
     let version = 0;
-    const changed = new Set<string>();
-    const positionOnly = new Map<string, boolean>();
-    const graph = {
-      getVersion: () => version,
-      getRecentTouchedComponents: () =>
-        new Map([['node_1', new Set(['transform'])]]),
-      getRecentTransformPositionOnly: () => {
-        const out = new Map(positionOnly);
-        positionOnly.clear();
-        return out;
-      },
-      getRecentNodeChanges() {
-        return fixtureNodeChanges(this);
-      },
-      getRecentChangedNodeIds: () => {
-        const out = new Set(changed);
-        changed.clear();
-        return out;
-      },
-    };
+    const graph = createNodeChangesGraph(() => version);
     const tracker = new DirtyTracker(
       mockProvider({ getGraph: () => graph as any }),
     );
     tracker.flush();
 
     version = 1;
-    changed.add('node_1');
-    positionOnly.set('node_1', true);
+    graph.changes.set('node_1', {
+      touched: new Set(['transform']),
+      positionOnly: true,
+    });
     tracker.poll();
     version = 2;
-    changed.add('node_1');
-    positionOnly.set('node_1', false);
+    graph.changes.set('node_1', {
+      touched: new Set(['transform']),
+      positionOnly: false,
+    });
     tracker.poll();
 
     expect(tracker.flush().transformPositionOnly?.get('node_1')).toBe(false);
   });
 
   it('does not populate nodeTouches for the __all__ sentinel (page switch)', () => {
-    // Page switch = fresh graph reference → __all__. Even if the new graph's
-    // touched getter would return entries, the page-switch path discards them
-    // and __all__ stays a full resync.
-    let graphRef = {
-      getVersion: () => 1,
-      getRecentTouchedComponents: () =>
-        new Map([['node_1', new Set(['transform'])]]),
-      getRecentNodeChanges() {
-        return fixtureNodeChanges(this);
-      },
-      getRecentChangedNodeIds: () => new Set<string>(),
-    };
+    // Page switch discards the new graph's journal and keeps __all__ a full resync.
+    let graphRef = createNodeChangesGraph(() => 1);
+    graphRef.changes.set('node_1', {
+      touched: new Set(['transform']),
+      positionOnly: true,
+    });
     const provider = mockProvider({ getGraph: () => graphRef as any });
     const dt = new DirtyTracker(provider);
     dt.flush();
 
     // Swap the graph reference to trigger the page-switch branch.
-    graphRef = {
-      getVersion: () => 2,
-      getRecentTouchedComponents: () =>
-        new Map([['node_2', new Set(['fills'])]]),
-      getRecentNodeChanges() {
-        return fixtureNodeChanges(this);
-      },
-      getRecentChangedNodeIds: () => new Set<string>(),
-    };
+    graphRef = createNodeChangesGraph(() => 2);
+    graphRef.changes.set('node_2', {
+      touched: new Set(['fills']),
+      positionOnly: undefined,
+    });
     dt.poll();
     const flags = dt.flush();
 
     expect(flags.nodes.has('__all__')).toBe(true);
     expect(flags.nodeTouches.size).toBe(0);
+    expect(flags.transformPositionOnly?.size).toBe(0);
   });
 });
 
@@ -635,7 +522,7 @@ describe('DirtyTracker full update accumulation', () => {
       const graph = createStandaloneSceneGraph();
       const node = createTestNode('rect');
       graph.addNode(node);
-      graph.getRecentChangedNodeIds();
+      graph.getRecentNodeChanges();
       const tracker = new DirtyTracker(mockProvider({ getGraph: () => graph }));
       const full = () => graph.updateNode(node.id, { name: 'Renamed' });
       const narrow = () =>
@@ -667,7 +554,7 @@ describe('DirtyTracker rejected shadow precision', () => {
       const b = createTestNode('rect');
       graph.addNode(a);
       graph.addNode(b);
-      graph.getRecentChangedNodeIds();
+      graph.getRecentNodeChanges();
       const tracker = new DirtyTracker(mockProvider({ getGraph: () => graph }));
       tracker.flush();
       try {

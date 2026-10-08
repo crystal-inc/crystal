@@ -31,6 +31,7 @@ import type {
   GesturePresence,
   PresenceProvider,
 } from '../../../src/core/PresenceProvider';
+import { assertChromeCleanup } from './_chromeCleanupAssertions';
 
 // Unused context channels are intentionally absent in this owner-only fixture.
 function partialMock<T>(value: Partial<T>): T {
@@ -506,74 +507,11 @@ describe('label terminal cleanup with foreign unsubscribe failures', () => {
     'finishes teardown after throwing $label and never retries it',
     ({ first }) => {
       const f = fixture();
-      const later = new Error('component-unsubscribe');
-      const localStop = vi.fn(() => {
-        throw first;
+      assertChromeCleanup(first, f, {
+        localSlot: 'local',
+        cacheSlots: ['topology', 'pose'],
+        disposedError: 'Disposed label owner',
       });
-      const componentStop = vi.fn(() => {
-        throw later;
-      });
-      let lateLocal: (() => void) | undefined;
-      let lateComponent: (() => void) | undefined;
-      const subscription = vi
-        .spyOn(f.ctx.localScene, 'subscribe')
-        .mockImplementation((notify) => {
-          lateLocal = () =>
-            notify({
-              revision: 1,
-              owner: null,
-              kind: 'batch',
-              affectedIds: [],
-            });
-          return localStop;
-        });
-      const components = {
-        ...emptyComponentIndex,
-        subscribeComponentIndex: (
-          notify: (
-            change: import('@repo/engine/scene').ComponentIndexChange,
-          ) => void,
-        ) => {
-          lateComponent = () =>
-            notify({ pageId: 'page', componentSetIds: new Set() });
-          return componentStop;
-        },
-      };
-      f.live.components = components;
-      try {
-        f.owner.read();
-        let caught = false;
-        let thrown: unknown;
-        try {
-          f.owner.dispose();
-        } catch (error) {
-          caught = true;
-          thrown = error;
-        }
-        expect(caught).toBe(true);
-        expect(thrown).toBe(first);
-        expect(localStop).toHaveBeenCalledTimes(1);
-        expect(componentStop).toHaveBeenCalledTimes(1);
-        expect(Reflect.get(f.owner, 'scope').disposed).toBe(true);
-        expect(Reflect.get(f.owner, 'topology').current).toBeNull();
-        expect(Reflect.get(f.owner, 'pose').current).toBeNull();
-        expect(Reflect.get(f.owner, 'local')).toBeNull();
-        expect(Reflect.get(f.owner, 'components')).toBeNull();
-        expect(Reflect.get(f.owner, 'unsubscribeLocal')).toBeNull();
-        expect(Reflect.get(f.owner, 'unsubscribeComponents')).toBeNull();
-        lateLocal?.();
-        lateComponent?.();
-        expect(Reflect.get(f.owner, 'topology').current).toBeNull();
-        expect(() => f.owner.read()).toThrow('Disposed label owner');
-        expect(() => f.owner.dispose()).not.toThrow();
-        expect(localStop).toHaveBeenCalledTimes(1);
-        expect(componentStop).toHaveBeenCalledTimes(1);
-      } finally {
-        subscription.mockRestore();
-        f.ctx.worldTransformCache.dispose();
-        f.ctx.localScene.clearAll();
-        f.graph.destroy();
-      }
     },
   );
 });

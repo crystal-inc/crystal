@@ -104,23 +104,9 @@ export interface SceneGraphLike {
   /** Atomically drain membership, touched prefixes and transform precision
    * accumulated across observer batches since the previous polling drain. */
   getRecentNodeChanges(): ReadonlyMap<string, RecentNodeChange>;
-  /** Drain accumulated changed ids, discarding their associated metadata. */
-  getRecentChangedNodeIds(): ReadonlySet<string>;
-  /**
-   * Per-node component keys touched by incremental edits since the last call —
-   * the precise companion to `getRecentChangedNodeIds()`. Nodes added /
-   * recreated / removed are ABSENT (treated as full updates by consumers).
-   * Drains (swap-and-clears) on read, in lockstep with the id accumulator.
-   */
-  getRecentTouchedComponents(): ReadonlyMap<
-    string,
-    ReadonlySet<keyof NodeComponents>
-  >;
   /** Whether precise transform reuse is still backed by complete hydration.
    * A failed observer may revoke this without advancing the graph version. */
   hasCompleteShadowProjection?(): boolean;
-  /** Optional precise transform journal; drain before changed node ids. */
-  getRecentTransformPositionOnly?(): ReadonlyMap<string, boolean>;
 
   // --- Writes ---
   addNode(

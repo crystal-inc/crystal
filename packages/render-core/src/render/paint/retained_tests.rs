@@ -1,7 +1,7 @@
 use super::entry::{paint_viewport, paint_viewport_oracle, ViewportPaintPlan};
 use crate::render::{
     images::EmptyImageProvider, instances::EmptyInstanceProvider, lod::LodFlags,
-    text::EmptyTextLayoutProvider, viewport::Viewport,
+    test_fixtures::single_text, text::EmptyTextLayoutProvider, viewport::Viewport,
 };
 use crate::scene::{
     modifiers::Modifiers,
@@ -249,10 +249,7 @@ fn retained_program_keeps_local_image_and_text_commands_under_exact_axes() {
         text::{layout_text, CachedText, TextLayoutProvider},
     };
     use crate::scene::paint_data::{ImageFit, ImageRef};
-    use crate::text::{
-        doc::{TextData, TextParagraph, TextSpan},
-        fonts::FontStore,
-    };
+    use crate::text::fonts::FontStore;
     struct Assets(skia_safe::Image);
     impl ImageProvider for Assets {
         fn image(&self, id: u32) -> Option<(&skia_safe::Image, bool, (u32, u32))> {
@@ -276,37 +273,7 @@ fn retained_program_keeps_local_image_and_text_commands_under_exact_axes() {
     );
     let images = Assets(src.image_snapshot());
     let fonts = FontStore::with_bundled();
-    let span = TextSpan {
-        font_id: 0,
-        font_alias: "inter-400-normal".into(),
-        pm_start: 0,
-        text: "Drag ffi Ág".into(),
-        font_size: 17.5,
-        font_weight: 400,
-        color: 0x223399ff,
-        letter_spacing: 0.,
-        letter_spacing_unit: Default::default(),
-        line_height: 0.,
-        line_height_unit: Default::default(),
-        italic: false,
-        text_case: Default::default(),
-        decoration: Default::default(),
-        decoration_style: 0,
-        decoration_color: 0,
-        decoration_thickness: 0.,
-        decoration_offset: 0.,
-    };
-    let doc = TextData {
-        paragraphs: vec![TextParagraph {
-            align: Default::default(),
-            list_style: Default::default(),
-            paragraph_spacing: 0.,
-            paragraph_indent: 0.,
-            list_level: 0,
-            spans: vec![span],
-        }],
-        ..Default::default()
-    };
+    let doc = single_text("Drag ffi Ág", 0, "inter-400-normal", 17.5, 0x223399ff);
     let text = Text(layout_text(&fonts, &doc, 119., 48., 1, None));
     let mut pool = ShapesPool::new();
     pool.upsert(rect(1, 0, 0., 0., 180., 180., 0xaaccddff));

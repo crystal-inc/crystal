@@ -74,35 +74,4 @@ export class RecentChanges {
     this.pending = new Map();
     return out;
   }
-
-  /** Id-only consumers discard all associated metadata together. */
-  drainChangedNodeIds(): ReadonlySet<string> {
-    const out = new Set(this.pending.keys());
-    this.pending = new Map();
-    return out;
-  }
-
-  /** Independent component readers detach their keys before the id drain. */
-  drainTouchedComponents(): ReadonlyMap<
-    string,
-    ReadonlySet<keyof NodeComponents>
-  > {
-    const out = new Map<string, ReadonlySet<keyof NodeComponents>>();
-    for (const [id, row] of this.pending) {
-      if (row.touched === undefined) continue;
-      out.set(id, row.touched);
-      row.touched = undefined;
-    }
-    return out;
-  }
-
-  drainTransformPositionOnly(): ReadonlyMap<string, boolean> {
-    const out = new Map<string, boolean>();
-    for (const [id, row] of this.pending) {
-      if (row.positionOnly === undefined) continue;
-      out.set(id, row.positionOnly);
-      row.positionOnly = undefined;
-    }
-    return out;
-  }
 }

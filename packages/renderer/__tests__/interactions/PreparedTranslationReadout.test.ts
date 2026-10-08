@@ -38,8 +38,6 @@ it.each([1, 2, 400, 10_000])(
           gestureId: 'test',
           kind: 'drag' as const,
         };
-        const overrides = vi.spyOn(presence.overrides, 'get');
-        overrides.mockRestore();
         const expected = oracle(graph, nodes, presence);
         reads.mockClear();
         const accesses = vi.spyOn(presence.overrides, 'get');
@@ -49,7 +47,6 @@ it.each([1, 2, 400, 10_000])(
         expect(reads).not.toHaveBeenCalled();
         expect(accesses.mock.calls.length).toBeLessThanOrEqual(4);
         accesses.mockRestore();
-        expect(overrides.mock.calls.length).toBeLessThanOrEqual(4);
       }
       expect(reads).not.toHaveBeenCalled();
       reads.mockRestore();

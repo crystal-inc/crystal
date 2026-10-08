@@ -132,7 +132,7 @@ async function fixture(count = 2001, withEffectFrame = false) {
         y: graph.getNode(nodeId)!.components.transform.y - 8.5,
       })),
     );
-    expect(owner.read().moveActive).toBe(true);
+    expect(owner.read().selectedIds.size).toBe(0);
   };
   const move = async () =>
     doc.atomic('Move', () =>
@@ -429,7 +429,8 @@ describe('canonical selection spatial fold at actual product provider', () => {
   });
   it('initial metadata accessors decline with no additional original getter calls', async () => {
     const f = await fixture();
-    f.owner.invalidate();
+    f.state.clearSelection();
+    f.state.select(f.ids.map(nodeSceneTarget));
     const t = f.graph.getNode(f.ids[0]!)!.components.transform;
     const width = t.width;
     let reads = 0;
@@ -464,7 +465,8 @@ describe('canonical selection spatial fold at actual product provider', () => {
   });
   it('initial throwing metadata getter retains exact legacy error identity and count', async () => {
     const f = await fixture();
-    f.owner.invalidate();
+    f.state.clearSelection();
+    f.state.select(f.ids.map(nodeSceneTarget));
     const t = f.graph.getNode(f.ids[0]!)!.components.transform;
     const error = new Error('initial-width'),
       width = t.width;

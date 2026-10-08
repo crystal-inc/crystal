@@ -1,4 +1,3 @@
-import { SelectionChromePreparation } from '../../../src/render-core/chrome/SelectionChromePreparation';
 import * as scopeBoxesModule from '../../../src/rendering/helpers/selectionScopeBoxes';
 import { LayoutLiveEditSession } from '../../../src/systems/SceneGeometryProjection';
 import { autoLayoutCanvasPreviewStore } from '../../../src/systems/AutoLayoutCanvasPreviewStore';
@@ -2869,20 +2868,6 @@ describe('ContainerLabelPreparation source lifetime', () => {
     expect(releases[1]).toHaveBeenCalledTimes(1);
   });
 
-  it('does not retain instance values from an unobservable component reader', () => {
-    const graph = createStandaloneSceneGraph();
-    graph.addNode(
-      createTestNode('frame', {
-        instance: { componentSetId: 'missing', variantId: 'missing' },
-      }),
-    );
-    const preparation = new ContainerLabelPreparation(
-      makeContext({}, { graph }),
-    );
-    expect(preparation.read()).not.toBe(preparation.read());
-    preparation.dispose();
-  });
-
   it('refreshes a presence preview without changing the committed graph', () => {
     const graph = createStandaloneSceneGraph();
     const id = addFrame(graph, 'Frame', {
@@ -3306,165 +3291,30 @@ describe('ChromeProducer — layout-grid source presence', () => {
       }
     },
   );
-
-  it('releases the one cached grid collection during producer disposal', () => {
-    const graph = createStandaloneSceneGraph();
-    addGridFrame(
-      graph,
-      { x: 0, y: 0, width: 100, height: 16 },
-      {
-        count: 1,
-        size: 8,
-        gutter: 0,
-      },
-    );
-    const producer = new ChromeProducer(makeContext({}, { graph }));
-    expect(producer.build(emptyDirty()).layoutGrids).toHaveLength(1);
-    // Terminal cache release has no public read: inspect the retained owner slot.
-    expect(Reflect.get(producer, 'cachedGrids')).not.toBeNull();
-    producer.dispose();
-    expect(Reflect.get(producer, 'cachedGrids')).toBeNull();
-    producer.dispose(); // teardown remains idempotent
-  });
 });
 
-describe('finishes producer teardown after callback failures', () => {
-  const first = new Error('selection-dispose');
-  const second = new Error('label-dispose');
-  const third = new Error('font-remove');
-  const detachError = new Error('reader-detach');
-  for (const failure of [
-    'none',
-    'all',
-    'label',
-    'font',
-    'undefined',
-    'detach',
-  ] as const) {
-    it(`clears saved reader and every later owner for ${failure}`, () => {
+describe('ChromeProducer terminal cleanup', () => {
+  it.each(['none', 'all', 'label', 'font', 'undefined', 'detach'] as const)(
+    'releases every owner and cached value after %s failure',
+    (failure) => {
+      const first = new Error('selected-unsubscribe');
+      const second = new Error('label-unsubscribe');
+      const third = new Error('font-remove');
+      const detachError = new Error('reader-detach');
       const order: string[] = [];
-      const fontsBefore = Object.getOwnPropertyDescriptor(document, 'fonts');
-      let removed = false;
-      const remove = vi.fn(() => {
-        order.push('font');
-        if (!removed && ['all', 'label', 'font'].includes(failure)) {
-          removed = true;
-          throw third;
-        }
-        removed = true;
-      });
-      Object.defineProperty(document, 'fonts', {
-        configurable: true,
-        value: {
-          ready: Promise.resolve(),
-          addEventListener: vi.fn(),
-          removeEventListener: remove,
-        },
-      });
-      const ctx = makeContext();
-      const producer = new ChromeProducer(ctx);
-      const savedReader = ctx.readSelectionWorldSummary!;
-      const selectionDispose = SelectionChromePreparation.prototype.dispose;
-      const labelDispose = ContainerLabelPreparation.prototype.dispose;
-      let selectionFailed = false,
-        labelFailed = false;
-      const selection = vi
-        .spyOn(SelectionChromePreparation.prototype, 'dispose')
-        .mockImplementation(function (this: SelectionChromePreparation) {
-          order.push('selection');
-          if (!selectionFailed && ['all', 'undefined'].includes(failure)) {
-            selectionFailed = true;
-            throw failure === 'undefined' ? undefined : first;
-          }
-          selectionDispose.call(this);
-        });
-      const label = vi
-        .spyOn(ContainerLabelPreparation.prototype, 'dispose')
-        .mockImplementation(function (this: ContainerLabelPreparation) {
-          order.push('label');
-          if (!labelFailed && ['all', 'label'].includes(failure)) {
-            labelFailed = true;
-            throw second;
-          }
-          labelDispose.call(this);
-        });
-      if (failure === 'detach')
-        Object.defineProperty(ctx, 'readSelectionWorldSummary', {
-          configurable: true,
-          get() {
-            throw detachError;
-          },
-        });
-      try {
-        let didThrow = false;
-        let caught: unknown;
-        try {
-          producer.dispose();
-        } catch (error) {
-          didThrow = true;
-          caught = error;
-        }
-        expect(didThrow).toBe(failure !== 'none');
-        const expected =
-          failure === 'all'
-            ? first
-            : failure === 'label'
-              ? second
-              : failure === 'font'
-                ? third
-                : failure === 'detach'
-                  ? detachError
-                  : undefined;
-        expect(caught).toBe(expected);
-        expect(order).toEqual(['selection', 'label', 'font']);
-        expect(remove).toHaveBeenCalledTimes(1);
-        // This is the public saved-reader lease, not a private-slot inspection:
-        // it must fail from the cleared producer slot even when child disposal
-        // never got far enough to mark its own preparation disposed.
-        expect(() => savedReader()).toThrow('Disposed selected chrome owner');
-        if (failure !== 'detach')
-          expect(ctx.readSelectionWorldSummary).toBeUndefined();
-        if (failure === 'detach') delete ctx.readSelectionWorldSummary;
-        producer.dispose();
-        expect(remove).toHaveBeenCalledTimes(1); // callback slot cleared even when it threw
-      } finally {
-        selection.mockRestore();
-        label.mockRestore();
-        if (failure === 'detach') delete ctx.readSelectionWorldSummary;
-        try {
-          producer.dispose();
-        } catch {
-          /* baseline failure cleanup only */
-        }
-        if (fontsBefore) Object.defineProperty(document, 'fonts', fontsBefore);
-        else Reflect.deleteProperty(document, 'fonts');
-      }
-    });
-  }
-});
-
-describe('ChromeProducer terminal cleanup with foreign unsubscribe failures', () => {
-  it.each([
-    { label: 'an Error', first: new Error('selected-unsubscribe') },
-    { label: 'undefined', first: undefined },
-  ])(
-    'releases all owners and bridge slots after throwing $label exactly once',
-    ({ first }) => {
-      const later = new Error('later-unsubscribe');
       const stops = [
+        'selected-local',
+        'selected-component',
+        'label-local',
+        'label-component',
+      ].map((label, index) =>
         vi.fn(() => {
-          throw first;
+          order.push(label);
+          if (failure === 'all') throw index === 0 ? first : second;
+          if (failure === 'undefined') throw index === 0 ? undefined : second;
+          if (failure === 'label' && index >= 2) throw second;
         }),
-        vi.fn(() => {
-          throw later;
-        }),
-        vi.fn(() => {
-          throw later;
-        }),
-        vi.fn(() => {
-          throw later;
-        }),
-      ];
+      );
       let componentSubscriptions = 0;
       const components = {
         ...EMPTY_COMPONENT_INDEX,
@@ -3472,6 +3322,11 @@ describe('ChromeProducer terminal cleanup with foreign unsubscribe failures', ()
           stops[componentSubscriptions++ === 0 ? 1 : 3]!,
       };
       const graph = createStandaloneSceneGraph();
+      addGridFrame(
+        graph,
+        { x: 0, y: 0, width: 100, height: 16 },
+        { count: 1, size: 8, gutter: 0 },
+      );
       const context = makeContext({}, { graph, componentIndex: components });
       let localSubscriptions = 0;
       const subscription = vi
@@ -3479,14 +3334,23 @@ describe('ChromeProducer terminal cleanup with foreign unsubscribe failures', ()
         .mockImplementation(() => stops[localSubscriptions++ === 0 ? 0 : 2]!);
       const producer = new ChromeProducer(context);
       const fontStop = vi.fn(() => {
-        throw later;
+        order.push('font');
+        if (['all', 'label', 'font'].includes(failure)) throw third;
       });
       Reflect.set(producer, 'disposeFontListener', fontStop);
       try {
-        producer.build();
+        expect(producer.build(emptyDirty()).layoutGrids).toHaveLength(1);
+        expect(Reflect.get(producer, 'cachedGrids')).not.toBeNull();
         const savedSummary = context.readSelectionWorldSummary!;
         const selected = Reflect.get(producer, 'selectionPreparation');
         const labels = Reflect.get(producer, 'labelPreparation');
+        if (failure === 'detach')
+          Object.defineProperty(context, 'readSelectionWorldSummary', {
+            configurable: true,
+            get() {
+              throw detachError;
+            },
+          });
         let caught = false;
         let thrown: unknown;
         try {
@@ -3495,8 +3359,25 @@ describe('ChromeProducer terminal cleanup with foreign unsubscribe failures', ()
           caught = true;
           thrown = error;
         }
-        expect(caught).toBe(true);
-        expect(thrown).toBe(first);
+        expect(caught).toBe(failure !== 'none');
+        expect(thrown).toBe(
+          failure === 'all'
+            ? first
+            : failure === 'label'
+              ? second
+              : failure === 'font'
+                ? third
+                : failure === 'detach'
+                  ? detachError
+                  : undefined,
+        );
+        expect(order).toEqual([
+          'selected-local',
+          'selected-component',
+          'label-local',
+          'label-component',
+          'font',
+        ]);
         for (const stop of stops) expect(stop).toHaveBeenCalledTimes(1);
         expect(fontStop).toHaveBeenCalledTimes(1);
         expect(Reflect.get(selected, 'scope').disposed).toBe(true);
@@ -3505,15 +3386,20 @@ describe('ChromeProducer terminal cleanup with foreign unsubscribe failures', ()
         expect(
           Reflect.get(producer, 'worldSummaryReaderOwner').current,
         ).toBeNull();
-        expect(Reflect.get(producer, 'disconnectCanonicalFold')).toBeNull();
-        expect(Reflect.get(producer, 'disposeFontListener')).toBeNull();
-        expect(Reflect.get(producer, 'cachedGrids')).toBeNull();
+        for (const slot of [
+          'disconnectCanonicalFold',
+          'disposeFontListener',
+          'cachedGrids',
+        ])
+          expect(Reflect.get(producer, slot)).toBeNull();
+        if (failure === 'detach') delete context.readSelectionWorldSummary;
         expect(context.readSelectionWorldSummary).toBeUndefined();
         expect(() => savedSummary()).toThrow('Disposed selected chrome owner');
         expect(() => producer.dispose()).not.toThrow();
         for (const stop of stops) expect(stop).toHaveBeenCalledTimes(1);
         expect(fontStop).toHaveBeenCalledTimes(1);
       } finally {
+        if (failure === 'detach') delete context.readSelectionWorldSummary;
         subscription.mockRestore();
         context.worldTransformCache.dispose();
         context.localScene.clearAll();

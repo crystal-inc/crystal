@@ -5,6 +5,7 @@ import {
   createTestComponentIndex,
 } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
+import { drainNodeChanges } from '../../_nodeChanges';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import {
   DeltaSerializerV2,
@@ -54,18 +55,9 @@ function fixture() {
   });
   baseline.serializeBulk();
   candidate.serializeBulk();
-  graph.getRecentTouchedComponents();
-  graph.getRecentTransformPositionOnly();
-  graph.getRecentChangedNodeIds();
+  graph.getRecentNodeChanges();
   function changes(): CommittedPositionChanges {
-    const nodeTouches = graph.getRecentTouchedComponents(),
-      transformPositionOnly = graph.getRecentTransformPositionOnly();
-    return {
-      nodes: new Set(graph.getRecentChangedNodeIds()),
-      nodeTouches,
-      transformPositionOnly,
-      tokens: false,
-    };
+    return { ...drainNodeChanges(graph), tokens: false };
   }
   return { graph, local, node, baseline, candidate, changes };
 }
@@ -299,15 +291,9 @@ describe('exact committed POSITION serialization', () => {
       assets.dispose();
     });
     serializer.serializeBulk();
-    graph.getRecentTouchedComponents();
-    graph.getRecentTransformPositionOnly();
-    graph.getRecentChangedNodeIds();
+    graph.getRecentNodeChanges();
     graph.updateComponent(image.id, 'transform', { x: 0.123 });
-    const hint: CommittedPositionChanges = {
-      nodes: new Set([image.id]),
-      nodeTouches: graph.getRecentTouchedComponents(),
-      transformPositionOnly: graph.getRecentTransformPositionOnly(),
-    };
+    const hint: CommittedPositionChanges = drainNodeChanges(graph);
     expect(
       recordOps(serializer.serializeIncremental(hint.nodes, hint)),
     ).toEqual([OPS.POSITION]);

@@ -13,6 +13,7 @@ import {
 } from '../../../src/render-core/generated/deltaLayoutV2';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { LocalScene } from '@repo/engine/scene';
+import { drainNodeChanges } from '../../_nodeChanges';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -85,9 +86,7 @@ function fixture() {
   });
   binding.ensureGraph(graph);
   // Drain construction provenance; each test now owns exact XY precision.
-  graph.getRecentTouchedComponents();
-  graph.getRecentTransformPositionOnly();
-  graph.getRecentChangedNodeIds();
+  graph.getRecentNodeChanges();
   cleanups.push(() => {
     destroyed = true;
     binding.destroy();
@@ -98,21 +97,9 @@ function fixture() {
       x: transform.x + 0.173,
       y: transform.y - 0.211,
     });
-    const nodeTouches = new Map(
-      [...graph.getRecentTouchedComponents()].map(([id, keys]) => [
-        id,
-        new Set(keys),
-      ]),
-    );
-    const transformPositionOnly = new Map(
-      graph.getRecentTransformPositionOnly(),
-    );
-    const nodes = new Set(graph.getRecentChangedNodeIds());
     return {
       isEmpty: false,
-      nodes,
-      nodeTouches,
-      transformPositionOnly,
+      ...drainNodeChanges(graph),
       viewport: false,
       selection: false,
       background: false,
@@ -184,9 +171,7 @@ describe('POSITION publication acknowledgement', () => {
     expect(f.binding.internedId(added.id)).toBeDefined();
     expect(f.binding.canUsePositionDelta()).toBe(false);
     // Drain structural provenance before the independent later XY-only touch.
-    f.graph.getRecentTouchedComponents();
-    f.graph.getRecentTransformPositionOnly();
-    f.graph.getRecentChangedNodeIds();
+    f.graph.getRecentNodeChanges();
     expect(f.pushMove(added.id)).toEqual([OPS.UPSERT]);
     pending.resolve(0);
     await f.binding.awaitPendingDeltaApplications();

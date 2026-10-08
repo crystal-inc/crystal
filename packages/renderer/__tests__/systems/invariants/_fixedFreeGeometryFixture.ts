@@ -27,16 +27,13 @@ import {
   type DirtyFlags,
 } from '../../../src/types';
 import type { GeometryStage } from '../../../src/systems/sceneGeometry/types';
+import { drainNodeChanges } from '../../_nodeChanges';
 
 export function drain(graph: SceneGraph): DirtyFlags {
-  const touched = graph.getRecentTouchedComponents(),
-    precision = graph.getRecentTransformPositionOnly(),
-    changed = graph.getRecentChangedNodeIds();
+  const changes = drainNodeChanges(graph);
   return {
-    isEmpty: changed.size === 0,
-    nodes: new Set(changed),
-    nodeTouches: new Map([...touched].map(([id, t]) => [id, new Set(t)])),
-    transformPositionOnly: new Map(precision),
+    isEmpty: changes.nodes.size === 0,
+    ...changes,
     viewport: false,
     selection: false,
     background: false,

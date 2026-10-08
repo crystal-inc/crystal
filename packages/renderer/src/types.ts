@@ -277,7 +277,7 @@ export interface DirtyFlags {
   readonly nodes: Set<string>;
   /**
    * Per-node precise component changes for the dirty ids, drained from the
-   * engine's `getRecentTouchedComponents()`. Semantics:
+   * touched rows in the engine's `getRecentNodeChanges()` snapshot. Semantics:
    *   - `nodeTouches.get(id)` present + non-empty → EXACTLY these components
    *     changed (incremental edit) — consumers can skip work for untouched
    *     phases (e.g. a `{'transform'}`-only move skips geometry re-tessellation).

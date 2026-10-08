@@ -15,6 +15,7 @@ import {
   SceneGeometrySystem,
 } from '../../src/systems/SceneGeometryProjection';
 import type { DirtyFlags } from '../../src/types';
+import { drainNodeChanges } from '../_nodeChanges';
 
 type Graph = ReturnType<typeof createStandaloneSceneGraph>;
 
@@ -29,16 +30,10 @@ function context(graph: Graph) {
 }
 
 function drain(graph: Graph): DirtyFlags {
-  const nodeTouches = graph.getRecentTouchedComponents();
-  const transformPositionOnly = graph.getRecentTransformPositionOnly();
-  const nodes = graph.getRecentChangedNodeIds();
+  const changes = drainNodeChanges(graph);
   return {
-    isEmpty: nodes.size === 0,
-    nodes: new Set(nodes),
-    nodeTouches: new Map(
-      [...nodeTouches].map(([id, keys]) => [id, new Set(keys)]),
-    ),
-    transformPositionOnly: new Map(transformPositionOnly),
+    isEmpty: changes.nodes.size === 0,
+    ...changes,
     viewport: false,
     selection: false,
     background: false,
