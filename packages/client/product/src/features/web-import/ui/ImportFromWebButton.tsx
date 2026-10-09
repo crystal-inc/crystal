@@ -1,9 +1,7 @@
 import {
-  CommittedWorkspaceError,
   CommittedWorkspaceRecovery,
   type ResourceOrigin,
 } from '@/features/workspace-catalog';
-import { useNavigation } from '@/navigation/RouterProvider';
 /**
  * Workspace collection action: import a live URL into a brand-new workspace.
  *
@@ -15,7 +13,7 @@ import { useNavigation } from '@/navigation/RouterProvider';
  * the user SEES any fidelity losses before opening the editor. URLs without a
  * scheme are accepted (`stripe.com`) — `importWebPage` prepends `https://`.
  */
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Globe, Loader2, X } from '@repo/ui-kit/icons';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useMountEffect } from '@repo/shared/react';
@@ -32,14 +30,6 @@ interface ImportFromWebButtonProps {
   origin?: ResourceOrigin;
   disabled?: boolean;
   children?: ReactNode;
-}
-
-/** A completed-but-imperfect import the user hasn't navigated away from yet. */
-interface PendingResult {
-  workspaceId: string;
-  warnings: string[];
-  /** Release the held warm doc if the user abandons it (cancel) instead of opening it. */
-  dispose: () => void;
 }
 
 // Capture has no real progress events, so cycle a few reassuring messages while
@@ -81,137 +71,32 @@ export function ImportFromWebButton({
 }: ImportFromWebButtonProps) {
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState('');
-  const [pending, setPending] = useState<PendingResult | null>(null);
-  const pendingRef = useRef<PendingResult | null>(null);
-  const mountedRef = useRef(true);
-  const importGenerationRef = useRef(0);
-
-  const importMutation = useImportWebPageMutation(location, origin);
-  const importing = importMutation.isPending;
-  const { captureNavigation } = useNavigation();
-  const [incomplete, setIncomplete] = useState<CommittedWorkspaceError | null>(
-    null,
-  );
-  const incompleteRef = useRef<CommittedWorkspaceError | null>(null);
-  const pendingOpen = useRef<(() => void) | null>(null);
-  const disabledRef = useRef(disabled);
-  const error = importMutation.error
-    ? captureErrorMessage(importMutation.error)
-    : null;
-
-  useMountEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      pendingOpen.current = null;
-      importGenerationRef.current += 1;
-      const abandoned = pendingRef.current;
-      pendingRef.current = null;
-      abandoned?.dispose();
-    };
-  });
-
+  const {
+    begin,
+    run,
+    pending,
+    incomplete,
+    busy: importing,
+    error: failure,
+    accept: openPendingImport,
+    discardPending,
+    another,
+    triggerRef,
+  } = useImportWebPageMutation(location, origin, onImported, disabled);
+  const error = failure ? captureErrorMessage(failure) : null;
   const handleClose = () => {
-    if (importing) return; // never abandon a capture mid-flight
-    // Abandoning a completed-but-not-opened import → release its held warm doc
-    // (navigating instead releases it via the editor's handoff claim).
-    importGenerationRef.current += 1;
-    const abandoned = pendingRef.current;
-    pendingRef.current = null;
-    abandoned?.dispose();
+    if (importing) return;
+    discardPending();
     setOpen(false);
     setUrl('');
-    setPending(null);
-    importMutation.reset();
   };
-
   const handleImport = async () => {
     const trimmed = url.trim();
-    if (!trimmed || importing || disabledRef.current || incompleteRef.current)
-      return;
-    const importGeneration = ++importGenerationRef.current;
-    const replaced = pendingRef.current;
-    pendingRef.current = null;
-    pendingOpen.current = null;
-    replaced?.dispose();
-    setPending(null);
-    importMutation.reset();
-
-    try {
-      const captured = importMutation.capture();
-      const navigate = captured.hosted ? captureNavigation() : null;
-      const assertCurrent = () => {
-        if (
-          !mountedRef.current ||
-          importGeneration !== importGenerationRef.current ||
-          disabledRef.current
-        )
-          throw new Error('Import attempt ended.');
-        captured.hosted?.runtime.scope.assertActive();
-      };
-      assertCurrent();
-      const result = await importMutation.mutateAsync({
-        target: trimmed,
-        options: { ...captured, assertCurrent },
-      });
-      const { workspaceId, warnings, dispose } = result;
-      if (
-        !mountedRef.current ||
-        importGeneration !== importGenerationRef.current
-      ) {
-        dispose();
-        return;
-      }
-      const openResult = () => {
-        try {
-          assertCurrent();
-          pendingRef.current = null;
-          pendingOpen.current = null;
-          setPending(null);
-          if (captured.hosted)
-            navigate?.({
-              screen: 'editor',
-              workspaceId,
-              ...(captured.hosted.origin?.linkId
-                ? { linkId: captured.hosted.origin.linkId }
-                : {}),
-            });
-          else onImported(workspaceId);
-        } catch (error) {
-          dispose();
-          if (mountedRef.current && result.committed) {
-            const failure = new CommittedWorkspaceError(
-              { ...result.committed, phase: 'completion' },
-              error,
-            );
-            incompleteRef.current = failure;
-            setIncomplete(failure);
-          }
-        }
-      };
-      pendingOpen.current = openResult;
-      if (warnings.length > 0) {
-        const result = { workspaceId, warnings, dispose };
-        pendingRef.current = result;
-        setPending(result);
-      } else {
-        openResult();
-      }
-    } catch (error) {
-      if (
-        mountedRef.current &&
-        importGeneration === importGenerationRef.current &&
-        error instanceof CommittedWorkspaceError
-      ) {
-        incompleteRef.current = error;
-        setIncomplete(error);
-      }
-      // TanStack owns the visible mutation error while mounted. After unmount,
-      // the rejected result has no component state or warm handoff to release.
-    }
+    if (!trimmed) return;
+    const attempt = begin();
+    if (!attempt) return;
+    await run(attempt, trimmed);
   };
-
-  const openPendingImport = () => pendingOpen.current?.();
 
   return (
     <>
@@ -220,10 +105,8 @@ export function ImportFromWebButton({
           rather than carrying its own taller, rounder shape. */}
       <Button
         icon={<Globe aria-hidden='true' size={15} />}
-        disabled={disabled || !!incomplete}
-        ref={(node) => {
-          if (node) disabledRef.current = disabled;
-        }}
+        disabled={disabled}
+        ref={triggerRef}
         onClick={() => setOpen(true)}
       >
         {children}
@@ -285,11 +168,7 @@ export function ImportFromWebButton({
             <CommittedWorkspaceRecovery
               error={incomplete}
               anotherLabel='Import another file'
-              onAnother={() => {
-                incompleteRef.current = null;
-                setIncomplete(null);
-                importMutation.reset();
-              }}
+              onAnother={another}
             />
           ) : null}
           {error && !incomplete && (
@@ -312,7 +191,11 @@ export function ImportFromWebButton({
             Cancel
           </Button>
           {pending ? (
-            <Button variant='primary' onClick={openPendingImport}>
+            <Button
+              variant='primary'
+              disabled={disabled}
+              onClick={openPendingImport}
+            >
               Open workspace
             </Button>
           ) : (

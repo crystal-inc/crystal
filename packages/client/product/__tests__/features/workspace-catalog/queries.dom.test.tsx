@@ -1,3 +1,9 @@
+import { RouterProvider } from '@/navigation/RouterProvider';
+import { useInvitationLanding } from '@/features/sharing/queries/useInvitationLanding';
+import {
+  WorkspaceCatalogContext,
+  type WorkspaceCatalogContextValue,
+} from '@/features/workspace-catalog';
 import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
 import { type ReactNode } from 'react';
 import {
@@ -456,4 +462,42 @@ describe('workspace catalog hooks', () => {
     expect(fake.catalog.listProjects).toHaveBeenCalledOnce();
     expect(fake.catalog.listWorkspaces).toHaveBeenCalledOnce();
   });
+});
+
+it('invitation inspection retains its original single catalog prefix and never caches the invitation credential', () => {
+  const client = new QueryClient();
+  queryClients.add(client);
+  const value: WorkspaceCatalogContextValue = {
+    catalog: createFakeCatalog().catalog,
+    identity,
+    queryOptions: {
+      networkMode: 'always',
+      staleTime: Infinity,
+      refetchOnWindowFocus: false,
+      retry: false,
+    },
+    mutationOptions: { networkMode: 'always', retry: false },
+  };
+  function Inspection() {
+    useInvitationLanding('uncached-private-invitation');
+    return null;
+  }
+  render(
+    <RouterProvider>
+      <QueryClientProvider client={client}>
+        <WorkspaceCatalogContext value={{ status: 'ready', value }}>
+          <Inspection />
+        </WorkspaceCatalogContext>
+      </QueryClientProvider>
+    </RouterProvider>,
+  );
+  expect(client.getQueryCache().getAll()).toHaveLength(1);
+  const key = client.getQueryCache().getAll()[0]!.queryKey;
+  expect(key).toEqual([
+    ...workspaceCatalogQueryKeys.all,
+    'invitation-landing',
+    undefined,
+    expect.any(String),
+  ]);
+  expect(key).not.toContain('uncached-private-invitation');
 });

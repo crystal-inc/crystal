@@ -19,6 +19,7 @@ export interface PenpotImportResult {
 }
 
 export interface ImportPenpotFileOptions {
+  beforeRegister?: () => void | Promise<void>;
   hosted?: RegisterImportedWorkspaceOptions['hosted'];
   assertCurrent?: () => void;
   readonly catalog: WorkspaceCatalog;
@@ -46,6 +47,9 @@ export async function importPenpotFile(
     parsed.files.length === 1
       ? parsed.files[0]!.name || archiveName
       : archiveName;
+  options.assertCurrent?.();
+  options.hosted?.runtime.scope.assertActive();
+  await options.beforeRegister?.();
   options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
   const { workspaceId, dispose, committed } = await registerImportedWorkspace({

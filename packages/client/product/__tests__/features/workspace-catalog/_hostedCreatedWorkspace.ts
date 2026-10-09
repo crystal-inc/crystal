@@ -52,6 +52,7 @@ export function hostedCreatedWorkspaceFixture(
     | undefined;
   let canCreateChild = true;
   let parentRead: (() => Promise<void>) | undefined;
+  let createResponse: (() => Promise<void>) | undefined;
   const capabilities = {
     canView: true,
     canEdit: true,
@@ -167,6 +168,7 @@ export function hostedCreatedWorkspaceFixture(
           runtime.links.capture({ kind: 'workspace', id }),
         ),
       );
+      await createResponse?.();
       return Response.json({ json: records.get(id) });
     }
     if (path === '/rpc/catalog/workspaces/get') {
@@ -221,6 +223,9 @@ export function hostedCreatedWorkspaceFixture(
       respond: (request: Request) => Promise<CaptureResult>,
     ) {
       capture = { url, respond };
+    },
+    waitForCreateResponse(read: () => Promise<void>) {
+      createResponse = read;
     },
     waitForParentRead(read: () => Promise<void>) {
       parentRead = read;

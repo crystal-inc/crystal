@@ -325,6 +325,11 @@ The catalog owns resource query namespaces, cache invalidation and current resou
 Feature query and mutation hooks own their data callbacks; rendered UI consumes those hooks.
 Raw catalog query keys stay private to the catalog.
 
+Catalog mutations also own import attempts: original scope/capture, retry, held completion and
+committed-child recovery are shared across format adapters. Temporary refetch pauses new
+creation and acceptance without retiring a still-owned result or losing its receipt. Format
+conversion, pickers and warning presentation remain with their feature.
+
 Hosted catalogs use server capabilities1/2 and current resource records. Direct links and file
 rights do not depend on the selected Team. Acquisitions retire on account/session changes;
 current foreground access never adopts older pending updates. The editor preserves original

@@ -234,3 +234,24 @@ it('registers web import through its original hosted parent and preserves the co
     vi.unstubAllGlobals();
   }
 });
+
+it('checks original pre-register admission after web render/conversion without starting metadata or a local producer', async () => {
+  const fake = createFakeWorkspaceCatalog();
+  const pause = new Error('Paused before metadata');
+  const render = vi.fn(async () => captureResult(sampleTree));
+  const beforeRegister = vi.fn(async () => {
+    throw pause;
+  });
+  await expect(
+    importWebPage('https://example.com', {
+      catalog: fake.catalog,
+      location: importLocation,
+      render,
+      beforeRegister,
+    }),
+  ).rejects.toBe(pause);
+  expect(render).toHaveBeenCalledOnce();
+  expect(beforeRegister).toHaveBeenCalledOnce();
+  expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  expect(fake.catalog.getLocalIdentity).not.toHaveBeenCalled();
+});

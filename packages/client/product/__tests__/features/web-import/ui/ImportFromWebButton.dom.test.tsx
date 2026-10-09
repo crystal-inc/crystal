@@ -80,6 +80,7 @@ async function typeAndImport(url: string) {
 function renderButton(
   ui: React.ReactElement,
   hosted?: ReturnType<typeof hostedCreatedWorkspaceFixture>['runtime'],
+  retry: number | false = false,
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
@@ -95,7 +96,7 @@ function renderButton(
       refetchOnWindowFocus: false,
       retry: false,
     },
-    mutationOptions: { networkMode: 'always', retry: false },
+    mutationOptions: { networkMode: 'always', retry },
   };
   const view = render(
     <RouterProvider>
@@ -306,8 +307,8 @@ it('held hosted web capture cannot register after the committed external permiss
     const [disabled, setDisabled] = useState(false);
     return (
       <>
-        <button onClick={() => setDisabled(true)}>
-          Pause parent authority
+        <button onClick={() => setDisabled((value) => !value)}>
+          {disabled ? 'Resume parent authority' : 'Pause parent authority'}
         </button>
         <ImportFromWebButton
           location={importLocation}
@@ -317,7 +318,7 @@ it('held hosted web capture cannot register after the committed external permiss
       </>
     );
   }
-  const view = renderButton(<Owner />, fixture.runtime);
+  const view = renderButton(<Owner />, fixture.runtime, 3);
   try {
     await typeAndImport('https://example.com');
     await waitFor(() =>
@@ -344,6 +345,30 @@ it('held hosted web capture cannot register after the committed external permiss
         view.queryClient.getMutationCache().getAll().at(-1)?.state.status,
       ).toBe('error'),
     );
+    expect(
+      fixture.requests.filter(
+        (r) => new URL(r.url).pathname === '/rpc/catalog/workspaces/create',
+      ),
+    ).toHaveLength(0);
+    expect(
+      fixture.requests.filter(
+        (r) => new URL(r.url).pathname === '/rpc/capture/renderWebLayers',
+      ),
+    ).toHaveLength(1);
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Resume parent authority',
+        hidden: true,
+      }),
+    );
+    expect(
+      screen
+        .getByRole('button', { name: 'Import from website', hidden: true })
+        .hasAttribute('disabled'),
+    ).toBe(false);
+    expect(
+      view.queryClient.getMutationCache().getAll().at(-1)?.state.status,
+    ).toBe('error');
     expect(
       fixture.requests.filter(
         (r) => new URL(r.url).pathname === '/rpc/catalog/workspaces/create',

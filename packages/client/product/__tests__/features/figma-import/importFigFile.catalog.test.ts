@@ -128,3 +128,25 @@ it('preserves the actual captured V2 parent and committed scoped child for fig',
     vi.unstubAllGlobals();
   }
 });
+
+it('runs the original pre-register admission after fig conversion and before any metadata or local producer exists', async () => {
+  const fake = createFakeWorkspaceCatalog();
+  const pause = new Error('Paused before metadata');
+  const beforeRegister = vi.fn(async () => {
+    throw pause;
+  });
+  await expect(
+    importFigFile(new File([], 'Paused.fig'), {
+      catalog: fake.catalog,
+      location: {
+        kind: 'project',
+        teamId: fakeTeamId,
+        projectId: 'parent' as ProjectId,
+      },
+      beforeRegister,
+    }),
+  ).rejects.toBe(pause);
+  expect(beforeRegister).toHaveBeenCalledOnce();
+  expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  expect(fake.catalog.getLocalIdentity).not.toHaveBeenCalled();
+});
