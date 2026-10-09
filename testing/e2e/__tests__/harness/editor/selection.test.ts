@@ -80,7 +80,7 @@ test('web selection reads aria-selected treeitems and returns sorted aria-labels
     'Beta',
   ]);
   assert.deepEqual(canvasSelectors, [
-    '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+    '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
   ]);
   assert.deepEqual(markerSelectors, [
     '[role="treeitem"][aria-selected="true"]',

@@ -196,3 +196,5 @@ export {
   type InstanceOverrideGroup,
   type InstanceOverrideReset,
 } from './instanceOverrideGroups';
+
+export type { SceneChangeReader, SceneChanges } from './SceneChangeReader';

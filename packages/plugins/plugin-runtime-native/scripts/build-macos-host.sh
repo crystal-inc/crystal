@@ -75,7 +75,14 @@ MACOSX_DEPLOYMENT_TARGET=13.0 cargo build \
 # 2. Assemble the .xpc bundle.
 mkdir -p "$CONTENTS/MacOS"
 sed "s|\${BUNDLE_ID}|$BUNDLE_ID|g" "$CRATE_DIR/macos/Info.plist.tmpl" >"$CONTENTS/Info.plist"
-cp "$CRATE_DIR/target/release/crystal-plugin-host-macos" "$CONTENTS/MacOS/CrystalPluginHost"
+# Cargo resolves a relative CARGO_TARGET_DIR against the invocation cwd; this
+# script deliberately keeps that cwd while using --manifest-path above.
+CARGO_OUTPUT_DIR="${CARGO_TARGET_DIR:-$CRATE_DIR/target}"
+case "$CARGO_OUTPUT_DIR" in
+  /*) ;;
+  *) CARGO_OUTPUT_DIR="$PWD/$CARGO_OUTPUT_DIR" ;;
+esac
+cp "$CARGO_OUTPUT_DIR/release/crystal-plugin-host-macos" "$CONTENTS/MacOS/CrystalPluginHost"
 
 # 3. Ad-hoc sign with the App Sandbox entitlements.
 # Python installations can shadow Apple's xattr with one lacking recursive mode.

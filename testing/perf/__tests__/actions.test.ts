@@ -5,9 +5,9 @@ import { runScenario } from '../src/metrics/collect';
 import type { Script } from '../src/script/types';
 
 /**
- * Most of this suite checks only the eleven committed scripts' STRUCTURE, not full execution:
+ * Most of this suite checks only the twelve committed scripts' STRUCTURE, not full execution:
  * four of them load `mixed-15006`, which costs on the order of a minute each to operate on
- * headlessly, so running all eleven through `runScenario` here would add real time to every test
+ * headlessly, so running all twelve through `runScenario` here would add real time to every test
  * run. `resize.json` and `drag-many.json` run for real to catch what structure checks can't:
  * a gesture that silently stops operating on the intended selection.
  *
@@ -23,8 +23,8 @@ function readScript(file: string): Script {
 }
 
 describe('action scripts', () => {
-  it('has all eleven', () => {
-    expect(readdirSync(DIR).filter((f) => f.endsWith('.json')).length).toBe(11);
+  it('has all twelve', () => {
+    expect(readdirSync(DIR).filter((f) => f.endsWith('.json')).length).toBe(12);
   });
 
   it('every script ends with an idle phase', () => {
@@ -77,7 +77,11 @@ describe('execution smoke test', () => {
     const script = readScript('drag-many.json');
     await expect(runScenario({ scene: script.scene, script })).resolves.toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ script: 'drag-many', phase: 'warm', metric: 'deltaRecords' }),
+        expect.objectContaining({
+          script: 'drag-many',
+          phase: 'warm',
+          metric: 'deltaRecords',
+        }),
       ]),
     );
   });
@@ -86,9 +90,15 @@ describe('execution smoke test', () => {
     const script = readScript('drag-many.json');
     const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
     try {
-      await expect(runScenario({ scene: script.scene, script })).resolves.toEqual(
+      await expect(
+        runScenario({ scene: script.scene, script }),
+      ).resolves.toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ script: 'drag-many', phase: 'warm', metric: 'deltaRecords' }),
+          expect.objectContaining({
+            script: 'drag-many',
+            phase: 'warm',
+            metric: 'deltaRecords',
+          }),
         ]),
       );
     } finally {

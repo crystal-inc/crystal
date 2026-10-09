@@ -1,3 +1,5 @@
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
+import type { SelectionSnapshot } from '../../workspace/selectionSnapshot';
 /**
  * Write a "value source" from a property field commit.
  *
@@ -53,7 +55,10 @@ import { requireGraph } from '../../stores/scene';
 import { useActivePageStore } from '../../stores/activePage';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { resolveScenePageId } from '@/features/editor/core/engine/scenePage';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  runWorkspaceAction,
+  submitWorkspaceAction,
+} from '@/features/editor/core/workspace/workspaceActions';
 import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 
 export interface SetValueSourceInput {
@@ -73,6 +78,7 @@ export interface SetNumericPropertySourceInput {
   /** An atomic Property, or a composite style (Typography / Shadow / Stroke). */
   readonly target: PropertySourceTarget;
   readonly text: string | null;
+  readonly captureSelection?: () => SelectionSnapshot;
   readonly invalidSourcePolicy?: 'retain' | 'discard';
 }
 
@@ -104,7 +110,7 @@ export async function setNumericPropertySource(
     };
   }
 
-  const prepared = await runWorkspaceAction(
+  const prepared = await submitWorkspaceAction(
     input.doc,
     'Edit value',
     (mutation) => {
@@ -143,6 +149,7 @@ export async function setNumericPropertySource(
       );
       return result;
     },
+    input.captureSelection,
   );
   return prepared.ok
     ? { ok: true, data: prepared.value }
@@ -159,8 +166,9 @@ export async function setNumericPropertySource(
 export function resolveNumericValueSource(
   target: BindingTarget,
   text: string,
+  document: WorkspaceDoc | null = getCurrentDoc(),
 ): ResolvedNumericBindingSource | null {
-  const doc = getCurrentDoc();
+  const doc = document;
   if (!doc) return null;
   return resolveNumericBindingSource(
     target,
@@ -177,9 +185,10 @@ export function resolveNumericValueSource(
 function _setValueSource(
   input: SetValueSourceInput,
   env: ResolveEnv,
+  context?: WorkspaceSceneContext,
 ): OperationResult {
   const { nodeId, target, text } = input;
-  const graph = requireGraph();
+  const graph = context?.graph ?? requireGraph();
   const type = expectedTypeForTarget(target) as TokenType;
   const parsed = parseSource(text, type);
 
@@ -261,15 +270,17 @@ function _setValueSource(
  */
 export async function setValueSource(
   input: SetValueSourceInput,
+  context?: WorkspaceSceneContext,
+  topLevel = false,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
-  const graph = requireGraph();
+  const graph = context?.graph ?? requireGraph();
   if (
     isPropertySourceTarget(input.target) &&
     ownsDirectTargetCollection(graph, input.nodeId, input.target)
@@ -294,14 +305,18 @@ export async function setValueSource(
       sceneTarget: { kind: 'node', nodeId: input.nodeId },
       target: input.target,
       text: input.text,
+      captureSelection: context?.captureSelection,
     });
   }
   const env: ResolveEnv = {
     context: doc.tokenStore.getFlatContext(),
     baseFontSize: doc.tokenStore.getBaseFontSize(),
   };
-  return runWorkspaceAction(doc, 'Edit value', () =>
-    _setValueSource(input, env),
+  return (topLevel ? submitWorkspaceAction : runWorkspaceAction)(
+    doc,
+    'Edit value',
+    () => _setValueSource(input, env, context),
+    context?.captureSelection,
   );
 }
 

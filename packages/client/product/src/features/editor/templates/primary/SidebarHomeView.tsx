@@ -12,6 +12,10 @@ import {
   EDITOR_STORAGE_KEYS,
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
+import { SharedLayers } from './SharedLayers';
+import { MainTokensUnavailable } from './MainTokensUnavailable';
+import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
+import { useSharedLayers } from '../../core/hooks/useSharedLayers';
 import { Layers } from '@/features/editor/ui/layers';
 import { AiNotices } from '@/features/editor/ui/ai';
 import {
@@ -324,6 +328,8 @@ function SidebarHomeViewContent() {
       sizeKey: EDITOR_STORAGE_KEYS.sidebarTokensWidth,
     }),
   });
+  const sharedLayers = useSharedLayers();
+  const mainTokens = useMainTokensEligibility();
   const rootLayerIds = useSceneRootIds();
   // A region resizing is the column saying that every module's top edge may
   // have moved. Broadcast the fact rather than making a module wait for its
@@ -335,7 +341,7 @@ function SidebarHomeViewContent() {
     () => setColumnLayoutVersion((version) => version + 1),
     [],
   );
-  const hasLayers = rootLayerIds.length > 0;
+  const hasLayers = rootLayerIds.length > 0 || sharedLayers.side !== null;
   const canvasTokensRequested = useCanvasTokensRequested();
   const { dismiss: dismissCanvasTokens } = useCanvasTokensActions();
   // Asked for, and the panel not already doing the job. The ask comes first:
@@ -699,7 +705,7 @@ function SidebarHomeViewContent() {
                 nested scrollers would fight over the same wheel.
               */}
               <div className='flex min-h-0 flex-1 flex-col'>
-                <Layers.Tree />
+                <SharedLayers />
               </div>
             </FloatingContainer>
           </SidebarModuleRegion>
@@ -741,16 +747,20 @@ function SidebarHomeViewContent() {
              *  to a floor; told the height was CHOSEN, it fills it, because a
              *  card stopping short of the rule the reader just dragged reads
              *  as the drag not taking. `pinned` is which of the two. */}
-            <CanvasTokensModule
-              maxHeight={tokensHeight.height ?? TOKENS_MAX_HEIGHT}
-              minHeight={tokensHeight.height ?? TOKENS_MIN_HEIGHT}
-              pinned={tokensHeight.height !== null}
-              // The same act as the workspace-actions Tokens button above, and
-              // deliberately the same call: the module standing in for the
-              // panel must not have a second way of opening it.
-              onOpenPanel={workSpace.showTokens}
-              onDismiss={dismissCanvasTokens}
-            />
+            {mainTokens.eligible ? (
+              <CanvasTokensModule
+                maxHeight={tokensHeight.height ?? TOKENS_MAX_HEIGHT}
+                minHeight={tokensHeight.height ?? TOKENS_MIN_HEIGHT}
+                pinned={tokensHeight.height !== null}
+                // The same act as the workspace-actions Tokens button above, and
+                // deliberately the same call: the module standing in for the
+                // panel must not have a second way of opening it.
+                onOpenPanel={workSpace.showTokens}
+                onDismiss={dismissCanvasTokens}
+              />
+            ) : (
+              <MainTokensUnavailable />
+            )}
           </SidebarModuleRegion>
         ) : null}
       </div>

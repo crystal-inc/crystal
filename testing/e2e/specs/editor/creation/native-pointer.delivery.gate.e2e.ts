@@ -1,4 +1,5 @@
 import { browser, expect } from '@wdio/globals';
+import { skipPendingAccountOnboarding } from '../../../harness/core/lifecycle/onboarding.ts';
 
 import {
   E2E_WORKSPACE_LAUNCHER_NAME,
@@ -52,7 +53,10 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
               candidate.textContent?.trim() ?? null,
             ]),
           );
-          return candidateLabels.some((label) => mountedLabels.has(label));
+          return (
+            document.querySelector('form[aria-label="Account onboarding"]') !==
+              null || candidateLabels.some((label) => mountedLabels.has(label))
+          );
         },
         [resetLabel, coldLabel],
       ),
@@ -62,6 +66,20 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
       timeoutMsg: `Missing scenario lifecycle controls ${JSON.stringify([resetLabel, coldLabel])}`,
     },
   );
+  if (
+    await browser.execute(
+      () =>
+        document.querySelector('form[aria-label="Account onboarding"]') !==
+        null,
+    )
+  ) {
+    const harness = createHarness();
+    await skipPendingAccountOnboarding(
+      harness.target,
+      harness.automationProfile,
+      harness.input,
+    );
+  }
   await browser.execute(
     (candidateLabels: readonly string[]) => {
       const controls = Array.from(

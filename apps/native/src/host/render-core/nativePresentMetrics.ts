@@ -1,4 +1,4 @@
-import type { NativePresentMetrics } from '@repo/renderer';
+import type { NativePresentMetrics } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
 /**
  * THE CANVAS'S OWN FRAME on the native host.
  *
@@ -52,7 +52,7 @@ export const NATIVE_PRESENT_METRICS_MAGIC = 0x314d504e;
  * the WIRE — how the block identifies itself and how its bytes decode — and the
  * native host attaches the decoded value to the snapshot.
  */
-export type { NativePresentMetrics } from '@repo/renderer';
+export type { NativePresentMetrics } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
 
 /** The all-zero block — no cycle has completed (or the host predates the block). */
 export const ZERO_NATIVE_PRESENT_METRICS: NativePresentMetrics = Object.freeze({
@@ -98,11 +98,16 @@ export function parseNativePresentMetrics(
   );
 }
 
-function readBlockAt(buf: ArrayBuffer, offset: number): NativePresentMetrics | null {
-  if (offset < 0 || buf.byteLength < offset + NATIVE_PRESENT_METRICS_BYTES) return null;
+function readBlockAt(
+  buf: ArrayBuffer,
+  offset: number,
+): NativePresentMetrics | null {
+  if (offset < 0 || buf.byteLength < offset + NATIVE_PRESENT_METRICS_BYTES)
+    return null;
   const view = new DataView(buf, offset, NATIVE_PRESENT_METRICS_BYTES);
   if (view.getUint32(0, true) !== NATIVE_PRESENT_METRICS_MAGIC) return null;
-  const ms = (byteOffset: number): number => view.getUint32(byteOffset, true) / 1000;
+  const ms = (byteOffset: number): number =>
+    view.getUint32(byteOffset, true) / 1000;
   return {
     presentToPresentMs: ms(4),
     betweenFramesMs: ms(8),

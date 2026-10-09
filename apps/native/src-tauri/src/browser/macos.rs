@@ -1,0 +1,534 @@
+//! Main-thread-owned WKWebView guests. No IPC, app schemes, or injected scripts.
+use super::{BrowserEvent, BrowserRect, BrowserState};
+use objc2::{
+    define_class, msg_send,
+    rc::Retained,
+    runtime::{AnyObject, NSObject, ProtocolObject},
+    sel, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly,
+};
+use objc2_app_kit::{
+    NSEvent, NSEventModifierFlags, NSMenu, NSView, NSWindowDidBecomeKeyNotification,
+    NSWindowDidResignKeyNotification, NSWindowDidUpdateNotification,
+};
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use objc2_foundation::{
+    NSDictionary, NSError, NSKeyValueObservingOptions, NSNotification, NSNotificationCenter,
+    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSString, NSURLRequest, NSURL,
+    NSUUID,
+};
+use objc2_web_kit::*;
+use sha2::{Digest, Sha256};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    ffi::c_void,
+};
+use tauri::{ipc::Channel, Manager};
+
+const KEYS: [&str; 5] = ["URL", "title", "loading", "canGoBack", "canGoForward"];
+thread_local! {
+    static SESSIONS: RefCell<HashMap<String, Guest>> = RefCell::new(HashMap::new());
+    // Retain one guest-only store also on macOS13, so browser tabs share a login.
+    static PROFILE: RefCell<Option<Retained<WKWebsiteDataStore>>> = const { RefCell::new(None) };
+}
+struct DelegateState {
+    view: Cell<*const WKWebView>, // non-owning; cleared before the owner releases view
+    main_view: Cell<*const WKWebView>, // retained by Guest; cleared before owner teardown
+    channel: Channel<BrowserEvent>,
+    persistent: bool,
+    error: RefCell<Option<String>>,
+    error_url: RefCell<Option<String>>,
+    requested_url: RefCell<Option<String>>,
+    notice: RefCell<Option<String>>,
+    last: RefCell<Option<BrowserState>>,
+    denied_origins: Vec<url::Origin>,
+    closed: Cell<bool>,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "CrystalBrowserDelegate"]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = DelegateState]
+    struct BrowserDelegate;
+    unsafe impl NSObjectProtocol for BrowserDelegate {}
+    impl BrowserDelegate {
+        #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+        fn changed(&self, _key: &NSString, _object: &AnyObject, _change: &NSDictionary, _context: *mut c_void) { self.emit(); }
+        #[unsafe(method(browserWindowUpdated:))]
+        fn window_updated(&self, _notification: &NSNotification) {
+            let Some(view) = self.view() else { return };
+            // This notification owns focus only. Page state has its separate KVO
+            // callbacks, so a window redraw need not read or allocate page data.
+            if self.ivars().last.borrow().as_ref().is_none_or(|state| state.focused != is_focused(view)) { self.emit(); }
+        }
+        // Older supported WebKit exposes these permission hooks only as SPI.
+        // They are guest-scoped deny callbacks, never grants or preference bypasses.
+        #[unsafe(method(_webView:requestGeolocationPermissionForFrame:decisionHandler:))]
+        fn geolocation_legacy(&self, _view: &WKWebView, _frame: &WKFrameInfo, callback: &block2::Block<dyn Fn(objc2::runtime::Bool)>) { self.deny("Location access is unavailable in this browser."); callback.call((objc2::runtime::Bool::NO,)); }
+        #[unsafe(method(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:))]
+        fn geolocation(&self, _view: &WKWebView, _origin: &WKSecurityOrigin, _frame: &WKFrameInfo, callback: &block2::Block<dyn Fn(WKPermissionDecision)>) { self.deny("Location access is unavailable in this browser."); callback.call((WKPermissionDecision::Deny,)); }
+        #[unsafe(method(webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:))]
+        fn geolocation_public(&self, _view: &WKWebView, _origin: &WKSecurityOrigin, _frame: &WKFrameInfo, callback: &block2::Block<dyn Fn(WKPermissionDecision)>) { self.deny("Location access is unavailable in this browser."); callback.call((WKPermissionDecision::Deny,)); }
+        #[unsafe(method(_webView:requestNotificationPermissionForSecurityOrigin:decisionHandler:))]
+        fn notifications(&self, _view: &WKWebView, _origin: &WKSecurityOrigin, callback: &block2::Block<dyn Fn(objc2::runtime::Bool)>) { self.deny("Notifications are unavailable in this browser."); callback.call((objc2::runtime::Bool::NO,)); }
+        #[unsafe(method(_webView:queryPermission:forOrigin:completionHandler:))]
+        fn permission(&self, _view: &WKWebView, _name: &NSString, _origin: &WKSecurityOrigin, callback: &block2::Block<dyn Fn(WKPermissionDecision)>) { callback.call((WKPermissionDecision::Deny,)); }
+        #[unsafe(method(_webView:requestDisplayCapturePermissionForOrigin:initiatedByFrame:withSystemAudio:decisionHandler:))]
+        fn display_capture(&self, _view: &WKWebView, _origin: &WKSecurityOrigin, _frame: &WKFrameInfo, _audio: bool, callback: &block2::Block<dyn Fn(isize)>) { self.deny("Screen capture is unavailable in this browser."); callback.call((0,)); }
+        #[unsafe(method(_webView:dragDestinationActionMaskForDraggingInfo:))]
+        fn deny_drag(&self, _view: &WKWebView, _drag: &AnyObject) -> usize { self.deny("File uploads are unavailable in this browser."); 0 }
+    }
+    unsafe impl WKNavigationDelegate for BrowserDelegate {
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn navigation(&self, _view: &WKWebView, action: &WKNavigationAction, callback: &block2::Block<dyn Fn(WKNavigationActionPolicy)>) {
+            unsafe {
+                let requested = action.request().URL().and_then(|url| url.absoluteString()).map(|url| url.to_string());
+                let subframe = action.targetFrame().is_some_and(|frame| !frame.isMainFrame());
+                let valid = requested.as_deref().is_some_and(|url| allowed_url(url, &self.ivars().denied_origins) || (subframe && matches!(url, "about:blank" | "about:srcdoc")));
+                let policy = if action.shouldPerformDownload() {
+                    self.deny("Downloads are unavailable in this browser."); WKNavigationActionPolicy::Cancel
+                } else if !valid {
+                    self.deny("This browser allows web addresses only; Crystal and external app links are blocked."); WKNavigationActionPolicy::Cancel
+                } else { if action.targetFrame().is_some_and(|frame| frame.isMainFrame()) { *self.ivars().requested_url.borrow_mut() = requested; } WKNavigationActionPolicy::Allow };
+                callback.call((policy,));
+            }
+        }
+        #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
+        fn response(&self, _view: &WKWebView, response: &WKNavigationResponse, callback: &block2::Block<dyn Fn(WKNavigationResponsePolicy)>) {
+            unsafe {
+                let attachment = response.response().downcast::<objc2_foundation::NSHTTPURLResponse>().is_ok_and(|response| response.valueForHTTPHeaderField(&NSString::from_str("Content-Disposition")).is_some_and(|value| value.to_string().to_ascii_lowercase().starts_with("attachment")));
+                let policy = if !response.canShowMIMEType() || attachment { self.deny("Downloads are unavailable in this browser."); WKNavigationResponsePolicy::Cancel } else { WKNavigationResponsePolicy::Allow };
+                callback.call((policy,));
+            }
+        }
+        #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
+        fn became_action_download(&self, _view: &WKWebView, _action: &WKNavigationAction, download: &WKDownload) { self.deny("Downloads are unavailable in this browser."); unsafe { download.cancel(None); } }
+        #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
+        fn became_response_download(&self, _view: &WKWebView, _response: &WKNavigationResponse, download: &WKDownload) { self.deny("Downloads are unavailable in this browser."); unsafe { download.cancel(None); } }
+        #[unsafe(method(webView:didStartProvisionalNavigation:))]
+        fn started(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>) { *self.ivars().error.borrow_mut() = None; *self.ivars().error_url.borrow_mut() = None; *self.ivars().notice.borrow_mut() = None; self.emit(); }
+        #[unsafe(method(webView:didFinishNavigation:))]
+        fn finished(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>) { self.emit(); }
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn failed_provisional(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>, error: &NSError) { self.failure(error); }
+        #[unsafe(method(webView:didFailNavigation:withError:))]
+        fn failed(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>, error: &NSError) { self.failure(error); }
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn terminated(&self, _view: &WKWebView) { *self.ivars().error.borrow_mut() = Some("The browser page stopped unexpectedly. Reload to retry.".into()); self.emit(); }
+    }
+    unsafe impl WKUIDelegate for BrowserDelegate {
+        #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
+        fn media(&self, _view: &WKWebView, _origin: &WKSecurityOrigin, _frame: &WKFrameInfo, _capture: WKMediaCaptureType, callback: &block2::Block<dyn Fn(WKPermissionDecision)>) { self.deny("Camera and microphone access are unavailable in this browser."); callback.call((WKPermissionDecision::Deny,)); }
+        #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
+        fn upload(&self, _view: &WKWebView, _parameters: &WKOpenPanelParameters, _frame: &WKFrameInfo, callback: &block2::Block<dyn Fn(*const objc2_foundation::NSArray<NSURL>)>) { self.deny("File uploads are unavailable in this browser."); callback.call((std::ptr::null(),)); }
+        #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
+        fn popup(&self, _view: &WKWebView, _configuration: &WKWebViewConfiguration, action: &WKNavigationAction, _features: &WKWindowFeatures) -> Option<Retained<WKWebView>> {
+            unsafe { if let Some(url) = action.request().URL().and_then(|url| url.absoluteString()) { let url = url.to_string(); if allowed_url(&url, &self.ivars().denied_origins) { if !self.ivars().closed.get() { let _ = self.ivars().channel.send(BrowserEvent::OpenUrl { url }); } } else { self.deny("The requested popup address is blocked."); } } }
+            None
+        }
+    }
+);
+impl BrowserDelegate {
+    fn focus_address(&self) {
+        if self.ivars().closed.get() {
+            return;
+        }
+        // Guest owns the retained main view for this delegate's entire lifetime.
+        // This callback runs on the native main thread, before teardown clears it.
+        let Some(main) = (unsafe { self.ivars().main_view.get().as_ref() }) else {
+            return;
+        };
+        let Some(window) = main.window() else {
+            return;
+        };
+        if window.makeFirstResponder(Some(main)) {
+            self.emit();
+            let _ = self.ivars().channel.send(BrowserEvent::FocusAddress);
+        } else {
+            self.deny("The address bar could not receive keyboard focus.");
+        }
+    }
+    fn view(&self) -> Option<&WKWebView> {
+        if self.ivars().closed.get() {
+            None
+        } else {
+            unsafe { self.ivars().view.get().as_ref() }
+        }
+    }
+    fn emit(&self) {
+        let Some(view) = self.view() else { return };
+        let state = unsafe {
+            BrowserState {
+                url: view
+                    .URL()
+                    .and_then(|url| url.absoluteString())
+                    .map(|url| url.to_string())
+                    .filter(|url| url != "about:blank"),
+                title: view
+                    .title()
+                    .map(|title| title.to_string())
+                    .unwrap_or_default(),
+                loading: view.isLoading(),
+                can_go_back: view.canGoBack(),
+                can_go_forward: view.canGoForward(),
+                error: self.ivars().error.borrow().clone(),
+                error_url: self.ivars().error_url.borrow().clone(),
+                notice: self.ivars().notice.borrow().clone(),
+                focused: is_focused(view),
+                profile_persistent: self.ivars().persistent,
+            }
+        };
+        if self.ivars().last.borrow().as_ref() != Some(&state) {
+            *self.ivars().last.borrow_mut() = Some(state.clone());
+            let _ = self.ivars().channel.send(BrowserEvent::State { state });
+        }
+    }
+    fn deny(&self, notice: &str) {
+        *self.ivars().notice.borrow_mut() = Some(notice.into());
+        self.emit();
+    }
+    fn failure(&self, error: &NSError) {
+        // NSURLErrorCancelled is normal for stop, redirects and replaced loads.
+        if !(error.code() == -999 && error.domain().to_string() == "NSURLErrorDomain") {
+            *self.ivars().error.borrow_mut() = Some(error.localizedDescription().to_string());
+            *self.ivars().error_url.borrow_mut() = error
+                .userInfo()
+                .objectForKey(&NSString::from_str("NSErrorFailingURLStringKey"))
+                .and_then(|value| value.downcast::<NSString>().ok())
+                .map(|value| value.to_string())
+                .or_else(|| self.ivars().requested_url.borrow().clone());
+        }
+        self.emit();
+    }
+}
+fn is_focused(view: &WKWebView) -> bool {
+    if view.isHidden() {
+        return false;
+    }
+    let Some(window) = view.window() else {
+        return false;
+    };
+    if !window.isKeyWindow() {
+        return false;
+    }
+    window
+        .firstResponder()
+        .and_then(|responder| responder.downcast::<NSView>().ok())
+        .is_some_and(|responder| responder.isDescendantOf(view))
+}
+fn allowed_url(value: &str, denied: &[url::Origin]) -> bool {
+    let full_scheme = value
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"))
+        || value
+            .get(..8)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"));
+    if !full_scheme {
+        return false;
+    }
+    url::Url::parse(value).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+            && url.host().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && !denied.contains(&url.origin())
+    })
+}
+// Native shortcuts stay with the actual first-responder surface. No guest JS
+// bridge is needed to focus the address control in the trusted document.
+define_class!(
+    #[unsafe(super(WKWebView))]
+    #[name = "CrystalBrowserView"]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Cell<*const BrowserDelegate>]
+    struct BrowserView;
+    unsafe impl NSObjectProtocol for BrowserView {}
+    impl BrowserView {
+        #[unsafe(method(performKeyEquivalent:))]
+        fn key_equivalent(&self, event: &NSEvent) -> objc2::runtime::Bool {
+            let flags = event.modifierFlags();
+            if is_focused(self) && flags.contains(NSEventModifierFlags::Command) && !flags.intersects(NSEventModifierFlags::Control | NSEventModifierFlags::Option) {
+                let key = event.charactersIgnoringModifiers().map(|key| key.to_string()).unwrap_or_default();
+                unsafe { match key.to_ascii_lowercase().as_str() {
+                    "l" => { if let Some(delegate) = self.ivars().get().as_ref() { delegate.focus_address(); } return objc2::runtime::Bool::YES; },
+                    "r" => { self.reload(); return objc2::runtime::Bool::YES; },
+                    "[" => { self.goBack(); return objc2::runtime::Bool::YES; },
+                    "]" => { self.goForward(); return objc2::runtime::Bool::YES; },
+                    _ => (),
+                } }
+            }
+            unsafe { msg_send![super(self), performKeyEquivalent: event] }
+        }
+        // WebKit's native context menu can start Save Image/Download directly,
+        // bypassing navigation policy. Keep file transfers unavailable in v1.
+        #[unsafe(method_id(menuForEvent:))]
+        fn menu_for_event(&self, _event: &NSEvent) -> Option<Retained<NSMenu>> { None }
+    }
+);
+struct Guest {
+    view: Retained<BrowserView>,
+    main_view: Retained<WKWebView>,
+    delegate: Retained<BrowserDelegate>,
+}
+impl Drop for Guest {
+    fn drop(&mut self) {
+        let _mtm = MainThreadMarker::new().expect("guest destruction must run on the main thread");
+        self.view.ivars().set(std::ptr::null());
+        self.delegate.ivars().closed.set(true);
+        self.delegate.ivars().view.set(std::ptr::null());
+        self.delegate.ivars().main_view.set(std::ptr::null());
+        if is_focused(&self.view) {
+            if let Some(window) = self.view.window() {
+                window.makeFirstResponder(Some(&self.main_view));
+            }
+        }
+        unsafe {
+            for key in KEYS {
+                self.view
+                    .removeObserver_forKeyPath(&self.delegate, &NSString::from_str(key));
+            }
+            NSNotificationCenter::defaultCenter().removeObserver(&self.delegate);
+            self.view.setNavigationDelegate(None);
+            self.view.setUIDelegate(None);
+            self.view.stopLoading();
+            self.view.removeFromSuperview();
+        }
+    }
+}
+fn profile(identifier: &str) -> Retained<WKWebsiteDataStore> {
+    PROFILE.with(|profile| {
+        let mut profile = profile.borrow_mut();
+        profile.get_or_insert_with(|| unsafe {
+            if objc2::available!(macos = 14.0) {
+                let hash = Sha256::digest(format!("{identifier}/browser-profile/v1"));
+                let uuid = format!("{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-4{:01x}{:02x}-a{:01x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}", hash[0],hash[1],hash[2],hash[3],hash[4],hash[5],hash[6]&15,hash[7],hash[8]&15,hash[9],hash[10],hash[11],hash[12],hash[13],hash[14],hash[15]);
+                let uuid = NSUUID::initWithUUIDString(NSUUID::alloc(), &NSString::from_str(&uuid)).expect("valid profile UUID");
+                WKWebsiteDataStore::dataStoreForIdentifier(&uuid, MainThreadMarker::new().expect("profile main thread"))
+            } else { WKWebsiteDataStore::nonPersistentDataStore(MainThreadMarker::new().expect("profile main thread")) }
+        }).clone()
+    })
+}
+pub fn create(
+    app: &tauri::AppHandle,
+    id: String,
+    initial_url: Option<String>,
+    channel: Channel<BrowserEvent>,
+) -> Result<(), String> {
+    let main = app
+        .state::<crate::AppState>()
+        .native_webview
+        .lock()
+        .map_err(|_| "Main webview state is unavailable")?
+        .ok_or("Main webview is unavailable")?;
+    // The trusted runtime retains main. Clone a strong reference on its main thread.
+    let main_view =
+        unsafe { Retained::retain(main as *mut WKWebView) }.ok_or("Main webview is unavailable")?;
+    let mut denied_origins = Vec::new();
+    if let Some(url) = app.config().build.dev_url.as_ref() {
+        denied_origins.push(url.origin());
+    }
+    create_on_view(
+        main_view,
+        &app.config().identifier,
+        denied_origins,
+        id,
+        initial_url,
+        channel,
+    )
+}
+
+/// Native ownership seam also exercised by the real WKWebView probe. Kept
+/// crate-private: only the trusted command adapter reaches it in the application.
+pub(super) fn create_on_view(
+    main_view: Retained<WKWebView>,
+    identifier: &str,
+    denied_origins: Vec<url::Origin>,
+    id: String,
+    initial_url: Option<String>,
+    channel: Channel<BrowserEvent>,
+) -> Result<(), String> {
+    let mtm = MainThreadMarker::new().ok_or("Browser creation requires the main thread")?;
+    if id.is_empty() || id.len() > 256 {
+        return Err("Invalid browser session identifier".into());
+    }
+    if SESSIONS.with(|sessions| sessions.borrow().contains_key(&id)) {
+        return Err("Browser session already exists".into());
+    }
+    let parent = unsafe { main_view.superview() }.ok_or("Main webview has no parent")?;
+    if let Some(url) = initial_url.as_ref() {
+        if !allowed_url(url, &denied_origins) {
+            return Err("Enter a full HTTP or HTTPS web address".into());
+        }
+    }
+    let config = unsafe { WKWebViewConfiguration::new(mtm) };
+    let profile = profile(identifier);
+    unsafe {
+        config.setWebsiteDataStore(&profile);
+        // WK's macOS UA omits Safari, so sites can serve a legacy, fixed-width
+        // layout. Preserve the system WebKit UA and append its frozen Safari
+        // compatibility token; keep it stable across resize to retain page state.
+        config.setApplicationNameForUserAgent(Some(&NSString::from_str("Safari/605.1.15")));
+    }
+    let view = mtm
+        .alloc::<BrowserView>()
+        .set_ivars(Cell::new(std::ptr::null()));
+    let view: Retained<BrowserView> = unsafe {
+        msg_send![super(view), initWithFrame: CGRect::new(CGPoint::new(0.,0.), CGSize::new(1.,1.)), configuration: &*config]
+    };
+    view.setHidden(true);
+    let delegate = mtm.alloc::<BrowserDelegate>().set_ivars(DelegateState {
+        view: Cell::new(&*view as &WKWebView as *const WKWebView),
+        main_view: Cell::new(Retained::as_ptr(&main_view)),
+        channel,
+        persistent: unsafe { profile.isPersistent() },
+        error: RefCell::new(None),
+        error_url: RefCell::new(None),
+        requested_url: RefCell::new(None),
+        notice: RefCell::new(None),
+        last: RefCell::new(None),
+        denied_origins,
+        closed: Cell::new(false),
+    });
+    let delegate: Retained<BrowserDelegate> = unsafe { msg_send![super(delegate), init] };
+    view.ivars().set(Retained::as_ptr(&delegate));
+    unsafe {
+        view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        view.setUIDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        for key in KEYS {
+            view.addObserver_forKeyPath_options_context(
+                &delegate,
+                &NSString::from_str(key),
+                NSKeyValueObservingOptions::New,
+                std::ptr::null_mut(),
+            );
+        }
+        if let Some(window) = main_view.window() {
+            for name in [
+                NSWindowDidUpdateNotification,
+                NSWindowDidResignKeyNotification,
+                NSWindowDidBecomeKeyNotification,
+            ] {
+                NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                    &delegate,
+                    sel!(browserWindowUpdated:),
+                    Some(name),
+                    Some(&window),
+                );
+            }
+        }
+    }
+    parent.addSubview(&view);
+    delegate.emit();
+    SESSIONS.with(|sessions| {
+        sessions.borrow_mut().insert(
+            id.clone(),
+            Guest {
+                view,
+                main_view,
+                delegate,
+            },
+        );
+    });
+    if let Some(url) = initial_url {
+        navigate(&id, &url)?;
+    }
+    Ok(())
+}
+pub fn update_view(id: &str, rect: BrowserRect, visible: bool) -> Result<(), String> {
+    if [rect.x, rect.y, rect.width, rect.height]
+        .iter()
+        .any(|value| !value.is_finite())
+        || rect.width < 0.
+        || rect.height < 0.
+    {
+        return Err("Invalid browser rectangle".into());
+    }
+    SESSIONS.with(|sessions| {
+        let sessions = sessions.borrow();
+        let guest = sessions.get(id).ok_or("Browser session is closed")?;
+        let view = &guest.view;
+        let main = &guest.main_view;
+        // CSS px at the default main-webview zoom equal AppKit logical points.
+        // Convert from the actual main WK view, not the first root subview.
+        let local = CGRect::new(
+            CGPoint::new(
+                rect.x,
+                if main.isFlipped() {
+                    rect.y
+                } else {
+                    main.bounds().size.height - rect.y - rect.height
+                },
+            ),
+            CGSize::new(rect.width.max(1.), rect.height.max(1.)),
+        );
+        let parent = unsafe { main.superview() }.ok_or("Main webview has no parent")?;
+        let frame = main.convertRect_toView(local, Some(&parent));
+        view.setFrame(frame);
+        let show = visible && rect.width > 0. && rect.height > 0.;
+        if !show && is_focused(view) {
+            if let Some(window) = view.window() {
+                window.makeFirstResponder(Some(main));
+            }
+        }
+        view.setHidden(!show);
+        guest.delegate.emit();
+        Ok(())
+    })
+}
+pub fn navigate(id: &str, value: &str) -> Result<(), String> {
+    SESSIONS.with(|sessions| {
+        let sessions = sessions.borrow();
+        let guest = sessions.get(id).ok_or("Browser session is closed")?;
+        if !allowed_url(value, &guest.delegate.ivars().denied_origins) {
+            return Err("Enter a full HTTP or HTTPS web address".into());
+        }
+        let url = NSURL::URLWithString(&NSString::from_str(value)).ok_or("Invalid browser URL")?;
+        unsafe {
+            guest.view.loadRequest(&NSURLRequest::requestWithURL(&url));
+        }
+        Ok(())
+    })
+}
+pub fn action(id: &str, action: &str) -> Result<(), String> {
+    if action == "close" {
+        SESSIONS.with(|sessions| {
+            sessions.borrow_mut().remove(id);
+        });
+        return Ok(());
+    }
+    SESSIONS.with(|sessions| {
+        let sessions = sessions.borrow();
+        let guest = sessions.get(id).ok_or("Browser session is closed")?;
+        unsafe {
+            match action {
+                "back" => {
+                    guest.view.goBack();
+                }
+                "forward" => {
+                    guest.view.goForward();
+                }
+                "reload" => {
+                    guest.view.reload();
+                }
+                "stop" => guest.view.stopLoading(),
+                "focus" => {
+                    if !guest.view.isHidden() {
+                        if let Some(window) = guest.view.window() {
+                            window.makeFirstResponder(Some(&guest.view));
+                        }
+                    }
+                }
+                _ => return Err("Unknown browser action".into()),
+            }
+        }
+        guest.delegate.emit();
+        Ok(())
+    })
+}
+pub fn shutdown() {
+    SESSIONS.with(|sessions| sessions.borrow_mut().clear());
+    PROFILE.with(|profile| {
+        profile.borrow_mut().take();
+    });
+}

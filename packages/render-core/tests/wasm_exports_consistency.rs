@@ -559,6 +559,58 @@ fn rust_abi_discovery_ignores_formatting_and_module_location() {
     );
 }
 
+fn rust_exports_from_fixture(source: &str) -> BTreeMap<String, ScalarSignature> {
+    let root = std::env::temp_dir().join(format!(
+        "render-core-abi-buffer-{}-{}",
+        std::process::id(),
+        std::thread::current().name().unwrap_or("unnamed")
+    ));
+    fs::create_dir_all(&root).expect("create buffer ABI fixture");
+    fs::write(root.join("adapter.rs"), source).expect("write buffer ABI fixture");
+    let outcome = std::panic::catch_unwind(|| wasm_api_source::exports_under(&root));
+    fs::remove_dir_all(&root).expect("remove buffer ABI fixture");
+    outcome.unwrap_or_else(|error| std::panic::resume_unwind(error))
+}
+
+#[test]
+fn rust_abi_discovery_treats_f64_buffer_pointers_as_numeric_addresses() {
+    let exports = rust_exports_from_fixture(
+        r#"
+            #[no_mangle]
+            pub extern "C" fn read_float_buffer(
+                generation: f64,
+                samples: * const f64,
+            ) -> *
+                const f64
+            { samples }
+        "#,
+    );
+    assert_eq!(exports.len(), 1);
+    assert_eq!(
+        exports.get("read_float_buffer"),
+        Some(&signature(&["generation", "samples"], "number"))
+    );
+}
+
+#[test]
+fn rust_abi_discovery_rejects_by_value_float_buffers() {
+    let outcome = std::panic::catch_unwind(|| {
+        rust_exports_from_fixture(
+            r#"
+                #[no_mangle]
+                pub extern "C" fn read_float_buffer() -> [f64; 13] { [0.0; 13] }
+            "#,
+        )
+    });
+    let error = outcome.expect_err("a by-value array is not a scalar WASM ABI");
+    assert_eq!(
+        error
+            .downcast_ref::<String>()
+            .expect("parser panic message"),
+        "unsupported scalar Rust ABI type `[f64;13]`"
+    );
+}
+
 #[test]
 fn typescript_abi_parser_ignores_interface_and_member_formatting() {
     let source = r#"

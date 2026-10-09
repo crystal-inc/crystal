@@ -1,16 +1,18 @@
 import { useMountEffect } from '@repo/shared/react';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { requireGraph } from '@/features/editor/core/stores/scene';
+import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
 import { useLayersContext } from '../context/LayersContext';
 import {
+  type SceneGraph,
   nodeSceneTarget,
   sceneTargetKey,
   type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
 
-function hierarchyAncestorKeys(target: SceneTarget): SceneTargetKey[] {
-  const graph = requireGraph();
+function hierarchyAncestorKeys(
+  target: SceneTarget,
+  graph: SceneGraph,
+): SceneTargetKey[] {
   const rootId = target.kind === 'node' ? target.nodeId : target.instanceId;
   const keys = graph
     .getAncestors(rootId)
@@ -47,12 +49,13 @@ function hierarchyAncestorKeys(target: SceneTarget): SceneTargetKey[] {
  * forbidden outside this hook.
  */
 export function useRevealSelection(): void {
+  const ports = useCanvasPorts();
   const {
     actions: { setCollapsedKeys },
   } = useLayersContext();
 
   useMountEffect(() => {
-    return useSelectionStore.subscribe((state, prev) => {
+    return ports.selection.subscribe((state, prev) => {
       if (state.selection === prev.selection) return;
       const target =
         state.selection.primaryKey === null
@@ -60,7 +63,9 @@ export function useRevealSelection(): void {
           : state.selection.targets.get(state.selection.primaryKey);
       if (!target) return;
 
-      const ancestors = hierarchyAncestorKeys(target);
+      const graph = ports.scene.getState().graph;
+      if (!graph) return;
+      const ancestors = hierarchyAncestorKeys(target, graph);
       if (ancestors.length === 0) return;
 
       setCollapsedKeys((prev) => {

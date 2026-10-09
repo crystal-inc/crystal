@@ -37,10 +37,16 @@ vi.mock('@/features/editor/templates/primary', async () => {
 // The editor always opens over the realtime document now, and opening it is a socket this test
 // is not about: the route's own chrome contexts are. Passing the children straight through keeps
 // the route synchronous, as the editor is once its document is open.
-vi.mock('@/features/editor/core/workspace/WorkspaceRealtimeProvider', () => ({
-  WorkspaceRealtimeProvider: ({ children }: { children: React.ReactNode }) =>
-    children,
-}));
+vi.mock(
+  '@/features/editor/core/workspace/WorkspaceRealtimeProvider',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/editor/core/workspace/WorkspaceRealtimeProvider')
+    >()),
+    WorkspaceRealtimeProvider: ({ children }: { children: React.ReactNode }) =>
+      children,
+  }),
+);
 
 vi.mock('@repo/ui-kit/feedback/Toaster', () => ({
   Toaster: () => null,

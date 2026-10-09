@@ -1,5 +1,7 @@
 import { useIsAuthoredCreationActive } from './useAuthoredEditProjection';
-import { useEditingPathId, useSceneSelection } from './useSelection';
+import { useStore } from 'zustand';
+import { useCanvasPorts } from './useCanvasState';
+import { useSharedInspectorSession } from './useSharedInspectorSession';
 import { useActiveTool } from './useTool';
 
 /**
@@ -41,10 +43,18 @@ export type InspectorContent =
   | 'default';
 
 export function useInspectorContent(): InspectorContent {
-  const selection = useSceneSelection();
-  const editingPathId = useEditingPathId();
+  const canvas = useSharedInspectorSession();
+  const ports = useCanvasPorts();
+  const selection = useStore(
+    canvas?.binding.state.selection ?? ports.selection,
+    (state) => state.selection,
+  );
+  const editingPathId = useStore(
+    canvas?.binding.state.selection ?? ports.selection,
+    (state) => state.editingPathId,
+  );
   const { activeTool, activeSubTools } = useActiveTool();
-  const authoredCreationActive = useIsAuthoredCreationActive();
+  const authoredCreationActive = useIsAuthoredCreationActive(canvas?.presence);
 
   const frameToolActive =
     activeTool === 'frame' && (activeSubTools['frame'] ?? 'frame') === 'frame';

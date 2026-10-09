@@ -2,6 +2,25 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# A narrow verification mode uses the genuine prebuilt artifact and fails rather
+# than falling back to a source Skia build. Normal no-argument builds stay unchanged.
+prebuilt_only=false
+if [ "$#" -gt 1 ]; then
+  echo "usage: build-wasm.sh [--prebuilt-only]" >&2
+  exit 2
+fi
+case "${1:-}" in
+  '') ;;
+  --prebuilt-only) prebuilt_only=true ;;
+  *) echo "unknown build-wasm argument: $1" >&2; exit 2 ;;
+esac
+# Cargo resolves a relative override at the same current package directory.
+cargo_output_root="${CARGO_TARGET_DIR:-target}"
+case "$cargo_output_root" in
+  /*) ;;
+  *) cargo_output_root="$PWD/$cargo_output_root" ;;
+esac
+
 # Auto-locate emsdk so web and native dev/build commands work without the
 # caller pre-sourcing emsdk. render-core is the SOLE renderer — there is no fallback backend — so a
 # missing/failed wasm build must FAIL HARD, never stub-succeed: a build that "succeeds" without a
@@ -42,7 +61,7 @@ fi
 export EMCC_CFLAGS="-sERROR_ON_UNDEFINED_SYMBOLS=0 -sDISABLE_EXCEPTION_CATCHING=0 -sSUPPORT_LONGJMP=emscripten \
  -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1 \
  -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 \
- -sEXPORTED_FUNCTIONS=_main,_renderer_build_id,_renderer_build_id_len,_init_gl,_reinit_gl,_apply_deltas,_set_viewport,_resize_surface,_set_fast_mode,_clear_fast_mode,_set_debug_tiles,_set_phantom_check,_render,_set_modifier,_set_modifier_group,_update_modifier_group,_set_modifier_box,_set_modifier_corner,_clean_modifiers,_saved_layer_count,_read_frame_metrics,_register_asset,_register_asset_rgba,_unregister_asset,_set_chrome,_set_background,_register_font,_unregister_font,_caret_rect_for,_selection_rects_for,_selection_rects_len,_pm_pos_at_point,_text_layout_snapshot,_text_layout_snapshot_len,_text_layout_metrics,_text_layout_metrics_len,_text_layout_payload_snapshot,_text_layout_payload_snapshot_len,_measure_register_font,_measure_text_layout_metrics,_measure_text_layout_metrics_len,_measure_text_layout_snapshot,_measure_text_layout_snapshot_len,_measure_label,_sample_pixels,_sample_pixels_len,_node_export_geometry,_export_node,_export_region,_export_step,_export_status,_export_cancel,_export_take,_export_take_len,_export_node_pdf,_export_node_pdf_begin,_export_node_pdf_job_status,_export_node_pdf_take,_export_node_pdf_cancel,_export_node_pdf_status,_export_node_pdf_len,_export_node_pdf_report,_export_node_pdf_report_len,_malloc,_free \
+ -sEXPORTED_FUNCTIONS=_main,_renderer_build_id,_renderer_build_id_len,_init_gl,_reinit_gl,_apply_deltas,_set_viewport,_resize_surface,_claim_resource_budget,_read_resource_budget,_set_resource_budget,_discard_derived_resources,_set_fast_mode,_clear_fast_mode,_set_debug_tiles,_set_phantom_check,_render,_set_modifier,_set_modifier_group,_update_modifier_group,_set_modifier_box,_set_modifier_corner,_clean_modifiers,_saved_layer_count,_read_frame_metrics,_register_asset,_register_asset_rgba,_unregister_asset,_set_chrome,_set_background,_register_font,_unregister_font,_caret_rect_for,_selection_rects_for,_selection_rects_len,_pm_pos_at_point,_text_layout_snapshot,_text_layout_snapshot_len,_text_layout_metrics,_text_layout_metrics_len,_text_layout_payload_snapshot,_text_layout_payload_snapshot_len,_measure_register_font,_measure_text_layout_metrics,_measure_text_layout_metrics_len,_measure_text_layout_snapshot,_measure_text_layout_snapshot_len,_measure_label,_sample_pixels,_sample_pixels_len,_node_export_geometry,_export_node,_export_region,_export_step,_export_status,_export_cancel,_export_take,_export_take_len,_export_node_pdf,_export_node_pdf_begin,_export_node_pdf_job_status,_export_node_pdf_take,_export_node_pdf_cancel,_export_node_pdf_status,_export_node_pdf_len,_export_node_pdf_report,_export_node_pdf_report_len,_malloc,_free \
  -sEXPORTED_RUNTIME_METHODS=GL,ccall,cwrap,HEAPU8,HEAPF32"
 
 # Opt rustc's emscripten target OUT of native wasm-EH so the rebuilt std matches skia's prebuilt EH.
@@ -57,6 +76,11 @@ export RUSTFLAGS="${RUSTFLAGS:-} -Zemscripten-wasm-eh=no"
 BUILD_STD=(-Z build-std=std,panic_unwind)
 
 TARGET=wasm32-unknown-emscripten
+# Keep the array nonempty for stock macOS Bash under nounset.
+cargo_build_args=(build --release --target "$TARGET" "${BUILD_STD[@]}")
+if [ "$prebuilt_only" = true ]; then
+  cargo_build_args+=(--features compile-only --locked --offline --jobs 1)
+fi
 
 # Work around a rust-skia 0.97.2 emscripten packaging bug: the prebuilt wasm
 # binaries ship `lib*.a`, but the build script (updated for Skia milestone 148+)
@@ -66,7 +90,7 @@ TARGET=wasm32-unknown-emscripten
 # and the build script's `*.wasm.a` -> `*.a` copy becomes a no-op.
 ensure_wasm_archives() {
   local a wa
-  for a in target/$TARGET/release/build/skia-bindings-*/out/skia/lib*.a; do
+  for a in "$cargo_output_root"/$TARGET/release/build/skia-bindings-*/out/skia/lib*.a; do
     [ -f "$a" ] || continue
     case "$a" in *.wasm.a) continue ;; esac
     wa="${a%.a}.wasm.a"
@@ -78,13 +102,13 @@ ensure_wasm_archives() {
 fingerprint=$(bash scripts/wasm-input-fingerprint.sh)
 export RENDER_CORE_BUILD_ID="$fingerprint"
 
-if ! cargo build --release --target "$TARGET" "${BUILD_STD[@]}"; then
+if ! cargo "${cargo_build_args[@]}"; then
   echo "[build-wasm] first pass failed; applying skia-bindings *.wasm.a workaround and retrying" >&2
   ensure_wasm_archives
-  cargo build --release --target "$TARGET" "${BUILD_STD[@]}"
+  cargo "${cargo_build_args[@]}"
 fi
 
-OUT=target/$TARGET/release
+OUT="$cargo_output_root/$TARGET/release"
 mkdir -p dist
 cp "$OUT"/render_core.js "$OUT"/render_core.wasm dist/
 stamp=dist/.wasm-build-fingerprint
