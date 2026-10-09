@@ -15,7 +15,10 @@ import {
   retryableObservation,
   waitUntilValue,
 } from '../../../../harness/core/wait.ts';
-import { inspectorScrollContainer } from '../../../../harness/editor/inspector.ts';
+import {
+  inspectorScrollContainer,
+  MAIN_LAYERS_ACCESSIBLE_NAME,
+} from '../../../../harness/editor/inspector.ts';
 import { waitForSelectedLayerName } from '../../../../harness/editor/layers.ts';
 import type { RelativePoint } from '../../../../harness/core/input/input.ts';
 
@@ -525,7 +528,7 @@ async function topLevelLayerRow(
         const layers = await waitForUniqueByAccessibleName(
           harness.target,
           harness.automationProfile,
-          'Layer tree',
+          MAIN_LAYERS_ACCESSIBLE_NAME,
         );
         const matches = await findAllByAccessibleName(
           harness.target,
