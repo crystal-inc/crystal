@@ -27,6 +27,7 @@ import {
   selectionDecorationPlugin,
   resolveTextHitAtScreenPoint,
   TEXT_POINTER_SELECTION_CAPTURE_META,
+  shouldDeferTextPointerSelectionCapture,
   type EditingNodeSnapshot,
   type SelectionDecorationPluginContext,
 } from './selectionDecoration';
@@ -476,7 +477,10 @@ export function mountTextEditor(
       // editor without becoming this user's sticky creation properties. Local
       // PM transactions (typing, cursor/range moves, stored marks, paste,
       // delete) are semantic capture opportunities.
-      if (shouldCaptureTextCreationPropertiesForTransaction(tr)) {
+      if (
+        shouldCaptureTextCreationPropertiesForTransaction(tr) &&
+        !shouldDeferTextPointerSelectionCapture(this, tr)
+      ) {
         (
           options.canvasContext?.captureProperties ??
           captureActiveTextCreationProperties
