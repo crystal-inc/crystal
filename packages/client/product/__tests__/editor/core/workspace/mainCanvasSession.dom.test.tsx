@@ -1,5 +1,6 @@
 import '../../../features/onboarding/_existingAccountRpc';
 import { createLocalProductServices } from '@/createLocalProductServices';
+import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibility/canvasAccessibilityStore';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
 import { setNumericPropertySource } from '@/features/editor/core/operations/values/setValueSource';
@@ -4408,48 +4409,144 @@ it('restores ordered cards with their active view and separate same-Page cameras
   );
 });
 
-it('returns from the real dashboard to the retained cards and current Main Page with its camera', async () => {
-  const doc = await WorkspaceDoc.open({
-    workspaceId: `dashboard-restore-${crypto.randomUUID()}`,
-  });
-  documents.push(doc);
-  const pageId = doc.addPage('Reference');
-  const user = userEvent.setup();
-  window.history.replaceState(null, '', `/editor/${doc.id}`);
-  render(persistedProduct([doc]));
-  await screen.findByText(`Ready ${doc.id}`);
-  await openRestartPage(user, 'Reference');
-  await user.click(
-    within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
-      name: 'Reference',
-    }),
-  );
-  await user.click(document.querySelectorAll('canvas')[0]!);
-  await user.keyboard('+');
-  await waitFor(() =>
-    expect(nativeViewportCalls[0]!.at(-1)![2]).toBeGreaterThan(1.25),
-  );
-  const camera = nativeViewportCalls[0]!.at(-1)!.slice(0, 3);
-  await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
-  const returnLink = await screen.findByRole('link', {
-    name: /Open Main document/,
-  });
-  const restoredMainHost = nativeViewportCalls.length;
-  await user.click(returnLink);
-  await screen.findByText(`Ready ${doc.id}`);
-  await screen.findByRole('tablist', { name: 'Side views' });
-  expect(
-    within(screen.getByRole('tablist', { name: 'Pages' }))
-      .getByRole('tab', { name: 'Reference' })
-      .getAttribute('aria-selected'),
-  ).toBe('true');
-  await waitFor(() =>
-    expect(nativeViewportCalls[restoredMainHost]!.at(-1)!.slice(0, 3)).toEqual(
-      camera,
-    ),
-  );
-  expect(doc.getPage(pageId)).toBeTruthy();
-});
+it.each([
+  { accessibility: false, strict: false },
+  { accessibility: true, strict: false },
+  { accessibility: true, strict: true },
+])(
+  'returns from the real dashboard to the retained cards and current Main Page with its camera (accessibility: $accessibility; StrictMode: $strict)',
+  async ({ accessibility, strict }) => {
+    useCanvasAccessibilityStore.getState().setEnabled(accessibility);
+    const doc = await WorkspaceDoc.open({
+      workspaceId: `dashboard-restore-${crypto.randomUUID()}`,
+    });
+    documents.push(doc);
+    const firstPage = doc.getPages()[0]!;
+    const pageId = doc.addPage('Reference');
+    const reference = doc.getPage(pageId)!;
+    const node = createNode('rect');
+    node.name = 'Retained Reference shape';
+    reference.sceneGraph.addNode(node);
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    const renderer = platform.getClientHost().renderer;
+    if (renderer.kind !== 'native')
+      throw new Error('Native host fixture required');
+    const createHost = vi.spyOn(renderer, 'createHost');
+    const currentMainViewport = () => {
+      const owner = createHost.mock.calls.findLastIndex(
+        ([options], index) =>
+          options.outputId === 'main-canvas' && !nativeWork[index]!.closed,
+      );
+      return nativeViewportCalls[owner]!.at(-1)!;
+    };
+    const product = persistedProduct([doc]);
+    const mounted = render(
+      strict ? <StrictMode>{product}</StrictMode> : product,
+    );
+    try {
+      await screen.findByText(`Ready ${doc.id}`);
+      await openRestartPage(user, 'Reference');
+      await waitFor(() =>
+        expect(document.querySelectorAll('canvas')).toHaveLength(2),
+      );
+      await user.click(
+        within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
+          'tab',
+          {
+            name: 'Reference',
+          },
+        ),
+      );
+      await user.click(document.querySelectorAll('canvas')[0]!);
+      await user.keyboard('+');
+      await waitFor(() =>
+        expect(currentMainViewport()[2]).toBeGreaterThan(1.25),
+      );
+      const camera = currentMainViewport().slice(0, 3);
+      const previousHosts = [...nativeWork];
+      await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
+      const returnLink = await screen.findByRole('link', {
+        name: /Open Main document/,
+      });
+      await waitFor(() =>
+        expect(previousHosts.every((host) => host.closed)).toBe(true),
+      );
+      expect(
+        document.querySelector('[data-canvas-accessibility-root]'),
+      ).toBeNull();
+      await user.click(returnLink);
+      await screen.findByText(`Ready ${doc.id}`);
+      await screen.findByRole('tablist', { name: 'Side views' });
+      expect(
+        within(screen.getByRole('tablist', { name: 'Pages' }))
+          .getByRole('tab', { name: 'Reference' })
+          .getAttribute('aria-selected'),
+      ).toBe('true');
+      await waitFor(() =>
+        expect(currentMainViewport().slice(0, 3)).toEqual(camera),
+      );
+      expect(doc.getPage(pageId)).toBeTruthy();
+      if (accessibility) {
+        await waitFor(() =>
+          expect(
+            document.querySelectorAll(`[data-node-id="${node.id}"]`),
+          ).toHaveLength(2),
+        );
+        // Main can change its Page without retargeting the retained Side's observer.
+        await user.click(
+          within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
+            'tab',
+            {
+              name: firstPage.name,
+            },
+          ),
+        );
+        await waitFor(() => {
+          expect(
+            document.querySelector(
+              '[data-canvas-view="main-canvas"] [data-node-id]',
+            ),
+          ).toBeNull();
+          expect(
+            document.querySelectorAll(`[data-node-id="${node.id}"]`),
+          ).toHaveLength(1);
+        });
+        act(() =>
+          reference.sceneGraph.updateNode(node.id, {
+            name: 'Current Reference shape',
+          }),
+        );
+        await waitFor(() =>
+          expect(
+            document
+              .querySelector(`[data-node-id="${node.id}"]`)
+              ?.getAttribute('aria-label'),
+          ).toBe('Current Reference shape'),
+        );
+      }
+      const sideHost = nativeWork.at(-1)!;
+      await user.click(activeSideCloseButton());
+      await waitFor(() => {
+        expect(document.querySelectorAll('canvas')).toHaveLength(1);
+        expect(sideHost.closed).toBe(true);
+      });
+      await openRestartPage(user, 'Reference');
+      await waitFor(() =>
+        expect(document.querySelectorAll('canvas')).toHaveLength(2),
+      );
+      if (accessibility)
+        await waitFor(() =>
+          expect(
+            document.querySelectorAll(`[data-node-id="${node.id}"]`),
+          ).toHaveLength(1),
+        );
+    } finally {
+      mounted.unmount();
+      useCanvasAccessibilityStore.getState().setEnabled(false);
+    }
+  },
+);
 
 it('keeps a deleted restored Page unavailable instead of resurrecting its content or binding another Page', async () => {
   const doc = await WorkspaceDoc.open({
