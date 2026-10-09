@@ -37,6 +37,11 @@ export function NewWorkspaceButton({ route }: { route: DashboardRoute }) {
   if (route.screen === 'project' && hosted?.version === 2)
     return (
       <CreateHostedProjectWorkspace
+        key={JSON.stringify([
+          hosted.scope.key,
+          route.projectId,
+          route.linkId ?? null,
+        ])}
         projectId={route.projectId}
         linkId={route.linkId}
       />
@@ -75,10 +80,12 @@ function CreateWorkspaceInProject({
   teamId,
   projectId,
   origin,
+  disabled = false,
 }: {
   teamId: TeamId;
   projectId: ProjectId;
   origin?: ResourceOrigin;
+  disabled?: boolean;
 }) {
   const { captureNavigation } = useNavigation();
   const createMutation = useCreateWorkspaceMutation(
@@ -97,7 +104,7 @@ function CreateWorkspaceInProject({
   return (
     <>
       <NewWorkspaceLabel
-        disabled={createMutation.isPending || !!incomplete}
+        disabled={disabled || createMutation.isPending || !!incomplete}
         onClick={() => {
           const navigate = captureNavigation();
           createMutation.mutate(undefined, {
@@ -188,13 +195,18 @@ function CreateHostedProjectWorkspace({
   linkId?: string;
 }) {
   const query = useProjectRoute(projectId, linkId);
-  return !query.isError &&
-    !query.isFetching &&
-    query.data?.project.capabilities.canCreateChild ? (
+  // A background permission refresh may block another gesture while the
+  // original creation still owns its mutation observer and navigation intent.
+  return query.data ? (
     <CreateWorkspaceInProject
       teamId={query.data.project.teamId as TeamId}
       projectId={projectId}
       origin={query.data.origin}
+      disabled={
+        query.isError ||
+        query.isFetching ||
+        !query.data.project.capabilities.canCreateChild
+      }
     />
   ) : (
     <NewWorkspaceLabel disabled />

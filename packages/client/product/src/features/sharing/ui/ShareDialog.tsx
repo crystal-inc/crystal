@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type {
   AccessLevel,
   ContentResourceRef,
@@ -135,6 +135,7 @@ function SharingControls({
     details.people.find((person) => person.userId === userId)?.displayName ??
     userId;
   const [inviting, setInviting] = useState(false);
+  const inviteTrigger = useRef<HTMLButtonElement>(null);
   const disabled = actions.isPending || refreshing;
   return (
     <div className='mt-5 flex flex-col gap-5'>
@@ -144,7 +145,10 @@ function SharingControls({
           <Button
             variant='primary'
             disabled={disabled}
-            onClick={() => setInviting(true)}
+            onClick={(event) => {
+              inviteTrigger.current = event.currentTarget;
+              setInviting(true);
+            }}
           >
             Invite by email
           </Button>
@@ -298,6 +302,7 @@ function SharingControls({
       />
       {inviting ? (
         <ResourceInviteDialog
+          returnFocus={inviteTrigger}
           canInvite={!refreshing}
           resource={resource}
           onClose={() => setInviting(false)}

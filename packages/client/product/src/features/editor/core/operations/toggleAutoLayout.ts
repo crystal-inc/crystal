@@ -7,7 +7,10 @@ import { hasComponent } from '@repo/engine/nodes';
 import { filterToTopLevel } from '@repo/engine/scene';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import { _applyAutoLayout } from './applyAutoLayout';
 import { _removeAutoLayout } from './removeAutoLayout';
 
@@ -98,6 +101,7 @@ async function _toggleAutoLayout(
  */
 export async function toggleAutoLayout(
   input: ToggleAutoLayoutInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult<{ frameIds: NodeId[] }>> {
   const doc = getCurrentDoc();
   if (!doc) {
@@ -107,8 +111,11 @@ export async function toggleAutoLayout(
     };
   }
   try {
-    return await runWorkspaceAction(doc, 'Toggle auto-layout', () =>
-      _toggleAutoLayout(input),
+    return await executeOperationAction(
+      doc,
+      'Toggle auto-layout',
+      () => _toggleAutoLayout(input),
+      context,
     );
   } catch (e) {
     return {

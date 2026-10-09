@@ -8,10 +8,12 @@ import { useSharingActions } from '../mutations/useSharingActions';
 /** Resource IDs never authorize or name a private resource. The server supplies eligibility. */
 export function AccessRequestScreen({
   resource,
+  accessRemoved = false,
   onRetry,
   onBack,
 }: {
   resource: ContentResourceRef;
+  accessRemoved?: boolean;
   onRetry?(): void;
   onBack?(): void;
 }) {
@@ -22,8 +24,9 @@ export function AccessRequestScreen({
       className='flex min-h-[320px] flex-col items-center justify-center gap-4 px-6 py-10'
     >
       <h1 className='text-title font-semibold'>
-        This {resource.kind === 'workspace' ? 'file' : 'project'} could not be
-        opened
+        {accessRemoved
+          ? 'Access removed'
+          : `This ${resource.kind === 'workspace' ? 'file' : 'project'} could not be opened`}
       </h1>
       <p className='max-w-md text-center text-label text-foreground-muted'>
         It may be unavailable or you may need permission. Check your signed-in

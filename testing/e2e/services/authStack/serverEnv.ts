@@ -87,6 +87,13 @@ export function composeServerEnv(
     webOrigin: string;
     /** Per-run random values (e.g. AUTH_OIDC_STATE_SIGNING_KEY), never checked into the repo. */
     secrets: Readonly<Record<string, string>>;
+    teams?: boolean;
+    nativeProvider?: boolean;
+    localOidcProvider?: {
+      issuer: string;
+      clientId: string;
+      redirectUri: string;
+    };
   }>,
 ): Readonly<Record<string, string>> {
   const { envExample, endpoints, apiPort, webOrigin, secrets } = input;
@@ -130,5 +137,22 @@ export function composeServerEnv(
     delete merged[key];
   }
 
+  if (input.teams) merged.TEAMS_CATALOG_V2 = 'true';
+  if (input.localOidcProvider) {
+    const provider = input.localOidcProvider;
+    merged.AUTH_OIDC_PROVIDERS_JSON = JSON.stringify([
+      {
+        provider: 'local',
+        ...provider,
+        authorizationEndpoint: `${provider.issuer}/authorize`,
+        tokenEndpoint: `${provider.issuer}/token`,
+        jwksUri: `${provider.issuer}/jwks`,
+        scopes: ['openid', 'email', 'profile'],
+      },
+    ]);
+    merged.AUTH_OIDC_INSECURE_LOOPBACK_COOKIES = 'true';
+    if (input.nativeProvider)
+      merged.AUTH_NATIVE_REDIRECT_URI = 'crystal-auth://callback';
+  }
   return Object.freeze(merged);
 }

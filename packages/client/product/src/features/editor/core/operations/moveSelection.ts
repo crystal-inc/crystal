@@ -9,7 +9,10 @@ import {
 } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
 import { materializeSceneGeometry } from '@repo/renderer';
 
@@ -105,6 +108,7 @@ export async function _moveSelection(
  */
 export async function moveSelection(
   input: MoveSelectionInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc)
@@ -114,7 +118,12 @@ export async function moveSelection(
     };
   const label = input.nodeIds.length > 1 ? 'Move layers' : 'Move layer';
   try {
-    return await runWorkspaceAction(doc, label, () => _moveSelection(input));
+    return await executeOperationAction(
+      doc,
+      label,
+      () => _moveSelection(input),
+      context,
+    );
   } catch (e) {
     return {
       ok: false,

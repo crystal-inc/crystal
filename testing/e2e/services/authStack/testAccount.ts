@@ -37,12 +37,17 @@ async function postJson(
   await response.body?.cancel();
 }
 
-export async function provisionTestAccount(stack: RunningAuthStack): Promise<E2ETestAccount> {
+export async function provisionTestAccount(
+  stack: RunningAuthStack,
+): Promise<E2ETestAccount> {
   // Fresh per run and never written anywhere: nothing in the repo can sign in as this account.
   const email = `e2e-${randomUUID()}@crystal.test`;
   const password = randomBytes(24).toString('base64url');
 
-  await postJson(stack, '/auth/password/register', { email, displayName: 'E2E' });
+  await postJson(stack, '/auth/password/register', {
+    email,
+    displayName: 'E2E',
+  });
 
   const message = await waitForMessageTo({
     mailpitApiOrigin: stack.mailpitApiOrigin,
@@ -58,5 +63,6 @@ export async function provisionTestAccount(stack: RunningAuthStack): Promise<E2E
   }
 
   await postJson(stack, '/auth/password/confirm', { token, password });
+  stack.localOidc?.setConfirmedEmail(email);
   return { email, password };
 }

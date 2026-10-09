@@ -16,7 +16,10 @@ import {
   requireGraph,
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 
 const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
 
@@ -81,6 +84,7 @@ async function _addComponentProperty(
 
 export async function addComponentProperty(
   input: AddComponentPropertyInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult<{ defId: string }>> {
   const doc = getCurrentDoc();
   if (!doc)
@@ -88,8 +92,11 @@ export async function addComponentProperty(
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  return runWorkspaceAction(doc, 'Add component property', () =>
-    _addComponentProperty(input),
+  return executeOperationAction(
+    doc,
+    'Add component property',
+    () => _addComponentProperty(input),
+    context,
   );
 }
 
@@ -141,6 +148,7 @@ async function _editComponentProperty(
 
 export async function editComponentProperty(
   input: EditComponentPropertyInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc)
@@ -148,8 +156,11 @@ export async function editComponentProperty(
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  return runWorkspaceAction(doc, 'Edit component property', () =>
-    _editComponentProperty(input),
+  return executeOperationAction(
+    doc,
+    'Edit component property',
+    () => _editComponentProperty(input),
+    context,
   );
 }
 
@@ -251,6 +262,7 @@ async function _deleteComponentProperty(
 
 export async function deleteComponentProperty(
   input: DeleteComponentPropertyInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc)
@@ -258,7 +270,10 @@ export async function deleteComponentProperty(
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  return runWorkspaceAction(doc, 'Delete component property', () =>
-    _deleteComponentProperty(input),
+  return executeOperationAction(
+    doc,
+    'Delete component property',
+    () => _deleteComponentProperty(input),
+    context,
   );
 }

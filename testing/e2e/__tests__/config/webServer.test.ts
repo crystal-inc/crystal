@@ -10,20 +10,41 @@ import {
 test('an app address is answered with the app, a missing file is not', () => {
   const html = 'text/html,application/xhtml+xml';
   assert.equal(
-    isHistoryNavigation({ method: 'GET', url: '/auth/confirm?token=a.b', accept: html }),
+    isHistoryNavigation({
+      method: 'GET',
+      url: '/auth/confirm?token=a.b',
+      accept: html,
+    }),
     true,
   );
-  assert.equal(isHistoryNavigation({ method: 'GET', url: '/profile', accept: html }), true);
-  assert.equal(isHistoryNavigation({ method: 'HEAD', url: '/profile', accept: html }), true);
   assert.equal(
-    isHistoryNavigation({ method: 'GET', url: '/assets/missing.js', accept: html }),
+    isHistoryNavigation({ method: 'GET', url: '/profile', accept: html }),
+    true,
+  );
+  assert.equal(
+    isHistoryNavigation({ method: 'HEAD', url: '/profile', accept: html }),
+    true,
+  );
+  assert.equal(
+    isHistoryNavigation({
+      method: 'GET',
+      url: '/assets/missing.js',
+      accept: html,
+    }),
     false,
   );
   assert.equal(
-    isHistoryNavigation({ method: 'GET', url: '/profile', accept: 'application/json' }),
+    isHistoryNavigation({
+      method: 'GET',
+      url: '/profile',
+      accept: 'application/json',
+    }),
     false,
   );
-  assert.equal(isHistoryNavigation({ method: 'POST', url: '/profile', accept: html }), false);
+  assert.equal(
+    isHistoryNavigation({ method: 'POST', url: '/profile', accept: html }),
+    false,
+  );
 });
 
 test('web E2E server defaults to the documented local port', () => {
@@ -50,4 +71,24 @@ test('web E2E server rejects invalid port overrides before WDIO starts', () => {
       /CRYSTAL_E2E_WEB_PORT must be an integer between 1 and 65535/,
     );
   }
+});
+
+test('selected Teams alone enables an immutable local provider mode and rejects invalid modes', async () => {
+  const { resolveTeamsLocalOidc } = await import('../../config/targets/web.ts');
+  assert.equal(resolveTeamsLocalOidc({}, false), false);
+  assert.equal(
+    resolveTeamsLocalOidc({ CRYSTAL_E2E_LOCAL_OIDC_COOP: 'ambient' }, false),
+    false,
+  );
+  assert.equal(resolveTeamsLocalOidc({}, true), true);
+  for (const coop of ['same-origin', 'same-origin-allow-popups'])
+    assert.deepEqual(
+      resolveTeamsLocalOidc({ CRYSTAL_E2E_LOCAL_OIDC_COOP: coop }, true),
+      { coop },
+    );
+  for (const coop of ['', 'same-site', 'ambient'])
+    assert.throws(
+      () => resolveTeamsLocalOidc({ CRYSTAL_E2E_LOCAL_OIDC_COOP: coop }, true),
+      /CRYSTAL_E2E_LOCAL_OIDC_COOP/,
+    );
 });

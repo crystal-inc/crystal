@@ -186,7 +186,9 @@ describe('browser auth session', () => {
       principal,
     });
     expect(JSON.stringify(session.getSnapshot())).not.toContain('csrf-secret');
-    expect(session.requireRequestAuthorization().credential).toBe('csrf-secret');
+    expect(session.requireRequestAuthorization().credential).toBe(
+      'csrf-secret',
+    );
   });
 
   it('publishes the server-owned expiry, refresh schedule and provider list', async () => {
@@ -260,7 +262,9 @@ describe('browser auth session', () => {
       credentials: 'include',
       headers: { 'x-crystal-csrf': 'csrf-before-refresh' },
     });
-    expect(session.requireRequestAuthorization().credential).toBe('csrf-after-refresh');
+    expect(session.requireRequestAuthorization().credential).toBe(
+      'csrf-after-refresh',
+    );
   });
 
   it('revokes in-memory request and realtime authority immediately', async () => {
@@ -314,9 +318,9 @@ describe('browser auth session', () => {
           await session.bootstrap();
 
           expect(session.getSnapshot().status).toBe('failed');
-          expect(() => session.requireRequestAuthorization().credential).toThrow(
-            AuthSessionUnavailableError,
-          );
+          expect(
+            () => session.requireRequestAuthorization().credential,
+          ).toThrow(AuthSessionUnavailableError);
         },
       ),
     );
@@ -452,5 +456,98 @@ describe('bearer auth session', () => {
     expect(keychain.stored()).toBeNull();
     expect(server.liveSessionCount()).toBe(0);
     expect(server.received.at(-1)).toBe('POST /auth/native/sign-out');
+  });
+});
+
+describe('passive provider cookie completion proof', () => {
+  it('verifies a valid preexisting cookie without publishing, rotating credentials or changing timers', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(sessionResponse('original'))
+      .mockResolvedValueOnce(sessionResponse('different-proof'));
+    const session = createBrowserAuthSession({ baseUrl: BASE_URL, fetch });
+    await session.bootstrap();
+    const snapshot = session.getSnapshot();
+    const authorization = session.requireRequestAuthorization();
+    const timers = vi.getTimerCount();
+    const listener = vi.fn();
+    session.subscribe(listener);
+    const signal = new AbortController().signal;
+    expect(await session.hasVerifiedCookieSession(signal)).toBe(true);
+    expect(fetch.mock.calls[1]).toEqual([
+      `${BASE_URL}/auth/session`,
+      { credentials: 'include', signal },
+    ]);
+    expect(session.getSnapshot()).toBe(snapshot);
+    expect(session.requireRequestAuthorization()).toBe(authorization);
+    expect(listener).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(timers);
+    session.invalidate();
+  });
+  it.each(['401', 'malformed', 'expired', 'infra'] as const)(
+    'rejects %s without changing session state',
+    async (ending) => {
+      const response =
+        ending === '401'
+          ? new Response(null, { status: 401 })
+          : ending === 'malformed'
+            ? Response.json({ principal })
+            : ending === 'expired'
+              ? sessionResponse('proof', { expiresAt: 0 })
+              : new Response(null, { status: 500 });
+      const session = createBrowserAuthSession({
+        baseUrl: BASE_URL,
+        fetch: async () => response,
+      });
+      const snapshot = session.getSnapshot();
+      const listener = vi.fn();
+      session.subscribe(listener);
+      expect(
+        await session.hasVerifiedCookieSession(new AbortController().signal),
+      ).toBe(false);
+      expect(session.getSnapshot()).toBe(snapshot);
+      expect(listener).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+  it.each(['abort', 'retirement'] as const)(
+    'rejects a late cookie proof after %s',
+    async (ending) => {
+      let release!: (response: Response) => void;
+      const fetch = vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            release = resolve;
+          }),
+      );
+      const session = createBrowserAuthSession({ baseUrl: BASE_URL, fetch });
+      const controller = new AbortController();
+      const proof = session.hasVerifiedCookieSession(controller.signal);
+      if (ending === 'abort') controller.abort();
+      else session.invalidate();
+      const snapshot = session.getSnapshot();
+      release(sessionResponse('late'));
+      expect(await proof).toBe(false);
+      expect(session.getSnapshot()).toBe(snapshot);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+  it('never reads an already aborted attempt or a native carrier through browser cookies', async () => {
+    const fetch = vi.fn();
+    const cookie = createBrowserAuthSession({ baseUrl: BASE_URL, fetch });
+    const controller = new AbortController();
+    controller.abort();
+    expect(await cookie.hasVerifiedCookieSession(controller.signal)).toBe(
+      false,
+    );
+    const native = createBrowserAuthSession({
+      baseUrl: BASE_URL,
+      fetch,
+      sessionCarrier: () => createMemorySessionCarrier().carrier,
+    });
+    expect(
+      await native.hasVerifiedCookieSession(new AbortController().signal),
+    ).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

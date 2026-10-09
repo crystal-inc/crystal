@@ -140,7 +140,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
         >
           {project ? (
             <>
-              <span className='shrink-0 font-[420] text-foreground-subtle'>
+              <span className='min-w-0 max-w-[50%] truncate font-[420] text-foreground-subtle'>
                 {projectCrumbLabel(project.name)}
               </span>
               <span

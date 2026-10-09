@@ -10,7 +10,10 @@ import {
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 
 /**
  * Internal logic for removeAutoLayout — pure work, no atomic boundary.
@@ -76,6 +79,7 @@ export async function _removeAutoLayout(
  */
 export async function removeAutoLayout(
   input: RemoveAutoLayoutInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult<{ frameIds: NodeId[] }>> {
   const doc = getCurrentDoc();
   if (!doc) {
@@ -85,8 +89,11 @@ export async function removeAutoLayout(
     };
   }
   try {
-    return await runWorkspaceAction(doc, 'Remove auto-layout', () =>
-      _removeAutoLayout(input),
+    return await executeOperationAction(
+      doc,
+      'Remove auto-layout',
+      () => _removeAutoLayout(input),
+      context,
     );
   } catch (e) {
     return {

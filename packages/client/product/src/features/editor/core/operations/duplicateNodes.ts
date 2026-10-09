@@ -10,7 +10,10 @@ import { nodeSceneTargets } from '@repo/engine/scene';
 import { materializeSceneGeometry } from '@repo/renderer';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
 export interface DuplicateNodesData {
@@ -61,6 +64,7 @@ function duplicateFailureMessage(error: DuplicateForestFailure): string {
  */
 export async function duplicateNodes(
   input: DuplicateNodesInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult<DuplicateNodesData>> {
   const doc = getCurrentDoc();
   if (!doc) {
@@ -73,7 +77,7 @@ export async function duplicateNodes(
   try {
     const prepared = prepareDuplicateForest(requireGraph(), input.nodeIds);
     if (!prepared.ok) return duplicateFailure(prepared.error);
-    return await runWorkspaceAction(
+    return await executeOperationAction(
       doc,
       'Duplicate',
       (): OperationResult<DuplicateNodesData> => {
@@ -88,6 +92,7 @@ export async function duplicateNodes(
           .setSelection(nodeSceneTargets(materialized.rootIds));
         return { ok: true, data: { rootIds: [...materialized.rootIds] } };
       },
+      context,
     );
   } catch (e) {
     return {

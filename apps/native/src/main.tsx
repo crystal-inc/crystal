@@ -7,6 +7,8 @@ import '@repo/product/styles.css';
 import { setIdGenerator } from '@repo/shared';
 import { nanoid } from 'nanoid';
 import { createNativeHost } from './host/createNativeHost';
+import { onOpenUrl } from '@tauri-apps/plugin-deep-link';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { invoke } from '@tauri-apps/api/core';
 import { nativeProductComposition } from './productComposition';
 import { subscribeAppUpdateNotice } from './host/appUpdateNotice';
@@ -18,9 +20,18 @@ async function startNativeApp(): Promise<void> {
     await import('@wdio/tauri-plugin');
   }
 
+  const providerSignInPorts =
+    import.meta.env.MODE === 'e2e'
+      ? (await import('./host/e2eProviderOpener')).createE2EProviderOpener({
+          apiOrigin: import.meta.env.VITE_API_URL,
+          storage: window.sessionStorage,
+          ports: { openUrl: (url) => openUrl(url), onOpenUrl },
+        })
+      : undefined;
   const platform = await invoke<string>('host_platform');
   const cleanupHost = installClientHost(
     createNativeHost({
+      providerSignInPorts,
       enableLocalAi:
         platform === 'macos' &&
         import.meta.env.VITE_NATIVE_LOCAL_AI !== 'false',

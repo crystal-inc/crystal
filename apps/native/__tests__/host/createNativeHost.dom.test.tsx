@@ -406,6 +406,33 @@ describe('createNativeHost', () => {
     ]);
   });
 
+  it('uses explicitly injected typed provider ports while retaining the real bearer callback owner', async () => {
+    let deliver: ((urls: string[]) => void) | undefined;
+    const injectedOpen = vi.fn(async () => {});
+    const stop = vi.fn();
+    const host = createNativeHost({
+      documentLocation: { protocol: 'tauri:' },
+      providerSignInPorts: {
+        openUrl: injectedOpen,
+        onOpenUrl: async (handler) => {
+          deliver = handler;
+          return stop;
+        },
+      },
+    });
+    if (host.sessionCarrier.kind !== 'bearer')
+      throw new Error('expected a bearer carrier');
+    const pending = host.sessionCarrier.openProviderSignIn(
+      'http://localhost:3021/auth/oidc/local/start?client=native',
+      new AbortController().signal,
+    );
+    await vi.waitFor(() => expect(injectedOpen).toHaveBeenCalledTimes(1));
+    expect(openUrl).not.toHaveBeenCalled();
+    deliver?.(['crystal-auth://callback?code=actual-callback']);
+    await expect(pending).resolves.toEqual({ code: 'actual-callback' });
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
   it('runs a provider sign-in in the system browser and takes the code from the deep link', async () => {
     const host = createNativeHost({ documentLocation: { protocol: 'tauri:' } });
     const carrier = host.sessionCarrier;

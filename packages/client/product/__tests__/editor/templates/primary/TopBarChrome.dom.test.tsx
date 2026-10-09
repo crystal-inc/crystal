@@ -322,13 +322,23 @@ describe('primary editor top-bar chrome', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('renders nothing while no view is surfaced at window level', () => {
-    // Tokens switches what the panel SHOWS, so it lives in the panel's own
-    // nav; Assets and Plugins do not ship. An empty cluster must collapse
-    // rather than hold its place in the trailing row's layout.
-    const { container } = render(<TopBarResources />);
-
-    expect(container.firstChild).toBeNull();
-    expect(screen.queryByRole('button')).toBeNull();
+  it('opens the accessible Plugins view and returns to the default File view from the same resource chip', async () => {
+    const user = userEvent.setup();
+    primaryNav.view = 'file';
+    const { rerender } = render(<TopBarResources />);
+    const plugins = screen.getByRole('button', { name: 'Plugins' });
+    expect(plugins.getAttribute('aria-pressed')).toBe('false');
+    await user.click(plugins);
+    expect(primaryNav.setView).toHaveBeenLastCalledWith('plugins');
+    primaryNav.view = 'plugins';
+    rerender(<TopBarResources />);
+    expect(
+      screen
+        .getByRole('button', { name: 'Plugins' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Plugins' }));
+    expect(primaryNav.setView).toHaveBeenLastCalledWith('file');
+    expect(screen.queryByRole('button', { name: 'Assets' })).toBeNull();
   });
 });

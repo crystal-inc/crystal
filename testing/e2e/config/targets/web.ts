@@ -33,12 +33,31 @@ import {
   specEntriesNeedE2EAccount,
   type PreparedE2EAccount,
 } from '../e2eAccount.ts';
+import {
+  specEntriesUseTeams,
+  specEntriesUseDocumentTransportFault,
+} from '../suites.ts';
 import { signInPage } from '../../harness/core/lifecycle/signIn.ts';
 import { FILE_OUTPUT_DIR } from '../../harness/core/files.ts';
 import {
   provisionTestAccount,
   startAuthStack,
 } from '../../services/authStack/index.ts';
+
+/** An explicit test fixture mode is immutable for the lifetime of its owned stack. */
+export function resolveTeamsLocalOidc(
+  env: Readonly<Record<string, string | undefined>>,
+  selectedTeams: boolean,
+): boolean | Readonly<{ coop: 'same-origin' | 'same-origin-allow-popups' }> {
+  if (!selectedTeams) return false;
+  const coop = env.CRYSTAL_E2E_LOCAL_OIDC_COOP;
+  if (coop === undefined) return true;
+  if (coop !== 'same-origin' && coop !== 'same-origin-allow-popups')
+    throw new Error(
+      'CRYSTAL_E2E_LOCAL_OIDC_COOP must be same-origin or same-origin-allow-popups',
+    );
+  return { coop };
+}
 
 const target = configureTarget(WEB_TARGET);
 const automationProfile = configureAutomationProfile(
@@ -120,10 +139,13 @@ export const session = composeSessionConfig({ remote, capabilities });
 
 const initializeWorker = baseConfig.before;
 if (typeof initializeWorker !== 'function') {
-  throw new Error('The shared WDIO config must initialize each worker with one before hook');
+  throw new Error(
+    'The shared WDIO config must initialize each worker with one before hook',
+  );
 }
 // Held by the launcher between onPrepare and onComplete; null when the run needed no account.
 let e2eAccount: PreparedE2EAccount | null = null;
+const diagnosticRequests = new Set<string>();
 
 export const config: WebdriverIO.Config = {
   ...baseConfig,
@@ -142,9 +164,47 @@ export const config: WebdriverIO.Config = {
         env: process.env,
         start: () =>
           startAuthStack({
+            teams: specEntriesUseTeams(launcherConfig.specs ?? []),
+            documentTransportFault: specEntriesUseDocumentTransportFault(
+              launcherConfig.specs ?? [],
+            ),
+            localOidc: resolveTeamsLocalOidc(
+              process.env,
+              specEntriesUseTeams(launcherConfig.specs ?? []),
+            ),
             // The server's stdout is one JSON line per request for the whole run; a failed
             // start already reports its tail, so the console keeps lifecycle and stderr only.
             log: (line) => {
+              if (
+                process.env.CRYSTAL_E2E_SERVER_REQUEST_DIAGNOSTICS === 'true' &&
+                line.startsWith('server stdout:')
+              ) {
+                try {
+                  const item = JSON.parse(line.slice('server stdout:'.length));
+                  const path =
+                    typeof item.req?.url === 'string'
+                      ? new URL(item.req.url, 'http://localhost').pathname
+                      : undefined;
+                  if (
+                    path?.startsWith('/rpc/teams/') ||
+                    path?.startsWith('/rpc/catalog/') ||
+                    path === '/rpc/profile/get'
+                  ) {
+                    diagnosticRequests.add(item.reqId);
+                    console.log(
+                      `[scoped request] ${JSON.stringify({ time: item.time, reqId: item.reqId, path, method: item.req?.method })}`,
+                    );
+                  } else if (
+                    diagnosticRequests.has(item.reqId) &&
+                    item.res?.statusCode
+                  )
+                    console.log(
+                      `[scoped response] ${JSON.stringify({ time: item.time, reqId: item.reqId, status: item.res.statusCode, responseTime: item.responseTime })}`,
+                    );
+                } catch {
+                  /* Only parse existing JSON request diagnostics. */
+                }
+              }
               if (!line.startsWith('server stdout:')) {
                 console.log(`[auth stack] ${line}`);
               }

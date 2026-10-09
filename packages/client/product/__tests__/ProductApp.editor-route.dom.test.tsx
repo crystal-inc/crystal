@@ -1,5 +1,9 @@
 import { transferableAbortController } from 'node:util';
-import type { WorkspaceRealtimeProviderProps } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import {
+  WorkspaceViewRevokedError,
+  type WorkspaceRealtimeProviderProps,
+} from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { WorkspaceAccessDeniedError } from '@/features/editor/core/workspace/hydrateFromAuthority';
 import './features/onboarding/_existingAccountRpc';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -41,13 +45,22 @@ vi.mock('@/features/editor/templates/primary', async () => {
 // the route synchronous, as the editor is once its document is open.
 const editorAuthority = vi.hoisted(() => ({
   readAccess: undefined as WorkspaceRealtimeProviderProps['readAccess'],
+  failure: undefined as Error | undefined,
 }));
-vi.mock('@/features/editor/core/workspace/WorkspaceRealtimeProvider', () => ({
-  WorkspaceRealtimeProvider: (props: WorkspaceRealtimeProviderProps) => {
-    editorAuthority.readAccess = props.readAccess;
-    return props.children;
-  },
-}));
+vi.mock(
+  '@/features/editor/core/workspace/WorkspaceRealtimeProvider',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/editor/core/workspace/WorkspaceRealtimeProvider')
+    >()),
+    WorkspaceRealtimeProvider: (props: WorkspaceRealtimeProviderProps) => {
+      editorAuthority.readAccess = props.readAccess;
+      return editorAuthority.failure
+        ? props.failed?.(editorAuthority.failure, () => undefined)
+        : props.children;
+    },
+  }),
+);
 
 vi.mock('@repo/ui-kit/feedback/Toaster', () => ({
   Toaster: () => null,
@@ -115,6 +128,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   editorAuthority.readAccess = undefined;
+  editorAuthority.failure = undefined;
 });
 
 describe('ProductApp editor route composition', () => {
@@ -314,3 +328,27 @@ it.each([401, 503])(
     ).rejects.toMatchObject({ status });
   },
 );
+
+describe('ProductApp sanitized editor access failures', () => {
+  it.each([
+    [new WorkspaceViewRevokedError(), 'Access removed'],
+    [new WorkspaceAccessDeniedError(), 'This file could not be opened'],
+  ])(
+    'presents %s without exposing private catalog names',
+    async (failure, heading) => {
+      editorAuthority.failure = failure;
+      renderWithCatalog();
+      expect(
+        await screen.findByRole('heading', { name: heading }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole('banner', { name: 'Editor titlebar' }),
+      ).toBeNull();
+      expect(screen.queryByText('Landing page')).toBeNull();
+      expect(
+        screen.getByRole('button', { name: 'Try opening again' }),
+      ).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Back to home' })).toBeTruthy();
+    },
+  );
+});

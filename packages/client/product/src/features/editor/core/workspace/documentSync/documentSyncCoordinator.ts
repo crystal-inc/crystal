@@ -6,6 +6,9 @@ import {
 } from '@/features/auth/authorizedFetch';
 import {
   DocumentSyncOutbox,
+  documentSyncSourceKey,
+  hasCompleteDocumentSyncOrigin,
+  type DocumentSyncOrigin,
   type OutboxRecord,
   type SeedInput,
   type UpdateInput,
@@ -67,6 +70,7 @@ export class DocumentSyncCoordinator {
     {
       workspaceId: string;
       accountId: string;
+      origin?: DocumentSyncOrigin;
       operationId?: string;
       released: boolean;
       frozen: Promise<OutboxRecord>;
@@ -84,13 +88,19 @@ export class DocumentSyncCoordinator {
     operationId: string,
     workspaceId: string,
     accountId: string,
+    origin?: DocumentSyncOrigin,
   ): boolean {
     return [...this.realtime.values()].some(
       (value) =>
         !value.released &&
         value.accountId === accountId &&
         (value.operationId === operationId ||
-          (!value.operationId && value.workspaceId === workspaceId)),
+          (!value.operationId &&
+            value.workspaceId === workspaceId &&
+            (!hasCompleteDocumentSyncOrigin(value.origin) ||
+              !hasCompleteDocumentSyncOrigin(origin) ||
+              documentSyncSourceKey(accountId, workspaceId, value.origin) ===
+                documentSyncSourceKey(accountId, workspaceId, origin)))),
     );
   }
   freezeRealtimeUpdate(input: UpdateInput): Promise<void> {
@@ -100,6 +110,7 @@ export class DocumentSyncCoordinator {
     const value = {
       workspaceId: input.workspaceId,
       accountId: input.accountId,
+      origin: input.origin,
       released: false,
       frozen,
       operationId: undefined as string | undefined,
@@ -176,13 +187,39 @@ export class DocumentSyncCoordinator {
   async hasPendingRecovery(
     accountId: string,
     workspaceId: string,
+    origin?: DocumentSyncOrigin,
   ): Promise<boolean> {
-    return (await this.dependencies.outbox.listEntries(accountId)).some(
-      (entry) =>
-        entry.workspaceId === workspaceId &&
-        entry.kind === 'update' &&
-        !this.realtimeHolds(entry.operationId, workspaceId, accountId),
-    );
+    const entries = (
+      await this.dependencies.outbox.listEntries(accountId)
+    ).filter((entry) => entry.workspaceId === workspaceId);
+    if (!hasCompleteDocumentSyncOrigin(origin))
+      return entries.some(
+        (entry) =>
+          entry.kind === 'update' &&
+          !this.realtimeHolds(entry.operationId, workspaceId, accountId),
+      );
+    const source = documentSyncSourceKey(accountId, workspaceId, origin);
+    for (const entry of entries) {
+      if (entry.kind === 'seed') return true; // Server identity remains a workspace-wide prerequisite.
+      const metadata = await this.dependencies.outbox.getMetadata(
+        entry.operationId,
+      );
+      if (!metadata) continue;
+      if (entry.legacy || !hasCompleteDocumentSyncOrigin(metadata.origin))
+        return true;
+      if (
+        documentSyncSourceKey(accountId, workspaceId, metadata.origin) ===
+          source &&
+        !this.realtimeHolds(
+          entry.operationId,
+          workspaceId,
+          accountId,
+          metadata.origin,
+        )
+      )
+        return true;
+    }
+    return false;
   }
 
   hasPendingUpdate(accountId: string, workspaceId: string): Promise<boolean> {
@@ -254,12 +291,36 @@ export class DocumentSyncCoordinator {
     for (;;) {
       assertAccount();
       const records = await outbox.listEntries(accountId);
+      const metadata = new Map<
+        string,
+        Awaited<ReturnType<DocumentSyncOutbox['getMetadata']>>
+      >();
+      const conservativeWorkspaces = new Set<string>();
+      for (const entry of records) {
+        const value = await outbox.getMetadata(entry.operationId);
+        assertAccount();
+        metadata.set(entry.operationId, value);
+        if (
+          entry.kind === 'seed' ||
+          entry.legacy ||
+          (value && !hasCompleteDocumentSyncOrigin(value.origin))
+        )
+          conservativeWorkspaces.add(entry.workspaceId);
+      }
+      const lane = (entry: { workspaceId: string; operationId: string }) =>
+        documentSyncSourceKey(
+          accountId,
+          entry.workspaceId,
+          conservativeWorkspaces.has(entry.workspaceId)
+            ? undefined
+            : metadata.get(entry.operationId)?.origin,
+        );
       const legacyUpdates = new Set<string>();
       for (const entry of records) {
         if (entry.kind !== 'update' || !entry.legacy) continue;
         if (legacyUpdates.has(entry.workspaceId))
           blockedDocuments.set(
-            entry.workspaceId,
+            lane(entry),
             Object.assign(
               new Error(
                 'Pending updates from an older app have unknown order. This document needs recovery; its local bytes are preserved.',
@@ -278,8 +339,8 @@ export class DocumentSyncCoordinator {
       const heldDocuments = new Set<string>();
       const entry = records.find((candidate) => {
         if (
-          blockedDocuments.has(candidate.workspaceId) ||
-          heldDocuments.has(candidate.workspaceId)
+          blockedDocuments.has(lane(candidate)) ||
+          heldDocuments.has(lane(candidate))
         )
           return false;
         if (
@@ -287,9 +348,10 @@ export class DocumentSyncCoordinator {
             candidate.operationId,
             candidate.workspaceId,
             accountId,
+            metadata.get(candidate.operationId)?.origin,
           )
         ) {
-          heldDocuments.add(candidate.workspaceId);
+          heldDocuments.add(lane(candidate));
           return false;
         }
         return true;
@@ -307,11 +369,18 @@ export class DocumentSyncCoordinator {
         // Keep that operation for a later retry, but let unrelated documents
         // reach the server instead of stalling the entire account behind it.
         if (!isLocalBlobReadFailure(error)) throw error;
-        blockedDocuments.set(entry.workspaceId, error);
+        blockedDocuments.set(lane(entry), error);
         continue;
       }
       if (!record) continue;
-      if (this.realtimeHolds(record.operationId, record.workspaceId, accountId))
+      if (
+        this.realtimeHolds(
+          record.operationId,
+          record.workspaceId,
+          accountId,
+          record.origin,
+        )
+      )
         continue;
       try {
         assertAccount();
@@ -406,7 +475,7 @@ export class DocumentSyncCoordinator {
         if (!isDocumentFailure(error)) throw error;
         // Retain the failed operation and every later operation for this document.
         // A future explicit drain may retry it; this pass must not spin on it.
-        blockedDocuments.set(record.workspaceId, error);
+        blockedDocuments.set(lane(record), error);
         this.dependencies.onBlocked?.(record, error);
       }
     }

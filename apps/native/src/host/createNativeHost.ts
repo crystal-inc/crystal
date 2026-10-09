@@ -26,7 +26,10 @@ import {
   decodeTraceProducerId,
 } from '@repo/renderer/render-core/trace';
 import { createNativeProfileRecordingHost } from './profileRecording';
-import { createProviderSignIn } from './providerSignIn';
+import {
+  createProviderSignIn,
+  type ProviderSignInPorts,
+} from './providerSignIn';
 import { createNativeLocalAiHost } from './localAiHost';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
@@ -182,6 +185,7 @@ const CREDENTIALS_PLUGIN = 'plugin:crystal-credentials';
  */
 function createSessionCarrier(
   documentLocation: Pick<Location, 'protocol'>,
+  providerPorts?: ProviderSignInPorts,
 ): SessionCarrier {
   if (documentLocation.protocol !== 'tauri:') return { kind: 'cookie' };
   return {
@@ -194,15 +198,18 @@ function createSessionCarrier(
       invoke<void>(`${CREDENTIALS_PLUGIN}|clear_refresh_token`),
     // The provider's pages run in the system browser, not in this webview, and come back through
     // the `crystal-auth://` scheme registered with the bundle.
-    openProviderSignIn: createProviderSignIn({
-      openUrl: (url) => openUrl(url),
-      onOpenUrl,
-    }),
+    openProviderSignIn: createProviderSignIn(
+      providerPorts ?? {
+        openUrl: (url) => openUrl(url),
+        onOpenUrl,
+      },
+    ),
   };
 }
 
 interface CreateNativeHostOptions {
   readonly enableLocalAi?: boolean;
+  readonly providerSignInPorts?: ProviderSignInPorts;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
   /** Where the document was served from; the webview's own location unless a test says otherwise. */
   readonly documentLocation?: Pick<Location, 'protocol'>;
@@ -307,6 +314,7 @@ export function createNativeHost(
       options.detachedRenderer ?? createDetachedRenderCoreHostNative(),
     sessionCarrier: createSessionCarrier(
       options.documentLocation ?? window.location,
+      options.providerSignInPorts,
     ),
     ...(options.enableLocalAi
       ? {

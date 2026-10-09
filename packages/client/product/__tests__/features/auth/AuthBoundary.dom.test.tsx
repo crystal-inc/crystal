@@ -27,6 +27,7 @@ function createSession(initial: BrowserAuthSnapshot) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    hasVerifiedCookieSession: async () => false,
     bootstrap: vi.fn(async () => undefined),
     refresh: vi.fn(async () => undefined),
     establish: vi.fn(async () => undefined),

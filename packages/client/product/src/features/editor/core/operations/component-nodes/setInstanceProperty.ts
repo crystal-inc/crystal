@@ -1,3 +1,4 @@
+import type { WorkspaceOperationContext } from '@/features/editor/core/workspace/workspaceOperationContext';
 import type {
   OperationResult,
   SetInstancePropertyInput,
@@ -11,6 +12,7 @@ import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdit
 
 export async function setInstanceProperty(
   input: SetInstancePropertyInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) {
@@ -36,7 +38,7 @@ export async function setInstanceProperty(
       page.id,
       input,
     );
-    await commitEditIntents('Set component property', [intent], graph);
+    await commitEditIntents('Set component property', [intent], graph, context);
     return { ok: true };
   } catch (error) {
     return {

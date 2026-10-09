@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { isAuthRoute } from '@/navigation/routes';
+import { useAuthServices } from '../core/authServices';
 import { useAuthActions } from '../mutations/useAuthActions';
 import { openBrowserProviderSignIn } from '../core/browserProviderSignIn';
 import { mapAuthError } from '../core/authErrors';
@@ -36,6 +37,7 @@ export function ProviderSignIn({
   const [pending, setPending] = useState(false);
   const { route, pendingTarget } = useNavigation();
   const { completeBrowserProviderSignIn } = useAuthActions();
+  const { session } = useAuthServices();
   const target = pendingTarget ?? route;
   const preserveTarget = target.screen !== 'dashboard' && !isAuthRoute(target);
   useMountEffect(() => () => {
@@ -57,6 +59,7 @@ export function ProviderSignIn({
         startUrl: new URL(startUrl, env.VITE_API_URL).href,
         returnOrigin: window.location.origin,
         signal: controller.signal,
+        verifySession: (signal) => session.hasVerifiedCookieSession(signal),
       });
       if (attempt !== latestAttempt.current || controller.signal.aborted)
         return;

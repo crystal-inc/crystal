@@ -51,6 +51,7 @@ function HostedProjectPage({
   linkId?: string;
 }) {
   const query = useProjectRoute(projectId, linkId);
+  const { hosted } = useWorkspaceCatalog();
   const { navigate } = useNavigation();
   return (
     <CollectionPage.Frame aria-label='Project workspace collection'>
@@ -60,7 +61,7 @@ function HostedProjectPage({
         </h1>
         {!query.isError && query.data ? (
           <HostedProjectActions
-            key={`${projectId}:${query.data.project.revision}`}
+            key={JSON.stringify([hosted?.scope.key, projectId, linkId ?? null])}
             project={query.data.project}
             origin={query.data.origin}
             disabled={query.isFetching}

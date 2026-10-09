@@ -8,7 +8,10 @@ import {
   requireGraph,
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
 import { isValidInstanceParent } from '@repo/engine/scene';
@@ -103,6 +106,7 @@ export function createInstanceSync(
  */
 export async function createInstance(
   input: CreateInstanceInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult<{ instanceId: NodeId }>> {
   const doc = getCurrentDoc();
   if (!doc) {
@@ -111,7 +115,10 @@ export async function createInstance(
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
-  return runWorkspaceAction(doc, 'Create instance', () =>
-    createInstanceSync(input),
+  return executeOperationAction(
+    doc,
+    'Create instance',
+    () => createInstanceSync(input),
+    context,
   );
 }

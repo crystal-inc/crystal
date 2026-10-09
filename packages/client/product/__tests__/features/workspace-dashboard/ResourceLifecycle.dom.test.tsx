@@ -23,7 +23,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { WorkspaceCatalogContext } from '@/features/workspace-catalog/context/WorkspaceCatalogContext';
 import { createHostedCatalogScope } from '@/features/workspace-catalog/hostedCatalogTransport';
 import { createHostedCatalogApi } from '@/features/workspace-catalog/hostedCatalogApi';
@@ -1048,84 +1048,121 @@ it('late known-project results cannot restore transfer options after session ret
   expect(screen.queryByRole('button', { name: 'Confirm transfer' })).toBeNull();
 });
 
-it('actual hosted project import captures its parent before the file picker completes and opens only the server-returned child', async () => {
-  vi.stubGlobal('File', NodeFile);
-  const { pickFiles } = await import('../../_setup/clientHost');
-  const { ProjectPage } =
-    await import('@/features/workspace-dashboard/projects/ProjectPage');
-  let release!: (value: Awaited<ReturnType<typeof pickFiles>>) => void;
-  pickFiles.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        release = resolve;
+it.each(['unchanged', 'same-parent revision', 'link retirement'] as const)(
+  'actual hosted project import captures its parent before the file picker completes and opens only the server-returned child: %s',
+  async (ending) => {
+    const childId = `picker-child-${ending.replaceAll(' ', '-')}`;
+    vi.stubGlobal('File', NodeFile);
+    const { pickFiles } = await import('../../_setup/clientHost');
+    const { ProjectPage } =
+      await import('@/features/workspace-dashboard/projects/ProjectPage');
+    let release!: (value: Awaited<ReturnType<typeof pickFiles>>) => void;
+    pickFiles.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    let revision = 1;
+    function Parent() {
+      const [link, setLink] = useState('parent-initial');
+      return (
+        <>
+          <button onClick={() => setLink('another-parent-link')}>
+            Change acquired link
+          </button>
+          <ProjectPage
+            projectId={'project' as import('@repo/workspace').ProjectId}
+            linkId={link}
+          />
+        </>
+      );
+    }
+    const f = fixture(
+      <RouterProvider>
+        <Parent />
+      </RouterProvider>,
+    );
+    f.handlers.set('catalog/projects/get', () => ({
+      id: 'project',
+      teamId: 'team',
+      name: 'Hosted project',
+      revision,
+      capabilities,
+    }));
+    const metadata = {
+      id: childId,
+      name: 'Imported',
+      location: { kind: 'project', teamId: 'team', projectId: 'project' },
+      createdBy: fakeUserId,
+      updatedBy: fakeUserId,
+      createdAt: 1,
+      updatedAt: 1,
+      trashedAt: null,
+      sortKey: 'a',
+      capabilities,
+    };
+    f.handlers.set('catalog/workspaces/create', () => metadata);
+    f.handlers.set('catalog/workspaces/get', () => metadata);
+    await f.user.click(
+      await screen.findByRole('button', { name: 'Import .crystal' }),
+    );
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    f.hosted.links.remember(
+      'https://app.test/project/project?linkId=parent-replacement',
+    );
+    if (ending === 'same-parent revision') {
+      revision = 2;
+      await act(async () => {
+        await f.client.invalidateQueries({ queryKey: ['workspace-catalog'] });
+      });
+    }
+    if (ending === 'link retirement')
+      await f.user.click(
+        screen.getByRole('button', { name: 'Change acquired link' }),
+      );
+    const file = new NodeFile(
+      [new Uint8Array(await seededBundleBytes())],
+      'Imported.crystal',
+    );
+    await act(async () =>
+      release({
+        status: 'selected',
+        files: [
+          { name: file.name, toFile: async () => file as unknown as File },
+        ],
       }),
-  );
-  const f = fixture(
-    <RouterProvider>
-      <ProjectPage
-        projectId={'project' as import('@repo/workspace').ProjectId}
-        linkId='parent-initial'
-      />
-    </RouterProvider>,
-  );
-  f.handlers.set('catalog/projects/get', () => ({
-    id: 'project',
-    teamId: 'team',
-    name: 'Hosted project',
-    revision: 1,
-    capabilities,
-  }));
-  const metadata = {
-    id: 'picker-child',
-    name: 'Imported',
-    location: { kind: 'project', teamId: 'team', projectId: 'project' },
-    createdBy: fakeUserId,
-    updatedBy: fakeUserId,
-    createdAt: 1,
-    updatedAt: 1,
-    trashedAt: null,
-    sortKey: 'a',
-    capabilities,
-  };
-  f.handlers.set('catalog/workspaces/create', () => metadata);
-  f.handlers.set('catalog/workspaces/get', () => metadata);
-  await f.user.click(
-    await screen.findByRole('button', { name: 'Import .crystal' }),
-  );
-  await waitFor(() => expect(release).toBeTypeOf('function'));
-  f.hosted.links.remember(
-    'https://app.test/project/project?linkId=parent-replacement',
-  );
-  const file = new NodeFile(
-    [new Uint8Array(await seededBundleBytes())],
-    'Imported.crystal',
-  );
-  await act(async () =>
-    release({
-      status: 'selected',
-      files: [{ name: file.name, toFile: async () => file as unknown as File }],
-    }),
-  );
-  await waitFor(() =>
-    expect(window.location.pathname).toBe('/editor/picker-child'),
-  );
-  const request = f.requests.find((request) =>
-    new URL(request.url).pathname.endsWith('/workspaces/create'),
-  );
-  expect(request?.headers.get('x-crystal-resource-link')).toBe(
-    'parent-initial',
-  );
-  expect(
-    f.calls.find((c) => c.path === 'catalog/workspaces/create')?.input.location,
-  ).toEqual({ kind: 'project', projectId: 'project' });
-  claimImportHandoff(
-    'picker-child',
-    hostedWorkspaceCacheKey({
-      ...f.hosted.links.capture({ kind: 'workspace', id: 'picker-child' }),
-      linkId: 'parent-initial',
-    }),
-  );
-});
+    );
+    if (ending === 'link retirement') {
+      await screen.findByRole('button', { name: 'Import .crystal' });
+      expect(
+        f.calls.some((call) => call.path === 'catalog/workspaces/create'),
+      ).toBe(false);
+      expect(window.location.pathname).toBe('/');
+      return;
+    }
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(`/editor/${childId}`),
+    );
+    const request = f.requests.find((request) =>
+      new URL(request.url).pathname.endsWith('/workspaces/create'),
+    );
+    expect(request?.headers.get('x-crystal-resource-link')).toBe(
+      'parent-initial',
+    );
+    expect(
+      f.calls.find((c) => c.path === 'catalog/workspaces/create')?.input
+        .location,
+    ).toEqual({ kind: 'project', projectId: 'project' });
+    claimImportHandoff(
+      childId,
+      hostedWorkspaceCacheKey({
+        ...f.hosted.links.capture({ kind: 'workspace', id: childId }),
+        linkId: 'parent-initial',
+      }),
+    );
+  },
+);
 
 it('duplicate completion rechecks source after target creation and rejects late source revocation before navigation', async () => {
   const f = await duplicateFixture();
@@ -1819,3 +1856,334 @@ it.each([
     }
   },
 );
+
+it.each(['refetch', 'permission-error', 'permission-loss'] as const)(
+  'hosted creation keeps its original pending observer through background %s and opens only the actual returned child',
+  async (ending) => {
+    const { NewWorkspaceButton } =
+      await import('@/features/workspace-dashboard/shell/NewWorkspaceButton');
+    const f = fixture(
+      <RouterProvider>
+        <NewWorkspaceButton
+          route={{
+            screen: 'project',
+            projectId:
+              'background-parent' as import('@repo/workspace').ProjectId,
+            linkId: 'original-parent-link',
+          }}
+        />
+      </RouterProvider>,
+    );
+    const project = {
+      id: 'background-parent',
+      teamId: 'background-team',
+      name: 'Original parent',
+      capabilities,
+    };
+    f.handlers.set('catalog/projects/get', () => project);
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole('button', {
+            name: 'New workspace',
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(false),
+    );
+    const id = `background-${ending}-child`;
+    const metadata = {
+      id,
+      name: 'Actual child',
+      location: {
+        kind: 'project',
+        teamId: 'background-team',
+        projectId: 'background-parent',
+      },
+      sortKey: 'a',
+      createdBy: fakeUserId,
+      updatedBy: fakeUserId,
+      createdAt: 1,
+      updatedAt: 1,
+      trashedAt: null,
+      capabilities,
+    };
+    let releaseCreation!: (value: unknown) => void;
+    let releaseProject!: (value: unknown) => void;
+    f.handlers.set(
+      'catalog/workspaces/create',
+      () =>
+        new Promise((resolve) => {
+          releaseCreation = resolve;
+        }),
+    );
+    f.handlers.set('catalog/workspaces/get', () => metadata);
+    await f.user.click(screen.getByRole('button', { name: 'New workspace' }));
+    await waitFor(() => expect(releaseCreation).toBeTypeOf('function'));
+    f.handlers.set(
+      'catalog/projects/get',
+      () =>
+        new Promise((resolve) => {
+          releaseProject = resolve;
+        }),
+    );
+    act(() => {
+      void f.client.invalidateQueries({ queryKey: ['workspace-catalog'] });
+    });
+    await waitFor(() => expect(releaseProject).toBeTypeOf('function'));
+    expect(
+      (
+        screen.getByRole('button', {
+          name: 'New workspace',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    await act(async () =>
+      releaseProject(
+        ending === 'permission-error'
+          ? Response.json(
+              {
+                json: {
+                  code: 'FORBIDDEN',
+                  status: 403,
+                  message: 'parent removed',
+                },
+              },
+              { status: 403 },
+            )
+          : {
+              ...project,
+              capabilities: {
+                ...capabilities,
+                canCreateChild: ending !== 'permission-loss',
+              },
+            },
+      ),
+    );
+    if (ending !== 'refetch')
+      expect(
+        (
+          screen.getByRole('button', {
+            name: 'New workspace',
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+    await act(async () => releaseCreation(metadata));
+    await waitFor(() => expect(window.location.pathname).toBe(`/editor/${id}`));
+    expect(new URLSearchParams(window.location.search).get('linkId')).toBe(
+      'original-parent-link',
+    );
+    expect(
+      f.calls.filter((call) => call.path === 'catalog/workspaces/create'),
+    ).toHaveLength(1);
+    expect(
+      f.calls.find((call) => call.path === 'catalog/workspaces/create')?.input
+        .location,
+    ).toEqual({ kind: 'project', projectId: 'background-parent' });
+    expect(
+      f.requests
+        .find((request) =>
+          new URL(request.url).pathname.endsWith('/workspaces/create'),
+        )
+        ?.headers.get('x-crystal-resource-link'),
+    ).toBe('original-parent-link');
+    claimImportHandoff(
+      id,
+      hostedWorkspaceCacheKey({
+        ...f.hosted.links.capture({ kind: 'workspace', id }),
+        linkId: 'original-parent-link',
+      }),
+    );
+  },
+);
+
+it.each(['parent', 'link'] as const)(
+  'hosted creation retires its old observer when the actual %s target changes',
+  async (ending) => {
+    const { NewWorkspaceButton } =
+      await import('@/features/workspace-dashboard/shell/NewWorkspaceButton');
+    function Targets() {
+      const [changed, setChanged] = useState(false);
+      return (
+        <>
+          <button onClick={() => setChanged(true)}>Change target</button>
+          <NewWorkspaceButton
+            route={{
+              screen: 'project',
+              projectId: (changed && ending === 'parent'
+                ? 'new-parent'
+                : 'original-parent') as import('@repo/workspace').ProjectId,
+              linkId:
+                changed && ending === 'link' ? 'new-link' : 'original-link',
+            }}
+          />
+        </>
+      );
+    }
+    const f = fixture(
+      <RouterProvider>
+        <Targets />
+      </RouterProvider>,
+    );
+    f.handlers.set('catalog/projects/get', (input) => ({
+      id: input.projectId,
+      teamId: 'team',
+      name: 'Parent',
+      capabilities,
+    }));
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole('button', {
+            name: 'New workspace',
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(false),
+    );
+    const id = `retired-${ending}-child`;
+    const metadata = {
+      id,
+      name: 'Old target child',
+      location: {
+        kind: 'project',
+        teamId: 'team',
+        projectId: 'original-parent',
+      },
+      sortKey: 'a',
+      createdBy: fakeUserId,
+      updatedBy: fakeUserId,
+      createdAt: 1,
+      updatedAt: 1,
+      trashedAt: null,
+      capabilities,
+    };
+    let release!: (value: unknown) => void;
+    f.handlers.set(
+      'catalog/workspaces/create',
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    f.handlers.set('catalog/workspaces/get', () => metadata);
+    await f.user.click(screen.getByRole('button', { name: 'New workspace' }));
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    await f.user.click(screen.getByRole('button', { name: 'Change target' }));
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole('button', {
+            name: 'New workspace',
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(false),
+    );
+    await act(async () => release(metadata));
+    await waitFor(() =>
+      expect(
+        f.calls.filter((call) => call.path === 'catalog/workspaces/get').length,
+      ).toBeGreaterThan(2),
+    );
+    expect(window.location.pathname).toBe('/');
+    expect(
+      f.calls.filter((call) => call.path === 'catalog/workspaces/create'),
+    ).toHaveLength(1);
+    expect(
+      f.calls.find((call) => call.path === 'catalog/workspaces/create')?.input
+        .location,
+    ).toEqual({ kind: 'project', projectId: 'original-parent' });
+    expect(
+      f.requests
+        .find((request) =>
+          new URL(request.url).pathname.endsWith('/workspaces/create'),
+        )
+        ?.headers.get('x-crystal-resource-link'),
+    ).toBe('original-link');
+    claimImportHandoff(
+      id,
+      hostedWorkspaceCacheKey({
+        ...f.hosted.links.capture({ kind: 'workspace', id }),
+        linkId: 'original-link',
+      }),
+    );
+  },
+);
+
+it('project Share keeps the acquired dialog through its own committed link-save revision refetch', async () => {
+  const { ProjectPage } =
+    await import('@/features/workspace-dashboard/projects/ProjectPage');
+  let revision = 1;
+  const resource = { kind: 'project', id: 'project' };
+  let link = {
+    resource,
+    mode: 'any-authenticated-with-link',
+    level: 'view',
+    revision: 1,
+    url: '/project/project?linkId=old',
+  };
+  const f = fixture(
+    <RouterProvider>
+      <ProjectPage
+        projectId={'project' as import('@repo/workspace').ProjectId}
+      />
+    </RouterProvider>,
+  );
+  f.handlers.set('catalog/projects/get', () => ({
+    id: 'project',
+    teamId: 'team',
+    name: 'Project',
+    revision,
+    capabilities,
+  }));
+  f.handlers.set('sharing/details', () => ({
+    sharing: {
+      access: {
+        resource,
+        capabilities,
+        sources: [],
+        authorizationVersion: `v${revision}`,
+      },
+      grants: [],
+      invitations: [],
+      administratorAccess: { teamId: 'team', automaticView: true },
+      link,
+    },
+    audience: { kind: 'project', access: 'invited-only' },
+    people: [],
+  }));
+  f.handlers.set('sharing/accessRequests/list', () => ({
+    items: [],
+    next: null,
+  }));
+  f.handlers.set('sharing/links/update', () => {
+    revision = 2;
+    link = {
+      ...link,
+      revision: 2,
+      level: 'edit',
+      url: '/project/project?linkId=current',
+    };
+    return link;
+  });
+  await f.user.click(
+    await screen.findByRole('button', { name: 'Share project…' }),
+  );
+  await screen.findByRole('dialog', { name: 'Share' });
+  await f.user.selectOptions(
+    await screen.findByRole('combobox', { name: 'Link permission' }),
+    'edit',
+  );
+  await f.user.click(screen.getByRole('button', { name: 'Save link access' }));
+  await waitFor(() =>
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: 'Current sharing link',
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('http://localhost:3000/project/project?linkId=current'),
+  );
+  expect(screen.getByRole('dialog', { name: 'Share' })).toBeVisible();
+  expect(
+    f.calls.filter((call) => call.path === 'sharing/links/update'),
+  ).toHaveLength(1);
+});

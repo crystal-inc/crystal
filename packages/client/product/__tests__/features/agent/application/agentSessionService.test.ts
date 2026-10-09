@@ -1,8 +1,13 @@
+import {
+  agentFailureMessage,
+  GENERIC_DELIVERY_FAILURE,
+} from '@/features/ai-agent/domain/aiNotices';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import {
   createWorkspaceEditAuthority,
   bindWorkspaceEditAuthority,
+  WorkspaceEditDeniedError,
 } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { ORPCError } from '@orpc/client';
 import type {
@@ -478,5 +483,59 @@ it('refuses a new launch without an acquired foreground document before any serv
     expect(agent.sendMessage).not.toHaveBeenCalled();
   } finally {
     service.dispose();
+  }
+});
+
+it('R172 real bound View document rejects launch and direct create/send with a fixed edit-access notice and no RPC', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'd1' });
+  const retire = bindWorkspaceEditAuthority(
+    doc,
+    createWorkspaceEditAuthority({
+      capabilities: { canView: true, canEdit: false },
+      authorizationVersion: 'actual-view',
+    }),
+  );
+  setCurrentDoc(doc);
+  const { service, agent } = setup();
+  const original = doc.captureSnapshot().update;
+  try {
+    const errors: unknown[] = [];
+    for (const attempt of [
+      () =>
+        startAgentChat(service, {
+          documentId: 'd1',
+          model: crystal,
+          text: 'Add a card',
+          editorContext,
+        }),
+      () => service.createSession({ documentId: 'd1', model: crystal }),
+      () =>
+        service.sendMessage({
+          documentId: 'd1',
+          sessionId: 's1',
+          text: 'Add a card',
+          editorContext,
+        }),
+    ]) {
+      const error = await attempt().then(
+        () => undefined,
+        (failure) => failure,
+      );
+      expect(error).toBeInstanceOf(WorkspaceEditDeniedError);
+      expect(error.code).toBe('WORKSPACE_EDIT_DENIED');
+      expect(agent.createSession).not.toHaveBeenCalled();
+      expect(agent.sendMessage).not.toHaveBeenCalled();
+      expect(doc.captureSnapshot().update).toEqual(original);
+      errors.push(error);
+    }
+    for (const error of errors)
+      expect(agentFailureMessage(error, GENERIC_DELIVERY_FAILURE)).toBe(
+        'You need edit access to ask the agent to work on this workspace.',
+      );
+  } finally {
+    retire();
+    service.dispose();
+    setCurrentDoc(null);
+    await doc.destroy();
   }
 });

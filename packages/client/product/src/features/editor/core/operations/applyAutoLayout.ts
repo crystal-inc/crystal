@@ -20,7 +20,10 @@ import {
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import { materializeSceneGeometry } from '@repo/renderer';
 import { _wrapInContainer } from './wrapInContainer';
 
@@ -186,6 +189,7 @@ function preserveOverlappingVariants(
  */
 export async function applyAutoLayout(
   input: ApplyAutoLayoutInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult<{ frameIds: NodeId[] }>> {
   const doc = getCurrentDoc();
   if (!doc) {
@@ -195,8 +199,11 @@ export async function applyAutoLayout(
     };
   }
   try {
-    return await runWorkspaceAction(doc, 'Apply auto-layout', () =>
-      _applyAutoLayout(input),
+    return await executeOperationAction(
+      doc,
+      'Apply auto-layout',
+      () => _applyAutoLayout(input),
+      context,
     );
   } catch (e) {
     return {
