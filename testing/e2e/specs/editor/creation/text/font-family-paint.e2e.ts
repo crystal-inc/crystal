@@ -70,7 +70,7 @@ describe('editor text font loading', () => {
         async () => {
           try {
             const actual = glyphMaskFromPng(
-              await harness.editor.canvas.captureNodePng('Text', 4),
+              await harness.editor.canvas.captureNodePng('Text 1', 4),
             );
             return observedValue({
               targetDistance: glyphMaskDistance(actual, oracle.target),
