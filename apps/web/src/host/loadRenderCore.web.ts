@@ -81,7 +81,7 @@ export interface RenderCoreModule {
   _set_resource_budget?: (
     generation: number,
     revision: number,
-    bytes: number,
+    capBytes: number,
   ) => number;
   _discard_derived_resources?: (generation: number) => number;
   _resize_surface: (width: number, height: number) => number;

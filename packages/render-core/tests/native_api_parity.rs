@@ -33,6 +33,10 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "init_gl",
     "reinit_gl",
     "render",
+    // Group modifiers travel in the atomic FrameCommit modifier payload rather
+    // than separate Msg variants (native_api/frame_commit.rs).
+    "set_modifier_group",
+    "update_modifier_group",
     "selection_rects_len",
     "text_layout_snapshot_len",
     // The canonical text-metrics record is a FIXED-size buffer whose length the
