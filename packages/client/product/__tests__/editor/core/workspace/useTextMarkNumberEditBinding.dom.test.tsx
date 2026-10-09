@@ -126,9 +126,9 @@ describe('useTextMarkNumberEditBinding', () => {
     }
   });
 
-  it('returns focus to the active text editor after a direct range value commit', async () => {
+  it('consumes Enter before returning focus to the active text editor after a range value commit', async () => {
     const focus = vi.fn();
-    await renderWithDoc(<RangeHarness />, {
+    const { user } = await renderWithDoc(<RangeHarness />, {
       setup(doc) {
         const page = doc.getPages()[0]!;
         const node = createNode('text', {
@@ -170,9 +170,23 @@ describe('useTextMarkNumberEditBinding', () => {
     });
 
     const input = screen.getByLabelText('Size');
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: '30' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '30');
+    // Observe the key after React handles it, before the browser default can
+    // insert anything into the canvas editor that this commit refocuses.
+    const keys: KeyboardEvent[] = [];
+    const observeEnter = (event: KeyboardEvent) => {
+      if (event.key === 'Enter') keys.push(event);
+    };
+    document.addEventListener('keydown', observeEnter);
+    try {
+      await user.keyboard('{Enter}');
+    } finally {
+      document.removeEventListener('keydown', observeEnter);
+    }
+    expect(keys).toHaveLength(1);
+    expect(keys[0]!.defaultPrevented).toBe(true);
 
     await waitFor(() => {
       expect(focus).toHaveBeenCalledOnce();
