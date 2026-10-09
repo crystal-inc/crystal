@@ -1210,8 +1210,65 @@ describe('createTauriRenderCoreHost — teardown', () => {
 });
 
 describe('createTauriRenderCoreHost — layer lifecycle', () => {
+  it('releases only its own activation when cleanup crosses a replacement host', async () => {
+    let acknowledgeOld!: (owner: string) => void;
+    const oldActivation = new Promise<string>((resolve) => {
+      acknowledgeOld = resolve;
+    });
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockReturnValueOnce(oldActivation)
+      .mockResolvedValueOnce('2')
+      .mockResolvedValue(undefined);
+    const oldHost = make(invoke);
+    const newHost = make(invoke);
+    oldHost.setCanvasActive(true);
+    newHost.setCanvasActive(true);
+    oldHost.setCanvasActive(false);
+    oldHost.teardown();
+    await flush();
+    expect(invoke).toHaveBeenCalledTimes(2);
+
+    acknowledgeOld('1');
+    await flush();
+    expect(invoke).toHaveBeenLastCalledWith('set_canvas_active', {
+      active: false,
+      owner: '1',
+    });
+    newHost.setCanvasActive(false);
+    await flush();
+    expect(invoke).toHaveBeenLastCalledWith('set_canvas_active', {
+      active: false,
+      owner: '2',
+    });
+    newHost.teardown();
+  });
+
+  it('teardown releases a pending activation once, even before its reply', async () => {
+    let acknowledge!: (owner: string) => void;
+    const activation = new Promise<string>((resolve) => {
+      acknowledge = resolve;
+    });
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockReturnValueOnce(activation)
+      .mockResolvedValue(undefined);
+    const host = make(invoke);
+    host.setCanvasActive(true);
+    host.teardown();
+    host.teardown();
+    expect(invoke).toHaveBeenCalledTimes(1);
+    acknowledge('1');
+    await flush();
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke).toHaveBeenLastCalledWith('set_canvas_active', {
+      active: false,
+      owner: '1',
+    });
+  });
+
   it('setCanvasActive fires set_canvas_active', () => {
-    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(undefined);
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue('1');
     const host = make(invoke);
     host.setCanvasActive(true);
     expect(invoke).toHaveBeenCalledWith('set_canvas_active', { active: true });
@@ -1221,8 +1278,11 @@ describe('createTauriRenderCoreHost — layer lifecycle', () => {
     const onHostDead = vi.fn();
     const invoke = vi
       .fn<TauriInvoke>()
+      .mockResolvedValueOnce('1')
       .mockRejectedValue(new Error('ipc down'));
     const host = make(invoke, onHostDead);
+    host.setCanvasActive(true);
+    await flush();
 
     // Latch dead via the first frame rejection.
     host.setBackground(0x111111, 0x222222, 1);
@@ -1238,8 +1298,12 @@ describe('createTauriRenderCoreHost — layer lifecycle', () => {
     host.render(0, 16);
     expect(invoke).not.toHaveBeenCalled();
     host.setCanvasActive(false);
+    await flush();
     expect(invoke).toHaveBeenCalledTimes(1);
-    expect(invoke).toHaveBeenCalledWith('set_canvas_active', { active: false });
+    expect(invoke).toHaveBeenCalledWith('set_canvas_active', {
+      active: false,
+      owner: '1',
+    });
   });
 });
 

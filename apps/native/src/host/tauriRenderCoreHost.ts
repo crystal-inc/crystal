@@ -138,7 +138,7 @@
  *                       |                     |   ignores the on-screen viewport entirely
  *   awaitExport         | await_export        | { id } → addressed terminal outcome
  *   cancelExport        | cancel_export       | { id } → bool
- *   setCanvasActive     | set_canvas_active   | { active }
+ *   setCanvasActive     | set_canvas_active   | { active, owner? } → activation ticket
  *                       |                     |   LIFECYCLE only — no geometry. The layer spans
  *                       |                     |   the window and the OS keeps it sized, so the
  *                       |                     |   webview never reports a rect (its layout trails
@@ -310,6 +310,31 @@ export function createTauriRenderCoreHost(
   let disposed = false;
   let ready = false;
   const hostClosed = Symbol('host closed');
+
+  let canvasOwner: Promise<string | null> | null = null;
+  const setCanvasActive = (active: boolean): void => {
+    if (disposed) return;
+    // Main-thread visibility remains valid after render-thread death. Each
+    // activation owns a native ticket, so late cleanup cannot hide a newer host.
+    if (active) {
+      canvasOwner ??= invoke('set_canvas_active', { active: true }).then(
+        (owner) => (typeof owner === 'string' ? owner : null),
+        () => null,
+      );
+    } else {
+      const pendingOwner = canvasOwner;
+      canvasOwner = null;
+      if (pendingOwner !== null) {
+        void pendingOwner.then((owner) => {
+          if (owner !== null) {
+            return invoke('set_canvas_active', { active: false, owner }).catch(
+              () => {},
+            );
+          }
+        });
+      }
+    }
+  };
 
   const invokeQueue = new NativeInvokeQueue(
     invoke,
@@ -804,26 +829,14 @@ export function createTauriRenderCoreHost(
     exportTransport,
 
     // ── native layer lifecycle ───────────────────────────────────────────────
-    setCanvasActive(active): void {
-      if (disposed) return;
-      // EXEMPT from the dead-latch no-op (unlike every other void method):
-      // `set_canvas_active` touches ONLY the injected `CAMetalLayer` on the main
-      // thread — it never reaches the RenderHost — so it stays VALID after
-      // render-thread death. The dispose `false` must still reach native, or a
-      // stale Metal frame remains visible after renderer death.
-      // Rejections are caught + ignored so a fully-dead IPC can't throw; it never
-      // latches dead (the latch is already set on that path, and a layer
-      // visibility failure isn't a render fault).
-      void invoke('set_canvas_active', { active }).catch(() => {
-        /* layer visibility is main-thread-only; a dead IPC just means no update */
-      });
-    },
+    setCanvasActive,
 
     // ── teardown ─────────────────────────────────────────────────────────────
     teardown(): void {
       // Latch dead WITHOUT firing onHostDead — this is a deliberate shutdown,
       // not a fault, so it must not trigger the mount chain's fatal handler.
       if (disposed) return;
+      setCanvasActive(false);
       disposed = true;
       dead = true;
       invokeQueue.close(hostClosed);

@@ -1523,6 +1523,7 @@ mod metal {
             detached_sessions: registry(),
             export_tickets: Arc::new(Mutex::new(std::collections::HashMap::new())),
             main_layer: Mutex::new(None),
+            canvas_activity: Mutex::new(crate::canvas_activity::CanvasActivity::default()),
             #[cfg(debug_assertions)]
             native_trace: Mutex::new(None),
             #[cfg(debug_assertions)]

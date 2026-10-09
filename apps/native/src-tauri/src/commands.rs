@@ -977,39 +977,63 @@ pub async fn set_toolbar_glass_rects(
     }
 }
 
-/// `set_canvas_active` — show or hide the `CAMetalLayer` under the webview.
-///
-/// Carries NO geometry: the layer is pinned to the webview by its autoresizing
-/// mask, so the OS drives every size change and the webview — whose layout trails
-/// a live resize — is out of that path. The product owns only lifecycle, so
-/// nothing paints behind non-editor routes.
-///
-/// The layer is view-owned, so this hops to the main thread.
+/// Show the native canvas, returning its ownership ticket after the main-thread
+/// update. Hiding requires that ticket: a previous WebView's delayed cleanup
+/// must not hide the canvas mounted by its replacement. Geometry stays OS-owned.
 #[tauri::command]
-pub fn set_canvas_active(app: tauri::AppHandle, active: bool) {
+pub async fn set_canvas_active(
+    app: tauri::AppHandle,
+    active: bool,
+    owner: Option<String>,
+) -> Result<Option<String>, String> {
     log_first_command("set_canvas_active");
+    let release_owner = if active {
+        None
+    } else {
+        Some(
+            owner
+                .ok_or_else(|| "canvas owner required".to_string())?
+                .parse::<u64>()
+                .map_err(|error| error.to_string())?,
+        )
+    };
     let handle = app.clone();
-    if let Err(e) = app.run_on_main_thread(move || {
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
-        {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        let result = (|| {
             let state = handle.state::<AppState>();
-            let guard = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(layer) = guard.as_ref() {
-                // SAFETY: this closure is executing through `run_on_main_thread`;
-                // visibility is a main-role layer-tree mutation.
-                let layer = unsafe { layer.as_raw_unchecked() };
-                crate::platform::apple::layer::set_layer_active(layer, active);
+            let mut activity = state
+                .canvas_activity
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let (ticket, update) = if active {
+                (Some(activity.activate()?.to_string()), true)
+            } else {
+                (
+                    None,
+                    activity.release(release_owner.expect("validated canvas owner")),
+                )
+            };
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            if update {
+                let guard = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(layer) = guard.as_ref() {
+                    // SAFETY: visibility is a main-role layer-tree mutation,
+                    // executing only through run_on_main_thread.
+                    let layer = unsafe { layer.as_raw_unchecked() };
+                    crate::platform::apple::layer::set_layer_active(layer, active);
+                }
             }
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-        {
-            let _ = (&handle, active);
-        }
-    }) {
-        // Rare, but the canvas would stay hidden (or keep painting after the
-        // editor left), so surface it rather than swallow it.
-        eprintln!("[crystal-native] set_canvas_active: run_on_main_thread failed: {e}");
-    }
+            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+            let _ = update;
+            Ok::<_, String>(ticket)
+        })();
+        let _ = tx.send(result);
+    })
+    .map_err(|error| error.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(|error| error.to_string())?)
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// The OS this shell was BUILT for.
@@ -1597,6 +1621,7 @@ mod tests {
             detached_sessions: crate::production_detached_sessions(),
             export_tickets: Arc::new(Mutex::new(std::collections::HashMap::new())),
             main_layer: Mutex::new(None),
+            canvas_activity: Mutex::new(crate::canvas_activity::CanvasActivity::default()),
             #[cfg(debug_assertions)]
             native_trace: Mutex::new(None),
             #[cfg(debug_assertions)]

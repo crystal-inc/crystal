@@ -210,6 +210,11 @@ export function pageSessionForSpec(_spec: string): PageSession {
 }
 
 export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
+  // This observes the actual composited window; renderer read-back cannot see a hidden layer.
+  'specs/editor/native/canvas-lifecycle.e2e.ts': {
+    platforms: ['macos'],
+    automationProfiles: ['macos-mac2'],
+  },
   'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts':
     {
       automationProfiles: ['web-chromium', 'macos-embedded'],
