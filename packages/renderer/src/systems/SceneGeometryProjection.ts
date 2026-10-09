@@ -1050,7 +1050,9 @@ export class SceneGeometrySystem implements EngineSystem {
       return;
     }
     const versionChanged = graph.getVersion() !== this.version;
-    const hasGeometryDirty = !!dirty && (dirty.nodes.size > 0 || dirty.editing);
+    // Editing-node transitions carry old/new ids in dirty.nodes. A cursor or
+    // range change alone does not change any geometry quantity.
+    const hasGeometryDirty = !!dirty && dirty.nodes.size > 0;
     const owedTextIds = [...this.deferredTextIds].filter((id) =>
       graph.getNode(id),
     );

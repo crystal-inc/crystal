@@ -221,14 +221,16 @@ describe('DirtyTracker', () => {
     expect(dt.flush().selection).toBe(false);
   });
 
-  it('detects editing cursor change via poll', () => {
+  it('flags editing cursor changes without dirtying scene nodes', () => {
     let editing = {
       nodeId: 'node_1' as string | null,
       cursorPos: 0,
       selectionStart: null as number | null,
       selectionEnd: null as number | null,
     };
+    const graph = mockProvider().getGraph();
     const provider = mockProvider({
+      getGraph: () => graph,
       getEditingState: () => editing,
     });
     const dt = new DirtyTracker(provider);
@@ -237,7 +239,32 @@ describe('DirtyTracker', () => {
     dt.poll();
     const flags = dt.flush();
     expect(flags.editing).toBe(true);
-    expect(flags.nodes.has('node_1')).toBe(true);
+    expect(flags.nodes.size).toBe(0);
+  });
+
+  it('dirties both editing nodes on a switch and preserves entry/exit invalidation', () => {
+    let editing = {
+      nodeId: 'first' as string | null,
+      cursorPos: 1,
+      selectionStart: null,
+      selectionEnd: null,
+    };
+    const graph = mockProvider().getGraph();
+    const tracker = new DirtyTracker(
+      mockProvider({ getGraph: () => graph, getEditingState: () => editing }),
+    );
+    tracker.flush();
+    for (const [nodeId, expected] of [
+      ['second', ['first', 'second']],
+      [null, ['second']],
+      ['first', ['first']],
+    ] as const) {
+      editing = { ...editing, nodeId };
+      tracker.poll();
+      const dirty = tracker.flush();
+      expect(dirty.editing).toBe(true);
+      expect([...dirty.nodes].sort()).toEqual(expected);
+    }
   });
 
   it('flags background when the canvas-background keyed override changes, and again when it clears', () => {

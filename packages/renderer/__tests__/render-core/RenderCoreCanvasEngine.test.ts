@@ -3,7 +3,11 @@ import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 // packages/renderer/__tests__/render-core/RenderCoreCanvasEngine.test.ts
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
+import {
+  buildTextDocFragment,
+  createNode,
+  setPlainTextOnYFragment,
+} from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import { cssToRgb24 } from '@repo/paint';
 import { CANVAS_BACKGROUND_GESTURE_SLOT } from '../../src/core/PresenceProvider';
@@ -25,7 +29,10 @@ import { DirtyTracker } from '../../src/core/DirtyTracker';
 import { LodSystem } from '../../src/systems/LodSystem';
 import { ViewportManager } from '../../src/systems/ViewportManager';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
-import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
+import {
+  SceneGeometryProjection,
+  SceneGeometrySystem,
+} from '../../src/systems/SceneGeometryProjection';
 import { MarqueeInteraction } from '../../src/interactions/gestures/MarqueeInteraction';
 import {
   OPS,
@@ -44,6 +51,8 @@ import type {
 import { DecodedPoolV2, applyDeltaV2ToPool } from './delta/_deltaDecodeV2';
 import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
 import { isInteractionCostRecording } from '../../src/interactions/interactionCost';
+import { canvasStateFixture } from '../_canvasStateFixture';
+import { FixtureTextLayoutMetricsProvider } from '../text-metrics/FixtureTextLayoutMetricsProvider';
 
 /**
  * A recording {@link RenderCoreHost}: every wasm-bound call is logged so the
@@ -397,6 +406,282 @@ describe('viewport LOD transitions', () => {
       else expect(labelCounts.at(-1)).toBeGreaterThan(0);
     }
     engine.destroy();
+  });
+});
+
+describe('text editor presentation frames', () => {
+  it('keeps authored blank-line geometry when cursor capture changes the typing fallback', () => {
+    const { core, calls } = recordingCore();
+    const graph = createStandaloneSceneGraph();
+    const text = createNode('text', {
+      transform: { x: 300, y: 100, width: 190, height: 64, rotation: 0 },
+      text: {
+        autoResize: 'auto-height',
+        verticalAlign: 'top',
+        textTruncation: 'none',
+        maxLines: null,
+        leadingTrim: 'none',
+        hangingPunctuation: false,
+        hangingList: false,
+        doc: buildTextDocFragment([
+          {
+            runs: [
+              {
+                text: 'A',
+                marks: [{ type: 'fontSize', attrs: { value: 40 } }],
+              },
+            ],
+          },
+          { runs: [] },
+          {
+            runs: [
+              {
+                text: 'B',
+                marks: [{ type: 'fontSize', attrs: { value: 18 } }],
+              },
+            ],
+          },
+        ]),
+      },
+    });
+    graph.addNode(text);
+    const metrics = new FixtureTextLayoutMetricsProvider();
+    metrics.register(text.id, 0, {
+      revision: 0,
+      logicalSize: { width: 30, height: 120 },
+      firstLine: { blockSize: 48, baselineFromTop: 38 },
+    });
+    metrics.register(text.id, 1, {
+      revision: 1,
+      logicalSize: { width: 40, height: 140 },
+      firstLine: { blockSize: 48, baselineFromTop: 38 },
+    });
+    const sp = makeStateProvider(graph);
+    // Product's scene adapter forwards graph writes to the provider. Derived
+    // sizing must settle through that same wake before a presentation gesture.
+    const stopGraph = graph.subscribeAll(sp.fire);
+    let typingSize = 40;
+    let editing: ReturnType<CanvasStateProvider['getEditingState']> = {
+      nodeId: text.id,
+      cursorPos: 2,
+      selectionStart: null,
+      selectionEnd: null,
+    };
+    sp.provider.getEditingState = () => editing;
+    const creationProperties = canvasStateFixture().getCreationProperties;
+    sp.provider.getCreationProperties = (type) => {
+      const properties = creationProperties(type);
+      return type === 'text' && properties !== null
+        ? { ...properties, fontSize: typingSize }
+        : properties;
+    };
+    const projection = new SceneGeometryProjection({
+      textLayoutMetrics: metrics,
+    });
+    const project = vi.spyOn(projection, 'project');
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(new SceneGeometrySystem(projection));
+    try {
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(8);
+      expect(metrics.requests).toHaveLength(1);
+      const requestBefore = metrics.requests[0]!.document.slice();
+      const boxBefore = { ...graph.getNode(text.id)!.components.transform };
+      expect(boxBefore.height).toBe(120);
+      const fragment = graph.getNode(text.id)!.components.text!.doc;
+      const documentBefore = fragment.toJSON();
+      const versionBefore = graph.getVersion();
+
+      typingSize = 18;
+      editing = { ...editing, cursorPos: 7 };
+      calls.length = 0;
+      project.mockClear();
+      sp.fire();
+      flushFrames(8);
+      expect(calls.some((call) => call.kind === 'render')).toBe(true);
+      expect(graph.getNode(text.id)!.components.transform).toEqual(boxBefore);
+      expect(metrics.requests).toHaveLength(1);
+      expect(project).not.toHaveBeenCalled();
+      expect(calls.filter((call) => call.kind === 'applyDeltas')).toHaveLength(
+        0,
+      );
+      expect(fragment.toJSON()).toBe(documentBefore);
+      expect(graph.getVersion()).toBe(versionBefore);
+      expect(sp.provider.getCreationProperties('text').fontSize).toBe(18);
+
+      setPlainTextOnYFragment(fragment, 'Authored edit');
+      calls.length = 0;
+      project.mockClear();
+      engine.markDirty();
+      flushFrames(8);
+      expect(metrics.requests).toHaveLength(2);
+      expect(metrics.requests[1]!.document).not.toEqual(requestBefore);
+      expect(project).toHaveBeenCalled();
+      expect(calls.some((call) => call.kind === 'applyDeltas')).toBe(true);
+      expect(graph.getNode(text.id)!.components.transform).toEqual({
+        ...boxBefore,
+        height: 140,
+      });
+    } finally {
+      stopGraph();
+      project.mockRestore();
+      engine.destroy();
+      graph.destroy();
+    }
+  });
+
+  it('keeps cursor and range frames out of scene deltas and geometry projection', () => {
+    const { core, calls } = recordingCore();
+    const deltas: ArrayBuffer[] = [];
+    const applyDeltas = core.applyDeltas;
+    core.applyDeltas = (buffer) => {
+      deltas.push(buffer.slice(0));
+      return applyDeltas(buffer);
+    };
+    const graph = seedGraph();
+    const text = createNode('text', {
+      transform: { x: 300, y: 100, width: 190, height: 64, rotation: 0 },
+      text: {
+        autoResize: 'fixed',
+        verticalAlign: 'top',
+        textTruncation: 'none',
+        maxLines: null,
+        leadingTrim: 'none',
+        hangingPunctuation: false,
+        hangingList: false,
+        doc: buildTextDocFragment([
+          {
+            runs: [
+              {
+                text: 'ABC',
+                marks: [{ type: 'fontSize', attrs: { value: 40 } }],
+              },
+              {
+                text: 'DEF',
+                marks: [{ type: 'fontSize', attrs: { value: 18 } }],
+              },
+            ],
+          },
+        ]),
+      },
+    });
+    graph.addNode(text);
+    const sp = makeStateProvider(graph);
+    let editing: ReturnType<CanvasStateProvider['getEditingState']> = {
+      nodeId: null,
+      cursorPos: 0,
+      selectionStart: null,
+      selectionEnd: null,
+    };
+    sp.provider.getEditingState = () => editing;
+    sp.provider.getCreationProperties =
+      canvasStateFixture().getCreationProperties;
+    const projection = new SceneGeometryProjection();
+    const project = vi.spyOn(projection, 'project');
+    const geometry = new SceneGeometrySystem(projection);
+    const frames: DirtyFlags[] = [];
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(geometry);
+    const observe: EngineSystem = {
+      name: 'observe-editing-frame',
+      init() {},
+      update(dirty) {
+        if (dirty) frames.push(dirty);
+      },
+      destroy() {},
+    };
+    engine.systems.register(observe);
+    try {
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(4);
+
+      editing = { ...editing, nodeId: text.id };
+      calls.length = 0;
+      sp.fire();
+      flushFrames(4);
+      expect(calls.filter((call) => call.kind === 'applyDeltas')).toHaveLength(
+        1,
+      );
+      expect(frames.at(-1)?.nodes.has(text.id)).toBe(true);
+      const entryPayload = new Uint8Array(deltas.at(-1)!).slice(HEADER_SIZE);
+      const version = graph.getVersion();
+      const fragment = graph.getNode(text.id)!.components.text!.doc;
+      const content = fragment.toJSON();
+
+      for (const selection of [
+        { cursorPos: 6, selectionStart: null, selectionEnd: null },
+        { cursorPos: 1, selectionStart: 1, selectionEnd: 6 },
+        { cursorPos: 3, selectionStart: 3, selectionEnd: 6 },
+      ]) {
+        editing = { ...editing, ...selection };
+        calls.length = 0;
+        frames.length = 0;
+        project.mockClear();
+        sp.fire();
+        flushFrames(4);
+
+        expect(graph.getVersion()).toBe(version);
+        expect(fragment.toJSON()).toBe(content);
+        expect(new Uint8Array(deltas.at(-1)!).slice(HEADER_SIZE)).toEqual(
+          entryPayload,
+        );
+        expect(calls.some((call) => call.kind === 'render')).toBe(true);
+        expect(frames.some((dirty) => dirty.editing)).toBe(true);
+        // APPLY_DELTAS invalidates native text snapshots, even for an unchanged
+        // payload. Presentation must not enter that host boundary.
+        expect(
+          calls.filter((call) => call.kind === 'applyDeltas'),
+        ).toHaveLength(0);
+        expect(project).not.toHaveBeenCalled();
+      }
+
+      editing = {
+        nodeId: null,
+        cursorPos: 0,
+        selectionStart: null,
+        selectionEnd: null,
+      };
+      calls.length = 0;
+      sp.fire();
+      flushFrames(4);
+      expect(calls.filter((call) => call.kind === 'applyDeltas')).toHaveLength(
+        1,
+      );
+      expect(frames.at(-1)?.nodes.has(text.id)).toBe(true);
+
+      editing = { ...editing, nodeId: text.id, cursorPos: 1 };
+      calls.length = 0;
+      sp.fire();
+      flushFrames(4);
+      expect(calls.filter((call) => call.kind === 'applyDeltas')).toHaveLength(
+        1,
+      );
+      expect(frames.at(-1)?.nodes.has(text.id)).toBe(true);
+
+      setPlainTextOnYFragment(fragment, 'Changed');
+      graph.updateComponent(text.id, 'transform', { width: 230 });
+      calls.length = 0;
+      project.mockClear();
+      engine.markDirty();
+      flushFrames(4);
+      expect(calls.some((call) => call.kind === 'applyDeltas')).toBe(true);
+      expect(project).toHaveBeenCalled();
+      const pool = decodeDeltas(deltas);
+      const emitted = pool
+        .sortedIds()
+        .map((id) => pool.get(id))
+        .find((shape) => shape?.kind === 'text');
+      expect(emitted?.w).toBe(230);
+      expect(
+        emitted?.text?.paragraphs
+          .flatMap((paragraph) => paragraph.spans.map((span) => span.text))
+          .join(''),
+      ).toBe('Changed');
+    } finally {
+      project.mockRestore();
+      engine.destroy();
+      graph.destroy();
+    }
   });
 });
 
