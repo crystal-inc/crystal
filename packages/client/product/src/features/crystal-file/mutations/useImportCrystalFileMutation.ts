@@ -1,3 +1,4 @@
+import { CommittedWorkspaceError } from '@/features/workspace-catalog/application/registerImportedWorkspace';
 import type { ResourceOrigin } from '@/features/workspace-catalog/resourceLinkContext';
 import type { ImportCrystalFileOptions } from '../importCrystalFile';
 import { useMutation } from '@tanstack/react-query';
@@ -13,6 +14,12 @@ export function useImportCrystalFileMutation(
     ...mutationOptions,
     mutationFn: (input: { file: File; options: ImportCrystalFileOptions }) =>
       importCrystalFile(input.file, input.options),
+    // Re-running a committed mutation would create another resource.
+    retry: (failureCount, error) =>
+      !(error instanceof CommittedWorkspaceError) &&
+      (mutationOptions.retry === true ||
+        (typeof mutationOptions.retry === 'number' &&
+          failureCount < mutationOptions.retry)),
   });
   return {
     ...mutation,

@@ -1,3 +1,5 @@
+import { CommittedWorkspaceError } from '@/features/workspace-catalog/application/registerImportedWorkspace';
+import { CommittedWorkspaceRecovery } from '@/features/workspace-catalog/ui/CommittedWorkspaceRecovery';
 import type { ResourceOrigin } from '@/features/workspace-catalog/resourceLinkContext';
 import { useProjectRoute } from '../projects/core/hooks/useProjectRoute';
 import { Button } from '@repo/ui-kit/buttons/Button';
@@ -88,21 +90,34 @@ function CreateWorkspaceInProject({
     origin,
   );
 
+  const incomplete =
+    createMutation.error instanceof CommittedWorkspaceError
+      ? createMutation.error
+      : null;
   return (
-    <NewWorkspaceLabel
-      disabled={createMutation.isPending}
-      onClick={() => {
-        const navigate = captureNavigation();
-        createMutation.mutate(undefined, {
-          onSuccess: (workspace) =>
-            navigate({
-              screen: 'editor',
-              workspaceId: workspace.id,
-              ...(origin?.linkId ? { linkId: origin.linkId } : {}),
-            }),
-        });
-      }}
-    />
+    <>
+      <NewWorkspaceLabel
+        disabled={createMutation.isPending || !!incomplete}
+        onClick={() => {
+          const navigate = captureNavigation();
+          createMutation.mutate(undefined, {
+            onSuccess: (workspace) =>
+              navigate({
+                screen: 'editor',
+                workspaceId: workspace.id,
+                ...(origin?.linkId ? { linkId: origin.linkId } : {}),
+              }),
+          });
+        }}
+      />
+      {incomplete ? (
+        <CommittedWorkspaceRecovery
+          error={incomplete}
+          anotherLabel='Create another file'
+          onAnother={() => createMutation.reset()}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -141,17 +156,28 @@ function CreatePersonalWorkspace({
 }) {
   const { captureNavigation } = useNavigation();
   const mutation = useCreateWorkspaceMutation({ kind: 'draft', userId });
+  const incomplete =
+    mutation.error instanceof CommittedWorkspaceError ? mutation.error : null;
   return (
-    <NewWorkspaceLabel
-      disabled={mutation.isPending}
-      onClick={() => {
-        const navigate = captureNavigation();
-        mutation.mutate(undefined, {
-          onSuccess: (workspace) =>
-            navigate({ screen: 'editor', workspaceId: workspace.id }),
-        });
-      }}
-    />
+    <>
+      <NewWorkspaceLabel
+        disabled={mutation.isPending || !!incomplete}
+        onClick={() => {
+          const navigate = captureNavigation();
+          mutation.mutate(undefined, {
+            onSuccess: (workspace) =>
+              navigate({ screen: 'editor', workspaceId: workspace.id }),
+          });
+        }}
+      />
+      {incomplete ? (
+        <CommittedWorkspaceRecovery
+          error={incomplete}
+          anotherLabel='Create another file'
+          onAnother={() => mutation.reset()}
+        />
+      ) : null}
+    </>
   );
 }
 function CreateHostedProjectWorkspace({

@@ -1,3 +1,4 @@
+import { CommittedWorkspaceRecovery } from '@/features/workspace-catalog/ui/CommittedWorkspaceRecovery';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { FileUp } from '@repo/ui-kit/icons';
 import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
@@ -15,10 +16,22 @@ export function ImportCrystalButton({ importer }: ImportCrystalButtonProps) {
       <Button
         icon={<FileUp aria-hidden='true' size={15} />}
         onClick={() => void importer.pick()}
-        disabled={importer.isImporting}
+        disabled={importer.isImporting || !!importer.incomplete}
       >
         {importer.isImporting ? 'Importing…' : 'Import .crystal'}
       </Button>
+      {importer.isImporting ? (
+        <Button variant='ghost' onClick={importer.discard}>
+          Cancel import
+        </Button>
+      ) : null}
+      {importer.incomplete ? (
+        <CommittedWorkspaceRecovery
+          error={importer.incomplete}
+          anotherLabel='Import another file'
+          onAnother={importer.discard}
+        />
+      ) : null}
       {pending ? (
         <div className='flex flex-col gap-2'>
           <ImportWarningsSummary
