@@ -365,7 +365,7 @@ export function pasteInternalClipboard(
         allCloneIds.push(child.id);
       }
     }
-  });
+  }, 'collision-only');
 
   // Cleanup any degenerate clone (empty text doc, zero-size shape) — applied
   // across the FULL clone set, not just the paste roots. `maybeCleanupNode`

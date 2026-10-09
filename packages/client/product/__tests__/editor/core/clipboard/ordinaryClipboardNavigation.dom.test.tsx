@@ -287,6 +287,113 @@ async function copyCanvas(
   return clipboard;
 }
 
+it('preserves authored root and descendant names through real Cut then Paste when the source names are free', async () => {
+  const doc = await openDoc('cut-paste-authored-names');
+  const page = doc.getPages()[0]!;
+  const root = createNode('frame');
+  root.name = 'AL H C';
+  const child = createNode('rect');
+  child.name = 'Imported layer 9007199254740993';
+  await doc.atomic('Authored fixture', () => {
+    page.sceneGraph.addNode(root);
+    page.sceneGraph.addNode(child, root.id);
+  });
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} />);
+  await screen.findByText(`Ready ${doc.id}`);
+  await user.click(document.querySelector('canvas')!);
+  await user.keyboard('{Control>}a{/Control}');
+  window.getSelection()!.selectAllChildren(screen.getByText(/Ready /));
+  const cut = await user.cut();
+  if (!cut) throw new Error('User cut did not supply clipboard data');
+  await waitFor(() => expect(page.sceneGraph.getRootIds()).toHaveLength(0));
+  await user.paste(cut);
+  await waitFor(() => {
+    const roots = page.sceneGraph.getRootIds();
+    expect(roots).toHaveLength(1);
+    expect(page.sceneGraph.getNode(roots[0]!)!.name).toBe('AL H C');
+    expect(
+      page.sceneGraph.getChildren(roots[0]!).map((node) => node.name),
+    ).toEqual(['Imported layer 9007199254740993']);
+  });
+});
+
+it('increments real Copy then Paste collisions while preserving the existing authored root', async () => {
+  const doc = await openDoc('copy-paste-authored-collision');
+  const page = doc.getPages()[0]!;
+  const root = createNode('rect');
+  root.name = 'AL H C';
+  await doc.atomic('Authored fixture', () => page.sceneGraph.addNode(root));
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} />);
+  await screen.findByText(`Ready ${doc.id}`);
+  const copied = await copyCanvas(user);
+  await user.paste(copied);
+  await waitFor(() =>
+    expect(
+      page.sceneGraph
+        .getRootIds()
+        .map((id) => page.sceneGraph.getNode(id)!.name),
+    ).toEqual(['AL H C', 'AL H C 1']),
+  );
+});
+
+it.each([
+  {
+    names: ['Frame 9007199254740993', 'Frame', 'Frame 9007199254740993'],
+    expected: [
+      'Frame 9007199254740993',
+      'Frame 9007199254740994',
+      'Frame 9007199254740995',
+    ],
+  },
+  {
+    names: ['Frame', 'Frame 9007199254740993', 'Frame'],
+    expected: ['Frame 3', 'Frame 9007199254740993', 'Frame 9007199254740994'],
+  },
+])(
+  'preserves authored names and resolves mixed batch collisions in actual navigation paste ($names)',
+  async ({ names, expected }) => {
+    const source = await openDoc(`naming-source-${crypto.randomUUID()}`);
+    const target = await openDoc(`naming-target-${crypto.randomUUID()}`);
+    await source.atomic('Authored source', () => {
+      for (const name of names) {
+        const node = createNode('rect');
+        node.name = name;
+        source.getPages()[0]!.sceneGraph.addNode(node);
+      }
+    });
+    await target.atomic('Existing target', () => {
+      for (const name of ['Frame', 'Frame 2']) {
+        const node = createNode('rect');
+        node.name = name;
+        target.getPages()[0]!.sceneGraph.addNode(node);
+      }
+    });
+    const user = userEvent.setup();
+    render(<OrdinaryNavigation source={source} target={target} />);
+    await screen.findByText(`Ready ${source.id}`);
+    const copied = await copyCanvas(user);
+    await user.click(
+      screen.getByRole('button', { name: 'Open target workspace' }),
+    );
+    await screen.findByText(`Ready ${target.id}`);
+    await waitFor(() => expect(closedHosts).toBe(1));
+    await source.destroy();
+    expect(() => source.tokenStore).toThrow();
+    await user.click(document.querySelector('canvas')!);
+    await user.paste(copied);
+    await waitFor(() =>
+      expect(
+        target
+          .getPages()[0]!
+          .sceneGraph.getRootIds()
+          .map((id) => target.getPages()[0]!.sceneGraph.getNode(id)!.name),
+      ).toEqual(['Frame', 'Frame 2', ...expected]),
+    );
+  },
+);
+
 it('resolves from the copied source workspace after ordinary navigation closes its canvas and document', async () => {
   const source = await openDoc('copy-source');
   const target = await openDoc('copy-target');
