@@ -9,7 +9,10 @@ import {
 } from '@repo/crystal-format';
 import type { ImportWarning } from '@repo/engine/import';
 import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
-import type { RegisterImportedWorkspaceOptions } from '@/features/workspace-catalog/application/registerImportedWorkspace';
+import type {
+  CommittedWorkspace,
+  RegisterImportedWorkspaceOptions,
+} from '@/features/workspace-catalog/application/registerImportedWorkspace';
 import { registerImportedWorkspace } from '@/features/workspace-catalog';
 import {
   applyRejectionWarnings,
@@ -21,6 +24,7 @@ import {
 
 export interface CrystalImportResult {
   readonly workspaceId: string;
+  readonly committed?: CommittedWorkspace;
   readonly warnings: readonly ImportWarning[];
   readonly dispose: () => void;
 }
@@ -31,6 +35,7 @@ export interface ImportCrystalFileOptions {
   readonly generateId?: () => string;
   readonly now?: () => number;
   readonly hosted?: RegisterImportedWorkspaceOptions['hosted'];
+  readonly assertCurrent?: RegisterImportedWorkspaceOptions['assertCurrent'];
   readonly beforeRegister?: () => Promise<void>;
 }
 
@@ -47,6 +52,7 @@ export async function importCrystalFile(
   file: File,
   options: ImportCrystalFileOptions,
 ): Promise<CrystalImportResult> {
+  options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
   // Refused before it is read: `unpack` would reject it anyway, after the whole file sat in memory.
   if (file.size > MAX_CONTAINER_BYTES) {
@@ -55,12 +61,15 @@ export async function importCrystalFile(
       `Not a valid .crystal file: larger than ${MAX_CONTAINER_BYTES} bytes`,
     );
   }
-  const unpacked = unpack(new Uint8Array(await file.arrayBuffer()));
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  options.assertCurrent?.();
+  const unpacked = unpack(bytes);
   if (!unpacked.ok)
     throw new CrystalImportError(
       'container',
       `Not a valid .crystal file: ${unpacked.error}`,
     );
+  options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
   const parsed = parse(unpacked.bundle.text, { mode: 'strict' });
   if (!parsed.ok)
@@ -77,8 +86,9 @@ export async function importCrystalFile(
   const rounded = roundedGeometryWarning(countRoundedGeometry(parsed.doc));
   if (rounded) warnings.push(rounded);
   await options.beforeRegister?.();
+  options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
-  const { workspaceId, dispose } = await registerImportedWorkspace({
+  const { workspaceId, dispose, committed } = await registerImportedWorkspace({
     ...options,
     workspaceName: crystalWorkspaceName(file.name),
     populate: async (doc) => {
@@ -94,5 +104,5 @@ export async function importCrystalFile(
       warnings.push(...applyRejectionWarnings(result.rejected));
     },
   });
-  return { workspaceId, warnings, dispose };
+  return { workspaceId, warnings, dispose, committed };
 }

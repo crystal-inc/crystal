@@ -294,3 +294,156 @@ it('hosted import freezes its parent before file hydration and materializes only
     });
   }
 });
+
+it.each(['metadata', 'open', 'populate', 'final-edit'] as const)(
+  'I1 preserves actual hosted child and phase after %s failure',
+  async (failure) => {
+    const { registerImportedWorkspace } =
+      await import('@/features/workspace-catalog/application/registerImportedWorkspace');
+    const { createHostedCatalogScope } =
+      await import('@/features/workspace-catalog/hostedCatalogTransport');
+    const { createHostedCatalogApi } =
+      await import('@/features/workspace-catalog/hostedCatalogApi');
+    const { createResourceLinkContext } =
+      await import('@/features/workspace-catalog/resourceLinkContext');
+    const { signedInProductAuth } = await import('../auth/_testProductRuntime');
+    const fake = createFakeWorkspaceCatalog();
+    let gets = 0;
+    let creates = 0;
+    const scope = createHostedCatalogScope({
+      baseUrl: 'https://api.test',
+      session: signedInProductAuth().session,
+      fetch: async (request) => {
+        const creating = new URL(request.url).pathname.endsWith('/create');
+        if (creating) creates++;
+        else gets++;
+        if (!creating && failure === 'metadata')
+          throw new Error('metadata offline');
+        return Response.json({
+          json: {
+            id: `actual-${failure}`,
+            name: 'Partial',
+            location: { kind: 'draft', userId: fakeUserId },
+            sortKey: 'a',
+            createdBy: fakeUserId,
+            updatedBy: fakeUserId,
+            createdAt: 1,
+            updatedAt: 1,
+            trashedAt: null,
+            capabilities: {
+              canView: true,
+              canEdit: !(failure === 'final-edit' && gets >= 3),
+            },
+          },
+        });
+      },
+    });
+    const runtime = {
+      scope,
+      version: 2 as const,
+      api: createHostedCatalogApi(scope),
+      links: createResourceLinkContext({ scope }),
+    };
+    const cause = new Error('local setup failure');
+    const open =
+      failure === 'open'
+        ? vi.spyOn(WorkspaceDoc, 'open').mockRejectedValueOnce(cause)
+        : undefined;
+    try {
+      const error = await registerImportedWorkspace({
+        catalog: fake.catalog,
+        location: { kind: 'draft', userId: fakeUserId },
+        hosted: { runtime },
+        generateId: () => 'proposed-is-not-the-child',
+        workspaceName: 'Partial',
+        populate: async () => {
+          if (failure === 'populate') throw cause;
+        },
+      }).catch((error: unknown) => error);
+      expect(error).toMatchObject({
+        name: 'CommittedWorkspaceError',
+        committed: {
+          origin: { resource: { kind: 'workspace', id: `actual-${failure}` } },
+          phase:
+            failure === 'metadata'
+              ? 'metadata'
+              : failure === 'open'
+                ? 'materialization'
+                : failure === 'populate'
+                  ? 'population'
+                  : 'completion',
+        },
+      });
+      const { CommittedWorkspaceError } =
+        await import('@/features/workspace-catalog/application/registerImportedWorkspace');
+      if (!(error instanceof CommittedWorkspaceError))
+        throw new Error('Expected committed failure');
+      if (failure === 'open' || failure === 'populate')
+        expect(error.cause).toBe(cause);
+      expect(JSON.parse(JSON.stringify(error))).toEqual({
+        name: 'CommittedWorkspaceError',
+        message: 'File created, but setup did not finish.',
+        workspaceId: `actual-${failure}`,
+        phase: error.committed.phase,
+      });
+      expect(creates).toBe(1);
+      expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+    } finally {
+      open?.mockRestore();
+      scope.destroy();
+    }
+  },
+);
+
+it('I1 preserves an uncommitted local failure without inventing a server receipt', async () => {
+  const { registerImportedWorkspace } =
+    await import('@/features/workspace-catalog/application/registerImportedWorkspace');
+  const fake = createFakeWorkspaceCatalog();
+  const error = new Error('local population failed');
+  await expect(
+    registerImportedWorkspace({
+      catalog: fake.catalog,
+      location,
+      workspaceName: 'Local',
+      generateId: () => 'failed-local',
+      populate: async () => {
+        throw error;
+      },
+    }),
+  ).rejects.toBe(error);
+  expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+});
+
+it('I2 checks original ownership again after an asynchronous pre-registration gate', async () => {
+  const fake = createFakeWorkspaceCatalog();
+  let current = true;
+  let release!: () => void;
+  const file = fileOf(await seededBundleBytes(), 'Retired.crystal');
+  // Structural assignment keeps this behavioral RED independent of the new optional field's type.
+  const options = {
+    catalog: fake.catalog,
+    location,
+    generateId: () => 'retired-before-registration',
+    assertCurrent: () => {
+      if (!current) throw new Error('Attempt retired');
+    },
+    beforeRegister: () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+  };
+  const importing = importCrystalFile(file, options);
+  await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+  current = false;
+  release();
+  const result = await importing.catch((error: unknown) => error);
+  if (
+    result &&
+    typeof result === 'object' &&
+    'dispose' in result &&
+    typeof result.dispose === 'function'
+  )
+    result.dispose();
+  expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  expect(result).toMatchObject({ message: 'Attempt retired' });
+});

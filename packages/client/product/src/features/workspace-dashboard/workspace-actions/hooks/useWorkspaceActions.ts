@@ -1,3 +1,5 @@
+import { CommittedWorkspaceError } from '@/features/workspace-catalog/application/registerImportedWorkspace';
+import { CommittedWorkspaceRecovery } from '@/features/workspace-catalog/ui/CommittedWorkspaceRecovery';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { useSharingScopeActive } from '@/features/sharing/queries/useResourceSharing';
@@ -8,7 +10,7 @@ import { readHostedWorkspace } from './readHostedWorkspace';
 import { importCrystalFile } from '@/features/crystal-file/importCrystalFile';
 import { saveFile } from '@/platform/saveFile';
 import { crystalFileName } from '@/features/crystal-file/exportCrystal';
-import { useRef, useState } from 'react';
+import { createElement, Fragment, useRef, useState } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import type { WorkspaceSummary } from '@repo/workspace';
 import {
@@ -97,8 +99,17 @@ export function useWorkspaceActions(
   });
   const [copyPending, setCopyPending] = useState(false);
   const copying = useRef(false);
+  const [incomplete, setIncomplete] = useState<CommittedWorkspaceError | null>(
+    null,
+  );
   const copy = async (kind: 'duplicate' | 'export') => {
-    if (!hosted || !caps?.canExport || copying.current) return;
+    if (
+      !hosted ||
+      !caps?.canExport ||
+      copying.current ||
+      (kind === 'duplicate' && incomplete)
+    )
+      return;
     const navigateResult = captureNavigation();
     const source = hosted.links.capture({
       kind: 'workspace',
@@ -148,7 +159,9 @@ export function useWorkspaceActions(
         source,
       ).catalog.workspaces.get({ workspaceId: workspace.id });
       hosted.scope.assertActive();
-      if (!alive.current || !finalSource.capabilities.canExport) return;
+      if (!alive.current) return;
+      if (!finalSource.capabilities.canExport)
+        throw new Error('Copy completion is no longer permitted.');
       await client.invalidateQueries({
         queryKey: workspaceCatalogQueryKeys.all,
       });
@@ -159,14 +172,26 @@ export function useWorkspaceActions(
       }
       navigateResult({ screen: 'editor', workspaceId: result.workspaceId });
       completed = undefined;
-    } catch {
-      if (alive.current && !hosted.scope.signal.aborted)
-        notify(
-          kind === 'duplicate'
-            ? 'Could not duplicate file. Try again.'
-            : 'Could not export file. Try again.',
-          { error: true },
-        );
+    } catch (error) {
+      if (alive.current && !hosted.scope.signal.aborted) {
+        const partial =
+          error instanceof CommittedWorkspaceError
+            ? error
+            : completed?.committed
+              ? new CommittedWorkspaceError(
+                  { ...completed.committed, phase: 'completion' },
+                  error,
+                )
+              : null;
+        if (partial) setIncomplete(partial);
+        else
+          notify(
+            kind === 'duplicate'
+              ? 'Could not duplicate file. Try again.'
+              : 'Could not export file. Try again.',
+            { error: true },
+          );
+      }
     } finally {
       completed?.dispose();
       copying.current = false;
@@ -254,7 +279,7 @@ export function useWorkspaceActions(
     canMove: local || !!caps?.canTransfer,
     canTrash: local || !!caps?.canTrash,
     canExport: local || (!!caps?.canExport && !copyPending),
-    canDuplicate: !!caps?.canExport && !copyPending,
+    canDuplicate: !!caps?.canExport && !copyPending && !incomplete,
     onDuplicate: () => void copy('duplicate'),
     canShare: !!caps?.canView,
     canFavorite:
@@ -276,7 +301,18 @@ export function useWorkspaceActions(
   return {
     actionItems,
     closeDialog: () => setOpenDialog(null),
-    confirmation,
+    confirmation: createElement(
+      Fragment,
+      null,
+      confirmation,
+      incomplete
+        ? createElement(CommittedWorkspaceRecovery, {
+            error: incomplete,
+            anotherLabel: 'Duplicate another file',
+            onAnother: () => setIncomplete(null),
+          })
+        : null,
+    ),
     openDialog,
   };
 }

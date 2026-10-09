@@ -1,3 +1,4 @@
+import { CommittedWorkspaceError } from '../application/registerImportedWorkspace';
 import type { ResourceOrigin } from '../resourceLinkContext';
 import { useMutation } from '@tanstack/react-query';
 import type { WorkspaceLocation } from '@repo/workspace';
@@ -31,5 +32,11 @@ export function useCreateWorkspaceMutation(
           : {}),
       }),
     ...mutationOptions,
+    // Re-running a committed mutation would create another resource.
+    retry: (failureCount, error) =>
+      !(error instanceof CommittedWorkspaceError) &&
+      (mutationOptions.retry === true ||
+        (typeof mutationOptions.retry === 'number' &&
+          failureCount < mutationOptions.retry)),
   });
 }
