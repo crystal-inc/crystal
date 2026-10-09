@@ -413,9 +413,11 @@ it('project settings submit description, policy and generated position with meta
     await import('@/features/workspace-dashboard/projects/ProjectSettingsDialog');
   const close = vi.fn();
   const f = fixture(
-    <ProjectSettingsDialog projectId='project' onClose={close} />,
+    <RouterProvider>
+      <ProjectSettingsDialog projectId='project' onClose={close} />
+    </RouterProvider>,
   );
-  f.handlers.set('catalog/projects/get', () => ({
+  const record = {
     id: 'project',
     name: 'Project',
     description: '',
@@ -424,7 +426,8 @@ it('project settings submit description, policy and generated position with meta
     teamAccess: 'inherit',
     revision: 1,
     capabilities,
-  }));
+  };
+  f.handlers.set('catalog/projects/get', () => record);
   f.fake.catalog.listProjects = vi.fn(async () =>
     [
       { id: 'before', name: 'Before', sortKey: 'a0' },
@@ -440,7 +443,7 @@ it('project settings submit description, policy and generated position with meta
       trashedAt: null,
     })),
   );
-  f.handlers.set('catalog/projects/update', () => ({ id: 'project' }));
+  f.handlers.set('catalog/projects/update', () => ({ ...record, revision: 2 }));
   await f.user.type(
     await screen.findByRole('textbox', { name: 'Description' }),
     'A product project',
@@ -2304,7 +2307,9 @@ it.each([
     const { ProjectSettingsDialog } =
       await import('@/features/workspace-dashboard/projects/ProjectSettingsDialog');
     const f = fixture(
-      <ProjectSettingsDialog projectId='position-project' onClose={vi.fn()} />,
+      <RouterProvider>
+        <ProjectSettingsDialog projectId='position-project' onClose={vi.fn()} />
+      </RouterProvider>,
     );
     let editable = true;
     let rows = [
@@ -2340,7 +2345,8 @@ it.each([
       }));
     });
     f.handlers.set('catalog/projects/update', () => ({
-      id: 'position-project',
+      ...record(),
+      revision: 2,
     }));
     await screen.findByRole('textbox', { name: 'Project name' });
     await waitFor(() =>
@@ -2391,5 +2397,51 @@ it.each([
         f.calls.filter((c) => c.path === 'catalog/projects/update'),
       ).toHaveLength(0);
     }
+  },
+);
+
+it.each([false, true])(
+  'final review: project settings safe selfloss success exits only when canView is %s',
+  async (canView) => {
+    const { ProjectSettingsDialog } =
+      await import('@/features/workspace-dashboard/projects/ProjectSettingsDialog');
+    window.history.replaceState(null, '', '/project/project');
+    const close = vi.fn();
+    const f = fixture(
+      <RouterProvider>
+        <ProjectSettingsDialog projectId='project' onClose={close} />
+      </RouterProvider>,
+    );
+    const record = {
+      id: 'project',
+      name: 'Project',
+      description: '',
+      teamId: f.fake.team.id,
+      sortKey: 'a1',
+      teamAccess: 'inherit',
+      revision: 1,
+      capabilities,
+    };
+    f.handlers.set('catalog/projects/get', () => record);
+    f.handlers.set('catalog/projects/update', () => ({
+      ...record,
+      teamAccess: 'invited-only',
+      revision: 2,
+      capabilities: canView
+        ? capabilities
+        : Object.fromEntries(Object.keys(capabilities).map((k) => [k, false])),
+    }));
+    await f.user.selectOptions(
+      await screen.findByRole('combobox', { name: 'Team default access' }),
+      'invited-only',
+    );
+    await f.user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(canView ? '/project/project' : '/'),
+    );
+    expect(
+      f.calls.filter((c) => c.path === 'catalog/projects/update'),
+    ).toHaveLength(1);
   },
 );

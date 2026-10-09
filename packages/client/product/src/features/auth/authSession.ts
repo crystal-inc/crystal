@@ -329,6 +329,7 @@ export function createBrowserAuthSession(
   let refreshInFlight: Promise<void> | null = null;
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
   let authorityGeneration = 0;
+  let bearerWriteInFlight: Promise<void> = Promise.resolve();
 
   const cancelRefreshTimer = (): void => {
     if (refreshTimer !== null) clearTimeout(refreshTimer);
@@ -419,10 +420,20 @@ export function createBrowserAuthSession(
   const keepIssued = async (
     bearer: Extract<SessionCarrier, { kind: 'bearer' }>,
     issued: unknown,
-  ): Promise<string> => {
+    mayPersist: () => boolean | Promise<boolean>,
+  ): Promise<string | null> => {
     const tokens = parseIssuedTokens(issued);
-    await bearer.saveRefreshToken(tokens.refreshToken);
-    return tokens.accessToken;
+    const write = bearerWriteInFlight.then(async () => {
+      if (!(await mayPersist())) return null;
+      await bearer.saveRefreshToken(tokens.refreshToken);
+      return tokens.accessToken;
+    });
+    // A failed previous host write cannot poison a later owned establishment.
+    bearerWriteInFlight = write.then(
+      () => undefined,
+      () => undefined,
+    );
+    return write;
   };
 
   /**
@@ -445,11 +456,23 @@ export function createBrowserAuthSession(
       },
     );
     if (response.status === 401) {
-      await bearer.clearRefreshToken();
+      const clear = bearerWriteInFlight.then(async () => {
+        if ((await bearer.loadRefreshToken()) === refreshToken)
+          await bearer.clearRefreshToken();
+      });
+      bearerWriteInFlight = clear.then(
+        () => undefined,
+        () => undefined,
+      );
+      await clear;
       return null;
     }
     if (!response.ok) throw new Error(`AUTH_SESSION_HTTP_${response.status}`);
-    return keepIssued(bearer, await response.json());
+    return keepIssued(
+      bearer,
+      await response.json(),
+      async () => (await bearer.loadRefreshToken()) === refreshToken,
+    );
   };
 
   /** A cold start: resume from the cookie jar, or from the token the host kept. */
@@ -476,8 +499,12 @@ export function createBrowserAuthSession(
     if (current.kind === 'cookie') return loadSession();
     const generation = authorityGeneration;
     try {
-      const accessToken = await keepIssued(current, issued);
-      if (generation !== authorityGeneration) return;
+      const accessToken = await keepIssued(
+        current,
+        issued,
+        () => generation === authorityGeneration,
+      );
+      if (generation !== authorityGeneration || accessToken === null) return;
       await loadSession(accessToken);
     } catch (error) {
       if (generation === authorityGeneration) clearAuthority(failed(error));
@@ -583,7 +610,8 @@ export function createBrowserAuthSession(
     ]) as readonly [string, string];
 
   const startOpening = (open: () => Promise<void>): Promise<void> => {
-    publish(BOOTSTRAPPING);
+    // A new opening owns a new authority generation; superseded responses cannot publish.
+    clearAuthority(BOOTSTRAPPING);
     const pending = open().finally(() => {
       if (bootstrapInFlight === pending) bootstrapInFlight = null;
     });

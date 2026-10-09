@@ -520,6 +520,241 @@ describe('bearer auth session', () => {
     expect(server.liveSessionCount()).toBe(0);
     expect(server.received.at(-1)).toBe('POST /auth/native/sign-out');
   });
+  it('final review: a superseded bearer bootstrap cannot overwrite the newer established family', async () => {
+    const host = nativeHost();
+    host.server.addAccount('bea@example.com', PASSWORD);
+    let release!: () => void;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    let ready!: () => void;
+    const started = new Promise<void>((r) => {
+      ready = r;
+    });
+    const session = createBrowserAuthSession({
+      baseUrl: BASE_URL,
+      sessionCarrier: () => host.keychain.carrier,
+      fetch: async (input, init) => {
+        const response = await host.server.fetch(input, init);
+        if (String(input).endsWith('/auth/native/refresh')) {
+          ready();
+          await held;
+        }
+        return response;
+      },
+    });
+    const first = await host.api.signIn({
+      email: 'ada@example.com',
+      password: PASSWORD,
+    });
+    if (!first.ok) throw new Error(first.code);
+    await session.establish(first.issued);
+    session.invalidate();
+    const old = session.bootstrap();
+    await started;
+    const next = await host.api.signIn({
+      email: 'bea@example.com',
+      password: PASSWORD,
+    });
+    if (!next.ok) throw new Error(next.code);
+    await session.establish(next.issued);
+    const snapshot = session.getSnapshot(),
+      family = host.keychain.stored();
+    expect(snapshot).toMatchObject({
+      status: 'authenticated',
+      principal: { email: 'bea@example.com' },
+    });
+    release();
+    await old;
+    expect(session.getSnapshot()).toBe(snapshot);
+    expect(host.keychain.stored()).toBe(family);
+    session.invalidate();
+  });
+  it('final review: a rotated original bearer token remains restartable after ordinary invalidate', async () => {
+    const host = nativeHost();
+    let release!: () => void;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    let ready!: () => void;
+    const started = new Promise<void>((r) => {
+      ready = r;
+    });
+    const session = createBrowserAuthSession({
+      baseUrl: BASE_URL,
+      sessionCarrier: () => host.keychain.carrier,
+      fetch: async (input, init) => {
+        const response = await host.server.fetch(input, init);
+        if (String(input).endsWith('/auth/native/refresh')) {
+          ready();
+          await held;
+        }
+        return response;
+      },
+    });
+    const result = await host.api.signIn({
+      email: 'ada@example.com',
+      password: PASSWORD,
+    });
+    if (!result.ok) throw new Error(result.code);
+    await session.establish(result.issued);
+    const original = host.keychain.stored();
+    const rotating = session.refresh();
+    await started;
+    session.invalidate();
+    release();
+    await rotating;
+    expect(session.getSnapshot()).toEqual({ status: 'unauthenticated' });
+    expect(host.keychain.stored()).not.toBe(original);
+    expect(host.keychain.stored()).not.toBeNull();
+    const restarted = host.launch();
+    await restarted.bootstrap();
+    expect(restarted.getSnapshot()).toMatchObject({
+      status: 'authenticated',
+      principal: { email: 'ada@example.com' },
+    });
+    restarted.invalidate();
+  });
+
+  it('final review: an opening superseded while queued behind a host save never persists its family', async () => {
+    const host = nativeHost();
+    host.server.addAccount('bea@example.com', PASSWORD);
+    host.server.addAccount('cy@example.com', PASSWORD);
+    let release!: () => void;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    let ready!: () => void;
+    const started = new Promise<void>((r) => {
+      ready = r;
+    });
+    let first = true;
+    const carrier = {
+      ...host.keychain.carrier,
+      async saveRefreshToken(token: string) {
+        if (first) {
+          first = false;
+          ready();
+          await held;
+        }
+        await host.keychain.carrier.saveRefreshToken(token);
+      },
+    };
+    const session = createBrowserAuthSession({
+      baseUrl: BASE_URL,
+      sessionCarrier: () => carrier,
+      fetch: host.server.fetch,
+    });
+    const a = await host.api.signIn({
+      email: 'ada@example.com',
+      password: PASSWORD,
+    });
+    if (!a.ok) throw new Error(a.code);
+    const firstOpening = session.establish(a.issued);
+    await started;
+    const b = await host.api.signIn({
+      email: 'bea@example.com',
+      password: PASSWORD,
+    });
+    if (!b.ok) throw new Error(b.code);
+    const middle = session.establish(b.issued);
+    const c = await host.api.signIn({
+      email: 'cy@example.com',
+      password: PASSWORD,
+    });
+    if (!c.ok) throw new Error(c.code);
+    const latest = session.establish(c.issued);
+    if (
+      typeof b.issued !== 'object' ||
+      b.issued === null ||
+      !('refreshToken' in b.issued) ||
+      typeof b.issued.refreshToken !== 'string'
+    )
+      throw new Error('Real issued bearer family required');
+    release();
+    await Promise.all([firstOpening, middle, latest]);
+    expect(host.keychain.saved).not.toContain(b.issued.refreshToken);
+    expect(host.keychain.saved).toHaveLength(2);
+    expect(session.getSnapshot()).toMatchObject({
+      status: 'authenticated',
+      principal: { email: 'cy@example.com' },
+    });
+    const restarted = host.launch();
+    await restarted.bootstrap();
+    expect(restarted.getSnapshot()).toMatchObject({
+      status: 'authenticated',
+      principal: { email: 'cy@example.com' },
+    });
+    session.invalidate();
+    restarted.invalidate();
+  });
+  it('final review: a late refused bearer refresh cannot clear a newer established family', async () => {
+    const host = nativeHost();
+    host.server.addAccount('bea@example.com', PASSWORD);
+    let release!: () => void;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    let ready!: () => void;
+    const started = new Promise<void>((r) => {
+      ready = r;
+    });
+    const session = createBrowserAuthSession({
+      baseUrl: BASE_URL,
+      sessionCarrier: () => host.keychain.carrier,
+      fetch: async (input, init) => {
+        const response = await host.server.fetch(input, init);
+        if (String(input).endsWith('/auth/native/refresh')) {
+          expect(response.status).toBe(401);
+          ready();
+          await held;
+        }
+        return response;
+      },
+    });
+    const a = await host.api.signIn({
+      email: 'ada@example.com',
+      password: PASSWORD,
+    });
+    if (!a.ok) throw new Error(a.code);
+    await session.establish(a.issued);
+    const token = host.keychain.stored();
+    if (!token) throw new Error('Original bearer family required');
+    // The real fixture server spends this token; retaining it now exercises actual reuse refusal.
+    expect(
+      (
+        await host.server.fetch(BASE_URL + '/auth/native/refresh', {
+          method: 'POST',
+          credentials: 'omit',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ refreshToken: token }),
+        })
+      ).status,
+    ).toBe(200);
+    session.invalidate();
+    const old = session.bootstrap();
+    await started;
+    const b = await host.api.signIn({
+      email: 'bea@example.com',
+      password: PASSWORD,
+    });
+    if (!b.ok) throw new Error(b.code);
+    await session.establish(b.issued);
+    const snapshot = session.getSnapshot(),
+      family = host.keychain.stored();
+    release();
+    await old;
+    expect(session.getSnapshot()).toBe(snapshot);
+    expect(host.keychain.stored()).toBe(family);
+    const restarted = host.launch();
+    await restarted.bootstrap();
+    expect(restarted.getSnapshot()).toMatchObject({
+      status: 'authenticated',
+      principal: { email: 'bea@example.com' },
+    });
+    session.invalidate();
+    restarted.invalidate();
+  });
 });
 
 describe('passive provider cookie completion proof', () => {

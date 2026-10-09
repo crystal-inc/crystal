@@ -14,6 +14,7 @@ import { useMountEffect } from '@repo/shared/react';
 import { AuthBoundary } from '@/features/auth/AuthBoundary';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { RouterProvider } from '@/navigation/RouterProvider';
+import { createBrowserAuthSession } from '@/features/auth/authSession';
 import type {
   BrowserAuthSession,
   BrowserAuthSnapshot,
@@ -439,3 +440,161 @@ it.each(['revoked', 'failed', 'unmounted'] as const)(
     f.client.clear();
   },
 );
+
+it.each(
+  (['bootstrap', 'establish'] as const).flatMap((mode) =>
+    (['fresh', 'revoked', 'failed', 'departed', 'unmounted'] as const).map(
+      (ending) => ({ mode, ending }),
+    ),
+  ),
+)(
+  'final review: pre-departure $mode requires fresh return proof — $ending',
+  async ({ mode, ending }) => {
+    let oldResolve!: (response: Response) => void;
+    let freshResolve!: (response: Response) => void;
+    const old = new Promise<Response>((resolve) => {
+      oldResolve = resolve;
+    });
+    const fresh = new Promise<Response>((resolve) => {
+      freshResolve = resolve;
+    });
+    const requests: string[] = [];
+    const session = createBrowserAuthSession({
+      baseUrl: 'https://api.test',
+      fetch: async (input) => {
+        const url = String(input);
+        requests.push(url);
+        if (url.endsWith('/auth/session/refresh'))
+          return new Response(null, { status: 204 });
+        return requests.filter((r) => r.endsWith('/auth/session')).length === 1
+          ? old
+          : fresh;
+      },
+    });
+    const opening =
+      mode === 'establish' ? session.establish({}) : session.bootstrap();
+    const response = (sessionId: string, csrfToken: string) => {
+      const snapshot = signedIn('account-a', sessionId);
+      if (snapshot.status !== 'authenticated')
+        throw new Error('Authenticated fixture required');
+      return Response.json({
+        principal: snapshot.principal,
+        expiresAt: snapshot.expiresAt,
+        refreshAfter: snapshot.refreshAfter,
+        providers: snapshot.providers,
+        csrfToken,
+      });
+    };
+    const view = renderBoundary(session);
+    expect(requests.filter((r) => r.endsWith('/auth/session'))).toHaveLength(1);
+    act(() => transition('pagehide'));
+    act(() => transition('pageshow'));
+    await act(async () => {
+      oldResolve(response('session-a', 'old-proof'));
+      await opening;
+    });
+    expect(screen.queryByText('authenticated product')).toBeNull();
+    await waitFor(() =>
+      expect(requests.filter((r) => r.endsWith('/auth/session'))).toHaveLength(
+        2,
+      ),
+    );
+    expect(
+      requests.filter((r) => r.endsWith('/auth/session/refresh')),
+    ).toHaveLength(1);
+    if (ending === 'departed') act(() => transition('pagehide'));
+    if (ending === 'unmounted') view.unmount();
+    await act(async () => {
+      freshResolve(
+        ending === 'revoked'
+          ? new Response(null, { status: 401 })
+          : ending === 'failed'
+            ? new Response(null, { status: 503 })
+            : response('fresh-session', 'fresh-proof'),
+      );
+    });
+    if (ending === 'fresh') {
+      await screen.findByText('authenticated product');
+      expect(session.getSnapshot()).toMatchObject({
+        status: 'authenticated',
+        principal: { sessionId: 'fresh-session' },
+      });
+    } else {
+      expect(screen.queryByText('authenticated product')).toBeNull();
+      if (ending === 'failed')
+        expect(screen.getByRole('alert').textContent).toContain(
+          'could not restore your session',
+        );
+      if (ending === 'revoked')
+        expect(session.getSnapshot()).toMatchObject({
+          status: 'unauthenticated',
+        });
+    }
+    view.unmount();
+    session.invalidate();
+  },
+);
+
+it('final review: an older bootstrap overlapping establish cannot replace completed fresh return proof', async () => {
+  let oldResolve!: (response: Response) => void;
+  let issuedResolve!: (response: Response) => void;
+  let freshResolve!: (response: Response) => void;
+  const replies = [
+    new Promise<Response>((r) => {
+      oldResolve = r;
+    }),
+    new Promise<Response>((r) => {
+      issuedResolve = r;
+    }),
+    new Promise<Response>((r) => {
+      freshResolve = r;
+    }),
+  ];
+  let reads = 0;
+  const session = createBrowserAuthSession({
+    baseUrl: 'https://api.test',
+    fetch: async (input) =>
+      String(input).endsWith('/auth/session/refresh')
+        ? new Response(null, { status: 204 })
+        : replies[reads++]!,
+  });
+  const response = (account: string, sid: string) => {
+    const snapshot = signedIn(account, sid);
+    if (snapshot.status !== 'authenticated')
+      throw new Error('Authenticated fixture required');
+    return Response.json({
+      principal: snapshot.principal,
+      expiresAt: snapshot.expiresAt,
+      refreshAfter: snapshot.refreshAfter,
+      providers: snapshot.providers,
+      csrfToken: 'proof-' + sid,
+    });
+  };
+  const old = session.bootstrap(),
+    issued = session.establish({});
+  const view = renderBoundary(session);
+  act(() => transition('pagehide'));
+  act(() => transition('pageshow'));
+  await act(async () => {
+    issuedResolve(response('account-b', 'issued-b'));
+    await issued;
+  });
+  await waitFor(() => expect(reads).toBe(3));
+  expect(screen.queryByText('authenticated product')).toBeNull();
+  await act(async () => freshResolve(response('account-b', 'fresh-b')));
+  await screen.findByText('authenticated product');
+  expect(session.getSnapshot()).toMatchObject({
+    status: 'authenticated',
+    principal: { userId: 'account-b', sessionId: 'fresh-b' },
+  });
+  await act(async () => {
+    oldResolve(response('account-a', 'old-a'));
+    await old;
+  });
+  expect(session.getSnapshot()).toMatchObject({
+    status: 'authenticated',
+    principal: { userId: 'account-b', sessionId: 'fresh-b' },
+  });
+  view.unmount();
+  session.invalidate();
+});
