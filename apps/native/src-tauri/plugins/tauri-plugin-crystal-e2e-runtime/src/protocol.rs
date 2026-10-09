@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u8 = 4;
+pub const PROTOCOL_VERSION: u8 = 5;
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
@@ -42,13 +42,36 @@ pub enum CoordinateSpace {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum PointerAction {
-    PointerMove { x: u64, y: u64 },
-    PointerDown { button: PointerButton },
-    PointerUp { button: PointerButton },
-    ModifierDown { modifier: Modifier },
-    ModifierUp { modifier: Modifier },
-    KeyDown { key: PhysicalKey },
-    KeyUp { key: PhysicalKey },
+    PointerMove {
+        x: u64,
+        y: u64,
+    },
+    Scroll {
+        x: u64,
+        y: u64,
+        #[serde(rename = "deltaX")]
+        delta_x: i32,
+        #[serde(rename = "deltaY")]
+        delta_y: i32,
+    },
+    PointerDown {
+        button: PointerButton,
+    },
+    PointerUp {
+        button: PointerButton,
+    },
+    ModifierDown {
+        modifier: Modifier,
+    },
+    ModifierUp {
+        modifier: Modifier,
+    },
+    KeyDown {
+        key: PhysicalKey,
+    },
+    KeyUp {
+        key: PhysicalKey,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -180,6 +203,30 @@ impl PointerProgramRequest {
                             ));
                         }
                     }
+                    PointerAction::Scroll {
+                        x,
+                        y,
+                        delta_x,
+                        delta_y,
+                    } => {
+                        if !safe_non_negative(*x) || !safe_non_negative(*y) {
+                            return Err(RequestValidationError::action(
+                                tick_index,
+                                action_index,
+                                "scroll coordinates must be non-negative safe integers",
+                            ));
+                        }
+                        if (*delta_x == 0 && *delta_y == 0)
+                            || *delta_x == i32::MIN
+                            || *delta_y == i32::MIN
+                        {
+                            return Err(RequestValidationError::action(
+                                tick_index,
+                                action_index,
+                                "scroll requires a nonzero, invertible signed 32-bit delta",
+                            ));
+                        }
+                    }
                     PointerAction::PointerDown { button } => {
                         if !pressed_buttons.insert(*button) {
                             return Err(RequestValidationError::action(
@@ -290,7 +337,8 @@ pub struct InputCapabilities {
     pub protocol_version: u8,
     pub platform: &'static str,
     pub supported_coordinate_spaces: [&'static str; 2],
-    pub supported_devices: [&'static str; 3],
+    pub supported_devices: [&'static str; 4],
+    pub scroll_delta_range: [i32; 2],
 }
 
 impl Default for InputCapabilities {
@@ -299,7 +347,8 @@ impl Default for InputCapabilities {
             protocol_version: PROTOCOL_VERSION,
             platform: "macos",
             supported_coordinate_spaces: ["viewport-css-pixels", "screen-points"],
-            supported_devices: ["pointer", "modifier-state", "physical-key"],
+            supported_devices: ["pointer", "modifier-state", "physical-key", "scroll-wheel"],
+            scroll_delta_range: [-i32::MAX, i32::MAX],
         }
     }
 }
@@ -427,7 +476,7 @@ mod tests {
 
     fn valid_request() -> Value {
         json!({
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "coordinateSpace": "viewport-css-pixels",
             "programId": "create-rectangle",
             "ticks": [
@@ -460,7 +509,7 @@ mod tests {
     #[test]
     fn accepts_exact_modifier_state_transitions_around_pointer_actions() {
         let request = json!({
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "coordinateSpace": "screen-points",
             "programId": "shift-drag",
             "ticks": [
@@ -486,7 +535,7 @@ mod tests {
     #[test]
     fn accepts_balanced_escape_transitions_inside_a_pointer_program() {
         let request = json!({
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "coordinateSpace": "viewport-css-pixels",
             "programId": "drag-and-cancel",
             "ticks": [
@@ -512,7 +561,7 @@ mod tests {
     #[test]
     fn accepts_a_balanced_keyboard_only_cut_chord() {
         let request = json!({
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "coordinateSpace": "viewport-css-pixels",
             "programId": "clipboard-cut",
             "ticks": [
@@ -560,33 +609,33 @@ mod tests {
             json!(null),
             json!([]),
             json!({}),
-            json!({ "protocolVersion": 4, "programId": "program", "ticks": [] }),
+            json!({ "protocolVersion": 5, "programId": "program", "ticks": [] }),
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": " ",
                 "ticks": []
             }),
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": []
             }),
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{ "durationMs": 0, "actions": [] }]
             }),
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{ "durationMs": 1, "actions": [] }]
             }),
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
@@ -608,7 +657,7 @@ mod tests {
     fn rejects_values_outside_the_javascript_safe_integer_range() {
         for candidate in [
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
@@ -617,7 +666,7 @@ mod tests {
                 }]
             }),
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
@@ -630,7 +679,7 @@ mod tests {
                 }]
             }),
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
@@ -639,7 +688,7 @@ mod tests {
                 }]
             }),
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
@@ -648,7 +697,7 @@ mod tests {
                 }]
             }),
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
@@ -657,7 +706,7 @@ mod tests {
                 }]
             }),
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
@@ -671,10 +720,10 @@ mod tests {
     }
 
     #[test]
-    fn rejects_non_pointer_actions_and_unknown_button_names() {
+    fn rejects_incomplete_scroll_actions_and_unknown_button_names() {
         for candidate in [
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
@@ -683,7 +732,7 @@ mod tests {
                 }]
             }),
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
@@ -697,10 +746,31 @@ mod tests {
     }
 
     #[test]
+    fn validates_physical_scroll_payload_limits_without_silent_coercion() {
+        for action in [
+            json!({"type": "scroll", "x": 956, "y": 343, "deltaX": 0, "deltaY": 0}),
+            json!({"type": "scroll", "x": -1, "y": 343, "deltaX": 60, "deltaY": -80}),
+            json!({"type": "scroll", "x": 956, "y": 343, "deltaX": 9007199254740992_i64, "deltaY": -80}),
+            json!({"type": "scroll", "x": 956, "y": 343, "deltaX": -9007199254740992_i64, "deltaY": -80}),
+            json!({"type": "scroll", "x": 956, "y": 343, "deltaX": -2147483648_i64, "deltaY": -80}),
+            json!({"type": "scroll", "x": 956, "y": 343, "deltaX": 0.5, "deltaY": -80}),
+            json!({"type": "scroll", "x": 956, "y": 343, "deltaX": 60, "deltaY": -80, "ctrlKey": true}),
+        ] {
+            assert!(parse_request(json!({
+                "protocolVersion": PROTOCOL_VERSION,
+                "coordinateSpace": "viewport-css-pixels",
+                "programId": "invalid-scroll",
+                "ticks": [{"durationMs": 100, "actions": [action]}]
+            }))
+            .is_err());
+        }
+    }
+
+    #[test]
     fn validates_balanced_pointer_transitions() {
         for candidate in [
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
@@ -709,7 +779,7 @@ mod tests {
                 }]
             }),
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [
@@ -724,7 +794,7 @@ mod tests {
                 ]
             }),
             json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
@@ -751,7 +821,7 @@ mod tests {
             serde_json::to_value(release).unwrap(),
             json!({
                 "status": "success",
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "command": "release_all",
                 "executedEventCount": 0,
                 "elapsedDurationMs": 0,
@@ -805,7 +875,7 @@ mod tests {
         assert_eq!(mismatch.code, InputErrorCode::VersionMismatch);
 
         let invalid = parse_request(json!({
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "coordinateSpace": "viewport-css-pixels",
             "programId": "program",
             "ticks": [{

@@ -95,7 +95,10 @@ function encodeValidatedNativePointerProgram(
   parse: (value: unknown) => NativePointerProgramRequest,
 ): NativePointerProgramRequest {
   const unsupported = requiredCapabilities(validated).filter(
-    (capability) => capability !== 'pointer' && capability !== 'keyboard',
+    (capability) =>
+      capability !== 'pointer' &&
+      capability !== 'keyboard' &&
+      capability !== 'scrollWheel',
   );
   if (unsupported.length > 0) {
     throw new Error(
@@ -109,6 +112,15 @@ function encodeValidatedNativePointerProgram(
     ticks: validated.ticks.map((tick) => ({
       durationMs: tick.durationMs,
       actions: tick.actions.map((action) => {
+        if (action.device === 'wheel') {
+          return {
+            type: 'scroll',
+            x: action.x,
+            y: action.y,
+            deltaX: action.deltaX,
+            deltaY: action.deltaY,
+          };
+        }
         if (action.device === 'pointer') {
           return encodePointerAction(action);
         }
@@ -148,12 +160,36 @@ export function isNativeEmbeddedInputProgram(
 ): boolean {
   const capabilities = requiredCapabilities(program);
   if (
-    !capabilities.includes('keyboard') ||
+    (!capabilities.includes('keyboard') &&
+      !capabilities.includes('scrollWheel')) ||
     capabilities.some(
-      (capability) => capability !== 'pointer' && capability !== 'keyboard',
+      (capability) =>
+        capability !== 'pointer' &&
+        capability !== 'keyboard' &&
+        capability !== 'scrollWheel',
     )
   ) {
     return false;
+  }
+  if (capabilities.includes('scrollWheel')) {
+    if (
+      program.ticks.some(
+        (tick) =>
+          tick.actions.length > 1 ||
+          tick.actions.some(
+            (action) =>
+              action.device === 'key' &&
+              (action.kind !== 'physicalKey' ||
+                tryEncodeModifier(action.key) === undefined),
+          ),
+      )
+    )
+      return false;
+    // A supported native shape must report payload limits before driver access;
+    // it must never fall back to the W3C wheel path that drops modifiers.
+    if (held) encodeNativeHeldPointerProgram(program);
+    else encodeNativePointerProgram(program);
+    return true;
   }
   try {
     if (held) encodeNativeHeldPointerProgram(program);
