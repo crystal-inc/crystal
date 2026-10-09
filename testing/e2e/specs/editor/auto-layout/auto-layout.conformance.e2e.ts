@@ -134,15 +134,14 @@ async function waitForExactBounds(
   );
 }
 
-async function scrollPanel(
+async function scrollInspector(
   harness: Harness,
-  accessibleName: 'Inspector' | 'Layer tree',
   deltaY: number,
 ): Promise<void> {
   const panel = await waitForUniqueByAccessibleName(
     harness.target,
     harness.automationProfile,
-    accessibleName,
+    'Inspector',
   );
   await harness.input.wheel(
     await accessibleElementBounds(
@@ -534,13 +533,13 @@ describe('Auto Layout current-contract product conformance', () => {
     await selectPath(harness, [
       'AL Nested Outer',
       'AL Nested Inner Copy',
-      'AL Nested A',
+      'AL Nested A 1',
     ]);
     await harness.editor.renameSelectedLayer('AL Nested Copy A');
     await selectPath(harness, [
       'AL Nested Outer',
       'AL Nested Inner Copy',
-      'AL Nested B',
+      'AL Nested B 1',
     ]);
     await harness.editor.renameSelectedLayer('AL Nested Copy B');
     await selectPath(harness, ['AL Nested Outer', 'AL Nested Inner Copy']);
@@ -2920,7 +2919,7 @@ describe('Auto Layout current-contract product conformance', () => {
 
     await selectPath(harness, ['AL Text Parent', 'AL Text Auto Height']);
     await (await harness.editor.property('Show advanced text options')).click();
-    await scrollPanel(harness, 'Inspector', 700);
+    await scrollInspector(harness, 700);
     await (
       await harness.editor.property('Truncate text: Truncate with ellipsis')
     ).click();
@@ -2954,7 +2953,7 @@ describe('Auto Layout current-contract product conformance', () => {
     await selectPath(harness, ['AL Text Parent', 'AL Text Fixed']);
     const fixedBefore = await exactBounds(harness, 'AL Text Fixed');
     await (await harness.editor.property('Show advanced text options')).click();
-    await scrollPanel(harness, 'Inspector', 700);
+    await scrollInspector(harness, 700);
     await (await harness.editor.property('Text resize')).waitForValue('fixed');
     await (
       await harness.editor.property('Truncate text: Truncate with ellipsis')
@@ -2981,7 +2980,7 @@ describe('Auto Layout current-contract product conformance', () => {
     // All three layout owners settle from the same public ownership change.
     await selectPath(harness, ['AL Text Parent', 'AL Text Auto Height']);
     await (await harness.editor.property('Show advanced text options')).click();
-    await scrollPanel(harness, 'Inspector', 700);
+    await scrollInspector(harness, 700);
     await (
       await harness.editor.property('Truncate text: No truncation')
     ).click();
@@ -3417,7 +3416,7 @@ describe('Auto Layout current-contract product conformance', () => {
     await selectPath(harness, [
       'AL Ordinary Parent',
       'AL Instance Child',
-      'AL Component Nested',
+      'AL Component Nested 1',
     ]);
     await harness.editor.renameSelectedLayer('AL Detached Nested');
     await (await harness.editor.property('Gap')).waitForValue('31');
