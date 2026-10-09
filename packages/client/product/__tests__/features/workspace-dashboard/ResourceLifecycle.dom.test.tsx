@@ -91,7 +91,11 @@ const capabilities = {
   canCreateChild: true,
   canExport: true,
 };
-function fixture(children: ReactNode, mutationRetry: number | false = false) {
+function fixture(
+  children: ReactNode,
+  mutationRetry: number | false = false,
+  version: 'local' | 1 | 2 = 2,
+) {
   const fake = createFakeWorkspaceCatalog();
   const requests: Request[] = [];
   const calls: { path: string; input: Record<string, unknown> }[] = [];
@@ -132,7 +136,7 @@ function fixture(children: ReactNode, mutationRetry: number | false = false) {
   const value = {
     catalog: fake.catalog,
     identity: fake.identity,
-    hosted,
+    hosted: version === 'local' ? undefined : { ...hosted, version },
     queryOptions: {
       retry: false as const,
       staleTime: Infinity,
@@ -1639,3 +1643,179 @@ it('I2 cancelling an admitted server create suppresses its late partial outcome 
   expect(screen.queryByRole('button', { name: 'Open workspace' })).toBeNull();
   expect(window.location.pathname).toBe('/');
 });
+
+it.each([
+  ['local', 'identity', 'cancel'],
+  ['local', 'identity', 'supersede'],
+  ['local', 'open', 'cancel'],
+  ['local', 'open', 'supersede'],
+  [1, 'identity', 'cancel'],
+  [1, 'identity', 'supersede'],
+  [1, 'open', 'cancel'],
+  [1, 'open', 'supersede'],
+] as const)(
+  'I2 local/cap1 %s delayed %s cannot register after %s',
+  async (version, stage, ending) => {
+    vi.stubGlobal('File', NodeFile);
+    const { useCrystalImport } =
+      await import('@/features/crystal-file/useCrystalImport');
+    const { ImportCrystalButton } =
+      await import('@/features/crystal-file/ImportCrystalButton');
+    const { pickFiles } = await import('../../_setup/clientHost');
+    const { pack } = await import('@repo/crystal-format');
+    const oldFile = new File(
+      [new Uint8Array(await seededBundleBytes())],
+      'Obsolete.crystal',
+    );
+    const currentFile = new File(
+      [
+        new Uint8Array(
+          pack({
+            text: '<Crystal version="1" baseFontSize={16}>\n<Page id="p" name="Home">\n<Rect id="r" name="R" x={12.5} y={0} w={100} h={40} />\n</Page>\n</Crystal>\n',
+            images: new Map(),
+            fonts: [],
+          }),
+        ),
+      ],
+      'Current.crystal',
+    );
+    pickFiles.mockResolvedValueOnce({
+      status: 'selected',
+      files: [{ name: oldFile.name, toFile: async () => oldFile }],
+    });
+    const navigate = vi.fn();
+    let oldFinished!: Promise<void>;
+    let currentFinished!: Promise<void>;
+    let release!: () => void;
+    let obsoleteDatabase: string | undefined;
+    function Harness() {
+      const importer = useCrystalImport(
+        { kind: 'draft', userId: fakeUserId },
+        navigate,
+      );
+      return (
+        <>
+          <ImportCrystalButton
+            importer={{
+              ...importer,
+              pick: () => {
+                oldFinished = importer.pick();
+                return oldFinished;
+              },
+            }}
+          />
+          <button
+            onClick={() => {
+              currentFinished = importer.importFile(currentFile);
+            }}
+          >
+            Import current selection
+          </button>
+          <output>
+            {importer.pending?.workspaceId ?? 'No pending import'}
+          </output>
+        </>
+      );
+    }
+    const f = fixture(
+      <RouterProvider>
+        <Harness />
+      </RouterProvider>,
+      false,
+      version,
+    );
+    if (stage === 'identity')
+      vi.spyOn(f.fake.catalog, 'getLocalIdentity').mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve(f.fake.identity);
+          }),
+      );
+    else {
+      const open = WorkspaceDoc.open;
+      vi.spyOn(WorkspaceDoc, 'open').mockImplementationOnce(async (...args) => {
+        obsoleteDatabase = workspaceDbName(
+          args[0].workspaceId,
+          args[0].cacheKey,
+        );
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return open(...args);
+      });
+    }
+    try {
+      await f.user.click(
+        screen.getByRole('button', { name: 'Import .crystal' }),
+      );
+      await waitFor(() => expect(release).toBeTypeOf('function'));
+      expect(f.fake.catalog.createWorkspace).not.toHaveBeenCalled();
+      if (ending === 'cancel')
+        await f.user.click(
+          screen.getByRole('button', { name: 'Cancel import' }),
+        );
+      else {
+        await f.user.click(
+          screen.getByRole('button', { name: 'Import current selection' }),
+        );
+        await act(async () => {
+          await currentFinished;
+        });
+        expect(f.fake.workspaces.map((w) => w.name)).toEqual(['Current']);
+        expect(screen.getByText(f.fake.workspaces[0]!.id)).toBeVisible();
+      }
+      await act(async () => {
+        release();
+        await oldFinished;
+      });
+      expect(f.fake.workspaces.map((w) => w.name)).toEqual(
+        ending === 'cancel' ? [] : ['Current'],
+      );
+      expect(f.fake.catalog.createWorkspace).toHaveBeenCalledTimes(
+        ending === 'cancel' ? 0 : 1,
+      );
+      expect(navigate).not.toHaveBeenCalled();
+      expect(f.calls).toHaveLength(0);
+      expect(window.location.pathname).toBe('/');
+      if (ending === 'cancel') {
+        expect(screen.getByText('No pending import')).toBeVisible();
+        expect(
+          screen.queryByRole('button', { name: 'Open workspace' }),
+        ).toBeNull();
+        // Cancellation leaves the same flow usable for a fresh current import.
+        await f.user.click(
+          screen.getByRole('button', { name: 'Import current selection' }),
+        );
+        await act(async () => {
+          await currentFinished;
+        });
+        expect(f.fake.workspaces.map((w) => w.name)).toEqual(['Current']);
+      }
+      expect(screen.getByText(f.fake.workspaces[0]!.id)).toBeVisible();
+      if (obsoleteDatabase)
+        expect(
+          (await indexedDB.databases()).some(
+            (db) => db.name === obsoleteDatabase,
+          ),
+        ).toBe(false);
+      await f.user.click(
+        screen.getByRole('button', { name: 'Open workspace' }),
+      );
+      expect(navigate).toHaveBeenCalledExactlyOnceWith(
+        f.fake.workspaces[0]!.id,
+      );
+    } finally {
+      f.view.unmount();
+      for (const workspace of f.fake.workspaces) {
+        claimImportHandoff(workspace.id);
+        await new Promise<void>((resolve) => {
+          const request = indexedDB.deleteDatabase(
+            workspaceDbName(workspace.id),
+          );
+          request.onsuccess = () => resolve();
+          request.onerror = () => resolve();
+        });
+      }
+    }
+  },
+);
