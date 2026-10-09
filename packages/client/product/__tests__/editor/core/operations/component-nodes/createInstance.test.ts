@@ -69,7 +69,8 @@ describe('createInstance', () => {
     const { graph, setId, instanceId } = await componentWithInstance('Card');
     const variantId = graph.getNode(instanceId)!.components.instance!.variantId;
 
-    expect(graph.getNode(instanceId)!.name).toBe(graph.getNode(setId)!.name);
+    expect(graph.getNode(setId)!.name).toBe('Card 1');
+    expect(graph.getNode(instanceId)!.name).toBe('Card 2');
     expect(graph.getNode(variantId)!.name).not.toBe(graph.getNode(setId)!.name);
   });
 
@@ -79,7 +80,7 @@ describe('createInstance', () => {
     // 'Default' — so this covers the other half of the naming rule.
     const { graph, setId, instanceId } = await componentWithInstance();
 
-    expect(graph.getNode(setId)!.name).toBe('Component');
+    expect(graph.getNode(setId)!.name).toBe('Component 1');
     expect(
       graph.getNode(instanceId)!.components.instanceOverrides?.properties,
     ).toEqual([]);

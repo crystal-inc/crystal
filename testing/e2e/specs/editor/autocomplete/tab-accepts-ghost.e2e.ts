@@ -23,7 +23,7 @@ describe('editor canvas autocomplete', () => {
     await harness.autocomplete.stage(STAGED_COMPLETION);
     await harness.editor.selectTool('rectangle');
     await harness.editor.clickCanvas({ x: 640, y: 360 });
-    await harness.editor.waitForSelectedNames(['Rectangle']);
+    await harness.editor.waitForSelectedNames(['Rectangle 1']);
     // The request waits for the gesture to settle and debounces; Tab before the
     // ghost exists would belong to the browser's focus order instead.
     await harness.autocomplete.waitForSuggestion();
@@ -32,7 +32,7 @@ describe('editor canvas autocomplete', () => {
     // The layers panel lists the topmost sibling first, and an insert lands
     // after the rectangle — so the accepted card is listed above it.
     expect(
-      await harness.editor.layerTreeOrder([['Rectangle'], ['Ghost card']]),
-    ).toEqual(['Ghost card', 'Rectangle']);
+      await harness.editor.layerTreeOrder([['Rectangle 1'], ['Ghost card']]),
+    ).toEqual(['Ghost card', 'Rectangle 1']);
   });
 });

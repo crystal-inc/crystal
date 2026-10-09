@@ -3409,6 +3409,92 @@ describe('SelectionHandler — the layer abandons a drag with the cause it named
 });
 
 describe('pending pointer burst contract', () => {
+  it.each(['Shift release', 'marquee move'] as const)(
+    'does not let a stale %s replace a newer explicit selection',
+    async (phase) => {
+      const t = setup([]);
+      let current = true;
+      Object.assign(t.state, {
+        beginSelectionInteraction: () =>
+          Object.assign(vi.fn(), { isCurrent: () => current }),
+      });
+      try {
+        const shift = phase === 'Shift release';
+        t.handler.onPointerDown(
+          pointerEvent('pointerdown', {
+            clientX: shift ? 50 : 400,
+            clientY: 50,
+            shiftKey: shift,
+          }),
+          t.canvas,
+        );
+        current = false;
+        t.state.select([nodeSceneTarget('a')]);
+        if (!shift)
+          t.handler.onPointerMove(
+            pointerEvent('pointermove', { clientX: 450, clientY: 90 }),
+            t.canvas,
+          );
+        expect(t.selectedIds).toEqual(new Set(['a']));
+        await t.handler.onPointerUp(
+          pointerEvent('pointerup', {
+            clientX: shift ? 50 : 450,
+            clientY: shift ? 50 : 90,
+            shiftKey: shift,
+          }),
+          t.canvas,
+        );
+        expect(t.selectedIds).toEqual(new Set(['a']));
+        expect(t.handler.marquee).toBeNull();
+        current = true;
+        t.handler.onPointerDown(
+          pointerEvent('pointerdown', {
+            clientX: 220,
+            clientY: 220,
+            shiftKey: true,
+          }),
+          t.canvas,
+        );
+        await t.handler.onPointerUp(
+          pointerEvent('pointerup', {
+            clientX: 220,
+            clientY: 220,
+            shiftKey: true,
+          }),
+          t.canvas,
+        );
+        expect(t.selectedIds).toEqual(new Set(['a', 'b']));
+      } finally {
+        t.handler.destroy();
+      }
+    },
+  );
+
+  it('does not let a delayed empty-box release clear a newer explicit selection', async () => {
+    const t = setup(['a', 'b']);
+    let current = true;
+    const finish = Object.assign(vi.fn(), { isCurrent: () => current });
+    Object.assign(t.state, { beginSelectionInteraction: () => finish });
+    // The gap lies inside the selected pair's box, outside either shape.
+    t.handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 150, clientY: 50 }),
+      t.canvas,
+    );
+    const terminal = t.handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 150, clientY: 50 }),
+      t.canvas,
+    );
+    if (!terminal) throw new Error('unchanged move must settle asynchronously');
+    // An explicit command such as paste takes selection ownership before the
+    // unchanged move's awaited release settles its previously empty hit.
+    t.graph.addNode({ ...createNode('rect'), id: 'pasted' });
+    current = false;
+    t.state.select([nodeSceneTarget('pasted')]);
+    await terminal;
+    expect(t.selectedIds).toEqual(new Set(['pasted']));
+    t.handler.destroy();
+  });
+
   function gate() {
     let release!: () => void;
     const promise = new Promise<void>((resolve) => {

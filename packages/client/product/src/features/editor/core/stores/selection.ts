@@ -1,3 +1,4 @@
+import type { SelectionInteractionCompletion } from '@repo/renderer';
 import { create } from 'zustand';
 import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
 import { captureCurrentCreationProperties } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
@@ -45,7 +46,7 @@ interface SelectionState {
   selection: SceneSelection;
   /** Settled UI intent; live membership is published independently. */
   selectionCommitVersion: number;
-  beginSelectionInteraction: () => (committed: boolean) => void;
+  beginSelectionInteraction: () => SelectionInteractionCompletion;
   hoveredTarget: SceneTarget | null;
   dropTargetFrameId: string | null;
   editingPathId: string | null;
@@ -121,7 +122,9 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
       if (state.graph === null || getSceneGraphAttachmentToken() !== attachment)
         finish(false);
     });
-    return finish;
+    return Object.assign(finish, {
+      isCurrent: () => finishSelectionInteraction === finish,
+    });
   },
   hoveredTarget: null,
   dropTargetFrameId: null,

@@ -108,6 +108,53 @@ function maxCornerDistance(
 }
 
 describe('prepareDuplicateForest + materialize — clone content and geometry', () => {
+  it('keeps projected duplicate names immutable when final names resolve a later collision', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = { ...createNode('frame'), name: 'Frame 1' };
+    graph.addNode(frame);
+    const prepared = prepareOrThrow(graph, [frame.id]);
+    const { overlay } = overlayOver(graph);
+    const projected: BaseNode[] = [];
+    expect(
+      prepared.project(overlay, new Map(), {
+        mapNode: (node) => {
+          projected.push(node);
+          return node;
+        },
+      }).ok,
+    ).toBe(true);
+    graph.addNode({ ...createNode('frame'), name: 'Frame 2' });
+    const result = prepared.materialize(graph, new Map());
+    if (!result.ok) throw new Error(result.error.kind);
+    expect(graph.getNode(result.rootIds[0]!)?.name).toBe('Frame 3');
+    expect(projected[0]?.name).toBe('Frame 2');
+  });
+
+  it('rechecks name reservations after another node is created while a duplicate is prepared', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = { ...createNode('frame'), name: 'Frame 1' };
+    graph.addNode(frame);
+    const prepared = prepareOrThrow(graph, [frame.id]);
+    graph.addNode({ ...createNode('frame'), name: 'Frame 2' });
+    const result = prepared.materialize(graph, new Map());
+    if (!result.ok) throw new Error(result.error.kind);
+    expect(graph.getNode(result.rootIds[0]!)?.name).toBe('Frame 3');
+  });
+
+  it('numbers copies and descendants after the highest currently used name without renaming their sources', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = { ...createNode('frame'), name: 'Frame 1' };
+    const child = { ...createNode('rect'), name: 'Rectangle 1' };
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+    graph.addNode({ ...createNode('frame'), name: 'Frame 3' });
+    const [copyId] = materializeOrThrow(graph, [frame.id]);
+    expect(graph.getNode(copyId!)?.name).toBe('Frame 4');
+    expect(graph.getChildren(copyId!)[0]?.name).toBe('Rectangle 2');
+    expect(graph.getNode(frame.id)?.name).toBe('Frame 1');
+    expect(graph.getNode(child.id)?.name).toBe('Rectangle 1');
+  });
+
   it('prepares an independent current Flex and local-stroke snapshot', () => {
     const graph = createStandaloneSceneGraph();
     const source = createNode('frame', {
@@ -169,12 +216,12 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     }
     Reflect.set(cloneStroke.weight.values, 'left', 66);
 
-    expect(graph.getNode(source.id)?.components.children?.flexLayout).toMatchObject(
-      {
-        distribution: { gap: 12 },
-        padding: { left: 4 },
-      },
-    );
+    expect(
+      graph.getNode(source.id)?.components.children?.flexLayout,
+    ).toMatchObject({
+      distribution: { gap: 12 },
+      padding: { left: 4 },
+    });
     expect(
       graph.getNode(source.id)?.components.strokes?.strokes[0]?.weight,
     ).toEqual({

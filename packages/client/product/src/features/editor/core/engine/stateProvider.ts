@@ -372,12 +372,15 @@ export function createStateProvider(): AppCanvasStateProvider {
 
     // Component operations
     createComponentFromSelection: () => createComponentFromSelection(),
-    createInstance: (componentSetId, position, variantId) => {
-      const result = createInstanceSync({
-        componentSetId,
-        position,
-        variantId,
-      });
+    createInstance: (componentSetId, position, variantId, reservedName) => {
+      const result = createInstanceSync(
+        {
+          componentSetId,
+          position,
+          variantId,
+        },
+        reservedName,
+      );
       return result.ok ? result.data!.instanceId : null;
     },
     removeComponent: (nodeId, key) =>

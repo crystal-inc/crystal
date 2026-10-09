@@ -98,6 +98,8 @@ export interface SceneGraphLike {
   getDescendants(id: string): BaseNode[];
   getRootIds(): readonly string[];
   getAllNodes(): ReadonlyMap<string, BaseNode>;
+  /** Live names only, without materializing node components during a write. */
+  getNodeNames?(): Iterable<string>;
   getVersion(): number;
   /** Changes when node membership, parentage, or sibling ordering changes. */
   getStructuralVersion?(): number;

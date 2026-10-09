@@ -1,3 +1,4 @@
+import { assignNumberedNodeNames } from './assignNumberedNodeNames';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { OwnedLocalScene } from '../scene/LocalSceneView';
 import type { BaseNode } from '../nodes/types';
@@ -199,13 +200,11 @@ export class PreparedDuplicateForest {
       });
       prepared.push(result.prepared);
     }
+    const nodes = rewriteForestReferences(prepared, identity);
+    assignNumberedNodeNames(graph, nodes);
     return {
       ok: true,
-      prepared: new PreparedDuplicateForest(
-        graph,
-        fingerprints,
-        rewriteForestReferences(prepared, identity),
-      ),
+      prepared: new PreparedDuplicateForest(graph, fingerprints, nodes),
     };
   }
 
@@ -272,7 +271,10 @@ export class PreparedDuplicateForest {
     );
     if (error) return { ok: false, error };
 
-    const placed = this.placedNodes(placement);
+    const placed = this.placedNodes(placement).map((node) => ({ ...node }));
+    // A preview can outlive another insertion or rename. Reserve the names
+    // against the live page once for the entire forest before writing it.
+    assignNumberedNodeNames(graph, placed);
     graph.batchUpdate(() => {
       for (const node of placed) {
         graph.addNode(node, node.parentId, placement.get(node.id)?.index);

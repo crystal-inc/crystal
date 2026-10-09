@@ -2,6 +2,7 @@
 // Types
 export type {
   CanvasStateProvider,
+  SelectionInteractionCompletion,
   DirtyFlags,
   InteractionMode,
   EditingState,

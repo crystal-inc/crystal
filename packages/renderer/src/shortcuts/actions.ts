@@ -22,6 +22,8 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import {
+  assignNumberedNodeNames,
+  withNumberedNodeNames,
   maybeAbsorbAfterPlace,
   maybeCleanupNode,
   removeNodesPreservingComponentInstances,
@@ -225,6 +227,7 @@ export async function handleBooleanOp(
   const pageId = context.state.getActivePageId();
   const components = context.state.getComponentIndex();
   await context.state.commit(label, (scene, scenes) => {
+    assignNumberedNodeNames(scene, [newNode]);
     scene.addNode(newNode);
     removeNodesPreservingComponentInstances({
       pageId,
@@ -262,55 +265,61 @@ export function pasteInternalClipboard(
   // inside a pasted frame would persist past the paste action.
   const allCloneIds: string[] = [];
 
-  for (const item of items) {
-    if (item.kind === 'variant') {
-      const componentSet = graph.getNode(item.componentSetId);
-      if (componentSet && hasComponent(componentSet, 'componentSet')) {
-        context.state.createInstance(
-          componentSet.id,
-          pastedPosition(componentSet.components.transform),
-          item.variantId,
-        );
+  withNumberedNodeNames((assignName) => {
+    for (const item of items) {
+      if (item.kind === 'variant') {
+        const componentSet = graph.getNode(item.componentSetId);
+        if (componentSet && hasComponent(componentSet, 'componentSet')) {
+          const named = { type: 'frame' as const, name: componentSet.name };
+          assignName(graph, named);
+          context.state.createInstance(
+            componentSet.id,
+            pastedPosition(componentSet.components.transform),
+            item.variantId,
+            named.name,
+          );
+        }
+        continue;
       }
-      continue;
+
+      const snapshotById = new Map(item.nodes.map((node) => [node.id, node]));
+      const clones = deepCloneSubtree(
+        {
+          getNode: (id) => snapshotById.get(id),
+          getDescendants: (rootId) =>
+            rootId === item.rootId ? item.nodes.slice(1) : [],
+        },
+        item.rootId,
+        'independent',
+      );
+      if (clones.length === 0) continue;
+      for (const clone of clones) assignName(graph, clone);
+
+      clones[0]!.components.transform = {
+        ...clones[0]!.components.transform,
+        ...pastedPosition(clones[0]!.components.transform),
+      };
+
+      const destinationParent =
+        item.destinationParentId === null
+          ? undefined
+          : graph.getNode(item.destinationParentId);
+      const parentId =
+        destinationParent &&
+        canAcceptChildInGraph(graph, destinationParent, clones[0]!)
+          ? destinationParent.id
+          : null;
+      context.state.addNode(clones[0]!, parentId);
+      newIds.push(clones[0]!.id);
+      allCloneIds.push(clones[0]!.id);
+      maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
+
+      for (let i = 1; i < clones.length; i++) {
+        context.state.addNode(clones[i]!, clones[i]!.parentId);
+        allCloneIds.push(clones[i]!.id);
+      }
     }
-
-    const snapshotById = new Map(item.nodes.map((node) => [node.id, node]));
-    const clones = deepCloneSubtree(
-      {
-        getNode: (id) => snapshotById.get(id),
-        getDescendants: (rootId) =>
-          rootId === item.rootId ? item.nodes.slice(1) : [],
-      },
-      item.rootId,
-      'independent',
-    );
-    if (clones.length === 0) continue;
-
-    clones[0]!.components.transform = {
-      ...clones[0]!.components.transform,
-      ...pastedPosition(clones[0]!.components.transform),
-    };
-
-    const destinationParent =
-      item.destinationParentId === null
-        ? undefined
-        : graph.getNode(item.destinationParentId);
-    const parentId =
-      destinationParent &&
-      canAcceptChildInGraph(graph, destinationParent, clones[0]!)
-        ? destinationParent.id
-        : null;
-    context.state.addNode(clones[0]!, parentId);
-    newIds.push(clones[0]!.id);
-    allCloneIds.push(clones[0]!.id);
-    maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
-
-    for (let i = 1; i < clones.length; i++) {
-      context.state.addNode(clones[i]!, clones[i]!.parentId);
-      allCloneIds.push(clones[i]!.id);
-    }
-  }
+  });
 
   // Cleanup any degenerate clone (empty text doc, zero-size shape) — applied
   // across the FULL clone set, not just the paste roots. `maybeCleanupNode`
@@ -385,6 +394,7 @@ export async function handleFlatten(
   const pageId = context.state.getActivePageId();
   const components = context.state.getComponentIndex();
   await context.state.commit('Flatten', (scene, scenes) => {
+    assignNumberedNodeNames(scene, [newNode]);
     scene.addNode(newNode, replacementParentId, replacementIndex);
     removeNodesPreservingComponentInstances({
       pageId,

@@ -246,6 +246,13 @@ export class SceneGraph {
       : (rebuildShadow(yNode) ?? undefined);
   }
 
+  *getNodeNames(): IterableIterator<string> {
+    for (const yNode of this.yNodes.values()) {
+      const name: unknown = yNode.get(SYS_NAME);
+      if (typeof name === 'string') yield name;
+    }
+  }
+
   getAllNodes(): ReadonlyMap<string, BaseNode> {
     if (this.requiresLiveTransactionRead()) {
       const nodes = new Map<string, BaseNode>();

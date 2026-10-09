@@ -159,3 +159,16 @@ it('releases the pending UI owner as soon as its graph is detached', () => {
   finish(true);
   expect(store().selectionCommitVersion).toBe(version);
 });
+
+it('retires pointer ownership on an explicit selection, even when membership is unchanged', () => {
+  const selection = useSelectionStore.getState();
+  selection.select(a);
+  const owner = selection.beginSelectionInteraction();
+  expect(owner.isCurrent?.()).toBe(true);
+  selection.select(a);
+  expect(owner.isCurrent?.()).toBe(false);
+  owner(true);
+  expect([...useSelectionStore.getState().selection.targets.values()]).toEqual([
+    a,
+  ]);
+});

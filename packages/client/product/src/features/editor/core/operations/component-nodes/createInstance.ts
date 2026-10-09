@@ -3,10 +3,7 @@ import type {
   OperationResult,
 } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
-import {
-  useSceneStore,
-  requireGraph,
-} from '@/features/editor/core/stores/scene';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -33,9 +30,9 @@ import { nodeSceneTarget } from '@repo/engine/scene';
  */
 export function createInstanceSync(
   input: CreateInstanceInput,
+  reservedName?: string,
 ): OperationResult<{ instanceId: NodeId }> {
   try {
-    const scene = useSceneStore.getState();
     const selection = useSelectionStore.getState();
     const graph = requireGraph();
 
@@ -76,12 +73,13 @@ export function createInstanceSync(
 
     // Instances must not parent into component sets, components, or anything
     // descended from a component — would create a self-reference cycle.
+    instance.name = reservedName ?? setNode.name;
     insertAtWorldPoint(graph, instance, input.position.x, input.position.y, {
+      preserveName: reservedName !== undefined,
       parentPredicate: (parent) =>
         isValidInstanceParent(parent, (id) => graph.getNode(id)),
     });
 
-    scene.updateNode(instance.id, { name: setNode.name });
     selection.setSelection([nodeSceneTarget(instance.id)]);
 
     return { ok: true, data: { instanceId: instance.id as NodeId } };

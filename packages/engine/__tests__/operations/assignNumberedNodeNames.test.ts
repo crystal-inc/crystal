@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import { createNode } from '../../src/nodes/factory';
+import { createStandaloneSceneGraph } from '../../src/testing';
+import {
+  assignNumberedNodeNames,
+  withNumberedNodeNames,
+  type NodeNameAssigner,
+} from '../../src/operations/assignNumberedNodeNames';
+
+describe('automatic node names', () => {
+  it('treats a preset label ending in digits as a literal base', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('frame'), name: 'iPhone 16 2' });
+    const node = { ...createNode('frame'), name: 'iPhone 16' };
+    assignNumberedNodeNames(graph, [node], 'iPhone 16');
+    expect(node.name).toBe('iPhone 16 3');
+  });
+
+  it('reserves names once for a mixed batch including custom names and descendants', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('frame'), name: 'Frame 5' });
+    graph.addNode({ ...createNode('rect'), name: 'Przycisk 2' });
+    const nodes = [
+      createNode('frame'),
+      { ...createNode('frame'), name: 'Frame 3' },
+      { ...createNode('rect'), name: 'Przycisk' },
+      { ...createNode('text'), name: 'Przycisk 1' },
+    ];
+    assignNumberedNodeNames(graph, nodes);
+    expect(nodes.map((node) => node.name)).toEqual([
+      'Frame 6',
+      'Frame 7',
+      'Przycisk 3',
+      'Przycisk 4',
+    ]);
+  });
+
+  it('increments suffixes larger than the safe integer limit without rounding or collision', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('frame'), name: 'Frame 9007199254740993' });
+    const nodes = [createNode('frame'), createNode('frame')];
+    assignNumberedNodeNames(graph, nodes);
+    expect(nodes.map((node) => node.name)).toEqual([
+      'Frame 9007199254740994',
+      'Frame 9007199254740995',
+    ]);
+  });
+
+  it('keeps canonical suffixes distinct from authored leading zeroes and crosses the safe integer boundary', () => {
+    const graph = createStandaloneSceneGraph();
+    for (const name of ['Frame 09', 'Frame 0', 'Label 9007199254740991']) {
+      graph.addNode({ ...createNode('frame'), name });
+    }
+    const nodes = ['Frame', 'Frame 09', 'Label', 'Label'].map((name) => ({
+      ...createNode('frame'),
+      name,
+    }));
+    assignNumberedNodeNames(graph, nodes);
+    expect(nodes.map((node) => node.name)).toEqual([
+      'Frame 1',
+      'Frame 09 1',
+      'Label 9007199254740992',
+      'Label 9007199254740993',
+    ]);
+  });
+
+  it('reserves names independently for each page throughout one action', () => {
+    const first = createStandaloneSceneGraph();
+    const second = createStandaloneSceneGraph();
+    first.addNode({ ...createNode('frame'), name: 'Frame 1' });
+    second.addNode({ ...createNode('frame'), name: 'Frame 9' });
+    const nodes = [
+      createNode('frame'),
+      createNode('frame'),
+      createNode('frame'),
+    ];
+    withNumberedNodeNames((assign) => {
+      assign(first, nodes[0]!);
+      assign(second, nodes[1]!);
+      assign(first, nodes[2]!);
+    });
+    expect(nodes.map((node) => node.name)).toEqual([
+      'Frame 2',
+      'Frame 10',
+      'Frame 3',
+    ]);
+  });
+
+  it('retires a failed naming batch and does not retain its unused reservations', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('frame'), name: 'Frame 1' });
+    let late: NodeNameAssigner = () => {
+      throw new Error('allocator not captured');
+    };
+    expect(() =>
+      withNumberedNodeNames((assign) => {
+        late = assign;
+        assign(graph, createNode('frame'));
+        throw new Error('write failed');
+      }),
+    ).toThrow('write failed');
+    expect(() => late(graph, createNode('frame'))).toThrow(
+      'Node naming batch has ended',
+    );
+    const next = createNode('frame');
+    assignNumberedNodeNames(graph, [next]);
+    expect(next.name).toBe('Frame 2');
+  });
+});
