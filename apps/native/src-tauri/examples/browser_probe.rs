@@ -519,6 +519,13 @@ fn main() {
             );
         }
         if std::env::var_os("CRYSTAL_BROWSER_PROBE_WAIT_HMR").is_some() {
+            assert!(
+                read_js(&fixture, "document.body.textContent")
+                    .as_str()
+                    .unwrap()
+                    .contains("HMR version A"),
+                "The HMR probe requires initial fixture version A before its A-to-B transition"
+            );
             println!("READY HMR counter=1; waiting for fixture version B");
             pump(&|| {
                 read_js(&fixture, "document.body.textContent")
