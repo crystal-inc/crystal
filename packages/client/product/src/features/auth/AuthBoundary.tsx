@@ -49,6 +49,12 @@ export function AuthBoundary({ children }: { readonly children: ReactNode }) {
       const epoch = ++owner.epoch;
       setReturnFailed(false);
       try {
+        if (session.getSnapshot().status !== 'authenticated') {
+          // Opening work may have begun before departure (including establish).
+          // Drain it, then verify again; its response is never return proof.
+          await session.bootstrap();
+          if (!isCurrent(epoch)) return;
+        }
         if (session.getSnapshot().status === 'authenticated') {
           // This drains any refresh begun before departure. Its result alone is
           // never return proof: refresh() below starts only after this drain.

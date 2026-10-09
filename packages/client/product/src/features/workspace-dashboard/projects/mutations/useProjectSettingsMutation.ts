@@ -1,3 +1,4 @@
+import { useNavigation } from '@/navigation/RouterProvider';
 import { indexAfter, indexBefore, indexBetween } from '@repo/engine/scene';
 import type { Project } from '@repo/workspace';
 import {
@@ -31,6 +32,7 @@ export function useProjectSettingsMutation({
 }) {
   const { hosted, mutationOptions } = useWorkspaceCatalog();
   const client = useWorkspaceCatalogResourceCache();
+  const { captureNavigation } = useNavigation();
   const mutation = useMutation({
     ...mutationOptions,
     retry: false,
@@ -38,6 +40,7 @@ export function useProjectSettingsMutation({
       if (!hosted) throw new Error('Project unavailable');
       hosted.scope.assertActive();
       if (!alive.current) throw new Error('Project settings ended');
+      const navigate = captureNavigation();
       let sortKey = project.sortKey;
       let current = project;
       if (position !== 'current') {
@@ -87,7 +90,7 @@ export function useProjectSettingsMutation({
         hosted.scope,
         hosted.links.capture({ kind: 'project', id: project.id }),
       );
-      await api.catalog.projects.update(
+      const updated = await api.catalog.projects.update(
         {
           projectId: project.id,
           ...(current.capabilities.canEdit
@@ -101,7 +104,10 @@ export function useProjectSettingsMutation({
         { signal: hosted.scope.signal },
       );
       hosted.scope.assertActive();
-      if (alive.current) onClose();
+      if (alive.current) {
+        onClose();
+        if (!updated.capabilities.canView) navigate({ screen: 'dashboard' });
+      }
       await client.invalidate();
       hosted.scope.assertActive();
     },
