@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 
-import { _setGlobal } from "@wdio/globals";
+import { browser, _setGlobal } from "@wdio/globals";
 
 import { encodeNativePointerProgram } from "../../../../harness/core/input/encoding/nativePointer.ts";
 import {
@@ -24,7 +25,9 @@ import {
   type NativePerformSuccess,
   type NativePointerProgramRequest,
 } from "../../../../services/nativeRuntime/pointerProtocol.ts";
-import { isPointerAimQuestion, UNOBSTRUCTED_AIM } from './_fakeInput.ts';
+import { createControlActivation } from "../../../../harness/core/input/controlActivation.ts";
+import { KEYBOARD_FOCUS_TARGET_QUESTION } from "../../../../harness/core/input/controlKeyboardFocus.ts";
+import { isPointerAimQuestion, UNOBSTRUCTED_AIM } from "./_fakeInput.ts";
 
 test("embedded control activation uses the transformed DOM rect for its ordinary native click", async () => {
   const layoutRect = { x: 10, y: 20, width: 80, height: 40 } as const;
@@ -39,6 +42,7 @@ test("embedded control activation uses the transformed DOM rect for its ordinary
   _setGlobal(
     "browser",
     {
+      async crystalActivateMainWindow() {},
       async getElementRect(elementId: string) {
         rectCalls.push(elementId);
         return layoutRect;
@@ -87,6 +91,7 @@ test("embedded control activation uses the transformed DOM rect for its ordinary
   );
   const element = {
     elementId: "embedded-toolbar-control",
+    async waitForStable() {},
     async execute(_script: unknown, question?: unknown) {
       if (isPointerAimQuestion(question)) return UNOBSTRUCTED_AIM;
       domRectCalls.push("embedded-toolbar-control");
@@ -122,7 +127,10 @@ test("embedded control activation uses the transformed DOM rect for its ordinary
  * moves, so a right-click at one landed 336px below the window and the only
  * thing anyone saw was a context menu that never opened.
  */
-function fakeWebInputBrowser(performed: unknown[], scrollCalls: unknown[] = []) {
+function fakeWebInputBrowser(
+  performed: unknown[],
+  scrollCalls: unknown[] = [],
+) {
   return {
     isBidi: true,
     async browsingContextGetTree() {
@@ -202,4 +210,165 @@ test("a right-click at a point the control does not own is refused, naming what 
     /last observed: .*nothing at point .*outside the window/s,
   );
   assert.deepEqual(performed, []);
+});
+
+for (const trapped of [false, true]) {
+  test(`a fully covered editable field ${trapped ? "reports a keyboard focus trap" : "takes focus through native Option-Tab programs"}`, async () => {
+    let activeIndex = 0;
+    const performed: unknown[] = [];
+    const driver = {
+      async crystalActivateMainWindow() {},
+      async execute(_script: unknown, ...args: unknown[]) {
+        if (typeof args[0] !== "object") return;
+        return {
+          focused: activeIndex === 2,
+          count: 4,
+          targetIndex: 2,
+          activeIndex,
+        };
+      },
+      async waitUntil(
+        condition: () => Promise<boolean>,
+        options: { timeoutMsg: string },
+      ) {
+        for (let step = 0; step < 3; step++) if (await condition()) return true;
+        throw new Error(options.timeoutMsg);
+      },
+    };
+    _setGlobal("browser", driver, false);
+    const field = {
+      elementId: "covered-field",
+      async waitForStable() {},
+      async execute(_script: unknown, question?: unknown) {
+        if (question === KEYBOARD_FOCUS_TARGET_QUESTION) return true;
+        if (isPointerAimQuestion(question))
+          return JSON.stringify({
+            point: { x: 1098, y: 400 },
+            rect: { x: 1066, y: 391, width: 64, height: 18 },
+            viewport: { width: 1200, height: 800 },
+            hit: "<span>",
+          });
+        return JSON.stringify({ x: 1066, y: 391, width: 64, height: 18 });
+      },
+    };
+    const activation = createControlActivation(
+      MACOS_TARGET,
+      MACOS_EMBEDDED_PROFILE,
+      {
+        driver: browser,
+        async executeProgram(program) {
+          performed.push(program);
+          const actions = program.ticks.flatMap((t) => t.actions);
+          assert.ok(actions.every((a) => a.device === "key"));
+          assert.ok(
+            actions.some(
+              (a) =>
+                a.type === "keyDown" &&
+                a.kind === "physicalKey" &&
+                a.key === "Alt",
+            ),
+          );
+          const backward = actions.some(
+            (a) =>
+              a.type === "keyDown" &&
+              a.kind === "physicalKey" &&
+              a.key === "Shift",
+          );
+          if (!trapped)
+            activeIndex = (activeIndex + (backward ? -1 : 1) + 4) % 4;
+        },
+      },
+    );
+    const action = activation
+      .prepare(field, { mustBeAimed: "takes-focus" })
+      .then((a) => a.activate());
+    if (trapped) {
+      await assert.rejects(action, /Keyboard navigation did not focus/);
+      assert.equal(performed.length, 5);
+    } else {
+      await action;
+      assert.equal(activeIndex, 2);
+      assert.equal(performed.length, 2);
+    }
+  });
+}
+
+test("a native point click activates its window before waiting for layout and uses the final position", async () => {
+  let active = false;
+  let moving = true;
+  const requests: NativePointerProgramRequest[] = [];
+  const control = {
+    localName: "button",
+    contains: (hit: unknown) => hit === control,
+    getAttribute: () => "Shapes menu",
+    getBoundingClientRect: () => ({
+      x: moving ? 10 : 100,
+      y: 20,
+      width: 80,
+      height: 40,
+    }),
+  };
+  _setGlobal(
+    "browser",
+    {
+      async execute() {},
+      async crystalActivateMainWindow() {
+        active = true;
+      },
+      async crystalPerformNativePointer(
+        request: NativePointerProgramRequest,
+      ): Promise<NativePerformSuccess> {
+        assert.equal(
+          moving,
+          false,
+          "a successful hit check during movement must not authorize the click",
+        );
+        requests.push(request);
+        return {
+          status: "success",
+          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+          command: "perform",
+          programId: request.programId,
+          executedEventCount: 3,
+          elapsedDurationMs: 0,
+          nativeDispatchLog: [],
+          finalPointerState: {
+            position: { x: 140, y: 40 },
+            pressedButtons: [],
+            pressedModifiers: [],
+            pressedKeys: [],
+          },
+        };
+      },
+    },
+    false,
+  );
+  const element = {
+    elementId: "moving-control",
+    async waitForStable() {
+      assert.equal(
+        active,
+        true,
+        "layout cannot be observed in an inactive native window",
+      );
+      moving = false;
+    },
+    async execute(script: unknown, question?: unknown, relative?: unknown) {
+      assert.equal(typeof script, "function");
+      return runInNewContext(
+        `(${String(script)})(control, question, relative)`,
+        {
+          control,
+          question,
+          relative,
+          window: { innerWidth: 1200, innerHeight: 800 },
+          document: { elementFromPoint: () => control },
+        },
+      );
+    },
+  };
+  await createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE).clickControl(element);
+  assert.deepEqual(requests, [
+    encodeNativePointerProgram(clickGesture(viewportPoint(140, 40))),
+  ]);
 });

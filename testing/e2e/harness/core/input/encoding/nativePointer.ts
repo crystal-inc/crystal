@@ -60,6 +60,7 @@ function tryEncodeModifier(key: string): NativePointerModifier | undefined {
 
 function encodePhysicalKey(key: string): NativePointerKey {
   if (key === 'Escape') return 'escape';
+  if (key === 'Tab') return 'tab';
   if (key === 'c' || key === 'v' || key === 'x') return key;
   throw new Error(
     `Native pointer input has unsupported capabilities: keyboard; ${JSON.stringify(key)} is not a supported physical key`,

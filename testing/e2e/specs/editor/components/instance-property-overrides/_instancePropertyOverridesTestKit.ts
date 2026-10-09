@@ -491,11 +491,22 @@ export async function selectInstanceLayer(
   at: RelativePoint,
 ): Promise<void> {
   await selectInstance(harness, instanceName);
+  // Deep selection uses the primary modifier. Alt belongs to duplication.
+  const primary =
+    harness.target.host === 'web'
+      ? await browser.execute(() =>
+          /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent)
+            ? 'Meta'
+            : 'Control',
+        )
+      : harness.target.os === 'android'
+        ? 'Control'
+        : 'Meta';
   await (
     await harness.editor.node(instanceName)
   ).click({
     at,
-    whileHolding: ['Alt'],
+    whileHolding: [primary],
   });
   await waitForSelectedLayerName(
     harness.target,

@@ -237,98 +237,104 @@ test("macOS node pixels read the native renderer beneath the transparent WebView
   assert.deepEqual(samples, [[60, 50]]);
 });
 
-test("macOS held creation pixels use the live drag bounds while the authored mirror is still at threshold size", async () => {
-  const root = { elementId: "canvas-root" };
-  const node = {
-    elementId: "frame",
-    async getAttribute(name: string) {
-      assert.equal(name, "aria-label");
-      return "Frame";
-    },
-  };
-  const samples: Array<readonly [number, number]> = [];
-  _setGlobal(
-    "browser",
-    {
-      async $$(selector: string) {
-        if (
-          selector ===
-          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]'
-        ) {
-          return [root];
-        }
-        assert.equal(
-          selector,
-          '[role="main"][aria-label="Canvas"] [role="treeitem"]',
-        );
-        return [node];
+for (const creationToolSelected of [true, false]) {
+  test(`macOS held pixels ${creationToolSelected ? "follow a creation preview beyond the initial threshold" : "keep node geometry for an existing selection"}`, async () => {
+    const root = { elementId: "canvas-root" };
+    const node = {
+      elementId: "frame",
+      async getAttribute(name: string) {
+        if (name === "aria-selected") return "true";
+        assert.equal(name, "aria-label");
+        return "Frame";
       },
-      async getElementRect(elementId: string) {
-        return elementId === "canvas-root"
-          ? { x: 0, y: 0, width: 1200, height: 800 }
-          : { x: 519, y: 298, width: 3, height: 3 };
+    };
+    const samples: Array<readonly [number, number]> = [];
+    _setGlobal(
+      "browser",
+      {
+        async $$(selector: string) {
+          if (
+            selector ===
+            '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]'
+          ) {
+            return [root];
+          }
+          assert.equal(
+            selector,
+            '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+          );
+          return [node];
+        },
+        async getElementRect(elementId: string) {
+          return elementId === "canvas-root"
+            ? { x: 0, y: 0, width: 1200, height: 800 }
+            : { x: 519, y: 298, width: 12, height: 10 };
+        },
+        async execute(_fn: unknown, labels?: readonly string[]) {
+          return labels === undefined ? 2 : creationToolSelected;
+        },
+        async crystalBeginNativePointer() {
+          return {
+            status: "success",
+            protocolVersion: 1,
+            command: "perform",
+            programId: "held-drag",
+            executedEventCount: 3,
+            elapsedDurationMs: 120,
+            finalPointerState: {
+              position: { x: 799, y: 538 },
+              pressedButtons: ["primary"],
+              pressedModifiers: [],
+            },
+            nativeDispatchLog: [],
+          };
+        },
+        async crystalReleaseNativePointer() {
+          return {
+            status: "success",
+            protocolVersion: 1,
+            command: "release_all",
+            executedEventCount: 1,
+            elapsedDurationMs: 0,
+            finalPointerState: {
+              position: { x: 799, y: 538 },
+              pressedButtons: [],
+              pressedModifiers: [],
+            },
+          };
+        },
+        async crystalSampleRendererPixel(x: number, y: number) {
+          samples.push([x, y]);
+          return { r: 217, g: 217, b: 217, a: 255 };
+        },
+        async waitUntil(condition: () => Promise<boolean>) {
+          assert.equal(await condition(), true);
+          return true;
+        },
       },
-      async execute() {
-        return 2;
-      },
-      async crystalBeginNativePointer() {
-        return {
-          status: "success",
-          protocolVersion: 1,
-          command: "perform",
-          programId: "held-drag",
-          executedEventCount: 3,
-          elapsedDurationMs: 120,
-          finalPointerState: {
-            position: { x: 799, y: 538 },
-            pressedButtons: ["primary"],
-            pressedModifiers: [],
-          },
-          nativeDispatchLog: [],
-        };
-      },
-      async crystalReleaseNativePointer() {
-        return {
-          status: "success",
-          protocolVersion: 1,
-          command: "release_all",
-          executedEventCount: 1,
-          elapsedDurationMs: 0,
-          finalPointerState: {
-            position: { x: 799, y: 538 },
-            pressedButtons: [],
-            pressedModifiers: [],
-          },
-        };
-      },
-      async crystalSampleRendererPixel(x: number, y: number) {
-        samples.push([x, y]);
-        return { r: 217, g: 217, b: 217, a: 255 };
-      },
-      async waitUntil(condition: () => Promise<boolean>) {
-        assert.equal(await condition(), true);
-        return true;
-      },
-    },
-    false,
-  );
-  const input = createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
-  const canvas = createEditorCanvas(
-    MACOS_TARGET,
-    MACOS_EMBEDDED_PROFILE,
-    input,
-    testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
-  );
-  const held = await input.beginDragBoundsBy(
-    { x: 518, y: 297, width: 2, height: 2 },
-    { x: 280, y: 240 },
-  );
+      false,
+    );
+    const input = createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
+    const canvas = createEditorCanvas(
+      MACOS_TARGET,
+      MACOS_EMBEDDED_PROFILE,
+      input,
+      testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
+    );
+    const held = await input.beginDragBoundsBy(
+      { x: 518, y: 297, width: 2, height: 2 },
+      { x: 280, y: 240 },
+    );
 
-  try {
-    await canvas.nodePixel("Frame");
-  } finally {
-    await held.release();
-  }
+    try {
+      await canvas.nodePixel("Frame");
+    } finally {
+      await held.release();
+    }
 
-  assert.deepEqual(samples, [[1318, 836]]);
-});
+    assert.deepEqual(
+      samples,
+      creationToolSelected ? [[1318, 836]] : [[1050, 606]],
+    );
+  });
+}

@@ -1435,6 +1435,15 @@ importers:
       '@clack/core':
         specifier: 1.4.3
         version: 1.4.3
+      '@orpc/client':
+        specifier: catalog:orpc
+        version: 1.14.4(@opentelemetry/api@1.9.1)
+      '@orpc/contract':
+        specifier: catalog:orpc
+        version: 1.14.4(@opentelemetry/api@1.9.1)
+      '@repo/api-contracts':
+        specifier: workspace:*
+        version: link:../../packages/server/api-contracts
       '@testcontainers/minio':
         specifier: 12.1.0
         version: 12.1.0

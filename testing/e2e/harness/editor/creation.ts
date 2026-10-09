@@ -56,6 +56,31 @@ const TOOL_SELECTIONS = {
 
 const EDITOR_TOOLBAR_NAME = "Editor tools";
 
+/** Read the selected creation tool from the observable toolbar, without changing it. */
+export async function isCreationToolSelected(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<boolean> {
+  if (accessibilityAdapterKey(target, automationProfile) !== "web-aria")
+    return false;
+  const labels = Object.values(TOOL_SELECTIONS).flatMap((selection) =>
+    "control" in selection
+      ? [selection.control]
+      : [selection.menu, selection.item],
+  );
+  return browser.execute((creationLabels: readonly string[]) => {
+    const toolbar = document.querySelector('[aria-label="Editor tools"]');
+    if (toolbar === null) throw new Error("Editor toolbar is not mounted");
+    return Array.from(
+      toolbar.querySelectorAll('button[aria-pressed="true"]'),
+    ).some((button) =>
+      creationLabels.includes(
+        button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
+      ),
+    );
+  }, labels);
+}
+
 export interface CreationActions {
   selectTool(tool: CreationTool): Promise<void>;
   setPanels(state: "open" | "closed"): Promise<void>;

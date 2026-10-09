@@ -58,7 +58,6 @@ import {
   prepareTokensLibrary,
   saveTokenForm,
   selectNode,
-  showTokenSet,
   unbindToken,
   UNBOUND,
   waitForTokenBinding,
@@ -1727,15 +1726,17 @@ describe('Auto Layout current-contract product conformance', () => {
       expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 80 });
     });
     await selectPath(harness, ['AL Vertical']);
+    // Hug measures the fixed siblings (60), excluding the Fill child's previous
+    // allocation (80), so repeated layout cannot feed allocation back into size.
     await (await harness.editor.property('Width sizing')).chooseOption('Hug');
     await selectPath(harness, ['AL Vertical', 'AL V A']);
     await (await harness.editor.property('Width sizing')).waitForValue('fill');
-    expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 80 });
+    expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 60 });
     await evidence('FIG-OBS-038', async () => {
       await (
         await harness.editor.property('Width sizing')
       ).waitForValue('fill');
-      expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 80 });
+      expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 60 });
     });
     for (const name of ['AL V B', 'AL V C']) {
       await selectPath(harness, ['AL Vertical', name]);
@@ -1758,7 +1759,7 @@ describe('Auto Layout current-contract product conformance', () => {
       ).waitForValue('fixed');
     });
     await evidence('AL-E2E-SIZE-005', async () => {
-      expect(await exactBounds(harness, 'AL V C')).toMatchObject({ width: 80 });
+      expect(await exactBounds(harness, 'AL V C')).toMatchObject({ width: 60 });
       await (
         await harness.editor.property('Width sizing')
       ).waitForValue('fixed');
@@ -3501,7 +3502,7 @@ describe('Auto Layout current-contract product conformance', () => {
     ] as const) {
       await authorToken(harness, token);
     }
-    await showTokenSet(harness, TOKENS_LIBRARY_SETS.core.name);
+
     await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
     await applyTokenFromMenu(harness, 'spacing.lg', ['Gap']);
     await waitForTokenBinding(harness, 'Gap', 'spacing.lg');
@@ -3743,7 +3744,6 @@ describe('Auto Layout current-contract product conformance', () => {
     await waitForTokenBinding(harness, 'Gap', UNBOUND);
     await (await harness.editor.property('Gap')).waitForValue('11');
     await openTokensPanel(harness);
-    await showTokenSet(harness, TOKENS_LIBRARY_SETS.core.name);
 
     // Variant replacement must preserve instance-local scalar overrides rather
     // than re-inheriting the alternate main's values. Structural layout modes
@@ -3779,7 +3779,6 @@ describe('Auto Layout current-contract product conformance', () => {
     ).chooseOption(TOKENS_FIXTURE.componentVariant);
     await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
 
-    await showTokenSet(harness, 'Layout constraints normal');
     await selectNode(harness, [
       TOKENS_FIXTURE.autoFrame,
       TOKENS_FIXTURE.autoItemA,
@@ -3797,7 +3796,6 @@ describe('Auto Layout current-contract product conformance', () => {
       await conflictStrokes.item(1).control('position')
     ).chooseOption('Inside');
     await applyTokenFromMenu(harness, 'layout.stroke', ['Stroke Width']);
-    await showTokenSet(harness, TOKENS_LIBRARY_SETS.core.name);
 
     await authorTokenTheme(harness, {
       group: 'Layout mode',
@@ -3909,7 +3907,7 @@ describe('Auto Layout current-contract product conformance', () => {
       );
     });
     await openTokensPanel(harness);
-    await showTokenSet(harness, TOKENS_LIBRARY_SETS.core.name);
+
     await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
     await (await harness.editor.property('Per-side padding')).click();
 

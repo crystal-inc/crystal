@@ -220,3 +220,28 @@ test('rejects mixed modifier-pointer-wheel programs and names the unsupported wh
     /unsupported capabilities: scrollWheel/i,
   );
 });
+
+for (const backwards of [false, true]) {
+  test(`encodes native Option-${backwards ? 'Shift-' : ''}Tab without losing modifiers`, () => {
+    const program = createInputProgram('focus-navigation', [
+      inputTick([keyDown('Alt')]),
+      ...(backwards ? [inputTick([keyDown('Shift')])] : []),
+      inputTick([keyDown('Tab')]),
+      inputTick([keyUp('Tab')]),
+      ...(backwards ? [inputTick([keyUp('Shift')])] : []),
+      inputTick([keyUp('Alt')]),
+    ]);
+    const encoded = encodeNativePointerProgram(program);
+    assert.deepEqual(
+      encoded.ticks.map((tick) => tick.actions),
+      [
+        [{ type: 'modifierDown', modifier: 'alt' }],
+        ...(backwards ? [[{ type: 'modifierDown', modifier: 'shift' }]] : []),
+        [{ type: 'keyDown', key: 'tab' }],
+        [{ type: 'keyUp', key: 'tab' }],
+        ...(backwards ? [[{ type: 'modifierUp', modifier: 'shift' }]] : []),
+        [{ type: 'modifierUp', modifier: 'alt' }],
+      ],
+    );
+  });
+}

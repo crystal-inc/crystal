@@ -1109,6 +1109,39 @@ mod tests {
     }
 
     #[test]
+    fn backwards_form_navigation_preserves_option_and_shift_and_releases_them() {
+        tauri::async_runtime::block_on(async {
+            let clock = Arc::new(FakeClock::default());
+            let sink = Arc::new(RecordingSink::new(Arc::clone(&clock)));
+            let executor = test_executor(Arc::clone(&clock), Arc::clone(&sink));
+            let result = executor
+                .perform(request(
+                    "form-navigation",
+                    vec![
+                        tick(0, Some(modifier_down(Modifier::Alt))),
+                        tick(0, Some(modifier_down(Modifier::Shift))),
+                        tick(0, Some(key_down(PhysicalKey::Tab))),
+                        tick(0, Some(key_up(PhysicalKey::Tab))),
+                        tick(0, Some(modifier_up(Modifier::Shift))),
+                        tick(0, Some(modifier_up(Modifier::Alt))),
+                    ],
+                ))
+                .await
+                .unwrap();
+            let attempts = sink.key_attempts();
+            assert_eq!(attempts.len(), 2);
+            assert_eq!(attempts[0].event.phase, NativeKeyPhase::Down);
+            assert_eq!(attempts[1].event.phase, NativeKeyPhase::Up);
+            assert!(attempts
+                .iter()
+                .all(|attempt| attempt.event.key == PhysicalKey::Tab
+                    && attempt.event.pressed_modifiers == vec![Modifier::Alt, Modifier::Shift]));
+            assert!(result.final_pointer_state.pressed_keys.is_empty());
+            assert!(result.final_pointer_state.pressed_modifiers.is_empty());
+        });
+    }
+
+    #[test]
     fn release_all_clears_modifier_state_even_when_no_pointer_button_is_held() {
         tauri::async_runtime::block_on(async {
             let clock = Arc::new(FakeClock::default());
