@@ -13,7 +13,10 @@ import {
   requireGraph,
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 import { materializeSceneGeometry } from '@repo/renderer';
 
@@ -76,6 +79,7 @@ export async function _insertNode(
  */
 export async function insertNode(
   input: InsertNodeInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult<{ nodeId: NodeId }>> {
   const doc = getCurrentDoc();
   if (!doc) {
@@ -85,8 +89,11 @@ export async function insertNode(
     };
   }
   try {
-    return await runWorkspaceAction(doc, 'Insert node', () =>
-      _insertNode(input),
+    return await executeOperationAction(
+      doc,
+      'Insert node',
+      () => _insertNode(input),
+      context,
     );
   } catch (e) {
     return {

@@ -8,7 +8,10 @@ import {
   requireGraph,
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import {
   getComponentSystemConfig,
   getNodeDefaultsDefinition,
@@ -175,6 +178,7 @@ async function _createComponent(
 
 export async function createComponent(
   input: CreateComponentInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult<{ setId: NodeId; variantIds: NodeId[] }>> {
   const doc = getCurrentDoc();
   if (!doc) {
@@ -183,7 +187,10 @@ export async function createComponent(
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
-  return runWorkspaceAction(doc, 'Create component', () =>
-    _createComponent(input),
+  return executeOperationAction(
+    doc,
+    'Create component',
+    () => _createComponent(input),
+    context,
   );
 }

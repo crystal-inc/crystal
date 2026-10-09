@@ -11,7 +11,10 @@ import {
 import { insertAtWorldPoint } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import { materializeSceneGeometry } from '@repo/renderer';
 
 /**
@@ -67,6 +70,7 @@ async function _insertNodeAtPoint(
  */
 export async function insertNodeAtPoint(
   input: InsertNodeAtPointInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult<{ nodeId: NodeId }>> {
   const doc = getCurrentDoc();
   if (!doc) {
@@ -76,8 +80,11 @@ export async function insertNodeAtPoint(
     };
   }
   try {
-    return await runWorkspaceAction(doc, 'Insert node', () =>
-      _insertNodeAtPoint(input),
+    return await executeOperationAction(
+      doc,
+      'Insert node',
+      () => _insertNodeAtPoint(input),
+      context,
     );
   } catch (e) {
     return {

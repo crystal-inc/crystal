@@ -3,6 +3,33 @@ export interface DocumentSyncOrigin {
   readonly sessionId: string;
   readonly linkId?: string;
 }
+/** A complete immutable source is required before an independent lane can be selected. */
+export function hasCompleteDocumentSyncOrigin(
+  origin: DocumentSyncOrigin | undefined,
+): origin is DocumentSyncOrigin {
+  return (
+    origin !== undefined &&
+    typeof origin.endpoint === 'string' &&
+    origin.endpoint.length > 0 &&
+    typeof origin.sessionId === 'string' &&
+    origin.sessionId.length > 0 &&
+    (origin.linkId === undefined ||
+      (typeof origin.linkId === 'string' && origin.linkId.length > 0))
+  );
+}
+export function documentSyncSourceKey(
+  accountId: string,
+  workspaceId: string,
+  origin?: DocumentSyncOrigin,
+): string {
+  return JSON.stringify([
+    accountId,
+    workspaceId,
+    ...(hasCompleteDocumentSyncOrigin(origin)
+      ? [origin.endpoint, origin.sessionId, origin.linkId ?? null]
+      : []),
+  ]);
+}
 /** Retained bytes require explicit recovery; the runner never rebinds their authority. */
 export class DocumentOriginBlockedError extends Error {
   readonly code = 'DOCUMENT_ORIGIN_BLOCKED';
@@ -347,6 +374,34 @@ export class DocumentSyncOutbox {
     }).then((record) =>
       record === null ? null : this.completeWithFreshBlob(record),
     );
+  }
+
+  /** Read only the original stored source; Blob handles are cloned, never decoded or hashed. */
+  getMetadata(
+    operationId: string,
+  ): Promise<Pick<
+    OutboxRecord,
+    'operationId' | 'accountId' | 'workspaceId' | 'kind' | 'origin'
+  > | null> {
+    return this.transaction('readonly', (store, done) => {
+      const request = store.get(operationId);
+      request.onsuccess = () => {
+        const record: StoredRecord | undefined = request.result;
+        done(
+          record
+            ? {
+                operationId: record.operationId,
+                accountId: record.accountId,
+                workspaceId: record.workspaceId,
+                kind: record.kind,
+                ...(record.origin === undefined
+                  ? {}
+                  : { origin: record.origin }),
+              }
+            : null,
+        );
+      };
+    });
   }
 
   /** Scheduling never reads or materializes the potentially 128 MiB payloads. */

@@ -280,3 +280,70 @@ it('identifies pending seeds by account and document, excluding updates and remo
   await outbox.remove(seed.operationId);
   expect(await outbox.hasSeed('a', 'w')).toBe(false);
 });
+
+it('R171 metadata reads the original stored tuple without decoding/hashing Blob or rewriting schedule', async () => {
+  const indexedDB = new IDBFactory();
+  const outbox = new DocumentSyncOutbox({ indexedDB });
+  const origin = {
+    endpoint: 'https://original.test/',
+    sessionId: 'old-session',
+    linkId: 'old-link',
+  };
+  const frozen = await outbox.freezeUpdate({
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 7,
+    updateId: 'original',
+    bytes: new Uint8Array([1, 2, 3]),
+    origin,
+  });
+  const original = await outbox.get(frozen.operationId);
+  const schedule = await outbox.listEntries('a');
+  const reading = vi.spyOn(Blob.prototype, 'arrayBuffer');
+  const hashing = vi.spyOn(crypto.subtle, 'digest');
+  try {
+    const metadata = await outbox.getMetadata(frozen.operationId);
+    expect(metadata).toEqual({
+      operationId: frozen.operationId,
+      accountId: 'a',
+      workspaceId: 'w',
+      kind: 'update',
+      origin,
+    });
+    expect(await outbox.getMetadata('missing')).toBeNull();
+    expect(reading).not.toHaveBeenCalled();
+    expect(hashing).not.toHaveBeenCalled();
+    expect(await outbox.listEntries('a')).toEqual(schedule);
+    Reflect.set(metadata!.origin!, 'sessionId', 'caller-local-change');
+    expect((await outbox.getMetadata(frozen.operationId))!.origin).toEqual(
+      origin,
+    );
+  } finally {
+    reading.mockRestore();
+    hashing.mockRestore();
+  }
+  expect(await outbox.get(frozen.operationId)).toEqual(original);
+});
+
+it('R171 origin-less local metadata stays origin-less and seed identity never adopts a new source', async () => {
+  const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
+  const input = {
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: new Uint8Array([1, 2]),
+  };
+  const original = await outbox.freezeSeed(input);
+  const stored = await outbox.get(original.operationId);
+  const replacement = await outbox.freezeSeed({
+    ...input,
+    origin: { endpoint: 'https://current.test/', sessionId: 'new-session' },
+  });
+  expect(replacement.operationId).toBe(original.operationId);
+  expect(await outbox.getMetadata(original.operationId)).toEqual({
+    operationId: original.operationId,
+    accountId: 'a',
+    workspaceId: 'w',
+    kind: 'seed',
+  });
+  expect(await outbox.get(original.operationId)).toEqual(stored);
+});

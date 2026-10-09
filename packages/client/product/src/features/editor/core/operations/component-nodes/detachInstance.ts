@@ -7,7 +7,10 @@ import {
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import type { ComponentIndexReader, SceneGraphLike } from '@repo/engine/scene';
 
@@ -82,6 +85,7 @@ async function runDetach(
   graph: SceneGraphLike,
   instanceIds: readonly NodeId[],
   label: string,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult> {
   // Opening a transaction that writes nothing still leaves an entry the user
   // has to undo past.
@@ -100,13 +104,23 @@ async function runDetach(
   }
 
   try {
-    await runWorkspaceAction(doc, label, (mutation) => {
-      const scene = mutation.scene(page.id);
-      for (const id of instanceIds) {
-        const failure = _detachInstance(scene, doc.componentIndex, page.id, id);
-        if (failure) throw new DetachFailure(failure);
-      }
-    });
+    await executeOperationAction(
+      doc,
+      label,
+      (mutation) => {
+        const scene = mutation.scene(page.id);
+        for (const id of instanceIds) {
+          const failure = _detachInstance(
+            scene,
+            doc.componentIndex,
+            page.id,
+            id,
+          );
+          if (failure) throw new DetachFailure(failure);
+        }
+      },
+      context,
+    );
     return { ok: true };
   } catch (error) {
     const cause = error instanceof AtomicError ? error.cause : error;
@@ -136,9 +150,12 @@ async function runDetach(
  * caller error and is reported as `not-instance` rather than quietly skipped —
  * the opposite reading from `detachInstances`, which is handed a selection.
  */
-export async function detachInstance(input: {
-  instanceId: NodeId;
-}): Promise<OperationResult> {
+export async function detachInstance(
+  input: {
+    instanceId: NodeId;
+  },
+  context?: WorkspaceOperationContext,
+): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) return noActiveDoc();
   let graph: SceneGraphLike;
@@ -154,7 +171,7 @@ export async function detachInstance(input: {
       },
     };
   }
-  return runDetach(doc, graph, [input.instanceId], 'Detach instance');
+  return runDetach(doc, graph, [input.instanceId], 'Detach instance', context);
 }
 
 /**

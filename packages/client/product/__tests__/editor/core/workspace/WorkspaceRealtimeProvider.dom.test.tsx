@@ -547,3 +547,125 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     expect(openDocument.mock.calls[0]![0].onFreshDocument).toBeUndefined();
   });
 });
+
+describe('established hosted-view loss classification', () => {
+  it.each([
+    'established',
+    'unproven',
+    'unexposed',
+    'initial-denial',
+    'auth-401',
+    'session-ended',
+    'local-default',
+    'infra',
+  ] as const)(
+    'distinguishes established view removal from %s without preserving the private editor',
+    async (ending) => {
+      const doc = await createDoc(`view-loss-${ending}`);
+      let completeHydration: (() => void) | undefined;
+      if (ending === 'unexposed') {
+        const hydration = new Promise<void>((resolve) => {
+          completeHydration = resolve;
+        });
+        vi.spyOn(doc, 'whenHydrated').mockImplementation(() => hydration);
+      }
+      let refresh!: () => void;
+      let options!: WorkspaceRealtimeClientOptions;
+      let denied = ending === 'initial-denial';
+      const readAccess = async () => {
+        if (denied)
+          throw Object.assign(new Error('refused'), {
+            status:
+              ending === 'auth-401' ? 401 : ending === 'infra' ? 500 : 403,
+          });
+        return {
+          capabilities: { canView: true, canEdit: false },
+          authorizationVersion: 'verified-view',
+        };
+      };
+      render(
+        <WorkspaceRealtimeProvider
+          documentId={doc.id}
+          endpoint='wss://crystal.test/realtime/workspace'
+          webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+          {...(ending === 'local-default' ? {} : { readAccess })}
+          subscribeAccessChanges={(callback) => {
+            refresh = callback;
+            return () => undefined;
+          }}
+          openDocument={async () => doc}
+          createClient={(input) => {
+            options = input;
+            return {
+              start: async () => {
+                if (ending !== 'unproven')
+                  input.head.publishApplied({
+                    generation: 1,
+                    serverSequence: 0,
+                    stateHash: `sha256:${'a'.repeat(64)}`,
+                  });
+              },
+              dispose: async () => undefined,
+              retryConnection: async () => undefined,
+            };
+          }}
+          failed={(error) => <p role='alert'>{error.name}</p>}
+        >
+          <Probe />
+        </WorkspaceRealtimeProvider>,
+      );
+      if (ending === 'initial-denial') {
+        expect((await screen.findByRole('alert')).textContent).toBe(
+          'WorkspaceAccessDeniedError',
+        );
+        expect(screen.queryByTestId('doc')).toBeNull();
+        return;
+      }
+      if (ending === 'unexposed') {
+        await waitFor(() => expect(refresh).toBeTypeOf('function'));
+        expect(screen.queryByTestId('doc')).toBeNull();
+        denied = true;
+        act(() => refresh());
+        expect((await screen.findByRole('alert')).textContent).toBe(
+          'WorkspaceAccessDeniedError',
+        );
+        await act(async () => completeHydration?.());
+        expect(screen.queryByTestId('doc')).toBeNull();
+        return;
+      }
+      await screen.findByTestId('doc');
+      if (ending !== 'unproven')
+        await waitFor(() =>
+          expect(screen.getByTestId('head').textContent).toBe('0'),
+        );
+      await waitFor(() => expect(refresh).toBeTypeOf('function'));
+      if (ending === 'session-ended')
+        act(() => options.head.setConnectivity('revoked', 'session-ended'));
+      else if (ending === 'local-default')
+        act(() => options.head.setConnectivity('revoked'));
+      else {
+        denied = true;
+        act(() => refresh());
+      }
+      if (ending === 'infra') {
+        await screen.findByText(
+          'Access could not be checked. Editing is paused.',
+        );
+        expect(screen.getByTestId('doc')).toBeTruthy();
+        expect(screen.queryByRole('alert')).toBeNull();
+        return;
+      }
+      if (ending === 'session-ended') {
+        await waitFor(() => expect(screen.queryByTestId('doc')).toBeNull());
+        expect(screen.queryByRole('alert')).toBeNull();
+        return;
+      }
+      expect((await screen.findByRole('alert')).textContent).toBe(
+        ending === 'established'
+          ? 'WorkspaceViewRevokedError'
+          : 'WorkspaceAccessDeniedError',
+      );
+      expect(screen.queryByTestId('doc')).toBeNull();
+    },
+  );
+});

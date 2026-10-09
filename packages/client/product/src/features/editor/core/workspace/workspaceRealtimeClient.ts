@@ -485,10 +485,47 @@ function advanceStateHash(previous: string, update: Uint8Array): string {
   return chainStateHash(previous, hashUpdate(update));
 }
 
-function hasUpdateContent(update: Uint8Array): boolean {
+/** Only the cached replay diff: a state vector alone cannot prove known deletions. */
+function hasUpdateContent(
+  update: Uint8Array,
+  serverUpdate: Uint8Array,
+): boolean {
   try {
     const decoded = Y.decodeUpdate(update);
-    return decoded.structs.length > 0 || decoded.ds.clients.size > 0;
+    if (decoded.structs.length > 0) return true;
+    if (decoded.ds.clients.size === 0) return false;
+    const known = Y.decodeUpdate(serverUpdate).ds.clients;
+    for (const [clientId, ranges] of decoded.ds.clients) {
+      const serverRanges = [...(known.get(clientId) ?? [])].sort(
+        (a, b) => a.clock - b.clock,
+      );
+      for (const range of ranges) {
+        let covered = range.clock;
+        const end = range.clock + range.len;
+        if (
+          !Number.isSafeInteger(covered) ||
+          !Number.isSafeInteger(end) ||
+          range.len <= 0
+        )
+          return true;
+        for (const serverRange of serverRanges) {
+          const serverEnd = serverRange.clock + serverRange.len;
+          if (
+            !Number.isSafeInteger(serverRange.clock) ||
+            !Number.isSafeInteger(serverEnd) ||
+            serverRange.len <= 0
+          )
+            return true;
+          if (serverRange.clock > covered) break;
+          covered = Math.max(covered, serverEnd);
+          if (covered >= end) break;
+        }
+        if (covered < end) return true;
+      }
+    }
+    // Durable rows and live producer updates are outside this cache-only
+    // predicate and retain their original bytes and identities.
+    return false;
   } catch (error) {
     throw new WorkspaceRealtimeProtocolError(
       error instanceof Error ? error.message : 'INVALID_YJS_UPDATE',
@@ -869,6 +906,7 @@ export function createWorkspaceRealtimeClient(
   const queueCachedStateMissingFromServer = (
     serverStateVector: Uint8Array,
     generation: number,
+    serverUpdate: Uint8Array,
   ): void => {
     if (!outgoingReady) {
       bootstrapWhileWaiting = true;
@@ -879,7 +917,7 @@ export function createWorkspaceRealtimeClient(
     try {
       Y.applyUpdate(cachedDocument, cachedStateAtAttach);
       const missing = Y.encodeStateAsUpdate(cachedDocument, serverStateVector);
-      if (!hasUpdateContent(missing)) {
+      if (!hasUpdateContent(missing, serverUpdate)) {
         cachedStateAtAttach = null;
         return;
       }
@@ -1430,7 +1468,7 @@ export function createWorkspaceRealtimeClient(
         stateVector,
       );
       Y.applyUpdate(options.document.ydoc, sync, REMOTE_WORKSPACE_ORIGIN);
-      queueCachedStateMissingFromServer(stateVector, frame.generation);
+      queueCachedStateMissingFromServer(stateVector, frame.generation, sync);
       publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
     } else if (frame.kind === 'needsFullSnapshot') {
       const snapshot = base64ToBytes(frame.snapshot);
@@ -1447,7 +1485,11 @@ export function createWorkspaceRealtimeClient(
         stateVector,
       );
       Y.applyUpdate(options.document.ydoc, snapshot, REMOTE_WORKSPACE_ORIGIN);
-      queueCachedStateMissingFromServer(stateVector, frame.generation);
+      queueCachedStateMissingFromServer(
+        stateVector,
+        frame.generation,
+        snapshot,
+      );
       publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
     } else {
       if (
@@ -1716,7 +1758,7 @@ export function createWorkspaceRealtimeClient(
     );
     Y.applyUpdate(options.document.ydoc, bytes, REMOTE_WORKSPACE_ORIGIN);
     access = frame.access;
-    queueCachedStateMissingFromServer(stateVector, frame.generation);
+    queueCachedStateMissingFromServer(stateVector, frame.generation, bytes);
     publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
     if (access !== null) options.onRoomAccess?.(access);
     resolveHandshake();

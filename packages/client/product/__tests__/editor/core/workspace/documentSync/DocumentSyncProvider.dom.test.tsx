@@ -103,6 +103,12 @@ async function fixture({
     }),
   );
   const upload = vi.fn(async () => ({ uploadId: 'ticket' }));
+  const createTicket = vi.fn(
+    async (_record: Awaited<ReturnType<typeof outbox.freezeSeed>>) => ({
+      uploadId: 'ticket',
+      url: 'https://server/rpc/uploads/ticket',
+    }),
+  );
   const start = vi.fn(async () => undefined);
   const createClient = vi.fn<WorkspaceRealtimeProviderClientFactory>(() => ({
     start,
@@ -143,10 +149,7 @@ async function fixture({
               ? snapshot.principal.userId
               : null;
           },
-          createTicket: async () => ({
-            uploadId: 'ticket',
-            url: 'https://server/rpc/uploads/ticket',
-          }),
+          createTicket,
         }),
     }),
   );
@@ -195,6 +198,7 @@ async function fixture({
     createDocumentSync,
     createClient,
     authorizeRecovery,
+    createTicket,
     switchAccount: async () => {
       userId = 'account-b';
       await session.refresh();
@@ -1033,3 +1037,351 @@ it('waits for original acquisition provenance before seeding a hosted missing do
   await f.doc.destroy();
   await unbound.destroy();
 });
+
+it.each(['session', 'link', 'endpoint'] as const)(
+  'R169 current acquired client becomes outgoing-ready while retained %s source stays blocked',
+  async (changed) => {
+    const current = {
+      endpoint: 'https://server/',
+      sessionId: 'session-account-a',
+      linkId: 'current-link',
+    };
+    const old = {
+      ...current,
+      ...(changed === 'session'
+        ? { sessionId: 'retired-session' }
+        : changed === 'link'
+          ? { linkId: 'retired-link' }
+          : { endpoint: 'https://retired.test/' }),
+    };
+    const f = await fixture({
+      captureOrigin: () => current,
+      hostedAccess: true,
+    });
+    const originals = [];
+    for (const updateId of ['old-first', 'old-second'])
+      originals.push(
+        await f.outbox.freezeUpdate({
+          accountId: 'account-a',
+          workspaceId: f.doc.id,
+          generation: 1,
+          updateId,
+          bytes: new Uint8Array([updateId === 'old-first' ? 1 : 2]),
+          origin: old,
+        }),
+      );
+    for (let i = 0; i < originals.length; i++)
+      originals[i] = (await f.outbox.get(originals[i]!.operationId))!;
+    const originalSchedule = await f.outbox.listEntries('account-a');
+    const denied = Object.assign(
+      new Error('Original source no longer has edit authority'),
+      { status: 403, code: 'LOCAL_DOCUMENT_ACCESS_DENIED' },
+    );
+    f.createTicket.mockRejectedValue(denied);
+    f.createClient.mockImplementation((options) => ({
+      start: async () => {
+        options.head.publishApplied({
+          generation: 1,
+          serverSequence: 4,
+          stateHash: `sha256:${'a'.repeat(64)}`,
+        });
+        await f.start();
+      },
+      dispose: async () => undefined,
+      retryConnection: async () => undefined,
+    }));
+    const view = render(<f.App />);
+    const controller = new AbortController();
+    const broadController = new AbortController();
+    try {
+      await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+      await screen.findByRole('banner', { name: 'Editor titlebar' });
+      await waitFor(() => expect(f.createTicket).toHaveBeenCalledOnce());
+      const runtime = f.createDocumentSync.mock.results[0]!.value;
+      const held = {
+        workspaceId: f.doc.id,
+        generation: 1,
+        updateId: 'fresh-current',
+        bytes: Y.encodeStateAsUpdate(f.doc.ydoc),
+      };
+      await act(async () => {
+        await runtime.freezeRealtimeUpdate!(f.doc, held);
+      });
+      const fresh = (await f.outbox.list('account-a')).find(
+        (record) => record.updateId === held.updateId,
+      )!;
+      expect(fresh.origin).toEqual(current);
+      expect(fresh.bytes).toEqual(held.bytes);
+      for (const original of originals)
+        expect(await f.outbox.get(original.operationId)).toEqual(original);
+      expect((await f.outbox.listEntries('account-a')).slice(0, 2)).toEqual(
+        originalSchedule,
+      );
+      expect(
+        f.createTicket.mock.calls.map(([record]) => record.updateId),
+      ).toEqual(['old-first']);
+      let broadSettled = false;
+      const broad = runtime
+        .waitForPendingUpdates(f.doc.id, broadController.signal)
+        .then(
+          () => {
+            broadSettled = true;
+          },
+          () => undefined,
+        );
+      let currentSettled = false;
+      const ready = f.createClient.mock.calls[0]![0].waitForPendingUpdates!(
+        controller.signal,
+      ).then(
+        () => {
+          currentSettled = true;
+        },
+        () => undefined,
+      );
+      await waitFor(() => expect(currentSettled).toBe(true), { timeout: 150 });
+      expect(broadSettled).toBe(false);
+      expect(runtime.getStatus!(f.doc.id).status).toBe('unsynced');
+      await runtime.acknowledgeRealtimeUpdate!(f.doc, held, {
+        generation: 1,
+        updateId: held.updateId,
+        serverSeq: 5,
+        stateHash: `sha256:${'b'.repeat(64)}`,
+      });
+      expect(await f.outbox.get(fresh.operationId)).toBeNull();
+      for (const original of originals)
+        expect(await f.outbox.get(original.operationId)).toEqual(original);
+      expect(await f.outbox.listEntries('account-a')).toEqual(originalSchedule);
+      broadController.abort();
+      await broad;
+      await ready;
+    } finally {
+      controller.abort();
+      broadController.abort();
+      view.unmount();
+    }
+  },
+);
+
+it('R169 matching acquired source and legacy two-argument readiness both remain fenced by original FIFO', async () => {
+  const origin = {
+    endpoint: 'https://server/',
+    sessionId: 'session-account-a',
+    linkId: 'same-link',
+  };
+  const f = await fixture({ captureOrigin: () => origin });
+  const frozen = await f.outbox.freezeUpdate({
+    accountId: 'account-a',
+    workspaceId: f.doc.id,
+    generation: 1,
+    updateId: 'old-same-source',
+    bytes: new Uint8Array([1]),
+    origin,
+  });
+  const original = await f.outbox.get(frozen.operationId);
+  f.createTicket.mockRejectedValue(
+    Object.assign(new Error('Denied'), {
+      status: 403,
+      code: 'LOCAL_DOCUMENT_ACCESS_DENIED',
+    }),
+  );
+  const view = render(<f.App />);
+  const controller = new AbortController();
+  let settled = 0;
+  try {
+    await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+    const runtime = f.createDocumentSync.mock.results[0]!.value;
+    const current = f.createClient.mock.calls[0]![0].waitForPendingUpdates!(
+      controller.signal,
+    ).then(
+      () => {
+        settled++;
+      },
+      () => undefined,
+    );
+    const broad = runtime
+      .waitForPendingUpdates(f.doc.id, controller.signal)
+      .then(
+        () => {
+          settled++;
+        },
+        () => undefined,
+      );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(settled).toBe(0);
+    expect(await f.outbox.get(frozen.operationId)).toEqual(original);
+    controller.abort();
+    await Promise.all([current, broad]);
+  } finally {
+    controller.abort();
+    view.unmount();
+  }
+});
+
+it.each([
+  'unacquired',
+  'foreign',
+  'wrong-workspace',
+  'detached',
+  'stale-session',
+  'aborted',
+] as const)(
+  'R169 explicit %s document cannot acquire foreground readiness',
+  async (mode) => {
+    const f = await fixture({
+      captureOrigin: () => ({
+        endpoint: 'https://server/',
+        sessionId: 'session-account-a',
+      }),
+    });
+    const view = render(<f.App editor={mode !== 'unacquired'} />);
+    let supplied = f.doc;
+    let other: WorkspaceDoc | undefined;
+    const controller = new AbortController();
+    try {
+      if (mode !== 'unacquired')
+        await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+      else
+        await waitFor(() =>
+          expect(f.createDocumentSync).toHaveBeenCalledOnce(),
+        );
+      const runtime = f.createDocumentSync.mock.results[0]!.value;
+      if (mode === 'foreign' || mode === 'wrong-workspace') {
+        other = await WorkspaceDoc.open({
+          workspaceId: mode === 'foreign' ? f.doc.id : 'other-workspace',
+          cacheKey: `foreign-${crypto.randomUUID()}`,
+        });
+        supplied = other;
+      }
+      if (mode === 'detached') {
+        view.rerender(<f.App editor={false} />);
+        await screen.findByText('Dashboard');
+      }
+      if (mode === 'stale-session')
+        await act(async () => {
+          await f.switchAccount();
+        });
+      if (mode === 'aborted') controller.abort();
+      // The existing method ignores this proposed optional third argument. Its
+      // current successful resolution for an unbound Doc is behavioral RED,
+      // without importing a nonexistent interface or constructing a fake Doc.
+      await expect(
+        Reflect.apply(runtime.waitForPendingUpdates, runtime, [
+          f.doc.id,
+          controller.signal,
+          supplied,
+        ]),
+      ).rejects.toBeDefined();
+    } finally {
+      controller.abort();
+      view.unmount();
+      await other?.destroy();
+    }
+  },
+);
+
+it('R171 acquired origin-less local Doc retains workspace-wide conservative recovery readiness', async () => {
+  const f = await fixture();
+  const original = await f.outbox.freezeUpdate({
+    accountId: 'account-a',
+    workspaceId: f.doc.id,
+    generation: 1,
+    updateId: 'legacy-source',
+    bytes: new Uint8Array([1]),
+  });
+  f.createTicket.mockRejectedValue(
+    Object.assign(new Error('Requires recovery'), { status: 409 }),
+  );
+  const view = render(<f.App />);
+  const controller = new AbortController();
+  let settled = false;
+  try {
+    await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+    const ready = f.createClient.mock.calls[0]![0].waitForPendingUpdates!(
+      controller.signal,
+    ).then(
+      () => {
+        settled = true;
+      },
+      () => undefined,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(settled).toBe(false);
+    expect((await f.outbox.get(original.operationId))!.origin).toBeUndefined();
+    controller.abort();
+    await ready;
+  } finally {
+    controller.abort();
+    view.unmount();
+  }
+});
+
+it.each(['detach', 'abort', 'session'] as const)(
+  'R171 %s during actual metadata await cannot release an obsolete foreground waiter',
+  async (mode) => {
+    const f = await fixture({
+      captureOrigin: () => ({
+        endpoint: 'https://server/',
+        sessionId: 'session-account-a',
+        linkId: 'current',
+      }),
+    });
+    const saved = await f.outbox.freezeUpdate({
+      accountId: 'account-a',
+      workspaceId: f.doc.id,
+      generation: 1,
+      updateId: 'old',
+      bytes: new Uint8Array([1]),
+      origin: {
+        endpoint: 'https://server/',
+        sessionId: 'session-account-a',
+        linkId: 'old',
+      },
+    });
+    const original = await f.outbox.get(saved.operationId);
+    f.createTicket.mockRejectedValue(
+      Object.assign(new Error('Original denied'), {
+        status: 403,
+        code: 'LOCAL_DOCUMENT_ACCESS_DENIED',
+      }),
+    );
+    const view = render(<f.App />);
+    const controller = new AbortController();
+    let complete!: () => void;
+    try {
+      await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+      await waitFor(() => expect(f.createTicket).toHaveBeenCalledOnce());
+      const read = f.outbox.getMetadata.bind(f.outbox);
+      vi.spyOn(f.outbox, 'getMetadata').mockImplementationOnce(async (id) => {
+        await new Promise<void>((resolve) => {
+          complete = resolve;
+        });
+        return read(id);
+      });
+      const ready = f.createClient.mock.calls[0]![0].waitForPendingUpdates!(
+        controller.signal,
+      );
+      const rejected = expect(ready).rejects.toBeDefined();
+      await waitFor(() => expect(complete).toBeTypeOf('function'));
+      if (mode === 'detach') {
+        view.rerender(<f.App editor={false} />);
+        await screen.findByText('Dashboard');
+      } else if (mode === 'abort') controller.abort();
+      else
+        await act(async () => {
+          await f.switchAccount();
+        });
+      complete();
+      await rejected;
+      expect(await f.outbox.get(saved.operationId)).toEqual(original);
+      expect(f.commit).not.toHaveBeenCalled();
+    } finally {
+      complete?.();
+      controller.abort();
+      view.unmount();
+    }
+  },
+);

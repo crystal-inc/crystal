@@ -4437,3 +4437,374 @@ it('freezes edits made before recovery readiness with their original IDs and sen
   expect(freeze).toHaveBeenCalledTimes(2);
   await client.dispose();
 });
+
+describe('Task19 cached canonical deletion reopening', () => {
+  it.each(['accepted', 'needsFullSnapshot', 'snapshotPointer'] as const)(
+    'does not create a new publication for already-canonical cached deletes through %s bootstrap',
+    async (mode) => {
+      const doc = await openDoc();
+      const server = new Y.Doc();
+      const insertion = captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').set('already-deleted', 'canonical'),
+      );
+      Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+      const deletion = captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').delete('already-deleted'),
+      );
+      Y.applyUpdate(server, deletion);
+      const cached = Y.encodeStateAsUpdate(doc.ydoc);
+      const serverBytes = Y.encodeStateAsUpdate(server);
+      expect(cached).toEqual(serverBytes);
+      expect(insertion.length).toBeGreaterThan(0);
+      const missing = Y.encodeStateAsUpdate(
+        doc.ydoc,
+        Y.encodeStateVector(server),
+      );
+      expect(Y.decodeUpdate(missing).structs).toEqual([]);
+      expect(Y.decodeUpdate(missing).ds.clients.size).toBeGreaterThan(0);
+      const socket = new FakeSocket(),
+        head = createWorkspaceHeadController(doc.id),
+        makeId = vi.fn(() => 'unnecessary-reopen-publication');
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://owned.test',
+        webSocketProtocols: ['proof'],
+        head,
+        webSocketFactory: () => socket,
+        createUpdateId: makeId,
+        scheduleReconnect: () => () => undefined,
+        fetch: async () => new Response(serverBytes.slice()),
+      });
+      try {
+        const started = client.start();
+        socket.open();
+        const proof = {
+          documentId: doc.id,
+          generation: 3,
+          currentServerSeq: 5,
+          stateHash: digest('a'),
+          snapshotUpdateDigest: `sha256:${sha256(serverBytes)}`,
+          stateVector: toBase64(Y.encodeStateVector(server)),
+        };
+        if (mode === 'accepted')
+          socket.message({
+            ...proof,
+            kind: mode,
+            access: 'editor',
+            sync: toBase64(serverBytes),
+          });
+        else if (mode === 'needsFullSnapshot')
+          socket.message({
+            ...proof,
+            kind: mode,
+            snapshot: toBase64(serverBytes),
+          });
+        else
+          socket.message({
+            ...proof,
+            kind: mode,
+            access: 'editor',
+            digest: proof.snapshotUpdateDigest,
+            byteLength: serverBytes.byteLength,
+            url: `/rpc/documents/${doc.id}/snapshot`,
+          });
+        await started;
+        if (mode === 'needsFullSnapshot')
+          socket.message({
+            ...proof,
+            kind: 'accepted',
+            access: 'editor',
+            sync: toBase64(serverBytes),
+          });
+        expect(doc.captureSnapshot().update).toEqual(cached);
+        expect(head.store.getSnapshot()).toMatchObject({
+          serverSequence: 5,
+          stateHash: digest('a'),
+        });
+        expect(
+          socket.sent
+            .map((value) => JSON.parse(value))
+            .filter((frame) => frame.kind === 'update'),
+        ).toEqual([]);
+        expect(makeId).not.toHaveBeenCalled();
+      } finally {
+        await client.dispose();
+        server.destroy();
+      }
+    },
+  );
+  it.each(['only-unconfirmed', 'known-and-unconfirmed'] as const)(
+    'retains and sends exact %s cached deletion bytes even with the same server state vector',
+    async (mode) => {
+      const doc = await openDoc();
+      const server = new Y.Doc();
+      doc.ydoc.getMap('meta').set('known', 'known');
+      doc.ydoc.getMap('meta').set('pending-delete', 'retained');
+      Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+      if (mode === 'known-and-unconfirmed') {
+        const known = captureUpdate(doc.ydoc, () =>
+          doc.ydoc.getMap('meta').delete('known'),
+        );
+        Y.applyUpdate(server, known);
+      }
+      captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').delete('pending-delete'),
+      );
+      expect(Y.encodeStateVector(doc.ydoc)).toEqual(
+        Y.encodeStateVector(server),
+      );
+      const cached = Y.encodeStateAsUpdate(doc.ydoc),
+        missing = Y.encodeStateAsUpdate(doc.ydoc, Y.encodeStateVector(server));
+      const serverBytes = Y.encodeStateAsUpdate(server);
+      const socket = new FakeSocket(),
+        head = createWorkspaceHeadController(doc.id);
+      const frozen: Uint8Array[] = [];
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://owned.test',
+        webSocketProtocols: ['proof'],
+        head,
+        webSocketFactory: () => socket,
+        createUpdateId: () => 'real-unconfirmed-delete',
+        scheduleReconnect: () => () => undefined,
+        freezeRealtimeUpdate: async (update) => {
+          frozen.push(update.bytes.slice());
+        },
+      });
+      try {
+        const started = client.start();
+        socket.open();
+        socket.message(
+          accepted(doc, {
+            stateVector: toBase64(Y.encodeStateVector(server)),
+            snapshotUpdateDigest: `sha256:${sha256(serverBytes)}`,
+            sync: toBase64(serverBytes),
+          }),
+        );
+        await started;
+        await vi.waitFor(() =>
+          expect(
+            socket.sent
+              .map((value) => JSON.parse(value))
+              .filter((frame) => frame.kind === 'update'),
+          ).toHaveLength(1),
+        );
+        const frame = socket.sent
+          .map((value) => JSON.parse(value))
+          .find((frame) => frame.kind === 'update');
+        const actual = Uint8Array.from(Buffer.from(frame.update, 'base64'));
+        expect(actual).toEqual(missing);
+        expect(frozen).toEqual([missing]);
+        expect(frame.updateId).toBe('real-unconfirmed-delete');
+        expect(doc.captureSnapshot().update).toEqual(cached);
+        expect(server.getMap('meta').get('pending-delete')).toBe('retained');
+        Y.applyUpdate(server, actual);
+        expect(server.getMap('meta').has('pending-delete')).toBe(false);
+      } finally {
+        await client.dispose();
+        server.destroy();
+      }
+    },
+  );
+});
+
+describe('Task19 cached deletion conservative controls', () => {
+  it.each(['gap', 'novel-struct'] as const)(
+    'sends the ENTIRE original cached %s diff rather than dropping or rewriting any range',
+    async (mode) => {
+      const doc = await openDoc(),
+        server = new Y.Doc();
+      const values = new Y.Array<string>();
+      doc.ydoc.getMap('meta').set('cached-delete-control', values);
+      values.insert(0, ['a', 'b', 'c', 'd', 'e']);
+      const serverValues = () => {
+        const value = server.getMap('meta').get('cached-delete-control');
+        if (!(value instanceof Y.Array))
+          throw new Error('Actual meta array was not hydrated');
+        return value;
+      };
+      Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+      if (mode === 'gap') {
+        serverValues().delete(0, 1);
+        serverValues().delete(3, 1);
+        values.delete(0, 5);
+      } else {
+        const known = captureUpdate(doc.ydoc, () => values.delete(0, 1));
+        Y.applyUpdate(server, known);
+        doc.ydoc.getMap('meta').set('novel-cached-struct', 'preserve');
+      }
+      const original = doc.captureSnapshot().update,
+        missing = Y.encodeStateAsUpdate(doc.ydoc, Y.encodeStateVector(server)),
+        serverBytes = Y.encodeStateAsUpdate(server);
+      if (mode === 'gap') {
+        expect(Y.decodeUpdate(missing).structs).toEqual([]);
+        expect(
+          [...Y.decodeUpdate(serverBytes).ds.clients.values()].flat(),
+        ).toHaveLength(2);
+      } else expect(Y.decodeUpdate(missing).structs.length).toBeGreaterThan(0);
+      const socket = new FakeSocket(),
+        head = createWorkspaceHeadController(doc.id),
+        frozen: Uint8Array[] = [];
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://owned.test',
+        webSocketProtocols: ['proof'],
+        head,
+        webSocketFactory: () => socket,
+        createUpdateId: () => `original-${mode}`,
+        scheduleReconnect: () => () => undefined,
+        freezeRealtimeUpdate: async (update) => {
+          frozen.push(update.bytes.slice());
+        },
+      });
+      try {
+        const started = client.start();
+        socket.open();
+        socket.message(
+          accepted(doc, {
+            stateVector: toBase64(Y.encodeStateVector(server)),
+            snapshotUpdateDigest: `sha256:${sha256(serverBytes)}`,
+            sync: toBase64(serverBytes),
+          }),
+        );
+        await started;
+        await vi.waitFor(() =>
+          expect(
+            socket.sent
+              .map((value) => JSON.parse(value))
+              .filter((frame) => frame.kind === 'update'),
+          ).toHaveLength(1),
+        );
+        const frame = socket.sent
+            .map((value) => JSON.parse(value))
+            .find((frame) => frame.kind === 'update'),
+          actual = Uint8Array.from(Buffer.from(frame.update, 'base64'));
+        expect(actual).toEqual(missing);
+        expect(frozen).toEqual([missing]);
+        expect(doc.captureSnapshot().update).toEqual(original);
+        Y.applyUpdate(server, actual);
+        if (mode === 'gap') expect(serverValues().toArray()).toEqual([]);
+        else
+          expect(server.getMap('meta').get('novel-cached-struct')).toBe(
+            'preserve',
+          );
+      } finally {
+        await client.dispose();
+        server.destroy();
+      }
+    },
+  );
+  it('known cached suppression does not suppress a genuinely NEW live deletion after bootstrap', async () => {
+    const doc = await openDoc(),
+      server = new Y.Doc();
+    doc.ydoc.getMap('meta').set('known', 'old');
+    doc.ydoc.getMap('meta').set('live', 'retained');
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+    const known = captureUpdate(doc.ydoc, () =>
+      doc.ydoc.getMap('meta').delete('known'),
+    );
+    Y.applyUpdate(server, known);
+    const bytes = Y.encodeStateAsUpdate(server),
+      socket = new FakeSocket(),
+      head = createWorkspaceHeadController(doc.id),
+      makeId = vi.fn(() => 'new-live-deletion');
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://owned.test',
+      webSocketProtocols: ['proof'],
+      head,
+      webSocketFactory: () => socket,
+      createUpdateId: makeId,
+      scheduleReconnect: () => () => undefined,
+    });
+    try {
+      const started = client.start();
+      socket.open();
+      socket.message(
+        accepted(doc, {
+          sync: toBase64(bytes),
+          stateVector: toBase64(Y.encodeStateVector(server)),
+          snapshotUpdateDigest: `sha256:${sha256(bytes)}`,
+        }),
+      );
+      await started;
+      expect(makeId).not.toHaveBeenCalled();
+      const live = captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').delete('live'),
+      );
+      await vi.waitFor(() =>
+        expect(
+          socket.sent
+            .map((value) => JSON.parse(value))
+            .filter((frame) => frame.kind === 'update'),
+        ).toHaveLength(1),
+      );
+      const frame = socket.sent
+        .map((value) => JSON.parse(value))
+        .find((frame) => frame.kind === 'update');
+      expect(Uint8Array.from(Buffer.from(frame.update, 'base64'))).toEqual(
+        live,
+      );
+      expect(frame.updateId).toBe('new-live-deletion');
+      Y.applyUpdate(server, live);
+      expect(server.getMap('meta').has('live')).toBe(false);
+    } finally {
+      await client.dispose();
+      server.destroy();
+    }
+  });
+  it.each(['known', 'unconfirmed'] as const)(
+    'viewer %s cached deletion never publishes or invents an accepted head',
+    async (mode) => {
+      const doc = await openDoc(),
+        server = new Y.Doc();
+      doc.ydoc.getMap('meta').set('remove', 'retained');
+      Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+      const deletion = captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').delete('remove'),
+      );
+      if (mode === 'known') Y.applyUpdate(server, deletion);
+      const original = doc.captureSnapshot().update,
+        bytes = Y.encodeStateAsUpdate(server),
+        socket = new FakeSocket(),
+        head = createWorkspaceHeadController(doc.id);
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://owned.test',
+        webSocketProtocols: ['proof'],
+        head,
+        webSocketFactory: () => socket,
+        scheduleReconnect: () => () => undefined,
+      });
+      try {
+        const started = client.start();
+        socket.open();
+        socket.message(
+          accepted(doc, {
+            access: 'viewer',
+            sync: toBase64(bytes),
+            stateVector: toBase64(Y.encodeStateVector(server)),
+            snapshotUpdateDigest: `sha256:${sha256(bytes)}`,
+          }),
+        );
+        await started;
+        expect(
+          socket.sent
+            .map((value) => JSON.parse(value))
+            .filter((frame) => frame.kind === 'update'),
+        ).toEqual([]);
+        expect(head.store.getSnapshot()).toMatchObject({
+          serverSequence: 5,
+          stateHash: digest('a'),
+        });
+        expect(doc.captureSnapshot().update).toEqual(original);
+        expect(server.getMap('meta').has('remove')).toBe(
+          mode === 'unconfirmed',
+        );
+      } finally {
+        await client.dispose();
+        server.destroy();
+      }
+    },
+  );
+});

@@ -1,8 +1,14 @@
-import type { ApplyParagraphAttrInput, OperationResult } from '@repo/workspace/operations';
+import type {
+  ApplyParagraphAttrInput,
+  OperationResult,
+} from '@repo/workspace/operations';
 import { applyParagraphAttrToYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import { editLabelFor } from '@/features/editor/core/constants/editLabels';
 import { captureEditedTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 
@@ -18,13 +24,21 @@ function _applyParagraphAttr(input: ApplyParagraphAttrInput): OperationResult {
     for (const id of input.nodeIds) {
       const node = graph.getNode(id);
       if (!node?.components.text) continue;
-      applyParagraphAttrToYFragment(node.components.text.doc, input.attrName, input.value, options);
+      applyParagraphAttrToYFragment(
+        node.components.text.doc,
+        input.attrName,
+        input.value,
+        options,
+      );
     }
     return { ok: true };
   } catch (e) {
     return {
       ok: false,
-      error: { code: 'apply-paragraph-attr-failed', message: e instanceof Error ? e.message : String(e) },
+      error: {
+        code: 'apply-paragraph-attr-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
     };
   }
 }
@@ -41,13 +55,21 @@ function _applyParagraphAttr(input: ApplyParagraphAttrInput): OperationResult {
  * engine's PM command primitives (e.g. `setTextAlign`) against the live view
  * — see `setTextAlignFromActiveContext` for the dual-path wrapper.
  */
-export async function applyParagraphAttr(input: ApplyParagraphAttrInput): Promise<OperationResult> {
+export async function applyParagraphAttr(
+  input: ApplyParagraphAttrInput,
+  context?: WorkspaceOperationContext,
+): Promise<OperationResult> {
   const doc = getCurrentDoc();
-  if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  const result = await runWorkspaceAction(
+  if (!doc)
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
+  const result = await executeOperationAction(
     doc,
     editLabelFor(input.attrName),
     () => _applyParagraphAttr(input),
+    context,
   );
   if (result.ok) {
     captureEditedTextCreationProperties(

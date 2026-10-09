@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type MutableRefObject } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { AccessLevel, ContentResourceRef } from '@repo/api-contracts';
@@ -7,10 +7,12 @@ export function ResourceInviteDialog({
   resource,
   onClose,
   canInvite = true,
+  returnFocus,
 }: {
   resource: ContentResourceRef;
   onClose(): void;
   canInvite?: boolean;
+  returnFocus?: MutableRefObject<HTMLElement | null>;
 }) {
   const actions = useSharingActions(resource);
   const [email, setEmail] = useState('');
@@ -24,6 +26,7 @@ export function ResourceInviteDialog({
       open
       onClose={close}
       ariaLabel='Invite to resource'
+      returnFocus={returnFocus}
       className='w-[440px] max-w-[calc(100vw-32px)] p-5'
     >
       <form

@@ -8,6 +8,7 @@ import {
 import {
   DocumentSyncCoordinator,
   createDocumentSyncHttp,
+  type DocumentSyncReceipt,
 } from '@/features/editor/core/workspace/documentSync/documentSyncCoordinator';
 
 function fixture() {
@@ -17,7 +18,9 @@ function fixture() {
     return { uploadId: 'staged-test' };
   });
   const commit = vi.fn(
-    async (record: Awaited<ReturnType<typeof outbox.freezeSeed>>) => ({
+    async (
+      record: Awaited<ReturnType<typeof outbox.freezeSeed>>,
+    ): Promise<DocumentSyncReceipt> => ({
       documentId: record.workspaceId,
       generation: 1,
       snapshotDigest: record.sha256,
@@ -1001,4 +1004,143 @@ it('only a matching verified realtime receipt settles the frozen identity and le
     bytes: new Uint8Array([5]),
   });
   expect(f.commit).not.toHaveBeenCalled();
+});
+
+it.each(['session', 'link', 'endpoint'] as const)(
+  'R169 drains independent %s source through real IDB while denied original FIFO stays immutable',
+  async (changed) => {
+    const f = fixture();
+    const oldOrigin = {
+      endpoint: 'https://original.test/',
+      sessionId: 'old-session',
+      linkId: 'old-link',
+    };
+    const currentOrigin = {
+      ...oldOrigin,
+      ...(changed === 'session'
+        ? { sessionId: 'new-session' }
+        : changed === 'link'
+          ? { linkId: 'new-link' }
+          : { endpoint: 'https://current.test/' }),
+    };
+    const originals = [];
+    for (const updateId of ['old-first', 'old-second']) {
+      const record = await f.outbox.freezeUpdate({
+        accountId: 'a',
+        workspaceId: 'w',
+        generation: 7,
+        updateId,
+        bytes: new Uint8Array([updateId === 'old-first' ? 1 : 2]),
+        origin: oldOrigin,
+      });
+      originals.push(
+        await f.outbox.setTransfer(record.operationId, {
+          uploadId: `original-${updateId}`,
+          uploadUrl: `https://original.test/${updateId}`,
+          state: 'committing',
+        }),
+      );
+    }
+    const originalSchedule = await f.outbox.listEntries('a');
+    const fresh = await f.outbox.freezeUpdate({
+      accountId: 'a',
+      workspaceId: 'w',
+      generation: 7,
+      updateId: 'new-current',
+      bytes: new Uint8Array([3]),
+      origin: currentOrigin,
+    });
+    const matching = await f.outbox.freezeUpdate({
+      accountId: 'a',
+      workspaceId: 'w',
+      generation: 7,
+      updateId: 'new-matching-old',
+      bytes: new Uint8Array([4]),
+      origin: oldOrigin,
+    });
+    const matchingStored = await f.outbox.get(matching.operationId);
+    const denied = Object.assign(new Error('Original source denied'), {
+      status: 403,
+      code: 'LOCAL_DOCUMENT_ACCESS_DENIED',
+    });
+    const attempted: string[] = [];
+    const receipts: string[] = [];
+    const coordinator = new DocumentSyncCoordinator({
+      outbox: f.outbox,
+      getAccountId: () => 'a',
+      createTicket: f.createTicket,
+      transport: { upload: f.upload },
+      commit: async (record) => {
+        attempted.push(record.updateId!);
+        if (
+          record.origin?.sessionId === oldOrigin.sessionId &&
+          record.origin?.endpoint === oldOrigin.endpoint &&
+          record.origin?.linkId === oldOrigin.linkId
+        )
+          throw denied;
+        return {
+          generation: 7,
+          updateId: record.updateId,
+          serverSeq: 9,
+          stateHash: `sha256:${'a'.repeat(64)}`,
+        };
+      },
+      onReceipt: (record) => {
+        receipts.push(record.operationId);
+      },
+    });
+    await expect(coordinator.resume('a')).rejects.toBe(denied);
+    for (const original of originals)
+      expect(await f.outbox.get(original.operationId)).toEqual(original);
+    expect(await f.outbox.get(matching.operationId)).toEqual(matchingStored);
+    expect((await f.outbox.listEntries('a')).slice(0, 2)).toEqual(
+      originalSchedule,
+    );
+    expect(await coordinator.hasPendingRecovery('a', 'w')).toBe(true);
+    expect(attempted).toEqual(['old-first', 'new-current']);
+    expect(receipts).toEqual([fresh.operationId]);
+    expect(await f.outbox.get(fresh.operationId)).toBeNull();
+  },
+);
+
+it('R169 a held old realtime source fences its own FIFO without holding independent current recovery', async () => {
+  const f = fixture();
+  const coordinator = f.make();
+  const old = {
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 7,
+    updateId: 'old-held',
+    bytes: new Uint8Array([1]),
+    origin: { endpoint: 'https://server/', sessionId: 'old', linkId: 'old' },
+  };
+  await coordinator.freezeRealtimeUpdate(old);
+  const held = (await f.outbox.list('a'))[0]!;
+  const matching = await f.outbox.freezeUpdate({
+    ...old,
+    updateId: 'old-later',
+    bytes: new Uint8Array([2]),
+  });
+  const current = await f.outbox.freezeUpdate({
+    ...old,
+    updateId: 'current',
+    bytes: new Uint8Array([3]),
+    origin: { ...old.origin, sessionId: 'new' },
+  });
+  const matchingStored = await f.outbox.get(matching.operationId);
+  const schedule = (await f.outbox.listEntries('a')).slice(0, 2);
+  f.commit.mockImplementation(async (record) => ({
+    generation: record.generation!,
+    updateId: record.updateId!,
+    serverSeq: 1,
+    stateHash: `sha256:${'a'.repeat(64)}`,
+  }));
+  await coordinator.resume('a');
+  expect(await f.outbox.get(held.operationId)).toEqual(held);
+  expect(await f.outbox.get(matching.operationId)).toEqual(matchingStored);
+  expect((await f.outbox.listEntries('a')).slice(0, 2)).toEqual(schedule);
+  expect(f.commit.mock.calls.map(([record]) => record.updateId)).toEqual([
+    'current',
+  ]);
+  expect(await f.outbox.get(current.operationId)).toBeNull();
 });

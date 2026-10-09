@@ -14,12 +14,15 @@ export function openBrowserProviderSignIn({
   startUrl,
   returnOrigin,
   signal,
+  verifySession,
   open = (url) => window.open(url, '_blank', 'popup,width=520,height=720'),
 }: {
   startUrl: string;
   returnOrigin: string;
   signal: AbortSignal;
   open?: (url: string) => ProviderWindow | null;
+  /** A wake-up from current server cookie proof. The caller still bootstraps identity. */
+  verifySession?: (signal: AbortSignal) => Promise<boolean>;
 }): Promise<BrowserProviderResult> {
   if (signal.aborted) return Promise.resolve('canceled');
   const destination = new URL(startUrl);
@@ -37,7 +40,13 @@ export function openBrowserProviderSignIn({
     return Promise.resolve('canceled');
   }
   return new Promise((resolve) => {
+    let settled = false;
+    let probing = false;
+    const probe = new AbortController();
     const finish = (result: BrowserProviderResult) => {
+      if (settled) return;
+      settled = true;
+      probe.abort();
       clearInterval(poll);
       clearTimeout(timeout);
       signal.removeEventListener('abort', abort);
@@ -50,7 +59,7 @@ export function openBrowserProviderSignIn({
     };
     const abort = () => finish('canceled');
     const poll = setInterval(() => {
-      if (opened.closed) {
+      if (opened.closed && !verifySession) {
         finish('closed');
         return;
       }
@@ -62,6 +71,19 @@ export function openBrowserProviderSignIn({
           finish('returned');
       } catch {
         /* Provider navigation is cross-origin until it returns to the app. */
+      }
+      if (!settled && verifySession && !probing) {
+        probing = true;
+        void verifySession(probe.signal)
+          .then((verified) => {
+            if (!settled && !signal.aborted && verified) finish('returned');
+          })
+          .catch(() => {
+            /* A failed passive read supplies no authority. */
+          })
+          .finally(() => {
+            probing = false;
+          });
       }
     }, 250);
     const timeout = setTimeout(

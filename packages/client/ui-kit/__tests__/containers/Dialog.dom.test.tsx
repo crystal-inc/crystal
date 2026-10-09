@@ -8,9 +8,9 @@
  * full-screen modal that stops listening at that moment cannot be dismissed by
  * keyboard at all.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Dialog } from '../../src/containers/Dialog';
 
@@ -31,7 +31,10 @@ function DialogWithVanishingControl({ onClose }: { onClose: () => void }) {
 }
 
 describe('Dialog — Escape', () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
 
   it('closes once the control that held focus is gone', async () => {
     const user = userEvent.setup();
@@ -83,7 +86,10 @@ describe('Dialog — Escape', () => {
 });
 
 describe('Dialog — outside press', () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
 
   // Outside-press is still this component's own: the floating element IS the
   // backdrop, so "outside" has to be read from the backdrop's own press.
@@ -128,4 +134,50 @@ describe('Dialog — outside press', () => {
 
     expect(onClose).not.toHaveBeenCalled();
   });
+});
+
+function ExplicitReturnDialog() {
+  const target = useRef<HTMLButtonElement>(null);
+  const other = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const extra = { returnFocus: target };
+  return (
+    <>
+      <button
+        ref={target}
+        onClick={() => {
+          other.current?.focus();
+          setOpen(true);
+        }}
+      >
+        Invite trigger
+      </button>
+      <button ref={other}>Other focus</button>
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        ariaLabel='Nested actual return'
+        {...extra}
+      >
+        <input autoFocus aria-label='Invite email' />
+        <button>Cancel</button>
+      </Dialog>
+    </>
+  );
+}
+it('an explicit owned return target survives child autofocus and returns through the existing manager', async () => {
+  const user = userEvent.setup();
+  render(<ExplicitReturnDialog />);
+  const target = screen.getByRole('button', { name: 'Invite trigger' });
+  await user.click(target);
+  const dialog = screen.getByRole('dialog', { name: 'Nested actual return' });
+  for (let index = 0; index < 8; index++) {
+    await user.tab();
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    );
+  }
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(target));
 });

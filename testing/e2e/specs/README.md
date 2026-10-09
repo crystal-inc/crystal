@@ -17,8 +17,8 @@ Deeper background for a group lives in a README beside its specs — currently
 The auth stack serves a deterministic agent model on loopback. The test drives the real session,
 event stream, document writes and realtime canvas without an external model.
 
-| test | what it checks |
-| --- | --- |
+| test                                                                                      | what it checks                                                                                                                          |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `AGENT-TURN-001 — streams a design and undoes its layers after reload and in another tab` | the turn writes editable layers; after reload, Undo removes the turn's writes in both open tabs and the other tab loses the Undo action |
 
 ## editor / creation — making a shape
@@ -304,8 +304,8 @@ input on the way in and a download on the way out. The committed input is
 `fixtures/documents/round-trip.crystal`, written by
 `scripts/writeCrystalFixture.ts`.
 
-| test | what it checks |
-| --- | --- |
+| test                                                                                                                                             | what it checks                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `FILE-CRYSTAL-001 — a committed .crystal imports as a new workspace whose layers are selectable, and Export .crystal writes a file of that name` | importing the file from the project page opens it as a new workspace named after the file, a layer inside it can be selected, and Export .crystal from the editor's crumbs downloads a `.crystal` container under the workspace's name |
 
 ---
@@ -316,8 +316,8 @@ Web only: the provider is replaced through the E2E bridge's hidden controls with
 one that answers every request with a staged reply, so the suggestion is
 deterministic and no model is called.
 
-| test | what it checks |
-| --- | --- |
+| test                                                                                | what it checks                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AUTO-001 — a staged completion appears as a ghost and Tab commits it as a sibling` | a staged provider reply is previewed as a ghost after creating a rectangle, and Tab commits it as the next sibling with its own name, selected and listed above the rectangle in the layers panel |
 
 ---
@@ -520,3 +520,39 @@ Keychain.
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `survives the cheap scenario reset`                                      | the session the application signed in with is still valid after a cold boot and a cheap scenario reset, so resetting between tests never signs the user out. The product itself proves it by refreshing the session from what it kept — the cookie jar on web, the Keychain behind the packaged macOS app — and the server answering with a session                                                            |
 | `takes a new account from sign-up to sign-out through the UI` (web only) | a visitor with no session signs up with an address and a name, opens the link the server actually mailed, chooses a password and lands in the product as that account; a display name changed on the profile is still there after a reload; signing out draws the sign-in screen and the chosen password opens the product again. Afterwards the run's own account is signed back in for the specs that follow |
+
+## teams — current server authority across real accounts
+
+The maintained `teams` suite is included in `full`. Membership, file guests,
+private projects, transfers and trash use the real isolated API and Mailpit.
+Scenario actors register, confirm a delivered email, choose a password and
+accept delivered invitations through product UI. Concurrent actors own separate
+Chrome profiles; the primary UI runs on web-chromium and macos-embedded.
+
+| Spec                               | Contract                                                                                                                            |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `teams/membership-journey.e2e.ts`  | A member opens the shared file, a file guest sees only that file, live revoke closes the open editor, and Drafts remain personal.   |
+| `teams/guest-file-access.e2e.ts`   | Editor Share and nested invite keyboard focus; a real edit link creates exactly the returned child while a view link cannot create. |
+| `teams/private-projects.e2e.ts`    | Private project discovery, automatic admin viewing and separately granted editing.                                                  |
+| `teams/transfer-and-revoke.e2e.ts` | Stable actual file ID, canonical content/history, inherited-access loss and surviving independent grants.                           |
+| `teams/trash-recovery.e2e.ts`      | Actual original 720-hour UTC expiry, owner recovery, admin limits and no renewal of revoked grants/canceled invitations.            |
+| `teams/native-links.e2e.ts`        | macos-mac2 only: actual native account/Share/clipboard and authenticated paired browser entry.                                      |
+
+Ordinary route setup uses the product history subscription. Email, invitation,
+shared/copied URL and provider entry use actual browser navigation. These are
+separate from assertions that a user clicked a particular route control. Tests
+retain intentional same-profile account/session and pending-data transitions;
+observers do not write authority or repair canonical data.
+
+`teams/provider-login.e2e.ts` is web-only: real loopback provider consent preserves exact shared-file and invitation targets in fresh immutable COOP modes. The provider actor is the actually SMTP-confirmed per-run setup identity; other Teams actors retain UI signup proof.
+
+`teams/pending-origins.e2e.ts` is web-only: a selected run-owned loopback transport proxy must prove failed delivery and original frozen outbox identity/bytes/FIFO before real Draft transfer or same-account logout/new SID. Fresh opening/publication cannot adopt or discard old pending authority. Native transport proof remains separate.
+
+The pending-origin proxy keeps the public API/Host/callback/upload namespace and forwards real protocol bytes unchanged. It retires both ends of the positively acquired actor writer, refuses that credential's reconnects, and blocks only its document publication HTTP. Other actors/new credentials, auth, catalog and transfer stay online. Selection uses a per-run HMAC of the actual cookie or native opaque second protocol credential matched to HTTP Bearer; it does not infer a SID. A separate runner-only loopback capability owns exact fault leases/cleanup; no page hooks or IDB/authority mutations. Native transport support alone is not native UI/outbox evidence.
+
+Runtime acceptance is deferred by explicit user instruction. The macos-mac2 file
+currently maintains the native login/Share/clipboard/paired-browser case; native
+picker/plugin and native provider-return bodies still need implementation after
+E2E resumes. E2E-only provider capture and safe handoff transport are implemented
+and independently tested, but are not proof of native UI or OS callback delivery.
+No suite eligibility, Node check or skipped profile is reported as a runtime pass.

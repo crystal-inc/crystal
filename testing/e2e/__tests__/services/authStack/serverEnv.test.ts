@@ -156,3 +156,63 @@ test('composeServerEnv result matches exactly, key for key', () => {
     AUTH_OIDC_STATE_SIGNING_KEY: SECRETS.AUTH_OIDC_STATE_SIGNING_KEY,
   });
 });
+
+test('Teams stack opts into real V2 and local public-PKCE provider without admitting ambient OAuth', () => {
+  const env = composeServerEnv({
+    envExample: SYNTHETIC_ENV_EXAMPLE,
+    endpoints: ENDPOINTS,
+    apiPort: API_PORT,
+    webOrigin: WEB_ORIGIN,
+    secrets: { ...SECRETS, INVITATION_DELIVERY_KEY: 'a'.repeat(64) },
+    teams: true,
+    localOidcProvider: {
+      issuer: 'http://localhost:5556',
+      clientId: 'isolated',
+      redirectUri: 'http://localhost:3021/auth/oidc/local/callback',
+    },
+  });
+  assert.equal(env.TEAMS_CATALOG_V2, 'true');
+  assert.equal(env.LOCAL_DOCUMENT_PROVISIONING_TENANT_ID, 'e2e-tenant');
+  assert.equal(env.HOSTED_DOCUMENT_PROVISIONING_TENANT_ID, undefined);
+  assert.equal(env.INVITATION_DELIVERY_KEY, 'a'.repeat(64));
+  assert.equal(env.AUTH_OIDC_INSECURE_LOOPBACK_COOKIES, 'true');
+  assert.equal(env.AUTH_GOOGLE_CLIENT_ID, undefined);
+  const providers = JSON.parse(env.AUTH_OIDC_PROVIDERS_JSON!) as {
+    provider: string;
+    clientId: string;
+    scopes: string[];
+  }[];
+  assert.equal(providers.length, 1);
+  assert.equal(providers[0]?.provider, 'local');
+  assert.equal(providers[0]?.clientId, 'isolated');
+  assert.deepEqual(providers[0]?.scopes, ['openid', 'email', 'profile']);
+});
+
+test('native callback requires both selected provider activation and explicit local fixture', () => {
+  const base = {
+    envExample: SYNTHETIC_ENV_EXAMPLE,
+    endpoints: ENDPOINTS,
+    apiPort: API_PORT,
+    webOrigin: WEB_ORIGIN,
+    secrets: SECRETS,
+  };
+  const localOidcProvider = {
+    issuer: 'http://localhost:5556',
+    clientId: 'isolated',
+    redirectUri: 'http://localhost:3021/auth/oidc/local/callback',
+  };
+  assert.equal(
+    composeServerEnv({ ...base, nativeProvider: true })
+      .AUTH_NATIVE_REDIRECT_URI,
+    undefined,
+  );
+  assert.equal(
+    composeServerEnv({ ...base, localOidcProvider }).AUTH_NATIVE_REDIRECT_URI,
+    undefined,
+  );
+  assert.equal(
+    composeServerEnv({ ...base, nativeProvider: true, localOidcProvider })
+      .AUTH_NATIVE_REDIRECT_URI,
+    'crystal-auth://callback',
+  );
+});

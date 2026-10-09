@@ -77,3 +77,65 @@ it('reports blocked popup and never opens an already-aborted attempt', async () 
   expect(await f.run()).toBe('canceled');
   expect(f.open).toHaveBeenCalledOnce();
 });
+
+it('does not mistake a COOP-severed popup for abandonment while a verified cookie completion can still arrive', async () => {
+  const f = fixture();
+  let authenticated = false;
+  let observed: unknown;
+  const verifySession = vi.fn(async () => authenticated);
+  const result = openBrowserProviderSignIn(
+    Object.assign(
+      {
+        startUrl: 'https://api.test/auth/oidc/local/start',
+        returnOrigin: 'https://app.test',
+        signal: f.controller.signal,
+        open: f.open,
+      },
+      { verifySession },
+    ),
+  );
+  void result.then((value) => {
+    observed = value;
+  });
+  f.popup.closed = true;
+  await vi.advanceTimersByTimeAsync(250);
+  expect(observed).toBeUndefined();
+  expect(verifySession).toHaveBeenCalledOnce();
+  authenticated = true;
+  await vi.advanceTimersByTimeAsync(250);
+  expect(await result).toBe('returned');
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each(['canceled', 'timeout'] as const)(
+  'retires a detached popup and in-flight passive probe on %s without late completion',
+  async (ending) => {
+    const f = fixture();
+    let release!: (verified: boolean) => void;
+    let probeSignal!: AbortSignal;
+    const verifySession = vi.fn((signal: AbortSignal) => {
+      probeSignal = signal;
+      return new Promise<boolean>((resolve) => {
+        release = resolve;
+      });
+    });
+    const result = openBrowserProviderSignIn({
+      startUrl: 'https://api.test/auth/oidc/local/start',
+      returnOrigin: 'https://app.test',
+      signal: f.controller.signal,
+      open: f.open,
+      verifySession,
+    });
+    f.popup.closed = true;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(verifySession).toHaveBeenCalledOnce();
+    if (ending === 'canceled') f.controller.abort();
+    else await vi.advanceTimersByTimeAsync(PROVIDER_SIGN_IN_WINDOW_MS);
+    expect(await result).toBe(ending);
+    expect(probeSignal.aborted).toBe(true);
+    release(true);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(await result).toBe(ending);
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);

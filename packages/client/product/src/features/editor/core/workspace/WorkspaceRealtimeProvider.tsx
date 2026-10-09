@@ -35,6 +35,14 @@ import {
   WorkspaceProtocolRetiredError,
 } from './hydrateFromAuthority';
 
+/** A server-proven hosted view was exposed by this acquisition before access ended. */
+export class WorkspaceViewRevokedError extends WorkspaceAccessDeniedError {
+  constructor() {
+    super();
+    this.name = 'WorkspaceViewRevokedError';
+  }
+}
+
 export type WorkspaceRealtimeOpenDocument = (input: {
   workspaceId: string;
   cacheKey?: string;
@@ -220,6 +228,7 @@ function WorkspaceRealtimeDocumentProvider({
     let legacyRealtime = false;
     let poolKey = workspaceDbName(documentId, cacheKey);
     let legacyViewVerified = false;
+    let viewExposed = false;
     let openedResource: OpenResource | undefined;
     let acquiredDocument: WorkspaceDoc | undefined;
     let guardBound = false;
@@ -245,6 +254,7 @@ function WorkspaceRealtimeDocumentProvider({
             (!legacyRealtime || legacyViewVerified)
           ) {
             bindDocument();
+            viewExposed = true;
             setResource(opened);
           }
         },
@@ -267,8 +277,14 @@ function WorkspaceRealtimeDocumentProvider({
           : null,
       );
     };
-    const retire = (sessionEnded = false) => {
+    const retire = (sessionEnded = false, classifyViewLoss = true) => {
       if (cancelled || retired) return;
+      const establishedViewLost =
+        classifyViewLoss &&
+        viewExposed &&
+        !!readAccess &&
+        generationReady &&
+        currentAccess?.capabilities.canView === true;
       retired = true;
       ++refreshEpoch;
       authority.update({
@@ -286,7 +302,9 @@ function WorkspaceRealtimeDocumentProvider({
       detachHead = undefined;
       if (!sessionEnded)
         setFailure({
-          error: new WorkspaceAccessDeniedError(),
+          error: establishedViewLost
+            ? new WorkspaceViewRevokedError()
+            : new WorkspaceAccessDeniedError(),
           retryable: true,
         });
       if (opening) void lifecycle.drain(poolKey, opening);
@@ -324,7 +342,7 @@ function WorkspaceRealtimeDocumentProvider({
             ? error.status
             : null;
         if (status === 401 || status === 403 || status === 404) {
-          retire();
+          retire(false, status !== 401);
           return;
         }
         setPermissionError(
@@ -408,7 +426,8 @@ function WorkspaceRealtimeDocumentProvider({
               ? (input) => sync.enqueueDocumentUpdate!(document, input)
               : sync?.enqueueLargeUpdate,
             waitForPendingUpdates: sync
-              ? (signal) => sync.waitForPendingUpdates(documentId, signal)
+              ? (signal) =>
+                  sync.waitForPendingUpdates(documentId, signal, document)
               : undefined,
           });
           const connection = {

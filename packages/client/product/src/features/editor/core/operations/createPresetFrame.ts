@@ -1,9 +1,15 @@
-import type { CreatePresetFrameInput, OperationResult } from '@repo/workspace/operations';
+import type {
+  CreatePresetFrameInput,
+  OperationResult,
+} from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { createNode } from '@repo/engine/nodes';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 
 /**
  * Internal logic for createPresetFrame — pure work, no atomic boundary.
@@ -14,8 +20,9 @@ async function _createPresetFrame(
 ): Promise<OperationResult<{ frameId: NodeId }>> {
   try {
     const scene = useSceneStore.getState();
-    const existing = Array.from(scene.getAllNodes().values())
-      .filter((n) => n.type === 'frame').length;
+    const existing = Array.from(scene.getAllNodes().values()).filter(
+      (n) => n.type === 'frame',
+    ).length;
 
     const node = createNode('frame', {
       transform: {
@@ -31,7 +38,13 @@ async function _createPresetFrame(
     scene.addNode(named);
     return { ok: true, data: { frameId: named.id as NodeId } };
   } catch (e) {
-    return { ok: false, error: { code: 'create-preset-frame-failed', message: e instanceof Error ? e.message : String(e) } };
+    return {
+      ok: false,
+      error: {
+        code: 'create-preset-frame-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
   }
 }
 
@@ -47,10 +60,19 @@ async function _createPresetFrame(
  */
 export async function createPresetFrame(
   input: CreatePresetFrameInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult<{ frameId: NodeId }>> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Create frame', () => _createPresetFrame(input));
+  return executeOperationAction(
+    doc,
+    'Create frame',
+    () => _createPresetFrame(input),
+    context,
+  );
 }

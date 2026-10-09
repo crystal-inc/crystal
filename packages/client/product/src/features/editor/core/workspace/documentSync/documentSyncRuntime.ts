@@ -4,7 +4,12 @@ import {
   DocumentSyncCoordinator,
   type DocumentSyncReceipt,
 } from './documentSyncCoordinator';
-import type { DocumentSyncOrigin, OutboxRecord } from './outbox';
+import {
+  documentSyncSourceKey,
+  hasCompleteDocumentSyncOrigin,
+  type DocumentSyncOrigin,
+  type OutboxRecord,
+} from './outbox';
 
 export type LargeUpdateReceipt = Extract<
   DocumentSyncReceipt,
@@ -47,6 +52,7 @@ export interface DocumentSyncRuntime {
   waitForPendingUpdates(
     workspaceId: string,
     signal: AbortSignal,
+    acquiredDocument?: WorkspaceDoc,
   ): Promise<void>;
 }
 
@@ -124,13 +130,19 @@ export function createDocumentSyncRuntime(input: {
     string,
     {
       workspaceId: string;
+      origin?: DocumentSyncOrigin;
       resolve(receipt: LargeUpdateReceipt): void;
       reject(error: unknown): void;
     }
   >();
   const outgoingWaiters = new Map<
     string,
-    Set<{ resolve(): void; reject(error: unknown): void }>
+    Set<{
+      origin?: DocumentSyncOrigin;
+      document?: WorkspaceDoc;
+      resolve(): void;
+      reject(error: unknown): void;
+    }>
   >();
   const readyWaiters = new Map<
     string,
@@ -226,24 +238,61 @@ export function createDocumentSyncRuntime(input: {
     );
   }
 
+  function ownsForeground(
+    document: WorkspaceDoc | undefined,
+    workspaceId: string,
+  ): boolean {
+    if (!document) return true; // Compatibility: workspace-wide caller.
+    if (
+      !authorized() ||
+      document.id !== workspaceId ||
+      !documentOrigins.has(document)
+    )
+      return false;
+    const origin = documentOrigins.get(document);
+    return (
+      !hasCompleteDocumentSyncOrigin(origin) || origin.sessionId === sessionId
+    );
+  }
   async function releaseOutgoing(workspaceId: string) {
     const listeners = outgoingWaiters.get(workspaceId);
     if (!listeners || !authorized() || accountId === null) return;
-    if (
-      await (coordinator.hasPendingRecovery?.(accountId, workspaceId) ??
-        coordinator.hasPendingUpdate(accountId, workspaceId))
-    )
-      return;
-    // An enqueue is registered before its first await; include bytes that are
-    // still being frozen and not yet visible in the durable identity index.
-    if (
-      !authorized() ||
-      outgoingWaiters.get(workspaceId) !== listeners ||
-      [...waiting.values()].some((item) => item.workspaceId === workspaceId)
-    )
-      return;
-    outgoingWaiters.delete(workspaceId);
-    for (const listener of listeners) listener.resolve();
+    for (const listener of [...listeners]) {
+      if (!ownsForeground(listener.document, workspaceId)) {
+        listener.reject(
+          new Error('The original document sync lifetime ended.'),
+        );
+        continue;
+      }
+      const origin = hasCompleteDocumentSyncOrigin(listener.origin)
+        ? listener.origin
+        : undefined;
+      const pending = await (coordinator.hasPendingRecovery?.(
+        accountId,
+        workspaceId,
+        origin,
+      ) ?? coordinator.hasPendingUpdate(accountId, workspaceId));
+      if (!listeners.has(listener)) continue;
+      if (!authorized() || !ownsForeground(listener.document, workspaceId)) {
+        listener.reject(
+          new Error('The original document sync lifetime ended.'),
+        );
+        continue;
+      }
+      if (
+        pending ||
+        [...waiting.values()].some(
+          (item) =>
+            item.workspaceId === workspaceId &&
+            (!origin ||
+              !hasCompleteDocumentSyncOrigin(item.origin) ||
+              documentSyncSourceKey(accountId!, workspaceId, item.origin) ===
+                documentSyncSourceKey(accountId!, workspaceId, origin)),
+        )
+      )
+        continue;
+      listener.resolve();
+    }
   }
 
   function retry(error: unknown) {
@@ -402,7 +451,12 @@ export function createDocumentSyncRuntime(input: {
     const key = updateKey(update);
     if (waiting.has(key)) throw new Error('This update is already queued.');
     const receipt = new Promise<LargeUpdateReceipt>((resolve, reject) => {
-      waiting.set(key, { workspaceId: update.workspaceId, resolve, reject });
+      waiting.set(key, {
+        workspaceId: update.workspaceId,
+        origin,
+        resolve,
+        reject,
+      });
     });
     void receipt.catch(() => undefined);
     try {
@@ -532,8 +586,13 @@ export function createDocumentSyncRuntime(input: {
       };
     },
     ensureConnected(document, connected) {
-      if (!documentOrigins.has(document))
-        documentOrigins.set(document, input.captureOrigin?.(document.id));
+      if (!documentOrigins.has(document)) {
+        const captured = input.captureOrigin?.(document.id);
+        documentOrigins.set(
+          document,
+          captured === undefined ? undefined : Object.freeze({ ...captured }),
+        );
+      }
       let job = jobs.get(document.id);
       if (!job) {
         job = {
@@ -567,6 +626,11 @@ export function createDocumentSyncRuntime(input: {
         job.listeners.delete(listener);
         const origin = documentOrigins.get(document);
         documentOrigins.delete(document);
+        for (const listener of [...(outgoingWaiters.get(document.id) ?? [])])
+          if (listener.document === document)
+            listener.reject(
+              new Error('The original document sync lifetime ended.'),
+            );
         for (const update of documentUpdates.get(document)?.values() ?? []) {
           if (accountId !== null)
             coordinator.releaseRealtimeUpdate?.({
@@ -621,10 +685,14 @@ export function createDocumentSyncRuntime(input: {
         schedule();
       });
     },
-    waitForPendingUpdates(workspaceId, signal) {
+    waitForPendingUpdates(workspaceId, signal, acquiredDocument) {
       if (signal.aborted) return Promise.reject(signal.reason);
       if (!authorized())
         return Promise.reject(new Error('The upload account changed.'));
+      if (!ownsForeground(acquiredDocument, workspaceId))
+        return Promise.reject(
+          new Error('The original document sync lifetime ended.'),
+        );
       return new Promise<void>((resolve, reject) => {
         const listeners = outgoingWaiters.get(workspaceId) ?? new Set();
         const cleanup = () => {
@@ -637,6 +705,10 @@ export function createDocumentSyncRuntime(input: {
             outgoingWaiters.delete(workspaceId);
         };
         const listener = {
+          document: acquiredDocument,
+          origin: acquiredDocument
+            ? documentOrigins.get(acquiredDocument)
+            : undefined,
           resolve() {
             cleanup();
             resolve();

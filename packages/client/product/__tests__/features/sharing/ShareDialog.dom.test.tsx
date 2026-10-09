@@ -33,18 +33,24 @@ import { createLocalProductServices } from '@/createLocalProductServices';
 import { WorkspaceAccessDeniedError } from '@/features/editor/core/workspace/hydrateFromAuthority';
 import { createFakeWorkspaceCatalog } from '../workspace-catalog/_fakeCatalog';
 const realtime = vi.hoisted(() => ({ deny: false }));
-vi.mock('@/features/editor/core/workspace/WorkspaceRealtimeProvider', () => ({
-  WorkspaceRealtimeProvider: ({
-    children,
-    failed,
-  }: {
-    children: React.ReactNode;
-    failed: (error: Error, retry: () => void) => React.ReactNode;
-  }) =>
-    realtime.deny
-      ? failed(new WorkspaceAccessDeniedError(), () => {})
-      : children,
-}));
+vi.mock(
+  '@/features/editor/core/workspace/WorkspaceRealtimeProvider',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/editor/core/workspace/WorkspaceRealtimeProvider')
+    >()),
+    WorkspaceRealtimeProvider: ({
+      children,
+      failed,
+    }: {
+      children: React.ReactNode;
+      failed: (error: Error, retry: () => void) => React.ReactNode;
+    }) =>
+      realtime.deny
+        ? failed(new WorkspaceAccessDeniedError(), () => {})
+        : children,
+  }),
+);
 vi.mock('@/features/workspace-preview/generation/previewRenderer', () => ({
   createWorkspacePreviewRenderer: () => null,
 }));
@@ -935,4 +941,27 @@ it('a clipboard completion after the configured public origin changes cannot rep
   );
   expect(screen.queryByText('Link copied')).toBeNull();
   expect(screen.queryByText(/Could not copy/)).toBeNull();
+});
+
+it('nested invite traps eight Tabs, Escape preserves Share and returns focus to the real Invite trigger', async () => {
+  const f = fixture();
+  const trigger = await screen.findByRole('button', {
+    name: 'Invite by email',
+  });
+  await f.user.click(trigger);
+  const dialog = screen.getByRole('dialog', { name: 'Invite to resource' });
+  for (let index = 0; index < 8; index++) {
+    await f.user.tab();
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    );
+  }
+  await f.user.keyboard('{Escape}');
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'Invite to resource' }),
+    ).toBeNull(),
+  );
+  expect(screen.getByRole('dialog', { name: 'Share' })).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
 });

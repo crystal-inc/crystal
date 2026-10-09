@@ -1,4 +1,8 @@
-import type { UpdateComponentInput, OperationResult } from '@repo/workspace/operations';
+import type { WorkspaceOperationContext } from '@/features/editor/core/workspace/workspaceOperationContext';
+import type {
+  UpdateComponentInput,
+  OperationResult,
+} from '@repo/workspace/operations';
 import { componentPatchEditIntents } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
@@ -11,7 +15,10 @@ import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdit
  * paint edits through the collection-item op instead. Returns failure when the
  * node id does not exist.
  */
-export async function updateComponent(input: UpdateComponentInput): Promise<OperationResult> {
+export async function updateComponent(
+  input: UpdateComponentInput,
+  context?: WorkspaceOperationContext,
+): Promise<OperationResult> {
   try {
     const projected = componentPatchEditIntents(
       { kind: 'node', nodeId: input.nodeId },
@@ -27,7 +34,12 @@ export async function updateComponent(input: UpdateComponentInput): Promise<Oper
         },
       };
     }
-    await commitEditIntents('Update component', projected.intents, requireGraph());
+    await commitEditIntents(
+      'Update component',
+      projected.intents,
+      requireGraph(),
+      context,
+    );
     return { ok: true };
   } catch (error) {
     return {

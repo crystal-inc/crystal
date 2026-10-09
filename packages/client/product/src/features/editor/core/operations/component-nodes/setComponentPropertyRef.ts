@@ -1,9 +1,18 @@
-import type { OperationResult, SetComponentPropertyRefInput } from '@repo/workspace/operations';
+import type {
+  OperationResult,
+  SetComponentPropertyRefInput,
+} from '@repo/workspace/operations';
 import type { ComponentPropertyRefsComponent } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import {
+  useSceneStore,
+  requireGraph,
+} from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 
 const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
 
@@ -16,17 +25,24 @@ const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
  * field on the node — the carrier has no single-scalar delete, so it clears the
  * whole ref component and rewrites the remaining fields.
  */
-async function _setComponentPropertyRef(input: SetComponentPropertyRefInput): Promise<OperationResult> {
+async function _setComponentPropertyRef(
+  input: SetComponentPropertyRefInput,
+): Promise<OperationResult> {
   try {
     const scene = useSceneStore.getState();
     const graph = requireGraph();
     const node = graph.getNode(input.nodeId);
     if (!node) {
-      return { ok: false, error: { code: 'node-not-found', message: 'node not found' } };
+      return {
+        ok: false,
+        error: { code: 'node-not-found', message: 'node not found' },
+      };
     }
 
     if (input.defId !== null) {
-      scene.updateComponent(input.nodeId, 'componentPropertyRefs', { [input.field]: input.defId });
+      scene.updateComponent(input.nodeId, 'componentPropertyRefs', {
+        [input.field]: input.defId,
+      });
       return { ok: true };
     }
 
@@ -46,13 +62,28 @@ async function _setComponentPropertyRef(input: SetComponentPropertyRefInput): Pr
   } catch (e) {
     return {
       ok: false,
-      error: { code: 'set-component-property-ref-failed', message: e instanceof Error ? e.message : String(e) },
+      error: {
+        code: 'set-component-property-ref-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
     };
   }
 }
 
-export async function setComponentPropertyRef(input: SetComponentPropertyRefInput): Promise<OperationResult> {
+export async function setComponentPropertyRef(
+  input: SetComponentPropertyRefInput,
+  context?: WorkspaceOperationContext,
+): Promise<OperationResult> {
   const doc = getCurrentDoc();
-  if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return runWorkspaceAction(doc, 'Apply component property', () => _setComponentPropertyRef(input));
+  if (!doc)
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
+  return executeOperationAction(
+    doc,
+    'Apply component property',
+    () => _setComponentPropertyRef(input),
+    context,
+  );
 }

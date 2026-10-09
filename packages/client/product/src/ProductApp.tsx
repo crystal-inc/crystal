@@ -1,7 +1,10 @@
 import { hostedWorkspaceCacheKey } from '@/features/workspace-catalog/resourceLinkContext';
 import { decodeHostedCatalogBootstrap } from '@repo/workspace/catalog';
 import { createHostedCatalogApi } from '@/features/workspace-catalog/hostedCatalogApi';
-import type { WorkspaceRealtimeProviderProps } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import {
+  WorkspaceViewRevokedError,
+  type WorkspaceRealtimeProviderProps,
+} from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { WorkspaceAccessDeniedError } from '@/features/editor/core/workspace/hydrateFromAuthority';
 import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
 import { DraftsPage } from '@/features/workspace-dashboard/drafts/DraftsPage';
@@ -325,6 +328,7 @@ function AppRoutes({
               failed={(error, retry) =>
                 error instanceof WorkspaceAccessDeniedError ? (
                   <AccessRequestScreen
+                    accessRemoved={error instanceof WorkspaceViewRevokedError}
                     resource={{ kind: 'workspace', id: route.workspaceId }}
                     onBack={backToDashboard}
                     onRetry={retry ?? undefined}

@@ -5,6 +5,7 @@ import { Panel } from '@/shared/panel';
 import {
   AppShell,
   CONTROL_HEIGHT,
+  CONTROL_ROW_INSET,
   PROPERTIES_PANEL_DEFAULT_WIDTH,
   RIGHT_PANEL_TOP,
   WORK_SURFACE_GUTTER,
@@ -13,6 +14,9 @@ import {
   useAppShellWorkSpaceController,
 } from '@/shared/app-shell';
 import { SidebarHomeView } from './SidebarHomeView';
+import { Sidebar } from './Sidebar';
+import { usePrimaryNav } from './PrimaryNavContext';
+import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { PrimaryToolbar } from './Toolbar';
 import { InspectorContent } from './Inspector';
 import {
@@ -77,7 +81,10 @@ import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/Ren
 import { EditorLoadingSkeleton } from './EditorLoadingSkeleton';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
-import { AGENT_SESSION_UNTITLED, type AgentModelCatalogStatus } from '@/features/ai-agent/domain/aiNotices';
+import {
+  AGENT_SESSION_UNTITLED,
+  type AgentModelCatalogStatus,
+} from '@/features/ai-agent/domain/aiNotices';
 import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
 
 interface PrimaryLayoutProps {
@@ -203,6 +210,7 @@ function PrimaryEditorBody({
   returnToDashboard,
   initialSessionId,
 }: NavigationActions & { initialSessionId?: string }) {
+  const { view } = usePrimaryNav();
   const { pages, activePageId } = usePages();
   const doc = useWorkspaceDoc();
   const modelQuery = useAgentModels();
@@ -254,9 +262,11 @@ function PrimaryEditorBody({
     ...(initialSessionId ? { initialSessionId } : {}),
   });
   const chatView = workSpace.view.kind === 'tokens' ? null : workSpace.view;
-  const chatTitle = chatView?.kind === 'chat'
-    ? (workSpace.sessions.find((session) => session.id === chatView.sessionId)?.title ?? AGENT_SESSION_UNTITLED)
-    : AGENT_SESSION_UNTITLED;
+  const chatTitle =
+    chatView?.kind === 'chat'
+      ? (workSpace.sessions.find((session) => session.id === chatView.sessionId)
+          ?.title ?? AGENT_SESSION_UNTITLED)
+      : AGENT_SESSION_UNTITLED;
   const [toolbarResetVersion, resetToolbarTransientState] = useReducer(
     (version: number) => version + 1,
     0,
@@ -456,12 +466,30 @@ function PrimaryEditorBody({
                         >
                           {chatView ? (
                             <AgentChatPanel
-                              key={chatView.kind === 'chat' ? chatView.sessionId : `new-chat:${chatView.error ?? ''}`}
+                              key={
+                                chatView.kind === 'chat'
+                                  ? chatView.sessionId
+                                  : `new-chat:${chatView.error ?? ''}`
+                              }
                               documentId={workSpace.documentId}
-                              sessionId={chatView.kind === 'chat' ? chatView.sessionId : null}
-                              draftModelId={chatView.kind === 'new-chat' ? chatView.modelId : null}
-                              {...(chatView.kind === 'new-chat' && chatView.draft !== undefined ? { initialDraft: chatView.draft } : {})}
-                              {...(chatView.kind === 'new-chat' && chatView.error !== undefined ? { initialError: chatView.error } : {})}
+                              sessionId={
+                                chatView.kind === 'chat'
+                                  ? chatView.sessionId
+                                  : null
+                              }
+                              draftModelId={
+                                chatView.kind === 'new-chat'
+                                  ? chatView.modelId
+                                  : null
+                              }
+                              {...(chatView.kind === 'new-chat' &&
+                              chatView.draft !== undefined
+                                ? { initialDraft: chatView.draft }
+                                : {})}
+                              {...(chatView.kind === 'new-chat' &&
+                              chatView.error !== undefined
+                                ? { initialError: chatView.error }
+                                : {})}
                               onOpenSession={workSpace.openSession}
                               onNewChat={workSpace.newChat}
                             />
@@ -477,7 +505,21 @@ function PrimaryEditorBody({
                         surfaceRef={canvasViewportRef}
                       >
                         {showEmptyCanvasIntro ? <EmptyCanvasIntro /> : null}
-                        <SidebarHomeView />
+                        {view === 'file' ? (
+                          <SidebarHomeView />
+                        ) : (
+                          <FloatingContainer
+                            className='pointer-events-auto absolute z-40 flex min-h-0 flex-col overflow-y-auto'
+                            style={{
+                              left: WORK_SURFACE_GUTTER,
+                              top: CONTROL_ROW_INSET,
+                              bottom: CONTROL_ROW_INSET,
+                              width: PROPERTIES_PANEL_DEFAULT_WIDTH,
+                            }}
+                          >
+                            <Sidebar />
+                          </FloatingContainer>
+                        )}
                         {/* A rail spanning the whole surface, ignoring the
                             pointer so the canvas under it stays live; the
                             cluster inside takes the pointer back over its own
