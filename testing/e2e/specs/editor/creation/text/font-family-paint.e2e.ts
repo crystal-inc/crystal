@@ -48,10 +48,12 @@ describe('editor text font loading', () => {
       const size = await harness.editor.property('Size');
       await size.setNumber(96);
       await size.waitForValue('96');
+      await harness.editor.text.waitForContent(oracle.probe);
 
       const family = await harness.editor.property('Font family');
       await family.chooseOption('Lobster', { filter: true });
       await family.waitForValue('Lobster');
+      await harness.editor.text.waitForContent(oracle.probe);
 
       await waitUntilValue(
         async () => observedValue(await readFontFixtureRequestCounts()),
