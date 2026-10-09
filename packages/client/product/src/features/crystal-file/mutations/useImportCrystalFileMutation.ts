@@ -1,10 +1,16 @@
-import { CommittedWorkspaceError } from '@/features/workspace-catalog/application/registerImportedWorkspace';
-import type { ResourceOrigin } from '@/features/workspace-catalog/resourceLinkContext';
-import type { ImportCrystalFileOptions } from '../importCrystalFile';
+import {
+  CommittedWorkspaceError,
+  type ResourceOrigin,
+  useWorkspaceCatalog,
+} from '@/features/workspace-catalog';
+
+import {
+  type ImportCrystalFileOptions,
+  importCrystalFile,
+} from '../importCrystalFile';
 import { useMutation } from '@tanstack/react-query';
-import type { WorkspaceLocation } from '@repo/workspace';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
-import { importCrystalFile } from '../importCrystalFile';
+import { type WorkspaceLocation } from '@repo/workspace';
+
 export function useImportCrystalFileMutation(
   location: WorkspaceLocation,
   origin?: ResourceOrigin,

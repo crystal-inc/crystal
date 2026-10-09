@@ -1,9 +1,15 @@
+import {
+  useWorkspaceCatalogResourceCache,
+  useWorkspaceCatalogResourceQuery,
+  useWorkspaceCatalog,
+} from '@/features/workspace-catalog';
+
 import { useState, useRef } from 'react';
-import { useSharingScopeActive } from '../../queries/useResourceSharing';
+import { useSharingScopeActive } from '../queries/useResourceSharing';
 import { useMountEffect } from '@repo/shared/react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { TeamId, ProjectId } from '@repo/workspace';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { useMutation } from '@tanstack/react-query';
+import { type TeamId, type ProjectId } from '@repo/workspace';
+
 import { useNavigation } from '@/navigation/RouterProvider';
 
 /** T16 extends this recipient landing. Route owns the credential; queries never persist it in keys. */
@@ -21,10 +27,10 @@ export function useInvitationLanding(token: string | null) {
       attempt.current += 1;
     };
   });
-  const client = useQueryClient();
+  const client = useWorkspaceCatalogResourceCache();
   const [opening] = useState(() => crypto.randomUUID());
-  const inspection = useQuery({
-    queryKey: [
+  const inspection = useWorkspaceCatalogResourceQuery({
+    key: [
       'workspace-catalog',
       'invitation-landing',
       hosted?.scope.key,
@@ -66,7 +72,7 @@ export function useInvitationLanding(token: string | null) {
     },
     onSuccess: async ({ resource }, intent) => {
       if (!isCurrent(intent.attempt)) return;
-      await client.invalidateQueries({ queryKey: ['workspace-catalog'] });
+      await client.invalidate();
       if (!isCurrent(intent.attempt)) return;
       intent.navigate(
         resource.kind === 'team'

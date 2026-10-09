@@ -408,7 +408,7 @@ it('trash recovery is capability-gated for teams, projects and files and retains
   );
   expect(f.calls[0]?.input.scope).toEqual({ kind: 'team', teamId: 'team' });
 });
-it('project settings submit description, policy and sort order with metadata authority', async () => {
+it('project settings submit description, policy and generated position with metadata authority', async () => {
   const { ProjectSettingsDialog } =
     await import('@/features/workspace-dashboard/projects/ProjectSettingsDialog');
   const close = vi.fn();
@@ -419,18 +419,37 @@ it('project settings submit description, policy and sort order with metadata aut
     id: 'project',
     name: 'Project',
     description: '',
-    sortKey: 'a',
+    teamId: f.fake.team.id,
+    sortKey: 'a1',
     teamAccess: 'inherit',
     revision: 1,
     capabilities,
   }));
+  f.fake.catalog.listProjects = vi.fn(async () =>
+    [
+      { id: 'before', name: 'Before', sortKey: 'a0' },
+      { id: 'after', name: 'After', sortKey: 'a2' },
+    ].map((p) => ({
+      ...p,
+      id: p.id as import('@repo/workspace').ProjectId,
+      teamId: f.fake.team.id,
+      createdBy: f.fake.identity.userId,
+      updatedBy: f.fake.identity.userId,
+      createdAt: 1,
+      updatedAt: 1,
+      trashedAt: null,
+    })),
+  );
   f.handlers.set('catalog/projects/update', () => ({ id: 'project' }));
   await f.user.type(
     await screen.findByRole('textbox', { name: 'Description' }),
     'A product project',
   );
-  await f.user.clear(screen.getByRole('textbox', { name: 'Sort order' }));
-  await f.user.type(screen.getByRole('textbox', { name: 'Sort order' }), 'b');
+  await f.user.selectOptions(
+    await screen.findByRole('combobox', { name: 'Project position' }),
+    'after:before',
+  );
+  expect(screen.queryByRole('textbox', { name: 'Sort order' })).toBeNull();
   await f.user.selectOptions(
     screen.getByRole('combobox', { name: 'Team default access' }),
     'invited-only',
@@ -443,9 +462,17 @@ it('project settings submit description, policy and sort order with metadata aut
     projectId: 'project',
     name: 'Project',
     description: 'A product project',
-    sortKey: 'b',
+    sortKey: expect.any(String),
     teamAccess: 'invited-only',
   });
+  const generated = f.calls.find((c) => c.path === 'catalog/projects/update')
+    ?.input.sortKey;
+  expect(typeof generated).toBe('string');
+  if (typeof generated !== 'string')
+    throw new Error('Project update must include its generated position key');
+  expect(generated > 'a0').toBe(true);
+  expect(generated < 'a2').toBe(true);
+  expect(f.fake.catalog.listProjects).toHaveBeenCalledWith(f.fake.team.id);
 });
 
 it('shared collection discovers empty projects without requesting a Team directory and removes revoked or retired results', async () => {
@@ -2187,3 +2214,182 @@ it('project Share keeps the acquired dialog through its own committed link-save 
     f.calls.filter((call) => call.path === 'sharing/links/update'),
   ).toHaveLength(1);
 });
+
+it('trash refreshes at the nearest server expiry without waiting for focus or a mutation', async () => {
+  const { ResourceTrashPage } =
+    await import('@/features/workspace-dashboard/trash/ResourceTrashPage');
+  const f = fixture(<ResourceTrashPage scope='personal' />);
+  const expiresAt = Date.now() + 500;
+  let expired = false;
+  f.handlers.set('catalog/trash/list', () => ({
+    items: expired
+      ? []
+      : [
+          {
+            resource: { kind: 'workspace', id: 'expired-file' },
+            name: 'Expired file',
+            trashedAt: expiresAt - 720 * 3600_000,
+            expiresAt,
+            capabilities,
+          },
+        ],
+    next: null,
+  }));
+  await screen.findByRole('button', { name: 'Restore file' });
+  expired = true;
+  await waitFor(
+    () =>
+      expect(screen.queryByRole('button', { name: 'Restore file' })).toBeNull(),
+    { timeout: 2500 },
+  );
+  expect(screen.getByText('Trash is empty.')).toBeVisible();
+  expect(
+    f.calls.filter((call) => call.path === 'catalog/trash/list').length,
+  ).toBeGreaterThan(1);
+  expect(f.calls.every((call) => call.path === 'catalog/trash/list')).toBe(
+    true,
+  );
+});
+
+it('late restore refusal preserves visible server truth, reports the changed window and issues no access writes', async () => {
+  const { ResourceTrashPage } =
+    await import('@/features/workspace-dashboard/trash/ResourceTrashPage');
+  const f = fixture(<ResourceTrashPage scope='personal' />);
+  const row = {
+    resource: { kind: 'workspace', id: 'late-file' },
+    name: 'Retained file',
+    trashedAt: 1,
+    expiresAt: 2000000000000,
+    capabilities,
+  };
+  f.handlers.set('catalog/trash/list', () => ({ items: [row], next: null }));
+  f.handlers.set('catalog/trash/restore', () =>
+    Response.json(
+      {
+        code: 'RESOURCE_TRASH_EXPIRED',
+        message: 'Expired',
+        status: 409,
+        defined: false,
+      },
+      { status: 409 },
+    ),
+  );
+  await f.user.click(
+    await screen.findByRole('button', { name: 'Restore file' }),
+  );
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'access or recovery window may have changed',
+  );
+  expect(screen.getByText('Retained file')).toBeVisible();
+  expect(
+    f.calls.filter((call) => call.path === 'catalog/trash/restore'),
+  ).toHaveLength(1);
+  expect(
+    f.calls.every((call) =>
+      ['catalog/trash/restore', 'catalog/trash/list'].includes(call.path),
+    ),
+  ).toBe(true);
+});
+
+it.each([
+  'metadata-only',
+  'missing neighbour',
+  'equal neighbours',
+  'invalid neighbour',
+  'revoked edit',
+  'unmounted',
+] as const)(
+  'project position uses current authority and refuses stale ordering: %s',
+  async (kind) => {
+    const { ProjectSettingsDialog } =
+      await import('@/features/workspace-dashboard/projects/ProjectSettingsDialog');
+    const f = fixture(
+      <ProjectSettingsDialog projectId='position-project' onClose={vi.fn()} />,
+    );
+    let editable = true;
+    let rows = [
+      { id: 'before', name: 'Before', sortKey: 'a0' },
+      { id: 'after', name: 'After', sortKey: 'a2' },
+    ];
+    const record = () => ({
+      id: 'position-project',
+      teamId: f.fake.team.id,
+      name: 'Project',
+      description: null,
+      sortKey: 'a1',
+      teamAccess: 'inherit',
+      revision: 1,
+      capabilities: { ...capabilities, canEdit: editable },
+    });
+    f.handlers.set('catalog/projects/get', record);
+    let finishRead: (() => void) | undefined;
+    f.fake.catalog.listProjects = vi.fn(async () => {
+      if (finishRead !== undefined)
+        await new Promise<void>((resolve) => {
+          finishRead = resolve;
+        });
+      return rows.map((p) => ({
+        ...p,
+        id: p.id as import('@repo/workspace').ProjectId,
+        teamId: f.fake.team.id,
+        createdBy: f.fake.identity.userId,
+        updatedBy: f.fake.identity.userId,
+        createdAt: 1,
+        updatedAt: 1,
+        trashedAt: null,
+      }));
+    });
+    f.handlers.set('catalog/projects/update', () => ({
+      id: 'position-project',
+    }));
+    await screen.findByRole('textbox', { name: 'Project name' });
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('combobox', { name: 'Project position' })
+          .hasAttribute('disabled'),
+      ).toBe(false),
+    );
+    if (kind !== 'metadata-only')
+      await f.user.selectOptions(
+        screen.getByRole('combobox', { name: 'Project position' }),
+        'after:before',
+      );
+    if (kind === 'missing neighbour')
+      rows = rows.filter((p) => p.id !== 'before');
+    if (kind === 'equal neighbours')
+      rows = rows.map((p) => ({ ...p, sortKey: 'a0' }));
+    if (kind === 'invalid neighbour')
+      rows = rows.map((p) => ({ ...p, sortKey: 'invalid' }));
+    if (kind === 'revoked edit') editable = false;
+    if (kind === 'unmounted') finishRead = () => undefined;
+    await f.user.click(screen.getByRole('button', { name: 'Save changes' }));
+    if (kind === 'unmounted') {
+      await waitFor(() =>
+        expect(f.fake.catalog.listProjects).toHaveBeenCalledTimes(2),
+      );
+      f.view.unmount();
+      await act(async () => finishRead?.());
+      expect(
+        f.calls.filter((c) => c.path === 'catalog/projects/update'),
+      ).toHaveLength(0);
+    } else if (kind === 'metadata-only') {
+      await waitFor(() =>
+        expect(
+          f.calls.filter((c) => c.path === 'catalog/projects/update'),
+        ).toHaveLength(1),
+      );
+      expect(
+        f.calls.find((c) => c.path === 'catalog/projects/update')?.input
+          .sortKey,
+      ).toBe('a1');
+    } else {
+      expect((await screen.findByRole('alert')).textContent).toContain(
+        'Refresh the project',
+      );
+      expect(
+        f.calls.filter((c) => c.path === 'catalog/projects/update'),
+      ).toHaveLength(0);
+    }
+  },
+);

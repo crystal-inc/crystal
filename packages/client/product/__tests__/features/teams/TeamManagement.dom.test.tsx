@@ -1193,3 +1193,66 @@ it.each(['remove', 'block'] as const)(
     );
   },
 );
+
+it('releases the previous authenticated avatar URL on refetch and the replacement on unmount', async () => {
+  const app = fixture({ section: 'general' });
+  app.setAvatar('/rpc/teams/avatar/image/team/refetch');
+  app.handlers.set(
+    'teams/avatar/image/team/refetch',
+    () =>
+      new Response(new Uint8Array([1]), {
+        headers: { 'Content-Type': 'image/webp' },
+      }),
+  );
+  const first = (
+    await screen.findByRole('img', { name: 'Team photo' })
+  ).getAttribute('src')!;
+  await act(async () => {
+    await app.refetch();
+  });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('img', { name: 'Team photo' }).getAttribute('src'),
+    ).not.toBe(first),
+  );
+  const second = screen
+    .getByRole('img', { name: 'Team photo' })
+    .getAttribute('src')!;
+  expect(revokedUrls).toContain(first);
+  expect(revokedUrls).not.toContain(second);
+  app.view.unmount();
+  expect(revokedUrls).toContain(second);
+});
+
+it('an aborted avatar refetch releases its late blob and cannot replace a departed image', async () => {
+  const app = fixture({ section: 'general' });
+  app.setAvatar('/rpc/teams/avatar/image/team/late');
+  const held = deferred<Response>();
+  let loading = false;
+  app.handlers.set('teams/avatar/image/team/late', () =>
+    loading ? held.promise : new Response(new Uint8Array([1])),
+  );
+  const first = (
+    await screen.findByRole('img', { name: 'Team photo' })
+  ).getAttribute('src')!;
+  const creates = vi.spyOn(URL, 'createObjectURL');
+  loading = true;
+  let refetch!: Promise<unknown>;
+  act(() => {
+    refetch = app.refetch();
+  });
+  await waitFor(() =>
+    expect(
+      app.calls.filter((call) => call.path === 'teams/avatar/image/team/late'),
+    ).toHaveLength(2),
+  );
+  app.view.unmount();
+  await act(async () => {
+    held.resolve(new Response(new Uint8Array([2])));
+    await refetch;
+  });
+  expect(screen.queryByRole('img', { name: 'Team photo' })).toBeNull();
+  expect(revokedUrls).toContain(first);
+  for (const result of creates.mock.results)
+    if (result.type === 'return') expect(revokedUrls).toContain(result.value);
+});

@@ -1,15 +1,16 @@
-import { useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { useMountEffect } from '@repo/shared/react';
+import { useTeamAvatar } from '../queries/useTeamAvatar';
+import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { useState } from 'react';
+
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import type { AvatarReference, TeamSummary } from '@repo/api-contracts';
-import type { TeamId } from '@repo/workspace';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { type AvatarReference, type TeamSummary } from '@repo/api-contracts';
+import { type TeamId } from '@repo/workspace';
+
 import { useNavigation } from '@/navigation/RouterProvider';
 import { ImageCropDialog } from '@/shared/images/ImageCropDialog';
 import { useImageSource } from '@/shared/images/useImageSource';
-import { useTeamDetails, teamQueryKeys, useTeams } from '../queries/useTeams';
+import { useTeamDetails, useTeams } from '../queries/useTeams';
 import { useTeamMembers } from '../queries/useTeamMembers';
 import { useTeamActions, type TeamActions } from '../mutations/useTeamActions';
 import { TeamMembers } from './TeamMembers';
@@ -374,32 +375,7 @@ function TeamPhotoEditor({
   ) : null;
 }
 function TeamPhoto({ avatar }: { avatar: AvatarReference }) {
-  const { hosted } = useWorkspaceCatalog();
-  const ownedUrl = useRef<string | null>(null);
-  useMountEffect(() => () => {
-    if (ownedUrl.current?.startsWith('blob:'))
-      URL.revokeObjectURL(ownedUrl.current);
-  });
-  const query = useQuery({
-    queryKey: [
-      ...teamQueryKeys.all(hosted!.scope.key),
-      'avatar',
-      avatar.url,
-      avatar.revision,
-    ],
-    gcTime: 0,
-    staleTime: Infinity,
-    queryFn: async ({ signal }) => {
-      const url = await hosted!.scope.assetUrl(avatar.url);
-      if (signal.aborted) {
-        if (url.startsWith('blob:')) URL.revokeObjectURL(url);
-        signal.throwIfAborted();
-      }
-      hosted!.scope.assertActive();
-      ownedUrl.current = url;
-      return url;
-    },
-  });
+  const query = useTeamAvatar(avatar);
   return query.data ? (
     <img
       src={query.data}

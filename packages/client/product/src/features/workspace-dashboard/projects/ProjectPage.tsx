@@ -1,25 +1,36 @@
-import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
-import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Button } from '@repo/ui-kit/buttons/Button';
-import type { ProjectRecord } from '@repo/api-contracts';
-import type { ResourceOrigin } from '@/features/workspace-catalog/resourceLinkContext';
-import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
-import { ImportCrystalButton } from '@/features/crystal-file/ImportCrystalButton';
-import { useCrystalImport } from '@/features/crystal-file/useCrystalImport';
-import { ProjectSettingsDialog } from './ProjectSettingsDialog';
-import { TransferResourceDialog } from '../resource-transfer/TransferResourceDialog';
-import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
-import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
-import { useProjectRoute } from './core/hooks/useProjectRoute';
-import { useNavigation } from '@/navigation/RouterProvider';
-import { WorkspaceCard } from '../workspace-collection/WorkspaceCard';
-import { WorkspaceGrid } from '../workspace-collection/WorkspaceGrid';
-import type { ProjectId } from '@repo/workspace';
+import { ProjectWorkspaceActions } from './project-detail/ProjectWorkspaceActions';
 import {
+  CommittedWorkspaceError,
+  CommittedWorkspaceRecovery,
+  useCreateWorkspaceMutation,
+} from '@/features/workspace-catalog';
+import {
+  useCrystalDropZone,
+  type CrystalImporter,
+} from '@/features/crystal-file';
+import { useTrashProject } from './mutations/useTrashProject';
+import {
+  type ResourceOrigin,
   useCurrentTeam,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
+import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
+import { useState } from 'react';
+
+import { Button } from '@repo/ui-kit/buttons/Button';
+import { type ProjectRecord } from '@repo/api-contracts';
+
+import { useCrystalImport } from '@/features/crystal-file/useCrystalImport';
+import { ProjectSettingsDialog } from './ProjectSettingsDialog';
+import { TransferResourceDialog } from '../resource-transfer/TransferResourceDialog';
+
+import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
+import { useProjectRoute } from './queries/useProjectRoute';
+import { useNavigation } from '@/navigation/RouterProvider';
+import { WorkspaceCard } from '../workspace-collection/WorkspaceCard';
+import { WorkspaceGrid } from '../workspace-collection/WorkspaceGrid';
+import { type ProjectId } from '@repo/workspace';
+
 import { CollectionError } from '../workspace-collection/CollectionError';
 import { CollectionLoading } from '../workspace-collection/CollectionLoading';
 import { CollectionPage } from '../workspace-collection/collection-page';
@@ -53,8 +64,25 @@ function HostedProjectPage({
   const query = useProjectRoute(projectId, linkId);
   const { hosted } = useWorkspaceCatalog();
   const { navigate } = useNavigation();
+  const importer = useCrystalImport(
+    {
+      kind: 'project',
+      projectId,
+      teamId: query.data?.project.teamId as import('@repo/workspace').TeamId,
+    },
+    (workspaceId) => navigate({ screen: 'editor', workspaceId }),
+    query.data?.origin,
+  );
+  const drop = useCrystalDropZone((files) => {
+    if (query.data?.project.capabilities.canCreateChild && !query.isFetching)
+      void importer.importFile(files[0]!);
+  });
   return (
-    <CollectionPage.Frame aria-label='Project workspace collection'>
+    <CollectionPage.Frame
+      aria-label='Project workspace collection'
+      {...drop.handlers}
+      data-drop-active={drop.active}
+    >
       <CollectionPage.Toolbar aria-label='Project actions'>
         <h1 className='text-title font-medium'>
           {query.isError ? 'Project' : (query.data?.project.name ?? 'Project')}
@@ -62,6 +90,7 @@ function HostedProjectPage({
         {!query.isError && query.data ? (
           <HostedProjectActions
             key={JSON.stringify([hosted?.scope.key, projectId, linkId ?? null])}
+            importer={importer}
             project={query.data.project}
             origin={query.data.origin}
             disabled={query.isFetching}
@@ -140,62 +169,64 @@ function HostedProjectActions({
   project,
   origin,
   disabled,
+  importer,
 }: {
   project: ProjectRecord;
+  importer: CrystalImporter;
   origin: ResourceOrigin;
   disabled: boolean;
 }) {
-  const { hosted, mutationOptions } = useWorkspaceCatalog();
-  const { navigate, captureNavigation } = useNavigation();
-  const client = useQueryClient();
+  const { navigate } = useNavigation();
   const [dialog, setDialog] = useState<'settings' | 'move' | 'share' | null>(
     null,
   );
-  const { confirm, element } = useConfirmDialog();
-  const importer = useCrystalImport(
-    {
-      kind: 'project',
-      projectId: project.id as ProjectId,
-      teamId: project.teamId as import('@repo/workspace').TeamId,
-    },
-    (workspaceId) => navigate({ screen: 'editor', workspaceId }),
-    origin,
-  );
-  const trash = useMutation({
-    ...mutationOptions,
-    retry: false,
-    mutationFn: async () => {
-      if (!hosted) throw new Error('Project unavailable');
-      const next = captureNavigation();
-      if (
-        !(await confirm({
-          title: 'Move project to trash?',
-          message:
-            'All files in this project will be unavailable until the project is restored. Recovery lasts 30 days from the original deletion.',
-          confirmLabel: 'Move project to trash',
-          destructive: true,
-        }))
-      )
-        return;
-      hosted.scope.assertActive();
-      await hosted.api.catalog.trash.move({
-        resource: { kind: 'project', id: project.id },
-      });
-      hosted.scope.assertActive();
-      await client.invalidateQueries({
-        queryKey: workspaceCatalogQueryKeys.all,
-      });
-      hosted.scope.assertActive();
-      next({
-        screen: 'team',
-        teamId: project.teamId as import('@repo/workspace').TeamId,
-      });
-    },
-  });
+  const { captureNavigation } = useNavigation();
+  const location = {
+    kind: 'project' as const,
+    projectId: project.id as ProjectId,
+    teamId: project.teamId as import('@repo/workspace').TeamId,
+  };
+  const create = useCreateWorkspaceMutation(location, origin);
+  const incomplete =
+    create.error instanceof CommittedWorkspaceError ? create.error : null;
+  const { trash, element } = useTrashProject(project);
   return (
     <div className='flex flex-wrap items-center gap-2'>
-      {project.capabilities.canCreateChild && !disabled ? (
-        <ImportCrystalButton importer={importer} />
+      {project.capabilities.canCreateChild ? (
+        <>
+          <ProjectWorkspaceActions
+            location={location}
+            origin={origin}
+            disabled={disabled || !!incomplete}
+            createPending={create.isPending}
+            crystalImport={importer}
+            onImported={(workspaceId) =>
+              navigate({
+                screen: 'editor',
+                workspaceId,
+                ...(origin.linkId ? { linkId: origin.linkId } : {}),
+              })
+            }
+            onCreate={() => {
+              const currentNavigation = captureNavigation();
+              create.mutate(undefined, {
+                onSuccess: (child) =>
+                  currentNavigation({
+                    screen: 'editor',
+                    workspaceId: child.id,
+                    ...(origin.linkId ? { linkId: origin.linkId } : {}),
+                  }),
+              });
+            }}
+          />
+          {incomplete ? (
+            <CommittedWorkspaceRecovery
+              error={incomplete}
+              anotherLabel='Create another file'
+              onAnother={() => create.reset()}
+            />
+          ) : null}
+        </>
       ) : null}
       {project.capabilities.canView ? (
         <Button disabled={disabled} onClick={() => setDialog('share')}>

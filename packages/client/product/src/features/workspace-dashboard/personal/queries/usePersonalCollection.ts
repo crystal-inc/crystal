@@ -1,8 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import {
+  useWorkspaceCatalogResourceQuery,
+  useWorkspaceCatalog,
+} from '@/features/workspace-catalog';
 import { useSharingScopeActive } from '@/features/sharing/queries/useResourceSharing';
-import type { ProjectRecord, TrashEntry } from '@repo/api-contracts';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
-import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
+import { type ProjectRecord, type TrashEntry } from '@repo/api-contracts';
 
 export type PersonalCollection =
   | 'drafts'
@@ -12,13 +13,9 @@ export type PersonalCollection =
 export function usePersonalCollection(kind: PersonalCollection) {
   const { catalog, identity, hosted, queryOptions } = useWorkspaceCatalog();
   const active = useSharingScopeActive(hosted);
-  const query = useQuery({
+  const query = useWorkspaceCatalogResourceQuery({
     enabled: hosted?.version !== 2 || active,
-    queryKey: [
-      ...workspaceCatalogQueryKeys.collections(),
-      hosted?.scope.key ?? identity.userId,
-      kind,
-    ],
+    key: ['collections', hosted?.scope.key ?? identity.userId, kind],
     queryFn: async () => {
       if (kind !== 'resource-trash') {
         const projects: ProjectRecord[] = [];

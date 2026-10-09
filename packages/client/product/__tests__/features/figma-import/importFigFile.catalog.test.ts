@@ -1,3 +1,5 @@
+import { hostedCreatedWorkspaceFixture } from '../workspace-catalog/_hostedCreatedWorkspace';
+import { signedInProductAuth } from '../auth/_testProductRuntime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SourceImportIR } from '@repo/engine/import';
 import type { ProjectId } from '@repo/workspace';
@@ -84,4 +86,45 @@ describe('importFigFile catalog registration', () => {
       at: 50,
     });
   });
+});
+
+it('preserves the actual captured V2 parent and committed scoped child for fig', async () => {
+  const fake = createFakeWorkspaceCatalog();
+  const location = {
+    kind: 'project' as const,
+    teamId: fakeTeamId,
+    projectId: 'hosted-parent' as ProjectId,
+  };
+  const fixture = hostedCreatedWorkspaceFixture(
+    signedInProductAuth().session,
+    location,
+  );
+  const id = 'hosted-fig-' + crypto.randomUUID();
+  fixture.expectCreate(id);
+  try {
+    const result = await importFigFile(new File([], 'Hosted.fig'), {
+      catalog: fake.catalog,
+      location,
+      hosted: {
+        runtime: fixture.runtime,
+        origin: fixture.runtime.links.capture({
+          kind: 'project',
+          id: location.projectId,
+        }),
+      },
+      generateId: () => id,
+    });
+    expect(result.workspaceId).toBe(id);
+    expect(result.committed?.origin).toMatchObject({
+      endpoint: fixture.runtime.scope.endpoint,
+      accountId: fixture.runtime.scope.userId,
+      sessionId: fixture.runtime.scope.sessionId,
+      resource: { kind: 'workspace', id },
+    });
+    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+    result.dispose();
+  } finally {
+    fixture.destroy();
+    vi.unstubAllGlobals();
+  }
 });

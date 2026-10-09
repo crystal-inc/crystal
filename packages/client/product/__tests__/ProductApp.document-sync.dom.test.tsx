@@ -1,3 +1,5 @@
+import { hostedWorkspaceCacheKey } from '@/features/workspace-catalog';
+import { hostedCreatedWorkspaceFixture } from './features/workspace-catalog/_hostedCreatedWorkspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
 import { transferableAbortController } from 'node:util';
 import './features/onboarding/_existingAccountRpc';
@@ -6,7 +8,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceDoc } from '@repo/workspace';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
-import { createWorkspace } from '@/features/workspace-catalog';
 import { createDocumentSyncRuntime } from '@/features/editor/core/workspace/documentSync/documentSyncRuntime';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
@@ -81,6 +82,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const hostedFixtures: ReturnType<typeof hostedCreatedWorkspaceFixture>[] = [];
+afterEach(() => {
+  hostedFixtures.splice(0).forEach((fixture) => fixture.destroy());
+});
+
 describe('ProductApp document sync on the editor route', () => {
   it('renders a newly created workspace while the probe is unresolved and retains the job across navigation', async () => {
     const user = userEvent.setup();
@@ -102,15 +108,31 @@ describe('ProductApp document sync on the editor route', () => {
     });
     await session.bootstrap();
     const fake = createFakeWorkspaceCatalog();
-    const created = await createWorkspace({
-      catalog: fake.catalog,
-      location: {
-        kind: 'project',
-        teamId: fakeTeamId,
-        projectId: fakeProjectId,
-      },
-      generateId: () => `created-${crypto.randomUUID()}`,
+    const server = hostedCreatedWorkspaceFixture(session, {
+      kind: 'project',
+      teamId: fakeTeamId,
+      projectId: fakeProjectId,
     });
+    hostedFixtures.push(server);
+    const created = await server.create(
+      `created-${crypto.randomUUID()}`,
+      fake.catalog,
+    );
+    await expect(
+      server.runtime.api.sharing.inspect({
+        resource: { kind: 'workspace', id: 'unknown-fixture-file' },
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    const creation = server.requests.filter(
+      (r) => new URL(r.url).pathname === '/rpc/catalog/workspaces/create',
+    );
+    expect(creation).toHaveLength(1);
+    expect((await creation[0]!.json()).json).toMatchObject({
+      id: created.id,
+      location: { kind: 'project', projectId: fakeProjectId },
+    });
+    expect(server.runtime.scope.userId).toBe('account-a');
+    expect(server.runtime.scope.sessionId).toBe('session-a');
     const capture = vi.spyOn(WorkspaceDoc.prototype, 'captureSnapshot');
     const probe = vi.fn(
       () => new Promise<{ status: 'existing' }>(() => undefined),
@@ -152,7 +174,12 @@ describe('ProductApp document sync on the editor route', () => {
     ).toBeTruthy();
     await waitFor(() => expect(probe).toHaveBeenCalledOnce());
     // The substituted canvas does not run useBootstrapWorkspace, which owns this handoff in production.
-    claimImportHandoff(created.id);
+    claimImportHandoff(
+      created.id,
+      hostedWorkspaceCacheKey(
+        server.runtime.links.capture({ kind: 'workspace', id: created.id }),
+      ),
+    );
     expect(capture).not.toHaveBeenCalled();
     await user.click(
       await screen.findByRole('button', { name: 'Go to dashboard' }),
@@ -196,11 +223,15 @@ describe('ProductApp document sync on the editor route', () => {
     );
     const local = createLocalProductServices();
     const fake = createFakeWorkspaceCatalog();
-    window.history.replaceState(
-      null,
-      '',
-      `/editor/uncached-${crypto.randomUUID()}`,
-    );
+    const server = hostedCreatedWorkspaceFixture(session, {
+      kind: 'project',
+      teamId: fakeTeamId,
+      projectId: fakeProjectId,
+    });
+    hostedFixtures.push(server);
+    const remoteId = `uncached-${crypto.randomUUID()}`;
+    server.knownRemote(remoteId);
+    window.history.replaceState(null, '', `/editor/${remoteId}`);
     const view = render(
       <ProductApp
         composition={{

@@ -1,24 +1,26 @@
+import {
+  useWorkspaceCatalogResourceCache,
+  createHostedCatalogApi,
+  useWorkspaceCatalog,
+} from '@/features/workspace-catalog';
 import { useRef, useState } from 'react';
 import { getClientHost } from '@/platform';
 import { sharingQueryKeys } from '../queries/useResourceSharing';
 import { useMountEffect } from '@repo/shared/react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type {
-  AccessLevel,
-  ApiContractClient,
-  ContentResourceRef,
-  ResourceLink,
-  ResourceSharingDetails,
-  UpdateAudienceInput,
+import { useMutation } from '@tanstack/react-query';
+import {
+  type AccessLevel,
+  type ApiContractClient,
+  type ContentResourceRef,
+  type ResourceLink,
+  type ResourceSharingDetails,
+  type UpdateAudienceInput,
 } from '@repo/api-contracts';
-import { createHostedCatalogApi } from '@/features/workspace-catalog/hostedCatalogApi';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
-import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
 
 /** Each gesture belongs to one mounted resource and authenticated runtime. */
 export function useSharingActions(resource: ContentResourceRef) {
   const { hosted, mutationOptions } = useWorkspaceCatalog();
-  const client = useQueryClient();
+  const client = useWorkspaceCatalogResourceCache();
   const [copyState, setCopyState] = useState<{
     status: 'idle' | 'copying' | 'copied' | 'failed';
     link: string | null;
@@ -72,16 +74,12 @@ export function useSharingActions(resource: ContentResourceRef) {
           value = await command(api.sharing);
         } catch (error) {
           assertCurrent(attempt);
-          await client.invalidateQueries({
-            queryKey: workspaceCatalogQueryKeys.all,
-          });
+          await client.invalidate();
           assertCurrent(attempt);
           throw error;
         }
         assertCurrent(attempt);
-        await client.invalidateQueries({
-          queryKey: workspaceCatalogQueryKeys.all,
-        });
+        await client.invalidate();
         assertCurrent(attempt);
         result = value;
       });
@@ -145,7 +143,7 @@ export function useSharingActions(resource: ContentResourceRef) {
         ...sharingQueryKeys.resource(hosted?.scope.key, resource),
         'details',
       ];
-      const state = client.getQueryState<ResourceSharingDetails>(key);
+      const state = client.getState<ResourceSharingDetails>(key);
       const latest = state?.data?.sharing.link;
       if (
         state?.isInvalidated ||

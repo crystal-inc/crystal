@@ -1,3 +1,4 @@
+import type { ResourceOrigin } from '@/features/workspace-catalog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Plus } from '@repo/ui-kit/icons';
 import type { WorkspaceLocation } from '@repo/workspace';
@@ -11,6 +12,8 @@ import { ImportFromWebButton } from '@/features/web-import';
 
 interface ProjectWorkspaceActionsProps {
   location: WorkspaceLocation;
+  origin?: ResourceOrigin;
+  disabled?: boolean;
   createPending: boolean;
   crystalImport: CrystalImporter;
   onCreate(): void;
@@ -19,6 +22,8 @@ interface ProjectWorkspaceActionsProps {
 
 export function ProjectWorkspaceActions({
   location,
+  origin,
+  disabled = false,
   createPending,
   crystalImport,
   onCreate,
@@ -29,15 +34,30 @@ export function ProjectWorkspaceActions({
       <Button
         variant='primary'
         icon={<Plus aria-hidden='true' size={15} />}
-        disabled={createPending}
+        disabled={disabled || createPending}
         onClick={onCreate}
       >
         Create Workspace
       </Button>
-      <ImportFigButton onImported={onImported} location={location} />
-      <ImportPenpotButton onImported={onImported} location={location} />
-      <ImportCrystalButton importer={crystalImport} />
-      <ImportFromWebButton onImported={onImported} location={location}>
+      <ImportFigButton
+        onImported={onImported}
+        location={location}
+        origin={origin}
+        disabled={disabled}
+      />
+      <ImportPenpotButton
+        onImported={onImported}
+        location={location}
+        origin={origin}
+        disabled={disabled}
+      />
+      <ImportCrystalButton importer={crystalImport} disabled={disabled} />
+      <ImportFromWebButton
+        onImported={onImported}
+        location={location}
+        origin={origin}
+        disabled={disabled}
+      >
         Import from web
       </ImportFromWebButton>
     </>

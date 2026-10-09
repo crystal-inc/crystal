@@ -31,19 +31,36 @@ const ALLOWED_DEPENDENCIES = {
   // The dashboard is the one screen composing every collection, so it is the
   // only slice allowed to reach across into them.
   dashboard: ['workspace-collection'],
-  projects: ['shared', 'workspace-actions', 'workspace-collection'],
+  drafts: ['personal'],
+  favorites: ['personal'],
+  personal: ['trash', 'workspace-collection'],
+  'resource-transfer': ['shared'],
+  'shared-with-me': ['personal'],
+  trash: [],
+  projects: [
+    'shared',
+    'workspace-actions',
+    'workspace-collection',
+    'resource-transfer',
+  ],
   shared: [],
   // The sidebar is the navigation between projects, so it also carries the
   // way to make one — the create-project dialog lives with its feature.
   shell: ['projects'],
-  'workspace-actions': ['shared'],
+  'workspace-actions': ['shared', 'resource-transfer'],
   'workspace-collection': ['shell', 'workspace-actions'],
 } as const;
 const EXPECTED_SOURCE_DIRECTORIES = [
   'dashboard',
+  'drafts',
+  'favorites',
+  'personal',
   'projects',
+  'resource-transfer',
   'shared',
+  'shared-with-me',
   'shell',
+  'trash',
   'workspace-actions',
   'workspace-collection',
 ] as const;
@@ -557,7 +574,11 @@ describe('dashboard dependency graph helpers', () => {
   });
 
   it('normalizes traversal aliases to the dashboard root barrel', () => {
-    const sourceFile = join(DASHBOARD_SRC, 'dashboard', 'TraversalRootFixture.ts');
+    const sourceFile = join(
+      DASHBOARD_SRC,
+      'dashboard',
+      'TraversalRootFixture.ts',
+    );
     const graph = dashboardDependencyGraph([
       {
         sourceFile,

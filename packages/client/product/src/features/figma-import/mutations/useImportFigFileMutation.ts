@@ -1,12 +1,46 @@
 import { useMutation } from '@tanstack/react-query';
 import type { WorkspaceLocation } from '@repo/workspace';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
-import { importFigFile } from '../importFigFile';
-
-export function useImportFigFileMutation(location: WorkspaceLocation) {
-  const { catalog, mutationOptions } = useWorkspaceCatalog();
-  return useMutation({
-    mutationFn: (file: File) => importFigFile(file, { catalog, location }),
+import {
+  useWorkspaceCatalog,
+  CommittedWorkspaceError,
+  type ResourceOrigin,
+} from '@/features/workspace-catalog';
+import { importFigFile, type ImportFigFileOptions } from '../importFigFile';
+export function useImportFigFileMutation(
+  location: WorkspaceLocation,
+  origin?: ResourceOrigin,
+) {
+  const { catalog, hosted, mutationOptions } = useWorkspaceCatalog();
+  const mutation = useMutation({
     ...mutationOptions,
+    mutationFn: (input: { file: File; options: ImportFigFileOptions }) =>
+      importFigFile(input.file, input.options),
+    retry: (count, error) =>
+      !(error instanceof CommittedWorkspaceError) &&
+      (mutationOptions.retry === true ||
+        (typeof mutationOptions.retry === 'number' &&
+          count < mutationOptions.retry)),
   });
+  return {
+    ...mutation,
+    capture: (): ImportFigFileOptions => ({
+      catalog,
+      location,
+      ...(hosted?.version === 2
+        ? {
+            hosted: {
+              runtime: hosted,
+              origin:
+                origin ??
+                (location.kind === 'project'
+                  ? hosted.links.capture({
+                      kind: 'project',
+                      id: location.projectId,
+                    })
+                  : undefined),
+            },
+          }
+        : {}),
+    }),
+  };
 }

@@ -1,3 +1,4 @@
+import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, renderHook, waitFor } from '@testing-library/react';
@@ -12,7 +13,6 @@ import {
   WorkspaceCatalogContext,
   type WorkspaceCatalogContextValue,
   useWorkspaceSummary,
-  workspaceCatalogQueryKeys,
 } from '@/features/workspace-catalog';
 import {
   createFakeWorkspaceCatalog,

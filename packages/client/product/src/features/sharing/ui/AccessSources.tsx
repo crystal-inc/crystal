@@ -27,8 +27,15 @@ export function AccessSources({
       <ul className='flex flex-col gap-1 text-caption text-foreground-muted'>
         {sharing.access.sources.map((source, index) => (
           <li key={`${source.kind}:${source.resource.id}:${index}`}>
-            <span>{labels[source.kind]}</span> ·{' '}
-            {source.level === 'edit' ? 'Can edit' : 'Can view'}
+            <span>
+              {source.kind === 'project-grant' &&
+              sharing.access.resource.kind === 'project' &&
+              source.resource.kind === 'project' &&
+              sharing.access.resource.id === source.resource.id
+                ? 'Direct project access'
+                : labels[source.kind]}
+            </span>{' '}
+            · {source.level === 'edit' ? 'Can edit' : 'Can view'}
           </li>
         ))}
       </ul>

@@ -1,3 +1,9 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  WorkspaceCatalogContext,
+  type WorkspaceCatalogContextValue,
+} from '@/features/workspace-catalog';
+import { createFakeWorkspaceCatalog } from '../../workspace-catalog/_fakeCatalog';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -49,7 +55,8 @@ const useCreateWorkspaceMutation = vi.hoisted(() =>
   vi.fn(() => createMutation),
 );
 
-vi.mock('@/features/workspace-catalog', () => ({
+vi.mock('@/features/workspace-catalog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/workspace-catalog')>()),
   useWorkspaceCatalog: () => ({ identity: { userId: 'user-1' } }),
   useCurrentTeam: () => currentTeam,
   useProjects: () => projects,
@@ -69,14 +76,31 @@ const shellActions = {
 };
 
 function renderTopBar(route: DashboardRoute) {
+  const fake = createFakeWorkspaceCatalog();
+  const value: WorkspaceCatalogContextValue = {
+    catalog: fake.catalog,
+    identity: fake.identity,
+    queryOptions: {
+      retry: false,
+      staleTime: Infinity,
+      networkMode: 'always',
+      refetchOnWindowFocus: false,
+    },
+    mutationOptions: { retry: false, networkMode: 'always' },
+  };
+
   return render(
-    <AppShell.Provider
-      state={{ leftCollapsed: false, rightCollapsed: false }}
-      actions={shellActions}
-      meta={{}}
-    >
-      <WorkspaceTopBar route={route} />
-    </AppShell.Provider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <WorkspaceCatalogContext value={{ status: 'ready', value }}>
+        <AppShell.Provider
+          state={{ leftCollapsed: false, rightCollapsed: false }}
+          actions={shellActions}
+          meta={{}}
+        >
+          <WorkspaceTopBar route={route} />
+        </AppShell.Provider>
+      </WorkspaceCatalogContext>
+    </QueryClientProvider>,
   );
 }
 

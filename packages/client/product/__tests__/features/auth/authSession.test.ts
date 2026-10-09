@@ -94,6 +94,69 @@ describe('browser auth session', () => {
     });
   });
 
+  it('drains a pre-departure rotation before obtaining a genuinely new session proof', async () => {
+    let finishOld!: (response: Response) => void;
+    let finishFresh!: (response: Response) => void;
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(sessionResponse('initial'))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            finishOld = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            finishFresh = resolve;
+          }),
+      );
+    const session = createBrowserAuthSession({
+      baseUrl: 'https://api.crystal.test',
+      fetch,
+    });
+    await session.bootstrap();
+    const oldRotation = session.refresh();
+    await vi.advanceTimersByTimeAsync(0);
+    const drained = session.getRequestAuthorization();
+    const freshProof = drained.then(() => session.refresh());
+    const resumed = vi.fn();
+    void freshProof.then(resumed);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    finishOld(sessionResponse('pre-departure'));
+    await oldRotation;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(5);
+    expect(resumed).not.toHaveBeenCalled();
+    expect(fetch.mock.calls[3]?.[1]?.headers).toEqual({
+      'x-crystal-csrf': 'pre-departure',
+    });
+    finishFresh(
+      Response.json({
+        principal: { ...principal, userId: 'user-2', sessionId: 'session-2' },
+        csrfToken: 'fresh-return',
+        expiresAt: 1_800_000,
+        refreshAfter: 1_350_000,
+        providers,
+      }),
+    );
+    await freshProof;
+    expect(session.getSnapshot()).toMatchObject({
+      status: 'authenticated',
+      principal: { userId: 'user-2', sessionId: 'session-2' },
+    });
+    expect(session.requireRequestAuthorization().credential).toBe(
+      'fresh-return',
+    );
+    expect(resumed).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls[2]?.[1]).toMatchObject({ credentials: 'include' });
+    expect(fetch.mock.calls[4]?.[1]).toMatchObject({ credentials: 'include' });
+    session.invalidate();
+  });
+
   it('refreshes at the server deadline without unmounting the authenticated editor', async () => {
     const fetch = vi
       .fn()

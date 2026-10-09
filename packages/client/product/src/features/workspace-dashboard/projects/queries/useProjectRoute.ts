@@ -1,19 +1,14 @@
-import { useQuery } from '@tanstack/react-query';
-import type { ProjectId, TeamId } from '@repo/workspace';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
-import { createHostedCatalogApi } from '@/features/workspace-catalog/hostedCatalogApi';
-import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
+import {
+  useWorkspaceCatalogResourceQuery,
+  useWorkspaceCatalog,
+  createHostedCatalogApi,
+} from '@/features/workspace-catalog';
+import { type ProjectId, type TeamId } from '@repo/workspace';
 
 export function useProjectRoute(projectId: ProjectId, linkId?: string) {
   const { catalog, hosted, queryOptions } = useWorkspaceCatalog();
-  return useQuery({
-    queryKey: [
-      ...workspaceCatalogQueryKeys.all,
-      'project-route',
-      hosted?.scope.key,
-      projectId,
-      linkId ?? null,
-    ],
+  return useWorkspaceCatalogResourceQuery({
+    key: ['project-route', hosted?.scope.key, projectId, linkId ?? null],
     enabled: hosted?.version === 2,
     queryFn: async () => {
       if (!hosted) throw new Error('Hosted project unavailable');
