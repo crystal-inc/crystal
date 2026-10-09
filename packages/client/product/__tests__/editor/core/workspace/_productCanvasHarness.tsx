@@ -23,6 +23,8 @@ import { usePublishCanvasViewportRect } from '@/features/editor/templates/primar
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
+import { TopBarSideTabs } from '@/features/editor/templates/primary/TopBarSideTabs';
+import { TopBarTools } from '@/features/editor/templates/primary/TopBarTools';
 import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
 import {
   WorkSpaceContext,
@@ -401,6 +403,8 @@ function ReadyDocumentEditor({
           {geometry ? <MeasuredCanvasWorkArea /> : null}
           <PageTabWorkSurfaceBridge canvasColor='#242424'>
             <TopBarPages />
+            <TopBarSideTabs />
+            <TopBarTools />
           </PageTabWorkSurfaceBridge>
           <PrimaryToolbar />
           <EditorCanvases main={<Editor.Canvas />} />
@@ -465,14 +469,11 @@ export function measuredSplitGeometry() {
             : window.innerWidth;
       return new DOMRect(0, 0, width, window.innerHeight);
     }
-    const isContent =
-      element.hasAttribute('data-canvas-view') ||
-      element instanceof HTMLCanvasElement;
     return new DOMRect(
       Number.parseFloat(pane.style.left),
-      Number.parseFloat(pane.style.top) + (isContent ? 36 : 0),
+      Number.parseFloat(pane.style.top),
       Number.parseFloat(pane.style.width),
-      Number.parseFloat(pane.style.height) - (isContent ? 36 : 0),
+      Number.parseFloat(pane.style.height),
     );
   };
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(

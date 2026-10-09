@@ -1,3 +1,10 @@
+export {
+  normalizeBrowserUrl,
+  type BrowserHost,
+  type BrowserSession,
+  type BrowserState,
+  type BrowserViewRect,
+} from './BrowserHost';
 export type {
   ClientHost,
   FilePickerFilter,

@@ -161,9 +161,7 @@ it('completes A/B shared chrome, text, transfer Undo, rapid resize, tabs/hide an
     reconcile();
   }
   const partition = separator.getAttribute('aria-valuenow');
-  await user.click(
-    screen.getByRole('button', { name: 'Maximize side canvas' }),
-  );
+  await user.click(screen.getByRole('button', { name: 'Maximize side view' }));
   expect(screen.queryByRole('tree', { name: 'Main layers' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Restore split' }));
   reconcile();
@@ -175,7 +173,7 @@ it('completes A/B shared chrome, text, transfer Undo, rapid resize, tabs/hide an
   expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
   await openRestartPage(user, 'Retained reference');
   expect(
-    within(screen.getByRole('tablist', { name: 'Side canvases' })).getAllByRole(
+    within(screen.getByRole('tablist', { name: 'Side views' })).getAllByRole(
       'tab',
     ),
   ).toHaveLength(2);
@@ -185,7 +183,7 @@ it('completes A/B shared chrome, text, transfer Undo, rapid resize, tabs/hide an
     }),
   );
   expect(
-    within(screen.getByRole('tablist', { name: 'Side canvases' })).getAllByRole(
+    within(screen.getByRole('tablist', { name: 'Side views' })).getAllByRole(
       'tab',
     ),
   ).toHaveLength(2);
@@ -211,7 +209,7 @@ it('completes A/B shared chrome, text, transfer Undo, rapid resize, tabs/hide an
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
-  const strip = within(screen.getByRole('tablist', { name: 'Side canvases' }));
+  const strip = within(screen.getByRole('tablist', { name: 'Side views' }));
   expect(strip.getAllByRole('tab')).toHaveLength(2);
   await user.click(strip.getByRole('tab', { name: 'Side document' }));
   await waitFor(() =>
@@ -272,6 +270,7 @@ it('shares same-Page history and instance links, then materializes a foreign cop
       resolve(import.meta.dirname, '../../../../src/assets/img/bg.png'),
     ),
   );
+  // Uploaded fixture fonts use an explicit alias; the Inter slot belongs to the bundled face.
   const fontBytes = new Uint8Array(
     await readFile(
       resolve(
@@ -308,7 +307,7 @@ it('shares same-Page history and instance links, then materializes a foreign cop
       content: { textContent: 'Retained font' },
       creationProperties: {
         ...DEFAULT_TEXT_CREATION_PROPERTIES,
-        fontFamily: 'Inter',
+        fontFamily: 'Source Inter',
         fontWeight: 400,
         fontSize: 14,
       },
@@ -333,7 +332,7 @@ it('shares same-Page history and instance links, then materializes a foreign cop
     a.addImage(hash, bytes);
     a.addFont({
       id: 'exact-font',
-      family: 'Inter',
+      family: 'Source Inter',
       weight: 400,
       italic: false,
       bytes: fontBytes,
@@ -405,9 +404,9 @@ it('shares same-Page history and instance links, then materializes a foreign cop
   );
   await waitFor(() =>
     expect(
-      within(
-        screen.getByRole('tablist', { name: 'Side canvases' }),
-      ).getAllByRole('tab'),
+      within(screen.getByRole('tablist', { name: 'Side views' })).getAllByRole(
+        'tab',
+      ),
     ).toHaveLength(2),
   );
   // Tabs publish before an asynchronously opened document attaches its canvas.

@@ -1,3 +1,4 @@
+import type { BrowserHost } from './BrowserHost';
 import type {
   FrameMetricsSnapshot,
   RenderCoreHost,
@@ -428,6 +429,8 @@ export type SessionCarrier =
     }>;
 
 export interface ClientHost {
+  /** Present only when the shell supports isolated embedded browser sessions. */
+  browser?: BrowserHost;
   navigation: NavigationHost;
   files: FileHost;
   renderer: RendererHost;

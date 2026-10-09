@@ -4,11 +4,13 @@ import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceCont
 import { useCanvasSplitGeometry } from '@/features/editor/core/workspace/useCanvasSplitGeometry';
 import { Panel } from '@/shared/panel';
 import { useCanvasSplitResize } from '@/features/editor/core/hooks/useCanvasSplitResize';
+import { EditorSideTools } from './EditorSideTools';
 
 export function EditorCanvases({ main }: { main: ReactNode }) {
   const editor = useEditorSpace();
   const visible = useCanvasSplitGeometry();
   const side = editor?.side;
+  const split = editor?.sidePaneShown;
   const publishOutlet = editor?.publishOutlet;
   const outlet = useCallback(
     (element: HTMLDivElement | null) => publishOutlet?.('side', element),
@@ -21,7 +23,7 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
   const widths = splitEditorWidth(rect.width, editor?.layout);
   const resize = useCanvasSplitResize(rect.width);
   const splitX = rect.x + widths.main;
-  const maximized = !!side && editor?.layout.maximizedPaneId === 'side';
+  const maximized = !!split && editor?.layout.maximizedPaneId === 'side';
   // Hidden Main retains a valid positive host rect. Native visibility, never a
   // zero-sized output, suppresses its surface during another pane's maximize.
   const mainEdge =
@@ -39,13 +41,13 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
         inert={maximized}
         className='absolute inset-0 z-0'
         style={{
-          right: side ? `calc(100% - ${maximized ? mainEdge : splitX}px)` : 0,
+          right: split ? `calc(100% - ${maximized ? mainEdge : splitX}px)` : 0,
           visibility: maximized ? 'hidden' : undefined,
         }}
       >
         {main}
       </div>
-      {side ? (
+      {split && editor ? (
         <div
           id='side-canvas-pane'
           role='region'
@@ -67,74 +69,10 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
               />
             )}
           </Panel.Provider>
-          <div
-            className='absolute inset-x-0 bottom-0 top-9 overflow-hidden'
-            ref={outlet}
-          />
-          <div
-            role='tablist'
-            aria-label='Side canvases'
-            className='absolute inset-x-0 top-0 z-40 flex h-9 items-center gap-1 overflow-x-auto bg-background'
-          >
-            {editor.sidePane?.tabs.map((tab) => (
-              <div
-                key={tab.adapter.descriptor.viewId}
-                className='flex shrink-0 items-center'
-              >
-                <button
-                  type='button'
-                  role='tab'
-                  aria-selected={tab === side}
-                  onClick={() => editor.select(tab.adapter.descriptor.viewId)}
-                  className='rounded px-2 py-1 text-label'
-                >
-                  {tab.title ?? 'Canvas'}
-                </button>
-                <button
-                  type='button'
-                  aria-label={`Close ${tab.title ?? 'Canvas'} view`}
-                  onClick={() => editor.close(tab.adapter.descriptor.viewId)}
-                  className='px-1 text-label'
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-            <button
-              type='button'
-              aria-label={maximized ? 'Restore split' : 'Maximize side canvas'}
-              onClick={() => (maximized ? editor.restore() : editor.maximize())}
-              className='px-2 text-label'
-            >
-              {maximized ? 'Restore' : 'Maximize'}
-            </button>
-            <button
-              type='button'
-              aria-label='Hide side panel'
-              onClick={() => editor.hide()}
-              className='px-2 text-label'
-            >
-              Hide
-            </button>
+          <div className='absolute inset-0 overflow-hidden' ref={outlet}>
+            {side ? null : <EditorSideTools />}
           </div>
-          <button
-            type='button'
-            aria-label='Close side canvas'
-            onClick={() => editor.close()}
-            className='absolute left-2 top-11 z-40 rounded bg-background px-2 py-1 text-label'
-          >
-            Close
-          </button>
         </div>
-      ) : editor?.sidePane?.hidden ? (
-        <button
-          type='button'
-          aria-label='Show side panel'
-          onClick={() => editor.show()}
-          className='absolute right-2 top-2 z-40 rounded bg-background px-2 py-1 text-label'
-        >
-          Show side panel
-        </button>
       ) : null}
     </>
   );

@@ -1,4 +1,4 @@
-import { createElement } from 'react';
+import { createElement, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it } from 'vitest';
 import { page, userEvent } from '@vitest/browser/context';
@@ -17,9 +17,12 @@ import { __resetForMeasurement } from '@/testing';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
+import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { Editor } from '@/features/editor/ui/editor';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
+import { TopBarSideTabs } from '@/features/editor/templates/primary/TopBarSideTabs';
+import { TopBarTools } from '@/features/editor/templates/primary/TopBarTools';
 import { PageTabWorkSurfaceBridge } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
 import { usePublishCanvasViewportRect } from '@/features/editor/templates/primary/shell/usePublishCanvasViewportRect';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
@@ -51,27 +54,33 @@ function DocumentEditor({ doc }: { doc: WorkspaceDoc }) {
   const boot = useBootstrapWorkspace(doc.id, doc);
   if (boot.state !== 'ready')
     return createElement('p', null, `Opening ${doc.id}`);
+  const titlebarProps = {
+    canvasColor: '#fff',
+    children: createElement(
+      'div',
+      { className: 'flex items-center' },
+      createElement(TopBarPages),
+      createElement(TopBarSideTabs),
+      createElement(TopBarTools),
+    ),
+  };
   const content = createElement(
     Editor.Provider,
     null,
     createElement(
       'div',
       { style: { position: 'relative', zIndex: 40 } },
-      createElement(PageTabWorkSurfaceBridge, {
-        canvasColor: '#fff',
-        children: createElement(TopBarPages),
-      }),
+      createElement(PageTabWorkSurfaceBridge, titlebarProps),
       createElement(PrimaryToolbar),
     ),
     createElement(CanvasWorkArea),
   );
-  return createElement(WorkspaceDocProvider, {
+  const surfaceProps = { value: boot.surface, children: content };
+  const documentProps = {
     value: doc,
-    children: createElement(WorkspaceSurfaceProvider, {
-      value: boot.surface,
-      children: content,
-    }),
-  });
+    children: createElement(WorkspaceSurfaceProvider, surfaceProps),
+  };
+  return createElement(WorkspaceDocProvider, documentProps);
 }
 
 function CanvasWorkArea() {
@@ -194,7 +203,19 @@ it('positions actual side PM and clips fresh pointer input to its canvas while k
   mountHost = document.createElement('div');
   document.body.append(mountHost);
   reactRoot = createRoot(mountHost);
-  reactRoot.render(createElement(DocumentEditor, { doc }));
+  const realtimeProps: ComponentProps<typeof WorkspaceRealtimeProvider> = {
+    documentId: doc.id,
+    endpoint: 'wss://crystal.test/realtime/workspace',
+    webSocketProtocols: ['crystal-workspace-v2'],
+    openDocument: async () => doc!,
+    createClient: () => ({
+      start: async () => {},
+      dispose: async () => {},
+      retryConnection: async () => {},
+    }),
+    children: createElement(DocumentEditor, { doc }),
+  };
+  reactRoot.render(createElement(WorkspaceRealtimeProvider, realtimeProps));
   await expect.poll(() => document.querySelectorAll('canvas').length).toBe(1);
   await page.getByRole('tab', { name: 'Reference' }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Open beside main' }).click();
@@ -275,7 +296,7 @@ it('positions actual side PM and clips fresh pointer input to its canvas while k
   // A real window resize moves the pane without multiplying its CSS origin.
   const localLeft = host.getBoundingClientRect().left - pane.left;
   await page.viewport(1260, 840);
-  await expect.poll(() => root.getBoundingClientRect().left).toBe(841);
+  await expect.poll(() => root.getBoundingClientRect().left).toBe(840);
   expect(
     Math.abs(
       host.getBoundingClientRect().left -
@@ -286,13 +307,23 @@ it('positions actual side PM and clips fresh pointer input to its canvas while k
   expect(root.scrollLeft).toBe(0);
   expect(root.scrollTop).toBe(0);
   await page.viewport(1200, 800);
-  await expect.poll(() => root.getBoundingClientRect().left).toBe(801);
-  const mainCanvas = document.querySelector<HTMLCanvasElement>(
-    '[data-canvas-view="main-canvas"] canvas',
+  await expect.poll(() => root.getBoundingClientRect().left).toBe(800);
+  // The shared separator has a hit target spanning both panes. Pick fresh
+  // Main input beyond that real target, while still outside the clipped PM.
+  const separator = document.querySelector<HTMLElement>(
+    '[role="separator"][aria-label="Resize side canvas"]',
   )!;
-  const mainRect = mainCanvas.getBoundingClientRect();
-  await userEvent.click(mainCanvas, {
-    position: { x: outside.x - mainRect.left, y: outside.y - mainRect.top },
+  const mainPoint = {
+    x: separator.getBoundingClientRect().left - 4,
+    y: outside.y,
+  };
+  const mainTarget = document.elementFromPoint(mainPoint.x, mainPoint.y)!;
+  expect(
+    mainTarget.closest('[data-canvas-view]')?.getAttribute('data-canvas-view'),
+  ).toBe('main-canvas');
+  const mainRect = mainTarget.getBoundingClientRect();
+  await userEvent.click(mainTarget, {
+    position: { x: mainPoint.x - mainRect.left, y: mainPoint.y - mainRect.top },
   });
   await expect
     .poll(() => document.querySelectorAll('[contenteditable="true"]').length)

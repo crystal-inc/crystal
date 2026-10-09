@@ -27,6 +27,7 @@ import {
 import { createNativeProfileRecordingHost } from './profileRecording';
 import { createProviderSignIn } from './providerSignIn';
 import { createNativeLocalAiHost } from './localAiHost';
+import { createNativeBrowserHost } from './browserHost';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { applyNativePlatformClass } from './nativePlatformClass';
@@ -198,6 +199,8 @@ function createSessionCarrier(
 }
 
 interface CreateNativeHostOptions {
+  /** Selected from the authoritative Rust host_platform value at startup. */
+  readonly enableBrowser?: boolean;
   readonly enableLocalAi?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
   /** Where the document was served from; the webview's own location unless a test says otherwise. */
@@ -229,6 +232,15 @@ export function createNativeHost(
       )
     : undefined;
   return {
+    ...(options.enableBrowser
+      ? {
+          browser: createNativeBrowserHost(
+            (command, args) => invoke(command, args),
+            (receive) => new Channel<unknown>(receive),
+            (url) => openUrl(url),
+          ),
+        }
+      : {}),
     navigation: createWebviewNavigation(),
     files: {
       pickFiles,

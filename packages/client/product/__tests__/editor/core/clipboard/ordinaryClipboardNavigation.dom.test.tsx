@@ -55,6 +55,8 @@ import { mapAffinePoint, nodeWorldAffine } from '@repo/engine/geometry';
 import { resolveInstanceTree, componentLayerId } from '@repo/engine/scene';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
+import { TopBarSideTabs } from '@/features/editor/templates/primary/TopBarSideTabs';
+import { TopBarTools } from '@/features/editor/templates/primary/TopBarTools';
 
 const documents: WorkspaceDoc[] = [];
 const originalAdapter = axios.defaults.adapter;
@@ -231,6 +233,8 @@ function ReadyDocumentEditor({
           {children}
           <PageTabWorkSurfaceBridge canvasColor='#242424'>
             <TopBarPages />
+            <TopBarSideTabs />
+            <TopBarTools />
           </PageTabWorkSurfaceBridge>
           <EditorCanvases main={<Editor.Canvas />} />
         </Editor.Provider>
@@ -1924,7 +1928,9 @@ it('copies a side workspace instance into the clicked main canvas after its real
       width: 999,
     }),
   );
-  await user.click(screen.getByRole('button', { name: 'Close side canvas' }));
+  await user.click(
+    screen.getByRole('button', { name: 'Close Side document view' }),
+  );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );
@@ -2474,7 +2480,9 @@ it('captures side instance Hug text with its bound source metrics and serializer
       .filter((request) => request.hostIndex === 1)
       .every((request) => request.fontId === sideSourceFaceId),
   ).toBe(true);
-  await user.click(screen.getByRole('button', { name: 'Close side canvas' }));
+  await user.click(
+    screen.getByRole('button', { name: 'Close Side document view' }),
+  );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );

@@ -404,9 +404,8 @@ describe('primary editor AppShell composition', () => {
     expect(pagesRail?.classList.contains('min-w-0')).toBe(true);
     expect(pagesViewport?.classList.contains('max-w-[50vw]')).toBe(true);
     expect(trailing?.classList.contains('gap-1.5')).toBe(true);
-    expect(trailing?.classList.contains('mr-3')).toBe(true);
+    expect(trailing?.classList.contains('mx-3')).toBe(true);
     expect(trailing?.classList.contains('pt-[6px]')).toBe(false);
-    expect((trailing as HTMLElement | null)?.style.width).toBe('264px');
   });
 
   it('returns a failed workspace load to the dashboard', async () => {

@@ -184,9 +184,7 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
     expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
   );
   const camera = nativeViewportCalls[1]!.at(-1)!;
-  await user.click(
-    screen.getByRole('button', { name: 'Maximize side canvas' }),
-  );
+  await user.click(screen.getByRole('button', { name: 'Maximize side view' }));
   await waitFor(() => expect(nativeWork[0]!.discards).toBe(1));
   expect(nativeWork[0]!.budgets.at(-1)).toBe(1024 * 1024);
   expect(
@@ -219,7 +217,7 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
   expect(nativeWork).toHaveLength(2);
   expect(nativeViewportCalls[1]!.at(-1)).toEqual(camera);
   expect(
-    within(screen.getByRole('tablist', { name: 'Side canvases' }))
+    within(screen.getByRole('tablist', { name: 'Side views' }))
       .getByRole('tab', { name: 'Reference' })
       .getAttribute('aria-selected'),
   ).toBe('true');
@@ -318,7 +316,7 @@ it('restores before a preceding quota reply and preserves admission, geometry an
   const restoredPartition = separator.getAttribute('aria-valuenow');
   try {
     await user.click(
-      screen.getByRole('button', { name: 'Maximize side canvas' }),
+      screen.getByRole('button', { name: 'Maximize side view' }),
     );
     expect(
       nativeWork.every((work) =>
@@ -370,7 +368,7 @@ it('restores before a preceding quota reply and preserves admission, geometry an
     Math.round(canvases[1]!.clientHeight),
   ]);
   expect(
-    within(screen.getByRole('tablist', { name: 'Side canvases' }))
+    within(screen.getByRole('tablist', { name: 'Side views' }))
       .getByRole('tab', { name: 'Reference' })
       .getAttribute('aria-selected'),
   ).toBe('true');
@@ -508,11 +506,11 @@ it('reconciles rapid split resize through the real native transport while a came
     expect(nativeWork[1]!.rects.at(-1)).toMatchObject({
       x: 562,
       width: 350,
-      height: 564,
+      height: 600,
       dpr: 2,
     }),
   );
-  expect(nativeWork[1]!.sizes.slice(surfaceStart)).toEqual([[700, 1128]]);
+  expect(nativeWork[1]!.sizes.slice(surfaceStart)).toEqual([[700, 1200]]);
   expect(nativeWork[1]!.rects.slice(rectStart)).toHaveLength(1);
   expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
     100, 100,
@@ -574,9 +572,7 @@ it('keeps copied canonical content through persistent hidden-source discard, the
   const sourceSnapshot = JSON.stringify([
     ...source.sceneGraph.getAllNodes().values(),
   ]);
-  await user.click(
-    screen.getByRole('button', { name: 'Maximize side canvas' }),
-  );
+  await user.click(screen.getByRole('button', { name: 'Maximize side view' }));
   await waitFor(() => expect(nativeWork[0]!.discards).toBe(1));
   expect(nativeWork[0]!.budgets.at(-1)).toBe(1024 * 1024);
   expect(JSON.stringify([...source.sceneGraph.getAllNodes().values()])).toBe(
@@ -614,7 +610,9 @@ it('keeps copied canonical content through persistent hidden-source discard, the
       source.sceneGraph.getNode(shape.id)!.components.transform.width,
     ).toBe(120),
   );
-  await user.click(screen.getByRole('button', { name: 'Close side canvas' }));
+  await user.click(
+    screen.getByRole('button', { name: 'Close Side document view' }),
+  );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );

@@ -94,16 +94,19 @@ function useOwnedEditorSpace(
           const restored = restore?.(tab);
           return restored ? [restored] : [];
         });
-        return tabs.length
+        return tabs.length || pane.activeViewId === null
           ? [
               {
                 ...pane,
                 tabs,
-                activeViewId: tabs.some(
-                  (tab) => tab.adapter.descriptor.viewId === pane.activeViewId,
-                )
-                  ? pane.activeViewId
-                  : tabs[0]!.adapter.descriptor.viewId,
+                activeViewId:
+                  pane.activeViewId === null ||
+                  tabs.some(
+                    (tab) =>
+                      tab.adapter.descriptor.viewId === pane.activeViewId,
+                  )
+                    ? pane.activeViewId
+                    : tabs[0]!.adapter.descriptor.viewId,
               },
             ]
           : [];
@@ -127,7 +130,7 @@ function useOwnedEditorSpace(
             ...pane,
             tabs: pane.tabs.map((tab) => ({
               descriptor: tab.adapter.descriptor,
-              title: tab.title,
+              title: tab.adapter.getMetadata?.().title || tab.title,
               viewState: tab.adapter.captureViewState?.() ?? null,
             })),
           })),
@@ -190,9 +193,33 @@ function useOwnedEditorSpace(
         : [...previous, next];
     });
   };
+  // The tool picker is an empty pane selection, not a fabricated content tab.
+  const openTools = (paneId = 'side') => {
+    layoutOwner.restore();
+    mainFocus();
+    setPanes((previous) => {
+      const pane = previous.find((value) => value.id === paneId);
+      const next: EditorPane = {
+        id: paneId,
+        tabs: pane?.tabs ?? [],
+        activeViewId: null,
+        hidden: false,
+      };
+      return pane
+        ? previous.map((value) => (value.id === paneId ? next : value))
+        : [...previous, next];
+    });
+  };
+  const activateMain = () => {
+    if (layoutOwner.getSnapshot().maximizedPaneId !== null)
+      layoutOwner.maximize('main');
+    mainFocus();
+  };
   const select = (viewId: string) => {
     const content = owners.current.get(viewId);
     if (!content || content.adapter.signal.aborted) return;
+    if (layoutOwner.getSnapshot().maximizedPaneId !== null)
+      layoutOwner.maximize(content.adapter.descriptor.paneId);
     setPanes((previous) =>
       previous.map((pane) =>
         pane.id === content.adapter.descriptor.paneId
@@ -249,7 +276,7 @@ function useOwnedEditorSpace(
     );
   };
   const hide = (paneId = 'side') => {
-    if (layoutOwner.getSnapshot().maximizedPaneId === paneId)
+    if (layoutOwner.getSnapshot().maximizedPaneId !== null)
       layoutOwner.restore();
     mainFocus();
     setPanes((previous) =>
@@ -295,9 +322,12 @@ function useOwnedEditorSpace(
     const maximized = panesRef.current.find(
       (pane) => pane.id === maximizeId && !pane.hidden,
     );
-    if (maximizeId && !maximized) layoutOwner.restore();
-    if (maximized?.activeViewId)
-      space.focus(maximized.activeViewId, { awaitRegistration: true });
+    if (maximizeId === 'main') mainFocus();
+    else {
+      if (maximizeId && !maximized) layoutOwner.restore();
+      if (maximized?.activeViewId)
+        space.focus(maximized.activeViewId, { awaitRegistration: true });
+    }
     const releaseLayout = layoutOwner.subscribe(checkpoint);
     window.addEventListener('pagehide', owner.flush);
     return () => {
@@ -316,8 +346,10 @@ function useOwnedEditorSpace(
     };
   });
   const sidePane = panes.find((pane) => pane.id === 'side');
+  const sidePaneVisible = !!sidePane && !sidePane.hidden;
+  const sidePaneShown = sidePaneVisible && layout.maximizedPaneId !== 'main';
   const side =
-    sidePane && !sidePane.hidden
+    sidePane && sidePaneShown
       ? (sidePane.tabs.find(
           (tab) => tab.adapter.descriptor.viewId === sidePane.activeViewId,
         ) ?? null)
@@ -341,11 +373,15 @@ function useOwnedEditorSpace(
     restore: layoutOwner.restore,
     side,
     sidePane,
+    sidePaneVisible,
+    sidePaneShown,
     layout,
     layoutOwner,
     panes,
     outlets,
     open,
+    openTools,
+    activateMain,
     select,
     close,
     hide,
@@ -383,6 +419,8 @@ export function EditorSpaceProvider({
             value={{
               active:
                 !pane.hidden &&
+                (value.layout.maximizedPaneId === null ||
+                  value.layout.maximizedPaneId === pane.id) &&
                 pane.activeViewId === tab.adapter.descriptor.viewId,
               outlet: value.outlets.get(pane.id) ?? null,
             }}

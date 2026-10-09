@@ -68,6 +68,10 @@ import { TopBarModeSwitch } from './TopBarModeSwitch';
 import { TopBarPages } from './TopBarPages';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { TopBarPlay } from './TopBarPlay';
+import { TopBarTools } from './TopBarTools';
+import { TopBarSideTabs } from './TopBarSideTabs';
+import { useEditorTitlebarLayout } from './shell/useEditorTitlebarLayout';
+import { useCanvasChromeRightInset } from '@/features/editor/core/hooks/useCanvasChromeRightInset';
 import { TopBarResources } from './TopBarResources';
 import { TopBarSyncStatus } from './TopBarSyncStatus';
 import { TopBarWorkspace } from './TopBarWorkspace';
@@ -260,6 +264,8 @@ function PrimaryEditorBody({
       collapsedKey: EDITOR_STORAGE_KEYS.inspectorCollapsed,
     }),
   });
+  const canvasChromeRightInset = useCanvasChromeRightInset();
+  const titlebarLayout = useEditorTitlebarLayout();
   const inspectorContent = useInspectorContent();
   const inspectorDisclosure = useCanvasInspectorDisclosure({
     content: inspectorContent,
@@ -451,69 +457,48 @@ function PrimaryEditorBody({
                       data-editor-canvas-titlebar
                       style={{ paddingLeft: WORK_SURFACE_GUTTER }}
                     >
-                      <TopBarWorkspace panelCloseVisible={workSpace.open} />
-                      {/* The strip needs a DEFINITE height: its tablist is
-                          `h-[calc(100%+1px)]`, the 1px being how the active tab
-                          overlaps the work surface below it. Against an
-                          auto-height parent that percentage does not resolve,
-                          the list falls back to its content height, and the tab
-                          stops one pixel short of the bar — leaving a white
-                          hairline between the tab and the canvas. */}
-                      {/* The strip keeps a 24px gap from the workspace
-                          name — the ACTIVE first tab flares a 12px shoulder
-                          out to its left at the bar's bottom edge, so half of
-                          any smaller gap is eaten by the flare. At 6px the
-                          shoulder touched the name's zone and the white run
-                          of bar around "‹ name" read as a raised tab of its
-                          own, with the real active tab — a cutout to the
-                          DARKER canvas — demoted to looking inactive beside
-                          it. Weight alone did not break that reading; clear
-                          space between the name and the first shoulder is
-                          what does. */}
-                      {/* It also takes the row's free space, which is what
-                          pushes the trailing cluster to the right edge.
-                          `ml-auto` on the cluster would say the same thing, but
-                          it would say it from the side that can disappear:
-                          growing a column that is ALWAYS here keeps the push
-                          independent of what the cluster happens to contain. */}
-                      <div className='pointer-events-none ml-6 flex h-full min-w-0 grow items-center'>
-                        <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
-                          <TopBarPages />
+                      <div className='flex h-full min-w-0 flex-1 items-center'>
+                        <TopBarWorkspace panelCloseVisible={workSpace.open} />
+                        <div className='pointer-events-none ml-6 flex h-full min-w-0 grow items-center'>
+                          <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
+                            <TopBarPages />
+                          </div>
+                          {titlebarLayout.full ? (
+                            <div className='pointer-events-auto ml-1.5 h-full min-w-0 flex-1'>
+                              <TopBarSideTabs />
+                            </div>
+                          ) : null}
+                        </div>
+                        <TopBarSyncStatus />
+                        <div
+                          className='pointer-events-auto mx-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'
+                          style={{
+                            minWidth: titlebarLayout.split
+                              ? undefined
+                              : PROPERTIES_PANEL_DEFAULT_WIDTH,
+                          }}
+                        >
+                          <TopBarResources />
+                          <TopBarModeSwitch />
+                          <TopBarPlay />
+                          <AccountMenu compact />
+                          {titlebarLayout.split ? null : <TopBarTools />}
                         </div>
                       </div>
-                      {/* Outside the fixed trailing column, which its own
-                          children already fill: while shown, the status takes
-                          its width from the page strip instead. */}
-                      <TopBarSyncStatus />
-                      {/* Trailing cluster, sized to the properties-panel column
-                          so it lines up with the inspector below. Identity
-                          closes the bar — the trailing corner is where every
-                          tool this audience uses keeps the profile — with Play
-                          beside it and the mode switch, the standing choice of
-                          what the editor is showing, leading the cluster.
-
-                          The column is FIXED, so whatever it comes to hold has
-                          to agree on who gives when it is tight. All current
-                          children are `shrink-0` and keep their metrics, and
-                          with the chips empty the row measures Play plus the
-                          mode switch of 264 — nothing is asked to give yet. The
-                          width is held for the alignment it buys, not for what
-                          fills it. */}
-                      <div
-                        // `translate-y-px` is the same optical correction
-                        // the workspace name carries: the active tab hangs
-                        // a pixel into the canvas and the traffic lights
-                        // centre on the bar's true middle, so a row
-                        // centred by flex alone reads a pixel high beside
-                        // both.
-                        className='pointer-events-auto mr-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'
-                        style={{ width: PROPERTIES_PANEL_DEFAULT_WIDTH }}
-                      >
-                        <TopBarResources />
-                        <TopBarModeSwitch />
-                        <TopBarPlay />
-                        <AccountMenu compact />
-                      </div>
+                      {titlebarLayout.split ? (
+                        <div
+                          className='pointer-events-auto relative flex h-full min-w-0 shrink-0 items-center justify-end border-l border-foreground/15 pl-3 pr-3'
+                          style={{ width: titlebarLayout.sideWidth }}
+                          aria-label='Side view titlebar'
+                        >
+                          <div className='h-full min-w-0 flex-1'>
+                            <TopBarSideTabs />
+                          </div>
+                          <div className='ml-2 shrink-0'>
+                            <TopBarTools separated={false} />
+                          </div>
+                        </div>
+                      ) : null}
                     </div>
                   </AppShell.TopBar>
                   {/* The work row. The space and the canvas frame are flex
@@ -629,43 +614,49 @@ function PrimaryEditorBody({
             </Editor.Content>
           </AppShell.Main>
 
-          <Panel.Provider
-            {...inspectorPanel}
-            state={{
-              ...inspectorPanel.state,
-              topOffset: inspectorDisclosure.showCanvasTrigger
-                ? CANVAS_INSPECTOR_PANEL_TOP
-                : inspectorPanel.state.topOffset,
-            }}
+          <div
+            className='pointer-events-none absolute inset-y-0 left-0'
+            style={{ right: canvasChromeRightInset }}
           >
-            <AppShell.RightPanel.Overlay
-              id={CANVAS_INSPECTOR_ID}
-              aria-label='Inspector'
+            <Panel.Provider
+              {...inspectorPanel}
+              state={{
+                ...inspectorPanel.state,
+                topOffset: inspectorDisclosure.showCanvasTrigger
+                  ? CANVAS_INSPECTOR_PANEL_TOP
+                  : inspectorPanel.state.topOffset,
+              }}
             >
-              <AppShell.RightPanel.Surface height='content'>
-                <InspectorContent />
-              </AppShell.RightPanel.Surface>
-              <Panel.ResizeHandle />
-            </AppShell.RightPanel.Overlay>
-          </Panel.Provider>
+              <AppShell.RightPanel.Overlay
+                id={CANVAS_INSPECTOR_ID}
+                aria-label='Inspector'
+                className='pointer-events-auto'
+              >
+                <AppShell.RightPanel.Surface height='content'>
+                  <InspectorContent />
+                </AppShell.RightPanel.Surface>
+                <Panel.ResizeHandle />
+              </AppShell.RightPanel.Overlay>
+            </Panel.Provider>
 
-          <AppShell.RightPanel.Controls className='flex-col items-stretch'>
-            <div className='flex items-center gap-2'>
-              <EditorZoomControl />
-              <AppShell.PanelToggle
-                side='right'
-                surface='raised'
-                collapsedLabel='Show inspector'
-                expandedLabel='Hide inspector'
-              />
-            </div>
-            {inspectorDisclosure.showCanvasTrigger ? (
-              <CanvasInspectorTrigger
-                expanded={!inspectorDisclosure.collapsed}
-                onToggle={inspectorDisclosure.toggleCanvas}
-              />
-            ) : null}
-          </AppShell.RightPanel.Controls>
+            <AppShell.RightPanel.Controls className='flex-col items-stretch'>
+              <div className='flex items-center gap-2'>
+                <EditorZoomControl />
+                <AppShell.PanelToggle
+                  side='right'
+                  surface='raised'
+                  collapsedLabel='Show inspector'
+                  expandedLabel='Hide inspector'
+                />
+              </div>
+              {inspectorDisclosure.showCanvasTrigger ? (
+                <CanvasInspectorTrigger
+                  expanded={!inspectorDisclosure.collapsed}
+                  onToggle={inspectorDisclosure.toggleCanvas}
+                />
+              ) : null}
+            </AppShell.RightPanel.Controls>
+          </div>
 
           {/* Last, and in the shell rather than in the canvas layer: this is
                 the only surface that says the canvas is dead and how to get it

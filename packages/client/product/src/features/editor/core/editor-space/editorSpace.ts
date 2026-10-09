@@ -28,6 +28,12 @@ export interface EditorContentAdapter {
   /** Type-specific restorable UI payload; the container never interprets its contents. */
   readonly captureViewState?: () => unknown;
   readonly subscribeViewState?: (changed: () => void) => () => void;
+  /** Observable content chrome, independent of its document or engine. */
+  readonly getMetadata?: () => {
+    readonly title: string;
+    readonly loading?: boolean;
+  };
+  readonly subscribeMetadata?: (changed: () => void) => () => void;
   readonly commands: Partial<Record<EditorCommand, () => Promise<void>>>;
   /** Release only this content's mounted resources, never another view or its canonical data. */
   release(): void;

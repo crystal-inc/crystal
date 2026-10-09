@@ -9,6 +9,7 @@
 //! streams deltas/chrome/viewport here; the Metal layer paints the
 //! scene behind the transparent canvas hole.
 
+mod browser;
 mod build_identity;
 mod canvas_outputs;
 mod commands;
@@ -521,6 +522,7 @@ pub fn run() {
         })
         .on_window_event(|_window, _event| {
             if should_shutdown_detached_sessions(_window.label(), _event) {
+                browser::shutdown(_window.app_handle());
                 let state = _window.app_handle().state::<AppState>();
                 let outputs: Vec<_> = state.canvas_outputs.lock().unwrap_or_else(|e| e.into_inner()).drain().map(|(_, output)| output).collect();
                 for output in outputs { output.host.shutdown(); }
@@ -557,6 +559,15 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            browser::browser_create,
+            browser::browser_update_view,
+            browser::browser_navigate,
+            browser::browser_back,
+            browser::browser_forward,
+            browser::browser_reload,
+            browser::browser_stop,
+            browser::browser_focus,
+            browser::browser_close,
             commands::app_update_ready,
             commands::app_update_restart,
             commands::frame_commit,
