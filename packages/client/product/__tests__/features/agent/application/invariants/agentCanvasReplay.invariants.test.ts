@@ -5,7 +5,7 @@ import { createAgentTimelineStream } from '@/features/agent/application/agentTim
 import { logArbitrary } from '../../domain/invariants/_agentEventArbitraries';
 
 describe('canvas stream replay invariants', () => {
-  it.prop([logArbitrary, fc.nat()])(
+  it.prop([logArbitrary, fc.nat()], { examples: [[[], 0]] })(
     'replaying any suffix preserves working canvas scopes and never adds a completed pulse',
     async (generated, cut) => {
       // Ready belongs to a connection, not to its replayable durable log.
@@ -65,7 +65,7 @@ describe('canvas stream replay invariants', () => {
         expect(after.timeline).toBe(before.timeline);
         expect(after.activeCanvasTargets).toEqual(before.activeCanvasTargets);
         expect(
-          after.activeCanvasTargets?.every(
+          (after.activeCanvasTargets ?? []).every(
             (event) => event.payload.kind === 'tool.canvas-targets',
           ),
         ).toBe(true);
