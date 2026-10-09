@@ -131,6 +131,7 @@ async function createFixture(): Promise<string> {
   fixtures.push(root);
   await mkdir(join(root, 'src'), { recursive: true });
   await mkdir(join(root, 'scripts'), { recursive: true });
+  await mkdir(join(root, 'tests'), { recursive: true });
   await mkdir(join(root, 'dist'), { recursive: true });
   await mkdir(join(root, 'vendor/dependency/src'), { recursive: true });
   await writeFile(join(root, 'src/lib.rs'), 'pub fn initial() {}\n');
@@ -153,12 +154,26 @@ async function createFixture(): Promise<string> {
       'count=0',
       '[ ! -f build-count ] || count=$(cat build-count)',
       'printf "%s\\n" "$((count + 1))" > build-count',
-      'printf "js\\n" > dist/render_core.js',
+      // The fingerprint test fakes the compiler, while the real build gate now
+      // also qualifies the measurement ABI on both cold and warm paths.
+      "cat > dist/render_core.js <<'JS'",
+      'export default async () => ({',
+      '  _measure_register_font() {},',
+      '  _measure_text_layout_metrics() {},',
+      '  _measure_text_layout_metrics_len() {},',
+      '  _measure_text_layout_snapshot() {},',
+      '  _measure_text_layout_snapshot_len() {},',
+      '});',
+      'JS',
       'printf "wasm\\n" > dist/render_core.wasm',
       '',
     ].join('\n'),
   );
   await cp(join(renderCoreRoot, 'scripts/ensure-wasm.sh'), join(root, 'scripts/ensure-wasm.sh'));
+  await cp(
+    join(renderCoreRoot, 'tests/wasm_measurement_exports.test.mjs'),
+    join(root, 'tests/wasm_measurement_exports.test.mjs'),
+  );
   await cp(
     join(renderCoreRoot, 'scripts/wasm-input-fingerprint.sh'),
     join(root, 'scripts/wasm-input-fingerprint.sh'),
