@@ -1,13 +1,14 @@
+import { useProjectSettings } from './queries/useProjectSettings';
+import { useProjectSettingsMutation } from './mutations/useProjectSettingsMutation';
+import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+
 import { useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
 import { useMountEffect } from '@repo/shared/react';
-import type { ProjectAccess, ProjectRecord } from '@repo/api-contracts';
+import { type ProjectAccess, type ProjectRecord } from '@repo/api-contracts';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
-import { createHostedCatalogApi } from '@/features/workspace-catalog/hostedCatalogApi';
-import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
-import { useSharingScopeActive } from '@/features/sharing/queries/useResourceSharing';
+
 export function ProjectSettingsDialog({
   projectId,
   onClose,
@@ -15,27 +16,9 @@ export function ProjectSettingsDialog({
   projectId: string;
   onClose(): void;
 }) {
-  const { hosted, queryOptions } = useWorkspaceCatalog();
-  const active = useSharingScopeActive(hosted);
-  const query = useQuery({
-    ...queryOptions,
-    queryKey: [
-      ...workspaceCatalogQueryKeys.all,
-      'project-settings',
-      hosted?.scope.key,
-      projectId,
-    ],
-    enabled: active,
-    queryFn: async ({ signal }) => {
-      if (!hosted) throw new Error('Project unavailable');
-      const result = await hosted.api.catalog.projects.get(
-        { projectId },
-        { signal },
-      );
-      hosted.scope.assertActive();
-      return result;
-    },
-  });
+  const { hosted } = useWorkspaceCatalog();
+  const settings = useProjectSettings(projectId);
+  const { query, active } = settings;
   return (
     <Dialog
       open
@@ -60,6 +43,7 @@ export function ProjectSettingsDialog({
         <SettingsForm
           key={`${hosted?.scope.key}:${query.data.revision}`}
           project={query.data}
+          settings={settings}
           disabled={query.isFetching}
           onClose={onClose}
         />
@@ -69,15 +53,15 @@ export function ProjectSettingsDialog({
 }
 function SettingsForm({
   project,
+  settings,
   disabled,
   onClose,
 }: {
   project: ProjectRecord;
+  settings: ReturnType<typeof useProjectSettings>;
   disabled: boolean;
   onClose(): void;
 }) {
-  const { hosted, mutationOptions } = useWorkspaceCatalog();
-  const client = useQueryClient();
   const alive = useRef(true);
   useMountEffect(() => {
     alive.current = true;
@@ -87,38 +71,17 @@ function SettingsForm({
   });
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description ?? '');
-  const [sortKey, setSortKey] = useState(project.sortKey);
+  const [position, setPosition] = useState('current');
   const [policy, setPolicy] = useState<ProjectAccess>(project.teamAccess);
-  const mutation = useMutation({
-    ...mutationOptions,
-    retry: false,
-    mutationFn: async () => {
-      if (!hosted) throw new Error('Project unavailable');
-      hosted.scope.assertActive();
-      const api = createHostedCatalogApi(
-        hosted.scope,
-        hosted.links.capture({ kind: 'project', id: project.id }),
-      );
-      await api.catalog.projects.update(
-        {
-          projectId: project.id,
-          ...(project.capabilities.canEdit
-            ? { name: name.trim(), description: description || null, sortKey }
-            : {}),
-          ...(project.capabilities.canManageAccess &&
-          policy !== project.teamAccess
-            ? { teamAccess: policy }
-            : {}),
-        },
-        { signal: hosted.scope.signal },
-      );
-      hosted.scope.assertActive();
-      if (alive.current) onClose();
-      await client.invalidateQueries({
-        queryKey: workspaceCatalogQueryKeys.all,
-      });
-      hosted.scope.assertActive();
-    },
+  const mutation = useProjectSettingsMutation({
+    project,
+    name,
+    description,
+    position,
+    readPosition: settings.readPosition,
+    policy,
+    alive,
+    onClose,
   });
   const pending = disabled || mutation.isPending;
   const canEdit = project.capabilities.canEdit;
@@ -154,13 +117,27 @@ function SettingsForm({
         />
       </label>
       <label className='flex flex-col gap-1'>
-        Sort order
-        <input
+        Project position
+        <select
           className='rounded-lg bg-app-control p-2'
-          value={sortKey}
-          disabled={!canEdit || pending}
-          onChange={(e) => setSortKey(e.target.value)}
-        />
+          value={position}
+          disabled={
+            !canEdit ||
+            pending ||
+            settings.projects.isPending ||
+            settings.projects.isError
+          }
+          onChange={(e) => setPosition(e.target.value)}
+        >
+          <option value='current'>Keep current position</option>
+          <option value='first'>First</option>
+          {settings.siblings.map((sibling) => (
+            <option key={sibling.id} value={`after:${sibling.id}`}>
+              After {sibling.name}
+            </option>
+          ))}
+          <option value='last'>Last</option>
+        </select>
       </label>
       <label className='flex flex-col gap-1'>
         Team default access
@@ -180,7 +157,16 @@ function SettingsForm({
       </p>
       {mutation.isError ? (
         <p role='alert'>
-          Project changes could not be saved. Refresh the project and try again.
+          Project changes could not be saved. Refresh the project and try again.{' '}
+          <Button
+            type='button'
+            onClick={() => {
+              void settings.query.refetch();
+              void settings.projects.refetch();
+            }}
+          >
+            Refresh project
+          </Button>
         </p>
       ) : null}
       <Button

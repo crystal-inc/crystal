@@ -41,7 +41,12 @@ export function createFakeWorkspaceCatalog() {
     },
     listTeams: vi.fn(async () => []),
     setCurrentTeam: vi.fn(async () => undefined),
-    getWorkspace: vi.fn(async () => null),
+    getWorkspace: vi.fn(async (id) => {
+      const workspace = workspaces.find((row) => row.id === id);
+      return workspace
+        ? { ...workspace, lastOpenedAt: null, thumbnail: null }
+        : null;
+    }),
     getLocalIdentity: vi.fn(async () => identity),
     getCurrentTeam: vi.fn(async () => team),
     listProjects: vi.fn(async (): Promise<readonly Project[]> => []),

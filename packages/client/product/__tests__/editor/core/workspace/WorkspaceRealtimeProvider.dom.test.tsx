@@ -669,3 +669,67 @@ describe('established hosted-view loss classification', () => {
     },
   );
 });
+
+it('offline access feedback makes no durability promise after the actual freeze seam refuses persistence', async () => {
+  const doc = await createDoc('offline-failed-freeze');
+  const session = await authenticatedSession();
+  let options!: WorkspaceRealtimeClientOptions;
+  let unavailable = false;
+  const sync = {
+    ...connectedSync(),
+    freezeRealtimeUpdate: async () => {
+      throw new Error('IDB unavailable');
+    },
+  };
+  render(
+    <DocumentSyncProvider session={session} createDocumentSync={() => sync}>
+      <WorkspaceRealtimeProvider
+        documentId={doc.id}
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+        openDocument={async () => doc}
+        readAccess={async () => {
+          if (unavailable) throw new TypeError('Failed to fetch');
+          return {
+            authorizationVersion: 'edit',
+            capabilities: { canView: true, canEdit: true },
+          };
+        }}
+        createClient={(input) => {
+          options = input;
+          return {
+            start: async () =>
+              input.head.publishApplied({
+                generation: 1,
+                serverSequence: 0,
+                stateHash: `sha256:${'a'.repeat(64)}`,
+              }),
+            dispose: async () => {},
+            retryConnection: async () => {},
+          };
+        }}
+      >
+        <Probe />
+      </WorkspaceRealtimeProvider>
+    </DocumentSyncProvider>,
+  );
+  await screen.findByTestId('doc');
+  await expect(
+    options.freezeRealtimeUpdate!({
+      workspaceId: doc.id,
+      generation: 1,
+      updateId: 'failed-freeze',
+      bytes: new Uint8Array([1]),
+    }),
+  ).rejects.toThrow('IDB unavailable');
+  unavailable = true;
+  await act(async () => {
+    await options.refreshAccess!('reconnect').catch(() => {});
+  });
+  expect(
+    screen.getByText('Offline changes cannot sync until access is checked.'),
+  ).toBeTruthy();
+  expect(screen.queryByText(/stay on this device/)).toBeNull();
+  expect(screen.getByTestId('doc')).toBeTruthy();
+  session.invalidate();
+});

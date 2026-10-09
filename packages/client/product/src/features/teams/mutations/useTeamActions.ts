@@ -1,22 +1,27 @@
+import {
+  useWorkspaceCatalogResourceCache,
+  useWorkspaceCatalog,
+} from '@/features/workspace-catalog';
 import { useRef, useState } from 'react';
 import { ORPCError } from '@orpc/client';
 import { getClientHost } from '@/platform';
 import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
 import { pickAvatarImage } from '@/features/profile/avatar/pickAvatarImage';
-import type { AvatarUiState } from '@/features/profile/avatar/mutations/useAvatarUpload';
+import { type AvatarUiState } from '@/features/profile/avatar/mutations/useAvatarUpload';
 import { uploadAvatar, type AvatarAttempt } from '@/shared/images/avatarUpload';
-import type { TeamAvatarOperationStatus, ImageCrop } from '@repo/api-contracts';
-import { useMountEffect } from '@repo/shared/react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type {
-  ApiContractClient,
-  CreateTeamInvitationInput,
-  UpdateTeamInput,
-  UpdateTeamMemberRoleInput,
+import {
+  type TeamAvatarOperationStatus,
+  type ImageCrop,
+  type ApiContractClient,
+  type CreateTeamInvitationInput,
+  type UpdateTeamInput,
+  type UpdateTeamMemberRoleInput,
 } from '@repo/api-contracts';
-import type { TeamId } from '@repo/workspace';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
-import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
+import { useMountEffect } from '@repo/shared/react';
+import { useMutation } from '@tanstack/react-query';
+
+import { type TeamId } from '@repo/workspace';
+
 import { useNavigation } from '@/navigation/RouterProvider';
 
 type TeamsApi = ApiContractClient['teams'];
@@ -26,7 +31,7 @@ export function useTeamActions(teamId: string) {
   const avatar = useTeamAvatarUpload(teamId);
   const context = useWorkspaceCatalog();
   const { hosted } = context;
-  const client = useQueryClient();
+  const client = useWorkspaceCatalogResourceCache();
   const { captureNavigation } = useNavigation();
   const alive = useRef(false);
   const generation = useRef(0);
@@ -69,9 +74,7 @@ export function useTeamActions(teamId: string) {
         assertCurrent(attempt);
         const value = await command(hosted!.api.teams);
         assertCurrent(attempt);
-        await client.invalidateQueries({
-          queryKey: workspaceCatalogQueryKeys.all,
-        });
+        await client.invalidate();
         assertCurrent(attempt);
         if (complete) await complete(value, () => assertCurrent(attempt));
         assertCurrent(attempt);
@@ -104,9 +107,7 @@ export function useTeamActions(teamId: string) {
           guard();
           await context.catalog.setCurrentTeam(team.id as TeamId);
           guard();
-          await client.invalidateQueries({
-            queryKey: workspaceCatalogQueryKeys.all,
-          });
+          await client.invalidate();
           guard();
           navigate({ screen: 'team', teamId: team.id as TeamId });
         },
@@ -130,9 +131,7 @@ export function useTeamActions(teamId: string) {
           guard();
           await context.catalog.setCurrentTeam(null);
           guard();
-          await client.invalidateQueries({
-            queryKey: workspaceCatalogQueryKeys.all,
-          });
+          await client.invalidate();
           guard();
           navigate({ screen: 'drafts' });
         },
@@ -184,7 +183,7 @@ function photoError(error: unknown): { error: string; retryable: boolean } {
 function useTeamAvatarUpload(teamId: string) {
   const { hosted } = useWorkspaceCatalog();
   const scope = hosted?.scope;
-  const queryClient = useQueryClient();
+  const queryClient = useWorkspaceCatalogResourceCache();
   const [state, setState] = useState<AvatarUiState>({ stage: 'idle' });
   const selected = useRef<Selection | null>(null);
   const generation = useRef(0);
@@ -232,9 +231,7 @@ function useTeamAvatarUpload(teamId: string) {
     if (result.state === 'pending')
       throw new Error('Photo processing is still pending');
     if (result.state === 'published') {
-      await queryClient.invalidateQueries({
-        queryKey: workspaceCatalogQueryKeys.all,
-      });
+      await queryClient.invalidate();
       guard(value);
     }
     selected.current = null;

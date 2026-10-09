@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { CreateTeamDialog } from './CreateTeamDialog';
-import type { TeamId } from '@repo/workspace';
-import { useTeamSelection } from '../core/hooks/useTeamSelection';
+import { type TeamId } from '@repo/workspace';
+import { useTeamSelection } from '../queries/useTeamSelection';
 
 export function TeamSwitcher() {
   const selection = useTeamSelection();

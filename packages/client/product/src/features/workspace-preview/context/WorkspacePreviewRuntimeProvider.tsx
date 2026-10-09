@@ -1,9 +1,12 @@
-import type { HostedCatalogRuntime } from '@/features/workspace-catalog/hostedCatalogApi';
-import type { ReactNode } from 'react';
-import type { WorkspaceCatalog } from '@repo/workspace';
-import type { WorkspacePreviewService } from '@/composition';
-import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
-import type { Acquired } from '@/shared/acquisition/createAcquisitionContext';
+import {
+  type HostedCatalogRuntime,
+  useOptionalWorkspaceCatalog,
+} from '@/features/workspace-catalog';
+import { type ReactNode } from 'react';
+import { type WorkspaceCatalog } from '@repo/workspace';
+import { type WorkspacePreviewService } from '@/composition';
+
+import { type Acquired } from '@/shared/acquisition/createAcquisitionContext';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { DefaultWorkspacePreviewGenerator } from '../generation/DefaultWorkspacePreviewGenerator';
 import { useWorkspacePreviewInvalidation } from '../queries/useWorkspacePreviewInvalidation';

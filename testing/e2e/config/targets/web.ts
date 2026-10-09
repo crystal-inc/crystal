@@ -145,7 +145,6 @@ if (typeof initializeWorker !== 'function') {
 }
 // Held by the launcher between onPrepare and onComplete; null when the run needed no account.
 let e2eAccount: PreparedE2EAccount | null = null;
-const diagnosticRequests = new Set<string>();
 
 export const config: WebdriverIO.Config = {
   ...baseConfig,
@@ -175,36 +174,6 @@ export const config: WebdriverIO.Config = {
             // The server's stdout is one JSON line per request for the whole run; a failed
             // start already reports its tail, so the console keeps lifecycle and stderr only.
             log: (line) => {
-              if (
-                process.env.CRYSTAL_E2E_SERVER_REQUEST_DIAGNOSTICS === 'true' &&
-                line.startsWith('server stdout:')
-              ) {
-                try {
-                  const item = JSON.parse(line.slice('server stdout:'.length));
-                  const path =
-                    typeof item.req?.url === 'string'
-                      ? new URL(item.req.url, 'http://localhost').pathname
-                      : undefined;
-                  if (
-                    path?.startsWith('/rpc/teams/') ||
-                    path?.startsWith('/rpc/catalog/') ||
-                    path === '/rpc/profile/get'
-                  ) {
-                    diagnosticRequests.add(item.reqId);
-                    console.log(
-                      `[scoped request] ${JSON.stringify({ time: item.time, reqId: item.reqId, path, method: item.req?.method })}`,
-                    );
-                  } else if (
-                    diagnosticRequests.has(item.reqId) &&
-                    item.res?.statusCode
-                  )
-                    console.log(
-                      `[scoped response] ${JSON.stringify({ time: item.time, reqId: item.reqId, status: item.res.statusCode, responseTime: item.responseTime })}`,
-                    );
-                } catch {
-                  /* Only parse existing JSON request diagnostics. */
-                }
-              }
               if (!line.startsWith('server stdout:')) {
                 console.log(`[auth stack] ${line}`);
               }

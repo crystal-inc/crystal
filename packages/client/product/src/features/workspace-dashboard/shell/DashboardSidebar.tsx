@@ -1,5 +1,5 @@
 import { TeamSwitcher } from '@/features/teams/ui/TeamSwitcher';
-import { useTeamSelection } from '@/features/teams/core/hooks/useTeamSelection';
+import { useTeamSelection } from '@/features/teams/queries/useTeamSelection';
 import { useState, type ReactNode } from 'react';
 import { Clock, Folder, Plus } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -8,9 +8,9 @@ import {
   resolveWorkSurfaceColor,
 } from '@/shared/work-surface';
 import { useAppThemeStore } from '@/shared/stores/theme';
-import type { TeamId } from '@repo/workspace';
+import { type TeamId } from '@repo/workspace';
 import { useNavigation } from '@/navigation/RouterProvider';
-import type { DashboardRoute } from '@/navigation/routes';
+import { type DashboardRoute } from '@/navigation/routes';
 import { useCurrentTeam, useProjects } from '@/features/workspace-catalog';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { CreateProjectDialog } from '../projects/create-project/CreateProjectDialog';

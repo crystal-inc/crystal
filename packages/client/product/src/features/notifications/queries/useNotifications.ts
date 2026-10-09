@@ -1,19 +1,21 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import {
+  useWorkspaceCatalogResourceCache,
+  useWorkspaceCatalogResourceQuery,
+  useWorkspaceCatalog,
+  collectResourcePages,
+} from '@/features/workspace-catalog';
+
+import { useMutation } from '@tanstack/react-query';
+
 import { useSharingScopeActive } from '@/features/sharing/queries/useResourceSharing';
-import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
-import { collectResourcePages } from '@/features/workspace-dashboard/resource-transfer/TransferResourceDialog';
+
 export function useNotifications() {
   const { hosted, queryOptions, mutationOptions } = useWorkspaceCatalog();
   const active = useSharingScopeActive(hosted);
-  const client = useQueryClient();
-  const query = useQuery({
+  const client = useWorkspaceCatalogResourceCache();
+  const query = useWorkspaceCatalogResourceQuery({
     ...queryOptions,
-    queryKey: [
-      ...workspaceCatalogQueryKeys.all,
-      'notifications',
-      hosted?.scope.key,
-    ],
+    key: ['notifications', hosted?.scope.key],
     enabled: active,
     queryFn: async ({ signal }) => {
       if (!hosted) throw new Error('Notifications unavailable');
@@ -38,13 +40,7 @@ export function useNotifications() {
         { signal: hosted.scope.signal },
       );
       hosted.scope.assertActive();
-      await client.invalidateQueries({
-        queryKey: [
-          ...workspaceCatalogQueryKeys.all,
-          'notifications',
-          hosted.scope.key,
-        ],
-      });
+      await client.invalidate(['notifications', hosted.scope.key]);
       hosted.scope.assertActive();
     },
   });

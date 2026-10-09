@@ -1,37 +1,30 @@
-import { resourceIdSchema } from '@repo/api-contracts';
-import type { ResourceOrigin } from '@/features/workspace-catalog/resourceLinkContext';
-import { createHostedMoveDestinations } from '../workspace-actions/move-workspace/destinations';
-import { useRef, useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useMountEffect } from '@repo/shared/react';
-import type {
-  Page,
-  ResourceRef,
-  TransferDestination,
-  TransferImpact,
+import {
+  useResourceTransferQueries,
+  useKnownTransferProject,
+  useResourceTransferPreview,
+} from './queries/useResourceTransferQueries';
+import { useResourceTransferMutation } from './mutations/useResourceTransferMutation';
+import {
+  type ResourceOrigin,
+  useWorkspaceCatalog,
+} from '@/features/workspace-catalog';
+
+import {
+  resourceIdSchema,
+  type ResourceRef,
+  type TransferDestination,
+  type TransferImpact,
 } from '@repo/api-contracts';
+
+import { useRef, useState } from 'react';
+
+import { useMountEffect } from '@repo/shared/react';
+
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
-import { createHostedCatalogApi } from '@/features/workspace-catalog/hostedCatalogApi';
-import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
+
 import { useSharingScopeActive } from '@/features/sharing/queries/useResourceSharing';
 
-export async function collectResourcePages<T>(
-  read: (after: string | null) => Promise<Page<T>>,
-): Promise<T[]> {
-  const items: T[] = [];
-  const seen = new Set<string>();
-  let after: string | null = null;
-  do {
-    const page = await read(after);
-    items.push(...page.items);
-    after = page.next;
-    if (after && seen.has(after)) throw new Error('Repeated catalog cursor');
-    if (after) seen.add(after);
-  } while (after !== null);
-  return items;
-}
 export function TransferResourceDialog(props: {
   resource: ResourceRef;
   onClose(): void;
@@ -54,9 +47,8 @@ function TransferDialog({
   onClose(): void;
   onTransferred(): void;
 }) {
-  const { hosted, queryOptions, mutationOptions } = useWorkspaceCatalog();
+  const { hosted } = useWorkspaceCatalog();
   const active = useSharingScopeActive(hosted);
-  const client = useQueryClient();
   const alive = useRef(true);
   useMountEffect(() => {
     alive.current = true;
@@ -75,125 +67,12 @@ function TransferDialog({
   const [selected, setSelected] = useState('');
   const [review, setReview] = useState(false);
   const [changed, setChanged] = useState(false);
-  const source = useQuery({
-    ...queryOptions,
-    queryKey: [
-      ...workspaceCatalogQueryKeys.all,
-      'transfer-source',
-      hosted?.scope.key,
-      resource,
-    ],
-    enabled: active && resource.kind !== 'team',
-    queryFn: async ({ signal }) => {
-      if (!hosted || resource.kind === 'team')
-        throw new Error('Transfer unavailable');
-      const api = createHostedCatalogApi(hosted.scope, sourceOrigin);
-      const value =
-        resource.kind === 'workspace'
-          ? await api.catalog.workspaces.get(
-              { workspaceId: resource.id },
-              { signal },
-            )
-          : await api.catalog.projects.get(
-              { projectId: resource.id },
-              { signal },
-            );
-      hosted.scope.assertActive();
-      return value;
-    },
-  });
-  const destinations = useQuery({
-    ...queryOptions,
-    queryKey: [
-      ...workspaceCatalogQueryKeys.all,
-      'transfer-destinations',
-      hosted?.scope.key,
-      resource,
-    ],
-    enabled:
-      active && !source.isError && !!source.data?.capabilities.canTransfer,
-    queryFn: async ({ signal }) => {
-      if (!hosted) throw new Error('Transfer unavailable');
-      const teams = await hosted.api.teams.list({}, { signal });
-      const result: {
-        key: string;
-        label: string;
-        destination: TransferDestination;
-      }[] =
-        resource.kind === 'workspace'
-          ? [
-              {
-                key: 'draft',
-                label: 'Personal Drafts',
-                destination: { kind: 'draft' },
-              },
-            ]
-          : [];
-      if (resource.kind === 'project')
-        result.push(
-          ...teams
-            .filter(
-              (t) =>
-                t.capabilities.canCreateChild &&
-                (t.role === 'owner' || t.role === 'admin'),
-            )
-            .map((t) => ({
-              key: `team:${t.id}`,
-              label: t.name,
-              destination: { kind: 'team' as const, teamId: t.id },
-            })),
-        );
-      else {
-        const groups = await Promise.all([
-          ...teams.map((team) =>
-            collectResourcePages((after) =>
-              hosted.api.catalog.projects.list(
-                { teamId: team.id, page: { after, limit: 100 } },
-                { signal },
-              ),
-            ),
-          ),
-          collectResourcePages((after) =>
-            hosted.api.catalog.projects.list(
-              { kind: 'shared-with-me', page: { after, limit: 100 } },
-              { signal },
-            ),
-          ),
-        ]);
-        result.splice(
-          0,
-          result.length,
-          ...createHostedMoveDestinations(teams, groups.flat()),
-        );
-      }
-      hosted.scope.assertActive();
-      return result;
-    },
-  });
-  const knownProject = useQuery({
-    ...queryOptions,
-    queryKey: [
-      ...workspaceCatalogQueryKeys.all,
-      'transfer-known-project',
-      hosted?.scope.key,
-      knownOrigin,
-    ],
-    enabled: active && !!knownOrigin,
-    queryFn: async ({ signal }) => {
-      if (!hosted || !knownOrigin) throw new Error('Project unavailable');
-      const project = await createHostedCatalogApi(
-        hosted.scope,
-        knownOrigin,
-      ).catalog.projects.get(
-        { projectId: knownOrigin.resource.id },
-        { signal },
-      );
-      hosted.scope.assertActive();
-      if (!project.capabilities.canCreateChild)
-        throw new Error('Project does not allow creating files');
-      return project;
-    },
-  });
+  const { source, destinations } = useResourceTransferQueries(
+    resource,
+    sourceOrigin,
+  );
+
+  const knownProject = useKnownTransferProject(knownOrigin);
   const lookup = () => {
     setReview(false);
     setSelected('');
@@ -232,92 +111,26 @@ function TransferDialog({
   const targetBusy =
     selected === 'known' && (knownProject.isFetching || knownProject.isError);
 
-  const preview = useQuery({
-    ...queryOptions,
-    staleTime: 0,
-    queryKey: [
-      ...workspaceCatalogQueryKeys.all,
-      'transfer-preview',
-      hosted?.scope.key,
-      resource,
-      selected,
-      targetOrigin,
-    ],
-    enabled:
-      active &&
-      review &&
-      !!destination &&
-      !source.isError &&
-      !!source.data?.capabilities.canTransfer,
-    queryFn: async ({ signal }) => {
-      if (!hosted || !destination) throw new Error('Choose a destination');
-      const value = await createHostedCatalogApi(
-        hosted.scope,
-        sourceOrigin,
-        targetOrigin,
-      ).catalog.transfers.preview({ resource, destination }, { signal });
-      hosted.scope.assertActive();
-      return value;
-    },
+  const preview = useResourceTransferPreview({
+    resource,
+    sourceOrigin,
+    targetOrigin,
+    selected,
+    destination,
+    review,
+    source,
   });
-  const transfer = useMutation({
-    ...mutationOptions,
-    retry: false,
-    mutationFn: async () => {
-      if (
-        !hosted ||
-        !destination ||
-        !preview.data ||
-        preview.isFetching ||
-        targetBusy ||
-        source.isFetching ||
-        !source.data?.capabilities.canTransfer
-      )
-        throw new Error('Refresh the transfer preview');
-      const expectedVersion = preview.data.authorizationVersion;
-      hosted.scope.assertActive();
-      try {
-        const moved = await createHostedCatalogApi(
-          hosted.scope,
-          sourceOrigin,
-          targetOrigin,
-        ).catalog.transfers.commit(
-          { resource, destination, expectedVersion },
-          { signal: hosted.scope.signal },
-        );
-        hosted.scope.assertActive();
-        if (targetOrigin?.linkId && resource.kind === 'workspace') {
-          if (
-            moved.id !== resource.id ||
-            !('location' in moved) ||
-            moved.location.kind !== 'project' ||
-            moved.location.projectId !== targetOrigin.resource.id
-          )
-            throw new Error('Transfer receipt does not match its destination.');
-          if (alive.current && moved.capabilities.canView)
-            hosted.links.remember(
-              new URL(
-                `/workspace/${encodeURIComponent(moved.id)}?${new URLSearchParams({ linkId: targetOrigin.linkId })}`,
-                hosted.scope.endpoint,
-              ).href,
-            );
-        }
-      } catch (error) {
-        if (alive.current && !hosted.scope.signal.aborted) {
-          setChanged(true);
-          await client.invalidateQueries({
-            queryKey: workspaceCatalogQueryKeys.all,
-          });
-        }
-        throw error;
-      }
-      hosted.scope.assertActive();
-      await client.invalidateQueries({
-        queryKey: workspaceCatalogQueryKeys.all,
-      });
-      hosted.scope.assertActive();
-      if (alive.current) onTransferred();
-    },
+  const transfer = useResourceTransferMutation({
+    resource,
+    sourceOrigin,
+    targetOrigin,
+    destination,
+    preview,
+    source,
+    targetBusy,
+    alive,
+    setChanged,
+    onTransferred,
   });
   const ready =
     active &&

@@ -347,7 +347,7 @@ function WorkspaceRealtimeDocumentProvider({
         }
         setPermissionError(
           keepOfflineEdit
-            ? 'Offline changes stay on this device. Access will be checked before syncing.'
+            ? 'Offline changes cannot sync until access is checked.'
             : 'Access could not be checked. Editing is paused.',
         );
         throw error;

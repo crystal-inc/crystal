@@ -1,7 +1,10 @@
-import { createHostedCatalogApi } from '@/features/workspace-catalog/hostedCatalogApi';
-import type { BrowserAuthSession } from '@/features/auth/authSession';
-import { createHostedCatalogScope } from '@/features/workspace-catalog/hostedCatalogTransport';
-import { createResourceLinkContext } from '@/features/workspace-catalog/resourceLinkContext';
+import {
+  createHostedCatalogApi,
+  createHostedCatalogScope,
+  createResourceLinkContext,
+} from '@/features/workspace-catalog';
+import { type BrowserAuthSession } from '@/features/auth/authSession';
+
 import { decodeHostedCatalogBootstrap } from '@repo/workspace/catalog';
 import { hostedCatalogBootstrapV2Schema } from '@repo/api-contracts';
 import { createDocumentProbe } from '../connectLocalDocument';

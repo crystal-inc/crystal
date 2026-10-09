@@ -1,26 +1,27 @@
 import {
   createHostedCatalogScope,
   type HostedCatalogScope,
-} from './features/workspace-catalog/hostedCatalogTransport';
-import { createResourceLinkContext } from './features/workspace-catalog/resourceLinkContext';
-import { createHostedCatalogApi } from './features/workspace-catalog/hostedCatalogApi';
-import { createLocalWorkspaceCatalog } from '@repo/workspace';
-import type { ProductServices } from './composition';
+  createResourceLinkContext,
+  createHostedCatalogApi,
+  openHostedWorkspaceCatalog,
+  type HostedCatalogRuntime,
+} from './features/workspace-catalog';
+
+import {
+  createLocalWorkspaceCatalog,
+  type WorkspaceCatalog,
+} from '@repo/workspace';
+import { type ProductServices } from './composition';
 import { createWorkspacePreviewRenderer } from './features/workspace-preview/generation/previewRenderer';
 import { createWorkspacePreviewSource } from './features/workspace-preview/generation/workspacePreviewSource';
 import { createAiExecutionService } from './features/ai-agent/aiExecutionService';
 import { createAgentSessionService } from './features/agent/application/agentSessionService';
 import { apiClient } from './shared/api/client';
-import type { LocalAiHost } from './platform';
+import { type LocalAiHost } from './platform';
 import { browserAuthSession } from './features/auth/authSession';
 import { passwordAuthApi } from './features/auth/api/passwordAuthApi';
 import { env } from './env';
 import { createLocalDocumentSync } from './features/editor/core/workspace/documentSync/createLocalDocumentSync';
-import {
-  openHostedWorkspaceCatalog,
-  type HostedCatalogRuntime,
-} from './features/workspace-catalog/hostedCatalogApi';
-import type { WorkspaceCatalog } from '@repo/workspace';
 
 export function createLocalProductServices(
   options: { localHost?: () => LocalAiHost | undefined } = {},

@@ -1,13 +1,16 @@
-import type { ResourceOrigin } from '@/features/workspace-catalog/resourceLinkContext';
-import { CommittedWorkspaceError } from '@/features/workspace-catalog/application/registerImportedWorkspace';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import {
+  type ResourceOrigin,
+  CommittedWorkspaceError,
+  useWorkspaceCatalog,
+} from '@/features/workspace-catalog';
+
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { WorkspaceLocation } from '@repo/workspace';
+import { type WorkspaceLocation } from '@repo/workspace';
 import { pickFiles } from '@/platform';
 import { notifyFailure } from '@/shared/notifyFailure';
-import type { CrystalImportResult } from './importCrystalFile';
+import { type CrystalImportResult } from './importCrystalFile';
 import { useImportCrystalFileMutation } from './mutations/useImportCrystalFileMutation';
 
 export interface CrystalImporter {

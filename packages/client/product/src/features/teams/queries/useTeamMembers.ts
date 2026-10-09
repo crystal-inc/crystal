@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import {
+  useWorkspaceCatalog,
+  useWorkspaceCatalogResourceQuery,
+} from '@/features/workspace-catalog';
 import { teamQueryKeys } from './useTeams';
 
 export function useTeamMembers(teamId: string) {
-  const { hosted, queryOptions } = useWorkspaceCatalog();
+  const { hosted } = useWorkspaceCatalog();
   const [search, setSearch] = useState('');
   const [memberPages, setMemberPages] = useState<readonly (string | null)[]>([
     null,
@@ -17,9 +19,8 @@ export function useTeamMembers(teamId: string) {
     members: { page: { after: memberPages.at(-1) ?? null, limit: 30 }, search },
     blocked: { page: { after: blockedPages.at(-1) ?? null, limit: 30 } },
   };
-  const query = useQuery({
-    ...queryOptions,
-    queryKey: [
+  const query = useWorkspaceCatalogResourceQuery({
+    key: [
       ...teamQueryKeys.team(hosted?.scope.key ?? 'unavailable', teamId),
       'management',
       input,
@@ -56,12 +57,11 @@ export function useTeamMembers(teamId: string) {
 }
 
 export function useTeamInvitations(teamId: string, enabled: boolean) {
-  const { hosted, queryOptions } = useWorkspaceCatalog();
+  const { hosted } = useWorkspaceCatalog();
   const [pages, setPages] = useState<readonly (string | null)[]>([null]);
   const input = { teamId, page: { after: pages.at(-1) ?? null, limit: 30 } };
-  const query = useQuery({
-    ...queryOptions,
-    queryKey: [
+  const query = useWorkspaceCatalogResourceQuery({
+    key: [
       ...teamQueryKeys.team(hosted?.scope.key ?? 'unavailable', teamId),
       'invitations',
       input,

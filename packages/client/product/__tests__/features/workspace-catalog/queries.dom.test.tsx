@@ -1,3 +1,4 @@
+import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
 import { type ReactNode } from 'react';
 import {
   QueryClient,
@@ -29,7 +30,6 @@ import {
   useProjects,
   useRenameWorkspaceMutation,
   useWorkspaceCollection,
-  workspaceCatalogQueryKeys,
 } from '@/features/workspace-catalog';
 
 const userId = 'user-1' as UserId;

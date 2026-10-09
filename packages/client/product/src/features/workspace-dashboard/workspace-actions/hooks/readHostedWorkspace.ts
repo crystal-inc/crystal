@@ -12,11 +12,10 @@ import {
 import {
   createHostedCatalogApi,
   type HostedCatalogRuntime,
-} from '@/features/workspace-catalog/hostedCatalogApi';
-import {
   createResourceOriginTransport,
   type ResourceOrigin,
-} from '@/features/workspace-catalog/resourceLinkContext';
+} from '@/features/workspace-catalog';
+
 import {
   createWorkspaceRealtimeClient,
   type WorkspaceRealtimeClientOptions,

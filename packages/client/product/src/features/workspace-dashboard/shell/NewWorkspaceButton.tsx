@@ -1,18 +1,20 @@
-import { CommittedWorkspaceError } from '@/features/workspace-catalog/application/registerImportedWorkspace';
-import { CommittedWorkspaceRecovery } from '@/features/workspace-catalog/ui/CommittedWorkspaceRecovery';
-import type { ResourceOrigin } from '@/features/workspace-catalog/resourceLinkContext';
-import { useProjectRoute } from '../projects/core/hooks/useProjectRoute';
-import { Button } from '@repo/ui-kit/buttons/Button';
-import { Plus } from '@repo/ui-kit/icons';
-import type { ProjectId, TeamId } from '@repo/workspace';
 import {
+  CommittedWorkspaceError,
+  CommittedWorkspaceRecovery,
+  type ResourceOrigin,
   useCreateWorkspaceMutation,
   useCurrentTeam,
   useProjects,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
+
+import { useProjectRoute } from '../projects/queries/useProjectRoute';
+import { Button } from '@repo/ui-kit/buttons/Button';
+import { Plus } from '@repo/ui-kit/icons';
+import { type ProjectId, type TeamId } from '@repo/workspace';
+
 import { useNavigation } from '@/navigation/RouterProvider';
-import type { DashboardRoute } from '@/navigation/routes';
+import { type DashboardRoute } from '@/navigation/routes';
 import { APP_CORNER_RADIUS } from '@/shared/app-shell';
 
 /**

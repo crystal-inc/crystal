@@ -1,3 +1,5 @@
+import { hostedCreatedWorkspaceFixture } from '../workspace-catalog/_hostedCreatedWorkspace';
+import { signedInProductAuth } from '../auth/_testProductRuntime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SourceImportIR } from '@repo/engine/import';
 import type { GeometryProjectionEnvironment } from '@repo/renderer/geometry-projection';
@@ -76,4 +78,46 @@ describe('importPenpotFile catalog registration', () => {
       at: 75,
     });
   });
+});
+
+it('preserves the actual captured V2 parent and committed scoped child for penpot', async () => {
+  const fake = createFakeWorkspaceCatalog();
+  const location = {
+    kind: 'project' as const,
+    teamId: fakeTeamId,
+    projectId: 'hosted-parent' as ProjectId,
+  };
+  const fixture = hostedCreatedWorkspaceFixture(
+    signedInProductAuth().session,
+    location,
+  );
+  const id = 'hosted-penpot-' + crypto.randomUUID();
+  fixture.expectCreate(id);
+  try {
+    const result = await importPenpotFile(new File([], 'Hosted.penpot'), {
+      catalog: fake.catalog,
+      location,
+      environment: {} as GeometryProjectionEnvironment,
+      hosted: {
+        runtime: fixture.runtime,
+        origin: fixture.runtime.links.capture({
+          kind: 'project',
+          id: location.projectId,
+        }),
+      },
+      generateId: () => id,
+    });
+    expect(result.workspaceId).toBe(id);
+    expect(result.committed?.origin).toMatchObject({
+      endpoint: fixture.runtime.scope.endpoint,
+      accountId: fixture.runtime.scope.userId,
+      sessionId: fixture.runtime.scope.sessionId,
+      resource: { kind: 'workspace', id },
+    });
+    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+    result.dispose();
+  } finally {
+    fixture.destroy();
+    vi.unstubAllGlobals();
+  }
 });

@@ -1,19 +1,22 @@
-import { useRef } from 'react';
-import { useMountEffect } from '@repo/shared/react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { TeamId } from '@repo/workspace';
 import {
+  useWorkspaceCatalogResourceCache,
+  useWorkspaceCatalogResourceQuery,
   useCurrentTeam,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
-import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
+
+import { useRef } from 'react';
+import { useMountEffect } from '@repo/shared/react';
+import { useMutation } from '@tanstack/react-query';
+import { type TeamId } from '@repo/workspace';
+
 import { useNavigation } from '@/navigation/RouterProvider';
 
 /** Selection is a persisted personal preference, never the authority for a resource route. */
 export function useTeamSelection() {
   const { catalog, identity, hosted, queryOptions, mutationOptions } =
     useWorkspaceCatalog();
-  const client = useQueryClient();
+  const client = useWorkspaceCatalogResourceCache();
   const { captureNavigation } = useNavigation();
   const alive = useRef(false);
   const attempt = useRef(0);
@@ -34,12 +37,8 @@ export function useTeamSelection() {
     }
   };
   const current = useCurrentTeam();
-  const teams = useQuery({
-    queryKey: [
-      ...workspaceCatalogQueryKeys.all,
-      'teams',
-      hosted?.scope.key ?? identity.userId,
-    ],
+  const teams = useWorkspaceCatalogResourceQuery({
+    key: ['teams', hosted?.scope.key ?? identity.userId],
     queryFn: () => catalog.listTeams(),
     ...queryOptions,
   });
@@ -55,12 +54,7 @@ export function useTeamSelection() {
     onSuccess: async (_result, intent) => {
       const { teamId } = intent;
       if (!isCurrent(intent.attempt)) return;
-      await client.invalidateQueries({
-        queryKey: workspaceCatalogQueryKeys.currentTeam(
-          identity.userId,
-          hosted?.scope.key,
-        ),
-      });
+      await client.invalidateCurrentTeam(identity.userId, hosted?.scope.key);
       if (!isCurrent(intent.attempt)) return;
       intent.navigate(
         teamId === null ? { screen: 'drafts' } : { screen: 'team', teamId },

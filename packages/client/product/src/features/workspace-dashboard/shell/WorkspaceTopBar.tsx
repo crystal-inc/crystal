@@ -4,9 +4,9 @@ import { useState } from 'react';
 import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { Button } from '@repo/ui-kit/buttons/Button';
-import { useProjectRoute } from '../projects/core/hooks/useProjectRoute';
-import type { ProjectId } from '@repo/workspace';
-import type { DashboardRoute } from '@/navigation/routes';
+import { useProjectRoute } from '../projects/queries/useProjectRoute';
+import { type ProjectId } from '@repo/workspace';
+import { type DashboardRoute } from '@/navigation/routes';
 import {
   AppShell,
   DASHBOARD_BAR_HEIGHT,

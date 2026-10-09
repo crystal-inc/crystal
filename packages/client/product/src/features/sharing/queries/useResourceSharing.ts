@@ -1,12 +1,11 @@
-import { useState, useSyncExternalStore } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import type { ContentResourceRef } from '@repo/api-contracts';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
-import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
 import {
+  useWorkspaceCatalogResourceQuery,
+  useWorkspaceCatalog,
   createHostedCatalogApi,
   type HostedCatalogRuntime,
-} from '@/features/workspace-catalog/hostedCatalogApi';
+} from '@/features/workspace-catalog';
+import { useState, useSyncExternalStore } from 'react';
+import { type ContentResourceRef } from '@repo/api-contracts';
 
 export function useSharingScopeActive(
   hosted: HostedCatalogRuntime | undefined,
@@ -22,24 +21,15 @@ export function useSharingScopeActive(
 }
 export const sharingQueryKeys = {
   resource: (scope: string | undefined, resource: ContentResourceRef) =>
-    [
-      ...workspaceCatalogQueryKeys.all,
-      'sharing',
-      scope,
-      resource.kind,
-      resource.id,
-    ] as const,
+    ['sharing', scope, resource.kind, resource.id] as const,
 };
 export function useResourceSharing(resource: ContentResourceRef) {
   const { hosted, queryOptions } = useWorkspaceCatalog();
   const active = useSharingScopeActive(hosted);
-  const query = useQuery({
+  const query = useWorkspaceCatalogResourceQuery({
     ...queryOptions,
     staleTime: 0,
-    queryKey: [
-      ...sharingQueryKeys.resource(hosted?.scope.key, resource),
-      'details',
-    ],
+    key: [...sharingQueryKeys.resource(hosted?.scope.key, resource), 'details'],
     enabled: active,
     queryFn: async ({ signal }) => {
       if (!hosted) throw new Error('Sharing is unavailable.');
@@ -54,10 +44,10 @@ export function useResourceSharing(resource: ContentResourceRef) {
   });
   const [pages, setPages] = useState<(string | null)[]>([null]);
   const cursor = pages[pages.length - 1] ?? null;
-  const requests = useQuery({
+  const requests = useWorkspaceCatalogResourceQuery({
     ...queryOptions,
     staleTime: 0,
-    queryKey: [
+    key: [
       ...sharingQueryKeys.resource(hosted?.scope.key, resource),
       'requests',
       cursor,
@@ -95,10 +85,10 @@ export function useResourceSharing(resource: ContentResourceRef) {
 export function useAccessRequestAvailability(resource: ContentResourceRef) {
   const { hosted, queryOptions } = useWorkspaceCatalog();
   const active = useSharingScopeActive(hosted);
-  const query = useQuery({
+  const query = useWorkspaceCatalogResourceQuery({
     ...queryOptions,
     staleTime: 0,
-    queryKey: [
+    key: [
       ...sharingQueryKeys.resource(hosted?.scope.key, resource),
       'availability',
     ],

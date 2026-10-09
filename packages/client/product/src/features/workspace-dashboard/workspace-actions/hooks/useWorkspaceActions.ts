@@ -1,88 +1,46 @@
-import { CommittedWorkspaceError } from '@/features/workspace-catalog/application/registerImportedWorkspace';
-import { CommittedWorkspaceRecovery } from '@/features/workspace-catalog/ui/CommittedWorkspaceRecovery';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
-import { useSharingScopeActive } from '@/features/sharing/queries/useResourceSharing';
-import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
-import { createHostedCatalogApi } from '@/features/workspace-catalog/hostedCatalogApi';
+import { useWorkspaceActionData } from '../queries/useWorkspaceActionData';
+import { useWorkspaceFavorite } from '../mutations/useWorkspaceFavorite';
+import {
+  useWorkspaceCatalogResourceCache,
+  CommittedWorkspaceError,
+  CommittedWorkspaceRecovery,
+  useWorkspaceCatalog,
+  createHostedCatalogApi,
+  useTrashWorkspaceMutation,
+} from '@/features/workspace-catalog';
+
 import { useMountEffect } from '@repo/shared/react';
 import { readHostedWorkspace } from './readHostedWorkspace';
 import { importCrystalFile } from '@/features/crystal-file/importCrystalFile';
 import { saveFile } from '@/platform/saveFile';
-import { crystalFileName } from '@/features/crystal-file/exportCrystal';
-import { createElement, Fragment, useRef, useState } from 'react';
-import { notify } from '@repo/ui-kit/feedback/notify';
-import type { WorkspaceSummary } from '@repo/workspace';
 import {
+  crystalFileName,
   CrystalExportError,
   exportCrystalWorkspace,
 } from '@/features/crystal-file/exportCrystal';
-import { useTrashWorkspaceMutation } from '@/features/workspace-catalog';
+import { createElement, Fragment, useRef, useState } from 'react';
+import { notify } from '@repo/ui-kit/feedback/notify';
+import { type WorkspaceSummary } from '@repo/workspace';
+
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
-import type {
-  OpenWorkspaceDialog,
-  WorkspaceActionItemsModel,
-  WorkspaceActionSurface,
+import {
+  type OpenWorkspaceDialog,
+  type WorkspaceActionItemsModel,
+  type WorkspaceActionSurface,
 } from '../types';
 
 export function useWorkspaceActions(
   workspace: WorkspaceSummary,
   surface: WorkspaceActionSurface,
 ) {
-  const { hosted, catalog, identity, queryOptions, mutationOptions } =
-    useWorkspaceCatalog();
-  const active = useSharingScopeActive(hosted);
-  const client = useQueryClient();
-  const details = useQuery({
-    ...queryOptions,
-    queryKey: [
-      ...workspaceCatalogQueryKeys.all,
-      'workspace-actions',
-      hosted?.scope.key,
-      workspace.id,
-    ],
-    enabled: active,
-    queryFn: async ({ signal }) => {
-      if (!hosted) throw new Error('Workspace unavailable');
-      const value = await hosted.api.catalog.workspaces.get(
-        { workspaceId: workspace.id },
-        { signal },
-      );
-      hosted.scope.assertActive();
-      return value;
-    },
-  });
-  const favorites = useQuery({
-    ...queryOptions,
-    queryKey: [
-      ...workspaceCatalogQueryKeys.all,
-      'action-favorites',
-      hosted?.scope.key ?? identity.userId,
-    ],
-    queryFn: () =>
-      catalog.listWorkspaces({ kind: 'favorites', userId: identity.userId }),
-  });
-  const favorite =
-    favorites.data?.some((item) => item.id === workspace.id) ?? false;
-  const favoriteMutation = useMutation({
-    ...mutationOptions,
-    mutationFn: async () => {
-      if (!hosted) throw new Error('Favorites unavailable');
-      const api = createHostedCatalogApi(
-        hosted.scope,
-        hosted.links.capture({ kind: 'workspace', id: workspace.id }),
-      );
-      await api.catalog.favorites.set({
-        workspaceId: workspace.id,
-        favorite: !favorite,
-      });
-      hosted.scope.assertActive();
-      await client.invalidateQueries({
-        queryKey: workspaceCatalogQueryKeys.all,
-      });
-    },
-  });
+  const { hosted, catalog, identity } = useWorkspaceCatalog();
+  const client = useWorkspaceCatalogResourceCache();
+  const { details, favorites, favorite, active } = useWorkspaceActionData(
+    workspace.id,
+  );
+
+  const favoriteMutation = useWorkspaceFavorite(workspace.id, favorite);
   const caps =
     active && !details.isFetching && !details.isError
       ? details.data?.capabilities
@@ -162,9 +120,7 @@ export function useWorkspaceActions(
       if (!alive.current) return;
       if (!finalSource.capabilities.canExport)
         throw new Error('Copy completion is no longer permitted.');
-      await client.invalidateQueries({
-        queryKey: workspaceCatalogQueryKeys.all,
-      });
+      await client.invalidate();
       hosted.scope.assertActive();
       if (!alive.current) {
         result.dispose();
@@ -254,9 +210,7 @@ export function useWorkspaceActions(
           .move({ resource: { kind: 'workspace', id: workspace.id } })
           .then(async () => {
             hosted?.scope.assertActive();
-            await client.invalidateQueries({
-              queryKey: workspaceCatalogQueryKeys.all,
-            });
+            await client.invalidate();
           })
           .catch(() => {
             if (alive.current && !hosted?.scope.signal.aborted)

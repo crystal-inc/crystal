@@ -7,13 +7,14 @@ import {
   restoreAssets,
   unpack,
 } from '@repo/crystal-format';
-import type { ImportWarning } from '@repo/engine/import';
-import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
-import type {
-  CommittedWorkspace,
-  RegisterImportedWorkspaceOptions,
-} from '@/features/workspace-catalog/application/registerImportedWorkspace';
-import { registerImportedWorkspace } from '@/features/workspace-catalog';
+import { type ImportWarning } from '@repo/engine/import';
+import { type WorkspaceCatalog, type WorkspaceLocation } from '@repo/workspace';
+import {
+  type CommittedWorkspace,
+  type RegisterImportedWorkspaceOptions,
+  registerImportedWorkspace,
+} from '@/features/workspace-catalog';
+
 import {
   applyRejectionWarnings,
   countRoundedGeometry,

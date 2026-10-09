@@ -965,3 +965,43 @@ it('nested invite traps eight Tabs, Escape preserves Share and returns focus to 
   expect(screen.getByRole('dialog', { name: 'Share' })).toBeTruthy();
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
+
+it('labels a project grant as direct on that project and inherited only on a child file', async () => {
+  const { AccessSources } = await import('@/features/sharing/ui/AccessSources');
+  const f = fixture();
+  const snapshot = f.snapshot();
+  f.view.unmount();
+  const project = { kind: 'project' as const, id: 'project' };
+  const view = render(
+    <AccessSources
+      sharing={{
+        ...snapshot,
+        access: {
+          ...snapshot.access,
+          resource: project,
+          sources: [
+            { kind: 'project-grant', resource: project, level: 'edit' },
+          ],
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText('Direct project access')).toBeVisible();
+  expect(screen.queryByText('Access inherited from project')).toBeNull();
+  view.rerender(
+    <AccessSources
+      sharing={{
+        ...snapshot,
+        access: {
+          ...snapshot.access,
+          resource,
+          sources: [
+            { kind: 'project-grant', resource: project, level: 'edit' },
+          ],
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText('Access inherited from project')).toBeVisible();
+  expect(screen.queryByText('Direct project access')).toBeNull();
+});

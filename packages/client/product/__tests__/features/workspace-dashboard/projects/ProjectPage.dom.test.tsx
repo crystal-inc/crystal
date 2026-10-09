@@ -1,5 +1,8 @@
+import { CommittedWorkspaceError } from '@/features/workspace-catalog';
+import { hostedCreatedWorkspaceFixture } from '../../workspace-catalog/_hostedCreatedWorkspace';
 import '../../onboarding/_existingAccountRpc';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -188,6 +191,10 @@ describe('Project page', () => {
       return [project()];
     });
     fake.catalog.listWorkspaces = vi.fn(async (query) => {
+      if (query.kind === 'favorites') {
+        expect(query).toEqual({ kind: 'favorites', userId: fakeUserId });
+        return [];
+      }
       expect(query).toEqual({
         kind: 'project',
         teamId: fakeTeamId,
@@ -213,7 +220,17 @@ describe('Project page', () => {
       }),
     ).toBeTruthy();
     expect(fake.catalog.listProjects).toHaveBeenCalledOnce();
-    expect(fake.catalog.listWorkspaces).toHaveBeenCalledOnce();
+    expect(fake.catalog.listWorkspaces).toHaveBeenCalledTimes(2);
+    expect(
+      vi
+        .mocked(fake.catalog.listWorkspaces)
+        .mock.calls.filter(([query]) => query.kind === 'project'),
+    ).toHaveLength(1);
+    expect(
+      vi
+        .mocked(fake.catalog.listWorkspaces)
+        .mock.calls.filter(([query]) => query.kind === 'favorites'),
+    ).toHaveLength(1);
 
     expect(fake.catalog.listProjects).toHaveBeenCalledOnce();
   });
@@ -292,11 +309,9 @@ describe('Project page', () => {
         }),
       ),
     );
-    expect(
-      await screen.findByRole('heading', {
-        name: 'Editor canonical-workspace',
-      }),
-    ).toBeTruthy();
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/editor/canonical-workspace'),
+    );
   });
 
   it('keeps a failed workspace create visible on the project collection without navigation or retry', async () => {
@@ -355,7 +370,11 @@ describe('Project page', () => {
     await waitFor(() =>
       expect(mocks.importFigFile).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'Launch.fig' }),
-        { catalog: fake.catalog, location: projectLocation },
+        expect.objectContaining({
+          catalog: fake.catalog,
+          location: projectLocation,
+          assertCurrent: expect.any(Function),
+        }),
       ),
     );
     expect((await screen.findByRole('status')).textContent).toContain(
@@ -372,18 +391,22 @@ describe('Project page', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Import' }));
     await waitFor(() =>
-      expect(mocks.importWebPage).toHaveBeenCalledWith('crystal.dev', {
-        catalog: fake.catalog,
-        location: projectLocation,
-      }),
+      expect(mocks.importWebPage).toHaveBeenCalledWith(
+        'crystal.dev',
+        expect.objectContaining({
+          catalog: fake.catalog,
+          location: projectLocation,
+          assertCurrent: expect.any(Function),
+        }),
+      ),
     );
     expect((await screen.findByRole('status')).textContent).toContain(
       'A fixed element was flattened.',
     );
     await user.click(screen.getByRole('button', { name: 'Open workspace' }));
-    expect(
-      await screen.findByRole('heading', { name: 'Editor web-workspace' }),
-    ).toBeTruthy();
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/editor/web-workspace'),
+    );
     expect(webDispose).not.toHaveBeenCalled();
   });
 
@@ -429,16 +452,21 @@ describe('Project page', () => {
     await waitFor(() =>
       expect(mocks.importCrystalFile).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'Launch.crystal' }),
-        { catalog: fake.catalog, location: projectLocation },
+        expect.objectContaining({
+          catalog: fake.catalog,
+          location: projectLocation,
+          assertCurrent: expect.any(Function),
+          beforeRegister: expect.any(Function),
+        }),
       ),
     );
     expect((await screen.findByRole('status')).textContent).toContain(
       'rounded to whole pixels',
     );
     await user.click(screen.getByRole('button', { name: 'Open workspace' }));
-    expect(
-      await screen.findByRole('heading', { name: 'Editor crystal-workspace' }),
-    ).toBeTruthy();
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/editor/crystal-workspace'),
+    );
     expect(dispose).not.toHaveBeenCalled();
 
     // drop: a png and a crystal together import only the crystal, and never
@@ -556,4 +584,342 @@ describe('Project page', () => {
       expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
     },
   );
+});
+
+it('V2 hosted Project exposes Create and all existing import formats under its actual parent scope', async () => {
+  const auth = signedInProductAuth();
+  const fixture = hostedCreatedWorkspaceFixture(auth.session, projectLocation);
+  const fake = createFakeWorkspaceCatalog();
+  const local = createLocalProductServices();
+  window.history.replaceState(null, '', `/projects/${projectId}`);
+  const view = render(
+    <ProductApp
+      composition={{
+        screens: { editor: editorScreen },
+        services: {
+          ...local,
+          auth,
+          workspaceCatalog: {
+            ...local.workspaceCatalog,
+            createWorkspaceCatalog: async () => fake.catalog,
+            getHostedRuntime: () => fixture.runtime,
+          },
+        },
+      }}
+    />,
+  );
+  try {
+    await screen.findByRole('heading', { name: 'Hosted project' });
+    expect(
+      await screen.findByRole('button', { name: 'Create Workspace' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Import .fig' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Import .penpot' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Import .crystal' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Import from web' }),
+    ).toBeTruthy();
+  } finally {
+    view.unmount();
+    fixture.destroy();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each(['retired scope', 'revoked creation', 'unmounted'] as const)(
+  'hosted picker retains original parent and cannot create after %s',
+  async (reason) => {
+    const auth = signedInProductAuth();
+    const fixture = hostedCreatedWorkspaceFixture(
+      auth.session,
+      projectLocation,
+    );
+    const fake = createFakeWorkspaceCatalog();
+    const local = createLocalProductServices();
+    const picked = deferred<Awaited<ReturnType<typeof hostPickFiles>>>();
+    hostPickFiles.mockImplementationOnce(() => picked.promise);
+    window.history.replaceState(null, '', `/projects/${projectId}`);
+    const view = render(
+      <ProductApp
+        composition={{
+          screens: { editor: editorScreen },
+          services: {
+            ...local,
+            auth,
+            workspaceCatalog: {
+              ...local.workspaceCatalog,
+              createWorkspaceCatalog: async () => fake.catalog,
+              getHostedRuntime: () => fixture.runtime,
+            },
+          },
+        }}
+      />,
+    );
+    try {
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Import .fig' }),
+      );
+      await waitFor(() => expect(hostPickFiles).toHaveBeenCalledTimes(1));
+      if (reason === 'retired scope') fixture.runtime.scope.destroy();
+      if (reason === 'unmounted') view.unmount();
+      if (reason === 'revoked creation') {
+        fixture.setParentCreationAllowed(false);
+        const notify = vi.mocked(fake.catalog.subscribe).mock.calls[0]?.[0];
+        if (!notify)
+          throw new Error(
+            'Actual catalog invalidation subscription must exist',
+          );
+        notify();
+        await waitFor(() =>
+          expect(
+            screen.queryByRole('button', { name: 'Import .fig' }),
+          ).toBeNull(),
+        );
+      }
+      const file = new File([], 'Late.fig');
+      await act(async () => {
+        picked.resolve({
+          status: 'selected',
+          files: [
+            {
+              name: file.name,
+              size: file.size,
+              mediaType: file.type,
+              toFile: async () => file,
+            },
+          ],
+        });
+        await picked.promise;
+      });
+      expect(mocks.importFigFile).not.toHaveBeenCalled();
+      expect(
+        fixture.requests.filter(
+          (r) => new URL(r.url).pathname === '/rpc/catalog/workspaces/create',
+        ),
+      ).toHaveLength(0);
+      expect(window.location.pathname).toBe(`/projects/${projectId}`);
+    } finally {
+      view.unmount();
+      fixture.destroy();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it('a committed hosted import never repeats automatically and keeps original child recovery explicit', async () => {
+  const auth = signedInProductAuth();
+  const fixture = hostedCreatedWorkspaceFixture(auth.session, projectLocation);
+  const fake = createFakeWorkspaceCatalog();
+  const local = createLocalProductServices();
+  const id = 'committed-import-' + crypto.randomUUID();
+  fixture.expectCreate(id);
+  await fixture.runtime.api.catalog.workspaces.create({
+    id,
+    name: 'Committed',
+    location: { kind: 'project', projectId },
+    idempotencyKey: id,
+  });
+  const committed = new CommittedWorkspaceError(
+    {
+      runtime: fixture.runtime,
+      origin: fixture.runtime.links.capture({ kind: 'workspace', id }),
+      phase: 'population',
+    },
+    new Error('Controlled conversion failure after creation'),
+  );
+  mocks.importFigFile.mockRejectedValueOnce(committed);
+  window.history.replaceState(null, '', `/projects/${projectId}`);
+  const view = render(
+    <ProductApp
+      composition={{
+        screens: { editor: editorScreen },
+        services: {
+          ...local,
+          auth,
+          workspaceCatalog: {
+            ...local.workspaceCatalog,
+            mutationOptions: { networkMode: 'always', retry: 3 },
+            createWorkspaceCatalog: async () => fake.catalog,
+            getHostedRuntime: () => fixture.runtime,
+          },
+        },
+      }}
+    />,
+  );
+  try {
+    await screen.findByRole('button', { name: 'Import .fig' });
+    await uploadFig('Committed.fig');
+    await screen.findByText('File created, but setup did not finish.');
+    expect(mocks.importFigFile).toHaveBeenCalledOnce();
+    expect(
+      screen
+        .getByRole('button', { name: 'Import .fig' })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+    expect(
+      fixture.requests.filter(
+        (r) => new URL(r.url).pathname === '/rpc/catalog/workspaces/create',
+      ),
+    ).toHaveLength(1);
+    const options = mocks.importFigFile.mock.calls[0]?.[1];
+    expect(options.hosted.runtime.scope).toBe(fixture.runtime.scope);
+    expect(options.hosted.origin.resource).toEqual({
+      kind: 'project',
+      id: projectId,
+    });
+    expect(options.assertCurrent).toEqual(expect.any(Function));
+    expect(window.location.pathname).toBe(`/projects/${projectId}`);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Import another file' }),
+    );
+    expect(
+      screen
+        .getByRole('button', { name: 'Import .fig' })
+        .hasAttribute('disabled'),
+    ).toBe(false);
+    expect(mocks.importFigFile).toHaveBeenCalledOnce();
+  } finally {
+    view.unmount();
+    fixture.destroy();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('all hosted project import triggers pause while actual parent authority refetch is unresolved', async () => {
+  const auth = signedInProductAuth();
+  const fixture = hostedCreatedWorkspaceFixture(auth.session, projectLocation);
+  const fake = createFakeWorkspaceCatalog();
+  const local = createLocalProductServices();
+  const held = deferred<void>();
+  window.history.replaceState(null, '', `/projects/${projectId}`);
+  const view = render(
+    <ProductApp
+      composition={{
+        screens: { editor: editorScreen },
+        services: {
+          ...local,
+          auth,
+          workspaceCatalog: {
+            ...local.workspaceCatalog,
+            createWorkspaceCatalog: async () => fake.catalog,
+            getHostedRuntime: () => fixture.runtime,
+          },
+        },
+      }}
+    />,
+  );
+  try {
+    await screen.findByRole('button', { name: 'Import .fig' });
+    fixture.waitForParentRead(() => held.promise);
+    const notify = vi.mocked(fake.catalog.subscribe).mock.calls[0]?.[0];
+    if (!notify)
+      throw new Error('Actual catalog invalidation subscription must exist');
+    notify();
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: 'Import .fig' })
+          .hasAttribute('disabled'),
+      ).toBe(true),
+    );
+    expect(
+      screen
+        .getByRole('button', { name: 'Import .crystal' })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+    expect(
+      screen
+        .getByRole('button', { name: 'Import .penpot' })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+    expect(
+      screen
+        .getByRole('button', { name: 'Import from web' })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+  } finally {
+    held.resolve();
+    view.unmount();
+    fixture.destroy();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('hosted Crystal warning Open pauses for parent refetch while Dismiss still releases its owned result', async () => {
+  const auth = signedInProductAuth();
+  const fixture = hostedCreatedWorkspaceFixture(auth.session, projectLocation);
+  const fake = createFakeWorkspaceCatalog();
+  const local = createLocalProductServices();
+  const held = deferred<void>();
+  const created = await fixture.create(
+    'warning-child-' + crypto.randomUUID(),
+    fake.catalog,
+  );
+  const dispose = vi.fn();
+  mocks.importCrystalFile.mockResolvedValueOnce({
+    workspaceId: created.id,
+    warnings: [{ feature: 'Geometry', reason: 'Controlled warning' }],
+    dispose,
+  });
+  window.history.replaceState(null, '', `/projects/${projectId}`);
+  const view = render(
+    <ProductApp
+      composition={{
+        screens: { editor: editorScreen },
+        services: {
+          ...local,
+          auth,
+          workspaceCatalog: {
+            ...local.workspaceCatalog,
+            createWorkspaceCatalog: async () => fake.catalog,
+            getHostedRuntime: () => fixture.runtime,
+          },
+        },
+      }}
+    />,
+  );
+  try {
+    const file = new File([], 'Warnings.crystal');
+    hostPickFiles.mockResolvedValueOnce({
+      status: 'selected',
+      files: [
+        {
+          name: file.name,
+          size: file.size,
+          mediaType: file.type,
+          toFile: async () => file,
+        },
+      ],
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Import .crystal' }),
+    );
+    await screen.findByRole('button', { name: 'Open workspace' });
+    fixture.waitForParentRead(() => held.promise);
+    const notify = vi.mocked(fake.catalog.subscribe).mock.calls[0]?.[0];
+    if (!notify)
+      throw new Error('Actual catalog invalidation subscription must exist');
+    notify();
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: 'Open workspace' })
+          .hasAttribute('disabled'),
+      ).toBe(true),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Dismiss' }).hasAttribute('disabled'),
+    ).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'Open workspace' })).toBeNull();
+    expect(window.location.pathname).toBe(`/projects/${projectId}`);
+  } finally {
+    held.resolve();
+    view.unmount();
+    fixture.destroy();
+    vi.unstubAllGlobals();
+  }
 });

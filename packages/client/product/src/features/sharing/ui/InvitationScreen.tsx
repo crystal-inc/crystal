@@ -1,6 +1,6 @@
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { Button } from '@repo/ui-kit/buttons/Button';
-import type { useInvitationLanding } from '../core/hooks/useInvitationLanding';
+import { type useInvitationLanding } from '../queries/useInvitationLanding';
 
 /** Presentation for the existing authenticated, sanitized-token landing. */
 export function InvitationScreen({

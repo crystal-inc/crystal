@@ -1,4 +1,4 @@
-import type { ProjectId } from '@repo/workspace';
+import { type ProjectId } from '@repo/workspace';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { ResourceTrashPage } from '../trash/ResourceTrashPage';
 import { useNavigation } from '@/navigation/RouterProvider';
@@ -10,7 +10,7 @@ import { WorkspaceCard } from '../workspace-collection/WorkspaceCard';
 import {
   usePersonalCollection,
   type PersonalCollection,
-} from './core/hooks/usePersonalCollection';
+} from './queries/usePersonalCollection';
 
 const labels = {
   drafts: 'Drafts',

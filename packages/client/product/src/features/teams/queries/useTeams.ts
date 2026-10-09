@@ -1,38 +1,29 @@
-import { useQuery } from '@tanstack/react-query';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
-import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
+import {
+  useWorkspaceCatalogResourceQuery,
+  useWorkspaceCatalog,
+} from '@/features/workspace-catalog';
 
 export const teamQueryKeys = {
-  all: (scope: string) =>
-    [...workspaceCatalogQueryKeys.all, 'team-management', scope] as const,
+  all: (scope: string) => ['team-management', scope] as const,
   team: (scope: string, teamId: string) =>
-    [
-      ...workspaceCatalogQueryKeys.all,
-      'team-management',
-      scope,
-      teamId,
-    ] as const,
+    ['team-management', scope, teamId] as const,
 };
 
 /** Shares the neutral Team list with route and selection consumers. */
 export function useTeams() {
   const { catalog, hosted, identity, queryOptions } = useWorkspaceCatalog();
-  return useQuery({
+  return useWorkspaceCatalogResourceQuery({
     ...queryOptions,
-    queryKey: [
-      ...workspaceCatalogQueryKeys.all,
-      'teams',
-      hosted?.scope.key ?? identity.userId,
-    ],
+    key: ['teams', hosted?.scope.key ?? identity.userId],
     queryFn: () => catalog.listTeams(),
   });
 }
 
 export function useTeamDetails(teamId: string) {
   const { hosted, queryOptions } = useWorkspaceCatalog();
-  return useQuery({
+  return useWorkspaceCatalogResourceQuery({
     ...queryOptions,
-    queryKey: [
+    key: [
       ...teamQueryKeys.team(hosted?.scope.key ?? 'unavailable', teamId),
       'details',
     ],

@@ -1,6 +1,14 @@
+import { Blob as CloneableBlob } from 'node:buffer';
+import { transferableAbortController } from 'node:util';
+import { IDBFactory } from 'fake-indexeddb';
+import {
+  openHostedWorkspaceCatalog,
+  WorkspaceCatalogProvider,
+} from '@/features/workspace-catalog';
+import { DocumentSyncOutbox } from '@/features/editor/core/workspace/documentSync/outbox';
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useMountEffect } from '@repo/shared/react';
 import { AuthBoundary } from '@/features/auth/AuthBoundary';
@@ -70,7 +78,11 @@ function renderBoundary(session: BrowserAuthSession) {
   );
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('AuthBoundary', () => {
   it('bootstraps once and withholds product children until the session is authenticated', async () => {
@@ -196,3 +208,234 @@ describe('AuthBoundary', () => {
     queryClient.clear();
   });
 });
+
+function signedIn(
+  userId = 'account-a',
+  sessionId = 'session-a',
+): BrowserAuthSnapshot {
+  return {
+    status: 'authenticated',
+    expiresAt: Date.now() + 3600_000,
+    refreshAfter: Date.now() + 3500_000,
+    providers: [],
+    principal: {
+      userId,
+      sessionId,
+      email: `${userId}@example.test`,
+      roles: ['user'],
+    },
+  };
+}
+function deferredProof() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+function transition(name: 'pagehide' | 'pageshow', persisted = true) {
+  window.dispatchEvent(new window.PageTransitionEvent(name, { persisted }));
+}
+function renderStreamBoundary(auth: ReturnType<typeof createSession>) {
+  vi.stubGlobal('Blob', CloneableBlob);
+  vi.stubGlobal(
+    'AbortSignal',
+    Object.getPrototypeOf(transferableAbortController().signal).constructor,
+  );
+  vi.stubGlobal(
+    'AbortController',
+    class {
+      constructor() {
+        return transferableAbortController();
+      }
+    },
+  );
+  const streams: Request[] = [];
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  function PrivateSurface() {
+    const current = auth.session.getSnapshot();
+    return (
+      <p>
+        {current.status === 'authenticated'
+          ? `private ${current.principal.userId}:${current.principal.sessionId}`
+          : 'unverified'}
+      </p>
+    );
+  }
+  const view = render(
+    <RouterProvider>
+      <QueryClientProvider client={client}>
+        <AuthServicesProvider session={auth.session}>
+          <AuthBoundary>
+            <WorkspaceCatalogProvider
+              service={{
+                createWorkspaceCatalog: async (signal) =>
+                  (
+                    await openHostedWorkspaceCatalog({
+                      baseUrl: 'https://api.test',
+                      session: auth.session,
+                      signal,
+                      fetch: async (request) => {
+                        const req = new Request(request);
+                        const current = auth.session.getSnapshot();
+                        if (
+                          new URL(req.url).pathname ===
+                            '/rpc/catalog/bootstrap' &&
+                          current.status === 'authenticated'
+                        )
+                          return Response.json({
+                            userId: current.principal.userId,
+                            selectedTeamId: null,
+                            capabilities: { catalog: 2, teamsEnabled: true },
+                          });
+                        if (
+                          new URL(req.url).pathname === '/rpc/catalog/events'
+                        ) {
+                          streams.push(req);
+                          return new Promise<Response>((_resolve, reject) => {
+                            if (req.signal.aborted)
+                              reject(new DOMException('Aborted', 'AbortError'));
+                            else
+                              req.signal.addEventListener(
+                                'abort',
+                                () =>
+                                  reject(
+                                    new DOMException('Aborted', 'AbortError'),
+                                  ),
+                                { once: true },
+                              );
+                          });
+                        }
+                        throw new Error('Unexpected BFCache fixture request');
+                      },
+                    })
+                  ).catalog,
+                queryOptions: {
+                  retry: false,
+                  staleTime: Infinity,
+                  networkMode: 'always',
+                  refetchOnWindowFocus: false,
+                },
+                mutationOptions: { retry: false, networkMode: 'always' },
+              }}
+            >
+              <PrivateSurface />
+            </WorkspaceCatalogProvider>
+          </AuthBoundary>
+        </AuthServicesProvider>
+      </QueryClientProvider>
+    </RouterProvider>,
+  );
+  return { view, streams, client };
+}
+
+it('persisted departure aborts actual owned catalog streams synchronously and current session proof remounts without rewriting pending bytes', async () => {
+  const auth = createSession(signedIn());
+  const proof = deferredProof();
+  auth.session.refresh = vi.fn(async () => proof.promise);
+  const f = renderStreamBoundary(auth);
+  await waitFor(() => expect(f.streams).toHaveLength(1));
+  const outbox = new DocumentSyncOutbox({
+    indexedDB: new IDBFactory(),
+    name: `bfcache-${crypto.randomUUID()}`,
+  });
+  await outbox.freezeUpdate({
+    accountId: 'account-a',
+    workspaceId: 'file',
+    generation: 1,
+    updateId: 'original-id',
+    bytes: new Uint8Array([7, 8, 9]),
+    origin: {
+      endpoint: 'https://api.test',
+      sessionId: 'session-a',
+      linkId: 'original-link',
+    },
+  });
+  const before = await outbox.list('account-a');
+  act(() => {
+    transition('pagehide');
+    expect(f.streams[0]!.signal.aborted).toBe(true);
+  });
+  expect(screen.queryByText('private account-a:session-a')).toBeNull();
+  act(() => transition('pageshow'));
+  await waitFor(() => expect(auth.session.refresh).toHaveBeenCalledOnce());
+  expect(screen.queryByText('private account-a:session-a')).toBeNull();
+  await act(async () => {
+    auth.publish(signedIn('account-b', 'session-b'));
+    proof.resolve();
+  });
+  await waitFor(() => expect(f.streams).toHaveLength(2));
+  expect(screen.getByText('private account-b:session-b')).toBeTruthy();
+  expect(f.streams[0]!.signal.aborted).toBe(true);
+  expect(f.streams[1]!.signal.aborted).toBe(false);
+  expect(await outbox.list('account-a')).toEqual(before);
+  expect(await outbox.list('account-b')).toEqual([]);
+  f.view.unmount();
+  f.client.clear();
+});
+
+it('an older in-flight refresh is drained before fresh return proof and a second departure rejects its late resume', async () => {
+  const auth = createSession(signedIn());
+  const old = deferredProof(),
+    fresh = deferredProof();
+  auth.session.getRequestAuthorization = vi.fn(async () => {
+    await old.promise;
+    return authorization;
+  });
+  auth.session.refresh = vi.fn(async () => fresh.promise);
+  const f = renderStreamBoundary(auth);
+  // Allow the initial scope authorization; only the return's drain is blocked.
+  old.resolve();
+  await waitFor(() => expect(f.streams).toHaveLength(1));
+  const returningOld = deferredProof();
+  auth.session.getRequestAuthorization = vi.fn(async () => {
+    await returningOld.promise;
+    return authorization;
+  });
+  act(() => transition('pagehide'));
+  act(() => transition('pageshow'));
+  expect(auth.session.refresh).not.toHaveBeenCalled();
+  expect(screen.queryByText('private account-a:session-a')).toBeNull();
+  await act(async () => returningOld.resolve());
+  await waitFor(() => expect(auth.session.refresh).toHaveBeenCalledOnce());
+  expect(screen.queryByText('private account-a:session-a')).toBeNull();
+  act(() => transition('pagehide'));
+  await act(async () => {
+    auth.publish(signedIn('account-a', 'new-session'));
+    fresh.resolve();
+  });
+  expect(screen.queryByText('private account-a:new-session')).toBeNull();
+  expect(f.streams).toHaveLength(1);
+  f.view.unmount();
+  f.client.clear();
+});
+
+it.each(['revoked', 'failed', 'unmounted'] as const)(
+  'return proof %s never exposes the old authenticated product',
+  async (ending) => {
+    const auth = createSession(signedIn());
+    const proof = deferredProof();
+    auth.session.refresh = vi.fn(async () => {
+      await proof.promise;
+      if (ending === 'revoked') auth.publish({ status: 'unauthenticated' });
+      if (ending === 'failed') throw new TypeError('Failed to fetch');
+    });
+    const f = renderStreamBoundary(auth);
+    await waitFor(() => expect(f.streams).toHaveLength(1));
+    act(() => transition('pagehide'));
+    act(() => transition('pageshow'));
+    await waitFor(() => expect(auth.session.refresh).toHaveBeenCalledOnce());
+    if (ending === 'unmounted') f.view.unmount();
+    await act(async () => proof.resolve());
+    expect(screen.queryByText('private account-a:session-a')).toBeNull();
+    expect(f.streams[0]!.signal.aborted).toBe(true);
+    if (ending === 'failed')
+      expect(screen.getByRole('alert').textContent).toContain(
+        'could not restore your session',
+      );
+    f.view.unmount();
+    f.client.clear();
+  },
+);

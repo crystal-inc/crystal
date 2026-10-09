@@ -1,14 +1,15 @@
-import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Button } from '@repo/ui-kit/buttons/Button';
+import { useTrashTeam } from '../mutations/useTrashTeam';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
-import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
+import { useState } from 'react';
+
+import { Button } from '@repo/ui-kit/buttons/Button';
+
 import { useTeamDetails } from '../queries/useTeams';
 import { TeamActivity } from '@/features/notifications/ui/TeamActivity';
 import { ResourceTrashPage } from '@/features/workspace-dashboard/trash/ResourceTrashPage';
-import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
+
 import { TeamSettings } from './TeamSettings';
-import type { TeamId } from '@repo/workspace';
+import { type TeamId } from '@repo/workspace';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useTeamRoute } from '../core/hooks/useTeamRoute';
 export function TeamPage({
@@ -104,40 +105,10 @@ function TeamProjects({ teamId }: { teamId: TeamId }) {
 }
 
 function TeamLifecycleActions({ teamId }: { teamId: TeamId }) {
-  const { hosted, mutationOptions } = useWorkspaceCatalog();
+  const { hosted } = useWorkspaceCatalog();
   const details = useTeamDetails(teamId);
-  const client = useQueryClient();
-  const { captureNavigation } = useNavigation();
   const [panel, setPanel] = useState<'trash' | 'activity' | null>(null);
-  const { confirm, element } = useConfirmDialog();
-  const mutation = useMutation({
-    ...mutationOptions,
-    retry: false,
-    mutationFn: async () => {
-      if (!hosted) throw new Error('Team unavailable');
-      const next = captureNavigation();
-      if (
-        !(await confirm({
-          title: 'Move team to trash?',
-          message:
-            'The team, its projects and files will be unavailable. Only a team owner can restore the team within 30 days.',
-          confirmLabel: 'Move team to trash',
-          destructive: true,
-        }))
-      )
-        return;
-      hosted.scope.assertActive();
-      await hosted.api.catalog.trash.move({
-        resource: { kind: 'team', id: teamId },
-      });
-      hosted.scope.assertActive();
-      await client.invalidateQueries({
-        queryKey: workspaceCatalogQueryKeys.all,
-      });
-      hosted.scope.assertActive();
-      next({ screen: 'team-settings', teamId, section: 'trash' });
-    },
-  });
+  const { mutation, element } = useTrashTeam(teamId);
   if (hosted?.version !== 2 || details.isError || !details.data) return null;
   return (
     <div className='space-y-3'>

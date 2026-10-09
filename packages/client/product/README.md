@@ -26,16 +26,16 @@ apps/web · apps/native  — composition roots: install a ClientHost, render Pro
 
 Consumers import through explicit subpaths — there is no root barrel.
 
-| Import | What |
-| --- | --- |
-| `@repo/product/ProductApp` | the whole application, rendered by a host |
-| `@repo/product/composition` | service composition for the running app |
-| `@repo/product/createLocalProductServices` | the local (browser/native) service set |
-| `@repo/product/platform` | `ClientHost` contract + registry |
-| `@repo/product/editor-engine` | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the local `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
-| `@repo/product/bench` | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens |
-| `@repo/product/testing` | `__resetForMeasurement` — puts the editor's module-level singletons back |
-| `@repo/product/styles.css` | the product stylesheet |
+| Import                                     | What                                                                                                                                                                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@repo/product/ProductApp`                 | the whole application, rendered by a host                                                                                                                                                                         |
+| `@repo/product/composition`                | service composition for the running app                                                                                                                                                                           |
+| `@repo/product/createLocalProductServices` | the local (browser/native) service set                                                                                                                                                                            |
+| `@repo/product/platform`                   | `ClientHost` contract + registry                                                                                                                                                                                  |
+| `@repo/product/editor-engine`              | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the local `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
+| `@repo/product/bench`                      | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens                                                                                    |
+| `@repo/product/testing`                    | `__resetForMeasurement` — puts the editor's module-level singletons back                                                                                                                                          |
+| `@repo/product/styles.css`                 | the product stylesheet                                                                                                                                                                                            |
 
 `editor-engine` is published for the headless `@repo/perf` harness, which boots
 the real editor to count work. A harness supplying its own state provider or
@@ -310,3 +310,30 @@ DOM tests are `*.dom.test.tsx` and run under jsdom through `renderWithDoc`,
 which opens a real in-memory `WorkspaceDoc`. Prefer integration-style tests that
 drive a whole feature the way a user does over isolated component tests — see
 the repo's testing conventions.
+
+### Teams and authenticated sharing
+
+The shared product owns independent Teams, membership/settings/avatar, private projects,
+Personal Drafts/Shared with me, authenticated project/file Share, invitations/access requests,
+notifications/activity and resource transfer/trash recovery. Administrative owner/admin/member
+roles are separate from content view/edit rights: Team owners and admins automatically view
+private Team content. Edit requires resource ownership or an explicit content grant;
+Team administration grants no Personal Drafts access.
+Organizations and collaborative presence/cursors are outside this feature.
+
+The catalog owns resource query namespaces, cache invalidation and current resource link proof.
+Feature query and mutation hooks own their data callbacks; rendered UI consumes those hooks.
+Raw catalog query keys stay private to the catalog.
+
+Hosted catalogs use server capabilities1/2 and current resource records. Direct links and file
+rights do not depend on the selected Team. Acquisitions retire on account/session changes;
+current foreground access never adopts older pending updates. The editor preserves original
+operation bytes, IDs, account/session/link origin, within-source FIFO and receipt identity while
+retaining the concurrent Yjs foundation. Transfer preserves file identity/history; recovery is
+30 days from original deletion and does not renew independently revoked rights.
+
+Web/native apps remain composition roots. A native shared link requires an explicitly configured
+public application origin paired to its backend; missing/invalid configuration makes copying
+unavailable. See the [Teams release checklist](../../../docs/audits/2026-10-07-teams-release-checklist.md)
+for exact evidence layers and deferred host acceptance. Local unit/DOM/backend checks do not
+establish browser/native runtime or production release readiness.

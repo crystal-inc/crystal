@@ -1,9 +1,18 @@
-import { hostedWorkspaceCacheKey } from '@/features/workspace-catalog/resourceLinkContext';
+import {
+  hostedWorkspaceCacheKey,
+  createHostedCatalogApi,
+  RequireWorkspaceCatalog,
+  WorkspaceCatalogProvider,
+  createHostedCatalogScope,
+  createResourceLinkContext,
+  createResourceOriginTransport,
+} from '@/features/workspace-catalog';
 import { decodeHostedCatalogBootstrap } from '@repo/workspace/catalog';
-import { createHostedCatalogApi } from '@/features/workspace-catalog/hostedCatalogApi';
+
 import {
   WorkspaceViewRevokedError,
   type WorkspaceRealtimeProviderProps,
+  WorkspaceRealtimeProvider,
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { WorkspaceAccessDeniedError } from '@/features/editor/core/workspace/hydrateFromAuthority';
 import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
@@ -84,10 +93,7 @@ import { installEditorDevtools } from '@/features/editor/devtools/installEditorD
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { ApiProvider } from '@/shared/api/ApiProvider';
-import {
-  RequireWorkspaceCatalog,
-  WorkspaceCatalogProvider,
-} from '@/features/workspace-catalog';
+
 import {
   RequireWorkspacePreviewRuntime,
   WorkspacePreviewRuntimeProvider,
@@ -100,19 +106,15 @@ import { SettingsScreen } from '@/features/settings/SettingsScreen';
 import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
 import { AuthenticatedOnboardingBoundary } from '@/features/onboarding/AuthenticatedOnboardingBoundary';
 import { env } from '@/env';
-import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
-import { createHostedCatalogScope } from '@/features/workspace-catalog/hostedCatalogTransport';
+
+import { type BrowserAuthSession } from '@/features/auth/authSession';
 import {
-  createResourceLinkContext,
-  createResourceOriginTransport,
-} from '@/features/workspace-catalog/resourceLinkContext';
-import type { BrowserAuthSession } from '@/features/auth/authSession';
-import type {
-  ProductAuthService,
-  ProductComposition,
-  ProductScreens,
+  type ProductAuthService,
+  type ProductComposition,
+  type ProductScreens,
 } from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
 

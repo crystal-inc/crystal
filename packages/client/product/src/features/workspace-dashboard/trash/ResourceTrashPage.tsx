@@ -1,65 +1,15 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ResourceRef } from '@repo/api-contracts';
+import { useResourceTrash } from './queries/useResourceTrash';
+import { useRestoreResource } from './mutations/useRestoreResource';
+
 import { Button } from '@repo/ui-kit/buttons/Button';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
-import { useSharingScopeActive } from '@/features/sharing/queries/useResourceSharing';
-import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
-import { collectResourcePages } from '../resource-transfer/TransferResourceDialog';
+
 export function ResourceTrashPage({
   scope,
 }: {
   scope: 'personal' | { teamId: string };
 }) {
-  const { hosted, queryOptions, mutationOptions } = useWorkspaceCatalog();
-  const active = useSharingScopeActive(hosted);
-  const client = useQueryClient();
-  const query = useQuery({
-    ...queryOptions,
-    queryKey: [
-      ...workspaceCatalogQueryKeys.all,
-      'resource-trash',
-      hosted?.scope.key,
-      scope,
-    ],
-    enabled: active,
-    queryFn: async ({ signal }) => {
-      if (!hosted) throw new Error('Trash unavailable');
-      const items = await collectResourcePages((after) =>
-        hosted.api.catalog.trash.list(
-          {
-            scope:
-              scope === 'personal'
-                ? { kind: 'personal' }
-                : { kind: 'team', teamId: scope.teamId },
-            page: { after, limit: 100 },
-          },
-          { signal },
-        ),
-      );
-      hosted.scope.assertActive();
-      return items;
-    },
-  });
-  const restore = useMutation({
-    ...mutationOptions,
-    retry: false,
-    mutationFn: async (resource: ResourceRef) => {
-      if (!hosted) throw new Error('Trash unavailable');
-      hosted.scope.assertActive();
-      try {
-        await hosted.api.catalog.trash.restore(
-          { resource },
-          { signal: hosted.scope.signal },
-        );
-      } finally {
-        if (!hosted.scope.signal.aborted)
-          await client.invalidateQueries({
-            queryKey: workspaceCatalogQueryKeys.all,
-          });
-      }
-      hosted.scope.assertActive();
-    },
-  });
+  const { query, active } = useResourceTrash(scope);
+  const restore = useRestoreResource();
   return (
     <section
       aria-label={scope === 'personal' ? 'Personal trash' : 'Team trash'}

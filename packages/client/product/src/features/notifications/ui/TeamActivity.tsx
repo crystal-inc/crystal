@@ -1,33 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import { useTeamActivity } from '../queries/useTeamActivity';
+
 import { Button } from '@repo/ui-kit/buttons/Button';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
-import { useSharingScopeActive } from '@/features/sharing/queries/useResourceSharing';
-import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
-import { collectResourcePages } from '@/features/workspace-dashboard/resource-transfer/TransferResourceDialog';
+
 export function TeamActivity({ teamId }: { teamId: string }) {
-  const { hosted, queryOptions } = useWorkspaceCatalog();
-  const active = useSharingScopeActive(hosted);
-  const query = useQuery({
-    ...queryOptions,
-    queryKey: [
-      ...workspaceCatalogQueryKeys.all,
-      'team-activity',
-      hosted?.scope.key,
-      teamId,
-    ],
-    enabled: active,
-    queryFn: async ({ signal }) => {
-      if (!hosted) throw new Error('Activity unavailable');
-      const items = await collectResourcePages((after) =>
-        hosted.api.notifications.teamActivity(
-          { teamId, page: { after, limit: 100 } },
-          { signal },
-        ),
-      );
-      hosted.scope.assertActive();
-      return items;
-    },
-  });
+  const { query, active } = useTeamActivity(teamId);
   return (
     <section aria-label='Team activity' className='space-y-3'>
       <h2 className='text-title font-semibold'>Team activity</h2>

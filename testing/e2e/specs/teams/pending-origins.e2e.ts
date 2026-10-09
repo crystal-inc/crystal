@@ -55,11 +55,6 @@ async function retained(workspaceId: string) {
         'Actual failed delivery must retain frozen bytes in the original outbox',
     },
   );
-  if (process.env.CRYSTAL_E2E_PENDING_DIAGNOSTIC === 'true')
-    console.log(
-      '[Teams actual retained outbox metadata]',
-      JSON.stringify(operations),
-    );
   expect(
     operations.every(
       (record) =>

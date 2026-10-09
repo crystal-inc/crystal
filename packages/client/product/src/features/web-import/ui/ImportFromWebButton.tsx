@@ -1,3 +1,9 @@
+import {
+  CommittedWorkspaceError,
+  CommittedWorkspaceRecovery,
+  type ResourceOrigin,
+} from '@/features/workspace-catalog';
+import { useNavigation } from '@/navigation/RouterProvider';
 /**
  * Workspace collection action: import a live URL into a brand-new workspace.
  *
@@ -23,6 +29,8 @@ interface ImportFromWebButtonProps {
   /** Called with the new workspace id once the user proceeds. */
   onImported: (workspaceId: string) => void;
   location: WorkspaceLocation;
+  origin?: ResourceOrigin;
+  disabled?: boolean;
   children?: ReactNode;
 }
 
@@ -67,6 +75,8 @@ function CaptureStatus() {
 export function ImportFromWebButton({
   onImported,
   location,
+  origin,
+  disabled = false,
   children = 'Import from website',
 }: ImportFromWebButtonProps) {
   const [open, setOpen] = useState(false);
@@ -76,8 +86,15 @@ export function ImportFromWebButton({
   const mountedRef = useRef(true);
   const importGenerationRef = useRef(0);
 
-  const importMutation = useImportWebPageMutation(location);
+  const importMutation = useImportWebPageMutation(location, origin);
   const importing = importMutation.isPending;
+  const { captureNavigation } = useNavigation();
+  const [incomplete, setIncomplete] = useState<CommittedWorkspaceError | null>(
+    null,
+  );
+  const incompleteRef = useRef<CommittedWorkspaceError | null>(null);
+  const pendingOpen = useRef<(() => void) | null>(null);
+  const disabledRef = useRef(disabled);
   const error = importMutation.error
     ? captureErrorMessage(importMutation.error)
     : null;
@@ -86,6 +103,7 @@ export function ImportFromWebButton({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      pendingOpen.current = null;
       importGenerationRef.current += 1;
       const abandoned = pendingRef.current;
       pendingRef.current = null;
@@ -109,17 +127,34 @@ export function ImportFromWebButton({
 
   const handleImport = async () => {
     const trimmed = url.trim();
-    if (!trimmed || importing) return;
+    if (!trimmed || importing || disabledRef.current || incompleteRef.current)
+      return;
     const importGeneration = ++importGenerationRef.current;
     const replaced = pendingRef.current;
     pendingRef.current = null;
+    pendingOpen.current = null;
     replaced?.dispose();
     setPending(null);
     importMutation.reset();
 
     try {
-      const { workspaceId, warnings, dispose } =
-        await importMutation.mutateAsync(trimmed);
+      const captured = importMutation.capture();
+      const navigate = captured.hosted ? captureNavigation() : null;
+      const assertCurrent = () => {
+        if (
+          !mountedRef.current ||
+          importGeneration !== importGenerationRef.current ||
+          disabledRef.current
+        )
+          throw new Error('Import attempt ended.');
+        captured.hosted?.runtime.scope.assertActive();
+      };
+      assertCurrent();
+      const result = await importMutation.mutateAsync({
+        target: trimmed,
+        options: { ...captured, assertCurrent },
+      });
+      const { workspaceId, warnings, dispose } = result;
       if (
         !mountedRef.current ||
         importGeneration !== importGenerationRef.current
@@ -127,26 +162,56 @@ export function ImportFromWebButton({
         dispose();
         return;
       }
+      const openResult = () => {
+        try {
+          assertCurrent();
+          pendingRef.current = null;
+          pendingOpen.current = null;
+          setPending(null);
+          if (captured.hosted)
+            navigate?.({
+              screen: 'editor',
+              workspaceId,
+              ...(captured.hosted.origin?.linkId
+                ? { linkId: captured.hosted.origin.linkId }
+                : {}),
+            });
+          else onImported(workspaceId);
+        } catch (error) {
+          dispose();
+          if (mountedRef.current && result.committed) {
+            const failure = new CommittedWorkspaceError(
+              { ...result.committed, phase: 'completion' },
+              error,
+            );
+            incompleteRef.current = failure;
+            setIncomplete(failure);
+          }
+        }
+      };
+      pendingOpen.current = openResult;
       if (warnings.length > 0) {
         const result = { workspaceId, warnings, dispose };
         pendingRef.current = result;
         setPending(result);
       } else {
-        onImported(workspaceId);
+        openResult();
       }
-    } catch {
+    } catch (error) {
+      if (
+        mountedRef.current &&
+        importGeneration === importGenerationRef.current &&
+        error instanceof CommittedWorkspaceError
+      ) {
+        incompleteRef.current = error;
+        setIncomplete(error);
+      }
       // TanStack owns the visible mutation error while mounted. After unmount,
       // the rejected result has no component state or warm handoff to release.
     }
   };
 
-  const openPendingImport = () => {
-    const selected = pendingRef.current;
-    if (!selected) return;
-    pendingRef.current = null;
-    setPending(null);
-    onImported(selected.workspaceId);
-  };
+  const openPendingImport = () => pendingOpen.current?.();
 
   return (
     <>
@@ -155,6 +220,10 @@ export function ImportFromWebButton({
           rather than carrying its own taller, rounder shape. */}
       <Button
         icon={<Globe aria-hidden='true' size={15} />}
+        disabled={disabled || !!incomplete}
+        ref={(node) => {
+          if (node) disabledRef.current = disabled;
+        }}
         onClick={() => setOpen(true)}
       >
         {children}
@@ -212,7 +281,18 @@ export function ImportFromWebButton({
 
           {importing && <CaptureStatus />}
 
-          {error && (
+          {incomplete ? (
+            <CommittedWorkspaceRecovery
+              error={incomplete}
+              anotherLabel='Import another file'
+              onAnother={() => {
+                incompleteRef.current = null;
+                setIncomplete(null);
+                importMutation.reset();
+              }}
+            />
+          ) : null}
+          {error && !incomplete && (
             <div
               role='alert'
               className='p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-section-label text-red-400'
@@ -248,7 +328,9 @@ export function ImportFromWebButton({
                 ) : undefined
               }
               onClick={() => void handleImport()}
-              disabled={importing || url.trim().length === 0}
+              disabled={
+                disabled || importing || !!incomplete || url.trim().length === 0
+              }
             >
               {importing ? 'Importing…' : 'Import'}
             </Button>
