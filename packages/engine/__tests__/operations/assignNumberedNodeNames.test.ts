@@ -106,4 +106,84 @@ describe('automatic node names', () => {
     assignNumberedNodeNames(graph, [next]);
     expect(next.name).toBe('Frame 2');
   });
+
+  it('preserves free authored names and reserves exact collisions within one paste batch', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('rect'), name: 'Frame 9' });
+    const nodes = ['AL H C', 'Frame 3', 'Layer 09', 'AL H C', 'Layer 09'].map(
+      (name) => ({ ...createNode('rect'), name }),
+    );
+    withNumberedNodeNames((assign) => {
+      for (const node of nodes) assign(graph, node);
+    }, 'collision-only');
+    expect(nodes.map((node) => node.name)).toEqual([
+      'AL H C',
+      'Frame 3',
+      'Layer 09',
+      'AL H C 1',
+      'Layer 09 1',
+    ]);
+    const created = createNode('frame');
+    assignNumberedNodeNames(graph, [created]);
+    expect(created.name).toBe('Frame 10');
+  });
+
+  it.each([
+    {
+      names: ['Frame 9007199254740993', 'Frame', 'Frame 9007199254740993'],
+      expected: [
+        'Frame 9007199254740993',
+        'Frame 9007199254740994',
+        'Frame 9007199254740995',
+      ],
+    },
+    {
+      names: ['Frame', 'Frame 9007199254740993', 'Frame'],
+      expected: ['Frame 3', 'Frame 9007199254740993', 'Frame 9007199254740994'],
+    },
+  ])(
+    'reserves retained high suffixes for later same-family collisions ($names)',
+    ({ names, expected }) => {
+      const graph = createStandaloneSceneGraph();
+      for (const name of ['Frame', 'Frame 2'])
+        graph.addNode({ ...createNode('frame'), name });
+      const nodes = names.map((name) => ({ ...createNode('frame'), name }));
+      withNumberedNodeNames((assign) => {
+        for (const node of nodes) assign(graph, node);
+      }, 'collision-only');
+      expect(nodes.map((node) => node.name)).toEqual(expected);
+    },
+  );
+
+  it('keeps collision-only reservations local to each graph and retires them after failure', () => {
+    const first = createStandaloneSceneGraph();
+    const second = createStandaloneSceneGraph();
+    let late: NodeNameAssigner = () => {
+      throw new Error('allocator not captured');
+    };
+    const nodes = ['Authored', 'Authored', 'Authored'].map((name) => ({
+      ...createNode('rect'),
+      name,
+    }));
+    expect(() =>
+      withNumberedNodeNames((assign) => {
+        late = assign;
+        assign(first, nodes[0]!);
+        assign(second, nodes[1]!);
+        assign(first, nodes[2]!);
+        throw new Error('paste failed');
+      }, 'collision-only'),
+    ).toThrow('paste failed');
+    expect(nodes.map((node) => node.name)).toEqual([
+      'Authored',
+      'Authored',
+      'Authored 1',
+    ]);
+    expect(() => late(first, createNode('rect'))).toThrow(
+      'Node naming batch has ended',
+    );
+    const retry = { ...createNode('rect'), name: 'Authored' };
+    withNumberedNodeNames((assign) => assign(first, retry), 'collision-only');
+    expect(retry.name).toBe('Authored');
+  });
 });
