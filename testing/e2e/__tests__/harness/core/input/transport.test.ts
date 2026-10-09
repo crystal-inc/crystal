@@ -662,6 +662,92 @@ test('delivers an embedded modifier wheel through the owned native tick stream',
   ]);
 });
 
+test('delivers sequential pointer and wheel ticks as one native program', async () => {
+  for (const withControl of [false, true]) {
+    const program = createInputProgram('sequential-pointer-wheel', [
+      ...(withControl ? [inputTick([keyDown('Control')])] : []),
+      inputTick([pointerMove(viewportPoint(10, 20))]),
+      inputTick([pointerDown('left')]),
+      inputTick([wheelScroll(viewportPoint(30, 40), 60, -80)], 100),
+      inputTick([pointerUp('left')]),
+      ...(withControl ? [inputTick([keyUp('Control')])] : []),
+    ]);
+    const calls: unknown[] = [];
+    const transport = createInputProgramTransport(
+      MACOS_TARGET,
+      MACOS_EMBEDDED_PROFILE,
+      program,
+      browserDriver({
+        async crystalPerformNativePointer(request: unknown) {
+          calls.push(request);
+          return {
+            status: 'success',
+            protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+            command: 'perform',
+            programId: program.id,
+            executedEventCount: 4,
+            elapsedDurationMs: 100,
+            finalPointerState: {
+              position: { x: 10, y: 20 },
+              pressedButtons: [],
+              pressedModifiers: [],
+              pressedKeys: [],
+            },
+            nativeDispatchLog: [],
+          } as const;
+        },
+        async performActions() {
+          assert.fail(
+            'sequential native ticks must not split across driver transports',
+          );
+        },
+      }),
+    );
+    assert.equal(transport.key, 'macos-native-pointer');
+    await transport.perform(program);
+    assert.deepEqual(calls, [
+      {
+        protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+        coordinateSpace: 'viewport-css-pixels',
+        programId: program.id,
+        ticks: [
+          ...(withControl
+            ? [
+                {
+                  durationMs: 0,
+                  actions: [{ type: 'modifierDown', modifier: 'control' }],
+                },
+              ]
+            : []),
+          { durationMs: 0, actions: [{ type: 'pointerMove', x: 10, y: 20 }] },
+          {
+            durationMs: 0,
+            actions: [{ type: 'pointerDown', button: 'primary' }],
+          },
+          {
+            durationMs: 100,
+            actions: [
+              { type: 'scroll', x: 30, y: 40, deltaX: 60, deltaY: -80 },
+            ],
+          },
+          {
+            durationMs: 0,
+            actions: [{ type: 'pointerUp', button: 'primary' }],
+          },
+          ...(withControl
+            ? [
+                {
+                  durationMs: 0,
+                  actions: [{ type: 'modifierUp', modifier: 'control' }],
+                },
+              ]
+            : []),
+        ],
+      },
+    ]);
+  }
+});
+
 test('rejects physical wheel range overflow before any driver access', () => {
   for (const delta of [
     2_147_483_648,
