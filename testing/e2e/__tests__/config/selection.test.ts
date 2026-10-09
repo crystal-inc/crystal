@@ -13,11 +13,9 @@ import {
 import { MACOS_TARGET, WEB_TARGET } from '../../harness/core/runtime/target.ts';
 import {
   COMPONENT_OVERRIDE_SPECS,
-  DESIGN_AGENT_SPECS,
   FRAME_SPEC,
   NATIVE_GATES,
   SPLIT_PAGES_SPEC,
-  LIVE_AI_SPEC,
   ORDINARY_CREATION_SPECS,
   ORDINARY_PRODUCT_SPECS,
   RENDERER_SPECS,
@@ -57,23 +55,7 @@ test('editor resolves its product contracts and full also includes renderer pari
   );
   assert.deepEqual(
     resolveSpecSelection({ kind: 'suites', names: ['full'] }, WEB_TARGET),
-    [
-      ...ORDINARY_PRODUCT_SPECS,
-      ...DESIGN_AGENT_SPECS,
-      ...RENDERER_SPECS,
-      ...AUTH_SPECS,
-    ].toSorted(),
-  );
-});
-
-test('design-agent resolves only the three frozen U7 product boundaries', () => {
-  assert.deepEqual(resolveSuiteCandidates('design-agent'), DESIGN_AGENT_SPECS);
-  assert.deepEqual(
-    resolveSpecSelection(
-      { kind: 'suites', names: ['design-agent'] },
-      WEB_TARGET,
-    ),
-    DESIGN_AGENT_SPECS,
+    [...ORDINARY_PRODUCT_SPECS, ...RENDERER_SPECS, ...AUTH_SPECS].toSorted(),
   );
 });
 
@@ -86,12 +68,7 @@ test('multi-suite selection unions overlapping suites exactly once', () => {
       },
       WEB_TARGET,
     ),
-    [
-      ...ORDINARY_PRODUCT_SPECS,
-      ...DESIGN_AGENT_SPECS,
-      ...RENDERER_SPECS,
-      ...AUTH_SPECS,
-    ].toSorted(),
+    [...ORDINARY_PRODUCT_SPECS, ...RENDERER_SPECS, ...AUTH_SPECS].toSorted(),
   );
 });
 
@@ -107,11 +84,7 @@ test('multi-suite selection rejects an empty suite list defensively', () => {
 });
 
 test('named suites exclude explicit-only gates', () => {
-  assert.deepEqual(EXPLICIT_ONLY_SPECS, [
-    ...NATIVE_GATES,
-    SPLIT_PAGES_SPEC,
-    LIVE_AI_SPEC,
-  ]);
+  assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES, SPLIT_PAGES_SPEC]);
   for (const name of [
     'full',
     'editor',
@@ -153,7 +126,6 @@ test('unknown suites list only current canonical names', () => {
         'creation',
         'smoke',
         'tokens',
-        'design-agent',
         'renderer',
         'auth',
       ]);

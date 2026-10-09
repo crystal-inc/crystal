@@ -18,6 +18,7 @@ import {
   Check as IconoirCheck,
   Circle as IconoirCircle,
   Clock as IconoirClock,
+  InfoCircle as IconoirInfoCircle,
   Code as IconoirCode,
   CodeBrackets as IconoirCodeBrackets,
   Collapse as IconoirCollapse,
@@ -95,6 +96,7 @@ import {
   User as IconoirUser,
   ViewColumns3 as IconoirViewColumns3,
   ViewGrid as IconoirViewGrid,
+  WarningCircle as IconoirWarningCircle,
   WarningTriangle as IconoirWarningTriangle,
   WrapText as IconoirWrapText,
   Xmark as IconoirXmark,
@@ -155,6 +157,7 @@ export const AlertTriangle = createIcon(
   IconoirWarningTriangle,
   'AlertTriangle',
 );
+export const AlertCircle = createIcon(IconoirWarningCircle, 'AlertCircle');
 export const AlignCenter = createIcon(IconoirAlignCenter, 'AlignCenter');
 export const AlignCenterHorizontal = createIcon(
   IconoirAlignHorizontalCenters,
@@ -234,6 +237,7 @@ export const GripVertical = createIcon(IconoirDrag, 'GripVertical');
 export const Group = createIcon(IconoirGroup, 'Group');
 export const Hand = createIcon(IconoirDragHandGesture, 'Hand');
 export const Home = createIcon(IconoirHomeSimpleDoor, 'Home');
+export const Info = createIcon(IconoirInfoCircle, 'Info');
 export const ImageIcon = createIcon(IconoirMediaImage, 'ImageIcon');
 export const LayoutGrid = createIcon(IconoirViewGrid, 'LayoutGrid');
 export const Link = createIcon(IconoirLink, 'Link');

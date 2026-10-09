@@ -17,7 +17,10 @@ import {
   type AutoLayoutCanvasState,
 } from '../../render-core/chrome/autoLayoutCanvasState';
 import { resizeCursorValue } from '../cursors';
-import { LayoutLiveEditSession } from '../../systems/SceneGeometryProjection';
+import {
+  LayoutLiveEditSession,
+  SceneGeometryProjection,
+} from '../../systems/SceneGeometryProjection';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { AutoLayoutValueInput } from './AutoLayoutValueInput';
 
@@ -208,6 +211,9 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
       state: this.context.state,
       localScene: this.context.localScene,
       previewMode: 'replace',
+      projection: new SceneGeometryProjection({
+        getTextLayoutMetrics: this.context.getTextLayoutMetricsProvider,
+      }),
     });
     session.begin();
     this.gesture = {

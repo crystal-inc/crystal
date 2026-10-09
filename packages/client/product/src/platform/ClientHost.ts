@@ -16,8 +16,6 @@ import type {
   LocalAiAssignment,
   LocalAiAssignmentFence,
   LocalAiAssignmentStatus,
-  LocalAiCanvasRequest,
-  LocalAiMediaChunk,
   LocalAiPublication,
 } from '@repo/api-contracts';
 
@@ -56,14 +54,10 @@ export interface LocalAiHost {
     assignment: LocalAiAssignment,
     signal: AbortSignal,
   ): AsyncIterable<LocalAiPublication>;
-  receiveMedia(chunk: LocalAiMediaChunk): Promise<void>;
   acknowledge(fence: LocalAiAssignmentFence, sequence: number): Promise<void>;
   status(
     fence: LocalAiAssignmentFence,
   ): Promise<LocalAiAssignmentStatus | null>;
-  onCanvasRequest(
-    handler: (request: LocalAiCanvasRequest) => Promise<unknown>,
-  ): () => void;
   dispose(): Promise<void>;
 }
 
@@ -123,6 +117,7 @@ export type LocalFileDragEvent =
       readonly type: 'drop';
       readonly position: LocalFileDragPosition;
       readonly files: readonly LocalFileReference[];
+      readonly picked?: readonly PickedFile[];
     }
   | { readonly type: 'leave' };
 

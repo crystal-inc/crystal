@@ -39,7 +39,6 @@ Consumers import through explicit subpaths — there is no root barrel.
 | `@repo/product/composition` | service composition for the running app |
 | `@repo/product/createLocalProductServices` | the local (browser/native) service set |
 | `@repo/product/platform` | `ClientHost` contract + registry |
-| `@repo/product/design-agent` | the design-agent surface: durable runs, the canvas review, protocol types |
 | `@repo/product/editor-engine` | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the local `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
 | `@repo/product/bench` | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens |
 | `@repo/product/testing` | `__resetForMeasurement` — puts the editor's module-level singletons back |
@@ -78,15 +77,13 @@ interface ClientHost {
 A host is installed once, at startup, by its application. Product code reads
 capabilities off the host; it never asks _which_ platform it is running on.
 
-`features/ai-agent/aiExecutionService` combines authenticated Crystal offers with
-the macOS helper's local discovery. The selector groups them as **Na tym
-urządzeniu** and **AI Crystal**. A local choice opens a device-scoped connection
-and routes its turn through `localAi.completeConversationTurn`; a Crystal choice
-uses `ai.completeConversationTurn`. Conversation and run controls retain their
-original binding even if the dropdown later changes. Web and iOS have no local
-executor; they show a device-required diagnostic. Missing CLI/login/version and
-offline device states remain unavailable. A saved local continuation cannot be
-replayed on another device or silently switched to a Crystal API.
+`features/ai-agent/aiExecutionService` owns model discovery and, on macOS, the
+device connection (`localAiConnection`). The selector groups models as **Na tym
+urządzeniu** (the user's own Codex or Claude Code, reached through the macOS
+helper) and **AI Crystal** (Vertex). Either way the turn runs in the server's
+agent; a device model is a text-only model the server drives through the helper's
+bounded turns. Web and iOS have no local executor and show a device-required
+diagnostic. Missing CLI, login, version or an offline device remain unavailable.
 
 `sessionCarrier` is how the signed-in session reaches the server. The browser
 host and `native:dev` (a document served over `http://`) use `cookie`: the
@@ -142,6 +139,7 @@ src/
 ```
 editor                — the canvas editor (by far the largest; see below)
 ai-agent              — the agent surface and its transport
+agent                 — unified agent sessions, event timeline and chat hooks
 auth                  — the auth boundary, sign-in/sign-up/recovery screens, account menu
 profile               — the signed-in account's profile
 text-editor           — ProseMirror text editing surface
@@ -154,16 +152,11 @@ workspace-preview     — offscreen preview baking (has its own README)
 workspace-surface     — the WorkspaceSurface implementation
 figma-import          — .fig file import
 crystal-file          — .crystal export and import
-web-import            — captured web page → design tree conversion
-design-agent          — the server-run design agent: durable design runs behind
-                        the AI panel's canvas work, the on-canvas review, and
-                        the full run panel as a devtools tab (see below)
-canvas-work           — scoped conversation-to-design-run dispatch and cancellation
+web-import            — the "import web page" flow (capture → @repo/workspace/web-import → new workspace)
 canvas-autocomplete   — the canvas ghost: a .crystal window around the selection,
                         voted model completions previewed in LocalScene, Tab to
                         apply as one undo entry, Esc to dismiss (has its own README)
-e2e-fixtures          — deterministic scenarios the E2E suite prepares, including
-                        candidate-render regression fixtures
+e2e-fixtures          — deterministic scenarios the E2E suite prepares
 ```
 
 ### Inside `features/editor`
@@ -191,47 +184,44 @@ core/                 — the editor's domain layer (no JSX)
 ├── ai-chat/ · devtools/ · bench/ · spike/
 ```
 
-## The design agent under the AI panel
+## The agent under the AI panel
 
-The AI panel is a conversation and stays one. When the agent runtime delegates
-canvas work to the client, an editor composed with a design runtime executes
-it as a durable, server-owned design run (`frontierRun` v2).
-`createDesignRunCanvasGeneration` is the
-`CanvasWorkRun` the canvas-work executor drives, and the client never
-writes a candidate into the document. The run is bound once per open document
-by `DesignRunWorkspaceProvider` in the primary layout, above the editor body.
+The editor's active AI work space uses the unified `agent` API. A draft has no
+session until its first message; that message pins a model. The sidebar lists
+server sessions for the open document, and the chat folds a resumable event
+stream into messages, tool cards and reviews. Reopening the page or another
+tab replays the same event log; these sessions do not use the IndexedDB
+conversation store.
 
-For a candidate run — today only the devtools start path creates one — the
-decision is taken on the canvas. `DesignRunCanvasReview` sits over the
-work surface and offers the choice, the approval and the discard next to the
-projected checkpoint; an approval is gated on the checkpoint the canvas is
-showing being the candidate the verified review binds
-(`designRunCanvasApprovalGate`). The complete run surface — start options,
-evidence, steering, review facts, conflicts, rollback — is the **Design run**
-tab of the development-only editor devtools, reading the same bound panel
-through `currentDesignRunPanel`.
+`features/agent` owns the RPC service, event reducer, stream registry and
+`useAgentChat`. `features/editor/ui/agent-chat` supplies the visual compounds,
+and `templates/primary/AgentChatPanel` connects them to the editor.
 
-Canvas work from the conversation starts a durable **crystal** run: the server's agent
-writes `.crystal` patches straight into the live document, and the client
-never applies an agent patch itself. The run owns the top-level page roots the
-selection lives under (`ownedRootIds`); "Give the agent this frame" hands it
-another (`GRANT_OWNERSHIP`). The initiating user's client applies the run's
-updates under one tracked `'agent'` origin per document and run
-(`agentOriginFor`), so Cmd+Z undoes them step by step. The realtime author
-carries no label: each step is named from its `PATCH_APPLIED` event
-(`agentStepLabels`), reading `Agent` until that event arrives and relabelled
-after. The run panel shows the step timeline and "Undo run", and hides the
-candidate-only surfaces (choice, approval, review) for a crystal run.
+The composer attaches files from the picker or native drop and links through
+**Attach link**. `AgentSessionService.sendMessage` uploads files for the session
+when the message is sent (`features/agent/application/uploadAgentAttachments`,
+tus), then sends the attachment IDs. For a text-only device model, the composer
+warns that attached images cannot be viewed.
 
-Codex CLI and Claude Code execute only in the local macOS helper. A canvas child
-uses the existing server-owned candidate and commit workflow through an
-authenticated, scoped relay; canonical writes, attribution and undo remain
-owned by that workflow. Canvas autocomplete is a Crystal-provided feature and
-does not use the user's local CLI subscription.
+A completed turn with server eligibility offers **Cofnij turę**. The server replays that
+turn's writes, applies one safe compensation and records a receipt. Reloads and
+other tabs see the same result. If a later edit overlaps, the server preserves
+that edit and reports the skipped changes; a full conflict leaves the turn
+eligible to retry.
 
-The runtime itself is composed by `createEditorDesignAgentRuntime` and rides
-the same session as the rest of the product. Every composition supplies it
-together with `auth`.
+The agent writes the document live through canonical server commands. Each tool
+call has a card in the chat and each write appears on the canvas through realtime.
+The end-of-turn review reports lint and visual feedback when available. The
+client sends the current page and selection as context; the agent may edit the
+whole document but cannot remove a page.
+
+A `spawn_agents` card groups its child tasks in task order. Each child card shows
+its brief, status, final score when available and its own activity. **Przybliż
+do ramki** opens the page holding the child's frame and focuses it through
+`features/editor/core/operations/viewport/zoomToNodes`; a deleted frame gets a
+short notice. Replayed child events use `sessionPath` to join their parent card.
+
+Canvas autocomplete remains a separate Crystal-provided feature.
 
 ## Behind one auth boundary
 
@@ -243,19 +233,6 @@ history. The query client sits above it so identity changes clear shared cache.
 `features/auth` owns sign-in, sign-up, email confirmation, password recovery,
 session hooks and account controls. `features/profile` edits the signed-in
 account through `apiContract.profile`.
-
-The feature is split by ownership:
-
-- `composition/` binds the authenticated runtime to application and document lifetimes.
-- `runtime/` owns request admission, sessions, reducers, and conversation ownership.
-- `transport/` owns RPC access, event streams, and evidence uploads.
-- `checkpoints/` verifies resources and projects checkpoints through canonical handoff.
-- `review/` verifies review artifacts and prepares decision previews.
-- `canvas-work/` adapts conversation delegations to durable runs.
-- `ui/` contains the conversation, canvas, and devtools presentation.
-
-`@repo/product/design-agent` is the public surface. Protocol types come directly
-from `@repo/api-contracts`; the product does not forward shared contract types.
 
 ## File exchange
 

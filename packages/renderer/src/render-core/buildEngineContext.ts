@@ -56,6 +56,7 @@ export interface BuildEngineContextDeps {
    * so a `ctx.requestRender()` and a wake-source signal are the same operation.
    */
   requestRender: () => void;
+  getTextLayoutMetricsProvider?: SharedEngineContext['getTextLayoutMetricsProvider'];
 }
 
 /**
@@ -105,6 +106,7 @@ export function buildEngineContext(
     dirtyTracker,
     getPlugin: <T>(name: string) => plugins.get(name) as T | undefined,
     requestRender,
+    getTextLayoutMetricsProvider: deps.getTextLayoutMetricsProvider,
     textEditing,
     worldTransformCache,
     spatialIndex,

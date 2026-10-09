@@ -17,12 +17,8 @@ import { PrimaryLayout as PrimaryLayoutView } from '@/features/editor/templates/
 import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
 import { APP_SHELL_STORAGE_KEYS } from '@/shared/app-shell';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import {
-  ConversationProvider,
-  conversationQueryKeys,
-  createConversationApplication,
-  InMemoryConversationRepository,
-} from '@/features/conversations';
+import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import { createFakeAgentSessionService } from '../../../features/agent/_fakeAgentSessionService';
 
 // Account authentication is covered by ProductApp; these fixtures exercise editor chrome.
 vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
@@ -107,6 +103,9 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useInspectorContent: () => inspectorContent.current,
   usePages: () => ({ pages: [], activePageId: null }),
   useSceneRootIds: () => [],
+  useSelectedIds: () => [],
+  useSelectionActions: () => ({ setSelection: vi.fn() }),
+  useSceneGraph: () => null,
   useCanvasTokensRequested: () => false,
   useCanvasTokensActions: () => ({ reveal: vi.fn(), dismiss: vi.fn() }),
   useWorkspaceSyncStatus: () => null,
@@ -154,32 +153,21 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
 }));
 
 function PrimaryLayout({ workspaceId }: { workspaceId: string }) {
-  const [{ queryClient, service }] = useState(() => {
+  const [{ queryClient, agentService }] = useState(() => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    queryClient.setQueryData(conversationQueryKeys.all, []);
     return {
       queryClient,
-      service: {
-        application: createConversationApplication(
-          new InMemoryConversationRepository(),
-        ),
-        queryOptions: {
-          networkMode: 'always' as const,
-          staleTime: Infinity,
-          refetchOnWindowFocus: false,
-          retry: false,
-        },
-      },
+      agentService: createFakeAgentSessionService().service,
     };
   });
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ConversationProvider service={service}>
+      <AgentSessionProvider service={agentService}>
         <PrimaryLayoutView workspaceId={workspaceId} />
-      </ConversationProvider>
+      </AgentSessionProvider>
     </QueryClientProvider>
   );
 }

@@ -35,7 +35,6 @@ struct Inner {
     child: Option<Child>,
     stdin: Option<ChildStdin>,
     pending: HashMap<String, Pending>,
-    canvas: Option<Channel<Value>>,
 }
 
 struct ProcessLaunch {
@@ -136,16 +135,6 @@ fn route_frame(inner: &Arc<Mutex<Inner>>, generation: u64, frame: Value) -> Resu
     let kind = frame["payload"]["kind"].as_str().ok_or("LOCAL_AI_INVALID_FRAME")?;
     let mut state = lock(inner);
     if generation != state.generation { return Ok(()); }
-    if kind == "canvas-request" && !state.pending.contains_key(&id) {
-        if let Some(channel) = &state.canvas {
-            channel.send(json!({"requestId":id,"request":frame["payload"]["request"]}))
-                .map_err(|_| "LOCAL_AI_CANVAS_DELIVERY_FAILED".to_owned())?;
-        } else if let Some(stdin) = &mut state.stdin {
-            let refusal = json!({"version":1,"requestId":id,"sequence":0,"payload":{"kind":"canvas-response","error":"UNAVAILABLE"}});
-            stdin.write_all(format!("{refusal}\n").as_bytes()).map_err(|_| "LOCAL_AI_IO_FAILED")?;
-        }
-        return Ok(());
-    }
     let terminal = kind == "error" || (kind == "publication" && frame["payload"]["publication"]["event"]["kind"] == "completed");
     let pending = state.pending.get(&id).ok_or("LOCAL_AI_UNCORRELATED_FRAME")?;
     match pending {
@@ -197,7 +186,7 @@ impl LocalAiProcessState {
     pub fn new(root: PathBuf, data: PathBuf, providers: super::provider_tools::ProviderTools) -> Self {
         Self {
             launch: Arc::new(ProcessLaunch { root, data, providers }),
-            inner: Arc::new(Mutex::new(Inner { generation: 0, child: None, stdin: None, pending: HashMap::new(), canvas: None })),
+            inner: Arc::new(Mutex::new(Inner { generation: 0, child: None, stdin: None, pending: HashMap::new() })),
             next_request: AtomicU64::new(1),
             binary_refresh: tokio::sync::Mutex::new(()),
         }
@@ -286,17 +275,6 @@ impl LocalAiProcessState {
         Ok(())
     }
 
-    pub fn subscribe_canvas(&self, channel: Channel<Value>) { lock(&self.inner).canvas = Some(channel); }
-
-    pub fn canvas_response(&self, request_id: String, result: Option<Value>, error: Option<String>) -> Result<(), String> {
-        if request_id.is_empty() || request_id.len() > 512 { return Err("LOCAL_AI_INVALID_REQUEST_ID".into()); }
-        let payload = match (result, error) {
-            (Some(value), None) => json!({"kind":"canvas-response","result":value}),
-            (None, Some(value)) if value == "UNAVAILABLE" => json!({"kind":"canvas-response","error":value}),
-            _ => return Err("LOCAL_AI_INVALID_CANVAS_RESPONSE".into()),
-        };
-        self.write(&json!({"version":1,"requestId":request_id,"sequence":0,"payload":payload}))
-    }
 }
 
 impl ProcessLaunch {
@@ -346,8 +324,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn canvas_request_from_an_old_helper_is_uncorrelated() {
+        let inner = Arc::new(Mutex::new(Inner { generation: 1, child: None, stdin: None, pending: HashMap::new() }));
+        let frame = json!({"version":1,"requestId":"helper-canvas-1","sequence":0,"payload":{"kind":"canvas-request","request":{}}});
+        assert_eq!(route_frame(&inner, 1, frame), Err("LOCAL_AI_UNCORRELATED_FRAME".into()));
+    }
+
+    #[test]
     fn wrong_request_id_fails_closed() {
-        let inner = Arc::new(Mutex::new(Inner { generation: 1, child: None, stdin: None, pending: HashMap::new(), canvas: None }));
+        let inner = Arc::new(Mutex::new(Inner { generation: 1, child: None, stdin: None, pending: HashMap::new() }));
         let frame = json!({"version":1,"requestId":"foreign","sequence":0,"payload":{"kind":"ok"}});
         assert_eq!(route_frame(&inner, 1, frame), Err("LOCAL_AI_UNCORRELATED_FRAME".into()));
     }
@@ -357,7 +342,7 @@ mod tests {
         let (sender, receiver) = mpsc::channel();
         let mut pending = HashMap::new();
         pending.insert("new-request".into(), Pending::Single(sender));
-        let inner = Arc::new(Mutex::new(Inner { generation: 2, child: None, stdin: None, pending, canvas: None }));
+        let inner = Arc::new(Mutex::new(Inner { generation: 2, child: None, stdin: None, pending }));
         let stale_frame = json!({"version":1,"requestId":"new-request","sequence":0,"payload":{"kind":"ok"}});
         assert!(route_frame(&inner, 1, stale_frame).is_ok());
         fail_pending(&inner, "LOCAL_AI_PREMATURE_EOF", Some(1));

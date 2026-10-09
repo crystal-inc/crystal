@@ -1,3 +1,5 @@
+import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import { createFakeAgentSessionService } from '../../../features/agent/_fakeAgentSessionService';
 import '../../../features/onboarding/_existingAccountRpc';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import { useZoomKeyboard } from '@/features/editor/core/hooks/useZoomKeyboard';
@@ -522,10 +524,25 @@ export function measuredSplitGeometry() {
 }
 
 export function ActualSharedSidebar() {
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  );
+  const [agent] = useState(() => createFakeAgentSessionService({ models: [] }));
+  return (
+    <QueryClientProvider client={client}>
+      <AgentSessionProvider service={agent.service}>
+        <ActualSharedSidebarContent />
+      </AgentSessionProvider>
+    </QueryClientProvider>
+  );
+}
+
+function ActualSharedSidebarContent() {
+  const doc = useWorkspaceDoc();
   const value = useWorkSpaceValue({
     open: false,
     toggle: () => {},
-    availableModels: [],
+    documentId: doc.id,
   });
   return (
     <WorkSpaceContext value={value}>

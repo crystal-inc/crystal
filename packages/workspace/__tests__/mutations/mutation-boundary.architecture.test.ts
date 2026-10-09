@@ -255,21 +255,17 @@ describe('mutation boundary architecture invariant', () => {
   it('opens binary-resource atomics through their mechanism and stages only through sanctioned atomic owners', () => {
     const wrapperCallers = violators(
       (e) => /\batomicWithBinaryResources\s*\(/.test(e.code),
-      [
-        'packages/workspace/src/atomic/atomicWithBinaryResources.ts',
-        'packages/client/product/src/features/live-draft/applyDraftCandidate.ts',
-      ],
+      ['packages/workspace/src/atomic/atomicWithBinaryResources.ts'],
     );
     expect(wrapperCallers).toEqual([]);
 
-    // Candidate acceptance and clipboard paste stage their new resources inside
+    // Clipboard paste stages its new resources inside
     // the WorkspaceActionRunner atomic they already run under; staging refuses
     // writes outside an active atomic, so rollback stays with the current owner.
     const stagingCallers = violators(
       (e) => /\.stageBinaryResourcesForAtomic\s*\(/.test(e.code),
       [
         'packages/workspace/src/atomic/atomicWithBinaryResources.ts',
-        'packages/workspace/src/operations/candidate/applyCandidateOperations.ts',
         'packages/client/product/src/features/editor/core/clipboard/createWorkspaceClipboardTransfer.ts',
       ],
     );

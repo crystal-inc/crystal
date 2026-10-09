@@ -21,7 +21,8 @@ import { removeAutoLayout as removeAutoLayoutOpRaw } from '@/features/editor/cor
 import type { NodeId } from '@repo/engine/nodes';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
-import { LayoutLiveEditSession } from '@repo/renderer';
+import type { LayoutLiveEditSession } from '@repo/renderer';
+import { createCanvasLayoutEditSession } from '@/features/editor/core/workspace/createCanvasLayoutEditSession';
 import { useMountEffect } from '@repo/shared/react';
 import { subscribeCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useCanvasRuntime } from '@/features/editor/core/hooks/useCanvasRuntime';
@@ -65,16 +66,15 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
   }, []);
   const begin = useCallback(() => {
     cancel();
-    const localScene = getLocalScene();
-    const state = capturePropertyEditState();
-    if (!localScene || !state) return;
-    const session = new LayoutLiveEditSession({
-      state,
-      localScene,
+    const session = createCanvasLayoutEditSession({
+      session: canvas,
+      getLocalScene,
+      capturePropertyEditState,
     });
+    if (!session) return;
     session.begin();
     current.current = { session, targetKey };
-  }, [cancel, targetKey, getLocalScene, capturePropertyEditState]);
+  }, [cancel, targetKey, getLocalScene, capturePropertyEditState, canvas]);
   const intents = useCallback(
     (edit: FlexLayoutEdit) => {
       const localScene = getLocalScene();
@@ -98,20 +98,19 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
       }
       active?.session.cancel();
       current.current = null;
-      const localScene = getLocalScene();
-      const state = capturePropertyEditState();
-      if (!localScene || !state) return;
-      const discrete = new LayoutLiveEditSession({
-        state,
-        localScene,
+      const discrete = createCanvasLayoutEditSession({
+        session: canvas,
+        getLocalScene,
+        capturePropertyEditState,
       });
+      if (!discrete) return;
       discrete.begin();
       discrete.preview(intents(edit));
       void discrete.commit(nextLabel).catch((error: unknown) => {
         console.error('[useAutoLayout] commit failed', error);
       });
     },
-    [intents, targetKey, getLocalScene, capturePropertyEditState],
+    [intents, targetKey, getLocalScene, capturePropertyEditState, canvas],
   );
   const end = useCallback(() => {
     const active = current.current;

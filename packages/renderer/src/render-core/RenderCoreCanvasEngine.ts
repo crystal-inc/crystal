@@ -319,7 +319,8 @@ export class RenderCoreCanvasEngine {
     // They share this single dep, so splitting them further is a change in
     // `RenderCoreGraphBinding`, not here.
     markDirty: () => this.markDirty('resource-push'),
-    markNodesDirty: (nodeIds) => this.markNodesDirty(nodeIds, 'fonts'),
+    markNodesDirty: (nodeIds, source) =>
+      this.markNodesDirty(nodeIds, source ?? 'fonts'),
     resetPushMemory: () => this.viewportPublisher.reset(),
     signalReloadRequired: (code, reason) =>
       this.signalReloadRequired(code, reason),
@@ -479,6 +480,7 @@ export class RenderCoreCanvasEngine {
       dirtyTracker: this.dirtyTracker,
       plugins: this.plugins,
       requestRender,
+      getTextLayoutMetricsProvider: () => this.getTextLayoutMetricsProvider(),
     });
     // Keep the concrete shim reference the driver tears down in `destroy`.
     this.textEditing = this.context.textEditing;

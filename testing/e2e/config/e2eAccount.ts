@@ -79,9 +79,7 @@ export interface PreparedE2EAccount {
 }
 
 /**
- * Start the auth stack and create the run's account — or do nothing, when no spec in the
- * run is served by the static E2E server (a design-agent-only run brings its own stack and
- * must not require Docker for ours).
+ * Start the auth stack and create the run's account when at least one spec runs.
  */
 export async function prepareE2EAccount(
   input: PrepareE2EAccountInput,

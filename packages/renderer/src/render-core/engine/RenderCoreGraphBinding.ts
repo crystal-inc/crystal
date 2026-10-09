@@ -27,6 +27,7 @@ import {
 } from '../../text-metrics/activeTextLayoutMetricsProvider';
 import { clearTextIntrinsicMetricsCache } from '../../systems/sceneGeometry/textIntrinsicSize';
 import type { RenderCoreHost } from '../RenderCoreHost';
+import type { WakeSource } from '../readback/renderCoreFrameMetrics';
 
 export interface RenderCoreGraphBindingHost {
   getCore(): RenderCoreHost | null;
@@ -34,7 +35,8 @@ export interface RenderCoreGraphBindingHost {
   isDestroyed(): boolean;
   isReloadRequired(): boolean;
   markDirty(): void;
-  markNodesDirty(nodeIds: readonly string[]): void;
+  /** `source` attributes the wake; omitted, it is a font arriving. */
+  markNodesDirty(nodeIds: readonly string[], source?: WakeSource): void;
   resetPushMemory(): void;
   signalReloadRequired(code: number, reason: string): void;
   resolveAssetBytes(key: string): Uint8Array | null;
@@ -148,6 +150,7 @@ export class RenderCoreGraphBinding {
         : undefined,
       () => this.host.markDirty(),
       this.assetRegistry,
+      () => this.textLayoutMetrics,
     );
     this.serializer = serializer;
     this.graph = graph;
@@ -190,7 +193,23 @@ export class RenderCoreGraphBinding {
     const core = this.host.getCore();
     const serializer = this.serializer;
     if (!core || !serializer || this.host.isReloadRequired()) return;
+    try {
+      this.pushDeltaOnce(core, serializer, changedNodeIds);
+    } finally {
+      // Instance occurrence text past one batch's measurement budget went out
+      // with source boxes. Marking those instances dirty wakes the next frame
+      // AND puts them in its changed set, so each frame re-encodes the rest
+      // until every occurrence is measured.
+      const owed = serializer.pendingInstanceTextIds();
+      if (owed.length > 0) this.host.markNodesDirty(owed, 'request-render');
+    }
+  }
 
+  private pushDeltaOnce(
+    core: RenderCoreHost,
+    serializer: DeltaSerializerV2,
+    changedNodeIds: ReadonlySet<string> | undefined,
+  ): void {
     if (this.needsBulk) {
       const status = applyDeltaWithRecovery(
         this.recoveryHost,

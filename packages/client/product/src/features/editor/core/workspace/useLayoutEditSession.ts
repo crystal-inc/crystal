@@ -1,7 +1,8 @@
 import { subscribeCurrentLocalScene } from '../engine/currentLocalScene';
 import type { LayoutEditIntent } from '@repo/engine/operations';
 import type { ResolvedSceneTarget } from '@repo/engine/scene';
-import { LayoutLiveEditSession } from '@repo/renderer';
+import type { LayoutLiveEditSession } from '@repo/renderer';
+import { createCanvasLayoutEditSession } from './createCanvasLayoutEditSession';
 import { useMountEffect } from '@repo/shared/react';
 import { useCallback, useRef } from 'react';
 import { useCanvasRuntime } from '../hooks/useCanvasRuntime';
@@ -27,20 +28,6 @@ export function collectLayoutEditIntents(
   return intents.length === 0 ? null : intents;
 }
 
-function createSession({
-  capturePropertyEditState,
-  getLocalScene,
-}: ReturnType<typeof useCanvasRuntime>): LayoutLiveEditSession | null {
-  const localScene = getLocalScene();
-  const state = capturePropertyEditState();
-  return localScene && state
-    ? new LayoutLiveEditSession({
-        state,
-        localScene,
-      })
-    : null;
-}
-
 /** Commit a discrete semantic layout edit together with its derived geometry. */
 export function useLayoutEditSelection(
   targets: readonly ResolvedSceneTarget[],
@@ -55,7 +42,7 @@ export function useLayoutEditSelection(
     (label, intentsFor) => {
       const intents = collectLayoutEditIntents(targets, intentsFor);
       if (intents === null) return;
-      const session = createSession(runtime);
+      const session = createCanvasLayoutEditSession(runtime);
       if (!session) return;
       session.begin();
       session.preview(intents);
@@ -73,7 +60,7 @@ export function useOwnedLayoutEditSession() {
   const current = useRef<LayoutLiveEditSession | null>(null);
   const begin = useCallback(() => {
     current.current?.cancel();
-    current.current = createSession(runtime);
+    current.current = createCanvasLayoutEditSession(runtime);
     current.current?.begin();
   }, [runtime]);
   const preview = useCallback((intents: readonly LayoutEditIntent[]) => {

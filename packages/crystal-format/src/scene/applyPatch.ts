@@ -10,19 +10,22 @@ import type { CollectionItem, CollectionKey, SceneGraph } from '@repo/engine/sce
 import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { opNodeId, type CrystalPatch, type CrystalPatchOp } from '../diff/patch';
+import { writeScopeAllows } from '../diff/writeScope';
 import { reorderedSiblings, unmovedIds } from '../diff/reorder';
 import { ATTR_SPECS, attrsFromComponents, componentsFromAttrs } from '../model/attrs';
 import { sameCanonical as same } from '../model/canonical';
 import type { CrystalAttrs, CrystalThemeGroup } from '../model/types';
 import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from './nodeConversion';
 
-export type ApplyAuthority = { readonly kind: 'user' } | { readonly kind: 'agent'; readonly ownedRoots: ReadonlySet<string> };
+/**
+ * An agent may change the whole document but may never remove a page.
+ */
+export type ApplyAuthority = { readonly kind: 'user' } | { readonly kind: 'agent'; readonly scopeRootId?: string };
 
 export interface ApplyRejection {
   readonly op: CrystalPatchOp;
   readonly id?: string;
   readonly reason:
-    | 'not-owned'
     | 'cannot-accept-child'
     | 'missing-node'
     | 'missing-parent'
@@ -30,7 +33,8 @@ export interface ApplyRejection {
     | 'invalid-attrs'
     | 'id-collision'
     | 'engine-error'
-    | 'not-allowed';
+    | 'not-allowed'
+    | 'outside-scope';
   readonly message: string;
 }
 
@@ -53,6 +57,23 @@ const PLACEMENT_COMPONENTS = new Set<keyof NodeComponents>(['instance', 'compone
 function collectionItemsOf<K extends CollectionKey>(components: NodeComponents, key: K): readonly CollectionItem<K>[] {
   const container = components[key] as { readonly [P in K]?: readonly CollectionItem<K>[] } | undefined;
   return container?.[key] ?? [];
+}
+
+function opSubjectId(op: CrystalPatchOp): string | undefined {
+  const node = opNodeId(op);
+  if (node !== null) return node;
+  switch (op.op) {
+    case 'page':
+      return op.id;
+    case 'tokenSet':
+      return op.action === 'add' ? op.set.id : op.action === 'reorder' ? undefined : op.id;
+    case 'token':
+      return op.setId;
+    case 'reorder':
+      return op.parentId ?? undefined;
+    default:
+      return undefined;
+  }
 }
 
 /**
@@ -127,23 +148,17 @@ class Writer {
     return undefined;
   }
 
-  rootOf(graph: SceneGraph, id: string): string {
-    let current = id;
-    for (;;) {
-      const parent = graph.getParent(current);
-      if (!parent) return current;
-      current = parent.id;
-    }
-  }
+  readonly parentOf = (id: string): string | null | undefined => this.locate(id)?.node.parentId;
 
-  /** Agent authority: the subtree root must be owned or created here. `null` parent = a new root, always allowed. */
-  owned(graph: SceneGraph, id: string | null): boolean {
-    if (this.authority.kind === 'user' || id === null) return true;
-    const root = this.rootOf(graph, id);
-    return this.authority.ownedRoots.has(root) || this.createdRoots.includes(root);
+  private scopeRoot(): string | null {
+    return this.authority.kind === 'agent' && this.authority.scopeRootId !== undefined ? this.authority.scopeRootId : null;
   }
 
   dispatch(op: CrystalPatchOp): void {
+    const scopeRoot = this.scopeRoot();
+    if (scopeRoot !== null && !writeScopeAllows(op, scopeRoot, this.parentOf)) {
+      return this.reject(op, 'outside-scope', `outside the frame "${scopeRoot}" this agent may write in`, opSubjectId(op));
+    }
     switch (op.op) {
       case 'baseFontSize':
         this.workspace.tokenStore.setBaseFontSize(op.value);
@@ -185,7 +200,6 @@ class Writer {
     if (graph.getNode(node.id) || this.locate(node.id)) return this.reject(op, 'id-collision', `node "${node.id}" already exists`, node.id);
     const parent = node.parentId === null ? null : graph.getNode(node.parentId);
     if (node.parentId !== null && (!parent || this.notCreated.has(node.parentId))) return rejectAdd('missing-parent', `parent "${node.parentId}" is missing`);
-    if (!this.owned(graph, node.parentId)) return rejectAdd('not-owned', `parent "${node.parentId}" is outside the agent's frames`);
     const built = baseNodeFromCrystalNode(node);
     if (built.diagnostics.length) return rejectAdd('invalid-attrs', built.diagnostics.map((d) => d.message).join('; '));
     if (parent && !canAcceptChildInGraph(graph, parent, built.node)) return rejectAdd('cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain <${node.type}> "${node.id}"`);
@@ -201,7 +215,6 @@ class Writer {
   remove(op: Extract<CrystalPatchOp, { op: 'remove' }>): void {
     const found = this.locate(op.id);
     if (!found) return this.reject(op, 'missing-node', `node "${op.id}" does not exist`, op.id);
-    if (!this.owned(found.graph, op.id)) return this.reject(op, 'not-owned', `"${op.id}" is outside the agent's frames`, op.id);
     found.graph.removeNode(op.id);
     this.applied += 1;
   }
@@ -209,7 +222,6 @@ class Writer {
   set(op: Extract<CrystalPatchOp, { op: 'set' }>): void {
     const found = this.locate(op.id);
     if (!found) return this.reject(op, 'missing-node', `node "${op.id}" does not exist`, op.id);
-    if (!this.owned(found.graph, op.id)) return this.reject(op, 'not-owned', `"${op.id}" is outside the agent's frames`, op.id);
     const { graph, node } = found;
     const before = crystalNodeFromBaseNode(node, found.pageId);
     const merged: Record<string, unknown> = { ...before.attrs, ...op.attrs };
@@ -256,7 +268,6 @@ class Writer {
     const found = this.locate(op.id);
     if (!found) return this.reject(op, 'missing-node', `node "${op.id}" does not exist`, op.id);
     if (found.node.type !== 'text') return this.reject(op, 'invalid-attrs', `"${op.id}" is not a Text node`, op.id);
-    if (!this.owned(found.graph, op.id)) return this.reject(op, 'not-owned', `"${op.id}" is outside the agent's frames`, op.id);
     found.graph.updateComponent(op.id, 'text', { doc: createStandaloneTextFragment(op.doc) });
     this.applied += 1;
   }
@@ -271,7 +282,6 @@ class Writer {
     if (parent && (parent.id === op.id || target.getAncestors(parent.id).some((a) => a.id === op.id))) {
       return this.reject(op, 'missing-parent', `cannot move "${op.id}" into its own subtree`, op.id);
     }
-    if (!this.owned(found.graph, op.id) || !this.owned(target, op.parentId)) return this.reject(op, 'not-owned', `"${op.id}" or its destination is outside the agent's frames`, op.id);
     if (parent && !canAcceptChildInGraph(target, parent, found.node)) return this.reject(op, 'cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain "${op.id}"`, op.id);
     const index = Math.max(0, op.index);
     if (target === found.graph) {
@@ -313,9 +323,6 @@ class Writer {
     if (!graph) return this.reject(op, 'missing-page', `page "${op.pageId}" does not exist`);
     if (op.parentId !== null && !graph.getNode(op.parentId)) return this.reject(op, 'missing-parent', `parent "${op.parentId}" is missing`, op.parentId);
     const current = graph.getChildIds(op.parentId);
-    if (this.authority.kind === 'agent' && !current.every((id) => this.owned(graph, id))) {
-      return this.reject(op, 'not-owned', "reorder touches frames outside the agent's ownership", op.parentId ?? undefined);
-    }
     // Move only the ids outside the longest run that is already in order, each to just after
     // its target predecessor — the fewest writes any reorder can make (moving one of 1000
     // siblings is one `moveNode`, not 999). `live` mirrors the graph's order as the moves land.
@@ -384,6 +391,7 @@ class Writer {
    * `engine-error` and skips the final rename outright.
    */
   prepareTokenSetRenames(patch: CrystalPatch): void {
+    if (this.scopeRoot() !== null) return;
     const store = this.workspace.tokenStore;
     for (const op of patch) {
       if (op.op !== 'tokenSet' || op.action !== 'update' || op.name === undefined) continue;

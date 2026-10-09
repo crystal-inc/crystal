@@ -4,16 +4,16 @@ import { join } from 'node:path';
 import { browser, expect } from '@wdio/globals';
 import { createHarness } from '../../../harness/index.ts';
 import {
-  readLiveNativeCanvasPng,
-  readLiveNativePresentation,
-  readLiveNativeOutputGeometry,
-  readLiveNativeWindowPng,
-  readLiveNativeFrameMetrics,
-} from '../../../harness/design-agent/liveNativeObservation.ts';
+  readNativeCanvasPng,
+  readNativePresentation,
+  readNativeOutputGeometry,
+  readNativeWindowPng,
+  readNativeFrameMetrics,
+} from '../../../harness/core/native/observation.ts';
 import {
   isCurrentScenePresented,
   isNewScenePresentedAfterReload,
-} from '../../../harness/design-agent/liveRunConfiguration.ts';
+} from '../../../harness/core/native/presentation.ts';
 import { observedValue, waitUntilValue } from '../../../harness/core/wait.ts';
 import {
   readCanvasPixel,
@@ -73,7 +73,7 @@ async function panes() {
 }
 async function presented(id = 'main-canvas') {
   return waitUntilValue(
-    async () => observedValue(await readLiveNativePresentation(id)),
+    async () => observedValue(await readNativePresentation(id)),
     isCurrentScenePresented,
     { description: `native output ${id} current scene presentation` },
   );
@@ -88,7 +88,7 @@ async function assertGeometry(id: string) {
     async () => {
       const current = await panes();
       const dom = current.find((pane) => pane.id === id)!;
-      const native = await readLiveNativeOutputGeometry(dom.outputId);
+      const native = await readNativeOutputGeometry(dom.outputId);
       const side = current.find((pane) => pane.id !== 'main-canvas');
       return observedValue({
         dom,
@@ -125,9 +125,9 @@ async function assertGeometry(id: string) {
         JSON.stringify({
           dom,
           native,
-          presentation: await readLiveNativePresentation(dom.outputId),
-          metrics1: await readLiveNativeFrameMetrics(dom.outputId),
-          metrics2: await readLiveNativeFrameMetrics(dom.outputId),
+          presentation: await readNativePresentation(dom.outputId),
+          metrics1: await readNativeFrameMetrics(dom.outputId),
+          metrics2: await readNativeFrameMetrics(dom.outputId),
           limits:
             'Generation ACK is not display. Only Full frames receive current-scene display receipts; counters include Partial submits. ReadPresentationState re-arms dirty when background exists; metrics arm native GPU timing. No sampler/drain invoked in this diagnostic.',
         }),
@@ -181,7 +181,7 @@ async function closeSide() {
   await browser.waitUntil(
     async () =>
       (await panes()).length === 1 &&
-      (await readLiveNativeOutputGeometry()).liveAdditionalOutputs === 0,
+      (await readNativeOutputGeometry()).liveAdditionalOutputs === 0,
     { timeoutMsg: 'side output and view resources released' },
   );
   await assertGeometry('main-canvas');
@@ -364,7 +364,7 @@ describe('same-workspace split Pages', () => {
     await draw(side);
     await presented(side.outputId);
     const sideNode = await nodeRect(side.id);
-    const sidePng = await readLiveNativeCanvasPng(side.outputId);
+    const sidePng = await readNativeCanvasPng(side.outputId);
     const fill = readCanvasPixel(sidePng, {
       x: (sideNode.x + sideNode.width / 2 - side.x) / side.width,
       y: (sideNode.y + sideNode.height / 2 - side.y) / side.height,
@@ -388,7 +388,7 @@ describe('same-workspace split Pages', () => {
     await waitUntilValue(
       async () =>
         observedValue(
-          readCanvasPixel(await readLiveNativeCanvasPng(side.outputId), {
+          readCanvasPixel(await readNativeCanvasPng(side.outputId), {
             x: (pannedNode.x + pannedNode.width / 2 - side.x) / side.width,
             y: (pannedNode.y + pannedNode.height / 2 - side.y) / side.height,
           }),
@@ -470,7 +470,7 @@ describe('same-workspace split Pages', () => {
     });
     await harness.editor.text.waitForInactive();
     await presented(side.outputId);
-    const mainPng = await readLiveNativeCanvasPng(main.id);
+    const mainPng = await readNativeCanvasPng(main.id);
     expect(
       channelDistance(
         readCanvasPixel(mainPng, {
@@ -504,13 +504,13 @@ describe('same-workspace split Pages', () => {
     expect(edgeNode.x).toBeLessThan(side.x);
     expect(edgeNode.x + edgeNode.width).toBeGreaterThan(side.x);
     await presented(side.outputId);
-    const windowPng = await readLiveNativeWindowPng();
+    const windowPng = await readNativeWindowPng();
     const currentSideNode = await nodeRect(side.id);
     for (const sample of [
       { id: main.id, pane: main, node: mainBefore },
       { id: side.id, pane: side, node: currentSideNode },
     ]) {
-      const geometry = await readLiveNativeOutputGeometry(sample.pane.outputId);
+      const geometry = await readNativeOutputGeometry(sample.pane.outputId);
       const local = {
         x: sample.node.x + sample.node.width / 2 - sample.pane.x,
         y: sample.node.y + sample.node.height / 2 - sample.pane.y,
@@ -519,7 +519,7 @@ describe('same-workspace split Pages', () => {
         x: (geometry.windowX + local.x) / geometry.windowWidth,
         y: (geometry.windowTopY + local.y) / geometry.windowHeight,
       });
-      const localPng = await readLiveNativeCanvasPng(sample.pane.outputId);
+      const localPng = await readNativeCanvasPng(sample.pane.outputId);
       const rendered = readCanvasPixel(localPng, {
         x: local.x / sample.pane.width,
         y: local.y / sample.pane.height,
@@ -537,11 +537,11 @@ describe('same-workspace split Pages', () => {
       );
     }
     const edgeY = edgeNode.y + edgeNode.height / 2;
-    const sideGeometry = await readLiveNativeOutputGeometry(side.outputId);
-    const mainGeometry = await readLiveNativeOutputGeometry(main.outputId);
+    const sideGeometry = await readNativeOutputGeometry(side.outputId);
+    const mainGeometry = await readNativeOutputGeometry(main.outputId);
     expect(sideGeometry.masksToBounds).toBe(true);
-    const sideImage = await readLiveNativeCanvasPng(side.outputId);
-    const mainImage = await readLiveNativeCanvasPng(main.outputId);
+    const sideImage = await readNativeCanvasPng(side.outputId);
+    const mainImage = await readNativeCanvasPng(main.outputId);
     const inside = readCanvasPixel(windowPng, {
       x: (sideGeometry.windowX + 6) / sideGeometry.windowWidth,
       y: (sideGeometry.windowTopY + edgeY - side.y) / sideGeometry.windowHeight,
@@ -624,17 +624,13 @@ describe('same-workspace split Pages', () => {
     );
     const mainCameraBounds = await nodeRect(main.id);
     const sideCameraBounds = await nodeRect(side.id);
-    const sideFill = readCanvasPixel(
-      await readLiveNativeCanvasPng(side.outputId),
-      {
-        x:
-          (sideCameraBounds.x + sideCameraBounds.width / 2 - side.x) /
-          side.width,
-        y:
-          (sideCameraBounds.y + sideCameraBounds.height / 2 - side.y) /
-          side.height,
-      },
-    );
+    const sideFill = readCanvasPixel(await readNativeCanvasPng(side.outputId), {
+      x:
+        (sideCameraBounds.x + sideCameraBounds.width / 2 - side.x) / side.width,
+      y:
+        (sideCameraBounds.y + sideCameraBounds.height / 2 - side.y) /
+        side.height,
+    });
     await harness.input.clickControl(
       await element('button[aria-label="Maximize side canvas"]'),
     );
@@ -673,7 +669,7 @@ describe('same-workspace split Pages', () => {
     expect(await nodeRect(main.id)).toEqual(mainCameraBounds);
     expect(await nodeRect(side.id)).toEqual(sideCameraBounds);
     const restoredFill = readCanvasPixel(
-      await readLiveNativeCanvasPng(side.outputId),
+      await readNativeCanvasPng(side.outputId),
       {
         x:
           (sideCameraBounds.x + sideCameraBounds.width / 2 - side.x) /
@@ -772,7 +768,7 @@ describe('same-workspace split Pages', () => {
         at: { x: 0.4, y: 0.4 },
       });
       const controlPresentation = await waitUntilValue(
-        async () => observedValue(await readLiveNativePresentation()),
+        async () => observedValue(await readNativePresentation()),
         (state) => isNewScenePresentedAfterReload(controlBefore, state),
         { description: 'the measured single-view input generation to present' },
       );
@@ -786,7 +782,7 @@ describe('same-workspace split Pages', () => {
         cameraAfter: controlCameraAfter,
         elapsedInputAndObservationMs: performance.now() - controlStart,
         footprint: footprint(),
-        geometry: await readLiveNativeOutputGeometry(),
+        geometry: await readNativeOutputGeometry(),
         presentation: controlPresentation,
       });
       const openStart = performance.now();
@@ -796,7 +792,7 @@ describe('same-workspace split Pages', () => {
         mode: 'split-open',
         elapsedOpenAndObservationMs: performance.now() - openStart,
         footprint: footprint(),
-        geometry: await readLiveNativeOutputGeometry(side.outputId),
+        geometry: await readNativeOutputGeometry(side.outputId),
         presentation: await presented(side.outputId),
       });
       const inputBefore = await presented(side.outputId);
@@ -808,8 +804,7 @@ describe('same-workspace split Pages', () => {
         at: { x: 0.4, y: 0.4 },
       });
       const presentation = await waitUntilValue(
-        async () =>
-          observedValue(await readLiveNativePresentation(side.outputId)),
+        async () => observedValue(await readNativePresentation(side.outputId)),
         (state) => isNewScenePresentedAfterReload(inputBefore, state),
         { description: 'the measured side input generation to present' },
       );
@@ -832,7 +827,7 @@ describe('same-workspace split Pages', () => {
         mode: 'single-restored',
         elapsedCloseAndObservationMs: performance.now() - closeStart,
         footprint: footprint(),
-        geometry: await readLiveNativeOutputGeometry(),
+        geometry: await readNativeOutputGeometry(),
         presentation: await presented(),
       });
     }

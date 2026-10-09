@@ -156,6 +156,7 @@ async function subscribeLocalFileDrag(
         type: 'drop',
         position,
         files: payload.paths.map(localFileReference),
+        picked: payload.paths.map(nativePickedFile),
       });
       return;
     }

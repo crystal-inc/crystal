@@ -1,0 +1,34 @@
+/* The activity rail follows the old chat's rhythm while each row is driven by server events. */
+.agent-chat-rail > :not(:last-child) {
+  position: relative;
+}
+
+.agent-chat-rail > :not(:last-child, .agent-chat-completion)::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  left: 7.5px;
+  top: 13px;
+  bottom: -13px;
+  width: 1px;
+  background: var(--border);
+}
+
+.agent-chat-rail > :has(+ .agent-chat-completion)::before {
+  bottom: -2px;
+}
+
+.agent-chat-activity-items > :not(:last-child) {
+  position: relative;
+}
+
+.agent-chat-activity-items > :not(:last-child)::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  left: 7.5px;
+  top: 13px;
+  bottom: -13px;
+  width: 1px;
+  background: var(--border);
+}

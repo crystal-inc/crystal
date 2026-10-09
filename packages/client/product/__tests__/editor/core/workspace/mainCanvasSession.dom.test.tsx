@@ -1789,7 +1789,6 @@ it.each(['close', 'retry'] as const)(
             generation: 1,
             serverSequence: 1,
             stateHash: `sha256:${'a'.repeat(64)}`,
-            lastDesignAgentReceipt: null,
           });
         },
         dispose: async () => {

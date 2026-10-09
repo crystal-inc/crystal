@@ -16,7 +16,7 @@ describe('flattenSelect', () => {
   it('emits group headers inline (non-navigable) and numbers only leaves', () => {
     const { items, leafValues, leafLabels } = flattenSelect(NESTED);
     expect(
-      items.map((i) => `${i.kind}:${i.depth}:${i.kind === 'option' ? i.value : i.label}`),
+      items.map((i) => `${i.kind}:${i.depth}:${i.kind === 'option' ? i.value : i.kind === 'group' ? i.label : i.text}`),
     ).toEqual(['option:0:g', 'group:0:primitives', 'option:1:d', 'group:1:deep', 'option:2:x']);
     // navIndex ↔ leafValues/leafLabels round-trip
     expect(leafValues).toEqual(['g', 'd', 'x']);
@@ -30,6 +30,17 @@ describe('flattenSelect', () => {
     ]);
     expect(items.every((i) => i.kind === 'option' && i.depth === 0)).toBe(true);
     expect(leafValues).toEqual(['a', 'b']);
+  });
+
+  it('a group note renders under its header and is never navigable', () => {
+    const { items, leafValues, leafLabels } = flattenSelect([
+      { label: 'Local', note: 'Needs the desktop app', options: [] },
+      { label: 'Cloud', options: [{ value: 'c', label: 'C' }] },
+    ]);
+    expect(items.map((i) => i.kind)).toEqual(['group', 'note', 'group', 'option']);
+    expect(items[1]).toMatchObject({ kind: 'note', text: 'Needs the desktop app', depth: 1 });
+    expect(leafValues).toEqual(['c']);
+    expect(leafLabels).toEqual(['C']);
   });
 
   it('empty options → empty', () => {
