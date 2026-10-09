@@ -20,6 +20,8 @@ export interface MaterializeWorkspaceOptions {
   prepare?: (doc: WorkspaceDoc) => Promise<() => void>;
   location: WorkspaceLocation;
   populate: (doc: WorkspaceDoc) => Promise<void>;
+  /** Original initiating attempt, independent of resource edit authority. */
+  assertCurrent?: () => void;
   generateId?: () => string;
   now?: () => number;
 }
@@ -43,10 +45,13 @@ export async function materializeWorkspace({
   prepare,
   location,
   populate,
+  assertCurrent,
   generateId = defaultGenerateId,
   now = Date.now,
 }: MaterializeWorkspaceOptions): Promise<MaterializedWorkspace> {
+  assertCurrent?.();
   const identity = await catalog.getLocalIdentity();
+  assertCurrent?.();
   const workspaceId = registeredWorkspace?.id ?? (generateId() as WorkspaceId);
   const at = now();
   let workspace: Workspace | undefined;
@@ -56,8 +61,15 @@ export async function materializeWorkspace({
       workspaceId,
       workspaceName,
       cacheKey,
-      prepare,
+      prepare: assertCurrent
+        ? async (doc) => {
+            assertCurrent();
+            return (await prepare?.(doc)) ?? (() => {});
+          }
+        : prepare,
       register: async () => {
+        // This is the local write admission boundary, after all setup awaits.
+        assertCurrent?.();
         workspace =
           registeredWorkspace ??
           (await catalog.createWorkspace({
@@ -69,7 +81,14 @@ export async function materializeWorkspace({
           }));
       },
     },
-    populate,
+    assertCurrent
+      ? async (doc) => {
+          // The neutral owner has retained prepare's cleanup before this check.
+          assertCurrent();
+          await populate(doc);
+          assertCurrent();
+        }
+      : populate,
   );
   if (!workspace) {
     handoff.dispose();
