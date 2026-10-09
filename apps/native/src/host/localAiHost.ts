@@ -238,6 +238,9 @@ export function createNativeLocalAiHost(
       };
       const nativeChannel = channel(receive);
       const cancel = () => {
+        // Retiring a connection must release its local reader even when the
+        // helper cannot answer the cancellation request or send a terminal frame.
+        notify();
         void invoke('local_ai_cancel', { fence: assignment.fence }).catch(
           () => undefined,
         );
@@ -250,7 +253,12 @@ export function createNativeLocalAiHost(
           channel: nativeChannel,
         });
         while (true) {
-          while (queue.length) yield queue.shift()!;
+          signal.throwIfAborted();
+          while (queue.length) {
+            signal.throwIfAborted();
+            yield queue.shift()!;
+          }
+          signal.throwIfAborted();
           if (error) throw error;
           if (ended) return;
           await new Promise<void>((resolve) => {

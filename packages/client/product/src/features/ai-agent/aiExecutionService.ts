@@ -95,7 +95,7 @@ export function createAiExecutionService({
       const rotated = currentPrincipal() === previousPrincipal;
       void retire().then(() => {
         if (!disposed && rotated && currentPrincipal() === previousPrincipal)
-          void service.connectDevice().catch(() => undefined);
+          void reconnectDevice().catch(() => undefined);
       });
     }
   });
@@ -105,7 +105,7 @@ export function createAiExecutionService({
     reconnectAttempt += 1;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
-      void service.connectDevice().catch(() => undefined);
+      void reconnectDevice().catch(() => undefined);
     }, wait);
   };
   async function deviceConnection(): Promise<LocalAiConnection> {
@@ -131,6 +131,10 @@ export function createAiExecutionService({
     }
     await connection.start();
     return connection;
+  }
+  async function reconnectDevice(): Promise<void> {
+    const device = await service.connectDevice();
+    if (device.kind === 'connected') await service.discoverDeviceModels();
   }
   const service: AiExecutionService = {
     subscribeConnected(listener) {
@@ -205,6 +209,9 @@ export function createAiExecutionService({
             if (!current()) throw new Error('AI_SESSION_CHANGED');
             if (!accepted) throw new Error('LOCAL_AI_DISCOVERY_REFUSED');
             latestDiscovery = discovery;
+            // A new connection starts with an empty catalogue. Sessions that could not
+            // rebind at connect time can resume only after their offer is published.
+            for (const listener of connectedListeners) listener(device);
           });
           await publication;
         }));
