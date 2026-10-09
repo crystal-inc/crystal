@@ -15,7 +15,7 @@ export type NativePointerErrorCode =
 export type NativePointerCommand = 'capabilities' | 'perform' | 'release_all';
 export type NativePointerButton = 'primary' | 'auxiliary' | 'secondary';
 export type NativePointerModifier = 'shift' | 'control' | 'alt' | 'meta';
-export type NativePointerKey = 'escape' | 'c' | 'v' | 'x';
+export type NativePointerKey = 'escape' | 'tab' | 'c' | 'v' | 'x';
 export type NativePointerCoordinateSpace =
   | 'viewport-css-pixels'
   | 'screen-points';
@@ -223,8 +223,14 @@ function nativeModifier(value: unknown, path: string): NativePointerModifier {
 }
 
 function nativeKey(value: unknown, path: string): NativePointerKey {
-  if (value !== 'escape' && value !== 'c' && value !== 'v' && value !== 'x') {
-    fail(path, 'expected escape, c, v, or x');
+  if (
+    value !== 'escape' &&
+    value !== 'tab' &&
+    value !== 'c' &&
+    value !== 'v' &&
+    value !== 'x'
+  ) {
+    fail(path, 'expected escape, tab, c, v, or x');
   }
   return value;
 }

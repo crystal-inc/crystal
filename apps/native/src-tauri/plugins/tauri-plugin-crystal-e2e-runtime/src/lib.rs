@@ -27,6 +27,13 @@ fn capabilities<R: Runtime>(_webview: Webview<R>) -> InputCapabilities {
 }
 
 #[tauri::command]
+async fn activate_main_window<R: Runtime>(webview: Webview<R>) -> Result<(), String> {
+    macos::wait_until_appkit_ready(&webview)
+        .await
+        .map_err(|error| error.message)
+}
+
+#[tauri::command]
 async fn perform<R: Runtime>(
     webview: Webview<R>,
     executors: State<'_, macos::ExecutorRegistry<R>>,
@@ -72,6 +79,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .invoke_handler(tauri::generate_handler![
             runtime::runtime_identity,
             capabilities,
+            activate_main_window,
             perform,
             begin_held,
             release_all

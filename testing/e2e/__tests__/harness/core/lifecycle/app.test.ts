@@ -32,12 +32,13 @@ import {
   type NativePerformSuccess,
   type NativePointerProgramRequest,
 } from "../../../../services/nativeRuntime/pointerProtocol.ts";
-import { isPointerAimQuestion, UNOBSTRUCTED_AIM } from '../input/_fakeInput.ts';
+import { isPointerAimQuestion, UNOBSTRUCTED_AIM } from "../input/_fakeInput.ts";
 
 interface FakeElement {
   readonly name: string;
   readonly elementId: string;
   scrollIntoView(options: unknown): Promise<void>;
+  waitForStable(options: unknown): Promise<void>;
   execute?(script: unknown): Promise<string>;
   getAttribute?(name: string): Promise<string | null>;
   getProperty?(name: string): Promise<unknown>;
@@ -102,6 +103,7 @@ function installScenarioBrowser(
       name,
       elementId: name,
       async scrollIntoView() {},
+      async waitForStable() {},
       async execute(_script: unknown, question?: unknown) {
         if (isPointerAimQuestion(question)) return UNOBSTRUCTED_AIM;
         return JSON.stringify(rects.get(name));
@@ -338,6 +340,7 @@ function installScenarioBrowser(
         if (x !== undefined) performClickAt(x);
       },
       async releaseActions() {},
+      async crystalActivateMainWindow() {},
       async crystalReleaseNativePointer() {
         return {
           status: "success",

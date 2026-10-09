@@ -293,6 +293,7 @@ async function register(browser: FakeBrowser): Promise<void> {
 
 const RUNTIME_COMMAND_NAMES = [
   'crystalGetNativeRuntimeIdentity',
+  'crystalActivateMainWindow',
   'crystalReloadMainWebview',
   'crystalActivateAccessibleControl',
   'crystalScrollAccessibleControlIntoView',
@@ -1037,4 +1038,35 @@ test('unavailable tauri.execute rejects before a handshake or cleanup attempt', 
     /browser\.tauri\.execute is unavailable/,
   );
   assert.deepEqual(browser.invokeCalls, []);
+});
+
+test('native activation awaits the exact window before a control can observe layout', async () => {
+  const browser = new FakeBrowser();
+  let acknowledge!: (value: null) => void;
+  const activation = new Promise<null>((resolve) => {
+    acknowledge = resolve;
+  });
+  browser.resolve(activation);
+  await register(browser);
+  let completed = false;
+  const pending = browser.call('crystalActivateMainWindow').then(() => {
+    completed = true;
+  });
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+  assert.equal(
+    completed,
+    false,
+    'layout must wait for native activation acknowledgement',
+  );
+  acknowledge(null);
+  await pending;
+  assert.equal(completed, true);
+  assert.deepEqual(browser.invokeCalls, [
+    {
+      command: 'plugin:crystal-e2e-runtime|activate_main_window',
+      payload: undefined,
+    },
+  ]);
 });

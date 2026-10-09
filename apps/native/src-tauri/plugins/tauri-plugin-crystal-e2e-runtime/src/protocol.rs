@@ -26,6 +26,7 @@ pub enum Modifier {
 #[serde(rename_all = "lowercase")]
 pub enum PhysicalKey {
     Escape,
+    Tab,
     C,
     V,
     X,

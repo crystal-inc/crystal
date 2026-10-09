@@ -145,6 +145,52 @@ impl Clock for MonotonicClock {
     }
 }
 
+pub(crate) async fn wait_until_appkit_ready<R: Runtime>(
+    webview: &Webview<R>,
+) -> Result<(), InputError> {
+    let started_at = Instant::now();
+    loop {
+        let (sender, mut receiver) = channel(1);
+        webview
+            .with_webview(move |platform_webview| {
+                let result = request_appkit_activation(&platform_webview);
+                let _ = sender.try_send(result);
+            })
+            .map_err(|error| {
+                dispatch_error(
+                    InputErrorCode::MissingWebview,
+                    "checking WKWebView activation is unavailable",
+                    error.to_string(),
+                )
+            })?;
+        let state = receiver
+            .recv()
+            .await
+            .ok_or_else(|| {
+                dispatch_error(
+                    InputErrorCode::NativeDispatchFailed,
+                    "AppKit activation check did not complete",
+                    "AppKit main-thread completion channel closed".to_owned(),
+                )
+            })?
+            .map_err(|error| *error)?;
+        if state.application_active && state.window_key {
+            return Ok(());
+        }
+        if started_at.elapsed() >= APPKIT_ACTIVATION_TIMEOUT {
+            return Err(dispatch_error(
+                InputErrorCode::NativeDispatchFailed,
+                "AppKit activation timed out",
+                format!(
+                    "applicationActive={}; windowKey={}",
+                    state.application_active, state.window_key
+                ),
+            ));
+        }
+        tokio::time::sleep(APPKIT_ACTIVATION_POLL_INTERVAL).await;
+    }
+}
+
 struct MacosEventSink<R: Runtime> {
     webview: Webview<R>,
     responder_target: StdMutex<ResponderTargetSelection>,
@@ -159,55 +205,11 @@ impl<R: Runtime> MacosEventSink<R> {
             diagnostics: StdMutex::new(Vec::new()),
         }
     }
-
-    async fn wait_until_appkit_ready(&self) -> Result<(), InputError> {
-        let started_at = Instant::now();
-        loop {
-            let (sender, mut receiver) = channel(1);
-            self.webview
-                .with_webview(move |platform_webview| {
-                    let result = request_appkit_activation(&platform_webview);
-                    let _ = sender.try_send(result);
-                })
-                .map_err(|error| {
-                    dispatch_error(
-                        InputErrorCode::MissingWebview,
-                        "checking WKWebView activation is unavailable",
-                        error.to_string(),
-                    )
-                })?;
-            let state = receiver
-                .recv()
-                .await
-                .ok_or_else(|| {
-                    dispatch_error(
-                        InputErrorCode::NativeDispatchFailed,
-                        "AppKit activation check did not complete",
-                        "AppKit main-thread completion channel closed".to_owned(),
-                    )
-                })?
-                .map_err(|error| *error)?;
-            if state.application_active && state.window_key {
-                return Ok(());
-            }
-            if started_at.elapsed() >= APPKIT_ACTIVATION_TIMEOUT {
-                return Err(dispatch_error(
-                    InputErrorCode::NativeDispatchFailed,
-                    "AppKit activation timed out",
-                    format!(
-                        "applicationActive={}; windowKey={}",
-                        state.application_active, state.window_key
-                    ),
-                ));
-            }
-            tokio::time::sleep(APPKIT_ACTIVATION_POLL_INTERVAL).await;
-        }
-    }
 }
 
 impl<R: Runtime> EventSink for MacosEventSink<R> {
     async fn emit(&self, event: NativePointerEvent) -> Result<(), InputError> {
-        self.wait_until_appkit_ready().await?;
+        wait_until_appkit_ready(&self.webview).await?;
         let responder_position = self
             .responder_target
             .lock()
@@ -259,7 +261,7 @@ impl<R: Runtime> EventSink for MacosEventSink<R> {
     }
 
     async fn emit_key(&self, event: NativeKeyEvent) -> Result<(), InputError> {
-        self.wait_until_appkit_ready().await?;
+        wait_until_appkit_ready(&self.webview).await?;
         let (sender, mut receiver) = channel(1);
         self.webview
             .with_webview(move |platform_webview| {
@@ -831,6 +833,7 @@ fn dispatch_key_event(
     };
     let (characters, key_code) = match event.key {
         PhysicalKey::Escape => ("\u{1b}", 53),
+        PhysicalKey::Tab => ("\t", 48),
         PhysicalKey::C => ("c", 8),
         PhysicalKey::V => ("v", 9),
         PhysicalKey::X => ("x", 7),
