@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest'
+import {
+  AGENT_SESSION_NOTICE_CODES,
+  AGENT_TURN_FAILURE_CODES,
+  AgentSendMessageInputSchema,
+  AgentSessionEventPayloadSchema,
+  AgentSessionEventSchema,
+  AgentSessionModelChoiceSchema,
+  AgentSessionModelOptionSchema,
+  AgentSessionSummarySchema,
+  AgentTurnIdSchema,
+  AgentTurnStatusSchema,
+  agentContract,
+} from './contract'
+
+const asset = `sha256:${'a'.repeat(64)}`
+
+describe('agent event vocabulary', () => {
+  it.each([
+    { kind: 'turn.queued', ordinal: 1, text: 'Make a hero', attachmentIds: [] },
+    { kind: 'turn.started', ordinal: 1 },
+    { kind: 'turn.completed' },
+    { kind: 'turn.failed', code: 'model-rate-limited' },
+    { kind: 'turn.cancelled' },
+    { kind: 'message.delta', step: 0, attempt: 1, delta: 'Hel' },
+    { kind: 'message.completed', step: 0, text: 'Hello' },
+    { kind: 'message.retracted', step: 0 },
+    { kind: 'tool.started', step: 1, toolCallId: 'c1', name: 'edit', subject: null, count: 3 },
+    { kind: 'tool.completed', toolCallId: 'c1', name: 'edit', subject: 'Hero', count: 12, changedIds: ['a'], lint: { errorCount: 0, warningCount: 2 } },
+    { kind: 'tool.failed', toolCallId: 'c1', name: 'edit', code: 'document-moved' },
+    { kind: 'look.image', toolCallId: 'c2', assetRef: asset },
+    { kind: 'review.lint', round: 1, errorCount: 2, warningCount: 0 },
+    { kind: 'review.critique', round: 1, overall: 6.5, scores: { hierarchy: 7 }, fixes: [{ target: 'title', fix: 'Bigger.' }] },
+    {
+      kind: 'agent.spawned', childSessionId: 'sub-1', childTurnId: 'subt-1', toolCallId: 'agent:t1:step:1', index: 0,
+      frameId: 'agent-frame-1', name: 'Calm', brief: 'Landing page for a tea shop. Direction: calm, airy, lots of white space.',
+      modelId: 'crystal:google-vertex:gemini-2.5-pro',
+    },
+    { kind: 'agent.completed', childSessionId: 'sub-1', childTurnId: 'subt-1', frameId: 'agent-frame-1', status: 'completed', code: null, overall: 7.5 },
+    { kind: 'agent.completed', childSessionId: 'sub-2', childTurnId: 'subt-2', frameId: 'agent-frame-2', status: 'failed', code: 'step-limit', overall: null },
+    { kind: 'notice', code: 'critic-unavailable', severity: 'warning' },
+  ])('accepts $kind', (payload) => {
+    expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload)
+  })
+
+  it('refuses an unknown kind, an open failure code, prose and extra fields', () => {
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.exploded' }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.failed', code: 'Something broke' }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.completed', message: 'Done!' }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'notice', code: 'turn-undone', severity: 'info' }).success).toBe(false)
+  })
+
+  it('refuses an open child status and a spawned event without its frame', () => {
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'agent.completed', childSessionId: 's', childTurnId: 't', frameId: 'f', status: 'exploded', code: null, overall: null }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'agent.spawned', childSessionId: 's', childTurnId: 't', toolCallId: 'c', index: 0, name: null, brief: 'x', modelId: 'm' }).success).toBe(false)
+  })
+
+  it('keeps every code kebab-case and closed', () => {
+    for (const code of [...AGENT_TURN_FAILURE_CODES, ...AGENT_SESSION_NOTICE_CODES]) expect(code).toMatch(/^[a-z][a-z0-9-]{1,63}$/)
+    expect(new Set(AGENT_TURN_FAILURE_CODES).size).toBe(AGENT_TURN_FAILURE_CODES.length)
+  })
+
+  it('wraps a payload in a sequenced record', () => {
+    const record = { seq: 3, turnId: 't1', sessionPath: [], payload: { kind: 'turn.completed' }, createdAt: '2026-10-01T10:00:00.000Z' }
+    expect(AgentSessionEventSchema.parse(record)).toEqual(record)
+    expect(AgentSessionEventSchema.safeParse({ ...record, seq: 0 }).success).toBe(false)
+  })
+
+  it('carries a photo credit and link on a completed tool card', () => {
+    const payload = {
+      kind: 'tool.completed', toolCallId: 'c1', name: 'place_image', subject: 'Coffee photo',
+      count: 1, changedIds: ['photo'], lint: null,
+      photoAttribution: { credit: 'Photo by Ana Example on Pexels', pageUrl: 'https://www.pexels.com/photo/1/' },
+    }
+    expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload)
+    expect(AgentSessionEventPayloadSchema.safeParse({ ...payload, photoAttribution: { ...payload.photoAttribution, pageUrl: 'http://example.com/' } }).success).toBe(false)
+  })
+
+  it('carries multiple bounded photo credits on one edit event', () => {
+    const payload = {
+      kind: 'tool.completed', toolCallId: 'c1', name: 'edit', subject: 'Two photos',
+      count: 2, changedIds: ['photo-a', 'photo-b'], lint: null,
+      photoAttributions: [
+        { credit: 'Photo by Ana on Pexels', pageUrl: 'https://www.pexels.com/photo/1/' },
+        { credit: 'Photo by Bo on Pexels', pageUrl: 'https://www.pexels.com/photo/2/' },
+      ],
+    }
+    expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload)
+    expect(AgentSessionEventPayloadSchema.safeParse({ ...payload, photoAttributions: [...payload.photoAttributions, ...payload.photoAttributions, payload.photoAttributions[0]] }).success).toBe(false)
+  })
+
+  it('accepts only bounded durable undo receipt events', () => {
+    for (const counts of [{ result: 'undone', reverted: 2, skipped: 0 }, { result: 'partial', reverted: 2, skipped: 1 }]) {
+      const payload = { kind: 'turn.undone', ...counts }
+      expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload)
+    }
+    for (const result of ['conflict', 'already-undone', 'no-writes']) {
+      expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result, reverted: 0, skipped: 1 }).success).toBe(false)
+    }
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result: 'undone', reverted: -1, skipped: 0 }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result: 'undone', reverted: 1_000_001, skipped: 0 }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result: 'undone', reverted: 1, skipped: 0, message: 'Done' }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result: 'undone', reverted: 1, skipped: 1 }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result: 'partial', reverted: 0, skipped: 1 }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'turn.undone', result: 'partial', reverted: 1, skipped: 0 }).success).toBe(false)
+  })
+})
+
+describe('agent procedures', () => {
+  it('exposes the exact agent procedure namespace', () => {
+    expect(Object.keys(agentContract).sort()).toEqual([
+      'attachUrl', 'cancelTurn', 'completeAttachmentUpload', 'createSession', 'events',
+      'listModels', 'listSessions', 'listUndoableTurns', 'prepareAttachmentUpload',
+      'readLookImage', 'rebindSession', 'sendMessage', 'undoTurn',
+    ])
+  })
+
+  it('lists bounded undoable turn ids for a session', () => {
+    const input = agentContract.listUndoableTurns['~orpc'].inputSchema
+    const output = agentContract.listUndoableTurns['~orpc'].outputSchema
+    if (!input || !output) throw new Error('listUndoableTurns must declare input and output schemas')
+    expect(input.parse({ sessionId: 'session-1' })).toEqual({ sessionId: 'session-1' })
+    expect(input.safeParse({ sessionId: 'bad:session' }).success).toBe(false)
+    expect(output.parse({ turnIds: ['turn-1', 'turn-2'] })).toEqual({ turnIds: ['turn-1', 'turn-2'] })
+    expect(output.safeParse({ turnIds: ['bad:turn'] }).success).toBe(false)
+    expect(output.safeParse({ turnIds: Array.from({ length: 10_001 }, (_, i) => `t${i}`) }).success).toBe(false)
+  })
+
+  it('accepts only closed and bounded undo turn results', () => {
+    const input = agentContract.undoTurn['~orpc'].inputSchema
+    const output = agentContract.undoTurn['~orpc'].outputSchema
+    if (!input || !output) throw new Error('undoTurn must declare input and output schemas')
+    expect(input.parse({ turnId: 'turn-1' })).toEqual({ turnId: 'turn-1' })
+    expect(input.safeParse({ turnId: 'bad:turn' }).success).toBe(false)
+    for (const value of [
+      { result: 'undone', reverted: 2, skipped: 0 },
+      { result: 'partial', reverted: 2, skipped: 1 },
+      { result: 'conflict', reverted: 0, skipped: 1 },
+      { result: 'already-undone', reverted: 2, skipped: 1 },
+      { result: 'already-undone', reverted: 2, skipped: 0 },
+      { result: 'no-writes', reverted: 0, skipped: 0 },
+    ]) {
+      expect(output.parse(value)).toEqual(value)
+    }
+    expect(output.safeParse({ result: 'failed', reverted: 0, skipped: 0 }).success).toBe(false)
+    expect(output.safeParse({ result: 'undone', reverted: -1, skipped: 0 }).success).toBe(false)
+    expect(output.safeParse({ result: 'undone', reverted: 1, skipped: 1_000_001 }).success).toBe(false)
+    expect(output.safeParse({ result: 'undone', reverted: 1, skipped: 0, message: 'Done' }).success).toBe(false)
+    expect(output.safeParse({ result: 'undone', reverted: 1, skipped: 1 }).success).toBe(false)
+    expect(output.safeParse({ result: 'undone', reverted: 0, skipped: 0 }).success).toBe(false)
+    expect(output.safeParse({ result: 'partial', reverted: 1, skipped: 0 }).success).toBe(false)
+    expect(output.safeParse({ result: 'partial', reverted: 0, skipped: 1 }).success).toBe(false)
+    expect(output.safeParse({ result: 'conflict', reverted: 1, skipped: 1 }).success).toBe(false)
+    expect(output.safeParse({ result: 'conflict', reverted: 0, skipped: 0 }).success).toBe(false)
+    expect(output.safeParse({ result: 'already-undone', reverted: 0, skipped: 1 }).success).toBe(false)
+    expect(output.safeParse({ result: 'no-writes', reverted: 1, skipped: 0 }).success).toBe(false)
+    expect(output.safeParse({ result: 'no-writes', reverted: 0, skipped: 1 }).success).toBe(false)
+    expect(AgentTurnStatusSchema.safeParse('undone').success).toBe(false)
+  })
+
+  it('refuses a turn id that could split a command id', () => {
+    expect(AgentTurnIdSchema.safeParse('a:b').success).toBe(false)
+    expect(AgentTurnIdSchema.safeParse('3f2a-x_1').success).toBe(true)
+  })
+
+  it('defaults attachments, trims text and bounds the message', () => {
+    const parsed = AgentSendMessageInputSchema.parse({ sessionId: 's1', text: '  Make a hero  ', editorContext: { pageId: 'p1', selectedIds: [] } })
+    expect(parsed).toEqual({ sessionId: 's1', text: 'Make a hero', attachmentIds: [], editorContext: { pageId: 'p1', selectedIds: [] } })
+    expect(AgentSendMessageInputSchema.safeParse({ ...parsed, text: '   ' }).success).toBe(false)
+    expect(AgentSendMessageInputSchema.safeParse({ ...parsed, text: 'x'.repeat(20_001) }).success).toBe(false)
+    expect(AgentSendMessageInputSchema.safeParse({ ...parsed, attachmentIds: ['a:b'] }).success).toBe(false)
+  })
+
+  it('names a device model by offering and connection, a Crystal model by id', () => {
+    expect(AgentSessionModelChoiceSchema.parse({ kind: 'crystal', modelId: 'crystal:google-vertex:gemini-2.5-pro' }).kind).toBe('crystal')
+    expect(AgentSessionModelChoiceSchema.parse({ kind: 'device', offeringId: 'device:codex:x', device: { deviceId: 'd', connectionId: 'c' } }).kind).toBe('device')
+    expect(AgentSessionModelChoiceSchema.safeParse({ kind: 'device', offeringId: 'x' }).success).toBe(false)
+  })
+
+  it('describes models and sessions with explicit location and status', () => {
+    expect(AgentSessionModelOptionSchema.safeParse({ id: 'crystal:e2e:scripted', displayName: 'Skrypt E2E', executionLocation: 'crystal', availability: 'available', vision: false }).success).toBe(true)
+    expect(AgentSessionSummarySchema.safeParse({
+      sessionId: 's1', documentId: 'd1', model: { id: 'crystal:e2e:scripted', executionLocation: 'crystal' },
+      title: 'Make a hero', lastTurn: { turnId: 't1', status: 'running' }, createdAt: '2026-10-01T10:00:00.000Z',
+    }).success).toBe(true)
+  })
+})

@@ -1,8 +1,6 @@
 import { captureContract } from './capture/contract';
-import { aiContract } from './ai/contract';
+import { agentContract } from './agent/contract';
 import { localAiContract } from './local-ai/contract';
-import { specializedWorkContract } from './specialized-work/contract';
-import { frontierRunContractV2 } from './frontier-run/v2/contract';
 import { canvasAutocompleteContract } from './canvas-autocomplete/contract';
 import { profileContract } from './profile/contract';
 import { onboardingContract } from './onboarding/contract';
@@ -11,14 +9,15 @@ import { appUsageContract } from './app-usage/contract';
 export * from './web-import/layer-tree';
 export * from './capture/diagnostics';
 export * from './capture/contract';
-export * from './frontier-run/v2';
+export * from './agent/contract';
+export * from './agent/attachments';
 export * from './plugin-network/contract';
-export * from './ai/contract';
+export * from './local-ai/discovery';
 export * from './local-ai/providers/identity';
+export * from './local-ai/canvas';
 export * from './local-ai/offering';
 export * from './local-ai/execution';
 export * from './local-ai/contract';
-export * from './local-ai/canvas';
 export * from './canvas-autocomplete/contract';
 export * from './profile/contract';
 export * from './onboarding/contract';
@@ -32,17 +31,13 @@ export * from './workspace-realtime/author';
  * (namespaced, `main/router.ts`) and the web client is typed off (a single client off the whole
  * contract). Grows by feature, one entry each:
  *
- *   export const apiContract = { capture: captureContract, ai: aiContract, documents: documentsContract }
+ *   export const apiContract = { agent: agentContract, capture: captureContract }
  *
- * `frontierRun` is the frozen authenticated v2 design-run contract; the legacy draft/accept/commit
- * surface is deliberately not published here.
  */
 type ApiContract = {
-  ai: typeof aiContract;
+  agent: typeof agentContract;
   localAi: typeof localAiContract;
-  specializedWork: typeof specializedWorkContract;
   capture: typeof captureContract;
-  frontierRun: typeof frontierRunContractV2;
   canvasAutocomplete: typeof canvasAutocompleteContract;
   profile: typeof profileContract;
   onboarding: typeof onboardingContract;
@@ -50,17 +45,14 @@ type ApiContract = {
 };
 
 export const apiContract: ApiContract = {
-  ai: aiContract,
+  agent: agentContract,
   localAi: localAiContract,
-  specializedWork: specializedWorkContract,
   capture: captureContract,
-  frontierRun: frontierRunContractV2,
   canvasAutocomplete: canvasAutocompleteContract,
   profile: profileContract,
   onboarding: onboardingContract,
   appUsage: appUsageContract,
 };
-
 export {
   boundCanvasWorkReport,
   canvasWorkVerificationReport,

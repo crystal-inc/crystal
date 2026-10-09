@@ -7,12 +7,9 @@ import { sha256Bytes } from '@repo/shared';
 import {
   AtomicError,
   WorkspaceRevisionConflictError,
-  adoptPreparedCandidateResourceBody,
   atomicWithPreparedCandidateResources,
-  createPreparedCandidateResourceStore,
-  disposePreparedCandidateResourceStore,
 } from '../../src';
-import { createPreparedCandidateResourceBundle } from '../../src/operations/candidate/preparedCandidateResourceStore';
+import { adoptPreparedCandidateResourceBody, createPreparedCandidateResourceBundle, createPreparedCandidateResourceStore, disposePreparedCandidateResourceStore } from '../../src/operations/candidate/preparedCandidateResourceStore';
 import { WorkspaceTesting } from '../../src/testing';
 
 function deferred() {

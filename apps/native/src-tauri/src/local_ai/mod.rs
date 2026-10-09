@@ -60,12 +60,6 @@ pub async fn local_ai_cancel(fence: Value, state: State<'_, LocalAiProcessState>
 }
 
 #[tauri::command]
-pub async fn local_ai_media_chunk(chunk: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
-    expect_kind(&state, json!({"kind":"media-chunk","chunk":chunk}), "ok").await?;
-    Ok(())
-}
-
-#[tauri::command]
 pub async fn local_ai_acknowledge(fence: Value, sequence: u64, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     expect_kind(&state, json!({"kind":"acknowledge","fence":fence,"sequence":sequence}), "ok").await?;
     Ok(())
@@ -74,16 +68,6 @@ pub async fn local_ai_acknowledge(fence: Value, sequence: u64, state: State<'_, 
 #[tauri::command]
 pub async fn local_ai_status(fence: Value, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
     Ok(expect_kind(&state, json!({"kind":"status","fence":fence}), "assignment-status").await?["status"].clone())
-}
-
-#[tauri::command]
-pub fn local_ai_canvas_subscribe(channel: Channel<Value>, state: State<'_, LocalAiProcessState>) {
-    state.subscribe_canvas(channel);
-}
-
-#[tauri::command]
-pub fn local_ai_canvas_respond(request_id: String, result: Option<Value>, error: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
-    state.canvas_response(request_id, result, error)
 }
 
 #[tauri::command]

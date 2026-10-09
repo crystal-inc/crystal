@@ -67,6 +67,10 @@ impl TileBatch {
         self.width as usize * self.height as usize
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.width == 0 || self.height == 0
+    }
+
     pub fn tiles(&self) -> impl Iterator<Item = Tile> + '_ {
         let cols = self.origin.0..self.origin.0 + self.width as i32;
         cols.flat_map(move |col| {

@@ -12,7 +12,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ORPCError } from '@orpc/client';
 import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
 import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
-import { sampleTree } from '../convert/fixtures/sampleTree';
+import { sampleTree } from '@repo/workspace/web-import/testing';
 import {
   WorkspaceCatalogContext,
   type WorkspaceCatalogContextValue,

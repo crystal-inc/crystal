@@ -1,5 +1,3 @@
-import type { DesignAgentCommitReceiptV1 } from '@repo/workspace';
-
 const SHA_256 = /^sha256:[0-9a-f]{64}$/;
 
 export type WorkspaceConnectivityV1 =
@@ -31,30 +29,18 @@ export type WorkspaceHeadSnapshotV1 = Readonly<{
   connectivity: WorkspaceConnectivityV1;
   /** Set only while `connectivity` is `failed` or `revoked`. */
   syncFailure: WorkspaceSyncReasonV1 | null;
-  lastDesignAgentReceipt: DesignAgentCommitReceiptV1 | null;
-}>;
-
-export type DesignAgentReceiptMatchV1 = Readonly<{
-  runId: string;
-  transactionId?: string;
-  committedRevision?: string;
 }>;
 
 export interface WorkspaceHeadStore {
   getSnapshot(): WorkspaceHeadSnapshotV1;
   subscribe(listener: () => void): () => void;
   requireAuthoritativeHead(): AuthoritativeWorkspaceHeadV1;
-  waitForDesignAgentReceipt(
-    match: DesignAgentReceiptMatchV1,
-    signal: AbortSignal,
-  ): Promise<DesignAgentCommitReceiptV1>;
 }
 
 export type AppliedWorkspaceAuthorityV1 = Readonly<{
   generation: number;
   serverSequence: number;
   stateHash: string;
-  lastDesignAgentReceipt: DesignAgentCommitReceiptV1 | null;
 }>;
 
 export interface WorkspaceHeadController {
@@ -75,34 +61,6 @@ export class WorkspaceHeadUnavailableError extends Error {
   }
 }
 
-function isReceiptMatch(
-  receipt: DesignAgentCommitReceiptV1 | null,
-  match: DesignAgentReceiptMatchV1,
-): receipt is DesignAgentCommitReceiptV1 {
-  return (
-    receipt !== null &&
-    receipt.runId === match.runId &&
-    (match.transactionId === undefined ||
-      receipt.transactionId === match.transactionId) &&
-    (match.committedRevision === undefined ||
-      receipt.committedRevision === match.committedRevision)
-  );
-}
-
-function abortError(): DOMException {
-  return new DOMException(
-    'The workspace receipt wait was aborted',
-    'AbortError',
-  );
-}
-
-function sameReceipt(
-  left: DesignAgentCommitReceiptV1 | null,
-  right: DesignAgentCommitReceiptV1 | null,
-): boolean {
-  return left?.receiptHash === right?.receiptHash;
-}
-
 export function createWorkspaceHeadController(
   documentId: string,
 ): WorkspaceHeadController {
@@ -113,7 +71,6 @@ export function createWorkspaceHeadController(
     stateHash: null,
     connectivity: 'connecting',
     syncFailure: null,
-    lastDesignAgentReceipt: null,
   });
   const listeners = new Set<() => void>();
 
@@ -135,31 +92,6 @@ export function createWorkspaceHeadController(
       return Object.freeze({
         serverSequence: snapshot.serverSequence,
         stateHash: snapshot.stateHash,
-      });
-    },
-    waitForDesignAgentReceipt(
-      match: DesignAgentReceiptMatchV1,
-      signal: AbortSignal,
-    ) {
-      const current = snapshot.lastDesignAgentReceipt;
-      if (isReceiptMatch(current, match)) return Promise.resolve(current);
-      if (signal.aborted) return Promise.reject(abortError());
-      return new Promise<DesignAgentCommitReceiptV1>((resolve, reject) => {
-        const cleanup = (): void => {
-          unsubscribe();
-          signal.removeEventListener('abort', onAbort);
-        };
-        const onAbort = (): void => {
-          cleanup();
-          reject(abortError());
-        };
-        const unsubscribe = store.subscribe(() => {
-          const receipt = snapshot.lastDesignAgentReceipt;
-          if (!isReceiptMatch(receipt, match)) return;
-          cleanup();
-          resolve(receipt);
-        });
-        signal.addEventListener('abort', onAbort, { once: true });
       });
     },
   });
@@ -205,11 +137,7 @@ export function createWorkspaceHeadController(
         snapshot.generation === authority.generation &&
         snapshot.serverSequence === authority.serverSequence &&
         snapshot.stateHash === authority.stateHash &&
-        snapshot.connectivity === 'online' &&
-        sameReceipt(
-          snapshot.lastDesignAgentReceipt,
-          authority.lastDesignAgentReceipt,
-        )
+        snapshot.connectivity === 'online'
       ) {
         return;
       }
@@ -220,7 +148,6 @@ export function createWorkspaceHeadController(
         stateHash: authority.stateHash,
         connectivity: 'online',
         syncFailure: null,
-        lastDesignAgentReceipt: authority.lastDesignAgentReceipt,
       });
     },
     setConnectivity(

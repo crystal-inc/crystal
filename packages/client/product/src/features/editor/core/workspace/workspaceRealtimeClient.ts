@@ -1,8 +1,5 @@
 import {
   inspectRawWorkspaceUpdateProtection,
-  parseDesignAgentCommitReceipt,
-  type DesignAgentCommitReceiptV1,
-  type UndoStackItem,
   type WorkspaceDoc,
 } from '@repo/workspace';
 import {
@@ -36,11 +33,6 @@ import {
   isAgentOrigin,
   releaseAgentOrigins,
 } from './agentOrigins';
-import {
-  agentStepLabel,
-  DEFAULT_AGENT_STEP_LABEL,
-  whenAgentStepLabelPublished,
-} from './agentStepLabels';
 import { rememberPreApplySelection } from './useUndo';
 import type {
   AppliedWorkspaceAuthorityV1,
@@ -296,9 +288,6 @@ export interface WorkspaceRealtimeClientOptions {
   readonly reauthorizeWebSocketProtocols?: (
     rejected: readonly [string, ...string[]],
   ) => Promise<readonly [string, ...string[]] | null>;
-  readonly readLatestReceipt?: (
-    document: WorkspaceDoc,
-  ) => DesignAgentCommitReceiptV1 | null;
   /** Document reads (snapshot, replay); the host passes its session's authorized fetch. */
   readonly fetch?: AuthorizedFetch;
   /** Timer for the stall, dwell and handshake deadlines; defaults to setTimeout. */
@@ -531,37 +520,6 @@ function assertBootstrapUpdateCoversServerStateVector(
   }
 }
 
-function defaultReadLatestReceipt(
-  document: WorkspaceDoc,
-): DesignAgentCommitReceiptV1 | null {
-  const root = document.ydoc.getMap<unknown>('designAgentCommits');
-  const rawReceipts = root.get('receipts');
-  if (rawReceipts === undefined) return null;
-  if (!(rawReceipts instanceof Y.Map)) {
-    throw new WorkspaceRealtimeProtocolError('DESIGN_AGENT_RECEIPTS_INVALID');
-  }
-  const receipts: DesignAgentCommitReceiptV1[] = [];
-  for (const value of rawReceipts.values()) {
-    if (typeof value !== 'string') {
-      throw new WorkspaceRealtimeProtocolError('DESIGN_AGENT_RECEIPT_INVALID');
-    }
-    try {
-      receipts.push(
-        parseDesignAgentCommitReceipt(JSON.parse(value) as unknown),
-      );
-    } catch {
-      throw new WorkspaceRealtimeProtocolError('DESIGN_AGENT_RECEIPT_INVALID');
-    }
-  }
-  receipts.sort((left, right) => {
-    const byTime = left.persistedAt.localeCompare(right.persistedAt);
-    return byTime === 0
-      ? left.receiptHash.localeCompare(right.receiptHash)
-      : byTime;
-  });
-  return receipts.at(-1) ?? null;
-}
-
 function socketMessageData(event: unknown): string {
   if (
     event === null ||
@@ -603,13 +561,11 @@ function appliedAuthority(
   generation: number,
   serverSequence: number,
   stateHash: string,
-  receipt: DesignAgentCommitReceiptV1 | null,
 ): AppliedWorkspaceAuthorityV1 {
   return {
     generation,
     serverSequence,
     stateHash,
-    lastDesignAgentReceipt: receipt,
   };
 }
 
@@ -640,8 +596,6 @@ export function createWorkspaceRealtimeClient(
   const replayRetryBackoff =
     options.replayRetryBackoff ?? createReconnectBackoff();
   const createUpdateId = options.createUpdateId ?? (() => crypto.randomUUID());
-  const readLatestReceipt =
-    options.readLatestReceipt ?? defaultReadLatestReceipt;
   const setTimer = options.setTimer ?? defaultSetTimer;
   const fetchDocument: AuthorizedFetch =
     options.fetch ?? ((input, init) => globalThis.fetch(input, init));
@@ -817,9 +771,8 @@ export function createWorkspaceRealtimeClient(
     serverSequence: number,
     stateHash: string,
   ): void => {
-    const receipt = readLatestReceipt(options.document);
     options.head.publishApplied(
-      appliedAuthority(generation, serverSequence, stateHash, receipt),
+      appliedAuthority(generation, serverSequence, stateHash),
     );
   };
 
@@ -891,47 +844,28 @@ export function createWorkspaceRealtimeClient(
     }
   };
 
-  /** Unsubscribes of agent entries still waiting for their step label; released on dispose. */
-  const pendingStepLabels = new Set<() => void>();
-
   /**
-   * Applies one canonical row. A row a design run wrote for THIS user lands under the run's
+   * Applies one canonical row. A row an agent wrote for THIS user lands under its run's
    * tracked origin, as its own labelled undo entry; everything else stays remote.
    */
   const applyCanonicalUpdate = (
     update: Uint8Array,
     author: RealtimeAuthor | undefined,
-    serverSeq: number,
   ): void => {
     const me = options.currentUserId?.() ?? null;
     if (author?.kind !== 'agent' || me === null || author.onBehalfOf !== me) {
       Y.applyUpdate(options.document.ydoc, update, REMOTE_WORKSPACE_ORIGIN);
       return;
     }
-    const label = agentStepLabel(documentId, serverSeq);
-    const origin = agentOriginFor(options.document, author.runId, label);
+    // The unified agent event log does not publish canonical-row step labels.
+    // Default labels are immediate; no listener retains old Undo stack items.
+    const origin = agentOriginFor(options.document, author.runId, 'Agent');
     rememberPreApplySelection(options.document);
     // Close the capture window on both sides: within it Y.UndoManager merges any tracked
     // writes, which would fold a step into the user's own edit or the next step.
     options.document.undo.stopCapturing();
-    const topBefore = options.document.undo.peekUndoEntry();
     Y.applyUpdate(options.document.ydoc, update, origin);
     options.document.undo.stopCapturing();
-    const entry = options.document.undo.peekUndoEntry();
-    if (label === DEFAULT_AGENT_STEP_LABEL && entry && entry !== topBefore)
-      relabelWhenNamed(entry, serverSeq);
-  };
-
-  /**
-   * The row usually lands before the run's event stream names its step, so its entry was
-   * written with the default label; give it the step's label once that is published.
-   */
-  const relabelWhenNamed = (entry: UndoStackItem, serverSeq: number): void => {
-    const stop = whenAgentStepLabelPublished(documentId, serverSeq, (named) => {
-      pendingStepLabels.delete(stop);
-      options.document.undo.relabel(entry, named);
-    });
-    pendingStepLabels.add(stop);
   };
 
   const applyAuthoritativeUpdate = (
@@ -949,7 +883,7 @@ export function createWorkspaceRealtimeClient(
     if (advanceStateHash(head.stateHash, update) !== frame.stateHash) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
-    applyCanonicalUpdate(update, author, frame.serverSeq);
+    applyCanonicalUpdate(update, author);
     seenUpdates.set(frame.updateId, {
       serverSequence: frame.serverSeq,
       updateHash: hashUpdate(update),
@@ -1014,7 +948,7 @@ export function createWorkspaceRealtimeClient(
     ) {
       throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
     }
-    applyCanonicalUpdate(row.update, row.author, row.serverSeq);
+    applyCanonicalUpdate(row.update, row.author);
     if (row.updateId !== null) {
       seenUpdates.set(row.updateId, {
         serverSequence: row.serverSeq,
@@ -2051,8 +1985,6 @@ export function createWorkspaceRealtimeClient(
       cancelReconnect?.();
       cancelReconnect = null;
       detachDocument();
-      for (const stop of pendingStepLabels) stop();
-      pendingStepLabels.clear();
       releaseAgentOrigins(options.document);
       const active = socket;
       socket = null;

@@ -782,6 +782,7 @@ pub(crate) fn render_target_allocation_count() -> usize {
 mod tile_diagnostics_tests;
 
 impl RenderState {
+    #[cfg_attr(not(feature = "metal"), allow(dead_code))]
     pub(crate) fn set_effect_executor(
         &mut self,
         mut executor: Box<dyn crate::render::effects::executor::EffectExecutor>,
@@ -789,6 +790,7 @@ impl RenderState {
         executor.set_budget(self.budget);
         self.effect_executor = Some(executor);
     }
+    #[cfg_attr(not(feature = "metal"), allow(dead_code))]
     pub(crate) fn effect_budget(&self) -> VramBudget {
         self.budget
     }

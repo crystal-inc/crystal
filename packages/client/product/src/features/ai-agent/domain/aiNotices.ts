@@ -1,0 +1,553 @@
+import type {
+  AgentAvailabilityDiagnostic,
+  AgentModelSummary,
+  AgentSessionNoticeCode,
+  AgentTurnFailureCode,
+  AgentUndoTurnResult,
+} from '@repo/api-contracts';
+import { orpcErrorCode } from '@/shared/api/orpcError';
+import type { AgentSubagentStatus } from '@/features/agent/domain/agentTimeline';
+
+/**
+ * The AI surface's ONE message catalog and relevance policy.
+ *
+ * Every warning, error and status line the AI panel shows is decided here —
+ * WHICH notices apply right now, how severe each one is, and the words it uses
+ * — so no component renders a raw exception, an error code, or a diagnostic
+ * that does not affect what the user can do at that moment. Components only
+ * lay the resulting {@link AiNotice}s out.
+ */
+
+export type AiNoticeSeverity = 'info' | 'warning' | 'error';
+
+/** Display state of a tool call in the unified agent's event timeline. */
+export type AgentToolCardStatus = 'running' | 'completed' | 'failed';
+
+/** A follow-up the surface showing the notice can bind to a handler. */
+export type AiNoticeAction = 'retry-turn' | 'reload-models' | 'dismiss';
+
+export interface AiNotice {
+  /** Stable per cause, so a list can key on it and deduplicate by it. */
+  readonly id: string;
+  readonly severity: AiNoticeSeverity;
+  readonly message: string;
+  readonly action?: AiNoticeAction;
+}
+
+export const AI_NOTICE_ACTION_LABELS: Readonly<Record<AiNoticeAction, string>> =
+  {
+    'retry-turn': 'Try again',
+    'reload-models': 'Reload',
+    dismiss: 'Dismiss',
+  };
+
+type AvailabilityCode = NonNullable<AgentModelSummary['unavailableReason']>;
+
+const AVAILABILITY_MESSAGES: Readonly<Record<AvailabilityCode, string>> = {
+  'agent.executable-missing': 'Install this provider’s CLI on this device.',
+  'agent.provider-not-authenticated':
+    'Sign in to this provider’s local CLI.',
+  'agent.process-startup-failed':
+    'Could not start this provider’s local CLI.',
+  'agent.unsupported-version': 'Update this provider’s local CLI.',
+  'agent.device-required': 'Local AI requires the Crystal macOS app.',
+  'agent.device-disconnected': 'Local AI is currently unavailable.',
+  'agent.continuation-unavailable':
+    'This conversation cannot continue on this device.',
+};
+
+/** Why a model (or local AI as a whole) cannot be used. */
+export function availabilityMessage(
+  code: AvailabilityCode | undefined,
+): string {
+  return code === undefined
+    ? 'This model is currently unavailable.'
+    : AVAILABILITY_MESSAGES[code];
+}
+
+const DEVICE_CODES: ReadonlySet<AvailabilityCode> = new Set([
+  'agent.device-required',
+  'agent.device-disconnected',
+  'agent.executable-missing',
+  'agent.provider-not-authenticated',
+  'agent.process-startup-failed',
+  'agent.unsupported-version',
+]);
+
+/** Whether the model picker should show an "on this device" group at all. */
+export function localModelsExpected(
+  models: readonly AgentModelSummary[],
+  diagnostics: readonly AgentAvailabilityDiagnostic[],
+): boolean {
+  return (
+    models.some((model) => model.executionLocation === 'device') ||
+    diagnostics.some((diagnostic) => DEVICE_CODES.has(diagnostic.code))
+  );
+}
+
+/**
+ * The explanatory line for the "on this device" group when it offers nothing
+ * to pick — the ONE place a local-AI diagnostic is shown while a Crystal model
+ * is in use, because it only matters to someone looking for a local model.
+ */
+export function localModelsNote(
+  models: readonly AgentModelSummary[],
+  diagnostics: readonly AgentAvailabilityDiagnostic[],
+): string | null {
+  const local = models.filter((model) => model.executionLocation === 'device');
+  if (local.some((model) => model.availability === 'available')) return null;
+  const code =
+    diagnostics.find((diagnostic) => DEVICE_CODES.has(diagnostic.code))?.code ??
+    local.find((model) => model.unavailableReason)?.unavailableReason;
+  if (code === 'agent.device-required')
+    return 'Available in the Crystal macOS app.';
+  return code === undefined ? null : availabilityMessage(code);
+}
+
+/**
+ * The notice for the model a conversation is bound to — shown only when THAT
+ * model cannot run, because only then does it change what the user can do.
+ */
+export function selectedModelNotice(
+  models: readonly AgentModelSummary[],
+  selectedModelId: string,
+): AiNotice | null {
+  if (selectedModelId === '') return null;
+  const model = models.find((candidate) => candidate.id === selectedModelId);
+  if (!model)
+    return {
+      id: 'model:missing',
+      severity: 'warning',
+      message: 'This model is no longer available. Start a new conversation.',
+    };
+  if (model.availability === 'available') return null;
+  return {
+    id: `model:${model.unavailableReason ?? 'unavailable'}`,
+    severity: 'warning',
+    message: `${model.displayName} is unavailable. ${availabilityMessage(
+      model.unavailableReason,
+    )}`,
+  };
+}
+
+export type AgentModelCatalogStatus = 'loading' | 'ready' | 'error';
+
+/**
+ * The notice for the model catalog as a whole: it failed to load, or it loaded
+ * and offers nothing to run. `null` while loading or while anything is usable.
+ */
+export function modelCatalogNotice({
+  status,
+  models,
+  diagnostics,
+}: Readonly<{
+  status: AgentModelCatalogStatus;
+  models: readonly AgentModelSummary[];
+  diagnostics: readonly AgentAvailabilityDiagnostic[];
+}>): AiNotice | null {
+  if (status === 'error')
+    return {
+      id: 'catalog:error',
+      severity: 'error',
+      message: 'Could not load AI models.',
+      action: 'reload-models',
+    };
+  if (status !== 'ready') return null;
+  if (models.some((model) => model.availability === 'available')) return null;
+  const reason =
+    diagnostics.find(
+      (diagnostic) => diagnostic.code !== 'agent.device-required',
+    )?.code ??
+    models.find((model) => model.unavailableReason)?.unavailableReason;
+  return {
+    id: 'catalog:empty',
+    severity: 'warning',
+    message:
+      reason === undefined
+        ? 'No AI models are currently available.'
+        : `No AI models are currently available. ${availabilityMessage(reason)}`,
+  };
+}
+
+// --- Failures -------------------------------------------------------------
+
+const TRANSPORT_MESSAGES: Readonly<Record<string, string>> = {
+  UNAUTHORIZED: 'Your session expired. Sign in again.',
+  FORBIDDEN: 'You do not have access to this AI model.',
+  TOO_MANY_REQUESTS: 'Too many requests. Wait a moment and try again.',
+  TIMEOUT: 'The Crystal server did not respond in time.',
+  INTERNAL_SERVER_ERROR: 'The Crystal server encountered an error.',
+  BAD_GATEWAY: 'The Crystal server is temporarily unavailable.',
+  SERVICE_UNAVAILABLE: 'The Crystal server is temporarily unavailable.',
+  GATEWAY_TIMEOUT: 'The Crystal server did not respond in time.',
+  AGENT_TURN_ACTIVE: 'The previous response is still in progress.',
+  AGENT_NOT_FOUND: 'This conversation no longer exists.',
+  AGENT_ACCESS_DENIED: 'You cannot ask the agent to work on this document.',
+  AGENT_MODEL_UNAVAILABLE: 'This AI model is currently unavailable.',
+  AGENT_INPUT_INVALID: 'This message cannot be sent because it is empty or too long.',
+};
+
+/**
+ * Known failure signals the client raises itself, by `Error.message`. Most are
+ * stable codes; the sentences are the ones the conversation application throws
+ * for conditions a user can meet.
+ */
+const KNOWN_FAILURES: Readonly<Record<string, string>> = {
+  ATTACHMENT_UPLOAD_UNREADABLE: 'Could not read the attachment. Add it again.',
+  ATTACHMENT_UPLOAD_TOO_LARGE: 'The attachment is too large (10 MB limit).',
+  ATTACHMENT_UPLOAD_UNSUPPORTED: 'Supported attachments: PNG, JPEG, SVG, TXT, MD, CSV, HTML, and JSON.',
+  'AGENT_ATTACHMENT_REJECTED:unsupported-media-type': 'Supported attachments: PNG, JPEG, SVG, TXT, MD, CSV, HTML, and JSON.',
+  'AGENT_ATTACHMENT_REJECTED:too-large': 'The attachment is too large (10 MB limit).',
+  'AGENT_ATTACHMENT_REJECTED:media-type-mismatch': 'The file content does not match its type.',
+  'AGENT_ATTACHMENT_REJECTED:upload-unavailable': 'Could not upload the attachment. Try again.',
+  'AGENT_ATTACHMENT_REJECTED:invalid-url': 'This link must be a valid http(s) URL.',
+  'AGENT_ATTACHMENT_REJECTED:too-many': 'You can add up to 8 attachments to one message.',
+  'AGENT_ATTACHMENT_REJECTED:unknown-attachment': 'The attachment is no longer available. Add it again.',
+  LOCAL_AI_DEVICE_REQUIRED: AVAILABILITY_MESSAGES['agent.device-required'],
+  LOCAL_AI_DEVICE_DISCONNECTED:
+    AVAILABILITY_MESSAGES['agent.device-disconnected'],
+  LOCAL_AI_CONNECT_FAILED: 'Could not connect to local AI.',
+  LOCAL_AI_LOGIN_REQUIRED: 'Sign in again to use local AI.',
+  LOCAL_AI_SESSION_CHANGED: 'The session changed during the response.',
+  AI_EXECUTION_UNAVAILABLE: 'AI is not available in this editor.',
+  DOCUMENT_SYNC_PENDING: 'This document is still syncing. Please try again.',
+  'Message was cancelled': 'Sending was cancelled.',
+};
+
+const OFFLINE_MESSAGE =
+  'Cannot connect to the Crystal server. Check your internet connection.';
+export const GENERIC_TURN_FAILURE = 'The agent could not complete its response.';
+export const GENERIC_DELIVERY_FAILURE = 'Could not send the message.';
+
+/**
+ * A human-readable sentence for anything a turn, a delivery or a model
+ * request threw. Never returns the raw exception text: an unrecognised error
+ * gets the generic sentence, and the details stay in the console.
+ */
+export function agentFailureMessage(
+  error: unknown,
+  fallback: string = GENERIC_TURN_FAILURE,
+): string {
+  const code = orpcErrorCode(error);
+  if (code !== undefined) {
+    const known = TRANSPORT_MESSAGES[code];
+    if (known) return known;
+  }
+  if (error instanceof DOMException && error.name === 'AbortError')
+    return KNOWN_FAILURES['Message was cancelled']!;
+  if (
+    error instanceof TypeError &&
+    /fetch|network|load failed/i.test(error.message)
+  )
+    return OFFLINE_MESSAGE;
+  if (error instanceof Error) {
+    const known = KNOWN_FAILURES[error.message];
+    if (known) return known;
+  }
+  return fallback;
+}
+
+// --- Composer -------------------------------------------------------------
+
+/**
+ * Everything the composer area shows, in reading order, most severe first
+ * within the same cause, with duplicates (same sentence from two causes)
+ * dropped. Inputs are the facts; the relevance rules are applied here.
+ */
+export function composerNotices({
+  catalog,
+  selectedModel,
+  submissionFailure,
+  runInProgress = false,
+  imageAttachmentsInvisible = false,
+}: Readonly<{
+  catalog?: Parameters<typeof modelCatalogNotice>[0];
+  selectedModel?: Readonly<{ models: readonly AgentModelSummary[]; id: string }>;
+  submissionFailure?: string | null;
+  runInProgress?: boolean;
+  imageAttachmentsInvisible?: boolean;
+}>): readonly AiNotice[] {
+  const notices: AiNotice[] = [];
+  const catalogNotice = catalog ? modelCatalogNotice(catalog) : null;
+  if (catalogNotice) notices.push(catalogNotice);
+  else if (selectedModel && !runInProgress) {
+    const notice = selectedModelNotice(selectedModel.models, selectedModel.id);
+    if (notice) notices.push(notice);
+  }
+  if (submissionFailure)
+    notices.push({
+      id: 'submission:failed',
+      severity: 'error',
+      message: submissionFailure,
+    });
+  if (imageAttachmentsInvisible) notices.push({ id: 'attachments:not-visible', severity: 'info', message: 'This model cannot view images; it can only see their attachment names.' });
+  const seen = new Set<string>();
+  return notices.filter((notice) => {
+    if (seen.has(notice.message)) return false;
+    seen.add(notice.message);
+    return true;
+  });
+}
+
+// --- Agent sessions ---------------------------------------------------------
+
+/** Count a noun using English singular and plural forms. */
+export function countWithNoun(
+  count: number,
+  forms: readonly [singular: string, plural: string],
+): string {
+  return `${count} ${count === 1 ? forms[0] : forms[1]}`;
+}
+
+const LAYER_FORMS = ['layer', 'layers'] as const;
+const ERROR_FORMS = ['error', 'errors'] as const;
+const WARNING_FORMS = ['warning', 'warnings'] as const;
+
+export const AGENT_TOOL_STATUS_LABELS: Readonly<
+  Record<AgentToolCardStatus, string | null>
+> = {
+  running: null,
+  completed: 'Done',
+  failed: 'Failed',
+};
+
+export const AGENT_SUBAGENT_STATUS_LABELS: Readonly<Record<AgentSubagentStatus, string | null>> = {
+  running: null,
+  completed: 'Done',
+  failed: 'Failed',
+  cancelled: 'Stopped',
+};
+
+export const AGENT_ZOOM_FRAME_LABEL = 'Zoom to frame';
+export const AGENT_SUBAGENTS_LIST_LABEL = 'Subagents';
+export const AGENT_FRAME_GONE_NOTICE: AiNotice = {
+  id: 'agent-frame:gone',
+  severity: 'info',
+  message: 'This frame is no longer in the document.',
+};
+
+/** A tool card's one-line title, from the event's structured facts. */
+export function agentToolCardLabel({
+  name,
+  subject,
+  count,
+  status,
+}: Readonly<{
+  name: string;
+  subject: string | null;
+  count: number;
+  status: AgentToolCardStatus;
+}>): string {
+  switch (name) {
+    case 'read':
+      return subject ? `Reading: ${subject}` : 'Reading page';
+    case 'edit': {
+      const head = subject ? `Editing: ${subject}` : 'Editing';
+      return status === 'completed' && count > 0
+        ? `${head} · ${countWithNoun(count, LAYER_FORMS)}`
+        : head;
+    }
+    case 'look':
+      return subject ? `Preview: ${subject}` : 'Preview';
+    case 'guide':
+      return subject ? `Guidance: ${subject}` : 'Guidance';
+    case 'search_icons': return 'Searching icons';
+    case 'place_icon': return subject ? `Icon: ${subject}` : 'Icon';
+    case 'search_images': return 'Searching photos (Pexels)';
+    case 'place_image': return subject ? `Photo: ${subject}` : 'Photo';
+    case 'place_attachment': return subject ? `Attachment: ${subject}` : 'Placing attachment';
+    case 'read_attachment': return 'Reading attachment';
+    case 'spawn_agents': return 'Subagents';
+    default:
+      return subject ? `${name}: ${subject}` : name;
+  }
+}
+
+/** What a card says under its title: the lint of what it changed, or that it failed. */
+export function agentToolCardDetail({
+  status,
+  lint,
+}: Readonly<{
+  status: AgentToolCardStatus;
+  lint: Readonly<{ errorCount: number; warningCount: number }> | null;
+}>): string | null {
+  if (status === 'failed') return 'Failed.';
+  if (!lint) return null;
+  const parts = [
+    ...(lint.errorCount > 0 ? [countWithNoun(lint.errorCount, ERROR_FORMS)] : []),
+    ...(lint.warningCount > 0
+      ? [countWithNoun(lint.warningCount, WARNING_FORMS)]
+      : []),
+  ];
+  return parts.length === 0
+    ? 'Check: no issues'
+    : `Check: ${parts.join(' · ')}`;
+}
+
+/** Why an agent turn ended `failed`, by the contract's closed code. */
+const AGENT_TURN_FAILURE_MESSAGES: Readonly<
+  Record<AgentTurnFailureCode, string>
+> = {
+  'model-unavailable': 'This AI model is currently unavailable.',
+  'device-not-bound':
+    'This conversation lost its connection to the model on this device. Reconnect and try again.',
+  'device-unreachable': 'Could not connect to local AI on your Mac.',
+  'model-rate-limited':
+    'The AI model received too many requests. Try again shortly.',
+  'model-overloaded': 'The AI model is overloaded. Try again shortly.',
+  'model-refused': 'The AI model declined this request.',
+  'model-context-too-long':
+    'This conversation is too long for this model. Start a new conversation.',
+  'model-output-truncated':
+    'The AI model’s response was too long and was truncated. Try splitting your request.',
+  'model-failed': 'The AI model returned an error and did not complete its response.',
+  'deadline-exceeded': 'The agent ran out of time for this turn.',
+  'step-limit': 'The agent reached the step limit for this turn.',
+  'token-budget': 'The agent used the full budget for this turn.',
+  'no-progress': 'The agent stopped making progress and ended the turn.',
+  'document-unavailable': 'The document was unavailable to the agent.',
+  'retries-exhausted': 'The agent could not complete this turn after several attempts.',
+  internal: 'The Crystal server encountered an error during this response.',
+};
+
+export function agentTurnFailureNotice(code: AgentTurnFailureCode): AiNotice {
+  return {
+    id: `agent-turn:${code}`,
+    severity: 'error',
+    message: AGENT_TURN_FAILURE_MESSAGES[code],
+    action: 'retry-turn',
+  };
+}
+
+export const AGENT_TURN_CANCELLED_NOTICE: AiNotice = {
+  id: 'agent-turn:cancelled',
+  severity: 'info',
+  message: 'The agent was stopped. Changes made so far remain.',
+  action: 'retry-turn',
+};
+
+const AGENT_SESSION_NOTICE_MESSAGES: Readonly<
+  Record<AgentSessionNoticeCode, string>
+> = {
+  'lint-unavailable': 'Could not check the design; lint was skipped.',
+  'look-unavailable': 'Could not render the design preview.',
+  'critic-unavailable': 'Visual design review could not run. Quality and brief coverage are unverified.',
+  'review-bounded': 'Review stopped with unresolved findings. The design needs another pass.',
+  'output-truncated': 'The model response was truncated; the agent is continuing.',
+  'history-compacted': 'Older turns were summarized to fit the conversation.',
+  'attachments-not-visible': 'This model cannot view images; it can only see their attachment names.',
+  'attachment-unavailable': 'An attachment is no longer available.',
+};
+
+export function agentSessionNotice(
+  code: AgentSessionNoticeCode,
+  severity: AiNoticeSeverity,
+  key: string,
+): AiNotice {
+  return {
+    id: `agent-notice:${key}`,
+    severity,
+    message: AGENT_SESSION_NOTICE_MESSAGES[code],
+  };
+}
+
+export const AGENT_REVIEW_TITLE = 'Design review';
+
+/** The critic's rubric, in its order. An unknown criterion is not shown. */
+export const AGENT_CRITIC_CRITERION_LABELS: Readonly<Record<string, string>> =
+  {
+    hierarchy: 'Hierarchy',
+    spacing: 'Spacing',
+    alignment: 'Alignment',
+    typography: 'Typography',
+    color: 'Color',
+    fidelity: 'Request fidelity',
+    originality: 'Originality',
+    polish: 'Polish',
+  };
+
+export function agentReviewLintLine(
+  lint: Readonly<{ errorCount: number; warningCount: number }>,
+): string {
+  if (lint.errorCount === 0 && lint.warningCount === 0) return 'Lint: no errors';
+  const parts = [
+    ...(lint.errorCount > 0 ? [countWithNoun(lint.errorCount, ERROR_FORMS)] : []),
+    ...(lint.warningCount > 0
+      ? [countWithNoun(lint.warningCount, WARNING_FORMS)]
+      : []),
+  ];
+  return `Lint: ${parts.join(' · ')}`;
+}
+
+export function agentReviewScoreLine(overall: number): string {
+  return `Design score: ${overall.toLocaleString('en-US', { maximumFractionDigits: 1 })}/10`;
+}
+
+export function agentChildCardLabel(index: number): string {
+  return `Subagent ${index + 1}`;
+}
+
+/** What an Undo turn that could not undo everything says; `null` when it undid the whole turn. */
+export function agentUndoNotice(
+  result: Readonly<{ undone: number; remaining: number }>,
+): AiNotice | null {
+  if (result.remaining > 0)
+    return {
+      id: 'agent-undo:partial',
+      severity: 'info',
+      message:
+        'Part of this turn was undone. The remaining changes conflict with your later edits.',
+    };
+  if (result.undone === 0)
+    return {
+      id: 'agent-undo:none',
+      severity: 'info',
+      message: 'This turn can no longer be undone in this tab.',
+    };
+  return null;
+}
+
+/** Server Undo describes inverse patch operations, never layers or a tab-local stack. */
+export function agentServerUndoNotice(result: Readonly<{ result: AgentUndoTurnResult['result']; reverted: number; skipped: number }>): AiNotice {
+  switch (result.result) {
+    case 'undone':
+      return { id: 'agent-undo:undone', severity: 'info', message: 'Changes from this turn were undone.' };
+    case 'partial':
+      return { id: 'agent-undo:partial', severity: 'warning', message: 'Some changes were undone. The rest conflict with later edits.' };
+    case 'conflict':
+      return { id: 'agent-undo:conflict', severity: 'warning', message: 'The changes could not be undone because they conflict with later edits. You can try again.' };
+    case 'already-undone':
+      return { id: 'agent-undo:already-undone', severity: 'info', message: 'Changes from this turn were already undone.' };
+    case 'no-writes':
+      return { id: 'agent-undo:no-writes', severity: 'info', message: 'This turn made no changes to the document.' };
+  }
+}
+
+export const AGENT_UNDO_FAILED_NOTICE: AiNotice = {
+  id: 'agent-undo:failed',
+  severity: 'error',
+  message: 'Could not undo this turn. Try again.',
+  action: 'dismiss',
+};
+
+export const AGENT_STREAM_RECONNECTING_NOTICE: AiNotice = {
+  id: 'agent-stream:reconnecting',
+  severity: 'info',
+  message: 'Reconnecting to the agent…',
+};
+
+export const AGENT_STREAM_CLOSED_NOTICE: AiNotice = {
+  id: 'agent-stream:closed',
+  severity: 'error',
+  message: 'This conversation can no longer be followed. Reload the page.',
+};
+
+export const AGENT_TURN_ACTION_LABELS = {
+  undo: 'Undo turn',
+  retry: 'Retry',
+  selectLayers: 'Select changed layers',
+  zoomToFrame: AGENT_ZOOM_FRAME_LABEL,
+} as const;
+
+export const AGENT_SESSION_UNTITLED = 'New conversation';
+export const AGENT_LOOK_IMAGE_ALT = 'Design preview';

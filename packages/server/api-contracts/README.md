@@ -1,85 +1,63 @@
 # @repo/api-contracts
 
 Shared oRPC and Zod contracts consumed by the web/native product and implemented
-by the server. One `apiContract` registry types the RPC client with no codegen.
+by the server. The `apiContract` registry types the RPC client without codegen.
 
 ## Product surfaces
 
-| Namespace            | Responsibility                                                                |
-| -------------------- | ----------------------------------------------------------------------------- |
-| `ai`                 | Conversation turns, model discovery and native agent controls                 |
-| `localAi`            | Proven device connections, fenced execution receipts and device conversations |
-| `specializedWork`    | Capability-scoped canvas delegation and evidence-backed results               |
-| `frontierRun`        | Durable design runs: admission, observation, review and commands              |
-| `capture`            | Web page capture into an editable layer tree                                  |
-| `profile`            | Read and update the signed-in account profile                                 |
-| `canvasAutocomplete` | `.crystal` completions for the canvas ghost and content-free decision reports |
+| Namespace | Responsibility |
+| --- | --- |
+| `agent` | Document design sessions, turns, models, events and durable Undo |
+| `localAi` | Device offering discovery and bounded text turns |
+| `capture` | Web page capture into an editable layer tree |
+| `profile` | Signed-in account profile |
+| `canvasAutocomplete` | `.crystal` completions for the canvas ghost |
 
-`workspace-realtime` is not an RPC namespace: it publishes the workspace socket's
-subprotocol names per session carrier (current and retired), the close codes
-both ends act on, and the author of a document update (`author.ts`: a user, or
-an agent run acting on behalf of one, carried in `X-Document-Author`). Only the
-author vocabulary is shared; the full realtime frame schemas still live on each
-side.
+`agent` is mounted at `/rpc/agent/*`. It creates and lists document sessions,
+sends and cancels turns, lists available models, streams session events, reads
+authorized look images, and lists and undoes eligible turns. Each root session
+has a gapless, increasing event sequence; `events` resumes after `sinceSeq`.
+Subagent events share the root log with `sessionPath: [childSessionId]`.
+`agent.spawned` records the child IDs, parent `spawn_agents` tool call, task index,
+frame, name, brief and model; `agent.completed` records status, failure code and
+critic score.
 
-`frontierRun` exposes the v2 protocol. Retired draft, attended and development
-route contracts are not published. Canvas generation has one durable server
-execution path; no client-side candidate writer or legacy completion terminal
-belongs in this package.
+`listUndoableTurns` reads server eligibility. `undoTurn` applies one durable
+compensation to the document and records a receipt, so the same turn cannot be
+undone twice across reloads or tabs. Later user edits win over overlapping
+agent changes; unrelated changes can still be reverted.
 
-A run's `authoring` is `candidate` (the default) or `crystal`. A crystal run
-writes `.crystal` patches straight into the live document, inside the page
-roots it owns (`ownedRootIds`, at most 256; `GRANT_OWNERSHIP` hands it more).
-Each write is a durable `PATCH_APPLIED` event, ownership changes are
-`OWNERSHIP_CHANGED`, and a run that wrote ends with the `CRYSTAL_APPLIED`
-outcome. The snapshot carries `authoring`, `ownedRootIds` and
-`lastAppliedServerSequence`.
+Attachments use `prepareAttachmentUpload` (a staged tus upload ticket),
+`completeAttachmentUpload`, and `attachUrl`. A message accepts up to 8 attachments;
+uploads are limited to 10 MiB each and to the declared media types.
+
+`workspace-realtime` exports socket subprotocols, close codes and update-author
+vocabulary. It is not an RPC namespace. `plugin-network` exports shared broker
+vocabulary and is not mounted in `apiContract`.
 
 ## Structure
 
 ```text
 src/
-├── ai/                  — native conversations and agent execution
-├── local-ai/            — explicit offerings, closed device commands and execution fences
-├── specialized-work/    — scoped invocation, result evidence and transport limits
-├── frontier-run/v2/     — requests, events, snapshots, artifacts and commands
+├── agent/               — sessions, turns, models, events and attachments
+├── local-ai/            — device offerings and bounded execution
 ├── capture/             — capture contract and diagnostics
-├── profile/             — signed-in account profile contract
-├── canvas-autocomplete/ — bounded complete request/response and closed decision/rejection reports
-├── workspace-realtime/  — workspace socket subprotocols, close codes and update author
-├── web-import/          — normalized editable layer tree vocabulary
-├── plugin-network/      — broker claims and network request/response vocabulary
-└── index.ts             — public exports and namespaced RPC registry
+├── profile/             — account profile contract
+├── canvas-autocomplete/ — bounded completion and decision reports
+├── workspace-realtime/  — socket protocol and update author
+├── web-import/          — normalized editable layer tree
+├── plugin-network/      — broker vocabulary
+└── index.ts             — public exports and RPC registry
 ```
-
-The specialized-work `transport.js` entry can also be consumed by the plain Node
-canvas bridge. Its declaration file shares the same bounded wire limits with
-TypeScript callers. `plugin-network` exports shared vocabulary but is not yet
-mounted in `apiContract`.
 
 ## Ownership
 
-A contract belongs here when the public product consumes it. Server-only
-contracts remain in the private `crystal-server` repository. The server workspace
-at `apps/server` is a symlink into that repository, so server implementation and
-shared contract changes span two repositories.
+Public product contracts belong here. Server-only contracts live in the private
+`crystal-server` repository. The server workspace at `apps/server` is a symlink
+into that repository, so implementation and shared contract changes span two
+repositories.
 
-Each feature owns its schemas. Keep them vendor-neutral, validate incoming
-values at the transport boundary, and import them directly from their owner.
-The server mounts namespaced procedures under `/rpc/<namespace>/<procedure>`;
-`@repo/product` uses one typed RPC client for all product surfaces.
-
-## Verification
-
-```bash
-pnpm --filter @repo/api-contracts test
-pnpm --filter @repo/api-contracts check-types
-```
-
-Model summaries declare `executionLocation` (`device` or `crystal`) and explicit
-availability. Offering IDs are opaque catalog keys. Devices accept only the
-closed local-AI command vocabulary; CLI paths, shell arguments and account
-credentials are outside the wire protocol. Protocol version 1 bounds envelopes
-to 8 MiB and emitted text chunks to 64 KiB of UTF-8. Device result publication
-uses assignment fences and monotonic sequences; acknowledgments represent
-durable downstream acceptance.
+Each feature owns its schemas. Validate incoming values at the transport
+boundary and import schemas from their owner. The server mounts namespaced
+procedures under `/rpc/<namespace>/<procedure>`; `@repo/product` uses one typed
+RPC client for all product surfaces.

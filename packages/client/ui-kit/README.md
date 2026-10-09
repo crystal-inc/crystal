@@ -30,7 +30,7 @@ src/
 ├── inputs/
 │   ├── Input/                  — base text input (folder for variants)
 │   ├── HexInput.tsx
-│   ├── Select/                — custom dropdown: nested groups, keyboard nav + typeahead, overlay-positioned (always on-screen); a drop-in for a native <select> (flat options unchanged)
+│   ├── Select/                — custom dropdown: nested groups (with an optional non-selectable `note` line), keyboard nav + typeahead, overlay-positioned (always on-screen); a drop-in for a native <select> (flat options unchanged)
 │   ├── InputRow.tsx
 │   ├── ColorPicker.tsx         — inline picker (non-popover)
 │   ├── Toggle.tsx
@@ -38,7 +38,8 @@ src/
 │   └── parseCssShorthand.ts    — pure parser + expandShorthandToSides/Corners helpers (1/2/3/4-value CSS-spec rules)
 ├── feedback/
 │   ├── notify.ts               — framework-neutral notification publisher
-│   └── Toaster.tsx             — notification viewport
+│   ├── Toaster.tsx             — notification viewport
+│   └── InlineNotice.tsx        — in-flow info / warning / error line (icon + message + optional action); `role="alert"` for errors, `role="status"` otherwise
 ├── layout/
 │   ├── Row.tsx                 — labeled row primitive
 │   ├── Section.tsx             — collapsible section
@@ -84,6 +85,7 @@ import {
 } from "@repo/ui-kit/color";
 import { DragProvider, useDraggable } from "@repo/ui-kit/list/drag";
 import { notify } from "@repo/ui-kit/feedback/notify";
+import { InlineNotice } from "@repo/ui-kit/feedback/InlineNotice";
 ```
 
 Benefits: explicit imports mirror the directory structure, tree-shaking works per component, and renaming a file surfaces as a broken import (not a silent barrel change).

@@ -198,7 +198,12 @@ export function compileE2EOrchestrationPlan(
         // origin at build time. The web page signs in against that server from its own origin;
         // the packaged macOS app has no dev-server proxy, so its tauri://localhost webview calls
         // the same server directly and carries the session as a bearer token.
-        env: { VITE_API_URL: resolveE2EApiServer(env).origin },
+        env: {
+          VITE_API_URL: resolveE2EApiServer(env).origin,
+          ...(options.target === 'web' && plannedSpecs.includes('specs/editor/agent/agent-turn.e2e.ts')
+            ? { VITE_LOCAL_DOCUMENT_CONNECTION: 'true' }
+            : {}),
+        },
       }
     : undefined;
 

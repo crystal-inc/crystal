@@ -424,7 +424,7 @@ function gestureOwnershipWrites(
 
 export class TransformInteraction implements CanvasInteraction {
   private state: TransformState | null = null;
-  private readonly geometry = new SceneGeometryProjection();
+  private readonly geometry: SceneGeometryProjection;
   private lastCompletedSideHandleClick: { key: string; at: number } | null =
     null;
   private cursorSet = false;
@@ -453,6 +453,9 @@ export class TransformInteraction implements CanvasInteraction {
     sharedRotationSession?: SelectionRotationSession,
   ) {
     this.context = context;
+    this.geometry = new SceneGeometryProjection({
+      getTextLayoutMetrics: context.getTextLayoutMetricsProvider,
+    });
     this.sharedRotationSession = sharedRotationSession;
   }
 

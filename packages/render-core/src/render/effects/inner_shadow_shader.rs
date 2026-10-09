@@ -110,7 +110,7 @@ pub(super) fn inner_shadow_source(main: &str) -> String {
 }
 
 fn compile_inner_shadow(main: &str) -> RuntimeEffect {
-    RuntimeEffect::make_for_shader(&inner_shadow_source(main), None)
+    RuntimeEffect::make_for_shader(inner_shadow_source(main), None)
         .unwrap_or_else(|error| panic!("inner-shadow SkSL failed to compile: {error}"))
 }
 

@@ -7,10 +7,17 @@ cd "$ROOT"
 fingerprint=$(bash scripts/wasm-input-fingerprint.sh)
 stamp=dist/.wasm-build-fingerprint
 
+# Server and design-eval setup use this gate. Check the actual JS/WASM exports on
+# both paths; portable cargo tests do not require Emsdk or a built artifact.
+verify_measurement_exports() {
+  node --test tests/wasm_measurement_exports.test.mjs
+}
+
 if [ -s dist/render_core.js ] \
   && [ -s dist/render_core.wasm ] \
   && [ -f "$stamp" ] \
   && [ "$(cat "$stamp")" = "$fingerprint" ]; then
+  verify_measurement_exports
   exit 0
 fi
 
@@ -21,6 +28,8 @@ if [ ! -s dist/render_core.js ] || [ ! -s dist/render_core.wasm ]; then
   echo "render-core ensure: build completed without both WASM artifacts" >&2
   exit 1
 fi
+
+verify_measurement_exports
 
 stamp_tmp="${stamp}.tmp.$$"
 trap 'rm -f "$stamp_tmp"' EXIT

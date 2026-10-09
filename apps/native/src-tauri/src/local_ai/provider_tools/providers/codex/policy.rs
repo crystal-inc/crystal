@@ -13,5 +13,5 @@ pub(crate) fn official_url(url: &url::Url) -> bool {
 }
 
 pub(crate) fn allows_missing_executable_metadata(artifact: &Artifact) -> bool {
-    artifact.format == Format::TarGz
+    matches!(artifact.format, Format::TarGz | Format::CodexPackage)
 }

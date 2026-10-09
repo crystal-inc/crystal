@@ -6,7 +6,6 @@ import { e2eSpec } from '../../config/suites.ts';
 import type { RunningAuthStack } from '../../services/authStack/index.ts';
 
 const EDITOR_SPEC = e2eSpec('specs/editor/creation/create-frame.e2e.ts');
-const DESIGN_AGENT_SPEC = e2eSpec('specs/design-agent/prompt-to-design.e2e.ts');
 
 function lifecycle(events: string[], options: { failStop?: boolean } = {}) {
   const env: Record<string, string | undefined> = {};
@@ -62,7 +61,7 @@ test('a run that needs no account still forgets any kept session on both ends', 
   const events: string[] = [];
   const { native } = lifecycle(events);
 
-  await native.prepare([DESIGN_AGENT_SPEC]);
+  await native.prepare([]);
   await native.complete();
 
   assert.deepEqual(events, ['forget', 'forget']);

@@ -33,6 +33,7 @@ import {
 import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
 import { coreBlendMode } from './coreBlendWire';
 import type { AssetRegistry } from '../channels/assetRegistry';
+import type { TextLayoutMetricsProvider } from '../../text-metrics/types';
 import {
   textNodeIdsUsingFont,
   textNodeUsesFont,
@@ -102,6 +103,7 @@ export class DeltaSerializerV2 {
   private readonly cacheScope = createCacheScope();
   private readonly graph: SceneGraph;
   private readonly localScene: LocalScene;
+  private readonly getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null;
   private readonly instanceResolution:
     | InstanceOverrideResolutionContext
     | undefined;
@@ -142,6 +144,16 @@ export class DeltaSerializerV2 {
   private disposed = false;
 
   /**
+   * Instances whose occurrence text a previous batch deferred (its per-batch
+   * measurement budget ran out). They went out with source boxes and are owed
+   * a re-encode: the next incremental includes them, and the graph binding
+   * wakes the loop for them. Empty once every occurrence has been measured.
+   */
+  private deferredInstanceText: ReadonlySet<string> = new Set();
+  /** Collects the current batch's deferrals; `null` outside a serialize call. */
+  private collectingDeferred: Set<string> | null = null;
+
+  /**
    * The set of overlay-affected ids the LAST active-overlay frame emitted, with
    * what it emitted (effective parent + a content key of the serialized node).
    * The incremental overlay diff compares the CURRENT overlay-affected set
@@ -175,9 +187,11 @@ export class DeltaSerializerV2 {
     instanceResolution?: InstanceOverrideResolutionContext,
     onForeignSourceChange?: () => void,
     assets?: AssetRegistry,
+    getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null,
   ) {
     this.graph = graph;
     this.localScene = localScene;
+    this.getTextLayoutMetrics = getTextLayoutMetrics;
     this.instanceResolution = instanceResolution;
     this.registry = new DeltaWireRegistry((nodeId) => {
       // A recursive REMOVE retires descendants without necessarily surfacing
@@ -377,6 +391,10 @@ export class DeltaSerializerV2 {
       graph: this.graph,
       coreBlendMode,
       effectiveScene: this.localScene,
+      textLayoutMetrics: this.getTextLayoutMetrics?.(),
+      onDeferredInstanceText: (ids) => {
+        for (const id of ids) this.collectingDeferred?.add(id);
+      },
       instanceResolution:
         this.instanceResolution === undefined
           ? undefined
@@ -397,14 +415,31 @@ export class DeltaSerializerV2 {
    * `entry.parentId` (the effective parent), never `node.parentId`.
    */
   serializeBulk(): ArrayBuffer {
+    const collected = new Set<string>();
+    this.collectingDeferred = collected;
     try {
       const buffer = this.serializeBulkAttempt();
       this.needsBulkReseed = false;
+      this.deferredInstanceText = collected;
       return buffer;
     } catch (error) {
       this.needsBulkReseed = true;
       throw error;
+    } finally {
+      this.collectingDeferred = null;
     }
+  }
+
+  /**
+   * Instances still owed an occurrence-text re-encode (see
+   * `deferredInstanceText`). The engine's graph binding marks them dirty after
+   * each push so the loop wakes for them; a standalone caller keeps calling
+   * `serializeIncremental()` until this is empty.
+   */
+  pendingInstanceTextIds(): readonly string[] {
+    return [...this.deferredInstanceText].filter((id) =>
+      this.localScene.getEffectiveNode(id),
+    );
   }
 
   private serializeBulkAttempt(): ArrayBuffer {
@@ -768,24 +803,51 @@ export class DeltaSerializerV2 {
    * single-consumer case where competing for the drain is correct.
    */
   serializeIncremental(changedIds?: ReadonlySet<string>): ArrayBuffer {
-    if (this.needsBulkReseed) return this.serializeBulk();
+    // Choose reseeding before opening an incremental collector: a nested
+    // bulk would publish its deferred tail, then have it overwritten by the
+    // outer incremental's empty collector.
+    if (
+      this.needsBulkReseed ||
+      (this.invalidatedDependencies.size > 0 &&
+        (overlayActive(this.localScene) || this.overlayWasActive))
+    ) {
+      return this.serializeBulk();
+    }
+    const owed = this.pendingInstanceTextIds();
+    let changed = changedIds;
+    let tailOnly = false;
+    if (owed.length > 0) {
+      const owedSet = new Set(owed);
+      const incoming = changedIds ?? this.drainGraphChanges();
+      tailOnly = [...incoming].every((id) => owedSet.has(id));
+      changed = new Set([...incoming, ...owed]);
+    }
+    const collected = new Set<string>();
+    this.collectingDeferred = collected;
     try {
-      return this.serializeIncrementalAttempt(changedIds);
+      const buffer = this.serializeIncrementalAttempt(changed);
+      // Progress is the ledger's: a fresh batch admits any request within the
+      // per-request limit, an oversized one is never deferred, and an
+      // occurrence already measured is recognised without being charged
+      // (materialized text is identity-stable per source and override). The
+      // stall rule is the backstop for whatever could still charge ahead of
+      // the owed instances every batch: a batch that re-encoded only what was
+      // owed and still owes as many drops the debt rather than spinning —
+      // those occurrences keep their source boxes.
+      const stalled = tailOnly && collected.size >= owed.length;
+      this.deferredInstanceText = stalled ? new Set() : collected;
+      return buffer;
     } catch (error) {
       this.needsBulkReseed = true;
       throw error;
+    } finally {
+      this.collectingDeferred = null;
     }
   }
 
   private serializeIncrementalAttempt(
     changedIds?: ReadonlySet<string>,
   ): ArrayBuffer {
-    if (
-      this.invalidatedDependencies.size > 0 &&
-      (overlayActive(this.localScene) || this.overlayWasActive)
-    ) {
-      return this.serializeBulk();
-    }
     if (overlayActive(this.localScene) || this.overlayWasActive) {
       const graphChanged = this.withInvalidatedLocalConsumers(
         changedIds ?? this.drainGraphChanges(),

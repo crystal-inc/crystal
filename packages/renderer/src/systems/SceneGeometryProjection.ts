@@ -167,6 +167,26 @@ function factsForAffectedIds(
   );
 }
 
+/** The quantities a text-content edit re-opens. */
+const TEXT_CONTENT_QUANTITIES = [
+  'intrinsic-inline',
+  'intrinsic-block',
+  'baseline',
+] as const satisfies readonly GeometryQuantityRef['quantity'][];
+
+/** Re-open text sizing for nodes still owed a measurement, as a text edit would. */
+function textContentInvalidations(
+  nodeIds: readonly string[],
+): readonly GeometryInvalidationFact[] {
+  return nodeIds.flatMap((nodeId) =>
+    TEXT_CONTENT_QUANTITIES.map((quantity) => ({
+      nodeId,
+      quantity,
+      reason: 'text-content' as const,
+    })),
+  );
+}
+
 /** Translate renderer dirtiness into the first quantity frontier. */
 export function geometryInvalidationsForDirty(
   graph: SceneGraphLike,
@@ -193,11 +213,7 @@ export function geometryInvalidationsForDirty(
     for (const component of [...touched].sort(compareCodeUnits)) {
       switch (component) {
         case 'text':
-          add(
-            nodeId,
-            ['intrinsic-inline', 'intrinsic-block', 'baseline'],
-            'text-content',
-          );
+          add(nodeId, TEXT_CONTENT_QUANTITIES, 'text-content');
           break;
         case 'children':
           add(
@@ -389,6 +405,25 @@ function collectStageDurations(
   );
 }
 
+/**
+ * Hard ceiling on a raised per-pass text budget: 4 MiB of encoded text is far
+ * past any page a person or an agent writes, and still bounds one pass.
+ */
+export const MAX_TEXT_MEASUREMENT_BYTES_PER_PASS = 4 * 1024 * 1024;
+
+function assertTextMeasurementBudget(bytes: number): number {
+  if (
+    !Number.isSafeInteger(bytes) ||
+    bytes < MAX_SYNC_TEXT_MEASUREMENT_BYTES ||
+    bytes > MAX_TEXT_MEASUREMENT_BYTES_PER_PASS
+  ) {
+    throw new RangeError(
+      `maxTextMeasurementBytesPerPass must be an integer in ${MAX_SYNC_TEXT_MEASUREMENT_BYTES}..${MAX_TEXT_MEASUREMENT_BYTES_PER_PASS}`,
+    );
+  }
+  return bytes;
+}
+
 /** Pure coordinator for geometry derived from an effective scene read. */
 export class SceneGeometryProjection {
   private readonly stages: readonly GeometryStage[];
@@ -397,6 +432,14 @@ export class SceneGeometryProjection {
   /** `undefined` reads the live binding, `null` explicitly disables sizing. */
   private readonly textLayoutMetrics?: TextLayoutMetricsProvider | null;
   private readonly getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null;
+  /**
+   * Aggregate encoded text one projection may measure, across all of its
+   * fixpoint passes (the option keeps its original name). Defaults to the
+   * synchronous ceiling, which exists to keep an interactive frame responsive;
+   * an off-thread caller that must settle a whole page (a server raster or
+   * lint) may raise it, bounded by {@link MAX_TEXT_MEASUREMENT_BYTES_PER_PASS}.
+   */
+  private readonly maxTextMeasurementBytesPerPass: number;
 
   constructor(
     options: {
@@ -405,6 +448,7 @@ export class SceneGeometryProjection {
       readonly environment?: GeometryProjectionEnvironment;
       readonly textLayoutMetrics?: TextLayoutMetricsProvider | null;
       readonly getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null;
+      readonly maxTextMeasurementBytesPerPass?: number;
     } = {},
   ) {
     this.environment = options.environment;
@@ -422,6 +466,9 @@ export class SceneGeometryProjection {
           : DEFAULT_GEOMETRY_STAGES)),
     ]);
     this.maxPasses = options.maxPasses ?? 8;
+    this.maxTextMeasurementBytesPerPass = assertTextMeasurementBudget(
+      options.maxTextMeasurementBytesPerPass ?? MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+    );
   }
 
   project(
@@ -522,44 +569,63 @@ export class SceneGeometryProjection {
     // frame so the loop below takes no clock reading at all.
     const stageMs = options.measureStages ? new Map<string, number>() : null;
 
+    // ONE ledger spans every stage of every fixpoint pass of this projection,
+    // so the text a projection measures — and the SkParagraph layouts behind
+    // it — is bounded per projection (per frame, for the canvas), not per
+    // pass times `maxPasses`. A later pass re-reading text an earlier pass
+    // already measured is free (the same-pass and settled-node hits in
+    // `measureTextIntrinsic` do no work), which is what lets the fixpoint
+    // converge over the admitted prefix. The diagnostic names the deferred
+    // tail so a caller that settles across frames (SceneGeometrySystem)
+    // projects exactly that next.
+    let admittedTextBytes = 0;
+    let textExhausted = false;
+    let textLimit: GeometryProjectionDiagnostic | null = null;
+    const deferredTextIds = new Set<string>();
+    const reportTextLimit = (nodeId: string, encodedBytes: number): void => {
+      textLimit ??= {
+        kind: 'text-measurement-limit',
+        passes,
+        stages: ['text-intrinsic'],
+        affectedIds: [nodeId],
+        maxBytes: this.maxTextMeasurementBytesPerPass,
+        admittedBytes: admittedTextBytes,
+        firstRejectedNodeId: nodeId,
+        firstRejectedBytes: encodedBytes,
+      };
+    };
+    const textMeasurementAdmission: TextMeasurementAdmission = {
+      get exhausted() {
+        return textExhausted;
+      },
+      defer: (nodeId) => {
+        deferredTextIds.add(nodeId);
+      },
+      refuse: reportTextLimit,
+      admit: (nodeId, encodedBytes) => {
+        if (
+          textExhausted ||
+          admittedTextBytes + encodedBytes > this.maxTextMeasurementBytesPerPass
+        ) {
+          // A request within the per-request limit could be admitted by a
+          // fresh projection; one beyond it never can, and is not owed.
+          if (encodedBytes <= MAX_SYNC_TEXT_MEASUREMENT_BYTES) {
+            deferredTextIds.add(nodeId);
+          }
+          textExhausted = true;
+          reportTextLimit(nodeId, encodedBytes);
+          throw new TextLayoutMetricsError(
+            `the geometry projection admitted ${admittedTextBytes} document bytes; node ${nodeId} needs ${encodedBytes} more than the ${this.maxTextMeasurementBytesPerPass}-byte limit`,
+            'measurement-limit-exceeded',
+          );
+        }
+        admittedTextBytes += encodedBytes;
+      },
+    };
+
     for (let pass = 1; pass <= this.maxPasses; pass += 1) {
       passes = pass;
       passDiagnostics = [];
-      let admittedTextBytes = 0;
-      let textLimitReported = false;
-      // One ledger spans every stage in this fixpoint pass. It resets on the
-      // next pass, but deterministic ordering means each pass admits the same
-      // prefix; the typed diagnostic exposes that the tail is not ready.
-      const textMeasurementAdmission: TextMeasurementAdmission = {
-        get exhausted() {
-          return textLimitReported;
-        },
-        admit: (nodeId, encodedBytes) => {
-          if (
-            textLimitReported ||
-            admittedTextBytes + encodedBytes > MAX_SYNC_TEXT_MEASUREMENT_BYTES
-          ) {
-            if (!textLimitReported) {
-              textLimitReported = true;
-              passDiagnostics.push({
-                kind: 'text-measurement-limit',
-                passes: pass,
-                stages: ['text-intrinsic'],
-                affectedIds: [nodeId],
-                maxBytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES,
-                admittedBytes: admittedTextBytes,
-                firstRejectedNodeId: nodeId,
-                firstRejectedBytes: encodedBytes,
-              });
-            }
-            throw new TextLayoutMetricsError(
-              `the geometry pass admitted ${admittedTextBytes} document bytes; node ${nodeId} needs ${encodedBytes} more than the ${MAX_SYNC_TEXT_MEASUREMENT_BYTES}-byte synchronous limit`,
-              'measurement-limit-exceeded',
-            );
-          }
-          admittedTextBytes += encodedBytes;
-        },
-      };
       const beforePass = patches;
       changingStages = [];
       for (const stage of this.stages) {
@@ -679,6 +745,20 @@ export class SceneGeometryProjection {
         }
         if (!geometryPlansEqual(beforeStage, patches))
           changingStages.push(stage.name);
+      }
+      // Assigned inside the ledger's closure, which flow analysis cannot see.
+      const limit = textLimit as GeometryProjectionDiagnostic | null;
+      if (limit !== null) {
+        passDiagnostics.unshift(
+          deferredTextIds.size === 0
+            ? limit
+            : {
+                ...limit,
+                deferredIds: Object.freeze(
+                  [...deferredTextIds].sort(compareIds),
+                ),
+              },
+        );
       }
       if (geometryPlansEqual(beforePass, patches)) {
         return {
@@ -849,6 +929,14 @@ export class SceneGeometrySystem implements EngineSystem {
   private constraintTokens = new Map<string, number>();
   private diagnostics: readonly GeometryProjectionDiagnostic[] = [];
   /**
+   * Text nodes the last frame's measurement ledger deferred. A frame
+   * measures at most one budget of new text, so a large update (an agent
+   * writing hundreds of text nodes at once) settles across frames: each frame
+   * re-projects exactly this tail, admits the next deterministic prefix of
+   * it, and hands on what is left. Empty once the scene is settled.
+   */
+  private deferredTextIds: ReadonlySet<string> = new Set();
+  /**
    * What the fixpoint did since the last {@link takeFrameStats} drain. Reset on
    * read rather than on write, so a frame in which `update` never ran — the
    * engine skips the systems pass on an empty dirty set — drains zeros instead
@@ -901,7 +989,16 @@ export class SceneGeometrySystem implements EngineSystem {
     }
     const versionChanged = graph.getVersion() !== this.version;
     const hasGeometryDirty = !!dirty && (dirty.nodes.size > 0 || dirty.editing);
-    if (!versionChanged && !hasGeometryDirty && !this.geometryDeferred) return;
+    const owedTextIds = [...this.deferredTextIds].filter((id) =>
+      graph.getNode(id),
+    );
+    if (
+      !versionChanged &&
+      !hasGeometryDirty &&
+      !this.geometryDeferred &&
+      owedTextIds.length === 0
+    )
+      return;
 
     const readGraph = this.geometryReadGraph(graph);
     const currentSizes = this.captureContainerSizes(readGraph);
@@ -931,7 +1028,7 @@ export class SceneGeometrySystem implements EngineSystem {
         previousSizes.set(id, size);
       }
     }
-    const invalidations =
+    const dirtyInvalidations =
       this.version < 0 || this.geometryDeferred
         ? undefined
         : geometryInvalidationsForDirty(
@@ -944,6 +1041,15 @@ export class SceneGeometrySystem implements EngineSystem {
               this.dependencyStructuralVersion ===
                 graph.getStructuralVersion?.(),
           );
+    // A full projection (`undefined`) already covers the owed tail; an
+    // incremental one re-opens exactly the quantities a text edit would.
+    const invalidations =
+      dirtyInvalidations === undefined || owedTextIds.length === 0
+        ? dirtyInvalidations
+        : [
+            ...dirtyInvalidations,
+            ...textContentInvalidations(owedTextIds.sort(compareCodeUnits)),
+          ];
     // Geometry dependencies follow topology, text membership, Flex configuration,
     // and child participation. A transform-only edit changes none of those, so
     // keep the same graph across drag commits instead of rebuilding every task
@@ -998,6 +1104,13 @@ export class SceneGeometrySystem implements EngineSystem {
       };
     }
     this.diagnostics = result.diagnostics;
+    this.settleDeferredText(
+      result,
+      owedTextIds,
+      invalidations !== undefined &&
+        !!dirty &&
+        [...dirty.nodes].every((id) => this.deferredTextIds.has(id)),
+    );
     this.frameStats = {
       patches: result.patches.size,
       passes: result.passes,
@@ -1025,6 +1138,49 @@ export class SceneGeometrySystem implements EngineSystem {
   }
 
   /**
+   * Carry the deferred text tail to the next frame and keep the loop awake
+   * for it, while every frame makes progress.
+   *
+   * Progress comes from the ledger: an empty one admits any request within
+   * the per-request limit, a request beyond it is never deferred (and, once
+   * refused, is re-reported without being charged again), and re-reading
+   * text already measured from the same unchanged `text` value is free — so
+   * the boxes the previous frame wrote, echoed back as dirty, and the
+   * siblings a layout re-reads beside the tail do not consume the budget.
+   *
+   * The stall rule is the backstop for whatever could still charge ahead of
+   * the tail on every frame (a wrap constraint that moves each frame, a read
+   * view that rebuilds a node's `text` value): a frame that projected only
+   * the tail and still defers as many nodes as it was handed made no net
+   * progress, so the tail is dropped rather than spinning, and the
+   * diagnostic stays as the record of what never settled.
+   */
+  private settleDeferredText(
+    result: GeometryProjectionResult,
+    owedTextIds: readonly string[],
+    tailOnlyFrame: boolean,
+  ): void {
+    // A frame that could not write (a pending resource, a stale revision)
+    // settled nothing: the tail stays owed to whichever frame runs next.
+    if (!isWritableGeometry(result)) return;
+    const deferred =
+      result.diagnostics.find(({ kind }) => kind === 'text-measurement-limit')
+        ?.deferredIds ?? [];
+    const stalled =
+      tailOnlyFrame &&
+      owedTextIds.length > 0 &&
+      deferred.length >= owedTextIds.length;
+    this.deferredTextIds = stalled ? new Set() : new Set(deferred);
+    const [first] = deferred;
+    // Systems run only on a non-empty dirty set, and a frame whose admitted
+    // prefix changed no box writes nothing that would wake the next one. The
+    // first owed node is the honest mark: its box is exactly what is pending.
+    if (!stalled && first !== undefined) {
+      this.context.dirtyTracker?.markNode(first);
+    }
+  }
+
+  /**
    * Bracket the fixpoint's stages on subsequent frames (or stop). The engine
    * mirrors its profiler-sink state here every frame.
    */
@@ -1047,6 +1203,7 @@ export class SceneGeometrySystem implements EngineSystem {
     this.graph = null;
     this.cacheScope.dispose();
     this.diagnostics = [];
+    this.deferredTextIds = new Set();
     this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
     this.measureStages = false;
     this.geometryDeferred = false;
@@ -1054,6 +1211,7 @@ export class SceneGeometrySystem implements EngineSystem {
 
   private rebind(graph: SceneGraphLike): void {
     this.graph = graph;
+    this.deferredTextIds = new Set();
     this.dependencyGraph = null;
     this.dependencyStructuralVersion = undefined;
     this.previousContainerSizes = this.captureContainerSizes(
@@ -1132,7 +1290,7 @@ class LayoutLiveEditProjection implements LiveEditProjection<
   private readonly readLatest: () => LayoutEditRead;
   private readonly previewMode: 'merge' | 'replace';
   private readonly geometryOwner = Symbol('scene-geometry-projection');
-  private readonly geometry = new SceneGeometryProjection();
+  private readonly geometry: SceneGeometryProjection;
   private sourceOwner: OverlayOwner | null = null;
   private source: OwnedLocalScene | null = null;
   private derived: OwnedLocalScene | null = null;
@@ -1144,7 +1302,9 @@ class LayoutLiveEditProjection implements LiveEditProjection<
     localScene: LocalScene,
     readLatest: () => LayoutEditRead,
     previewMode: 'merge' | 'replace',
+    geometry: SceneGeometryProjection,
   ) {
+    this.geometry = geometry;
     this.localScene = localScene;
     this.readLatest = readLatest;
     this.previewMode = previewMode;
@@ -1309,6 +1469,8 @@ export class LayoutLiveEditSession {
   constructor(options: {
     readonly state: CanvasStateProvider;
     readonly localScene: LocalScene;
+    /** Preview and commit share the same view-bound geometry authority. */
+    readonly projection?: SceneGeometryProjection;
     readonly owner?: OverlayOwner;
     /** Merge supports successive panel fields; replace treats each gesture sample as complete. */
     readonly previewMode?: 'merge' | 'replace';
@@ -1323,6 +1485,7 @@ export class LayoutLiveEditSession {
       options.localScene,
       readLatest,
       options.previewMode ?? 'merge',
+      options.projection ?? new SceneGeometryProjection(),
     );
     this.session = new LiveEditSession({
       owner: options.owner ?? Symbol('layout-live-edit'),

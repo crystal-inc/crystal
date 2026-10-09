@@ -1,12 +1,12 @@
 import { browser, expect } from '@wdio/globals';
 import {
-  readLiveNativeDocument,
-  readLiveNativePresentation,
-} from '../../../harness/design-agent/liveNativeObservation.ts';
+  readNativeDocument,
+  readNativePresentation,
+} from '../../../harness/core/native/observation.ts';
 import {
   assertVisibleNativeDocument,
   isCurrentScenePresented,
-} from '../../../harness/design-agent/liveRunConfiguration.ts';
+} from '../../../harness/core/native/presentation.ts';
 import { observedValue, waitUntilValue } from '../../../harness/core/wait.ts';
 
 import type { Rect } from '../../../harness/core/input/input.ts';
@@ -55,10 +55,10 @@ describe('editor held frame capture', () => {
 
   afterEach(async function () {
     if (harness.target.os !== 'macos') return;
-    const document = await readLiveNativeDocument();
+    const document = await readNativeDocument();
     assertVisibleNativeDocument(document);
     const presentation = await waitUntilValue(
-      async () => observedValue(await readLiveNativePresentation()),
+      async () => observedValue(await readNativePresentation()),
       isCurrentScenePresented,
       {
         description:
