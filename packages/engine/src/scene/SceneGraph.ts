@@ -67,6 +67,8 @@ import { RecentChanges, type RecentNodeChange } from './RecentChanges';
 import { SubscriptionHub } from './SubscriptionHub';
 import {
   COMPONENT_PROPERTIES,
+  INSTANCE_COMPONENT_SET_ID,
+  INSTANCE_OVERRIDES_PROPERTIES,
   SYS_INDEX,
   SYS_NAME,
   SYS_PARENT_ID,
@@ -75,6 +77,7 @@ import {
 import { compareIndices, indexAfter } from '../crdt/FractionalIndex';
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
+import { getInstanceRootNameOverride } from './instanceOverrideStorage';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
 import { assertNever } from '../utils/assert';
 import { safeCall } from '../crdt/observerDispatch';
@@ -247,7 +250,14 @@ export class SceneGraph {
 
   *getNodeNames(): IterableIterator<string> {
     for (const yNode of this.yNodes.values()) {
-      const name: unknown = yNode.get(SYS_NAME);
+      const authoredName = yNode.has(INSTANCE_COMPONENT_SET_ID)
+        ? getInstanceRootNameOverride(
+            yNode.get(INSTANCE_OVERRIDES_PROPERTIES) as
+              | NonNullable<NodeComponents['instanceOverrides']>['properties']
+              | undefined,
+          )
+        : undefined;
+      const name: unknown = authoredName ?? yNode.get(SYS_NAME);
       if (typeof name === 'string') yield name;
     }
   }

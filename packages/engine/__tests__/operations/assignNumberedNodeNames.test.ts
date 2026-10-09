@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createNode } from '../../src/nodes/factory';
+import { materializeInstancePropertyOverrides } from '../../src/scene/instanceOverrideStorage';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import {
   assignNumberedNodeNames,
@@ -8,6 +9,44 @@ import {
 } from '../../src/operations/assignNumberedNodeNames';
 
 describe('automatic node names', () => {
+  it('reserves authored instance names with one page scan and no full-node reads', () => {
+    const graph = createStandaloneSceneGraph();
+    const authored = {
+      ...createNode('frame', {
+        instance: { componentSetId: 'set', variantId: 'variant' },
+        instanceOverrides: {
+          properties: [
+            {
+              layerPath: [],
+              property: { kind: 'node-field', field: 'name' },
+              value: { kind: 'value', value: 'Hero 9' },
+            },
+          ],
+        },
+      }),
+      name: 'Card 2',
+    };
+    graph.addNode(authored);
+    const names = vi.spyOn(graph, 'getNodeNames');
+    for (const method of ['getNode', 'getNodeLive', 'getAllNodes'] as const) {
+      vi.spyOn(graph, method).mockImplementation(() => {
+        throw new Error('Naming must not read full nodes');
+      });
+    }
+    const copies = [{ ...authored }, { ...authored }];
+    assignNumberedNodeNames(graph, copies);
+    expect(copies.map((node) => node.name)).toEqual(['Hero 10', 'Hero 11']);
+    expect(names).toHaveBeenCalledTimes(1);
+    expect(authored.name).toBe('Card 2');
+    expect(
+      materializeInstancePropertyOverrides(
+        authored,
+        [],
+        authored.components.instanceOverrides!.properties,
+      ).name,
+    ).toBe('Hero 9');
+  });
+
   it('treats a preset label ending in digits as a literal base', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({ ...createNode('frame'), name: 'iPhone 16 2' });
@@ -154,6 +193,56 @@ describe('automatic node names', () => {
       expect(nodes.map((node) => node.name)).toEqual(expected);
     },
   );
+
+  it('preserves a free authored instance name on paste while numbering an exact collision', () => {
+    const graph = createStandaloneSceneGraph();
+    const authored = {
+      ...createNode('frame', {
+        instance: { componentSetId: 'set', variantId: 'variant' },
+        instanceOverrides: {
+          properties: [
+            {
+              layerPath: [],
+              property: { kind: 'node-field', field: 'name' },
+              value: { kind: 'value', value: 'Authored' },
+            },
+          ],
+        },
+      }),
+      name: 'Authored',
+    };
+    const retained = { ...authored };
+    const collision = { ...authored };
+    withNumberedNodeNames((assign) => {
+      assign(graph, retained);
+      assign(graph, collision);
+    }, 'collision-only');
+
+    expect(retained.name).toBe('Authored');
+    expect(retained.components).toBe(authored.components);
+    expect(
+      materializeInstancePropertyOverrides(
+        retained,
+        [],
+        retained.components.instanceOverrides!.properties,
+      ).name,
+    ).toBe('Authored');
+    expect(collision.name).toBe('Authored 1');
+    expect(
+      materializeInstancePropertyOverrides(
+        collision,
+        [],
+        collision.components.instanceOverrides!.properties,
+      ).name,
+    ).toBe('Authored 1');
+    expect(
+      materializeInstancePropertyOverrides(
+        authored,
+        [],
+        authored.components.instanceOverrides!.properties,
+      ).name,
+    ).toBe('Authored');
+  });
 
   it('keeps collision-only reservations local to each graph and retires them after failure', () => {
     const first = createStandaloneSceneGraph();

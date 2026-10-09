@@ -11,6 +11,7 @@ import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
 import {
   isValidInstanceParent,
   nodeSceneTarget,
+  setInstancePropertyOverride,
   type SceneGraph,
 } from '@repo/engine/scene';
 import { insertAtWorldPoint } from '@repo/engine/operations';
@@ -84,6 +85,18 @@ export function createInstanceSync(
     // Instances must not parent into component sets, components, or anything
     // descended from a component — would create a self-reference cycle.
     instance.name = reservedName ?? setNode.name;
+    if (reservedName !== undefined) {
+      instance.components.instanceOverrides = {
+        properties: setInstancePropertyOverride(
+          instance.components.instanceOverrides?.properties ?? [],
+          {
+            layerPath: [],
+            property: { kind: 'node-field', field: 'name' },
+            value: { kind: 'value', value: reservedName },
+          },
+        ),
+      };
+    }
     insertAtWorldPoint(graph, instance, input.position.x, input.position.y, {
       preserveName: reservedName !== undefined,
       parentPredicate: (parent) =>

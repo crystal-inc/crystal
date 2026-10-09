@@ -1,11 +1,24 @@
 import type { BaseNode } from '../nodes/types';
 import { getNodeDefaultsDefinition } from '../nodes/typeConfig/accessors';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
+import {
+  getInstanceRootNameOverride,
+  setInstancePropertyOverride,
+} from '../scene/instanceOverrideStorage';
 
 type NamingScene = Pick<SceneGraphLike, 'getAllNodes' | 'getNodeNames'>;
-type NamedNode = Pick<BaseNode, 'name' | 'type'>;
+type NamedNode = Pick<BaseNode, 'name' | 'type'> &
+  Partial<Pick<BaseNode, 'components'>>;
 
 type NameNumber = number | bigint;
+
+function authoredName(node: NamedNode): string {
+  return node.components?.instance
+    ? (getInstanceRootNameOverride(
+        node.components.instanceOverrides?.properties,
+      ) ?? node.name)
+    : node.name;
+}
 
 /** Find a canonical integer suffix without allocating a regex match. */
 function suffixStart(name: string): number {
@@ -75,15 +88,16 @@ export function withNumberedNodeNames<T>(
         }
         const names =
           graph.getNodeNames?.() ??
-          Array.from(graph.getAllNodes().values(), (current) => current.name);
+          Array.from(graph.getAllNodes().values(), authoredName);
         for (const name of names) {
           occupied?.add(name);
           reserveSuffix(highest, name);
         }
         pages.set(graph, highest);
       }
-      const name = node.name.trim()
-        ? node.name
+      const currentName = authoredName(node);
+      const name = currentName.trim()
+        ? currentName
         : getNodeDefaultsDefinition(node.type).name;
       if (occupied && !occupied.has(name)) {
         occupied.add(name);
@@ -99,6 +113,24 @@ export function withNumberedNodeNames<T>(
           : BigInt(previous) + 1n;
       highest.set(base, next);
       node.name = `${base} ${next}`;
+      const components = node.components;
+      if (components?.instance) {
+        // Root names otherwise inherit from the component source. Replace
+        // only the copy's override; final reservation may share a preview.
+        node.components = {
+          ...components,
+          instanceOverrides: {
+            properties: setInstancePropertyOverride(
+              components.instanceOverrides?.properties ?? [],
+              {
+                layerPath: [],
+                property: { kind: 'node-field', field: 'name' },
+                value: { kind: 'value', value: node.name },
+              },
+            ),
+          },
+        };
+      }
       occupied?.add(node.name);
     });
   } finally {
