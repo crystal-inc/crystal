@@ -13,7 +13,7 @@ use objc2::{
 use objc2_app_kit::{
     NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSScreen, NSView, NSWindow,
 };
-use objc2_core_graphics::{CGEvent, CGEventFlags};
+use objc2_core_graphics::{CGEvent, CGEventField, CGEventFlags, CGEventType, CGScrollEventUnit};
 use objc2_foundation::{NSObjectNSDelayedPerforming, NSPoint, NSProcessInfo, NSString};
 use tauri::{
     async_runtime::{channel, Mutex as AsyncMutex},
@@ -338,7 +338,7 @@ impl ResponderTargetSelection {
                 }
                 selected
             }
-            NativePointerPhase::Move => event.position.clone(),
+            NativePointerPhase::Move | NativePointerPhase::Scroll { .. } => event.position.clone(),
         }
     }
 }
@@ -470,6 +470,7 @@ fn event_points(
 fn event_type(event: &NativePointerEvent) -> Result<NSEventType, Box<InputError>> {
     match event.phase {
         NativePointerPhase::Move => Ok(NSEventType::MouseMoved),
+        NativePointerPhase::Scroll { .. } => Ok(NSEventType::ScrollWheel),
         NativePointerPhase::Drag => match event.pressed_buttons.last() {
             Some(PointerButton::Primary) => Ok(NSEventType::LeftMouseDragged),
             Some(PointerButton::Secondary) => Ok(NSEventType::RightMouseDragged),
@@ -498,6 +499,7 @@ fn event_type(event: &NativePointerEvent) -> Result<NSEventType, Box<InputError>
 fn webview_responder_selector(native_type: NSEventType) -> Option<Sel> {
     match native_type {
         NSEventType::MouseMoved => Some(sel!(mouseMoved:)),
+        NSEventType::ScrollWheel => Some(sel!(scrollWheel:)),
         NSEventType::LeftMouseDragged => Some(sel!(mouseDragged:)),
         NSEventType::RightMouseDragged => Some(sel!(rightMouseDragged:)),
         NSEventType::OtherMouseDragged => Some(sel!(otherMouseDragged:)),
@@ -613,6 +615,53 @@ fn cg_modifier_flags(modifiers: &[Modifier]) -> CGEventFlags {
         })
 }
 
+/// Keep the owned window/location metadata from the AppKit template while
+/// using Core Graphics' pixel-scroll payload. DOM wheel deltas have the
+/// opposite sign from AppKit scrolling deltas.
+fn apply_scroll_to_backing_event(
+    backing: &CGEvent,
+    delta_x: i32,
+    delta_y: i32,
+) -> Result<(), Box<InputError>> {
+    let scroll =
+        CGEvent::new_scroll_wheel_event2(None, CGScrollEventUnit::Pixel, 2, -delta_y, -delta_x, 0)
+            .ok_or_else(|| {
+                Box::new(dispatch_error(
+                    InputErrorCode::NativeDispatchFailed,
+                    "Core Graphics refused to construct a scroll event",
+                    "CGEventCreateScrollWheelEvent2 returned nil".to_owned(),
+                ))
+            })?;
+    CGEvent::set_type(Some(backing), CGEventType::ScrollWheel);
+    for field in [
+        CGEventField::ScrollWheelEventIsContinuous,
+        CGEventField::ScrollWheelEventDeltaAxis1,
+        CGEventField::ScrollWheelEventDeltaAxis2,
+        CGEventField::ScrollWheelEventDeltaAxis3,
+        CGEventField::ScrollWheelEventPointDeltaAxis1,
+        CGEventField::ScrollWheelEventPointDeltaAxis2,
+        CGEventField::ScrollWheelEventPointDeltaAxis3,
+    ] {
+        CGEvent::set_integer_value_field(
+            Some(backing),
+            field,
+            CGEvent::integer_value_field(Some(&scroll), field),
+        );
+    }
+    for field in [
+        CGEventField::ScrollWheelEventFixedPtDeltaAxis1,
+        CGEventField::ScrollWheelEventFixedPtDeltaAxis2,
+        CGEventField::ScrollWheelEventFixedPtDeltaAxis3,
+    ] {
+        CGEvent::set_double_value_field(
+            Some(backing),
+            field,
+            CGEvent::double_value_field(Some(&scroll), field),
+        );
+    }
+    Ok(())
+}
+
 fn dispatch_event(
     platform_webview: &tauri::webview::PlatformWebview,
     event: &NativePointerEvent,
@@ -692,7 +741,7 @@ fn dispatch_event(
     let modifiers = modifier_flags(&event.pressed_modifiers);
     let native_event =
         NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
-            native_type,
+            if matches!(event.phase, NativePointerPhase::Scroll { .. }) { NSEventType::MouseMoved } else { native_type },
             window_point,
             modifiers,
             timestamp,
@@ -719,6 +768,9 @@ fn dispatch_event(
             ),
         ))
     })?;
+    if let NativePointerPhase::Scroll { delta_x, delta_y } = event.phase {
+        apply_scroll_to_backing_event(&cg_event, delta_x, delta_y)?;
+    }
     let cg_modifiers = cg_modifier_flags(&event.pressed_modifiers);
     CGEvent::set_flags(Some(&cg_event), cg_modifiers);
     let native_event = NSEvent::eventWithCGEvent(&cg_event).ok_or_else(|| {
@@ -751,8 +803,7 @@ fn dispatch_event(
     let first_responder_set = window.makeFirstResponder(Some(webview));
     let pressed_buttons_mask = pressed_mouse_buttons_mask(&event.pressed_buttons);
     set_pressed_mouse_buttons_override(pressed_buttons_mask)?;
-    let simulate_move_available =
-        webview.respondsToSelector(sel!(_simulateMouseMove:));
+    let simulate_move_available = webview.respondsToSelector(sel!(_simulateMouseMove:));
     let selector = delivery_selector(native_type, simulate_move_available).ok_or_else(|| {
         Box::new(dispatch_error(
             InputErrorCode::NativeDispatchFailed,
@@ -928,6 +979,43 @@ mod tests {
             button: None,
             pressed_buttons,
             pressed_modifiers: vec![],
+        }
+    }
+
+    #[test]
+    fn pixel_scroll_keeps_appkit_origin_window_and_modifier_flags() {
+        let template = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType::MouseMoved, NSPoint { x: 31.0, y: 47.0 }, NSEventModifierFlags::Control, event_timestamp(), 42, None, 0, 0, 0.0,
+        ).unwrap();
+        let backing = template.CGEvent().unwrap();
+        apply_scroll_to_backing_event(&backing, 60, -80).unwrap();
+        CGEvent::set_flags(Some(&backing), CGEventFlags::MaskControl);
+        let scroll = NSEvent::eventWithCGEvent(&backing).unwrap();
+        assert_eq!(scroll.r#type(), NSEventType::ScrollWheel);
+        assert_eq!(scroll.windowNumber(), template.windowNumber());
+        assert_eq!(scroll.locationInWindow(), template.locationInWindow());
+        assert!(scroll.hasPreciseScrollingDeltas());
+        assert_eq!(scroll.scrollingDeltaX(), -60.0);
+        assert_eq!(scroll.scrollingDeltaY(), 80.0);
+        assert_eq!(scroll.modifierFlags(), NSEventModifierFlags::Control);
+        assert_eq!(
+            webview_responder_selector(scroll.r#type()),
+            Some(sel!(scrollWheel:))
+        );
+    }
+
+    #[test]
+    fn precise_scroll_preserves_both_advertised_signed_bounds() {
+        for delta in [i32::MAX, -i32::MAX] {
+            let template = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+                NSEventType::MouseMoved, NSPoint { x: 31.0, y: 47.0 }, NSEventModifierFlags::empty(), event_timestamp(), 42, None, 0, 0, 0.0,
+            ).unwrap();
+            let backing = template.CGEvent().unwrap();
+            apply_scroll_to_backing_event(&backing, delta, -delta).unwrap();
+            let scroll = NSEvent::eventWithCGEvent(&backing).unwrap();
+            assert!(scroll.hasPreciseScrollingDeltas());
+            assert_eq!(scroll.scrollingDeltaX(), -delta as f64);
+            assert_eq!(scroll.scrollingDeltaY(), delta as f64);
         }
     }
 

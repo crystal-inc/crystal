@@ -121,7 +121,7 @@ mod tests {
     fn blank_ids_serialize_as_null_in_structured_validation_errors() {
         for blank_id in ["", " \t\n"] {
             let error = validation_error(json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": blank_id,
                 "ticks": [{
@@ -135,7 +135,7 @@ mod tests {
                 serde_json::to_value(error).unwrap(),
                 json!({
                     "status": "error",
-                    "protocolVersion": 4,
+                    "protocolVersion": 5,
                     "command": "perform",
                     "code": "invalid-request",
                     "message": "programId must be a non-whitespace string",
@@ -159,7 +159,7 @@ mod tests {
     #[test]
     fn non_blank_correlation_preserves_the_original_id() {
         let error = validation_error(json!({
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "coordinateSpace": "viewport-css-pixels",
             "programId": "  original id  ",
             "ticks": []

@@ -37,7 +37,13 @@ const capabilities = {
   protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
   platform: 'macos',
   supportedCoordinateSpaces: ['viewport-css-pixels', 'screen-points'],
-  supportedDevices: ['pointer', 'modifier-state', 'physical-key'],
+  supportedDevices: [
+    'pointer',
+    'modifier-state',
+    'physical-key',
+    'scroll-wheel',
+  ],
+  scrollDeltaRange: [-2_147_483_647, 2_147_483_647],
 };
 
 const runtimeBase = {
@@ -729,12 +735,12 @@ test('concurrent callers observe one failed handshake and the same parsed failur
 
 test('protocol-version mismatch rejects before perform and cleanup start', async () => {
   const browser = new FakeBrowser();
-  browser.resolve({ ...capabilities, protocolVersion: 2 });
+  browser.resolve({ ...capabilities, protocolVersion: 4 });
   await register(browser);
 
   await assert.rejects(
     browser.call('crystalPerformNativePointer', request),
-    /expected protocol version 4/,
+    /expected protocol version 5/,
   );
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),

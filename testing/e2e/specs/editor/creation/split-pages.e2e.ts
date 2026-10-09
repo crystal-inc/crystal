@@ -174,10 +174,34 @@ async function openBeside(name: string) {
   await assertGeometry('main-canvas');
   return await assertGeometry(side.id);
 }
-async function closeSide() {
-  await harness.input.clickControl(
-    await element('button[aria-label="Close side canvas"]'),
+const SIDE_CLOSE_SELECTOR =
+  '[role="tablist"][aria-label="Side views"] > div:has(> button[role="tab"][aria-selected="true"]) > button[title="Close view"]';
+const SIDE_CARD_SELECTOR =
+  '[role="tablist"][aria-label="Side views"] button[role="tab"]';
+async function closeSelectedSideCard() {
+  const before = (await elements(SIDE_CARD_SELECTOR)).length;
+  const tabBounds = await browser.execute((selector: string) => {
+    const tab = document.querySelector<HTMLElement>(
+      `${selector}[aria-selected="true"]`,
+    );
+    if (!tab) throw new Error('The Side card to close must be selected');
+    const rect = tab.getBoundingClientRect();
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  }, SIDE_CARD_SELECTOR);
+  await harness.input.movePointerTo(tabBounds);
+  const close = await element(SIDE_CLOSE_SELECTOR);
+  await close.waitForDisplayed();
+  await harness.input.clickControl(close);
+  await browser.waitUntil(
+    async () => (await elements(SIDE_CARD_SELECTOR)).length === before - 1,
+    {
+      timeoutMsg:
+        'the selected Side view card closes through its own public control',
+    },
   );
+}
+async function closeSide() {
+  await closeSelectedSideCard();
   await browser.waitUntil(
     async () =>
       (await panes()).length === 1 &&
@@ -229,6 +253,9 @@ async function draw(rect: Rect, offsetX = 100, offsetY = 130) {
     from: { x: 0, y: 0 },
     to: { x: 1, y: 1 },
   });
+  // Selection can reveal the persisted inspector after the empty-state setup.
+  // Keep the split canvas camera/input precondition free of floating chrome.
+  await harness.editor.setPanels('closed');
 }
 function footprint() {
   const processes = execFileSync('/bin/ps', ['-axo', 'pid=,rss=,command='], {
@@ -289,8 +316,19 @@ describe('same-workspace split Pages', () => {
       );
   });
   afterEach(async () => {
-    const close = await element('button[aria-label="Close side canvas"]');
-    if (await close.isExisting()) await closeSide();
+    while ((await elements(SIDE_CARD_SELECTOR)).length > 0) {
+      if (!(await element(SIDE_CLOSE_SELECTOR)).isExisting()) {
+        const restore = await element('button[aria-label="Restore split"]');
+        if (await restore.isExisting())
+          await harness.input.clickControl(restore);
+        else
+          await harness.input.clickControl(
+            (await elements(SIDE_CARD_SELECTOR))[0]!,
+          );
+      }
+      if ((await elements(SIDE_CARD_SELECTOR)).length === 1) await closeSide();
+      else await closeSelectedSideCard();
+    }
   });
   it('uses real native output geometry/pixels/input, independent cameras and selections, shared creation and safe side text', async () => {
     await harness.app.prepareScenario('empty', {
@@ -632,7 +670,7 @@ describe('same-workspace split Pages', () => {
         side.height,
     });
     await harness.input.clickControl(
-      await element('button[aria-label="Maximize side canvas"]'),
+      await element('button[aria-label="Maximize side view"]'),
     );
     await browser.waitUntil(async () =>
       (await element('button[aria-label="Restore split"]')).isDisplayed(),
