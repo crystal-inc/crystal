@@ -20,8 +20,11 @@ import { captureSceneSelection } from '@/features/editor/core/selection/sceneSel
  * `yUndoBridge` stamps PM's `RelativePosition` onto a separate stack-item
  * meta key so PM's reverse-sync can restore the cursor naturally.
  */
-export function captureSelectionSnapshot(): SelectionSnapshot {
-  const sel = useSelectionStore.getState();
+export function captureSelectionSnapshot(
+  sel: ReturnType<
+    typeof useSelectionStore.getState
+  > = useSelectionStore.getState(),
+): SelectionSnapshot {
   return {
     ...captureSceneSelection(sel.selection),
     hoveredTarget: sel.hoveredTarget,

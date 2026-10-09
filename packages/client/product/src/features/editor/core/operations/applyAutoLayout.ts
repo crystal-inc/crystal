@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type {
   ApplyAutoLayoutInput,
   OperationResult,
@@ -5,7 +6,11 @@ import type {
 import type { NodeId } from '@repo/engine/nodes';
 import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
-import { filterToTopLevel, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  filterToTopLevel,
+  type SceneGraph,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
@@ -15,13 +20,13 @@ import {
   type FlexLayout,
 } from '@repo/engine/layout';
 import { convertNodeType } from '@repo/engine/operations';
-import {
-  requireGraph,
-  useSceneStore,
-} from '@/features/editor/core/stores/scene';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import { materializeSceneGeometry } from '@repo/renderer';
+import {
+  materializeSceneGeometry,
+  type SceneGeometryProjection,
+} from '@repo/renderer';
 import { _wrapInContainer } from './wrapInContainer';
 
 /**
@@ -30,8 +35,9 @@ import { _wrapInContainer } from './wrapInContainer';
  */
 export async function _applyAutoLayout(
   input: ApplyAutoLayoutInput,
+  graph: SceneGraph = requireGraph(),
+  projection?: SceneGeometryProjection,
 ): Promise<OperationResult<{ frameIds: NodeId[] }>> {
-  const graph = requireGraph();
   const topLevel = filterToTopLevel(graph, input.nodeIds);
   if (topLevel.length === 0) return { ok: true, data: { frameIds: [] } };
   if (
@@ -89,6 +95,7 @@ export async function _applyAutoLayout(
           getNodeWorldBounds(graph, childId),
         );
         writeLayout(
+          graph,
           onlyId,
           input.config,
           inferCurrentLayoutFromBounds(
@@ -97,7 +104,7 @@ export async function _applyAutoLayout(
             input.config?.direction,
           ),
         );
-        materializeSceneGeometry(graph, [onlyId]);
+        materializeSceneGeometry(graph, [onlyId], projection);
         return { ok: true, data: { frameIds: [onlyId] } };
       }
     }
@@ -116,10 +123,10 @@ export async function _applyAutoLayout(
     wrappable,
     input.config?.direction,
   );
-  const wrap = await _wrapInContainer({ nodeIds: ids, type: 'frame' });
+  const wrap = await _wrapInContainer({ nodeIds: ids, type: 'frame' }, graph);
   if (!wrap.ok) return { ok: false, error: wrap.error! };
-  writeLayout(wrap.data!.containerId, input.config, layout);
-  materializeSceneGeometry(graph, [wrap.data!.containerId]);
+  writeLayout(graph, wrap.data!.containerId, input.config, layout);
+  materializeSceneGeometry(graph, [wrap.data!.containerId], projection);
   return { ok: true, data: { frameIds: [wrap.data!.containerId] } };
 }
 
@@ -152,7 +159,7 @@ function preserveOverlappingVariants(
       boxesOverlap(candidate.bounds, bounds),
     );
     if (isAbsolute) {
-      useSceneStore.getState().updateComponent(id, 'layoutChild', {
+      graph.updateComponent(id, 'layoutChild', {
         ...(node.components.layoutChild ?? DEFAULT_FLEX_ITEM_LAYOUT),
         participation: 'absolute',
       });
@@ -186,8 +193,9 @@ function preserveOverlappingVariants(
  */
 export async function applyAutoLayout(
   input: ApplyAutoLayoutInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ frameIds: NodeId[] }>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
@@ -195,8 +203,12 @@ export async function applyAutoLayout(
     };
   }
   try {
-    return await runWorkspaceAction(doc, 'Apply auto-layout', () =>
-      _applyAutoLayout(input),
+    const graph = context?.graph ?? requireGraph();
+    return await runWorkspaceAction(
+      doc,
+      'Apply auto-layout',
+      () => _applyAutoLayout(input, graph, context?.geometryProjection),
+      context?.captureSelection,
     );
   } catch (e) {
     return {
@@ -211,6 +223,7 @@ export async function applyAutoLayout(
 
 /** Write the sole current Flex contract onto a frame's children component. */
 function writeLayout(
+  graph: SceneGraphLike,
   frameId: string,
   overrides?: Partial<FlexLayout>,
   inferred: FlexLayout = DEFAULT_FLEX_LAYOUT,
@@ -224,7 +237,7 @@ function writeLayout(
     counterAxis: overrides?.counterAxis ?? inferred.counterAxis,
     padding: overrides?.padding ?? inferred.padding,
   };
-  useSceneStore.getState().updateComponent(frameId, 'children', {
+  graph.updateComponent(frameId, 'children', {
     flexLayout: layout,
   });
 }

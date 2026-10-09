@@ -1,4 +1,6 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, renderHook } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { useSceneTargetRevision } from '@/features/editor/core/hooks/useSceneTargetRevision';
 import { expect, it, vi } from 'vitest';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
 import {
@@ -638,5 +640,88 @@ it('selection address replacement retires retained actions without retiring same
     expect(f.graph.getNode(b.id)!.components.appearance.opacity).toBe(1);
   } finally {
     await f.close();
+  }
+});
+
+it('releases component-index revision subscriptions when graph unsubscribe fails and remains reactive after StrictMode remount', async () => {
+  const frame = createNode('frame');
+  const mounted = await renderEditorFixture(<div />, { nodes: [frame] });
+  let component!: Awaited<ReturnType<typeof createComponent>>;
+  await act(async () => {
+    component = await createComponent({ nodeIds: [frame.id] });
+  });
+  expect(component.ok).toBe(true);
+  const targets = [nodeSceneTarget(component.data!.setId)];
+  const subscribeIndex =
+    mounted.doc.componentRegistry.subscribeComponentIndex.bind(
+      mounted.doc.componentRegistry,
+    );
+  const indexStop = vi.fn();
+  const indexSubscription = vi
+    .spyOn(mounted.doc.componentRegistry, 'subscribeComponentIndex')
+    .mockImplementation((notify) => {
+      const stop = subscribeIndex(notify);
+      return () => {
+        indexStop();
+        stop();
+      };
+    });
+  const subscribeGraph = mounted.graph.subscribeAll.bind(mounted.graph);
+  const graphStop = vi.fn();
+  const graphSubscription = vi
+    .spyOn(mounted.graph, 'subscribeAll')
+    .mockImplementation((notify) => {
+      const stop = subscribeGraph(notify);
+      return () => {
+        graphStop();
+        stop();
+        throw new Error('revision graph unsubscribe failed');
+      };
+    });
+  const hook = renderHook(() =>
+    useSceneTargetRevision(
+      mounted.doc,
+      mounted.graph,
+      targets,
+      'revision-component',
+      'except-position',
+    ),
+  );
+  try {
+    expect(hook.result.current).toBe(
+      `full:${mounted.graph.getVersion()}:${mounted.doc.componentRegistry.getRevision()}`,
+    );
+    expect(() => hook.unmount()).toThrow();
+    expect(graphStop).toHaveBeenCalledOnce();
+    expect(indexStop).toHaveBeenCalledOnce();
+    graphSubscription.mockRestore();
+    indexSubscription.mockRestore();
+    const again = renderHook(
+      () =>
+        useSceneTargetRevision(
+          mounted.doc,
+          mounted.graph,
+          targets,
+          'revision-component',
+          'except-position',
+        ),
+      { wrapper: StrictMode },
+    );
+    const before = again.result.current;
+    act(() =>
+      mounted.graph.updateNode(component.data!.setId, {
+        name: 'Current component',
+      }),
+    );
+    expect(again.result.current).not.toBe(before);
+    expect(again.result.current).toBe(
+      `full:${mounted.graph.getVersion()}:${mounted.doc.componentRegistry.getRevision()}`,
+    );
+    again.unmount();
+  } finally {
+    graphSubscription.mockRestore();
+    indexSubscription.mockRestore();
+    hook.unmount();
+    await mounted.close();
   }
 });

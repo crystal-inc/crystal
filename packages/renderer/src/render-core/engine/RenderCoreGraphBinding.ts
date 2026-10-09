@@ -16,20 +16,23 @@ import { DELTA_APPLY_OK } from '../delta/deltaApplyStatus';
 import { DELTA_V2_VERSION, HEADER_SIZE } from '../generated/deltaLayoutV2';
 import { createPresenceModifierBridge } from '../preview/PresenceModifierBridge';
 import { createPresenceModifierResolvers } from '../preview/presenceModifierResolvers';
-import { setActiveTextLayoutSource } from '../readback/activeTextLayoutSource';
+import {
+  setActiveTextLayoutSource,
+  getActiveTextLayoutSource,
+} from '../readback/activeTextLayoutSource';
 import { installTextLayoutSource } from '../readback/installTextLayoutSource';
 import { installTextLayoutMetricsProvider } from '../readback/installTextLayoutMetricsProvider';
 import {
-  getActiveTextLayoutMetricsProvider,
   setActiveTextLayoutMetricsProvider,
+  getActiveTextLayoutMetricsProvider,
 } from '../../text-metrics/activeTextLayoutMetricsProvider';
 import { clearTextIntrinsicMetricsCache } from '../../systems/sceneGeometry/textIntrinsicSize';
 import type { RenderCoreHost } from '../RenderCoreHost';
 import type { WakeSource } from '../readback/renderCoreFrameMetrics';
-import { textNodeIdsUsingFont } from '../../shapes/text/fontReadyInvalidation';
 
 export interface RenderCoreGraphBindingHost {
   getCore(): RenderCoreHost | null;
+  publishLegacyTextSources?(): boolean;
   isDestroyed(): boolean;
   isReloadRequired(): boolean;
   markDirty(): void;
@@ -92,19 +95,24 @@ export class RenderCoreGraphBinding {
       this.pendingDeltaApplications.size === 0
     );
   }
+  textLayoutSource: ReturnType<typeof installTextLayoutSource> = null;
+  textLayoutMetrics: ReturnType<typeof installTextLayoutMetricsProvider> = null;
 
   private readonly fontPushChannel = createFontPushChannel({
     getCore: () => this.host.getCore(),
     getSerializer: () => this.serializer,
+    usesFont: (entry) =>
+      !this.host.isDestroyed() && this.serializer?.usesFont(entry) === true,
     fontReady: (ready) => {
-      const graph = this.graph;
-      if (!graph) return;
-      this.host.markNodesDirty(textNodeIdsUsingFont(graph, ready));
+      if (this.host.isDestroyed()) return;
+      this.host.markNodesDirty(
+        this.serializer?.fontConsumerNodeIds(ready) ?? [],
+      );
     },
     // A measurement taken before this face landed may have been against a
     // fallback, so every cached one is now stale.
     onFontPushed: () => {
-      const provider = getActiveTextLayoutMetricsProvider();
+      const provider = this.textLayoutMetrics;
       if (provider) clearTextIntrinsicMetricsCache(provider);
     },
   });
@@ -222,6 +230,7 @@ export class RenderCoreGraphBinding {
         : undefined,
       () => this.host.markDirty(),
       this.assetRegistry,
+      () => this.textLayoutMetrics,
     );
     this.serializer = serializer;
     this.graph = graph;
@@ -232,11 +241,19 @@ export class RenderCoreGraphBinding {
     this.disposeFontPush = this.fontPushChannel.install();
     this.disposeAssetPush?.();
     this.disposeAssetPush = this.assetPushChannel.install();
-    installTextLayoutSource(this.host.getCore(), serializer);
+    this.textLayoutSource = installTextLayoutSource(
+      this.host.getCore(),
+      serializer,
+      this.host.publishLegacyTextSources?.() ?? true,
+    );
     // Scene Geometry's text authority. Rebuilt with the serializer because the
     // font-id space is the serializer's; cleared in `destroy` beside the
     // read-back source, so the two seams have one lifecycle between them.
-    installTextLayoutMetricsProvider(this.host.getCore(), serializer);
+    this.textLayoutMetrics = installTextLayoutMetricsProvider(
+      this.host.getCore(),
+      serializer,
+      this.host.publishLegacyTextSources?.() ?? true,
+    );
 
     const core = this.host.getCore();
     const resolvers = createPresenceModifierResolvers(graph, localScene);
@@ -374,8 +391,14 @@ export class RenderCoreGraphBinding {
     this.disposeFontPush = null;
     this.disposeAssetPush?.();
     this.disposeAssetPush = null;
-    setActiveTextLayoutSource(null);
-    setActiveTextLayoutMetricsProvider(null);
+    if (this.host.publishLegacyTextSources?.() ?? true) {
+      if (getActiveTextLayoutSource() === this.textLayoutSource)
+        setActiveTextLayoutSource(null);
+      if (getActiveTextLayoutMetricsProvider() === this.textLayoutMetrics)
+        setActiveTextLayoutMetricsProvider(null);
+    }
+    this.textLayoutSource = null;
+    this.textLayoutMetrics = null;
     this.serializer?.dispose();
     this.serializer = null;
     this.bridge?.dispose();

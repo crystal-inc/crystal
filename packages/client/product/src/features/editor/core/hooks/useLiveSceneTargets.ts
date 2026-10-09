@@ -13,8 +13,8 @@ import {
   projectAuthoredEditNode,
 } from '@repo/renderer';
 import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useCanvasPorts, useCanvasPageStore } from './useCanvasState';
+import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
   getCurrentDoc,
@@ -29,11 +29,18 @@ import { presenceProvider } from '@/features/editor/core/engine/presenceProvider
 
 export function useLiveSceneTargets(targets: readonly ResolvedSceneTarget[]) {
   const doc = useWorkspaceDoc();
+  const session = useOptionalCanvasSession();
+  const ports = useCanvasPorts();
+  const presenceSource = session?.presence ?? presenceProvider;
+  const getLocalScene = session ? session.getLocalScene : getCurrentLocalScene;
+  const subscribeLocalScene = session
+    ? session.subscribeRenderer
+    : subscribeCurrentLocalScene;
   const graph = useSceneGraph();
-  const activePageId = useActivePageStore((s) => s.activePageId);
+  const activePageId = useCanvasPageStore((s) => s.activePageId);
   const localScene = useSyncExternalStore(
-    subscribeCurrentLocalScene,
-    getCurrentLocalScene,
+    subscribeLocalScene,
+    getLocalScene,
     () => null,
   );
   const pageId = graph
@@ -51,15 +58,14 @@ export function useLiveSceneTargets(targets: readonly ResolvedSceneTarget[]) {
     const isCurrent = () =>
       graph !== null &&
       pageId !== undefined &&
-      getCurrentDoc() === doc &&
-      useSceneStore.getState().graph === graph &&
+      (session
+        ? session.binding.isCurrent() && session.document === doc
+        : getCurrentDoc() === doc) &&
+      ports.scene.getState().graph === graph &&
       doc.getPage(pageId)?.sceneGraph === graph &&
-      resolveScenePageId(
-        doc,
-        graph,
-        useActivePageStore.getState().activePageId,
-      ) === pageId &&
-      getCurrentLocalScene() === localScene &&
+      resolveScenePageId(doc, graph, ports.page.getState().activePageId) ===
+        pageId &&
+      getLocalScene() === localScene &&
       (!localScene || (graph !== null && localScene.isBasedOn(graph)));
     return {
       read: () => addressKey + ':' + generation,
@@ -76,12 +82,12 @@ export function useLiveSceneTargets(targets: readonly ResolvedSceneTarget[]) {
         });
         const removers = [
           () => unsubscribeRebind?.(),
-          subscribeCurrentDoc(retire),
-          subscribeCurrentLocalScene(retire),
-          useSceneStore.subscribe((next, prev) => {
+          session ? () => {} : subscribeCurrentDoc(retire),
+          subscribeLocalScene(retire),
+          ports.scene.subscribe((next, prev) => {
             if (next.graph !== prev.graph) retire();
           }),
-          useActivePageStore.subscribe((next, prev) => {
+          ports.page.subscribe((next, prev) => {
             if (next.activePageId !== prev.activePageId) retire();
           }),
         ];
@@ -92,7 +98,17 @@ export function useLiveSceneTargets(targets: readonly ResolvedSceneTarget[]) {
         };
       },
     };
-  }, [doc, graph, pageId, localScene, addressKey]);
+  }, [
+    doc,
+    graph,
+    pageId,
+    localScene,
+    addressKey,
+    session,
+    ports,
+    getLocalScene,
+    subscribeLocalScene,
+  ]);
   const lease = useSyncExternalStore(
     authority.subscribe,
     authority.read,
@@ -116,7 +132,7 @@ export function useLiveSceneTargets(targets: readonly ResolvedSceneTarget[]) {
         targets: addresses,
       });
       if (resolved.length !== addresses.length) return [];
-      const presence = getActiveAuthoredEditProjection(presenceProvider);
+      const presence = getActiveAuthoredEditProjection(presenceSource);
       if (!presence || presence.overrides.size === 0) return resolved;
       // Call-local cache lives only through this action. Preserve authored preview
       // semantics without retaining a mutable React snapshot or a second cache map.
@@ -141,5 +157,14 @@ export function useLiveSceneTargets(targets: readonly ResolvedSceneTarget[]) {
         world.dispose();
       }
     };
-  }, [doc, graph, pageId, localScene, targets, authority, lease]);
+  }, [
+    doc,
+    graph,
+    pageId,
+    localScene,
+    targets,
+    authority,
+    lease,
+    presenceSource,
+  ]);
 }

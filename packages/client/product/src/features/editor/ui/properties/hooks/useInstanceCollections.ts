@@ -9,7 +9,7 @@ import {
 import { useCollectionIntentIdentities } from './useCollectionIntentIdentities';
 import { useSceneGraph } from '@/features/editor/core/hooks';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useCanvasPageStore } from '@/features/editor/core/hooks/useCanvasState';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 /**
@@ -30,7 +30,7 @@ export function useInstanceCollections<K extends CollectionKey>(
 } {
   const doc = useWorkspaceDoc();
   const graph = useSceneGraph();
-  const activePageId = useActivePageStore((state) => state.activePageId);
+  const activePageId = useCanvasPageStore((state) => state.activePageId);
   const pageId =
     activePageId ?? (graph ? findScenePage(doc, graph)?.id : undefined);
   const inherited = targets.some(

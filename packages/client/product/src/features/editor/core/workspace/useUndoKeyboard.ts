@@ -18,7 +18,10 @@ import { awaitWorkspaceActionsIdle } from './workspaceActions';
  * Canvas history waits for the active interaction to settle first, so a
  * threshold-authored creation can amend its exact history item before undo.
  */
-export function useUndoKeyboard(doc: WorkspaceDoc): void {
+export function useUndoKeyboard(
+  doc: WorkspaceDoc,
+  history?: { undo(): Promise<void>; redo(): Promise<void> },
+): void {
   const historyPending = useRef(false);
   const runAfterInteractionSettlement = useCallback(
     (action: () => Promise<void>) => {
@@ -28,11 +31,14 @@ export function useUndoKeyboard(doc: WorkspaceDoc): void {
       // would answer with twenty steps at once, far past what they were asking
       // to reach. One press, one step they can see, is the honest response.
       if (historyPending.current) return;
-      const engine = getCurrentCanvasEngine();
+      const engine = history ? null : getCurrentCanvasEngine();
       historyPending.current = true;
-      void awaitWorkspaceActionsIdle(doc)
-        .then(() => engine?.beginReset())
-        .then(action)
+      const operation = history
+        ? action()
+        : awaitWorkspaceActionsIdle(doc)
+            .then(() => engine?.beginReset())
+            .then(action);
+      void operation
         .catch((error: unknown) => {
           console.error('[product] history settlement failed', error);
         })
@@ -41,23 +47,27 @@ export function useUndoKeyboard(doc: WorkspaceDoc): void {
           historyPending.current = false;
         });
     },
-    [doc],
+    [doc, history],
   );
 
   useKeyDown(
     useCallback(
       (e: KeyboardEvent) => {
-        if (isTypingInInput(e.target)) return;
+        if (e.defaultPrevented || isTypingInInput(e.target)) return;
         if (!hasMod(e)) return;
         if (e.key === 'z' && !e.shiftKey) {
           e.preventDefault();
-          runAfterInteractionSettlement(() => doc.undo.undoAsync());
+          runAfterInteractionSettlement(() =>
+            history ? history.undo() : doc.undo.undoAsync(),
+          );
         } else if ((e.key === 'z' && e.shiftKey) || e.key === 'y') {
           e.preventDefault();
-          runAfterInteractionSettlement(() => doc.undo.redoAsync());
+          runAfterInteractionSettlement(() =>
+            history ? history.redo() : doc.undo.redoAsync(),
+          );
         }
       },
-      [doc, runAfterInteractionSettlement],
+      [doc, history, runAfterInteractionSettlement],
     ),
   );
 }

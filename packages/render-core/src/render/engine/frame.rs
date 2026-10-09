@@ -1,7 +1,4 @@
-use super::assets::{
-    decode_referenced_assets, enforce_cpu_asset_budget, upgrade_deferred_assets,
-    CPU_ASSET_BUDGET_BYTES,
-};
+use super::assets::{decode_referenced_assets, enforce_cpu_asset_budget, upgrade_deferred_assets};
 use super::compose::{
     continue_metatile_with_effects, paint_tile_batch_with_effects, time_compose_passes,
     MetatilePaintKey, TileBatchPaint,
@@ -141,6 +138,16 @@ fn update_lod_flags(state: &mut RenderState) {
     // drop. VARIANT snapshots don't depend on the text / shadow / fill LOD flags,
     // so they are deliberately untouched (dropping them here was pure
     // over-eviction — an extra re-bake storm on the next far-zoom frame).
+}
+
+/// Cancelling private metatile pixels must return its consumed tile work to
+/// the canonical dirty grid, even when old current-factor textures still exist.
+pub(super) fn cancel_inflight_metatile(state: &mut RenderState) {
+    if let Some(job) = state.inflight_metatile.take() {
+        for tile in job.batch().tiles() {
+            mark_bake_tile_dirty(&mut state.grid, tile, job.bake_factor());
+        }
+    }
 }
 
 impl RenderState {
@@ -440,10 +447,7 @@ impl RenderState {
                     .tiles()
                     .any(|tile| visible.contains(tile) || interest.contains(tile))
         }) {
-            let job = state.inflight_metatile.take().expect("checked above");
-            for tile in job.batch().tiles() {
-                mark_bake_tile_dirty(&mut state.grid, tile, job.bake_factor());
-            }
+            cancel_inflight_metatile(state);
         }
 
         // BLANK-ON-SCREEN metric (dev-tools) — computed EVERY frame. Visible tiles
@@ -909,7 +913,7 @@ impl RenderState {
         enforce_cpu_asset_budget(
             &mut state.assets,
             state.frame_counter,
-            CPU_ASSET_BUDGET_BYTES,
+            state.budget.cpu_decoded_limit_bytes(),
         );
 
         // Prune `bake_factors` to the pool's live keys: the LRU may have evicted

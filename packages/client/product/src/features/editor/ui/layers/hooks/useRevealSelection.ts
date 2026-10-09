@@ -4,21 +4,23 @@ import {
   hasPendingSelectionInteraction,
   useSelectionStore,
 } from '@/features/editor/core/stores/selection';
-import {
-  requireGraph,
-  useSceneStore,
-  getSceneGraphAttachmentToken,
-} from '@/features/editor/core/stores/scene';
+import { getSceneGraphAttachmentToken } from '@/features/editor/core/stores/scene';
+import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
+import type { CanvasViewStatePorts } from '@/features/editor/core/engine/canvasStateBinding';
 import { useLayersContext } from '../context/LayersContext';
 import {
+  type SceneGraph,
   nodeSceneTarget,
   sceneTargetKey,
   type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
 
-function hierarchyAncestorKeys(target: SceneTarget): SceneTargetKey[] {
-  const graph = requireGraph();
+function hierarchyAncestorKeys(
+  target: SceneTarget,
+  graph: SceneGraph,
+): SceneTargetKey[] {
   const rootId = target.kind === 'node' ? target.nodeId : target.instanceId;
   const keys = graph
     .getAncestors(rootId)
@@ -50,10 +52,18 @@ export interface SelectionRevealRequest {
 
 /** Canonical UI intent: one latest request per Layers owner. Its identifiers
  * retain no graph; consumption and attachment checks retire stale requests. */
+type SelectionRevealOwner = Pick<
+  CanvasViewStatePorts,
+  'scene' | 'selection'
+> & {
+  readonly isCurrent?: () => boolean;
+};
+
 export function createSelectionRevealRequest(
   key: SceneTargetKey,
   version: number,
   attachment: symbol,
+  owner?: SelectionRevealOwner,
 ): SelectionRevealRequest {
   let pending = true;
   return {
@@ -67,10 +77,14 @@ export function createSelectionRevealRequest(
       if (!pending) return false;
       pending = false;
       return (
-        !hasPendingSelectionInteraction() &&
-        getSceneGraphAttachmentToken() === attachment &&
-        useSelectionStore.getState().selectionCommitVersion === version &&
-        useSelectionStore.getState().selection.targets.has(key)
+        owner?.isCurrent?.() !== false &&
+        !hasPendingSelectionInteraction(owner?.selection) &&
+        getSceneGraphAttachmentToken(owner?.scene) === attachment &&
+        (owner?.selection ?? useSelectionStore).getState()
+          .selectionCommitVersion === version &&
+        (owner?.selection ?? useSelectionStore)
+          .getState()
+          .selection.targets.has(key)
       );
     },
   };
@@ -78,12 +92,14 @@ export function createSelectionRevealRequest(
 
 /** One terminal UI request; preview changes only row highlights. */
 export function useRevealSelection(): SelectionRevealRequest | null {
+  const ports = useCanvasPorts();
+  const session = useOptionalCanvasSession();
   const {
     actions: { setCollapsedKeys },
   } = useLayersContext();
   const [request, setRequest] = useState<SelectionRevealRequest | null>(null);
   useMountEffect(() =>
-    useSelectionStore.subscribe((state, previous) => {
+    ports.selection.subscribe((state, previous) => {
       if (state.selectionCommitVersion === previous.selectionCommitVersion)
         return;
       const target = state.selection.targets.values().next().value;
@@ -91,13 +107,13 @@ export function useRevealSelection(): SelectionRevealRequest | null {
         setRequest(null);
         return;
       }
-      const graph = useSceneStore.getState().graph;
-      const attachment = getSceneGraphAttachmentToken();
+      const graph = ports.scene.getState().graph;
+      const attachment = getSceneGraphAttachmentToken(ports.scene);
       if (!graph || !attachment) {
         setRequest(null);
         return;
       }
-      const ancestors = hierarchyAncestorKeys(target);
+      const ancestors = hierarchyAncestorKeys(target, graph);
       if (ancestors.length > 0)
         setCollapsedKeys((collapsed) => {
           if (!ancestors.some((key) => collapsed.has(key))) return collapsed;
@@ -110,6 +126,7 @@ export function useRevealSelection(): SelectionRevealRequest | null {
           sceneTargetKey(target),
           state.selectionCommitVersion,
           attachment,
+          { ...ports, isCurrent: session?.binding.isCurrent },
         ),
       );
     }),

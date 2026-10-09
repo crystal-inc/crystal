@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useOpenPageBeside } from '@/features/editor/ui/editor/components/useOpenCanvasBeside';
+import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import type { PageGroupColor, PageStripPage } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
 import { Plus } from '@repo/ui-kit/icons';
@@ -27,6 +29,8 @@ import { usePageTabSelection } from './page-tabs/usePageTabSelection';
 
 export function TopBarPages() {
   const doc = useWorkspaceDoc();
+  const editorSpace = useEditorSpace();
+  const openPageBeside = useOpenPageBeside();
   const { pages, activePageId } = usePages();
   const { entries } = usePageStrip();
   const { addPage, removePages, renamePage, duplicatePage, setActivePage } =
@@ -97,7 +101,9 @@ export function TopBarPages() {
 
   const renderTab = (page: PageStripPage, grouped = false) => {
     const targets = menuTargets(page.id);
-    const active = page.id === activePageId;
+    const active =
+      page.id === activePageId &&
+      editorSpace?.layout.maximizedPaneId !== 'side';
     const editing = editingPage?.id === page.id;
     const frozenWidth = editing ? editingPage.width : null;
     return (
@@ -140,6 +146,8 @@ export function TopBarPages() {
             }
             onActivate={(event) => {
               if (consumedByDrag()) return;
+              if (editorSpace?.layout.maximizedPaneId)
+                editorSpace.activateMain();
               const consumed = handleTabClick(page.id, event);
               if (!consumed) setActivePage(page.id);
             }}
@@ -154,6 +162,11 @@ export function TopBarPages() {
           />
         </ContextMenu.Trigger>
         <ContextMenu.Content>
+          {editorSpace ? (
+            <ContextMenu.Item onSelect={() => openPageBeside(page.id)}>
+              Open beside main
+            </ContextMenu.Item>
+          ) : null}
           <ContextMenu.Item onSelect={() => void groupSelection(page.id)}>
             {`Group ${targets.length} page${targets.length === 1 ? '' : 's'}`}
           </ContextMenu.Item>
@@ -200,9 +213,10 @@ export function TopBarPages() {
 
           const { group } = entry;
           const isCollapsed = Boolean(collapsed[group.id]);
-          const activeMember = entry.pages.find(
-            (page) => page.id === activePageId,
-          );
+          const activeMember =
+            editorSpace?.layout.maximizedPaneId === 'side'
+              ? undefined
+              : entry.pages.find((page) => page.id === activePageId);
           const dropActive =
             target?.kind === 'into-group' && target.groupId === group.id;
           const groupMenuProps = {
@@ -272,6 +286,7 @@ export function TopBarPages() {
         aria-label='Add page'
         title='Add page'
         onClick={() => {
+          editorSpace?.activateMain();
           void addPage().catch((error) =>
             console.error('Add page failed:', error),
           );

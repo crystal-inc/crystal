@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type {
   CreatePresetFrameInput,
   OperationResult,
@@ -18,9 +19,11 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
  */
 async function _createPresetFrame(
   input: CreatePresetFrameInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ frameId: NodeId }>> {
   try {
-    const scene = useSceneStore.getState();
+    const graph = context?.graph ?? requireGraph();
+    const scene = context?.graph ?? useSceneStore.getState();
     const node = createNode('frame', {
       transform: {
         x: input.position.x,
@@ -31,7 +34,7 @@ async function _createPresetFrame(
       },
     });
     node.name = input.preset.name;
-    assignNumberedNodeNames(requireGraph(), [node], input.preset.name);
+    assignNumberedNodeNames(graph, [node], input.preset.name);
     scene.addNode(node);
     return { ok: true, data: { frameId: node.id as NodeId } };
   } catch (e) {
@@ -57,15 +60,19 @@ async function _createPresetFrame(
  */
 export async function createPresetFrame(
   input: CreatePresetFrameInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ frameId: NodeId }>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
-  return runWorkspaceAction(doc, 'Create frame', () =>
-    _createPresetFrame(input),
+  return runWorkspaceAction(
+    doc,
+    'Create frame',
+    () => _createPresetFrame(input, context),
+    context?.captureSelection,
   );
 }

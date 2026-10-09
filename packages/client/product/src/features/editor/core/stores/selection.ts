@@ -1,6 +1,10 @@
 import type { SelectionInteractionCompletion } from '@repo/renderer';
 import { create } from 'zustand';
-import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
+import {
+  sceneTargetKey,
+  type SceneTarget,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { captureCurrentCreationProperties } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import {
   createSceneSelection,
@@ -17,16 +21,16 @@ import {
 import { getSceneGraphAttachmentToken, useSceneStore } from './scene';
 
 export type SelectionPresentation = 'preview' | 'settled';
-// One in-flight UI intent. This owns no graph and is retired on completion,
-// cancellation, replacement, or an explicit row/keyboard selection.
-let finishSelectionInteraction: ((committed: boolean) => void) | null = null;
-
-export function hasPendingSelectionInteraction(): boolean {
-  return finishSelectionInteraction !== null;
+export function hasPendingSelectionInteraction(
+  store: Pick<typeof useSelectionStore, 'getState'> = useSelectionStore,
+): boolean {
+  return store.getState().hasPendingSelectionInteraction();
 }
 
-function normalizeSelection(selection: SceneSelection): SceneSelection {
-  const graph = useSceneStore.getState().graph;
+function normalizeSelection(
+  selection: SceneSelection,
+  graph: SceneGraph | null,
+): SceneSelection {
   return graph ? normalizeSceneSelection(selection, graph) : selection;
 }
 
@@ -42,11 +46,13 @@ function editingPathForSelection(
     : null;
 }
 
-interface SelectionState {
+export interface SelectionState {
   selection: SceneSelection;
   /** Settled UI intent; live membership is published independently. */
   selectionCommitVersion: number;
   beginSelectionInteraction: () => SelectionInteractionCompletion;
+  hasPendingSelectionInteraction: () => boolean;
+  cancelSelectionInteraction: () => void;
   hoveredTarget: SceneTarget | null;
   dropTargetFrameId: string | null;
   editingPathId: string | null;
@@ -83,170 +89,207 @@ function selectionIntent(
     : { selectionCommitVersion: state.selectionCommitVersion + 1 };
 }
 
-function settleExplicitSelection(presentation: SelectionPresentation) {
-  if (presentation !== 'preview') finishSelectionInteraction?.(false);
+/** One pending intent belongs to one view's store and graph attachment. */
+export function createSelectionStore(
+  getGraph: () => SceneGraph | null = () => useSceneStore.getState().graph,
+  capture: typeof captureCurrentCreationProperties = captureCurrentCreationProperties,
+  scenePort: Pick<
+    typeof useSceneStore,
+    'getState' | 'subscribe'
+  > = useSceneStore,
+) {
+  let finishSelectionInteraction: ((committed: boolean) => void) | null = null;
+  const settleExplicitSelection = (presentation: SelectionPresentation) => {
+    if (presentation !== 'preview') finishSelectionInteraction?.(false);
+  };
+  return create<SelectionState>((set, get) => ({
+    selection: createSceneSelection(),
+    selectionCommitVersion: 0,
+    hasPendingSelectionInteraction: () => finishSelectionInteraction !== null,
+    cancelSelectionInteraction: () => finishSelectionInteraction?.(false),
+    beginSelectionInteraction: () => {
+      finishSelectionInteraction?.(false);
+      let initial: SceneSelection | null = get().selection;
+      let attachment = getSceneGraphAttachmentToken(scenePort);
+      let unsubscribe: (() => void) | null = null;
+      const finish = (committed: boolean) => {
+        const before = initial;
+        const owner = attachment;
+        const stop = unsubscribe;
+        unsubscribe = null;
+        stop?.();
+        initial = null;
+        attachment = null;
+        if (finishSelectionInteraction !== finish) return;
+        finishSelectionInteraction = null;
+        if (
+          committed &&
+          before &&
+          owner !== null &&
+          owner === getSceneGraphAttachmentToken(scenePort) &&
+          !sceneSelectionEquals(before, get().selection)
+        ) {
+          set((state) => ({
+            selectionCommitVersion: state.selectionCommitVersion + 1,
+          }));
+        }
+      };
+      finishSelectionInteraction = finish;
+      unsubscribe = scenePort.subscribe((state) => {
+        if (
+          state.graph === null ||
+          getSceneGraphAttachmentToken(scenePort) !== attachment
+        )
+          finish(false);
+      });
+      return Object.assign(finish, {
+        isCurrent: () => finishSelectionInteraction === finish,
+      });
+    },
+    hoveredTarget: null,
+    dropTargetFrameId: null,
+    editingPathId: null,
+
+    select: (target, presentation = 'settled') => {
+      settleExplicitSelection(presentation);
+      set((state) => {
+        const key = sceneTargetKey(target);
+        const selection = createSceneSelection([target]);
+        const editingPathId = editingPathForSelection(
+          state.editingPathId,
+          selection,
+        );
+        if (
+          state.selection.targets.size === 1 &&
+          state.selection.targets.has(key) &&
+          state.editingPathId === editingPathId
+        ) {
+          return state;
+        }
+        return {
+          selection,
+          editingPathId,
+          ...selectionIntent(state, presentation),
+        };
+      });
+      capture(sceneSelectionTargets(get().selection));
+    },
+    setSelection: (targets, presentation = 'settled') => {
+      settleExplicitSelection(presentation);
+      const selection = normalizeSelection(
+        createSceneSelection(targets),
+        getGraph(),
+      );
+      // A marquee re-asserts its selection on every pointermove, and many of
+      // those moves resolve to the selection already held. A fresh reference
+      // would wake every consumer for a write that changed nothing, so an
+      // unchanged selection is not published. Capture still runs — `select`
+      // re-captures on a no-op too, and this is only about who is notified.
+      set((state) => {
+        const editingPathId = editingPathForSelection(
+          state.editingPathId,
+          selection,
+        );
+        return sceneSelectionEquals(state.selection, selection) &&
+          state.editingPathId === editingPathId
+          ? state
+          : {
+              selection,
+              editingPathId,
+              ...selectionIntent(state, presentation),
+            };
+      });
+      capture(sceneSelectionTargets(selection));
+    },
+    restoreSelection: (snapshot) => {
+      settleExplicitSelection('settled');
+      set((state) => {
+        const selection = normalizeSelection(
+          restoreSceneSelection(snapshot),
+          getGraph(),
+        );
+        const editingPathId = editingPathForSelection(
+          state.editingPathId,
+          selection,
+        );
+        return sceneSelectionEquals(state.selection, selection) &&
+          state.editingPathId === editingPathId
+          ? state
+          : { selection, editingPathId, ...selectionIntent(state, 'settled') };
+      });
+    },
+
+    deselect: (target, presentation = 'settled') => {
+      settleExplicitSelection(presentation);
+      set((state) => {
+        const selection = removeSceneSelectionTarget(state.selection, target);
+        const editingPathId = editingPathForSelection(
+          state.editingPathId,
+          selection,
+        );
+        return selection === state.selection &&
+          state.editingPathId === editingPathId
+          ? state
+          : {
+              selection,
+              editingPathId,
+              ...selectionIntent(state, presentation),
+            };
+      });
+      capture(sceneSelectionTargets(get().selection));
+    },
+
+    clearSelection: (presentation = 'settled') => {
+      settleExplicitSelection(presentation);
+      const selection = createSceneSelection();
+      if (get().selection.targets.size > 0 || get().editingPathId !== null)
+        set((state) => ({
+          selection,
+          editingPathId: null,
+          ...selectionIntent(state, presentation),
+        }));
+      capture(sceneSelectionTargets(selection));
+    },
+
+    toggleSelect: (target, presentation = 'settled') => {
+      settleExplicitSelection(presentation);
+      set((state) => {
+        const selection = normalizeSelection(
+          toggleSceneSelectionTarget(state.selection, target),
+          getGraph(),
+        );
+        return {
+          selection,
+          editingPathId: editingPathForSelection(
+            state.editingPathId,
+            selection,
+          ),
+          ...selectionIntent(state, presentation),
+        };
+      });
+      capture(sceneSelectionTargets(get().selection));
+    },
+
+    setHovered: (target) =>
+      set((state) => {
+        if (
+          (state.hoveredTarget === null && target === null) ||
+          (state.hoveredTarget !== null &&
+            target !== null &&
+            sceneTargetKey(state.hoveredTarget) === sceneTargetKey(target))
+        ) {
+          return state;
+        }
+        return { hoveredTarget: target };
+      }),
+    setDropTargetFrame: (id) => set({ dropTargetFrameId: id }),
+    setEditingPathId: (id) => set({ editingPathId: id }),
+  }));
 }
 
-export const useSelectionStore = create<SelectionState>((set, get) => ({
-  selection: createSceneSelection(),
-  selectionCommitVersion: 0,
-  beginSelectionInteraction: () => {
-    finishSelectionInteraction?.(false);
-    let initial: SceneSelection | null = get().selection;
-    let attachment = getSceneGraphAttachmentToken();
-    let unsubscribe: (() => void) | null = null;
-    const finish = (committed: boolean) => {
-      const before = initial;
-      const owner = attachment;
-      const stop = unsubscribe;
-      unsubscribe = null;
-      stop?.();
-      initial = null;
-      attachment = null;
-      if (finishSelectionInteraction !== finish) return;
-      finishSelectionInteraction = null;
-      if (
-        committed &&
-        before &&
-        owner !== null &&
-        owner === getSceneGraphAttachmentToken() &&
-        !sceneSelectionEquals(before, get().selection)
-      ) {
-        set((state) => ({
-          selectionCommitVersion: state.selectionCommitVersion + 1,
-        }));
-      }
-    };
-    finishSelectionInteraction = finish;
-    unsubscribe = useSceneStore.subscribe((state) => {
-      if (state.graph === null || getSceneGraphAttachmentToken() !== attachment)
-        finish(false);
-    });
-    return Object.assign(finish, {
-      isCurrent: () => finishSelectionInteraction === finish,
-    });
-  },
-  hoveredTarget: null,
-  dropTargetFrameId: null,
-  editingPathId: null,
-
-  select: (target, presentation = 'settled') => {
-    settleExplicitSelection(presentation);
-    set((state) => {
-      const key = sceneTargetKey(target);
-      const selection = createSceneSelection([target]);
-      const editingPathId = editingPathForSelection(
-        state.editingPathId,
-        selection,
-      );
-      if (
-        state.selection.targets.size === 1 &&
-        state.selection.targets.has(key) &&
-        state.editingPathId === editingPathId
-      ) {
-        return state;
-      }
-      return {
-        selection,
-        editingPathId,
-        ...selectionIntent(state, presentation),
-      };
-    });
-    captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
-  },
-  setSelection: (targets, presentation = 'settled') => {
-    settleExplicitSelection(presentation);
-    const selection = normalizeSelection(createSceneSelection(targets));
-    // A marquee re-asserts its selection on every pointermove, and many of
-    // those moves resolve to the selection already held. A fresh reference
-    // would wake every consumer for a write that changed nothing, so an
-    // unchanged selection is not published. Capture still runs — `select`
-    // re-captures on a no-op too, and this is only about who is notified.
-    set((state) => {
-      const editingPathId = editingPathForSelection(
-        state.editingPathId,
-        selection,
-      );
-      return sceneSelectionEquals(state.selection, selection) &&
-        state.editingPathId === editingPathId
-        ? state
-        : { selection, editingPathId, ...selectionIntent(state, presentation) };
-    });
-    captureCurrentCreationProperties(sceneSelectionTargets(selection));
-  },
-  restoreSelection: (snapshot) => {
-    settleExplicitSelection('settled');
-    set((state) => {
-      const selection = normalizeSelection(restoreSceneSelection(snapshot));
-      const editingPathId = editingPathForSelection(
-        state.editingPathId,
-        selection,
-      );
-      return sceneSelectionEquals(state.selection, selection) &&
-        state.editingPathId === editingPathId
-        ? state
-        : { selection, editingPathId, ...selectionIntent(state, 'settled') };
-    });
-  },
-
-  deselect: (target, presentation = 'settled') => {
-    settleExplicitSelection(presentation);
-    set((state) => {
-      const selection = removeSceneSelectionTarget(state.selection, target);
-      const editingPathId = editingPathForSelection(
-        state.editingPathId,
-        selection,
-      );
-      return selection === state.selection &&
-        state.editingPathId === editingPathId
-        ? state
-        : { selection, editingPathId, ...selectionIntent(state, presentation) };
-    });
-    captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
-  },
-
-  clearSelection: (presentation = 'settled') => {
-    settleExplicitSelection(presentation);
-    const selection = createSceneSelection();
-    if (get().selection.targets.size > 0 || get().editingPathId !== null)
-      set((state) => ({
-        selection,
-        editingPathId: null,
-        ...selectionIntent(state, presentation),
-      }));
-    captureCurrentCreationProperties(sceneSelectionTargets(selection));
-  },
-
-  toggleSelect: (target, presentation = 'settled') => {
-    settleExplicitSelection(presentation);
-    set((state) => {
-      const selection = normalizeSelection(
-        toggleSceneSelectionTarget(state.selection, target),
-      );
-      return {
-        selection,
-        editingPathId: editingPathForSelection(state.editingPathId, selection),
-        ...selectionIntent(state, presentation),
-      };
-    });
-    captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
-  },
-
-  setHovered: (target) =>
-    set((state) => {
-      if (
-        (state.hoveredTarget === null && target === null) ||
-        (state.hoveredTarget !== null &&
-          target !== null &&
-          sceneTargetKey(state.hoveredTarget) === sceneTargetKey(target))
-      ) {
-        return state;
-      }
-      return { hoveredTarget: target };
-    }),
-  setDropTargetFrame: (id) => set({ dropTargetFrameId: id }),
-  setEditingPathId: (id) => set({ editingPathId: id }),
-}));
+export const useSelectionStore = createSelectionStore();
 
 // HMR is another owner exit: no old subscription or selection snapshot survives it.
-import.meta.hot?.dispose(() => finishSelectionInteraction?.(false));
+import.meta.hot?.dispose(() =>
+  useSelectionStore.getState().cancelSelectionInteraction(),
+);

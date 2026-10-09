@@ -1,4 +1,6 @@
 import type { SceneGraphLike } from '@repo/engine/scene';
+import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
+import { useSceneSelection } from '@/features/editor/core/hooks/useSelection';
 import { useRef, useState } from 'react';
 import { Component } from '@repo/ui-kit/icons';
 import type { NodeType } from '@repo/engine/nodes';
@@ -23,6 +25,8 @@ export function NodeNameInput({
   selection: PropertyPanelSelection;
   graph?: SceneGraphLike | null;
 }) {
+  const submit = useWorkspaceCommand();
+  const sceneSelection = useSceneSelection();
   const resolved = selection.targets[0];
   const nodeName = resolved?.node.name;
   const nodeType = resolved?.node.type;
@@ -90,7 +94,11 @@ export function NodeNameInput({
           {resolved?.target.kind === 'node' && (
             <button
               type='button'
-              onClick={() => void createComponentFromSelection()}
+              onClick={() =>
+                void submit((context) =>
+                  createComponentFromSelection(context, sceneSelection),
+                )
+              }
               aria-label='Create component'
               title='Create component'
               className='shrink-0 cursor-pointer text-editor-label-muted transition-colors hover:text-foreground-secondary'

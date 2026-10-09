@@ -1,39 +1,43 @@
 import type { NodeComponents } from '../nodes/types';
+import {
+  SceneChangeAccumulator,
+  type SceneChangeReader,
+  type RecentNodeChange,
+} from './SceneChangeReader';
+export type { RecentNodeChange } from './SceneChangeReader';
 
-/** One node's accumulated changes since the last polling consumer drain.
- * Missing touched keys mean a full update. Position precision is monotone:
- * one non-position transform edit revokes it for the whole accumulated batch. */
-export interface RecentNodeChange {
-  readonly touched: ReadonlySet<keyof NodeComponents> | undefined;
-  readonly positionOnly: boolean | undefined;
-}
-
-interface PendingNodeChange {
-  full: boolean;
-  touched: Set<keyof NodeComponents> | undefined;
-  positionOnly: boolean | undefined;
-}
-
-/** SceneGraph's change journal. Owns metadata copies independently of observer
- * rows and subscribers. One row replaces parallel id, touched, precision and
- * full-update collections; a drain detaches the complete journal atomically. */
+/** Graph-owned change fan-out. Every consumer receives an independent coherent
+ * journal with metadata owned separately from observer rows and subscribers. */
 export class RecentChanges {
   private changedNodeIds = new Set<string>();
-  private pending = new Map<string, PendingNodeChange>();
+  private readonly journal = new SceneChangeAccumulator();
+  // Pending delivery registry, bounded by live consumers. Readers start at
+  // current content; their owner seeds once and disposes on rebind/close.
+  private readonly readers = new Set<SceneChangeAccumulator>();
 
-  private row(id: string): PendingNodeChange {
-    let row = this.pending.get(id);
-    if (!row) {
-      row = { full: false, touched: undefined, positionOnly: undefined };
-      this.pending.set(id, row);
-    }
-    return row;
+  createReader(): SceneChangeReader {
+    const accumulator = new SceneChangeAccumulator();
+    this.readers.add(accumulator);
+    return {
+      read: () => accumulator.read(),
+      dispose: () => {
+        this.readers.delete(accumulator);
+        accumulator.read();
+      },
+    };
+  }
+
+  dispose(): void {
+    for (const reader of this.readers) reader.read();
+    this.readers.clear();
+    this.journal.read();
+    this.clearBatch();
   }
 
   recordChanged(id: string, fullUpdate = false): void {
     this.changedNodeIds.add(id);
-    const row = this.row(id);
-    if (fullUpdate) this.markFull(row);
+    this.journal.recordChanged(id, fullUpdate);
+    for (const reader of this.readers) reader.recordChanged(id, fullUpdate);
   }
 
   recordTouchedChange(
@@ -43,24 +47,12 @@ export class RecentChanges {
     fullUpdate: boolean,
   ): void {
     this.changedNodeIds.add(id);
-    const row = this.row(id);
-    if (fullUpdate) this.markFull(row);
-    if (row.full) return;
-    if (prefixes && prefixes.size > 0) {
-      const keys = row.touched ?? (row.touched = new Set());
-      for (const key of prefixes) keys.add(key);
-    }
-    if (positionOnly !== undefined)
-      row.positionOnly = (row.positionOnly ?? true) && positionOnly;
+    this.journal.recordTouchedChange(id, prefixes, positionOnly, fullUpdate);
+    for (const reader of this.readers)
+      reader.recordTouchedChange(id, prefixes, positionOnly, fullUpdate);
   }
 
-  private markFull(row: PendingNodeChange): void {
-    row.full = true;
-    row.touched = undefined;
-    row.positionOnly = undefined;
-  }
-
-  /** The per-observer-batch set is independent of the polling journal. */
+  /** The per-observer-batch set is independent of every polling journal. */
   currentBatch(): ReadonlySet<string> {
     return this.changedNodeIds;
   }
@@ -70,8 +62,6 @@ export class RecentChanges {
   }
 
   drainNodeChanges(): ReadonlyMap<string, RecentNodeChange> {
-    const out = this.pending;
-    this.pending = new Map();
-    return out;
+    return this.journal.read();
   }
 }

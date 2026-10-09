@@ -12,6 +12,7 @@ import type { LocalScene, SceneGraphLike } from '@repo/engine/scene';
 import type { LodFlags } from './lod';
 import type { InteractionTaskScope } from '../interactions/InteractionTaskScope';
 import type { TextCreationProperties } from '@repo/engine/nodes';
+import type { TextLayoutMetricsProvider } from '../text-metrics/types';
 
 export interface Disposable {
   destroy(): void;
@@ -81,6 +82,8 @@ export interface SharedEngineContext {
   };
   getPlugin<T>(name: string): T | undefined;
   requestRender: () => void;
+  /** Current metrics and font-id owner for this canvas; null disables measurement. */
+  getTextLayoutMetricsProvider?: () => TextLayoutMetricsProvider | null;
   textEditing: TextEditingShim | null;
   worldTransformCache: WorldTransformCache;
   /**

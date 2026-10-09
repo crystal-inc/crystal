@@ -329,3 +329,45 @@ fn oversized_single_source_is_unsupported_without_allocating_or_stalling() {
     assert!(executor.page(&plan, 1).is_none());
     assert_eq!(executor.bytes(), 0);
 }
+
+#[test]
+fn budget_retarget_preserves_submitted_retirement_ownership_and_counters() {
+    use crate::render::effects::executor::EffectExecutor;
+    let mut metal = make_context().expect("actual Metal device required; unavailable is not pass");
+    let original = VramBudget::desktop();
+    let mut executor = GaussianExecutor::new(metal.queue.clone(), original)
+        .expect("actual Gaussian executor required");
+    let plan = GaussianPlan::new([31, 129], [14.0; 2]).unwrap();
+    let picture = source(plan.input, Color::RED);
+    let page = executor.page(&plan, 1).unwrap();
+    executor
+        .render(&mut metal.skia, &plan, page, &[picture], |_| {})
+        .unwrap();
+    assert_eq!(executor.retired.len(), 1);
+    let marker = executor.retired.front().unwrap().marker.clone();
+    let textures = executor.retired.front().unwrap().output._textures.clone();
+    let bytes = executor.bytes;
+    let frame_bytes = executor.frame_bytes;
+    let unavailable = executor.unavailable;
+    assert!(
+        bytes > 0,
+        "submitted resources must be accounted before retarget"
+    );
+    for budget in [VramBudget::with_cap_bytes(1024 * 1024), original] {
+        executor.set_budget(budget);
+        assert_eq!(executor.budget.cap_bytes(), budget.cap_bytes());
+        assert_eq!(executor.bytes, bytes);
+        assert_eq!(executor.frame_bytes, frame_bytes);
+        assert_eq!(executor.unavailable, unavailable);
+        assert_eq!(executor.retired.len(), 1);
+        let retired = executor.retired.front().unwrap();
+        assert!(std::ptr::eq(&*retired.marker, &*marker));
+        assert_eq!(retired.output._textures.len(), textures.len());
+        assert!(retired
+            .output
+            ._textures
+            .iter()
+            .zip(&textures)
+            .all(|(current, original)| std::ptr::eq(&**current, &**original)));
+    }
+}

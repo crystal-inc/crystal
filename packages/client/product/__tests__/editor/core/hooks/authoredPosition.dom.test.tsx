@@ -2,9 +2,12 @@ import { act, cleanup, renderHook, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
+import { nodeSceneTarget } from '@repo/engine/scene';
+import { resolveTestSceneTarget } from '@test/_sceneTargetTestUtils';
 import {
   getWorldTransform,
   getNodeAuthoredPosition,
+  WorldTransformCache,
 } from '@repo/engine/geometry';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { useSelectedScene } from '@/features/editor/core/hooks/useSelectedScene';
@@ -16,11 +19,20 @@ import {
   createNodePresenceSession,
 } from './_editorFixture';
 
-const counts = vi.hoisted(() => ({ projected: 0 }));
+const counts = vi.hoisted(() => ({ projected: 0, projectionStops: 0 }));
 vi.mock('@repo/renderer', async (original) => {
   const actual = await original<typeof import('@repo/renderer')>();
   return {
     ...actual,
+    subscribeActiveAuthoredEditProjection: (
+      ...args: Parameters<typeof actual.subscribeActiveAuthoredEditProjection>
+    ) => {
+      const stop = actual.subscribeActiveAuthoredEditProjection(...args);
+      return () => {
+        counts.projectionStops++;
+        stop();
+      };
+    },
     projectAuthoredEditNode: (
       ...args: Parameters<typeof actual.projectAuthoredEditNode>
     ) => {
@@ -275,6 +287,109 @@ it('keeps an open Mixed list current when a prepared drag leaves the common valu
   } finally {
     act(() => session.cancel());
     prepared.dispose();
+    await mounted.close();
+  }
+});
+
+it('releases live position resources even when canonical unsubscribe fails, then remounts with current positions', async () => {
+  const mounted = await renderEditorFixture(<div />, {
+    nodes: [
+      {
+        ...createNode('rect', { transform: { x: 10, y: 20 } }),
+        id: 'cleanup-position',
+      },
+    ],
+  });
+  const targets = [
+    resolveTestSceneTarget(mounted.doc, nodeSceneTarget('cleanup-position')),
+  ];
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <WorkspaceDocProvider value={mounted.doc}>{children}</WorkspaceDocProvider>
+  );
+  const subscribeGraph = mounted.graph.subscribeAll.bind(mounted.graph);
+  const graphStop = vi.fn();
+  const graphSubscription = vi
+    .spyOn(mounted.graph, 'subscribeAll')
+    .mockImplementation((notify) => {
+      const stop = subscribeGraph(notify);
+      return () => {
+        graphStop();
+        stop();
+        throw new Error('canonical unsubscribe failed');
+      };
+    });
+  const subscribeLocal = mounted.local.subscribe.bind(mounted.local);
+  const localStop = vi.fn();
+  const localSubscription = vi
+    .spyOn(mounted.local, 'subscribe')
+    .mockImplementation((notify) => {
+      const stop = subscribeLocal(notify);
+      return () => {
+        localStop();
+        stop();
+      };
+    });
+  const dispose = vi.spyOn(WorldTransformCache.prototype, 'dispose');
+  counts.projectionStops = 0;
+  const hook = renderHook(
+    () => useAuthoredPosition(mounted.graph, targets, 'canonical'),
+    { wrapper },
+  );
+  try {
+    expect(hook.result.current).toEqual({ x: 10, y: 20 });
+    expect(() => hook.unmount()).toThrow();
+    expect(graphStop).toHaveBeenCalledOnce();
+    expect(localStop).toHaveBeenCalledOnce();
+    expect(counts.projectionStops).toBe(1);
+    expect(dispose).toHaveBeenCalledOnce();
+    graphSubscription.mockRestore();
+    localSubscription.mockRestore();
+    act(() =>
+      mounted.graph.updateComponent('cleanup-position', 'transform', {
+        x: 75,
+        y: 85,
+      }),
+    );
+    const again = renderHook(
+      () => useAuthoredPosition(mounted.graph, targets, 'canonical'),
+      { wrapper },
+    );
+    expect(again.result.current).toEqual({ x: 75, y: 85 });
+    again.unmount();
+  } finally {
+    graphSubscription.mockRestore();
+    localSubscription.mockRestore();
+    dispose.mockRestore();
+    hook.unmount();
+    await mounted.close();
+  }
+});
+
+it('rolls back live position subscriptions when a later canonical subscription fails', async () => {
+  const mounted = await renderEditorFixture(<div />, {
+    nodes: [{ ...createNode('rect'), id: 'partial-position' }],
+  });
+  const targets = [
+    resolveTestSceneTarget(mounted.doc, nodeSceneTarget('partial-position')),
+  ];
+  const dispose = vi.spyOn(WorldTransformCache.prototype, 'dispose');
+  const graphSubscription = vi
+    .spyOn(mounted.graph, 'subscribeAll')
+    .mockImplementation(() => {
+      throw new Error('canonical subscribe failed');
+    });
+  counts.projectionStops = 0;
+  try {
+    expect(() =>
+      renderHook(() =>
+        useAuthoredPosition(mounted.graph, targets, 'canonical'),
+      ),
+    ).toThrow('canonical subscribe failed');
+    expect(counts.projectionStops).toBeGreaterThan(0);
+    expect(dispose).toHaveBeenCalled();
+  } finally {
+    graphSubscription.mockRestore();
+    dispose.mockRestore();
     await mounted.close();
   }
 });

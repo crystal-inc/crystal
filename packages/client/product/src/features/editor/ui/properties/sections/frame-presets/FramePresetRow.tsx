@@ -1,3 +1,4 @@
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import type { JSX } from 'react';
 import type { FramePreset } from '@repo/engine/nodes';
 import { AspectPreview } from '@repo/ui-kit/graphics/AspectPreview';
@@ -35,11 +36,14 @@ export function FramePresetRow({
   preset,
   onRemove,
 }: FramePresetRowProps): JSX.Element {
+  const canvas = useOptionalCanvasSession();
   return (
     <div className='group flex h-7 w-full items-center rounded-md px-3 transition-colors hover:bg-surface-hover'>
       <button
         type='button'
-        onClick={() => void createPresetFrameFromViewport(preset)}
+        onClick={() =>
+          void createPresetFrameFromViewport(preset, canvas ?? undefined)
+        }
         className='flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left'
       >
         <AspectPreview width={preset.width} height={preset.height} />

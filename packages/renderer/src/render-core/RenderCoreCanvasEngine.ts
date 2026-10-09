@@ -113,6 +113,7 @@ export interface ReloadRequiredInfo {
 export interface RenderCoreCanvasEngineOptions {
   /** Resolve document-owned content hashes inside this engine's cache scope. */
   resolveAssetBytes?: AssetByteResolver;
+  publishLegacyTextSources?: boolean;
 }
 
 /** A registered reload-required consumer (see {@link ReloadRequiredInfo}). */
@@ -300,8 +301,17 @@ export class RenderCoreCanvasEngine {
     getCore: () => this.core,
     getCanvas: () => this.canvas,
   });
+  private publishLegacyTextSources = true;
+  getTextLayoutSource() {
+    return this.graphBinding.textLayoutSource;
+  }
+  getTextLayoutMetricsProvider() {
+    return this.graphBinding.textLayoutMetrics;
+  }
+
   private readonly graphBinding = new RenderCoreGraphBinding({
     getCore: () => this.core,
+    publishLegacyTextSources: () => this.publishLegacyTextSources,
     isDestroyed: () => this.destroyed,
     isReloadRequired: () => this.reloadRequired,
     // One literal for the binding's four `markDirty` call sites — the font push,
@@ -363,6 +373,7 @@ export class RenderCoreCanvasEngine {
     this.core = core;
     this.canvas = canvas;
     this.assetByteResolver = options.resolveAssetBytes ?? null;
+    this.publishLegacyTextSources = options.publishLegacyTextSources ?? true;
   }
 
   /** Register encoded bytes in this engine's resource scope. */
@@ -469,6 +480,7 @@ export class RenderCoreCanvasEngine {
       dirtyTracker: this.dirtyTracker,
       plugins: this.plugins,
       requestRender,
+      getTextLayoutMetricsProvider: () => this.getTextLayoutMetricsProvider(),
     });
     // Keep the concrete shim reference the driver tears down in `destroy`.
     this.textEditing = this.context.textEditing;
@@ -1258,6 +1270,8 @@ export class RenderCoreCanvasEngine {
     this.exportChannel?.dispose();
     this.exportChannel = null;
     this.frameDriver.destroy();
+    this.dirtyTracker?.dispose();
+    this.dirtyTracker = null;
 
     // Tear down the six pointer listeners + the wake-source subscriptions in one
     // call (the disposer `wireInputAndWakeSources` returned). Null after so a

@@ -337,3 +337,7 @@ export type {
   AutoLayoutSizingPreview,
   AutoLayoutSizingPreviewPort,
 } from './systems/autoLayoutSizingPreview';
+
+export { installCanvasDensityWatcher } from './render-core/canvasDensityWatcher';
+
+export * from './render-core/resource-budget/SharedResourceBudget';
