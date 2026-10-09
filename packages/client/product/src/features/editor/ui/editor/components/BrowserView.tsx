@@ -15,6 +15,7 @@ import {
   createBrowserContent,
   type BrowserContentRequest,
 } from '@/features/editor/core/browser/browserContent';
+import { resolveBrowserInput } from '@/features/editor/core/browser/resolveBrowserInput';
 import {
   EditorContentPresentation,
   useEditorSpace,
@@ -72,7 +73,7 @@ function BrowserControls({
   const editor = useEditorSpace();
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [entry, setEntry] = useState<string | null>(null);
-  const [externalError, setExternalError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const address = useRef<HTMLInputElement>(null);
   const surface = useBrowserSurface(session);
   const focus = () => editor?.focus(request.descriptor.viewId);
@@ -107,11 +108,11 @@ function BrowserControls({
   const externalUrl = state.errorUrl ?? state.url;
   const external = async () => {
     if (!externalUrl) return;
-    setExternalError(null);
+    setActionError(null);
     try {
       await getClientHost().browser?.openExternal(externalUrl);
     } catch (error) {
-      setExternalError(
+      setActionError(
         error instanceof Error
           ? error.message
           : 'Could not open this page in your browser.',
@@ -129,12 +130,22 @@ function BrowserControls({
         onSubmit={(event) => {
           event.preventDefault();
           focus();
-          setExternalError(null);
-          const target = entry ?? state.url ?? '';
-          void request.navigate(target).then((accepted) => {
-            if (accepted)
-              setEntry((current) => (current === target ? null : current));
-          });
+          setActionError(null);
+          const input = entry ?? state.url ?? '';
+          try {
+            const target = resolveBrowserInput(input);
+            if (!target) return;
+            void request.navigate(target).then((accepted) => {
+              if (accepted)
+                setEntry((current) => (current === input ? null : current));
+            });
+          } catch (error) {
+            setActionError(
+              error instanceof Error
+                ? error.message
+                : 'Invalid browser address.',
+            );
+          }
         }}
       >
         <button
@@ -162,7 +173,7 @@ function BrowserControls({
           aria-label={state.loading ? 'Stop loading' : 'Reload page'}
           title={state.loading ? 'Stop' : 'Reload'}
           onClick={() => {
-            setExternalError(null);
+            setActionError(null);
             void (state.loading ? session.stop() : session.reload());
           }}
           className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
@@ -185,9 +196,13 @@ function BrowserControls({
           )}
           <input
             ref={address}
-            type='url'
-            aria-label='Website address'
-            placeholder='https://example.com or http://localhost:3000'
+            type='text'
+            inputMode='url'
+            autoCapitalize='none'
+            autoCorrect='off'
+            spellCheck={false}
+            aria-label='Search or enter a URL'
+            placeholder='Search or enter a URL'
             value={entry ?? state.url ?? ''}
             onChange={(event) => setEntry(event.target.value)}
             onFocus={(event) => event.currentTarget.select()}
@@ -212,12 +227,12 @@ function BrowserControls({
           <Link size={15} />
         </button>
       </form>
-      {externalError ? (
+      {actionError ? (
         <p
           role='alert'
           className='shrink-0 px-3 py-2 text-section-label text-foreground-secondary'
         >
-          {externalError}
+          {actionError}
         </p>
       ) : null}
       {state.url && !state.profilePersistent ? (
@@ -246,7 +261,7 @@ function BrowserControls({
             <button
               type='button'
               onClick={() => {
-                setExternalError(null);
+                setActionError(null);
                 void request.retry();
               }}
               className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
@@ -257,7 +272,7 @@ function BrowserControls({
           </div>
         ) : !state.url ? (
           <div className='flex h-full items-center justify-center p-5 text-label text-foreground-secondary'>
-            Enter a website address or localhost URL.
+            Search or enter a URL.
           </div>
         ) : null}
       </div>
