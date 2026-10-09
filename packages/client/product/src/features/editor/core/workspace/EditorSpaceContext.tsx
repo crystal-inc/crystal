@@ -15,6 +15,7 @@ import {
 import { createPortal } from 'react-dom';
 import { createEditorSpacePersistence } from '../editor-space/editorSpacePersistence';
 import { createEditorPaneLayout } from '../editor-space/editorPaneLayout';
+import { createToolsContent } from '../editor-space/toolsContent';
 import { useMountEffect } from '@repo/shared/react';
 import {
   createEditorSpace,
@@ -91,22 +92,29 @@ function useOwnedEditorSpace(
             persistence && Object.hasOwn(persistence.content, kind)
               ? persistence.content[kind]
               : undefined;
-          const restored = restore?.(tab);
+          const restored =
+            kind === 'tools'
+              ? createToolsContent(pane.id, tab.descriptor)
+              : restore?.(tab);
           return restored ? [restored] : [];
         });
-        return tabs.length || pane.activeViewId === null
+        // Upgrade the previous empty picker to an owned new tab on restore.
+        const picker =
+          pane.activeViewId === null ? createToolsContent(pane.id) : null;
+        if (picker) tabs.push(picker);
+        return tabs.length
           ? [
               {
                 ...pane,
                 tabs,
                 activeViewId:
-                  pane.activeViewId === null ||
-                  tabs.some(
+                  picker?.adapter.descriptor.viewId ??
+                  (tabs.some(
                     (tab) =>
                       tab.adapter.descriptor.viewId === pane.activeViewId,
                   )
                     ? pane.activeViewId
-                    : tabs[0]!.adapter.descriptor.viewId,
+                    : tabs[0]!.adapter.descriptor.viewId),
               },
             ]
           : [];
@@ -173,18 +181,41 @@ function useOwnedEditorSpace(
   const mainFocus = () =>
     space.focus('main-canvas', { awaitRegistration: true });
   const open = (content: EditorPaneContent) => {
-    const { viewId, paneId } = content.adapter.descriptor;
+    const { viewId, paneId, resource } = content.adapter.descriptor;
     if (owners.current.has(viewId))
       throw new Error(`Editor tab ${viewId} is already open`);
+    const pane = panesRef.current.find((value) => value.id === paneId);
+    const active = pane?.tabs.find(
+      (tab) => tab.adapter.descriptor.viewId === pane.activeViewId,
+    );
+    // Choosing content fills the selected new tab; another plus always adds one.
+    const replaced =
+      resource.kind !== 'tools' &&
+      active?.adapter.descriptor.resource.kind === 'tools'
+        ? active
+        : undefined;
+    if (replaced) {
+      const replacedId = replaced.adapter.descriptor.viewId;
+      owners.current.delete(replacedId);
+      subscriptions.current.get(replacedId)?.();
+      subscriptions.current.delete(replacedId);
+      replaced.close();
+    }
     owners.current.set(viewId, content);
     observeContent(content);
-    layoutOwner.restore();
-    mainFocus();
+    const preserveMaximize =
+      layoutOwner.getSnapshot().maximizedPaneId === paneId &&
+      (replaced || resource.kind === 'tools');
+    if (!preserveMaximize) layoutOwner.restore();
+    if (preserveMaximize) space.focus(viewId, { awaitRegistration: true });
+    else mainFocus();
     setPanes((previous) => {
       const pane = previous.find((value) => value.id === paneId);
       const next: EditorPane = {
         id: paneId,
-        tabs: [...(pane?.tabs ?? []), content],
+        tabs: replaced
+          ? (pane?.tabs ?? []).map((tab) => (tab === replaced ? content : tab))
+          : [...(pane?.tabs ?? []), content],
         activeViewId: viewId,
         hidden: false,
       };
@@ -193,23 +224,7 @@ function useOwnedEditorSpace(
         : [...previous, next];
     });
   };
-  // The tool picker is an empty pane selection, not a fabricated content tab.
-  const openTools = (paneId = 'side') => {
-    layoutOwner.restore();
-    mainFocus();
-    setPanes((previous) => {
-      const pane = previous.find((value) => value.id === paneId);
-      const next: EditorPane = {
-        id: paneId,
-        tabs: pane?.tabs ?? [],
-        activeViewId: null,
-        hidden: false,
-      };
-      return pane
-        ? previous.map((value) => (value.id === paneId ? next : value))
-        : [...previous, next];
-    });
-  };
+  const openTools = (paneId = 'side') => open(createToolsContent(paneId));
   const activateMain = () => {
     if (layoutOwner.getSnapshot().maximizedPaneId !== null)
       layoutOwner.maximize('main');
@@ -227,7 +242,12 @@ function useOwnedEditorSpace(
           : pane,
       ),
     );
-    space.focus(viewId, { awaitRegistration: true });
+    if (
+      content.adapter.descriptor.resource.kind === 'tools' &&
+      layoutOwner.getSnapshot().maximizedPaneId === null
+    )
+      mainFocus();
+    else space.focus(viewId, { awaitRegistration: true });
   };
   const close = (viewId?: string) => {
     const id = viewId ?? panes.find((pane) => pane.id === 'side')?.activeViewId;

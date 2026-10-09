@@ -1,7 +1,7 @@
 import { useRef } from 'react';
-import { useMountEffect } from '@repo/shared/react';
 import {
   PANEL_RESIZE_HANDLE_THICKNESS,
+  clampPanelSize,
   type PanelContextValue,
 } from '@/shared/panel';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
@@ -10,20 +10,6 @@ import { splitEditorWidth } from '../editor-space/splitEditorWidth';
 export function useCanvasSplitResize(width: number): PanelContextValue {
   const editor = useEditorSpace();
   const dragWidth = useRef<number | null>(null);
-  const pending = useRef<(() => void) | null>(null);
-  const frame = useRef<number | null>(null);
-  const flush = () => {
-    if (frame.current !== null) window.cancelAnimationFrame(frame.current);
-    frame.current = null;
-    const apply = pending.current;
-    pending.current = null;
-    apply?.();
-  };
-  useMountEffect(() => () => {
-    if (frame.current !== null) window.cancelAnimationFrame(frame.current);
-    frame.current = null;
-    pending.current = null;
-  });
   const minSize = Math.min(PANEL_RESIZE_HANDLE_THICKNESS, width / 2);
   const maxSize = Math.max(minSize, width - minSize);
   return {
@@ -40,22 +26,16 @@ export function useCanvasSplitResize(width: number): PanelContextValue {
         dragWidth.current = width;
       },
       endResize: () => {
-        flush();
         dragWidth.current = null;
       },
       resize: (size) => {
         const extent = dragWidth.current ?? width;
         if (extent <= 0) return;
         const minimum = Math.min(PANEL_RESIZE_HANDLE_THICKNESS, extent / 2);
-        const next = Math.min(extent - minimum, Math.max(minimum, size));
-        if (dragWidth.current === null) {
-          editor?.layoutOwner.resizePair('main', 'side', next / extent);
-          return;
-        }
-        pending.current = () =>
-          editor?.layoutOwner.resizePair('main', 'side', next / extent);
-        if (frame.current === null)
-          frame.current = window.requestAnimationFrame(flush);
+        const next = clampPanelSize(size, minimum, extent - minimum);
+        // The shared panel gesture applies live geometry immediately, just as
+        // Tokens does. An extra RAF here delays layout behind the pointer.
+        editor?.layoutOwner.resizePair('main', 'side', next / extent);
       },
     },
     meta: { minSize, maxSize },

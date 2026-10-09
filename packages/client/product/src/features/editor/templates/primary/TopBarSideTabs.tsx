@@ -1,5 +1,13 @@
 import { useSyncExternalStore } from 'react';
-import { Frame, File, Globe, Loader2, Plus, X } from '@repo/ui-kit/icons';
+import {
+  Frame,
+  File,
+  Globe,
+  Loader2,
+  Plus,
+  PlusSquare,
+  X,
+} from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   useEditorSpace,
@@ -58,11 +66,13 @@ function SideTab({ tab }: { tab: EditorPaneContent }) {
     editor.layout.maximizedPaneId !== 'main';
   const Icon = metadata.loading
     ? Loader2
-    : tab.adapter.descriptor.resource.kind === 'browser'
-      ? Globe
-      : tab.adapter.canvasSession
-        ? Frame
-        : File;
+    : tab.adapter.descriptor.resource.kind === 'tools'
+      ? PlusSquare
+      : tab.adapter.descriptor.resource.kind === 'browser'
+        ? Globe
+        : tab.adapter.canvasSession
+          ? Frame
+          : File;
   return (
     <div
       className={cn(

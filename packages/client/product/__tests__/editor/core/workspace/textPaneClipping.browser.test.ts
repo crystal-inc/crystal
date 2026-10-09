@@ -293,17 +293,14 @@ it('positions actual side PM and clips fresh pointer input to its canvas while k
   await expect.poll(() => pm.textContent?.includes('continued')).toBe(true);
   expect(root.scrollLeft).toBe(0);
   expect(root.scrollTop).toBe(0);
-  // A real window resize moves the pane without multiplying its CSS origin.
-  const localLeft = host.getBoundingClientRect().left - pane.left;
+  // The pane boundary moves; the text stays at its screen position and is
+  // uncovered or clipped, rather than navigating with the divider.
+  const screenLeft = host.getBoundingClientRect().left;
   await page.viewport(1260, 840);
   await expect.poll(() => root.getBoundingClientRect().left).toBe(840);
-  expect(
-    Math.abs(
-      host.getBoundingClientRect().left -
-        root.getBoundingClientRect().left -
-        localLeft,
-    ),
-  ).toBeLessThan(0.5);
+  expect(Math.abs(host.getBoundingClientRect().left - screenLeft)).toBeLessThan(
+    0.5,
+  );
   expect(root.scrollLeft).toBe(0);
   expect(root.scrollTop).toBe(0);
   await page.viewport(1200, 800);
