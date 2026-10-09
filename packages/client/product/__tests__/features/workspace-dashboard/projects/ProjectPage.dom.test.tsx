@@ -1,4 +1,8 @@
-import { CommittedWorkspaceError } from '@/features/workspace-catalog';
+import {
+  registerImportedWorkspace,
+  type RegisterImportedWorkspaceOptions,
+  CommittedWorkspaceError,
+} from '@/features/workspace-catalog';
 import { hostedCreatedWorkspaceFixture } from '../../workspace-catalog/_hostedCreatedWorkspace';
 import '../../onboarding/_existingAccountRpc';
 import {
@@ -34,6 +38,7 @@ import { pickFiles as hostPickFiles } from '../../../_setup/clientHost';
 
 const mocks = vi.hoisted(() => ({
   importFigFile: vi.fn(),
+  importPenpotFile: vi.fn(),
   importCrystalFile: vi.fn(),
   importWebPage: vi.fn(),
 }));
@@ -45,6 +50,16 @@ vi.mock('@/features/figma-import/importFigFile', async (importOriginal) => {
     >();
   return { ...actual, importFigFile: mocks.importFigFile };
 });
+
+vi.mock(
+  '@/features/penpot-import/importPenpotFile',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/penpot-import/importPenpotFile')
+    >()),
+    importPenpotFile: mocks.importPenpotFile,
+  }),
+);
 
 vi.mock('@/features/crystal-file/importCrystalFile', async (importOriginal) => {
   const actual =
@@ -69,11 +84,11 @@ vi.mock('@/features/editor/templates/primary', () => ({
 }));
 
 const projectId = 'project-1' as ProjectId;
-const projectLocation: WorkspaceLocation = {
+const projectLocation = {
   kind: 'project',
   teamId: fakeTeamId,
   projectId,
-};
+} satisfies WorkspaceLocation;
 
 function project(
   options: {
@@ -923,3 +938,406 @@ it('hosted Crystal warning Open pauses for parent refetch while Dismiss still re
     vi.unstubAllGlobals();
   }
 });
+
+function reviewHostedImport(format: 'fig' | 'penpot' | 'web') {
+  const auth = signedInProductAuth();
+  const server = hostedCreatedWorkspaceFixture(auth.session, projectLocation);
+  const fake = createFakeWorkspaceCatalog();
+  const local = createLocalProductServices();
+  const id = `review-${format}-${crypto.randomUUID()}`;
+  server.expectCreate(id);
+  const importMock =
+    format === 'fig'
+      ? mocks.importFigFile
+      : format === 'penpot'
+        ? mocks.importPenpotFile
+        : mocks.importWebPage;
+  window.history.replaceState(null, '', `/projects/${projectId}`);
+  const view = render(
+    <ProductApp
+      composition={{
+        screens: { editor: editorScreen },
+        services: {
+          ...local,
+          auth,
+          workspaceCatalog: {
+            ...local.workspaceCatalog,
+            mutationOptions: { networkMode: 'always', retry: 3 },
+            createWorkspaceCatalog: async () => fake.catalog,
+            getHostedRuntime: () => server.runtime,
+          },
+        },
+      }}
+    />,
+  );
+  const trigger = format === 'web' ? 'Import from web' : `Import .${format}`;
+  let triggerNode: HTMLElement | undefined;
+  const start = async () => {
+    triggerNode = await screen.findByRole('button', { name: trigger });
+    await userEvent.click(triggerNode);
+    if (format === 'web') {
+      await userEvent.type(
+        screen.getByRole('textbox', { name: 'Website URL' }),
+        'https://example.com',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Import' }));
+    }
+  };
+  const pick = () => {
+    if (format !== 'web') {
+      const file = new File([], `Review.${format}`);
+      hostPickFiles.mockResolvedValueOnce({
+        status: 'selected',
+        files: [
+          {
+            name: file.name,
+            size: file.size,
+            mediaType: file.type,
+            toFile: async () => file,
+          },
+        ],
+      });
+    }
+  };
+  const refetch = (held: ReturnType<typeof deferred<void>>) => {
+    server.waitForParentRead(() => held.promise);
+    const notify = vi.mocked(fake.catalog.subscribe).mock.calls[0]?.[0];
+    if (!notify) throw new Error('Actual catalog subscription must exist');
+    notify();
+  };
+  const stop = () => {
+    view.unmount();
+    server.destroy();
+    vi.unstubAllGlobals();
+  };
+  return {
+    server,
+    fake,
+    id,
+    importMock,
+    trigger,
+    get triggerNode() {
+      if (!triggerNode) throw new Error('Actual trigger must have started');
+      return triggerNode;
+    },
+    start,
+    pick,
+    refetch,
+    stop,
+  };
+}
+
+it.each(['fig', 'penpot'] as const)(
+  'review: %s retains actual committed metadata response during temporary parent refetch without a second create',
+  async (format) => {
+    const h = reviewHostedImport(format);
+    const metadata = deferred<void>();
+    const parent = deferred<void>();
+    const settled = deferred<void>();
+    h.server.waitForCreateResponse(() => metadata.promise);
+    h.importMock.mockImplementationOnce(
+      async (_file: File, options: RegisterImportedWorkspaceOptions) => {
+        try {
+          const result = await registerImportedWorkspace({
+            ...options,
+            workspaceName: 'Review',
+            generateId: () => h.id,
+            populate: async () => {
+              throw new Error('Controlled post-creation failure');
+            },
+          });
+          return { ...result, warnings: [] };
+        } finally {
+          settled.resolve();
+        }
+      },
+    );
+    try {
+      h.pick();
+      await h.start();
+      await waitFor(() =>
+        expect(
+          h.server.requests.filter((r) =>
+            new URL(r.url).pathname.endsWith('/workspaces/create'),
+          ),
+        ).toHaveLength(1),
+      );
+      h.refetch(parent);
+      await waitFor(() =>
+        expect(
+          h.server.requests.filter((r) =>
+            new URL(r.url).pathname.endsWith('/projects/get'),
+          ),
+        ).toHaveLength(2),
+      );
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole('button', { name: 'Create Workspace' })
+            .hasAttribute('disabled'),
+        ).toBe(true),
+      );
+      expect(h.triggerNode.hasAttribute('disabled')).toBe(true);
+      await act(async () => {
+        metadata.resolve();
+        await settled.promise;
+      });
+      await act(async () => parent.resolve());
+      await screen.findByText('File created, but setup did not finish.');
+      expect(screen.getByText(h.id)).toBeTruthy();
+      expect(
+        screen
+          .getByRole('button', { name: h.trigger })
+          .hasAttribute('disabled'),
+      ).toBe(true);
+      expect(h.importMock).toHaveBeenCalledOnce();
+      expect(
+        h.server.requests.filter((r) =>
+          new URL(r.url).pathname.endsWith('/workspaces/create'),
+        ),
+      ).toHaveLength(1);
+    } finally {
+      metadata.resolve();
+      parent.resolve();
+      h.stop();
+    }
+  },
+);
+
+it('review: web committed close reopens recovery for the same exact child without another create', async () => {
+  const h = reviewHostedImport('web');
+  h.importMock.mockImplementationOnce(
+    async (_target: string, options: RegisterImportedWorkspaceOptions) => {
+      const result = await registerImportedWorkspace({
+        ...options,
+        workspaceName: 'Review',
+        generateId: () => h.id,
+        populate: async () => {
+          throw new Error('Controlled post-creation failure');
+        },
+      });
+      return { ...result, warnings: [] };
+    },
+  );
+  try {
+    await h.start();
+    await screen.findByText('File created, but setup did not finish.');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(
+      screen.queryByRole('dialog', { name: 'Import from website' }),
+    ).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: h.trigger }));
+    await screen.findByText('File created, but setup did not finish.');
+    expect(screen.getByText(h.id)).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Open created file' }),
+    );
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(`/editor/${h.id}`),
+    );
+    expect(h.importMock).toHaveBeenCalledOnce();
+    expect(
+      h.server.requests.filter((r) =>
+        new URL(r.url).pathname.endsWith('/workspaces/create'),
+      ),
+    ).toHaveLength(1);
+  } finally {
+    h.stop();
+  }
+});
+
+it.each(['fig', 'penpot', 'web'] as const)(
+  'review: %s warning acceptance pauses through actual parent refetch without disposing its successful handoff',
+  async (format) => {
+    const h = reviewHostedImport(format);
+    const parent = deferred<void>();
+    const dispose = vi.fn();
+    h.importMock.mockImplementationOnce(
+      async (_input: unknown, options: RegisterImportedWorkspaceOptions) => {
+        const result = await registerImportedWorkspace({
+          ...options,
+          workspaceName: 'Review',
+          generateId: () => h.id,
+          populate: async () => undefined,
+        });
+        dispose.mockImplementation(result.dispose);
+        return {
+          ...result,
+          dispose,
+          warnings:
+            format === 'web'
+              ? ['Review warning']
+              : [{ feature: 'Geometry', reason: 'Review warning' }],
+        };
+      },
+    );
+    try {
+      h.pick();
+      await h.start();
+      await screen.findByRole('button', { name: 'Open workspace' });
+      h.refetch(parent);
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole('button', { name: h.trigger, hidden: format === 'web' })
+            .hasAttribute('disabled'),
+        ).toBe(true),
+      );
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Open workspace' }),
+      );
+      expect(dispose).not.toHaveBeenCalled();
+      expect(window.location.pathname).toBe(`/projects/${projectId}`);
+      await act(async () => parent.resolve());
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole('button', { name: 'Open workspace' })
+            .hasAttribute('disabled'),
+        ).toBe(false),
+      );
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Open workspace' }),
+      );
+      await waitFor(() =>
+        expect(window.location.pathname).toBe(`/editor/${h.id}`),
+      );
+      expect(dispose).not.toHaveBeenCalled();
+      expect(h.importMock).toHaveBeenCalledOnce();
+      expect(
+        h.server.requests.filter((r) =>
+          new URL(r.url).pathname.endsWith('/workspaces/create'),
+        ),
+      ).toHaveLength(1);
+    } finally {
+      parent.resolve();
+      h.stop();
+    }
+  },
+);
+
+it.each(['fig', 'penpot', 'web'] as const)(
+  'review: %s zero-warning success is held through parent refetch without early navigation or disposal',
+  async (format) => {
+    const h = reviewHostedImport(format);
+    const metadata = deferred<void>();
+    const parent = deferred<void>();
+    const settled = deferred<void>();
+    const dispose = vi.fn();
+    h.server.waitForCreateResponse(() => metadata.promise);
+    h.importMock.mockImplementationOnce(
+      async (_input: unknown, options: RegisterImportedWorkspaceOptions) => {
+        try {
+          const result = await registerImportedWorkspace({
+            ...options,
+            workspaceName: 'Review',
+            generateId: () => h.id,
+            populate: async () => undefined,
+          });
+          dispose.mockImplementation(result.dispose);
+          return { ...result, dispose, warnings: [] };
+        } finally {
+          settled.resolve();
+        }
+      },
+    );
+    try {
+      h.pick();
+      await h.start();
+      await waitFor(() =>
+        expect(
+          h.server.requests.filter((r) =>
+            new URL(r.url).pathname.endsWith('/workspaces/create'),
+          ),
+        ).toHaveLength(1),
+      );
+      h.refetch(parent);
+      await waitFor(() =>
+        expect(
+          h.server.requests.filter((r) =>
+            new URL(r.url).pathname.endsWith('/projects/get'),
+          ),
+        ).toHaveLength(2),
+      );
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole('button', {
+              name: 'Create Workspace',
+              hidden: format === 'web',
+            })
+            .hasAttribute('disabled'),
+        ).toBe(true),
+      );
+      await act(async () => {
+        metadata.resolve();
+        await settled.promise;
+      });
+      await screen.findByRole('button', { name: 'Open workspace' });
+      expect(window.location.pathname).toBe(`/projects/${projectId}`);
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Open workspace' }),
+      );
+      expect(dispose).not.toHaveBeenCalled();
+      expect(window.location.pathname).toBe(`/projects/${projectId}`);
+      await act(async () => parent.resolve());
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole('button', { name: 'Open workspace' })
+            .hasAttribute('disabled'),
+        ).toBe(false),
+      );
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Open workspace' }),
+      );
+      await waitFor(() =>
+        expect(window.location.pathname).toBe(`/editor/${h.id}`),
+      );
+      expect(dispose).not.toHaveBeenCalled();
+      expect(h.importMock).toHaveBeenCalledOnce();
+    } finally {
+      metadata.resolve();
+      parent.resolve();
+      h.stop();
+    }
+  },
+);
+
+it.each(['fig', 'penpot', 'web'] as const)(
+  'review: %s actual retired original owner cannot retain or publish a committed receipt',
+  async (format) => {
+    const h = reviewHostedImport(format);
+    h.importMock.mockImplementationOnce(
+      async (_input: unknown, options: RegisterImportedWorkspaceOptions) => {
+        const result = await registerImportedWorkspace({
+          ...options,
+          workspaceName: 'Review',
+          generateId: () => h.id,
+          populate: async () => {
+            throw new Error('Controlled post-creation failure');
+          },
+        });
+        return { ...result, warnings: [] };
+      },
+    );
+    try {
+      h.pick();
+      await h.start();
+      await screen.findByText('File created, but setup did not finish.');
+      expect(screen.getByText(h.id)).toBeTruthy();
+      await act(async () => h.server.runtime.scope.destroy());
+      expect(
+        screen.queryByText('File created, but setup did not finish.'),
+      ).toBeNull();
+      expect(screen.queryByText(h.id)).toBeNull();
+      expect(
+        h.server.requests.filter((r) =>
+          new URL(r.url).pathname.endsWith('/workspaces/create'),
+        ),
+      ).toHaveLength(1);
+    } finally {
+      h.stop();
+    }
+  },
+);

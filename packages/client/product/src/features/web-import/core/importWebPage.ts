@@ -23,6 +23,7 @@ import {
 } from '@/features/workspace-catalog';
 
 export interface ImportWebPageDeps {
+  beforeRegister?: () => void | Promise<void>;
   hosted?: RegisterImportedWorkspaceOptions['hosted'];
   assertCurrent?: () => void;
   catalog: WorkspaceCatalog;
@@ -108,6 +109,9 @@ export async function importWebPage(
   // (validate → stage assets → insert nodes). The shared helper owns the
   // new-workspace lifecycle (canonical id + pooled open + catalog registration + warm
   // handoff to the editor's open).
+  deps.assertCurrent?.();
+  deps.hosted?.runtime.scope.assertActive();
+  await deps.beforeRegister?.();
   deps.assertCurrent?.();
   deps.hosted?.runtime.scope.assertActive();
   const { workspaceId, dispose, committed } = await registerImportedWorkspace({

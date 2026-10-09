@@ -121,3 +121,26 @@ it('preserves the actual captured V2 parent and committed scoped child for penpo
     vi.unstubAllGlobals();
   }
 });
+
+it('runs the original pre-register admission after penpot conversion and before any metadata or local producer exists', async () => {
+  const fake = createFakeWorkspaceCatalog();
+  const pause = new Error('Paused before metadata');
+  const beforeRegister = vi.fn(async () => {
+    throw pause;
+  });
+  await expect(
+    importPenpotFile(new File([], 'Paused.penpot'), {
+      catalog: fake.catalog,
+      location: {
+        kind: 'project',
+        teamId: fakeTeamId,
+        projectId: 'parent' as ProjectId,
+      },
+      environment: {} as GeometryProjectionEnvironment,
+      beforeRegister,
+    }),
+  ).rejects.toBe(pause);
+  expect(beforeRegister).toHaveBeenCalledOnce();
+  expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  expect(fake.catalog.getLocalIdentity).not.toHaveBeenCalled();
+});

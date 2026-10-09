@@ -30,12 +30,7 @@ export function useInvitationLanding(token: string | null) {
   const client = useWorkspaceCatalogResourceCache();
   const [opening] = useState(() => crypto.randomUUID());
   const inspection = useWorkspaceCatalogResourceQuery({
-    key: [
-      'workspace-catalog',
-      'invitation-landing',
-      hosted?.scope.key,
-      opening,
-    ],
+    key: ['invitation-landing', hosted?.scope.key, opening],
     enabled: !!token && active,
     queryFn: () => {
       if (!hosted || !token) throw new Error('Invitation unavailable');

@@ -44,6 +44,7 @@ export interface FigmaImportResult {
 }
 
 export interface ImportFigFileOptions {
+  beforeRegister?: () => void | Promise<void>;
   hosted?: RegisterImportedWorkspaceOptions['hosted'];
   assertCurrent?: () => void;
   catalog: WorkspaceCatalog;
@@ -92,6 +93,9 @@ export async function importFigFile(
   // off-document, stages every asset once, and inserts all pages as ONE atomic
   // (it maps IR pages to doc pages positionally, allocating surplus outside the
   // atomic so the page-registry observer can see them before the insert).
+  options.assertCurrent?.();
+  options.hosted?.runtime.scope.assertActive();
+  await options.beforeRegister?.();
   options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
   const { workspaceId, dispose, committed } = await registerImportedWorkspace({
