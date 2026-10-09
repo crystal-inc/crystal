@@ -12,7 +12,7 @@ export function usePublishCanvasViewportRect(
 ): RefCallback<HTMLDivElement> {
   const editor = useEditorSpace();
   const session = useOptionalCanvasSession();
-  const split = editor?.side !== null && editor?.side !== undefined;
+  const split = editor?.sidePaneShown ?? false;
   const publishWorkArea = editor?.publishWorkArea;
   const layoutOwner = editor?.layoutOwner;
   useMountEffect(() => () => {

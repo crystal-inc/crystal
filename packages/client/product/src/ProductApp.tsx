@@ -94,6 +94,8 @@ import {
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
 import { WorkspaceCanvas } from '@/features/editor/ui/editor/components/WorkspaceCanvas';
+import { restoreBrowserContent } from '@/features/editor/core/browser/browserContent';
+import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
 import { useSession } from '@/features/auth/core/hooks/useSession';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
@@ -281,6 +283,10 @@ function ProductEditorLifetime({
         persistence={{
           ownerId: session.principal.userId,
           content: {
+            browser: (tab) =>
+              restoreBrowserContent(tab, getClientHost().browser, (request) => (
+                <BrowserView request={request} />
+              )),
             canvas: (tab) =>
               restoreWorkspaceCanvasContent(tab, (request) => (
                 <WorkspaceCanvas request={request} />
