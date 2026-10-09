@@ -23,3 +23,12 @@ export function panelAxis(side: PanelSide): PanelAxis {
 export function panelGrowsPositive(side: PanelSide): boolean {
   return side === 'left' || side === 'top';
 }
+
+/** Clamp a live panel size; shared by docked panels and proportional splits. */
+export function clampPanelSize(
+  value: number,
+  min: number,
+  max: number,
+): number {
+  return Math.min(max, Math.max(min, value));
+}

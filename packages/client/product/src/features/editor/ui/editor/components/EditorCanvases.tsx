@@ -39,13 +39,21 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
         aria-label='Main canvas pane'
         aria-hidden={maximized || undefined}
         inert={maximized}
-        className='absolute inset-0 z-0'
+        data-canvas-opening
+        className='absolute inset-0 z-0 overflow-clip'
         style={{
           right: split ? `calc(100% - ${maximized ? mainEdge : splitX}px)` : 0,
           visibility: maximized ? 'hidden' : undefined,
         }}
       >
-        {main}
+        {/* The pane is only an opening over the same full-window surface used
+            beneath Tokens. Resizing it never allocates a new Main drawable. */}
+        <div
+          data-canvas-surface='window'
+          className='absolute left-0 top-0 h-screen w-screen'
+        >
+          {main}
+        </div>
       </div>
       {split && editor ? (
         <div
@@ -70,7 +78,9 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
             )}
           </Panel.Provider>
           <div className='absolute inset-0 overflow-hidden' ref={outlet}>
-            {side ? null : <EditorSideTools />}
+            {!side || side.adapter.descriptor.resource.kind === 'tools' ? (
+              <EditorSideTools />
+            ) : null}
           </div>
         </div>
       ) : null}

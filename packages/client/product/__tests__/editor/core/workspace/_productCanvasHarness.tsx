@@ -456,6 +456,10 @@ export function measuredSplitGeometry() {
   }
   vi.stubGlobal('ResizeObserver', GeometryObserver);
   const bounds = (element: Element): DOMRect => {
+    // jsdom has no layout. Model the actual viewport-sized renderer wrapper,
+    // separately from its resizable opening, rather than treating both as a pane.
+    if (element.closest('[data-canvas-surface="window"]'))
+      return new DOMRect(0, 0, window.innerWidth, window.innerHeight);
     if (element.getAttribute('aria-label') === 'Canvas work area')
       return new DOMRect(12, 18, 900, 600);
     const pane = element.closest<HTMLElement>(

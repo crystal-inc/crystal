@@ -129,6 +129,22 @@ pub async fn create_canvas_output(app: tauri::AppHandle, id: String) -> Result<(
         .map_err(|e| e.to_string())?
 }
 
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum CanvasContentAnchor {
+    #[default]
+    Left,
+    Right,
+}
+
+#[derive(serde::Deserialize)]
+struct CanvasClipRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CanvasOutputRect {
@@ -139,6 +155,9 @@ pub struct CanvasOutputRect {
     dpr: f64,
     viewport_height: f64,
     viewport_width: f64,
+    #[serde(default)]
+    content_anchor: CanvasContentAnchor,
+    clip: Option<CanvasClipRect>,
 }
 
 #[tauri::command]
@@ -163,6 +182,15 @@ pub async fn set_canvas_output_rect(
         || rect.dpr <= 0.0
     {
         return Err("invalid canvas output geometry".to_owned());
+    }
+    if rect.clip.as_ref().is_some_and(|clip| {
+        ![clip.x, clip.y, clip.width, clip.height]
+            .iter()
+            .all(|n| n.is_finite())
+            || clip.width < 0.0
+            || clip.height < 0.0
+    }) {
+        return Err("invalid canvas output clipping".to_owned());
     }
     let id = output_id(&request)?.to_owned();
     let handle = app.clone();
@@ -201,6 +229,24 @@ pub async fn set_canvas_output_rect(
                 );
                 let frame =
                     crate::platform::apple::layer::canvas_native_frame(&window, webview, css);
+                let clip_frame = rect.clip.as_ref().map(|clip| {
+                    let clip_css = objc2_core_foundation::CGRect::new(
+                        objc2_core_foundation::CGPoint::new(clip.x, clip.y),
+                        objc2_core_foundation::CGSize::new(clip.width, clip.height),
+                    );
+                    let clip_native = crate::platform::apple::layer::canvas_native_frame(
+                        &window, webview, clip_css,
+                    );
+                    // Mask geometry is layer-local; both rectangles underwent
+                    // the same AppKit / UIKit coordinate conversion.
+                    objc2_core_foundation::CGRect::new(
+                        objc2_core_foundation::CGPoint::new(
+                            clip_native.origin.x - frame.origin.x,
+                            clip_native.origin.y - frame.origin.y,
+                        ),
+                        clip_native.size,
+                    )
+                });
                 let full_window = rect.x == 0.0
                     && rect.y == 0.0
                     && (rect.height - rect.viewport_height).abs() < 0.5
@@ -211,6 +257,8 @@ pub async fn set_canvas_output_rect(
                     frame,
                     rect.dpr,
                     full_window,
+                    matches!(rect.content_anchor, CanvasContentAnchor::Right),
+                    clip_frame,
                 );
             });
         let _ = tx.send(result);
