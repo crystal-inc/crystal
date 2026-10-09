@@ -38,8 +38,10 @@ export function useMainCanvasSession() {
     if (initial && doc.getPage(initial.pageId)) {
       session.binding.state.page.getState().setActivePageId(initial.pageId);
       session.binding.state.viewport.getState().setViewport(initial.camera);
-      session.binding.state.selection.getState().setSelection(
-        initial.selection.targets.filter((target) =>
+      // Restoring view UI does not choose a new source for creation properties.
+      session.binding.state.selection.getState().restoreSelection({
+        ...initial.selection,
+        targets: initial.selection.targets.filter((target) =>
           resolveSceneTarget({
             pageId: initial.pageId,
             graph: session.binding.getGraph(),
@@ -47,7 +49,7 @@ export function useMainCanvasSession() {
             target,
           }),
         ),
-      );
+      });
     } else {
       // Compatibility Main ports may still hold another document's camera/selection.
       session.binding.state.viewport.getState().resetViewport();
