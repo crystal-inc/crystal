@@ -365,6 +365,10 @@ pub(super) fn create_on_view(
     let profile = profile(identifier);
     unsafe {
         config.setWebsiteDataStore(&profile);
+        // WK's macOS UA omits Safari, so sites can serve a legacy, fixed-width
+        // layout. Preserve the system WebKit UA and append its frozen Safari
+        // compatibility token; keep it stable across resize to retain page state.
+        config.setApplicationNameForUserAgent(Some(&NSString::from_str("Safari/605.1.15")));
     }
     let view = mtm
         .alloc::<BrowserView>()
