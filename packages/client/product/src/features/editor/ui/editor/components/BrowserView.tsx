@@ -25,8 +25,10 @@ import { useBrowserSurface } from './useBrowserSurface';
 /** Mounted by the tab owner, even while its outlet is hidden or another tab is active. */
 export function BrowserView({ request }: { request: BrowserContentRequest }) {
   const editor = useEditorSpace();
-  useSyncExternalStore(request.subscribe, request.getSnapshot);
-  const session = request.getSession();
+  const { session, sessionId } = useSyncExternalStore(
+    request.subscribe,
+    request.getRuntimeSnapshot,
+  );
   useMountEffect(() => {
     const space = editor?.space;
     const unregister = space?.register(request.adapter);
@@ -55,11 +57,7 @@ export function BrowserView({ request }: { request: BrowserContentRequest }) {
   });
   return session ? (
     <EditorContentPresentation>
-      <BrowserControls
-        key={request.getSessionIdentity()}
-        request={request}
-        session={session}
-      />
+      <BrowserControls key={sessionId} request={request} session={session} />
     </EditorContentPresentation>
   ) : null;
 }

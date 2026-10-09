@@ -34,12 +34,17 @@ const savedStateSchema = z.object({
   requestedUrl: browserUrl.nullable().optional(),
 });
 
+/** Observable session ownership; React must subscribe to this value instead of reading a mutable getter during render. */
+export interface BrowserRuntimeSnapshot {
+  readonly session: BrowserSession | null;
+  readonly sessionId: string;
+}
+
 export interface BrowserContentRequest {
   readonly adapter: EditorContentAdapter;
   readonly descriptor: EditorViewDescriptor;
   readonly signal: AbortSignal;
-  getSession(): BrowserSession | null;
-  getSessionIdentity(): string;
+  getRuntimeSnapshot(): BrowserRuntimeSnapshot;
   getSnapshot(): BrowserState;
   subscribe(listener: () => void): () => void;
   start(onOpenUrl: (url: string) => void): void;
@@ -72,15 +77,14 @@ export function restoreBrowserContent(
     focused: false,
     profilePersistent: false,
   };
-  let session: BrowserSession | null = null;
+  let runtime: BrowserRuntimeSnapshot = { session: null, sessionId: '' };
   let requestedUrl = state.data.requestedUrl ?? initial.url;
-  let sessionIdentity = '';
   let creationFailed = false;
   let popup: ((url: string) => void) | undefined;
   const addressListeners = new Set<() => void>();
   let unsubscribe: (() => void) | undefined;
   const listeners = new Set<() => void>();
-  const getSnapshot = () => session?.getSnapshot() ?? initial;
+  const getSnapshot = () => runtime.session?.getSnapshot() ?? initial;
   const subscribe = (listener: () => void) => {
     listeners.add(listener);
     return () => {
@@ -92,9 +96,9 @@ export function restoreBrowserContent(
   };
   const createSession = (url: string | null) => {
     creationFailed = false;
-    sessionIdentity = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
     const created = host.create({
-      id: sessionIdentity,
+      id: sessionId,
       initialUrl: url,
       onOpenUrl: (value) => {
         if (!controller.signal.aborted) popup?.(value);
@@ -103,10 +107,10 @@ export function restoreBrowserContent(
         for (const listener of addressListeners) listener();
       },
     });
-    session = created;
+    runtime = { session: created, sessionId };
     unsubscribe = created.subscribe(notify);
     void created.readiness.catch(() => {
-      if (session === created && !controller.signal.aborted) {
+      if (runtime.session === created && !controller.signal.aborted) {
         creationFailed = true;
         notify();
       }
@@ -130,8 +134,7 @@ export function restoreBrowserContent(
     adapter,
     descriptor,
     signal: controller.signal,
-    getSession: () => session,
-    getSessionIdentity: () => sessionIdentity,
+    getRuntimeSnapshot: () => runtime,
     getSnapshot,
     subscribe,
     subscribeFocusAddress(listener) {
@@ -147,7 +150,7 @@ export function restoreBrowserContent(
         requestedUrl = parsed.data;
         notify();
       }
-      await session?.navigate(url);
+      await runtime.session?.navigate(url);
       return parsed.success;
     },
     async retry() {
@@ -156,13 +159,13 @@ export function restoreBrowserContent(
         getSnapshot().errorUrl ?? getSnapshot().url ?? requestedUrl;
       if (creationFailed) {
         unsubscribe?.();
-        void session?.close();
+        void runtime.session?.close();
         createSession(target);
-      } else if (target) await session?.navigate(target);
-      else await session?.reload();
+      } else if (target) await runtime.session?.navigate(target);
+      else await runtime.session?.reload();
     },
     start(onOpenUrl) {
-      if (session || controller.signal.aborted) return;
+      if (runtime.session || controller.signal.aborted) return;
       // Native creation is a mount event, never a side effect of restoring during render.
       popup = onOpenUrl;
       createSession(initial.url ?? requestedUrl);
@@ -178,7 +181,7 @@ export function restoreBrowserContent(
       unsubscribe?.();
       listeners.clear();
       addressListeners.clear();
-      void session?.close();
+      void runtime.session?.close();
     },
   };
 }
