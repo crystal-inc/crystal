@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import type { OperationResult } from '@repo/workspace/operations';
 import { hasComponent, type NodeId } from '@repo/engine/nodes';
 import {
@@ -82,6 +83,7 @@ async function runDetach(
   graph: SceneGraphLike,
   instanceIds: readonly NodeId[],
   label: string,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
   // Opening a transaction that writes nothing still leaves an entry the user
   // has to undo past.
@@ -100,13 +102,23 @@ async function runDetach(
   }
 
   try {
-    await runWorkspaceAction(doc, label, (mutation) => {
-      const scene = mutation.scene(page.id);
-      for (const id of instanceIds) {
-        const failure = _detachInstance(scene, doc.componentIndex, page.id, id);
-        if (failure) throw new DetachFailure(failure);
-      }
-    });
+    await runWorkspaceAction(
+      doc,
+      label,
+      (mutation) => {
+        const scene = mutation.scene(page.id);
+        for (const id of instanceIds) {
+          const failure = _detachInstance(
+            scene,
+            doc.componentIndex,
+            page.id,
+            id,
+          );
+          if (failure) throw new DetachFailure(failure);
+        }
+      },
+      context?.captureSelection,
+    );
     return { ok: true };
   } catch (error) {
     const cause = error instanceof AtomicError ? error.cause : error;
@@ -136,14 +148,17 @@ async function runDetach(
  * caller error and is reported as `not-instance` rather than quietly skipped —
  * the opposite reading from `detachInstances`, which is handed a selection.
  */
-export async function detachInstance(input: {
-  instanceId: NodeId;
-}): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+export async function detachInstance(
+  input: {
+    instanceId: NodeId;
+  },
+  context?: WorkspaceSceneContext,
+): Promise<OperationResult> {
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) return noActiveDoc();
   let graph: SceneGraphLike;
   try {
-    graph = requireGraph();
+    graph = context?.graph ?? requireGraph();
   } catch (error) {
     return {
       ok: false,
@@ -154,7 +169,7 @@ export async function detachInstance(input: {
       },
     };
   }
-  return runDetach(doc, graph, [input.instanceId], 'Detach instance');
+  return runDetach(doc, graph, [input.instanceId], 'Detach instance', context);
 }
 
 /**
@@ -164,10 +179,13 @@ export async function detachInstance(input: {
  * instances are not an error here — they are simply not the subject, the same
  * reading `resetInstance` takes. Selecting no instance at all writes nothing.
  */
-export async function detachInstances(input: {
-  instanceIds: readonly NodeId[];
-}): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+export async function detachInstances(
+  input: {
+    instanceIds: readonly NodeId[];
+  },
+  context?: WorkspaceSceneContext,
+): Promise<OperationResult> {
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) return noActiveDoc();
 
   // Inside the guard for the same reason `runDetach` catches: the declared
@@ -177,7 +195,7 @@ export async function detachInstances(input: {
   let graph: SceneGraphLike;
   let targets: readonly NodeId[];
   try {
-    graph = requireGraph();
+    graph = context?.graph ?? requireGraph();
     targets = input.instanceIds.filter((id) => {
       const node = graph.getNode(id);
       return node !== undefined && hasComponent(node, 'instance');
@@ -198,5 +216,6 @@ export async function detachInstances(input: {
     graph,
     targets,
     targets.length > 1 ? 'Detach instances' : 'Detach instance',
+    context,
   );
 }

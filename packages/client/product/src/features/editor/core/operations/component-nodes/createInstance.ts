@@ -3,17 +3,17 @@ import type {
   OperationResult,
 } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
-import {
-  useSceneStore,
-  requireGraph,
-} from '@/features/editor/core/stores/scene';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
-import { isValidInstanceParent } from '@repo/engine/scene';
+import {
+  isValidInstanceParent,
+  nodeSceneTarget,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { insertAtWorldPoint } from '@repo/engine/operations';
-import { nodeSceneTarget } from '@repo/engine/scene';
 
 /**
  * Canonical createInstance — exported in TWO forms because the renderer's
@@ -33,11 +33,18 @@ import { nodeSceneTarget } from '@repo/engine/scene';
  */
 export function createInstanceSync(
   input: CreateInstanceInput,
+  context?: {
+    readonly graph: SceneGraph;
+    readonly selection: Pick<
+      ReturnType<typeof useSelectionStore.getState>,
+      'setSelection'
+    >;
+  },
 ): OperationResult<{ instanceId: NodeId }> {
   try {
-    const scene = useSceneStore.getState();
-    const selection = useSelectionStore.getState();
-    const graph = requireGraph();
+    const graph = context?.graph ?? requireGraph();
+    const scene = graph;
+    const selection = context?.selection ?? useSelectionStore.getState();
 
     const setNode = graph.getNode(input.componentSetId);
     if (!setNode || !hasComponent(setNode, 'componentSet')) {

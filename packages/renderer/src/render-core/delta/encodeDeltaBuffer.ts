@@ -21,7 +21,11 @@ import type { DeltaWireRegistry } from './deltaWireRegistry';
 import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
 import { encodeNodeSections, measureNodeSections } from './encodeNodeSections';
 import { projectWireAutoLayout } from './projectWireAutoLayout';
-import { createActiveInstanceTextLayoutProjection } from './instanceTextLayoutProjection';
+import {
+  createActiveInstanceTextLayoutProjection,
+  createInstanceTextLayoutProjection,
+} from './instanceTextLayoutProjection';
+import type { TextLayoutMetricsProvider } from '../../text-metrics/types';
 
 /** REORDER body header: parent u32 + child count u32. */
 const REORDER_BODY_HEADER_SIZE = 8;
@@ -67,6 +71,8 @@ export interface EncodeContext {
    * deferred any. The owner re-encodes them in a later batch.
    */
   onDeferredInstanceText?: (instanceIds: ReadonlySet<string>) => void;
+  /** `undefined` supports legacy callers; `null` disables measurement for this host. */
+  textLayoutMetrics?: TextLayoutMetricsProvider | null;
 }
 
 /**
@@ -169,7 +175,10 @@ export function encodeRecords(
   headerFlags: number,
   ctx: EncodeContext,
 ): ArrayBuffer {
-  const instanceTextProjection = createActiveInstanceTextLayoutProjection();
+  const instanceTextProjection =
+    ctx.textLayoutMetrics === undefined
+      ? createActiveInstanceTextLayoutProjection()
+      : createInstanceTextLayoutProjection(ctx.textLayoutMetrics);
   const isActiveUpsert = (
     record: RecordV2,
   ): record is Extract<RecordV2, { op: typeof OPS.UPSERT }> =>

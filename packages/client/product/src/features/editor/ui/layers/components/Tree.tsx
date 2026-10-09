@@ -1,12 +1,11 @@
-import { useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { useSceneWithStructure } from '@/features/editor/core/hooks';
 import {
-  useSceneStore,
-  requireGraph,
-} from '@/features/editor/core/stores/scene';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+  useCanvasSceneStore,
+  useCanvasPageStore,
+} from '@/features/editor/core/hooks/useCanvasState';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useLayersContext } from '../context/LayersContext';
@@ -27,7 +26,7 @@ import { LAYER_ROW_SLOT_PX } from '../layerRowMetrics';
 const LAYER_ROW_OVERSCAN = 16;
 
 /** Flat-list layer tree with drag-and-drop reordering. */
-export function LayersTree() {
+export function LayersTree({ label = 'Layer tree' }: { label?: string }) {
   const {
     state: { collapsedKeys },
     actions: { setCollapsedKeys },
@@ -35,32 +34,38 @@ export function LayersTree() {
   useRevealSelection();
   const doc = useWorkspaceDoc();
   const { getRootIds, structuralVersion } = useSceneWithStructure();
-  const version = useSceneStore((s) => s.version);
-  const activePageId = useActivePageStore((s) => s.activePageId);
+  const version = useCanvasSceneStore((s) => s.version);
+  const activePageId = useCanvasPageStore((s) => s.activePageId);
 
   const rootIds = getRootIds();
-  const graph = requireGraph();
-  const pageId = activePageId ?? findScenePage(doc, graph)?.id ?? '';
+  const graph = useCanvasSceneStore((state) => state.graph);
+  const pageId =
+    activePageId ?? (graph ? findScenePage(doc, graph)?.id : undefined) ?? '';
 
-  const { intent, handleDragEnd, getDragGroup, handleDragStart } =
-    useLayerDrag(setCollapsedKeys);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const getRowRoot = useCallback(() => scrollRef.current, []);
+  const { intent, handleDragEnd, getDragGroup, handleDragStart } = useLayerDrag(
+    setCollapsedKeys,
+    getRowRoot,
+  );
 
   const flatItems = useMemo(
     () =>
-      buildLayerTreeProjection({
-        pageId,
-        graph,
-        components: doc.componentIndex,
-        rootIds,
-        collapsedKeys,
-      }),
+      graph
+        ? buildLayerTreeProjection({
+            pageId,
+            graph,
+            components: doc.componentIndex,
+            rootIds,
+            collapsedKeys,
+          })
+        : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [structuralVersion, version, collapsedKeys, doc, graph, pageId],
   );
 
   // The tree owns its own scrolling so the virtualizer has a viewport it can
   // measure without the panel above having to hand one down.
-  const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: flatItems.length,
     getScrollElement: () => scrollRef.current,
@@ -89,7 +94,7 @@ export function LayersTree() {
       <div
         ref={scrollRef}
         role='tree'
-        aria-label='Layer tree'
+        aria-label={label}
         aria-multiselectable='true'
         // `min-h-0 flex-1` rather than `h-full`: a percentage height only
         // resolves against a parent whose own height is definite, and engines

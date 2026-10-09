@@ -1,3 +1,4 @@
+import { CanvasPropertyEditScope } from '../../core/workspace/CanvasPropertyEditScope';
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useMemo } from 'react';
 import { Panel } from '@/shared/panel';
@@ -44,11 +45,13 @@ import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets
 
 export function PrimaryPropertiesPanel() {
   return (
-    <Panel.Content className='pb-12'>
-      <Panel.Body>
-        <PropertiesPanelContent />
-      </Panel.Body>
-    </Panel.Content>
+    <CanvasPropertyEditScope>
+      <Panel.Content className='pb-12'>
+        <Panel.Body>
+          <PropertiesPanelContent />
+        </Panel.Body>
+      </Panel.Content>
+    </CanvasPropertyEditScope>
   );
 }
 

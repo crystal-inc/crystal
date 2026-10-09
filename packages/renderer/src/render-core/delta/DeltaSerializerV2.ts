@@ -33,6 +33,12 @@ import {
 import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
 import { coreBlendMode } from './coreBlendWire';
 import type { AssetRegistry } from '../channels/assetRegistry';
+import type { TextLayoutMetricsProvider } from '../../text-metrics/types';
+import {
+  textNodeIdsUsingFont,
+  textNodeUsesFont,
+  type ReadyFont,
+} from '../../shapes/text/fontReadyInvalidation';
 export { CONTAINER_WIRE_KINDS, coreBlendMode } from './coreBlendWire';
 
 function dependencyKey(pageId: string, setId: string): string {
@@ -97,6 +103,7 @@ export class DeltaSerializerV2 {
   private readonly cacheScope = createCacheScope();
   private readonly graph: SceneGraph;
   private readonly localScene: LocalScene;
+  private readonly getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null;
   private readonly instanceResolution:
     | InstanceOverrideResolutionContext
     | undefined;
@@ -134,6 +141,7 @@ export class DeltaSerializerV2 {
    * publishing bytes. The next successful call must therefore reseed the
    * native mirror with a BULK rather than continue that discarded delta. */
   private needsBulkReseed = false;
+  private disposed = false;
 
   /**
    * Instances whose occurrence text a previous batch deferred (its per-batch
@@ -179,9 +187,11 @@ export class DeltaSerializerV2 {
     instanceResolution?: InstanceOverrideResolutionContext,
     onForeignSourceChange?: () => void,
     assets?: AssetRegistry,
+    getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null,
   ) {
     this.graph = graph;
     this.localScene = localScene;
+    this.getTextLayoutMetrics = getTextLayoutMetrics;
     this.instanceResolution = instanceResolution;
     this.registry = new DeltaWireRegistry((nodeId) => {
       // A recursive REMOVE retires descendants without necessarily surfacing
@@ -235,12 +245,65 @@ export class DeltaSerializerV2 {
    * pins the serializer + its old SceneGraph in the overlay's subscriber set).
    */
   dispose(): void {
+    this.disposed = true;
     devTrace('delta-serializer.disposed', () => ({
       serializerId: this.debugId,
     }));
     this.unsubscribeOverlay();
     this.unsubscribeComponents();
     this.cacheScope.dispose();
+  }
+
+  /** Font ownership follows this bound Page and its installed wire dependencies. */
+  usesFont(ready: ReadyFont): boolean {
+    if (this.disposed) return false;
+    if (this.fontConsumerNodeIds(ready).length > 0) return true;
+    for (const key of this.liveFontDependencyKeys()) {
+      const dependency = this.installedDependencies.get(key);
+      if (!dependency) continue;
+      for (const id of dependency.nodeIds) {
+        const node = dependency.source.scene.getNode(id);
+        if (node && textNodeUsesFont(node, ready)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Installed definitions retain faces only while reachable from this live view. */
+  private liveFontDependencyKeys(): ReadonlySet<string> {
+    const keys = new Set<string>();
+    const resolution = this.instanceResolution;
+    if (!resolution) return keys;
+    const visit = (node: BaseNode, pageId: string): void => {
+      const dependency = resolveInstanceWireDependency(
+        pageId,
+        resolution.components,
+        node,
+      );
+      if (!dependency) return;
+      const key = dependencyKey(
+        dependency.source.address.pageId,
+        dependency.source.address.nodeId,
+      );
+      if (keys.has(key)) return;
+      keys.add(key);
+      const installed = this.installedDependencies.get(key);
+      if (!installed) return;
+      for (const id of installed.nodeIds) {
+        const child = installed.source.scene.getNode(id);
+        if (child) visit(child, installed.source.address.pageId);
+      }
+    };
+    for (const entry of mergedEntries(this.localScene))
+      visit(entry.node, resolution.pageId);
+    return keys;
+  }
+
+  /** Dirty only active-scene seeds; foreign definition ids belong to another Page. */
+  fontConsumerNodeIds(ready: ReadyFont): string[] {
+    return this.disposed
+      ? []
+      : textNodeIdsUsingFont(this.graph, ready, this.instanceResolution);
   }
 
   /**
@@ -328,6 +391,7 @@ export class DeltaSerializerV2 {
       graph: this.graph,
       coreBlendMode,
       effectiveScene: this.localScene,
+      textLayoutMetrics: this.getTextLayoutMetrics?.(),
       onDeferredInstanceText: (ids) => {
         for (const id of ids) this.collectingDeferred?.add(id);
       },
@@ -374,7 +438,7 @@ export class DeltaSerializerV2 {
    */
   pendingInstanceTextIds(): readonly string[] {
     return [...this.deferredInstanceText].filter((id) =>
-      this.graph.getNode(id),
+      this.localScene.getEffectiveNode(id),
     );
   }
 
@@ -548,6 +612,7 @@ export class DeltaSerializerV2 {
         if (child) visit(child, sourceNode.id);
       }
     };
+    this.registry.retainDependencyRoot(set.id);
     visit(set, null, true);
     for (const previousId of installed?.nodeIds ?? []) {
       if (nodeIds.has(previousId)) continue;
@@ -738,7 +803,16 @@ export class DeltaSerializerV2 {
    * single-consumer case where competing for the drain is correct.
    */
   serializeIncremental(changedIds?: ReadonlySet<string>): ArrayBuffer {
-    if (this.needsBulkReseed) return this.serializeBulk();
+    // Choose reseeding before opening an incremental collector: a nested
+    // bulk would publish its deferred tail, then have it overwritten by the
+    // outer incremental's empty collector.
+    if (
+      this.needsBulkReseed ||
+      (this.invalidatedDependencies.size > 0 &&
+        (overlayActive(this.localScene) || this.overlayWasActive))
+    ) {
+      return this.serializeBulk();
+    }
     const owed = this.pendingInstanceTextIds();
     let changed = changedIds;
     let tailOnly = false;
@@ -774,12 +848,6 @@ export class DeltaSerializerV2 {
   private serializeIncrementalAttempt(
     changedIds?: ReadonlySet<string>,
   ): ArrayBuffer {
-    if (
-      this.invalidatedDependencies.size > 0 &&
-      (overlayActive(this.localScene) || this.overlayWasActive)
-    ) {
-      return this.serializeBulk();
-    }
     if (overlayActive(this.localScene) || this.overlayWasActive) {
       const graphChanged = this.withInvalidatedLocalConsumers(
         changedIds ?? this.drainGraphChanges(),
@@ -1207,10 +1275,13 @@ export class DeltaSerializerV2 {
       parent === null
         ? structuralChildIds
         : autoLayoutPaintOrder(this.graph.getNode(parent), structuralChildIds);
-    const actual = childIds.filter(
-      (id) =>
-        this.registry.isInterned(id) &&
-        this.registry.parentOf.get(id) === parent,
+    const actual = this.registry.includeDependencyRoots(
+      parent,
+      childIds.filter(
+        (id) =>
+          this.registry.isInterned(id) &&
+          this.registry.parentOf.get(id) === parent,
+      ),
     );
 
     const cached = this.registry.childOrder.get(parent) ?? [];

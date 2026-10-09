@@ -1,12 +1,11 @@
-import {
-  useSceneNode,
-  requireGraph,
-} from '@/features/editor/core/stores/scene';
+import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspaceOperation';
+import { useSceneNode } from '@/features/editor/core/hooks/useCanvasSceneNodes';
+import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
 import { hasComponent } from '@repo/engine/nodes';
 import {
-  addComponentProperty,
-  editComponentProperty,
-  deleteComponentProperty,
+  addComponentProperty as addComponentPropertyRaw,
+  editComponentProperty as editComponentPropertyRaw,
+  deleteComponentProperty as deleteComponentPropertyRaw,
 } from '@/features/editor/core/operations/component-nodes/componentPropertyDefs';
 
 /**
@@ -18,8 +17,14 @@ import {
  * the set), so the editor re-renders on add/edit/delete without extra wiring.
  */
 export function useComponentProperties(setId: string) {
+  const addComponentProperty = useWorkspaceOperation(addComponentPropertyRaw);
+  const editComponentProperty = useWorkspaceOperation(editComponentPropertyRaw);
+  const deleteComponentProperty = useWorkspaceOperation(
+    deleteComponentPropertyRaw,
+  );
+  const graph = useSceneGraph();
   const node = useSceneNode(setId);
-  if (!node || !hasComponent(node, 'componentSet')) return null;
+  if (!graph || !node || !hasComponent(node, 'componentSet')) return null;
 
   const defs = hasComponent(node, 'componentPropertyDefs')
     ? node.components.componentPropertyDefs.definitions
@@ -29,7 +34,7 @@ export function useComponentProperties(setId: string) {
   // Every OTHER componentSet in the document — the pool of instanceSwap targets
   // (a set can't swap to itself, so the authoring set is excluded).
   const componentSets: { id: string; name: string }[] = [];
-  for (const n of requireGraph().getAllNodes().values()) {
+  for (const n of graph.getAllNodes().values()) {
     if (hasComponent(n, 'componentSet') && n.id !== setId) {
       componentSets.push({ id: n.id, name: n.name });
     }

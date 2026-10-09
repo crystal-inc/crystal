@@ -1,3 +1,4 @@
+import type { SceneChangeReader } from './SceneChangeReader';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type {
   BaseNode,
@@ -96,7 +97,7 @@ export interface SceneGraphLike {
   getVersion(): number;
   /** Changes when node membership, parentage, or sibling ordering changes. */
   getStructuralVersion?(): number;
-  /** Ids changed during the most recent observer batch. Empty outside a batch. */
+  /** Legacy destructive journal: IDs accumulated since its last drain. */
   getRecentChangedNodeIds(): ReadonlySet<string>;
   /**
    * Per-node component keys touched by incremental edits since the last call —
@@ -110,6 +111,9 @@ export interface SceneGraphLike {
   >;
   /** Optional precise transform journal; drain before changed node ids. */
   getRecentTransformPositionOnly?(): ReadonlyMap<string, boolean>;
+
+  /** Independent pending delivery for a long-lived consumer; dispose on rebind/close. */
+  createChangeReader?(): SceneChangeReader;
 
   // --- Writes ---
   addNode(

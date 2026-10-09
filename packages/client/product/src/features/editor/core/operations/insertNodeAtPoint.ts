@@ -2,6 +2,7 @@ import type {
   InsertNodeAtPointInput,
   OperationResult,
 } from '@repo/workspace/operations';
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type { NodeId } from '@repo/engine/nodes';
 import {
   createNode,
@@ -12,7 +13,10 @@ import { insertAtWorldPoint } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import { materializeSceneGeometry } from '@repo/renderer';
+import {
+  materializeSceneGeometry,
+  type SceneGeometryProjection,
+} from '@repo/renderer';
 
 /**
  * Internal logic for insertNodeAtPoint — pure work, no atomic boundary.
@@ -20,6 +24,8 @@ import { materializeSceneGeometry } from '@repo/renderer';
  */
 async function _insertNodeAtPoint(
   input: InsertNodeAtPointInput,
+  context?: WorkspaceSceneContext,
+  projection?: SceneGeometryProjection,
 ): Promise<OperationResult<{ nodeId: NodeId }>> {
   const point = parseFinitePoint(input, { x: 'worldX', y: 'worldY' });
   if (!point.ok) return { ok: false, error: point.error };
@@ -27,7 +33,7 @@ async function _insertNodeAtPoint(
   const geometry = parseNodeTransformGeometry(input, 'insert-at-point');
   if (!geometry.ok) return { ok: false, error: geometry.error };
 
-  const graph = requireGraph();
+  const graph = context?.graph ?? requireGraph();
   // Realize the input spec into a fresh `BaseNode` (assigns an id, applies
   // type defaults). Carry the transient `_children` field if the caller
   // pre-built a parser-emitted subtree (SVG import).
@@ -50,7 +56,11 @@ async function _insertNodeAtPoint(
     point.value.x,
     point.value.y,
   );
-  materializeSceneGeometry(graph, [nodeId]);
+  materializeSceneGeometry(
+    graph,
+    [nodeId],
+    projection ?? context?.geometryProjection,
+  );
   return { ok: true, data: { nodeId: nodeId as NodeId } };
 }
 
@@ -67,8 +77,10 @@ async function _insertNodeAtPoint(
  */
 export async function insertNodeAtPoint(
   input: InsertNodeAtPointInput,
+  context?: WorkspaceSceneContext,
+  projection?: SceneGeometryProjection,
 ): Promise<OperationResult<{ nodeId: NodeId }>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
@@ -77,7 +89,7 @@ export async function insertNodeAtPoint(
   }
   try {
     return await runWorkspaceAction(doc, 'Insert node', () =>
-      _insertNodeAtPoint(input),
+      _insertNodeAtPoint(input, context, projection),
     );
   } catch (e) {
     return {

@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { sha256 } from '@repo/shared';
-import { encodeAuthorHeader, REALTIME_AUTHOR_HEADER } from '@repo/api-contracts';
+import {
+  encodeAuthorHeader,
+  REALTIME_AUTHOR_HEADER,
+} from '@repo/api-contracts';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
@@ -9,7 +12,6 @@ import {
   type WorkspaceRealtimeSocket,
 } from '@/features/editor/core/workspace/workspaceRealtimeClient';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
-import { publishAgentStepLabel } from '@/features/editor/core/workspace/agentStepLabels';
 import { peerRectUpdate } from './_agentUpdates';
 
 const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
@@ -191,14 +193,20 @@ describe('author-aware realtime apply', () => {
     expect(docA.getPages()[0]!.sceneGraph.getNode('agent-rect')).toBeDefined();
     expect(docA.undo.peekUndoLabel()).toBe('Agent');
     docA.undo.undo();
-    expect(docA.getPages()[0]!.sceneGraph.getNode('agent-rect')).toBeUndefined();
+    expect(
+      docA.getPages()[0]!.sceneGraph.getNode('agent-rect'),
+    ).toBeUndefined();
     await a.client.dispose();
 
     const docB = await openDoc();
     const b = await connect(docB, 'user-2');
     const stackBefore = docB.undo.manager.undoStack.length;
     b.socket.message(
-      inlineHead(docB, await peerRectUpdate(docB, 'agent-rect'), AGENT_FOR_USER_1),
+      inlineHead(
+        docB,
+        await peerRectUpdate(docB, 'agent-rect'),
+        AGENT_FOR_USER_1,
+      ),
     );
     expect(b.head.store.getSnapshot().serverSequence).toBe(6);
     expect(docB.getPages()[0]!.sceneGraph.getNode('agent-rect')).toBeDefined();
@@ -206,11 +214,9 @@ describe('author-aware realtime apply', () => {
     await b.client.dispose();
   });
 
-  it('labels each agent step from the published step label, as its own undo entry', async () => {
+  it('keeps each own-agent row as a separate default-labeled undo entry', async () => {
     const doc = await openDoc();
     const { client, socket } = await connect(doc, 'user-1');
-    publishAgentStepLabel(doc.id, 6, 'Agent: insert Hero');
-    publishAgentStepLabel(doc.id, 7, 'Agent: insert Footer');
     const first = await peerRectUpdate(doc, 'hero');
     socket.message(inlineHead(doc, first, AGENT_FOR_USER_1));
     const second = await peerRectUpdate(doc, 'footer');
@@ -223,40 +229,61 @@ describe('author-aware realtime apply', () => {
         nextStateHash(digest('a'), first),
       ),
     );
-    expect(doc.undo.peekUndoLabel()).toBe('Agent: insert Footer');
+    expect(doc.undo.peekUndoLabel()).toBe('Agent');
     doc.undo.undo();
     expect(doc.getPages()[0]!.sceneGraph.getNode('footer')).toBeUndefined();
     expect(doc.getPages()[0]!.sceneGraph.getNode('hero')).toBeDefined();
-    expect(doc.undo.peekUndoLabel()).toBe('Agent: insert Hero');
+    expect(doc.undo.peekUndoLabel()).toBe('Agent');
     await client.dispose();
   });
 
-  it('relabels an agent step whose label is published only after its row applied', async () => {
-    // Its own document id: step labels are process-wide, keyed by document and row.
-    const doc = await openDoc('document-late-label');
-    const { client, socket } = await connect(doc, 'user-1');
-    socket.message(
-      inlineHead(doc, await peerRectUpdate(doc, 'hero'), AGENT_FOR_USER_1),
+  // The unified agent log has no canonical row/step-label publication contract.
+  // Exercise document/history ownership rather than the removed design-run log.
+  it('applies a repeated canonical own-agent row only once', async () => {
+    const doc = await openDoc('document-repeated-agent-row');
+    const { client, head, socket } = await connect(doc, 'user-1');
+    const frame = inlineHead(
+      doc,
+      await peerRectUpdate(doc, 'hero'),
+      AGENT_FOR_USER_1,
     );
+    socket.message(frame);
+    socket.message(frame);
+    expect(head.store.getSnapshot().serverSequence).toBe(6);
+    expect(doc.undo.manager.undoStack).toHaveLength(1);
     expect(doc.undo.peekUndoLabel()).toBe('Agent');
-
-    publishAgentStepLabel(doc.id, 6, 'Agent: insert Hero');
-    expect(doc.undo.peekUndoLabel()).toBe('Agent: insert Hero');
     doc.undo.undo();
-    expect(doc.undo.peekRedoLabel()).toBe('Agent: insert Hero');
+    expect(doc.getPages()[0]!.sceneGraph.getNode('hero')).toBeUndefined();
+    doc.undo.redo();
+    expect(doc.getPages()[0]!.sceneGraph.getNode('hero')).toBeDefined();
     await client.dispose();
   });
 
-  it('stops waiting for a late step label once the client is disposed', async () => {
-    const doc = await openDoc('document-disposed-label');
+  it('keeps the bounded own-agent history usable while its persistent client stays open', async () => {
+    const doc = await openDoc('document-agent-history-bound');
     const { client, socket } = await connect(doc, 'user-1');
-    socket.message(
-      inlineHead(doc, await peerRectUpdate(doc, 'hero'), AGENT_FOR_USER_1),
-    );
-    await client.dispose();
-
-    publishAgentStepLabel(doc.id, 6, 'Agent: insert Hero');
+    let previous = digest('a');
+    for (let row = 0; row < 105; row++) {
+      const bytes = await peerRectUpdate(doc, `agent-node-${row}`);
+      socket.message(
+        inlineHead(doc, bytes, AGENT_FOR_USER_1, 6 + row, previous),
+      );
+      previous = nextStateHash(previous, bytes);
+    }
+    expect(doc.undo.manager.undoStack).toHaveLength(100);
     expect(doc.undo.peekUndoLabel()).toBe('Agent');
+    await doc.undo.undoAsync();
+    expect(
+      doc.getPages()[0]!.sceneGraph.getNode('agent-node-104'),
+    ).toBeUndefined();
+    expect(
+      doc.getPages()[0]!.sceneGraph.getNode('agent-node-103'),
+    ).toBeDefined();
+    await doc.undo.redoAsync();
+    expect(
+      doc.getPages()[0]!.sceneGraph.getNode('agent-node-104'),
+    ).toBeDefined();
+    await client.dispose();
   });
 
   it('keeps a frame without an author, and a user-authored one, untracked', async () => {
@@ -266,7 +293,13 @@ describe('author-aware realtime apply', () => {
     socket.message(inlineHead(doc, first, undefined));
     const second = await peerRectUpdate(doc, 'user');
     socket.message(
-      inlineHead(doc, second, { kind: 'user' }, 7, nextStateHash(digest('a'), first)),
+      inlineHead(
+        doc,
+        second,
+        { kind: 'user' },
+        7,
+        nextStateHash(digest('a'), first),
+      ),
     );
     expect(doc.getPages()[0]!.sceneGraph.getNode('user')).toBeDefined();
     expect(doc.undo.canUndo()).toBe(false);
@@ -277,7 +310,11 @@ describe('author-aware realtime apply', () => {
     const doc = await openDoc();
     const { client, socket } = await connect(doc, 'user-1');
     socket.message(
-      inlineHead(doc, await peerRectUpdate(doc, 'agent-rect'), AGENT_FOR_USER_1),
+      inlineHead(
+        doc,
+        await peerRectUpdate(doc, 'agent-rect'),
+        AGENT_FOR_USER_1,
+      ),
     );
     expect(socket.updateFrames()).toEqual([]);
     doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('local', 1), doc);
@@ -288,8 +325,10 @@ describe('author-aware realtime apply', () => {
   it('tracks a replayed agent row from the page item author', async () => {
     const doc = await openDoc();
     const bytes = await peerRectUpdate(doc, 'replayed');
-    publishAgentStepLabel(doc.id, 6, 'Agent: replayed step');
-    const fetch = replayServer(bytes, { author: AGENT_FOR_USER_1, inline: true });
+    const fetch = replayServer(bytes, {
+      author: AGENT_FOR_USER_1,
+      inline: true,
+    });
     const { client, head, socket } = await connect(
       doc,
       'user-1',
@@ -302,8 +341,10 @@ describe('author-aware realtime apply', () => {
       serverSeq: 6,
       stateHash: nextStateHash(digest('a'), bytes),
     });
-    await vi.waitFor(() => expect(head.store.getSnapshot().serverSequence).toBe(6));
-    expect(doc.undo.peekUndoLabel()).toBe('Agent: replayed step');
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().serverSequence).toBe(6),
+    );
+    expect(doc.undo.peekUndoLabel()).toBe('Agent');
     expect(socket.updateFrames()).toEqual([]);
     await client.dispose();
   });
@@ -311,7 +352,6 @@ describe('author-aware realtime apply', () => {
   it('falls back to the binary row header author when the page item carries none', async () => {
     const doc = await openDoc();
     const bytes = await peerRectUpdate(doc, 'replayed');
-    publishAgentStepLabel(doc.id, 6, 'Agent: binary step');
     const fetch = replayServer(bytes, {
       header: encodeAuthorHeader(AGENT_FOR_USER_1),
       inline: false,
@@ -328,8 +368,10 @@ describe('author-aware realtime apply', () => {
       serverSeq: 6,
       stateHash: nextStateHash(digest('a'), bytes),
     });
-    await vi.waitFor(() => expect(head.store.getSnapshot().serverSequence).toBe(6));
-    expect(doc.undo.peekUndoLabel()).toBe('Agent: binary step');
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().serverSequence).toBe(6),
+    );
+    expect(doc.undo.peekUndoLabel()).toBe('Agent');
     await client.dispose();
   });
   it('tracks a resume handshake row by its author: the initiating user gets the step, another user does not', async () => {
@@ -340,8 +382,6 @@ describe('author-aware realtime apply', () => {
     const theirs = await peerRectUpdate(doc, 'theirs');
     const mineHash = nextStateHash(digest('a'), mine);
     const theirsHash = nextStateHash(mineHash, theirs);
-    publishAgentStepLabel(doc.id, 6, 'Agent: resumed step');
-    publishAgentStepLabel(doc.id, 7, 'Agent: someone else');
     const stackBefore = doc.undo.manager.undoStack.length;
     const reconnect = client.retryConnection();
     socket.open();
@@ -377,7 +417,7 @@ describe('author-aware realtime apply', () => {
     expect(head.store.getSnapshot().serverSequence).toBe(7);
     expect(doc.getPages()[0]!.sceneGraph.getNode('theirs')).toBeDefined();
     expect(doc.undo.manager.undoStack.length).toBe(stackBefore + 1);
-    expect(doc.undo.peekUndoLabel()).toBe('Agent: resumed step');
+    expect(doc.undo.peekUndoLabel()).toBe('Agent');
     expect(socket.updateFrames()).toEqual([]);
     doc.undo.undo();
     expect(doc.getPages()[0]!.sceneGraph.getNode('mine')).toBeUndefined();

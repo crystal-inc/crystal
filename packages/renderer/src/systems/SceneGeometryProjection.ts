@@ -111,7 +111,9 @@ function fullTasks(
   graph: GeometryDependencyIndex | GeometryDependencyGraph,
 ): readonly GeometryQuantityRef[] {
   if (!hasFullTasks(graph)) {
-    throw new Error('Full geometry projection requires a full dependency graph');
+    throw new Error(
+      'Full geometry projection requires a full dependency graph',
+    );
   }
   return graph.tasks;
 }
@@ -429,6 +431,7 @@ export class SceneGeometryProjection {
   private readonly environment?: GeometryProjectionEnvironment;
   /** `undefined` reads the live binding, `null` explicitly disables sizing. */
   private readonly textLayoutMetrics?: TextLayoutMetricsProvider | null;
+  private readonly getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null;
   /**
    * Aggregate encoded text one projection may measure, across all of its
    * fixpoint passes (the option keeps its original name). Defaults to the
@@ -444,10 +447,12 @@ export class SceneGeometryProjection {
       readonly maxPasses?: number;
       readonly environment?: GeometryProjectionEnvironment;
       readonly textLayoutMetrics?: TextLayoutMetricsProvider | null;
+      readonly getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null;
       readonly maxTextMeasurementBytesPerPass?: number;
     } = {},
   ) {
     this.environment = options.environment;
+    this.getTextLayoutMetrics = options.getTextLayoutMetrics;
     this.textLayoutMetrics =
       options.textLayoutMetrics !== undefined
         ? options.textLayoutMetrics
@@ -471,8 +476,9 @@ export class SceneGeometryProjection {
     options: GeometryProjectionOptions = {},
     preparedGraph?: GeometryDependencyGraph | GeometryDependencyIndex,
   ): GeometryProjectionResult {
-    const textLayoutMetrics =
-      this.textLayoutMetrics === undefined
+    const textLayoutMetrics = this.getTextLayoutMetrics
+      ? this.getTextLayoutMetrics()
+      : this.textLayoutMetrics === undefined
         ? getActiveTextLayoutMetricsProvider()
         : this.textLayoutMetrics;
     const compareIds = this.environment?.compareCodeUnits ?? compareCodeUnits;
@@ -599,8 +605,7 @@ export class SceneGeometryProjection {
       admit: (nodeId, encodedBytes) => {
         if (
           textExhausted ||
-          admittedTextBytes + encodedBytes >
-            this.maxTextMeasurementBytesPerPass
+          admittedTextBytes + encodedBytes > this.maxTextMeasurementBytesPerPass
         ) {
           // A request within the per-request limit could be admitted by a
           // fresh projection; one beyond it never can, and is not owed.
@@ -819,18 +824,30 @@ export class SceneGeometryProjection {
 export function materializeSceneGeometry(
   graph: SceneGraphLike,
   invalidatedIds: readonly string[],
+  projection: SceneGeometryProjection = new SceneGeometryProjection(),
 ): GeometryProjectionResult {
-  const result = new SceneGeometryProjection().project(
-    graphGeometryRead(graph),
-    {
-      invalidatedIds,
-    },
-  );
+  const result = projection.project(graphGeometryRead(graph), {
+    invalidatedIds,
+  });
   if (result.diagnostics.length > 0) {
     throw new Error('Scene geometry projection did not converge');
   }
   writeGeometryPlan(graph, result.patches);
   return result;
+}
+
+/** View-routed mutations reuse the geometry system's bound measurement owner. */
+export function materializeEngineGeometry(
+  context: SharedEngineContext,
+  graph: SceneGraphLike,
+  invalidatedIds: readonly string[],
+): GeometryProjectionResult {
+  const system = context.getPlugin?.<SceneGeometrySystem>(
+    SCENE_GEOMETRY_SYSTEM_NAME,
+  );
+  return system
+    ? system.materialize(graph, invalidatedIds)
+    : materializeSceneGeometry(graph, invalidatedIds);
 }
 
 /** Whether {@link SceneGeometrySystem} writes this result (an admitted text prefix included). */
@@ -903,7 +920,10 @@ export class SceneGeometrySystem implements EngineSystem {
   private version = -1;
   private geometryDeferred = false;
   private readonly cacheScope = createCacheScope();
-  private dependencyGraph: GeometryDependencyGraph | GeometryDependencyIndex | null = null;
+  private dependencyGraph:
+    | GeometryDependencyGraph
+    | GeometryDependencyIndex
+    | null = null;
   private dependencyStructuralVersion: number | undefined;
   private previousContainerSizes = new Map<string, GeometrySize>();
   private constraintTokens = new Map<string, number>();
@@ -941,6 +961,14 @@ export class SceneGeometrySystem implements EngineSystem {
       this.dependencyGraph = null;
       this.dependencyStructuralVersion = undefined;
     });
+  }
+
+  /** Persist a semantic action using the same projection as this view's frames. */
+  materialize(
+    graph: SceneGraphLike,
+    invalidatedIds: readonly string[],
+  ): GeometryProjectionResult {
+    return materializeSceneGeometry(graph, invalidatedIds, this.projection);
   }
 
   init(context: SharedEngineContext): void {
@@ -1010,7 +1038,8 @@ export class SceneGeometrySystem implements EngineSystem {
               !dirty?.tokens &&
               !dirty?.viewport &&
               this.dependencyStructuralVersion !== undefined &&
-              this.dependencyStructuralVersion === graph.getStructuralVersion?.(),
+              this.dependencyStructuralVersion ===
+                graph.getStructuralVersion?.(),
           );
     // A full projection (`undefined`) already covers the owed tail; an
     // incremental one re-opens exactly the quantities a text edit would.
@@ -1047,19 +1076,23 @@ export class SceneGeometrySystem implements EngineSystem {
       this.dependencyStructuralVersion = graph.getStructuralVersion?.();
     }
     const editingNodeId = this.context.state.getEditingState().nodeId;
-    const result = this.projection.project(graphGeometryRead(readGraph), {
-      ...(invalidations === undefined ? {} : { invalidations }),
-      previousContainerSizes: previousSizes,
-      measureStages: this.measureStages,
-      ...(editingNodeId
-        ? {
-            activeTextCreationProperties: {
-              nodeId: editingNodeId,
-              value: this.context.state.getCreationProperties('text'),
-            },
-          }
-        : {}),
-    }, this.dependencyGraph ?? undefined);
+    const result = this.projection.project(
+      graphGeometryRead(readGraph),
+      {
+        ...(invalidations === undefined ? {} : { invalidations }),
+        previousContainerSizes: previousSizes,
+        measureStages: this.measureStages,
+        ...(editingNodeId
+          ? {
+              activeTextCreationProperties: {
+                nodeId: editingNodeId,
+                value: this.context.state.getCreationProperties('text'),
+              },
+            }
+          : {}),
+      },
+      this.dependencyGraph ?? undefined,
+    );
     // The full task vector is only needed when projecting an entire scene.
     // Incremental planning uses node/order indexes and edges; retaining a
     // million redundant task objects would cost ~48 MiB on a 100k-node scene.
@@ -1257,7 +1290,7 @@ class LayoutLiveEditProjection implements LiveEditProjection<
   private readonly readLatest: () => LayoutEditRead;
   private readonly previewMode: 'merge' | 'replace';
   private readonly geometryOwner = Symbol('scene-geometry-projection');
-  private readonly geometry = new SceneGeometryProjection();
+  private readonly geometry: SceneGeometryProjection;
   private sourceOwner: OverlayOwner | null = null;
   private source: OwnedLocalScene | null = null;
   private derived: OwnedLocalScene | null = null;
@@ -1269,7 +1302,9 @@ class LayoutLiveEditProjection implements LiveEditProjection<
     localScene: LocalScene,
     readLatest: () => LayoutEditRead,
     previewMode: 'merge' | 'replace',
+    geometry: SceneGeometryProjection,
   ) {
+    this.geometry = geometry;
     this.localScene = localScene;
     this.readLatest = readLatest;
     this.previewMode = previewMode;
@@ -1434,6 +1469,8 @@ export class LayoutLiveEditSession {
   constructor(options: {
     readonly state: CanvasStateProvider;
     readonly localScene: LocalScene;
+    /** Preview and commit share the same view-bound geometry authority. */
+    readonly projection?: SceneGeometryProjection;
     readonly owner?: OverlayOwner;
     /** Merge supports successive panel fields; replace treats each gesture sample as complete. */
     readonly previewMode?: 'merge' | 'replace';
@@ -1448,6 +1485,7 @@ export class LayoutLiveEditSession {
       options.localScene,
       readLatest,
       options.previewMode ?? 'merge',
+      options.projection ?? new SceneGeometryProjection(),
     );
     this.session = new LiveEditSession({
       owner: options.owner ?? Symbol('layout-live-edit'),

@@ -40,6 +40,9 @@ export interface NativeFrameMetricsSnapshot extends FrameMetricsSnapshot {
 
 const ZERO_FRAME_METRICS: NativeFrameMetricsSnapshot = {
   ...parseFrameMetrics(new ArrayBuffer(FRAME_METRICS_BYTES)),
+  // No backend observation has arrived. Preserve legacy counter defaults while
+  // distinguishing an unavailable retained estimate from a measured zero.
+  vramRetainedEst: null,
   nativePresent: null,
   nativeGpu: null,
 };

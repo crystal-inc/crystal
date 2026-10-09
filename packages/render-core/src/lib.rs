@@ -38,6 +38,7 @@ pub mod diagnostics;
 // VRAM budget (phase 8b.1): the absolute GPU-memory byte ceiling, the Skia-LRU
 // backstop that enforces it, and the tile-pool sub-budget derived from it.
 pub mod budget;
+pub mod resource_budget;
 
 // Per-platform surface/context creation (the ONLY place platform code lives).
 // The `metal` submodule is compiled behind the `metal` feature on Apple targets.

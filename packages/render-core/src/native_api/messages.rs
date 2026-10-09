@@ -11,6 +11,8 @@
 //!   * `init_gl` / `reinit_gl` — construction lives in the builder + the spawn
 //!     path, not a runtime message.
 //!   * `render` — the loop OWNS rendering (render-on-demand); TS never calls it.
+//!   * `set_modifier_group` / `update_modifier_group` — group drag modifiers
+//!     travel in the atomic `FrameCommit` payload, not separate messages.
 //!   * the `*_len` companions (`selection_rects_len`, …) — the reply `Vec<u8>`
 //!     already carries its own length, so no separate length message is needed.
 //!   * `export_step` / `export_status` / `export_take` — the render loop owns
@@ -44,6 +46,9 @@
 //!     reply to wait for.
 //!
 //! `tests/native_api_parity.rs` exempts both explicitly.
+//! Feature-gated `SetMemoryExperimentBudget` and `ReadMemoryExperimentEvidence`
+//! are native experiment seams, not shipping wasm exports; that guard exempts
+//! them explicitly as well. They never coalesce across content or resources.
 
 use std::sync::mpsc::SyncSender;
 
@@ -202,6 +207,58 @@ pub(crate) enum Msg {
         reply: Reply<super::PresentationSnapshot>,
     },
 
+    /// Test-only ordered controls, not wasm exports or production policy.
+    #[cfg(feature = "test-seams")]
+    SetMemoryExperimentBudget {
+        budget: crate::budget::VramBudget,
+    },
+    #[cfg(feature = "test-seams")]
+    ReadMemoryExperimentEvidence {
+        reply: Reply<super::MemoryExperimentEvidence>,
+    },
+
+    ClaimResourceBudget {
+        generation: u64,
+        reply: Reply<
+            Result<
+                crate::resource_budget::ResourceBudgetSnapshot,
+                crate::resource_budget::ResourceBudgetError,
+            >,
+        >,
+    },
+    SetResourceBudget {
+        generation: u64,
+        revision: u64,
+        cap_bytes: usize,
+        reply: Reply<
+            Result<
+                crate::resource_budget::ResourceBudgetSnapshot,
+                crate::resource_budget::ResourceBudgetError,
+            >,
+        >,
+    },
+    ReadResourceBudget {
+        generation: u64,
+        reply: Reply<
+            Result<
+                crate::resource_budget::ResourceBudgetSnapshot,
+                crate::resource_budget::ResourceBudgetError,
+            >,
+        >,
+    },
+    DiscardDerivedResources {
+        generation: u64,
+        reply: Reply<
+            Result<
+                crate::resource_budget::ResourceBudgetSnapshot,
+                crate::resource_budget::ResourceBudgetError,
+            >,
+        >,
+    },
+    SetResourceActive {
+        active: bool,
+    },
+
     // ── read-backs (request-reply) ───────────────────────────────────────────
     SavedLayerCount {
         reply: Reply<u32>,
@@ -292,9 +349,13 @@ pub(crate) enum ReadDependency {
 impl Msg {
     pub(crate) fn read_dependency(&self) -> ReadDependency {
         match self {
-            Self::CaretRectFor { id, .. } | Self::SelectionRectsFor { id, .. } |
-            Self::PmPosAtPoint { id, .. } | Self::TextLayoutSnapshot { id, .. } => ReadDependency::Text(*id),
-            Self::ReadFrameMetrics { .. } | Self::SavedLayerCount { .. } => ReadDependency::LastFrame,
+            Self::CaretRectFor { id, .. }
+            | Self::SelectionRectsFor { id, .. }
+            | Self::PmPosAtPoint { id, .. }
+            | Self::TextLayoutSnapshot { id, .. } => ReadDependency::Text(*id),
+            Self::ReadFrameMetrics { .. } | Self::SavedLayerCount { .. } => {
+                ReadDependency::LastFrame
+            }
             Self::SamplePixels { .. } => ReadDependency::Surface,
             _ => ReadDependency::None,
         }

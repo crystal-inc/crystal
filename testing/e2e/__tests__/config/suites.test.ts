@@ -36,6 +36,7 @@ import {
   FILE_SPECS,
   FRAME_SPEC,
   NATIVE_GATES,
+  SPLIT_PAGES_SPEC,
   TRANSFORM_SPECS,
 } from './_expectedProductSpecs.ts';
 
@@ -44,11 +45,7 @@ function flattenEntries(entries: readonly (string | string[])[]): string[] {
 }
 
 test('the public taxonomy includes the editor domains and isolated renderer parity', () => {
-  assert.deepEqual(PRIMARY_SUITE_NAMES, [
-    'editor',
-    'renderer',
-    'auth',
-  ]);
+  assert.deepEqual(PRIMARY_SUITE_NAMES, ['editor', 'renderer', 'auth']);
   assert.deepEqual(COMPOSED_SUITE_NAMES, [
     'full',
     'components',
@@ -66,11 +63,7 @@ test('the public taxonomy includes the editor domains and isolated renderer pari
     'renderer',
     'auth',
   ]);
-  assert.deepEqual(FULL_SUITE_MEMBERS, [
-    'editor',
-    'renderer',
-    'auth',
-  ]);
+  assert.deepEqual(FULL_SUITE_MEMBERS, ['editor', 'renderer', 'auth']);
   assert.deepEqual(PRIMARY_SUITES.auth, {
     dir: 'specs/auth',
     platforms: ['web', 'macos'],
@@ -101,16 +94,16 @@ test('discovery equals the intentionally retained product specs', () => {
 test('every discovered spec belongs to exactly one real primary suite', () => {
   for (const spec of discoverSpecs()) {
     const expected = spec.startsWith('specs/renderer/')
-        ? 'renderer'
-        : spec.startsWith('specs/auth/')
-          ? 'auth'
-          : 'editor';
+      ? 'renderer'
+      : spec.startsWith('specs/auth/')
+        ? 'auth'
+        : 'editor';
     assert.deepEqual(primarySuitesForSpec(spec), [expected], spec);
   }
 });
 
 test('creation profile metadata and explicit native gates are registered', () => {
-  assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES]);
+  assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES, SPLIT_PAGES_SPEC]);
   assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), [
     'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts',
     'specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts',
@@ -123,6 +116,7 @@ test('creation profile metadata and explicit native gates are registered', () =>
     'specs/editor/creation/create-star.e2e.ts',
     'specs/editor/creation/frame-held-capture.e2e.ts',
     ...NATIVE_GATES,
+    SPLIT_PAGES_SPEC,
     'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
     'specs/auth/sign-up-journey.e2e.ts',
     ...TRANSFORM_SPECS,

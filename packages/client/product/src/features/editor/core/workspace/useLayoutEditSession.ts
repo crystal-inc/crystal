@@ -1,12 +1,11 @@
+import { subscribeCurrentLocalScene } from '../engine/currentLocalScene';
 import type { LayoutEditIntent } from '@repo/engine/operations';
 import type { ResolvedSceneTarget } from '@repo/engine/scene';
-import { LayoutLiveEditSession } from '@repo/renderer';
+import type { LayoutLiveEditSession } from '@repo/renderer';
+import { createCanvasLayoutEditSession } from './createCanvasLayoutEditSession';
 import { useMountEffect } from '@repo/shared/react';
 import { useCallback, useRef } from 'react';
-import { getCurrentLocalScene } from '../engine/currentLocalScene';
-import { createStateProvider } from '../engine/stateProvider';
-
-const state = createStateProvider();
+import { useCanvasRuntime } from '../hooks/useCanvasRuntime';
 
 /** Fail closed unless every selected target contributes a complete intent set. */
 export function collectLayoutEditIntents(
@@ -29,11 +28,6 @@ export function collectLayoutEditIntents(
   return intents.length === 0 ? null : intents;
 }
 
-function createSession(): LayoutLiveEditSession | null {
-  const localScene = getCurrentLocalScene();
-  return localScene ? new LayoutLiveEditSession({ state, localScene }) : null;
-}
-
 /** Commit a discrete semantic layout edit together with its derived geometry. */
 export function useLayoutEditSelection(
   targets: readonly ResolvedSceneTarget[],
@@ -43,11 +37,12 @@ export function useLayoutEditSelection(
     target: ResolvedSceneTarget,
   ) => LayoutEditIntent | readonly LayoutEditIntent[] | undefined,
 ) => void {
+  const runtime = useCanvasRuntime();
   return useCallback(
     (label, intentsFor) => {
       const intents = collectLayoutEditIntents(targets, intentsFor);
       if (intents === null) return;
-      const session = createSession();
+      const session = createCanvasLayoutEditSession(runtime);
       if (!session) return;
       session.begin();
       session.preview(intents);
@@ -55,18 +50,19 @@ export function useLayoutEditSelection(
         console.error('[useLayoutEditSelection] commit failed', error);
       });
     },
-    [targets],
+    [targets, runtime],
   );
 }
 
 /** Owned live lifecycle for numeric layout-affecting edits. */
 export function useOwnedLayoutEditSession() {
+  const runtime = useCanvasRuntime();
   const current = useRef<LayoutLiveEditSession | null>(null);
   const begin = useCallback(() => {
     current.current?.cancel();
-    current.current = createSession();
+    current.current = createCanvasLayoutEditSession(runtime);
     current.current?.begin();
-  }, []);
+  }, [runtime]);
   const preview = useCallback((intents: readonly LayoutEditIntent[]) => {
     current.current?.preview(intents);
   }, []);
@@ -80,6 +76,14 @@ export function useOwnedLayoutEditSession() {
     current.current = null;
   }, []);
 
-  useMountEffect(() => cancel);
+  useMountEffect(() => {
+    const unsubscribe = runtime.session
+      ? runtime.session.subscribeRenderer(cancel)
+      : subscribeCurrentLocalScene(cancel);
+    return () => {
+      unsubscribe();
+      cancel();
+    };
+  });
   return { begin, preview, commit, cancel };
 }

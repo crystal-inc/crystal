@@ -1,3 +1,7 @@
+import {
+  mainCanvasViewState,
+  type CanvasViewStatePorts,
+} from '../../engine/canvasStateBinding';
 import { getUnionWorldBounds } from '@repo/engine/geometry';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { focusBounds } from './focusBounds';
@@ -17,9 +21,15 @@ import { focusBounds } from './focusBounds';
  *   - no node in `ids` resolves to a non-degenerate bounds,
  *   - canvas size is not yet measured (zero width or height).
  */
-export function focusNodes(ids: readonly string[]): void {
+export function focusNodes(
+  ids: readonly string[],
+  ports: CanvasViewStatePorts = mainCanvasViewState,
+): void {
   if (ids.length === 0) return;
-  const bounds = getUnionWorldBounds(requireGraph(), ids);
+  const bounds = getUnionWorldBounds(
+    ports.scene.getState().graph ?? requireGraph(),
+    ids,
+  );
   if (!bounds) return;
-  focusBounds(bounds);
+  focusBounds(bounds, ports);
 }
