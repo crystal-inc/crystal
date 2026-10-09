@@ -84,14 +84,6 @@ export function createInputProgramTransport(
   }
 
   if (
-    automationProfile.id === 'macos-embedded' &&
-    capabilities.includes('pointer') &&
-    capabilities.includes('scrollWheel')
-  ) {
-    throw new UnsupportedMixedInputTransportError(program.id);
-  }
-
-  if (
     (automationProfile.id === 'macos-embedded' ||
       (automationProfile.id === 'macos-mac2' &&
         !capabilities.includes('scrollWheel'))) &&
@@ -104,6 +96,14 @@ export function createInputProgramTransport(
         : 'viewport-css-pixels',
     );
   }
+  if (
+    automationProfile.id === 'macos-embedded' &&
+    capabilities.includes('pointer') &&
+    capabilities.includes('scrollWheel')
+  ) {
+    throw new UnsupportedMixedInputTransportError(program.id);
+  }
+
   const adapterKeys = new Set<InputAdapterKey>();
   for (const capability of capabilities) {
     adapterKeys.add(
