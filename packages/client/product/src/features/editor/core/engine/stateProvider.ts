@@ -128,6 +128,7 @@ function requireActiveWorkspaceScene() {
 
 export function createStateProvider(
   binding?: CanvasStateBinding,
+  options: { readonly acceptsCommands?: () => boolean } = {},
 ): AppCanvasStateProvider {
   const state = binding?.state ?? mainCanvasViewState;
   const getDocument = () => binding?.document ?? getCurrentDoc();
@@ -147,6 +148,7 @@ export function createStateProvider(
   const providerId = devTraceId('state-provider');
   devTrace('state-provider.created', () => ({ providerId }));
   const provider: AppCanvasStateProvider = {
+    acceptsCommands: options.acceptsCommands,
     captureOperationState: () => {
       if (!binding) return provider;
       if (!binding.isCurrent()) return null;
