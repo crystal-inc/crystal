@@ -189,11 +189,13 @@ test("overlapping full selection is assigned exactly once", () => {
   const embedded = candidates.filter(
     (spec) =>
       embeddedComponentSpecs.has(spec) ||
-      (!spec.startsWith("specs/editor/creation/text/") &&
+      (!spec.startsWith("specs/editor/native/") &&
+        !spec.startsWith("specs/editor/creation/text/") &&
         !spec.startsWith("specs/editor/components/")),
   );
   const mac2 = candidates.filter(
     (spec) =>
+      spec.startsWith("specs/editor/native/") ||
       spec.startsWith("specs/editor/creation/text/") ||
       (spec.startsWith("specs/editor/components/") &&
         !embeddedComponentSpecs.has(spec)),

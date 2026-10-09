@@ -10,6 +10,7 @@
 //! scene behind the transparent canvas hole.
 
 mod build_identity;
+mod canvas_activity;
 mod commands;
 mod detached_renderer;
 #[cfg(target_os = "macos")]
@@ -55,6 +56,7 @@ pub(crate) struct AppState {
     /// Main-thread-only layer handle for `set_layer_frame` updates (used by
     /// `set_canvas_rect`). Held so the injected layer outlives setup.
     pub(crate) main_layer: Mutex<Option<SendLayer>>,
+    pub(crate) canvas_activity: Mutex<canvas_activity::CanvasActivity>,
     #[cfg(debug_assertions)]
     pub(crate) native_trace: Mutex<Option<NativeTraceControl>>,
     #[cfg(debug_assertions)]
@@ -355,6 +357,7 @@ pub fn run() {
             detached_sessions: production_detached_sessions(),
             export_tickets: Arc::new(Mutex::new(HashMap::new())),
             main_layer: Mutex::new(None),
+            canvas_activity: Mutex::new(canvas_activity::CanvasActivity::default()),
             #[cfg(debug_assertions)]
             native_trace: Mutex::new(None),
             #[cfg(debug_assertions)]

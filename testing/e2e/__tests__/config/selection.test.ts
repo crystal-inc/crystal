@@ -16,7 +16,7 @@ import {
   FRAME_SPEC,
   NATIVE_GATES,
   ORDINARY_CREATION_SPECS,
-  ORDINARY_PRODUCT_SPECS,
+  WEB_PRODUCT_SPECS,
   RENDERER_SPECS,
   AUTH_SPECS,
 } from './_expectedProductSpecs.ts';
@@ -47,12 +47,12 @@ test("smoke resolves exactly the complete Frame creation contract", () => {
 test("editor resolves its product contracts and full also includes renderer parity and auth", () => {
   assert.deepEqual(
     resolveSpecSelection({ kind: "suites", names: ["editor"] }, WEB_TARGET),
-    ORDINARY_PRODUCT_SPECS,
+    WEB_PRODUCT_SPECS,
   );
   assert.deepEqual(
     resolveSpecSelection({ kind: "suites", names: ["full"] }, WEB_TARGET),
     [
-      ...ORDINARY_PRODUCT_SPECS,
+      ...WEB_PRODUCT_SPECS,
       ...RENDERER_SPECS,
       ...AUTH_SPECS,
     ].toSorted(),
@@ -69,7 +69,7 @@ test("multi-suite selection unions overlapping suites exactly once", () => {
       WEB_TARGET,
     ),
     [
-      ...ORDINARY_PRODUCT_SPECS,
+      ...WEB_PRODUCT_SPECS,
       ...RENDERER_SPECS,
       ...AUTH_SPECS,
     ].toSorted(),

@@ -92,7 +92,10 @@ export const AUTH_SPECS = [
   'specs/auth/sign-up-journey.e2e.ts',
 ] as const;
 
+export const NATIVE_CANVAS_SPEC = 'specs/editor/native/canvas-lifecycle.e2e.ts';
+
 export const ORDINARY_PRODUCT_SPECS = [
+  NATIVE_CANVAS_SPEC,
   ...ORDINARY_CREATION_SPECS,
   ...AUTO_LAYOUT_SPECS,
   ...COMPONENT_OVERRIDE_SPECS,
@@ -102,6 +105,10 @@ export const ORDINARY_PRODUCT_SPECS = [
   ...AUTOCOMPLETE_SPECS,
   ...AGENT_SPECS,
 ].toSorted();
+
+export const WEB_PRODUCT_SPECS = ORDINARY_PRODUCT_SPECS.filter(
+  (spec) => spec !== NATIVE_CANVAS_SPEC,
+);
 
 export const ALL_PRODUCT_SPECS = [
   ...ORDINARY_PRODUCT_SPECS,
