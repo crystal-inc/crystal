@@ -250,16 +250,19 @@ export class DirtyTracker {
     }
 
     const editing = this.state.getEditingState();
+    const editingNodeChanged = editing.nodeId !== this.lastEditingNodeId;
     if (
-      editing.nodeId !== this.lastEditingNodeId ||
+      editingNodeChanged ||
       editing.cursorPos !== this.lastEditingCursorPos ||
       editing.selectionStart !== this.lastEditingSelStart ||
       editing.selectionEnd !== this.lastEditingSelEnd
     ) {
       this._editing = true;
-      if (editing.nodeId) this._nodes.add(editing.nodeId);
-      if (this.lastEditingNodeId && this.lastEditingNodeId !== editing.nodeId) {
-        this._nodes.add(this.lastEditingNodeId);
+      // Cursor/range changes are presentation. Only an editing-node transition
+      // invalidates scene nodes; unchanged text must retain its layout snapshot.
+      if (editingNodeChanged) {
+        if (editing.nodeId) this._nodes.add(editing.nodeId);
+        if (this.lastEditingNodeId) this._nodes.add(this.lastEditingNodeId);
       }
       this.lastEditingNodeId = editing.nodeId;
       this.lastEditingCursorPos = editing.cursorPos;
