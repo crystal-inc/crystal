@@ -72,6 +72,11 @@ describe('DirtyTracker', () => {
     };
     tracker.poll();
     expect(tracker.flush().selection).toBe(false);
+    // Changing which member appears first does not introduce primary-selection
+    // state into the renderer; the same selected targets keep chrome clean.
+    selection = targetSelection([second, first], second);
+    tracker.poll();
+    expect(tracker.flush().selection).toBe(false);
     selection = targetSelection([second], second);
     tracker.poll();
     expect(tracker.flush().selection).toBe(true);
@@ -510,15 +515,16 @@ describe('DirtyTracker drained snapshot ownership', () => {
     );
     const positions = new Map([...ids].map((id) => [id, true]));
     vi.spyOn(graph, 'getVersion').mockImplementation(() => version);
-    vi.spyOn(graph, 'getRecentNodeChanges').mockImplementation(
-      () =>
+    vi.spyOn(graph, 'createChangeReader').mockImplementation(() => ({
+      read: () =>
         new Map(
           [...ids].map((id) => [
             id,
             { touched: touched.get(id), positionOnly: positions.get(id) },
           ]),
         ),
-    );
+      dispose: () => {},
+    }));
     const tracker = new DirtyTracker(mockProvider({ getGraph: () => graph }));
     return {
       graph,
@@ -716,6 +722,43 @@ describe('DirtyTracker drained snapshot ownership', () => {
     } finally {
       globalThis.Set = NativeSet;
       f.graph.destroy();
+    }
+  });
+});
+
+describe('DirtyTracker independent scene readers', () => {
+  it('preserves slower view updates and keeps delivery active after the other view closes', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect');
+    graph.addNode(node);
+    const provider = mockProvider({ getGraph: () => graph });
+    const first = new DirtyTracker(provider);
+    const second = new DirtyTracker(provider);
+    try {
+      graph.updateComponent(node.id, 'transform', { x: 12 });
+      first.poll();
+      expect(first.flush().transformPositionOnly?.get(node.id)).toBe(true);
+      expect(graph.getRecentNodeChanges().size).toBe(0);
+      graph.updateComponent(node.id, 'appearance', { opacity: 0.5 });
+      first.poll();
+      expect(first.flush().nodeTouches.get(node.id)).toEqual(
+        new Set(['appearance']),
+      );
+      second.poll();
+      const accumulated = second.flush();
+      expect(accumulated.nodes).toEqual(new Set([node.id]));
+      expect(accumulated.nodeTouches.get(node.id)).toEqual(
+        new Set(['transform', 'appearance']),
+      );
+      expect(accumulated.transformPositionOnly?.get(node.id)).toBe(true);
+      first.dispose();
+      graph.updateComponent(node.id, 'transform', { y: 31 });
+      second.poll();
+      expect(second.flush().transformPositionOnly?.get(node.id)).toBe(true);
+    } finally {
+      first.dispose();
+      second.dispose();
+      graph.destroy();
     }
   });
 });

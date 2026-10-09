@@ -251,7 +251,8 @@ function cloneDetachedChildren(
   });
 }
 
-function detachedRoot(
+/** Pure canonical appearance snapshot shared by detach and local component materialization. */
+export function materializeInstanceRoot(
   instance: BaseNode,
   variant: BaseNode,
   overrides: readonly InstancePropertyOverride[],
@@ -428,7 +429,7 @@ export function detachInstanceInPlace(
       overrides,
       occurrenceGeometry,
     );
-    const root = detachedRoot(effectiveOwner, variant, []);
+    const root = materializeInstanceRoot(effectiveOwner, variant, []);
 
     replaceNodeState(graph, instanceId, root);
     for (const clones of materializedChildren) {

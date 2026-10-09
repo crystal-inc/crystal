@@ -401,11 +401,14 @@ function reconcileEffectiveChildOrder(
     return;
   }
 
-  const actual = orderedEffectiveChildEntries(localScene, parent)
-    .map((e) => e.id)
-    .filter(
-      (id) => registry.isInterned(id) && registry.parentOf.get(id) === parent,
-    );
+  const actual = registry.includeDependencyRoots(
+    parent,
+    orderedEffectiveChildEntries(localScene, parent)
+      .map((e) => e.id)
+      .filter(
+        (id) => registry.isInterned(id) && registry.parentOf.get(id) === parent,
+      ),
+  );
 
   const cached = registry.childOrder.get(parent) ?? [];
   const predicted = cached.filter(

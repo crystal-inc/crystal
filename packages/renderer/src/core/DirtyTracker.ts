@@ -1,6 +1,10 @@
 // packages/renderer/src/core/DirtyTracker.ts
 import type { NodeComponents } from '@repo/engine/nodes';
-import { sceneTargetKey, type SceneTargetKey } from '@repo/engine/scene';
+import {
+  sceneTargetKey,
+  type SceneTargetKey,
+  type SceneChangeReader,
+} from '@repo/engine/scene';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import {
   CANVAS_BACKGROUND_GESTURE_SLOT,
@@ -59,6 +63,7 @@ export class DirtyTracker {
   private _tokens = false;
   private _presence = false;
 
+  private changeReader: SceneChangeReader | null = null;
   private lastSceneVersion = 0;
   private lastGraph: unknown = null;
   private lastViewportX = 0;
@@ -138,6 +143,8 @@ export class DirtyTracker {
     // Detect graph instance change (page switch) → full re-render
     if (graph !== this.lastGraph) {
       this._nodes.add(ALL_SENTINEL);
+      this.changeReader?.dispose();
+      this.changeReader = graph.createChangeReader?.() ?? null;
       this.lastGraph = graph;
       this.lastSceneVersion = graph.getVersion();
       // A page switch discards the whole coherent journal, including precision.
@@ -145,7 +152,11 @@ export class DirtyTracker {
     } else {
       const v = graph.getVersion();
       if (v !== this.lastSceneVersion) {
-        const changes = graph.getRecentNodeChanges();
+        const independent = this.changeReader?.read();
+        // Keep the coherent journal bounded. Draining it cannot steal another
+        // view's independent delivery; graph adapters consume it directly.
+        const journal = graph.getRecentNodeChanges();
+        const changes = independent ?? journal;
         for (const [id, row] of changes) {
           this._nodes.add(id);
           if (row.touched === undefined) {
@@ -409,8 +420,14 @@ export class DirtyTracker {
     this._presence = true;
   }
 
+  dispose(): void {
+    this.changeReader?.dispose();
+    this.changeReader = null;
+  }
+
   private snapshot(): void {
     const graph = this.state.getGraph();
+    this.changeReader = graph.createChangeReader?.() ?? null;
     this.lastGraph = graph;
     this.lastSceneVersion = graph.getVersion();
     const vp = this.state.getViewport();

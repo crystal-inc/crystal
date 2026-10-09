@@ -19,7 +19,11 @@
  * Adding new locks: extend LockKind in store/frameLock.ts, add check sites as needed.
  */
 
-import type { NodeLockInput, OperationResult } from '@repo/workspace/operations';
+import type {
+  NodeLockInput,
+  OperationResult,
+} from '@repo/workspace/operations';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { NodeId } from '@repo/engine/nodes';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { requireGraph } from '@/features/editor/core/stores/scene';
@@ -43,18 +47,30 @@ export { useFrameLockStore };
  *
  * Call after reparenting a node away from a frame via the layers panel.
  */
-export async function setEscapeLock(input: NodeLockInput): Promise<OperationResult> {
+export async function setEscapeLock(
+  input: NodeLockInput,
+  scene?: SceneGraphLike,
+  store: ReturnType<
+    typeof useFrameLockStore.getState
+  > = useFrameLockStore.getState(),
+): Promise<OperationResult> {
   try {
-    const graph = requireGraph();
+    const graph = scene ?? requireGraph();
     const itemBounds = getNodeWorldBounds(graph, input.nodeId);
     const frameBounds = getNodeWorldBounds(graph, input.parentId);
 
     if (overlapsFrame(itemBounds, frameBounds, DROP_OVERLAP_THRESHOLD)) {
-      useFrameLockStore.getState().setLock(input.nodeId, input.parentId, 'escape');
+      store.setLock(input.nodeId, input.parentId, 'escape');
     }
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: { code: 'lock-failed', message: e instanceof Error ? e.message : String(e) } };
+    return {
+      ok: false,
+      error: {
+        code: 'lock-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
   }
 }
 
@@ -67,18 +83,30 @@ export async function setEscapeLock(input: NodeLockInput): Promise<OperationResu
  *
  * Call after reparenting a node into a frame via the layers panel.
  */
-export async function setEnterLock(input: NodeLockInput): Promise<OperationResult> {
+export async function setEnterLock(
+  input: NodeLockInput,
+  scene?: SceneGraphLike,
+  store: ReturnType<
+    typeof useFrameLockStore.getState
+  > = useFrameLockStore.getState(),
+): Promise<OperationResult> {
   try {
-    const graph = requireGraph();
+    const graph = scene ?? requireGraph();
     const itemBounds = getNodeWorldBounds(graph, input.nodeId);
     const frameBounds = getNodeWorldBounds(graph, input.parentId);
 
     if (!overlapsFrame(itemBounds, frameBounds, DROP_OVERLAP_THRESHOLD)) {
-      useFrameLockStore.getState().setLock(input.nodeId, input.parentId, 'enter');
+      store.setLock(input.nodeId, input.parentId, 'enter');
     }
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: { code: 'lock-failed', message: e instanceof Error ? e.message : String(e) } };
+    return {
+      ok: false,
+      error: {
+        code: 'lock-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
   }
 }
 
@@ -91,12 +119,17 @@ export async function setEnterLock(input: NodeLockInput): Promise<OperationResul
  *
  * Call on every canvas pointer-up.
  */
-export function tryReleaseFrameLock(nodeId: string): void {
-  const lockStore = useFrameLockStore.getState();
+export function tryReleaseFrameLock(
+  nodeId: string,
+  lockStore: ReturnType<
+    typeof useFrameLockStore.getState
+  > = useFrameLockStore.getState(),
+  scene?: SceneGraphLike,
+): void {
   const lock = lockStore.locks.get(nodeId);
   if (!lock) return;
 
-  const graph = requireGraph();
+  const graph = scene ?? requireGraph();
   if (!graph.getNode(lock.frameId) || !graph.getNode(nodeId)) {
     lockStore.clearLock(nodeId);
     return;
@@ -116,11 +149,19 @@ export function tryReleaseFrameLock(nodeId: string): void {
 
 /** Clears any lock for nodeId — call when the node is removed from the scene.
  *  Session state, not a document action (see `setEscapeLock`). */
-export async function clearLocks(input: { nodeId: NodeId }): Promise<OperationResult> {
+export async function clearLocks(input: {
+  nodeId: NodeId;
+}): Promise<OperationResult> {
   try {
     useFrameLockStore.getState().clearLock(input.nodeId);
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: { code: 'lock-failed', message: e instanceof Error ? e.message : String(e) } };
+    return {
+      ok: false,
+      error: {
+        code: 'lock-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
   }
 }

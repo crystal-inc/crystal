@@ -1,5 +1,6 @@
 import type { RecentNodeChange } from './RecentChanges';
 import type { NodePlacement } from './nodePlacement';
+import type { SceneChangeReader } from './SceneChangeReader';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type {
   BaseNode,
@@ -109,6 +110,9 @@ export interface SceneGraphLike {
   /** Whether precise transform reuse is still backed by complete hydration.
    * A failed observer may revoke this without advancing the graph version. */
   hasCompleteShadowProjection?(): boolean;
+
+  /** Independent pending delivery for a long-lived consumer; dispose on rebind/close. */
+  createChangeReader?(): SceneChangeReader;
 
   // --- Writes ---
   addNode(

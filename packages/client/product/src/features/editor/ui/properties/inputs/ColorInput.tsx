@@ -1,3 +1,4 @@
+import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useRef, useState } from 'react';
 import { SelectPoint3d } from '@repo/ui-kit/icons';
 import { cssToRgba, rgbaToHex, rgbaToHex8, type Paint } from '@repo/paint';
@@ -15,7 +16,7 @@ import {
 import type { BindingEditIntent } from '@repo/engine/operations';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { setColorBase } from '@/features/editor/core/operations/values';
+import { setColorBase as setColorBaseRaw } from '@/features/editor/core/operations/values';
 import { colorTokenValue } from '@/features/editor/core/values/binding';
 import { BoundTokenPill } from '@/features/editor/ui/values/binding/BoundTokenPill';
 import { FieldTokenMenu } from '@/features/editor/ui/values/binding/FieldTokenMenu';
@@ -62,6 +63,7 @@ export function ColorInput({
   valueAlign = 'right',
   ariaLabel = 'Edit color',
 }: ColorInputProps) {
+  const setColorBase = useWorkspaceOperation(setColorBaseRaw);
   const doc = useWorkspaceDoc();
   // A color drag fires onChange every frame; open a batch-on-release session so
   // the whole drag lands as one undo entry. Both the source and resolved paint

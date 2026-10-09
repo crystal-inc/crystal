@@ -1,4 +1,5 @@
 import { assignNumberedNodeNames } from '@repo/engine/operations';
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import type { OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import {
@@ -14,12 +15,13 @@ import { deepCloneSubtree } from '@repo/engine/scene';
  * Internal logic for addVariant — pure work, no atomic boundary.
  * Use `addVariant` (without underscore) from external callers.
  */
-async function _addVariant(input: {
-  setId: NodeId;
-}): Promise<OperationResult<{ variantId: NodeId }>> {
+async function _addVariant(
+  input: { setId: NodeId },
+  context?: WorkspaceSceneContext,
+): Promise<OperationResult<{ variantId: NodeId }>> {
   try {
-    const scene = useSceneStore.getState();
-    const graph = requireGraph();
+    const scene = context?.graph ?? useSceneStore.getState();
+    const graph = context?.graph ?? requireGraph();
     const setNode = graph.getNode(input.setId);
     if (
       !setNode ||
@@ -88,15 +90,21 @@ async function _addVariant(input: {
   }
 }
 
-export async function addVariant(input: {
-  setId: NodeId;
-}): Promise<OperationResult<{ variantId: NodeId }>> {
-  const doc = getCurrentDoc();
+export async function addVariant(
+  input: { setId: NodeId },
+  context?: WorkspaceSceneContext,
+): Promise<OperationResult<{ variantId: NodeId }>> {
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
-  return runWorkspaceAction(doc, 'Add variant', () => _addVariant(input));
+  return runWorkspaceAction(
+    doc,
+    'Add variant',
+    () => _addVariant(input, context),
+    context?.captureSelection,
+  );
 }

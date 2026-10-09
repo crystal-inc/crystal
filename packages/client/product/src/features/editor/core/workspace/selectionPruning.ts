@@ -96,7 +96,7 @@ export function attachSelectionPruning(
 ): () => void {
   const structureUnsubscribe = scope.sceneGraph.subscribeStructure(
     ({ removed }) => {
-      if (removed.length === 0) return;
+      if (scope.isSelectionScope?.() === false || removed.length === 0) return;
       const removedSet = new Set(removed);
       const selection = useSelectionStore.getState();
       if (selection.editingPathId && removedSet.has(selection.editingPathId)) {

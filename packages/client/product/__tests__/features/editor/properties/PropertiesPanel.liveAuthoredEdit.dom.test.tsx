@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   act,
   cleanup,
@@ -7,14 +7,19 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { StrictMode } from 'react';
-import type { ResolvedSceneTarget } from '@repo/engine/scene';
 import { usePropertyPanelSelection } from '@/features/editor/ui/properties/hooks/usePropertyPanelSelection';
 import {
   canonicalLinearSegment,
   getNodeWorldCorners,
   WorldTransformCache,
 } from '@repo/engine/geometry';
-import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
+import {
+  LocalScene,
+  nodeSceneTarget,
+  resolveSceneTargets,
+  type ResolvedSceneTarget,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import type { EditIntent } from '@repo/engine/operations';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
@@ -25,6 +30,8 @@ import {
   SelectionHandler,
   type GesturePresence,
 } from '@repo/renderer';
+import * as renderer from '@repo/renderer';
+import { useAuthoredEditProjection } from '@/features/editor/core/hooks/useAuthoredEditProjection';
 import { ChromeProducer } from '@repo/renderer/render-core/chrome/ChromeProducer';
 import { uniformValue } from '@repo/shared';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
@@ -1150,6 +1157,82 @@ describe('PropertiesPanel — live authored edits', () => {
       finalGeometry.points,
     );
   });
+});
+
+it('disposes authored projection cache when source teardown throws', async () => {
+  const teardownError = new Error('projection source teardown failed');
+  const subscribe = renderer.subscribeActiveAuthoredEditProjection;
+  const sourceSubscription = vi
+    .spyOn(renderer, 'subscribeActiveAuthoredEditProjection')
+    .mockImplementation((owner, notify) => {
+      const stop = subscribe(owner, notify);
+      return () => {
+        stop();
+        throw teardownError;
+      };
+    });
+  const dispose = vi.spyOn(WorldTransformCache.prototype, 'dispose');
+  let graph!: SceneGraph;
+  let targets!: readonly ResolvedSceneTarget[];
+  function ProjectedPosition() {
+    const projected = useAuthoredEditProjection(graph, targets);
+    return (
+      <output aria-label='Projected X'>
+        {projected[0]?.node.components.transform.x}
+      </output>
+    );
+  }
+  try {
+    const rendered = await renderWithDoc(<ProjectedPosition />, {
+      setup(doc) {
+        const page = doc.getPages()[0]!;
+        graph = page.sceneGraph;
+        graph.addNode({
+          ...createTestNode('rect', {
+            transform: { x: 10, y: 20, width: 100, height: 80 },
+          }),
+          id: 'teardown-projection',
+        });
+        attachSceneGraph(graph);
+        useActivePageStore.setState({ activePageId: page.id });
+        targets = resolveSceneTargets({
+          pageId: page.id,
+          graph,
+          components: doc.componentIndex,
+          targets: [nodeSceneTarget('teardown-projection')],
+        });
+      },
+    });
+    act(() => {
+      publishAuthoredEdit({
+        gestureId: 'teardown-projection-drag',
+        kind: 'drag',
+        nodeIds: ['teardown-projection'],
+        overrides: new Map([
+          [
+            'teardown-projection',
+            {
+              transform: {
+                ...graph.getNode('teardown-projection')!.components.transform,
+                x: 45,
+                y: 70,
+              },
+            },
+          ],
+        ]),
+      });
+    });
+    expect(screen.getByLabelText('Projected X').textContent).toBe('45');
+    expect(graph.getNode('teardown-projection')!.components.transform.x).toBe(
+      10,
+    );
+    dispose.mockClear();
+    expect(() => rendered.unmount()).toThrow(teardownError);
+    expect(dispose).toHaveBeenCalledOnce();
+  } finally {
+    sourceSubscription.mockRestore();
+    dispose.mockRestore();
+  }
 });
 
 // Exercise the actual subscription lifecycle, including React's cleanup/remount.

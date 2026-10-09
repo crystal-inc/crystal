@@ -1,0 +1,22 @@
+{
+  "id": "delete-one",
+  "scene": "mixed-1506",
+  "steps": [
+    {
+      "kind": "pointer",
+      "phase": "select",
+      "from": [62.5, 62.5],
+      "to": [62.5, 62.5],
+      "steps": 1,
+      "expectSelectionCount": 1
+    },
+    {
+      "kind": "key",
+      "phase": "delete",
+      "key": "Delete",
+      "expectSelectionCount": 0
+    },
+    { "kind": "settle", "phase": "settle", "maxFrames": 60 },
+    { "kind": "idle", "phase": "idle", "frames": 30 }
+  ]
+}

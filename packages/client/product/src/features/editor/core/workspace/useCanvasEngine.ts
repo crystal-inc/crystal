@@ -1,3 +1,5 @@
+import { createSharedResourceBudget } from '@repo/renderer';
+import { wireCanvasResourceBudget } from '../engine/hosts/wireCanvasResourceBudget';
 /**
  * Initializes the live canvas engine inside the given container ref and wires:
  *  - canvas viewport-size tracking (ResizeObserver → useCanvasViewportSizeStore)
@@ -25,13 +27,18 @@
 
 import type { RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { RenderCoreCanvasEngine } from '@repo/renderer';
+import { useEditorSpace } from './EditorSpaceContext';
+import {
+  installCanvasDensityWatcher,
+  type RenderCoreCanvasEngine,
+} from '@repo/renderer';
 import { createRenderCoreEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
-import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { publishCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import {
-  publishCurrentCanvasEngine,
+  publishOwnedCanvasEngine,
+  getCurrentCanvasEngine,
   type CanvasEngineResetPort,
 } from '@/features/editor/core/engine/currentCanvasEngine';
 import { publishEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
@@ -40,8 +47,6 @@ import {
   loadRenderCore,
   type LoadedRenderCore,
 } from '@/features/editor/core/render-core/loadRenderCore';
-import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
-import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
 import { attachCanvasAccessibility } from '@/features/editor/core/accessibility';
 import {
@@ -54,12 +59,20 @@ import {
 import { profilerFrameFromSample } from '@/features/editor/devtools/tabs/performance/profilerReducers';
 import type { WakeSource } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import { getClientHost, type NativeRenderCoreHost } from '@/platform';
+import { mainCanvasViewState } from '../engine/canvasStateBinding';
+import { isMainCanvasSession, type CanvasSession } from './canvasSession';
 import { isTypingInInput } from '@/shared/utils/keyboard';
 
 /**
  * The minimal engine surface the ancillary wiring depends on.
  */
 interface LiveEngine {
+  getTextLayoutSource(): ReturnType<
+    RenderCoreCanvasEngine['getTextLayoutSource']
+  >;
+  getTextLayoutMetricsProvider(): ReturnType<
+    RenderCoreCanvasEngine['getTextLayoutMetricsProvider']
+  >;
   readonly autoLayoutPreview: RenderCoreCanvasEngine['autoLayoutPreview'];
   markDirty(source?: WakeSource): void;
   getLocalScene(): ReturnType<RenderCoreCanvasEngine['getLocalScene']>;
@@ -77,53 +90,112 @@ let nextCanvasEngineId = 1;
 export function useCanvasEngine(
   containerRef: RefObject<HTMLDivElement | null>,
   workspaceSignal: AbortSignal,
+  session?: CanvasSession,
 ): void {
+  const editorSpace = useEditorSpace();
+  const layoutOwner = editorSpace?.layoutOwner;
   useMountEffect(() => {
+    const signal = session?.signal ?? workspaceSignal;
+    const state = session?.binding.state ?? mainCanvasViewState;
+    const main = session?.main ?? true;
     const container = containerRef.current;
-    if (!container || workspaceSignal.aborted) return;
+    if (!container || signal.aborted) return;
     const renderer = getClientHost().renderer;
+    const resourceBudgets =
+      editorSpace?.resourceBudgets ?? createSharedResourceBudget();
+    const budgetVisibility = layoutOwner
+      ? {
+          isVisible: () => {
+            const maximized = layoutOwner.getSnapshot().maximizedPaneId;
+            return (
+              maximized === null ||
+              maximized === (session?.descriptor.paneId ?? 'main')
+            );
+          },
+          subscribe: layoutOwner.subscribe,
+        }
+      : undefined;
+    let releaseResourceBudget: (() => void) | null = null;
+    const attachResourceBudget = (
+      host: LoadedRenderCore | NativeRenderCoreHost,
+    ) => {
+      releaseResourceBudget?.();
+      releaseResourceBudget = wireCanvasResourceBudget(
+        host,
+        resourceBudgets,
+        container,
+        host === nativeHost
+          ? (nativeHost?.outputId ??
+              session?.descriptor.viewId ??
+              'main-canvas')
+          : (session?.descriptor.viewId ?? 'main-canvas'),
+        budgetVisibility,
+        () => engine?.markDirty(),
+      );
+    };
 
     let cancelled = false;
 
     // Reset any prior fatal state (StrictMode remount / navigation) before we
     // attempt to bring the backend up.
-    useRendererStatusStore.getState().setRendererStatus({ kind: 'pending' });
+    state.rendererStatus.getState().setRendererStatus({ kind: 'pending' });
 
     /** Surface a VISIBLE typed fatal state — there is no fallback backend. */
     function fatal(reason: string, err?: unknown): void {
       if (cancelled) return;
+      if (!canPublish()) {
+        teardownCurrentEngine();
+        return;
+      }
       console.error(
         `[useCanvasEngine] render-core unavailable: ${reason}`,
         err,
       );
       teardownCurrentEngine();
-      useRendererStatusStore
+      state.rendererStatus
         .getState()
         .setRendererStatus({ kind: 'fatal', reason });
     }
 
     // Production state/presence — the SAME instances the backend receives, so
     // committing gestures (drag/resize/create/…) route through `doc.atomic`.
-    const provider = createStateProvider();
+    const provider = session?.state ?? createStateProvider();
+    const presence = session?.presence ?? presenceProvider;
+    const ownsMain = () =>
+      main &&
+      (!session ||
+        (session.binding.isCurrent() && isMainCanvasSession(session)));
+    const canPublish = () =>
+      !cancelled &&
+      (!session || session.binding.isCurrent()) &&
+      (!main || ownsMain());
     // Accessibility is a product service beside the renderer. It observes the
     // same production provider and survives renderer failures until the canvas
     // root itself unmounts.
     const detachAccessibility = attachCanvasAccessibility(container, provider);
 
+    const publishOrigin = (): void => {
+      const rect = container.getBoundingClientRect();
+      state.viewportSize.getState().setOrigin(rect.x, rect.y);
+    };
+    publishOrigin();
     // Track CSS size of the canvas mount for viewport-focus math.
-    useCanvasViewportSizeStore
+    state.viewportSize
       .getState()
       .setSize(container.clientWidth, container.clientHeight);
     const resizeObserver = new ResizeObserver(([entry]) => {
-      if (!entry) return;
+      if (!entry || !canPublish()) return;
       const { width, height } = entry.contentRect;
-      useCanvasViewportSizeStore.getState().setSize(width, height);
+      publishOrigin();
+      state.viewportSize.getState().setSize(width, height);
     });
     resizeObserver.observe(container);
 
     // The mounted engine + its post-init ancillary teardown.
     let engine: LiveEngine | null = null;
     let resetPort: CanvasEngineResetPort | null = null;
+    let resetPublicationRelease: (() => void) | null = null;
+    let sessionRendererRelease: (() => void) | null = null;
     let exportCapabilityRelease: (() => void) | null = null;
     let ancillaryTeardown: (() => void) | null = null;
     // Render-core's loaded handle (GL context + WASM) — torn down on unmount /
@@ -154,6 +226,7 @@ export function useCanvasEngine(
     function publishExportChannel(live: LiveEngine): void {
       exportCapabilityRelease?.();
       exportCapabilityRelease = null;
+      if (!ownsMain()) return;
       const exportChannel = live.getExportChannel();
       if (exportChannel) {
         exportCapabilityRelease = publishEditorExportChannel(exportChannel);
@@ -168,19 +241,24 @@ export function useCanvasEngine(
       // `useLiveEditSession` scrub previews) can mirror onto the SAME overlay the
       // renderer merges. Cleared on teardown below.
       const localScene = live.getLocalScene();
-      setCurrentLocalScene(localScene);
+      const releaseLocalScene = ownsMain()
+        ? publishCurrentLocalScene(localScene)
+        : () => {};
       const offLocalScene = localScene?.subscribe(() => live.markDirty());
 
       return () => {
         // The published LocalScene is this engine's — drop it so a scrub after
         // teardown can't mirror onto a dead overlay.
-        setCurrentLocalScene(null);
+        releaseLocalScene();
         offLocalScene?.();
         // Dev-only: the render-core profiler handlers close over the engine, so
         // clear them on teardown — otherwise toggling a profiler checkbox after
         // the engine is gone would call into a destroyed engine. (Whole block is
         // tree-shaken from production.)
-        if (import.meta.env.DEV) {
+        if (
+          import.meta.env.DEV &&
+          (!session || getCurrentCanvasEngine() === resetPort)
+        ) {
           registerDebugTilesHandler(null);
           registerPhantomCheckHandler(null);
         }
@@ -198,18 +276,23 @@ export function useCanvasEngine(
       // Reset it for both normal route teardown and fatal backend teardown so a
       // global profiler opened on the dashboard cannot present the last editor
       // canvas as still live.
-      if (import.meta.env.DEV) setProfilerBackend('loading');
+      const ownsPublication =
+        !session || (main && getCurrentCanvasEngine() === resetPort);
+      if (import.meta.env.DEV && ownsPublication) setProfilerBackend('loading');
       profilerViewportRelease?.();
       profilerViewportRelease = null;
-      if (resetPort) {
-        publishCurrentCanvasEngine(null);
-        resetPort = null;
-      }
       ancillaryTeardown?.();
       ancillaryTeardown = null;
+      resetPublicationRelease?.();
+      resetPublicationRelease = null;
+      sessionRendererRelease?.();
+      sessionRendererRelease = null;
+      resetPort = null;
       exportCapabilityRelease?.();
       exportCapabilityRelease = null;
-      if (import.meta.env.DEV) setDevSamplePixel(null);
+      if (import.meta.env.DEV && ownsPublication) setDevSamplePixel(null);
+      releaseResourceBudget?.();
+      releaseResourceBudget = null;
       engine?.destroy();
       engine = null;
       renderCore?.teardown();
@@ -218,6 +301,12 @@ export function useCanvasEngine(
       nativeCanvasActiveDispose = null;
       nativeCursorDispose?.();
       nativeCursorDispose = null;
+      if (
+        nativeHost &&
+        container!.dataset.canvasOutput ===
+          (nativeHost.outputId ?? session?.descriptor.viewId ?? 'main-canvas')
+      )
+        delete container!.dataset.canvasOutput;
       nativeHost?.teardown();
       nativeHost = null;
       glCanvas?.remove();
@@ -226,8 +315,8 @@ export function useCanvasEngine(
 
     /** Mark render-core ready (clears the pending status). */
     function markReady(): void {
-      if (cancelled) return;
-      useRendererStatusStore.getState().setRendererStatus({ kind: 'ready' });
+      if (!canPublish()) return;
+      state.rendererStatus.getState().setRendererStatus({ kind: 'ready' });
     }
 
     function publishResetPort(live: LiveEngine): void {
@@ -243,7 +332,15 @@ export function useCanvasEngine(
           live.subscribePresentationInvalidation(listener),
       };
       resetPort = port;
-      publishCurrentCanvasEngine(port);
+      sessionRendererRelease =
+        session?.attachRenderer(port, live.getLocalScene(), {
+          snapshot: (nodeId) =>
+            live.getTextLayoutSource()?.getLayoutSnapshot(nodeId) ?? null,
+          metrics: () => live.getTextLayoutMetricsProvider(),
+          exportChannel: () => live.getExportChannel(),
+          textLayoutSource: () => live.getTextLayoutSource(),
+        }) ?? null;
+      if (ownsMain()) resetPublicationRelease = publishOwnedCanvasEngine(port);
     }
 
     /**
@@ -266,7 +363,7 @@ export function useCanvasEngine(
 
       loadRenderCore(canvas, {
         onContextRestored: (reinitOk) => {
-          if (cancelled) return;
+          if (!canPublish()) return;
           if (reinitOk) {
             // Legitimate render-core self-recovery — reapply the scene onto the
             // re-acquired context, then publish the new export-host generation.
@@ -274,6 +371,7 @@ export function useCanvasEngine(
             const restoredEngine = engine as RenderCoreCanvasEngine | null;
             restoredEngine?.reapplyAfterRestore?.();
             if (restoredEngine) publishExportChannel(restoredEngine);
+            if (renderCore) attachResourceBudget(renderCore);
           } else {
             // The re-acquired context couldn't be wrapped — render-core can't
             // paint and there is no fallback backend.
@@ -282,19 +380,22 @@ export function useCanvasEngine(
         },
       })
         .then((loaded) => {
-          if (cancelled) {
+          if (!canPublish()) {
             loaded.teardown();
             canvas.remove();
             if (glCanvas === canvas) glCanvas = null;
             return;
           }
           renderCore = loaded;
+          attachResourceBudget(loaded);
           try {
-            const renderEngine = createRenderCoreEngine(loaded, canvas);
+            const renderEngine = session
+              ? session.createRenderCoreEngine(loaded, canvas)
+              : createRenderCoreEngine(loaded, canvas);
             engine = renderEngine;
             // Initialization is synchronous; it pushes fonts/background/text-layout
             // source internally (see RenderCoreCanvasEngine.init).
-            renderEngine.init(container!, provider, presenceProvider);
+            renderEngine.init(container!, provider, presence);
             ancillaryTeardown = wireAncillary(renderEngine);
             publishResetPort(renderEngine);
             // Register the render-core raster-export channel into the product export
@@ -302,7 +403,7 @@ export function useCanvasEngine(
             // the wasm build lacks the export exports → runExport stays never-silent
             // ("raster export unavailable").
             publishExportChannel(renderEngine);
-            if (import.meta.env.DEV) {
+            if (import.meta.env.DEV && ownsMain()) {
               // Dev-only: expose the render-core device-pixel sampler + a settle
               // drive so the e2e image-paint gate can force a fresh frame then
               // assert a node painted a real bitmap.
@@ -337,7 +438,7 @@ export function useCanvasEngine(
      * `createRenderCoreEngine` still needs a DOM canvas for input sizing +
      * ResizeObserver geometry. So we create the SAME element the WASM path does,
      * MINUS `loadRenderCore`'s GL acquisition; it stays visually transparent, and
-     * the native layer spans the window; the host only marks it active.
+     * each native layer receives this view's CSS rect and device density.
      * If the Tauri host can't be constructed (IPC absent), its init throws, or the
      * host dies mid-session (`onHostDead`), we surface the typed fatal state —
      * there is no fallback rung to descend to.
@@ -380,6 +481,7 @@ export function useCanvasEngine(
       let host;
       try {
         host = renderer.createHost({
+          outputId: session?.descriptor.viewId,
           // Native IPC is asynchronous. Do not publish a ready renderer until
           // Rust has acknowledged the first complete scene delta.
           onReady: markReady,
@@ -405,21 +507,55 @@ export function useCanvasEngine(
       host: NativeRenderCoreHost,
       canvas: HTMLCanvasElement,
     ): void {
-      if (cancelled || host !== nativeHost) return;
+      if (!canPublish() || host !== nativeHost) {
+        if (host === nativeHost) teardownCurrentEngine();
+        return;
+      }
       try {
-        const renderEngine = createRenderCoreEngine(host, canvas);
+        attachResourceBudget(host);
+        container!.dataset.canvasOutput =
+          host.outputId ?? session?.descriptor.viewId ?? 'main-canvas';
+        const renderEngine = session
+          ? session.createRenderCoreEngine(host, canvas)
+          : createRenderCoreEngine(host, canvas);
         engine = renderEngine;
         // Initialization is synchronous; it pushes fonts/background/text-layout
         // source internally (see RenderCoreCanvasEngine.init).
-        renderEngine.init(container!, provider, presenceProvider);
+        renderEngine.init(container!, provider, presence);
         ancillaryTeardown = wireAncillary(renderEngine);
         publishResetPort(renderEngine);
         // Native supplies the same addressed, cancellable export channel as web.
         publishExportChannel(renderEngine);
-        // The native Metal layer spans the window and the OS keeps it sized, so
-        // the product reports no geometry — only that a canvas is mounted.
-        nativeCanvasActiveDispose = wireCanvasActive(host);
-        if (import.meta.env.DEV) {
+        // Geometry and visibility use the same owned host queue as frames.
+        // The density watcher also republishes rects on DPR-only changes.
+        const publishRect = () => {
+          publishOrigin();
+          const rect = canvas.getBoundingClientRect();
+          host.setCanvasRect?.({
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+            dpr: window.devicePixelRatio || 1,
+            viewportHeight: window.innerHeight,
+            viewportWidth: window.innerWidth,
+          });
+        };
+        const geometryWatcher = installCanvasDensityWatcher(
+          container!,
+          publishRect,
+        );
+        publishRect();
+        const releaseActive = wireCanvasActive(
+          host,
+          host.outputId ?? session?.descriptor.viewId,
+          budgetVisibility,
+        );
+        nativeCanvasActiveDispose = () => {
+          geometryWatcher.destroy();
+          releaseActive?.();
+        };
+        if (import.meta.env.DEV && ownsMain()) {
           // No `setDevSamplePixel` on native: the eyedropper read-back is async
           // (IPC), while the dev sampler hook is synchronous.
           setProfilerBackend('render-core');
@@ -443,8 +579,10 @@ export function useCanvasEngine(
       detachAccessibility();
       resizeObserver.disconnect();
       teardownCurrentEngine();
+      if (!editorSpace) resourceBudgets.dispose();
     };
-    workspaceSignal.addEventListener('abort', dispose, { once: true });
+    const releaseRendererOwner = session?.ownRenderer(dispose);
+    signal.addEventListener('abort', dispose, { once: true });
 
     if (renderer.kind === 'native') {
       mountNative();
@@ -453,8 +591,9 @@ export function useCanvasEngine(
     }
 
     return () => {
-      workspaceSignal.removeEventListener('abort', dispose);
+      signal.removeEventListener('abort', dispose);
       dispose();
+      releaseRendererOwner?.();
     };
   });
 }

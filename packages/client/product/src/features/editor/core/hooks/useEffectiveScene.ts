@@ -11,7 +11,8 @@ import {
   getCurrentEffectiveNode,
   subscribeEffectiveSceneNodes,
 } from '@/features/editor/core/engine/currentLocalScene';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useCanvasPorts } from './useCanvasState';
+import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
 
 const NOOP_UNSUB = () => {};
 const EMPTY_NODES: readonly BaseNode[] = Object.freeze([]);
@@ -23,6 +24,8 @@ const EMPTY_NODES: readonly BaseNode[] = Object.freeze([]);
 export function useOverlayOnlySceneNodes(
   ids: readonly string[],
 ): readonly BaseNode[] {
+  const session = useOptionalCanvasSession();
+  const ports = useCanvasPorts();
   const idsKey = ids.join(',');
   const source = useMemo(
     () =>
@@ -35,20 +38,24 @@ export function useOverlayOnlySceneNodes(
         subscribe: (notify) =>
           ids.length === 0
             ? NOOP_UNSUB
-            : subscribeEffectiveSceneNodes(ids, notify),
+            : session
+              ? session.subscribeEffectiveNodes(ids, notify)
+              : subscribeEffectiveSceneNodes(ids, notify),
         read: () => {
-          const committed = useSceneStore.getState().graph;
+          const committed = ports.scene.getState().graph;
           const next: BaseNode[] = [];
           for (const id of ids) {
             if (committed?.getNode(id)) continue;
-            const node = getCurrentEffectiveNode(id);
+            const node = session
+              ? session.getEffectiveNode(id)
+              : getCurrentEffectiveNode(id);
             if (node) next.push(node);
           }
           return next.length === 0 ? EMPTY_NODES : next;
         },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- idsKey is the stable proxy for the ids array
-    [idsKey],
+    [idsKey, session, ports],
   );
   return useSyncExternalStore(
     source.subscribe,

@@ -202,8 +202,7 @@ export class SceneGraph {
     this.destroyed = true;
     this.yNodes.unobserveDeep(this.observerCallback);
     this.subscriptions.clear();
-    this.recentChanges.clearBatch();
-    this.recentChanges.drainNodeChanges();
+    this.recentChanges.dispose();
     this.shadow.clear();
     this.shadowProjectionComplete = false;
     this.nodeIndex.dispose();
@@ -420,9 +419,23 @@ export class SceneGraph {
     return this.structuralCounter;
   }
 
+  /** Start independent delivery at current content; caller seeds once and owns disposal. */
+  createChangeReader() {
+    const reader = this.recentChanges.createReader();
+    return {
+      read: () => this.withShadowPrecision(reader.read()),
+      dispose: () => reader.dispose(),
+    };
+  }
+
   /** Detach one coherent cross-batch change journal for the polling renderer. */
   getRecentNodeChanges(): ReadonlyMap<string, RecentNodeChange> {
-    const changes = this.recentChanges.drainNodeChanges();
+    return this.withShadowPrecision(this.recentChanges.drainNodeChanges());
+  }
+
+  private withShadowPrecision(
+    changes: ReadonlyMap<string, RecentNodeChange>,
+  ): ReadonlyMap<string, RecentNodeChange> {
     if (this.shadowProjectionComplete) return changes;
     // A failed observer may revoke a witness already held by the renderer.
     // Absence would not revoke it, so publish an explicit false witness.

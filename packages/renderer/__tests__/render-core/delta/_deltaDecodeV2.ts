@@ -319,6 +319,30 @@ export interface DecodedShapeV2 {
   componentPropRefs: (number | null)[] | null;
   /** B.1a — an instance's resolved componentProps VALUES; null otherwise. */
   componentProps: DecodedComponentPropV2[] | null;
+  /** Occurrence-owned current-layout and authored overrides, separate from source nodes. */
+  instanceOverrides?: DecodedInstanceOverridesV2 | null;
+}
+
+export interface DecodedInstanceOverridesV2 {
+  hashHigh: number;
+  hashLow: number;
+  records: (ReturnType<typeof parseBaseSections> & {
+    sourceId: number;
+    coreMask: number;
+    sectionMask: number;
+    scope: number[];
+    opacity: number;
+    visible: boolean;
+    clipContent: boolean;
+    blendMode: number;
+    instanceVariant: number | null;
+    cornerRadius: [number, number, number, number];
+    cornerSmoothing: number;
+    width: number;
+    height: number;
+    x: number;
+    y: number;
+  })[];
 }
 
 /**
@@ -415,13 +439,13 @@ export class DecodedPoolV2 {
 
 class Cursor {
   pos: number;
+  private readonly view: DataView;
+  private readonly end: number;
 
-  constructor(
-    private readonly view: DataView,
-    pos: number,
-    private readonly end: number,
-  ) {
+  constructor(view: DataView, pos: number, end: number) {
+    this.view = view;
     this.pos = pos;
+    this.end = end;
   }
 
   private take(n: number): number {
@@ -854,6 +878,103 @@ function parseText(
   return { autoResize, verticalAlign, textTruncation, maxLines, paragraphs };
 }
 
+/** Base section order shared with the production Rust upsert/override reader. */
+function parseBaseSections(
+  c: Cursor,
+  view: DataView,
+  sectionMask: number,
+  kind: string,
+) {
+  const fills = (sectionMask & SECTION_BITS.fills) !== 0 ? parseFills(c) : [];
+  const strokes =
+    (sectionMask & SECTION_BITS.strokes) !== 0 ? parseStrokes(c) : [];
+  const effects =
+    (sectionMask & SECTION_BITS.effects) !== 0 ? parseEffects(c) : [];
+  const points =
+    (sectionMask & SECTION_BITS.points) !== 0 ? parsePoints(c) : null;
+  const path = (sectionMask & SECTION_BITS.path) !== 0 ? parsePath(c) : null;
+  const image = (sectionMask & SECTION_BITS.image) !== 0 ? parseImage(c) : null;
+  const text =
+    (sectionMask & SECTION_BITS.text) !== 0
+      ? parseText(c, view, TEXT_BLOB_DECODER)
+      : null;
+  const props =
+    (sectionMask & SECTION_BITS.componentProps) !== 0
+      ? parseComponentProps(c, kind)
+      : { refs: null, values: null };
+  const radial =
+    (sectionMask & SECTION_BITS.radial) !== 0 ? parseRadial(c) : null;
+  return {
+    fills,
+    strokes,
+    effects,
+    points,
+    path,
+    image,
+    text,
+    radial,
+    componentPropRefs: props.refs,
+    componentProps: props.values,
+  };
+}
+
+/** Mirrors scene/apply_delta_v2/instance_overrides.rs, including scoped records.
+ * Every payload is parsed; the enclosing upsert still requires exact body length.
+ */
+function parseInstanceOverrides(
+  c: Cursor,
+  view: DataView,
+): DecodedInstanceOverridesV2 {
+  const hashHigh = c.u32();
+  const hashLow = c.u32();
+  const count = c.u16();
+  const records: DecodedInstanceOverridesV2['records'] = [];
+  for (let index = 0; index < count; index++) {
+    const sourceId = c.u32();
+    const coreMask = c.u16();
+    const sectionMask = c.u16();
+    const scopeCount = c.u16();
+    c.skip(2);
+    const opacity = c.f32();
+    const visible = c.u8() !== 0;
+    const clipContent = c.u8() !== 0;
+    const blendMode = assertKnown(c.u8(), KNOWN_BLEND_BYTES, 'blend');
+    c.skip(1);
+    const variant = c.u32();
+    const cornerRadius: [number, number, number, number] = [
+      c.f32(),
+      c.f32(),
+      c.f32(),
+      c.f32(),
+    ];
+    const cornerSmoothing = c.f32();
+    const width = c.f32();
+    const height = c.f32();
+    const x = c.f32();
+    const y = c.f32();
+    const scope = Array.from({ length: scopeCount }, () => c.u32());
+    records.push({
+      sourceId,
+      coreMask,
+      sectionMask,
+      scope,
+      opacity,
+      visible,
+      clipContent,
+      blendMode,
+      instanceVariant: variant === 0 ? null : variant,
+      cornerRadius,
+      cornerSmoothing,
+      width,
+      height,
+      x,
+      y,
+      ...parseBaseSections(c, view, sectionMask, 'instance'),
+    });
+  }
+  return { hashHigh, hashLow, records };
+}
+
 function decodeUpsertV2(
   view: DataView,
   bodyOff: number,
@@ -874,28 +995,12 @@ function decodeUpsertV2(
   const sectionMask = view.getUint16(bodyOff + CORE_OFFSETS.sectionMask, true);
 
   const c = new Cursor(view, bodyOff + UPSERT_CORE_SIZE, bodyEnd);
-  const fills = (sectionMask & SECTION_BITS.fills) !== 0 ? parseFills(c) : [];
-  const strokes =
-    (sectionMask & SECTION_BITS.strokes) !== 0 ? parseStrokes(c) : [];
-  const effects =
-    (sectionMask & SECTION_BITS.effects) !== 0 ? parseEffects(c) : [];
-  const points =
-    (sectionMask & SECTION_BITS.points) !== 0 ? parsePoints(c) : null;
-  const path = (sectionMask & SECTION_BITS.path) !== 0 ? parsePath(c) : null;
-  const image = (sectionMask & SECTION_BITS.image) !== 0 ? parseImage(c) : null;
-  const text =
-    (sectionMask & SECTION_BITS.text) !== 0
-      ? parseText(c, view, TEXT_BLOB_DECODER)
+  const sections = parseBaseSections(c, view, sectionMask, kind);
+  const { radial, path } = sections;
+  const instanceOverrides =
+    (sectionMask & SECTION_BITS.instanceOverrides) !== 0
+      ? parseInstanceOverrides(c, view)
       : null;
-  // B.1a — COMPONENT-PROPS section (bit 128), parsed after TEXT and before
-  // RADIAL in fixed wire order. Dispatch on `kind`: an instance carries its
-  // values, a variant-child its three ref def-ids.
-  const componentPropsSection =
-    (sectionMask & SECTION_BITS.componentProps) !== 0
-      ? parseComponentProps(c, kind)
-      : { refs: null, values: null };
-  const radial =
-    (sectionMask & SECTION_BITS.radial) !== 0 ? parseRadial(c) : null;
   if (c.pos !== bodyEnd) {
     throw new Error(
       `bodyLen mismatch: parsed to ${c.pos}, declared end ${bodyEnd}`,
@@ -946,17 +1051,9 @@ function decodeUpsertV2(
       bodyOff + CORE_OFFSETS.cornerSmoothing,
       true,
     ),
-    fills,
-    strokes,
-    effects,
-    points,
-    path,
-    radial,
-    image,
-    text,
+    ...sections,
     instanceVariant,
-    componentPropRefs: componentPropsSection.refs,
-    componentProps: componentPropsSection.values,
+    instanceOverrides,
   };
 }
 

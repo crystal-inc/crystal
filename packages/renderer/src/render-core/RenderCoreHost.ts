@@ -1,3 +1,4 @@
+import type { ResourceBudgetPort } from './resource-budget/SharedResourceBudget';
 // packages/renderer/src/render-core/RenderCoreHost.ts
 import type { RGBA } from '@repo/paint';
 import type { FrameMetricsSnapshot } from './readback/FrameMetricsSnapshot';
@@ -38,6 +39,8 @@ export type RenderCorePresentedScene = Readonly<{
  * the next frame (see `RenderCoreCanvasEngine.applyDeltaWithRecovery`).
  */
 export interface RenderCoreHost {
+  /** Ordered production quota + derived-cache lifecycle; absent means independent reference limits. */
+  resourceBudget?: ResourceBudgetPort;
   /** Far-side actual on-screen presentation; absent hosts cannot claim this receipt. */
   awaitPresentedScene?(
     signal: AbortSignal,

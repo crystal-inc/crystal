@@ -36,33 +36,45 @@ export interface CanvasVisibleRect {
 interface CanvasViewportSizeState {
   width: number;
   height: number;
+  originX: number;
+  originY: number;
+  setOrigin(x: number, y: number): void;
   visible: CanvasVisibleRect;
   reserved: CanvasVisibleRect;
   setSize: (width: number, height: number) => void;
-  setVisible: (
-    visible: CanvasVisibleRect,
-    reserved: CanvasVisibleRect,
-  ) => void;
+  setVisible: (visible: CanvasVisibleRect, reserved: CanvasVisibleRect) => void;
 }
 
 const sameRect = (a: CanvasVisibleRect, b: CanvasVisibleRect): boolean =>
   a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
-export const useCanvasViewportSizeStore = create<CanvasViewportSizeState>((set) => ({
-  width: 0,
-  height: 0,
-  visible: { x: 0, y: 0, width: 0, height: 0 },
-  reserved: { x: 0, y: 0, width: 0, height: 0 },
-  setSize: (width, height) =>
-    set((s) => (s.width === width && s.height === height ? s : { ...s, width, height })),
-  setVisible: (visible, reserved) =>
-    set((s) =>
-      sameRect(s.visible, visible) && sameRect(s.reserved, reserved)
-        ? s
-        : { ...s, visible, reserved },
-    ),
-}));
+export const createCanvasViewportSizeStore = () =>
+  create<CanvasViewportSizeState>((set) => ({
+    width: 0,
+    height: 0,
+    originX: 0,
+    originY: 0,
+    setOrigin: (originX, originY) =>
+      set((state) =>
+        state.originX === originX && state.originY === originY
+          ? state
+          : { originX, originY },
+      ),
+    visible: { x: 0, y: 0, width: 0, height: 0 },
+    reserved: { x: 0, y: 0, width: 0, height: 0 },
+    setSize: (width, height) =>
+      set((s) =>
+        s.width === width && s.height === height ? s : { ...s, width, height },
+      ),
+    setVisible: (visible, reserved) =>
+      set((s) =>
+        sameRect(s.visible, visible) && sameRect(s.reserved, reserved)
+          ? s
+          : { ...s, visible, reserved },
+      ),
+  }));
 
+export const useCanvasViewportSizeStore = createCanvasViewportSizeStore();
 /**
  * The rect anything screen-centring should work in.
  *
@@ -70,8 +82,13 @@ export const useCanvasViewportSizeStore = create<CanvasViewportSizeState>((set) 
  * the truthful answer for a shell with no chrome over the canvas, or one whose
  * frame has not mounted yet.
  */
-export function getCanvasVisibleRect(): CanvasVisibleRect {
-  const { width, height, visible } = useCanvasViewportSizeStore.getState();
+export function getCanvasVisibleRect(
+  store: Pick<
+    typeof useCanvasViewportSizeStore,
+    'getState'
+  > = useCanvasViewportSizeStore,
+): CanvasVisibleRect {
+  const { width, height, visible } = store.getState();
   return visible.width > 0 && visible.height > 0
     ? visible
     : { x: 0, y: 0, width, height };

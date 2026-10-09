@@ -3,14 +3,13 @@ import type {
   OperationResult,
 } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
-import {
-  useSceneStore,
-  requireGraph,
-} from '@/features/editor/core/stores/scene';
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { getComponentSystemConfig, hasComponent } from '@repo/engine/nodes';
 import {
+  type SceneGraph,
   filterToTopLevel,
   generateComponentLayerId,
   isInsideComponent,
@@ -29,10 +28,10 @@ import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/co
  */
 async function _createComponent(
   input: CreateComponentInput,
+  graph: SceneGraph,
 ): Promise<OperationResult<{ setId: NodeId; variantIds: NodeId[] }>> {
   try {
-    const scene = useSceneStore.getState();
-    const graph = requireGraph();
+    const scene = graph;
 
     const selectedIds = [...input.nodeIds];
     if (selectedIds.length === 0) {
@@ -179,15 +178,31 @@ async function _createComponent(
 
 export async function createComponent(
   input: CreateComponentInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ setId: NodeId; variantIds: NodeId[] }>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
-  return runWorkspaceAction(doc, 'Create component', () =>
-    _createComponent(input),
+  let graph: SceneGraph;
+  try {
+    graph = context?.graph ?? requireGraph();
+  } catch (e) {
+    return {
+      ok: false,
+      error: {
+        code: 'create-component-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
+  }
+  return runWorkspaceAction(
+    doc,
+    'Create component',
+    () => _createComponent(input, graph),
+    context?.captureSelection,
   );
 }

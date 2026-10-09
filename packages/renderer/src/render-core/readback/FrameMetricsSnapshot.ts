@@ -106,11 +106,12 @@ export interface FrameMetricsSnapshot {
   imageDecodes: number;
   /** Microseconds spent in `apply_deltas` since the last frame reset. */
   deltaApplyUs: number;
-  /** Skia resource-cache live resource COUNT (ground truth). */
+  /** Skia BUDGETED context-cache resource count; not all device allocations. */
   vramResourceCount: number;
-  /** Skia resource-cache live BYTES — the GATE number. */
+  /** Skia BUDGETED context-cache bytes; excludes unbudgeted/external allocations. */
   vramResourceBytes: number;
-  /** Skia resource-cache PURGEABLE bytes (subset of resourceBytes). */
+  /** Raw Skia cache purgeable bytes, including unbudgeted resources. Its scope
+   * differs from vramResourceBytes; their difference is not exact pinned usage. */
   vramPurgeableBytes: number;
   /** Attributed tile-pool bytes (exact: tileCount × TILE_BYTES). */
   vramTileEst: number;
@@ -310,6 +311,14 @@ export interface FrameMetricsSnapshot {
    * stale wasm without this code).
    */
   retainedTiles: number;
+  /**
+   * Size-derived upper estimate of previous-generation snapshots, already
+   * represented in this context's resource-cache accounting. Never add it to
+   * vramResourceBytes or interpret it as resident, pinned or reclaimed bytes.
+   * null means the wire predates this field; absence is allowed on legacy host
+   * implementations. Native cached replies retain their own earlier timeline.
+   */
+  vramRetainedEst?: number | null;
   /**
    * The render thread's OWN frame, on a host that has one. Present only on the
    * native host, where `render()` posts a frame to a self-scheduling thread and
@@ -553,7 +562,7 @@ export const FRAME_METRICS_BASE_BYTES = 156;
  *   284  u32   textNodesScanned
  *   288  u32   textNodesLaidOut
  *   292  u32   retainedTiles
- *   296  f64   vramRetainedEst      (not parsed here)
+ *   296  f64   vramRetainedEst      (upper estimate, not an additive pool)
  *   ── frame-timing residual closure (CRY-132): the five passes the renderer audit
  *      flagged as untimed, then the leftover made explicit ──
  *   304  u32   overrideTextUs       (layout_override_text_nodes — no cull, no budget)
@@ -641,6 +650,7 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     textNodesScanned: hasTextInstr ? view.getUint32(284, true) : 0,
     textNodesLaidOut: hasTextInstr ? view.getUint32(288, true) : 0,
     retainedTiles: hasRetain ? view.getUint32(292, true) : 0,
+    vramRetainedEst: buf.byteLength >= 304 ? view.getFloat64(296, true) : null,
   };
 }
 

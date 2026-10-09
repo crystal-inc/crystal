@@ -56,6 +56,7 @@ export {
 export { distributeNodes, type DistributeDelta } from './distributeNodes';
 export {
   detachInstanceInPlace,
+  materializeInstanceRoot,
   type DetachInstanceInput,
   type DetachInstanceFailure,
 } from './detachInstance';

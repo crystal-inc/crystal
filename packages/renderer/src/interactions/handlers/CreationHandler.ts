@@ -60,7 +60,7 @@ import {
   normalizeCanvasModifiers,
 } from '@repo/shared';
 import { hitTestGrab } from '../helpers/hitTestGrab';
-import { materializeSceneGeometry } from '../../systems/SceneGeometryProjection';
+import { materializeEngineGeometry } from '../../systems/SceneGeometryProjection';
 import {
   captureCreationPropertySession,
   type CreationPropertySession,
@@ -1028,7 +1028,7 @@ export class CreationHandler extends BaseInputHandler {
       }
       const parent = graph.getParent(localNode.id);
       if (parent && hasAutoLayout(parent)) {
-        materializeSceneGeometry(graph, [localNode.id]);
+        materializeEngineGeometry(this.context, graph, [localNode.id]);
       }
     });
     const committedNode = state.getGraph().getNode(localNode.id);

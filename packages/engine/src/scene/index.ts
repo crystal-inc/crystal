@@ -203,3 +203,4 @@ export {
   placementOfNode,
   type NodePlacement,
 } from './nodePlacement';
+export type { SceneChangeReader, SceneChanges } from './SceneChangeReader';

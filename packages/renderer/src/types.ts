@@ -79,6 +79,10 @@ export interface SelectionInteractionCompletion {
 }
 
 export interface CanvasStateProvider {
+  /** Editor command ownership; pointer events remain local to the canvas. */
+  acceptsCommands?(): boolean;
+  /** Capture a document/page operation owner before async input. Null rejects new input from a retired view. */
+  captureOperationState?(): CanvasStateProvider | null;
   // Scene reads
   getScene(): {
     nodes: ReadonlyMap<string, BaseNode>;

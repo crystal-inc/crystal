@@ -12,6 +12,7 @@ export {
   INSTANCE_LAYER_CAPABILITIES,
   isInstanceLayoutScalarOverrideProperty,
   propertyTargetKey,
+  materializePropertyValueOnNode,
   resolveEditDecision,
   resolvePropertyAvailability,
   preparePropertyAvailability,

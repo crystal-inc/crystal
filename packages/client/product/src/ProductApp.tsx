@@ -86,7 +86,16 @@ import { SettingsScreen } from '@/features/settings/SettingsScreen';
 import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
 import { AuthenticatedOnboardingBoundary } from '@/features/onboarding/AuthenticatedOnboardingBoundary';
 import { env } from '@/env';
-import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import {
+  WorkspaceRealtimeProvider,
+  WorkspaceRealtimeScope,
+} from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
+import { WorkspaceCanvas } from '@/features/editor/ui/editor/components/WorkspaceCanvas';
+import { restoreBrowserContent } from '@/features/editor/core/browser/browserContent';
+import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
+import { useSession } from '@/features/auth/core/hooks/useSession';
+import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
@@ -241,6 +250,54 @@ function AppRoutes({
   return assertNeverRoute(route);
 }
 
+/** Durable content lives above the keyed Main document and every route. */
+function ProductEditorLifetime({
+  auth,
+  children,
+}: {
+  auth: ProductAuthService;
+  children: React.ReactNode;
+}) {
+  const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
+  const session = useSession();
+  if (session.status !== 'authenticated') return null;
+  return (
+    <WorkspaceRealtimeScope
+      configuration={{
+        endpoint: workspaceRealtimeEndpoint(env.VITE_API_URL),
+        webSocketProtocols: auth.session.requireRealtimeProtocols,
+        reauthorizeWebSocketProtocols:
+          auth.session.reauthorizeRealtimeProtocols,
+        fetchDocument: documentFetch,
+        currentUserId: () => {
+          const snapshot = auth.session.getSnapshot();
+          return snapshot.status === 'authenticated'
+            ? snapshot.principal.userId
+            : null;
+        },
+      }}
+    >
+      <EditorSpaceProvider
+        persistence={{
+          ownerId: session.principal.userId,
+          content: {
+            browser: (tab) =>
+              restoreBrowserContent(tab, getClientHost().browser, (request) => (
+                <BrowserView request={request} />
+              )),
+            canvas: (tab) =>
+              restoreWorkspaceCanvasContent(tab, (request) => (
+                <WorkspaceCanvas request={request} />
+              )),
+          },
+        }}
+      >
+        {children}
+      </EditorSpaceProvider>
+    </WorkspaceRealtimeScope>
+  );
+}
+
 function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
   // Catalog and preview storage are dashboard PRECONDITIONS — every screen
   // below reads them through hooks that require them, so they are stated here
@@ -344,7 +401,9 @@ function ProductRuntime({ composition }: ProductAppProps) {
                 session={auth.session}
                 createDocumentSync={composition.services.createDocumentSync}
               >
-                {product}
+                <ProductEditorLifetime auth={auth}>
+                  {product}
+                </ProductEditorLifetime>
               </DocumentSyncProvider>
             </AuthenticatedOnboardingBoundary>
           </AuthBoundary>
