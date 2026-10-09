@@ -2,6 +2,9 @@ import '../../../features/onboarding/_existingAccountRpc';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibility/canvasAccessibilityStore';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
+import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
+import { captureCanvasViewSnapshot } from '@/features/editor/core/workspace/canvasViewSnapshot';
+import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
 import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
 import { setNumericPropertySource } from '@/features/editor/core/operations/values/setValueSource';
 import { createEditorSpaceStorage } from '@/features/editor/core/storage/editorSpaceStorage';
@@ -4215,6 +4218,159 @@ it('explains Main-only Tokens during Side maximize and authors only Main after t
     'Found',
   );
 });
+
+it.each([false, true])(
+  'restores Main selection without recapturing empty text after a failed session write and reload (StrictMode: %s)',
+  async (strict) => {
+    const bold = {
+      ...DEFAULT_TEXT_CREATION_PROPERTIES,
+      fontWeight: 700,
+      fontSize: 30,
+      lineHeight: { unit: 'px', value: 24 },
+      letterSpacing: { unit: 'percent', value: 5 },
+      horizontalAlignment: 'right',
+      verticalAlignment: 'bottom',
+    } as const;
+    const doc = await WorkspaceDoc.open({
+      workspaceId: `passive-main-selection-${crypto.randomUUID()}`,
+    });
+    documents.push(doc);
+    const page = doc.getPages()[0]!;
+    const source = createNode(
+      'text',
+      {
+        transform: { x: 100, y: 100, width: 200, height: 70, rotation: 0 },
+      },
+      { creationProperties: bold, content: { textContent: 'Bold source' } },
+    );
+    source.name = 'Bold source';
+    page.sceneGraph.addNode(source);
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    const product = persistedProduct([doc]);
+    const first = render(strict ? <StrictMode>{product}</StrictMode> : product);
+    let firstMounted = true;
+    let second: ReturnType<typeof render> | undefined;
+    const fault = vi
+      .spyOn(Object.getPrototypeOf(window.sessionStorage), 'setItem')
+      .mockImplementation(() => {
+        throw new Error('Session writes unavailable');
+      });
+    try {
+      await screen.findByText(`Ready ${doc.id}`);
+      await user.click(
+        within(screen.getByRole('tree', { name: 'Main layers' })).getByRole(
+          'treeitem',
+          { name: source.name },
+        ),
+      );
+      expect(creationPropertyMemory.get('text')).toEqual(bold);
+      await user.click(
+        within(screen.getByRole('toolbar', { name: 'Editor tools' })).getByRole(
+          'button',
+          { name: 'Text' },
+        ),
+      );
+      await user.pointer({
+        keys: '[MouseLeft]',
+        target: document.querySelector('canvas')!,
+        coords: { clientX: 500, clientY: 400 },
+      });
+      await waitFor(() => expect(page.sceneGraph.getRootIds()).toHaveLength(2));
+      const emptyId = page.sceneGraph
+        .getRootIds()
+        .find((id) => id !== source.id)!;
+      await waitFor(() =>
+        expect(getActiveTextEditingContext()?.nodeId).toBe(emptyId),
+      );
+      expect(creationPropertyMemory.get('text')).toEqual(bold);
+      const selected = { targets: [{ kind: 'node', nodeId: emptyId }] };
+      expect(
+        captureCanvasViewSnapshot(mainCanvasSession.read()!.session).selection,
+      ).toEqual(selected);
+      expect(
+        window.sessionStorage.getItem('editor:creationPropertyMemory:text'),
+      ).toBeNull();
+
+      first.unmount();
+      firstMounted = false;
+      await waitFor(() =>
+        expect(nativeWork.every((host) => host.closed)).toBe(true),
+      );
+      await doc.destroy();
+      documents.splice(documents.indexOf(doc), 1);
+      await waitFor(() => expect(doc.ydoc.isDestroyed).toBe(true));
+      fault.mockRestore();
+      // Model fresh module state after a WebView reload; durable view UI remains in localStorage.
+      __resetForMeasurement();
+      expect(creationPropertyMemory.get('text')).toEqual(
+        DEFAULT_TEXT_CREATION_PROPERTIES,
+      );
+      const restarted = await WorkspaceDoc.open({ workspaceId: doc.id });
+      documents.push(restarted);
+      expect(restarted).not.toBe(doc);
+      const restoredEmpty = restarted
+        .getPage(page.id)!
+        .sceneGraph.getNode(emptyId)!.components.text!;
+      expect(restoredEmpty.verticalAlign).toBe('bottom');
+      expect(textFragmentToPmJson(restoredEmpty.doc)).toMatchObject({
+        content: [{ attrs: { textAlign: 'right' } }],
+      });
+      const reopened = persistedProduct([restarted]);
+      second = render(strict ? <StrictMode>{reopened}</StrictMode> : reopened);
+      await screen.findByText(`Ready ${restarted.id}`);
+      const restored = mainCanvasSession.read()!.session;
+      expect(restored.document).toBe(restarted);
+      expect(restored.binding.isCurrent()).toBe(true);
+      expect(captureCanvasViewSnapshot(restored).selection).toEqual(selected);
+      expect(creationPropertyMemory.get('text')).toEqual(
+        DEFAULT_TEXT_CREATION_PROPERTIES,
+      );
+
+      await user.click(
+        within(screen.getByRole('toolbar', { name: 'Editor tools' })).getByRole(
+          'button',
+          { name: 'Text' },
+        ),
+      );
+      await user.pointer({
+        keys: '[MouseLeft]',
+        target: document.querySelector('canvas')!,
+        coords: { clientX: 650, clientY: 450 },
+      });
+      const graph = restarted.getPage(page.id)!.sceneGraph;
+      await waitFor(() => expect(graph.getRootIds()).toHaveLength(3));
+      const createdId = graph
+        .getRootIds()
+        .find((id) => id !== source.id && id !== emptyId)!;
+      await waitFor(() =>
+        expect(getActiveTextEditingContext()?.nodeId).toBe(createdId),
+      );
+      const created = graph.getNode(createdId)!.components.text!;
+      expect(created.verticalAlign).toBe('top');
+      expect(textFragmentToPmJson(created.doc)).toMatchObject({
+        content: [{ attrs: { textAlign: 'left' } }],
+      });
+      expect(creationPropertyMemory.get('text')).toEqual(
+        DEFAULT_TEXT_CREATION_PROPERTIES,
+      );
+      // A subsequent user choice still captures that source's complete styling.
+      await user.click(
+        within(screen.getByRole('tree', { name: 'Main layers' })).getByRole(
+          'treeitem',
+          { name: source.name },
+        ),
+      );
+      await waitFor(() =>
+        expect(creationPropertyMemory.get('text')).toEqual(bold),
+      );
+    } finally {
+      fault.mockRestore();
+      second?.unmount();
+      if (firstMounted) first.unmount();
+    }
+  },
+);
 
 /** Reload exercises a new product lifetime with the same real durable document pool. */
 it('restores actual ProductApp cards, active canvas, split partition and camera in a new product lifetime', async () => {
