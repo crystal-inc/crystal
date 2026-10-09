@@ -14,7 +14,10 @@ export function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
     <div
       role='status'
       className={cn(
-        'pointer-events-auto flex gap-3 px-4 text-title shadow-lg backdrop-blur-md',
+        'flex gap-3 px-4 text-title shadow-lg backdrop-blur-md',
+        toast.button || toast.dismissible
+          ? 'pointer-events-auto'
+          : 'pointer-events-none',
         corner
           ? 'w-70 max-w-[calc(100vw-2rem)] items-start rounded-md py-3.5 leading-5'
           : 'max-w-sm items-center rounded-xl py-2.5',
