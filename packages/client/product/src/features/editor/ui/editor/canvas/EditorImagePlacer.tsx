@@ -150,7 +150,10 @@ export function EditorImagePlacer() {
         };
       }
 
-      const result = await insertNodeAtPoint({ worldX: x, worldY: y, node });
+      const result = await insertNodeAtPoint(
+        { worldX: x, worldY: y, node },
+        'automatic',
+      );
       if (result.ok) select(nodeSceneTarget(result.data!.nodeId));
     } catch (error) {
       console.error('[EditorImagePlacer] placement failed', error);

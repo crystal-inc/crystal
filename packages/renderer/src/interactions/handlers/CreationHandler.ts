@@ -22,6 +22,7 @@ import {
   type TextCreationProperties,
 } from '@repo/engine/nodes';
 import {
+  assignNumberedNodeNames,
   applyReversibleSiblingReparent,
   maybeCleanupNode,
   prepareContainedSiblingCapture,
@@ -534,6 +535,7 @@ export class CreationHandler extends BaseInputHandler {
     const task = state.commitWithHistoryReceipt(
       `Create ${config.type}`,
       (mutationGraph) => {
+        assignNumberedNodeNames(mutationGraph, [authoredNode]);
         mutationGraph.addNode(
           authoredNode,
           parentId ?? undefined,
@@ -1006,6 +1008,7 @@ export class CreationHandler extends BaseInputHandler {
         nodeId: localNode.id,
         graph: devTraceObjectId(graph as object, 'graph'),
       }));
+      assignNumberedNodeNames(graph, [localNode]);
       graph.addNode(
         localNode,
         parentId ?? undefined,

@@ -30,7 +30,10 @@ import { normalizeCanvasModifiers, type CanvasModifiers } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
 import type { InputGesture } from '../../render-core/latency';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
-import type { InteractionMode } from '../../types';
+import type {
+  InteractionMode,
+  SelectionInteractionCompletion,
+} from '../../types';
 import {
   BaseInputHandler,
   type EscapeContext,
@@ -371,7 +374,7 @@ export class SelectionHandler extends BaseInputHandler {
    * the long-lived TransformInteraction's captured terminal state.
    */
   private terminalTask: Promise<void> | null = null;
-  private selectionIntent: ((committed: boolean) => void) | null = null;
+  private selectionIntent: SelectionInteractionCompletion | null = null;
 
   private finishSelectionIntent(
     committed: boolean,
@@ -672,8 +675,15 @@ export class SelectionHandler extends BaseInputHandler {
     const revision = finish ? tasks.capturePresentation() : null;
     const owner =
       finish && revision !== null
-        ? (committed: boolean) =>
-            finish(committed && tasks.isPresentationCurrent(revision))
+        ? Object.assign(
+            (committed: boolean) =>
+              finish(committed && tasks.isPresentationCurrent(revision)),
+            {
+              isCurrent: () =>
+                finish.isCurrent?.() !== false &&
+                tasks.isPresentationCurrent(revision),
+            },
+          )
         : null;
     this.selectionIntent = owner;
     try {
@@ -1172,6 +1182,15 @@ export class SelectionHandler extends BaseInputHandler {
       normalizeCanvasModifiers(event).primary,
     );
 
+    // An explicit command owns selection now; finish the old pointer stream
+    // normally, but do not let its marquee or deferred Shift click publish.
+    if (
+      this.selectionIntent?.isCurrent?.() === false &&
+      (this.pendingShiftToggleTarget !== null ||
+        this.activeInteraction === this.marqueeInteraction)
+    )
+      return;
+
     // Pending shift-click on a hit node: if the pointer moves past the drag
     // threshold, cancel the toggle. An already-selected node becomes a
     // Shift-modified node drag; an unselected hit becomes marquee-extend with
@@ -1367,7 +1386,10 @@ export class SelectionHandler extends BaseInputHandler {
     if (this.pendingShiftToggleTarget !== null) {
       const pendingTarget = this.pendingShiftToggleTarget;
       this.clearPendingShiftState();
-      if (event.type !== 'pointercancel') {
+      if (
+        event.type !== 'pointercancel' &&
+        this.selectionIntent?.isCurrent?.() !== false
+      ) {
         this.context.state.toggleSelect(pendingTarget, 'preview');
         // A toggle moves the selection too, so it moves the hover answer with
         // it — see the note on the same call below.
@@ -1474,6 +1496,7 @@ export class SelectionHandler extends BaseInputHandler {
     deferred: DeferredBoxClick | null,
     guardedEntry: SceneTarget | null,
   ): Promise<void> {
+    const owner = this.selectionIntent;
     const outcome = await this.nodeDrag.finish(event);
     const completedClick = releasedAsClick(outcome);
     if (!completedClick && event.type === 'pointerup') {
@@ -1484,6 +1507,9 @@ export class SelectionHandler extends BaseInputHandler {
       this.lastPointerDownTargetKey = null;
       this.lastPointerDownTime = 0;
     }
+    // A later explicit selection (including paste) retires this gesture.
+    // Its delayed empty-box click must not overwrite that newer intent.
+    if (owner?.isCurrent?.() === false) return;
     this.settleClick(completedClick, {
       deferred,
       guardedEntry,
@@ -1501,7 +1527,8 @@ export class SelectionHandler extends BaseInputHandler {
       guardedEntry: SceneTarget | null;
     },
   ): void {
-    if (!completedClick) return;
+    if (!completedClick || this.selectionIntent?.isCurrent?.() === false)
+      return;
     if (pending.guardedEntry !== null) {
       // The second click of a guarded pair, now complete: enter the child. It
       // outranks the deferred box click, which would re-select the parent this

@@ -20,6 +20,7 @@ import { materializeSceneGeometry } from '@repo/renderer';
  */
 async function _insertNodeAtPoint(
   input: InsertNodeAtPointInput,
+  namePolicy: 'authored' | 'automatic' = 'authored',
 ): Promise<OperationResult<{ nodeId: NodeId }>> {
   const point = parseFinitePoint(input, { x: 'worldX', y: 'worldY' });
   if (!point.ok) return { ok: false, error: point.error };
@@ -49,6 +50,7 @@ async function _insertNodeAtPoint(
     realized,
     point.value.x,
     point.value.y,
+    { preserveName: namePolicy === 'authored' && inputNode.name !== undefined },
   );
   materializeSceneGeometry(graph, [nodeId]);
   return { ok: true, data: { nodeId: nodeId as NodeId } };
@@ -67,6 +69,7 @@ async function _insertNodeAtPoint(
  */
 export async function insertNodeAtPoint(
   input: InsertNodeAtPointInput,
+  namePolicy: 'authored' | 'automatic' = 'authored',
 ): Promise<OperationResult<{ nodeId: NodeId }>> {
   const doc = getCurrentDoc();
   if (!doc) {
@@ -77,7 +80,7 @@ export async function insertNodeAtPoint(
   }
   try {
     return await runWorkspaceAction(doc, 'Insert node', () =>
-      _insertNodeAtPoint(input),
+      _insertNodeAtPoint(input, namePolicy),
     );
   } catch (e) {
     return {

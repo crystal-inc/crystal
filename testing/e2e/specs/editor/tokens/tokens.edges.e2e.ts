@@ -706,7 +706,10 @@ describe('editor tokens — edge cases', () => {
       );
       expect(await readTokenBinding(harness, FILL_1_COLOR)).toBe(BRAND_COLOUR);
       expect(
-        await readBoundTokenPillTitle(harness, tokenBindingControl(FILL_1_COLOR)),
+        await readBoundTokenPillTitle(
+          harness,
+          tokenBindingControl(FILL_1_COLOR),
+        ),
       ).toBe(`${BRAND_COLOUR} — unresolved`);
       expect(await readPaint(harness, 'fill', 1)).toBe(
         librarySwatch(BRAND_COLOUR),
@@ -747,7 +750,7 @@ describe('editor tokens — edge cases', () => {
         { x: FRESH_SHAPE_DRAG.from.x, y: FRESH_SHAPE_DRAG.from.y },
         { x: FRESH_SHAPE_DRAG.to.x, y: FRESH_SHAPE_DRAG.to.y },
       );
-      await harness.editor.waitForSelectedNames(['Ellipse']);
+      await harness.editor.waitForSelectedNames(['Ellipse 1']);
 
       // Untouched: no property edited, no fill opened, nothing that would make
       // the fill acquire an identity before the Token needs one.

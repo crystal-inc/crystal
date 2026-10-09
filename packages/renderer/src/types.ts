@@ -72,6 +72,12 @@ export interface CanvasBackgroundState {
   color: string;
 }
 
+/** Completion and freshness of one host-owned selection gesture. */
+export interface SelectionInteractionCompletion {
+  (committed: boolean): void;
+  isCurrent?(): boolean;
+}
+
 export interface CanvasStateProvider {
   // Scene reads
   getScene(): {
@@ -197,7 +203,7 @@ export interface CanvasStateProvider {
 
   // Selection mutations
   /** Host-owned completion of one accepted selection gesture, not a document write. */
-  beginSelectionInteraction?(): (committed: boolean) => void;
+  beginSelectionInteraction?(): SelectionInteractionCompletion;
   select(
     targets: readonly SceneTarget[],
     presentation?: 'preview' | 'settled',
@@ -227,6 +233,8 @@ export interface CanvasStateProvider {
     componentSetId: string,
     position: { x: number; y: number },
     variantId?: string,
+    /** Name already reserved by the current synchronous insertion batch. */
+    reservedName?: string,
   ): string | null;
   removeComponent<K extends OptionalComponentKey>(nodeId: string, key: K): void;
 
