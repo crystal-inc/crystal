@@ -29,6 +29,8 @@ import {
 import { createViewportAdapter } from '../../../harness/core/viewport.ts';
 
 const harness = createHarness();
+const ownedSideViewIds = new Set<string>();
+let ownedEditorPath: string | null = null;
 const element = (selector: string) => browser.$(selector).getElement();
 const elements = (selector: string) => browser.$$(selector).getElements();
 function pageName(value: string | null): string {
@@ -164,6 +166,7 @@ async function addSidePage() {
   return name;
 }
 async function openBeside(name: string) {
+  ownedEditorPath = await browser.execute(() => window.location.pathname);
   const tab = await element(`[role="tab"][title="${name}"]`);
   await harness.editor.contextMenu.openOn(tab);
   await harness.editor.contextMenu.select(['Open beside main']);
@@ -171,6 +174,7 @@ async function openBeside(name: string) {
     timeoutMsg: 'both production canvas views mounted',
   });
   const side = (await panes()).find((pane) => pane.id !== 'main-canvas')!;
+  ownedSideViewIds.add(side.id);
   await assertGeometry('main-canvas');
   return await assertGeometry(side.id);
 }
@@ -179,6 +183,9 @@ const SIDE_CLOSE_SELECTOR =
 const SIDE_CARD_SELECTOR =
   '[role="tablist"][aria-label="Side views"] button[role="tab"]';
 async function closeSelectedSideCard() {
+  const viewId = (await panes()).find((pane) => pane.id !== 'main-canvas')!.id;
+  if (!ownedSideViewIds.has(viewId))
+    throw new Error('Split test must close only its own Side view');
   const before = (await elements(SIDE_CARD_SELECTOR)).length;
   const tabBounds = await browser.execute((selector: string) => {
     const tab = document.querySelector<HTMLElement>(
@@ -199,6 +206,7 @@ async function closeSelectedSideCard() {
         'the selected Side view card closes through its own public control',
     },
   );
+  ownedSideViewIds.delete(viewId);
 }
 async function closeSide() {
   await closeSelectedSideCard();
@@ -247,6 +255,7 @@ async function firstNodeRect(viewId: string): Promise<Rect> {
   }, viewId);
 }
 async function draw(rect: Rect, offsetX = 100, offsetY = 130) {
+  await harness.editor.setPanels('closed');
   await harness.editor.selectTool('rectangle');
   await harness.input.dragBounds({
     bounds: { x: rect.x + offsetX, y: rect.y + offsetY, width: 80, height: 60 },
@@ -316,18 +325,34 @@ describe('same-workspace split Pages', () => {
       );
   });
   afterEach(async () => {
-    while ((await elements(SIDE_CARD_SELECTOR)).length > 0) {
-      if (!(await element(SIDE_CLOSE_SELECTOR)).isExisting()) {
-        const restore = await element('button[aria-label="Restore split"]');
-        if (await restore.isExisting())
-          await harness.input.clickControl(restore);
-        else
+    try {
+      if (ownedSideViewIds.size === 0) return;
+      if (
+        (await browser.execute(() => window.location.pathname)) !==
+        ownedEditorPath
+      ) {
+        const link = await element(`a[href="${ownedEditorPath}"]`);
+        await link.waitForDisplayed();
+        await harness.input.clickControl(link);
+      }
+      const restore = await element('button[aria-label="Restore split"]');
+      if (await restore.isExisting()) await harness.input.clickControl(restore);
+      await browser.waitUntil(
+        async () => (await elements(SIDE_CARD_SELECTOR)).length > 0,
+        { timeoutMsg: 'owned Side cards are materialized for public cleanup' },
+      );
+      while (ownedSideViewIds.size > 0) {
+        if (!(await element(SIDE_CLOSE_SELECTOR)).isExisting())
           await harness.input.clickControl(
             (await elements(SIDE_CARD_SELECTOR))[0]!,
           );
+        if ((await elements(SIDE_CARD_SELECTOR)).length === 1)
+          await closeSide();
+        else await closeSelectedSideCard();
       }
-      if ((await elements(SIDE_CARD_SELECTOR)).length === 1) await closeSide();
-      else await closeSelectedSideCard();
+    } finally {
+      ownedSideViewIds.clear();
+      ownedEditorPath = null;
     }
   });
   it('uses real native output geometry/pixels/input, independent cameras and selections, shared creation and safe side text', async () => {
@@ -350,6 +375,11 @@ describe('same-workspace split Pages', () => {
     await assertGeometry('main-canvas');
     const mainPageName = await originalPage();
     const name = await addSidePage();
+    const sidePageId = await (
+      await element(`[role="tab"][data-page-tab-id][title="${name}"]`)
+    ).getAttribute('data-page-tab-id');
+    if (!sidePageId)
+      throw new Error('The Side Page must have an observable identity');
     const side = await openBeside(name);
     await viewport.withSize(
       {
@@ -482,6 +512,15 @@ describe('same-workspace split Pages', () => {
     expect(textBounds.y).toBeGreaterThanOrEqual(side.y);
     await harness.editor.text.type('Reference only');
     await harness.editor.text.waitForContent('Reference only');
+    const sideTextId = await browser.execute((viewId: string) => {
+      const editing = document.querySelector(
+        `[data-canvas-view="${viewId}"] [role="treeitem"][aria-description="Editing"]`,
+      );
+      if (!editing)
+        throw new Error('The authored Side text must be observable');
+      return editing.getAttribute('data-node-id');
+    }, side.id);
+    expect(sideTextId).toBeTruthy();
     await harness.input.clickControl(
       await element('button[aria-label="Add page"]'),
     );
@@ -489,10 +528,50 @@ describe('same-workspace split Pages', () => {
       async () =>
         (await elements('[role="tab"][data-page-tab-id]')).length === 3,
     );
+    // Add page intentionally activates Main; the Side text remains authored.
+    await harness.editor.text.waitForInactive();
+    await harness.input.clickControl(
+      await element(
+        '[role="toolbar"][aria-label="Editor tools"] button[aria-label="Move"]',
+      ),
+    );
+    const committedTextBounds = await waitUntilValue(
+      async () =>
+        observedValue(
+          await browser.execute(
+            (viewId: string, textId: string | null) => {
+              const text = document.querySelector(
+                `[data-canvas-view="${viewId}"] [role="treeitem"][data-node-id="${textId}"]`,
+              );
+              if (!text)
+                throw new Error(
+                  'The committed Side text must remain observable',
+                );
+              const rect = text.getBoundingClientRect();
+              return {
+                x: rect.x,
+                y: rect.y,
+                width: rect.width,
+                height: rect.height,
+              };
+            },
+            side.id,
+            sideTextId,
+          ),
+        ),
+      (rect) => rect.width > 0 && rect.height > 0,
+      { description: 'committed Side text has its rendered hit area' },
+    );
+    await harness.input.doubleClick(committedTextBounds);
     await harness.editor.text.waitForActive();
+    await harness.editor.text.waitForContent('Reference only');
+    await harness.input.keyboard.press('Meta+ArrowRight');
     await harness.editor.text.type(' continued');
     await harness.editor.text.waitForContent('Reference only continued');
     await harness.editor.selectPage(mainPageName);
+    // Native tab activation may focus the tab; Side's authored editor survives.
+    await harness.editor.text.waitForContent('Reference only continued');
+    await harness.input.clickBounds(committedTextBounds);
     await harness.editor.text.waitForActive();
     expect(await nodeRect(main.id)).toEqual(mainBefore);
     expect(
@@ -543,15 +622,26 @@ describe('same-workspace split Pages', () => {
     expect(edgeNode.x + edgeNode.width).toBeGreaterThan(side.x);
     await presented(side.outputId);
     const windowPng = await readNativeWindowPng();
-    const currentSideNode = await nodeRect(side.id);
     for (const sample of [
       { id: main.id, pane: main, node: mainBefore },
-      { id: side.id, pane: side, node: currentSideNode },
+      { id: side.id, pane: side, node: edgeNode },
     ]) {
       const geometry = await readNativeOutputGeometry(sample.pane.outputId);
+      const left = Math.max(sample.node.x, sample.pane.x);
+      const right = Math.min(
+        sample.node.x + sample.node.width,
+        sample.pane.x + sample.pane.width,
+      );
+      const top = Math.max(sample.node.y, sample.pane.y);
+      const bottom = Math.min(
+        sample.node.y + sample.node.height,
+        sample.pane.y + sample.pane.height,
+      );
+      expect(right).toBeGreaterThan(left);
+      expect(bottom).toBeGreaterThan(top);
       const local = {
-        x: sample.node.x + sample.node.width / 2 - sample.pane.x,
-        y: sample.node.y + sample.node.height / 2 - sample.pane.y,
+        x: (left + right) / 2 - sample.pane.x,
+        y: (top + bottom) / 2 - sample.pane.y,
       };
       const composed = readCanvasPixel(windowPng, {
         x: (geometry.windowX + local.x) / geometry.windowWidth,
@@ -617,7 +707,10 @@ describe('same-workspace split Pages', () => {
       writeFileSync(join(evidenceDirectory, 'split-compositor.png'), windowPng);
     }
     await closeSide();
-    await harness.editor.selectPage(name);
+    // The additional Page can share its default title; reopen the exact authored Page.
+    await harness.input.clickControl(
+      await element(`[role="tab"][data-page-tab-id="${sidePageId}"]`),
+    );
     await browser.waitUntil(
       async () =>
         (await elements('[data-canvas-view="main-canvas"] [role="treeitem"]'))
