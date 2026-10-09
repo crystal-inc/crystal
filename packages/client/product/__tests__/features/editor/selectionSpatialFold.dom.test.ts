@@ -5,6 +5,7 @@ import { createNode } from '@repo/engine/nodes';
 import { LocalScene, SceneGraph, nodeSceneTarget } from '@repo/engine/scene';
 import { WorkspaceDoc } from '@repo/workspace';
 import { createStateProvider } from '../../../src/features/editor/core/engine/stateProvider';
+import { createPageCanvasSession } from '../../../src/features/editor/core/workspace/createPageCanvasSession';
 import { setCurrentDoc } from '../../../src/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '../../../src/features/editor/core/stores/scene';
 import { mapAffineBoxBounds } from '../../../../../engine/src/geometry/affine';
@@ -25,7 +26,11 @@ afterEach(async () => {
   vi.restoreAllMocks();
   for (const dispose of disposals.splice(0).reverse()) await dispose();
 });
-async function fixture(count = 2001, withEffectFrame = false) {
+async function fixture(
+  count = 2001,
+  withEffectFrame = false,
+  providerSource: 'direct' | 'session' = 'direct',
+) {
   const doc = await WorkspaceDoc.createEphemeral({
     workspaceId: 'spatial-fold-' + count,
     workspaceName: 'fold',
@@ -65,7 +70,20 @@ async function fixture(count = 2001, withEffectFrame = false) {
   );
   setCurrentDoc(doc);
   const detach = attachSceneGraph(graph);
-  const state = createStateProvider();
+  const ownedSession =
+    providerSource === 'session'
+      ? createPageCanvasSession(
+          doc,
+          doc.getPages()[0]!,
+          {
+            viewId: 'spatial-fold-side',
+            paneId: 'side',
+            resource: { kind: 'canvas', key: doc.id },
+          },
+          () => true,
+        )
+      : null;
+  const state = ownedSession?.session.state ?? createStateProvider();
   state.select(ids.map(nodeSceneTarget));
   const live = { presence: null as GesturePresence | null };
   const localScene = new LocalScene(graph);
@@ -95,6 +113,7 @@ async function fixture(count = 2001, withEffectFrame = false) {
     scope.dispose();
     localScene.clearAll();
     state.clearSelection();
+    ownedSession?.close();
     detach();
     setCurrentDoc(null);
     await doc.destroy();
@@ -165,6 +184,20 @@ async function fixture(count = 2001, withEffectFrame = false) {
 }
 
 describe('canonical selection spatial fold at actual product provider', () => {
+  it('preserves the canonical fold through a real Page canvas session', async () => {
+    const f = await fixture(2001, false, 'session');
+    f.hold();
+    await f.move();
+    f.dirty();
+    f.live.presence = null;
+    const expected = f.oracle();
+    const matrix = vi.spyOn(geometry, 'transformAffine');
+    const actual = f.owner.read();
+    expect(actual.selectionChrome).toEqual(expected);
+    expect([...actual.selectedIds]).toEqual(f.ids);
+    expect(matrix.mock.calls.length).toBe(0);
+    expect(f.owner.read()).toBe(actual);
+  });
   it('survives the empty held snapshot and notifying registry; removes the final Chrome matrix walk', async () => {
     const f = await fixture();
     const borrowed = f.owner.readWorldSummary();

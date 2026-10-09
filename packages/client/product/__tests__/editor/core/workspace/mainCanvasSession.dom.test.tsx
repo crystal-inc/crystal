@@ -1,5 +1,6 @@
 import '../../../features/onboarding/_existingAccountRpc';
 import { createLocalProductServices } from '@/createLocalProductServices';
+import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
 import { setNumericPropertySource } from '@/features/editor/core/operations/values/setValueSource';
 import { createEditorSpaceStorage } from '@/features/editor/core/storage/editorSpaceStorage';
@@ -1055,6 +1056,97 @@ it('updates both same-Page renderer mirrors for edits from either canvas and sha
     }),
   );
   await expectMirrors(3);
+});
+
+it('submits a duplicated text Page and its background on the first real Side renderer drive', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'copied-text-first-frame',
+  });
+  documents.push(doc);
+  const page = doc.getPages()[0]!;
+  const text = createNode('text');
+  text.components.text!.doc = buildTextDocFragment([
+    {
+      runs: [
+        {
+          text: 'Copied text',
+          marks: [{ type: 'fontWeight', attrs: { value: 700 } }],
+        },
+      ],
+    },
+    {
+      runs: [
+        {
+          text: 'Second line',
+          marks: [{ type: 'fontStyle', attrs: { value: 'italic' } }],
+        },
+      ],
+    },
+  ]);
+  page.sceneGraph.addNode(text);
+  const original = page.sceneGraph.getNode(text.id)!.components.text!.doc;
+  const expected = textFragmentToPmJson(original);
+  const copy = doc.getPage(doc.duplicatePage(page.id))!;
+  const side = createPageCanvasSession(
+    doc,
+    copy,
+    {
+      viewId: 'copied-text-side',
+      paneId: 'side',
+      resource: { kind: 'canvas', key: doc.id },
+    },
+    () => false,
+  );
+  const releaseSide = side.attach();
+  const renderer = platform.getClientHost().renderer;
+  if (renderer.kind !== 'native')
+    throw new Error('The native host fixture is required');
+  const host = renderer.createHost({
+    outputId: side.session.descriptor.viewId,
+    onReady: () => {},
+    onHostDead: (reason) => {
+      throw new Error(reason);
+    },
+  });
+  const background = vi.spyOn(host, 'setBackground');
+  const submit = vi.spyOn(host, 'render');
+  const container = document.createElement('div');
+  const canvas = document.createElement('canvas');
+  container.append(canvas);
+  document.body.append(container);
+  const engine = side.session.createRenderCoreEngine(host, canvas);
+  try {
+    await host.whenReady?.();
+    engine.init(container, side.session.state, side.session.presence);
+    // The public drive uses the real graph binding, text serializer and push path.
+    // An IPC host acknowledges submission here; native presentation is tested in E2E.
+    expect(() => engine.settleToFull()).not.toThrow();
+    expect(background).toHaveBeenCalledOnce();
+    expect(submit).toHaveBeenCalledOnce();
+    expect(background.mock.invocationCallOrder[0]).toBeLessThan(
+      submit.mock.invocationCallOrder[0]!,
+    );
+    const scene = nativeScenes[0]!;
+    expect(scene.sortedIds()).toHaveLength(1);
+    expect(
+      scene
+        .get(scene.sortedIds()[0]!)
+        ?.text?.paragraphs.map((paragraph) =>
+          paragraph.spans.map((span) => span.text).join(''),
+        ),
+    ).toEqual(['Copied text', 'Second line']);
+    const copied = copy.sceneGraph.getNode(copy.sceneGraph.getRootIds()[0]!)!
+      .components.text!.doc;
+    expect(copied).toBeInstanceOf(Y.XmlFragment);
+    expect(textFragmentToPmJson(copied)).toEqual(expected);
+    expect(textFragmentToPmJson(original)).toEqual(expected);
+  } finally {
+    engine.destroy();
+    host.teardown();
+    releaseSide();
+    side.close();
+    container.remove();
+  }
 });
 
 it('delivers text edits from both same-Page overlays to both renderer mirrors', async () => {

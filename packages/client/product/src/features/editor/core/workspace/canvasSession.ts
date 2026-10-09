@@ -149,10 +149,9 @@ export function createCanvasSession(options: CanvasSessionOptions) {
     binding,
     main: options.main ?? false,
     content,
-    state: {
-      ...createStateProvider(binding),
+    state: createStateProvider(binding, {
       acceptsCommands: options.acceptsCommands,
-    },
+    }),
     presence: options.presence,
     createRenderCoreEngine: (host: RenderCoreHost, canvas: HTMLCanvasElement) =>
       createRenderCoreEngine(
