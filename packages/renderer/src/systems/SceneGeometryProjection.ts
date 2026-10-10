@@ -31,7 +31,10 @@ import {
   type ResolvedInstanceGeometryGraph,
 } from '../rendering/helpers/effectiveSceneGraph';
 import { projectPlannedEditIntents } from '../interactions/projectPlannedEditIntents';
-import { DEFAULT_GEOMETRY_STAGES } from './sceneGeometry/defaultStages';
+import {
+  DEFAULT_GEOMETRY_STAGES,
+  prepareDefaultGeometryStageCandidates,
+} from './sceneGeometry/defaultStages';
 
 // Module-owned canonical identities; later exported stage/vector mutation cannot grant authority.
 const CANONICAL_DEFAULT_STAGE_METHODS = DEFAULT_GEOMETRY_STAGES.map(
@@ -215,13 +218,26 @@ export function geometryInvalidationsForDirty(
 ): readonly GeometryInvalidationFact[] | undefined {
   if (!dirty || dirty.nodes.has(ALL_SENTINEL)) return undefined;
   if (dirty.nodes.size === 0) return undefined;
-  const facts: GeometryInvalidationFact[] = [];
+  const rows = new Map<
+    string,
+    { facts: GeometryInvalidationFact[]; seen: Set<string> }
+  >();
   const add = (
     nodeId: string,
     quantities: readonly GeometryQuantityRef['quantity'][],
     reason: GeometryInvalidationFact['reason'],
   ): void => {
-    for (const quantity of quantities) facts.push({ nodeId, quantity, reason });
+    let row = rows.get(nodeId);
+    if (row === undefined) {
+      row = { facts: [], seen: new Set() };
+      rows.set(nodeId, row);
+    }
+    for (const quantity of quantities) {
+      const key = `${quantity}\u0000${reason}`;
+      if (row.seen.has(key)) continue;
+      row.seen.add(key);
+      row.facts.push({ nodeId, quantity, reason });
+    }
   };
   for (const nodeId of dirty.nodes) {
     if (!graph.getNode(nodeId)) return undefined;
@@ -314,22 +330,17 @@ export function geometryInvalidationsForDirty(
       }
     }
   }
-  // Only the returned frontier needs canonical ordering. Sorting input nodes
-  // and component keys duplicates that work, including an empty frontier.
-  if (facts.length === 0) return facts;
-  const unique = new Map<string, GeometryInvalidationFact>();
-  for (const fact of facts) {
-    unique.set(
-      `${fact.nodeId}\u0000${fact.quantity}\u0000${fact.reason}`,
-      fact,
+  return [...rows.keys()]
+    .sort(compareCodeUnits)
+    .flatMap((nodeId) =>
+      rows
+        .get(nodeId)!
+        .facts.sort(
+          (left, right) =>
+            compareCodeUnits(left.quantity, right.quantity) ||
+            compareCodeUnits(left.reason, right.reason),
+        ),
     );
-  }
-  return [...unique.values()].sort(
-    (left, right) =>
-      compareCodeUnits(left.nodeId, right.nodeId) ||
-      compareCodeUnits(left.quantity, right.quantity) ||
-      compareCodeUnits(left.reason, right.reason),
-  );
 }
 
 function geometryGraphScope(
@@ -656,6 +667,18 @@ export class SceneGeometryProjection {
             );
     const previousContainerSizes = options.previousContainerSizes ?? new Map();
     const sourceRevision = read.getRevision?.();
+    let defaultStageCandidates:
+      | ReturnType<typeof prepareDefaultGeometryStageCandidates>
+      | undefined;
+    // Discover only when a canonical stage asks, inside its diagnostic boundary.
+    const getDefaultStageCandidates = canUseNodeFrontier
+      ? () =>
+          (defaultStageCandidates ??= prepareDefaultGeometryStageCandidates(
+            read,
+            affectedIds,
+            this.environment,
+          ))
+      : undefined;
     let patches: SceneGeometryPlan = new Map();
     let passes = 0;
     let executedTaskCount = 0;
@@ -757,6 +780,9 @@ export class SceneGeometryProjection {
             baseRead: read,
             read: patchedGeometryRead(read, patches),
             affectedIds,
+            ...(getDefaultStageCandidates === undefined
+              ? {}
+              : { getDefaultStageCandidates }),
             previousContainerSizes,
             environment: this.environment,
             textLayoutMetrics,

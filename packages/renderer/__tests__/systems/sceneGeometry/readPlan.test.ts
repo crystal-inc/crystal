@@ -6,7 +6,11 @@ import {
   createTestNode,
 } from '@repo/engine/testing';
 import { markCurrentFlexFractionalTransform } from '../../../src/systems/sceneGeometry/types';
-import { writeGeometryPlan } from '../../../src/systems/sceneGeometry/readPlan';
+import {
+  graphGeometryRead,
+  mergeDesiredGeometry,
+  writeGeometryPlan,
+} from '../../../src/systems/sceneGeometry/readPlan';
 
 it('publishes a geometry plan once, with every sibling already at its final position', () => {
   const graph = createStandaloneSceneGraph();
@@ -142,6 +146,51 @@ it.each([false, true])(
         ),
       ).toThrow();
       expect(graph.getNode(node.id)).toEqual(before);
+    } finally {
+      graph.destroy();
+    }
+  },
+);
+
+it.each([
+  [false, true, 12.25],
+  [true, false, 12],
+] as const)(
+  'honors same-number Flex precision changes (%s → %s)',
+  (previousFraction, desiredFraction, persistedWidth) => {
+    const graph = createStandaloneSceneGraph();
+    try {
+      const node = createTestNode('rect', { transform: { width: 10 } });
+      graph.addNode(node);
+      const current = {
+        transform: { ...node.components.transform, width: 12.25 },
+      };
+      const desired = {
+        transform: { ...node.components.transform, width: 12.25 },
+      };
+      const result = mergeDesiredGeometry(
+        graphGeometryRead(graph),
+        new Map([
+          [
+            node.id,
+            previousFraction
+              ? markCurrentFlexFractionalTransform(current)
+              : current,
+          ],
+        ]),
+        new Map([
+          [
+            node.id,
+            desiredFraction
+              ? markCurrentFlexFractionalTransform(desired)
+              : desired,
+          ],
+        ]),
+      );
+      writeGeometryPlan(graph, result);
+      expect(graph.getNode(node.id)!.components.transform.width).toBe(
+        persistedWidth,
+      );
     } finally {
       graph.destroy();
     }

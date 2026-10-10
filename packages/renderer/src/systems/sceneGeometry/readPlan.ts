@@ -160,39 +160,53 @@ export function mergeDesiredGeometry(
   baseRead: GeometryReadView,
   current: SceneGeometryPlan,
   desired: SceneGeometryPlan,
-): Map<string, NodeComponentOverride> {
-  const result = new Map(current);
+): SceneGeometryPlan {
+  if (desired.size === 0) return current;
+  let result: Map<string, NodeComponentOverride> | undefined;
   for (const [id, desiredPatch] of desired) {
     const base = baseRead.getNode(id);
     if (!base) continue;
-    const currentPatch = result.get(id);
+    const currentPatch = (result ?? current).get(id);
     const nodePatch = { ...currentPatch } as Record<string, unknown>;
     for (const [key, value] of Object.entries(desiredPatch)) {
       const baseValue = base.components[key as keyof NodeComponents];
       if (geometryValueEqual(value, baseValue)) delete nodePatch[key];
       else nodePatch[key] = value;
     }
-    if (Object.keys(nodePatch).length === 0) result.delete(id);
-    else {
+    if (Object.keys(nodePatch).length === 0) {
+      if (currentPatch !== undefined) {
+        result ??= new Map(current);
+        result.delete(id);
+      }
+    } else {
       const patch = nodePatch as NodeComponentOverride;
       const preserve =
         desiredPatch.transform !== undefined
           ? nodePatch.transform !== undefined &&
             isCurrentFlexFractionalTransform(desiredPatch)
           : isCurrentFlexFractionalTransform(currentPatch);
+      // Equal numbers can still transfer fractional write authority between
+      // stages. Reuse only when the complete patch and its intent are equal.
+      if (
+        geometryValueEqual(currentPatch, patch) &&
+        isCurrentFlexFractionalTransform(currentPatch) === preserve
+      )
+        continue;
+      result ??= new Map(current);
       result.set(
         id,
         preserve ? markCurrentFlexFractionalTransform(patch) : patch,
       );
     }
   }
-  return result;
+  return result ?? current;
 }
 
 export function geometryPlansEqual(
   left: SceneGeometryPlan,
   right: SceneGeometryPlan,
 ): boolean {
+  if (left === right) return true;
   if (left.size !== right.size) return false;
   for (const [id, patch] of left) {
     if (!geometryValueEqual(patch, right.get(id))) return false;

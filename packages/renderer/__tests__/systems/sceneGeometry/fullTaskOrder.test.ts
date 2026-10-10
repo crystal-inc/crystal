@@ -3,13 +3,272 @@ import {
   createStandaloneSceneGraph,
   createTestNode,
 } from '@repo/engine/testing';
-import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+} from '@repo/engine/layout';
 import { textSchema } from '@repo/engine/nodes';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { SceneGeometryProjection } from '../../../src/systems/SceneGeometryProjection';
 import { graphGeometryRead } from '../../../src/systems/sceneGeometry/readPlan';
 import * as dependencies from '../../../src/systems/sceneGeometry/dependencyGraph';
 import { DEFAULT_GEOMETRY_STAGES } from '../../../src/systems/sceneGeometry/defaultStages';
+import { GeometryMissingBoundsError } from '../../../src/geometry-projection/environment';
+
+it('keeps prepared stage discovery inside the diagnostic boundary', () => {
+  const graph = createStandaloneSceneGraph();
+  try {
+    const node = createTestNode('rect');
+    graph.addNode(node);
+    const baseRead = graphGeometryRead(graph);
+    const prepared = dependencies.buildGeometryNodeOrder(baseRead);
+    const read = {
+      ...baseRead,
+      getNode: (id: string): never => {
+        throw new GeometryMissingBoundsError(id);
+      },
+    };
+    const options = { textLayoutMetrics: null };
+    const actual = new SceneGeometryProjection(options).project(
+      read,
+      {},
+      prepared,
+    );
+    const reference = new SceneGeometryProjection({
+      ...options,
+      stages: DEFAULT_GEOMETRY_STAGES.map((stage) => ({ ...stage })),
+    }).project(read, {}, prepared);
+    expect(actual).toEqual(reference);
+    expect(actual.diagnostics).toEqual([
+      {
+        kind: 'missing-bounds',
+        passes: 1,
+        stages: ['auto-layout'],
+        affectedIds: [node.id],
+      },
+    ]);
+  } finally {
+    graph.destroy();
+  }
+});
+
+it.each(['depth', 'role-predicate'] as const)(
+  'keeps a later role %s failure inside its own stage diagnostic boundary',
+  (failure) => {
+    const graph = createStandaloneSceneGraph();
+    try {
+      const group = createTestNode('group');
+      graph.addNode(group);
+      const baseRead = graphGeometryRead(graph);
+      const prepared = dependencies.buildGeometryNodeOrder(baseRead);
+      const read = {
+        ...baseRead,
+        ...(failure === 'depth'
+          ? {
+              getParentId: (id: string): never => {
+                throw new GeometryMissingBoundsError(id);
+              },
+            }
+          : {
+              getNode: (id: string) => {
+                const node = baseRead.getNode(id);
+                return node === undefined
+                  ? undefined
+                  : {
+                      ...node,
+                      get type(): never {
+                        throw new GeometryMissingBoundsError(id);
+                      },
+                    };
+              },
+            }),
+      };
+      const options = { textLayoutMetrics: null };
+      const actual = new SceneGeometryProjection(options).project(
+        read,
+        {},
+        prepared,
+      );
+      const reference = new SceneGeometryProjection({
+        ...options,
+        stages: DEFAULT_GEOMETRY_STAGES.map((stage) => ({ ...stage })),
+      }).project(read, {}, prepared);
+      expect(actual).toEqual(reference);
+      expect(actual.diagnostics).toEqual([
+        {
+          kind: 'missing-bounds',
+          passes: 1,
+          stages: ['group-resize'],
+          affectedIds: [group.id],
+        },
+      ]);
+    } finally {
+      graph.destroy();
+    }
+  },
+);
+
+it('classifies an earlier node before reading a later node in the same role', () => {
+  const graph = createStandaloneSceneGraph();
+  try {
+    const first = createTestNode('rect');
+    const later = createTestNode('rect');
+    graph.addNode(first);
+    graph.addNode(later);
+    const baseRead = graphGeometryRead(graph);
+    const prepared = dependencies.buildGeometryNodeOrder(baseRead);
+    const read = {
+      ...baseRead,
+      getNode: (id: string) => {
+        if (id === later.id) throw new GeometryMissingBoundsError('later-read');
+        const node = baseRead.getNode(id);
+        return node === undefined
+          ? undefined
+          : {
+              ...node,
+              components: {
+                ...node.components,
+                get children(): never {
+                  throw new GeometryMissingBoundsError('earlier-predicate');
+                },
+              },
+            };
+      },
+    };
+    const options = { textLayoutMetrics: null };
+    const actual = new SceneGeometryProjection(options).project(
+      read,
+      {},
+      prepared,
+    );
+    const reference = new SceneGeometryProjection({
+      ...options,
+      stages: DEFAULT_GEOMETRY_STAGES.map((stage) => ({ ...stage })),
+    }).project(read, {}, prepared);
+    expect(actual).toEqual(reference);
+    expect(actual.diagnostics).toEqual([
+      {
+        kind: 'missing-bounds',
+        passes: 1,
+        stages: ['auto-layout'],
+        affectedIds: [first.id, later.id, 'earlier-predicate'].sort(),
+      },
+    ]);
+  } finally {
+    graph.destroy();
+  }
+});
+
+it.each([
+  { direction: 'horizontal', groupSizing: 'fixed' },
+  { direction: 'vertical', groupSizing: 'fixed' },
+  { direction: 'horizontal', groupSizing: 'fill' },
+  { direction: 'vertical', groupSizing: 'fill' },
+] as const)(
+  'matches ordinary stage discovery across mixed nested scopes: $direction/$groupSizing',
+  ({ direction, groupSizing }) => {
+    const graph = createStandaloneSceneGraph();
+    try {
+      const outer = createTestNode('frame', {
+        transform: { width: 320, height: 180 },
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          },
+        },
+      });
+      graph.addNode(outer);
+      const nested = createTestNode('frame', {
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'hug', vertical: 'hug' },
+          },
+        },
+      });
+      graph.addNode(nested, outer.id);
+      const group = createTestNode('group', {
+        layoutChild: {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          sizing: { horizontal: groupSizing, vertical: 'fixed' },
+        },
+      });
+      graph.addNode(group, outer.id);
+      const leaf = createTestNode('rect', {
+        transform: { x: 37, y: 19, width: 41, height: 23, rotation: 17 },
+      });
+      graph.addNode(leaf, group.id);
+      for (const id of ['z', 'é']) {
+        const text = createTestNode('text');
+        text.id = id;
+        graph.addNode(text, nested.id);
+        graph.updateComponent(text.id, 'text', { autoResize: 'auto-both' });
+        const doc = textSchema.nodes.doc!.create(null, [
+          textSchema.nodes.paragraph!.create(null, [
+            textSchema.text('x'.repeat(2000)),
+          ]),
+        ]);
+        prosemirrorJSONToYXmlFragment(
+          textSchema,
+          doc.toJSON(),
+          graph.getNode(id)!.components.text!.doc,
+        );
+      }
+      graph.addNode(
+        createTestNode('rect', { appearance: { visible: false } }),
+        nested.id,
+      );
+      const absolute = createTestNode('rect', {
+        layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, participation: 'absolute' },
+        constraints: { horizontal: 'max', vertical: 'center' },
+      });
+      graph.addNode(absolute, outer.id);
+      graph.addNode(createTestNode('rect'));
+      const read = graphGeometryRead(graph);
+      const previousContainerSizes = new Map([
+        [outer.id, { width: 250, height: 120 }],
+      ]);
+      for (const options of [
+        {},
+        { invalidatedIds: [outer.id] },
+        {
+          invalidations: [
+            {
+              nodeId: leaf.id,
+              quantity: 'intrinsic-inline' as const,
+              reason: 'child-size' as const,
+            },
+          ],
+        },
+      ]) {
+        const project = (ordinary: boolean) =>
+          new SceneGeometryProjection({
+            ...(ordinary
+              ? {
+                  stages: DEFAULT_GEOMETRY_STAGES.map((stage) => ({
+                    ...stage,
+                  })),
+                }
+              : {}),
+            getTextLayoutMetrics: () => ({
+              internFont: () => 0,
+              measureText: (request) => ({
+                revision: request.revision,
+                logicalSize: { width: 27.25, height: 18.5 },
+                firstLine: { blockSize: 18.5, baselineFromTop: 14 },
+              }),
+            }),
+          }).project(read, { ...options, previousContainerSizes });
+        expect(project(false)).toEqual(project(true));
+      }
+    } finally {
+      graph.destroy();
+    }
+  },
+);
 
 it.each(['full', 'scope', 'facts'] as const)(
   'projects a %s frontier identically without constructing unused dependencies',

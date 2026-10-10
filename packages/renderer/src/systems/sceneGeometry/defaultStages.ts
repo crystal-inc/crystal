@@ -28,6 +28,7 @@ import {
 } from './readPlan';
 import { projectAutoFitContainer } from '../../rendering/helpers/autoFit';
 import type {
+  DefaultGeometryStageCandidates,
   GeometryStageContext,
   GeometryReadView,
   GeometryStage,
@@ -41,21 +42,127 @@ import {
   GeometryInvalidInputError,
   type GeometryProjectionEnvironment,
 } from '../../geometry-projection/environment';
-import type { TextMeasurementAdmission } from '../../text-metrics/types';
+import type {
+  TextLayoutMetricsProvider,
+  TextMeasurementAdmission,
+} from '../../text-metrics/types';
+
+type CandidateKind = keyof DefaultGeometryStageCandidates;
+
+const CANDIDATE_RULES: Record<
+  CandidateKind,
+  {
+    readonly direction: 'top-down' | 'bottom-up';
+    readonly eligible: (node: BaseNode) => boolean;
+  }
+> = {
+  textIntrinsic: {
+    direction: 'bottom-up',
+    eligible: (node) =>
+      hasComponent(node, 'text') && node.components.text.autoResize !== 'fixed',
+  },
+  autoLayout: {
+    direction: 'bottom-up',
+    eligible: (node) => node.components.children?.flexLayout != null,
+  },
+  groupResize: {
+    direction: 'top-down',
+    eligible: (node) => getParentingConfig(node).boxless,
+  },
+  constraints: {
+    direction: 'top-down',
+    eligible: (node) => {
+      const parenting = getParentingConfig(node);
+      return parenting.acceptsChildren && parenting.constrainsChildren;
+    },
+  },
+  autoFit: {
+    direction: 'bottom-up',
+    eligible: isAutoFittingContainer,
+  },
+};
 
 function orderedCandidateIds(
   read: GeometryReadView,
   ids: Iterable<string>,
-  direction: 'top-down' | 'bottom-up',
-  eligible: (node: BaseNode) => boolean,
+  kind: CandidateKind,
   compareIds?: (left: string, right: string) => number,
 ): string[] {
+  const { direction, eligible } = CANDIDATE_RULES[kind];
   const candidates = new Set<string>();
   for (const id of ids) {
     const node = read.getNode(id);
     if (node && eligible(node)) candidates.add(id);
   }
   return orderedGeometryIds(read, candidates, direction, compareIds);
+}
+
+/** Canonical stages change only transforms, so membership and stage ordering
+ * stay valid for this projection. Discover each role at its own diagnostic
+ * boundary, sharing call-local node reads. Preserve frontier insertion order
+ * for locale ties, independently of the quantity scheduler's comparator. */
+export function prepareDefaultGeometryStageCandidates(
+  read: GeometryReadView,
+  affectedIds: ReadonlySet<string>,
+  environment?: GeometryProjectionEnvironment,
+): DefaultGeometryStageCandidates {
+  const ids = [...affectedIds];
+  const nodes: (BaseNode | undefined)[] = [];
+  const orderedByKind: Partial<Record<CandidateKind, readonly string[]>> = {};
+  const ordered = (kind: CandidateKind): readonly string[] => {
+    const previous = orderedByKind[kind];
+    if (previous !== undefined) return previous;
+    const { direction, eligible } = CANDIDATE_RULES[kind];
+    const candidates = new Set<string>();
+    for (let i = 0; i < ids.length; i += 1) {
+      const id = ids[i]!;
+      // Interleave first reads with this role's predicate: reading every node
+      // up-front could let a later node's read hide an earlier predicate error.
+      if (i === nodes.length) nodes.push(read.getNode(id));
+      const node = nodes[i];
+      if (node && eligible(node)) candidates.add(id);
+    }
+    const result = orderedGeometryIds(
+      read,
+      candidates,
+      direction,
+      environment?.compareCodeUnits,
+    );
+    orderedByKind[kind] = result;
+    return result;
+  };
+  return {
+    get textIntrinsic() {
+      return ordered('textIntrinsic');
+    },
+    get autoLayout() {
+      return ordered('autoLayout');
+    },
+    get groupResize() {
+      return ordered('groupResize');
+    },
+    get constraints() {
+      return ordered('constraints');
+    },
+    get autoFit() {
+      return ordered('autoFit');
+    },
+  };
+}
+
+function stageCandidateIds(
+  context: GeometryStageContext,
+  kind: CandidateKind,
+): readonly string[] {
+  return (
+    context.getDefaultStageCandidates?.()[kind] ??
+    orderedCandidateIds(
+      context.read,
+      context.affectedIds,
+      kind,
+      context.environment?.compareCodeUnits,
+    )
+  );
 }
 
 function setDesiredTransform(
@@ -138,24 +245,10 @@ function caretParagraphStyle(
 const textIntrinsicStage: GeometryStage = {
   name: 'text-intrinsic',
   project(context) {
-    const {
-      read,
-      affectedIds,
-      activeTextCreationProperties,
-      environment,
-      textLayoutMetrics,
-    } = context;
+    const { read, activeTextCreationProperties, textLayoutMetrics } = context;
     const plan = new Map<string, NodeComponentOverride>();
     if (!textLayoutMetrics) return plan;
-    for (const id of orderedCandidateIds(
-      read,
-      affectedIds,
-      'bottom-up',
-      (node) =>
-        hasComponent(node, 'text') &&
-        node.components.text.autoResize !== 'fixed',
-      environment?.compareCodeUnits,
-    )) {
+    for (const id of stageCandidateIds(context, 'textIntrinsic')) {
       const node = read.getNode(id);
       if (
         !node ||
@@ -216,16 +309,31 @@ export function projectAutoLayout(
   activeTextCreationProperties?: GeometryStageContext['activeTextCreationProperties'],
   textMeasurementAdmission?: TextMeasurementAdmission,
 ): SceneGeometryPlan {
+  return projectOrderedAutoLayout(
+    read,
+    orderedCandidateIds(
+      read,
+      frameIds,
+      'autoLayout',
+      environment?.compareCodeUnits,
+    ),
+    environment,
+    textLayoutMetrics,
+    activeTextCreationProperties,
+    textMeasurementAdmission,
+  );
+}
+
+function projectOrderedAutoLayout(
+  read: GeometryReadView,
+  frames: readonly string[],
+  environment?: GeometryProjectionEnvironment,
+  textLayoutMetrics: TextLayoutMetricsProvider | null = null,
+  activeTextCreationProperties?: GeometryStageContext['activeTextCreationProperties'],
+  textMeasurementAdmission?: TextMeasurementAdmission,
+): SceneGeometryPlan {
   const plan = new Map<string, NodeComponentOverride>();
   const effective = patchedGeometryRead(read, plan);
-  const frames = orderedCandidateIds(
-    read,
-    frameIds,
-    'bottom-up',
-    (node) => node.components.children?.flexLayout != null,
-    environment?.compareCodeUnits ??
-      ((leftId, rightId) => leftId.localeCompare(rightId)),
-  );
 
   for (const frameId of frames) {
     const frame = effective.getNode(frameId);
@@ -347,11 +455,10 @@ export function projectAutoLayout(
 const autoLayoutStage: GeometryStage = {
   name: 'auto-layout',
   project(context) {
-    const { read, affectedIds, environment, activeTextCreationProperties } =
-      context;
-    return projectAutoLayout(
+    const { read, environment, activeTextCreationProperties } = context;
+    return projectOrderedAutoLayout(
       read,
-      [...affectedIds],
+      stageCandidateIds(context, 'autoLayout'),
       environment,
       context.textLayoutMetrics,
       activeTextCreationProperties,
@@ -363,15 +470,9 @@ const autoLayoutStage: GeometryStage = {
 const groupResizeStage: GeometryStage = {
   name: 'group-resize',
   project(context) {
-    const { baseRead, read, affectedIds, environment } = context;
+    const { baseRead, read } = context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedCandidateIds(
-      read,
-      affectedIds,
-      'top-down',
-      (node) => getParentingConfig(node).boxless,
-      environment?.compareCodeUnits,
-    )) {
+    for (const id of stageCandidateIds(context, 'groupResize')) {
       const group = read.getNode(id);
       const baseGroup = baseRead.getNode(id);
       if (!group || !baseGroup || !getParentingConfig(group).boxless) continue;
@@ -421,19 +522,9 @@ const groupResizeStage: GeometryStage = {
 const constraintsStage: GeometryStage = {
   name: 'constraints',
   project(context) {
-    const { baseRead, read, affectedIds, previousContainerSizes, environment } =
-      context;
+    const { baseRead, read, previousContainerSizes } = context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedCandidateIds(
-      read,
-      affectedIds,
-      'top-down',
-      (node) => {
-        const parenting = getParentingConfig(node);
-        return parenting.acceptsChildren && parenting.constrainsChildren;
-      },
-      environment?.compareCodeUnits,
-    )) {
+    for (const id of stageCandidateIds(context, 'constraints')) {
       const frame = read.getNode(id);
       if (!frame || !getParentingConfig(frame).acceptsChildren) continue;
       if (!getParentingConfig(frame).constrainsChildren) continue;
@@ -488,15 +579,9 @@ const constraintsStage: GeometryStage = {
 const autoFitStage: GeometryStage = {
   name: 'auto-fit',
   project(context) {
-    const { read, affectedIds, environment } = context;
+    const { read } = context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedCandidateIds(
-      read,
-      affectedIds,
-      'bottom-up',
-      isAutoFittingContainer,
-      environment?.compareCodeUnits,
-    )) {
+    for (const id of stageCandidateIds(context, 'autoFit')) {
       const node = read.getNode(id);
       if (!node) continue;
       const childIds = read.getChildIds(id);

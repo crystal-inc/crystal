@@ -154,10 +154,20 @@ export const ZERO_GEOMETRY_FRAME_STATS: GeometryFrameStats = Object.freeze({
   stages: NO_STAGE_TIMINGS,
 });
 
+export interface DefaultGeometryStageCandidates {
+  readonly textIntrinsic: readonly string[];
+  readonly autoLayout: readonly string[];
+  readonly groupResize: readonly string[];
+  readonly constraints: readonly string[];
+  readonly autoFit: readonly string[];
+}
+
 export interface GeometryStageContext {
   readonly baseRead: GeometryReadView;
   readonly read: GeometryReadView;
   readonly affectedIds: ReadonlySet<string>;
+  /** Call-local vectors supplied only to closed canonical stages on revisioned reads. */
+  readonly getDefaultStageCandidates?: () => DefaultGeometryStageCandidates;
   readonly previousContainerSizes: ReadonlyMap<string, GeometrySize>;
   readonly environment?: GeometryProjectionEnvironment;
   /** Canonical sizing authority resolved once by the projection coordinator. */
