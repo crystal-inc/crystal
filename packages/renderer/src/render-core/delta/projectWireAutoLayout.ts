@@ -1,6 +1,7 @@
 import type { BaseNode } from '@repo/engine/nodes';
 import {
   resolveInstanceTreeResult,
+  type ResolveInstanceTreeResult,
   type LocalScene,
   type SceneGraph,
   type SceneGraphLike,
@@ -30,6 +31,9 @@ export interface WireAutoLayoutProjection<
   Graph extends SceneGraphLike = SceneGraph,
 > {
   readonly nodes: ReadonlyMap<string, BaseNode>;
+  /** Results already resolved against this exact effective graph and text
+   * projection. Encoding consumes them before this call-local batch ends. */
+  readonly occurrences: ReadonlyMap<string, ResolveInstanceTreeResult>;
   /** Effective graph used by occurrence section collection for this batch. */
   readonly graph: Graph;
   /** Component reader whose active-page source nodes use the effective view. */
@@ -139,6 +143,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
           }),
         };
   const nodes = new Map<string, BaseNode>();
+  const occurrences = new Map<string, ResolveInstanceTreeResult>();
   const effective = (source: BaseNode): BaseNode => {
     const existing = nodes.get(source.id);
     if (existing !== undefined) return existing;
@@ -161,6 +166,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
             sourceNode,
           ),
       });
+      occurrences.set(source.id, occurrenceResult);
       if (occurrenceResult.status === 'rejected') {
         throw new Error(
           `Instance ${source.id} layout projection failed; refusing stale native geometry`,
@@ -255,6 +261,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     ) {
       return {
         nodes,
+        occurrences,
         graph: projectionGraph,
         resolution: effectiveResolution,
       };

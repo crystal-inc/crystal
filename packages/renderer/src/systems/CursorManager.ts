@@ -83,11 +83,12 @@ export class CursorManager implements EngineSystem {
   update(): void {
     const { activeTool, activeSubTool } = this.context.state.getActiveTool();
     // Creation owns the pointer even when selection still has hover feedback.
-    // Navigation can temporarily borrow it for Space/middle-button panning.
+    // Navigation and sampling can temporarily borrow it.
     if (
       CREATION_TOOLS.has(activeTool) &&
       this.temporaryCursor !== 'grab' &&
-      this.temporaryCursor !== 'grabbing'
+      this.temporaryCursor !== 'grabbing' &&
+      this.temporaryCursor !== 'none'
     ) {
       this.temporaryCursor = null;
       this.write(CREATION_CURSOR);

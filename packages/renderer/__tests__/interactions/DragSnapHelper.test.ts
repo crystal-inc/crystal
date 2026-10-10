@@ -75,6 +75,20 @@ describe('DragSnapHelper.computeSnap', () => {
     expect(getRootIds).toHaveBeenCalledOnce();
   });
 
+  it('releases the prepared index and ignores a saved session after disposal', () => {
+    const { graph, ctx, setGuides } = setup();
+    const session = new DragSnapHelper(ctx).prepare(['moving'], graph);
+    const bounds = { x: 153, y: 300, width: 100, height: 100 };
+    expect(session.computeSnap(bounds, graph).dx).toBe(-3);
+    const reads = vi.spyOn(graph, 'getRootIds');
+    setGuides.mockClear();
+    session.dispose();
+    session.dispose();
+    expect(session.computeSnap(bounds, graph)).toEqual({ dx: 0, dy: 0 });
+    expect(reads).not.toHaveBeenCalled();
+    expect(setGuides).not.toHaveBeenCalled();
+  });
+
   it('clearGuides forwards to the snap-guide store', () => {
     const { ctx, clearGuides } = setup();
     const helper = new DragSnapHelper(ctx);

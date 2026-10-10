@@ -57,7 +57,6 @@ function makeProvider(graph: SceneGraph): MutableProvider {
     getViewport: () => viewport,
     getSelection: () => ({
       targets: selection.targets,
-      primaryKey: selection.primaryKey,
       hoveredTarget: null,
       dropTargetFrameId: null,
     }),

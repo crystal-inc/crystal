@@ -23,6 +23,7 @@
 
 import { perSideValue, uniformValue, perCornerValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
+import { drainNodeChanges } from '../../_nodeChanges';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1309,4 +1310,28 @@ describe('cross-language v2 delta fixtures (generator + drift guard)', () => {
       reconcileFixture(name, build());
     });
   }
+});
+
+// Explicit precise changes here attest a baseline in this standalone wire fixture.
+// Product admission is exercised independently through actual binding receipts.
+it('v2-position-retained: actual serializer fixture retains untouched sections', () => {
+  const graph = createStandaloneSceneGraph();
+  for (const type of ['text', 'image', 'path', 'frame', 'rect'] as const)
+    graph.addNode(createNode(type));
+  const local = new LocalScene(graph),
+    serializer = new DeltaSerializerV2(graph, local);
+  const bulk = serializer.serializeBulk();
+  graph.getRecentNodeChanges();
+  for (const id of graph.getRootIds())
+    graph.updateComponent(id, 'transform', { x: 0.173, y: -0.211 });
+  const changes = drainNodeChanges(graph);
+  const position = serializer.serializeIncremental(changes.nodes, changes);
+  reconcileFixture('v2-position-retained', {
+    bins: [
+      { file: 'v2-position-retained.bulk.bin', buf: bulk },
+      { file: 'v2-position-retained.delta.bin', buf: position },
+    ],
+    expectedJson: dumpBuffersJsonV2([bulk, position]),
+  });
+  serializer.dispose();
 });

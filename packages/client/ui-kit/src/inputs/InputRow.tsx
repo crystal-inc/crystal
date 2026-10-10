@@ -13,7 +13,7 @@ interface InputRowProps {
 export function InputRow({ children, className }: InputRowProps): JSX.Element {
   return (
     <div
-      className={cn('flex items-center gap-1.5 h-7 rounded-md px-2 transition-colors', className)}
+      className={cn('flex items-center gap-1.5 h-control rounded-md px-2 text-control transition-colors', className)}
       style={{ background: 'var(--panel-input-bg)' }}
     >
       {children}

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useSceneNode } from '@/features/editor/core/stores/scene';
+import { useSceneNode } from '@/features/editor/core/hooks/useCanvasSceneNodes';
 import type { ValueSource } from '@repo/engine/nodes';
 
 /**
@@ -8,10 +8,9 @@ import type { ValueSource } from '@repo/engine/nodes';
  * (`asPureReference(entry.source)` yields the path). Subscribes directly to
  * the SceneGraph node — fires only on this node's changes.
  */
-export function useNodeValueSources(nodeId: string): Record<string, ValueSource> {
+export function useNodeValueSources(
+  nodeId: string,
+): Record<string, ValueSource> {
   const node = useSceneNode(nodeId);
-  return useMemo(
-    () => node?.components.valueSources?.sources ?? {},
-    [node],
-  );
+  return useMemo(() => node?.components.valueSources?.sources ?? {}, [node]);
 }

@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useCanvasSceneStore } from './useCanvasState';
 
 const EMPTY_IDS: readonly string[] = Object.freeze([]);
 const NOOP_UNSUBSCRIBE = () => {};
@@ -10,7 +10,7 @@ const NOOP_UNSUBSCRIBE = () => {};
  * `useSyncExternalStore` snapshot without subscribing to a global version.
  */
 export function useSceneRootIds(): readonly string[] {
-  const graph = useSceneStore((state) => state.graph);
+  const graph = useCanvasSceneStore((state) => state.graph);
   return useSyncExternalStore(
     useCallback(
       (callback) =>

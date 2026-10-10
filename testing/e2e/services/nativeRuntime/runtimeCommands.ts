@@ -17,6 +17,7 @@ export interface NativeRendererPixel {
 }
 
 export interface NativeRuntimeCommands {
+  crystalActivateMainWindow(): Promise<void>;
   crystalGetNativeRuntimeIdentity(): Promise<NativeRuntimeIdentity>;
   crystalReloadMainWebview(): Promise<NativeRuntimeAck>;
   crystalActivateAccessibleControl(

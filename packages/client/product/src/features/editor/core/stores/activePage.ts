@@ -12,12 +12,17 @@ interface ActivePageState {
   setActivePageId: (id: string | null) => void;
 }
 
-export const useActivePageStore = create<ActivePageState>((set) => ({
-  activePageId: null,
-  setActivePageId: (activePageId) => set({ activePageId }),
-}));
+export const createActivePageStore = () =>
+  create<ActivePageState>((set) => ({
+    activePageId: null,
+    setActivePageId: (activePageId) => set({ activePageId }),
+  }));
 
-export function useActivePage(): { id: string | null; set: (id: string | null) => void } {
+export const useActivePageStore = createActivePageStore();
+export function useActivePage(): {
+  id: string | null;
+  set: (id: string | null) => void;
+} {
   const id = useActivePageStore((s) => s.activePageId);
   const set = useActivePageStore((s) => s.setActivePageId);
   return { id, set };

@@ -15,7 +15,10 @@ import {
   retryableObservation,
   waitUntilValue,
 } from '../../../../harness/core/wait.ts';
-import { inspectorScrollContainer } from '../../../../harness/editor/inspector.ts';
+import {
+  inspectorScrollContainer,
+  MAIN_LAYERS_ACCESSIBLE_NAME,
+} from '../../../../harness/editor/inspector.ts';
 import { waitForSelectedLayerName } from '../../../../harness/editor/layers.ts';
 import type { RelativePoint } from '../../../../harness/core/input/input.ts';
 
@@ -437,18 +440,31 @@ export async function selectComponentSet(harness: Harness): Promise<void> {
   await harness.editor.waitForSelectedNames([OVERRIDE_FIXTURE.main[0]]);
 }
 
+/** Grow the selected component from its section header's "+" menu. */
+export async function addToComponentThroughInspector(
+  harness: Harness,
+  item:
+    | 'Variant'
+    | 'Boolean property'
+    | 'Text property'
+    | 'Instance swap property',
+): Promise<void> {
+  const trigger = await waitForUniqueByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    'Add to component',
+  );
+  await harness.input.clickControl(
+    trigger,
+    await inspectorScrollContainer(harness.target, harness.automationProfile),
+  );
+  await activateMenuItem(harness, item);
+}
+
 export async function addVariantThroughInspector(
   harness: Harness,
 ): Promise<void> {
-  const control = await waitForUniqueByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    '+ Add Variant',
-  );
-  await harness.input.clickControl(
-    control,
-    await inspectorScrollContainer(harness.target, harness.automationProfile),
-  );
+  await addToComponentThroughInspector(harness, 'Variant');
 }
 
 export async function waitForSelectedNodeToBeDetached(
@@ -491,11 +507,22 @@ export async function selectInstanceLayer(
   at: RelativePoint,
 ): Promise<void> {
   await selectInstance(harness, instanceName);
+  // Deep selection uses the primary modifier. Alt belongs to duplication.
+  const primary =
+    harness.target.host === 'web'
+      ? await browser.execute(() =>
+          /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent)
+            ? 'Meta'
+            : 'Control',
+        )
+      : harness.target.os === 'android'
+        ? 'Control'
+        : 'Meta';
   await (
     await harness.editor.node(instanceName)
   ).click({
     at,
-    whileHolding: ['Alt'],
+    whileHolding: [primary],
   });
   await waitForSelectedLayerName(
     harness.target,
@@ -514,7 +541,7 @@ async function topLevelLayerRow(
         const layers = await waitForUniqueByAccessibleName(
           harness.target,
           harness.automationProfile,
-          'Layer tree',
+          MAIN_LAYERS_ACCESSIBLE_NAME,
         );
         const matches = await findAllByAccessibleName(
           harness.target,

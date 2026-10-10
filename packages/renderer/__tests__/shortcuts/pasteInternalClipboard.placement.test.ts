@@ -1,0 +1,306 @@
+import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+import {
+  createNode,
+  createInstanceNode,
+  type BaseNode,
+} from '@repo/engine/nodes';
+import { SceneGraph } from '@repo/engine/scene';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import {
+  captureInternalClipboard,
+  getInternalClipboard,
+  pasteInternalClipboard,
+} from '../../src/shortcuts/actions';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import type { PasteContext } from '../../src/interactions/helpers/pastePlacement';
+
+/**
+ * Where Cmd+V puts a canvas copy, relative to the selection at paste time —
+ * INTO a selected container, directly AFTER a selected layer, or back where
+ * the source sat — and that one paste is one undoable transaction.
+ */
+
+const ORIGIN = { kind: 'test-paste' };
+
+function setup() {
+  const ydoc = new Y.Doc();
+  const yNodes = ydoc.getMap<Y.Map<unknown>>('nodes');
+  const graph = new SceneGraph(ydoc, yNodes, ORIGIN);
+  const undo = new Y.UndoManager(yNodes, {
+    trackedOrigins: new Set([ORIGIN]),
+    captureTimeout: 0,
+  });
+  const context = {
+    state: {
+      getGraph: () => graph,
+      addNode: (node: BaseNode, parentId?: string | null, index?: number) =>
+        graph.addNode(node, parentId ?? undefined, index),
+    },
+  } as unknown as SharedEngineContext;
+  /** One paste as the ClipboardHandler commits it: one write transaction. */
+  const paste = (ctx: PasteContext = { selectedIds: [] }): string[] => {
+    let ids: string[] = [];
+    graph.batchUpdate(() => {
+      ids = pasteInternalClipboard(context, getInternalClipboard(), ctx);
+    });
+    undo.stopCapturing();
+    return ids;
+  };
+  return { graph, undo, paste };
+}
+
+function rect(id: string, x: number, y: number, w = 10, h = 10): BaseNode {
+  return {
+    ...createNode('rect', {
+      transform: { x, y, width: w, height: h, rotation: 0 },
+    }),
+    id,
+  };
+}
+
+function frame(
+  id: string,
+  width: number,
+  height: number,
+  autoLayout = false,
+): BaseNode {
+  const node = createNode('frame', {
+    transform: { x: 500, y: 500, width, height, rotation: 0 },
+  });
+  return {
+    ...node,
+    id,
+    components: {
+      ...node.components,
+      children: {
+        clipContent: false,
+        ...(autoLayout
+          ? {
+              flexLayout: {
+                ...DEFAULT_FLEX_LAYOUT,
+                direction: 'horizontal' as const,
+                sizing: {
+                  horizontal: 'fixed' as const,
+                  vertical: 'fixed' as const,
+                },
+                distribution: { mode: 'packed' as const, gap: 10 },
+                padding: { top: 0, right: 0, bottom: 0, left: 0 },
+              },
+            }
+          : {}),
+      },
+    },
+  };
+}
+
+describe('pasteInternalClipboard placement', () => {
+  it('pastes into a selected auto layout frame as the last item of its flow', () => {
+    const { graph, undo, paste } = setup();
+    graph.addNode(rect('src', 0, 0));
+    graph.addNode(frame('al', 200, 50, true));
+    graph.addNode(rect('c1', 0, 0), 'al');
+    graph.addNode(rect('c2', 20, 0), 'al');
+    undo.clear();
+    captureInternalClipboard(graph, ['src']);
+
+    const [copy] = paste({ selectedIds: ['al'] });
+
+    expect(graph.getChildIds('al')).toEqual(['c1', 'c2', copy]);
+    expect(undo.undoStack).toHaveLength(1);
+    undo.undo();
+    expect(graph.getChildIds('al')).toEqual(['c1', 'c2']);
+    expect(graph.getNode(copy!)).toBeUndefined();
+  });
+
+  it('pastes into a selected ordinary frame at the source’s relative position when it fits', () => {
+    const { graph, paste } = setup();
+    graph.addNode(rect('src', 30, 40));
+    graph.addNode(frame('f', 200, 200));
+    captureInternalClipboard(graph, ['src']);
+
+    const [copy] = paste({ selectedIds: ['f'] });
+
+    expect(graph.getNode(copy!)).toMatchObject({ parentId: 'f' });
+    expect(graph.getNode(copy!)?.components.transform).toMatchObject({
+      x: 30,
+      y: 40,
+    });
+  });
+
+  it('centres a paste in a selected ordinary frame it would overhang', () => {
+    const { graph, paste } = setup();
+    graph.addNode(rect('src', 900, 900, 40, 20));
+    graph.addNode(frame('f', 200, 100));
+    captureInternalClipboard(graph, ['src']);
+
+    const [copy] = paste({ selectedIds: ['f'] });
+
+    expect(graph.getNode(copy!)?.components.transform).toMatchObject({
+      x: 80,
+      y: 40,
+    });
+  });
+
+  it('pastes a copied frame with that same frame selected BESIDE it, not into itself', () => {
+    const { graph, paste } = setup();
+    graph.addNode(frame('f', 200, 100));
+    graph.addNode(rect('after', 0, 0));
+    captureInternalClipboard(graph, ['f']);
+
+    const [copy] = paste({ selectedIds: ['f'] });
+
+    expect(graph.getChildIds(null)).toEqual(['f', copy, 'after']);
+    expect(graph.getChildIds('f')).toEqual([]);
+  });
+
+  it.each([
+    ['first', 'c1', ['c1', 'COPY', 'c2', 'c3']],
+    ['middle', 'c2', ['c1', 'c2', 'COPY', 'c3']],
+    ['last', 'c3', ['c1', 'c2', 'c3', 'COPY']],
+  ])(
+    'with the %s auto layout child selected, pastes right after it in the flow',
+    (_label, selectedId, expected) => {
+      const { graph, undo, paste } = setup();
+      graph.addNode(rect('src', 0, 0));
+      graph.addNode(frame('al', 200, 50, true));
+      graph.addNode(rect('c1', 0, 0), 'al');
+      graph.addNode(rect('c2', 20, 0), 'al');
+      graph.addNode(rect('c3', 40, 0), 'al');
+      undo.clear();
+      captureInternalClipboard(graph, ['src']);
+
+      const [copy] = paste({ selectedIds: [selectedId] });
+
+      expect(graph.getChildIds('al')).toEqual(
+        expected.map((id) => (id === 'COPY' ? copy : id)),
+      );
+      expect(undo.undoStack).toHaveLength(1);
+    },
+  );
+
+  it('keeps a multi-item paste in order right after the selected layer', () => {
+    const { graph, paste } = setup();
+    graph.addNode(rect('a', 0, 0));
+    graph.addNode(rect('b', 20, 0));
+    graph.addNode(frame('al', 200, 50, true));
+    graph.addNode(rect('c1', 0, 0), 'al');
+    graph.addNode(rect('c2', 20, 0), 'al');
+    captureInternalClipboard(graph, ['a', 'b']);
+
+    const [copyA, copyB] = paste({ selectedIds: ['c1'] });
+
+    expect(graph.getChildIds('al')).toEqual(['c1', copyA, copyB, 'c2']);
+  });
+
+  it('pasted with its own source selected, lands directly above it at the same position', () => {
+    const { graph, paste } = setup();
+    graph.addNode(rect('a', 30, 40));
+    graph.addNode(rect('b', 100, 0));
+    captureInternalClipboard(graph, ['a']);
+
+    const [copy] = paste({ selectedIds: ['a'] });
+
+    expect(graph.getChildIds(null)).toEqual(['a', copy, 'b']);
+    expect(graph.getNode(copy!)?.components.transform).toMatchObject({
+      x: 30,
+      y: 40,
+    });
+  });
+
+  it('with nothing selected, pastes at the source’s own position in its own parent', () => {
+    const { graph, undo, paste } = setup();
+    graph.addNode(frame('f', 200, 200));
+    graph.addNode(rect('src', 30, 40), 'f');
+    graph.addNode(rect('other', 0, 0), 'f');
+    undo.clear();
+    captureInternalClipboard(graph, ['src']);
+
+    const [copy] = paste();
+
+    expect(graph.getChildIds('f')).toEqual(['src', 'other', copy]);
+    expect(graph.getNode(copy!)?.components.transform).toMatchObject({
+      x: 30,
+      y: 40,
+    });
+    expect(undo.undoStack).toHaveLength(1);
+  });
+
+  it('with nothing selected, re-centres a paste whose position is off-screen', () => {
+    const { graph, paste } = setup();
+    graph.addNode(rect('src', 5000, 5000, 40, 20));
+    captureInternalClipboard(graph, ['src']);
+
+    const [copy] = paste({
+      selectedIds: [],
+      viewport: {
+        bounds: { x: 0, y: 0, width: 800, height: 600 },
+        center: { x: 400, y: 300 },
+      },
+    });
+
+    expect(graph.getNode(copy!)?.components.transform).toMatchObject({
+      x: 380,
+      y: 290,
+    });
+  });
+
+  it('falls back to beside a selected container that rejects the paste', () => {
+    const { graph, paste } = setup();
+    // A section may only live at the root or inside another section.
+    graph.addNode({
+      ...createNode('section', {
+        transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+      }),
+      id: 'sec',
+    });
+    graph.addNode(frame('f', 200, 200));
+    graph.addNode(rect('after', 1000, 1000));
+    captureInternalClipboard(graph, ['sec']);
+
+    const [copy] = paste({ selectedIds: ['f'] });
+
+    expect(graph.getNode(copy!)?.parentId).toBeNull();
+    expect(graph.getChildIds(null)).toEqual(['sec', 'f', copy, 'after']);
+  });
+
+  it('a section pasted in place over its own source does not swallow it, but still absorbs what it lands over', () => {
+    const { graph, paste } = setup();
+    graph.addNode({
+      ...createNode('section', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'sec',
+    });
+    graph.addNode(rect('under', 10, 10));
+    captureInternalClipboard(graph, ['sec']);
+
+    const [copy] = paste();
+
+    expect(graph.getNode('sec')?.parentId).toBeNull();
+    expect(graph.getNode('under')?.parentId).toBe(copy);
+  });
+
+  it('falls back to the source’s parent when the selected layer’s parent rejects the paste', () => {
+    const { graph, paste } = setup();
+    graph.addNode(rect('src', 0, 0));
+    // An instance is read-only: nothing may be inserted beside its children.
+    graph.addNode(frame('host', 300, 300));
+    graph.addNode(
+      createInstanceNode({
+        transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+        componentSetId: 'missing-set',
+        variantId: 'missing-variant',
+      }),
+      'host',
+    );
+    const instanceId = graph.getChildIds('host')[0]!;
+    graph.addNode(rect('inside', 0, 0), instanceId);
+    captureInternalClipboard(graph, ['src']);
+
+    const [copy] = paste({ selectedIds: ['inside'] });
+
+    expect(graph.getNode(copy!)?.parentId).toBeNull();
+    expect(graph.getChildIds(instanceId)).toEqual(['inside']);
+  });
+});

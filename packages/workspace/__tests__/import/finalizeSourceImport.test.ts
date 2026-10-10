@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
-import type { SourceImportIR } from '@repo/engine/import';
+import { SOURCE_IMPORT_LIMITS, type SourceImportIR } from '@repo/engine/import';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   finalizeSourceImport,
@@ -195,11 +195,12 @@ describe('finalizeSourceImport', () => {
     const page = doc.getPages()[0]!;
     const nodesBefore = page.sceneGraph.getAllNodes().size;
     const node = imageNode('same-runtime-node');
+    const oversizedNodeCount = SOURCE_IMPORT_LIMITS.maxNodesPerPage + 1;
     const oversized: SourceImportIR = {
       pages: [
         {
           meta: { name: 'Too large' },
-          nodes: Array.from({ length: 10_001 }, (_, index) => ({
+          nodes: Array.from({ length: oversizedNodeCount }, (_, index) => ({
             ...node,
             id: `node-${index}`,
           })),
@@ -214,8 +215,8 @@ describe('finalizeSourceImport', () => {
     await expect(
       finalizeSourceImport(doc, oversized, { label: 'Import' }),
     ).rejects.toMatchObject({
-      message: expect.stringMatching(
-        /^This file could not be imported\. Page 1 has 10,001 layers/,
+      message: expect.stringContaining(
+        `This file could not be imported. Page 1 has ${oversizedNodeCount.toLocaleString('en-US')} layers`,
       ),
       problems: [
         expect.objectContaining({ kind: 'resource-limit', resource: 'nodes' }),

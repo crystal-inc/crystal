@@ -94,6 +94,17 @@ impl RetainedTextLayouts {
         );
     }
 
+    pub(super) fn set_working_byte_limit(&mut self, bytes: usize) {
+        self.max_working_bytes = bytes;
+        while self.working_bytes > bytes {
+            let oldest = *self
+                .order
+                .first_key_value()
+                .expect("nonempty retained cache")
+                .1;
+            self.take(oldest);
+        }
+    }
     pub(super) fn clear(&mut self) {
         self.entries.clear();
         self.order.clear();

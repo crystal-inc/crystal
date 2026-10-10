@@ -10,6 +10,7 @@
  */
 
 import type { NodeComponents } from '@repo/engine/nodes';
+import type { SceneGraphLike } from '@repo/engine/scene';
 
 export type GestureKind =
   | 'drag' // moving one or more nodes
@@ -46,6 +47,25 @@ export type GestureKind =
  */
 export type NodeComponentOverride = Partial<NodeComponents>;
 
+/**
+ * A group whose committed geometry is carried by one world-space translation.
+ * The candidate search can query the committed spatial index backwards and
+ * validate the few returned nodes against the live scene. This is a snapshot
+ * of one gesture frame, never persisted or retained after the gesture ends.
+ */
+export interface RigidGestureTranslation {
+  /** Identity and revision of the committed scene whose index is queried. */
+  readonly sourceGraph: SceneGraphLike;
+  readonly sourceVersion: number;
+  readonly dx: number;
+  readonly dy: number;
+  /** Maximum root displacement from dx/dy (e.g. transform write rounding). */
+  readonly errorX: number;
+  readonly errorY: number;
+  /** Carried roots and descendants, captured once when the gesture begins. */
+  readonly nodeIds: ReadonlySet<string>;
+}
+
 export interface GesturePresence {
   /** Stable id for this gesture (for future multiplayer gesture tracking). */
   gestureId: string;
@@ -54,6 +74,8 @@ export interface GesturePresence {
   nodeIds: readonly string[];
   /** Sparse map of overrides. Only nodes in `nodeIds` may appear here. */
   overrides: ReadonlyMap<string, NodeComponentOverride>;
+  /** Present only when every carried node has a bounded rigid translation. */
+  rigidTranslation?: RigidGestureTranslation;
 }
 
 export interface PresenceProvider {

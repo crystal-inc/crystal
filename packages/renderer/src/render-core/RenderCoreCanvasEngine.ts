@@ -113,6 +113,7 @@ export interface ReloadRequiredInfo {
 export interface RenderCoreCanvasEngineOptions {
   /** Resolve document-owned content hashes inside this engine's cache scope. */
   resolveAssetBytes?: AssetByteResolver;
+  publishLegacyTextSources?: boolean;
 }
 
 /** A registered reload-required consumer (see {@link ReloadRequiredInfo}). */
@@ -300,8 +301,17 @@ export class RenderCoreCanvasEngine {
     getCore: () => this.core,
     getCanvas: () => this.canvas,
   });
+  private publishLegacyTextSources = true;
+  getTextLayoutSource() {
+    return this.graphBinding.textLayoutSource;
+  }
+  getTextLayoutMetricsProvider() {
+    return this.graphBinding.textLayoutMetrics;
+  }
+
   private readonly graphBinding = new RenderCoreGraphBinding({
     getCore: () => this.core,
+    publishLegacyTextSources: () => this.publishLegacyTextSources,
     isDestroyed: () => this.destroyed,
     isReloadRequired: () => this.reloadRequired,
     // One literal for the binding's four `markDirty` call sites — the font push,
@@ -363,6 +373,7 @@ export class RenderCoreCanvasEngine {
     this.core = core;
     this.canvas = canvas;
     this.assetByteResolver = options.resolveAssetBytes ?? null;
+    this.publishLegacyTextSources = options.publishLegacyTextSources ?? true;
   }
 
   /** Register encoded bytes in this engine's resource scope. */
@@ -469,6 +480,7 @@ export class RenderCoreCanvasEngine {
       dirtyTracker: this.dirtyTracker,
       plugins: this.plugins,
       requestRender,
+      getTextLayoutMetricsProvider: () => this.getTextLayoutMetricsProvider(),
     });
     // Keep the concrete shim reference the driver tears down in `destroy`.
     this.textEditing = this.context.textEditing;
@@ -505,7 +517,8 @@ export class RenderCoreCanvasEngine {
       init: () => {},
       destroy: () => {},
       hitTestLabel: (x, y) => this.graphBinding.hitTestLabel(x, y),
-      hitTestLabelDistance: (x, y) => this.graphBinding.hitTestLabelDistance(x, y),
+      hitTestLabelDistance: (x, y) =>
+        this.graphBinding.hitTestLabelDistance(x, y),
     };
     this.plugins.set('containerLabels', labelHitProvider);
 
@@ -653,7 +666,7 @@ export class RenderCoreCanvasEngine {
     const tSystems = mark();
 
     // SHARED-DRAIN HANDOFF (the text-edit-no-repaint fix): the `DirtyTracker`'s
-    // `poll()` above ALREADY drained `graph.getRecentChangedNodeIds()` (a
+    // `poll()` above ALREADY drained `graph.getRecentNodeChanges()` (a
     // drain-once accumulator). If the serializer re-pulled it inside
     // `serializeIncremental`, it would get an EMPTY set and silently drop every
     // committed edit. So hand the tracker's flushed node-id set to the
@@ -776,13 +789,18 @@ export class RenderCoreCanvasEngine {
    * through this — the renderer package never imports the overlay.
    */
   public setFrameMetricsSink(sink: FrameMetricsSink | null): void {
-    this.frameDriver.setMetricsSink(sink);
+    this.frameDriver.setMetricsSink(
+      sink,
+      import.meta.env.DEV && this.core !== null,
+    );
     // The latency probe follows the sink: it reads the drawing buffer, which is
     // real work, so it runs while somebody is watching and not otherwise.
     const core = this.core;
     // Build policy belongs to the profiler owner, not to shared operation
     // counters also imported by server-side geometry consumers.
-    setInteractionCostRecording(import.meta.env.DEV && sink !== null && core !== null);
+    setInteractionCostRecording(
+      import.meta.env.DEV && sink !== null && core !== null,
+    );
     if (sink && core) {
       if (getInputLatencyHostPixelReadbackCapability(core) !== 'sync') {
         this.latencyProbe.setPixelSampler(null);
@@ -865,7 +883,7 @@ export class RenderCoreCanvasEngine {
     // FINAL status so a still-unresolved failure retries naturally next frame
     // instead of silently reverting to (possibly stale) incremental pushes.
     const t0 = mark();
-    this.graphBinding.pushDelta(changedNodeIds);
+    this.graphBinding.pushDelta(changedNodeIds, dirty);
     const t1 = mark();
 
     // ── Viewport ─────────────────────────────────────────────────────────────
@@ -945,10 +963,7 @@ export class RenderCoreCanvasEngine {
 
     // ── Render ───────────────────────────────────────────────────────────────
     const code = core.render(now, RENDER_BUDGET_MS);
-    if (
-      code >= 0 &&
-      core.textLayoutSnapshotAvailability !== 'async-cache'
-    ) {
+    if (code >= 0 && core.textLayoutSnapshotAvailability !== 'async-cache') {
       notifyTextLayoutSnapshotGeneration();
     }
     return { code, tsEngine };
@@ -1255,6 +1270,8 @@ export class RenderCoreCanvasEngine {
     this.exportChannel?.dispose();
     this.exportChannel = null;
     this.frameDriver.destroy();
+    this.dirtyTracker?.dispose();
+    this.dirtyTracker = null;
 
     // Tear down the six pointer listeners + the wake-source subscriptions in one
     // call (the disposer `wireInputAndWakeSources` returned). Null after so a

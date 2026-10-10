@@ -14,7 +14,10 @@ import {
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
+import {
+  assignNumberedNodeNames,
+  maybeAbsorbAfterPlace,
+} from '@repo/engine/operations';
 import { materializeSceneGeometry } from '@repo/renderer';
 
 /**
@@ -61,6 +64,8 @@ export async function _insertNode(
       };
     }
   }
+  if (inputNode.name === undefined)
+    assignNumberedNodeNames(requireGraph(), [node]);
   scene.addNode(node, input.parentId ?? undefined, input.index);
   const graph = requireGraph();
   maybeAbsorbAfterPlace(graph, node.id);

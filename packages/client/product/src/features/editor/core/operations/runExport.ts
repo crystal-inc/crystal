@@ -1,3 +1,4 @@
+import type { CanvasSession } from '../workspace/canvasSession';
 import type { OperationResult } from '@repo/workspace/operations';
 import type { ExportSetting } from '@repo/engine/nodes';
 import {
@@ -127,9 +128,10 @@ function exportFilename(name: string, setting: ExportSetting): string {
  */
 export async function runExport(
   input: RunExportInput,
+  canvas?: CanvasSession,
 ): Promise<OperationResult<ExportPayload>> {
   try {
-    return await runExportUnsafe(input);
+    return await runExportUnsafe(input, canvas);
   } catch (error) {
     console.error('runExport: export failed', error);
     notify('Export failed', { error: true });
@@ -145,9 +147,10 @@ export async function runExport(
 
 async function runExportUnsafe(
   input: RunExportInput,
+  canvas?: CanvasSession,
 ): Promise<OperationResult<ExportPayload>> {
   const { nodeId, setting } = input;
-  const graph = requireGraph();
+  const graph = canvas?.binding.getGraph() ?? requireGraph();
   const node = graph.getNode(nodeId);
   if (!node) {
     return {
@@ -159,9 +162,12 @@ async function runExportUnsafe(
 
   if (setting.format === 'svg') {
     const result = serializeNodeToSvg(graph, nodeId, {
-      text: createTextGeometryProvider(graph),
+      text: createTextGeometryProvider(
+        graph,
+        canvas ? canvas.getTextLayoutSource() : undefined,
+      ),
       contentsOnly: setting.contentsOnly ?? true,
-      scene: svgExportSceneContext(getCurrentDoc(), graph),
+      scene: svgExportSceneContext(canvas?.document ?? getCurrentDoc(), graph),
     });
     if (!result.ok) {
       const mapped = mapExportError('svg', result.error);
@@ -190,7 +196,9 @@ async function runExportUnsafe(
   // png / jpg (raster) AND pdf (vector) all lower through the SAME render-core
   // export channel — one typed, never-silent path. SVG is the only format that
   // stays pure-engine (handled above).
-  const channel = readEditorExportChannel();
+  const channel = canvas
+    ? canvas.getExportChannel()
+    : readEditorExportChannel();
   if (!channel) {
     // No active channel — the engine is not up yet. Every render-core export
     // (raster + PDF/krilla) genuinely needs the

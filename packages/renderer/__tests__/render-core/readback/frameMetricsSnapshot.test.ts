@@ -62,11 +62,19 @@ function buildBuffer(
     view.setFloat64(o, v, true);
     o += 8;
   }
-  for (const v of [...timingU32, ...trailingU32, ...tailU32, ...tail2U32, ...paintU32, ...textInstrU32, ...retainedU32]) {
+  for (const v of [
+    ...timingU32,
+    ...trailingU32,
+    ...tailU32,
+    ...tail2U32,
+    ...paintU32,
+    ...textInstrU32,
+    ...retainedU32,
+  ]) {
     view.setUint32(o, v, true);
     o += 4;
   }
-  o += 8; // f64 vramRetainedEst — written by Rust, not parsed here
+  o += 8; // f64 vramRetainedEst — left zero in this worked fixture
   for (const v of residualU32) {
     view.setUint32(o, v, true);
     o += 4;
@@ -76,6 +84,19 @@ function buildBuffer(
 }
 
 describe('parseFrameMetrics', () => {
+  it('exposes the retained snapshot estimate without treating missing bytes as zero', () => {
+    const current = new ArrayBuffer(FRAME_METRICS_BYTES);
+    new DataView(current).setFloat64(296, 42 * 1024 * 1024, true);
+    expect(parseFrameMetrics(current)).toHaveProperty(
+      'vramRetainedEst',
+      42 * 1024 * 1024,
+    );
+    expect(parseFrameMetrics(new ArrayBuffer(296))).toHaveProperty(
+      'vramRetainedEst',
+      null,
+    );
+  });
+
   it('decodes a known buffer into every field in order', () => {
     // Distinct values per slot so a transposed pair would be caught.
     const buf = buildBuffer(
@@ -92,7 +113,10 @@ describe('parseFrameMetrics', () => {
       [101, 17, 3, 250, 1000, 5, 28, 40000, 1, 60000],
       // paint breakdown — 11 per-kind then 9 per-op, distinct so a transposed pair is caught.
       // rect..text, then solidFills..blurLayers.
-      [401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420],
+      [
+        401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414,
+        415, 416, 417, 418, 419, 420,
+      ],
       // textNodesScanned / textNodesLaidOut — distinct so a transposed pair is caught.
       [501, 502],
       // retainedTiles.
@@ -180,6 +204,7 @@ describe('parseFrameMetrics', () => {
       textNodesScanned: 501,
       textNodesLaidOut: 502,
       retainedTiles: 503,
+      vramRetainedEst: 0,
     };
     expect(snap).toEqual(expected);
   });
@@ -212,9 +237,9 @@ describe('parseFrameMetrics', () => {
   });
 
   it('throws on a buffer shorter than the base layout (real drift)', () => {
-    expect(() => parseFrameMetrics(new ArrayBuffer(FRAME_METRICS_BASE_BYTES - 1))).toThrow(
-      /too short/,
-    );
+    expect(() =>
+      parseFrameMetrics(new ArrayBuffer(FRAME_METRICS_BASE_BYTES - 1)),
+    ).toThrow(/too short/);
   });
 
   it('tolerates a base-length buffer (short read), defaulting diagnostics to 0', () => {
@@ -312,7 +337,9 @@ describe('parseFrameMetrics', () => {
   it('tolerates a pre-residual buffer (older wasm), defaulting the new timers to 0', () => {
     // A buffer that carries everything through the retained-VRAM f64 but NOT the
     // residual-closure block — the layout as it shipped before CRY-132.
-    const view = new DataView(new ArrayBuffer(FRAME_METRICS_PRE_RESIDUAL_BYTES));
+    const view = new DataView(
+      new ArrayBuffer(FRAME_METRICS_PRE_RESIDUAL_BYTES),
+    );
     view.setUint32(292, 4, true); // retainedTiles — prove the older tail still reads
     const snap = parseFrameMetrics(view.buffer);
     expect(snap.retainedTiles).toBe(4);

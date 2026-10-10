@@ -1,3 +1,4 @@
+import type { SelectionWorldSummary } from './SelectionWorldSummary';
 // packages/renderer/src/core/EnginePlugin.ts
 import type {
   CanvasStateProvider,
@@ -11,6 +12,7 @@ import type { LocalScene, SceneGraphLike } from '@repo/engine/scene';
 import type { LodFlags } from './lod';
 import type { InteractionTaskScope } from '../interactions/InteractionTaskScope';
 import type { TextCreationProperties } from '@repo/engine/nodes';
+import type { TextLayoutMetricsProvider } from '../text-metrics/types';
 
 export interface Disposable {
   destroy(): void;
@@ -55,6 +57,9 @@ export interface TextEditingShim {
  * + presence, not by a display list the plugins touch.
  */
 export interface SharedEngineContext {
+  /** Pure current-source service. Undefined declines; null is ready-empty.
+   * Available before a Chrome frame; never reads presented renderer state. */
+  readSelectionWorldSummary?: () => SelectionWorldSummary | null | undefined;
   canvas: HTMLCanvasElement;
   /**
    * DOM surface that owns canvas-local interactions. Unlike the GL canvas,
@@ -77,6 +82,8 @@ export interface SharedEngineContext {
   };
   getPlugin<T>(name: string): T | undefined;
   requestRender: () => void;
+  /** Current metrics and font-id owner for this canvas; null disables measurement. */
+  getTextLayoutMetricsProvider?: () => TextLayoutMetricsProvider | null;
   textEditing: TextEditingShim | null;
   worldTransformCache: WorldTransformCache;
   /**

@@ -1,98 +1,255 @@
+import { ChromeSourceSubscriptions } from './ChromeSourceSubscriptions';
+import { createCacheScope } from '@repo/shared';
 import {
-  isComponentIndexChangeSource,
-  type ComponentIndexReader,
-  type SceneGraphLike,
-} from '@repo/engine/scene';
+  hasComponent,
+  type BaseNode,
+  type TransformComponent,
+} from '@repo/engine/nodes';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
-import type { GesturePresence } from '../../core/PresenceProvider';
+import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
 import {
   effectiveInstanceRootGraph,
   effectiveSceneGraph,
 } from '../../rendering/helpers/effectiveSceneGraph';
+import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
 import {
-  prepareContainerLabels,
+  eligibleForLabel,
+  CONTAINER_NAME_PLACEMENT,
   type PreparedContainerLabel,
 } from '../../rendering/helpers/containerLabelLayout';
+import { resolveBoxLabelPlacement } from '../../rendering/helpers/boxLabelPlacement';
 
-interface PreparedLabelSource {
+interface Candidate {
+  readonly id: string;
+  readonly node: BaseNode;
+  readonly ordinal: number;
+}
+interface Dependency {
+  readonly id: string;
+  readonly parent: string | null;
+  readonly children: string[];
+  labelOrdinal?: number;
+}
+interface Topology {
+  readonly committed: SceneGraphLike;
+  readonly version: number;
+  readonly page: string;
+  readonly tokens: unknown;
+  readonly tokenVersion: number | null;
+  readonly graph: SceneGraphLike;
+  readonly hasInstances: boolean;
+  readonly candidates: readonly Candidate[];
+  readonly forest: ReadonlyMap<string, Dependency>;
+}
+interface LabelSource {
   readonly graph: SceneGraphLike;
   readonly labels: readonly PreparedContainerLabel[];
 }
+const FIELDS = [
+  'x',
+  'y',
+  'width',
+  'height',
+  'rotation',
+  'skew',
+  'flipHorizontal',
+] as const satisfies readonly (keyof TransformComponent)[];
+type Signature = readonly (number | boolean | undefined)[] | null;
+interface Pose {
+  readonly presence: ReturnType<
+    SharedEngineContext['presence']['getLocalPresence']
+  >;
+  readonly topology: Topology;
+  readonly kind: string | null;
+  readonly signatures: ReadonlyMap<string, Signature>;
+  readonly records: ReadonlyMap<number, PreparedContainerLabel>;
+  readonly value: LabelSource;
+}
+function signature(t: Partial<TransformComponent> | undefined): Signature {
+  return t ? FIELDS.map((k) => t[k]) : null;
+}
+function equal(
+  t: Partial<TransformComponent> | undefined,
+  old: Signature | undefined,
+): boolean {
+  return t === undefined
+    ? old === null
+    : old !== null &&
+        old !== undefined &&
+        FIELDS.every((k, i) => Object.is(t[k], old[i]));
+}
 
-/** Retains world-space label inputs while their source data is unchanged. */
+/** Source topology and live transform pose have separate validity domains. */
 export class ContainerLabelPreparation {
-  private snapshot: PreparedLabelSource | null = null;
-  private graph: SceneGraphLike | null = null;
-  private graphVersion = -1;
-  private pageId: string | null = null;
-  private presence: GesturePresence | null = null;
-  private components: ComponentIndexReader | null = null;
-  private unsubscribeComponents: (() => void) | null = null;
-  private readonly unsubscribeLocal: () => void;
+  // One latest source + pose; O(Nlabels + unique label ancestry nodes/edges),
+  // bounded by current source, cleared on replacement/dispose. No history map.
+  private readonly scope = createCacheScope();
+  private disposed = false;
+  private readonly topology = this.scope.slot<Topology | null>(null);
+  private readonly pose = this.scope.slot<Pose | null>(null);
+  private readonly sources = new ChromeSourceSubscriptions(this.scope, () =>
+    this.scope.clear(),
+  );
+  private readonly ctx: SharedEngineContext;
 
-  private readonly context: SharedEngineContext;
-
-  constructor(context: SharedEngineContext) {
-    this.context = context;
-    this.unsubscribeLocal = context.localScene.subscribe(() =>
-      this.invalidate(),
-    );
+  constructor(ctx: SharedEngineContext) {
+    this.ctx = ctx;
   }
-
-  invalidate(): void {
-    this.snapshot = null;
-  }
-
-  read(): PreparedLabelSource {
-    const ctx = this.context;
-    const graph = ctx.state.getGraph();
-    const graphVersion = graph.getVersion();
-    const pageId = ctx.state.getActivePageId();
-    const presence = ctx.presence.getLocalPresence();
-    const components = ctx.state.getComponentIndex();
-    if (components !== this.components) {
-      this.unsubscribeComponents?.();
-      this.components = components;
-      this.unsubscribeComponents = isComponentIndexChangeSource(components)
-        ? components.subscribeComponentIndex(() => this.invalidate())
-        : null;
-      this.invalidate();
-    }
-    // A read-only component index need not expose change notifications. Without
-    // that capability its effective values cannot safely be retained across reads.
+  read(): LabelSource {
+    if (this.disposed || this.scope.disposed)
+      throw new Error('Disposed label owner');
+    const ctx = this.ctx,
+      committed = ctx.state.getGraph(),
+      components = ctx.state.getComponentIndex();
+    this.sources.observe(ctx.localScene, components);
+    const version = committed.getVersion(),
+      page = ctx.state.getActivePageId(),
+      tokens = ctx.state.getTokenStore?.(),
+      tokenVersion = tokens?.getVersion() ?? null;
+    let topology = this.topology.current;
     if (
-      this.snapshot === null ||
-      this.unsubscribeComponents === null ||
-      graph !== this.graph ||
-      graphVersion !== this.graphVersion ||
-      pageId !== this.pageId ||
-      presence !== this.presence
+      !topology ||
+      topology.committed !== committed ||
+      topology.version !== version ||
+      topology.page !== page ||
+      topology.tokens !== tokens ||
+      topology.tokenVersion !== tokenVersion ||
+      (!this.sources.notifyingComponents && topology.hasInstances)
     ) {
-      const projected = effectiveInstanceRootGraph({
-        pageId,
-        graph: effectiveSceneGraph(graph, ctx.localScene),
+      const graph = effectiveInstanceRootGraph({
+        pageId: page,
+        graph: effectiveSceneGraph(committed, ctx.localScene),
         components,
       });
-      this.snapshot = {
-        graph: projected,
-        labels: prepareContainerLabels({
-          graph: projected,
-          presence: ctx.presence,
-          worldTransformCache: ctx.worldTransformCache,
-        }),
+      const candidates: Candidate[] = [],
+        forest = new Map<string, Dependency>();
+      let hasInstances = false;
+      for (const [id, node] of graph.getAllNodes()) {
+        hasInstances ||= hasComponent(node, 'instance');
+        if (!eligibleForLabel(node, graph)) continue;
+        const ordinal = candidates.length;
+        candidates.push({ id, node, ordinal });
+        // Keep collapsed/nonfinite candidates: a future pose may give them an edge.
+        let current: string | null = id;
+        const added: Dependency[] = [];
+        while (current !== null && !forest.has(current)) {
+          const parent: string | null = graph.getParent(current)?.id ?? null;
+          const dependency: Dependency = { id: current, parent, children: [] };
+          forest.set(current, dependency);
+          added.push(dependency);
+          current = parent;
+        }
+        for (const dependency of added)
+          if (dependency.parent !== null)
+            forest.get(dependency.parent)!.children.push(dependency.id);
+        forest.get(id)!.labelOrdinal = ordinal;
+      }
+      topology = {
+        committed,
+        version,
+        page,
+        tokens,
+        tokenVersion,
+        graph,
+        hasInstances,
+        candidates,
+        forest,
       };
-      this.graph = graph;
-      this.graphVersion = graphVersion;
-      this.pageId = pageId;
-      this.presence = presence;
+      this.topology.current = topology;
+      this.pose.current = null;
     }
-    return this.snapshot;
+    const presence = ctx.presence.getLocalPresence(),
+      kind = presence?.kind ?? null;
+    const prior = this.pose.current;
+    // Presence snapshots/override maps are immutable by their provider contract.
+    // Source validity was checked first, including all subscriptions/versions.
+    if (prior?.presence === presence) return prior.value;
+    let affected: Set<number> | null = null,
+      changed: Set<string> | null = null,
+      nextSignatures: Map<string, Signature> | null = null;
+    // Probe only label dependencies, never carried keys. Allocate updated
+    // signatures/affected sets lazily, so a disjoint rect drag keeps its source.
+    for (const id of topology.forest.keys()) {
+      const transform = presence?.overrides.get(id)?.transform;
+      const old = prior?.signatures.get(id);
+      if (
+        !prior ||
+        !equal(transform, old) ||
+        (prior.kind !== kind &&
+          (transform !== undefined || (old !== null && old !== undefined)))
+      ) {
+        changed ??= new Set();
+        changed.add(id);
+        nextSignatures ??= new Map(prior?.signatures);
+        nextSignatures.set(id, signature(transform));
+      }
+    }
+    // Walk only the relevant forest under changed dependencies. Shared
+    // ancestor/descendant changes cannot visit a label or edge twice.
+    if (changed) {
+      affected = new Set();
+      const visited = new Set<string>();
+      const pending = [...changed];
+      while (pending.length) {
+        const id = pending.pop()!;
+        if (visited.has(id)) continue;
+        visited.add(id);
+        const dependency = topology.forest.get(id)!;
+        if (dependency.labelOrdinal !== undefined)
+          affected.add(dependency.labelOrdinal);
+        for (const child of dependency.children) pending.push(child);
+      }
+    }
+    if (prior && affected === null) {
+      this.pose.current = { ...prior, presence, kind };
+      return prior.value;
+    }
+    const signatures =
+      nextSignatures ?? prior?.signatures ?? new Map<string, Signature>();
+    const frame = createEffectiveTransformFrame(presence),
+      records = new Map(prior?.records);
+    for (const ordinal of affected ?? []) {
+      const candidate = topology.candidates[ordinal]!;
+      const box = effectiveWorldBox(
+        topology.graph,
+        ctx.worldTransformCache,
+        ctx.presence,
+        candidate.id,
+        frame,
+      );
+      const placement = box
+        ? resolveBoxLabelPlacement(box, CONTAINER_NAME_PLACEMENT)
+        : null;
+      if (!box || !placement) records.delete(ordinal);
+      else
+        records.set(ordinal, {
+          id: candidate.id,
+          node: candidate.node,
+          placement,
+          area: box.width * box.height,
+        });
+    }
+    const labels = [...records]
+      .sort(([ai, a], [bi, b]) => b.area - a.area || ai - bi)
+      .map(([, label]) => label);
+    const value = { graph: topology.graph, labels };
+    this.pose.current = {
+      presence,
+      topology,
+      kind,
+      signatures,
+      records,
+      value,
+    };
+    return value;
   }
-
+  invalidate(): void {
+    this.scope.clear();
+  }
   dispose(): void {
-    this.unsubscribeLocal();
-    this.unsubscribeComponents?.();
-    this.unsubscribeComponents = null;
-    this.snapshot = null;
+    if (this.disposed) return;
+    this.disposed = true;
+    this.sources.dispose();
   }
 }

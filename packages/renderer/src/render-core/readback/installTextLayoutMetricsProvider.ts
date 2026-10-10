@@ -17,9 +17,8 @@
  * A host with no synchronous measurement leaves the seam cleared rather than
  * installing an asynchronous substitute.
  */
-import {
-  setActiveTextLayoutMetricsProvider,
-} from '../../text-metrics/activeTextLayoutMetricsProvider';
+import { setActiveTextLayoutMetricsProvider } from '../../text-metrics/activeTextLayoutMetricsProvider';
+import type { TextLayoutMetricsProvider } from '../../text-metrics/types';
 import type { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import type { RenderCoreHost } from '../RenderCoreHost';
 import { createTextLayoutMetricsChannel } from './TextLayoutMetricsChannel';
@@ -27,15 +26,18 @@ import { createTextLayoutMetricsChannel } from './TextLayoutMetricsChannel';
 export function installTextLayoutMetricsProvider(
   core: RenderCoreHost | null,
   serializer: DeltaSerializerV2,
-): void {
+  publish = true,
+): TextLayoutMetricsProvider | null {
   const transport = core?.textLayoutMetrics;
   if (!core || !transport) {
-    setActiveTextLayoutMetricsProvider(null);
-    return;
+    if (publish) setActiveTextLayoutMetricsProvider(null);
+    return null;
   }
-  setActiveTextLayoutMetricsProvider(
-    createTextLayoutMetricsChannel(transport, (family, weight, italic) =>
+  const provider = createTextLayoutMetricsChannel(
+    transport,
+    (family, weight, italic) =>
       serializer.resolveFontId(family, weight, italic),
-    ),
   );
+  if (publish) setActiveTextLayoutMetricsProvider(provider);
+  return provider;
 }

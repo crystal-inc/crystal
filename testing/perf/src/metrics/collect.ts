@@ -8,7 +8,13 @@ import { loadScene } from '../scene/loadScene';
 import { runScript } from '../script/runScript';
 import type { Script, Step } from '../script/types';
 import { METRIC_LABELS } from './labels';
-import { METRIC_UNITS, PERF_METRICS, type PerfMetric, type PerfResult } from './result';
+import {
+  METRIC_UNITS,
+  PERF_METRICS,
+  type PerfMetric,
+  type PerfResult,
+  type DragReleaseTiming,
+} from './result';
 
 /**
  * The metrics in `PERF_METRICS` this harness cannot safely read, mapped to WHY (the string
@@ -33,17 +39,16 @@ export const UNAVAILABLE_METRICS: ReadonlyMap<PerfMetric, string> = new Map([
   [
     'dirtyNodes',
     'DirtyTracker.flush() is private inside RenderCoreCanvasEngine with no getter. ' +
-      'The only reachable underlying counter, SceneGraph.getRecentChangedNodeIds(), ' +
-      'is the SAME drain-once accumulator the live DirtyTracker.poll() depends on ' +
-      'draining itself, in a specific order — reading it from here would corrupt ' +
-      'the engine\'s own dirty tracking, not just fail to measure it.',
+      'SceneGraph.getRecentNodeChanges() drains the same coherent change journal ' +
+      'that the live DirtyTracker.poll() consumes. Reading it from here would ' +
+      "steal the engine's dirty signal rather than safely measure it.",
   ],
   [
     'dirtyTouches',
-    'Same hazard as dirtyNodes: SceneGraph.getRecentTouchedComponents() must be ' +
-      'drained by the live DirtyTracker.poll() BEFORE getRecentChangedNodeIds(), or ' +
-      'it returns empty — calling it externally would steal that drain from the ' +
-      'engine rather than add a second, safe read of it.',
+    'Same hazard as dirtyNodes: touched-component keys belong to the coherent ' +
+      'SceneGraph.getRecentNodeChanges() journal consumed by DirtyTracker.poll(). ' +
+      "An external drain would steal the engine's signal rather than provide " +
+      'an independent read.',
   ],
 ]);
 
@@ -124,7 +129,11 @@ function withFrameTally(booted: BootedEditor): {
  * value in a `finally`, never unconditionally disabled. `resolveSceneTarget` is a LOWER BOUND —
  * a call site that bypasses `countedResolveSceneTarget.ts` is invisible to it.
  */
-export async function runScenario(opts: { scene: string; script: Script }): Promise<PerfResult[]> {
+export async function runScenario(opts: {
+  scene: string;
+  script: Script;
+  onReleaseTiming?: (sample: DragReleaseTiming) => void;
+}): Promise<PerfResult[]> {
   const booted = await bootEditor({
     workspaceId: `perf-${opts.script.id}`,
     ...VIEWPORT,
@@ -135,6 +144,16 @@ export async function runScenario(opts: { scene: string; script: Script }): Prom
 
   const phaseTotals = new Map<string, Record<PerfMetric, number>>();
   const phaseOrder: string[] = [];
+  const { instrumented, framesTicked } = withFrameTally(booted);
+  let release: {
+    phase: string;
+    gesturePhase: string;
+    startedMs: number | null;
+    selectedCount: number;
+    before: HostCountsSnapshot;
+    framesBefore: number;
+    totals: Record<PerfMetric, number>;
+  } | null = null;
 
   function totalsFor(phase: string): Record<PerfMetric, number> {
     let totals = phaseTotals.get(phase);
@@ -146,20 +165,12 @@ export async function runScenario(opts: { scene: string; script: Script }): Prom
     return totals;
   }
 
-  async function runOneStep(step: Step): Promise<void> {
-    const { instrumented, framesTicked } = withFrameTally(booted);
-    const before = snapshotHostCounts(booted);
-    const [outcome] = await runScript(
-      instrumented,
-      { ...opts.script, steps: [step] },
-      opts.scene,
-    );
-    const after = snapshotHostCounts(booted);
-    const interactionEvents = drainInteractionEventCosts();
-
-    if (!outcome?.executed) return;
-
-    const totals = totalsFor(step.phase);
+  function addHostWork(
+    totals: Record<PerfMetric, number>,
+    before: HostCountsSnapshot,
+    after: HostCountsSnapshot,
+    frames: number,
+  ): void {
     totals.deltaBytes += after.deltaBytes - before.deltaBytes;
     totals.deltaRecords += after.deltaRecords - before.deltaRecords;
     totals.chromeBytes += after.chromeBytes - before.chromeBytes;
@@ -168,16 +179,83 @@ export async function runScenario(opts: { scene: string; script: Script }): Prom
     totals.hostRenderCalls += after.renderCalls - before.renderCalls;
     totals.hostModifierPushes += after.modifierPushes - before.modifierPushes;
     totals.hostModifierIds += after.modifierIds - before.modifierIds;
-    // framesRendered and hostRenderCalls read the same delta here: this host renders
-    // exactly when a tick's `rendered` is true, though the two stay distinct fields.
     totals.framesRendered += after.renderCalls - before.renderCalls;
-    totals.framesSignalled += framesTicked();
+    totals.framesSignalled += frames;
+  }
 
-    for (const event of interactionEvents) {
+  function addInteractionWork(
+    totals: Record<PerfMetric, number>,
+    events: ReturnType<typeof drainInteractionEventCosts>,
+  ): void {
+    for (const event of events) {
       totals.effectiveSceneGraph += event.ops.effectiveSceneGraph ?? 0;
       totals.resolveSceneTarget += event.ops.resolveSceneTarget ?? 0;
       totals.hitTestGrab += event.ops.hitTestGrab ?? 0;
     }
+  }
+
+  async function runOneStep(step: Step): Promise<void> {
+    if (release && step.kind !== 'settle')
+      throw new Error('drag release must be followed by a settle step');
+    const before = snapshotHostCounts(booted);
+    const framesBefore = framesTicked();
+    let beforeReleaseEvents: ReturnType<typeof drainInteractionEventCosts> = [];
+    const [outcome] = await runScript(
+      instrumented,
+      { ...opts.script, steps: [step] },
+      opts.scene,
+      {
+        onPointerRelease: (pointer) => {
+          if (!pointer.releasePhase) return;
+          beforeReleaseEvents = drainInteractionEventCosts();
+          release = {
+            phase: pointer.releasePhase,
+            gesturePhase: pointer.phase,
+            startedMs: opts.onReleaseTiming ? performance.now() : null,
+            selectedCount: booted.selectionCount(),
+            before: snapshotHostCounts(booted),
+            framesBefore: framesTicked(),
+            totals: zeroPhaseTotals(),
+          };
+        },
+      },
+    );
+    const after = snapshotHostCounts(booted);
+    const interactionEvents = drainInteractionEventCosts();
+    if (release) {
+      addInteractionWork(release.totals, interactionEvents);
+      // Snapshot immediately before pointerup, finish after all deferred work.
+      // This additional window leaves the existing gesture/settle counters intact.
+      if (step.kind === 'settle') {
+        if (booted.pending() !== 0)
+          throw new Error('drag release did not settle');
+        addHostWork(
+          release.totals,
+          release.before,
+          after,
+          framesTicked() - release.framesBefore,
+        );
+        const totals = totalsFor(release.phase);
+        for (const metric of PERF_METRICS)
+          totals[metric] += release.totals[metric];
+        if (release.startedMs !== null) {
+          opts.onReleaseTiming!({
+            script: opts.script.id,
+            scene: opts.scene,
+            phase: release.gesturePhase,
+            selectedCount: release.selectedCount,
+            elapsedMs: performance.now() - release.startedMs,
+          });
+        }
+        release = null;
+      }
+    }
+    if (!outcome?.executed) return;
+
+    const totals = totalsFor(step.phase);
+    addHostWork(totals, before, after, framesTicked() - framesBefore);
+    addInteractionWork(totals, beforeReleaseEvents);
+    addInteractionWork(totals, interactionEvents);
   }
 
   try {
@@ -188,6 +266,7 @@ export async function runScenario(opts: { scene: string; script: Script }): Prom
     drainInteractionEventCosts();
 
     for (const step of opts.script.steps) await runOneStep(step);
+    if (release) throw new Error('drag release has no terminal settle step');
   } finally {
     setInteractionCostRecording(wasRecording);
     await booted.destroy();

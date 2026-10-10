@@ -6,10 +6,10 @@ import {
   type CollectionKey,
   type ResolvedSceneTarget,
 } from '@repo/engine/scene';
-import { generateId } from '@repo/shared';
+import { useCollectionIntentIdentities } from './useCollectionIntentIdentities';
 import { useSceneGraph } from '@/features/editor/core/hooks';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useCanvasPageStore } from '@/features/editor/core/hooks/useCanvasState';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 /**
@@ -24,19 +24,26 @@ export function useInstanceCollections<K extends CollectionKey>(
   /** The EFFECTIVE items each selected node displays — its own override when it
    *  has one, else the collection inherited from its active variant. */
   readonly itemsByTarget: ReadonlyMap<string, readonly CollectionItem<K>[]>;
-  /** Stable intent identity for each rendered row. Missing persisted handles
-   *  are allocated once for the current effective collection and materialized
-   *  by the first semantic collection edit. */
-  readonly itemIdsByTarget: ReadonlyMap<string, readonly string[]>;
+  /** Stable handles allocated only when a semantic collection edit needs them. */
+  readonly itemId: (targetKey: string, index: number) => string | undefined;
+  readonly collapseId: (targetKey: string) => string;
 } {
   const doc = useWorkspaceDoc();
   const graph = useSceneGraph();
-  const activePageId = useActivePageStore((state) => state.activePageId);
+  const activePageId = useCanvasPageStore((state) => state.activePageId);
   const pageId =
     activePageId ?? (graph ? findScenePage(doc, graph)?.id : undefined);
+  const inherited = targets.some(
+    ({ target, node }) =>
+      target.kind === 'instance-layer' ||
+      node.components.instance !== undefined,
+  );
   const componentIndexRevision = useSyncExternalStore(
-    (notify) => doc.componentRegistry.subscribeComponentIndex(notify),
-    () => doc.componentRegistry.getRevision(),
+    (notify) =>
+      inherited
+        ? doc.componentRegistry.subscribeComponentIndex(notify)
+        : () => {},
+    () => (inherited ? doc.componentRegistry.getRevision() : 0),
   );
   const nodes = targets.map(({ node }) => node);
 
@@ -71,16 +78,6 @@ export function useInstanceCollections<K extends CollectionKey>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [componentIndexRevision, doc, graph, key, pageId, targets]);
 
-  const itemIdsByTarget = useMemo(
-    () =>
-      new Map(
-        [...itemsByTarget].map(([targetKey, items]) => [
-          targetKey,
-          items.map((item) => item.referenceId ?? generateId()),
-        ]),
-      ),
-    [itemsByTarget],
-  );
-
-  return { nodes, itemsByTarget, itemIdsByTarget };
+  const identities = useCollectionIntentIdentities(itemsByTarget, targets);
+  return { nodes, itemsByTarget, ...identities };
 }

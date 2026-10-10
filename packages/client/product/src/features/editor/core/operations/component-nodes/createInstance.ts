@@ -3,17 +3,18 @@ import type {
   OperationResult,
 } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
-import {
-  useSceneStore,
-  requireGraph,
-} from '@/features/editor/core/stores/scene';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
-import { isValidInstanceParent } from '@repo/engine/scene';
+import {
+  isValidInstanceParent,
+  nodeSceneTarget,
+  setInstancePropertyOverride,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { insertAtWorldPoint } from '@repo/engine/operations';
-import { nodeSceneTarget } from '@repo/engine/scene';
 
 /**
  * Canonical createInstance — exported in TWO forms because the renderer's
@@ -33,11 +34,18 @@ import { nodeSceneTarget } from '@repo/engine/scene';
  */
 export function createInstanceSync(
   input: CreateInstanceInput,
+  context?: {
+    readonly graph: SceneGraph;
+    readonly selection: Pick<
+      ReturnType<typeof useSelectionStore.getState>,
+      'setSelection'
+    >;
+  },
+  reservedName?: string,
 ): OperationResult<{ instanceId: NodeId }> {
   try {
-    const scene = useSceneStore.getState();
-    const selection = useSelectionStore.getState();
-    const graph = requireGraph();
+    const graph = context?.graph ?? requireGraph();
+    const selection = context?.selection ?? useSelectionStore.getState();
 
     const setNode = graph.getNode(input.componentSetId);
     if (!setNode || !hasComponent(setNode, 'componentSet')) {
@@ -76,12 +84,25 @@ export function createInstanceSync(
 
     // Instances must not parent into component sets, components, or anything
     // descended from a component — would create a self-reference cycle.
+    instance.name = reservedName ?? setNode.name;
+    if (reservedName !== undefined) {
+      instance.components.instanceOverrides = {
+        properties: setInstancePropertyOverride(
+          instance.components.instanceOverrides?.properties ?? [],
+          {
+            layerPath: [],
+            property: { kind: 'node-field', field: 'name' },
+            value: { kind: 'value', value: reservedName },
+          },
+        ),
+      };
+    }
     insertAtWorldPoint(graph, instance, input.position.x, input.position.y, {
+      preserveName: reservedName !== undefined,
       parentPredicate: (parent) =>
         isValidInstanceParent(parent, (id) => graph.getNode(id)),
     });
 
-    scene.updateNode(instance.id, { name: setNode.name });
     selection.setSelection([nodeSceneTarget(instance.id)]);
 
     return { ok: true, data: { instanceId: instance.id as NodeId } };

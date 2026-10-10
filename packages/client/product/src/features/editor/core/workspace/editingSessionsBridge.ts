@@ -1,3 +1,5 @@
+import { useSceneStore } from '../stores/scene';
+import { canMainAdoptEditingSession } from './currentMainCanvasSession';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 
@@ -23,6 +25,15 @@ import { useEditingStore } from '@/features/editor/core/stores/editing';
  */
 export function attachEditingSessionsBridge(doc: WorkspaceDoc): () => void {
   return doc.subscribeEditingSessions(() => {
-    useEditingStore.getState()._setNodeIdFromYjs(doc.getLocalEditingNodeId());
+    const id = doc.getLocalEditingNodeId();
+    useEditingStore
+      .getState()
+      ._setNodeIdFromYjs(
+        id &&
+          canMainAdoptEditingSession(doc) &&
+          useSceneStore.getState().graph?.getNodeLive(id)
+          ? id
+          : null,
+      );
   });
 }

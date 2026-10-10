@@ -4,7 +4,7 @@ import {
   StrictMode,
   useImperativeHandle,
   type Ref,
-  type RefObject,
+  type RefCallback,
 } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
@@ -32,7 +32,7 @@ class FakeResizeObserver {
 let measuredRect = new DOMRect(0, 0, 0, 0);
 
 interface FixtureHandle {
-  surfaceRef: RefObject<HTMLDivElement | null>;
+  surfaceRef: RefCallback<HTMLDivElement>;
 }
 
 interface FixtureProps {
@@ -74,7 +74,7 @@ describe('usePublishCanvasViewportRect', () => {
     const view = render(<Fixture ref={fixtureRef} />);
     const initialSurfaceRef = fixtureRef.current?.surfaceRef;
 
-    expect(initialSurfaceRef?.current).toBe(view.getByTestId('surface'));
+    expect(initialSurfaceRef).toBeTypeOf('function');
     expect(useCanvasViewportSizeStore.getState().visible).toEqual({
       x: 12,
       y: 18,
@@ -88,9 +88,6 @@ describe('usePublishCanvasViewportRect', () => {
 
     view.rerender(<Fixture ref={fixtureRef} />);
     expect(fixtureRef.current?.surfaceRef).toBe(initialSurfaceRef);
-    expect(fixtureRef.current?.surfaceRef.current).toBe(
-      view.getByTestId('surface'),
-    );
   });
 
   it('publishes ResizeObserver size changes and window-driven position changes', () => {

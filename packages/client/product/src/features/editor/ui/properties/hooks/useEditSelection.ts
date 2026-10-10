@@ -1,3 +1,4 @@
+import { useLiveSceneTargets } from '../../../core/hooks/useLiveSceneTargets';
 import { useCallback } from 'react';
 import type { EditIntent } from '@repo/engine/operations';
 import type { ResolvedSceneTarget } from '@repo/engine/scene';
@@ -19,11 +20,13 @@ export function useEditSelection(
   ) => EditIntent | readonly EditIntent[] | undefined,
 ) => void {
   const { write } = useLiveEditSession();
+  const readTargets = useLiveSceneTargets(targets);
   return useCallback(
     (label, intentsFor) => {
-      if (targets.length === 0) return;
+      const live = readTargets();
+      if (live.length === 0) return;
       const intents: EditIntent[] = [];
-      for (const target of targets) {
+      for (const target of live) {
         const next = intentsFor(target);
         if (next === undefined) continue;
         if (Array.isArray(next)) intents.push(...next);
@@ -31,6 +34,6 @@ export function useEditSelection(
       }
       write(label, intents);
     },
-    [targets, write],
+    [readTargets, write],
   );
 }

@@ -38,3 +38,20 @@ curl -i http://localhost:3002/api/waitlist \
 ```
 
 A first subscription returns `201`; a retry of the same normalized email returns `200` with the same response body.
+
+## Verify search readiness
+
+With the dev server running (or a production bundle served locally):
+
+```bash
+pnpm --filter landing verify:seo http://localhost:3002
+```
+
+The check requests real HTML and checks canonical URLs, social metadata,
+initial product content, WebSite data, robots.txt, sitemap.xml, excluded editor
+snapshots, and a real 404. Pass the production origin after deployment as well.
+
+The SEO audit and remaining launch work are in [SEO-AUDIT.md](./SEO-AUDIT.md).
+In Umami, `waitlist_signup_success` counts API responses that create a new
+subscriber (201); `waitlist_signup_existing` records returning subscribers (200).
+Never send form email addresses to analytics.

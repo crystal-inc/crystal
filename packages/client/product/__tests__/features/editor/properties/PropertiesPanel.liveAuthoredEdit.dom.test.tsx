@@ -1,11 +1,25 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  act,
+  cleanup,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { StrictMode } from 'react';
+import { usePropertyPanelSelection } from '@/features/editor/ui/properties/hooks/usePropertyPanelSelection';
 import {
   canonicalLinearSegment,
   getNodeWorldCorners,
   WorldTransformCache,
 } from '@repo/engine/geometry';
-import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
+import {
+  LocalScene,
+  nodeSceneTarget,
+  resolveSceneTargets,
+  type ResolvedSceneTarget,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import type { EditIntent } from '@repo/engine/operations';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
@@ -16,6 +30,8 @@ import {
   SelectionHandler,
   type GesturePresence,
 } from '@repo/renderer';
+import * as renderer from '@repo/renderer';
+import { useAuthoredEditProjection } from '@/features/editor/core/hooks/useAuthoredEditProjection';
 import { ChromeProducer } from '@repo/renderer/render-core/chrome/ChromeProducer';
 import { uniformValue } from '@repo/shared';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
@@ -347,10 +363,7 @@ describe('PropertiesPanel — live authored edits', () => {
       },
     });
     const graph = rendered.doc.getPages()[0]!.sceneGraph;
-    // Corner radius reads from inside Appearance, which opens closed.
-    await rendered.user.click(
-      screen.getByRole('button', { name: 'Appearance' }),
-    );
+    // Corner radius reads from inside Appearance, which is open by default.
 
     act(() => {
       publishAuthoredEdit({
@@ -1142,3 +1155,117 @@ describe('PropertiesPanel — live authored edits', () => {
     );
   });
 });
+
+it('disposes authored projection cache when source teardown throws', async () => {
+  const teardownError = new Error('projection source teardown failed');
+  const subscribe = renderer.subscribeActiveAuthoredEditProjection;
+  const sourceSubscription = vi
+    .spyOn(renderer, 'subscribeActiveAuthoredEditProjection')
+    .mockImplementation((owner, notify) => {
+      const stop = subscribe(owner, notify);
+      return () => {
+        stop();
+        throw teardownError;
+      };
+    });
+  const dispose = vi.spyOn(WorldTransformCache.prototype, 'dispose');
+  let graph!: SceneGraph;
+  let targets!: readonly ResolvedSceneTarget[];
+  function ProjectedPosition() {
+    const projected = useAuthoredEditProjection(graph, targets);
+    return (
+      <output aria-label='Projected X'>
+        {projected[0]?.node.components.transform.x}
+      </output>
+    );
+  }
+  try {
+    const rendered = await renderWithDoc(<ProjectedPosition />, {
+      setup(doc) {
+        const page = doc.getPages()[0]!;
+        graph = page.sceneGraph;
+        graph.addNode({
+          ...createTestNode('rect', {
+            transform: { x: 10, y: 20, width: 100, height: 80 },
+          }),
+          id: 'teardown-projection',
+        });
+        attachSceneGraph(graph);
+        useActivePageStore.setState({ activePageId: page.id });
+        targets = resolveSceneTargets({
+          pageId: page.id,
+          graph,
+          components: doc.componentIndex,
+          targets: [nodeSceneTarget('teardown-projection')],
+        });
+      },
+    });
+    act(() => {
+      publishAuthoredEdit({
+        gestureId: 'teardown-projection-drag',
+        kind: 'drag',
+        nodeIds: ['teardown-projection'],
+        overrides: new Map([
+          [
+            'teardown-projection',
+            {
+              transform: {
+                ...graph.getNode('teardown-projection')!.components.transform,
+                x: 45,
+                y: 70,
+              },
+            },
+          ],
+        ]),
+      });
+    });
+    expect(screen.getByLabelText('Projected X').textContent).toBe('45');
+    expect(graph.getNode('teardown-projection')!.components.transform.x).toBe(
+      10,
+    );
+    dispose.mockClear();
+    expect(() => rendered.unmount()).toThrow(teardownError);
+    expect(dispose).toHaveBeenCalledOnce();
+  } finally {
+    sourceSubscription.mockRestore();
+    dispose.mockRestore();
+  }
+});
+
+// Exercise the actual subscription lifecycle, including React's cleanup/remount.
+it.each([false, true])(
+  'releases replaced/unmounted inspector caches (StrictMode=%s)',
+  (strict) => {
+    const targets: readonly ResolvedSceneTarget[] = [];
+    const view = renderHook(
+      ({ targets }) => {
+        const main = usePropertyPanelSelection(targets);
+        const style = usePropertyPanelSelection(targets, main);
+        return { main, style };
+      },
+      {
+        initialProps: { targets },
+        wrapper: strict ? StrictMode : undefined,
+      },
+    );
+    const first = view.result.current.main;
+    expect(view.result.current.style).toBe(first);
+    const firstSections = first.sections;
+    expect(first.sections).toBe(firstSections);
+    view.rerender({ targets: [] });
+    const next = view.result.current.main;
+    expect(first.disposed).toBe(true);
+    expect(next).not.toBe(first);
+    expect(next.disposed).toBe(false);
+    expect(view.result.current.style).toBe(next);
+    expect(next.sections).toEqual(firstSections);
+    const sections = next.sections;
+    view.rerender({ targets: next.targets });
+    expect(view.result.current.main).toBe(next);
+    expect(next.sections).toBe(sections);
+    view.unmount();
+    expect(next.disposed).toBe(true);
+    expect(first.sections).not.toBe(firstSections);
+    expect(next.sections).not.toBe(sections);
+  },
+);
