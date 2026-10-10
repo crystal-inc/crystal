@@ -14,7 +14,9 @@ import {
 } from '@test/_sceneTargetTestUtils';
 import { renderWithDoc } from '../../../../_test-utils';
 import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
+import { LayoutSection } from '@/features/editor/ui/properties/sections/LayoutSection';
 import { AutoLayoutDetails } from '@/features/editor/ui/properties/sections/AutoLayoutSection';
+import type { PropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -28,6 +30,19 @@ const horizontal: FlexLayout = {
   sizing: { horizontal: 'fixed', vertical: 'hug' },
   wrap: true,
 };
+
+function SizingAndLayoutControls({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
+  return (
+    <>
+      <TransformInputs selection={selection} />
+      <LayoutSection selection={selection} />
+    </>
+  );
+}
 
 const vertical: FlexLayout = {
   ...DEFAULT_FLEX_LAYOUT,
@@ -51,7 +66,7 @@ describe('Auto Layout Properties multi-selection', () => {
     const { doc, user } = await renderWithDoc(
       <PropertyPanelSelectionHarness
         ids={['horizontal', 'vertical']}
-        component={TransformInputs}
+        component={SizingAndLayoutControls}
       />,
       {
         userEventOptions: { delay: null },
@@ -142,11 +157,9 @@ describe('Auto Layout Properties multi-selection', () => {
     await user.click(screen.getByRole('button', { name: 'Per-side padding' }));
     expect(screen.queryByLabelText('Padding left and right')).toBeNull();
     expect(screen.queryByLabelText('Padding top and bottom')).toBeNull();
-    const sideInputs = Array.from(
-      screen.getByText('Padding').parentElement!.querySelectorAll('input'),
-    ).filter((input) =>
-      input.getAttribute('aria-label')?.startsWith('Padding '),
-    );
+    const sideInputs = screen.getAllByRole<HTMLInputElement>('textbox', {
+      name: /^Padding /,
+    });
     expect(sideInputs.map((input) => input.getAttribute('aria-label'))).toEqual(
       ['Padding left', 'Padding right', 'Padding top', 'Padding bottom'],
     );
@@ -389,7 +402,7 @@ describe('Auto Layout Properties multi-selection', () => {
     await renderWithDoc(
       <PropertyPanelSelectionHarness
         ids={['with-layout', 'without-layout']}
-        component={TransformInputs}
+        component={SizingAndLayoutControls}
       />,
       {
         setup: (workspace) => {

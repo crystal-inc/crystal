@@ -8,6 +8,7 @@ import type {
   TraceClockId,
   TraceProbeId,
 } from '@repo/renderer/render-core/trace';
+import type { RGBA } from '@repo/paint';
 import type {
   AgentModelDiscovery,
   ManagedProvider,
@@ -426,6 +427,15 @@ export type SessionCarrier =
       ): Promise<Readonly<{ code: string }> | null>;
     }>;
 
+export interface ColorSamplerHost {
+  /**
+   * Samples an onscreen color in sRGB (components 0..1). User cancellation or
+   * abort returns null. Aborting discards the result; a system interface with
+   * no dismiss API may remain open until the user selects a color or cancels.
+   */
+  sample(signal?: AbortSignal): Promise<RGBA | null>;
+}
+
 export interface ClientHost {
   /** Present only when the shell supports isolated embedded browser sessions. */
   browser?: BrowserHost;
@@ -435,6 +445,8 @@ export interface ClientHost {
   detachedRenderer: SceneRasterizerHostFactoryV1;
   configureViewport(document: Document): () => void;
   sessionCarrier: SessionCarrier;
+  /** Present when the host can sample colors outside the application. */
+  colorSampler?: ColorSamplerHost;
   /** Only the macOS app has a bundled local AI executor. */
   localAi?: LocalAiHost;
   /** Present only when the shell can place native glass below the webview. */

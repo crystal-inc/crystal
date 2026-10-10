@@ -1,4 +1,6 @@
 import { uniformValue, withCornerValue, withSideValue } from '@repo/shared';
+import { rgbaToHex8 } from '@repo/paint';
+import { resolveTextColorRange } from '../../nodes/text/textColorRange';
 import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import type { BindingTarget } from './targets';
 import type { ParsedLiteral } from '../source/literalParsers';
@@ -178,6 +180,21 @@ export function writeResolvedValue(
       );
       if (idx < 0) break;
       if (target.field === 'paint') {
+        if (target.stopId !== undefined) {
+          const paint = graph.getCollectionItem(nodeId, 'fills', idx)?.paint;
+          if (!paint || paint.type === 'solid' || paint.type === 'image') break;
+          graph.updateCollectionItem(nodeId, 'fills', idx, {
+            paint: {
+              ...paint,
+              stops: paint.stops.map((stop) =>
+                stop.id === target.stopId
+                  ? { ...stop, color: narrowRGBA(literal) }
+                  : stop,
+              ),
+            },
+          });
+          break;
+        }
         graph.updateCollectionItem(nodeId, 'fills', idx, {
           paint: narrowPaint(literal),
         });
@@ -198,6 +215,21 @@ export function writeResolvedValue(
       );
       if (idx < 0) break;
       if (target.field === 'paint') {
+        if (target.stopId !== undefined) {
+          const paint = graph.getCollectionItem(nodeId, 'strokes', idx)?.paint;
+          if (!paint || paint.type === 'solid' || paint.type === 'image') break;
+          graph.updateCollectionItem(nodeId, 'strokes', idx, {
+            paint: {
+              ...paint,
+              stops: paint.stops.map((stop) =>
+                stop.id === target.stopId
+                  ? { ...stop, color: narrowRGBA(literal) }
+                  : stop,
+              ),
+            },
+          });
+          break;
+        }
         graph.updateCollectionItem(nodeId, 'strokes', idx, {
           paint: narrowPaint(literal),
         });
@@ -313,6 +345,26 @@ export function writeResolvedValue(
 
     case 'text': {
       if (!hasComponent(node, 'text')) break;
+      if (target.field === 'color') {
+        if (literal.type !== 'color') break;
+        applyMarkToYFragment(
+          node.components.text.doc,
+          'color',
+          rgbaToHex8(literal.rgba),
+          {
+            ...(target.range === undefined
+              ? {}
+              : {
+                  range: resolveTextColorRange(
+                    node.components.text.doc,
+                    target.range,
+                  ),
+                }),
+            tokenRef: tokenPath,
+          },
+        );
+        break;
+      }
 
       const meta =
         TEXT_FIELD_SCHEMA[target.field as keyof typeof TEXT_FIELD_SCHEMA];
@@ -337,7 +389,10 @@ export function writeResolvedValue(
       if (units) {
         fieldValue = narrowToTaggedDimension(literal, baseFontSize, units);
       } else if (literal.type === 'dimension') {
-        fieldValue = narrowNumber(literal, baseFontSize);
+        fieldValue = narrowNumber(
+          literal,
+          target.field === 'colorOpacity' ? 1 : baseFontSize,
+        );
       } else if (literal.type === 'fontWeight') {
         fieldValue = literal.value;
       } else if (literal.type === 'string') {
@@ -356,6 +411,9 @@ export function writeResolvedValue(
           // this run is bound.
           applyMarkToYFragment(fragment, target.field, fieldValue, {
             tokenRef: tokenPath ?? null,
+            ...(target.field === 'colorOpacity' && target.range !== undefined
+              ? { range: resolveTextColorRange(fragment, target.range) }
+              : {}),
           });
           break;
         case 'paragraph-attr':

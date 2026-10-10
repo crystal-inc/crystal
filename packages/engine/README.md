@@ -124,6 +124,9 @@ src/
 │   │                            then previewed or written (variant → instance,
 │   │                            else deep clone)
 │   ├── insertAtWorldPoint.ts  — insertAtWorldPoint (uses resolveDropPoint internally)
+│   ├── insertionPointAfter.ts — insertionPointsAfter / insertionPointAfter: the
+│   │                            (parent, index) that puts each new node directly
+│   │                            after its anchor (z-order above, next in a flow)
 │   ├── alignNodes.ts          — alignNodes (start / center / end on either axis)
 │   └── distributeNodes.ts     — distributeNodes (equal spacing on either axis)
 ├── serialization/         — portable, content-hashed projections of a scene
@@ -1182,7 +1185,7 @@ A `DuplicateForestFailure` is one of `missing-source`, `invalid-root-set`,
 `singular-placement`, `stale-source` or `already-materialized`.
 
 ```ts
-prepared.roots; // readonly { sourceId, resultId }[] — normalized source order
+prepared.roots; // readonly { sourceId, resultId, anchorId }[] — normalized source order
 prepared.nodeIds; // every id a terminal writes, in insertion order (ids only)
 prepared.project(overlay, placement, options?); // draw it as LocalScene ghosts
 prepared.materialize(graph, placement); // write it, as one batch
@@ -1196,7 +1199,12 @@ overrides where one result root lands (`parentId` / `index` / `transform`) —
 keyed by RESULT id, since a gesture places the copy, not the source — and the
 caller owes it a `canAcceptChildInGraph` check, exactly as every other insertion
 path does. Omitting a placement is always safe: the copy then lands under the
-source's own parent.
+source's own parent, as its last child. `anchorId` names the node the copy
+stands beside in that parent (the source, or a variant's Component Set);
+Cmd+D places each copy directly after it with
+`insertionPointsAfter(graph, roots.map((r) => r.anchorId))`, planned in one
+pass because each insertion shifts the siblings after it. Paste uses the same
+helper for "after the selected layer".
 
 ## Layout (`@repo/engine/layout`)
 

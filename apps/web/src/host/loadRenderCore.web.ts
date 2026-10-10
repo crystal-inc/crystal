@@ -410,7 +410,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    */
   readFrameMetrics: () => FrameMetricsSnapshot;
   /**
-   * EYEDROPPER PIXEL READ-BACK (9b.7). The RGBA (0–255 channels) of a single
+   * EYEDROPPER PIXEL READ-BACK (9b.7). The RGBA (0–1 channels) of a single
    * DEVICE pixel at top-left screen-space `(x, y)` off the painted GL/Skia
    * surface — the only renderer→TS pixel channel besides the text snapshots.
    * Skia returns top-left-origin pixels (it flips the GL bottom-left framebuffer
@@ -418,6 +418,12 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    * Returns `null` on an out-of-bounds / failed read. Used by the eyedropper for
    * color-picking from render-core.
    */
+  sampleRegion: (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ) => Uint8Array | null;
   samplePixel: (
     x: number,
     y: number,
@@ -1001,6 +1007,20 @@ export async function loadRenderCore(
       const bytes = module.HEAPU8.slice(ptr, ptr + FRAME_METRICS_BYTES);
       return parseFrameMetrics(bytes.buffer);
     },
+    sampleRegion: (x: number, y: number, width: number, height: number) => {
+      if (width <= 0 || height <= 0) return null;
+      const ptr = module._sample_pixels(
+        Math.floor(x),
+        Math.floor(y),
+        Math.floor(width),
+        Math.floor(height),
+      );
+      const len = module._sample_pixels_len();
+      const expected = Math.floor(width) * Math.floor(height) * 4;
+      return ptr !== 0 && len === expected
+        ? module.HEAPU8.slice(ptr, ptr + len)
+        : null;
+    },
     samplePixel: (x: number, y: number) => {
       const ptr = module._sample_pixels(Math.round(x), Math.round(y), 1, 1);
       const len = module._sample_pixels_len();
@@ -1008,7 +1028,12 @@ export async function loadRenderCore(
       // Read the 4 RGBA bytes directly off the live heap (robust to
       // ALLOW_MEMORY_GROWTH; the static buffer is overwritten by the next call).
       const b = module.HEAPU8;
-      return { r: b[ptr]!, g: b[ptr + 1]!, b: b[ptr + 2]!, a: b[ptr + 3]! };
+      return {
+        r: b[ptr]! / 255,
+        g: b[ptr + 1]! / 255,
+        b: b[ptr + 2]! / 255,
+        a: b[ptr + 3]! / 255,
+      };
     },
     // Host-owned text read-backs. These implement the wasm
     // reads `RenderCoreCanvasEngine.installTextLayoutSource` used to do against

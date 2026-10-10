@@ -19,6 +19,7 @@ import type {
   ToolbarGlassMode,
 } from '@repo/product/platform';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
+import type { RGBA } from '@repo/paint';
 import {
   CanvasTraceRecorder,
   CausalContextStore,
@@ -28,6 +29,7 @@ import { createNativeProfileRecordingHost } from './profileRecording';
 import { createProviderSignIn } from './providerSignIn';
 import { createNativeLocalAiHost } from './localAiHost';
 import { createNativeBrowserHost } from './browserHost';
+import { createNativeColorSampler } from './colorSampler';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { applyNativePlatformClass } from './nativePlatformClass';
@@ -203,6 +205,7 @@ interface CreateNativeHostOptions {
   /** Selected from the authoritative Rust host_platform value at startup. */
   readonly enableBrowser?: boolean;
   readonly enableLocalAi?: boolean;
+  readonly enableColorSampling?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
   /** Where the document was served from; the webview's own location unless a test says otherwise. */
   readonly documentLocation?: Pick<Location, 'protocol'>;
@@ -269,8 +272,17 @@ export function createNativeHost(
             cursor,
           );
         if (cursor.startsWith('image-set(') && !custom) return;
+        // AppKit's keyword fallback is an arrow. Use an empty image for CSS
+        // `none`, so stationary refresh stays invisible without globally hiding
+        // the pointer after it leaves the canvas.
+        const svg =
+          cursor === 'none'
+            ? '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"></svg>'
+            : custom
+              ? decodeURIComponent(custom[1]!)
+              : null;
         void invoke('set_canvas_cursor', {
-          svg: custom ? decodeURIComponent(custom[1]!) : null,
+          svg,
           hotspotX: custom ? Number(custom[2]) : 0,
           hotspotY: custom ? Number(custom[3]) : 0,
           keyword: custom ? custom[4] : cursor,
@@ -348,6 +360,13 @@ export function createNativeHost(
     sessionCarrier: createSessionCarrier(
       options.documentLocation ?? window.location,
     ),
+    ...(options.enableColorSampling
+      ? {
+          colorSampler: createNativeColorSampler(() =>
+            invoke<RGBA | null>('sample_screen_color'),
+          ),
+        }
+      : {}),
     ...(options.enableLocalAi
       ? {
           localAi: createNativeLocalAiHost(

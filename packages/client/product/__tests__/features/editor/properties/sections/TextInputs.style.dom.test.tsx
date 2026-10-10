@@ -78,7 +78,8 @@ describe('TextInputs — Typography style', () => {
   it('the header Style slot binds a Typography Token; its fields show they come from it', async () => {
     const { user } = await renderText();
     expect(styleSlot().getAttribute('value')).toBe('unbound');
-    expect(styleSlot().textContent).toContain('Style');
+    // Unbound, the slot is the Token glyph alone.
+    expect(styleSlot().querySelector('svg')).toBeTruthy();
 
     await bindHeading(user);
 

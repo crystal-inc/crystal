@@ -22,6 +22,7 @@ async function startNativeApp(): Promise<void> {
   const cleanupHost = installClientHost(
     createNativeHost({
       enableBrowser: platform === 'macos',
+      enableColorSampling: platform === 'macos',
       enableLocalAi:
         platform === 'macos' &&
         import.meta.env.VITE_NATIVE_LOCAL_AI !== 'false',

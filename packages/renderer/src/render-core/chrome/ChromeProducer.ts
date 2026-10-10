@@ -478,9 +478,9 @@ export class ChromeProducer {
               selectedIds,
               transformActive,
               scale: viewport.scale,
-              graph,
+              graph: useLocalGeometry ? resolvedGraph : graph,
               presence,
-              worldTransformCache: wtc,
+              worldTransformCache: chromeTransformCache,
             })
           : null;
 

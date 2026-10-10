@@ -330,12 +330,11 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
       await this.commit();
       return;
     }
-    if (!('side' in gesture.hit.handle)) {
-      this.cancel();
-      return;
-    }
+    // A click without a drag types the value, for a gap knob as for padding.
+    // An Auto gap has no number to type (and never starts a gesture).
+    const value = gesture.hit.handle.value;
     const surface = this.context.interactionSurface;
-    if (!surface) {
+    if (!surface || value === 'Auto') {
       this.cancel();
       return;
     }
@@ -357,7 +356,13 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
           canvasRect.top -
           surfaceRect.top,
       },
-      value: gesture.hit.handle.value,
+      value,
+      ariaLabel:
+        'side' in gesture.hit.handle
+          ? 'Auto layout padding'
+          : gesture.hit.handle.axis === 'main'
+            ? 'Auto layout gap'
+            : 'Auto layout row gap',
       preview: (value) => this.preview(value, gesture.modifiers),
       commit: (value) => this.commitInput(value),
       cancel: () => this.cancel(),

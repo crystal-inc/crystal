@@ -1,4 +1,5 @@
-import type { Effect, Fill, Paint, Stroke } from '@repo/paint';
+import type { Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
+import type { TextColorRange } from '../text/textColorRange';
 import type { LetterSpacingValue, LineHeightValue } from '../text/schema';
 import type { ListKind } from '../text/markOps';
 import type { BaseNode, NodeComponents } from '../types';
@@ -206,11 +207,24 @@ type NestedEffectFieldTarget = {
   readonly subField: keyof NonNullable<Effect['offset']>;
 };
 
+type GradientStopColorTarget = {
+  [Component in 'fills' | 'strokes']: {
+    readonly kind: 'collection-item-field';
+    readonly component: Component;
+    readonly itemId: string;
+    readonly field: 'paint';
+    readonly stopId: string;
+  };
+}['fills' | 'strokes'];
+
 export type CollectionItemFieldTarget =
   | DirectCollectionItemFieldTarget
-  | NestedEffectFieldTarget;
+  | NestedEffectFieldTarget
+  | GradientStopColorTarget;
 
 export interface TextFieldValues {
+  readonly color: RGBA;
+  readonly colorOpacity: number;
   readonly fontSize: number;
   readonly fontFamily: string;
   readonly fontWeight: number;
@@ -229,7 +243,9 @@ export type TextFieldTarget = {
   [Field in keyof TextFieldValues]-?: {
     readonly kind: 'text-field';
     readonly field: Field;
-  };
+  } & (Field extends 'color' | 'colorOpacity'
+    ? { readonly range?: TextColorRange }
+    : unknown);
 }[keyof TextFieldValues];
 
 export type PropertyTarget =
@@ -255,36 +271,38 @@ type ComponentValueAtPath<
 > = ValueAtPath<NonNullable<NodeComponents[Component]>, Path>;
 
 export type PropertyValue<Target extends PropertyTarget> =
-  Target extends NodeFieldTarget
-    ? string
-    : Target extends {
-          kind: 'component-field';
-          component: infer Component extends keyof NodeComponents;
-          path: infer Path;
-        }
-      ? ComponentValueAtPath<Component, Path>
+  Target extends GradientStopColorTarget
+    ? RGBA
+    : Target extends NodeFieldTarget
+      ? string
       : Target extends {
-            kind: 'collection-item-field';
-            component: 'effects';
-            field: 'offset';
-            subField: infer SubField;
+            kind: 'component-field';
+            component: infer Component extends keyof NodeComponents;
+            path: infer Path;
           }
-        ? SubField extends keyof NonNullable<Effect['offset']>
-          ? NonNullable<Effect['offset']>[SubField]
-          : never
+        ? ComponentValueAtPath<Component, Path>
         : Target extends {
               kind: 'collection-item-field';
-              component: infer Component;
-              field: infer Field;
+              component: 'effects';
+              field: 'offset';
+              subField: infer SubField;
             }
-          ? Component extends keyof StableCollectionItems
-            ? Field extends keyof StableCollectionItems[Component]
-              ? StableCollectionItems[Component][Field]
-              : never
+          ? SubField extends keyof NonNullable<Effect['offset']>
+            ? NonNullable<Effect['offset']>[SubField]
             : never
-          : Target extends TextFieldTarget
-            ? TextFieldValues[Target['field']]
-            : never;
+          : Target extends {
+                kind: 'collection-item-field';
+                component: infer Component;
+                field: infer Field;
+              }
+            ? Component extends keyof StableCollectionItems
+              ? Field extends keyof StableCollectionItems[Component]
+                ? StableCollectionItems[Component][Field]
+                : never
+              : never
+            : Target extends TextFieldTarget
+              ? TextFieldValues[Target['field']]
+              : never;
 
 export type PropertySchemaDefinition =
   | PropertyDefinition
