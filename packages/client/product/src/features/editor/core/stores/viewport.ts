@@ -4,6 +4,8 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
 interface ViewportStore extends ViewportState {
   setViewport: (partial: Partial<ViewportState>) => void;
+  /** Move the local coordinate origin while preserving the scene on screen. */
+  rebaseOrigin: (dx: number, dy: number) => void;
   resetViewport: () => void;
   animateTo: (target: ViewportState, durationMs?: number) => void;
   cancelAnimation: () => void;
@@ -11,7 +13,11 @@ interface ViewportStore extends ViewportState {
 
 export function createViewportStore(selection = useSelectionStore) {
   let animFrameId: number | null = null;
+  let animationOriginX = 0;
+  let animationOriginY = 0;
   function cancelAnim() {
+    animationOriginX = 0;
+    animationOriginY = 0;
     if (animFrameId !== null) {
       cancelAnimationFrame(animFrameId);
       animFrameId = null;
@@ -40,6 +46,16 @@ export function createViewportStore(selection = useSelectionStore) {
           currentSelection.setHovered(null);
       }
     },
+    rebaseOrigin: (dx, dy) => {
+      if (dx === 0 && dy === 0) return;
+      // This is a coordinate change, not navigation: keep hover and any zoom
+      // animation, including its target, in the same screen-space position.
+      if (animFrameId !== null) {
+        animationOriginX += dx;
+        animationOriginY += dy;
+      }
+      set((state) => ({ x: state.x + dx, y: state.y + dy }));
+    },
     resetViewport: () => {
       cancelAnim();
       set(DEFAULT_VIEWPORT);
@@ -59,8 +75,8 @@ export function createViewportStore(selection = useSelectionStore) {
         const p = Math.min(1, (now - start) / durationMs);
         const e = easeOutCubic(p);
         set({
-          x: from.x + (target.x - from.x) * e,
-          y: from.y + (target.y - from.y) * e,
+          x: from.x + (target.x - from.x) * e + animationOriginX,
+          y: from.y + (target.y - from.y) * e + animationOriginY,
           scale: from.scale + (target.scale - from.scale) * e,
         });
         animFrameId = p < 1 ? requestAnimationFrame(tick) : null;

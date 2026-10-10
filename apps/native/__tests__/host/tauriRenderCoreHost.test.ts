@@ -1331,6 +1331,7 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
         dpr: 2,
         viewportWidth: 1024,
         viewportHeight: 768,
+        contentAnchor: 'right',
       });
       // Individual event tasks arrive while the original native frame remains blocked.
       await flush();
@@ -1359,6 +1360,7 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
           dpr: 2,
           viewportWidth: 1024,
           viewportHeight: 768,
+          contentAnchor: 'right',
         },
       },
     ]);
