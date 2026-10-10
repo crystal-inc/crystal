@@ -1,6 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
-import type { BaseNode } from '@repo/engine/nodes';
+import {
+  buildTextDocFragment,
+  createNode,
+  setPlainTextOnYFragment,
+  textFragmentToPmJson,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import { parseTokenId } from '@repo/engine/tokens';
 import { WorkspaceDoc } from '../src/doc/WorkspaceDoc';
 import { WorkspacePersistenceError } from '../src/persistence/types';
@@ -576,6 +582,86 @@ describe('WorkspaceDoc', () => {
     expect(childNames).toEqual(['A', 'B']);
 
     await doc.destroy();
+  });
+
+  it('duplicates rich text as independently editable XML and preserves it through a workspace update', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'duplicate-rich-text',
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const text = createNode('text');
+      text.components.text!.doc = buildTextDocFragment([
+        {
+          attrs: { textAlign: 'center', paragraphIndent: 12 },
+          runs: [
+            {
+              text: 'Styled ',
+              marks: [{ type: 'fontWeight', attrs: { value: 700 } }],
+            },
+            {
+              text: 'copy',
+              marks: [{ type: 'fontSize', attrs: { value: 28 } }],
+            },
+          ],
+        },
+        { runs: [] },
+        {
+          runs: [
+            {
+              text: 'Second paragraph',
+              marks: [{ type: 'fontStyle', attrs: { value: 'italic' } }],
+            },
+          ],
+        },
+      ]);
+      page.sceneGraph.addNode(text);
+      const original = page.sceneGraph.getNode(text.id)!.components.text!.doc;
+      const expected = textFragmentToPmJson(original);
+
+      const copyId = doc.duplicatePage(page.id);
+      const copy = doc.getPage(copyId)!;
+      const copyNodeId = copy.sceneGraph.getRootIds()[0]!;
+      const copied = copy.sceneGraph.getNode(copyNodeId)!.components.text!.doc;
+      expect(copyNodeId).not.toBe(text.id);
+      expect(copied).toBeInstanceOf(Y.XmlFragment);
+      expect(copied).not.toBe(original);
+      expect(copied.doc).toBe(doc.ydoc);
+      expect(textFragmentToPmJson(copied)).toEqual(expected);
+
+      const reopened = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: 'duplicate-rich-text-reopened' },
+        Y.encodeStateAsUpdate(doc.ydoc),
+      );
+      try {
+        const restored = reopened
+          .getPage(copyId)!
+          .sceneGraph.getNode(copyNodeId)!.components.text!.doc;
+        expect(restored).toBeInstanceOf(Y.XmlFragment);
+        expect(restored.doc).toBe(reopened.ydoc);
+        expect(textFragmentToPmJson(restored)).toEqual(expected);
+        await reopened.atomic('Edit reopened copy', () =>
+          setPlainTextOnYFragment(restored, 'Independent copy'),
+        );
+        expect(textFragmentToPmJson(restored)).not.toEqual(expected);
+        expect(
+          textFragmentToPmJson(
+            reopened.getPage(page.id)!.sceneGraph.getNode(text.id)!.components
+              .text!.doc,
+          ),
+        ).toEqual(expected);
+      } finally {
+        await reopened.destroy();
+      }
+
+      await doc.atomic('Edit copy', () =>
+        setPlainTextOnYFragment(copied, 'Independent copy'),
+      );
+      expect(textFragmentToPmJson(copied)).not.toEqual(expected);
+      expect(textFragmentToPmJson(original)).toEqual(expected);
+    } finally {
+      await doc.destroy();
+    }
   });
 
   it('does not put per-user canvas preferences in the document schema', async () => {

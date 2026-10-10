@@ -195,6 +195,11 @@ fn painted_outset_per_side_where(
     include_effect: impl Fn(&crate::scene::paint_data::Effect) -> bool,
     include_body_reach: bool,
 ) -> [f32; 4] {
+    // An unpainted stroke/arrowhead and absent effects cannot extend the body.
+    // Avoid running the per-side effect calculation for ordinary solid shapes.
+    if shape.strokes.is_empty() && shape.effects.is_empty() {
+        return [0.0; 4];
+    }
     let mut stroke_outset: f32 = 0.0;
     let mut has_paintable_stroke = false;
     for stroke in shape.strokes.iter().filter(|s| s.visible) {

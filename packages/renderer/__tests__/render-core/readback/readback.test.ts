@@ -564,6 +564,17 @@ describe('samplePixel over a mock render-core module', () => {
     expect(calls).toEqual([{ x: 12, y: 35, w: 1, h: 1 }]);
   });
 
+  it('copies a tightly packed pixel region and rejects incomplete reads', () => {
+    const { mod, calls } = mockModule([255, 0, 0, 255, 0, 255, 0, 255]);
+    const channel = createRenderCoreReadbackChannel(mod, () => undefined);
+    const pixels = channel.sampleRegion!(12, 34, 2, 1);
+    expect(pixels).toEqual(new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255]));
+    mod.HEAPU8.fill(0);
+    expect(pixels?.[0]).toBe(255);
+    expect(calls).toEqual([{ x: 12, y: 34, w: 2, h: 1 }]);
+    expect(channel.sampleRegion!(12, 34, 3, 1)).toBeNull();
+  });
+
   it('returns null when the wasm read reports zero length (out of bounds)', () => {
     const { mod } = mockModule([]);
     const channel = createRenderCoreReadbackChannel(mod, () => undefined);

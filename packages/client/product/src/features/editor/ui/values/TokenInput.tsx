@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 
 const baseClass =
-  'h-7 px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono';
+  'h-control px-2 rounded-md text-control bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono';
 
 export function TokenInput({ className, ...props }: ComponentProps<'input'>) {
   return <input className={cn(baseClass, className)} {...props} />;

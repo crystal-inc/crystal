@@ -1,16 +1,26 @@
+import { useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { requireGraph } from '@/features/editor/core/stores/scene';
+import {
+  hasPendingSelectionInteraction,
+  useSelectionStore,
+} from '@/features/editor/core/stores/selection';
+import { getSceneGraphAttachmentToken } from '@/features/editor/core/stores/scene';
+import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
+import type { CanvasViewStatePorts } from '@/features/editor/core/engine/canvasStateBinding';
 import { useLayersContext } from '../context/LayersContext';
 import {
+  type SceneGraph,
   nodeSceneTarget,
   sceneTargetKey,
   type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
 
-function hierarchyAncestorKeys(target: SceneTarget): SceneTargetKey[] {
-  const graph = requireGraph();
+function hierarchyAncestorKeys(
+  target: SceneTarget,
+  graph: SceneGraph,
+): SceneTargetKey[] {
   const rootId = target.kind === 'node' ? target.nodeId : target.instanceId;
   const keys = graph
     .getAncestors(rootId)
@@ -32,43 +42,94 @@ function hierarchyAncestorKeys(target: SceneTarget): SceneTargetKey[] {
   return keys;
 }
 
-/**
- * On every selection change, disclose the primary target's row: expand its
- * physical and logical ancestors so the row is present in the tree.
- *
- * It does NOT scroll. Selecting on the canvas is a statement about the canvas,
- * and moving the panel underneath the reader's own scroll position answers a
- * question nobody asked — a marquee sweeping a page would drag the list along
- * with it. A row that is off-screen stays off-screen and simply reads as
- * selected when the reader scrolls to it.
- *
- * Uses `useMountEffect` (project's documented escape hatch for subscribing
- * to a pub/sub on mount and unsubscribing on unmount) — `useEffect` is
- * forbidden outside this hook.
- */
-export function useRevealSelection(): void {
+export interface SelectionRevealRequest {
+  readonly key: SceneTargetKey;
+  readonly version: number;
+  readonly attachment: symbol;
+  readonly pending: boolean;
+  readonly consume: () => boolean;
+}
+
+/** Canonical UI intent: one latest request per Layers owner. Its identifiers
+ * retain no graph; consumption and attachment checks retire stale requests. */
+type SelectionRevealOwner = Pick<
+  CanvasViewStatePorts,
+  'scene' | 'selection'
+> & {
+  readonly isCurrent?: () => boolean;
+};
+
+export function createSelectionRevealRequest(
+  key: SceneTargetKey,
+  version: number,
+  attachment: symbol,
+  owner?: SelectionRevealOwner,
+): SelectionRevealRequest {
+  let pending = true;
+  return {
+    key,
+    version,
+    attachment,
+    get pending() {
+      return pending;
+    },
+    consume: () => {
+      if (!pending) return false;
+      pending = false;
+      return (
+        owner?.isCurrent?.() !== false &&
+        !hasPendingSelectionInteraction(owner?.selection) &&
+        getSceneGraphAttachmentToken(owner?.scene) === attachment &&
+        (owner?.selection ?? useSelectionStore).getState()
+          .selectionCommitVersion === version &&
+        (owner?.selection ?? useSelectionStore)
+          .getState()
+          .selection.targets.has(key)
+      );
+    },
+  };
+}
+
+/** One terminal UI request; preview changes only row highlights. */
+export function useRevealSelection(): SelectionRevealRequest | null {
+  const ports = useCanvasPorts();
+  const session = useOptionalCanvasSession();
   const {
     actions: { setCollapsedKeys },
   } = useLayersContext();
-
-  useMountEffect(() => {
-    return useSelectionStore.subscribe((state, prev) => {
-      if (state.selection === prev.selection) return;
-      const target =
-        state.selection.primaryKey === null
-          ? undefined
-          : state.selection.targets.get(state.selection.primaryKey);
-      if (!target) return;
-
-      const ancestors = hierarchyAncestorKeys(target);
-      if (ancestors.length === 0) return;
-
-      setCollapsedKeys((prev) => {
-        const next = new Set(prev);
-        let changed = false;
-        for (const key of ancestors) if (next.delete(key)) changed = true;
-        return changed ? next : prev;
-      });
-    });
-  });
+  const [request, setRequest] = useState<SelectionRevealRequest | null>(null);
+  useMountEffect(() =>
+    ports.selection.subscribe((state, previous) => {
+      if (state.selectionCommitVersion === previous.selectionCommitVersion)
+        return;
+      const target = state.selection.targets.values().next().value;
+      if (!target) {
+        setRequest(null);
+        return;
+      }
+      const graph = ports.scene.getState().graph;
+      const attachment = getSceneGraphAttachmentToken(ports.scene);
+      if (!graph || !attachment) {
+        setRequest(null);
+        return;
+      }
+      const ancestors = hierarchyAncestorKeys(target, graph);
+      if (ancestors.length > 0)
+        setCollapsedKeys((collapsed) => {
+          if (!ancestors.some((key) => collapsed.has(key))) return collapsed;
+          const next = new Set(collapsed);
+          for (const key of ancestors) next.delete(key);
+          return next;
+        });
+      setRequest(
+        createSelectionRevealRequest(
+          sceneTargetKey(target),
+          state.selectionCommitVersion,
+          attachment,
+          { ...ports, isCurrent: session?.binding.isCurrent },
+        ),
+      );
+    }),
+  );
+  return request;
 }

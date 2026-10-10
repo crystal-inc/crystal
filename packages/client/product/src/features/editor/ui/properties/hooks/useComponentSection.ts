@@ -1,8 +1,10 @@
+import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import {
   useSceneGraph,
   useSceneWithVersion,
 } from '@/features/editor/core/hooks';
 import type { BaseNode, ComponentPropertyDef } from '@repo/engine/nodes';
+import { devTrace } from '@repo/shared';
 import { hasComponent } from '@repo/engine/nodes';
 import {
   findEnclosingComponentSet,
@@ -16,12 +18,12 @@ import {
   createSwitchComponentIntent,
   createSwitchVariantIntent,
 } from '@repo/engine/operations';
-import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
-import { setInstanceProperty } from '@/features/editor/core/operations/component-nodes/setInstanceProperty';
-import { setComponentPropertyRef } from '@/features/editor/core/operations/component-nodes/setComponentPropertyRef';
-import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
-import { switchInstanceVariant } from '@/features/editor/core/operations/component-nodes/switchInstanceVariant';
-import { createVariantProperties } from '@/features/editor/core/operations/component-nodes/createVariantProperties';
+import { addVariant as addVariantRaw } from '@/features/editor/core/operations/component-nodes/addVariant';
+import { setInstanceProperty as setInstancePropertyRaw } from '@/features/editor/core/operations/component-nodes/setInstanceProperty';
+import { setComponentPropertyRef as setComponentPropertyRefRaw } from '@/features/editor/core/operations/component-nodes/setComponentPropertyRef';
+import { renameComponentNode as renameComponentNodeRaw } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
+import { switchInstanceVariant as switchInstanceVariantRaw } from '@/features/editor/core/operations/component-nodes/switchInstanceVariant';
+import { createVariantProperties as createVariantPropertiesRaw } from '@/features/editor/core/operations/component-nodes/createVariantProperties';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { useEditSelection } from './useEditSelection';
@@ -87,6 +89,16 @@ function swapOptionsFor(
 }
 
 export function useComponentSection(selection: PropertyPanelSelection) {
+  const addVariant = useWorkspaceOperation(addVariantRaw);
+  const setInstanceProperty = useWorkspaceOperation(setInstancePropertyRaw);
+  const setComponentPropertyRef = useWorkspaceOperation(
+    setComponentPropertyRefRaw,
+  );
+  const renameComponentNode = useWorkspaceOperation(renameComponentNodeRaw);
+  const switchInstanceVariant = useWorkspaceOperation(switchInstanceVariantRaw);
+  const createVariantProperties = useWorkspaceOperation(
+    createVariantPropertiesRaw,
+  );
   const doc = useWorkspaceDoc();
   const graph = useSceneGraph();
   const { getParent } = useSceneWithVersion();
@@ -348,10 +360,26 @@ export function useComponentSection(selection: PropertyPanelSelection) {
     const parent = getParent(nodeId);
     const parentSet =
       parent && hasComponent(parent, 'componentSet') ? parent : null;
+    devTrace('properties-panel.component-section', () => ({
+      branch: 'variant',
+      nodeId,
+      parentId: parent?.id ?? null,
+      parentIsSet: parentSet !== null,
+      graphVersion: graph.getVersion(),
+    }));
+
+    const variants =
+      parentSet && pageId
+        ? doc.componentRegistry
+            .getVariants({ pageId, nodeId: parentSet.id })
+            .map((variant) => ({ id: variant.id, name: variant.name }))
+        : [];
 
     return {
       type: 'component' as const,
       variantName: node.name,
+      variantId: nodeId,
+      variants,
       parentSetId: parentSet?.id ?? null,
       addVariant: parentSet ? () => addVariant({ setId: parentSet.id }) : null,
       rename: (name: string) => renameComponentNode({ nodeId, name }),

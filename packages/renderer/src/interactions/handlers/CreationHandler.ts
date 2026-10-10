@@ -22,6 +22,7 @@ import {
   type TextCreationProperties,
 } from '@repo/engine/nodes';
 import {
+  assignNumberedNodeNames,
   applyReversibleSiblingReparent,
   maybeCleanupNode,
   prepareContainedSiblingCapture,
@@ -59,7 +60,7 @@ import {
   normalizeCanvasModifiers,
 } from '@repo/shared';
 import { hitTestGrab } from '../helpers/hitTestGrab';
-import { materializeSceneGeometry } from '../../systems/SceneGeometryProjection';
+import { materializeEngineGeometry } from '../../systems/SceneGeometryProjection';
 import {
   captureCreationPropertySession,
   type CreationPropertySession,
@@ -113,7 +114,6 @@ interface AuthoredCreationLifecycle {
   readonly graph: SceneGraphLike;
   readonly gesture: NodeLiveEditSession;
   readonly selectionKeysBeforeInsertion: ReadonlySet<SceneTargetKey>;
-  readonly selectionPrimaryKeyBeforeInsertion: SceneTargetKey | null;
   insertion: Promise<CanvasHistoryReceipt> | null;
   gestureReady: boolean;
   readonly containedSiblingCaptureActivation: ContainedSiblingCaptureActivation | null;
@@ -523,7 +523,6 @@ export class CreationHandler extends BaseInputHandler {
       selectionKeysBeforeInsertion: new Set(
         selectionBeforeInsertion.targets.keys(),
       ),
-      selectionPrimaryKeyBeforeInsertion: selectionBeforeInsertion.primaryKey,
       insertion: null,
       gestureReady: false,
       containedSiblingCaptureActivation,
@@ -536,6 +535,7 @@ export class CreationHandler extends BaseInputHandler {
     const task = state.commitWithHistoryReceipt(
       `Create ${config.type}`,
       (mutationGraph) => {
+        assignNumberedNodeNames(mutationGraph, [authoredNode]);
         mutationGraph.addNode(
           authoredNode,
           parentId ?? undefined,
@@ -552,8 +552,6 @@ export class CreationHandler extends BaseInputHandler {
         const selectionIsUnchanged =
           currentSelection.targets.size ===
             lifecycle.selectionKeysBeforeInsertion.size &&
-          currentSelection.primaryKey ===
-            lifecycle.selectionPrimaryKeyBeforeInsertion &&
           [...lifecycle.selectionKeysBeforeInsertion].every((key) =>
             currentSelection.targets.has(key),
           );
@@ -1010,6 +1008,7 @@ export class CreationHandler extends BaseInputHandler {
         nodeId: localNode.id,
         graph: devTraceObjectId(graph as object, 'graph'),
       }));
+      assignNumberedNodeNames(graph, [localNode]);
       graph.addNode(
         localNode,
         parentId ?? undefined,
@@ -1029,7 +1028,7 @@ export class CreationHandler extends BaseInputHandler {
       }
       const parent = graph.getParent(localNode.id);
       if (parent && hasAutoLayout(parent)) {
-        materializeSceneGeometry(graph, [localNode.id]);
+        materializeEngineGeometry(this.context, graph, [localNode.id]);
       }
     });
     const committedNode = state.getGraph().getNode(localNode.id);

@@ -148,6 +148,7 @@ fn raw_body(request: &Request<'_>) -> Result<Vec<u8>, String> {
 /// Clone the current host out of install/teardown ownership. The AppState lock is
 /// released before any channel call or ticket wait, so a long export cannot hold
 /// back a frame commit or cancellation command.
+#[cfg(test)]
 fn clone_host(state: &AppState) -> Result<Arc<RenderHost>, String> {
     state
         .host
@@ -415,16 +416,9 @@ pub async fn profile_trace_stop(
 
 /// Shared forwarding for short synchronous sends. It clones the current host
 /// before invoking the closure.
-fn with_host<T>(
-    state: &AppState,
-    f: impl FnOnce(&RenderHost) -> Result<T, HostDead>,
-) -> Result<T, String> {
-    let host = clone_host(state)?;
-    f(&host).map_err(|_| "host dead".to_string())
-}
-
 /// Registrations wait for a render-thread acknowledgement. Keep that wait off
 /// the UI thread, just like frame commits and renderer read-backs.
+#[cfg(test)]
 async fn with_blocking_host<T: Send + 'static>(
     state: &AppState,
     f: impl FnOnce(&RenderHost) -> Result<T, HostDead> + Send + 'static,
@@ -435,12 +429,26 @@ async fn with_blocking_host<T: Send + 'static>(
         .map_err(|_| "host dead".to_string())?
 }
 
+fn clone_output_host(state: &AppState, request: &Request<'_>) -> Result<Arc<RenderHost>, String> {
+    crate::canvas_outputs::host(state, crate::canvas_outputs::output_id(request)?)
+}
+async fn with_blocking_output<T: Send + 'static>(
+    state: &AppState,
+    request: &Request<'_>,
+    f: impl FnOnce(&RenderHost) -> Result<T, HostDead> + Send + 'static,
+) -> Result<T, String> {
+    let host = clone_output_host(state, request)?;
+    tauri::async_runtime::spawn_blocking(move || f(&host).map_err(|_| "host dead".to_string()))
+        .await
+        .map_err(|_| "host dead".to_string())?
+}
 /// Actual on-screen Full-frame completion, read without forcing or blocking a render.
 #[tauri::command]
 pub async fn read_presentation_state(
+    request: Request<'_>,
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
-    let host = clone_host(&state)?;
+    let host = clone_output_host(&state, &request)?;
     tauri::async_runtime::spawn_blocking(move || {
         let receipt = host.read_presentation_state().map_err(|_| "host dead".to_string())?;
         Ok(serde_json::json!({
@@ -472,7 +480,7 @@ pub async fn frame_commit(
 ) -> Result<Vec<u8>, String> {
     log_first_command("frame_commit");
     let bytes = raw_body(&request)?;
-    let host = clone_host(state.inner())?;
+    let host = clone_output_host(state.inner(), &request)?;
     tauri::async_runtime::spawn_blocking(move || {
         host.frame_commit_presented(bytes)
             .map_err(|_| "host dead".to_string())
@@ -486,10 +494,11 @@ pub async fn frame_commit(
 /// frame to reach the display must never delay the next frame's commit.
 #[tauri::command]
 pub async fn frame_presentation(
+    request: Request<'_>,
     state: State<'_, AppState>,
     ticket: u64,
 ) -> Result<Vec<u8>, String> {
-    let host = clone_host(state.inner())?;
+    let host = clone_output_host(state.inner(), &request)?;
     tauri::async_runtime::spawn_blocking(move || {
         host.frame_presentation(ticket)
             .map_err(|_| "host dead".to_string())
@@ -507,12 +516,13 @@ pub async fn frame_presentation(
 /// the screen + drawable and replies), so it runs on the blocking pool.
 #[tauri::command]
 pub async fn resize_surface(
+    request: Request<'_>,
     state: State<'_, AppState>,
     width: i32,
     height: i32,
 ) -> Result<(), String> {
     log_first_command("resize_surface");
-    let host = clone_host(state.inner())?;
+    let host = clone_output_host(state.inner(), &request)?;
     tauri::async_runtime::spawn_blocking(move || {
         host.resize_surface(width, height)
             .map(|_| ())
@@ -524,16 +534,28 @@ pub async fn resize_surface(
 
 /// `set_debug_tiles` — tile-boundary debug overlay toggle. `{ on }`.
 #[tauri::command]
-pub fn set_debug_tiles(state: State<AppState>, on: bool) -> Result<(), String> {
+pub fn set_debug_tiles(
+    request: Request<'_>,
+    state: State<AppState>,
+    on: bool,
+) -> Result<(), String> {
     log_first_command("set_debug_tiles");
-    with_host(state.inner(), |host| host.set_debug_tiles(on))
+    clone_output_host(state.inner(), &request)?
+        .set_debug_tiles(on)
+        .map_err(|_| "host dead".to_string())
 }
 
 /// `set_phantom_check` — phantom-tile self-check toggle. `{ on }`.
 #[tauri::command]
-pub fn set_phantom_check(state: State<AppState>, on: bool) -> Result<(), String> {
+pub fn set_phantom_check(
+    request: Request<'_>,
+    state: State<AppState>,
+    on: bool,
+) -> Result<(), String> {
     log_first_command("set_phantom_check");
-    with_host(state.inner(), |host| host.set_phantom_check(on))
+    clone_output_host(state.inner(), &request)?
+        .set_phantom_check(on)
+        .map_err(|_| "host dead".to_string())
 }
 
 // ── binary registrations (raw body: LE u32 header ++ bytes) ──────────────────
@@ -559,7 +581,7 @@ pub async fn register_font(state: State<'_, AppState>, request: Request<'_>) -> 
         return Ok(());
     };
     let bytes = rest.to_vec();
-    with_blocking_host(state.inner(), move |host| {
+    with_blocking_output(state.inner(), &request, move |host| {
         host.register_font(family_id, face_id, bytes, weight, style, flags)
     })
     .await
@@ -578,7 +600,10 @@ pub async fn register_asset(
         return Ok(());
     };
     let bytes = rest.to_vec();
-    with_blocking_host(state.inner(), move |host| host.register_asset(id, bytes)).await
+    with_blocking_output(state.inner(), &request, move |host| {
+        host.register_asset(id, bytes)
+    })
+    .await
 }
 
 /// `register_asset_rgba` — 12-byte header `[id, w, h]` ++ raw RGBA bytes.
@@ -594,7 +619,7 @@ pub async fn register_asset_rgba(
         return Ok(());
     };
     let bytes = rest.to_vec();
-    with_blocking_host(state.inner(), move |host| {
+    with_blocking_output(state.inner(), &request, move |host| {
         host.register_asset_rgba(id, bytes, w, h)
     })
     .await
@@ -608,9 +633,13 @@ pub async fn register_asset_rgba(
 
 /// `text_layout_snapshot` — `{ id }` → the layout snapshot buffer.
 #[tauri::command]
-pub async fn text_layout_snapshot(state: State<'_, AppState>, id: u32) -> Result<Response, String> {
+pub async fn text_layout_snapshot(
+    request: Request<'_>,
+    state: State<'_, AppState>,
+    id: u32,
+) -> Result<Response, String> {
     log_first_command("text_layout_snapshot");
-    let host = clone_host(state.inner())?;
+    let host = clone_output_host(state.inner(), &request)?;
     let bytes = tauri::async_runtime::spawn_blocking(move || {
         host.text_layout_snapshot(id)
             .map_err(|_| "host dead".to_string())
@@ -622,9 +651,12 @@ pub async fn text_layout_snapshot(state: State<'_, AppState>, id: u32) -> Result
 
 /// `read_frame_metrics` — no args → the packed frame-metrics buffer (HUD).
 #[tauri::command]
-pub async fn read_frame_metrics(state: State<'_, AppState>) -> Result<Response, String> {
+pub async fn read_frame_metrics(
+    request: Request<'_>,
+    state: State<'_, AppState>,
+) -> Result<Response, String> {
     log_first_command("read_frame_metrics");
-    let host = clone_host(state.inner())?;
+    let host = clone_output_host(state.inner(), &request)?;
     let bytes = tauri::async_runtime::spawn_blocking(move || {
         host.read_frame_metrics()
             .map_err(|_| "host dead".to_string())
@@ -637,6 +669,7 @@ pub async fn read_frame_metrics(state: State<'_, AppState>) -> Result<Response, 
 /// `sample_pixels` — `{ x, y, w, h }` (eyedropper sends w=h=1) → RGBA bytes.
 #[tauri::command]
 pub async fn sample_pixels(
+    request: Request<'_>,
     state: State<'_, AppState>,
     x: i32,
     y: i32,
@@ -644,7 +677,7 @@ pub async fn sample_pixels(
     h: i32,
 ) -> Result<Response, String> {
     log_first_command("sample_pixels");
-    let host = clone_host(state.inner())?;
+    let host = clone_output_host(state.inner(), &request)?;
     let bytes = tauri::async_runtime::spawn_blocking(move || {
         host.sample_pixels(x, y, w, h)
             .map_err(|_| "host dead".to_string())
@@ -652,16 +685,6 @@ pub async fn sample_pixels(
     .await
     .map_err(|_| "host dead".to_string())??;
     Ok(Response::new(bytes))
-}
-
-fn store_export_ticket(state: &AppState, ticket: ExportTicket) -> u32 {
-    let id = ticket.id;
-    state
-        .export_tickets
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .insert(id, ticket);
-    id
 }
 
 trait StoredExportTicket {
@@ -746,10 +769,24 @@ impl From<ExportOutcome> for NativeExportOutcome {
     }
 }
 
+/// The command resolves its output owner; this helper only records that owner's receipt.
+fn remember_export_ticket(
+    tickets: &Mutex<std::collections::HashMap<u32, ExportTicket>>,
+    ticket: ExportTicket,
+) -> u32 {
+    let id = ticket.id;
+    tickets
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id, ticket);
+    id
+}
+
 /// Accept a node raster export and return its stable request id before the bake
 /// finishes. The short acceptance round-trip remains ordered with frame commits.
 #[tauri::command]
 pub async fn begin_export_node(
+    request: Request<'_>,
     state: State<'_, AppState>,
     id: u32,
     scale: f32,
@@ -758,7 +795,7 @@ pub async fn begin_export_node(
     contents_only: bool,
 ) -> Result<u32, String> {
     log_first_command("begin_export_node");
-    let host = clone_host(state.inner())?;
+    let host = clone_output_host(state.inner(), &request)?;
     let ticket = tauri::async_runtime::spawn_blocking(move || {
         host.begin_node_export(NodeExportRequest {
             node_id: id,
@@ -771,7 +808,11 @@ pub async fn begin_export_node(
     })
     .await
     .map_err(|_| "host dead".to_string())??;
-    Ok(store_export_ticket(state.inner(), ticket))
+    let tickets = crate::canvas_outputs::export_tickets(
+        state.inner(),
+        crate::canvas_outputs::output_id(&request)?,
+    )?;
+    Ok(remember_export_ticket(&tickets, ticket))
 }
 
 /// Accept a region raster export using an explicit world-to-screen camera and
@@ -779,6 +820,7 @@ pub async fn begin_export_node(
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn begin_export_region(
+    request: Request<'_>,
     state: State<'_, AppState>,
     viewport_x: f32,
     viewport_y: f32,
@@ -789,7 +831,7 @@ pub async fn begin_export_region(
     background_rgb: u32,
 ) -> Result<u32, String> {
     log_first_command("begin_export_region");
-    let host = clone_host(state.inner())?;
+    let host = clone_output_host(state.inner(), &request)?;
     let ticket = tauri::async_runtime::spawn_blocking(move || {
         host.begin_region_export(RegionExportRequest {
             viewport_x,
@@ -804,28 +846,44 @@ pub async fn begin_export_region(
     })
     .await
     .map_err(|_| "host dead".to_string())??;
-    Ok(store_export_ticket(state.inner(), ticket))
+    let tickets = crate::canvas_outputs::export_tickets(
+        state.inner(),
+        crate::canvas_outputs::output_id(&request)?,
+    )?;
+    Ok(remember_export_ticket(&tickets, ticket))
 }
 
 /// Wait for one addressed export outside AppState locking and outside the
 /// frontend's ordered invoke queue.
 #[tauri::command]
 pub async fn await_export(
+    request: Request<'_>,
     state: State<'_, AppState>,
     id: u32,
 ) -> Result<NativeExportOutcome, String> {
     log_first_command("await_export");
-    let tickets = Arc::clone(&state.export_tickets);
+    let tickets = crate::canvas_outputs::export_tickets(
+        state.inner(),
+        crate::canvas_outputs::output_id(&request)?,
+    )?;
     tauri::async_runtime::spawn_blocking(move || await_stored_export(&tickets, id))
         .await
         .map_err(|_| "host dead".to_string())?
 }
 
 #[tauri::command]
-pub async fn cancel_export(state: State<'_, AppState>, id: u32) -> Result<bool, String> {
+pub async fn cancel_export(
+    request: Request<'_>,
+    state: State<'_, AppState>,
+    id: u32,
+) -> Result<bool, String> {
     log_first_command("cancel_export");
-    let reclaimed = reclaim_stored_export(&state.export_tickets, id);
-    let host = clone_host(state.inner())?;
+    let tickets = crate::canvas_outputs::export_tickets(
+        state.inner(),
+        crate::canvas_outputs::output_id(&request)?,
+    )?;
+    let reclaimed = reclaim_stored_export(&tickets, id);
+    let host = clone_output_host(state.inner(), &request)?;
     tauri::async_runtime::spawn_blocking(move || {
         host.cancel_export(id)
             .map(|cancelled| cancelled || reclaimed)
@@ -850,12 +908,13 @@ pub async fn cancel_export(state: State<'_, AppState>, id: u32) -> Result<bool, 
 /// `PdfExportError` collapses to empty bytes.
 #[tauri::command]
 pub async fn export_node_pdf(
+    request: Request<'_>,
     state: State<'_, AppState>,
     id: u32,
     contents_only: bool,
 ) -> Result<Response, String> {
     log_first_command("export_node_pdf");
-    let host = clone_host(state.inner())?;
+    let host = clone_output_host(state.inner(), &request)?;
     let export = tauri::async_runtime::spawn_blocking(move || {
         host.export_node_pdf(id, contents_only)
             .map_err(|_| "host dead".to_string())
@@ -977,39 +1036,125 @@ pub async fn set_toolbar_glass_rects(
     }
 }
 
-/// `set_canvas_active` — show or hide the `CAMetalLayer` under the webview.
-///
-/// Carries NO geometry: the layer is pinned to the webview by its autoresizing
-/// mask, so the OS drives every size change and the webview — whose layout trails
-/// a live resize — is out of that path. The product owns only lifecycle, so
-/// nothing paints behind non-editor routes.
-///
-/// The layer is view-owned, so this hops to the main thread.
-#[tauri::command]
-pub fn set_canvas_active(app: tauri::AppHandle, active: bool) {
-    log_first_command("set_canvas_active");
-    let handle = app.clone();
-    if let Err(e) = app.run_on_main_thread(move || {
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
-        {
-            let state = handle.state::<AppState>();
-            let guard = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(layer) = guard.as_ref() {
-                // SAFETY: this closure is executing through `run_on_main_thread`;
-                // visibility is a main-role layer-tree mutation.
-                let layer = unsafe { layer.as_raw_unchecked() };
-                crate::platform::apple::layer::set_layer_active(layer, active);
-            }
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-        {
-            let _ = (&handle, active);
-        }
-    }) {
-        // Rare, but the canvas would stay hidden (or keep painting after the
-        // editor left), so surface it rather than swallow it.
-        eprintln!("[crystal-native] set_canvas_active: run_on_main_thread failed: {e}");
+/// Tickets address both an output lifetime and one activation within it. The
+/// main output has lifetime zero because its activity survives WebView reloads.
+fn canvas_owner(owner: &str) -> Result<(u64, u64), String> {
+    let (generation, activation) = owner.split_once(':').unwrap_or(("0", owner));
+    Ok((
+        generation
+            .parse::<u64>()
+            .map_err(|error| error.to_string())?,
+        activation
+            .parse::<u64>()
+            .map_err(|error| error.to_string())?,
+    ))
+}
+
+fn update_canvas_activity(
+    activity: &mut crate::canvas_activity::CanvasActivity,
+    generation: u64,
+    active: bool,
+    release_owner: Option<(u64, u64)>,
+) -> Result<(Option<String>, bool), String> {
+    if active {
+        let activation = activity.activate()?;
+        let ticket = if generation == 0 {
+            activation.to_string()
+        } else {
+            format!("{generation}:{activation}")
+        };
+        Ok((Some(ticket), true))
+    } else {
+        let (owner_generation, activation) = release_owner.expect("validated canvas owner");
+        Ok((
+            None,
+            owner_generation == generation && activity.release(activation),
+        ))
     }
+}
+
+/// Show an independently addressed native canvas and return its ownership ticket
+/// after the main-thread update. A delayed cleanup can only release the matching
+/// output lifetime and activation, including after render-thread death.
+#[tauri::command]
+pub async fn set_canvas_active(
+    app: tauri::AppHandle,
+    request: Request<'_>,
+    active: bool,
+    owner: Option<String>,
+) -> Result<Option<String>, String> {
+    let id = crate::canvas_outputs::output_id(&request)?.to_owned();
+    log_first_command("set_canvas_active");
+    let release_owner = if active {
+        None
+    } else {
+        Some(canvas_owner(
+            &owner.ok_or_else(|| "canvas owner required".to_string())?,
+        )?)
+    };
+    let handle = app.clone();
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        let result = (|| {
+            let state = handle.state::<AppState>();
+            let main_layer = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
+            let mut outputs = state
+                .canvas_outputs
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let (ticket, update, layer, render) = if id == "main-canvas" {
+                let mut activity = state
+                    .canvas_activity
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                let (ticket, update) =
+                    update_canvas_activity(&mut activity, 0, active, release_owner)?;
+                let render = state.host.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                (ticket, update, main_layer.as_ref(), render)
+            } else if let Some(output) = outputs.get_mut(&id) {
+                let (ticket, update) = update_canvas_activity(
+                    &mut output.activity,
+                    output.generation,
+                    active,
+                    release_owner,
+                )?;
+                (
+                    ticket,
+                    update,
+                    Some(&output.layer),
+                    Some(Arc::clone(&output.host)),
+                )
+            } else if active {
+                return Err("canvas output is closed".to_owned());
+            } else {
+                // A side output may be removed while its activation reply is
+                // pending. Its delayed release has no remaining layer to hide.
+                return Ok(None);
+            };
+            if update {
+                // Admission follows the accepted owner transition. A stale
+                // release must not suspend a replacement's render host either.
+                if let Some(render) = render {
+                    let _ = render.set_resource_active(active);
+                }
+                #[cfg(any(target_os = "macos", target_os = "ios"))]
+                if let Some(layer) = layer {
+                    // SAFETY: visibility is a main-role layer-tree mutation,
+                    // executing only through run_on_main_thread.
+                    let layer = unsafe { layer.as_raw_unchecked() };
+                    crate::platform::apple::layer::set_layer_active(layer, active);
+                }
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+            let _ = layer;
+            Ok::<_, String>(ticket)
+        })();
+        let _ = tx.send(result);
+    })
+    .map_err(|error| error.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(|error| error.to_string())?)
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// The OS this shell was BUILT for.
@@ -1058,6 +1203,75 @@ pub fn app_update_restart(app: tauri::AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visibility_owners_remain_independent_across_outputs() {
+        let mut main = crate::canvas_activity::CanvasActivity::default();
+        let mut side = crate::canvas_activity::CanvasActivity::default();
+        let main_owner = update_canvas_activity(&mut main, 0, true, None)
+            .unwrap()
+            .0
+            .unwrap();
+        let side_owner = update_canvas_activity(&mut side, 1, true, None)
+            .unwrap()
+            .0
+            .unwrap();
+        assert!(
+            update_canvas_activity(
+                &mut main,
+                0,
+                false,
+                Some(canvas_owner(&main_owner).unwrap())
+            )
+            .unwrap()
+            .1
+        );
+        assert!(
+            update_canvas_activity(
+                &mut side,
+                1,
+                false,
+                Some(canvas_owner(&side_owner).unwrap())
+            )
+            .unwrap()
+            .1
+        );
+    }
+
+    #[test]
+    fn a_delayed_release_cannot_hide_a_recreated_output() {
+        let mut old = crate::canvas_activity::CanvasActivity::default();
+        let mut replacement = crate::canvas_activity::CanvasActivity::default();
+        let old_owner = update_canvas_activity(&mut old, 1, true, None)
+            .unwrap()
+            .0
+            .unwrap();
+        let replacement_owner = update_canvas_activity(&mut replacement, 2, true, None)
+            .unwrap()
+            .0
+            .unwrap();
+        assert!(
+            !update_canvas_activity(
+                &mut replacement,
+                2,
+                false,
+                Some(canvas_owner(&old_owner).unwrap())
+            )
+            .unwrap()
+            .1
+        );
+        assert!(
+            update_canvas_activity(
+                &mut replacement,
+                2,
+                false,
+                Some(canvas_owner(&replacement_owner).unwrap())
+            )
+            .unwrap()
+            .1
+        );
+    }
+
 
     #[test]
     fn generation_mismatch_never_finalizes_adapter_and_fresh_start_reconciles_idle_watchdog() {
@@ -1594,9 +1808,12 @@ mod tests {
         .expect("real Metal render host");
         let state = Arc::new(AppState {
             host: Mutex::new(Some(Arc::new(host))),
+            canvas_outputs: Mutex::new(std::collections::HashMap::new()),
             detached_sessions: crate::production_detached_sessions(),
             export_tickets: Arc::new(Mutex::new(std::collections::HashMap::new())),
             main_layer: Mutex::new(None),
+            canvas_activity: Mutex::new(crate::canvas_activity::CanvasActivity::default()),
+            native_webview: Mutex::new(None),
             #[cfg(debug_assertions)]
             native_trace: Mutex::new(None),
             #[cfg(debug_assertions)]

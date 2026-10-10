@@ -44,8 +44,10 @@ function context(): FakeContext {
   };
 }
 
-function fakeModule(buildIdBytes = new TextEncoder().encode(VALID_BUILD_ID)): FakeModule {
-  const heap = new Uint8Array(512);
+function fakeModule(
+  buildIdBytes = new TextEncoder().encode(VALID_BUILD_ID),
+): FakeModule {
+  const heap = new Uint8Array(1024);
   heap.set(buildIdBytes, BUILD_ID_PTR);
   new Int32Array(heap.buffer, GEOMETRY_PTR, 4).set([-3, 7, 19, 23]);
   const registerContext = vi.fn(() => 1);
@@ -127,17 +129,20 @@ describe('loadRenderCore build identity and geometry ABI', () => {
     ['short', new TextEncoder().encode('a'.repeat(63))],
     ['non-hex', new TextEncoder().encode(`${'a'.repeat(63)}g`)],
     ['invalid UTF-8', new Uint8Array(64).fill(0xff)],
-  ])('rejects %s build identity before acquiring WebGL', async (_name, bytes) => {
-    const fake = fakeModule(bytes);
-    const gl = context();
-    const { canvas, getContext } = canvasWith(gl);
+  ])(
+    'rejects %s build identity before acquiring WebGL',
+    async (_name, bytes) => {
+      const fake = fakeModule(bytes);
+      const gl = context();
+      const { canvas, getContext } = canvasWith(gl);
 
-    await expect(load(fake, canvas)).rejects.toThrow(
-      'Invalid render-core build identity',
-    );
-    expect(getContext).not.toHaveBeenCalled();
-    expect(gl.loseContext).not.toHaveBeenCalled();
-  });
+      await expect(load(fake, canvas)).rejects.toThrow(
+        'Invalid render-core build identity',
+      );
+      expect(getContext).not.toHaveBeenCalled();
+      expect(gl.loseContext).not.toHaveBeenCalled();
+    },
+  );
 
   it('copies a valid build identity before later heap mutation', async () => {
     const fake = fakeModule();
@@ -180,7 +185,9 @@ describe('loadRenderCore build identity and geometry ABI', () => {
 
     fake.geometry.mockReturnValueOnce(0);
     expect(loaded.nodeExportGeometry(1, 1, true)).toBeNull();
-    new Int32Array(fake.module.HEAPU8.buffer, GEOMETRY_PTR, 4).set([0, 0, 0, 2]);
+    new Int32Array(fake.module.HEAPU8.buffer, GEOMETRY_PTR, 4).set([
+      0, 0, 0, 2,
+    ]);
     expect(loaded.nodeExportGeometry(1, 1, true)).toBeNull();
     loaded.teardown();
   });
@@ -193,12 +200,14 @@ describe('loadRenderCore transactional context cleanup', () => {
       const fake = fakeModule();
       const gl = context();
       const { canvas } = canvasWith(gl);
-      if (failure === 'register') fake.registerContext.mockImplementation(() => {
-        throw new Error('register failed');
-      });
-      if (failure === 'make-current') fake.makeContextCurrent.mockImplementation(() => {
-        throw new Error('make current failed');
-      });
+      if (failure === 'register')
+        fake.registerContext.mockImplementation(() => {
+          throw new Error('register failed');
+        });
+      if (failure === 'make-current')
+        fake.makeContextCurrent.mockImplementation(() => {
+          throw new Error('make current failed');
+        });
       if (failure === 'init') fake.ccall.mockReturnValue(3);
 
       await expect(load(fake, canvas)).rejects.toThrow();
@@ -245,10 +254,15 @@ describe('loadRenderCore transactional context cleanup', () => {
       const fake = fakeModule();
       const gl = context();
       const { canvas } = canvasWith(gl);
-      const target = owner === 'canvas' ? canvas : owner === 'document' ? document : window;
+      const target =
+        owner === 'canvas' ? canvas : owner === 'document' ? document : window;
       const originalAdd = target.addEventListener.bind(target);
       vi.spyOn(target, 'addEventListener').mockImplementation(
-        (type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
+        (
+          type: string,
+          listener: EventListenerOrEventListenerObject,
+          options?: boolean | AddEventListenerOptions,
+        ) => {
           if (type === failingType) throw new Error('listener failed');
           originalAdd(type, listener, options);
         },
@@ -258,9 +272,15 @@ describe('loadRenderCore transactional context cleanup', () => {
       const removeWindow = vi.spyOn(window, 'removeEventListener');
 
       await expect(load(fake, canvas)).rejects.toThrow('listener failed');
-      expect(removeCanvas.mock.calls.map(([type]) => type)).toEqual(expectedCanvas);
-      expect(removeDocument.mock.calls.map(([type]) => type)).toEqual(expectedDocument);
-      expect(removeWindow.mock.calls.map(([type]) => type)).toEqual(expectedWindow);
+      expect(removeCanvas.mock.calls.map(([type]) => type)).toEqual(
+        expectedCanvas,
+      );
+      expect(removeDocument.mock.calls.map(([type]) => type)).toEqual(
+        expectedDocument,
+      );
+      expect(removeWindow.mock.calls.map(([type]) => type)).toEqual(
+        expectedWindow,
+      );
       expect(gl.loseContext).toHaveBeenCalledOnce();
     },
   );
@@ -340,4 +360,244 @@ describe('loadRenderCore transactional context cleanup', () => {
     expect(restored.loseContext).toHaveBeenCalledOnce();
     expect(original.loseContext).toHaveBeenCalledOnce();
   });
+});
+
+const RESOURCE_PTR = 320;
+const MIB = 1024 * 1024;
+function resourceModule() {
+  const fake = fakeModule();
+  let generation = 0;
+  let revision = 0;
+  let cap = 512 * MIB;
+  const pack = () => {
+    new Float64Array(fake.module.HEAPU8.buffer, RESOURCE_PTR, 13).set([
+      512 * MIB,
+      cap,
+      cap,
+      cap,
+      Math.min(cap, 128 * MIB),
+      Math.min(cap, 256 * MIB),
+      21,
+      7,
+      3,
+      17,
+      11,
+      revision,
+      MIB,
+    ]);
+    return RESOURCE_PTR;
+  };
+  const claim = vi.fn((owner: number) => {
+    generation = owner;
+    return pack();
+  });
+  const read = vi.fn((owner: number) => (owner === generation ? pack() : 0));
+  const set = vi.fn((owner: number, nextRevision: number, target: number) => {
+    if (owner !== generation || nextRevision <= revision || target < MIB)
+      return 0;
+    revision = nextRevision;
+    cap = target;
+    return pack();
+  });
+  const discard = vi.fn((owner: number) => (owner === generation ? pack() : 0));
+  Object.assign(fake.module, {
+    _claim_resource_budget: claim,
+    _read_resource_budget: read,
+    _set_resource_budget: set,
+    _discard_derived_resources: discard,
+  });
+  return { ...fake, claim, read, set, discard, pack };
+}
+
+describe('loadRenderCore canvas resource capability at WASM/GL I/O', () => {
+  it('keeps the explicit independent fallback for an older module', async () => {
+    const fake = fakeModule();
+    const { canvas } = canvasWith(context());
+    const loaded = await load(fake, canvas);
+    expect(loaded.resourceBudget).toBeUndefined();
+    loaded.teardown();
+  });
+
+  it('claims once, decodes the actual 13-f64 layout, copies observations and applies qualified receipts', async () => {
+    const fake = resourceModule();
+    const { canvas } = canvasWith(context());
+    const loaded = await load(fake, canvas);
+    const port = loaded.resourceBudget!;
+    const first = await port.read();
+    expect(first).toMatchObject({
+      referenceTargetBytes: 512 * MIB,
+      configuredTargetBytes: 512 * MIB,
+      representableMinimumBytes: MIB,
+      contextBudgetedBytes: 21,
+      contextPurgeableBytes: 7,
+      externalEffectBytes: 3,
+      cpuEncodedBytesEstimate: 17,
+      cpuRgbaBytesEstimate: 11,
+      revision: 0,
+      deviceResidentBytes: null,
+      pinnedBytes: null,
+      inFlightBytes: null,
+      reclaimedBytes: null,
+      gpuCompleted: null,
+    });
+    expect(first.auxiliaryDomains?.map((item) => item.observedBytes)).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
+    new Float64Array(fake.module.HEAPU8.buffer, RESOURCE_PTR, 13).fill(99);
+    expect(first.contextBudgetedBytes).toBe(21);
+    await port.read();
+    expect(fake.claim).toHaveBeenCalledOnce();
+    expect(fake.read).toHaveBeenCalledOnce();
+    const owner = fake.claim.mock.calls[0]![0];
+    const receipt = await port.apply({ revision: 1, targetBytes: 64 * MIB });
+    expect(fake.set).toHaveBeenCalledWith(owner, 1, 64 * MIB);
+    expect(receipt).toMatchObject({
+      revision: 1,
+      hostInstance: first.hostInstance,
+      observation: {
+        configuredTargetBytes: 64 * MIB,
+        cpuDecodedLimitBytes: 64 * MIB,
+        retainedTextLimitBytes: 64 * MIB,
+      },
+    });
+    fake.set.mockImplementationOnce(() => {
+      fake.pack();
+      return RESOURCE_PTR;
+    });
+    await expect(
+      port.apply({ revision: 2, targetBytes: 32 * MIB }),
+    ).rejects.toThrow('Stale resource quota');
+    loaded.teardown();
+  });
+
+  it('rejects malformed heap observations and unsafe quota arguments', async () => {
+    const fake = resourceModule();
+    const { canvas } = canvasWith(context());
+    const loaded = await load(fake, canvas);
+    const port = loaded.resourceBudget!;
+    await port.read();
+    fake.read.mockImplementationOnce(() => {
+      fake.pack();
+      new Float64Array(fake.module.HEAPU8.buffer, RESOURCE_PTR, 13)[7] =
+        Number.NaN;
+      return RESOURCE_PTR;
+    });
+    await expect(port.read()).rejects.toThrow('Invalid resource observation');
+    fake.read.mockReturnValueOnce(1000);
+    await expect(port.read()).rejects.toThrow(
+      'Canvas resource owner unavailable',
+    );
+    for (const intent of [
+      { revision: 0, targetBytes: MIB },
+      { revision: 1, targetBytes: 1.5 },
+      { revision: 1, targetBytes: Number.MAX_SAFE_INTEGER + 1 },
+    ])
+      await expect(port.apply(intent)).rejects.toThrow(
+        'Invalid resource quota',
+      );
+    expect(fake.set).not.toHaveBeenCalled();
+    loaded.teardown();
+  });
+
+  it('suspends hidden render admission, drops only hidden derived state and returns visibly', async () => {
+    const fake = resourceModule();
+    const { canvas } = canvasWith(context());
+    const loaded = await load(fake, canvas);
+    const port = loaded.resourceBudget!;
+    await port.read();
+    await port.discardDerived();
+    expect(fake.discard).not.toHaveBeenCalled();
+    port.setVisible!(false);
+    expect(loaded.render(0, 16)).toBe(0);
+    expect(fake.module._render).not.toHaveBeenCalled();
+    await port.discardDerived();
+    expect(fake.discard).toHaveBeenCalledOnce();
+    port.setVisible!(true);
+    loaded.render(0, 16);
+    expect(fake.module._render).toHaveBeenCalledOnce();
+    await port.discardDerived();
+    expect(fake.discard).toHaveBeenCalledOnce();
+    loaded.teardown();
+  });
+
+  it('fences lost, restored-unclaimed and disposed epochs before mutating WASM exports', async () => {
+    const fake = resourceModule();
+    const { canvas } = canvasWith(context(), context());
+    const restored = vi.fn();
+    const loaded = await load(fake, canvas, { onContextRestored: restored });
+    const port = loaded.resourceBudget!;
+    const first = await port.read();
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    await expect(port.read()).rejects.toThrow(
+      'Canvas resource owner unavailable',
+    );
+    await expect(
+      port.apply({ revision: 1, targetBytes: 64 * MIB }),
+    ).rejects.toThrow('Canvas resource owner unavailable');
+    port.setVisible!(false);
+    await expect(port.discardDerived()).rejects.toThrow(
+      'Canvas resource owner unavailable',
+    );
+    expect(fake.read).not.toHaveBeenCalled();
+    expect(fake.set).not.toHaveBeenCalled();
+    expect(fake.discard).not.toHaveBeenCalled();
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(restored).toHaveBeenCalledWith(true);
+    await expect(
+      port.apply({ revision: 1, targetBytes: 64 * MIB }),
+    ).rejects.toThrow('Canvas resource owner unavailable');
+    expect(fake.set).not.toHaveBeenCalled();
+    const returned = await port.read();
+    expect(returned.hostInstance).not.toBe(first.hostInstance);
+    expect(fake.claim).toHaveBeenCalledTimes(2);
+    await port.apply({ revision: 1, targetBytes: 64 * MIB });
+    loaded.teardown();
+    const before = [
+      fake.claim.mock.calls.length,
+      fake.read.mock.calls.length,
+      fake.set.mock.calls.length,
+      fake.discard.mock.calls.length,
+    ];
+    await expect(port.read()).rejects.toThrow(
+      'Canvas resource owner unavailable',
+    );
+    await expect(
+      port.apply({ revision: 2, targetBytes: 32 * MIB }),
+    ).rejects.toThrow('Canvas resource owner unavailable');
+    await expect(port.discardDerived()).rejects.toThrow(
+      'Canvas resource owner unavailable',
+    );
+    expect([
+      fake.claim.mock.calls.length,
+      fake.read.mock.calls.length,
+      fake.set.mock.calls.length,
+      fake.discard.mock.calls.length,
+    ]).toEqual(before);
+  });
+});
+
+it('reads normalized colors and detached pixel regions through the renderer host', async () => {
+  const fake = fakeModule();
+  const { canvas } = canvasWith(context());
+  fake.module.HEAPU8.set([255, 128, 0, 64, 0, 255, 128, 255], 256);
+  vi.mocked(fake.module._sample_pixels).mockReturnValue(256);
+  vi.mocked(fake.module._sample_pixels_len)
+    .mockReturnValueOnce(4)
+    .mockReturnValue(8);
+  const host = await load(fake, canvas);
+  expect(host.samplePixel(12, 34)).toEqual({
+    r: 1,
+    g: 128 / 255,
+    b: 0,
+    a: 64 / 255,
+  });
+  const region = host.sampleRegion(12, 34, 2, 1);
+  expect(region).toEqual(new Uint8Array([255, 128, 0, 64, 0, 255, 128, 255]));
+  fake.module.HEAPU8.fill(0, 256, 264);
+  expect(region?.[0]).toBe(255);
+  expect(fake.module._sample_pixels).toHaveBeenLastCalledWith(12, 34, 2, 1);
+  host.teardown();
 });

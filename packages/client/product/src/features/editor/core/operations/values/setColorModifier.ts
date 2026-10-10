@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 /**
  * Add / edit / remove a structured color modifier on a color — token-bound
  * OR plain. Plus `setColorBase` to rewrite a modified color's base hex while
@@ -79,12 +80,19 @@ interface ResolveEnv {
  * Internal logic for `setColorModifier` — pure work, no atomic boundary. Use
  * `setColorModifier` (without underscore) from external callers.
  */
-function _setColorModifier(input: SetColorModifierInput, env: ResolveEnv): OperationResult {
+function _setColorModifier(
+  input: SetColorModifierInput,
+  env: ResolveEnv,
+  scene?: WorkspaceSceneContext,
+): OperationResult {
   const { nodeId, target, modifier, baseSource } = input;
-  const graph = requireGraph();
+  const graph = scene?.graph ?? requireGraph();
   const node = graph.getNode(nodeId);
   if (!node) {
-    return { ok: false, error: { code: 'no-node', message: `No node "${nodeId}"` } };
+    return {
+      ok: false,
+      error: { code: 'no-node', message: `No node "${nodeId}"` },
+    };
   }
 
   const sources = node.components.valueSources?.sources ?? {};
@@ -98,10 +106,15 @@ function _setColorModifier(input: SetColorModifierInput, env: ResolveEnv): Opera
     if (!baseSource) {
       return {
         ok: false,
-        error: { code: 'no-base', message: 'No bound color or base source at this target' },
+        error: {
+          code: 'no-base',
+          message: 'No bound color or base source at this target',
+        },
       };
     }
-    writeValueSourceEntries(graph, nodeId, [{ target, source: baseSource, modifier }]);
+    writeValueSourceEntries(graph, nodeId, [
+      { target, source: baseSource, modifier },
+    ]);
     resolveAndWriteSource(
       graph,
       nodeId,
@@ -184,19 +197,29 @@ function _setColorModifier(input: SetColorModifierInput, env: ResolveEnv): Opera
 /**
  * Internal logic for `setColorBase` — pure work, no atomic boundary.
  */
-function _setColorBase(input: SetColorBaseInput, env: ResolveEnv): OperationResult {
+function _setColorBase(
+  input: SetColorBaseInput,
+  env: ResolveEnv,
+  scene?: WorkspaceSceneContext,
+): OperationResult {
   const { nodeId, target, source } = input;
-  const graph = requireGraph();
+  const graph = scene?.graph ?? requireGraph();
   const node = graph.getNode(nodeId);
   if (!node) {
-    return { ok: false, error: { code: 'no-node', message: `No node "${nodeId}"` } };
+    return {
+      ok: false,
+      error: { code: 'no-node', message: `No node "${nodeId}"` },
+    };
   }
 
   const sources = node.components.valueSources?.sources ?? {};
   const entry = getBindingForTarget(sources, target);
   if (!entry || !entry.source) {
     // No entry → no modifier in play; the caller should write the paint directly.
-    return { ok: false, error: { code: 'no-entry', message: 'No color entry at this target' } };
+    return {
+      ok: false,
+      error: { code: 'no-entry', message: 'No color entry at this target' },
+    };
   }
 
   // Rewrite the entry's source to the new base, keeping the modifier, then
@@ -217,8 +240,8 @@ function _setColorBase(input: SetColorBaseInput, env: ResolveEnv): OperationResu
   return { ok: true };
 }
 
-function readEnv(): ResolveEnv | null {
-  const doc = getCurrentDoc();
+function readEnv(scene?: WorkspaceSceneContext): ResolveEnv | null {
+  const doc = scene?.doc ?? getCurrentDoc();
   if (!doc) return null;
   return {
     context: doc.tokenStore.getFlatContext(),
@@ -231,13 +254,24 @@ function readEnv(): ResolveEnv | null {
  * a bound OR plain color, then re-resolve the component paint. One labeled undo
  * step.
  */
-export async function setColorModifier(input: SetColorModifierInput): Promise<OperationResult> {
-  const doc = getCurrentDoc();
-  const env = readEnv();
+export async function setColorModifier(
+  input: SetColorModifierInput,
+  scene?: WorkspaceSceneContext,
+): Promise<OperationResult> {
+  const doc = scene?.doc ?? getCurrentDoc();
+  const env = readEnv(scene);
   if (!doc || !env) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Edit color modifier', () => _setColorModifier(input, env));
+  return runWorkspaceAction(
+    doc,
+    'Edit color modifier',
+    () => _setColorModifier(input, env, scene),
+    scene?.captureSelection,
+  );
 }
 
 /**
@@ -246,11 +280,22 @@ export async function setColorModifier(input: SetColorModifierInput): Promise<Op
  * picker's onChange when a modifier is present (editing the base, not the
  * resolved color).
  */
-export async function setColorBase(input: SetColorBaseInput): Promise<OperationResult> {
-  const doc = getCurrentDoc();
-  const env = readEnv();
+export async function setColorBase(
+  input: SetColorBaseInput,
+  scene?: WorkspaceSceneContext,
+): Promise<OperationResult> {
+  const doc = scene?.doc ?? getCurrentDoc();
+  const env = readEnv(scene);
   if (!doc || !env) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Edit color modifier', () => _setColorBase(input, env));
+  return runWorkspaceAction(
+    doc,
+    'Edit color modifier',
+    () => _setColorBase(input, env, scene),
+    scene?.captureSelection,
+  );
 }

@@ -1,6 +1,10 @@
 import type { BootedEditor } from '../boot/bootEditor';
 import type { Step, Script, StepOutcome } from './types';
 
+export interface RunScriptOptions {
+  onPointerRelease?: (step: Extract<Step, { kind: 'pointer' }>) => void;
+}
+
 /**
  * jsdom doesn't implement `PointerEvent` everywhere; falls back to `MouseEvent` since the
  * engine only reads clientX/clientY, button/buttons, shiftKey and pointer-identity fields.
@@ -56,6 +60,7 @@ async function settleMicrotasks(): Promise<void> {
 async function runPointer(
   booted: BootedEditor,
   step: Extract<Step, { kind: 'pointer' }>,
+  options: RunScriptOptions,
 ): Promise<StepOutcome> {
   const [fromX, fromY] = step.from;
   const [toX, toY] = step.to;
@@ -80,6 +85,7 @@ async function runPointer(
   }
 
   if (!hover) {
+    options.onPointerRelease?.(step);
     dispatchPointer(booted.canvas, 'pointerup', toX, toY, 0, shift);
     await settleMicrotasks();
     booted.flushFrames(1);
@@ -187,10 +193,10 @@ function runUnsupported(step: Step): StepOutcome {
   };
 }
 
-async function runStep(booted: BootedEditor, step: Step): Promise<StepOutcome> {
+async function runStep(booted: BootedEditor, step: Step, options: RunScriptOptions): Promise<StepOutcome> {
   switch (step.kind) {
     case 'pointer':
-      return runPointer(booted, step);
+      return runPointer(booted, step, options);
     case 'key':
       return runKey(booted, step);
     case 'camera':
@@ -214,10 +220,11 @@ export async function runScript(
   booted: BootedEditor,
   script: Script,
   actualScene = script.scene,
+  options: RunScriptOptions = {},
 ): Promise<StepOutcome[]> {
   const outcomes: StepOutcome[] = [];
   for (const step of script.steps) {
-    const outcome = await runStep(booted, step);
+    const outcome = await runStep(booted, step, options);
     if (
       outcome.executed &&
       actualScene === script.scene &&

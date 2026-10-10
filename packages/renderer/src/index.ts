@@ -2,6 +2,7 @@
 // Types
 export type {
   CanvasStateProvider,
+  SelectionInteractionCompletion,
   DirtyFlags,
   InteractionMode,
   EditingState,
@@ -28,6 +29,10 @@ export type {
 } from './core/PresenceProvider';
 // Local canvas-preference preview slot.
 export { CANVAS_BACKGROUND_GESTURE_SLOT } from './core/PresenceProvider';
+export {
+  getPreparedTranslationReadout,
+  type AuthoredPositionReadout,
+} from './core/PreparedTranslationReadout';
 export {
   getActiveAuthoredEditProjection,
   subscribeActiveAuthoredEditProjection,
@@ -249,7 +254,11 @@ export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
 export { setInternalClipboard } from './shortcuts/actions';
 export { SelectionHandler } from './interactions/handlers/SelectionHandler';
 export { KeyboardHandler } from './shortcuts/KeyboardHandler';
-export { EyedropperHandler } from './interactions/EyedropperHandler';
+export {
+  EyedropperHandler,
+  type EyedropperSession,
+  type EyedropperSample,
+} from './interactions/EyedropperHandler';
 export { PenCreationHandler } from './interactions/handlers/PenCreationHandler';
 export { PencilCreationHandler } from './interactions/handlers/PencilCreationHandler';
 
@@ -332,3 +341,8 @@ export type {
   AutoLayoutSizingPreview,
   AutoLayoutSizingPreviewPort,
 } from './systems/autoLayoutSizingPreview';
+
+export { installCanvasDensityWatcher } from './render-core/canvasDensityWatcher';
+
+export * from './render-core/resource-budget/SharedResourceBudget';
+export { projectPlannedEditIntents } from './interactions/projectPlannedEditIntents';

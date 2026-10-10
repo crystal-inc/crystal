@@ -10,7 +10,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
-import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
+import { SizeInputs } from '@/features/editor/ui/properties/sections/SizeInputs';
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { renderWithDoc } from '../../../../_test-utils';
 
@@ -37,10 +37,7 @@ async function renderInstanceTransformInputs() {
   const instanceId = instance.data!.instanceId;
 
   rendered.rerender(
-    <PropertyPanelSelectionHarness
-      ids={[instanceId]}
-      component={TransformInputs}
-    />,
+    <PropertyPanelSelectionHarness ids={[instanceId]} component={SizeInputs} />,
   );
   return { rendered, graph, instanceId };
 }

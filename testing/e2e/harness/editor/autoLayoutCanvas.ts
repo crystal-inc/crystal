@@ -45,7 +45,11 @@ type CanvasHarness = Pick<
   'editor' | 'input' | 'target' | 'automationProfile'
 >;
 
-const INLINE_INPUT_NAME = 'Auto layout padding';
+/** The inline input a click on this knob opens, named for what it edits. */
+function inlineInputName(knob: SpacingKnob): string {
+  if (knob.endsWith('padding')) return 'Auto layout padding';
+  return knob === 'row gap' ? 'Auto layout row gap' : 'Auto layout gap';
+}
 /** Differences below this are the renderer's own rounding, not a change. */
 const CHANGED_PIXEL_DISTANCE = 6;
 
@@ -112,13 +116,14 @@ export async function editSpacingInline(
   value: number,
   finish: InlineSpacingFinish,
 ): Promise<void> {
+  const inputName = inlineInputName(knob);
   await (await spacingKnob(harness, frame, knob)).click();
   await waitForUniqueByAccessibleName(
     harness.target,
     harness.automationProfile,
-    INLINE_INPUT_NAME,
+    inputName,
   );
-  const field = await harness.editor.property(INLINE_INPUT_NAME);
+  const field = await harness.editor.property(inputName);
   await clearFocusedField(
     harness.input,
     inputAdapterKey(harness.target, harness.automationProfile, 'pointer'),
@@ -135,7 +140,7 @@ export async function editSpacingInline(
   await waitForAbsentByAccessibleName(
     harness.target,
     harness.automationProfile,
-    INLINE_INPUT_NAME,
+    inputName,
   );
 }
 

@@ -6,6 +6,7 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./onboarding": "./src/onboarding/contract.ts",
     "./specialized-work": "./src/specialized-work/contract.ts",
     "./specialized-work/transport": "./src/specialized-work/transport.js",
     "./local-ai/helper": "./src/local-ai/helper.ts"

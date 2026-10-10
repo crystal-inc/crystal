@@ -94,7 +94,7 @@ export interface IllegalParentingProblem {
 }
 
 export const SOURCE_IMPORT_LIMITS = {
-  maxNodesPerPage: 10_000,
+  maxNodesPerPage: 100_000,
   maxGeometryMagnitude: MAX_FLEX_MAGNITUDE,
 } as const;
 

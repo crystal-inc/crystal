@@ -456,6 +456,10 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
 /// including cached users outside the current region. Existing variant ownership
 /// propagation remains the authority for nested/shared snapshot invalidation.
 pub(super) fn invalidate_resource_users(state: &mut RenderState, asset: u32) {
+    // Local and handoff commands may retain a placeholder or a replaced texture.
+    // Registration AND actual upload/readiness transitions enter this owner.
+    state.invalidate_paint_commands();
+
     let roots = state
         .resource_needs
         .users
@@ -469,6 +473,9 @@ pub(super) fn invalidate_resource_users(state: &mut RenderState, asset: u32) {
 /// same root/variant ownership path. Batch roots so discovery does not rescan
 /// every asset user once per newly observed edge.
 fn invalidate_resource_roots(state: &mut RenderState, roots: Vec<u32>) {
+    if !roots.is_empty() {
+        state.invalidate_paint_commands();
+    }
     let mut variants = HashSet::new();
     for &id in &roots {
         if let Some(variant) = state.pool.get(id).and_then(|s| s.instance_variant) {

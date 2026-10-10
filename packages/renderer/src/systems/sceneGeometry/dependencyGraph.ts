@@ -24,7 +24,6 @@ export type GeometryInvalidationReason =
   | 'layout-config'
   | 'participation'
   | 'reparent'
-  | 'translation'
   | 'stroke'
   | 'delete'
   | 'child-size';
@@ -319,44 +318,26 @@ export function planGeometryWorklist(
 ): readonly GeometryQuantityRef[] {
   if (invalidations.length === 0) return [];
   const queued = new Map<string, GeometryQuantityRef>();
-  const reasonsByKey = new Map<string, Set<GeometryInvalidationReason>>();
   for (const fact of invalidations) {
     // Every node in the graph has every quantity. A full task lookup map
     // duplicates all of them on each drag commit, even when only one fact is
     // invalidated; membership in the graph's node index is sufficient.
-    if (!graph.depthByNodeId.has(fact.nodeId) || !quantityOrdinal.has(fact.quantity))
+    if (
+      !graph.depthByNodeId.has(fact.nodeId) ||
+      !quantityOrdinal.has(fact.quantity)
+    )
       continue;
     const key = taskKey(fact);
     queued.set(key, { nodeId: fact.nodeId, quantity: fact.quantity });
-    const reasons = reasonsByKey.get(key) ?? new Set();
-    reasons.add(fact.reason);
-    reasonsByKey.set(key, reasons);
   }
-  const pending = [...queued.values()].map((task) => {
-    const reasons = reasonsByKey.get(taskKey(task))!;
-    return {
-      task,
-      expand: reasons.size !== 1 || !reasons.has('translation'),
-    };
-  });
-  const expanded = new Set<string>();
-  const expansionScheduled = new Set(
-    pending.filter(({ expand }) => expand).map(({ task }) => taskKey(task)),
-  );
+  const pending = [...queued.values()];
   for (let index = 0; index < pending.length; index += 1) {
-    const { task: current, expand } = pending[index]!;
-    if (!expand) continue;
-    const currentKey = taskKey(current);
-    expansionScheduled.delete(currentKey);
-    if (expanded.has(currentKey)) continue;
-    expanded.add(currentKey);
+    const current = pending[index]!;
     for (const edge of graph.outgoing.get(taskKey(current)) ?? []) {
       const key = taskKey(edge.to);
+      if (queued.has(key)) continue;
       queued.set(key, edge.to);
-      if (!expanded.has(key) && !expansionScheduled.has(key)) {
-        expansionScheduled.add(key);
-        pending.push({ task: edge.to, expand: true });
-      }
+      pending.push(edge.to);
     }
   }
   return [...queued.values()].sort((left, right) =>

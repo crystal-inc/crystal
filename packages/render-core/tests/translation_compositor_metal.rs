@@ -259,11 +259,10 @@ fn direct_drag_defers_invisible_tile_work_and_release_resumes_it() {
     );
 
     assert!(state.clean_modifiers());
+    assert_eq!(state.render(100_000.0, &clock), render_core::render::FrameType::Partial);
+    assert_eq!(frame_metrics().tiles_rerastered, 0, "the released scene is presented before its cache rebuild");
     state.render(100_000.0, &clock);
-    assert!(
-        frame_metrics().tiles_rerastered > 0,
-        "the retained schedule must resume as soon as direct paint ends"
-    );
+    assert!(frame_metrics().tiles_rerastered > 0, "the retained schedule must resume after the atomic release image");
 }
 
 #[test]

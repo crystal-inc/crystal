@@ -10,7 +10,12 @@ import {
   type CollectionKey,
   type SceneGraphLike,
 } from '@repo/engine/scene';
-import type { NodeComponents, PropertyTarget } from '@repo/engine/nodes';
+import {
+  hydrateTextFragment,
+  textFragmentToPmJson,
+  type NodeComponents,
+  type PropertyTarget,
+} from '@repo/engine/nodes';
 import {
   clearValueSourceEntries,
   writeValueSourceEntries,
@@ -57,7 +62,9 @@ export function applyEditIntentsToGraph(
   }
   const plans = result.plans;
 
-  for (const plan of plans) applyPlannedEditIntent(graph, plan);
+  graph.batchUpdate(() => {
+    for (const plan of plans) applyPlannedEditIntent(graph, plan);
+  });
   return plans;
 }
 
@@ -129,7 +136,19 @@ function applyNodeProperty(
     case 'text-field': {
       const text = plan.effectiveNode.components.text;
       if (text !== undefined) {
-        graph.updateComponent(nodeId, 'text', { doc: text.doc });
+        if (property.field === 'color' || property.field === 'colorOpacity') {
+          const live = graph.getNodeLive(nodeId)?.components.text?.doc;
+          if (live === undefined) return;
+          // Diff marks into the live fragment: replacing the document would
+          // delete the CRDT items its range bindings and open editors anchor to.
+          hydrateTextFragment(live, textFragmentToPmJson(text.doc));
+          const sources = plan.effectiveNode.components.valueSources?.sources;
+          if (sources === undefined)
+            graph.removeComponent(nodeId, 'valueSources');
+          else graph.updateComponent(nodeId, 'valueSources', { sources });
+        } else {
+          graph.updateComponent(nodeId, 'text', { doc: text.doc });
+        }
       }
       return;
     }
@@ -286,11 +305,21 @@ function applyCollectionItemField(
   plan: PlannedEditIntent,
 ): void {
   const collection = property.component;
-  const index = graph.findCollectionItemIndex(
+  const liveIndex = graph.findCollectionItemIndex(
     nodeId,
     collection,
     property.itemId,
   );
+  const index =
+    liveIndex >= 0
+      ? liveIndex
+      : resolveCollectionItemIndex(
+          graph,
+          nodeId,
+          collection,
+          property.itemId,
+          undefined,
+        );
   if (index < 0) return;
   const serialized =
     plan.write.kind === 'node-property' ? plan.write.value : undefined;
@@ -314,6 +343,7 @@ function applyCollectionItemField(
   if (effective === undefined) return;
   const value = Reflect.get(effective, property.field);
   graph.updateCollectionItem(nodeId, collection, index, {
+    referenceId: effective.referenceId,
     [property.field]: value,
   } as never);
 }

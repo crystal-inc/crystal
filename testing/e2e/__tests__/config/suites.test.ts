@@ -44,11 +44,7 @@ function flattenEntries(entries: readonly (string | string[])[]): string[] {
 }
 
 test('the public taxonomy includes the editor domains and isolated renderer parity', () => {
-  assert.deepEqual(PRIMARY_SUITE_NAMES, [
-    'editor',
-    'renderer',
-    'auth',
-  ]);
+  assert.deepEqual(PRIMARY_SUITE_NAMES, ['editor', 'renderer', 'auth']);
   assert.deepEqual(COMPOSED_SUITE_NAMES, [
     'full',
     'components',
@@ -66,11 +62,7 @@ test('the public taxonomy includes the editor domains and isolated renderer pari
     'renderer',
     'auth',
   ]);
-  assert.deepEqual(FULL_SUITE_MEMBERS, [
-    'editor',
-    'renderer',
-    'auth',
-  ]);
+  assert.deepEqual(FULL_SUITE_MEMBERS, ['editor', 'renderer', 'auth']);
   assert.deepEqual(PRIMARY_SUITES.auth, {
     dir: 'specs/auth',
     platforms: ['web', 'macos'],
@@ -101,10 +93,10 @@ test('discovery equals the intentionally retained product specs', () => {
 test('every discovered spec belongs to exactly one real primary suite', () => {
   for (const spec of discoverSpecs()) {
     const expected = spec.startsWith('specs/renderer/')
-        ? 'renderer'
-        : spec.startsWith('specs/auth/')
-          ? 'auth'
-          : 'editor';
+      ? 'renderer'
+      : spec.startsWith('specs/auth/')
+        ? 'auth'
+        : 'editor';
     assert.deepEqual(primarySuitesForSpec(spec), [expected], spec);
   }
 });

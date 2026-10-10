@@ -27,6 +27,7 @@ import {
   selectionDecorationPlugin,
   resolveTextHitAtScreenPoint,
   TEXT_POINTER_SELECTION_CAPTURE_META,
+  shouldDeferTextPointerSelectionCapture,
   type EditingNodeSnapshot,
   type SelectionDecorationPluginContext,
 } from './selectionDecoration';
@@ -51,6 +52,16 @@ export interface MountTextEditorOptions {
    * every render — keeping geometry in sync with the canvas.
    */
   nodeId: string;
+  canvasContext?: {
+    getEffectiveNode: typeof getCurrentEffectiveNode;
+    subscribeNode: typeof subscribeEffectiveSceneNode;
+    getLayoutSnapshot: typeof resolveLayoutSnapshotFromSource;
+    editing: Pick<
+      ReturnType<typeof useEditingStore.getState>,
+      'updateCursor' | 'claimEditingOwnership'
+    >;
+    captureProperties(): void;
+  };
   fragment: Y.XmlFragment;
   preset: TextPreset;
   /**
@@ -321,7 +332,9 @@ export function mountTextEditor(
   // only source here: owner-scoped previews and canonical nodes share one
   // projection, so decoration geometry cannot drift during a scrub.
   const getEditingNode = (): EditingNodeSnapshot | null => {
-    const node = getCurrentEffectiveNode(nodeId);
+    const node = (
+      options.canvasContext?.getEffectiveNode ?? getCurrentEffectiveNode
+    )(nodeId);
     if (!node?.components.text) return null;
     return {
       components: {
@@ -339,10 +352,15 @@ export function mountTextEditor(
     // rotation we need to undo). See `selectionDecoration.ts`.
     getNodeId: () => nodeId,
     subscribeNodeChanges: (listener) =>
-      subscribeEffectiveSceneNode(nodeId, listener),
+      (options.canvasContext?.subscribeNode ?? subscribeEffectiveSceneNode)(
+        nodeId,
+        listener,
+      ),
     // Canonical revision-gated readback. Miss/stale suppresses the custom
     // overlay until render-core has laid out the exact current payload.
-    getLayoutSnapshot: resolveLayoutSnapshotFromSource,
+    getLayoutSnapshot:
+      options.canvasContext?.getLayoutSnapshot ??
+      resolveLayoutSnapshotFromSource,
     subscribeLayoutSnapshots: subscribeTextLayoutSnapshots,
   };
 
@@ -359,7 +377,8 @@ export function mountTextEditor(
     buildNavigationKeymap(
       getEditingNode,
       () => nodeId,
-      resolveLayoutSnapshotFromSource,
+      options.canvasContext?.getLayoutSnapshot ??
+        resolveLayoutSnapshotFromSource,
     ),
     ...buildTextKeymap(fragment, onUndo, onRedo),
     keymap({
@@ -444,20 +463,28 @@ export function mountTextEditor(
       // consumers (renderers, scrub labels, …) reflect the live cursor.
       // Collapsed → null range; expanded → numeric range.
       const { from, to } = next.selection;
-      useEditingStore
-        .getState()
-        .updateCursor(from, from === to ? null : from, from === to ? null : to);
+      (
+        options.canvasContext?.editing ?? useEditingStore.getState()
+      ).updateCursor(from, from === to ? null : from, from === to ? null : to);
       notifyActiveTextEditingContextChanged();
       if (shouldClaimTextEditingOwnershipForTransaction(tr)) {
-        useEditingStore.getState().claimEditingOwnership(options.nodeId);
+        (
+          options.canvasContext?.editing ?? useEditingStore.getState()
+        ).claimEditingOwnership(options.nodeId);
       }
       // y-prosemirror marks document replays originating in Yjs. Those
       // include remote peers and future AI writes, so they update the live
       // editor without becoming this user's sticky creation properties. Local
       // PM transactions (typing, cursor/range moves, stored marks, paste,
       // delete) are semantic capture opportunities.
-      if (shouldCaptureTextCreationPropertiesForTransaction(tr)) {
-        captureActiveTextCreationProperties();
+      if (
+        shouldCaptureTextCreationPropertiesForTransaction(tr) &&
+        !shouldDeferTextPointerSelectionCapture(this, tr)
+      ) {
+        (
+          options.canvasContext?.captureProperties ??
+          captureActiveTextCreationProperties
+        )();
       }
     },
   });

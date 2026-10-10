@@ -25,7 +25,10 @@ import type {
 } from './componentIdentity';
 import type { ResolvedSceneTarget } from './resolveSceneTarget';
 import type { SceneGraphLike } from './SceneGraphLike';
-import { materializeInstancePropertyOverrides } from './instanceOverrideStorage';
+import {
+  materializeInstancePropertyOverrideList,
+  materializeInstancePropertyOverrides,
+} from './instanceOverrideStorage';
 import { materializePropertyOverrideOnNode } from '../nodes/propertySchema/accessors';
 import {
   canonicalizeFlexState,
@@ -90,6 +93,9 @@ export interface ResolvedInstanceTree {
 }
 
 export interface ResolvedInstanceLayerTarget extends ResolvedSceneTarget {
+  /** Actual selected source for this occurrence, including component-property swaps. */
+  readonly activeVariant?: BaseNode;
+  readonly componentSourcePageId?: string;
   /** Stable occurrence-local key; avoids rebuilding full path prefixes. */
   readonly occurrenceKey: number;
   readonly occurrenceParentKey: number;
@@ -362,15 +368,10 @@ function effectiveNode(
     if (!('kind' in layerPath)) {
       return materializeInstancePropertyOverrides(node, layerPath, overrides);
     }
-    let effective = node;
-    for (const override of layerPath.overrides?.direct ?? []) {
-      effective = materializePropertyOverrideOnNode(
-        effective,
-        override.property,
-        override.value,
-      );
-    }
-    return effective;
+    return materializeInstancePropertyOverrideList(
+      node,
+      layerPath.overrides?.direct ?? [],
+    );
   };
   const propertyEffective = materialize(visibilityResolved);
   const nested = instanceNode(propertyEffective);
@@ -871,6 +872,7 @@ interface WalkedInstanceLayer {
   readonly node: BaseNode;
   /** Active variant selected for this instance occurrence, including swaps. */
   readonly activeVariant?: BaseNode;
+  readonly componentSourcePageId?: string;
   readonly worldAffine: Affine2D;
   readonly clipChain: PersistentClipChain | null;
 }
@@ -1010,6 +1012,7 @@ function walkComponentScopes(
       sourceNode: source,
       node,
       activeVariant,
+      componentSourcePageId: nestedSource?.source.address.pageId,
       worldAffine: world,
       clipChain: frame.parentClips,
     };
@@ -1443,6 +1446,8 @@ export function resolveInstanceTreeResult(
           layer.worldAffine,
           materializePersistentClips(layer.clipChain),
         ),
+        activeVariant: layer.activeVariant,
+        componentSourcePageId: layer.componentSourcePageId,
         occurrenceKey: layer.path.key,
         occurrenceParentKey: layer.path.parent?.key ?? 0,
       };

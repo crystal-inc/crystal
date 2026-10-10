@@ -1,5 +1,8 @@
 import type { BaseNode } from '@repo/engine/nodes';
-import { MIXED, type WithMixed } from '@/features/editor/core/utils/mixed';
+import {
+  commonOrMixed,
+  type WithMixed,
+} from '@/features/editor/core/utils/mixed';
 
 /**
  * Per-target reader that reduces resolved node values to a common value.
@@ -12,11 +15,6 @@ export function useNodeReader(nodes: readonly BaseNode[]) {
     reader: (n: BaseNode) => T,
     eq: (a: T, b: T) => boolean = Object.is,
   ): WithMixed<T> | undefined => {
-    if (nodes.length === 0) return undefined;
-    const first = reader(nodes[0]!);
-    for (let index = 1; index < nodes.length; index++) {
-      if (!eq(first, reader(nodes[index]!))) return MIXED;
-    }
-    return first;
+    return commonOrMixed(nodes, reader, eq);
   };
 }

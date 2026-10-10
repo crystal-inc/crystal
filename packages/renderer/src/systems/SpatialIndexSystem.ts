@@ -1,3 +1,4 @@
+import { beginCanonicalSelectionSpatialFold } from '../core/CanonicalSelectionSpatialFold';
 // packages/renderer/src/systems/SpatialIndexSystem.ts
 import {
   getNodeRotatedVisualBounds,
@@ -29,16 +30,44 @@ export function expandComponentGeometryDirtyIds(
   if (dirtyIds.has(ALL_SENTINEL)) return dirtyIds;
   const expanded = new Set(dirtyIds);
   const sourceSetIds = new Set<string>();
+  // Call-local topology results: shared ancestor chains are read once, then
+  // discarded with this expansion. Do not retain/share visual bounds here.
+  const nearestComponentSets = new Map<string, string | null>();
+  const nearestComponentSet = (start: string | null): string | null => {
+    if (start === null) return null;
+    const cached = nearestComponentSets.get(start);
+    if (cached !== undefined) return cached;
+    const path: string[] = [];
+    const visited = new Set<string>();
+    let current: string | null = start;
+    let owner: string | null = null;
+    while (current !== null) {
+      const known = nearestComponentSets.get(current);
+      if (known !== undefined) {
+        owner = known;
+        break;
+      }
+      if (visited.has(current)) break;
+      visited.add(current);
+      const node = graph.getNode(current);
+      if (node === undefined) break;
+      if (hasComponent(node, 'componentSet')) {
+        owner = node.id;
+        nearestComponentSets.set(current, owner);
+        break;
+      }
+      path.push(current);
+      current = node.parentId;
+    }
+    for (const id of path) nearestComponentSets.set(id, owner);
+    return owner;
+  };
   for (const id of dirtyIds) {
     const node = graph.getNode(id);
     if (node === undefined) continue;
     if (hasComponent(node, 'componentSet')) sourceSetIds.add(node.id);
-    for (const ancestor of graph.getAncestors(id)) {
-      if (hasComponent(ancestor, 'componentSet')) {
-        sourceSetIds.add(ancestor.id);
-        break;
-      }
-    }
+    const ancestorSetId = nearestComponentSet(node.parentId);
+    if (ancestorSetId !== null) sourceSetIds.add(ancestorSetId);
   }
   for (const componentSetId of sourceSetIds) {
     for (const instance of components.getInstances({
@@ -207,17 +236,31 @@ export class SpatialIndexSystem implements EngineSystem {
     const graph = this.context.state.getGraph();
     const pageId = this.context.state.getActivePageId();
     const components = this.context.state.getComponentIndex();
-    reconcileSpatialIndex(
-      graph,
-      this.context.spatialIndex,
-      expandComponentGeometryDirtyIds(graph, pageId, components, dirty.nodes),
-      instanceAwareNodeBounds({ pageId, graph, components }, (id) =>
-        getNodeRotatedVisualBounds(graph, id),
-      ),
-    );
-    reconcileInsertionIndex(graph, this.context.insertionIndex, dirty.nodes);
-    this.context.insertionIndexGraph = graph;
-    this.context.insertionIndexVersion = graph.getVersion();
+    const fold =
+      dirty.nodes.size === 0
+        ? null
+        : beginCanonicalSelectionSpatialFold(
+            this.context,
+            graph,
+            pageId,
+            components,
+          );
+    try {
+      reconcileSpatialIndex(
+        graph,
+        this.context.spatialIndex,
+        expandComponentGeometryDirtyIds(graph, pageId, components, dirty.nodes),
+        instanceAwareNodeBounds({ pageId, graph, components }, (id) =>
+          getNodeRotatedVisualBounds(graph, id, fold?.geometry),
+        ),
+      );
+      reconcileInsertionIndex(graph, this.context.insertionIndex, dirty.nodes);
+      this.context.insertionIndexGraph = graph;
+      this.context.insertionIndexVersion = graph.getVersion();
+      fold?.finish();
+    } finally {
+      fold?.abort();
+    }
   }
 
   destroy(): void {

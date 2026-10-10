@@ -79,9 +79,7 @@ export const AUTOCOMPLETE_SPECS = [
   'specs/editor/autocomplete/tab-accepts-ghost.e2e.ts',
 ] as const;
 
-export const AGENT_SPECS = [
-  'specs/editor/agent/agent-turn.e2e.ts',
-] as const;
+export const AGENT_SPECS = ['specs/editor/agent/agent-turn.e2e.ts'] as const;
 
 export const RENDERER_SPECS = [
   'specs/renderer/candidate-render.exact-png.e2e.ts',
@@ -102,6 +100,8 @@ export const ORDINARY_PRODUCT_SPECS = [
   ...AUTOCOMPLETE_SPECS,
   ...AGENT_SPECS,
 ].toSorted();
+
+export const WEB_PRODUCT_SPECS = ORDINARY_PRODUCT_SPECS;
 
 export const ALL_PRODUCT_SPECS = [
   ...ORDINARY_PRODUCT_SPECS,

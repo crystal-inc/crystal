@@ -1,3 +1,4 @@
+export type { RecentNodeChange } from './RecentChanges';
 export {
   SceneGraph,
   type NodeListener,
@@ -31,6 +32,7 @@ export {
 export {
   resolveSceneTarget,
   resolveSceneTargets,
+  textRangeReferenceForTarget,
   type ResolvedSceneTarget,
   type ResolveSceneTargetInput,
   type ResolveSceneTargetsInput,
@@ -196,3 +198,10 @@ export {
   type InstanceOverrideGroup,
   type InstanceOverrideReset,
 } from './instanceOverrideGroups';
+
+export {
+  readNodePlacement,
+  placementOfNode,
+  type NodePlacement,
+} from './nodePlacement';
+export type { SceneChangeReader, SceneChanges } from './SceneChangeReader';

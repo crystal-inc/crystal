@@ -106,7 +106,6 @@ export function RenderCoreEngineSpikeScreen() {
       getComponentIndex: () => doc!.componentIndex,
       getSelection: () => ({
         targets: sceneSelection.targets,
-        primaryKey: sceneSelection.primaryKey,
         hoveredTarget: null,
         dropTargetFrameId: null,
       }),
@@ -191,6 +190,7 @@ export function RenderCoreEngineSpikeScreen() {
       createInstance: () => null,
       removeComponent: () => {},
       toggleAutoLayoutOnSelection: () => {},
+      nudgeSelection: () => {},
       subscribe: (cb) => {
         subs.add(cb);
         return () => subs.delete(cb);

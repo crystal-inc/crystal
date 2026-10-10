@@ -43,6 +43,9 @@
 
 use crate::tiles::pool::{TILE_BYTES, TILE_POOL_BYTES};
 
+/// Maximum retained CPU command ownership for a renderer paint recording.
+pub(crate) const MAX_RECORDED_PAINT_BYTES: usize = 64 * 1024 * 1024;
+
 /// Absolute desktop VRAM ceiling: 512 MiB. A roomy laptop/desktop GPU budget —
 /// at this cap the 8a/8d bench peaks well under it (the heaviest, effects-2k,
 /// peaks ~80 MB; the lighter scenes far less), so this leaves wide margin while
@@ -150,6 +153,23 @@ impl VramBudget {
         }
     }
 
+    /// Retarget while preserving platform-specific pool sizing.
+    pub const fn with_runtime_cap(&self, cap_bytes: usize) -> Self {
+        Self {
+            cap_bytes,
+            mobile: self.mobile,
+        }
+    }
+
+    /// Separate CPU derived caches retain their historical maxima. They are
+    /// not charged as GPU residency or described as a whole-process cap.
+    pub fn cpu_decoded_limit_bytes(&self) -> usize {
+        self.cap_bytes.min(128 * 1024 * 1024)
+    }
+    pub fn retained_text_limit_bytes(&self) -> usize {
+        self.cap_bytes.min(256 * 1024 * 1024)
+    }
+
     /// The absolute VRAM byte ceiling — the budget-GATE number.
     pub const fn cap_bytes(&self) -> usize {
         self.cap_bytes
@@ -161,11 +181,15 @@ impl VramBudget {
     /// backend allocation rounding. Unlike the cache limit, tiny caps are NOT
     /// floored to a tile: an optional allocation may simply be refused.
     pub(crate) fn admits_gpu_allocation(
-        &self, resident: usize, purgeable: usize, additional: usize,
+        &self,
+        resident: usize,
+        purgeable: usize,
+        additional: usize,
     ) -> bool {
         let pinned = resident.saturating_sub(purgeable);
-        pinned.checked_add(additional).is_some_and(|total|
-            total <= self.skia_cache_limit_bytes().min(self.cap_bytes))
+        pinned
+            .checked_add(additional)
+            .is_some_and(|total| total <= self.skia_cache_limit_bytes().min(self.cap_bytes))
     }
 
     /// The Skia resource-cache limit (`set_resource_cache_limit`): the cap minus
@@ -259,7 +283,10 @@ mod tests {
             soft < skia,
             "soft target {soft} must be below the Skia limit {skia} (app evicts first)"
         );
-        assert!(soft < b.cap_bytes(), "soft target {soft} must be below the cap");
+        assert!(
+            soft < b.cap_bytes(),
+            "soft target {soft} must be below the cap"
+        );
     }
 
     #[test]

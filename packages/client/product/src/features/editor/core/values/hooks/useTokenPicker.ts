@@ -1,3 +1,5 @@
+import { useWorkspaceSceneContext } from '../../hooks/useWorkspaceSceneContext';
+import { useSceneGraph } from '../../hooks/useSelectedScene';
 import { useCallback, useMemo, useState, type MouseEvent } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import {
@@ -13,9 +15,9 @@ import {
   setNumericPropertySource,
 } from '@/features/editor/core/operations/values';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { submitWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useScenePageId } from '@/features/editor/core/hooks';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useCanvasSceneStore } from '@/features/editor/core/hooks/useCanvasState';
 import { useNodeValueSources } from './useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 
@@ -37,15 +39,16 @@ export function useTokenPicker(
   sceneTarget?: SceneTarget,
 ) {
   const bindings = useNodeValueSources(nodeId ?? '');
+  const scene = useWorkspaceSceneContext();
   const doc = useWorkspaceDoc();
+  const graph = useSceneGraph();
   const pageId = useScenePageId();
-  const sceneVersion = useSceneStore((state) => state.version);
+  const sceneVersion = useCanvasSceneStore((state) => state.version);
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
   const exactSceneTarget = useMemo(
     () =>
-      sceneTarget ??
-      (nodeId ? ({ kind: 'node', nodeId } as const) : undefined),
+      sceneTarget ?? (nodeId ? ({ kind: 'node', nodeId } as const) : undefined),
     [nodeId, sceneTarget],
   );
   const exactSceneTargetKey = exactSceneTarget
@@ -54,11 +57,7 @@ export function useTokenPicker(
   const targetKey = target ? bindingTargetKey(target) : '';
   const binding = useMemo(() => {
     if (!nodeId || !target) return undefined;
-    if (
-      pageId &&
-      exactSceneTarget &&
-      isPropertySourceTarget(target)
-    ) {
+    if (pageId && exactSceneTarget && isPropertySourceTarget(target)) {
       return doc.valueSourceIndex.getSource({
         pageId,
         sceneTarget: exactSceneTarget,
@@ -69,7 +68,15 @@ export function useTokenPicker(
     // Stable semantic keys keep this lookup reactive without depending on
     // freshly allocated target objects from the panel presentation model.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bindings, doc, exactSceneTargetKey, nodeId, pageId, sceneVersion, targetKey]);
+  }, [
+    bindings,
+    doc,
+    exactSceneTargetKey,
+    nodeId,
+    pageId,
+    sceneVersion,
+    targetKey,
+  ]);
 
   const openPicker = useCallback((e: MouseEvent) => {
     setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
@@ -102,6 +109,7 @@ export function useTokenPicker(
         }
         const result = await setNumericPropertySource({
           doc,
+          captureSelection: scene?.captureSelection,
           pageId,
           sceneTarget: exactSceneTarget,
           target,
@@ -117,13 +125,17 @@ export function useTokenPicker(
         return result;
       }
       try {
-        const applied = await runWorkspaceAction(doc, 'Bind token', () =>
-          applyToken(
-            nodeId,
-            token,
-            { tokenStore: doc.tokenStore },
-            { target },
-          ),
+        const applied = await submitWorkspaceAction(
+          doc,
+          'Bind token',
+          () =>
+            applyToken(
+              nodeId,
+              token,
+              { tokenStore: doc.tokenStore, graph: graph ?? undefined },
+              { target },
+            ),
+          scene?.captureSelection,
         );
         if (!applied) {
           const result = {
@@ -144,16 +156,14 @@ export function useTokenPicker(
           error: {
             code: 'token-binding-failed',
             message:
-              error instanceof Error
-                ? error.message
-                : 'Token binding failed',
+              error instanceof Error ? error.message : 'Token binding failed',
           },
         };
         notify(result.error.message, { error: true });
         return result;
       }
     },
-    [nodeId, target, exactSceneTarget, doc, pageId],
+    [nodeId, target, exactSceneTarget, doc, pageId, graph, scene],
   );
 
   const setSource = useCallback(
@@ -177,6 +187,7 @@ export function useTokenPicker(
       }
       const result = await setNumericPropertySource({
         doc,
+        captureSelection: scene?.captureSelection,
         pageId,
         sceneTarget: exactSceneTarget,
         target,
@@ -191,7 +202,7 @@ export function useTokenPicker(
       setAnchorRect(null);
       return result;
     },
-    [doc, exactSceneTarget, nodeId, pageId, target],
+    [doc, exactSceneTarget, nodeId, pageId, target, scene],
   );
 
   const detach = useCallback(() => {
@@ -200,6 +211,7 @@ export function useTokenPicker(
         if (!pageId) return;
         setNumericPropertySource({
           doc,
+          captureSelection: scene?.captureSelection,
           pageId,
           sceneTarget: exactSceneTarget,
           target,
@@ -208,12 +220,17 @@ export function useTokenPicker(
         setAnchorRect(null);
         return;
       }
-      runWorkspaceAction(doc, 'Unbind token', () => {
-        clearBindingAt(nodeId, target);
-      }).catch((e) => console.error('Unbind token failed:', e));
+      submitWorkspaceAction(
+        doc,
+        'Unbind token',
+        () => {
+          if (graph) clearBindingAt(nodeId, target, graph);
+        },
+        scene?.captureSelection,
+      ).catch((e) => console.error('Unbind token failed:', e));
     }
     setAnchorRect(null);
-  }, [nodeId, target, exactSceneTarget, doc, pageId]);
+  }, [nodeId, target, exactSceneTarget, doc, pageId, graph, scene]);
 
   return {
     binding,
