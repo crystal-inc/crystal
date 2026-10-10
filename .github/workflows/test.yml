@@ -98,7 +98,7 @@ jobs:
       - name: Test bulk wrapping and auto-layout contracts
         if: steps.scope.outputs.run == 'true'
         run: |
-          pnpm --filter @repo/engine exec vitest run batchSiblingAllocator wrapInContainer reparentSiblings
+          pnpm --filter @repo/engine exec vitest run batchSiblingAllocator newContainerChildren wrapInContainer reparentSiblings observerPositionAdmission observerSurvivingLocalKeys SceneGraph.liveRead
           pnpm --filter @repo/renderer exec vitest run readPlan fullTaskOrder dependencyGraph SceneGeometryPipeline reflowSafety
           pnpm --filter @repo/product exec vitest run autoLayoutMultiSelection autoLayout.dom.test.tsx autoLayoutShortcuts.dom.test.tsx
           pnpm --filter @repo/workspace exec vitest run Undo.atomicCapture
@@ -174,6 +174,13 @@ jobs:
         run: |
           cargo test --manifest-path packages/render-core/Cargo.toml --locked --lib position
           cargo test --manifest-path packages/render-core/Cargo.toml --locked --lib render::transform::tests
+
+      - name: Test bulk hierarchy ordering and retained revisions
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          cargo test --manifest-path packages/render-core/Cargo.toml --locked --lib scene::shapes_pool::tests
+          cargo test --manifest-path packages/render-core/Cargo.toml --locked --lib scene::versioned::
+          cargo test --manifest-path packages/render-core/Cargo.toml --locked --lib render::paint::tree::tests
 
       - name: Test position protocol fixtures end to end
         if: steps.scope.outputs.run == 'true'
