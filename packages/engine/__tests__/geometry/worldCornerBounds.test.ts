@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { getNodeRotatedVisualBounds } from '../../src/geometry/bounds';
-import { boundsFromPoints } from '../../src/geometry/transform';
+import { nodeWorldAffine } from '../../src/geometry/affine';
+import {
+  boundsFromPoints,
+  computeCombinedBounds,
+} from '../../src/geometry/transform';
 import {
   getNodeWorldCornerBounds,
   getNodeWorldCorners,
@@ -120,6 +124,83 @@ describe('world corner envelope', () => {
     const bounds = getNodeWorldCornerBounds(graph, original.id);
     expect(trace).toEqual(expectedTrace);
     expect(bounds).toEqual(boundsFromPoints(corners!));
+    trace.length = 0;
+    reads = 0;
+    expect(computeCombinedBounds(graph, new Set([original.id]))).toEqual(
+      bounds,
+    );
+    expect(trace).toEqual(expectedTrace);
+  });
+
+  it('combines zero-size points and lines while rejecting whole non-finite boxes', () => {
+    const box = createNode('rect', {
+      transform: { x: 10, y: 20, width: 30, height: 40 },
+    });
+    const point = createNode('rect', {
+      transform: { x: 250, y: -300, width: 0, height: 0 },
+    });
+    const line = createNode('rect', {
+      transform: { x: -100, y: 30, width: 0, height: 70, rotation: 37 },
+    });
+    const invalid = [NaN, Infinity, -Infinity].map((width) => {
+      const node = createNode('rect');
+      node.components.transform.width = width;
+      node.parentId = node.id;
+      return node;
+    });
+    const overflow = createNode('rect');
+    overflow.components.transform = {
+      x: Number.MAX_VALUE / 2,
+      y: -1000,
+      width: Number.MAX_VALUE,
+      height: 10,
+      rotation: 0,
+    };
+    const extremes = [-Number.MAX_VALUE, Number.MAX_VALUE].map((x) => {
+      const node = createNode('rect');
+      node.components.transform = { x, y: 0, width: 0, height: 0, rotation: 0 };
+      return node;
+    });
+    const { graph } = view([
+      box,
+      point,
+      line,
+      ...invalid,
+      overflow,
+      ...extremes,
+    ]);
+    // A finite world matrix has an overflowing later corner: the entire box
+    // must be rejected before its finite first corner enters the envelope.
+    expect(
+      Object.values(nodeWorldAffine(graph, overflow.id)).every(Number.isFinite),
+    ).toBe(true);
+    expect(getNodeWorldCorners(graph, overflow.id)).toBeNull();
+    const rejectedIds = [
+      ...invalid.map((node) => node.id),
+      overflow.id,
+      'missing',
+    ];
+    const zero = { x: 0, y: 0, width: 0, height: 0 };
+    const boxBounds = { x: 10, y: 20, width: 30, height: 40 };
+    for (const [selected, expected] of [
+      [[], zero],
+      [rejectedIds, zero],
+      [[box.id, ...rejectedIds], boxBounds],
+      [[...rejectedIds, box.id], boxBounds],
+      [[box.id, point.id], { x: 10, y: -300, width: 240, height: 360 }],
+      [
+        extremes.map((node) => node.id),
+        { x: -Number.MAX_VALUE, y: 0, width: Infinity, height: 0 },
+      ],
+    ] satisfies [string[], ReturnType<typeof computeCombinedBounds>][]) {
+      expect(computeCombinedBounds(graph, new Set(selected))).toEqual(expected);
+    }
+    const corners = [box, point, line].flatMap(
+      (node) => getNodeWorldCorners(graph, node.id) ?? [],
+    );
+    expect(
+      computeCombinedBounds(graph, new Set([box.id, point.id, line.id])),
+    ).toEqual(boundsFromPoints(corners));
   });
   it('reads the outer padding node before the inner dimensions and world matrix', () => {
     const original = createNode('rect', {

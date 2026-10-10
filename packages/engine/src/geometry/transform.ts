@@ -1,7 +1,12 @@
 import type { Bounds, Point } from './types';
-import { mapAffinePoint, nodeLocalAffine, transformAffine } from './affine';
-import type { SceneGraphLike } from "../scene/SceneGraphLike";
-import { getNodeWorldCorners } from './worldCorners';
+import {
+  mapAffinePoint,
+  nodeLocalAffine,
+  transformAffine,
+  type AffineBoxEnvelope,
+} from './affine';
+import type { SceneGraphLike } from '../scene/SceneGraphLike';
+import { getNodeWorldCornerBounds } from './worldCorners';
 
 /**
  * Axis-aligned bounding box enclosing a set of points. Empty input yields a
@@ -39,7 +44,9 @@ export function boundsForTransformedBox(
   rotation: number,
   skew: number,
 ): Bounds {
-  return boundsFromPoints(getRotatedCornersWorld(x, y, width, height, rotation, skew));
+  return boundsFromPoints(
+    getRotatedCornersWorld(x, y, width, height, rotation, skew),
+  );
 }
 
 /**
@@ -86,14 +93,24 @@ export function computeCombinedBounds(
   graph: SceneGraphLike,
   ids: Set<string>,
 ): Bounds {
-  const points: Point[] = [];
+  const envelope: AffineBoxEnvelope = {
+    minX: Infinity,
+    minY: Infinity,
+    maxX: -Infinity,
+    maxY: -Infinity,
+  };
 
   for (const id of ids) {
-    const corners = getNodeWorldCorners(graph, id);
-    if (corners) points.push(...corners);
+    getNodeWorldCornerBounds(graph, id, envelope);
   }
 
-  return boundsFromPoints(points);
+  if (envelope.minX === Infinity) return { x: 0, y: 0, width: 0, height: 0 };
+  return {
+    x: envelope.minX,
+    y: envelope.minY,
+    width: envelope.maxX - envelope.minX,
+    height: envelope.maxY - envelope.minY,
+  };
 }
 
 /**
