@@ -119,7 +119,7 @@ struct FillCommand {
 }
 enum Body {
     Fills(Vec<FillCommand>),
-    Picture(Picture, crate::metrics::FrameMetrics),
+    Picture(Picture, usize),
     Live,
     Empty,
 }
@@ -164,7 +164,12 @@ struct Program {
     nodes: Vec<Node>,
     runtime: Vec<Runtime>,
     exits: Vec<usize>,
+    // Picture counters share one program-owned allocation, absent for plain fills.
+    // Indices stay valid until this program is dropped; capacity is part of its cap.
+    picture_metrics: Vec<crate::metrics::FrameMetrics>,
     bytes: usize,
+    #[cfg(test)]
+    metrics_growths: usize,
 }
 impl Program {
     fn compile(pass: &PaintPass, tree: &PaintTree, cap: usize) -> Option<Self> {
@@ -173,7 +178,10 @@ impl Program {
             nodes: Vec::new(),
             runtime: Vec::new(),
             exits: Vec::new(),
+            picture_metrics: Vec::new(),
             bytes: 0,
+            #[cfg(test)]
+            metrics_growths: 0,
         };
         let mut active = ActivePath::default();
         for &id in tree.children_of(0) {
@@ -181,18 +189,47 @@ impl Program {
         }
         program.bytes = program
             .bytes
-            .checked_add(program.nodes.capacity() * std::mem::size_of::<Node>())?
-            .checked_add(program.nodes.len() * std::mem::size_of::<Runtime>())?;
-        if program.bytes > cap {
+            .checked_add(
+                program
+                    .nodes
+                    .capacity()
+                    .checked_mul(std::mem::size_of::<Node>())?,
+            )?
+            .checked_add(
+                program
+                    .picture_metrics
+                    .capacity()
+                    .checked_mul(std::mem::size_of::<crate::metrics::FrameMetrics>())?,
+            )?;
+        let runtime_bytes = program
+            .nodes
+            .len()
+            .checked_mul(std::mem::size_of::<Runtime>())?;
+        if program.bytes.checked_add(runtime_bytes)? > cap {
             return None;
         }
         program
             .runtime
+            .try_reserve_exact(program.nodes.len())
+            .ok()?;
+        program
+            .runtime
             .resize(program.nodes.len(), Runtime::default());
-        program.exits = Vec::with_capacity(program.nodes.len());
+        program.exits.try_reserve_exact(program.nodes.len()).ok()?;
         program.bytes = program
             .bytes
-            .checked_add(program.exits.capacity() * std::mem::size_of::<usize>())?;
+            .checked_add(
+                program
+                    .runtime
+                    .capacity()
+                    .checked_mul(std::mem::size_of::<Runtime>())?,
+            )?
+            .checked_add(
+                program
+                    .exits
+                    .capacity()
+                    .checked_mul(std::mem::size_of::<usize>())?,
+            )?;
         if program.bytes > cap {
             return None;
         }
@@ -233,7 +270,7 @@ impl Program {
         };
         let child_opacity = scope.as_ref().map_or(opacity, |s| s.body_opacity);
         let body = if let Some(scope) = scope.as_ref() {
-            self.compile_body(pass, s, eff, scope)?
+            self.compile_body(pass, s, eff, scope, cap)?
         } else {
             Body::Empty
         };
@@ -257,7 +294,19 @@ impl Program {
             inherited_opacity: opacity,
             depth,
         });
-        if self.bytes + self.nodes.len() * std::mem::size_of::<Node>() > cap {
+        let owned = self
+            .bytes
+            .checked_add(
+                self.nodes
+                    .capacity()
+                    .checked_mul(std::mem::size_of::<Node>())?,
+            )?
+            .checked_add(
+                self.picture_metrics
+                    .capacity()
+                    .checked_mul(std::mem::size_of::<crate::metrics::FrameMetrics>())?,
+            )?;
+        if owned > cap {
             return None;
         }
         if !fallback {
@@ -285,6 +334,7 @@ impl Program {
         s: &Shape,
         eff: EffectiveLocal,
         scope: &NodeScope,
+        cap: usize,
     ) -> Option<Body> {
         // Effect construction can depend on the actual Canvas/device sigma or
         // backdrop. Retain its source and execute the shared intrinsic owner
@@ -365,7 +415,23 @@ impl Program {
         }
         let picture = recorder.finish_recording_as_picture(None)?;
         self.bytes = self.bytes.checked_add(picture.approximate_bytes_used())?;
-        Some(Body::Picture(picture, counts))
+        let counts_index = self.picture_metrics.len();
+        #[cfg(test)]
+        let previous_capacity = self.picture_metrics.capacity();
+        self.picture_metrics.try_reserve(1).ok()?;
+        let metrics_bytes = self
+            .picture_metrics
+            .capacity()
+            .checked_mul(std::mem::size_of::<crate::metrics::FrameMetrics>())?;
+        if self.bytes.checked_add(metrics_bytes)? > cap {
+            return None;
+        }
+        self.picture_metrics.push(counts);
+        #[cfg(test)]
+        if self.picture_metrics.capacity() != previous_capacity {
+            self.metrics_growths += 1;
+        }
+        Some(Body::Picture(picture, counts_index))
     }
     fn paint(&mut self, canvas: &Canvas, pass: &PaintPass, delta: (f32, f32)) {
         let viewport_ctm = canvas.local_to_device();
@@ -473,7 +539,7 @@ impl Program {
                     }
                     Body::Picture(picture, counts) => {
                         canvas.draw_picture(picture, None, None);
-                        replay_counts(counts);
+                        replay_counts(&self.picture_metrics[*counts]);
                     }
                     Body::Live => {
                         let s = pass.pool.get(node.id).expect("retained scene epoch");
@@ -557,4 +623,151 @@ fn replay_counts(counts: &crate::metrics::FrameMetrics) {
         );
     });
     bump_save_layer_count(counts.save_layers);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(
+        count: u32,
+        pictures: bool,
+    ) -> (
+        crate::scene::shapes_pool::ShapesPool,
+        crate::scene::modifiers::Modifiers,
+        PaintTree,
+    ) {
+        use crate::scene::{
+            modifiers::Modifiers,
+            paint_data::{BlendMode, Fill, ImageRef, Paint as UserPaint},
+            shape::{Kind, Shape},
+            shapes_pool::ShapesPool,
+        };
+        let mut pool = ShapesPool::new();
+        for id in 1..=count {
+            let mut shape = Shape {
+                id,
+                kind: Kind::Rect,
+                x: 2.0,
+                y: 3.0,
+                w: 10.0,
+                h: 12.0,
+                fills: vec![Fill {
+                    visible: true,
+                    blend_mode: BlendMode::Normal,
+                    opacity: 1.0,
+                    paint: UserPaint::Solid { rgba: 0x336699ff },
+                }],
+                ..Default::default()
+            };
+            if pictures {
+                shape.kind = Kind::Image;
+                shape.image = Some(ImageRef {
+                    asset_id: 77,
+                    ..Default::default()
+                });
+            }
+            pool.upsert(shape);
+        }
+        let ids: Vec<_> = (1..=count).collect();
+        let tree = PaintTree::new(&ids.iter().copied().collect(), &pool);
+        let mut mods = Modifiers::new();
+        assert!(mods.set_translation_group(&ids, 0.0, 0.0));
+        (pool, mods, tree)
+    }
+
+    fn pass<'a>(
+        pool: &'a crate::scene::shapes_pool::ShapesPool,
+        modifiers: &'a crate::scene::modifiers::Modifiers,
+    ) -> PaintPass<'a> {
+        PaintPass {
+            pool,
+            modifiers,
+            tile_world: skia_safe::Rect::from_xywh(0.0, 0.0, 192.0, 192.0),
+            factor: 1.0,
+            blur_sigma_cap: f32::INFINITY,
+            show_shadows: true,
+            screen_scale: 1.0,
+            paint_slice_guides: false,
+            images: &crate::render::images::EmptyImageProvider,
+            instances: &crate::render::instances::EmptyInstanceProvider,
+            relevant: None,
+            text_layout: &crate::render::text::EmptyTextLayoutProvider,
+            path_simplify_area: 0.0,
+            fast_mode: false,
+            overrides: None,
+        }
+    }
+
+    #[test]
+    fn picture_metrics_capacity_is_fully_charged_to_the_owned_byte_cap() {
+        let (pool, mods, tree) = fixture(1, true);
+        let pass = pass(&pool, &mods);
+        let program = Program::compile(&pass, &tree, usize::MAX).unwrap();
+        let picture_bytes: usize = program
+            .nodes
+            .iter()
+            .map(|node| match &node.body {
+                Body::Picture(picture, _) => picture.approximate_bytes_used(),
+                _ => 0,
+            })
+            .sum();
+        let expected = picture_bytes
+            + program.nodes.capacity() * std::mem::size_of::<Node>()
+            + program.runtime.capacity() * std::mem::size_of::<Runtime>()
+            + program.exits.capacity() * std::mem::size_of::<usize>()
+            + program.picture_metrics.capacity()
+                * std::mem::size_of::<crate::metrics::FrameMetrics>();
+        assert_eq!(
+            program.bytes, expected,
+            "include unused metrics capacity, not just its length"
+        );
+        assert!(Program::compile(&pass, &tree, expected).is_some());
+        assert!(Program::compile(&pass, &tree, expected - 1).is_none());
+    }
+
+    #[test]
+    fn picture_metrics_allocate_in_batches_and_scalar_paint_reuses_them() {
+        const NODES: u32 = 10_000;
+        let (pool, mut mods, tree) = fixture(NODES, true);
+        let mut program = Program::compile(&pass(&pool, &mods), &tree, MAX_RETAINED_BYTES).unwrap();
+        assert_eq!(program.picture_metrics.len(), NODES as usize);
+        assert!(
+            program.metrics_growths <= 32,
+            "metrics vector must not allocate separately for every picture"
+        );
+        eprintln!("retained-picture-storage nodes={NODES} node_size={} metrics_size={} metrics_capacity={} metrics_growths={} owned_bytes={}", std::mem::size_of::<Node>(), std::mem::size_of::<crate::metrics::FrameMetrics>(), program.picture_metrics.capacity(), program.metrics_growths, program.bytes);
+        let growths = program.metrics_growths;
+        let mut surface = skia_safe::surfaces::raster_n32_premul((192, 192)).unwrap();
+        for delta in [(0.375, 0.625), (2.125, -1.375)] {
+            mods.update_translation_group(delta.0, delta.1);
+            program.paint(surface.canvas(), &pass(&pool, &mods), delta);
+        }
+        assert_eq!(program.metrics_growths, growths);
+        let (pool, mods, tree) = fixture(NODES, false);
+        let plain = Program::compile(&pass(&pool, &mods), &tree, MAX_RETAINED_BYTES).unwrap();
+        assert_eq!(
+            plain.picture_metrics.capacity(),
+            0,
+            "plain nodes allocate no picture counters"
+        );
+        assert_eq!(plain.metrics_growths, 0);
+        eprintln!(
+            "retained-plain-storage nodes={NODES} node_size={} owned_bytes={}",
+            std::mem::size_of::<Node>(),
+            plain.bytes
+        );
+    }
+
+    #[test]
+    fn plain_node_storage_does_not_inline_full_frame_metrics() {
+        let body = std::mem::size_of::<Body>();
+        let node = std::mem::size_of::<Node>();
+        let metrics = std::mem::size_of::<crate::metrics::FrameMetrics>();
+        eprintln!("retained-footprint body={body} node={node} frame_metrics={metrics}");
+        assert!(
+            body < metrics,
+            "plain retained nodes must not carry the complete picture metrics inline"
+        );
+    }
 }
