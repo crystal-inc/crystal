@@ -683,7 +683,6 @@ export class DeltaSerializerV2 {
         if (child) visit(child, sourceNode.id);
       }
     };
-    this.registry.retainDependencyRoot(set.id);
     visit(set, null, true);
     for (const previousId of installed?.nodeIds ?? []) {
       if (nodeIds.has(previousId)) continue;
@@ -1369,13 +1368,12 @@ export class DeltaSerializerV2 {
       parent === null
         ? structuralChildIds
         : autoLayoutPaintOrder(this.graph.getNode(parent), structuralChildIds);
-    const actual = this.registry.includeDependencyRoots(
-      parent,
-      childIds.filter(
-        (id) =>
-          this.registry.isInterned(id) &&
-          this.registry.parentOf.get(id) === parent,
-      ),
+    // Keep authored order separate from the receiver's hidden definitions.
+    // Their existing slots are composed once, below, from the live mirror.
+    const actual = childIds.filter(
+      (id) =>
+        this.registry.isInterned(id) &&
+        this.registry.parentOf.get(id) === parent,
     );
 
     const cached = this.registry.childOrder.get(parent) ?? [];
