@@ -245,6 +245,7 @@ const marks = {
     toDOM: styledSpan('fontStyle'),
   },
   color: { attrs: markAttrs('#000000'), toDOM: SPAN_TODOM },
+  colorOpacity: { attrs: markAttrs(1), toDOM: SPAN_TODOM },
   lineHeight: {
     attrs: markAttrs(DEFAULT_LINE_HEIGHT),
     toDOM: styledSpan('lineHeight'),

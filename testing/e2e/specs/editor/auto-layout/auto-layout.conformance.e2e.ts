@@ -62,6 +62,7 @@ import {
   UNBOUND,
   waitForTokenBinding,
 } from '../tokens/_tokensTestKit.ts';
+import { addToComponentThroughInspector } from '../components/instance-property-overrides/_instancePropertyOverridesTestKit.ts';
 
 const flow = (id: AutoLayoutFlow['id']): AutoLayoutFlow => {
   const found = AUTO_LAYOUT_FLOWS.find((candidate) => candidate.id === id);
@@ -2102,7 +2103,6 @@ describe('Auto Layout current-contract product conformance', () => {
     const wrappedBeforeOpacity = await exactBounds(harness, 'AL Wrapped');
     const bBeforeOpacity = await exactBounds(harness, 'AL W B');
     await selectPath(harness, ['AL Wrapped', 'AL W B']);
-    await (await harness.editor.property('Appearance')).click();
     await (await harness.editor.property('Opacity')).setNumber(0);
     expect(await exactBounds(harness, 'AL Wrapped')).toEqual(
       wrappedBeforeOpacity,
@@ -3347,9 +3347,9 @@ describe('Auto Layout current-contract product conformance', () => {
     ]);
     await (await harness.editor.property('Width sizing')).waitForValue('hug');
     await selectPath(harness, ['AL Ordinary Parent', 'AL Component Child']);
-    await (await harness.editor.property('+ Boolean property')).click();
+    await addToComponentThroughInspector(harness, 'Boolean property');
     await (
-      await harness.editor.property('Property name')
+      await harness.editor.property('Property 1 name')
     ).setValue('Show label');
     await waitForUniqueByAccessibleName(
       harness.target,

@@ -520,9 +520,6 @@ describe('editor tokens apply targets', () => {
     it('TOK-TARGET-016 — an opacity Token sent to the layer opacity binds the layer, not a fill', async () => {
       await runTokensCase(async (harness) => {
         await selectNode(harness, RECTANGLE);
-        // Appearance is a collapsed section; its opacity is only on screen once
-        // a designer opens it.
-        await (await harness.editor.property('Appearance')).click();
         await applyTokenFromMenu(harness, RATIO, ['Opacity']);
 
         await expectBoundAlone(harness, 'Opacity', RATIO, RECTANGLE_WITNESS);

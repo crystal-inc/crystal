@@ -14,7 +14,6 @@ export type PropertyPanelSectionId =
   | 'transform'
   | 'layoutGrid'
   | 'radialShape'
-  | 'layoutChild'
   | 'fill'
   | 'stroke'
   | 'cornerRadius'
@@ -75,10 +74,6 @@ export const PROPERTY_PANEL_SECTIONS = [
   {
     id: 'radialShape',
     properties: [PROPERTY_TARGET.radialShape.pointCount],
-  },
-  {
-    id: 'layoutChild',
-    properties: [PROPERTY_TARGET.layoutChild.participation],
   },
   {
     id: 'fill',

@@ -4,6 +4,7 @@ import {
   useSceneWithVersion,
 } from '@/features/editor/core/hooks';
 import type { BaseNode, ComponentPropertyDef } from '@repo/engine/nodes';
+import { devTrace } from '@repo/shared';
 import { hasComponent } from '@repo/engine/nodes';
 import {
   findEnclosingComponentSet,
@@ -359,10 +360,26 @@ export function useComponentSection(selection: PropertyPanelSelection) {
     const parent = getParent(nodeId);
     const parentSet =
       parent && hasComponent(parent, 'componentSet') ? parent : null;
+    devTrace('properties-panel.component-section', () => ({
+      branch: 'variant',
+      nodeId,
+      parentId: parent?.id ?? null,
+      parentIsSet: parentSet !== null,
+      graphVersion: graph.getVersion(),
+    }));
+
+    const variants =
+      parentSet && pageId
+        ? doc.componentRegistry
+            .getVariants({ pageId, nodeId: parentSet.id })
+            .map((variant) => ({ id: variant.id, name: variant.name }))
+        : [];
 
     return {
       type: 'component' as const,
       variantName: node.name,
+      variantId: nodeId,
+      variants,
       parentSetId: parentSet?.id ?? null,
       addVariant: parentSet ? () => addVariant({ setId: parentSet.id }) : null,
       rename: (name: string) => renameComponentNode({ nodeId, name }),

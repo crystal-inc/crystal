@@ -254,7 +254,11 @@ export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
 export { setInternalClipboard } from './shortcuts/actions';
 export { SelectionHandler } from './interactions/handlers/SelectionHandler';
 export { KeyboardHandler } from './shortcuts/KeyboardHandler';
-export { EyedropperHandler } from './interactions/EyedropperHandler';
+export {
+  EyedropperHandler,
+  type EyedropperSession,
+  type EyedropperSample,
+} from './interactions/EyedropperHandler';
 export { PenCreationHandler } from './interactions/handlers/PenCreationHandler';
 export { PencilCreationHandler } from './interactions/handlers/PencilCreationHandler';
 
@@ -341,3 +345,4 @@ export type {
 export { installCanvasDensityWatcher } from './render-core/canvasDensityWatcher';
 
 export * from './render-core/resource-budget/SharedResourceBudget';
+export { projectPlannedEditIntents } from './interactions/projectPlannedEditIntents';

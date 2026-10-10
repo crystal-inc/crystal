@@ -62,12 +62,14 @@ import { getClientHost, type NativeRenderCoreHost } from '@/platform';
 import { mainCanvasViewState } from '../engine/canvasStateBinding';
 import { createCanvasGeometryPublisher } from './canvasGeometry';
 import { isMainCanvasSession, type CanvasSession } from './canvasSession';
+import { createCanvasEyedropperPort } from '@/features/editor/core/eyedropper/createCanvasEyedropperPort';
 import { isTypingInInput } from '@/shared/utils/keyboard';
 
 /**
  * The minimal engine surface the ancillary wiring depends on.
  */
 interface LiveEngine {
+  readonly interactions?: RenderCoreCanvasEngine['interactions'];
   getTextLayoutSource(): ReturnType<
     RenderCoreCanvasEngine['getTextLayoutSource']
   >;
@@ -327,7 +329,14 @@ export function useCanvasEngine(
       const port: CanvasEngineResetPort = {
         id: `canvas-engine-${nextCanvasEngineId++}`,
         autoLayoutPreview: live.autoLayoutPreview,
-        beginReset: () => live.beginReset(),
+        eyedropper:
+          live.interactions && glCanvas
+            ? createCanvasEyedropperPort(live.interactions, glCanvas)
+            : undefined,
+        beginReset: () => {
+          port.eyedropper?.cancel();
+          return live.beginReset();
+        },
         endReset: () => live.endReset(),
         resync: () => live.markDirty(),
         settleApplied: () => live.settleToFullApplied(),
@@ -412,7 +421,17 @@ export function useCanvasEngine(
               // drive so the e2e image-paint gate can force a fresh frame then
               // assert a node painted a real bitmap.
               setDevSamplePixel(
-                (x, y) => loaded.samplePixel(x, y),
+                (x, y) => {
+                  const color = loaded.samplePixel(x, y);
+                  return color
+                    ? {
+                        r: Math.round(color.r * 255),
+                        g: Math.round(color.g * 255),
+                        b: Math.round(color.b * 255),
+                        a: Math.round(color.a * 255),
+                      }
+                    : null;
+                },
                 () => renderEngine.settleToFull(),
               );
               setProfilerBackend('render-core');

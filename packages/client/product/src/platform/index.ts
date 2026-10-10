@@ -7,6 +7,7 @@ export {
 } from './BrowserHost';
 export type {
   ClientHost,
+  ColorSamplerHost,
   FilePickerFilter,
   FileHost,
   LocalFileDragEvent,

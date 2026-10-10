@@ -24,7 +24,7 @@ const coordinateClassName =
 
 // Mounted only while a Mixed field's details are open. It has its own complete
 // subscription so the per-node list stays live even when the scalar stays Mixed.
-function PositionDetails({
+export function PositionDetails({
   selection,
   axis,
   graph,

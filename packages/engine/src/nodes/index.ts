@@ -81,6 +81,15 @@ export {
   resolveTextRelativeRange,
   textFragmentToPmJson,
 } from './text/textDocFragment';
+export {
+  captureTextColorRange,
+  resolveTextColorRange,
+  resolvePinnedTextColorRange,
+  readTextRangeColor,
+  readTextRangeOpacity,
+  textColorRangeIdentity,
+} from './text/textColorRange';
+export type { TextColorRange } from './text/textColorRange';
 export type {
   TextAbsoluteRange,
   TextDocJson,

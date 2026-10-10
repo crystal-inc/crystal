@@ -8,6 +8,7 @@
  * derive the same line box from the shared wire payload.
  */
 import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 import { flattenTextDoc } from '../../../src/render-core/readback/flattenTextDoc';
 import {
   makeFragmentFromParagraphs,
@@ -21,7 +22,11 @@ const CONTAINER = {
   maxLines: null,
 };
 
-function interner(): (family: string, weight: number, italic: boolean) => number {
+function interner(): (
+  family: string,
+  weight: number,
+  italic: boolean,
+) => number {
   const ids = new Map<string, number>();
   return (family, weight, italic) => {
     const key = `${family}|${weight}|${italic}`;
@@ -31,6 +36,17 @@ function interner(): (family: string, weight: number, italic: boolean) => number
 }
 
 describe('flattenTextDoc — the empty paragraph', () => {
+  it('combines independent run opacity with the alpha supplied by a bound base color', () => {
+    const doc = makeFragmentFromPlainText('alpha');
+    const paragraph = doc.get(0) as Y.XmlElement;
+    const text = paragraph.get(0) as Y.XmlText;
+    text.format(0, 5, {
+      color: { value: '#00ff0080', tokenRef: 'brand.green' },
+      colorOpacity: { value: 0.5, tokenRef: null },
+    });
+    const flat = flattenTextDoc({ ...CONTAINER, doc }, interner());
+    expect(flat.paragraphs[0]!.spans[0]!.color).toBe(0x00ff0040);
+  });
   it('gives a caret-only document one styled run rather than none', () => {
     const flat = flattenTextDoc(
       { ...CONTAINER, doc: makeFragmentFromPlainText('') },
