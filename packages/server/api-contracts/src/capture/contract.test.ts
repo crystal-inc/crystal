@@ -7,7 +7,7 @@ import {
 
 describe('capture viewport', () => {
   it('defaults to a 1440px full-height render', () => {
-    expect(ViewportSchema.parse({})).toEqual({ width: 1440, fullHeight: true })
+    expect(ViewportSchema.parse({})).toEqual({ width: 1440, height: 900, pixelRatio: 1, fullHeight: true })
   })
 
   it('accepts widths up to the cap', () => {
@@ -37,3 +37,11 @@ it('accepts the old capture input and only known editable format versions', () =
     }).success,
   ).toBe(false);
 });
+
+
+it('defaults web import to pixel-perfect mode and accepts an explicit editable capture', () => {
+  expect(CaptureInputSchema.parse({ url: 'https://example.com' }).mode).toBe('pixel-perfect')
+  expect(CaptureInputSchema.parse({ url: 'https://example.com', mode: 'editable' }).mode).toBe('editable')
+  expect(CaptureInputSchema.safeParse({ url: 'https://example.com', mode: 'unknown' }).success).toBe(false)
+  expect(ViewportSchema.parse({ width: 800, height: 600 }).height).toBe(600)
+})

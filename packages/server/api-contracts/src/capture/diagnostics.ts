@@ -18,6 +18,7 @@ export type CaptureWarning = z.infer<typeof CaptureWarningSchema>
 export const CaptureMetricsSchema = z.object({
   captureMs: z.number(),
   viewportWidth: z.number(),
+  pixelRatio: z.number().optional(),
   pageHeight: z.number().optional(),
   nodeCount: z.number().optional(),
   requestCount: z.number().optional(),

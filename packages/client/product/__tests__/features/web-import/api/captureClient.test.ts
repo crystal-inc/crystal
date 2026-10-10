@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ORPCError } from '@orpc/client';
 import {
   captureErrorMessage,
@@ -10,7 +10,9 @@ vi.mock('@/shared/api/client', () => ({
   apiClient: { capture: { renderWebLayers: capture } },
 }));
 
-it('requests the editable layer format so the server can safely support older clients', async () => {
+afterEach(() => { capture.mockReset(); vi.unstubAllGlobals() })
+
+it('requests a pixel-perfect import at a fixed original viewport', async () => {
   capture.mockResolvedValueOnce({
     layerTree: { root: {} },
     warnings: [],
@@ -19,10 +21,18 @@ it('requests the editable layer format so the server can safely support older cl
   await renderWebLayers('https://example.com', 800);
   expect(capture).toHaveBeenCalledWith({
     url: 'https://example.com',
-    viewport: { width: 800, fullHeight: true },
+    viewport: { width: 800, height: 900, pixelRatio: 1, fullHeight: true },
+    mode: 'pixel-perfect',
     formatVersion: 2,
   });
 });
+
+it('captures at the current Retina density so imported text is not upscaled from a low-resolution bitmap', async () => {
+  vi.stubGlobal('devicePixelRatio', 2)
+  capture.mockResolvedValueOnce({ layerTree: { root: {} }, warnings: [], metrics: {} })
+  await renderWebLayers('https://example.com')
+  expect(capture).toHaveBeenLastCalledWith({ url: 'https://example.com', viewport: { width: 1440, height: 900, pixelRatio: 2, fullHeight: true }, mode: 'pixel-perfect', formatVersion: 2 })
+})
 
 describe('captureErrorMessage', () => {
   it('maps UNSAFE_URL to a safety message', () => {
