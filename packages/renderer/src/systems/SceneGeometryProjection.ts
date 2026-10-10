@@ -23,6 +23,7 @@ import { SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../types';
 import type { DirtyFlags } from '../types';
 import type { SharedEngineContext } from '../core/EnginePlugin';
+import { ALL_SENTINEL } from '../core/DirtyTracker';
 import type { EngineSystem } from './SystemLayer';
 import {
   LiveEditSession,
@@ -38,6 +39,12 @@ import {
   DEFAULT_GEOMETRY_STAGES,
   prepareDefaultGeometryStageCandidates,
 } from './sceneGeometry/defaultStages';
+import {
+  geometryInvalidationsForDirty,
+  prepareWholeScopeGeometryInvalidations,
+  textContentInvalidations,
+  WholeScopeGeometryInvalidations,
+} from './sceneGeometry/invalidation';
 
 // Module-owned canonical identities; later exported stage/vector mutation cannot grant authority.
 const CANONICAL_DEFAULT_STAGE_METHODS = DEFAULT_GEOMETRY_STAGES.map(
@@ -106,6 +113,10 @@ import { getActiveTextLayoutMetricsProvider } from '../text-metrics/activeTextLa
 import { createCacheScope } from '@repo/shared';
 
 export { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
+export {
+  geometryInvalidationsForDirty,
+  prepareWholeScopeGeometryInvalidations,
+} from './sceneGeometry/invalidation';
 export type {
   GeometryFrameStats,
   GeometryProjectionDiagnostic,
@@ -117,8 +128,6 @@ export type {
   GeometryStageContext,
   SceneGeometryPlan,
 } from './sceneGeometry/types';
-
-const ALL_SENTINEL = '__all__';
 
 function instanceResolutionRejection(
   graph: SceneGraphLike,
@@ -194,159 +203,6 @@ function factsForAffectedIds(
       reason: 'node-change' as const,
     })),
   );
-}
-
-/** The quantities a text-content edit re-opens. */
-const TEXT_CONTENT_QUANTITIES = [
-  'intrinsic-inline',
-  'intrinsic-block',
-  'baseline',
-] as const satisfies readonly GeometryQuantityRef['quantity'][];
-
-/** Re-open text sizing for nodes still owed a measurement, as a text edit would. */
-function textContentInvalidations(
-  nodeIds: readonly string[],
-): readonly GeometryInvalidationFact[] {
-  return nodeIds.flatMap((nodeId) =>
-    TEXT_CONTENT_QUANTITIES.map((quantity) => ({
-      nodeId,
-      quantity,
-      reason: 'text-content' as const,
-    })),
-  );
-}
-
-/** Translate renderer dirtiness into the first quantity frontier. */
-export function geometryInvalidationsForDirty(
-  graph: SceneGraphLike,
-  dirty: DirtyFlags | undefined,
-  allowTranslation = false,
-): readonly GeometryInvalidationFact[] | undefined {
-  if (!dirty || dirty.nodes.has(ALL_SENTINEL)) return undefined;
-  if (dirty.nodes.size === 0) return undefined;
-  const rows = new Map<
-    string,
-    { facts: GeometryInvalidationFact[]; seen: Set<string> }
-  >();
-  const add = (
-    nodeId: string,
-    quantities: readonly GeometryQuantityRef['quantity'][],
-    reason: GeometryInvalidationFact['reason'],
-  ): void => {
-    let row = rows.get(nodeId);
-    if (row === undefined) {
-      row = { facts: [], seen: new Set() };
-      rows.set(nodeId, row);
-    }
-    for (const quantity of quantities) {
-      const key = `${quantity}\u0000${reason}`;
-      if (row.seen.has(key)) continue;
-      row.seen.add(key);
-      row.facts.push({ nodeId, quantity, reason });
-    }
-  };
-  for (const nodeId of dirty.nodes) {
-    if (!graph.getNode(nodeId)) return undefined;
-    const touched = dirty.nodeTouches.get(nodeId);
-    if (!touched || touched.size === 0) {
-      add(nodeId, GEOMETRY_QUANTITIES, 'node-change');
-      continue;
-    }
-    for (const component of touched) {
-      switch (component) {
-        case 'text':
-          add(nodeId, TEXT_CONTENT_QUANTITIES, 'text-content');
-          break;
-        case 'children':
-          add(
-            nodeId,
-            [
-              'intrinsic-inline',
-              'intrinsic-block',
-              'allocated-inline',
-              'allocated-block',
-              'final-transform',
-            ],
-            'layout-config',
-          );
-          break;
-        case 'transform':
-          if (
-            allowTranslation &&
-            graph.hasCompleteShadowProjection?.() !== false &&
-            touched.size === 1 &&
-            dirty.transformPositionOnly?.get(nodeId) === true &&
-            graph.getNode(nodeId)?.parentId == null
-          ) {
-            // Moving a settled root changes world placement, not the local
-            // quantities derived by these stages. Its descendants retain their
-            // local boxes, including Flex, constraints and auto-fit geometry.
-            break;
-          }
-          add(
-            nodeId,
-            [
-              'intrinsic-inline',
-              'intrinsic-block',
-              'reservation-inline',
-              'reservation-block',
-              'final-transform',
-            ],
-            'child-size',
-          );
-          break;
-        case 'layoutChild':
-        case 'constraints':
-        case 'appearance':
-          add(
-            nodeId,
-            ['reservation-inline', 'reservation-block', 'final-transform'],
-            'participation',
-          );
-          break;
-        case 'strokes':
-          add(
-            nodeId,
-            [
-              'intrinsic-inline',
-              'intrinsic-block',
-              'reservation-inline',
-              'reservation-block',
-            ],
-            'stroke',
-          );
-          break;
-        case 'points':
-        case 'path':
-        case 'radialShape':
-        case 'image':
-          add(
-            nodeId,
-            [
-              'intrinsic-inline',
-              'intrinsic-block',
-              'reservation-inline',
-              'reservation-block',
-            ],
-            'child-size',
-          );
-          break;
-        default:
-          break;
-      }
-    }
-  }
-  return [...rows.keys()]
-    .sort(compareCodeUnits)
-    .flatMap((nodeId) =>
-      rows
-        .get(nodeId)!
-        .facts.sort(
-          (left, right) =>
-            compareCodeUnits(left.quantity, right.quantity) ||
-            compareCodeUnits(left.reason, right.reason),
-        ),
-    );
 }
 
 function geometryGraphScope(
@@ -557,6 +413,7 @@ export class SceneGeometryProjection {
     read: GeometryReadView,
     options: GeometryProjectionOptions = {},
     preparedGraph?: GeometryDependencyIndex | GeometryNodeOrder,
+    wholeScopeSeed?: WholeScopeGeometryInvalidations,
   ): GeometryProjectionResult {
     const textLayoutMetrics = this.getTextLayoutMetrics
       ? this.getTextLayoutMetrics()
@@ -576,16 +433,43 @@ export class SceneGeometryProjection {
         stageDurations: NO_STAGE_TIMINGS,
       };
     }
+    const canUseNodeFrontier =
+      options.maxTasks === undefined &&
+      read.getRevision !== undefined &&
+      SceneGeometryProjection.hasCanonicalDefaultStages(this);
+    const preparedSeed =
+      options.invalidations === undefined &&
+      options.invalidatedIds === undefined &&
+      wholeScopeSeed !== undefined
+        ? WholeScopeGeometryInvalidations.read(wholeScopeSeed)
+        : undefined;
+    // Validate membership against the actual effective read/order as well as
+    // the raw native scene. Same revision alone proves no geometry invariant.
+    const canUsePreparedSeed =
+      canUseNodeFrontier &&
+      preparedSeed !== undefined &&
+      preparedGraph !== undefined &&
+      read.getRevision?.() === preparedSeed.revision &&
+      preparedGraph.depthByNodeId.size === preparedSeed.rows.size &&
+      [...preparedGraph.depthByNodeId.keys()].every((id) =>
+        preparedSeed.rows.has(id),
+      );
+    const invalidations =
+      options.invalidations ??
+      (canUsePreparedSeed || preparedSeed === undefined
+        ? undefined
+        : wholeScopeSeed!.resolve());
     const seedNodeIds =
-      options.invalidations !== undefined
-        ? options.invalidations.map(({ nodeId }) => nodeId)
+      invalidations !== undefined
+        ? invalidations.map(({ nodeId }) => nodeId)
         : options.invalidatedIds !== undefined &&
             options.invalidatedIds.length > 0
           ? options.invalidatedIds
           : undefined;
     const reusableGraph =
       options.maxTasks === undefined &&
-      (options.invalidations !== undefined ||
+      (invalidations !== undefined ||
+        canUsePreparedSeed ||
         (preparedGraph !== undefined &&
           (hasFullTasks(preparedGraph) ||
             !hasGeometryDependencies(preparedGraph))))
@@ -631,7 +515,7 @@ export class SceneGeometryProjection {
     // Explicit task budgets and custom stages still use the exact worklist;
     // cycle diagnostics resolve that same worklist lazily if needed.
     const invalidatedNodes =
-      options.invalidations === undefined &&
+      invalidations === undefined &&
       options.invalidatedIds !== undefined &&
       options.invalidatedIds.length > 0
         ? collectGeometryInvalidation(read, options.invalidatedIds, compareIds)
@@ -640,20 +524,19 @@ export class SceneGeometryProjection {
       invalidatedNodes === undefined ||
       (invalidatedNodes.size === taskOrder.depthByNodeId.size &&
         [...invalidatedNodes].every((id) => taskOrder.depthByNodeId.has(id)));
-    const canUseNodeFrontier =
-      options.maxTasks === undefined &&
-      read.getRevision !== undefined &&
-      SceneGeometryProjection.hasCanonicalDefaultStages(this);
     const wholeFrontier =
       canUseNodeFrontier &&
-      (options.invalidations === undefined
+      (invalidations === undefined
         ? coversScope
-        : coversGeometryScope(taskOrder, options.invalidations));
+        : coversGeometryScope(taskOrder, invalidations));
     const resolveWorklist = (): readonly GeometryQuantityRef[] => {
-      if (options.invalidations !== undefined) {
+      const exactInvalidations =
+        invalidations ??
+        (preparedSeed === undefined ? undefined : wholeScopeSeed!.resolve());
+      if (exactInvalidations !== undefined) {
         return planGeometryWorklist(
           dependencies(),
-          options.invalidations,
+          exactInvalidations,
           compareIds,
         );
       }
@@ -679,7 +562,7 @@ export class SceneGeometryProjection {
           ? orderedGeometryNodes(taskOrder, compareIds)
           : planGeometryAffectedIds(
               dependencies(),
-              options.invalidations ?? factsForAffectedIds(invalidatedNodes!),
+              invalidations ?? factsForAffectedIds(invalidatedNodes!),
               compareIds,
             );
     const previousContainerSizes = options.previousContainerSizes ?? new Map();
@@ -1206,23 +1089,33 @@ export class SceneGeometrySystem implements EngineSystem {
       return;
     }
 
+    const canonicalStages = SceneGeometryProjection.hasCanonicalDefaultStages(
+      this.projection,
+    );
+    const allowTranslation =
+      canonicalStages &&
+      !dirty?.editing &&
+      !dirty?.tokens &&
+      !dirty?.viewport &&
+      this.diagnostics.length === 0 &&
+      this.dependencyStructuralVersion !== undefined &&
+      this.dependencyStructuralVersion === graph.getStructuralVersion?.();
+    const wholeScopeSeed =
+      this.version >= 0 &&
+      !this.geometryDeferred &&
+      owedTextIds.length === 0 &&
+      canonicalStages &&
+      dirty !== undefined &&
+      this.dependencyGraph !== null &&
+      dirty.nodes.size >= this.dependencyGraph.depthByNodeId.size
+        ? prepareWholeScopeGeometryInvalidations(graph, dirty, allowTranslation)
+        : undefined;
     const dirtyInvalidations =
       this.version < 0 || this.geometryDeferred
         ? undefined
-        : geometryInvalidationsForDirty(
-            graph,
-            dirty,
-            SceneGeometryProjection.hasCanonicalDefaultStages(
-              this.projection,
-            ) &&
-              !dirty?.editing &&
-              !dirty?.tokens &&
-              !dirty?.viewport &&
-              this.diagnostics.length === 0 &&
-              this.dependencyStructuralVersion !== undefined &&
-              this.dependencyStructuralVersion ===
-                graph.getStructuralVersion?.(),
-          );
+        : wholeScopeSeed !== undefined
+          ? undefined
+          : geometryInvalidationsForDirty(graph, dirty, allowTranslation);
     // A full projection already covers the owed tail. An incremental one must
     // reopen text quantities before considering a translation-only shortcut.
     const invalidations =
@@ -1239,7 +1132,7 @@ export class SceneGeometrySystem implements EngineSystem {
     // fails closed to a fresh graph.
     const preservesDependencies =
       this.dependencyGraph !== null &&
-      invalidations !== undefined &&
+      (invalidations !== undefined || wholeScopeSeed !== undefined) &&
       this.dependencyStructuralVersion !== undefined &&
       this.dependencyStructuralVersion === graph.getStructuralVersion?.() &&
       !this.geometryDeferred &&
@@ -1335,6 +1228,7 @@ export class SceneGeometrySystem implements EngineSystem {
           : {}),
       },
       this.dependencyGraph ?? undefined,
+      wholeScopeSeed,
     );
     // The full task vector is only needed when projecting an entire scene.
     // Incremental planning uses node/order indexes and edges; retaining a

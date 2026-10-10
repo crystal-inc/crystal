@@ -80,6 +80,13 @@ function isBottomUpQuantity(ordinal: number): boolean {
   return ordinal <= 2 || ordinal >= 7;
 }
 
+export function isBottomUpGeometryQuantity(
+  quantity: GeometryQuantity,
+): boolean {
+  const ordinal = quantityOrdinal.get(quantity);
+  return ordinal !== undefined && isBottomUpQuantity(ordinal);
+}
+
 const quantitiesInTaskGroupOrder = [
   ...GEOMETRY_QUANTITIES.filter((_, ordinal) => isBottomUpQuantity(ordinal)),
   ...GEOMETRY_QUANTITIES.filter((_, ordinal) => !isBottomUpQuantity(ordinal)),
@@ -373,11 +380,9 @@ export function coversGeometryScope(
 ): boolean {
   const nodes = new Set<string>();
   for (const fact of invalidations) {
-    const ordinal = quantityOrdinal.get(fact.quantity);
     if (
       order.depthByNodeId.has(fact.nodeId) &&
-      ordinal !== undefined &&
-      isBottomUpQuantity(ordinal)
+      isBottomUpGeometryQuantity(fact.quantity)
     ) {
       nodes.add(fact.nodeId);
     }

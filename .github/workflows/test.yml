@@ -99,7 +99,7 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: |
           pnpm --filter @repo/engine exec vitest run SpatialIndex spatial-index batchSiblingAllocator newContainerChildren wrapInContainer reparentSiblings observerPositionAdmission observerSurvivingLocalKeys SceneGraph.liveRead SceneGraph.batchRead
-          pnpm --filter @repo/renderer exec vitest run spatialIndexReconcile readPlan fullTaskOrder dependencyGraph SceneGeometryPipeline SceneGeometryPreparedWrap reflowSafety
+          pnpm --filter @repo/renderer exec vitest run spatialIndexReconcile SceneGeometrySystem.wholeScopeFrontier readPlan fullTaskOrder dependencyGraph SceneGeometryPipeline SceneGeometryPreparedWrap reflowSafety
           pnpm --filter @repo/product exec vitest run autoLayoutMultiSelection autoLayout.dom.test.tsx autoLayoutShortcuts.dom.test.tsx
           pnpm --filter @repo/workspace exec vitest run Undo.atomicCapture
 
