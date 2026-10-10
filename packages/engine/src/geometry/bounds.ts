@@ -2,7 +2,7 @@ import type { AffineBoxEnvelope } from './affine';
 import type { Bounds, Point } from './types';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { SideValues } from '@repo/shared';
-import { getWorldTransform } from './worldTransform';
+import { getWorldBoxOrigin, getWorldTransform } from './worldTransform';
 import { getNodeWorldCornerBounds } from './worldCorners';
 import { strokeOutwardExtents } from './borderGeometry';
 import { hasComponent, type BaseNode } from '../nodes';
@@ -88,7 +88,7 @@ export function marqueeOverlapsOutline(
 export function getNodeWorldBounds(graph: SceneGraphLike, id: string): Bounds {
   const node = graph.getNode(id);
   if (!node) return { x: 0, y: 0, width: 0, height: 0 };
-  const { x, y } = getWorldTransform(graph, id);
+  const { x, y } = getWorldBoxOrigin(graph, id);
   return {
     x,
     y,

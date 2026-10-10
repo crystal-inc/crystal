@@ -1,11 +1,70 @@
-import type { SceneGraphLike } from "../scene/SceneGraphLike";
+import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { Point, WorldTransform } from './types';
 import {
   decomposeAffine,
   invertAffine,
   mapAffinePoint,
   nodeWorldAffine,
+  type Affine2D,
 } from './affine';
+
+/** Shared dimension/world reads; project directly into the requested result. */
+function projectWorldPlacement<T>(
+  graph: SceneGraphLike,
+  id: string,
+  project: (centre: Point, width: number, height: number, world: Affine2D) => T,
+): T | null {
+  const node = graph.getNode(id);
+  if (!node) return null;
+  const { width, height } = node.components.transform;
+  const world = nodeWorldAffine(graph, id);
+  const centre = mapAffinePoint(world, { x: width / 2, y: height / 2 });
+  return project(centre, width, height, world);
+}
+
+function boxOriginFromPlacement(
+  centre: Point,
+  width: number,
+  height: number,
+): Point {
+  return { x: centre.x - width / 2, y: centre.y - height / 2 };
+}
+
+function worldTransformFromPlacement(
+  centre: Point,
+  width: number,
+  height: number,
+  world: Affine2D,
+): WorldTransform {
+  const { rotation, skew, scaleX, scaleY } = decomposeAffine(world);
+
+  return {
+    x: centre.x - width / 2,
+    y: centre.y - height / 2,
+    // `decomposeAffine` already returns the shared `[-180, 180)` canonical
+    // representative, so equal placements built by different routes compare
+    // equal without introducing a second wrapping convention here.
+    //
+    // This IS a change of value, not only of range — the old summing model
+    // returned the raw accumulated angle, so a node at -30 no longer reports 330
+    // with no ancestor rotation. Nothing is lost: an accumulated angle is not
+    // recoverable from a matrix at all (720° and 0° are the same matrix), so
+    // some representative had to be chosen once the chain is composed, and a
+    // canonical one is the only choice that makes equal orientations compare
+    // equal. Every consumer feeds this to trigonometry or a render payload,
+    // where it is periodic and the choice is invisible.
+    //
+    // The exception is SUBTRACTING two of these to get a local angle: the
+    // difference of two independently wrapped values can land ±360 from the
+    // intended one, which would be stored and shown to the user. Callers must
+    // therefore compose LOCAL rotations rather than difference world ones —
+    // see `duplicateNodes`, the only place that needed it.
+    rotation,
+    skew,
+    scaleX,
+    scaleY,
+  };
+}
 
 /**
  * Where a node's LOCAL BOX ends up in world space.
@@ -42,40 +101,24 @@ export function getWorldTransform(
   graph: SceneGraphLike,
   id: string,
 ): WorldTransform {
-  const node = graph.getNode(id);
-  if (!node) return { x: 0, y: 0, rotation: 0, skew: 0, scaleX: 1, scaleY: 1 };
+  return (
+    projectWorldPlacement(graph, id, worldTransformFromPlacement) ?? {
+      x: 0,
+      y: 0,
+      rotation: 0,
+      skew: 0,
+      scaleX: 1,
+      scaleY: 1,
+    }
+  );
+}
 
-  const { width, height } = node.components.transform;
-  const world = nodeWorldAffine(graph, id);
-  const centre = mapAffinePoint(world, { x: width / 2, y: height / 2 });
-  const { rotation, skew, scaleX, scaleY } = decomposeAffine(world);
-
-  return {
-    x: centre.x - width / 2,
-    y: centre.y - height / 2,
-    // `decomposeAffine` already returns the shared `[-180, 180)` canonical
-    // representative, so equal placements built by different routes compare
-    // equal without introducing a second wrapping convention here.
-    //
-    // This IS a change of value, not only of range — the old summing model
-    // returned the raw accumulated angle, so a node at -30 no longer reports 330
-    // with no ancestor rotation. Nothing is lost: an accumulated angle is not
-    // recoverable from a matrix at all (720° and 0° are the same matrix), so
-    // some representative had to be chosen once the chain is composed, and a
-    // canonical one is the only choice that makes equal orientations compare
-    // equal. Every consumer feeds this to trigonometry or a render payload,
-    // where it is periodic and the choice is invisible.
-    //
-    // The exception is SUBTRACTING two of these to get a local angle: the
-    // difference of two independently wrapped values can land ±360 from the
-    // intended one, which would be stored and shown to the user. Callers must
-    // therefore compose LOCAL rotations rather than difference world ones —
-    // see `duplicateNodes`, the only place that needed it.
-    rotation,
-    skew,
-    scaleX,
-    scaleY,
-  };
+/** Same world box origin and read order as getWorldTransform, without
+ * decomposing orientation. Missing nodes return the origin. */
+export function getWorldBoxOrigin(graph: SceneGraphLike, id: string): Point {
+  return (
+    projectWorldPlacement(graph, id, boxOriginFromPlacement) ?? { x: 0, y: 0 }
+  );
 }
 
 /**
@@ -95,8 +138,7 @@ export function getParentWorldOffset(
   parentId: string | null,
 ): { x: number; y: number } {
   if (!parentId) return { x: 0, y: 0 };
-  const wt = getWorldTransform(graph, parentId);
-  return { x: wt.x, y: wt.y };
+  return getWorldBoxOrigin(graph, parentId);
 }
 
 /**
@@ -134,14 +176,17 @@ export function localPositionUnderParent(
   const node = graph.getNode(id);
   if (!node) return { x: 0, y: 0 };
 
-  const world = getWorldTransform(graph, id);
+  const world = getWorldBoxOrigin(graph, id);
   // A root-level node's local space IS world space.
   if (!parentId) return { x: world.x, y: world.y };
 
   const { width, height } = node.components.transform;
-  const centre = mapAffinePoint(invertAffine(nodeWorldAffine(graph, parentId)), {
-    x: world.x + width / 2,
-    y: world.y + height / 2,
-  });
+  const centre = mapAffinePoint(
+    invertAffine(nodeWorldAffine(graph, parentId)),
+    {
+      x: world.x + width / 2,
+      y: world.y + height / 2,
+    },
+  );
   return { x: centre.x - width / 2, y: centre.y - height / 2 };
 }

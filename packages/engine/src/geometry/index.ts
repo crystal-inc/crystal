@@ -30,6 +30,7 @@ export {
 } from './affine';
 export {
   getWorldTransform,
+  getWorldBoxOrigin,
   getParentWorldOffset,
   localPositionUnderParent,
 } from './worldTransform';
