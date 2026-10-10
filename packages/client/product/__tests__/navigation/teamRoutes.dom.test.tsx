@@ -603,11 +603,10 @@ it('renders independent team context and keeps personal selection after a full p
   });
   const mounted = render(<ProductApp composition={f.composition} />);
   const user = userEvent.setup();
-  await screen.findByRole('option', { name: 'Beta' });
-  await user.selectOptions(
-    screen.getByRole('combobox', { name: 'Workspace context' }),
-    'Beta',
+  await user.click(
+    await screen.findByRole('button', { name: /^Switch workspace:/ }),
   );
+  await user.click(await screen.findByRole('menuitem', { name: 'Beta' }));
   await screen.findByRole('heading', { name: 'Beta' });
   expect(f.fake.catalog.listProjects).toHaveBeenCalledWith('Beta');
   // Team route and switcher share the same list query instead of refetching membership.
@@ -620,13 +619,11 @@ it('renders independent team context and keeps personal selection after a full p
   mounted.unmount();
   render(<ProductApp composition={f.composition} />);
   await screen.findByRole('heading', { name: 'Drafts' });
-  expect(
-    (
-      screen.getByRole('combobox', {
-        name: 'Workspace context',
-      }) as HTMLSelectElement
-    ).value,
-  ).toBe('');
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: /^Switch workspace:/ }).textContent,
+    ).toContain('Personal workspace'),
+  );
   expect(f.fake.catalog.setCurrentTeam).toHaveBeenCalledTimes(2);
 });
 it.each([
@@ -798,10 +795,11 @@ it.each(['account', 'session'] as const)(
         await invalidation.promise;
       });
     render(<ProductApp composition={f.composition} />);
-    await screen.findByRole('option', { name: 'Beta' });
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: 'Workspace context' }),
-      'Beta',
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^Switch workspace:/ }),
+    );
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Beta' }),
     );
     await waitFor(() => expect(invalidate).toHaveBeenCalled());
     await act(async () =>
@@ -1042,10 +1040,11 @@ it.each(['newer personal selection', 'leave and return'] as const)(
       id === 'Beta' ? pending.promise : Promise.resolve(),
     );
     render(<ProductApp composition={f.composition} />);
-    await screen.findByRole('option', { name: 'Beta' });
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: 'Workspace context' }),
-      'Beta',
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^Switch workspace:/ }),
+    );
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Beta' }),
     );
     await waitFor(() =>
       expect(f.fake.catalog.setCurrentTeam).toHaveBeenCalledWith('Beta'),

@@ -39,8 +39,7 @@ describe('Teams membership journey', () => {
       await ui.navigate('/drafts');
       const draftPath = await ui.createWorkspace();
       await ui.navigate('/');
-      await ui.createTeam(`Team ${id}`);
-      const teamId = String(await ui.field('Workspace context').getValue());
+      const teamId = await ui.createTeam(`Team ${id}`);
       const projectPath = await ui.createProject(`Shared project ${id}`);
       const filePath = await ui.createWorkspace();
       sharedWorkspacePath = filePath;

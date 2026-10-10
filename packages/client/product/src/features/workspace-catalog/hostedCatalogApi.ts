@@ -28,6 +28,8 @@ export interface HostedCatalogRuntime {
   scope: HostedCatalogScope;
   api: ApiContractClient;
   version: 1 | 2;
+  /** Team creation is unavailable unless the server explicitly enables it. */
+  teamsEnabled?: boolean;
   links: ReturnType<typeof createResourceLinkContext>;
 }
 
@@ -181,8 +183,10 @@ export async function openHostedWorkspaceCatalog(
       'catalog' in raw.capabilities
         ? raw.capabilities.catalog
         : null;
+    let teamsEnabled = false;
     if (version === 2) {
-      hostedCatalogBootstrapV2Schema.parse(raw);
+      teamsEnabled =
+        hostedCatalogBootstrapV2Schema.parse(raw).capabilities.teamsEnabled;
       const previewListeners = new Set<() => void>();
       const references = new Map<
         string,
@@ -300,7 +304,7 @@ export async function openHostedWorkspaceCatalog(
       };
     } else throw new Error('Unsupported hosted catalog capability.');
     scope.assertActive();
-    return { catalog, runtime: { api, scope, version, links } };
+    return { catalog, runtime: { api, scope, version, links, teamsEnabled } };
   } catch (error) {
     scope.destroy();
     await catalog?.destroy();

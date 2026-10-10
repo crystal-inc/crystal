@@ -28,8 +28,7 @@ describe('Teams private projects', () => {
     const owner = teamsUi();
     const sessions: TeamsBrowser[] = [];
     try {
-      await owner.createTeam(`Private team ${id}`);
-      const teamId = String(await owner.field('Workspace context').getValue());
+      const teamId = await owner.createTeam(`Private team ${id}`);
       const privateProjectPath = await owner.createProject(
         `Private parent ${id}`,
       );

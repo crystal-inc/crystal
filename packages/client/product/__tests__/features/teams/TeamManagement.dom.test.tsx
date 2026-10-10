@@ -28,7 +28,7 @@ import {
   type BlockedTeamMember,
   type ResourceInvite,
 } from '@repo/api-contracts';
-import type { TeamId, UserId } from '@repo/workspace';
+import type { ProjectId, TeamId, UserId } from '@repo/workspace';
 import { TeamPage } from '@/features/teams/ui/TeamPage';
 import { TeamSwitcher } from '@/features/teams/ui/TeamSwitcher';
 import {
@@ -142,6 +142,8 @@ function fixture(
     section?: string;
     empty?: boolean;
     local?: boolean;
+    overview?: boolean;
+    teamsEnabled?: boolean;
   } = {},
 ) {
   const fake = createFakeWorkspaceCatalog();
@@ -407,6 +409,7 @@ function fixture(
     api: createHostedCatalogApi(scope),
     links: createResourceLinkContext({ scope }),
     version: 2 as const,
+    teamsEnabled: options.teamsEnabled ?? true,
   };
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -434,7 +437,9 @@ function fixture(
             ) : (
               <TeamPage
                 teamId={fake.team.id}
-                section={options.section ?? 'members'}
+                section={
+                  options.overview ? undefined : (options.section ?? 'members')
+                }
               />
             )}
             <CurrentRoute />
@@ -467,6 +472,15 @@ function fixture(
     },
     refetch: () => client.invalidateQueries(),
   };
+}
+
+async function openCreateTeam(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    await screen.findByRole('button', { name: /^Switch workspace:/ }),
+  );
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Create team' }),
+  );
 }
 
 it('owner sees ownership actions; admin cannot promote role; pending invite can be canceled and resent', async () => {
@@ -673,9 +687,7 @@ it('issues an invitation with view as the independent default content access', a
 });
 it('creates from personal space with zero teams and navigates to the actual server team id', async () => {
   const app = fixture({ empty: true });
-  await app.user.click(
-    await screen.findByRole('button', { name: 'Create team' }),
-  );
+  await openCreateTeam(app.user);
   const dialog = within(
     await screen.findByRole('dialog', { name: 'Create team' }),
   );
@@ -699,9 +711,7 @@ it('canceling creation while its response is pending prevents selection and navi
   const app = fixture({ empty: true });
   const pending = deferred<TeamSummary>();
   app.handlers.set('teams/create', () => pending.promise);
-  await app.user.click(
-    await screen.findByRole('button', { name: 'Create team' }),
-  );
+  await openCreateTeam(app.user);
   const dialog = within(
     await screen.findByRole('dialog', { name: 'Create team' }),
   );
@@ -724,9 +734,7 @@ it('new explicit navigation wins over delayed creation even after its server wri
   const app = fixture({ empty: true });
   const pending = deferred<TeamSummary>();
   app.handlers.set('teams/create', () => pending.promise);
-  await app.user.click(
-    await screen.findByRole('button', { name: 'Create team' }),
-  );
+  await openCreateTeam(app.user);
   const dialog = within(
     await screen.findByRole('dialog', { name: 'Create team' }),
   );
@@ -757,9 +765,7 @@ it('retired account cannot publish a delayed Team read or select a created Team'
   const app = fixture({ empty: true });
   const pending = deferred<TeamSummary>();
   app.handlers.set('teams/create', () => pending.promise);
-  await app.user.click(
-    await screen.findByRole('button', { name: 'Create team' }),
-  );
+  await openCreateTeam(app.user);
   const dialog = within(
     await screen.findByRole('dialog', { name: 'Create team' }),
   );
@@ -790,9 +796,7 @@ it('absence of hosted runtime does not manufacture Team management capability', 
 
 it('cancel during awaited invalidation prevents creation selection and route publication', async () => {
   const app = fixture({ empty: true });
-  await app.user.click(
-    await screen.findByRole('button', { name: 'Create team' }),
-  );
+  await openCreateTeam(app.user);
   const refresh =
     deferred<Awaited<ReturnType<typeof app.fake.catalog.listTeams>>>();
   vi.mocked(app.fake.catalog.listTeams).mockReturnValueOnce(refresh.promise);
@@ -1255,4 +1259,131 @@ it('an aborted avatar refetch releases its late blob and cannot replace a depart
   expect(revokedUrls).toContain(first);
   for (const result of creates.mock.results)
     if (result.type === 'return') expect(revokedUrls).toContain(result.value);
+});
+
+it('team UX: workspace menu makes creation discoverable from the same place as switching', async () => {
+  const app = fixture({ empty: true });
+  const trigger = await screen.findByRole('button', {
+    name: /^Switch workspace:/,
+  });
+  trigger.focus();
+  await app.user.keyboard('{Enter}');
+  expect(
+    await screen.findByRole('menuitem', {
+      name: 'Personal workspace (current)',
+    }),
+  ).toBeTruthy();
+  await app.user.click(screen.getByRole('menuitem', { name: 'Create team' }));
+  expect(
+    await screen.findByRole('dialog', { name: 'Create team' }),
+  ).toBeTruthy();
+  expect(app.calls.some((call) => call.path === 'teams/create')).toBe(false);
+});
+
+it('team UX: unavailable sharing explains the connection without offering a broken creation form', async () => {
+  const app = fixture({ empty: true, local: true });
+  await app.user.click(
+    await screen.findByRole('button', { name: /^Switch workspace:/ }),
+  );
+  await app.user.click(screen.getByRole('menuitem', { name: 'Create team' }));
+  const dialog = within(
+    await screen.findByRole('dialog', { name: 'Team sharing unavailable' }),
+  );
+  expect(
+    dialog.getByRole('heading', { name: /team sharing.*not.*enabled/i }),
+  ).toBeTruthy();
+  expect(dialog.queryByRole('textbox', { name: 'Team name' })).toBeNull();
+  expect(app.calls.some((call) => call.path === 'teams/create')).toBe(false);
+  await app.user.click(dialog.getByRole('button', { name: 'Got it' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('team UX: empty team offers a project in its route team even from personal space', async () => {
+  const app = fixture({ overview: true });
+  vi.mocked(app.fake.catalog.createProject).mockImplementation(
+    async (input) => ({
+      id: 'created-project' as ProjectId,
+      teamId: input.teamId,
+      name: input.name,
+      sortKey: '1',
+      createdBy: input.actorId,
+      updatedBy: input.actorId,
+      createdAt: input.at,
+      updatedAt: input.at,
+      trashedAt: null,
+    }),
+  );
+  await screen.findByRole('heading', { name: 'Studio' });
+  await app.user.click(
+    await screen.findByRole('button', { name: 'New project' }),
+  );
+  const dialog = within(
+    await screen.findByRole('dialog', { name: 'Create project' }),
+  );
+  await app.user.type(
+    dialog.getByRole('textbox', { name: 'Project name' }),
+    'Website',
+  );
+  await app.user.click(dialog.getByRole('button', { name: 'Create' }));
+  await waitFor(() =>
+    expect(screen.getByLabelText('Current route').textContent).toContain(
+      'created-project',
+    ),
+  );
+  expect(app.fake.catalog.createProject).toHaveBeenCalledWith(
+    expect.objectContaining({ teamId: 'test-team', name: 'Website' }),
+  );
+  expect(app.fake.catalog.setCurrentTeam).not.toHaveBeenCalled();
+});
+
+it('team UX: invitation entry on the team home uses the explicit team route', async () => {
+  const app = fixture({ overview: true });
+  await screen.findByRole('heading', { name: 'Studio' });
+  await app.user.click(
+    await screen.findByRole('button', { name: 'Invite people' }),
+  );
+  expect(screen.getByLabelText('Current route').textContent).toContain(
+    'invitations',
+  );
+  expect(screen.getByLabelText('Current route').textContent).toContain(
+    'test-team',
+  );
+});
+
+it('team UX: view-only membership does not offer project creation or invitation commands', async () => {
+  const app = fixture({ overview: true, role: 'member' });
+  await screen.findByRole('heading', { name: 'Studio' });
+  await waitFor(() =>
+    expect(app.calls.some((call) => call.path === 'teams/get')).toBe(true),
+  );
+  expect(screen.queryByRole('button', { name: 'New project' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Invite people' })).toBeNull();
+  expect(await screen.findByText(/ask a team admin.*project/i)).toBeTruthy();
+});
+
+it('team UX: invitation completion confirms the authoritative recipient', async () => {
+  const app = fixture({ section: 'invitations' });
+  await app.user.type(
+    await screen.findByRole('textbox', { name: 'Email' }),
+    'designer@example.test',
+  );
+  await app.user.click(screen.getByRole('button', { name: 'Send invitation' }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole('status', { name: 'Invitation result' }).textContent,
+    ).toContain('designer@example.test'),
+  );
+  expect(
+    (screen.getByRole('textbox', { name: 'Email' }) as HTMLInputElement).value,
+  ).toBe('');
+});
+
+it('team UX: disabled server enrollment explains unavailability even for a readable shared catalog', async () => {
+  const app = fixture({ empty: true, teamsEnabled: false });
+  await openCreateTeam(app.user);
+  const dialog = within(
+    await screen.findByRole('dialog', { name: 'Team sharing unavailable' }),
+  );
+  expect(dialog.queryByRole('textbox', { name: 'Team name' })).toBeNull();
+  expect(app.calls.some((call) => call.path === 'teams/create')).toBe(false);
 });

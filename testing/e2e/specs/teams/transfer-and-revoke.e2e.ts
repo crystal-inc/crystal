@@ -37,8 +37,7 @@ describe('Teams transfer and revoke', () => {
       password: `Pass-${id}`,
     };
     try {
-      await ui.createTeam(`Source team ${id}`);
-      const teamId = String(await ui.field('Workspace context').getValue());
+      const teamId = await ui.createTeam(`Source team ${id}`);
       const sourcePath = await ui.createProject(`Source project ${id}`);
       const filePath = await ui.createWorkspace();
       const workspaceId = filePath.split('/').at(-1)!;

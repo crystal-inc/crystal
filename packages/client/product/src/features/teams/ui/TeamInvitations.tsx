@@ -13,6 +13,7 @@ export function TeamInvitations({
 }) {
   const query = useTeamInvitations(team.id, team.capabilities.canManageAccess);
   const [email, setEmail] = useState('');
+  const [createdEmail, setCreatedEmail] = useState<string | null>(null);
   const [role, setRole] = useState<'member' | 'admin'>('member');
   const [contentAccess, setContentAccess] = useState<AccessLevel>('view');
   if (!team.capabilities.canManageAccess)
@@ -23,6 +24,21 @@ export function TeamInvitations({
     );
   return (
     <section aria-label='Team invitations' className='flex flex-col gap-5'>
+      <div>
+        <h2 className='text-title font-semibold'>Invite people to your team</h2>
+        <p className='mt-1 text-label text-foreground-muted'>
+          Choose who can join and what they can do with shared projects.
+        </p>
+      </div>
+      {createdEmail ? (
+        <p
+          role='status'
+          aria-label='Invitation result'
+          className='rounded-lg bg-app-control px-4 py-3 text-label'
+        >
+          Invitation created for {createdEmail}.
+        </p>
+      ) : null}
       <form
         className='flex flex-wrap items-end gap-3'
         aria-label='Invite a team member'
@@ -31,7 +47,10 @@ export function TeamInvitations({
           void actions
             .invite({ email: email.trim(), role, contentAccess })
             .then((result) => {
-              if (result) setEmail('');
+              if (result) {
+                setEmail('');
+                setCreatedEmail(result.email);
+              }
             });
         }}
       >
@@ -42,7 +61,10 @@ export function TeamInvitations({
             type='email'
             value={email}
             disabled={actions.isPending}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              setCreatedEmail(null);
+            }}
             className='h-9 rounded-lg bg-app-control px-3 text-label'
           />
         </label>

@@ -1,20 +1,22 @@
 import { useState, type FormEvent } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
-import type { ProjectId } from '@repo/workspace';
+import type { ProjectId, TeamId } from '@repo/workspace';
 import { useCreateProjectMutation } from '@/features/workspace-catalog';
 import { FormDialog } from '../../shared/form-dialog';
 
 interface CreateProjectDialogProps {
+  teamId?: TeamId;
   onClose: () => void;
   onCreated: (projectId: ProjectId) => void;
 }
 
 export function CreateProjectDialog({
+  teamId,
   onClose,
   onCreated,
 }: CreateProjectDialogProps) {
   const [name, setName] = useState('');
-  const createMutation = useCreateProjectMutation();
+  const createMutation = useCreateProjectMutation(teamId);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

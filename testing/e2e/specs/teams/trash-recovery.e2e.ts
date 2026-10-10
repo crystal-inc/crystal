@@ -179,8 +179,7 @@ describe('Teams trash recovery', () => {
     const ui = teamsUi();
     const admin = await openTeamsBrowser();
     try {
-      await ui.createTeam(`Recovery team ${id}`);
-      const teamId = String(await ui.field('Workspace context').getValue());
+      const teamId = await ui.createTeam(`Recovery team ${id}`);
       const projectPath = await ui.createProject(`Recovery project ${id}`);
       const filePath = await ui.createWorkspace();
       const credentials = {
@@ -191,6 +190,7 @@ describe('Teams trash recovery', () => {
       const invitation = await inviteToTeam(credentials.email, teamId, 'Admin');
       await acceptInvitation(credentials.email, admin, invitation);
       await ui.navigate(`/teams/${teamId}`);
+      await ui.click('More team actions');
       await ui.click('Move team to trash');
       await ui.screen('Move team to trash?');
       await ui.activate(

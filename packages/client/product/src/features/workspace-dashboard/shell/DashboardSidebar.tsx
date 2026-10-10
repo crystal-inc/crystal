@@ -11,7 +11,11 @@ import { useAppThemeStore } from '@/shared/stores/theme';
 import { type TeamId } from '@repo/workspace';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { type DashboardRoute } from '@/navigation/routes';
-import { useCurrentTeam, useProjects } from '@/features/workspace-catalog';
+import {
+  useCurrentTeam,
+  useProjects,
+  useWorkspaceCatalog,
+} from '@/features/workspace-catalog';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { CreateProjectDialog } from '../projects/create-project/CreateProjectDialog';
 import { APP_NAVIGATION_SIDEBAR_WIDTH } from '@/shared/app-shell';
@@ -37,10 +41,14 @@ export function DashboardSidebar({ route }: { route: DashboardRoute }) {
   const { navigate } = useNavigation();
   const currentTeam = useCurrentTeam();
   const selection = useTeamSelection();
+  const { hosted } = useWorkspaceCatalog();
   const teamId =
     route.screen === 'team' || route.screen === 'team-settings'
       ? route.teamId
       : (currentTeam.data?.id ?? null);
+  const activeTeam = selection.teams.find((team) => team.id === teamId);
+  const canCreateProject =
+    hosted?.version !== 2 || activeTeam?.capabilities?.canCreateChild === true;
 
   return (
     <nav
@@ -49,6 +57,9 @@ export function DashboardSidebar({ route }: { route: DashboardRoute }) {
       style={{ width: DASHBOARD_SIDEBAR_WIDTH }}
     >
       <TeamSwitcher />
+      <div className='select-none px-2 pb-2 pt-1 text-caption font-medium text-foreground-muted'>
+        Personal
+      </div>
       <SidebarRow
         icon={<Clock aria-hidden='true' size={15} strokeWidth={1.75} />}
         label='Recents'
@@ -80,12 +91,22 @@ export function DashboardSidebar({ route }: { route: DashboardRoute }) {
         onClick={() => navigate({ screen: 'resource-trash' })}
       />
       <div className='select-none px-2 pb-1 pt-3 text-caption font-semibold uppercase tracking-wide text-foreground-muted'>
-        Projects
+        {activeTeam ? `${activeTeam.name} projects` : 'Projects'}
       </div>
+      {activeTeam && teamId ? (
+        <SidebarRow
+          icon={<Folder size={15} />}
+          label='All projects'
+          active={route.screen === 'team' && route.teamId === teamId}
+          onClick={() => navigate({ screen: 'team', teamId })}
+        />
+      ) : null}
       <div className='flex min-h-0 flex-col gap-0.5 overflow-y-auto'>
         {teamId ? <ProjectRows teamId={teamId} route={route} /> : null}
       </div>
-      {teamId && teamId === currentTeam.data?.id ? <NewProjectRow /> : null}
+      {canCreateProject && teamId && teamId === currentTeam.data?.id ? (
+        <NewProjectRow key={teamId} teamId={teamId} />
+      ) : null}
       <AccountRow />
     </nav>
   );
@@ -184,23 +205,26 @@ function AccountRow() {
 }
 
 /** The create affordance lives WITH the list it extends, as its last row. */
-function NewProjectRow() {
-  const [creating, setCreating] = useState(false);
-  const { navigate } = useNavigation();
+function NewProjectRow({ teamId }: { teamId: TeamId }) {
+  const { captureNavigation } = useNavigation();
+  const [intent, setIntent] = useState<{
+    navigate: ReturnType<typeof captureNavigation>;
+  } | null>(null);
 
   return (
     <>
       <SidebarRow
         icon={<Plus aria-hidden='true' size={15} strokeWidth={1.75} />}
         label='New project'
-        onClick={() => setCreating(true)}
+        onClick={() => setIntent({ navigate: captureNavigation() })}
       />
-      {creating ? (
+      {intent ? (
         <CreateProjectDialog
-          onClose={() => setCreating(false)}
+          teamId={teamId}
+          onClose={() => setIntent(null)}
           onCreated={(projectId) => {
-            setCreating(false);
-            navigate({ screen: 'project', projectId });
+            setIntent(null);
+            intent?.navigate({ screen: 'project', projectId });
           }}
         />
       ) : null}
