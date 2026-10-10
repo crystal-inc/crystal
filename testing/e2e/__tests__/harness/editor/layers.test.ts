@@ -37,6 +37,80 @@ function layerElement(layer: FakeLayer): WebdriverIO.Element {
   } as WebdriverIO.Element;
 }
 
+for (const [target, profile] of [
+  [WEB_TARGET, WEB_CHROMIUM_PROFILE],
+  [MACOS_TARGET, MACOS_MAC2_PROFILE],
+] as const) {
+  test(`${profile.id} selects only Main layers when Side has the same row name`, async () => {
+    const selected = new Set<string>();
+    const makeRow = (id: string) =>
+      ({
+        elementId: id,
+        async getAttribute(name: string) {
+          if (name === 'role') return 'treeitem';
+          if (name === 'aria-level') return '1';
+          if (name === 'aria-selected' || name === 'selected')
+            return String(selected.has(id));
+          return null;
+        },
+      }) as WebdriverIO.Element;
+    const mainRow = makeRow('main-rectangle');
+    const sideRow = makeRow('side-rectangle');
+    const mainTree = {
+      elementId: 'main-layers',
+      async $$() {
+        return [mainRow];
+      },
+    };
+    const sideTree = {
+      elementId: 'side-layers',
+      async $$() {
+        return [sideRow];
+      },
+    };
+    _setGlobal(
+      'browser',
+      {
+        async $$(selector: string) {
+          if (
+            selector === webNameSelector('Main layers') ||
+            selector.includes("title == 'Main layers'")
+          )
+            return [mainTree];
+          if (
+            selector === webNameSelector('Side layers') ||
+            selector.includes("title == 'Side layers'")
+          )
+            return [sideTree];
+          if (selector === '[role="tree"]') return [sideTree, mainTree];
+          return [];
+        },
+        async waitUntil(condition: () => Promise<boolean>) {
+          assert.equal(await condition(), true);
+          return true;
+        },
+      },
+      false,
+    );
+    const input = noopInput();
+    const clicks: string[] = [];
+    input.clickControl = async (row, options) => {
+      assert.equal(row, mainRow);
+      assert.equal(
+        options?.scrollContainer,
+        profile.id === 'macos-mac2' ? mainTree : undefined,
+      );
+      selected.add(row.elementId);
+      clicks.push(row.elementId);
+    };
+    await createLayerActions(target, profile, input).selectLayerPath([
+      'Rectangle 1',
+    ]);
+    assert.deepEqual(clicks, ['main-rectangle']);
+    assert.equal(selected.has('side-rectangle'), false);
+  });
+}
+
 test('web resolves a duplicate name only inside the requested parent subtree', async () => {
   let intendedChildMaterialized = false;
   const selected = new Set<string>();
@@ -82,7 +156,7 @@ test('web resolves a duplicate name only inside the requested parent subtree', a
     'browser',
     {
       async $$(selector: string) {
-        return selector === webNameSelector('Layer tree') ? [tree] : [];
+        return selector === webNameSelector('Main layers') ? [tree] : [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
         if (await condition()) return true;
@@ -147,7 +221,7 @@ test('Mac2 resolves a duplicate child name relative to its preceding layer path'
     'browser',
     {
       async $$(selector: string) {
-        if (selector.includes('Layer tree')) return [tree];
+        if (selector.includes('Main layers')) return [tree];
         // Clicking a row names the panel as its scroll container, so a stub of
         // the layers panel has to contain one.
         if (selector.includes('Sidebar')) return [{ elementId: 'sidebar' }];
@@ -229,7 +303,7 @@ test('macOS Embedded resolves a repeated instance child relative to its parent r
     'browser',
     {
       async $$(selector: string) {
-        return selector === webNameSelector('Layer tree') ? [tree] : [];
+        return selector === webNameSelector('Main layers') ? [tree] : [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
         assert.equal(await condition(), true);
@@ -303,7 +377,7 @@ test('macOS Embedded expands a focused collapsed layer through its tree semantic
     'browser',
     {
       async $$(selector: string) {
-        return selector === webNameSelector('Layer tree') ? [tree] : [];
+        return selector === webNameSelector('Main layers') ? [tree] : [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
         if (await condition()) return true;
@@ -353,7 +427,7 @@ test('Mac2 retries a layer click when the first activation does not select it', 
     'browser',
     {
       async $$(selector: string) {
-        if (selector.includes('Layer tree')) return [tree];
+        if (selector.includes('Main layers')) return [tree];
         if (selector.includes('Sidebar')) return [{ elementId: 'sidebar' }];
         return [];
       },
@@ -405,7 +479,7 @@ test('macOS Embedded retries a swallowed layer-row activation once', async () =>
     'browser',
     {
       async $$(selector: string) {
-        return selector === webNameSelector('Layer tree') ? [tree] : [];
+        return selector === webNameSelector('Main layers') ? [tree] : [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
         if (await condition()) return true;
@@ -442,7 +516,7 @@ test('adds a layer-tree row to the current selection with a real Shift click', a
     'browser',
     {
       async $$(selector: string) {
-        return selector.includes('Layer tree') ? [tree] : [];
+        return selector.includes('Main layers') ? [tree] : [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
         assert.equal(await condition(), true);
@@ -602,7 +676,7 @@ test('Mac2 renames the selected layer through the visible Inspector UI', async (
     'browser',
     {
       async $$(selector: string) {
-        if (selector.includes("title == 'Layer tree'")) return [tree];
+        if (selector.includes("title == 'Main layers'")) return [tree];
         if (selector.includes("title == 'Canvas'")) return [canvas];
         if (selector.includes("title == 'Inspector'")) return [inspector];
         if (selector.includes("title == 'Rename selected layer'"))

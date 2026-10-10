@@ -13,20 +13,17 @@ import type { RunningAuthStack } from '../../services/authStack/index.ts';
 
 const EDITOR_SPEC = e2eSpec('specs/editor/creation/create-frame.e2e.ts');
 const AUTH_SPEC = e2eSpec('specs/auth/session-survives-reset.e2e.ts');
-const DESIGN_AGENT_SPEC = e2eSpec('specs/design-agent/prompt-to-design.e2e.ts');
-const DESIGN_AGENT_ROLLBACK_SPEC = e2eSpec(
-  'specs/design-agent/commit-rollback.e2e.ts',
-);
+const AGENT_SPEC = e2eSpec('specs/editor/agent/agent-turn.e2e.ts');
 
 test('only specs on the static E2E server need the E2E account', () => {
   assert.equal(specEntriesNeedE2EAccount([[EDITOR_SPEC]]), true);
   assert.equal(specEntriesNeedE2EAccount([[AUTH_SPEC]]), true);
   assert.equal(
-    specEntriesNeedE2EAccount([DESIGN_AGENT_SPEC, DESIGN_AGENT_ROLLBACK_SPEC]),
-    false,
+    specEntriesNeedE2EAccount([AGENT_SPEC]),
+    true,
   );
   assert.equal(
-    specEntriesNeedE2EAccount([[EDITOR_SPEC], DESIGN_AGENT_SPEC]),
+    specEntriesNeedE2EAccount([[EDITOR_SPEC], AGENT_SPEC]),
     true,
   );
   assert.equal(specEntriesNeedE2EAccount([]), false);
@@ -34,8 +31,8 @@ test('only specs on the static E2E server need the E2E account', () => {
 
 test('worker file URLs are read the same way as launcher paths', () => {
   assert.equal(
-    specEntriesNeedE2EAccount([pathToFileURL(DESIGN_AGENT_SPEC).href]),
-    false,
+    specEntriesNeedE2EAccount([pathToFileURL(AGENT_SPEC).href]),
+    true,
   );
   assert.equal(
     specEntriesNeedE2EAccount([pathToFileURL(EDITOR_SPEC).href]),
@@ -46,13 +43,12 @@ test('worker file URLs are read the same way as launcher paths', () => {
 test('exclusions never count, and a glob is judged by the directory it covers', () => {
   assert.equal(
     specEntriesNeedE2EAccount([
-      e2eSpec('specs/design-agent/**/*.e2e.ts'),
+      e2eSpec('specs/editor/agent/**/*.e2e.ts'),
       `!${EDITOR_SPEC}`,
     ]),
-    false,
+    true,
   );
-  // A glob wider than one own-session directory may reach a static-server spec, so it
-  // is treated as needing the account rather than guessed away.
+  // A wider glob also covers retained static-server specs.
   assert.equal(specEntriesNeedE2EAccount([e2eSpec('specs/**/*.e2e.ts')]), true);
 });
 
@@ -67,11 +63,11 @@ function fakeStack(events: string[]): RunningAuthStack {
   };
 }
 
-test('a run of design-agent specs alone never starts the auth stack', async () => {
+test('an empty run never starts the auth stack', async () => {
   const events: string[] = [];
   const env: Record<string, string | undefined> = {};
   const prepared = await prepareE2EAccount({
-    specs: [DESIGN_AGENT_SPEC],
+    specs: [],
     remote: false,
     env,
     start: async () => {
@@ -93,7 +89,7 @@ test('a run that needs the account starts the stack, provisions, and hands the a
   const events: string[] = [];
   const env: Record<string, string | undefined> = {};
   const prepared = await prepareE2EAccount({
-    specs: [[EDITOR_SPEC], DESIGN_AGENT_SPEC],
+    specs: [[EDITOR_SPEC], AGENT_SPEC],
     remote: false,
     env,
     start: async () => {

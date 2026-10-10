@@ -1,4 +1,4 @@
-import type { WorldTransformCache } from '@repo/engine/geometry';
+import type { SpatialIndex, WorldTransformCache } from '@repo/engine/geometry';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { LocalScene, SceneGraphLike } from '@repo/engine/scene';
 import type { GesturePresence } from '../../core/PresenceProvider';
@@ -142,6 +142,7 @@ export function drawnScene(
   worldTransformCache: WorldTransformCache,
   presence: GesturePresence | null,
   localScene?: LocalScene,
+  spatialIndex?: SpatialIndex,
 ): DrawnScene {
   // Presence decodes transforms against their committed base. LocalScene also
   // carries its rendering projection, so layering it underneath would apply a
@@ -155,6 +156,11 @@ export function drawnScene(
     : presenceSceneGraph(graph, worldTransformCache, presence);
   return {
     graph: drawn,
-    unindexed: liveGestureCandidates(drawn, presence, local?.overriddenIds()),
+    unindexed: liveGestureCandidates(
+      drawn,
+      presence,
+      local?.overriddenIds(),
+      spatialIndex ? { graph, index: spatialIndex } : undefined,
+    ),
   };
 }

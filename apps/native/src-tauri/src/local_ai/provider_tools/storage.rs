@@ -19,7 +19,12 @@ pub const RESERVE_BYTES: u64 = 64 * 1024 * 1024;
 pub fn installation_directory(data: &Path, artifact: &Artifact) -> PathBuf {
     data.join(artifact.provider.id())
         .join(&artifact.version)
-        .join(&artifact.architecture)
+        .join(if artifact.format == Format::CodexPackage {
+            // Legacy single binaries can remain pinned by in-flight sessions.
+            format!("{}-package", artifact.architecture)
+        } else {
+            artifact.architecture.clone()
+        })
 }
 pub fn partial_directory(cache: &Path, artifact: &Artifact) -> PathBuf {
     cache.join(format!(
@@ -120,6 +125,9 @@ pub fn stage(
     artifact: &Artifact,
     mut write: impl FnMut(&mut fs::File, &[u8]) -> Result<(), String>,
 ) -> Result<PathBuf, String> {
+    if artifact.format == Format::CodexPackage {
+        return super::providers::codex::package::stage(archive, staging, artifact, write);
+    }
     if matches!(artifact.format, Format::Executable) {
         let executable = staging.join(&artifact.executable_name);
         let mut source = fs::File::open(archive).map_err(io_error)?;
@@ -208,6 +216,9 @@ pub fn validate_owned_ancestors(executable: &Path) -> Result<(), String> {
 }
 
 pub fn validate(executable: &Path, artifact: &Artifact, verify_signer: bool) -> Result<(), String> {
+    if artifact.format == Format::CodexPackage {
+        super::providers::codex::package::validate(executable, artifact)?;
+    }
     let policy = registry::policy(artifact.provider);
     let metadata = fs::symlink_metadata(executable).map_err(io_error)?;
     if !metadata.is_file()
@@ -231,9 +242,16 @@ pub fn validate(executable: &Path, artifact: &Artifact, verify_signer: bool) -> 
             "=anchor apple generic and certificate leaf[subject.OU] = \"{}\"",
             policy.team
         );
-        signer
-            .args(["--verify", "--strict", "-R", &requirement])
-            .arg(executable);
+        signer.args(["--verify", "--strict", "-R", &requirement]);
+        if artifact.format == Format::CodexPackage {
+            let root = executable
+                .parent()
+                .and_then(Path::parent)
+                .ok_or("PROVIDER_UNSAFE_STORAGE")?;
+            signer.args(super::providers::codex::package::signed_paths(root)?);
+        } else {
+            signer.arg(executable);
+        }
         if !bounded_output(&mut signer)?.status.success() {
             return Err("PROVIDER_SIGNATURE_FAILED".into());
         }
@@ -255,7 +273,15 @@ pub fn validate(executable: &Path, artifact: &Artifact, verify_signer: bool) -> 
         .env("DISABLE_UPDATES", "1")
         .env("DISABLE_AUTOUPDATER", "1")
         .env("PATH", "/usr/bin:/bin");
-    let result = bounded_output(&mut command);
+    // Cross-architecture qualification on Apple Silicon invokes Rosetta's
+    // cold translation (measured at 41 s for the official 0.161 CLI). Native
+    // installations still use the existing 15 s probe deadline.
+    let timeout = if cfg!(target_arch = "aarch64") && artifact.architecture == "x86_64" {
+        Duration::from_secs(60)
+    } else {
+        Duration::from_secs(15)
+    };
+    let result = bounded_output_with_timeout(&mut command, timeout);
     let _ = fs::remove_dir_all(home);
     let result = result?;
     if !result.status.success()
@@ -267,6 +293,23 @@ pub fn validate(executable: &Path, artifact: &Artifact, verify_signer: bool) -> 
     Ok(())
 }
 
+pub fn validate_installation_ancestors(
+    executable: &Path,
+    artifact: &Artifact,
+) -> Result<(), String> {
+    if artifact.format == Format::CodexPackage {
+        // Treat bin as an additional owned ancestor, then check the same four
+        // profile/provider/version/slot directories as the legacy layout.
+        let bin = executable.parent().ok_or("PROVIDER_UNSAFE_STORAGE")?;
+        if !fs::symlink_metadata(bin).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
+            return Err("PROVIDER_UNSAFE_STORAGE".into());
+        }
+        validate_owned_ancestors(bin)
+    } else {
+        validate_owned_ancestors(executable)
+    }
+}
+
 pub struct Staging(pub PathBuf);
 impl Drop for Staging {
     fn drop(&mut self) {
@@ -275,13 +318,19 @@ impl Drop for Staging {
 }
 
 fn bounded_output(command: &mut Command) -> Result<std::process::Output, String> {
+    bounded_output_with_timeout(command, Duration::from_secs(15))
+}
+fn bounded_output_with_timeout(
+    command: &mut Command,
+    timeout: Duration,
+) -> Result<std::process::Output, String> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| "PROVIDER_EXECUTABLE_FAILED")?;
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait() {
             Ok(Some(_)) => {

@@ -14,7 +14,7 @@ import { FONT_LIST } from './fontList';
 import { buildFontManifest } from './fontManifest';
 
 const E2E_FONT_MANIFEST_OVERRIDES =
-  import.meta.env.VITE_E2E === 'true'
+  import.meta.env?.VITE_E2E === 'true'
     ? {
         Lobster: {
           family: 'Lobster',

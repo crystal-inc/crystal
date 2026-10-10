@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   MIXED,
   commonOrMixed,
@@ -9,6 +9,26 @@ import {
 } from '@/features/editor/core/utils/mixed';
 
 describe('commonOrMixed', () => {
+  it('reads only the prefix needed to decide mixed values from selected targets', () => {
+    const targets = Array.from({ length: 10_000 }, (_, index) => ({
+      value: index,
+    }));
+    const read = vi.fn((target: { value: number }) => target.value);
+    expect(commonOrMixed(targets, read)).toBe(MIXED);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads every target when all values match, including a different final value', () => {
+    const targets = Array.from({ length: 10_000 }, () => ({ value: 42 }));
+    const read = vi.fn((target: { value: number }) => target.value);
+    expect(commonOrMixed(targets, read)).toBe(42);
+    expect(read).toHaveBeenCalledTimes(targets.length);
+    targets.at(-1)!.value = 43;
+    read.mockClear();
+    expect(commonOrMixed(targets, read)).toBe(MIXED);
+    expect(read).toHaveBeenCalledTimes(targets.length);
+  });
+
   it('returns undefined for empty ids', () => {
     expect(commonOrMixed([], () => 1)).toBeUndefined();
   });
@@ -72,21 +92,37 @@ describe('reduceToMixed', () => {
   });
 
   it('uses the provided eq predicate for structural values', () => {
-    const eq = (a: { unit: string; value?: number }, b: { unit: string; value?: number }) =>
-      a.unit === b.unit && a.value === b.value;
+    const eq = (
+      a: { unit: string; value?: number },
+      b: { unit: string; value?: number },
+    ) => a.unit === b.unit && a.value === b.value;
     expect(
-      reduceToMixed([{ unit: 'px', value: 16 }, { unit: 'px', value: 16 }], { unit: 'px' as const, value: 0 }, eq),
+      reduceToMixed(
+        [
+          { unit: 'px', value: 16 },
+          { unit: 'px', value: 16 },
+        ],
+        { unit: 'px' as const, value: 0 },
+        eq,
+      ),
     ).toEqual({ unit: 'px', value: 16 });
     expect(
-      reduceToMixed([{ unit: 'px', value: 16 }, { unit: 'px', value: 18 }], { unit: 'px' as const, value: 0 }, eq),
+      reduceToMixed(
+        [
+          { unit: 'px', value: 16 },
+          { unit: 'px', value: 18 },
+        ],
+        { unit: 'px' as const, value: 0 },
+        eq,
+      ),
     ).toBe(MIXED);
   });
 
   it('composes — cross-list reduction of within-list MIXED inputs propagates', () => {
     // Simulates the text panel: per-node within-doc reduction → cross-node reduction.
-    const nodeA = reduceToMixed<number>([16, 16], 0);              // → 16
-    const nodeB = reduceToMixed<number>([18, 20], 0);              // → MIXED (within-node)
-    const nodeC = reduceToMixed<number>([16], 0);                  // → 16
+    const nodeA = reduceToMixed<number>([16, 16], 0); // → 16
+    const nodeB = reduceToMixed<number>([18, 20], 0); // → MIXED (within-node)
+    const nodeC = reduceToMixed<number>([16], 0); // → 16
     expect(reduceToMixed<number>([nodeA, nodeB, nodeC], 0)).toBe(MIXED);
 
     // Annotated: a bare array literal widens `typeof MIXED` to `symbol`.

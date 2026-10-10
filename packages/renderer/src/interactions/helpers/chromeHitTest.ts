@@ -133,11 +133,9 @@ export function resizeControlDistance(
  * rotate arc is the band just OUTSIDE each corner, gated on the point lying in
  * the corner's outward cone (dot-product > 0.3) so the inner box stays free.
  */
-export function hitTestHandles(
-  screenX: number,
-  screenY: number,
-  geometry: SelectionHitGeometry,
-): SelectionHit {
+export function hitTestHandles<
+  T extends Pick<SelectionHitGeometry, 'handles' | 'corners'>,
+>(screenX: number, screenY: number, geometry: T): SelectionHit {
   const hitRadius = resizeHitRadius(SELECTION_HANDLE_SIZE);
 
   // Corner controls have priority over their adjoining edge bands.

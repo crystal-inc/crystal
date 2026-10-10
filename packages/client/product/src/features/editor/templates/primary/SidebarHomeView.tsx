@@ -12,9 +12,12 @@ import {
   EDITOR_STORAGE_KEYS,
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
+import { SharedLayers } from './SharedLayers';
+import { MainTokensUnavailable } from './MainTokensUnavailable';
+import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
+import { useSharedLayers } from '../../core/hooks/useSharedLayers';
 import { Layers } from '@/features/editor/ui/layers';
 import { AiNotices } from '@/features/editor/ui/ai';
-import { TaskNameInput } from '@/features/editor/ui/tasks/TaskNameInput';
 import {
   AppShell,
   CONTROL_HEIGHT,
@@ -24,7 +27,6 @@ import {
   WORK_SURFACE_GUTTER,
   useAppShellLeftPanelController,
 } from '@/shared/app-shell';
-import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useActiveSetApplicableTokens } from '@/features/tokens/shared/hooks';
 import { useWorkSpace } from './WorkSpaceContext';
@@ -326,13 +328,9 @@ function SidebarHomeViewContent() {
       sizeKey: EDITOR_STORAGE_KEYS.sidebarTokensWidth,
     }),
   });
-  const runningTaskIds = new Set<string>();
-  for (const task of workSpace.tasks) {
-    const run = workSpace.agentRun(task.id).state;
-    if (run.kind === 'running') runningTaskIds.add(task.id);
-  }
+  const sharedLayers = useSharedLayers();
+  const mainTokens = useMainTokensEligibility();
   const rootLayerIds = useSceneRootIds();
-  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   // A region resizing is the column saying that every module's top edge may
   // have moved. Broadcast the fact rather than making a module wait for its
   // OWN box to resize: an automatic Tasks card can grow into spare room and
@@ -343,7 +341,7 @@ function SidebarHomeViewContent() {
     () => setColumnLayoutVersion((version) => version + 1),
     [],
   );
-  const hasLayers = rootLayerIds.length > 0;
+  const hasLayers = rootLayerIds.length > 0 || sharedLayers.side !== null;
   const canvasTokensRequested = useCanvasTokensRequested();
   const { dismiss: dismissCanvasTokens } = useCanvasTokensActions();
   // Asked for, and the panel not already doing the job. The ask comes first:
@@ -352,7 +350,7 @@ function SidebarHomeViewContent() {
   const canvasTokensShown =
     canvasTokensRequested &&
     !(workSpace.open && workSpace.view.kind === 'tokens');
-  const hasTasks = workSpace.tasks.length > 0;
+  const hasTasks = workSpace.sessions.length > 0;
 
   // What the Tokens module has to show, asked here as well as inside the module
   // because it is the COLUMN that has to know: a module with nothing in it
@@ -567,8 +565,8 @@ function SidebarHomeViewContent() {
             type='button'
             className={`${ACTION_CONTROL_CLASS} gap-2 px-2.5 text-section-label font-medium disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`}
             style={{ height: CONTROL_HEIGHT }}
-            onClick={workSpace.createTask}
-            disabled={!workSpace.canCreateTask}
+            onClick={() => workSpace.newChat()}
+            disabled={!workSpace.canCreateChat}
           >
             <ChatAdd aria-hidden='true' size={16} strokeWidth={1.5} />
             <span className='truncate text-foreground-subtle font-medium'>
@@ -627,49 +625,20 @@ function SidebarHomeViewContent() {
                 now, so there is a place for the overflow to go. */}
               <ScrollArea className='min-h-0 flex-1'>
                 <div className='flex flex-col gap-0.5 px-1 pb-1'>
-                  {/* The menu stays mounted and only its CHILD swaps for the
-                  rename input. Unmounting the menu instead makes its
-                  focus-return land on whatever is left, which blurs the
-                  freshly-focused input and drops straight back out of edit
-                  mode. */}
-                  {workSpace.tasks.map((task) => (
-                    <RenameDuplicateDeleteMenu
-                      key={task.id}
-                      onRename={() => setEditingTaskId(task.id)}
-                      onDuplicate={() => workSpace.duplicateTask(task.id)}
-                      onDelete={() => {
-                        workSpace.removeTask(task.id);
-                        setEditingTaskId((current) =>
-                          current === task.id ? null : current,
-                        );
-                      }}
+                  {workSpace.sessions.map((session) => (
+                    <AppShell.Menu.Button
+                      key={session.id}
+                      emphasis='content'
+                      pressed={
+                        workSpace.open &&
+                        workSpace.view.kind === 'chat' &&
+                        workSpace.view.sessionId === session.id
+                      }
+                      onClick={() => workSpace.selectSession(session.id)}
                     >
-                      {task.id === editingTaskId ? (
-                        <TaskNameInput
-                          title={task.title}
-                          onRename={(title) =>
-                            workSpace.renameTask(task.id, title)
-                          }
-                          onFinish={() => setEditingTaskId(null)}
-                        />
-                      ) : (
-                        <AppShell.Menu.Button
-                          emphasis='content'
-                          pressed={
-                            workSpace.open &&
-                            workSpace.view.kind === 'chat' &&
-                            workSpace.view.taskId === task.id
-                          }
-                          onClick={() => workSpace.selectTask(task.id)}
-                          onDoubleClick={() => setEditingTaskId(task.id)}
-                        >
-                          <span className='truncate'>{task.title}</span>
-                          <AiFlowTaskStatus
-                            running={runningTaskIds.has(task.id)}
-                          />
-                        </AppShell.Menu.Button>
-                      )}
-                    </RenameDuplicateDeleteMenu>
+                      <span className='truncate'>{session.title}</span>
+                      <AiFlowTaskStatus running={session.running} />
+                    </AppShell.Menu.Button>
                   ))}
                 </div>
               </ScrollArea>
@@ -736,7 +705,7 @@ function SidebarHomeViewContent() {
                 nested scrollers would fight over the same wheel.
               */}
               <div className='flex min-h-0 flex-1 flex-col'>
-                <Layers.Tree />
+                <SharedLayers />
               </div>
             </FloatingContainer>
           </SidebarModuleRegion>
@@ -778,16 +747,20 @@ function SidebarHomeViewContent() {
              *  to a floor; told the height was CHOSEN, it fills it, because a
              *  card stopping short of the rule the reader just dragged reads
              *  as the drag not taking. `pinned` is which of the two. */}
-            <CanvasTokensModule
-              maxHeight={tokensHeight.height ?? TOKENS_MAX_HEIGHT}
-              minHeight={tokensHeight.height ?? TOKENS_MIN_HEIGHT}
-              pinned={tokensHeight.height !== null}
-              // The same act as the workspace-actions Tokens button above, and
-              // deliberately the same call: the module standing in for the
-              // panel must not have a second way of opening it.
-              onOpenPanel={workSpace.showTokens}
-              onDismiss={dismissCanvasTokens}
-            />
+            {mainTokens.eligible ? (
+              <CanvasTokensModule
+                maxHeight={tokensHeight.height ?? TOKENS_MAX_HEIGHT}
+                minHeight={tokensHeight.height ?? TOKENS_MIN_HEIGHT}
+                pinned={tokensHeight.height !== null}
+                // The same act as the workspace-actions Tokens button above, and
+                // deliberately the same call: the module standing in for the
+                // panel must not have a second way of opening it.
+                onOpenPanel={workSpace.showTokens}
+                onDismiss={dismissCanvasTokens}
+              />
+            ) : (
+              <MainTokensUnavailable />
+            )}
           </SidebarModuleRegion>
         ) : null}
       </div>

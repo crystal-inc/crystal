@@ -1,3 +1,8 @@
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
+import {
+  createCreationPropertyCaptureContext,
+  creationPropertyNodes,
+} from '../creation-property-memory/currentCreationPropertyContext';
 import { nodeSceneTarget, type SceneTarget } from '@repo/engine/scene';
 import {
   currentCreationPropertyNodes,
@@ -50,7 +55,30 @@ export function captureActiveTextCreationProperties(): TextCreationPropertiesRes
 export function captureEditedTextCreationProperties(
   nodeIds: readonly string[],
   source: 'active-editor' | 'canvas',
+  scene?: WorkspaceSceneContext,
 ): TextCreationPropertiesResolution {
+  if (scene) {
+    const capture = createCreationPropertyCaptureContext(
+      scene.doc,
+      scene.page,
+      scene.graph,
+    );
+    const context = getActiveTextEditingContext();
+    const ownsEditor =
+      context &&
+      nodeIds.includes(context.nodeId) &&
+      scene.graph.getNode(context.nodeId)?.components.text?.doc ===
+        context.fragment;
+    return captureTextCreationProperties({
+      nodes: creationPropertyNodes(nodeIds.map(nodeSceneTarget), capture),
+      isTokenResolvable: capture.isTokenResolvable,
+      ...(source === 'active-editor' && ownsEditor
+        ? {
+            activeEditor: { nodeId: context.nodeId, state: context.view.state },
+          }
+        : {}),
+    });
+  }
   if (source === 'active-editor') {
     const context = getActiveTextEditingContext();
     if (context && nodeIds.includes(context.nodeId)) {

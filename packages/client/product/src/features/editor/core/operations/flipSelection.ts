@@ -1,5 +1,9 @@
+import type { CanvasSession } from '../workspace/canvasSession';
 import type { FlipAxis } from '@repo/engine/geometry';
-import { publishedSelectionFlipPatches } from '@repo/renderer';
+import {
+  publishedSelectionFlipPatches,
+  type CanvasStateProvider,
+} from '@repo/renderer';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -15,26 +19,29 @@ const activeDocuments = new WeakSet<WorkspaceDoc>();
 export async function flipSelection(
   nodeIds: readonly string[],
   axis: FlipAxis,
+  canvas?: CanvasSession,
+  capturedState?: CanvasStateProvider,
 ): Promise<void> {
   if (nodeIds.length < 2) return;
-  const doc = getCurrentDoc();
+  const doc = canvas?.document ?? getCurrentDoc();
   if (!doc || activeDocuments.has(doc)) return;
 
   activeDocuments.add(doc);
   try {
-    const state = createStateProvider();
+    const state = capturedState ?? canvas?.state ?? createStateProvider();
     const graph = state.getGraph();
     const patches = publishedSelectionFlipPatches({
       selectedIds: new Set(nodeIds),
       graph,
-      presence: presenceProvider.getLocalPresence(),
+      presence: (canvas?.presence ?? presenceProvider).getLocalPresence(),
       axis,
     });
     if (patches === null) return;
 
-    const label = axis === 'horizontal'
-      ? EDIT_LABEL.flipHorizontal
-      : EDIT_LABEL.flipVertical;
+    const label =
+      axis === 'horizontal'
+        ? EDIT_LABEL.flipHorizontal
+        : EDIT_LABEL.flipVertical;
     await state.commit(label, (scene) => {
       scene.batchUpdate(() => {
         for (const [id, patch] of patches) {

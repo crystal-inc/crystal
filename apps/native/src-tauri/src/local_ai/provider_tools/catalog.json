@@ -3,27 +3,27 @@
   "artifacts": [
     {
       "provider": "codex",
-      "format": "tarGz",
-      "version": "0.160.0",
+      "format": "codexPackage",
+      "version": "0.161.0",
       "architecture": "aarch64",
-      "url": "https://github.com/openai/codex/releases/download/rust-v0.160.0/codex-aarch64-apple-darwin.tar.gz",
-      "download_sha256": "07c3c7ca376a8f791115342f53138dda37e97cfa29b8125d0652d93784894b5d",
-      "download_bytes": 95893648,
-      "executable_name": "codex-aarch64-apple-darwin",
-      "executable_sha256": "112fae7a5a1223e673c8a1791d32338f37df8b527ff1159bb8adac6c4dbf1b4b",
-      "installed_bytes": 241555024
+      "url": "https://github.com/openai/codex/releases/download/rust-v0.161.0/codex-package-aarch64-apple-darwin.tar.gz",
+      "download_sha256": "f0feee8537daf8dd6b4e0a36e764549ad14afdbb419d8775aeab9feb20182313",
+      "download_bytes": 131714490,
+      "executable_name": "codex",
+      "executable_sha256": "12ac11d2c7eee27cfae34393986d7b7c9ed0dea537cb749831cdd7033893e6de",
+      "installed_bytes": 245096256
     },
     {
       "provider": "codex",
-      "format": "tarGz",
-      "version": "0.160.0",
+      "format": "codexPackage",
+      "version": "0.161.0",
       "architecture": "x86_64",
-      "url": "https://github.com/openai/codex/releases/download/rust-v0.160.0/codex-x86_64-apple-darwin.tar.gz",
-      "download_sha256": "a50c10606e4e81b8dd2f7b6bab635595aabc773c84cf2071773fbaf067825fbf",
-      "download_bytes": 104691669,
-      "executable_name": "codex-x86_64-apple-darwin",
-      "executable_sha256": "5383ef71dd1bd8d2f3658c04a219e2cf165c7969aebd0cceced1bc9f0f68877f",
-      "installed_bytes": 260633072
+      "url": "https://github.com/openai/codex/releases/download/rust-v0.161.0/codex-package-x86_64-apple-darwin.tar.gz",
+      "download_sha256": "53f7c9081ab83684a3d4fb35dbc4b05d3ebb204beb2eab000626c15f0b15e738",
+      "download_bytes": 142998426,
+      "executable_name": "codex",
+      "executable_sha256": "f8866e40ddf59530511b0a7b44008ec662c1ee78302ec9c78ada2110f9c11b41",
+      "installed_bytes": 264404976
     },
     {
       "provider": "claude",

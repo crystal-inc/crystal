@@ -15,6 +15,7 @@ import {
   type TextCreationProperties,
 } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { drainNodeChanges } from '../_nodeChanges';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import {
@@ -523,7 +524,13 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
     const nodeIds: string[] = [];
     for (let index = 0; index < 10; index += 1) {
       const node = createNode('text', {
-        transform: { x: 0, y: index * 100, width: 300, height: 80, rotation: 0 },
+        transform: {
+          x: 0,
+          y: index * 100,
+          width: 300,
+          height: 80,
+          rotation: 0,
+        },
       });
       graph.addNode(node);
       graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
@@ -541,12 +548,13 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
       maxTextMeasurementBytesPerPass: 8 * 1024,
     }).project(graphGeometryRead(graph));
     expect(result.diagnostics).toEqual([]);
-    expect(nodeIds.map((id) => result.patches.get(id)?.transform?.width)).toEqual(
-      nodeIds.map(() => 130),
-    );
+    expect(
+      nodeIds.map((id) => result.patches.get(id)?.transform?.width),
+    ).toEqual(nodeIds.map(() => 130));
 
     expect(
-      () => new SceneGeometryProjection({ maxTextMeasurementBytesPerPass: 1024 }),
+      () =>
+        new SceneGeometryProjection({ maxTextMeasurementBytesPerPass: 1024 }),
     ).toThrow(RangeError);
     expect(
       () =>
@@ -888,10 +896,9 @@ describe('text intrinsic sizing — first-frame lifecycle', () => {
 describe('text intrinsic sizing — a large remote update settles across frames', () => {
   /**
    * The engine's frame loop, reduced to what Scene Geometry sees: each frame
-   * drains the graph's dirty accumulators (touched components FIRST, as the
-   * DirtyTracker does), unions whatever a system `markNode`-ed during the
-   * previous frame, and runs `update` only when that set is non-empty — an
-   * empty dirty set is a frame the engine sleeps through.
+   * drains the graph's coherent change journal, unions whatever a system
+   * `markNode`-ed during the previous frame, and runs `update` only when that
+   * set is non-empty — an empty dirty set is a frame the engine sleeps through.
    */
   function frameLoop(graph: ReturnType<typeof createStandaloneSceneGraph>) {
     const marked = new Set<string>();
@@ -909,21 +916,15 @@ describe('text intrinsic sizing — a large remote update settles across frames'
         markNode: (id: string) => marked.add(id),
       },
     } as never);
-    graph.getRecentTouchedComponents();
-    graph.getRecentChangedNodeIds();
+    graph.getRecentNodeChanges();
     system.update();
     marked.clear();
     /** Run one frame; `false` when the loop would have slept instead. */
     const frame = (): boolean => {
-      const touches = graph.getRecentTouchedComponents();
-      const nodes = new Set([...graph.getRecentChangedNodeIds(), ...marked]);
+      const { nodes: changed, nodeTouches } = drainNodeChanges(graph);
+      const nodes = new Set([...changed, ...marked]);
       marked.clear();
       if (nodes.size === 0) return false;
-      const nodeTouches = new Map<string, Set<never>>();
-      for (const id of nodes) {
-        const touched = touches.get(id);
-        if (touched) nodeTouches.set(id, new Set(touched) as Set<never>);
-      }
       system.update({
         isEmpty: false,
         nodes,
@@ -1038,7 +1039,9 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     // Every node but the last ten (in the order the stage visits them) is
     // already at its measured box, so the first frames admit text whose
     // measurement writes nothing — nothing the graph echoes back as dirty.
-    const owed = [...ids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).slice(-10);
+    const owed = [...ids]
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .slice(-10);
     graph.batchUpdate(() => {
       for (const id of ids) {
         if (owed.includes(id)) continue;
@@ -1048,7 +1051,9 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     settle(frame);
 
     expect(
-      owed.filter((id) => graph.getNode(id)!.components.transform.width !== 130),
+      owed.filter(
+        (id) => graph.getNode(id)!.components.transform.width !== 130,
+      ),
     ).toEqual([]);
   });
 

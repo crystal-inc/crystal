@@ -4,7 +4,6 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import type { AgentModelSummary } from '@repo/api-contracts';
 import userEvent from '@testing-library/user-event';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
-import { useDesignAuthoringMode } from '@/features/design-agent/ui/designAuthoringMode';
 import { useAiModeStore } from '@/features/editor/core/stores/aiMode';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { Toolbar } from '@/features/editor/ui/toolbar';
@@ -23,7 +22,6 @@ function ResettablePrimaryToolbar({
     0,
   );
   usePublishEditorTransientStateResetPort({
-    resetCanvasWork: async () => undefined,
     resetWorkspace: () => undefined,
     resetPanel: () => undefined,
     resetToolbarTransientState,
@@ -70,7 +68,6 @@ function menuGroup(label: string) {
 
 beforeEach(() => {
   useAiModeStore.setState({ aiActive: false });
-  useDesignAuthoringMode.setState({ preferred: 'AUTO' });
   useToolStore.setState({
     activeTool: 'move',
     activeSubTools: {
@@ -150,21 +147,6 @@ describe('PrimaryToolbar', () => {
 
     view.rerender(<PrimaryToolbar forceAiOpen={false} />);
     expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
-  });
-
-  it('offers authoring and approval choices in the empty-canvas prompt', async () => {
-    const user = userEvent.setup();
-    render(<PrimaryToolbar forceAiOpen />);
-
-    const authoring = screen.getByRole('combobox', {
-      name: 'Design authoring mode',
-    });
-    expect(
-      screen.getByRole('combobox', { name: 'Design approval mode' }),
-    ).toBeTruthy();
-    await user.click(authoring);
-    await user.click(screen.getByRole('option', { name: 'One design author' }));
-    expect(useDesignAuthoringMode.getState().preferred).toBe('SINGLE');
   });
 
   it('uses the selected model for the first canvas prompt', async () => {

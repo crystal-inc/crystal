@@ -1,8 +1,16 @@
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  SELECTION_KEY,
+  type SelectionSnapshot,
+} from '@/features/editor/core/workspace/selectionSnapshot';
 import { uniformValue } from '@repo/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { resolveInstanceCollectionItems, type SceneGraph } from '@repo/engine/scene';
+import {
+  resolveInstanceCollectionItems,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import type { Token, TokenSet } from '@repo/engine/tokens';
 import {
   createInstanceNode,
@@ -12,9 +20,7 @@ import {
 import { createDefaultStroke } from '@repo/paint';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
-import {
-  setValueSource,
-} from '@/features/editor/core/operations/values';
+import { setValueSource } from '@/features/editor/core/operations/values';
 import { addTestSet, setTestToken } from '../../../_tokenTestUtils';
 
 /**
@@ -30,7 +36,9 @@ afterEach(() => {
   for (const fn of cleanups.splice(0)) fn();
 });
 async function setup() {
-  const doc = await WorkspaceTesting.open({ workspaceId: `ws-${Math.random().toString(36).slice(2)}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `ws-${Math.random().toString(36).slice(2)}`,
+  });
   setCurrentDoc(doc);
   const page = doc.getPages()[0]!;
   const detachScene = attachSceneGraph(page.sceneGraph);
@@ -54,11 +62,7 @@ async function addNode(
   await doc.atomic('add node', () => graph.addNode(node));
 }
 
-async function addToken(
-  doc: WorkspaceDoc,
-  setId: string,
-  token: Token,
-) {
+async function addToken(doc: WorkspaceDoc, setId: string, token: Token) {
   await doc.atomic('seed token', () => {
     if (!doc.tokenStore.getSet(setId)) {
       addTestSet(doc.tokenStore, makeSet(setId, {}));
@@ -423,7 +427,12 @@ describe('setValueSource — inherited instance collection target', () => {
 
     const res = await setValueSource({
       nodeId: instance.id,
-      target: { kind: 'effect', effectKey: 'effect-1', field: 'radius', itemIndex: 0 },
+      target: {
+        kind: 'effect',
+        effectKey: 'effect-1',
+        field: 'radius',
+        itemIndex: 0,
+      },
       text: '7', // exactly what the field was showing
     });
 
@@ -460,7 +469,12 @@ describe('setValueSource — inherited instance collection target', () => {
 
     const res = await setValueSource({
       nodeId: instance.id,
-      target: { kind: 'effect', effectKey: 'effect-1', field: 'radius', itemIndex: 0 },
+      target: {
+        kind: 'effect',
+        effectKey: 'effect-1',
+        field: 'radius',
+        itemIndex: 0,
+      },
       text: '18',
     });
 
@@ -493,7 +507,12 @@ describe('setValueSource — inherited instance collection target', () => {
 
     const res = await setValueSource({
       nodeId: instance.id,
-      target: { kind: 'effect', effectKey: 'effect-1', field: 'radius', itemIndex: 0 },
+      target: {
+        kind: 'effect',
+        effectKey: 'effect-1',
+        field: 'radius',
+        itemIndex: 0,
+      },
       text: '{does.not.exist}',
     });
 
@@ -502,3 +521,71 @@ describe('setValueSource — inherited instance collection target', () => {
     expect(graph.getNode(instance.id)!.components.valueSources).toBeUndefined();
   });
 });
+
+it.each([false, true])(
+  'preserves captured source history across queued value-source admission (inherited collection: %s)',
+  async (inherited) => {
+    const { doc, graph } = await setup();
+    const template = createNode('frame', {
+      effects: { effects: [{ type: 'blur', visible: true, radius: 7 }] },
+    });
+    const node = inherited
+      ? createInstanceNode({
+          componentSetId: template.id,
+          variantId: template.id,
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        })
+      : createNode('rect');
+    graph.addNode(template);
+    graph.addNode(node);
+    const page = doc.getPages()[0]!;
+    const snapshot: SelectionSnapshot = {
+      targets: [{ kind: 'node', nodeId: node.id }],
+      hoveredTarget: null,
+      editingPathId: null,
+    };
+    let release!: () => void;
+    const pending = runWorkspaceAction(
+      doc,
+      'External I/O',
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    while (!release) await Promise.resolve();
+    const result = setValueSource(
+      {
+        nodeId: node.id,
+        target: inherited
+          ? {
+              kind: 'effect',
+              effectKey: 'effect-1',
+              field: 'radius',
+              itemIndex: 0,
+            }
+          : WIDTH,
+        text: '18',
+      },
+      { doc, graph, page, captureSelection: () => snapshot },
+      true,
+    );
+    const completed = result.catch((error) => error);
+    try {
+      release();
+      await pending;
+      expect(await completed).toMatchObject({ ok: true });
+      expect(
+        doc.undo.manager.undoStack.at(-1)?.meta.get(SELECTION_KEY),
+      ).toEqual(snapshot);
+      if (inherited)
+        expect(
+          graph.getNode(node.id)?.components.effects?.effects,
+        ).toMatchObject([{ radius: 18 }]);
+      else expect(graph.getNode(node.id)?.components.transform.width).toBe(18);
+    } finally {
+      release();
+      await pending;
+    }
+  },
+);

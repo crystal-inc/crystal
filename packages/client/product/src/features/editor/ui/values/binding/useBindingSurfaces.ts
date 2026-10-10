@@ -1,3 +1,4 @@
+import { useCanAuthorTokens } from '@/features/editor/core/hooks/useCanAuthorTokens';
 import { useCallback, useRef, useState, type RefObject } from 'react';
 import type { TokenValue } from '@repo/engine/tokens';
 import {
@@ -27,15 +28,16 @@ export interface BindingSurfaces {
 /** What every binding surface shares: a picker anchor and create-from-value. */
 export function useBindingSurfaces(input: {
   readonly currentValue: TokenValue | null;
-  readonly bind: (token: PickedToken) => void;
+  readonly bind: (token: PickedToken) => void | Promise<unknown>;
 }): BindingSurfaces {
+  const canAuthor = useCanAuthorTokens();
   const [pickerAnchor, setPickerAnchor] = useState<DOMRect | null>(null);
   const editor = useTokenEditor();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const closePicker = useCallback(() => setPickerAnchor(null), []);
   const { currentValue, bind } = input;
   const createFromValue =
-    currentValue === null
+    currentValue === null || !canAuthor
       ? null
       : (anchor: DOMRect) => {
           setPickerAnchor(null);

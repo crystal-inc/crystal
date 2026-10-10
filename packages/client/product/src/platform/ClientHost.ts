@@ -1,3 +1,4 @@
+import type { BrowserHost } from './BrowserHost';
 import type {
   FrameMetricsSnapshot,
   RenderCoreHost,
@@ -15,8 +16,6 @@ import type {
   LocalAiAssignment,
   LocalAiAssignmentFence,
   LocalAiAssignmentStatus,
-  LocalAiCanvasRequest,
-  LocalAiMediaChunk,
   LocalAiPublication,
 } from '@repo/api-contracts';
 
@@ -55,14 +54,10 @@ export interface LocalAiHost {
     assignment: LocalAiAssignment,
     signal: AbortSignal,
   ): AsyncIterable<LocalAiPublication>;
-  receiveMedia(chunk: LocalAiMediaChunk): Promise<void>;
   acknowledge(fence: LocalAiAssignmentFence, sequence: number): Promise<void>;
   status(
     fence: LocalAiAssignmentFence,
   ): Promise<LocalAiAssignmentStatus | null>;
-  onCanvasRequest(
-    handler: (request: LocalAiCanvasRequest) => Promise<unknown>,
-  ): () => void;
   dispose(): Promise<void>;
 }
 
@@ -122,6 +117,7 @@ export type LocalFileDragEvent =
       readonly type: 'drop';
       readonly position: LocalFileDragPosition;
       readonly files: readonly LocalFileReference[];
+      readonly picked?: readonly PickedFile[];
     }
   | { readonly type: 'leave' };
 
@@ -316,14 +312,29 @@ export interface ProfileTraceHeartbeat {
   scenarioStepSeq?: number;
 }
 export interface NativeRenderCoreHost extends RenderCoreHost {
+  /** Physical output identity for this renderer lifetime, separate from its view descriptor. */
+  readonly outputId?: string;
   /**
    * Show or hide the native canvas layer — lifecycle, not geometry.
    *
-   * The OS keeps the layer sized, so the product never reports a rect: that would
-   * tie the layer to a measurement only the webview can take, and its layout
-   * trails a live window resize.
+   * Visibility is independent of pane geometry, which setCanvasRect publishes.
+   * The OS keeps a full-window surface sized during live window resizing.
    */
   setCanvasActive(active: boolean): void;
+  /** Pane geometry in webview CSS pixels; absent keeps the transitional full-window host. */
+  setCanvasRect?(rect: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    dpr: number;
+    viewportHeight: number;
+    viewportWidth: number;
+    /** Keep the previous native frame stationary while its opening resizes. */
+    contentAnchor?: 'left' | 'right';
+    /** Visible opening in webview CSS pixels, independent of backing size. */
+    clip?: { x: number; y: number; width: number; height: number };
+  }): void;
   teardown(): void;
   /**
    * Resolves when this host's own asynchronous preparation is complete, or
@@ -372,6 +383,7 @@ export type RendererHost =
   | {
       kind: 'native';
       createHost(options: {
+        outputId?: string;
         onReady(): void;
         onHostDead(reason: string): void;
       }): NativeRenderCoreHost;
@@ -415,6 +427,8 @@ export type SessionCarrier =
     }>;
 
 export interface ClientHost {
+  /** Present only when the shell supports isolated embedded browser sessions. */
+  browser?: BrowserHost;
   navigation: NavigationHost;
   files: FileHost;
   renderer: RendererHost;

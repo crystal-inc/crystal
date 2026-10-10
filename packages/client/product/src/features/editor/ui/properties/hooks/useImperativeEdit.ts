@@ -1,7 +1,5 @@
 import { useCallback } from 'react';
-import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
-
-const state = createStateProvider();
+import { useCanvasRuntime } from '@/features/editor/core/hooks/useCanvasRuntime';
 
 /**
  * Discrete imperative multi-id write fan-out.
@@ -23,15 +21,18 @@ const state = createStateProvider();
 export function useImperativeEdit(
   ids: readonly string[],
 ): (label: string, apply: (id: string) => void) => void {
+  const { capturePropertyEditState } = useCanvasRuntime();
   const key = ids.join(',');
   return useCallback(
     (label, apply) => {
       if (ids.length === 0) return;
+      const state = capturePropertyEditState();
+      if (!state) return;
       void state.commit(label, () => {
         for (const id of ids) apply(id);
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key],
+    [key, capturePropertyEditState],
   );
 }

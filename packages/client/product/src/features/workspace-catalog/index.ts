@@ -9,6 +9,7 @@ export {
 } from './context/WorkspaceCatalogContext';
 export { WorkspaceCatalogProvider } from './context/WorkspaceCatalogProvider';
 export { WorkspaceVisitRecorder } from './lifecycle/WorkspaceVisitRecorder';
+export { createHostedCatalogTransport } from './hostedCatalogTransport';
 export { workspaceCatalogQueryKeys } from './queries/queryKeys';
 export { useCurrentTeam } from './queries/useCurrentTeam';
 export { useProjects } from './queries/useProjects';
@@ -32,4 +33,3 @@ export {
   registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
 } from './application/registerImportedWorkspace';
-export { createHostedCatalogTransport } from './hostedCatalogTransport';

@@ -1,10 +1,12 @@
 import type {
   AgentAvailabilityDiagnostic,
   AgentModelSummary,
-  ConversationTurnFailureCode,
+  AgentSessionNoticeCode,
+  AgentTurnFailureCode,
+  AgentUndoTurnResult,
 } from '@repo/api-contracts';
 import { orpcErrorCode } from '@/shared/api/orpcError';
-import type { AiConversationNotice } from './aiTask';
+import type { AgentSubagentStatus } from '@/features/agent/domain/agentTimeline';
 
 /**
  * The AI surface's ONE message catalog and relevance policy.
@@ -17,6 +19,9 @@ import type { AiConversationNotice } from './aiTask';
  */
 
 export type AiNoticeSeverity = 'info' | 'warning' | 'error';
+
+/** Display state of a tool call in the unified agent's event timeline. */
+export type AgentToolCardStatus = 'running' | 'completed' | 'failed';
 
 /** A follow-up the surface showing the notice can bind to a handler. */
 export type AiNoticeAction = 'retry-turn' | 'reload-models' | 'dismiss';
@@ -31,24 +36,24 @@ export interface AiNotice {
 
 export const AI_NOTICE_ACTION_LABELS: Readonly<Record<AiNoticeAction, string>> =
   {
-    'retry-turn': 'Spróbuj ponownie',
-    'reload-models': 'Wczytaj ponownie',
-    dismiss: 'Zamknij',
+    'retry-turn': 'Try again',
+    'reload-models': 'Reload',
+    dismiss: 'Dismiss',
   };
 
 type AvailabilityCode = NonNullable<AgentModelSummary['unavailableReason']>;
 
 const AVAILABILITY_MESSAGES: Readonly<Record<AvailabilityCode, string>> = {
-  'agent.executable-missing': 'Zainstaluj CLI tego dostawcy na tym urządzeniu.',
+  'agent.executable-missing': 'Install this provider’s CLI on this device.',
   'agent.provider-not-authenticated':
-    'Zaloguj się w lokalnym CLI tego dostawcy.',
+    'Sign in to this provider’s local CLI.',
   'agent.process-startup-failed':
-    'Nie udało się uruchomić lokalnego CLI tego dostawcy.',
-  'agent.unsupported-version': 'Zaktualizuj lokalne CLI tego dostawcy.',
-  'agent.device-required': 'Lokalne AI wymaga aplikacji Crystal na macOS.',
-  'agent.device-disconnected': 'Lokalne AI jest teraz niedostępne.',
+    'Could not start this provider’s local CLI.',
+  'agent.unsupported-version': 'Update this provider’s local CLI.',
+  'agent.device-required': 'Local AI requires the Crystal macOS app.',
+  'agent.device-disconnected': 'Local AI is currently unavailable.',
   'agent.continuation-unavailable':
-    'Tej rozmowy nie można kontynuować na tym urządzeniu.',
+    'This conversation cannot continue on this device.',
 };
 
 /** Why a model (or local AI as a whole) cannot be used. */
@@ -56,7 +61,7 @@ export function availabilityMessage(
   code: AvailabilityCode | undefined,
 ): string {
   return code === undefined
-    ? 'Ten model jest obecnie niedostępny.'
+    ? 'This model is currently unavailable.'
     : AVAILABILITY_MESSAGES[code];
 }
 
@@ -95,7 +100,7 @@ export function localModelsNote(
     diagnostics.find((diagnostic) => DEVICE_CODES.has(diagnostic.code))?.code ??
     local.find((model) => model.unavailableReason)?.unavailableReason;
   if (code === 'agent.device-required')
-    return 'Dostępne w aplikacji Crystal na macOS.';
+    return 'Available in the Crystal macOS app.';
   return code === undefined ? null : availabilityMessage(code);
 }
 
@@ -113,13 +118,13 @@ export function selectedModelNotice(
     return {
       id: 'model:missing',
       severity: 'warning',
-      message: 'Ten model nie jest już dostępny. Rozpocznij nową rozmowę.',
+      message: 'This model is no longer available. Start a new conversation.',
     };
   if (model.availability === 'available') return null;
   return {
     id: `model:${model.unavailableReason ?? 'unavailable'}`,
     severity: 'warning',
-    message: `${model.displayName} jest niedostępny. ${availabilityMessage(
+    message: `${model.displayName} is unavailable. ${availabilityMessage(
       model.unavailableReason,
     )}`,
   };
@@ -144,7 +149,7 @@ export function modelCatalogNotice({
     return {
       id: 'catalog:error',
       severity: 'error',
-      message: 'Nie udało się wczytać modeli AI.',
+      message: 'Could not load AI models.',
       action: 'reload-models',
     };
   if (status !== 'ready') return null;
@@ -159,22 +164,27 @@ export function modelCatalogNotice({
     severity: 'warning',
     message:
       reason === undefined
-        ? 'Żaden model AI nie jest teraz dostępny.'
-        : `Żaden model AI nie jest teraz dostępny. ${availabilityMessage(reason)}`,
+        ? 'No AI models are currently available.'
+        : `No AI models are currently available. ${availabilityMessage(reason)}`,
   };
 }
 
 // --- Failures -------------------------------------------------------------
 
 const TRANSPORT_MESSAGES: Readonly<Record<string, string>> = {
-  UNAUTHORIZED: 'Sesja wygasła. Zaloguj się ponownie.',
-  FORBIDDEN: 'Nie masz dostępu do tego modelu AI.',
-  TOO_MANY_REQUESTS: 'Zbyt wiele zapytań. Odczekaj chwilę i spróbuj ponownie.',
-  TIMEOUT: 'Serwer Crystal nie odpowiedział na czas.',
-  INTERNAL_SERVER_ERROR: 'Serwer Crystal napotkał błąd.',
-  BAD_GATEWAY: 'Serwer Crystal jest chwilowo niedostępny.',
-  SERVICE_UNAVAILABLE: 'Serwer Crystal jest chwilowo niedostępny.',
-  GATEWAY_TIMEOUT: 'Serwer Crystal nie odpowiedział na czas.',
+  UNAUTHORIZED: 'Your session expired. Sign in again.',
+  FORBIDDEN: 'You do not have access to this AI model.',
+  TOO_MANY_REQUESTS: 'Too many requests. Wait a moment and try again.',
+  TIMEOUT: 'The Crystal server did not respond in time.',
+  INTERNAL_SERVER_ERROR: 'The Crystal server encountered an error.',
+  BAD_GATEWAY: 'The Crystal server is temporarily unavailable.',
+  SERVICE_UNAVAILABLE: 'The Crystal server is temporarily unavailable.',
+  GATEWAY_TIMEOUT: 'The Crystal server did not respond in time.',
+  AGENT_TURN_ACTIVE: 'The previous response is still in progress.',
+  AGENT_NOT_FOUND: 'This conversation no longer exists.',
+  AGENT_ACCESS_DENIED: 'You cannot ask the agent to work on this document.',
+  AGENT_MODEL_UNAVAILABLE: 'This AI model is currently unavailable.',
+  AGENT_INPUT_INVALID: 'This message cannot be sent because it is empty or too long.',
 };
 
 /**
@@ -183,38 +193,31 @@ const TRANSPORT_MESSAGES: Readonly<Record<string, string>> = {
  * for conditions a user can meet.
  */
 const KNOWN_FAILURES: Readonly<Record<string, string>> = {
+  ATTACHMENT_UPLOAD_UNREADABLE: 'Could not read the attachment. Add it again.',
+  ATTACHMENT_UPLOAD_TOO_LARGE: 'The attachment is too large (10 MB limit).',
+  ATTACHMENT_UPLOAD_UNSUPPORTED: 'Supported attachments: PNG, JPEG, SVG, TXT, MD, CSV, HTML, and JSON.',
+  'AGENT_ATTACHMENT_REJECTED:unsupported-media-type': 'Supported attachments: PNG, JPEG, SVG, TXT, MD, CSV, HTML, and JSON.',
+  'AGENT_ATTACHMENT_REJECTED:too-large': 'The attachment is too large (10 MB limit).',
+  'AGENT_ATTACHMENT_REJECTED:media-type-mismatch': 'The file content does not match its type.',
+  'AGENT_ATTACHMENT_REJECTED:upload-unavailable': 'Could not upload the attachment. Try again.',
+  'AGENT_ATTACHMENT_REJECTED:invalid-url': 'This link must be a valid http(s) URL.',
+  'AGENT_ATTACHMENT_REJECTED:too-many': 'You can add up to 8 attachments to one message.',
+  'AGENT_ATTACHMENT_REJECTED:unknown-attachment': 'The attachment is no longer available. Add it again.',
   LOCAL_AI_DEVICE_REQUIRED: AVAILABILITY_MESSAGES['agent.device-required'],
   LOCAL_AI_DEVICE_DISCONNECTED:
     AVAILABILITY_MESSAGES['agent.device-disconnected'],
-  LOCAL_AI_CONNECT_FAILED: 'Nie udało się połączyć z lokalnym AI.',
-  LOCAL_AI_LOGIN_REQUIRED: 'Zaloguj się ponownie, aby użyć lokalnego AI.',
-  LOCAL_AI_SESSION_CHANGED: 'Sesja zmieniła się w trakcie odpowiedzi.',
-  AI_SESSION_CHANGED: 'Sesja zmieniła się w trakcie odpowiedzi.',
-  AI_EXECUTION_UNAVAILABLE: 'AI nie jest dostępne w tym edytorze.',
-  'Conversation runtime is unavailable': 'AI nie jest dostępne w tym edytorze.',
-  'Canvas target unavailable': 'Brak strony, na której agent mógłby pracować.',
-  'Conversation continuation is unavailable':
-    AVAILABILITY_MESSAGES['agent.continuation-unavailable'],
-  'Conversation already has a nonterminal turn':
-    'Poprzednia odpowiedź jeszcze się nie zakończyła.',
-  'Conversation is being deleted': 'Ta rozmowa jest usuwana.',
-  'Conversation no longer exists': 'Ta rozmowa już nie istnieje.',
-  'Message was cancelled': 'Wysyłanie zostało anulowane.',
-  'Queued message was cancelled': 'Wysyłanie zostało anulowane.',
-  'Canvas work could not accept the message. Try again.':
-    'Agent pracujący na kanwie nie przyjął wiadomości.',
-  'Crystal could not confirm whether the message was sent':
-    'Nie udało się potwierdzić, czy wiadomość została wysłana.',
+  LOCAL_AI_CONNECT_FAILED: 'Could not connect to local AI.',
+  LOCAL_AI_LOGIN_REQUIRED: 'Sign in again to use local AI.',
+  LOCAL_AI_SESSION_CHANGED: 'The session changed during the response.',
+  AI_EXECUTION_UNAVAILABLE: 'AI is not available in this editor.',
+  DOCUMENT_SYNC_PENDING: 'This document is still syncing. Please try again.',
+  'Message was cancelled': 'Sending was cancelled.',
 };
 
-/** A turn whose stream closed without saying how it ended. */
-export const RUN_ENDED_WITHOUT_RESULT =
-  'Odpowiedź agenta urwała się przed zakończeniem.';
-
 const OFFLINE_MESSAGE =
-  'Brak połączenia z serwerem Crystal. Sprawdź połączenie z internetem.';
-export const GENERIC_TURN_FAILURE = 'Nie udało się ukończyć odpowiedzi agenta.';
-export const GENERIC_DELIVERY_FAILURE = 'Nie udało się wysłać wiadomości.';
+  'Cannot connect to the Crystal server. Check your internet connection.';
+export const GENERIC_TURN_FAILURE = 'The agent could not complete its response.';
+export const GENERIC_DELIVERY_FAILURE = 'Could not send the message.';
 
 /**
  * A human-readable sentence for anything a turn, a delivery or a model
@@ -238,163 +241,13 @@ export function agentFailureMessage(
   )
     return OFFLINE_MESSAGE;
   if (error instanceof Error) {
-    const known =
-      KNOWN_FAILURES[error.message] ??
-      (error.message.startsWith('Conversation not found')
-        ? KNOWN_FAILURES['Conversation no longer exists']
-        : undefined);
+    const known = KNOWN_FAILURES[error.message];
     if (known) return known;
   }
   return fallback;
 }
 
-// --- Turn failure causes --------------------------------------------------
-
-/**
- * Why a turn did not complete, by the server's closed failure code. Every code
- * the contract names has words here, so the compiler refuses a new code that
- * nobody explained.
- */
-const TURN_FAILURE_MESSAGES: Readonly<
-  Record<ConversationTurnFailureCode, string>
-> = {
-  'model-timeout': 'Model AI nie odpowiedział na czas. Spróbuj ponownie.',
-  'model-failed': 'Model AI zwrócił błąd i nie ukończył odpowiedzi.',
-  'model-unavailable': 'Ten model AI jest teraz niedostępny.',
-  'provider-not-authenticated': 'Dostawca tego modelu AI nie jest zalogowany.',
-  'cancellation-unconfirmed':
-    'Nie udało się potwierdzić zatrzymania agenta. Mógł jeszcze pracować.',
-  'design-run-failed': 'Projekt nie powstał — agent projektowy zakończył pracę błędem.',
-  'design-run-blocked':
-    'Agent projektowy został zablokowany, zanim zmienił kanwę.',
-  'design-run-needs-context':
-    'Agent projektowy potrzebuje dokładniejszych wskazówek, żeby to zaprojektować.',
-  'design-run-conflict':
-    'Agent projektowy zatrzymał się na sprzecznej zmianie na kanwie.',
-  'design-run-refused':
-    'Na kanwie trwa już inna praca agenta. Poczekaj, aż się zakończy.',
-  'design-run-unconfirmed':
-    'Nie udało się potwierdzić wyniku pracy na kanwie. Sprawdź kanwę.',
-  internal: 'Serwer Crystal napotkał błąd podczas tej odpowiedzi.',
-};
-
-const TURN_FAILURE_PREFIX = 'turn-failure:';
-
-function isTurnFailureCode(
-  value: string,
-): value is ConversationTurnFailureCode {
-  return Object.hasOwn(TURN_FAILURE_MESSAGES, value);
-}
-
-/** The sentence for a turn's failure cause. */
-export function turnFailureMessage(code: ConversationTurnFailureCode): string {
-  return TURN_FAILURE_MESSAGES[code];
-}
-
-/**
- * What a turn stores for its failure cause: the stable code, never words, so a
- * stored conversation is re-worded by whatever catalogue reads it later.
- */
-export function turnFailureRecord(code: ConversationTurnFailureCode): string {
-  return `${TURN_FAILURE_PREFIX}${code}`;
-}
-
-// --- Canvas work ------------------------------------------------------------
-
-/** Canvas work the client could not run or report for a turn. */
-export const CANVAS_WORK_FAILURE =
-  'Nie udało się połączyć z pracą na kanwie. Wynik projektu może być niepotwierdzony.';
-/** The run diagnostic code the client records for {@link CANVAS_WORK_FAILURE}. */
-export const CANVAS_WORK_CONNECTION_FAILED = 'client.canvas-work-failed';
-
-/** Live run diagnostics, mapped from stable codes without showing raw text. */
-const RUN_DIAGNOSTIC_MESSAGES: Readonly<Record<string, string>> = {
-  'google-vertex.timeout': TURN_FAILURE_MESSAGES['model-timeout'],
-  'google-vertex.turn-failed': TURN_FAILURE_MESSAGES['model-failed'],
-  'agent.cancellation-unconfirmed':
-    TURN_FAILURE_MESSAGES['cancellation-unconfirmed'],
-  'agent.canvas-result-reconciliation-failed':
-    TURN_FAILURE_MESSAGES['design-run-unconfirmed'],
-  'agent.session-cleanup-failed':
-    'Odpowiedź zapisano, ale nie udało się zamknąć sesji dostawcy AI.',
-  [CANVAS_WORK_CONNECTION_FAILED]: CANVAS_WORK_FAILURE,
-};
-const UNKNOWN_RUN_DIAGNOSTIC = 'Wystąpił błąd podczas pracy agenta.';
-
-// --- Conversation history -------------------------------------------------
-
-/** A follow-up message waiting for the running turn to finish. */
-export const QUEUED_MESSAGE_NOTICE =
-  'W kolejce — wiadomość zostanie wysłana po zakończeniu bieżącej odpowiedzi.';
-
-/** The terminal-status sentences the conversation application persists. */
-const TURN_STATUS_MESSAGES: Readonly<Record<string, string>> = {
-  'The agent could not complete this turn':
-    'Agent nie ukończył tej odpowiedzi.',
-  'The agent turn was interrupted': 'Odpowiedź agenta została przerwana.',
-  'The agent is currently unavailable': 'Agent był wtedy niedostępny.',
-  'The native conversation is unavailable':
-    'Tej rozmowy nie można już kontynuować u tego dostawcy.',
-  'Crystal could not confirm how this turn ended':
-    'Nie udało się potwierdzić, jak zakończyła się ta odpowiedź.',
-  'This turn did not complete': 'Ta odpowiedź się nie zakończyła.',
-};
-
-const TURN_STATUS_FALLBACK: Readonly<
-  Record<AiConversationNotice['kind'], string>
-> = {
-  pending: 'Oczekiwanie na odpowiedź agenta…',
-  failed: 'Agent nie ukończył tej odpowiedzi.',
-  interrupted: 'Odpowiedź agenta została przerwana.',
-  unknown: 'Nie udało się potwierdzić, jak zakończyła się ta odpowiedź.',
-};
-
-/**
- * The sentence a stored turn status is shown with in the transcript. The
- * client's own terminal sentences are translated; any other stored text is a
- * specific, already human-readable cause recorded with the turn and is kept.
- */
-export function conversationTurnMessage(
-  kind: AiConversationNotice['kind'],
-  storedError: string | undefined,
-): string {
-  if (storedError === undefined || storedError.trim() === '')
-    return TURN_STATUS_FALLBACK[kind];
-  if (storedError.startsWith(TURN_FAILURE_PREFIX)) {
-    const code = storedError.slice(TURN_FAILURE_PREFIX.length);
-    return isTurnFailureCode(code)
-      ? TURN_FAILURE_MESSAGES[code]
-      : TURN_STATUS_FALLBACK[kind];
-  }
-  return TURN_STATUS_MESSAGES[storedError] ?? storedError;
-}
-
-/** How loudly a stored turn status reads in the transcript. */
-export function conversationTurnSeverity(
-  kind: AiConversationNotice['kind'],
-): AiNoticeSeverity {
-  switch (kind) {
-    case 'pending':
-      return 'info';
-    case 'unknown':
-    case 'interrupted':
-      return 'warning';
-    case 'failed':
-      return 'error';
-  }
-}
-
 // --- Composer -------------------------------------------------------------
-
-/** The unsent-draft recovery store's own (English) sentences. */
-const RECOVERY_MESSAGES: Readonly<Record<string, string>> = {
-  'Saved draft recovery data could not be read.':
-    'Nie udało się odczytać zapisanych szkiców.',
-  'Draft recovery storage is full. Keep this tab open or copy your unsent messages.':
-    'Brak miejsca na zapis szkiców. Nie zamykaj tej karty albo skopiuj niewysłane wiadomości.',
-  'Draft changes could not be saved on this device. Keep this tab open or copy your unsent messages.':
-    'Nie udało się zapisać szkiców na tym urządzeniu. Nie zamykaj tej karty albo skopiuj niewysłane wiadomości.',
-};
 
 /**
  * Everything the composer area shows, in reading order, most severe first
@@ -404,34 +257,15 @@ const RECOVERY_MESSAGES: Readonly<Record<string, string>> = {
 export function composerNotices({
   catalog,
   selectedModel,
-  runDiagnostics = [],
-  runFailure,
   submissionFailure,
-  recoverySaveFailure,
-  attachmentNotice,
-  unsupportedAttachments = false,
   runInProgress = false,
+  imageAttachmentsInvisible = false,
 }: Readonly<{
   catalog?: Parameters<typeof modelCatalogNotice>[0];
-  /** The conversation's bound model. Omitted when no conversation exists. */
-  selectedModel?: Readonly<{
-    models: readonly AgentModelSummary[];
-    id: string;
-  }>;
-  runDiagnostics?: ReadonlyArray<
-    Readonly<{ level: AiNoticeSeverity; code: string; message: string }>
-  >;
-  /**
-   * A turn that failed while in flight (already a readable sentence), and
-   * whether it can be sent again; otherwise the notice can only be dismissed.
-   */
-  runFailure?: Readonly<{ message: string; retryable: boolean }> | null;
+  selectedModel?: Readonly<{ models: readonly AgentModelSummary[]; id: string }>;
   submissionFailure?: string | null;
-  recoverySaveFailure?: string | null;
-  attachmentNotice?: string | null;
-  unsupportedAttachments?: boolean;
-  /** A running turn already has its model; availability is moot until it ends. */
   runInProgress?: boolean;
+  imageAttachmentsInvisible?: boolean;
 }>): readonly AiNotice[] {
   const notices: AiNotice[] = [];
   const catalogNotice = catalog ? modelCatalogNotice(catalog) : null;
@@ -440,47 +274,13 @@ export function composerNotices({
     const notice = selectedModelNotice(selectedModel.models, selectedModel.id);
     if (notice) notices.push(notice);
   }
-  runDiagnostics.forEach((diagnostic, index) => {
-    if (diagnostic.level === 'info') return;
-    notices.push({
-      id: `run:${diagnostic.code}:${index}`,
-      severity: diagnostic.level,
-      message:
-        RUN_DIAGNOSTIC_MESSAGES[diagnostic.code] ?? UNKNOWN_RUN_DIAGNOSTIC,
-    });
-  });
-  if (runFailure)
-    notices.push({
-      id: 'run:failed',
-      severity: 'error',
-      message: runFailure.message,
-      action: runFailure.retryable ? 'retry-turn' : 'dismiss',
-    });
   if (submissionFailure)
     notices.push({
       id: 'submission:failed',
       severity: 'error',
       message: submissionFailure,
     });
-  if (recoverySaveFailure)
-    notices.push({
-      id: 'recovery:failed',
-      severity: 'error',
-      message: RECOVERY_MESSAGES[recoverySaveFailure] ?? recoverySaveFailure,
-    });
-  if (attachmentNotice)
-    notices.push({
-      id: 'attachments:notice',
-      severity: 'info',
-      message: attachmentNotice,
-    });
-  if (unsupportedAttachments)
-    notices.push({
-      id: 'attachments:unsupported',
-      severity: 'info',
-      message:
-        'Załączników nie można jeszcze wysyłać w tym czacie. Usuń je, aby wysłać wiadomość.',
-    });
+  if (imageAttachmentsInvisible) notices.push({ id: 'attachments:not-visible', severity: 'info', message: 'This model cannot view images; it can only see their attachment names.' });
   const seen = new Set<string>();
   return notices.filter((notice) => {
     if (seen.has(notice.message)) return false;
@@ -488,3 +288,266 @@ export function composerNotices({
     return true;
   });
 }
+
+// --- Agent sessions ---------------------------------------------------------
+
+/** Count a noun using English singular and plural forms. */
+export function countWithNoun(
+  count: number,
+  forms: readonly [singular: string, plural: string],
+): string {
+  return `${count} ${count === 1 ? forms[0] : forms[1]}`;
+}
+
+const LAYER_FORMS = ['layer', 'layers'] as const;
+const ERROR_FORMS = ['error', 'errors'] as const;
+const WARNING_FORMS = ['warning', 'warnings'] as const;
+
+export const AGENT_TOOL_STATUS_LABELS: Readonly<
+  Record<AgentToolCardStatus, string | null>
+> = {
+  running: null,
+  completed: 'Done',
+  failed: 'Failed',
+};
+
+export const AGENT_SUBAGENT_STATUS_LABELS: Readonly<Record<AgentSubagentStatus, string | null>> = {
+  running: null,
+  completed: 'Done',
+  failed: 'Failed',
+  cancelled: 'Stopped',
+};
+
+export const AGENT_ZOOM_FRAME_LABEL = 'Zoom to frame';
+export const AGENT_SUBAGENTS_LIST_LABEL = 'Subagents';
+export const AGENT_FRAME_GONE_NOTICE: AiNotice = {
+  id: 'agent-frame:gone',
+  severity: 'info',
+  message: 'This frame is no longer in the document.',
+};
+
+/** A tool card's one-line title, from the event's structured facts. */
+export function agentToolCardLabel({
+  name,
+  subject,
+  count,
+  status,
+}: Readonly<{
+  name: string;
+  subject: string | null;
+  count: number;
+  status: AgentToolCardStatus;
+}>): string {
+  switch (name) {
+    case 'read':
+      return subject ? `Reading: ${subject}` : 'Reading page';
+    case 'edit': {
+      const head = subject ? `Editing: ${subject}` : 'Editing';
+      return status === 'completed' && count > 0
+        ? `${head} · ${countWithNoun(count, LAYER_FORMS)}`
+        : head;
+    }
+    case 'look':
+      return subject ? `Preview: ${subject}` : 'Preview';
+    case 'guide':
+      return subject ? `Guidance: ${subject}` : 'Guidance';
+    case 'search_icons': return 'Searching icons';
+    case 'place_icon': return subject ? `Icon: ${subject}` : 'Icon';
+    case 'search_images': return 'Searching photos (Pexels)';
+    case 'place_image': return subject ? `Photo: ${subject}` : 'Photo';
+    case 'place_attachment': return subject ? `Attachment: ${subject}` : 'Placing attachment';
+    case 'read_attachment': return 'Reading attachment';
+    case 'spawn_agents': return 'Subagents';
+    default:
+      return subject ? `${name}: ${subject}` : name;
+  }
+}
+
+/** What a card says under its title: the lint of what it changed, or that it failed. */
+export function agentToolCardDetail({
+  status,
+  lint,
+}: Readonly<{
+  status: AgentToolCardStatus;
+  lint: Readonly<{ errorCount: number; warningCount: number }> | null;
+}>): string | null {
+  if (status === 'failed') return 'Failed.';
+  if (!lint) return null;
+  const parts = [
+    ...(lint.errorCount > 0 ? [countWithNoun(lint.errorCount, ERROR_FORMS)] : []),
+    ...(lint.warningCount > 0
+      ? [countWithNoun(lint.warningCount, WARNING_FORMS)]
+      : []),
+  ];
+  return parts.length === 0
+    ? 'Check: no issues'
+    : `Check: ${parts.join(' · ')}`;
+}
+
+/** Why an agent turn ended `failed`, by the contract's closed code. */
+const AGENT_TURN_FAILURE_MESSAGES: Readonly<
+  Record<AgentTurnFailureCode, string>
+> = {
+  'model-unavailable': 'This AI model is currently unavailable.',
+  'device-not-bound':
+    'This conversation lost its connection to the model on this device. Reconnect and try again.',
+  'device-unreachable': 'Could not connect to local AI on your Mac.',
+  'model-rate-limited':
+    'The AI model received too many requests. Try again shortly.',
+  'model-overloaded': 'The AI model is overloaded. Try again shortly.',
+  'model-refused': 'The AI model declined this request.',
+  'model-context-too-long':
+    'This conversation is too long for this model. Start a new conversation.',
+  'model-output-truncated':
+    'The AI model’s response was too long and was truncated. Try splitting your request.',
+  'model-failed': 'The AI model returned an error and did not complete its response.',
+  'deadline-exceeded': 'The agent ran out of time for this turn.',
+  'step-limit': 'The agent reached the step limit for this turn.',
+  'token-budget': 'The agent used the full budget for this turn.',
+  'no-progress': 'The agent stopped making progress and ended the turn.',
+  'document-unavailable': 'The document was unavailable to the agent.',
+  'retries-exhausted': 'The agent could not complete this turn after several attempts.',
+  internal: 'The Crystal server encountered an error during this response.',
+};
+
+export function agentTurnFailureNotice(code: AgentTurnFailureCode): AiNotice {
+  return {
+    id: `agent-turn:${code}`,
+    severity: 'error',
+    message: AGENT_TURN_FAILURE_MESSAGES[code],
+    action: 'retry-turn',
+  };
+}
+
+export const AGENT_TURN_CANCELLED_NOTICE: AiNotice = {
+  id: 'agent-turn:cancelled',
+  severity: 'info',
+  message: 'The agent was stopped. Changes made so far remain.',
+  action: 'retry-turn',
+};
+
+const AGENT_SESSION_NOTICE_MESSAGES: Readonly<
+  Record<AgentSessionNoticeCode, string>
+> = {
+  'lint-unavailable': 'Could not check the design; lint was skipped.',
+  'look-unavailable': 'Could not render the design preview.',
+  'critic-unavailable': 'Visual design review could not run. Quality and brief coverage are unverified.',
+  'review-bounded': 'Review stopped with unresolved findings. The design needs another pass.',
+  'output-truncated': 'The model response was truncated; the agent is continuing.',
+  'history-compacted': 'Older turns were summarized to fit the conversation.',
+  'attachments-not-visible': 'This model cannot view images; it can only see their attachment names.',
+  'attachment-unavailable': 'An attachment is no longer available.',
+};
+
+export function agentSessionNotice(
+  code: AgentSessionNoticeCode,
+  severity: AiNoticeSeverity,
+  key: string,
+): AiNotice {
+  return {
+    id: `agent-notice:${key}`,
+    severity,
+    message: AGENT_SESSION_NOTICE_MESSAGES[code],
+  };
+}
+
+export const AGENT_REVIEW_TITLE = 'Design review';
+
+/** The critic's rubric, in its order. An unknown criterion is not shown. */
+export const AGENT_CRITIC_CRITERION_LABELS: Readonly<Record<string, string>> =
+  {
+    hierarchy: 'Hierarchy',
+    spacing: 'Spacing',
+    alignment: 'Alignment',
+    typography: 'Typography',
+    color: 'Color',
+    fidelity: 'Request fidelity',
+    originality: 'Originality',
+    polish: 'Polish',
+  };
+
+export function agentReviewLintLine(
+  lint: Readonly<{ errorCount: number; warningCount: number }>,
+): string {
+  if (lint.errorCount === 0 && lint.warningCount === 0) return 'Lint: no errors';
+  const parts = [
+    ...(lint.errorCount > 0 ? [countWithNoun(lint.errorCount, ERROR_FORMS)] : []),
+    ...(lint.warningCount > 0
+      ? [countWithNoun(lint.warningCount, WARNING_FORMS)]
+      : []),
+  ];
+  return `Lint: ${parts.join(' · ')}`;
+}
+
+export function agentReviewScoreLine(overall: number): string {
+  return `Design score: ${overall.toLocaleString('en-US', { maximumFractionDigits: 1 })}/10`;
+}
+
+export function agentChildCardLabel(index: number): string {
+  return `Subagent ${index + 1}`;
+}
+
+/** What an Undo turn that could not undo everything says; `null` when it undid the whole turn. */
+export function agentUndoNotice(
+  result: Readonly<{ undone: number; remaining: number }>,
+): AiNotice | null {
+  if (result.remaining > 0)
+    return {
+      id: 'agent-undo:partial',
+      severity: 'info',
+      message:
+        'Part of this turn was undone. The remaining changes conflict with your later edits.',
+    };
+  if (result.undone === 0)
+    return {
+      id: 'agent-undo:none',
+      severity: 'info',
+      message: 'This turn can no longer be undone in this tab.',
+    };
+  return null;
+}
+
+/** Server Undo describes inverse patch operations, never layers or a tab-local stack. */
+export function agentServerUndoNotice(result: Readonly<{ result: AgentUndoTurnResult['result']; reverted: number; skipped: number }>): AiNotice {
+  switch (result.result) {
+    case 'undone':
+      return { id: 'agent-undo:undone', severity: 'info', message: 'Changes from this turn were undone.' };
+    case 'partial':
+      return { id: 'agent-undo:partial', severity: 'warning', message: 'Some changes were undone. The rest conflict with later edits.' };
+    case 'conflict':
+      return { id: 'agent-undo:conflict', severity: 'warning', message: 'The changes could not be undone because they conflict with later edits. You can try again.' };
+    case 'already-undone':
+      return { id: 'agent-undo:already-undone', severity: 'info', message: 'Changes from this turn were already undone.' };
+    case 'no-writes':
+      return { id: 'agent-undo:no-writes', severity: 'info', message: 'This turn made no changes to the document.' };
+  }
+}
+
+export const AGENT_UNDO_FAILED_NOTICE: AiNotice = {
+  id: 'agent-undo:failed',
+  severity: 'error',
+  message: 'Could not undo this turn. Try again.',
+  action: 'dismiss',
+};
+
+export const AGENT_STREAM_RECONNECTING_NOTICE: AiNotice = {
+  id: 'agent-stream:reconnecting',
+  severity: 'info',
+  message: 'Reconnecting to the agent…',
+};
+
+export const AGENT_STREAM_CLOSED_NOTICE: AiNotice = {
+  id: 'agent-stream:closed',
+  severity: 'error',
+  message: 'This conversation can no longer be followed. Reload the page.',
+};
+
+export const AGENT_TURN_ACTION_LABELS = {
+  undo: 'Undo turn',
+  retry: 'Retry',
+  selectLayers: 'Select changed layers',
+  zoomToFrame: AGENT_ZOOM_FRAME_LABEL,
+} as const;
+
+export const AGENT_SESSION_UNTITLED = 'New conversation';
+export const AGENT_LOOK_IMAGE_ALT = 'Design preview';

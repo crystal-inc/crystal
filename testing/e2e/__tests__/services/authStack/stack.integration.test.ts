@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
+import { createORPCClient } from '@orpc/client';
+import { RPCLink } from '@orpc/client/fetch';
+import type { ContractRouterClient } from '@orpc/contract';
+import { onboardingContract } from '@repo/api-contracts/onboarding';
+import { E2E_NATIVE_APP_ORIGIN } from '../../../services/authStack/serverEnv.ts';
 
 import {
   isPortFree,
@@ -22,7 +27,12 @@ test(
   { skip: STACK_TEST_ENABLED ? false : SKIP_REASON, timeout: 300_000 },
   async () => {
     const { port } = resolveE2EApiServer();
-    const stack = await startAuthStack({ log: (line) => console.log(`[auth-stack] ${line}`) });
+    const stack = await startAuthStack({
+      log: (line) => {
+        if (!line.startsWith('server stdout:'))
+          console.log(`[auth-stack] ${line}`);
+      },
+    });
     try {
       // 401, not 200: auth is mounted and answers, and nobody is signed in yet.
       const session = await fetch(`${stack.apiOrigin}/auth/session`, {
@@ -32,11 +42,17 @@ test(
 
       // The web origin is the one the server admits: a registration from it is accepted.
       const email = `stack-${randomBytes(6).toString('hex')}@e2e.crystal.test`;
-      const register = await fetch(`${stack.apiOrigin}/auth/password/register`, {
-        method: 'POST',
-        headers: { Origin: stack.webOrigin, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, displayName: 'E2E stack' }),
-      });
+      const register = await fetch(
+        `${stack.apiOrigin}/auth/password/register`,
+        {
+          method: 'POST',
+          headers: {
+            Origin: stack.webOrigin,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ email, displayName: 'E2E stack' }),
+        },
+      );
       assert.equal(register.status, 200, await register.text());
 
       // The account the E2E run will use, created the real way: register → mail → confirm.
@@ -45,20 +61,69 @@ test(
       const account = await provisionTestAccount(stack);
       const signIn = await fetch(`${stack.apiOrigin}/auth/password/sign-in`, {
         method: 'POST',
-        headers: { Origin: stack.webOrigin, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: account.email, password: account.password }),
+        headers: {
+          Origin: stack.webOrigin,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: account.email,
+          password: account.password,
+        }),
       });
-      assert.equal(signIn.status, 200, await signIn.text());
+      assert.equal(signIn.status, 200);
+      await signIn.body?.cancel();
       assert.ok(
-        signIn.headers.getSetCookie().some((cookie) => cookie.startsWith('crystal_access_token=')),
-        `sign-in must set crystal_access_token; got ${JSON.stringify(signIn.headers.getSetCookie())}`,
+        signIn.headers
+          .getSetCookie()
+          .some((cookie) => cookie.startsWith('crystal_access_token=')),
+        'sign-in must set crystal_access_token',
       );
+
+      // A separate product session must see durable completion. Provisioning
+      // signed its own session out; no local flag/cache can satisfy this read.
+      const nativeSignIn = await fetch(
+        `${stack.apiOrigin}/auth/password/sign-in`,
+        {
+          method: 'POST',
+          headers: {
+            Origin: E2E_NATIVE_APP_ORIGIN,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(account),
+        },
+      );
+      assert.equal(nativeSignIn.status, 200);
+      const nativeSession: unknown = await nativeSignIn.json();
+      assert.ok(
+        nativeSession !== null &&
+          typeof nativeSession === 'object' &&
+          'accessToken' in nativeSession &&
+          typeof nativeSession.accessToken === 'string',
+      );
+      const client = createORPCClient<
+        ContractRouterClient<typeof onboardingContract>
+      >(
+        new RPCLink({
+          url: `${stack.apiOrigin}/rpc/onboarding`,
+          headers: {
+            Origin: E2E_NATIVE_APP_ORIGIN,
+            Authorization: `Bearer ${nativeSession.accessToken}`,
+          },
+        }),
+      );
+      const onboarding = await client.get();
+      assert.equal(onboarding.status, 'completed');
+      assert.deepEqual(await client.get(), onboarding);
     } finally {
       await stack.stop();
     }
 
     // Idempotent: a second stop (e.g. an after-hook racing a failure path) is harmless.
     await stack.stop();
-    assert.equal(await isPortFree(port), true, `API port ${port} must be free after stop()`);
+    assert.equal(
+      await isPortFree(port),
+      true,
+      `API port ${port} must be free after stop()`,
+    );
   },
 );

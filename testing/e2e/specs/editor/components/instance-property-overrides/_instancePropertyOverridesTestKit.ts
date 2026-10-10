@@ -15,7 +15,10 @@ import {
   retryableObservation,
   waitUntilValue,
 } from '../../../../harness/core/wait.ts';
-import { inspectorScrollContainer } from '../../../../harness/editor/inspector.ts';
+import {
+  inspectorScrollContainer,
+  MAIN_LAYERS_ACCESSIBLE_NAME,
+} from '../../../../harness/editor/inspector.ts';
 import { waitForSelectedLayerName } from '../../../../harness/editor/layers.ts';
 import type { RelativePoint } from '../../../../harness/core/input/input.ts';
 
@@ -491,11 +494,22 @@ export async function selectInstanceLayer(
   at: RelativePoint,
 ): Promise<void> {
   await selectInstance(harness, instanceName);
+  // Deep selection uses the primary modifier. Alt belongs to duplication.
+  const primary =
+    harness.target.host === 'web'
+      ? await browser.execute(() =>
+          /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent)
+            ? 'Meta'
+            : 'Control',
+        )
+      : harness.target.os === 'android'
+        ? 'Control'
+        : 'Meta';
   await (
     await harness.editor.node(instanceName)
   ).click({
     at,
-    whileHolding: ['Alt'],
+    whileHolding: [primary],
   });
   await waitForSelectedLayerName(
     harness.target,
@@ -514,7 +528,7 @@ async function topLevelLayerRow(
         const layers = await waitForUniqueByAccessibleName(
           harness.target,
           harness.automationProfile,
-          'Layer tree',
+          MAIN_LAYERS_ACCESSIBLE_NAME,
         );
         const matches = await findAllByAccessibleName(
           harness.target,

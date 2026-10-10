@@ -4,7 +4,6 @@ import type { AgentModelSummary } from '@repo/api-contracts';
 import {
   agentFailureMessage,
   composerNotices,
-  conversationTurnMessage,
   GENERIC_DELIVERY_FAILURE,
   GENERIC_TURN_FAILURE,
   localModelsNote,
@@ -23,15 +22,12 @@ describe('agentFailureMessage', () => {
       agentFailureMessage(
         new ORPCError('SERVICE_UNAVAILABLE', { status: 503 }),
       ),
-    ).toBe('Serwer Crystal jest chwilowo niedostępny.');
+    ).toBe('The Crystal server is temporarily unavailable.');
     expect(agentFailureMessage(new TypeError('Failed to fetch'))).toMatch(
-      /Brak połączenia/,
+      /Cannot connect/,
     );
     expect(agentFailureMessage(new Error('LOCAL_AI_DEVICE_REQUIRED'))).toBe(
-      'Lokalne AI wymaga aplikacji Crystal na macOS.',
-    );
-    expect(agentFailureMessage(new Error('Conversation not found: c-1'))).toBe(
-      'Ta rozmowa już nie istnieje.',
+      'Local AI requires the Crystal macOS app.',
     );
   });
 
@@ -64,31 +60,6 @@ describe('relevance', () => {
         [crystal],
         [{ code: 'agent.device-required', message: 'Device required' }],
       ),
-    ).toBe('Dostępne w aplikacji Crystal na macOS.');
-  });
-
-  it('reports one notice per sentence', () => {
-    const notices = composerNotices({
-      runFailure: { message: 'Same', retryable: true },
-      recoverySaveFailure: 'Same',
-    });
-    expect(notices.map((notice) => notice.id)).toEqual(['run:failed']);
-  });
-});
-
-describe('conversationTurnMessage', () => {
-  it('translates the client’s own sentences and keeps a specific stored cause', () => {
-    expect(
-      conversationTurnMessage(
-        'failed',
-        'The agent could not complete this turn',
-      ),
-    ).toBe('Agent nie ukończył tej odpowiedzi.');
-    expect(
-      conversationTurnMessage('interrupted', 'The provider connection closed'),
-    ).toBe('The provider connection closed');
-    expect(conversationTurnMessage('failed', undefined)).toBe(
-      'Agent nie ukończył tej odpowiedzi.',
-    );
+    ).toBe('Available in the Crystal macOS app.');
   });
 });

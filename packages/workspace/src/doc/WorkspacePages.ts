@@ -104,8 +104,13 @@ export class WorkspacePages {
 
   // --- CRUD ---
 
-  addPage(name: string, index?: string, id: string = `page-${crypto.randomUUID()}`): string {
-    if (this.yPages.has(id)) throw new Error(`[WorkspacePages] page "${id}" already exists`);
+  addPage(
+    name: string,
+    index?: string,
+    id: string = `page-${crypto.randomUUID()}`,
+  ): string {
+    if (this.yPages.has(id))
+      throw new Error(`[WorkspacePages] page "${id}" already exists`);
     transact(this.ydoc, this.host, () => {
       const yPage = new Y.Map<unknown>();
       yPage.set(SYS_ID, id);
@@ -355,6 +360,14 @@ function mergeHooks(
   b: NodeLifecycleHooks,
 ): NodeLifecycleHooks {
   return {
+    withBatch: (publish) => {
+      const publishB = () => {
+        if (b.withBatch) b.withBatch(publish);
+        else publish();
+      };
+      if (a.withBatch) a.withBatch(publishB);
+      else publishB();
+    },
     onNodeAdded: (node) => {
       a.onNodeAdded?.(node);
       b.onNodeAdded?.(node);
@@ -362,6 +375,14 @@ function mergeHooks(
     onNodeRemoved: (id, node) => {
       a.onNodeRemoved?.(id, node);
       b.onNodeRemoved?.(id, node);
+    },
+    onNodeMetadataChanged: (id) => {
+      // A failing first index must not hide metadata from the second one.
+      try {
+        a.onNodeMetadataChanged?.(id);
+      } finally {
+        b.onNodeMetadataChanged?.(id);
+      }
     },
     onComponentChanged: (id, key) => {
       a.onComponentChanged?.(id, key);

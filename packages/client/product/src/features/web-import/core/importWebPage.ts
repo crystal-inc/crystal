@@ -12,7 +12,8 @@
 import type { CaptureResult } from '@repo/api-contracts';
 import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
 import { finalizeSourceImport } from '@repo/workspace/operations';
-import { convertWebLayersToSourceIR } from '@/features/web-import/convert';
+import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
+import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
 import { renderWebLayers } from '@/features/web-import/api/captureClient';
 import { registerImportedWorkspace } from '@/features/workspace-catalog';
 
@@ -69,7 +70,9 @@ export async function importWebPage(
   const result = await render(target);
   // Lower the captured tree into the shared source-IR: content-addressed image
   // assets + a validated, parents-first node graph + unified warnings.
-  const ir = await convertWebLayersToSourceIR(result.layerTree);
+  const ir = await convertWebLayersToSourceIR(result.layerTree, {
+    resolveFontFamily: resolveAvailableFontFamily,
+  });
 
   // Fonts are not loaded here: the imported text's families live on the doc's
   // text nodes, and the workspace-open boot (`bootstrapDocumentFonts`) scans +

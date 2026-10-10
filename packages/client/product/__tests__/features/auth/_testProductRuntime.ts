@@ -57,19 +57,7 @@ export function signedInProductAuth(): ProductAuthService {
 
 export const testProductRuntimeServices: Pick<
   ProductServices,
-  'auth' | 'designAgent'
+  'auth'
 > = Object.freeze({
   auth: signedInProductAuth(),
-  designAgent: Object.freeze({
-    disposeApplication: async () => {},
-    registry: Object.freeze({
-      disposeApplication: async () => {},
-      forDocument(): never {
-        throw new Error('TEST_DESIGN_SESSION_NOT_MOUNTED');
-      },
-    }),
-    bindDocument(): never {
-      throw new Error('TEST_DESIGN_BINDING_NOT_MOUNTED');
-    },
-  }),
 });

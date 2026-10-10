@@ -9,31 +9,18 @@ import { selectedNodeIdsEligibility } from '@repo/renderer/selection';
 
 export interface SceneSelection {
   readonly targets: ReadonlyMap<SceneTargetKey, SceneTarget>;
-  readonly primaryKey: SceneTargetKey | null;
 }
 
 export interface SceneSelectionSnapshot {
   readonly targets: readonly SceneTarget[];
-  readonly primaryKey: SceneTargetKey | null;
 }
 
 export function createSceneSelection(
   targets: Iterable<SceneTarget> = [],
-  preferredPrimaryKey?: SceneTargetKey | null,
 ): SceneSelection {
   const byKey = new Map<SceneTargetKey, SceneTarget>();
-  let primaryKey: SceneTargetKey | null = null;
-  for (const target of targets) {
-    primaryKey = sceneTargetKey(target);
-    byKey.set(primaryKey, target);
-  }
-  return {
-    targets: byKey,
-    primaryKey:
-      preferredPrimaryKey != null && byKey.has(preferredPrimaryKey)
-        ? preferredPrimaryKey
-        : primaryKey,
-  };
+  for (const target of targets) byKey.set(sceneTargetKey(target), target);
+  return { targets: byKey };
 }
 
 /** Normalize once at selection writes, so chrome and commands share the same roots. */
@@ -44,11 +31,11 @@ export function normalizeSceneSelection(
   if (selection.targets.size < 2) return selection;
   const targets = filterMappedSceneTargetsToTopLevel(graph, selection.targets);
   if (targets.length === selection.targets.size) return selection;
-  return restoreSceneSelection({ targets, primaryKey: selection.primaryKey });
+  return restoreSceneSelection({ targets });
 }
 
 /**
- * Whether two selections name the same targets with the same primary.
+ * Whether two selections name the same targets, regardless of iteration order.
  *
  * A selection is rebuilt from scratch on every write, so identity says nothing
  * about whether anything changed. Continuous gestures — a marquee especially —
@@ -61,7 +48,6 @@ export function sceneSelectionEquals(
   right: SceneSelection,
 ): boolean {
   if (left === right) return true;
-  if (left.primaryKey !== right.primaryKey) return false;
   if (left.targets.size !== right.targets.size) return false;
   for (const key of left.targets.keys()) {
     if (!right.targets.has(key)) return false;
@@ -72,7 +58,7 @@ export function sceneSelectionEquals(
 export function restoreSceneSelection(
   snapshot: SceneSelectionSnapshot,
 ): SceneSelection {
-  return createSceneSelection(snapshot.targets, snapshot.primaryKey);
+  return createSceneSelection(snapshot.targets);
 }
 
 export function toggleSceneSelectionTarget(
@@ -81,17 +67,8 @@ export function toggleSceneSelectionTarget(
 ): SceneSelection {
   const key = sceneTargetKey(target);
   const targets = new Map(selection.targets);
-  if (!targets.delete(key)) {
-    targets.set(key, target);
-    return { targets, primaryKey: key };
-  }
-  return {
-    targets,
-    primaryKey:
-      selection.primaryKey === key
-        ? (lastKey(targets) ?? null)
-        : selection.primaryKey,
-  };
+  if (!targets.delete(key)) targets.set(key, target);
+  return { targets };
 }
 
 export function removeSceneSelectionTarget(
@@ -100,16 +77,9 @@ export function removeSceneSelectionTarget(
 ): SceneSelection {
   const key = sceneTargetKey(target);
   if (!selection.targets.has(key)) return selection;
-
   const targets = new Map(selection.targets);
   targets.delete(key);
-  return {
-    targets,
-    primaryKey:
-      selection.primaryKey === key
-        ? (lastKey(targets) ?? null)
-        : selection.primaryKey,
-  };
+  return { targets };
 }
 
 /** Project only concrete nodes for algorithms that cannot address virtual layers. */
@@ -142,14 +112,5 @@ export function captureSceneSelection(
 ): SceneSelectionSnapshot {
   return {
     targets: sceneSelectionTargets(selection),
-    primaryKey: selection.primaryKey,
   };
-}
-
-function lastKey(
-  targets: ReadonlyMap<SceneTargetKey, SceneTarget>,
-): SceneTargetKey | undefined {
-  let last: SceneTargetKey | undefined;
-  for (const key of targets.keys()) last = key;
-  return last;
 }

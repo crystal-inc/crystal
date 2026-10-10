@@ -1,3 +1,4 @@
+import * as scopeBoxesModule from '../../../src/rendering/helpers/selectionScopeBoxes';
 import { LayoutLiveEditSession } from '../../../src/systems/SceneGeometryProjection';
 import { autoLayoutCanvasPreviewStore } from '../../../src/systems/AutoLayoutCanvasPreviewStore';
 import { collectAutoLayoutCanvasChrome } from '../../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
@@ -53,11 +54,13 @@ import {
   componentFieldTarget,
   getDisplayConfig,
   type NodeComponents,
+  type LayoutGrid,
 } from '@repo/engine/nodes';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import type { SnapLine } from '@repo/engine/snapping';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import type { DirtyFlags } from '../../../src/types';
+import { ALL_SENTINEL } from '../../../src/core/DirtyTracker';
 import type {
   GesturePresence,
   PresenceProvider,
@@ -966,6 +969,43 @@ function hoverAnchors(chrome: FlatChromeState): Point[] {
  * anyway; a re-introduced gate would most naturally land at this call site.
  */
 describe('ChromeProducer — hover outline over a selected element', () => {
+  it.each([
+    { count: 2000, selectedHover: true, visible: true },
+    { count: 2001, selectedHover: true, visible: false },
+    { count: 2001, selectedHover: false, visible: true },
+  ])(
+    '$count members, selectedHover=$selectedHover: hover follows the aggregate outline policy',
+    ({ count, selectedHover, visible }) => {
+      const graph = createStandaloneSceneGraph();
+      const ids: string[] = [];
+      graph.batchUpdate(() => {
+        for (let index = 0; index < count; index++) {
+          ids.push(
+            addRect(graph, { x: index * 20, y: 0, width: 12, height: 12 }),
+          );
+        }
+      });
+      const other = addRect(graph, { x: 0, y: 100, width: 12, height: 12 });
+      const producer = new ChromeProducer(
+        makeContext(
+          {},
+          {
+            graph,
+            selectedIds: new Set(ids),
+            hoveredId: selectedHover ? ids[0]! : other,
+          },
+        ),
+      );
+      try {
+        const chrome = producer.build();
+        expect(chrome.hover !== null).toBe(visible);
+        if (count > 2000) expect(chrome.selection).toHaveLength(1);
+      } finally {
+        producer.dispose();
+      }
+    },
+  );
+
   it('outlines a selected element the pointer is still resting on', () => {
     const graph = createStandaloneSceneGraph();
     const id = addRect(graph, { x: 10, y: 20, width: 80, height: 40 });
@@ -2828,12 +2868,6 @@ describe('ContainerLabelPreparation source lifetime', () => {
     expect(releases[1]).toHaveBeenCalledTimes(1);
   });
 
-  it('does not retain values from an unobservable component reader', () => {
-    const preparation = new ContainerLabelPreparation(makeContext());
-    expect(preparation.read()).not.toBe(preparation.read());
-    preparation.dispose();
-  });
-
   it('refreshes a presence preview without changing the committed graph', () => {
     const graph = createStandaloneSceneGraph();
     const id = addFrame(graph, 'Frame', {
@@ -2932,4 +2966,445 @@ describe('ChromeProducer — contextual Auto Layout', () => {
     pointer = null;
     expect(producer.build().autoLayoutMarks).toEqual([]);
   });
+});
+
+describe('ChromeProducer — unchanged selection preparation', () => {
+  it('measures the held selection once while hover, destination and snap chrome stay live', () => {
+    const graph = createStandaloneSceneGraph();
+    for (const id of ['first', 'second', 'hover']) {
+      graph.addNode({ ...createTestNode('rect'), id });
+    }
+    graph.addNode({ ...createTestNode('frame'), id: 'destination' });
+    const plugins: Plugins = {};
+    const options: ContextOptions = {
+      graph,
+      selection: nodeSelection(new Set(['first', 'second'])),
+    };
+    const producer = new ChromeProducer(makeContext(plugins, options));
+    const scopes = vi.spyOn(scopeBoxesModule, 'selectionScopeBoxes');
+    try {
+      const initial = producer.build();
+      producer.build();
+      options.selection = {
+        ...options.selection!,
+        hoveredTarget: nodeSceneTarget('hover'),
+      };
+      const hover = producer.build();
+      expect(hover.selection).toEqual(initial.selection);
+      expect(hover.hover).not.toBeNull();
+      options.selection = {
+        ...options.selection!,
+        dropTargetFrameId: 'destination',
+      };
+      const destination = producer.build();
+      expect(
+        destination.selection.filter((entry) => !entry.isDropTarget),
+      ).toEqual(initial.selection);
+      expect(destination.selection.some((entry) => entry.isDropTarget)).toBe(
+        true,
+      );
+      plugins.snapGuides = [
+        {
+          axis: 'x',
+          value: 20,
+          from: 0,
+          to: 100,
+          sourceId: 'destination',
+          contacts: [],
+        },
+      ];
+      const snap = producer.build();
+      expect(snap.snapLines.length).toBeGreaterThan(0);
+      // A destination-only collector may run too; no call is allowed to
+      // resolve the nonempty held selection again without a source change.
+      const selectedCalls = scopes.mock.calls.filter(
+        ([input]) => input.selectedIds.size > 0,
+      );
+      expect(selectedCalls).toHaveLength(1);
+      graph.updateComponent('first', 'transform', { x: 150 });
+      expect(producer.build().selection).not.toEqual(initial.selection);
+      expect(
+        scopes.mock.calls.filter(([input]) => input.selectedIds.size > 0),
+      ).toHaveLength(2);
+    } finally {
+      producer.dispose();
+      scopes.mockRestore();
+    }
+  });
+});
+
+/** Source presence must not be inferred from the current grid-band geometry. */
+function gridSourceDefinition(overrides: Partial<LayoutGrid> = {}): LayoutGrid {
+  return {
+    pattern: 'grid',
+    visible: true,
+    color: { r: 1, g: 0, b: 0, a: 0.2 },
+    count: 1,
+    size: 8,
+    gutter: 0,
+    margin: 0,
+    alignment: 'min',
+    ...overrides,
+  };
+}
+
+function gridSourceDirty(
+  id: string,
+  keys?: readonly (keyof NodeComponents)[],
+): DirtyFlags {
+  return {
+    ...emptyDirty(),
+    isEmpty: false,
+    nodes: new Set([id]),
+    nodeTouches:
+      keys === undefined ? new Map() : new Map([[id, new Set(keys)]]),
+  };
+}
+
+describe('ChromeProducer — layout-grid source presence', () => {
+  it('draws cells after a presence-only resize expands a collapsed grid frame', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('frame', {
+      transform: { x: 20, y: 30, width: 0, height: 16, rotation: 0 },
+      layoutGrids: { grids: [gridSourceDefinition()] },
+    });
+    graph.addNode(node);
+    const opts: ContextOptions = {
+      graph,
+      localPresence: boxGesturePresence('resize', node.id, {
+        x: 20,
+        y: 30,
+        width: 0,
+        height: 16,
+        rotation: 0,
+      }),
+    };
+    const producer = new ChromeProducer(makeContext({}, opts));
+    const version = graph.getVersion();
+    try {
+      expect(producer.build(emptyDirty()).layoutGrids).toEqual([]);
+      opts.localPresence = boxGesturePresence('resize', node.id, {
+        x: 20,
+        y: 30,
+        width: 100,
+        height: 16,
+        rotation: 0,
+      });
+      const expanded = producer.build({
+        ...emptyDirty(),
+        isEmpty: false,
+        presence: true,
+      });
+      expect(expanded.layoutGrids).toHaveLength(26);
+      expect(expanded.layoutGrids[0]).toEqual({
+        x: 20,
+        y: 30,
+        w: 8,
+        h: 8,
+        color: 0xff000033,
+      });
+      expect(expanded.layoutGrids[25]).toEqual({
+        x: 116,
+        y: 38,
+        w: 4,
+        h: 8,
+        color: 0xff000033,
+      });
+      expect(graph.getVersion()).toBe(version);
+      expect(graph.getNode(node.id)!.components.transform.width).toBe(0);
+
+      // Cancellation removes only presence; the committed collapsed frame stays.
+      opts.localPresence = null;
+      expect(
+        producer.build({
+          ...emptyDirty(),
+          isEmpty: false,
+          presence: true,
+        }).layoutGrids,
+      ).toEqual([]);
+    } finally {
+      producer.dispose();
+    }
+  });
+
+  it('does not rescan a confirmed grid-free doc after ordinary transform edits', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'plain', { x: 0, y: 0, width: 100, height: 16 });
+    const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+    try {
+      const initial = producer.build(emptyDirty()).layoutGrids;
+      expect(initial).toEqual([]);
+      expect(spy).toHaveBeenCalledTimes(1);
+      for (let x = 1; x <= 5; x++) {
+        graph.updateComponent(id, 'transform', { x });
+        expect(
+          producer.build(gridSourceDirty(id, ['transform'])).layoutGrids,
+        ).toEqual([]);
+      }
+      producer.build({ ...emptyDirty(), isEmpty: false, presence: true });
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      producer.dispose();
+      spy.mockRestore();
+    }
+  });
+
+  it('rechecks legal grid visibility changes and retains source-free transform reuse', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('frame', {
+      transform: { width: 16, height: 16 },
+      layoutGrids: { grids: [gridSourceDefinition({ visible: false })] },
+    });
+    graph.addNode(node);
+    const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+    try {
+      expect(producer.build(emptyDirty()).layoutGrids).toEqual([]);
+      graph.updateComponent(node.id, 'layoutGrids', {
+        grids: [gridSourceDefinition()],
+      });
+      expect(
+        producer.build(gridSourceDirty(node.id, ['layoutGrids'])).layoutGrids,
+      ).toHaveLength(4);
+      graph.updateComponent(node.id, 'transform', { x: 100 });
+      expect(
+        producer.build(gridSourceDirty(node.id, ['transform'])).layoutGrids[0],
+      ).toMatchObject({ x: 100 });
+      graph.updateComponent(node.id, 'layoutGrids', {
+        grids: [gridSourceDefinition({ visible: false })],
+      });
+      expect(
+        producer.build(gridSourceDirty(node.id, ['layoutGrids'])).layoutGrids,
+      ).toEqual([]);
+      expect(spy).toHaveBeenCalledTimes(4);
+      graph.updateComponent(node.id, 'transform', { x: 200 });
+      producer.build(gridSourceDirty(node.id, ['transform']));
+      producer.build({ ...emptyDirty(), isEmpty: false, presence: true });
+      expect(spy).toHaveBeenCalledTimes(4);
+    } finally {
+      producer.dispose();
+      spy.mockRestore();
+    }
+  });
+
+  it('rebuilds source-free results on structural add/remove and unknown dirty records', () => {
+    const graph = createStandaloneSceneGraph();
+    const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+    try {
+      expect(producer.build(emptyDirty()).layoutGrids).toEqual([]);
+      const node = createTestNode('frame', {
+        transform: { width: 16, height: 16 },
+        layoutGrids: { grids: [gridSourceDefinition()] },
+      });
+      graph.addNode(node);
+      expect(producer.build(gridSourceDirty(node.id)).layoutGrids).toHaveLength(
+        4,
+      );
+      graph.removeNode(node.id);
+      expect(producer.build(gridSourceDirty(node.id)).layoutGrids).toEqual([]);
+
+      // Each conservative fallback rebuilds even with no visible source.
+      producer.build(gridSourceDirty('unknown', []));
+      producer.build(gridSourceDirty(ALL_SENTINEL, ['fills']));
+      producer.build();
+      expect(spy).toHaveBeenCalledTimes(6);
+    } finally {
+      producer.dispose();
+      spy.mockRestore();
+    }
+  });
+
+  it.each([
+    {
+      pattern: 'columns' as const,
+      alignment: 'min' as const,
+      count: 0,
+      size: 8,
+    },
+    {
+      pattern: 'rows' as const,
+      alignment: 'stretch' as const,
+      count: 0,
+      size: 8,
+    },
+    {
+      pattern: 'columns' as const,
+      alignment: 'min' as const,
+      count: 1,
+      size: 0,
+    },
+    { pattern: 'grid' as const, alignment: 'min' as const, count: 1, size: 0 },
+  ])(
+    'does not rescan visible metadata-only empty $pattern definitions',
+    (definition) => {
+      const graph = createStandaloneSceneGraph();
+      const node = createTestNode('frame', {
+        transform: { width: 16, height: 16 },
+        layoutGrids: { grids: [gridSourceDefinition(definition)] },
+      });
+      graph.addNode(node);
+      const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
+      const opts: ContextOptions = { graph };
+      const producer = new ChromeProducer(makeContext({}, opts));
+      try {
+        const initial = producer.build(emptyDirty()).layoutGrids;
+        expect(initial).toEqual([]);
+        expect(spy).toHaveBeenCalledTimes(1);
+        for (let tick = 0; tick < 5; tick++) {
+          opts.localPresence = boxGesturePresence('resize', node.id, {
+            x: tick,
+            y: 0,
+            width: 40 + tick,
+            height: 16,
+            rotation: 0,
+          });
+          expect(
+            producer.build({
+              ...emptyDirty(),
+              isEmpty: false,
+              presence: true,
+            }).layoutGrids,
+          ).toEqual(initial);
+        }
+        // Preserve the old no-op presence behavior AND avoid a transform-only walk.
+        expect(spy).toHaveBeenCalledTimes(1);
+        opts.localPresence = null;
+        graph.updateComponent(node.id, 'transform', { x: 100, width: 100 });
+        expect(
+          producer.build(gridSourceDirty(node.id, ['transform'])).layoutGrids,
+        ).toEqual(initial);
+        expect(spy).toHaveBeenCalledTimes(1);
+
+        // A legal metadata edit can make the definition renderable and must wake.
+        graph.updateComponent(node.id, 'layoutGrids', {
+          grids: [gridSourceDefinition()],
+        });
+        expect(
+          producer.build(gridSourceDirty(node.id, ['layoutGrids'])).layoutGrids,
+        ).toHaveLength(26);
+        expect(spy).toHaveBeenCalledTimes(2);
+      } finally {
+        producer.dispose();
+        spy.mockRestore();
+      }
+    },
+  );
+});
+
+describe('ChromeProducer terminal cleanup', () => {
+  it.each(['none', 'all', 'label', 'font', 'undefined', 'detach'] as const)(
+    'releases every owner and cached value after %s failure',
+    (failure) => {
+      const first = new Error('selected-unsubscribe');
+      const second = new Error('label-unsubscribe');
+      const third = new Error('font-remove');
+      const detachError = new Error('reader-detach');
+      const order: string[] = [];
+      const stops = [
+        'selected-local',
+        'selected-component',
+        'label-local',
+        'label-component',
+      ].map((label, index) =>
+        vi.fn(() => {
+          order.push(label);
+          if (failure === 'all') throw index === 0 ? first : second;
+          if (failure === 'undefined') throw index === 0 ? undefined : second;
+          if (failure === 'label' && index >= 2) throw second;
+        }),
+      );
+      let componentSubscriptions = 0;
+      const components = {
+        ...EMPTY_COMPONENT_INDEX,
+        subscribeComponentIndex: () =>
+          stops[componentSubscriptions++ === 0 ? 1 : 3]!,
+      };
+      const graph = createStandaloneSceneGraph();
+      addGridFrame(
+        graph,
+        { x: 0, y: 0, width: 100, height: 16 },
+        { count: 1, size: 8, gutter: 0 },
+      );
+      const context = makeContext({}, { graph, componentIndex: components });
+      let localSubscriptions = 0;
+      const subscription = vi
+        .spyOn(context.localScene, 'subscribe')
+        .mockImplementation(() => stops[localSubscriptions++ === 0 ? 0 : 2]!);
+      const producer = new ChromeProducer(context);
+      const fontStop = vi.fn(() => {
+        order.push('font');
+        if (['all', 'label', 'font'].includes(failure)) throw third;
+      });
+      Reflect.set(producer, 'disposeFontListener', fontStop);
+      try {
+        expect(producer.build(emptyDirty()).layoutGrids).toHaveLength(1);
+        expect(Reflect.get(producer, 'cachedGrids')).not.toBeNull();
+        const savedSummary = context.readSelectionWorldSummary!;
+        const selected = Reflect.get(producer, 'selectionPreparation');
+        const labels = Reflect.get(producer, 'labelPreparation');
+        if (failure === 'detach')
+          Object.defineProperty(context, 'readSelectionWorldSummary', {
+            configurable: true,
+            get() {
+              throw detachError;
+            },
+          });
+        let caught = false;
+        let thrown: unknown;
+        try {
+          producer.dispose();
+        } catch (error) {
+          caught = true;
+          thrown = error;
+        }
+        expect(caught).toBe(failure !== 'none');
+        expect(thrown).toBe(
+          failure === 'all'
+            ? first
+            : failure === 'label'
+              ? second
+              : failure === 'font'
+                ? third
+                : failure === 'detach'
+                  ? detachError
+                  : undefined,
+        );
+        expect(order).toEqual([
+          'selected-local',
+          'selected-component',
+          'label-local',
+          'label-component',
+          'font',
+        ]);
+        for (const stop of stops) expect(stop).toHaveBeenCalledTimes(1);
+        expect(fontStop).toHaveBeenCalledTimes(1);
+        expect(Reflect.get(selected, 'scope').disposed).toBe(true);
+        expect(Reflect.get(labels, 'scope').disposed).toBe(true);
+        expect(Reflect.get(producer, 'cacheScope').disposed).toBe(true);
+        expect(
+          Reflect.get(producer, 'worldSummaryReaderOwner').current,
+        ).toBeNull();
+        for (const slot of [
+          'disconnectCanonicalFold',
+          'disposeFontListener',
+          'cachedGrids',
+        ])
+          expect(Reflect.get(producer, slot)).toBeNull();
+        if (failure === 'detach') delete context.readSelectionWorldSummary;
+        expect(context.readSelectionWorldSummary).toBeUndefined();
+        expect(() => savedSummary()).toThrow('Disposed selected chrome owner');
+        expect(() => producer.dispose()).not.toThrow();
+        for (const stop of stops) expect(stop).toHaveBeenCalledTimes(1);
+        expect(fontStop).toHaveBeenCalledTimes(1);
+      } finally {
+        if (failure === 'detach') delete context.readSelectionWorldSummary;
+        subscription.mockRestore();
+        context.worldTransformCache.dispose();
+        context.localScene.clearAll();
+        graph.destroy();
+      }
+    },
+  );
 });

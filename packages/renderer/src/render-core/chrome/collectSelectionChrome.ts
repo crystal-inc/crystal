@@ -1,6 +1,8 @@
+import type { SelectionWorldSummary } from '../../core/SelectionWorldSummary';
 /** One shared transform box and shape contours for selected members. */
 import type { HoverContourCache } from './hoverContour';
 import { collectHoverChrome } from './collectHoverChrome';
+import { selectionUsesAggregateOutline } from './selectionOutlinePolicy';
 import { selectionShapeOutline } from './selectionShapeOutline';
 import { resolvedTargetHoverChrome } from './collectResolvedTargetChrome';
 import type { WorldTransformCache } from '@repo/engine/geometry';
@@ -48,7 +50,7 @@ import {
 } from './encodeChrome';
 
 export interface CollectSelectionChromeInputs {
-  selectedIds: Set<string>;
+  selectedIds: ReadonlySet<string>;
   /** Screen scale used to decide whether fixed-size corner squares overlap. */
   viewportScale: number;
   contourCache?: HoverContourCache;
@@ -64,6 +66,10 @@ export interface CollectSelectionChromeInputs {
   resolvedNodeTargets?: ReadonlyMap<string, ResolvedSceneTarget>;
   /** Optional gesture profile layered over node capability visibility. */
   visibility?: SelectionVisibility;
+  /** Owner may capture the same fixed-size world measurement, not its scopes. */
+  captureWorldSummary?: (value: SelectionWorldSummary) => void;
+  /** One owner-captured immutable presence frame, when supplied. */
+  transformFrame?: ReturnType<typeof createEffectiveTransformFrame>;
 }
 
 export interface CollectedSelectionChrome {
@@ -72,15 +78,6 @@ export interface CollectedSelectionChrome {
   /** One "W × H" badge for the shared selection box. */
   sizeBadges: FlatChromeLabel[];
 }
-
-/**
- * Per-node outlines are useful for ordinary multi-selection, but become pure
- * overdraw once the selection is dense enough to read as a field. Keep the
- * aggregate scope box at every size and bound the expensive light outlines so
- * a 10k-node marquee does not rebuild, encode, transfer, and draw 10k extra
- * chrome records on every frame.
- */
-const MAX_INDIVIDUAL_SELECTION_OUTLINES = 2_000;
 
 function badgeText(width: number, height: number): string {
   return `${Math.round(width)} × ${Math.round(height)}`;
@@ -138,6 +135,24 @@ function sizeBadge(
 export function collectSelectionChrome(
   inputs: CollectSelectionChromeInputs,
 ): CollectedSelectionChrome {
+  return collectSelectionChromeCore(inputs);
+}
+/** Private owner entry. Generic entry retains its original one-argument callback surface. */
+export function collectCanonicalSelectionChrome(
+  inputs: CollectSelectionChromeInputs,
+  qualify: (id: string, node: import('@repo/engine/nodes').BaseNode) => boolean,
+  capture: (qualified: boolean) => void,
+): CollectedSelectionChrome {
+  return collectSelectionChromeCore(inputs, qualify, capture);
+}
+function collectSelectionChromeCore(
+  inputs: CollectSelectionChromeInputs,
+  qualify?: (
+    id: string,
+    node: import('@repo/engine/nodes').BaseNode,
+  ) => boolean,
+  captureQualification?: (qualified: boolean) => void,
+): CollectedSelectionChrome {
   const {
     selectedIds,
     viewportScale,
@@ -153,9 +168,9 @@ export function collectSelectionChrome(
   } = inputs;
   const selection: FlatChromeSelection[] = [];
   const sizeBadges: FlatChromeLabel[] = [];
-  const transformFrame = createEffectiveTransformFrame(
-    presence.getLocalPresence(),
-  );
+  const transformFrame =
+    inputs.transformFrame ??
+    createEffectiveTransformFrame(presence.getLocalPresence());
   const scopeBoxes = selectionScopeBoxes({
     selectedIds,
     graph,
@@ -164,15 +179,38 @@ export function collectSelectionChrome(
     transformFrame,
     resolvedNodeTargets,
   });
-  const allMembers = scopeBoxes.flatMap(({ scope }) =>
-    scope.members.map(({ id }) => id),
-  );
+  let qualification = qualify !== undefined && scopeBoxes.length > 0;
+  let contextIndex = 0;
+  // Generic branch is the original loop: no extra source/context reads.
+  const allMembers =
+    qualify === undefined
+      ? scopeBoxes.flatMap(({ scope }) => scope.members.map(({ id }) => id))
+      : scopeBoxes.flatMap(({ scope }) => {
+          if (scope.parentId !== null) qualification = false;
+          return scope.members.map(({ id }) => {
+            if (qualification) {
+              const context = targetContexts?.[contextIndex];
+              if (
+                !context ||
+                context.target.kind !== 'node' ||
+                context.target.nodeId !== id ||
+                !qualify(id, context.node)
+              )
+                qualification = false;
+            }
+            contextIndex++;
+            return id;
+          });
+        });
+  qualification &&=
+    allMembers.length === selectedIds.size &&
+    (resolvedNodeTargets?.size ?? 0) === 0;
   const combinedAccent = scopeUsesComponentAccent(graph, allMembers);
   const drawsOutlines = selectionOutlineVisible(gestureVisibility);
   const drawsIndividualOutlines =
     drawsOutlines &&
     selectedIds.size > 1 &&
-    selectedIds.size <= MAX_INDIVIDUAL_SELECTION_OUTLINES;
+    !selectionUsesAggregateOutline(selectedIds.size);
 
   // -- drop target: a handle-less highlight on the frame being dropped into --
   if (dropTargetFrameId) {
@@ -301,6 +339,12 @@ export function collectSelectionChrome(
       { ...capabilityVisibility, ...gestureVisibility },
       targetContexts,
     );
+    inputs.captureWorldSummary?.({
+      box,
+      resize: affordances.resize,
+      rotation: affordances.rotation,
+    });
+    captureQualification?.(qualification);
     if (affordances.outline.visible) {
       const handleMask = affordances.resize.visible
         ? maskOverlappingCornerHandles(
@@ -359,4 +403,41 @@ export function collectSelectionChrome(
   }
 
   return { selection, sizeBadges };
+}
+
+/** Existing aggregate branch from already-certified current world geometry. */
+export function collectAggregateSelectionChromeFromSummary(
+  summary: SelectionWorldSummary,
+  usesComponentAccent: boolean,
+  viewportScale: number,
+): CollectedSelectionChrome {
+  const box = summary.box;
+  const resize = summary.resize;
+  const handleMask = resize.visible
+    ? maskOverlappingCornerHandles(
+        resize.handleMask,
+        rotatedScreenCorners(
+          screenBoxFromWorld(box, { x: 0, y: 0, scale: viewportScale }),
+        ),
+      )
+    : resize.handleMask;
+  const selection: FlatChromeSelection[] = [
+    {
+      bbox: {
+        x: box.x,
+        y: box.y,
+        w: box.width,
+        h: box.height,
+        rotation: degToRad(box.rotation),
+        skew: degToRad(box.skew),
+      },
+      usesComponentAccent,
+      isPrimary: true,
+      showHandles: resize.visible,
+      isDropTarget: false,
+      handleMask,
+    },
+  ];
+  const badge = sizeBadge(box, false, usesComponentAccent);
+  return { selection, sizeBadges: badge ? [badge] : [] };
 }

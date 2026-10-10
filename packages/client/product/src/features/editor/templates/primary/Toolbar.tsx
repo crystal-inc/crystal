@@ -1,11 +1,8 @@
-import { DesignApprovalModeSelect } from '@/features/design-agent/ui/DesignApprovalModeSelect';
-import { DesignAuthoringModeSelect } from '@/features/design-agent/ui/DesignAuthoringModeSelect';
 import type {
   AgentAvailabilityDiagnostic,
   AgentModelSummary,
 } from '@repo/api-contracts';
 import { useState } from 'react';
-import { defaultAiTaskModelId } from '@/features/ai-agent/domain/aiTask';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import {
   useAiMode,
@@ -84,12 +81,6 @@ function ToolbarAiChatInput({
       />
       <AiChatInput
         id='editor-ai-prompt'
-        attachmentActions={
-          <div className='flex items-center gap-1'>
-            <DesignAuthoringModeSelect />
-            <DesignApprovalModeSelect />
-          </div>
-        }
         actionLeading={
           <AiModelSelect
             value={modelId}
@@ -137,7 +128,7 @@ export function PrimaryToolbar({
   const [chosenModelId, setChosenModelId] = useState<string | null>(null);
   const modelId =
     availableModels.find((model) => model.id === chosenModelId)?.id ??
-    defaultAiTaskModelId(availableModels) ??
+    availableModels.find((model) => model.availability === 'available')?.id ??
     '';
   const aiOpen =
     aiActive || (forceAiOpen && !aiPromptHandedOff && !introDismissed);

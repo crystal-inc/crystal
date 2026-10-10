@@ -1,9 +1,19 @@
-import { getNodeRotatedVisualBounds, type Bounds } from '@repo/engine/geometry';
+import {
+  getNodeRotatedVisualBounds,
+  type Bounds,
+  type SpatialIndex,
+} from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { GesturePresence } from '../../core/PresenceProvider';
 
 /** Names the nodes near a rect — `SpatialIndex.search`'s shape, as a value. */
 export type UnindexedNodeSearch = (rect: Bounds) => readonly string[];
+
+/** The committed index and its exact graph owner; never the drawn projection. */
+export interface CommittedCandidateIndex {
+  readonly graph: SceneGraphLike;
+  readonly index: SpatialIndex;
+}
 
 /**
  * The ids a gesture or layout preview has moved: overrides and descendants,
@@ -26,49 +36,39 @@ function movedNodeIds(
 }
 
 /**
- * A stand-in index for the nodes the real one is WRONG about, searched the same
- * way: give it a rect, it names the moved nodes near it.
+ * Search the nodes whose drawn bounds differ from the committed index.
  *
- * The renderer's `SpatialIndex` is built from committed bounds and is not
- * rebuilt mid-gesture, so an element a gesture has moved is still filed where it
- * started. A hit test that pre-filters candidates through that index therefore
- * never even OFFERS the moved element at the place it is drawn, and no amount of
- * exact measurement downstream can recover it — the element is simply not in the
- * list. This is what puts it back.
- *
- * The rect filter is the point, not a refinement of it. Handing the whole moved
- * subtree over as candidates is correct but not affordable: dragging a frame of
- * 400 children would put 400 contour solves on every pointer move, and 399 of
- * them are nowhere near the pointer. Their live AABB answers that far more
- * cheaply — the same bargain the spatial index strikes for the rest of the
- * scene, which is why the moved nodes need their own version of it rather than
- * an exemption from it.
- *
- * It is a LINEAR SCAN of the moved subtree, not a tree, and it is rebuilt on
- * every pointer move because presence is. Measured (`hitTestGrab` end to end,
- * median of five 600–3000-iteration runs under tsx/node, on scenes of turned
- * rects) that is: no change at all with nothing in flight (~22 µs either way),
- * ~22 → ~29 µs dragging one element of 400, ~24 → ~38 µs dragging ten, and
- * ~54 → ~291 µs for the outlier this bound exists for — a container carrying
- * 400 children, where the unfiltered version cost ~800 µs.
- *
- * That outlier is the one place pointing during a gesture costs more than it
- * used to. If it ever has to come down, the sharper answer is not a second
- * R-tree but the observation that a node WITHOUT an override of its own is
- * carried RIGIDLY by its nearest overridden ancestor: the committed index can
- * then be asked the search rect mapped BACK through that one matrix, which costs
- * one query per overridden node instead of one AABB per moved node.
- *
- * LocalScene component overrides use the same search; committed graph topology
- * excludes preview ghosts. `undefined` when neither source has changed nodes.
+ * A rigid group move can use that same R-tree by mapping the query backwards
+ * through its translation. The producer supplies a conservative error bound
+ * for per-node rounding; exact live hit testing still decides the winner.
+ * Non-rigid previews keep the general linear candidate search.
  */
 export function liveGestureCandidates(
   graph: SceneGraphLike,
   presence: GesturePresence | null,
   localOverrides?: Iterable<string>,
+  committed?: CommittedCandidateIndex,
 ): UnindexedNodeSearch | undefined {
   if (!presence?.overrides.size && localOverrides === undefined)
     return undefined;
+  const rigid = presence?.rigidTranslation;
+  if (
+    rigid &&
+    committed &&
+    localOverrides === undefined &&
+    rigid.sourceGraph === committed.graph &&
+    rigid.sourceVersion === committed.graph.getVersion()
+  ) {
+    return (rect) =>
+      committed.index
+        .search({
+          x: rect.x - rigid.dx - rigid.errorX,
+          y: rect.y - rigid.dy - rigid.errorY,
+          width: rect.width + 2 * rigid.errorX,
+          height: rect.height + 2 * rigid.errorY,
+        })
+        .filter((id) => rigid.nodeIds.has(id));
+  }
   const ids = movedNodeIds(graph, [
     ...(presence?.overrides.keys() ?? []),
     ...(localOverrides ?? []),

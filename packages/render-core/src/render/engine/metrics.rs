@@ -1,8 +1,8 @@
-use skia_safe::{AlphaType, ColorType, ImageInfo};
+use super::tile_space::visible_interest_rects;
+use super::RenderState;
 use crate::budget::VramBudget;
 use crate::render::eviction::EvictionReport;
-use super::RenderState;
-use super::tile_space::visible_interest_rects;
+use skia_safe::{AlphaType, ColorType, ImageInfo};
 
 /// Fixed serialized size of the frame-metrics read-back buffer — the byte
 /// offsets are enumerated field-by-field in the layout table in
@@ -172,7 +172,9 @@ impl RenderState {
         let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
         let row_bytes = (w as usize) * 4;
         let mut pixels = vec![0u8; row_bytes * (h as usize)];
-        let ok = self.screen.read_pixels(&info, &mut pixels, row_bytes, (x, y));
+        let ok = self
+            .screen
+            .read_pixels(&info, &mut pixels, row_bytes, (x, y));
         if ok {
             pixels
         } else {
@@ -184,6 +186,13 @@ impl RenderState {
     /// budget-GATE asserts `vram_report().resource_bytes ≤ budget().cap_bytes()`.
     pub fn budget(&self) -> VramBudget {
         self.budget
+    }
+
+    /// Experimental runtime control. Does not clear canonical scene/resource
+    /// sources or synchronously drain the GPU. Normal rendering owns eviction.
+    #[cfg(feature = "test-seams")]
+    pub(crate) fn set_memory_experiment_budget(&mut self, budget: VramBudget) {
+        self.set_resource_budget(budget);
     }
 
     /// The per-pool cross-pool eviction report from the MOST RECENT frame
@@ -280,8 +289,8 @@ impl RenderState {
         // TEXT-ATLAS RESIDUAL (diagnostic): whatever Skia holds beyond the known
         // pools — Skia text resources and internal buffers. Saturating sub
         // clamps at 0 when the known-pool estimate exceeds Skia's packed bytes.
-        let text_atlas_residual = resource_bytes
-            .saturating_sub(tile_est + instance_est + image_est + retained_est);
+        let text_atlas_residual =
+            resource_bytes.saturating_sub(tile_est + instance_est + image_est + retained_est);
 
         crate::metrics::VramReport {
             resource_count,
@@ -323,12 +332,7 @@ impl RenderState {
     pub fn read_screen_rgba_for_test(&mut self) -> Vec<u8> {
         let w = self.screen.width();
         let h = self.screen.height();
-        let info = ImageInfo::new(
-            (w, h),
-            ColorType::RGBA8888,
-            AlphaType::Unpremul,
-            None,
-        );
+        let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
         let row_bytes = (w as usize) * 4;
         let mut pixels = vec![0u8; row_bytes * (h as usize)];
         let ok = self
@@ -340,7 +344,6 @@ impl RenderState {
             Vec::new()
         }
     }
-
 }
 
 #[cfg(test)]
@@ -358,18 +361,18 @@ mod tests {
         let big_bytes: usize = 0x0102030405;
 
         let m = FrameMetrics {
-            frame_type: 1,          // off 0  (first u32)
-            tiles_painted: 42,      // off 4
-            image_decodes: 7,       // off 48
-            tile_paint_us: 1234,    // off 124 (mid-buffer u32)
-            total_frame_us: 9999,   // off 140
+            frame_type: 1,        // off 0  (first u32)
+            tiles_painted: 42,    // off 4
+            image_decodes: 7,     // off 48
+            tile_paint_us: 1234,  // off 124 (mid-buffer u32)
+            total_frame_us: 9999, // off 140
             // The CRY-132 residual-closure block, appended after the final f64.
-            override_text_us: 11,       // off 304
-            asset_upgrade_us: 22,       // off 308
-            eviction_us: 33,            // off 312
-            housekeeping_us: 44,        // off 316
-            staleness_us: 55,           // off 320
-            unattributed_frame_us: 66,  // off 324
+            override_text_us: 11,      // off 304
+            asset_upgrade_us: 22,      // off 308
+            eviction_us: 33,           // off 312
+            housekeeping_us: 44,       // off 316
+            staleness_us: 55,          // off 320
+            unattributed_frame_us: 66, // off 324
             ..Default::default()
         };
         let v = VramReport {

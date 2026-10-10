@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import type { NodeId } from '@repo/engine/nodes';
 import type { OperationResult } from '@repo/workspace/operations';
 import { hasComponent } from '@repo/engine/nodes';
@@ -17,18 +18,21 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
  * the instance does not already own its box, and filters descendant overrides
  * by stable logical path in the same transaction.
  */
-export async function switchInstanceVariant(input: {
-  instanceId: NodeId;
-  variantId: string;
-}): Promise<OperationResult> {
-  if (!getCurrentDoc()) {
+export async function switchInstanceVariant(
+  input: {
+    instanceId: NodeId;
+    variantId: string;
+  },
+  context?: WorkspaceSceneContext,
+): Promise<OperationResult> {
+  if (!(context?.doc ?? getCurrentDoc())) {
     return {
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
   try {
-    const graph = requireGraph();
+    const graph = context?.graph ?? requireGraph();
     const instance = graph.getNode(input.instanceId);
     if (!instance || !hasComponent(instance, 'instance')) {
       return {
@@ -46,6 +50,8 @@ export async function switchInstanceVariant(input: {
         ),
       ],
       graph,
+      context?.doc,
+      context?.captureSelection,
     );
     return { ok: true };
   } catch (e) {

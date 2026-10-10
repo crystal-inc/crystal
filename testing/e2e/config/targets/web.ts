@@ -168,8 +168,7 @@ export const config: WebdriverIO.Config = {
   },
   async before(capabilities, specs, browser): Promise<void> {
     await initializeWorker(capabilities, specs, browser);
-    // Only workers whose specs run on the static E2E server sign in; a design-agent spec
-    // brings its own stack, and our localhost cookie would otherwise reach it too.
+    // Workers with retained product specs sign in to the static E2E server.
     if (specEntriesNeedE2EAccount(specs)) {
       await signInPage(readE2EAccount());
     }

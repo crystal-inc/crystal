@@ -49,25 +49,31 @@ function addNode(
   box: BoxSpec,
   parentId?: string,
 ): void {
-  graph.addNode({
-    ...createNode(type, {
-      transform: {
-        x: box.x,
-        y: box.y,
-        width: box.width,
-        height: box.height,
-        rotation: box.rotation ?? 0,
-        ...(box.skew !== undefined ? { skew: box.skew } : {}),
-        ...(box.flipHorizontal !== undefined
-          ? { flipHorizontal: box.flipHorizontal }
-          : {}),
-      },
-    }),
-    id,
-  }, parentId);
+  graph.addNode(
+    {
+      ...createNode(type, {
+        transform: {
+          x: box.x,
+          y: box.y,
+          width: box.width,
+          height: box.height,
+          rotation: box.rotation ?? 0,
+          ...(box.skew !== undefined ? { skew: box.skew } : {}),
+          ...(box.flipHorizontal !== undefined
+            ? { flipHorizontal: box.flipHorizontal }
+            : {}),
+        },
+      }),
+      id,
+    },
+    parentId,
+  );
 }
 
-function boxes(graph: Graph, ids: readonly string[]): readonly SelectionScopeBox[] {
+function boxes(
+  graph: Graph,
+  ids: readonly string[],
+): readonly SelectionScopeBox[] {
   return selectionScopeBoxes({
     selectedIds: new Set(ids),
     graph,
@@ -119,7 +125,11 @@ function expectCornersClose(
 }
 
 /** Independent scalar oracle: solve the published box basis, reflect locally, map back. */
-function reflectInPublishedBox(point: Point, box: AffineBox, axis: FlipAxis): Point {
+function reflectInPublishedBox(
+  point: Point,
+  box: AffineBox,
+  axis: FlipAxis,
+): Point {
   const rotation = (box.rotation * Math.PI) / 180;
   const skew = (box.skew * Math.PI) / 180;
   const cos = Math.cos(rotation);
@@ -131,8 +141,8 @@ function reflectInPublishedBox(point: Point, box: AffineBox, axis: FlipAxis): Po
   };
   const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   const origin = {
-    x: centre.x - xAxis.x * box.width / 2 - yAxis.x * box.height / 2,
-    y: centre.y - xAxis.y * box.width / 2 - yAxis.y * box.height / 2,
+    x: centre.x - (xAxis.x * box.width) / 2 - (yAxis.x * box.height) / 2,
+    y: centre.y - (xAxis.y * box.width) / 2 - (yAxis.y * box.height) / 2,
   };
   const dx = point.x - origin.x;
   const dy = point.y - origin.y;
@@ -158,7 +168,7 @@ function expectedCorners(
   axis: FlipAxis,
 ): Point[] {
   return getNodeWorldCorners(graph, id)!.map((point) =>
-    reflectInPublishedBox(point, box, axis)
+    reflectInPublishedBox(point, box, axis),
   );
 }
 
@@ -177,13 +187,21 @@ describe.each(['horizontal', 'vertical'] as const)(
         flipHorizontal: true,
       });
       const scopeBoxes = boxes(graph, ['single']);
-      const expected = expectedCorners(graph, 'single', scopeBoxes[0]!.box, axis);
+      const expected = expectedCorners(
+        graph,
+        'single',
+        scopeBoxes[0]!.box,
+        axis,
+      );
 
       const updates = flipSelectionScopes(scopeBoxes, axis);
 
       expect(updates).not.toBeNull();
       expect([...updates!.keys()]).toEqual(['single']);
-      expectCornersClose(worldCornersFromPatch(updates!.get('single')!), expected);
+      expectCornersClose(
+        worldCornersFromPatch(updates!.get('single')!),
+        expected,
+      );
     });
 
     it('reflects a lopsided same-parent selection as one wrapper', () => {
@@ -227,7 +245,9 @@ describe.each(['horizontal', 'vertical'] as const)(
         };
         const before = beforeCentres.get(id)!;
         const movedAxis = axis === 'horizontal' ? 'x' : 'y';
-        expect(Math.abs(centre[movedAxis] - before[movedAxis])).toBeGreaterThan(50);
+        expect(Math.abs(centre[movedAxis] - before[movedAxis])).toBeGreaterThan(
+          50,
+        );
       }
     });
 
@@ -247,25 +267,42 @@ describe.each(['horizontal', 'vertical'] as const)(
         height: 0,
         rotation: -29,
       });
-      addNode(graph, 'rect', 'a', {
-        x: 65,
-        y: 55,
-        width: 90,
-        height: 50,
-        rotation: 13,
-      }, 'p1');
-      addNode(graph, 'rect', 'b', {
-        x: -5,
-        y: 120,
-        width: 150,
-        height: 60,
-        rotation: -11,
-      }, 'p2');
+      addNode(
+        graph,
+        'rect',
+        'a',
+        {
+          x: 65,
+          y: 55,
+          width: 90,
+          height: 50,
+          rotation: 13,
+        },
+        'p1',
+      );
+      addNode(
+        graph,
+        'rect',
+        'b',
+        {
+          x: -5,
+          y: 120,
+          width: 150,
+          height: 60,
+          rotation: -11,
+        },
+        'p2',
+      );
       const scopeBoxes = boxes(graph, ['a', 'b']);
-      expect(scopeBoxes.map(({ scope }) => scope.parentId)).toEqual(['p1', 'p2']);
+      expect(scopeBoxes.map(({ scope }) => scope.parentId)).toEqual([
+        'p1',
+        'p2',
+      ]);
       const expected = new Map(
         scopeBoxes.flatMap(({ scope, box }) =>
-          scope.members.map(({ id }) => [id, expectedCorners(graph, id, box, axis)] as const)
+          scope.members.map(
+            ({ id }) => [id, expectedCorners(graph, id, box, axis)] as const,
+          ),
         ),
       );
 
@@ -303,13 +340,22 @@ it('property: every finite lone box matches the independent published-box reflec
         const graph = createStandaloneSceneGraph();
         addNode(graph, 'rect', 'subject', box);
         const scopeBoxes = boxes(graph, ['subject']);
-        const expected = expectedCorners(graph, 'subject', scopeBoxes[0]!.box, axis);
+        const expected = expectedCorners(
+          graph,
+          'subject',
+          scopeBoxes[0]!.box,
+          axis,
+        );
 
         const updates = flipSelectionScopes(scopeBoxes, axis);
 
         expect(updates).not.toBeNull();
         expect([...updates!.keys()]).toEqual(['subject']);
-        expectCornersClose(worldCornersFromPatch(updates!.get('subject')!), expected, 6);
+        expectCornersClose(
+          worldCornersFromPatch(updates!.get('subject')!),
+          expected,
+          6,
+        );
       },
     ),
     { numRuns: 100 },
@@ -321,25 +367,34 @@ it('returns an empty patch map for an empty selection', () => {
 });
 
 it.each([
-  ['a nonfinite published box', (entry: SelectionScopeBox) => ({
-    ...entry,
-    box: { ...entry.box, x: Number.POSITIVE_INFINITY },
-  })],
-  ['a singular parent transform', (entry: SelectionScopeBox) => ({
-    ...entry,
-    scope: {
-      ...entry.scope,
-      parentWorld: { a: 1, b: 0, c: 1, d: 0, tx: 0, ty: 0 },
-    },
-  })],
-  ['an overflowing box-to-parent transform', (entry: SelectionScopeBox) => ({
-    ...entry,
-    scope: {
-      ...entry.scope,
-      parentWorld: { ...entry.scope.parentWorld, tx: -Number.MAX_VALUE },
-    },
-    box: { ...entry.box, x: Number.MAX_VALUE },
-  })],
+  [
+    'a nonfinite published box',
+    (entry: SelectionScopeBox) => ({
+      ...entry,
+      box: { ...entry.box, x: Number.POSITIVE_INFINITY },
+    }),
+  ],
+  [
+    'a singular parent transform',
+    (entry: SelectionScopeBox) => ({
+      ...entry,
+      scope: {
+        ...entry.scope,
+        parentWorld: { a: 1, b: 0, c: 1, d: 0, tx: 0, ty: 0 },
+      },
+    }),
+  ],
+  [
+    'an overflowing box-to-parent transform',
+    (entry: SelectionScopeBox) => ({
+      ...entry,
+      scope: {
+        ...entry.scope,
+        parentWorld: { ...entry.scope.parentWorld, tx: -Number.MAX_VALUE },
+      },
+      box: { ...entry.box, x: Number.MAX_VALUE },
+    }),
+  ],
 ] as const)('rejects %s before returning any patches', (_label, invalidate) => {
   const graph = createStandaloneSceneGraph();
   addNode(graph, 'rect', 'valid', {
@@ -357,7 +412,9 @@ it.each([
   const validEntry = boxes(graph, ['valid'])[0]!;
   const invalidEntry = invalidate(boxes(graph, ['invalid'])[0]!);
 
-  expect(flipSelectionScopes([validEntry, invalidEntry], 'horizontal')).toBeNull();
+  expect(
+    flipSelectionScopes([validEntry, invalidEntry], 'horizontal'),
+  ).toBeNull();
 });
 
 it('rejects a valid and invalid scope atomically without writes, notifications, or history', () => {
@@ -384,7 +441,7 @@ it('rejects a valid and invalid scope atomically without writes, notifications, 
     rotation: -23,
   });
   undo.clear();
-  graph.getRecentChangedNodeIds();
+  graph.getRecentNodeChanges();
   let notifications = 0;
   const unsubscribe = graph.subscribeAll(() => {
     notifications += 1;
@@ -406,10 +463,12 @@ it('rejects a valid and invalid scope atomically without writes, notifications, 
 
   expect(result).toBeNull();
   expect(graph.getVersion()).toBe(beforeVersion);
-  expect([...graph.getAllNodes()].map(([id, node]) => [
-    id,
-    { ...node.components.transform },
-  ])).toEqual(beforeTransforms);
+  expect(
+    [...graph.getAllNodes()].map(([id, node]) => [
+      id,
+      { ...node.components.transform },
+    ]),
+  ).toEqual(beforeTransforms);
   expect(notifications).toBe(0);
   expect(undo.undoStack).toHaveLength(0);
   unsubscribe();

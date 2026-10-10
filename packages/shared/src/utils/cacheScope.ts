@@ -114,3 +114,69 @@ export function createCacheScope(): CacheScope {
     isCurrent: (token) => !disposed && token === revision,
   };
 }
+
+export interface CachedSnapshotSource<T> {
+  getSnapshot(): T;
+  subscribe(notify: () => void): () => void;
+}
+
+/** One subscribed source owns one derived snapshot. Terminal unsubscribe clears
+ * it to the caller's fallback, even if foreign teardown throws. React may
+ * subscribe again (StrictMode); that creates a fresh scope. Reads stay stable
+ * by the caller's exact equality rule, without changing source subscriptions. */
+export function createCachedSnapshotSource<T>(options: {
+  readonly read: () => T;
+  readonly subscribe: (notify: () => void) => () => void;
+  readonly fallback: T;
+  readonly equal: (previous: T, next: T) => boolean;
+}): CachedSnapshotSource<T> {
+  const create = () => {
+    const scope = createCacheScope();
+    return { scope, snapshot: scope.slot(options.fallback), subscribers: 0 };
+  };
+  let owned = create();
+  return {
+    getSnapshot() {
+      const lease = owned;
+      if (lease.scope.disposed) return options.fallback;
+      const token = lease.scope.capture();
+      const next = options.read();
+      if (lease !== owned || !lease.scope.isCurrent(token))
+        return options.fallback;
+      const equal = options.equal(lease.snapshot.current, next);
+      // Both callbacks can synchronously unsubscribe/remount this source.
+      if (lease !== owned || !lease.scope.isCurrent(token))
+        return options.fallback;
+      if (!equal) lease.snapshot.current = next;
+      return lease.snapshot.current;
+    },
+    subscribe(notify) {
+      if (owned.scope.disposed) owned = create();
+      const lease = owned;
+      lease.subscribers++;
+      let active = true;
+      const release = () => {
+        if (--lease.subscribers === 0) lease.scope.dispose();
+      };
+      let unsubscribe: () => void;
+      try {
+        unsubscribe = options.subscribe(() => {
+          if (active && !lease.scope.disposed) notify();
+        });
+      } catch (error) {
+        active = false;
+        release();
+        throw error;
+      }
+      return () => {
+        if (!active) return;
+        active = false;
+        try {
+          unsubscribe();
+        } finally {
+          release();
+        }
+      };
+    },
+  };
+}

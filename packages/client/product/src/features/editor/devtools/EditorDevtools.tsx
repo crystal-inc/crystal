@@ -13,7 +13,6 @@ import { usePerformanceTab } from "./tabs/performance/usePerformanceTab";
 import { LogsTab } from "./tabs/logs/LogsTab";
 import { useLogsTab } from "./tabs/logs/useLogsTab";
 import { AutocompleteTab } from "./tabs/autocomplete/AutocompleteTab";
-import { DesignRunTab } from "./tabs/design-run/DesignRunTab";
 
 interface EditorDevtoolsProps {
   /** Test seam; product builds use the capability installed on ClientHost. */
@@ -26,7 +25,7 @@ export function EditorDevtools({ profileRecordingHost }: EditorDevtoolsProps = {
   const logs = useLogsTab(isLogsVisible);
   const { refreshActiveCount } = logs;
   const onVisibleTabChange = useCallback(
-    (tab: "performance" | "logs" | "design-run" | "autocomplete" | null) => {
+    (tab: "performance" | "logs" | "autocomplete" | null) => {
       logsVisibleRef.current = tab === "logs";
       if (tab === "logs") refreshActiveCount();
     },
@@ -83,15 +82,6 @@ export function EditorDevtools({ profileRecordingHost }: EditorDevtoolsProps = {
         hidden={activeTab !== "logs"}
       >
         <LogsTab state={logs} />
-      </div>
-      <div
-        role="tabpanel"
-        id={editorDevtoolsPanelId("design-run")}
-        aria-labelledby={editorDevtoolsTabId("design-run")}
-        hidden={activeTab !== "design-run"}
-        className="max-h-[70vh] overflow-y-auto"
-      >
-        {activeTab === "design-run" ? <DesignRunTab /> : null}
       </div>
       <div
         role="tabpanel"

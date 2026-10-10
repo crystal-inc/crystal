@@ -52,6 +52,7 @@ export function useText(
     const activeSource =
       target.kind === 'node' &&
       activeContext?.nodeId === target.nodeId &&
+      node.components.text?.doc === activeContext.fragment &&
       activeEditorState !== null &&
       nodeMode.kind !== 'whole'
         ? {

@@ -121,7 +121,7 @@ export function clonePageInto(params: ClonePageIntoParams): void {
 }
 
 /**
- * Deep-clone a Y.Map, recreating any nested Y.Map / Y.Array / Y.Text values.
+ * Deep-clone a Y.Map, recreating nested map, array, text and XML values.
  * Plain JSON values are copied via structured-clone (JSON round-trip is used
  * as a safe universal fallback since Y stored values are always JSON-shaped).
  *
@@ -146,6 +146,11 @@ export function cloneYValue(value: unknown): unknown {
     for (const item of value as Y.Array<unknown>) items.push(cloneYValue(item));
     if (items.length) out.push(items);
     return out;
+  }
+  if (value instanceof Y.XmlFragment || value instanceof Y.XmlText) {
+    // Yjs preserves element attributes and formatted XML text in a detached
+    // clone, ready to attach under the copied node. XmlText is also a Y.Text.
+    return value.clone();
   }
   if (value instanceof Y.Text) {
     return new Y.Text(value.toString());

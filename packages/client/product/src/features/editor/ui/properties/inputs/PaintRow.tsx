@@ -80,7 +80,7 @@ export function PaintRow({
         </>
       }
     >
-      <div className='grid min-w-0 grid-cols-[minmax(0,1fr)_64px]'>
+      <div className='grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(min-content,64px)]'>
         <div className='min-w-0 pr-2'>
           <InputRow className='min-w-0'>
             <ColorInput

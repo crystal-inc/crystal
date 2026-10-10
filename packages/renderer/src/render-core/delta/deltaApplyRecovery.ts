@@ -9,6 +9,7 @@
 // routing a LATE negative code into the SAME ladder on the next frame.
 import type { DeltaSerializerV2 } from './DeltaSerializerV2';
 import type { RenderCoreHost } from '../RenderCoreHost';
+import { HEADER_FLAGS, HEADER_SIZE } from '../generated/deltaLayoutV2';
 import {
   DELTA_APPLY_OK,
   deltaApplyStatusName,
@@ -20,7 +21,7 @@ import { reportDeltaApplyError } from '../instrumentation/renderInstrumentation'
  * Synthetic status code for an IPC transport failure — a `Promise`-returning
  * `applyDeltas` that REJECTED (the round-trip errored, e.g. the native host died
  * mid-call) rather than resolving to a `DeltaError`. Out of the Rust
- * `DeltaError` codes (-1..-8 and -10; -9 is the uninitialized-core sentinel)
+ * `DeltaError` codes (-1..-8, -10 and -11; -9 is the uninitialized-core sentinel)
  * on purpose. Recovered exactly like a decode error:
  * arm a full re-BULK resync on the next frame.
  */
@@ -32,12 +33,19 @@ export const DELTA_TRANSPORT_ERROR = -100;
  * / wake bookkeeping; the ladder here only decides WHEN to fire each.
  */
 export interface DeltaRecoveryHost {
+  /** Capture receipt ownership at actual dispatch, after any bulk reset. */
+  captureApplyResult?(
+    isBulk: boolean,
+    wireVersion: number,
+  ): (status: number) => void;
   /** True once the engine is torn down — a late recovery must be an inert no-op. */
   isDestroyed(): boolean;
   /** The sticky deployment-skew hard stop (a late recovery skips once it's set). */
   isReloadRequired(): boolean;
   /** Arm a full re-BULK resync on the next frame (`needsBulk = true`). */
   armBulk(): void;
+  /** A bulk replaces host state and numeric ids, including in-frame recovery. */
+  beforeBulkApply(): void;
   /** Wake the render-on-demand loop so the recovery frame runs (`markDirty`). */
   wake(): void;
   /** Register an async host acknowledgement so explicit settles can await it. */
@@ -82,9 +90,23 @@ export function applyDeltaWithRecovery(
   core: RenderCoreHost,
   serializer: DeltaSerializerV2,
   buf: ArrayBuffer,
-  isBulk: boolean,
 ): number {
-  const result = core.applyDeltas(buf);
+  // Incremental serialization can itself require a full reseed. The wire is
+  // authoritative for baseline reset, late error attribution and retry bounds.
+  const isBulk =
+    buf.byteLength >= HEADER_SIZE &&
+    (new DataView(buf).getUint16(10, true) & HEADER_FLAGS.BULK) !== 0;
+  if (isBulk) host.beforeBulkApply();
+  const wireVersion =
+    buf.byteLength >= 6 ? new DataView(buf).getUint16(4, true) : -1;
+  const receipt = host.captureApplyResult?.(isBulk, wireVersion);
+  let result: ReturnType<RenderCoreHost['applyDeltas']>;
+  try {
+    result = core.applyDeltas(buf);
+  } catch (error) {
+    receipt?.(DELTA_TRANSPORT_ERROR);
+    throw error;
+  }
   // An IPC host may answer with a Promise (the status arrives after the
   // round-trip). Treat it as optimistic success for THIS frame — the frame
   // proceeds without blocking — and route a LATE negative code (or a rejected
@@ -94,13 +116,19 @@ export function applyDeltaWithRecovery(
   if (typeof result !== 'number') {
     const pending = result
       .then((code) => {
-        if (code < DELTA_APPLY_OK) recoverFromLateDeltaError(host, code, isBulk);
+        receipt?.(code);
+        if (code < DELTA_APPLY_OK)
+          recoverFromLateDeltaError(host, code, isBulk);
       })
-      .catch(() => recoverFromLateDeltaError(host, DELTA_TRANSPORT_ERROR, isBulk));
+      .catch(() => {
+        receipt?.(DELTA_TRANSPORT_ERROR);
+        recoverFromLateDeltaError(host, DELTA_TRANSPORT_ERROR, isBulk);
+      });
     host.trackPending(pending);
     return DELTA_APPLY_OK;
   }
   const status = result;
+  receipt?.(status);
   if (status === DELTA_APPLY_OK) return status;
 
   const reason = deltaApplyStatusName(status);
@@ -120,7 +148,12 @@ export function applyDeltaWithRecovery(
     return status;
   }
 
-  return applyDeltaWithRecovery(host, core, serializer, serializer.serializeBulk(), true);
+  return applyDeltaWithRecovery(
+    host,
+    core,
+    serializer,
+    serializer.serializeBulk(),
+  );
 }
 
 /**

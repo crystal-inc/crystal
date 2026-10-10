@@ -57,8 +57,12 @@ async function materialize(record: StoredRecord): Promise<OutboxRecord> {
 /** Route-independent storage: no open WorkspaceDoc or live CRDT is required. */
 export class DocumentSyncOutbox {
   private database: Promise<IDBDatabase>;
+  private readonly indexedDB: IDBFactory;
+  private readonly name: string;
 
   constructor(input: { indexedDB?: IDBFactory; name?: string } = {}) {
+    this.indexedDB = input.indexedDB ?? globalThis.indexedDB;
+    this.name = input.name ?? 'crystal-document-sync-outbox';
     this.database = new Promise((resolve, reject) => {
       const unavailable = (code: string) =>
         Object.assign(
@@ -73,10 +77,7 @@ export class DocumentSyncOutbox {
         () => reject(unavailable('OUTBOX_OPEN_TIMEOUT')),
         5_000,
       );
-      const request = (input.indexedDB ?? globalThis.indexedDB).open(
-        input.name ?? 'crystal-document-sync-outbox',
-        2,
-      );
+      const request = this.indexedDB.open(this.name, 2);
       request.onblocked = () => {
         clearTimeout(timeout);
         reject(unavailable('OUTBOX_UPGRADE_BLOCKED'));
@@ -269,11 +270,53 @@ export class DocumentSyncOutbox {
     return record;
   }
 
+  private async completeWithFreshBlob(
+    stored: StoredRecord,
+  ): Promise<OutboxRecord> {
+    try {
+      return await this.complete(stored);
+    } catch (error) {
+      if (!(stored.bytes instanceof Blob) || !isLocalBlobReadFailure(error))
+        throw error;
+      // A WebKit IndexedDB connection can retain a stale Blob handle. Open a
+      // second read-only connection and re-clone the same durable operation.
+      // Never replace its bytes or identity, and retry only once.
+      const request = this.indexedDB.open(this.name, 2);
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        const fresh = await new Promise<StoredRecord | null>(
+          (resolve, reject) => {
+            const transaction = database.transaction('operations', 'readonly');
+            const read = transaction
+              .objectStore('operations')
+              .get(stored.operationId);
+            let record: StoredRecord | null = null;
+            read.onsuccess = () => {
+              record = read.result ?? null;
+            };
+            transaction.oncomplete = () => resolve(record);
+            transaction.onerror = () => reject(transaction.error);
+            transaction.onabort = () => reject(transaction.error);
+          },
+        );
+        if (fresh === null) throw error;
+        return await this.complete(fresh);
+      } finally {
+        database.close();
+      }
+    }
+  }
+
   get(operationId: string): Promise<OutboxRecord | null> {
     return this.transaction<StoredRecord | null>('readonly', (store, done) => {
       const request = store.get(operationId);
       request.onsuccess = () => done(request.result ?? null);
-    }).then((record) => (record === null ? null : this.complete(record)));
+    }).then((record) =>
+      record === null ? null : this.completeWithFreshBlob(record),
+    );
   }
 
   /** Scheduling never reads or materializes the potentially 128 MiB payloads. */
@@ -310,7 +353,7 @@ export class DocumentSyncOutbox {
         store.put(record);
         done(record);
       };
-    }).then((record) => this.complete(record));
+    }).then((record) => this.completeWithFreshBlob(record));
   }
 
   remove(operationId: string): Promise<void> {
@@ -358,4 +401,13 @@ export class DocumentSyncOutbox {
       );
     });
   }
+}
+
+function isLocalBlobReadFailure(error: unknown): boolean {
+  return (
+    error !== null &&
+    typeof error === 'object' &&
+    'name' in error &&
+    error.name === 'NotFoundError'
+  );
 }

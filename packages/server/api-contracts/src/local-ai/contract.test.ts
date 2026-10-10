@@ -1,31 +1,5 @@
 import { expect, it } from 'vitest';
-import {
-  LocalAiConnectInputSchema,
-  LocalAiConversationTurnInputSchema,
-} from './contract';
-import { CompleteConversationTurnInputSchema } from '../ai/contract';
-
-it('binds conversation orchestration to an explicit device connection without changing the turn', () => {
-  const turn = {
-    conversationId: 'c',
-    conversationTitle: 'Work',
-    workspaceId: 'w',
-    canvasTargetId: 'canvas',
-    turnId: 't',
-    selectedModel: 'device:codex:model',
-    continuationReference: null,
-    text: 'Hello',
-  };
-  const bound = LocalAiConversationTurnInputSchema.parse({
-    deviceId: 'd',
-    connectionId: 'conn',
-    turn,
-  });
-  expect(CompleteConversationTurnInputSchema.parse(bound.turn)).toEqual(turn);
-  expect(LocalAiConversationTurnInputSchema.safeParse({ turn }).success).toBe(
-    false,
-  );
-});
+import { LocalAiConnectInputSchema } from './contract';
 it('requires device proof and an explicit protocol version', () => {
   const connect = {
     version: 1,

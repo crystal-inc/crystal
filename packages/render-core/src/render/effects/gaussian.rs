@@ -109,6 +109,7 @@ impl GaussianPlan {
 
     /// All resources owned by one isolated cell: source, every resample,
     /// separable scratch and immutable output. RGBA8 storage, float accumulation.
+    #[cfg_attr(not(feature = "metal"), allow(dead_code))]
     pub fn cell_bytes(&self) -> Option<usize> {
         let bytes = |[w, h]: [u32; 2]| (w as usize).checked_mul(h as usize)?.checked_mul(4);
         let mut total = bytes(self.input)?;
@@ -141,6 +142,7 @@ impl GaussianPlan {
 
     /// Uniform rectangular cells on a bounded atlas page. Unused slots count
     /// against the capacity too; count never changes the filtering algorithm.
+    #[cfg_attr(not(feature = "metal"), allow(dead_code))]
     pub fn page(&self, remaining: usize, byte_limit: usize, dimension_limit: u32) -> Option<Page> {
         let bytes = self.cell_bytes()?;
         let largest = self.stages.iter().fold(self.input, |a, s| {
@@ -169,6 +171,7 @@ impl GaussianPlan {
             bytes: bytes.checked_mul(count)?,
         })
     }
+    #[cfg_attr(not(feature = "metal"), allow(dead_code))]
     pub fn valid_page(&self, page: Page, byte_limit: usize, dimension_limit: u32) -> bool {
         let Some(slots) = (page.columns as usize).checked_mul(page.rows as usize) else {
             return false;
@@ -199,6 +202,7 @@ pub(crate) struct Page {
 
 /// Pair adjacent Gaussian weights so hardware bilinear sampling evaluates
 /// both samples once. The reduced sigma stays <=4, bounding uniform storage.
+#[cfg_attr(not(feature = "metal"), allow(dead_code))]
 pub(crate) fn linear_taps(sigma: f32) -> Vec<[f32; 2]> {
     assert!(sigma.is_finite() && (0.0..=4.0).contains(&sigma));
     if sigma == 0.0 {

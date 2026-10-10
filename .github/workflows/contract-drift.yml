@@ -58,9 +58,8 @@ name: Contract drift
 #     anyone who later gains read access, and a precise activity signal for
 #     anyone who does not;
 #   * `tsc --noEmit` over apps/server prints private source on any failure —
-#     file paths under src/contracts/frontier-run/ (whose very existence and
-#     naming describe an unannounced program), symbol names, and quoted code
-#     fragments in the diagnostics;
+#     private server file paths, symbol names, and quoted code fragments
+#     in the diagnostics;
 #   * the "assert the pinned server is in the workspace" step prints the
 #     resolved workspace path.
 # Actions logs on a public repository are world-readable WITHOUT authentication,

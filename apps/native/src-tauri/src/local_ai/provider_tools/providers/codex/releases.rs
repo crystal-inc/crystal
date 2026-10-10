@@ -42,8 +42,7 @@ pub(crate) fn latest_from<'a>(
         if !eligible(current, version)? {
             return Ok(None);
         }
-        let executable = format!("codex-{}-apple-darwin", current.architecture);
-        let filename = format!("{executable}.tar.gz");
+        let filename = format!("codex-package-{}-apple-darwin.tar.gz", current.architecture);
         let mut assets = release.assets.iter().filter(|asset| asset.name == filename);
         let asset = assets.next().ok_or_else(invalid)?;
         if assets.next().is_some() || !valid_size(asset.size) {
@@ -57,7 +56,7 @@ pub(crate) fn latest_from<'a>(
             .ok_or_else(invalid)?;
         let artifact = Artifact {
             provider: Provider::Codex,
-            format: Format::TarGz,
+            format: Format::CodexPackage,
             version: version.to_owned(),
             architecture: current.architecture.clone(),
             url: format!(
@@ -66,7 +65,7 @@ pub(crate) fn latest_from<'a>(
             ),
             download_sha256: hash.to_ascii_lowercase(),
             download_bytes: asset.size,
-            executable_name: executable,
+            executable_name: "codex".into(),
             executable_sha256: None,
             installed_bytes: None,
         };

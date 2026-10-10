@@ -1,5 +1,7 @@
 use super::tile_space::clamped_bake_scale;
-use super::tiles::{invalidate_stale_textures, reindex_grid, update_subtree_tiles};
+use super::tiles::{
+    reindex_grid, update_subtree_tiles, update_subtrees_tiles, update_subtrees_tiles_and_invalidate,
+};
 use super::RenderState;
 use crate::scene::apply_delta_v2::{apply_delta_v2, AppliedDelta, DeltaError};
 use crate::scene::shapes_pool::ROOT_PARENT;
@@ -55,19 +57,35 @@ fn dependent_variant_roots(
     for &root in &stale {
         pending.extend(pool.instances_of(root));
     }
+    // Call-local witnesses cover only ancestors whose entire bounded walk
+    // finished. Retained roots and reverse uses are immutable during this call.
+    let mut completed = std::collections::HashSet::new();
+    let mut path = Vec::new();
     while let Some(id) = pending.pop() {
+        path.clear();
         let mut current = id;
+        let mut complete = false;
         for _ in 0..=10_000 {
             if (pool.is_variant_key(current) || retained_root(current)) && stale.insert(current) {
                 pending.extend(pool.instances_of(current));
             }
             let Some(shape) = pool.get(current) else {
+                complete = true;
                 break;
             };
-            if shape.parent == ROOT_PARENT {
+            if shape.parent == ROOT_PARENT || completed.contains(&shape.parent) {
+                complete = true;
                 break;
             }
+            // Only shared ancestors need a completion witness; a flat scene
+            // neither allocates path entries nor hashes every independent leaf.
             current = shape.parent;
+            path.push(current);
+        }
+        // A depth-guard cutoff is incomplete: later seeds must still explore it
+        // with their own original budget. No witness escapes this call.
+        if complete {
+            completed.extend(path.drain(..));
         }
     }
     stale
@@ -220,7 +238,7 @@ impl RenderState {
         // A direct paint plan owns structural data from one exact scene
         // revision. Release it at the mutation boundary, including rejected
         // deltas, so a large old scene is not retained until a later render.
-        self.direct_paint_plan = None;
+        self.invalidate_paint_commands();
         // Resolve modifier ancestry while the old graph is still intact. A delta
         // can remove/reparent its seeds, including on partial body failure.
         self.invalidate_pending_modifiers();
@@ -247,6 +265,7 @@ impl RenderState {
         };
 
         if applied.bulk {
+            self.scene_presentation.clear();
             self.resource_needs = Default::default();
             // Full reset: new id space, new scene — rebuild the grid wholesale
             // and drop any Partial continuation (it was scheduled against the
@@ -294,17 +313,16 @@ impl RenderState {
             return Ok(true);
         }
 
-        // Reclaim changed/deleted paragraphs immediately, including offscreen
-        // entries. Do this before tile extents read the new scene. Deletion also
-        // resets text versions, so reusing an id must never revive its old text.
+        // Reclaim stale paragraphs before tile extents read the new scene,
+        // including offscreen entries. Position-only changes keep their valid
+        // local layout; deletion must never revive text under a reused id.
         {
             #[cfg(debug_assertions)]
             let _scope = crate::diagnostics::functions::Scope::enter(
                 crate::diagnostics::functions::Function::DeltaTextInvalidate,
             );
             for &id in applied.upserted.iter().chain(&applied.removed) {
-                self.text_layout.remove(&id);
-                self.retained_text_layout.take(id);
+                self.evict_stale_text_layout(id);
             }
         }
 
@@ -321,27 +339,10 @@ impl RenderState {
                 self.tracked_ids.remove(id);
             }
         }
-        {
-            #[cfg(debug_assertions)]
-            let _scope = crate::diagnostics::functions::Scope::enter(
-                crate::diagnostics::functions::Function::DeltaGridUpdate,
-            );
-            for id in &applied.upserted {
-                update_subtree_tiles(self, *id);
-            }
-        }
-        // C.8 step 3: drop any cached tile texture (at ANY baked factor) whose
-        // baked world footprint overlaps a touched node's region — so a
-        // stale-factor texture showing the node's OLD content is invalidated
-        // now, not just LRU-aged. The grid `update` above already dirtied the
-        // tiles (they re-bake next schedule); this drops the outdated pixels.
-        {
-            #[cfg(debug_assertions)]
-            let _scope = crate::diagnostics::functions::Scope::enter(
-                crate::diagnostics::functions::Function::DeltaTextureInvalidate,
-            );
-            invalidate_stale_textures(self, &applied.upserted);
-        }
+        // One paint projection supplies both canonical membership and
+        // invalidation at every cached bake factor. Reusing bounds here avoids
+        // repeating the hierarchy and text/effect extent derivation.
+        update_subtrees_tiles_and_invalidate(self, &applied.upserted);
         // C.7 + #2/#3: a change inside a variant subtree drops the variant's shared
         // snapshot AND re-rasterizes every on-screen instance that blits it (the
         // instances sit elsewhere on the canvas — the edited subtree's own tile-dirty
@@ -356,9 +357,7 @@ impl RenderState {
         // what a paint-order-only change needs. A full-list root REORDER that
         // bumps ONE node now re-tiles O(moved), not O(roots): the old branch
         // walked EVERY root for `parent == 0`, the 67ms blocker the gate surfaced.
-        for moved in &applied.reordered_moved {
-            update_subtree_tiles(self, *moved);
-        }
+        update_subtrees_tiles(self, &applied.reordered_moved);
         // NOTE: incremental ranges are derived at the LIVE viewport scale. If a
         // delta lands MID-ZOOM (grid baked at a stale band) the touched entries
         // mix spaces until the settle re-tile bumps `bake_scale` to the live band —
@@ -484,5 +483,112 @@ mod tests {
             "captured ancestors must not each initiate another ancestor walk: {} probes",
             probes.get()
         );
+    }
+    fn bounded_reference(
+        pool: &crate::scene::shapes_pool::ShapesPool,
+        changed: impl IntoIterator<Item = u32>,
+        known_roots: impl IntoIterator<Item = u32>,
+        retained_root: impl Fn(u32) -> bool,
+    ) -> std::collections::HashSet<u32> {
+        let mut stale: std::collections::HashSet<u32> = known_roots.into_iter().collect();
+        let mut pending: Vec<u32> = changed.into_iter().collect();
+        for &root in &stale {
+            pending.extend(pool.instances_of(root));
+        }
+        while let Some(id) = pending.pop() {
+            let mut current = id;
+            for _ in 0..=10_000 {
+                if (pool.is_variant_key(current) || retained_root(current)) && stale.insert(current)
+                {
+                    pending.extend(pool.instances_of(current));
+                }
+                let Some(shape) = pool.get(current) else {
+                    break;
+                };
+                if shape.parent == ROOT_PARENT {
+                    break;
+                }
+                current = shape.parent;
+            }
+        }
+        stale
+    }
+
+    #[test]
+    fn changed_subtrees_share_completed_ancestor_dependencies() {
+        let mut pool = ShapesPool::new();
+        for id in 1..=500 {
+            pool.upsert(node(id, id - 1));
+        }
+        let probes = std::cell::Cell::new(0);
+        let ids: Vec<_> = (1..=500).collect();
+        let roots = dependent_variant_roots(&pool, ids, [], |id| {
+            probes.set(probes.get() + 1);
+            id == 1 || id == 250
+        });
+        assert_eq!(roots, [1, 250].into_iter().collect());
+        assert!(
+            probes.get() <= 2 * 500,
+            "{} dependency probes",
+            probes.get()
+        );
+    }
+
+    #[test]
+    fn completed_dependencies_preserve_the_original_bounded_depth_and_known_roots() {
+        let mut pool = ShapesPool::new();
+        for id in 1..=10_003 {
+            pool.upsert(node(id, id - 1));
+        }
+        for seeds in [
+            vec![10_003],
+            vec![10_003, 10_002],
+            vec![10_002, 10_003],
+            vec![10_003, 1],
+        ] {
+            assert_eq!(
+                dependent_variant_roots(&pool, seeds.iter().copied(), [20_000], |id| id == 1
+                    || id == 2),
+                bounded_reference(&pool, seeds, [20_000], |id| id == 1 || id == 2)
+            );
+        }
+        let mut pool = ShapesPool::new();
+        pool.upsert(node(1, 2));
+        pool.upsert(node(2, 1));
+        assert_eq!(
+            dependent_variant_roots(&pool, [1, 2], [], |id| id == 1),
+            bounded_reference(&pool, [1, 2], [], |id| id == 1)
+        );
+        assert_eq!(
+            dependent_variant_roots(&pool, [999], [], |id| id == 999),
+            [999].into_iter().collect()
+        );
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::test_runner::Config::with_cases(96))]
+        #[test]
+        fn shared_dependencies_match_bounded_ancestry_with_reverse_uses(
+            inputs in proptest::collection::vec((proptest::prelude::any::<u16>(),proptest::prelude::any::<bool>(),proptest::prelude::any::<bool>(),proptest::prelude::any::<u16>(),proptest::prelude::any::<bool>()),1..100),
+            reverse in proptest::prelude::any::<bool>(),
+        ) {
+            let mut pool = ShapesPool::new();
+            let mut retained = std::collections::HashSet::new();
+            let mut seeds = Vec::new();
+            for (i,&(parent,keep,linked,variant,dirty)) in inputs.iter().enumerate() {
+                let id = i as u32 + 1;
+                let mut shape = node(id,(parent as usize % (i+1)) as u32);
+                // Reverse links are owned independently of Kind::Instance.
+                // Malformed-but-admitted linked frames must still participate.
+                if linked { shape.instance_variant = Some(variant as u32 % inputs.len() as u32 + 1); }
+                pool.upsert(shape);
+                if keep { retained.insert(id); }
+                if dirty { seeds.push(id); }
+            }
+            if reverse { seeds.reverse(); }
+            seeds.push(1000);retained.insert(1000);
+            let expected = bounded_reference(&pool,seeds.iter().copied(),[999],|id|retained.contains(&id));
+            proptest::prop_assert_eq!(dependent_variant_roots(&pool,seeds,[999],|id|retained.contains(&id)),expected);
+        }
     }
 }

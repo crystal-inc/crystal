@@ -106,7 +106,6 @@ export function RenderCoreEngineSpikeScreen() {
       getComponentIndex: () => doc!.componentIndex,
       getSelection: () => ({
         targets: sceneSelection.targets,
-        primaryKey: sceneSelection.primaryKey,
         hoveredTarget: null,
         dropTargetFrameId: null,
       }),

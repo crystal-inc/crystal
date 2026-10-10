@@ -90,16 +90,7 @@ pub(super) fn draw_shape_fills(
             crate::metrics::with_paint(|p| p.image_draws = p.image_draws.saturating_add(1));
             continue;
         }
-        let mut paint = skia_paint(
-            &fill.paint,
-            fill.opacity,
-            eff.w,
-            eff.h,
-            flatten_gradients,
-            anti_alias,
-        );
-        apply_user_blend(&mut paint, fill.blend_mode);
-        paint.set_alpha_f(paint.alpha_f() * world_opacity);
+        let mut paint = fill_paint(fill, eff, world_opacity, flatten_gradients, anti_alias);
         if let Some(sigma) = body_fused_blur_sigma {
             crate::render::effects::apply_solid_blur(canvas, &mut paint, sigma);
             // The fused blur IS a live filter evaluation — keep the
@@ -126,6 +117,26 @@ pub(super) fn draw_shape_fills(
             }
         });
     }
+}
+
+pub(super) fn fill_paint(
+    fill: &crate::scene::paint_data::Fill,
+    eff: &EffectiveLocal,
+    world_opacity: f32,
+    flatten_gradients: bool,
+    anti_alias: bool,
+) -> skia_safe::Paint {
+    let mut paint = skia_paint(
+        &fill.paint,
+        fill.opacity,
+        eff.w,
+        eff.h,
+        flatten_gradients,
+        anti_alias,
+    );
+    apply_user_blend(&mut paint, fill.blend_mode);
+    paint.set_alpha_f(paint.alpha_f() * world_opacity);
+    paint
 }
 
 #[cfg(test)]

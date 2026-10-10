@@ -247,7 +247,8 @@ export class CanvasAccessibilityController {
    * Materialize the whole active page from scratch, chunked. Clears the mirror,
    * raises `aria-busy`, and drives the tree through the build scheduler — the
    * first chunk runs synchronously (a small page is fully built before this
-   * returns), the rest are time-sliced. Completion clears `aria-busy`.
+   * returns), the rest are time-sliced. Readiness includes any incremental
+   * publication queued while the build was running.
    */
   private rebuild(): void {
     if (!this.graph || !this.mirror) return;
@@ -274,7 +275,16 @@ export class CanvasAccessibilityController {
         mirror.upsert(descriptor);
         return true;
       },
-      onComplete: () => mirror.setBusy(false),
+      onComplete: () => {
+        if (
+          !this.started ||
+          this.destroyed ||
+          this.graph !== graph ||
+          this.mirror !== mirror
+        )
+          return;
+        this.clearBusyIfSettled();
+      },
     });
   }
 
@@ -283,6 +293,7 @@ export class CanvasAccessibilityController {
     for (const id of dirtyIds) this.pendingDirtyIds.add(id);
     if (this.pendingDirtyIds.size === 0 || this.scheduledFrame || !this.graph)
       return;
+    this.mirror?.setBusy(true);
     const generation = ++this.frameGeneration;
     const graph = this.graph;
     const id = requestAnimationFrame(() => this.flushDirty(generation, graph));
@@ -348,6 +359,16 @@ export class CanvasAccessibilityController {
     // A selected node's geometry (or its ancestor's) may have moved — reproject
     // its contextual controls so their screen positions stay in step.
     this.reprojectIfSelectionDirty(dirtyIds);
+    this.clearBusyIfSettled();
+  }
+
+  private clearBusyIfSettled(): void {
+    if (
+      !this.buildScheduler.running &&
+      this.scheduledFrame === null &&
+      this.pendingDirtyIds.size === 0
+    )
+      this.mirror?.setBusy(false);
   }
 
   private reprojectIfSelectionDirty(dirtyIds: ReadonlySet<string>): void {

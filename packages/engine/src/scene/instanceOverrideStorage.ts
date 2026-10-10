@@ -36,7 +36,9 @@ export function componentLayerPathsEqual(
   left: ComponentLayerPath,
   right: ComponentLayerPath,
 ): boolean {
-  return left.length === right.length && isComponentLayerPathPrefix(left, right);
+  return (
+    left.length === right.length && isComponentLayerPathPrefix(left, right)
+  );
 }
 
 function compareOverrides(
@@ -84,6 +86,19 @@ export function getInstancePropertyOverride<Property extends PropertyTarget>(
     (override) =>
       instanceOverrideKey(override.layerPath, override.property) === key,
   ) as InstancePropertyOverride<Property> | undefined;
+}
+
+/** The authored empty-path name, independent of instance source resolution. */
+export function getInstanceRootNameOverride(
+  overrides: readonly InstancePropertyOverride[] | undefined,
+): string | undefined {
+  const value = getInstancePropertyOverride(overrides ?? [], [], {
+    kind: 'node-field',
+    field: 'name',
+  })?.value;
+  return value?.kind === 'value' && typeof value.value === 'string'
+    ? value.value
+    : undefined;
 }
 
 export function setInstancePropertyOverride(

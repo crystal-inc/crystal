@@ -1,4 +1,4 @@
-name: Request native macOS build
+name: Request nightly macOS build
 
 on:
   schedule:
@@ -6,23 +6,18 @@ on:
       timezone: Europe/Warsaw
   workflow_dispatch:
     inputs:
-      build_kind:
-        description: Publish nightly from main or build test installers
+      bump:
+        description: Bump the last published nightly version
         required: true
-        default: nightly
+        default: patch
         type: choice
-        options: [nightly, test]
-      version:
-        description: Test installer version (ignored for nightly)
-        required: true
-        default: '0.1.0'
-        type: string
+        options: [patch, minor, major]
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-request-${{ inputs.build_kind || 'nightly' }}-${{ github.ref }}
+  group: native-request-nightly-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -47,22 +42,19 @@ jobs:
       - name: Request immutable source build
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
-          RELEASE_VERSION: ${{ inputs.version || '0.1.0' }}
-          BUILD_KIND: ${{ inputs.build_kind || 'nightly' }}
+          RELEASE_BUMP: ${{ inputs.bump || 'patch' }}
           SOURCE_REF: ${{ github.ref }}
         run: |
           node --input-type=module <<'NODE'
           import { appendFile } from 'node:fs/promises';
           const sha = process.env.GITHUB_SHA;
-          const buildKind = process.env.BUILD_KIND;
-          const version = buildKind === 'test' ? process.env.RELEASE_VERSION : '0.1.0';
-          if (!['nightly', 'test'].includes(buildKind))
-            throw new Error('Invalid build kind');
-          if (buildKind === 'nightly' && process.env.SOURCE_REF !== 'refs/heads/main')
+          const bump = process.env.RELEASE_BUMP;
+          if (!['patch', 'minor', 'major'].includes(bump))
+            throw new Error('Invalid version bump');
+          if (process.env.SOURCE_REF !== 'refs/heads/main')
             throw new Error('Nightly builds must use main');
-          if (!/^[a-f0-9]{40}$/.test(sha ?? '') || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version ?? ''))
-            throw new Error('Invalid source commit or version');
-          const buildKey = buildKind === 'nightly' ? 'nightly-main' : `manual-${process.env.GITHUB_RUN_ID}`;
+          if (!/^[a-f0-9]{40}$/.test(sha ?? ''))
+            throw new Error('Invalid source commit');
           const response = await fetch('https://api.github.com/repos/crystal-inc/crystal-releases/dispatches', {
             method: 'POST',
             headers: {
@@ -74,15 +66,15 @@ jobs:
               event_type: 'crystal-native-build',
               client_payload: {
                 source_repository: 'crystal-inc/crystal',
-                build_kind: buildKind,
+                build_kind: 'nightly',
                 source_sha: sha,
-                version,
-                build_key: buildKey,
+                bump,
+                build_key: 'nightly-main',
               },
             }),
           });
           if (response.status !== 204)
             throw new Error(`Build dispatch failed (HTTP ${response.status})`);
           await appendFile(process.env.GITHUB_STEP_SUMMARY,
-            'Build requested in [crystal-releases](https://github.com/crystal-inc/crystal-releases/actions/workflows/build-macos.yml).\n\nThis check confirms dispatch only. Inspect the public workflow for build results and DMGs.\n');
+            `Nightly build requested with a **${bump}** version bump in [crystal-releases](https://github.com/crystal-inc/crystal-releases/actions/workflows/build-macos.yml).\n\nInspect the public workflow for the resolved version, build results and DMGs.\n`);
           NODE

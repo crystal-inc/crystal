@@ -12,6 +12,7 @@ import type {
 import { getVariantsOf } from '../scene/componentHelpers';
 import { resolveInstanceLayer } from '../scene/resolvedInstanceTree';
 import { detachInstanceInPlace } from './detachInstance';
+import { withNumberedNodeNames } from './assignNumberedNodeNames';
 import { pruneEmptyAncestors } from './pruneEmptyAncestors';
 
 function addSubtreeToRemoval(
@@ -385,44 +386,49 @@ export function removeNodesPreservingComponentInstances(
     }
   }
 
-  for (let index = 0; index < pendingInstances.length; index++) {
-    const address = pendingInstances[index]!;
-    const instanceGraph = input.scenes.scene(address.pageId);
-    const instance = instanceGraph.getNodeLive(address.nodeId);
-    if (
-      instance === undefined ||
-      !isDependentInstance(
-        instance,
-        removal,
-        address.pageId === input.pageId && removal.has(address.nodeId),
-      )
-    ) {
-      continue;
-    }
+  withNumberedNodeNames((assignName) => {
+    for (let index = 0; index < pendingInstances.length; index++) {
+      const address = pendingInstances[index]!;
+      const instanceGraph = input.scenes.scene(address.pageId);
+      const instance = instanceGraph.getNodeLive(address.nodeId);
+      if (
+        instance === undefined ||
+        !isDependentInstance(
+          instance,
+          removal,
+          address.pageId === input.pageId && removal.has(address.nodeId),
+        )
+      ) {
+        continue;
+      }
 
-    // TODO(product behavior): When only the selected variant is removed, keep
-    // the node as an instance, show "Missing variant", and offer "Reset to
-    // default" without switching it automatically. When the whole source
-    // component is removed, keep the node as an instance and offer "Restore
-    // Component", recreating the component at a nearby, easy-to-find place on
-    // the canvas. Automatic detach is only the temporary behavior until both
-    // experiences exist.
-    const failure = detachInstanceInPlace({
-      instancePageId: address.pageId,
-      instanceGraph,
-      components: input.components,
-      instanceId: instance.id,
-    });
-    if (failure) throw new Error(failure.message, { cause: failure.cause });
-    for (const nested of newlyMaterializedDependentInstances(
-      instanceGraph,
-      instance.id,
-      removal,
-      address.pageId === input.pageId,
-    )) {
-      queue(address.pageId, nested.id);
+      // TODO(product behavior): When only the selected variant is removed, keep
+      // the node as an instance, show "Missing variant", and offer "Reset to
+      // default" without switching it automatically. When the whole source
+      // component is removed, keep the node as an instance and offer "Restore
+      // Component", recreating the component at a nearby, easy-to-find place on
+      // the canvas. Automatic detach is only the temporary behavior until both
+      // experiences exist.
+      const failure = detachInstanceInPlace(
+        {
+          instancePageId: address.pageId,
+          instanceGraph,
+          components: input.components,
+          instanceId: instance.id,
+        },
+        assignName,
+      );
+      if (failure) throw new Error(failure.message, { cause: failure.cause });
+      for (const nested of newlyMaterializedDependentInstances(
+        instanceGraph,
+        instance.id,
+        removal,
+        address.pageId === input.pageId,
+      )) {
+        queue(address.pageId, nested.id);
+      }
     }
-  }
+  });
 
   repairSurvivingDefaults(graph, removal, plan.componentSetIds);
   repairInstanceSwapReferences(

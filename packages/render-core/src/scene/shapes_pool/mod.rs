@@ -75,6 +75,11 @@ pub trait ShapeSource {
 pub struct ShapesPool {
     shapes: Vec<Shape>,
     id_to_idx: HashMap<u32, usize>,
+    // Pool-owned equality witness aligned with dense shape storage. Full upsert
+    // certifies unchanged payload once; position writes update only its x/y
+    // contribution. Bounded to live shapes, swap-removed with them, released on
+    // clear/drop. This also preserves complete-upsert semantics for NaN data.
+    position_reflexive: Vec<bool>,
     // parent id (0 = root) → ordered child ids. A parent's entry can exist
     // before the parent shape itself is inserted (forward references).
     by_parent: HashMap<u32, Vec<u32>>,
@@ -159,6 +164,7 @@ impl ShapesPool {
         Self {
             shapes: Vec::new(),
             id_to_idx: HashMap::new(),
+            position_reflexive: Vec::new(),
             by_parent: HashMap::new(),
             child_orders: HashMap::new(),
             text_versions: HashMap::new(),
@@ -201,6 +207,7 @@ impl ShapesPool {
                     .record(&self.pin_registry, revision, parent, ids);
             }
         }
+        self.position_reflexive = Vec::new();
         self.shapes.clear();
         self.id_to_idx.clear();
         self.by_parent.clear();
@@ -351,6 +358,38 @@ impl ShapesPool {
         Some(acc)
     }
 
+    /// Change only canonical placement, retaining payload storage and unchanged
+    /// feature/hierarchy indexes. The revision and pinned pre-mutation value
+    /// still go through the same owners as a complete upsert.
+    /// Returns `None` for a missing identity, otherwise whether state changed.
+    pub(crate) fn update_position(&mut self, id: u32, x: f32, y: f32) -> Option<bool> {
+        let idx = *self.id_to_idx.get(&id)?;
+        let old = &self.shapes[idx];
+        // Non-reflexive data (for example a NaN in text style) participates in
+        // complete-upsert equality and text-input stamps. Preserve that behavior
+        // through the original owner instead of declaring its payload unchanged.
+        if !self.position_reflexive[idx] {
+            let mut shape = old.clone();
+            shape.x = x;
+            shape.y = y;
+            if old == &shape {
+                return Some(false);
+            }
+            self.upsert(shape);
+        } else {
+            // Match complete-upsert equality, including +0 versus -0.
+            if old.x == x && old.y == y {
+                return Some(false);
+            }
+            let revision = self.begin_change();
+            self.capture_shape_before(revision, id);
+            self.position_reflexive[idx] = !x.is_nan() && !y.is_nan();
+            self.shapes[idx].x = x;
+            self.shapes[idx].y = y;
+        }
+        Some(true)
+    }
+
     /// Insert or update a shape. If the id already exists and its parent
     /// changed, the `by_parent` index is repaired (unlink from old parent,
     /// append under the new one). A not-yet-present parent is fine — its child
@@ -358,6 +397,7 @@ impl ShapesPool {
     pub fn upsert(&mut self, shape: Shape) {
         let id = shape.id;
         let new_parent = shape.parent;
+        let position_reflexive = shape.eq(&shape);
         let change_revision = self.begin_change();
         self.capture_shape_before(change_revision, id);
 
@@ -390,6 +430,7 @@ impl ShapesPool {
         }
 
         if let Some(&idx) = self.id_to_idx.get(&id) {
+            self.position_reflexive[idx] = position_reflexive;
             let old_parent = self.shapes[idx].parent;
             if old_parent != new_parent {
                 self.unlink_from_parent(old_parent, id);
@@ -424,6 +465,7 @@ impl ShapesPool {
             self.adjust_image_fill_bucket(id, ins_has_image_fill, 1);
             self.adjust_variant_index(id, ins_variant, 1);
             let idx = self.shapes.len();
+            self.position_reflexive.push(position_reflexive);
             self.shapes.push(shape);
             self.id_to_idx.insert(id, idx);
             self.append_child(new_parent, id);
@@ -515,6 +557,7 @@ impl ShapesPool {
         self.adjust_image_fill_bucket(id, vhas_image_fill, -1);
         self.adjust_variant_index(id, vvariant, -1);
         let last = self.shapes.len() - 1;
+        self.position_reflexive.swap_remove(idx);
         self.shapes.swap_remove(idx);
         if idx != last {
             // The element that was at `last` now lives at `idx`.

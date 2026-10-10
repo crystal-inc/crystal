@@ -50,6 +50,63 @@ async function createDoc(workspaceId: string): Promise<WorkspaceDoc> {
 }
 
 describe('WorkspaceRealtimeProvider lifecycle', () => {
+  it('borrows one canonical realtime owner for another view and releases only the closed document', async () => {
+    const main = await createDoc('pooled-main');
+    const side = await createDoc('pooled-side');
+    const opened: string[] = [];
+    const started: string[] = [];
+    const disposed: string[] = [];
+    const openDocument: WorkspaceRealtimeOpenDocument = async ({
+      workspaceId,
+    }) => {
+      opened.push(workspaceId);
+      return workspaceId === main.id ? main : side;
+    };
+    const createClient: WorkspaceRealtimeProviderClientFactory = ({
+      document,
+    }) => ({
+      start: async () => {
+        started.push(document.id);
+      },
+      dispose: async () => {
+        disposed.push(document.id);
+      },
+      retryConnection: async () => undefined,
+    });
+    const props = {
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2'] as const,
+      openDocument,
+      createClient,
+    };
+    function Views({ show }: { show: boolean }) {
+      return (
+        <WorkspaceRealtimeProvider {...props} documentId={main.id}>
+          <span>Main stays open</span>
+          {show ? (
+            <>
+              <WorkspaceRealtimeProvider {...props} documentId={main.id}>
+                <Probe />
+              </WorkspaceRealtimeProvider>
+              <WorkspaceRealtimeProvider {...props} documentId={side.id}>
+                <Probe />
+              </WorkspaceRealtimeProvider>
+            </>
+          ) : null}
+        </WorkspaceRealtimeProvider>
+      );
+    }
+    const mounted = render(<Views show />);
+    await waitFor(() => expect(screen.getAllByTestId('doc')).toHaveLength(2));
+    expect(opened).toEqual([main.id, side.id]);
+    expect(started).toEqual([main.id, side.id]);
+    mounted.rerender(<Views show={false} />);
+    await waitFor(() => expect(disposed).toEqual([side.id]));
+    expect(screen.getByText('Main stays open')).toBeTruthy();
+    mounted.unmount();
+    await waitFor(() => expect(disposed).toEqual([side.id, main.id]));
+  });
+
   it('keeps the local document editable when realtime fails', async () => {
     const first = await createDoc('local-document');
     const onError = vi.fn();
@@ -316,6 +373,7 @@ function connectedSync(): DocumentSyncRuntime {
       queueMicrotask(connected);
       return () => undefined;
     },
+    waitForReady: vi.fn(async () => undefined),
     enqueueLargeUpdate: vi.fn(),
     waitForPendingUpdates: vi.fn(async () => undefined),
   };
@@ -383,7 +441,6 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
           generation: 1,
           serverSequence: 1,
           stateHash: `sha256:${'a'.repeat(64)}`,
-          lastDesignAgentReceipt: null,
         });
       },
     );
@@ -512,7 +569,6 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
         generation: 1,
         serverSequence: 1,
         stateHash: `sha256:${'a'.repeat(64)}`,
-        lastDesignAgentReceipt: null,
       });
     });
     expect((await screen.findByRole('alert')).textContent).toBe(

@@ -113,6 +113,8 @@ interface PanelResizeHandleProps {
    * repeated three times to anyone who cannot see where they sit.
    */
   label?: string;
+  /** Pane described by this separator, when it divides a work area. */
+  controls?: string;
   /**
    * Move only the revealed line outward from the panel's geometric edge.
    * The proximity target stays centred on the draggable boundary.
@@ -140,6 +142,7 @@ interface PanelResizeHandleProps {
 export function PanelResizeHandle({
   showSeparator = false,
   label = 'Resize panel',
+  controls,
   indicatorOffset = 0,
   surfaceRadius,
 }: PanelResizeHandleProps = {}) {
@@ -209,6 +212,7 @@ export function PanelResizeHandle({
       // is separated by a vertical rule.
       aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'}
       aria-label={label}
+      aria-controls={controls}
       aria-valuemin={meta.minSize}
       aria-valuemax={meta.maxSize}
       aria-valuenow={state.size}

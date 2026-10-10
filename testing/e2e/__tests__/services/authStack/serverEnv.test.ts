@@ -84,6 +84,7 @@ test('composeServerEnv overrides the auth stack endpoints, port, and web origin'
   assert.equal(env.AUTH_APP_CONFIRM_URL, `${WEB_ORIGIN}/auth/confirm`);
   assert.equal(env.AUTH_APP_RESET_URL, `${WEB_ORIGIN}/auth/reset`);
   assert.equal(env.NODE_ENV, 'production');
+  assert.equal(env.LOCAL_DOCUMENT_PROVISIONING_TENANT_ID, 'e2e-tenant');
 });
 
 test('composeServerEnv binds the server to loopback even when .env.example binds every interface', () => {
@@ -92,6 +93,16 @@ test('composeServerEnv binds the server to loopback even when .env.example binds
   // local network for the length of a run.
   assert.match(SYNTHETIC_ENV_EXAMPLE, /^BIND_ADDRESS=0\.0\.0\.0$/m);
   assert.equal(compose().BIND_ADDRESS, '127.0.0.1');
+});
+
+test('composeServerEnv serves the deterministic agent model and keeps the agent offline', () => {
+  const env = compose();
+  assert.equal(env.AGENT_E2E_SCRIPTED_MODEL, 'true');
+  assert.equal(env.AGENT_WORKER_ENABLED, 'true');
+  assert.equal(env.CRYSTAL_AGENT_LOOK, 'false');
+  assert.equal(env.CRYSTAL_CRITIC_ENABLED, 'false');
+  // The server refuses the scripted model off loopback; the stack already binds loopback.
+  assert.equal(env.BIND_ADDRESS, '127.0.0.1');
 });
 
 test('composeServerEnv admits the packaged native app as a bearer origin', () => {
@@ -122,9 +133,14 @@ test('composeServerEnv result matches exactly, key for key', () => {
   const env = compose();
   assert.deepStrictEqual(env, {
     NODE_ENV: 'production',
+    AGENT_E2E_SCRIPTED_MODEL: 'true',
+    AGENT_WORKER_ENABLED: 'true',
+    CRYSTAL_AGENT_LOOK: 'false',
+    CRYSTAL_CRITIC_ENABLED: 'false',
     FOO: 'bar',
     PORT: '3021',
     BIND_ADDRESS: '127.0.0.1',
+    LOCAL_DOCUMENT_PROVISIONING_TENANT_ID: 'e2e-tenant',
     CORS_ORIGINS: WEB_ORIGIN,
     DATABASE_URL: ENDPOINTS.databaseUrl,
     REDIS_URL: ENDPOINTS.redisUrl,

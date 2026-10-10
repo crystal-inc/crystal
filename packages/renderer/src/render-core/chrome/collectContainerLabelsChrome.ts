@@ -56,7 +56,7 @@ export interface CollectContainerLabelsChromeInputs {
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;
   viewport: ViewportState;
-  selectedIds: Set<string>;
+  selectedIds: ReadonlySet<string>;
   hoveredId: string | null;
   theme: 'light' | 'dark';
   /** Drives the LOD gate — labels vanish when `showContainerLabels` is false. */

@@ -1,0 +1,95 @@
+import { useRef } from 'react';
+import { useMountEffect } from '@repo/shared/react';
+import type { BrowserSession, BrowserViewRect } from '@/platform/BrowserHost';
+
+const OVERLAYS =
+  '[role="dialog"], [data-popover-content], [data-context-menu-portal]';
+const EMPTY_RECT: BrowserViewRect = { x: 0, y: 0, width: 0, height: 0 };
+
+/** A native guest cannot be covered by DOM z-index. Intersecting overlays hide it without closing. */
+export function useBrowserSurface(session: BrowserSession) {
+  const surface = useRef<HTMLDivElement>(null);
+  useMountEffect(() => {
+    const element = surface.current;
+    if (!element) return;
+    let closed = false;
+    let frame: number | null = null;
+    let previous = '';
+    const overlays = new Set<Element>();
+    const measure = () => {
+      frame = null;
+      if (closed) return;
+      const rect = element.getBoundingClientRect();
+      const candidates = document.querySelectorAll<HTMLElement>(OVERLAYS);
+      let covered = false;
+      for (const overlay of candidates) {
+        if (!overlays.has(overlay)) {
+          overlays.add(overlay);
+          resize.observe(overlay);
+        }
+        const bounds = overlay.getBoundingClientRect();
+        if (
+          bounds.width > 0 &&
+          bounds.height > 0 &&
+          bounds.left < rect.right &&
+          bounds.right > rect.left &&
+          bounds.top < rect.bottom &&
+          bounds.bottom > rect.top
+        )
+          covered = true;
+      }
+      for (const overlay of overlays) {
+        if (!overlay.isConnected) {
+          resize.unobserve(overlay);
+          overlays.delete(overlay);
+        }
+      }
+      const bounds = {
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+      };
+      const state = session.getSnapshot();
+      const visible =
+        !!state.url &&
+        !state.error &&
+        !covered &&
+        rect.width > 0 &&
+        rect.height > 0 &&
+        element.isConnected;
+      const key = `${rect.x}:${rect.y}:${rect.width}:${rect.height}:${visible}`;
+      if (key === previous) return;
+      previous = key;
+      void session.updateView(bounds, visible);
+    };
+    const schedule = () => {
+      if (!closed && frame === null) frame = requestAnimationFrame(measure);
+    };
+    const resize = new ResizeObserver(schedule);
+    resize.observe(element);
+    const mutation = new MutationObserver(schedule);
+    mutation.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['style', 'class', 'hidden', 'aria-hidden'],
+    });
+    const unsubscribe = session.subscribe(schedule);
+    window.addEventListener('resize', schedule);
+    window.addEventListener('scroll', schedule, true);
+    void session.readiness.then(schedule, schedule);
+    schedule();
+    return () => {
+      closed = true;
+      if (frame !== null) cancelAnimationFrame(frame);
+      resize.disconnect();
+      mutation.disconnect();
+      unsubscribe();
+      window.removeEventListener('resize', schedule);
+      window.removeEventListener('scroll', schedule, true);
+      void session.updateView(EMPTY_RECT, false);
+    };
+  });
+  return surface;
+}

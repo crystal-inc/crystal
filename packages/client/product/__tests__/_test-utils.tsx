@@ -22,15 +22,11 @@ import { WorkspaceDocProvider } from '@/features/editor/core/workspace/Workspace
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
-import {
-  ConversationProvider,
-  conversationQueryKeys,
-  createConversationApplication,
-  InMemoryConversationRepository,
-  type ConversationService,
-} from '@/features/conversations';
 import type { WorkspaceCatalogService } from '@/composition';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
+import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
+import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import { createFakeAgentSessionService } from './features/agent/_fakeAgentSessionService';
 
 export interface RenderWithDocResult {
   doc: WorkspaceDoc;
@@ -68,7 +64,7 @@ export interface RenderWithDocOptions extends Omit<RenderOptions, 'wrapper'> {
 
 export interface RenderWithProductDataOptions extends RenderWithDocOptions {
   queryClient?: QueryClient;
-  conversationService?: ConversationService;
+  agentService?: AgentSessionService;
   workspaceCatalogService?: WorkspaceCatalogService;
 }
 
@@ -104,7 +100,7 @@ export async function renderWithDoc(ui: ReactElement, options?: RenderWithDocOpt
   return { doc, user, ...utils };
 }
 
-/** Product-level query/conversation composition layered on the canonical document harness. */
+/** Product-level query composition layered on the canonical document harness. */
 export async function renderWithProductData(
   ui: ReactElement,
   options?: RenderWithProductDataOptions,
@@ -117,29 +113,7 @@ export async function renderWithProductData(
         mutations: { retry: false },
       },
     });
-  const conversationService =
-    options?.conversationService ??
-    ({
-      application: createConversationApplication(
-        new InMemoryConversationRepository(),
-        {
-          runtime: {
-            async completeTurn() {
-              return { kind: 'interrupted', continuationReference: null };
-            },
-          },
-        },
-      ),
-      queryOptions: {
-        networkMode: 'always',
-        staleTime: Infinity,
-        refetchOnWindowFocus: false,
-        retry: false,
-      },
-    } satisfies ConversationService);
-  if (queryClient.getQueryState(conversationQueryKeys.all) === undefined) {
-    queryClient.setQueryData(conversationQueryKeys.all, []);
-  }
+  const agentService = options?.agentService ?? createFakeAgentSessionService().service;
   const wrap = (content: ReactNode) => {
     const withWorkspaceCatalog = options?.workspaceCatalogService ? (
       <WorkspaceCatalogProvider service={options.workspaceCatalogService}>
@@ -150,16 +124,16 @@ export async function renderWithProductData(
     );
     return (
       <QueryClientProvider client={queryClient}>
-        <ConversationProvider service={conversationService}>
+        <AgentSessionProvider service={agentService}>
           {withWorkspaceCatalog}
-        </ConversationProvider>
+        </AgentSessionProvider>
       </QueryClientProvider>
     );
   };
   const docOptions = options ? { ...options } : undefined;
   if (docOptions) {
     delete docOptions.queryClient;
-    delete docOptions.conversationService;
+    delete docOptions.agentService;
     delete docOptions.workspaceCatalogService;
   }
   const view = await renderWithDoc(wrap(ui), docOptions);

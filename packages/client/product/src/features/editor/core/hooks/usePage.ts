@@ -16,7 +16,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import type { WorkspacePage } from '@repo/workspace';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '../workspace/workspaceActions';
-import { useActivePageStore } from '../stores/activePage';
+import { useCanvasPageStore, useCanvasPorts } from './useCanvasState';
 
 interface PageInfo {
   id: string;
@@ -34,8 +34,9 @@ function pageInfo(p: WorkspacePage): PageInfo {
 
 /** Actions only — stable refs, no re-renders on page changes. */
 export function usePageActions() {
+  const ports = useCanvasPorts();
   const doc = useWorkspaceDoc();
-  const setActivePageId = useActivePageStore((s) => s.setActivePageId);
+  const setActivePageId = useCanvasPageStore((s) => s.setActivePageId);
 
   const addPage = useCallback(
     async (name?: string): Promise<string> => {
@@ -50,7 +51,7 @@ export function usePageActions() {
 
   const removePage = useCallback(
     (id: string) => {
-      const activeId = useActivePageStore.getState().activePageId;
+      const activeId = ports.page.getState().activePageId;
       // Post-action logic runs inside the atomic fn so we stay fire-and-forget.
       runWorkspaceAction(doc, 'Remove page', () => {
         const nextId =
@@ -65,13 +66,13 @@ export function usePageActions() {
         }
       }).catch((e) => console.error('Remove page failed:', e));
     },
-    [doc, setActivePageId],
+    [doc, setActivePageId, ports],
   );
 
   const removePages = useCallback(
     (ids: readonly string[]) => {
       const removing = new Set(ids);
-      const activeId = useActivePageStore.getState().activePageId;
+      const activeId = ports.page.getState().activePageId;
       runWorkspaceAction(doc, 'Delete pages', () => {
         const nextId =
           doc.getPages().find((page) => !removing.has(page.id))?.id ?? null;
@@ -80,7 +81,7 @@ export function usePageActions() {
           setActivePageId(nextId);
       }).catch((e) => console.error('Delete pages failed:', e));
     },
-    [doc, setActivePageId],
+    [doc, setActivePageId, ports],
   );
 
   const renamePage = useCallback(
@@ -123,8 +124,8 @@ export function usePageActions() {
   );
 
   const getActivePageId = useCallback(
-    (): string => useActivePageStore.getState().activePageId ?? '',
-    [],
+    (): string => ports.page.getState().activePageId ?? '',
+    [ports],
   );
 
   return {
@@ -145,7 +146,7 @@ export function usePageActions() {
  *  bootstrap) — the hook trusts the store and just reads it. */
 export function usePages() {
   const doc = useWorkspaceDoc();
-  const activePageId = useActivePageStore((s) => s.activePageId);
+  const activePageId = useCanvasPageStore((s) => s.activePageId);
 
   // `getPages()` returns a cached array that's invalidated on every page
   // mutation by the doc. useSyncExternalStore's === comparison keeps

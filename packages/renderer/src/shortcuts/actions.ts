@@ -22,6 +22,8 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import {
+  assignNumberedNodeNames,
+  withNumberedNodeNames,
   maybeAbsorbAfterPlace,
   maybeCleanupNode,
   removeNodesPreservingComponentInstances,
@@ -30,7 +32,7 @@ import {
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import { pastedPosition } from '../interactions/helpers/pastePlacement';
 import { selectedNodeIdsEligibility } from '../selection/projectSceneSelection';
-import { materializeSceneGeometry } from '../systems/SceneGeometryProjection';
+import { materializeEngineGeometry } from '../systems/SceneGeometryProjection';
 
 /**
  * In-memory clipboard for canvas-node copy. The system clipboard is
@@ -51,6 +53,8 @@ export type InternalClipboardItem =
       readonly destinationParentId: string | null;
       readonly rootId: string;
       readonly nodes: readonly BaseNode[];
+      /** Exact derived occurrence geometry, owned by these snapshot node IDs. */
+      readonly materializedGeometryNodeIds?: readonly string[];
     }
   | {
       readonly kind: 'variant';
@@ -58,21 +62,35 @@ export type InternalClipboardItem =
       readonly variantId: string;
     };
 
-let internalClipboard: InternalClipboardItem[] = [];
+export interface InternalClipboardSnapshot {
+  readonly items: readonly InternalClipboardItem[];
+  /** Opaque document-owned transfer data; renderer never reads workspace resources. */
+  readonly transfer?: unknown;
+}
+
+// Owner: process clipboard. Valid until the next successful copy/reset; capacity:
+// one copied selection and its captured resources. In-flight paste may retain its
+// exact prior snapshot. This is canonical user clipboard content, not a scene cache.
+let internalClipboard: InternalClipboardSnapshot = { items: [] };
 
 /** Reset hook retained for workspace/test teardown. Non-empty copies use capture. */
 export function setInternalClipboard(ids: readonly string[]): void {
   if (ids.length > 0) {
     throw new Error('Use captureInternalClipboard to copy scene nodes');
   }
-  internalClipboard = [];
+  internalClipboard = { items: [] };
 }
 
 export function captureInternalClipboard(
   graph: Pick<SceneGraphLike, 'getNode' | 'getParent' | 'getDescendants'>,
   ids: readonly string[],
+  captureTransfer?: (
+    items: readonly InternalClipboardItem[],
+    sourceNodeIds: ReadonlyMap<string, string>,
+  ) => unknown,
 ): void {
-  internalClipboard = ids.flatMap((id): InternalClipboardItem[] => {
+  const sourceNodeIds = new Map<string, string>();
+  const items = ids.flatMap((id): InternalClipboardItem[] => {
     const source = graph.getNode(id);
     if (!source) return [];
     if (hasComponent(source, 'componentVariant')) {
@@ -87,8 +105,12 @@ export function captureInternalClipboard(
         ];
       }
     }
+    const originals = [source, ...graph.getDescendants(id)];
     const nodes = deepCloneSubtree(graph, id, 'independent');
     if (nodes.length === 0) return [];
+    nodes.forEach((node, index) =>
+      sourceNodeIds.set(node.id, originals[index]!.id),
+    );
     return [
       {
         kind: 'subtree',
@@ -98,9 +120,16 @@ export function captureInternalClipboard(
       },
     ];
   });
+  // Publish only after all capture work succeeded; a failed copy keeps the prior buffer.
+  const transfer = captureTransfer?.(items, sourceNodeIds);
+  internalClipboard = { items, transfer };
 }
 
 export function getInternalClipboard(): readonly InternalClipboardItem[] {
+  return internalClipboard.items;
+}
+
+export function getInternalClipboardSnapshot(): InternalClipboardSnapshot {
   return internalClipboard;
 }
 
@@ -146,7 +175,8 @@ export async function handleDelete(
       components,
       nodeIds: deletionIds,
     });
-    materializeSceneGeometry(
+    materializeEngineGeometry(
+      context,
       graph,
       [...affectedIds].filter((id) => graph.getNode(id) !== undefined),
     );
@@ -225,6 +255,7 @@ export async function handleBooleanOp(
   const pageId = context.state.getActivePageId();
   const components = context.state.getComponentIndex();
   await context.state.commit(label, (scene, scenes) => {
+    assignNumberedNodeNames(scene, [newNode]);
     scene.addNode(newNode);
     removeNodesPreservingComponentInstances({
       pageId,
@@ -262,55 +293,79 @@ export function pasteInternalClipboard(
   // inside a pasted frame would persist past the paste action.
   const allCloneIds: string[] = [];
 
-  for (const item of items) {
-    if (item.kind === 'variant') {
-      const componentSet = graph.getNode(item.componentSetId);
-      if (componentSet && hasComponent(componentSet, 'componentSet')) {
-        context.state.createInstance(
-          componentSet.id,
-          pastedPosition(componentSet.components.transform),
-          item.variantId,
-        );
+  withNumberedNodeNames((assignName) => {
+    for (const item of items) {
+      if (item.kind === 'variant') {
+        const componentSet = graph.getNode(item.componentSetId);
+        if (componentSet && hasComponent(componentSet, 'componentSet')) {
+          const named = { type: 'frame' as const, name: componentSet.name };
+          assignName(graph, named);
+          context.state.createInstance(
+            componentSet.id,
+            pastedPosition(componentSet.components.transform),
+            item.variantId,
+            named.name,
+          );
+        }
+        continue;
       }
-      continue;
+
+      const snapshotById = new Map(item.nodes.map((node) => [node.id, node]));
+      const clones = deepCloneSubtree(
+        {
+          getNode: (id) => snapshotById.get(id),
+          getDescendants: (rootId) =>
+            rootId === item.rootId ? item.nodes.slice(1) : [],
+        },
+        item.rootId,
+        'independent',
+      );
+      if (clones.length === 0) continue;
+      for (const clone of clones) assignName(graph, clone);
+
+      const materializedGeometry = new Set(
+        item.materializedGeometryNodeIds ?? [],
+      );
+      const addClone = (index: number, parentId: string | null) => {
+        const node = clones[index]!;
+        if (materializedGeometry.has(item.nodes[index]!.id))
+          graph.addNode(node, parentId ?? undefined, undefined, {
+            preserveFractionalTransform: true,
+          });
+        else context.state.addNode(node, parentId);
+      };
+
+      clones[0]!.components.transform = {
+        ...clones[0]!.components.transform,
+        ...pastedPosition(clones[0]!.components.transform),
+      };
+
+      const destinationParent =
+        item.destinationParentId === null
+          ? undefined
+          : graph.getNode(item.destinationParentId);
+      const parentId =
+        destinationParent &&
+        canAcceptChildInGraph(graph, destinationParent, clones[0]!)
+          ? destinationParent.id
+          : null;
+      addClone(0, parentId);
+      newIds.push(clones[0]!.id);
+      allCloneIds.push(clones[0]!.id);
+      maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
+
+      for (let i = 1; i < clones.length; i++) {
+        const child = clones[i]!;
+        const parent = child.parentId
+          ? graph.getNode(child.parentId)
+          : undefined;
+        if (!parent || !canAcceptChildInGraph(graph, parent, child))
+          throw new Error('Clipboard child has an invalid destination parent');
+        addClone(i, child.parentId);
+        allCloneIds.push(child.id);
+      }
     }
-
-    const snapshotById = new Map(item.nodes.map((node) => [node.id, node]));
-    const clones = deepCloneSubtree(
-      {
-        getNode: (id) => snapshotById.get(id),
-        getDescendants: (rootId) =>
-          rootId === item.rootId ? item.nodes.slice(1) : [],
-      },
-      item.rootId,
-      'independent',
-    );
-    if (clones.length === 0) continue;
-
-    clones[0]!.components.transform = {
-      ...clones[0]!.components.transform,
-      ...pastedPosition(clones[0]!.components.transform),
-    };
-
-    const destinationParent =
-      item.destinationParentId === null
-        ? undefined
-        : graph.getNode(item.destinationParentId);
-    const parentId =
-      destinationParent &&
-      canAcceptChildInGraph(graph, destinationParent, clones[0]!)
-        ? destinationParent.id
-        : null;
-    context.state.addNode(clones[0]!, parentId);
-    newIds.push(clones[0]!.id);
-    allCloneIds.push(clones[0]!.id);
-    maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
-
-    for (let i = 1; i < clones.length; i++) {
-      context.state.addNode(clones[i]!, clones[i]!.parentId);
-      allCloneIds.push(clones[i]!.id);
-    }
-  }
+  }, 'collision-only');
 
   // Cleanup any degenerate clone (empty text doc, zero-size shape) — applied
   // across the FULL clone set, not just the paste roots. `maybeCleanupNode`
@@ -328,7 +383,7 @@ export function pasteInternalClipboard(
     // ClipboardHandler invokes this inside its single Paste commit. Persist the
     // current Flex fixpoint here so clone semantics and both nested/owning
     // islands are one replayable receipt rather than a later render side effect.
-    materializeSceneGeometry(updatedGraph, survivingIds);
+    materializeEngineGeometry(context, updatedGraph, survivingIds);
   }
   return survivingIds;
 }
@@ -385,6 +440,7 @@ export async function handleFlatten(
   const pageId = context.state.getActivePageId();
   const components = context.state.getComponentIndex();
   await context.state.commit('Flatten', (scene, scenes) => {
+    assignNumberedNodeNames(scene, [newNode]);
     scene.addNode(newNode, replacementParentId, replacementIndex);
     removeNodesPreservingComponentInstances({
       pageId,

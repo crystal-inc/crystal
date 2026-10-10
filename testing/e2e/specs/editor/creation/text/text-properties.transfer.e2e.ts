@@ -50,7 +50,9 @@ describe('editor text creation properties — transfer', () => {
       await selectMixedTextSource(harness);
 
       await harness.input.keyboard.press('Meta+d');
-      await harness.editor.waitForSelectedNames([TEXT_FIXTURE.mixedInline]);
+      await harness.editor.waitForSelectedNames([
+        `${TEXT_FIXTURE.mixedInline} 1`,
+      ]);
       await expectSelectedMixedSourceTypography(harness);
     });
   });
@@ -63,7 +65,9 @@ describe('editor text creation properties — transfer', () => {
 
       await harness.input.keyboard.press('Meta+c');
       await harness.input.keyboard.press('Meta+v');
-      await harness.editor.waitForSelectedNames([TEXT_FIXTURE.mixedInline]);
+      await harness.editor.waitForSelectedNames([
+        `${TEXT_FIXTURE.mixedInline} 1`,
+      ]);
       await expectSelectedMixedSourceTypography(harness);
     });
   });
@@ -80,7 +84,7 @@ describe('editor text creation properties — transfer', () => {
       await harness.editor.clickCanvas(pasteAt);
 
       await harness.clipboard.paste();
-      await harness.editor.waitForSelectedNames(['Text']);
+      await harness.editor.waitForSelectedNames(['Text 1']);
       await expectTextProperties(harness, BOLD_30_TEXT_PROPERTIES);
       await harness.input.keyboard.press('Enter');
       await harness.editor.text.waitForActive();

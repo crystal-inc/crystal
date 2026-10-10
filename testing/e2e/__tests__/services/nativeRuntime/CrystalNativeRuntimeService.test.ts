@@ -37,7 +37,13 @@ const capabilities = {
   protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
   platform: 'macos',
   supportedCoordinateSpaces: ['viewport-css-pixels', 'screen-points'],
-  supportedDevices: ['pointer', 'modifier-state', 'physical-key'],
+  supportedDevices: [
+    'pointer',
+    'modifier-state',
+    'physical-key',
+    'scroll-wheel',
+  ],
+  scrollDeltaRange: [-2_147_483_647, 2_147_483_647],
 };
 
 const runtimeBase = {
@@ -293,6 +299,7 @@ async function register(browser: FakeBrowser): Promise<void> {
 
 const RUNTIME_COMMAND_NAMES = [
   'crystalGetNativeRuntimeIdentity',
+  'crystalActivateMainWindow',
   'crystalReloadMainWebview',
   'crystalActivateAccessibleControl',
   'crystalScrollAccessibleControlIntoView',
@@ -728,12 +735,12 @@ test('concurrent callers observe one failed handshake and the same parsed failur
 
 test('protocol-version mismatch rejects before perform and cleanup start', async () => {
   const browser = new FakeBrowser();
-  browser.resolve({ ...capabilities, protocolVersion: 2 });
+  browser.resolve({ ...capabilities, protocolVersion: 4 });
   await register(browser);
 
   await assert.rejects(
     browser.call('crystalPerformNativePointer', request),
-    /expected protocol version 4/,
+    /expected protocol version 5/,
   );
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),
@@ -1037,4 +1044,35 @@ test('unavailable tauri.execute rejects before a handshake or cleanup attempt', 
     /browser\.tauri\.execute is unavailable/,
   );
   assert.deepEqual(browser.invokeCalls, []);
+});
+
+test('native activation awaits the exact window before a control can observe layout', async () => {
+  const browser = new FakeBrowser();
+  let acknowledge!: (value: null) => void;
+  const activation = new Promise<null>((resolve) => {
+    acknowledge = resolve;
+  });
+  browser.resolve(activation);
+  await register(browser);
+  let completed = false;
+  const pending = browser.call('crystalActivateMainWindow').then(() => {
+    completed = true;
+  });
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+  assert.equal(
+    completed,
+    false,
+    'layout must wait for native activation acknowledgement',
+  );
+  acknowledge(null);
+  await pending;
+  assert.equal(completed, true);
+  assert.deepEqual(browser.invokeCalls, [
+    {
+      command: 'plugin:crystal-e2e-runtime|activate_main_window',
+      payload: undefined,
+    },
+  ]);
 });

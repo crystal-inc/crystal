@@ -1,3 +1,9 @@
+export {
+  assignNumberedNodeNames,
+  isDefaultNodeName,
+  withNumberedNodeNames,
+  type NodeNameAssigner,
+} from './assignNumberedNodeNames';
 export { moveNodePreservingWorldPosition } from './moveNode';
 export { wrapInContainer } from './wrapInContainer';
 export { unwrapContainer } from './unwrapContainer';
@@ -50,6 +56,7 @@ export {
 export { distributeNodes, type DistributeDelta } from './distributeNodes';
 export {
   detachInstanceInPlace,
+  materializeInstanceRoot,
   type DetachInstanceInput,
   type DetachInstanceFailure,
 } from './detachInstance';

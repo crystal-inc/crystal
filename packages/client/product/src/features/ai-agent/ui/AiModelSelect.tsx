@@ -51,7 +51,7 @@ export function AiModelSelect({
     ...(localModelsExpected(models, diagnostics)
       ? [
           {
-            label: 'Na tym urządzeniu',
+            label: 'On this device',
             options: local.map(toOption),
             ...(localNote ? { note: localNote } : {}),
           },
@@ -63,23 +63,25 @@ export function AiModelSelect({
   ];
   const selected = models.find((model) => model.id === value);
   return (
-    <Select
-      aria-label='AI model'
-      value={value}
-      onChange={(next) => {
-        if (selectable.some((model) => model.id === next)) onChange(next);
-      }}
-      options={options}
-      disabled={disabled || selectable.length === 0}
-      placeholder={
-        value === ''
-          ? 'Wybierz model'
-          : (selected?.displayName ?? 'Model niedostępny')
-      }
-      appearance='plain'
-      menuSurface='floating'
-      menuMinWidth={280}
-      className='min-w-0 max-w-56 focus-visible:outline-foreground'
-    />
+    <div className='min-w-0'>
+      <Select
+        aria-label='AI model'
+        value={value}
+        onChange={(next) => {
+          if (selectable.some((model) => model.id === next)) onChange(next);
+        }}
+        options={options}
+        disabled={disabled || selectable.length === 0}
+        placeholder={
+          value === ''
+            ? 'Choose a model'
+            : (selected?.displayName ?? 'Model unavailable')
+        }
+        appearance='plain'
+        menuSurface='floating'
+        menuMinWidth={280}
+        className='min-w-0 max-w-56 focus-visible:outline-foreground'
+      />
+    </div>
   );
 }

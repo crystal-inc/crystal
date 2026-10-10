@@ -1,0 +1,342 @@
+import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+import {
+  DESIGN_AGENT_COMMITS,
+  SERVER_WRITE_ONLY_WORKSPACE_ROOTS,
+} from '../../../src/doc/workspaceRoots';
+import { inspectRawWorkspaceUpdateProtection } from '../../../src/operations/candidate/rawWorkspaceUpdateProtection';
+import { WorkspaceTesting } from '../../../src/testing';
+
+describe('raw workspace update protection', () => {
+  it.each(['pluginData', DESIGN_AGENT_COMMITS])(
+    'resolves %s roots through item intervals, deleted gaps and incremental updates',
+    async (rootName) => {
+      const workspace = await WorkspaceTesting.open({
+        workspaceId: `root-lookup-${rootName}`,
+      });
+      const source = new Y.Doc();
+      try {
+        Y.applyUpdate(source, Y.encodeStateAsUpdate(workspace.ydoc));
+        const baseline = Y.encodeStateVector(source);
+        const root = source.getMap(rootName);
+        const container = new Y.Map();
+        const text = new Y.Text();
+        const deleted = new Y.Map();
+        container.set('text', text);
+        container.set('deleted', deleted);
+        root.set('lookup', container);
+        text.insert(0, 'abcdefghijklmnop');
+        deleted.set('child', new Y.Map());
+        container.delete('deleted');
+        text.insert(8, 'middle');
+        text.delete(2, 4);
+        const before = Y.encodeStateAsUpdate(workspace.ydoc);
+        const expected =
+          rootName === 'pluginData'
+            ? { ok: true }
+            : {
+                ok: false,
+                code: 'PROTECTED_ROOT_MUTATION',
+                protectedRoots: [DESIGN_AGENT_COMMITS],
+              };
+        const update = Y.encodeStateAsUpdate(source, baseline);
+        expect(inspectRawWorkspaceUpdateProtection(workspace, update)).toEqual(
+          expected,
+        );
+        // After applying the first update to a reference, a new text edit refers
+        // to an already-integrated parent and to the middle of a string item.
+        const reference = await WorkspaceTesting.open({
+          workspaceId: `root-lookup-reference-${rootName}`,
+        });
+        try {
+          Y.applyUpdate(reference.ydoc, Y.encodeStateAsUpdate(source));
+          const nextBaseline = Y.encodeStateVector(source);
+          text.insert(1, 'next');
+          expect(
+            inspectRawWorkspaceUpdateProtection(
+              reference,
+              Y.encodeStateAsUpdate(source, nextBaseline),
+            ),
+          ).toEqual(expected);
+        } finally {
+          await reference.destroy();
+        }
+        expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(before);
+      } finally {
+        source.destroy();
+        await workspace.destroy();
+      }
+    },
+  );
+
+  it('keeps the 8 MiB raw update default and allows an explicit seed limit', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'design-agent-large-seed-inspection',
+    });
+    const source = new Y.Doc();
+    try {
+      source.getMap('pluginData').set('large', 'x'.repeat(9 * 1024 * 1024));
+      const update = Y.encodeStateAsUpdate(source);
+      expect(update.byteLength).toBeGreaterThan(8 * 1024 * 1024);
+      expect(
+        inspectRawWorkspaceUpdateProtection(workspace, update),
+      ).toMatchObject({
+        ok: false,
+        code: 'INVALID_WORKSPACE_UPDATE',
+      });
+      expect(
+        inspectRawWorkspaceUpdateProtection(
+          workspace,
+          update,
+          128 * 1024 * 1024,
+        ),
+      ).toEqual({
+        ok: true,
+      });
+    } finally {
+      source.destroy();
+      await workspace.destroy();
+    }
+  });
+
+  it('binds the sole additive server-write-only root on fresh and hydrated workspaces', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'design-agent-ledger-root',
+    });
+    try {
+      expect(SERVER_WRITE_ONLY_WORKSPACE_ROOTS).toEqual([DESIGN_AGENT_COMMITS]);
+      expect(workspace.ydoc.share.get(DESIGN_AGENT_COMMITS)).toBeInstanceOf(
+        Y.Map,
+      );
+
+      const hydrated = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: workspace.getWorkspaceId() },
+        Y.encodeStateAsUpdate(workspace.ydoc),
+      );
+      try {
+        expect(hydrated.ydoc.share.get(DESIGN_AGENT_COMMITS)).toBeInstanceOf(
+          Y.Map,
+        );
+      } finally {
+        await hydrated.destroy();
+      }
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it('rejects a raw Yjs update that touches the protected root before authoritative mutation', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'design-agent-protected-root',
+    });
+    const attacker = new Y.Doc();
+    try {
+      Y.applyUpdate(attacker, Y.encodeStateAsUpdate(workspace.ydoc));
+      const baseline = Y.encodeStateVector(attacker);
+      attacker
+        .getMap<unknown>(DESIGN_AGENT_COMMITS)
+        .set('forgedReceipt', 'attacker-controlled');
+      const rawUpdate = Y.encodeStateAsUpdate(attacker, baseline);
+      const authoritativeBefore = Y.encodeStateAsUpdate(workspace.ydoc);
+
+      expect(inspectRawWorkspaceUpdateProtection(workspace, rawUpdate)).toEqual(
+        {
+          ok: false,
+          code: 'PROTECTED_ROOT_MUTATION',
+          protectedRoots: [DESIGN_AGENT_COMMITS],
+        },
+      );
+      expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(
+        authoritativeBefore,
+      );
+    } finally {
+      attacker.destroy();
+      await workspace.destroy();
+    }
+  });
+
+  it('rejects nested, delete, clear, high-clock, and replay attacks on protected content', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'design-agent-protected-root-attacks',
+    });
+    try {
+      const protectedRoot =
+        workspace.ydoc.getMap<unknown>(DESIGN_AGENT_COMMITS);
+      workspace.ydoc.transact(() => {
+        const nested = new Y.Map<unknown>();
+        nested.set('receipt', 'server-value');
+        protectedRoot.set('nested', nested);
+      }, 'typed-server-action');
+
+      const attacks = [
+        (root: Y.Map<unknown>) => {
+          (root.get('nested') as Y.Map<unknown>).set('receipt', 'forged');
+        },
+        (root: Y.Map<unknown>) => {
+          root.delete('nested');
+        },
+        (root: Y.Map<unknown>) => {
+          root.clear();
+        },
+        (root: Y.Map<unknown>) => {
+          const nested = root.get('nested') as Y.Map<unknown>;
+          for (let index = 0; index < 100; index += 1) {
+            nested.set('receipt', `high-clock-${index}`);
+          }
+        },
+      ] as const;
+
+      for (const attack of attacks) {
+        const attacker = new Y.Doc();
+        try {
+          Y.applyUpdate(attacker, Y.encodeStateAsUpdate(workspace.ydoc));
+          const baseline = Y.encodeStateVector(attacker);
+          attack(attacker.getMap<unknown>(DESIGN_AGENT_COMMITS));
+          expect(
+            inspectRawWorkspaceUpdateProtection(
+              workspace,
+              Y.encodeStateAsUpdate(attacker, baseline),
+            ),
+          ).toMatchObject({
+            ok: false,
+            code: 'PROTECTED_ROOT_MUTATION',
+          });
+        } finally {
+          attacker.destroy();
+        }
+      }
+
+      const replaySource = new Y.Doc();
+      try {
+        const replayRoot = replaySource.getMap<unknown>(DESIGN_AGENT_COMMITS);
+        replayRoot.set('replayed', 'protected-value');
+        const protectedUpdate = Y.encodeStateAsUpdate(replaySource);
+        Y.applyUpdate(workspace.ydoc, protectedUpdate, 'typed-server-action');
+        expect(
+          inspectRawWorkspaceUpdateProtection(workspace, protectedUpdate),
+        ).toMatchObject({
+          ok: false,
+          code: 'PROTECTED_ROOT_MUTATION',
+        });
+      } finally {
+        replaySource.destroy();
+      }
+
+      const nestedReplaySource = new Y.Doc();
+      try {
+        Y.applyUpdate(
+          nestedReplaySource,
+          Y.encodeStateAsUpdate(workspace.ydoc),
+        );
+        const baseline = Y.encodeStateVector(nestedReplaySource);
+        const nested = nestedReplaySource
+          .getMap<unknown>(DESIGN_AGENT_COMMITS)
+          .get('nested') as Y.Map<unknown>;
+        nested.set('receipt', 'server-accepted-nested-replay');
+        const nestedReplay = Y.encodeStateAsUpdate(
+          nestedReplaySource,
+          baseline,
+        );
+        Y.applyUpdate(workspace.ydoc, nestedReplay, 'typed-server-action');
+        expect(
+          inspectRawWorkspaceUpdateProtection(workspace, nestedReplay),
+        ).toMatchObject({
+          ok: false,
+          code: 'PROTECTED_ROOT_MUTATION',
+        });
+      } finally {
+        nestedReplaySource.destroy();
+      }
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it('allows a known map update and rejects unknown, incompatible, or malformed updates without mutating authority', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'design-agent-unprotected-update',
+    });
+    try {
+      const createUpdate = (rootName: string): Uint8Array => {
+        const attacker = new Y.Doc();
+        try {
+          Y.applyUpdate(attacker, Y.encodeStateAsUpdate(workspace.ydoc));
+          const baseline = Y.encodeStateVector(attacker);
+          attacker.getMap<unknown>(rootName).set('probe', 'value');
+          return Y.encodeStateAsUpdate(attacker, baseline);
+        } finally {
+          attacker.destroy();
+        }
+      };
+      const authoritativeBefore = Y.encodeStateAsUpdate(workspace.ydoc);
+
+      expect(
+        inspectRawWorkspaceUpdateProtection(
+          workspace,
+          createUpdate('pluginData'),
+        ),
+      ).toEqual({ ok: true });
+      expect(
+        inspectRawWorkspaceUpdateProtection(
+          workspace,
+          createUpdate('attackerUnknownRoot'),
+        ),
+      ).toEqual({
+        ok: false,
+        code: 'UNKNOWN_WORKSPACE_ROOT',
+        protectedRoots: [],
+      });
+
+      const incompatible = new Y.Doc();
+      try {
+        incompatible.getArray('pluginData').push(['not-a-map']);
+        expect(
+          inspectRawWorkspaceUpdateProtection(
+            workspace,
+            Y.encodeStateAsUpdate(incompatible),
+          ),
+        ).toEqual({
+          ok: false,
+          code: 'INCOMPATIBLE_WORKSPACE_ROOT',
+          protectedRoots: [],
+        });
+      } finally {
+        incompatible.destroy();
+      }
+      expect(
+        inspectRawWorkspaceUpdateProtection(
+          workspace,
+          Uint8Array.from([255, 0, 255]),
+        ),
+      ).toEqual({
+        ok: false,
+        code: 'INVALID_WORKSPACE_UPDATE',
+        protectedRoots: [],
+      });
+      const futureDeleteSource = new Y.Doc();
+      try {
+        const futureRoot = futureDeleteSource.getMap<unknown>('pluginData');
+        futureRoot.set('future', 'value');
+        const futureState = Y.encodeStateVector(futureDeleteSource);
+        futureRoot.delete('future');
+        expect(
+          inspectRawWorkspaceUpdateProtection(
+            workspace,
+            Y.encodeStateAsUpdate(futureDeleteSource, futureState),
+          ),
+        ).toEqual({
+          ok: false,
+          code: 'INVALID_WORKSPACE_UPDATE',
+          protectedRoots: [],
+        });
+      } finally {
+        futureDeleteSource.destroy();
+      }
+      expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(
+        authoritativeBefore,
+      );
+    } finally {
+      await workspace.destroy();
+    }
+  });
+});
