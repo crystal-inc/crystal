@@ -358,7 +358,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
           webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
           openDocument={openDocument}
           createClient={createClient}
-          fallback={<p role='status'>Opening workspace…</p>}
+          fallback={<p role='status'>Opening file…</p>}
           offline={offline}
         >
           <Probe />
@@ -447,7 +447,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       "You don't have access to this workspace.",
     );
-    expect(screen.queryByText('Opening workspace…')).toBeNull();
+    expect(screen.queryByText('Opening file…')).toBeNull();
     expect(screen.queryByTestId('doc')).toBeNull();
     session.invalidate();
   });
@@ -457,7 +457,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
       options.head.setConnectivity('revoked', 'session-ended');
     });
     expect((await screen.findByRole('status')).textContent).toBe(
-      'Opening workspace…',
+      'Opening file…',
     );
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -475,7 +475,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     }, retryConnection);
     await waitFor(() =>
       expect(screen.getByRole('status').textContent).toBe(
-        "Can't reach the server. Still trying to open this workspace…",
+        "Can't reach the server. Still trying to open this file…",
       ),
     );
     expect(screen.queryByRole('alert')).toBeNull();
@@ -483,7 +483,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     await user.click(screen.getByRole('button', { name: 'Retry connection' }));
     expect(retryConnection).toHaveBeenCalledOnce();
     act(() => head.setConnectivity('reconnecting'));
-    expect(screen.getByRole('status').textContent).toBe('Opening workspace…');
+    expect(screen.getByRole('status').textContent).toBe('Opening file…');
     session.invalidate();
   });
 

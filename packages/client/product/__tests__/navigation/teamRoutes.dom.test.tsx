@@ -327,9 +327,7 @@ it('opens an actual server project alias for a nonmember using the guarded hoste
   expect(f.fake.catalog.listProjects).not.toHaveBeenCalled();
   expect(f.fake.catalog.setCurrentTeam).not.toHaveBeenCalled();
   expect(
-    screen
-      .getByRole('button', { name: 'New workspace' })
-      .hasAttribute('disabled'),
+    screen.getByRole('button', { name: 'New file' }).hasAttribute('disabled'),
   ).toBe(true);
   expect(
     f.runtime.links.capture({ kind: 'workspace', id: 'child-file' }).linkId,
@@ -604,7 +602,7 @@ it('renders independent team context and keeps personal selection after a full p
   const mounted = render(<ProductApp composition={f.composition} />);
   const user = userEvent.setup();
   await user.click(
-    await screen.findByRole('button', { name: /^Switch workspace:/ }),
+    await screen.findByRole('button', { name: /^Switch team:/ }),
   );
   await user.click(await screen.findByRole('menuitem', { name: 'Beta' }));
   await screen.findByRole('heading', { name: 'Beta' });
@@ -621,8 +619,8 @@ it('renders independent team context and keeps personal selection after a full p
   await screen.findByRole('heading', { name: 'Drafts' });
   await waitFor(() =>
     expect(
-      screen.getByRole('button', { name: /^Switch workspace:/ }).textContent,
-    ).toContain('Personal workspace'),
+      screen.getByRole('button', { name: /^Switch team:/ }).textContent,
+    ).toContain('Personal'),
   );
   expect(f.fake.catalog.setCurrentTeam).toHaveBeenCalledTimes(2);
 });
@@ -684,14 +682,12 @@ it('keeps the legacy project collection and creation when a hosted runtime selec
   render(<ProductApp composition={composition} />);
   expect(
     await screen.findByRole('region', {
-      name: 'Legacy project workspace collection',
+      name: 'Legacy project file collection',
     }),
   ).toBeDefined();
-  expect(
-    screen.getByRole('button', { name: 'Create Workspace' }),
-  ).toBeDefined();
+  expect(screen.getByRole('button', { name: 'New file' })).toBeDefined();
   expect(screen.getByRole('button', { name: 'Import .fig' })).toBeDefined();
-  await userEvent.click(screen.getByRole('button', { name: 'New workspace' }));
+  await userEvent.click(screen.getByRole('button', { name: 'New file' }));
   await waitFor(() =>
     expect(f.fake.catalog.createWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -796,7 +792,7 @@ it.each(['account', 'session'] as const)(
       });
     render(<ProductApp composition={f.composition} />);
     await userEvent.click(
-      await screen.findByRole('button', { name: /^Switch workspace:/ }),
+      await screen.findByRole('button', { name: /^Switch team:/ }),
     );
     await userEvent.click(
       await screen.findByRole('menuitem', { name: 'Beta' }),
@@ -922,17 +918,15 @@ it('carries a captured edit link through real hosted creation and the returned c
     />,
   );
   try {
-    await screen.findByRole('button', { name: 'New workspace' });
+    await screen.findByRole('button', { name: 'New file' });
     await waitFor(() =>
       expect(
         screen
-          .getByRole('button', { name: 'New workspace' })
+          .getByRole('button', { name: 'New file' })
           .hasAttribute('disabled'),
       ).toBe(false),
     );
-    await userEvent.click(
-      screen.getByRole('button', { name: 'New workspace' }),
-    );
+    await userEvent.click(screen.getByRole('button', { name: 'New file' }));
     await waitFor(() => expect(childId).not.toBe(''));
     const request = calls.find((call) =>
       call.url.endsWith('/workspaces/create'),
@@ -1041,7 +1035,7 @@ it.each(['newer personal selection', 'leave and return'] as const)(
     );
     render(<ProductApp composition={f.composition} />);
     await userEvent.click(
-      await screen.findByRole('button', { name: /^Switch workspace:/ }),
+      await screen.findByRole('button', { name: /^Switch team:/ }),
     );
     await userEvent.click(
       await screen.findByRole('menuitem', { name: 'Beta' }),
@@ -1083,6 +1077,7 @@ it.each([
   async (action) => {
     window.history.replaceState(null, '', '/drafts');
     let complete: (() => void) | undefined;
+    let isCurrent: (() => boolean) | undefined;
     function Probe() {
       const router = useNavigation();
       return (
@@ -1090,6 +1085,7 @@ it.each([
           <button
             onClick={() => {
               const navigate = router.captureNavigation();
+              isCurrent = navigate.isCurrent;
               complete = () =>
                 navigate({ screen: 'team', teamId: 'obsolete' as TeamId });
             }}
@@ -1121,8 +1117,10 @@ it.each([
     if (action === 'resume')
       await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await userEvent.click(screen.getByRole('button', { name: 'Capture' }));
+    expect(isCurrent?.()).toBe(true);
     if (action === 'unmount') mounted.unmount();
     else await userEvent.click(screen.getByRole('button', { name: 'Advance' }));
+    expect(isCurrent?.()).toBe(false);
     const current = window.location.href;
     await act(async () => complete?.());
     expect(window.location.href).toBe(current);

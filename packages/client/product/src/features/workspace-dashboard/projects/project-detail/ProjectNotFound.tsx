@@ -21,7 +21,7 @@ export function ProjectNotFound() {
   };
 
   return (
-    <CollectionPage.Frame aria-label='Project workspace collection'>
+    <CollectionPage.Frame aria-label='Project file collection'>
       <CollectionPage.Toolbar aria-label='Project actions' />
       <CollectionPage.Content>
         <div

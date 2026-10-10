@@ -15,7 +15,7 @@ interface WorkspaceNameFieldProps {
 }
 
 /**
- * Workspace name draft that can start from its own display label or mount
+ * File name draft that can start from its own display label or mount
  * directly as an input when a surrounding menu initiates the rename.
  */
 export function WorkspaceNameField({
@@ -55,7 +55,7 @@ export function WorkspaceNameField({
     <span
       role='button'
       tabIndex={0}
-      title='Rename workspace'
+      title='Rename file'
       onClick={startEdit}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -92,7 +92,7 @@ function WorkspaceNameInput({
     <input
       ref={inputRef}
       type='text'
-      aria-label='Workspace name'
+      aria-label='File name'
       {...bindings}
       onBlur={() => {
         bindings.onBlur();

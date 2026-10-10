@@ -144,7 +144,7 @@ describe('Dashboard page', () => {
     renderDashboard(fake.catalog);
 
     expect(
-      await screen.findByText('Workspaces you open will appear here.'),
+      await screen.findByText('Files you open will appear here.'),
     ).toBeTruthy();
     // With no projects the sidebar still offers the way to make one.
     const sidebar = screen.getByRole('navigation', {

@@ -4,12 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceCard, WorkspaceGrid } from '@/features/workspace-dashboard';
 import { workspace } from './_collectionPageTestUtils';
 
-vi.mock('@/features/workspace-dashboard/workspace-collection/workspace-card/useWorkspacePreviewVisibility', () => ({
-  useWorkspacePreviewVisibility: () => ({
-    preview: undefined,
-    targetRef: { current: null },
+vi.mock(
+  '@/features/workspace-dashboard/workspace-collection/workspace-card/useWorkspacePreviewVisibility',
+  () => ({
+    useWorkspacePreviewVisibility: () => ({
+      preview: undefined,
+      targetRef: { current: null },
+    }),
   }),
-}));
+);
 
 afterEach(() => {
   cleanup();
@@ -21,7 +24,7 @@ describe('WorkspaceCard', () => {
     const user = userEvent.setup();
     const onNavigate = vi.fn();
     render(
-      <WorkspaceGrid aria-label='Test workspaces'>
+      <WorkspaceGrid aria-label='Test files'>
         <WorkspaceCard
           workspace={workspace('linked-workspace', 'Linked workspace')}
           onNavigate={onNavigate}
@@ -32,7 +35,7 @@ describe('WorkspaceCard', () => {
     );
 
     const link = screen.getByRole('link', {
-      name: 'Open Linked workspace, Project workspace',
+      name: 'Open Linked workspace, Project file',
     });
     expect(link.getAttribute('href')).toBe('/editor/linked-workspace');
     expect(screen.getByRole('button', { name: 'Card actions' })).toBeTruthy();

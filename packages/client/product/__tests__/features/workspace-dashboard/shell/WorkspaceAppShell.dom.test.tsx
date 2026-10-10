@@ -15,7 +15,8 @@ import { signedInProductAuth } from '../../auth/_testProductRuntime';
 const navigation = vi.hoisted(() => ({
   route: { screen: 'dashboard' } as const,
   navigate: vi.fn(),
-  captureNavigation: () => navigation.navigate,
+  captureNavigation: () =>
+    Object.assign(navigation.navigate, { isCurrent: () => true }),
   back: vi.fn(),
   forward: vi.fn(),
 }));

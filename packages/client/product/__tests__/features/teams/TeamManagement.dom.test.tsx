@@ -476,7 +476,7 @@ function fixture(
 
 async function openCreateTeam(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
-    await screen.findByRole('button', { name: /^Switch workspace:/ }),
+    await screen.findByRole('button', { name: /^Switch team:/ }),
   );
   await user.click(
     await screen.findByRole('menuitem', { name: 'Create team' }),
@@ -1264,13 +1264,13 @@ it('an aborted avatar refetch releases its late blob and cannot replace a depart
 it('team UX: workspace menu makes creation discoverable from the same place as switching', async () => {
   const app = fixture({ empty: true });
   const trigger = await screen.findByRole('button', {
-    name: /^Switch workspace:/,
+    name: /^Switch team:/,
   });
   trigger.focus();
   await app.user.keyboard('{Enter}');
   expect(
     await screen.findByRole('menuitem', {
-      name: 'Personal workspace (current)',
+      name: 'Personal (current)',
     }),
   ).toBeTruthy();
   await app.user.click(screen.getByRole('menuitem', { name: 'Create team' }));
@@ -1283,7 +1283,7 @@ it('team UX: workspace menu makes creation discoverable from the same place as s
 it('team UX: unavailable sharing explains the connection without offering a broken creation form', async () => {
   const app = fixture({ empty: true, local: true });
   await app.user.click(
-    await screen.findByRole('button', { name: /^Switch workspace:/ }),
+    await screen.findByRole('button', { name: /^Switch team:/ }),
   );
   await app.user.click(screen.getByRole('menuitem', { name: 'Create team' }));
   const dialog = within(
@@ -1324,7 +1324,7 @@ it('team UX: empty team offers a project in its route team even from personal sp
     dialog.getByRole('textbox', { name: 'Project name' }),
     'Website',
   );
-  await app.user.click(dialog.getByRole('button', { name: 'Create' }));
+  await app.user.click(dialog.getByRole('button', { name: 'Create project' }));
   await waitFor(() =>
     expect(screen.getByLabelText('Current route').textContent).toContain(
       'created-project',

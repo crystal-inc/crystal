@@ -32,6 +32,7 @@ describe('Teams private projects', () => {
       const privateProjectPath = await owner.createProject(
         `Private parent ${id}`,
       );
+      await owner.click('Project options');
       await owner.click('Project settings');
       await owner.select('Team default access', 'Invited only');
       await owner.click('Save changes');
@@ -120,7 +121,7 @@ describe('Teams private projects', () => {
         ),
       ).toEqual(before);
       await adminUi.navigate(privateProjectPath);
-      await adminUi.click('Share project…');
+      await adminUi.click('Share project');
       await adminUi.screen('Share');
       expect(await adminUi.text()).toContain('administrators');
       await adminUi.click('Close');

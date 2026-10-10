@@ -199,7 +199,7 @@ afterEach(() => {
 });
 
 describe('Project page', () => {
-  it('validates the project in the current Team and renders its exact workspace collection', async () => {
+  it('validates the project in the current Team and renders its exact file collection', async () => {
     const fake = createFakeWorkspaceCatalog();
     fake.catalog.listProjects = vi.fn(async (teamId) => {
       expect(teamId).toBe(fakeTeamId);
@@ -223,15 +223,15 @@ describe('Project page', () => {
     renderProject(fake.catalog);
 
     const collection = await screen.findByRole('region', {
-      name: 'Launch workspace collection',
+      name: 'Launch file collection',
     });
     const grid = await within(collection).findByRole('list', {
-      name: 'Launch workspaces',
+      name: 'Launch files',
     });
     expect(within(grid).getAllByRole('listitem')).toHaveLength(2);
     expect(
       within(grid).getByRole('link', {
-        name: 'Open Brief, Project workspace',
+        name: 'Open Brief, Project file',
       }),
     ).toBeTruthy();
     expect(fake.catalog.listProjects).toHaveBeenCalledOnce();
@@ -258,10 +258,10 @@ describe('Project page', () => {
     renderProject(fake.catalog);
 
     const loading = await screen.findByRole('status', {
-      name: 'Loading Project workspaces',
+      name: 'Loading Project files',
     });
     const collection = screen.getByRole('region', {
-      name: 'Project workspace collection',
+      name: 'Project file collection',
     });
 
     expect(within(collection).getByRole('status')).toBe(loading);
@@ -275,7 +275,7 @@ describe('Project page', () => {
     renderProject(fake.catalog);
 
     await screen.findByRole('region', {
-      name: 'Project workspace collection',
+      name: 'Project file collection',
     });
     const errorMessage = await screen.findByText("Couldn't load Project.");
     const alert = errorMessage.closest('[role="alert"]');
@@ -294,10 +294,10 @@ describe('Project page', () => {
     renderProject(fake.catalog);
 
     const collection = await screen.findByRole('region', {
-      name: `${longName} workspace collection`,
+      name: `${longName} file collection`,
     });
     expect(collection.getAttribute('aria-label')).toBe(
-      `${longName} workspace collection`,
+      `${longName} file collection`,
     );
   });
 
@@ -310,7 +310,7 @@ describe('Project page', () => {
     );
     renderProject(fake.catalog);
     const create = await screen.findByRole('button', {
-      name: 'Create Workspace',
+      name: 'New file',
     });
     goOffline();
     await user.click(create);
@@ -338,19 +338,15 @@ describe('Project page', () => {
     });
     renderProject(fake.catalog);
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Create Workspace' }),
-    );
+    await user.click(await screen.findByRole('button', { name: 'New file' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain(
-      "Couldn't create workspace",
+      "Couldn't create file",
     );
     expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce();
     expect(window.location.pathname).toBe('/projects/project-1');
     expect(editorScreen).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole('button', { name: 'Create Workspace' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New file' })).toBeTruthy();
   });
 
   it('passes the exact Project placement to .fig and web imports while preserving warning ownership', async () => {
@@ -418,7 +414,7 @@ describe('Project page', () => {
     expect((await screen.findByRole('status')).textContent).toContain(
       'A fixed element was flattened.',
     );
-    await user.click(screen.getByRole('button', { name: 'Open workspace' }));
+    await user.click(screen.getByRole('button', { name: 'Open file' }));
     await waitFor(() =>
       expect(window.location.pathname).toBe('/editor/web-workspace'),
     );
@@ -478,7 +474,7 @@ describe('Project page', () => {
     expect((await screen.findByRole('status')).textContent).toContain(
       'rounded to whole pixels',
     );
-    await user.click(screen.getByRole('button', { name: 'Open workspace' }));
+    await user.click(screen.getByRole('button', { name: 'Open file' }));
     await waitFor(() =>
       expect(window.location.pathname).toBe('/editor/crystal-workspace'),
     );
@@ -491,7 +487,7 @@ describe('Project page', () => {
     hostPickFiles.mockClear();
     renderProject(fake.catalog);
     const zone = await screen.findByRole('region', {
-      name: 'Launch workspace collection',
+      name: 'Launch file collection',
     });
     await screen.findByRole('button', { name: 'Import .crystal' });
     const dropped = [
@@ -562,7 +558,7 @@ describe('Project page', () => {
     expect(alert.textContent).toContain("Couldn't load Launch");
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
 
-    expect(await screen.findByText('No workspaces yet')).toBeTruthy();
+    expect(await screen.findByText('No files yet')).toBeTruthy();
     expect(fake.catalog.listWorkspaces).toHaveBeenCalledTimes(2);
   });
 
@@ -582,7 +578,7 @@ describe('Project page', () => {
 
       const alert = await screen.findByRole('alert');
       screen.getByRole('region', {
-        name: 'Project workspace collection',
+        name: 'Project file collection',
       });
       expect(
         within(alert).getByRole('heading', {
@@ -626,7 +622,7 @@ it('V2 hosted Project exposes Create and all existing import formats under its a
   try {
     await screen.findByRole('heading', { name: 'Hosted project' });
     expect(
-      await screen.findByRole('button', { name: 'Create Workspace' }),
+      await screen.findByRole('button', { name: 'New file' }),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Import .fig' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Import .penpot' })).toBeTruthy();
@@ -911,7 +907,7 @@ it('hosted Crystal warning Open pauses for parent refetch while Dismiss still re
     await userEvent.click(
       await screen.findByRole('button', { name: 'Import .crystal' }),
     );
-    await screen.findByRole('button', { name: 'Open workspace' });
+    await screen.findByRole('button', { name: 'Open file' });
     fixture.waitForParentRead(() => held.promise);
     const notify = vi.mocked(fake.catalog.subscribe).mock.calls[0]?.[0];
     if (!notify)
@@ -920,7 +916,7 @@ it('hosted Crystal warning Open pauses for parent refetch while Dismiss still re
     await waitFor(() =>
       expect(
         screen
-          .getByRole('button', { name: 'Open workspace' })
+          .getByRole('button', { name: 'Open file' })
           .hasAttribute('disabled'),
       ).toBe(true),
     );
@@ -929,7 +925,7 @@ it('hosted Crystal warning Open pauses for parent refetch while Dismiss still re
     ).toBe(false);
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(dispose).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('button', { name: 'Open workspace' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
     expect(window.location.pathname).toBe(`/projects/${projectId}`);
   } finally {
     held.resolve();
@@ -1073,7 +1069,7 @@ it.each(['fig', 'penpot'] as const)(
       await waitFor(() =>
         expect(
           screen
-            .getByRole('button', { name: 'Create Workspace' })
+            .getByRole('button', { name: 'New file' })
             .hasAttribute('disabled'),
         ).toBe(true),
       );
@@ -1174,7 +1170,7 @@ it.each(['fig', 'penpot', 'web'] as const)(
     try {
       h.pick();
       await h.start();
-      await screen.findByRole('button', { name: 'Open workspace' });
+      await screen.findByRole('button', { name: 'Open file' });
       h.refetch(parent);
       await waitFor(() =>
         expect(
@@ -1183,22 +1179,18 @@ it.each(['fig', 'penpot', 'web'] as const)(
             .hasAttribute('disabled'),
         ).toBe(true),
       );
-      await userEvent.click(
-        screen.getByRole('button', { name: 'Open workspace' }),
-      );
+      await userEvent.click(screen.getByRole('button', { name: 'Open file' }));
       expect(dispose).not.toHaveBeenCalled();
       expect(window.location.pathname).toBe(`/projects/${projectId}`);
       await act(async () => parent.resolve());
       await waitFor(() =>
         expect(
           screen
-            .getByRole('button', { name: 'Open workspace' })
+            .getByRole('button', { name: 'Open file' })
             .hasAttribute('disabled'),
         ).toBe(false),
       );
-      await userEvent.click(
-        screen.getByRole('button', { name: 'Open workspace' }),
-      );
+      await userEvent.click(screen.getByRole('button', { name: 'Open file' }));
       await waitFor(() =>
         expect(window.location.pathname).toBe(`/editor/${h.id}`),
       );
@@ -1263,7 +1255,7 @@ it.each(['fig', 'penpot', 'web'] as const)(
         expect(
           screen
             .getByRole('button', {
-              name: 'Create Workspace',
+              name: 'New file',
               hidden: format === 'web',
             })
             .hasAttribute('disabled'),
@@ -1273,24 +1265,20 @@ it.each(['fig', 'penpot', 'web'] as const)(
         metadata.resolve();
         await settled.promise;
       });
-      await screen.findByRole('button', { name: 'Open workspace' });
+      await screen.findByRole('button', { name: 'Open file' });
       expect(window.location.pathname).toBe(`/projects/${projectId}`);
-      await userEvent.click(
-        screen.getByRole('button', { name: 'Open workspace' }),
-      );
+      await userEvent.click(screen.getByRole('button', { name: 'Open file' }));
       expect(dispose).not.toHaveBeenCalled();
       expect(window.location.pathname).toBe(`/projects/${projectId}`);
       await act(async () => parent.resolve());
       await waitFor(() =>
         expect(
           screen
-            .getByRole('button', { name: 'Open workspace' })
+            .getByRole('button', { name: 'Open file' })
             .hasAttribute('disabled'),
         ).toBe(false),
       );
-      await userEvent.click(
-        screen.getByRole('button', { name: 'Open workspace' }),
-      );
+      await userEvent.click(screen.getByRole('button', { name: 'Open file' }));
       await waitFor(() =>
         expect(window.location.pathname).toBe(`/editor/${h.id}`),
       );

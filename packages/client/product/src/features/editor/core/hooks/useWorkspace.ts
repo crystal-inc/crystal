@@ -32,7 +32,7 @@ export function useWorkspaceNameAvailability(): WorkspaceNameAvailability {
  * this hook's consumer only for `'ready'`.
  *
  * Recent is the catalog's cross-location collection and includes both Draft
- * and Project workspaces after bootstrap records the current user's visit.
+ * and Project files after bootstrap records the current user's visit.
  * Unknown deep links remain a display-only `Untitled` fallback: this hook never
  * creates metadata as a side effect of reading or renaming.
  */

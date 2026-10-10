@@ -196,7 +196,7 @@ export function ImportFromWebButton({
               disabled={disabled}
               onClick={openPendingImport}
             >
-              Open workspace
+              Open file
             </Button>
           ) : (
             <Button

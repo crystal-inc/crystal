@@ -82,13 +82,14 @@ describe('Teams guest access', () => {
     const owner = teamsUi();
     await owner.createTeam(`Link team ${id}`);
     const projectPath = await owner.createProject(`Link parent ${id}`);
+    await owner.click('Project options');
     await owner.click('Project settings');
     await owner.select('Team default access', 'Invited only');
     await owner.click('Save changes');
     await owner.driver
       .$('[aria-label="Project settings"]')
       .waitForDisplayed({ reverse: true, timeout: TEAMS_TIMEOUT });
-    await owner.click('Share project…');
+    await owner.click('Share project');
     await owner.select(
       'Who can open this link',
       'Anyone with the link, signed in',
@@ -111,7 +112,7 @@ describe('Teams guest access', () => {
       );
       const guestUi = teamsUi(guest);
       await guestUi.openLink(editLink);
-      await expect(guestUi.control('New workspace')).toBeEnabled();
+      await expect(guestUi.control('New file')).toBeEnabled();
       const childPath = await guestUi.createWorkspace();
       expect(new URL(editLink).searchParams.get('linkId')).toBeTruthy();
       expect(new URL(await guest.getUrl()).searchParams.get('linkId')).toBe(
@@ -150,7 +151,7 @@ describe('Teams guest access', () => {
         .$$('a[href^="/editor/"]')
         .map((link) => link.getAttribute('href'));
       expect(children.toSorted()).toEqual([childPath, importedPath].toSorted());
-      await owner.click('Share project…');
+      await owner.click('Share project');
       await owner.select('Link permission', 'Can view');
       await owner.click('Save link access');
       await owner.driver.waitUntil(
@@ -169,7 +170,7 @@ describe('Teams guest access', () => {
       );
       const viewerUi = teamsUi(viewer);
       await viewerUi.openLink(viewLink);
-      await expect(viewerUi.control('New workspace')).toBeDisabled();
+      await expect(viewerUi.control('New file')).toBeDisabled();
       expect(await viewerUi.control('Import .crystal').isExisting()).toBe(
         false,
       );

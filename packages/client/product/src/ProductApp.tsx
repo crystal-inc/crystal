@@ -337,7 +337,7 @@ function AppRoutes({
                   />
                 ) : (
                   <EditorFailureScreen
-                    title='Workspace failed to open'
+                    title='File failed to open'
                     message={error.message}
                     onBack={backToDashboard}
                     action={
@@ -351,7 +351,7 @@ function AppRoutes({
               offline={(retry) => (
                 <EditorFailureScreen
                   title="Can't reach the server"
-                  message='Still trying to open this workspace…'
+                  message='Still trying to open this file…'
                   onBack={backToDashboard}
                   action={{ label: 'Retry connection', onClick: retry }}
                 />
@@ -359,7 +359,7 @@ function AppRoutes({
               fallback={
                 <main className='min-h-screen bg-bg flex items-center justify-center'>
                   <p className='text-title text-foreground-muted' role='status'>
-                    Opening workspace…
+                    Opening file…
                   </p>
                 </main>
               }

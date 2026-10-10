@@ -37,7 +37,7 @@ describe('Teams native portable links', () => {
         timeout: TEAMS_TIMEOUT,
       });
       await signInNativeTeams(credentials);
-      await nativeTeamsClick('New workspace');
+      await nativeTeamsClick('New file');
       await nativeTeamsClick('Share');
       await nativeTeamsClick('Save link access');
       await browser.waitUntil(

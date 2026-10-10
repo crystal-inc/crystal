@@ -66,12 +66,12 @@ function LocalMoveWorkspaceDialog({
   return (
     <FormDialog.Root
       onClose={handleClose}
-      ariaLabel='Move workspace'
+      ariaLabel='Move file'
       closeOnOutsideClick={!moveMutation.isPending}
       onSubmit={handleSubmit}
     >
       <FormDialog.Header
-        title='Move workspace'
+        title='Move file'
         closeDisabled={moveMutation.isPending}
         onClose={handleClose}
       />

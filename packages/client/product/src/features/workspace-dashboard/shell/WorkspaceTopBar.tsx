@@ -67,7 +67,7 @@ export function WorkspaceTopBar({ route }: { route: DashboardRoute }) {
   );
 }
 
-function ProjectShare({
+export function ProjectShare({
   projectId,
   linkId,
 }: {

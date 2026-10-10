@@ -199,7 +199,7 @@ export function useWorkspaceActions(
           )
         : null;
     void confirm({
-      title: 'Move workspace to trash?',
+      title: 'Move file to trash?',
       message: `Move “${workspace.name}” to trash? Its document content will be preserved.`,
       confirmLabel: 'Move to trash',
       destructive: true,
@@ -214,14 +214,14 @@ export function useWorkspaceActions(
           })
           .catch(() => {
             if (alive.current && !hosted?.scope.signal.aborted)
-              notify('Could not move workspace to trash.', { error: true });
+              notify('Could not move file to trash.', { error: true });
           });
         return;
       }
       void trashMutation.mutateAsync(workspace.id).then(
         () => notify(`Moved ${workspace.name} to trash.`),
         () =>
-          notify("Couldn't move workspace to trash. Try again.", {
+          notify("Couldn't move file to trash. Try again.", {
             error: true,
           }),
       );

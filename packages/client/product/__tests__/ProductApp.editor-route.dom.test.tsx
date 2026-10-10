@@ -162,9 +162,7 @@ describe('ProductApp editor route composition', () => {
     expect(home.classList.contains('min-w-0')).toBe(false);
     expect(icon?.getAttribute('width')).toBe('16');
     expect(icon?.getAttribute('height')).toBe('16');
-    expect(
-      screen.queryByRole('button', { name: /^Switch workspace:/ }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Switch team:/ })).toBeNull();
     expect(screen.queryByText('Landing page')).toBeNull();
   });
 
@@ -201,9 +199,7 @@ describe('ProductApp editor route composition', () => {
     expect(
       await screen.findByRole('button', { name: 'Go to dashboard' }),
     ).toBeTruthy();
-    expect(
-      screen.queryByRole('button', { name: /^Switch workspace:/ }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Switch team:/ })).toBeNull();
     expect(screen.queryByText('IndexedDB unavailable')).toBeNull();
   });
 });
