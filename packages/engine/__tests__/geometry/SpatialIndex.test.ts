@@ -92,3 +92,23 @@ describe('SpatialIndex', () => {
     expect(index.search(b(0, 0, 10, 10))).toEqual(['a']);
   });
 });
+
+describe('SpatialIndex batch reconciliation', () => {
+  it('removes unreported descendants outside any assumed world boundary while retaining unchanged entries', () => {
+    const index = new SpatialIndex();
+    index.bulkLoad([
+      ['gone', b(4e9, -4e9, 5, 5)],
+      ['kept', b(0, 0, 5, 5)],
+    ]);
+    index.updateMany(
+      new Map([['new', b(10, 10, 5, 5)]]),
+      (id) => id !== 'gone',
+    );
+    expect(index.has('gone')).toBe(false);
+    expect(index.search(b(4e9, -4e9, 5, 5))).toEqual([]);
+    expect(index.search(b(-1, -1, 20, 20)).sort()).toEqual(['kept', 'new']);
+    index.update('new', b(30, 30, 5, 5));
+    index.remove('kept');
+    expect(index.search(b(-1, -1, 50, 50))).toEqual(['new']);
+  });
+});

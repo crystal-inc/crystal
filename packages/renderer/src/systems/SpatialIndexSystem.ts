@@ -20,6 +20,13 @@ import { insertionIndexBounds } from '../rendering/helpers/insertionTargetBounds
 
 const ALL_SENTINEL = '__all__';
 
+/** Bounds readers may reuse a scratch object between ids. Own its scalars
+ * before gathering the next entry for a deferred tree update. */
+function snapshotBounds(bounds: Bounds): Bounds {
+  const { x, y, width, height } = bounds;
+  return { x, y, width, height };
+}
+
 /** Include active-page instances whose effective root geometry comes from a dirty source set. */
 export function expandComponentGeometryDirtyIds(
   graph: SceneGraphLike,
@@ -92,7 +99,8 @@ export function expandComponentGeometryDirtyIds(
  * - **Full rebuild** when `dirtyIds` contains the `'__all__'` sentinel (page
  *   switch / initial sync): bulk-load every node's rotated visual AABB.
  * - **Incremental** otherwise: for each dirty id, either remove it (gone from
- *   the graph) or update its AABB. A REMOVED node triggers a ghost sweep —
+ *   the graph) or update its AABB. Overlapping dirty subtrees are visited once.
+ *   A REMOVED node triggers a ghost sweep —
  *   `SceneGraph.removeNode` is recursive, so a removed subtree's descendants
  *   may never appear as their own dirty ids; any indexed id no longer in the
  *   graph is dropped. An UPDATED node cascades to all its descendants:
@@ -112,49 +120,38 @@ export function reconcileSpatialIndex(
     const entries: [string, ReturnType<typeof getNodeRotatedVisualBounds>][] =
       [];
     for (const id of allNodes.keys()) {
-      if (shouldIndex(id)) entries.push([id, nodeBounds(id)]);
+      if (shouldIndex(id)) entries.push([id, snapshotBounds(nodeBounds(id))]);
     }
     index.bulkLoad(entries);
     return;
   }
 
   let sawRemoval = false;
-  for (const id of dirtyIds) {
+  const visited = new Set<string>();
+  const entries = new Map<string, Bounds | null>();
+  const pending = [...dirtyIds].reverse();
+  // Traverse the union of dirty subtrees once. A dirty parent and child must
+  // not rebuild that child's bounds/tree entry twice, even in nested frames.
+  while (pending.length > 0) {
+    const id = pending.pop()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
     const node = graph.getNode(id);
-    if (!node) {
-      index.remove(id);
+    if (node === undefined) {
+      entries.set(id, null);
       sawRemoval = true;
       continue;
     }
-    if (shouldIndex(id)) index.update(id, nodeBounds(id));
-    else index.remove(id);
-    // Cascade: a parent move shifts descendants' world AABBs with no per-child
-    // dirty signal, so re-derive each descendant's bounds from the current graph.
-    for (const desc of graph.getDescendants(id)) {
-      if (shouldIndex(desc.id)) index.update(desc.id, nodeBounds(desc.id));
-      else index.remove(desc.id);
+    entries.set(id, shouldIndex(id) ? snapshotBounds(nodeBounds(id)) : null);
+    const children = graph.getChildIds(id);
+    for (let i = children.length - 1; i >= 0; i -= 1) {
+      pending.push(children[i]!);
     }
   }
-
-  // Ghost sweep: a recursive removal can take descendants with it that never
-  // surface as their own removed ids. SpatialIndex doesn't expose iteration
-  // over its keys, so we search a world-spanning rect to recover every
-  // currently-indexed id, then drop any the graph no longer knows about — so
-  // a removed subtree leaves no stale entries. Only runs on the rare frame
-  // where a removal was detected.
-  if (sawRemoval) {
-    const allNodes = graph.getAllNodes();
-    const HUGE = 1e9;
-    const indexed = index.search({
-      x: -HUGE,
-      y: -HUGE,
-      width: 2 * HUGE,
-      height: 2 * HUGE,
-    });
-    for (const id of indexed) {
-      if (!allNodes.has(id)) index.remove(id);
-    }
-  }
+  index.updateMany(
+    entries,
+    sawRemoval ? (id) => graph.getNode(id) !== undefined : undefined,
+  );
 }
 
 function canBeInsertionTarget(graph: SceneGraphLike, id: string): boolean {

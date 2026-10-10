@@ -1,7 +1,11 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
-import { SpatialIndex, type Bounds } from '@repo/engine/geometry';
+import {
+  SpatialIndex,
+  getNodeRotatedVisualBounds,
+  type Bounds,
+} from '@repo/engine/geometry';
 import { setIdGenerator } from '@repo/shared';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 
@@ -19,8 +23,12 @@ function pointRect(x: number, y: number): Bounds {
 describe('reconcileSpatialIndex', () => {
   it('full rebuild (__all__) indexes every node', () => {
     const g = createStandaloneSceneGraph();
-    const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const b = createNode('rect', { transform: { x: 500, y: 500, width: 100, height: 100, rotation: 0 } });
+    const a = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const b = createNode('rect', {
+      transform: { x: 500, y: 500, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(a);
     g.addNode(b);
 
@@ -38,10 +46,14 @@ describe('reconcileSpatialIndex', () => {
 
   it('descendant cascade: moving a parent frame updates a child node AABB', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+    });
     g.addNode(frame);
     // Child at local (10,10) → world (10,10) while the frame sits at origin.
-    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
+    const child = createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+    });
     g.addNode(child, frame.id);
 
     const index = new SpatialIndex();
@@ -64,8 +76,12 @@ describe('reconcileSpatialIndex', () => {
 
   it('removing a node drops it from the index', () => {
     const g = createStandaloneSceneGraph();
-    const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const b = createNode('rect', { transform: { x: 500, y: 500, width: 100, height: 100, rotation: 0 } });
+    const a = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const b = createNode('rect', {
+      transform: { x: 500, y: 500, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(a);
     g.addNode(b);
 
@@ -83,11 +99,17 @@ describe('reconcileSpatialIndex', () => {
 
   it('removing a subtree leaves no ghost descendant entries', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+    });
     g.addNode(frame);
-    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
+    const child = createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+    });
     g.addNode(child, frame.id);
-    const grandchild = createNode('rect', { transform: { x: 5, y: 5, width: 20, height: 20, rotation: 0 } });
+    const grandchild = createNode('rect', {
+      transform: { x: 5, y: 5, width: 20, height: 20, rotation: 0 },
+    });
     g.addNode(grandchild, child.id);
 
     const index = new SpatialIndex();
@@ -106,3 +128,77 @@ describe('reconcileSpatialIndex', () => {
     expect(index.size).toBe(0);
   });
 });
+
+it('reconciles overlapping dirty ancestors once, while preserving rotated descendant bounds', () => {
+  const graph = createStandaloneSceneGraph();
+  const frame = createNode('frame', {
+    transform: { x: 20, y: 30, width: 200, height: 200, rotation: 35 },
+  });
+  const nested = createNode('frame', {
+    transform: { x: 10, y: 15, width: 120, height: 120, rotation: -15 },
+  });
+  const rect = createNode('rect', {
+    transform: { x: 20, y: 25, width: 40, height: 45, rotation: 20 },
+  });
+  graph.addNode(frame);
+  graph.addNode(nested, frame.id);
+  graph.addNode(rect, nested.id);
+  const index = new SpatialIndex();
+  reconcileSpatialIndex(graph, index, new Set(['__all__']));
+  graph.updateComponent(frame.id, 'transform', { x: 600, y: 500 });
+  const bounds = vi.fn((id: string) => getNodeRotatedVisualBounds(graph, id));
+  reconcileSpatialIndex(
+    graph,
+    index,
+    new Set([rect.id, frame.id, nested.id]),
+    bounds,
+  );
+  expect(bounds.mock.calls.map(([id]) => id).sort()).toEqual(
+    [frame.id, nested.id, rect.id].sort(),
+  );
+  const full = new SpatialIndex();
+  reconcileSpatialIndex(graph, full, new Set(['__all__']));
+  for (const id of [frame.id, nested.id, rect.id]) {
+    const area = getNodeRotatedVisualBounds(graph, id);
+    expect(index.search(area).sort()).toEqual(full.search(area).sort());
+  }
+});
+
+it('drops recursively removed indexed descendants beyond the old ghost-sweep boundary', () => {
+  const graph = createStandaloneSceneGraph();
+  const frame = createNode('frame');
+  const child = createNode('rect');
+  graph.addNode(frame);
+  graph.addNode(child, frame.id);
+  const index = new SpatialIndex();
+  const bounds = () => ({ x: 4e9, y: -4e9, width: 10, height: 10 });
+  reconcileSpatialIndex(graph, index, new Set(['__all__']), bounds);
+  graph.removeNode(frame.id);
+  reconcileSpatialIndex(graph, index, new Set([frame.id]), bounds);
+  expect(index.size).toBe(0);
+  expect(index.search(bounds())).toEqual([]);
+});
+
+it.each(['full', 'incremental'])(
+  'snapshots each callback result when a %s bounds reader reuses its scratch object',
+  (mode) => {
+    const graph = createStandaloneSceneGraph();
+    const a = createNode('rect');
+    const b = createNode('rect');
+    graph.addNode(a);
+    graph.addNode(b);
+    const index = new SpatialIndex();
+    const scratch = { x: 0, y: 0, width: 10, height: 10 };
+    reconcileSpatialIndex(
+      graph,
+      index,
+      new Set(mode === 'full' ? ['__all__'] : [a.id, b.id]),
+      (id) => {
+        scratch.x = id === a.id ? 0 : 200;
+        return scratch;
+      },
+    );
+    expect(index.search(pointRect(5, 5))).toEqual([a.id]);
+    expect(index.search(pointRect(205, 5))).toEqual([b.id]);
+  },
+);

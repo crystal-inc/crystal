@@ -40,30 +40,79 @@ export class SpatialIndex {
 
   /** Insert a new id with its AABB. If the id already exists it is replaced. */
   insert(id: string, bounds: Bounds): void {
-    const existing = this.items.get(id);
-    if (existing) this.tree.remove(existing);
-    const item = toItem(id, bounds);
-    this.items.set(id, item);
+    this.replaceItem(toItem(id, bounds));
+  }
+
+  /** Move an entry, retaining the tree when its exact AABB is unchanged. */
+  update(id: string, bounds: Bounds): void {
+    const previous = this.items.get(id);
+    if (
+      previous &&
+      previous.minX === bounds.x &&
+      previous.minY === bounds.y &&
+      previous.maxX === bounds.x + bounds.width &&
+      previous.maxY === bounds.y + bounds.height
+    )
+      return;
+    this.replaceItem(toItem(id, bounds));
+  }
+
+  private replaceItem(item: SpatialItem): void {
+    const previous = this.items.get(item.id);
+    if (previous) this.tree.remove(previous);
+    this.items.set(item.id, item);
     this.tree.insert(item);
   }
 
   /**
-   * Move an existing entry to a new AABB. Removes the stored item by reference,
-   * mutates its four box fields in place, and re-inserts it — no equals scan.
-   * If the id isn't tracked yet, behaves like `insert`.
+   * Apply one final box (or removal) per id. Sparse changes retain the existing
+   * tree; changing at least half a substantial index rebuilds it in one load.
+   * Search results are an unordered candidate set in either case.
+   *
+   * A recursive scene removal can omit its descendants from the dirty set.
+   * `retainsId` checks indexed ids directly, without assuming a world boundary.
+   * All temporary changes belong to this synchronous call.
    */
-  update(id: string, bounds: Bounds): void {
-    const existing = this.items.get(id);
-    if (!existing) {
-      this.insert(id, bounds);
-      return;
+  updateMany(
+    entries: ReadonlyMap<string, Bounds | null>,
+    retainsId?: (id: string) => boolean,
+  ): void {
+    const changed = new Map<string, SpatialItem | null>();
+    for (const [id, bounds] of entries) {
+      const previous = this.items.get(id);
+      if (bounds === null) {
+        if (previous) changed.set(id, null);
+        continue;
+      }
+      const next = toItem(id, bounds);
+      if (
+        !previous ||
+        previous.minX !== next.minX ||
+        previous.minY !== next.minY ||
+        previous.maxX !== next.maxX ||
+        previous.maxY !== next.maxY
+      )
+        changed.set(id, next);
     }
-    this.tree.remove(existing);
-    existing.minX = bounds.x;
-    existing.minY = bounds.y;
-    existing.maxX = bounds.x + bounds.width;
-    existing.maxY = bounds.y + bounds.height;
-    this.tree.insert(existing);
+    if (retainsId) {
+      for (const id of this.items.keys()) {
+        if (!retainsId(id)) changed.set(id, null);
+      }
+    }
+    if (changed.size === 0) return;
+    if (changed.size >= 64 && changed.size >= this.items.size / 2) {
+      for (const [id, item] of changed) {
+        if (item === null) this.items.delete(id);
+        else this.items.set(id, item);
+      }
+      this.tree.clear();
+      this.tree.load([...this.items.values()]);
+    } else {
+      for (const [id, item] of changed) {
+        if (item === null) this.remove(id);
+        else this.replaceItem(item);
+      }
+    }
   }
 
   /** Remove an id. No-op if it isn't tracked. */
@@ -91,7 +140,7 @@ export class SpatialIndex {
     this.tree.load(items);
   }
 
-  /** Ids whose AABB intersects `rect`. */
+  /** Unordered ids whose AABB intersects `rect`. */
   search(rect: Bounds): string[] {
     const box = {
       minX: rect.x,

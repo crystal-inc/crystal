@@ -108,3 +108,53 @@ describe('SpatialIndex invariants', () => {
     },
   );
 });
+
+it.prop(
+  [
+    fc.array(
+      fc.record({
+        id: fc.integer({ min: 0, max: 160 }),
+        remove: fc.boolean(),
+        bounds: arbBounds,
+      }),
+      { minLength: 1, maxLength: 200 },
+    ),
+    fc.array(arbBounds, { minLength: 1, maxLength: 20 }),
+  ],
+  { numRuns: 40 },
+)(
+  'batch reconciliation matches exact intersections for sparse and dense edits, removals and duplicate ids',
+  (commands, queries) => {
+    for (const stride of [1, commands.length]) {
+      const model = new Map<string, Bounds>(
+        Array.from({ length: 128 }, (_, i) => [
+          String(i),
+          { x: i * 10, y: 0, width: 10, height: 10 },
+        ]),
+      );
+      const index = new SpatialIndex();
+      index.bulkLoad(model);
+      for (let start = 0; start < commands.length; start += stride) {
+        const changes = new Map<string, Bounds | null>();
+        for (const { id: key, remove, bounds } of commands.slice(
+          start,
+          start + stride,
+        )) {
+          const id = String(key);
+          changes.set(id, remove ? null : bounds);
+          if (remove) model.delete(id);
+          else model.set(id, bounds);
+        }
+        index.updateMany(changes);
+        expect(index.size).toBe(model.size);
+        for (const query of queries)
+          expect(index.search(query).sort()).toEqual(
+            bruteForce([...model], query),
+          );
+        expect(
+          index.search({ x: -1e6, y: -1e6, width: 2e6, height: 2e6 }).sort(),
+        ).toEqual([...model.keys()].sort());
+      }
+    }
+  },
+);
