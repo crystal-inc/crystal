@@ -88,7 +88,9 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
         )}
         style={{ background: 'var(--panel-input-bg)' }}
       >
-        <span className='truncate'>{mixed ? 'Mixed' : value}</span>
+        <span className='truncate'>
+          {mixed ? 'Mixed' : value.replace(/ \[web [0-9a-f]{8}\]$/, '')}
+        </span>
         <ChevronDown
           size={10}
           className='pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-foreground-muted'
