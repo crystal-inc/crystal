@@ -140,6 +140,14 @@ export class SceneGraph {
   private isNotifying = false;
   private destroyed = false;
 
+  // Call-local write proof: disposed in batchUpdate finally; no node data retained.
+  private batchReadContext?: {
+    transaction: Y.Transaction;
+    cursor: ReturnType<Y.Transaction['changed']['keys']>;
+    seen: number;
+    directOnly: boolean;
+  };
+
   private hooks?: NodeLifecycleHooks;
   private readonly observerCallback: (
     events: Y.YEvent<Y.AbstractType<unknown>>[],
@@ -225,15 +233,43 @@ export class SceneGraph {
   getNode(id: string): BaseNode | undefined {
     if (this.requiresLiveTransactionRead()) {
       const yNode = this.yNodes.get(id);
-      return yNode
-        ? (this.readTransactionNode(id, yNode) ?? undefined)
-        : undefined;
+      if (!yNode) return undefined;
+      if (this.canReadUnchangedBatchNode(yNode)) return this.shadow.get(id);
+      return this.readTransactionNode(id, yNode) ?? undefined;
     }
     return this.shadow.get(id);
   }
 
+  private canReadUnchangedBatchNode(yNode: Y.Map<unknown>): boolean {
+    const context = this.batchReadContext;
+    const transaction = this.ydoc._transaction;
+    const changes: ReadonlyMap<object, ReadonlySet<string | null>> | undefined =
+      transaction?.changed;
+    if (
+      context === undefined ||
+      transaction == null ||
+      transaction !== context.transaction ||
+      !context.directOnly ||
+      !this.shadowProjectionComplete ||
+      changes?.has(this.yNodes)
+    )
+      return false;
+    // Already admitted direct node types cannot disappear without changing the
+    // top-level map (rejected above). A deleted unseen nested type leaves its
+    // parent changed, so the target node or a remaining nested type still declines.
+    while (context.seen < transaction.changed.size) {
+      const next = context.cursor.next();
+      if (next.done || next.value._item?.parent !== this.yNodes) {
+        context.directOnly = false;
+        return false;
+      }
+      context.seen += 1;
+    }
+    return !changes?.has(yNode);
+  }
+
   getNodePlacement(id: string): NodePlacement | undefined {
-    if (this.requiresLiveTransactionRead()) {
+    if (this.ydoc._transaction != null && !this.isNotifying) {
       const yNode = this.yNodes.get(id);
       return yNode ? rebuildNodePlacement(yNode) : undefined;
     }
@@ -480,7 +516,32 @@ export class SceneGraph {
 
   batchUpdate(fn: () => void): void {
     this.assertNotNotifying('batchUpdate');
-    transact(this.ydoc, this.origin, fn);
+    transact(this.ydoc, this.origin, () => {
+      const transaction = this.ydoc._transaction;
+      const previous = this.batchReadContext;
+      if (transaction == null || previous?.transaction === transaction) {
+        fn();
+        return;
+      }
+      const cleanups = this.ydoc._transactionCleanups;
+      this.batchReadContext =
+        isNativeSceneReader(this) &&
+        this.shadowProjectionComplete &&
+        cleanups.length === 1 &&
+        cleanups[0] === transaction
+          ? {
+              transaction,
+              cursor: transaction.changed.keys(),
+              seen: 0,
+              directOnly: true,
+            }
+          : undefined;
+      try {
+        fn();
+      } finally {
+        this.batchReadContext = previous;
+      }
+    });
   }
 
   addNode(
