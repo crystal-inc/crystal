@@ -101,7 +101,7 @@ describe('Teams trash recovery', () => {
         });
       await ui.navigate('/drafts');
       await ui.workspaceAction(filePath, 'Move to trash');
-      await ui.screen('Move workspace to trash?');
+      await ui.screen('Move file to trash?');
       await ui.click('Move to trash');
       await ui.driver
         .$(`a[href="${filePath}"]`)

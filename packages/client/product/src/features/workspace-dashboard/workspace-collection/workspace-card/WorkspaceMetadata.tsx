@@ -1,5 +1,5 @@
 import type { WorkspaceSummary } from '@repo/workspace';
-import { workspaceDateLabel } from './labels';
+import { workspaceDateLabel, workspaceLocationLabel } from './labels';
 
 export function WorkspaceMetadata({
   workspace,
@@ -12,7 +12,7 @@ export function WorkspaceMetadata({
         {workspace.name}
       </p>
       <p className='truncate text-label text-foreground-subtle'>
-        {workspaceDateLabel(workspace)}
+        {workspaceLocationLabel(workspace)} · {workspaceDateLabel(workspace)}
       </p>
     </div>
   );

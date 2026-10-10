@@ -13,6 +13,7 @@ import { useTeamDetails, useTeams } from '../queries/useTeams';
 import { useTeamMembers } from '../queries/useTeamMembers';
 import { useTeamActions, type TeamActions } from '../mutations/useTeamActions';
 import { TeamMembers } from './TeamMembers';
+import { teamDisplayName } from './teamLabels';
 import { TeamNavigation } from './TeamNavigation';
 import { TeamInvitations } from './TeamInvitations';
 import { TransferTeamOwnershipDialog } from './TransferTeamOwnershipDialog';
@@ -61,7 +62,9 @@ function LocalTeamSettings({ teamId }: { teamId: TeamId }) {
     );
   return (
     <section aria-label='Team settings' className='flex flex-col gap-4 p-6'>
-      <h1 className='text-title font-semibold'>{team.name} settings</h1>
+      <h1 className='text-title font-semibold'>
+        {teamDisplayName(team)} settings
+      </h1>
       <TeamNavigation teamId={teamId} section='general' local />
       <p className='text-label text-foreground-muted'>
         Team administration is available for hosted teams. Your local projects
@@ -104,7 +107,9 @@ function HostedTeamSettings({
     >
       <header>
         <p className='text-caption text-foreground-muted'>Team workspace</p>
-        <h1 className='text-title font-semibold'>{team.name} settings</h1>
+        <h1 className='text-title font-semibold'>
+          {teamDisplayName(team)} settings
+        </h1>
         <p className='mt-1 text-label text-foreground-muted'>
           Your role: {team.role} ·{' '}
           {team.role === 'owner'

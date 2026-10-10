@@ -6,12 +6,14 @@ import { FormDialog } from '../../shared/form-dialog';
 
 interface CreateProjectDialogProps {
   teamId?: TeamId;
+  teamName?: string;
   onClose: () => void;
   onCreated: (projectId: ProjectId) => void;
 }
 
 export function CreateProjectDialog({
   teamId,
+  teamName,
   onClose,
   onCreated,
 }: CreateProjectDialogProps) {
@@ -42,6 +44,10 @@ export function CreateProjectDialog({
       />
 
       <FormDialog.Body>
+        <p className='text-label leading-relaxed text-foreground-muted'>
+          Create a project in {teamName ?? 'this team'}. New files in this
+          project belong to the same team.
+        </p>
         <label
           htmlFor='create-project-name'
           className='text-label text-foreground-muted'
@@ -83,7 +89,7 @@ export function CreateProjectDialog({
           variant='primary'
           disabled={createMutation.isPending}
         >
-          {createMutation.isPending ? 'Creating…' : 'Create'}
+          {createMutation.isPending ? 'Creating…' : 'Create project'}
         </Button>
       </FormDialog.Footer>
     </FormDialog.Root>

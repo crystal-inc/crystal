@@ -1,9 +1,6 @@
+import { ProjectFileButton } from './CreateFileButton';
+import { ProjectHeader, ProjectEmptyState } from './ProjectHeader';
 import { ProjectWorkspaceActions } from './project-detail/ProjectWorkspaceActions';
-import {
-  CommittedWorkspaceError,
-  CommittedWorkspaceRecovery,
-  useCreateWorkspaceMutation,
-} from '@/features/workspace-catalog';
 import {
   useCrystalDropZone,
   type CrystalImporter,
@@ -14,10 +11,9 @@ import {
   useCurrentTeam,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
-import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
 import { useState } from 'react';
+import { ContextMenu } from '@repo/ui-kit/overlays';
 
-import { Button } from '@repo/ui-kit/buttons/Button';
 import { type ProjectRecord } from '@repo/api-contracts';
 
 import { useCrystalImport } from '@/features/crystal-file/useCrystalImport';
@@ -79,24 +75,36 @@ function HostedProjectPage({
   });
   return (
     <CollectionPage.Frame
-      aria-label='Project workspace collection'
+      aria-label='Project file collection'
       {...drop.handlers}
       data-drop-active={drop.active}
     >
-      <CollectionPage.Toolbar aria-label='Project actions'>
-        <h1 className='text-title font-medium'>
-          {query.isError ? 'Project' : (query.data?.project.name ?? 'Project')}
-        </h1>
-        {!query.isError && query.data ? (
-          <HostedProjectActions
-            key={JSON.stringify([hosted?.scope.key, projectId, linkId ?? null])}
-            importer={importer}
-            project={query.data.project}
-            origin={query.data.origin}
-            disabled={query.isFetching}
-          />
-        ) : null}
-      </CollectionPage.Toolbar>
+      <ProjectHeader
+        projectName={
+          query.isError ? 'Project' : (query.data?.project.name ?? 'Project')
+        }
+        teamId={
+          !query.isError && query.data
+            ? (query.data.project.teamId as import('@repo/workspace').TeamId)
+            : undefined
+        }
+        actions={
+          query.data ? (
+            <HostedProjectActions
+              key={JSON.stringify([
+                hosted?.scope.key,
+                projectId,
+                linkId ?? null,
+              ])}
+              importer={importer}
+              project={query.data.project}
+              origin={query.data.origin}
+              disabled={query.isFetching || query.isError}
+            />
+          ) : undefined
+        }
+      />
+
       <CollectionPage.Content>
         {query.isPending ? (
           <CollectionLoading name='Project' />
@@ -107,11 +115,11 @@ function HostedProjectPage({
             onBack={() => navigate({ screen: 'dashboard' })}
           />
         ) : query.data.workspaces.length === 0 ? (
-          <p className='text-label text-foreground-muted'>
-            No workspaces in this project yet.
-          </p>
+          <ProjectEmptyState
+            canCreate={query.data.project.capabilities.canCreateChild}
+          />
         ) : (
-          <WorkspaceGrid aria-label={`${query.data.project.name} workspaces`}>
+          <WorkspaceGrid aria-label={`${query.data.project.name} files`}>
             {query.data.workspaces.map((workspace) => (
               <WorkspaceCard
                 key={workspace.id}
@@ -137,7 +145,7 @@ function LocalProjectPage({ projectId }: { projectId: ProjectId }) {
 
   if (currentTeam.isPending) {
     return (
-      <CollectionPage.Frame aria-label='Project workspace collection'>
+      <CollectionPage.Frame aria-label='Project file collection'>
         <CollectionPage.Toolbar aria-label='Project actions' />
         <CollectionPage.Content>
           <CollectionLoading name='Project' />
@@ -148,7 +156,7 @@ function LocalProjectPage({ projectId }: { projectId: ProjectId }) {
 
   if (currentTeam.isError || !currentTeam.data) {
     return (
-      <CollectionPage.Frame aria-label='Project workspace collection'>
+      <CollectionPage.Frame aria-label='Project file collection'>
         <CollectionPage.Toolbar aria-label='Project actions' />
         <CollectionPage.Content>
           <CollectionError
@@ -177,88 +185,75 @@ function HostedProjectActions({
   disabled: boolean;
 }) {
   const { navigate } = useNavigation();
-  const [dialog, setDialog] = useState<'settings' | 'move' | 'share' | null>(
-    null,
-  );
-  const { captureNavigation } = useNavigation();
+  const [dialog, setDialog] = useState<'settings' | 'move' | null>(null);
   const location = {
     kind: 'project' as const,
     projectId: project.id as ProjectId,
     teamId: project.teamId as import('@repo/workspace').TeamId,
   };
-  const create = useCreateWorkspaceMutation(location, origin);
-  const incomplete =
-    create.error instanceof CommittedWorkspaceError ? create.error : null;
+  const [creatingFile, setCreatingFile] = useState(false);
   const { trash, element } = useTrashProject(project);
   return (
     <div className='flex flex-wrap items-center gap-2'>
+      <ProjectFileButton
+        projectId={project.id as ProjectId}
+        linkId={origin.linkId}
+        disabled={disabled}
+        onBusyChange={setCreatingFile}
+      />
       {project.capabilities.canCreateChild ? (
-        <>
-          <ProjectWorkspaceActions
-            location={location}
-            origin={origin}
-            disabled={disabled || !!incomplete}
-            createPending={create.isPending}
-            crystalImport={importer}
-            onImported={(workspaceId) =>
-              navigate({
-                screen: 'editor',
-                workspaceId,
-                ...(origin.linkId ? { linkId: origin.linkId } : {}),
-              })
-            }
-            onCreate={() => {
-              const currentNavigation = captureNavigation();
-              create.mutate(undefined, {
-                onSuccess: (child) =>
-                  currentNavigation({
-                    screen: 'editor',
-                    workspaceId: child.id,
-                    ...(origin.linkId ? { linkId: origin.linkId } : {}),
-                  }),
-              });
-            }}
-          />
-          {incomplete ? (
-            <CommittedWorkspaceRecovery
-              error={incomplete}
-              anotherLabel='Create another file'
-              onAnother={() => create.reset()}
-            />
-          ) : null}
-        </>
+        <ProjectWorkspaceActions
+          location={location}
+          origin={origin}
+          disabled={disabled}
+          crystalImport={importer}
+          creationAction={null}
+          onImported={(workspaceId) =>
+            navigate({
+              screen: 'editor',
+              workspaceId,
+              ...(origin.linkId ? { linkId: origin.linkId } : {}),
+            })
+          }
+        />
       ) : null}
-      {project.capabilities.canView ? (
-        <Button disabled={disabled} onClick={() => setDialog('share')}>
-          Share project…
-        </Button>
-      ) : null}
-      {project.capabilities.canEdit || project.capabilities.canManageAccess ? (
-        <Button disabled={disabled} onClick={() => setDialog('settings')}>
-          Project settings
-        </Button>
-      ) : null}
-      {project.capabilities.canTransfer ? (
-        <Button disabled={disabled} onClick={() => setDialog('move')}>
-          Move project…
-        </Button>
-      ) : null}
-      {project.capabilities.canTrash ? (
-        <Button
-          disabled={disabled || trash.isPending}
-          onClick={() => void trash.mutateAsync().catch(() => undefined)}
-        >
-          Move project to trash
-        </Button>
+      {project.capabilities.canEdit ||
+      project.capabilities.canManageAccess ||
+      project.capabilities.canTransfer ||
+      project.capabilities.canTrash ? (
+        <ContextMenu appearance='toolbar'>
+          <ContextMenu.ButtonTrigger
+            label='Project options'
+            disabled={disabled || trash.isPending || creatingFile}
+            className='rounded-lg bg-app-control px-3 py-1.5 text-label hover:bg-app-control-hover focus-visible:outline-2 focus-visible:outline-accent'
+          >
+            Project options
+          </ContextMenu.ButtonTrigger>
+          <ContextMenu.Content>
+            {project.capabilities.canEdit ||
+            project.capabilities.canManageAccess ? (
+              <ContextMenu.Item onSelect={() => setDialog('settings')}>
+                Project settings
+              </ContextMenu.Item>
+            ) : null}
+            {project.capabilities.canTransfer ? (
+              <ContextMenu.Item onSelect={() => setDialog('move')}>
+                Move project…
+              </ContextMenu.Item>
+            ) : null}
+            {project.capabilities.canTrash ? (
+              <ContextMenu.Item
+                destructive
+                onSelect={() => void trash.mutateAsync().catch(() => undefined)}
+              >
+                Move project to trash
+              </ContextMenu.Item>
+            ) : null}
+          </ContextMenu.Content>
+        </ContextMenu>
       ) : null}
       {trash.isError ? (
         <p role='alert'>Project could not be moved to trash. Try again.</p>
-      ) : null}
-      {dialog === 'share' ? (
-        <ShareDialog
-          resource={{ kind: 'project', id: project.id }}
-          onClose={() => setDialog(null)}
-        />
       ) : null}
       {dialog === 'settings' ? (
         <ProjectSettingsDialog

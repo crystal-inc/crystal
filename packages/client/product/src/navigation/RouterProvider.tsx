@@ -10,12 +10,17 @@ import { useMountEffect } from '@repo/shared/react';
 import { getClientHost } from '@/platform';
 import { isAuthRoute, parseRoute, routeToPath, type Route } from './routes';
 
+/** A captured navigation can also guard selection work before its completion. */
+export type NavigationIntent = ((route: Route) => void) & {
+  isCurrent(): boolean;
+};
+
 interface RouterContextValue {
   route: Route;
   pendingTarget: Route | null;
   resumeAfterSignIn(): void;
   /** Claim a user intent; completion navigates only while that exact intent is current. */
-  captureNavigation(): (route: Route) => void;
+  captureNavigation(): NavigationIntent;
   navigate(route: Route): void;
   /** Step back through the HOST's history stack (browser or webview). The
    *  `popstate` subscription below feeds the resulting route back into state. */
@@ -74,10 +79,13 @@ export function RouterProvider({ children }: { children: ReactNode }) {
 
   const captureNavigation = useCallback(() => {
     const intent = ++revision.current;
-    return (next: Route) => {
-      if (!alive.current || revision.current !== intent) return;
-      navigate(next);
-    };
+    const isCurrent = () => alive.current && revision.current === intent;
+    return Object.assign(
+      (next: Route) => {
+        if (isCurrent()) navigate(next);
+      },
+      { isCurrent },
+    );
   }, [navigate]);
   const back = useCallback(() => {
     revision.current += 1;

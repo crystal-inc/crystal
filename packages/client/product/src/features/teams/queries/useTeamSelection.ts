@@ -8,7 +8,7 @@ import {
 import { useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { useMutation } from '@tanstack/react-query';
-import { type TeamId } from '@repo/workspace';
+import { type TeamId, type ProjectId } from '@repo/workspace';
 
 import { useNavigation } from '@/navigation/RouterProvider';
 
@@ -50,6 +50,7 @@ export function useTeamSelection() {
       teamId: TeamId | null;
       attempt: number;
       navigate: ReturnType<typeof captureNavigation>;
+      projectId?: ProjectId;
     }) => catalog.setCurrentTeam(teamId),
     onSuccess: async (_result, intent) => {
       const { teamId } = intent;
@@ -57,12 +58,17 @@ export function useTeamSelection() {
       await client.invalidateCurrentTeam(identity.userId, hosted?.scope.key);
       if (!isCurrent(intent.attempt)) return;
       intent.navigate(
-        teamId === null ? { screen: 'drafts' } : { screen: 'team', teamId },
+        intent.projectId
+          ? { screen: 'project', projectId: intent.projectId }
+          : teamId === null
+            ? { screen: 'drafts' }
+            : { screen: 'team', teamId },
       );
     },
   });
   return {
     selectedTeamId: current.data?.id ?? null,
+    currentTeam: current.data,
     teams: teams.data ?? [],
     isPending: current.isPending || teams.isPending,
     isError: current.isError || teams.isError,
@@ -78,6 +84,15 @@ export function useTeamSelection() {
         attempt: ++attempt.current,
         navigate: captureNavigation(),
       }),
+    selectProject: (
+      teamId: TeamId,
+      projectId: ProjectId,
+      navigate = captureNavigation(),
+    ) => {
+      const id = ++attempt.current;
+      if (!isCurrent(id) || !navigate.isCurrent()) return;
+      selection.mutate({ teamId, projectId, attempt: id, navigate });
+    },
     selectPersonalSpace: () =>
       selection.mutate({
         teamId: null,

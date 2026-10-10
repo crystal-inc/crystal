@@ -93,7 +93,7 @@ export function ImportFigButton({
               Dismiss
             </Button>
             <Button variant='primary' disabled={disabled} onClick={accept}>
-              Open workspace
+              Open file
             </Button>
           </div>
         </div>

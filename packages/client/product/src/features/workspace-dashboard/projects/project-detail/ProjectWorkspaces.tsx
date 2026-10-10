@@ -1,3 +1,4 @@
+import { ProjectHeader } from '../ProjectHeader';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import type { Project, TeamId, WorkspaceLocation } from '@repo/workspace';
 import { useCrystalDropZone, useCrystalImport } from '@/features/crystal-file';
@@ -21,7 +22,7 @@ export function ProjectWorkspaces({
   project: Project;
   teamId: TeamId;
 }) {
-  const { navigate } = useNavigation();
+  const { navigate, captureNavigation } = useNavigation();
   const location: WorkspaceLocation = {
     kind: 'project',
     teamId,
@@ -36,8 +37,10 @@ export function ProjectWorkspaces({
   const openEditor = (workspaceId: string) =>
     navigate({ screen: 'editor', workspaceId });
   const handleCreate = () => {
+    const currentNavigation = captureNavigation();
     createMutation.mutate(undefined, {
-      onSuccess: (workspace) => openEditor(workspace.id),
+      onSuccess: (workspace) =>
+        currentNavigation({ screen: 'editor', workspaceId: workspace.id }),
     });
   };
   const crystalImport = useCrystalImport(location, openEditor);
@@ -45,7 +48,7 @@ export function ProjectWorkspaces({
     (files) => void crystalImport.importFile(files[0]!),
   );
   const frameProps = {
-    'aria-label': `${project.name} workspace collection`,
+    'aria-label': `${project.name} file collection`,
     'data-drop-active': drop.active,
     className: drop.active ? 'ring-2 ring-accent/40' : undefined,
     ...drop.handlers,
@@ -63,12 +66,11 @@ export function ProjectWorkspaces({
   if (workspaces.isPending) {
     return (
       <CollectionPage.Frame {...frameProps}>
-        <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
-          <h1 className='min-w-0 flex-1 truncate text-title font-medium text-foreground'>
-            {project.name}
-          </h1>
-          {actions}
-        </CollectionPage.Toolbar>
+        <ProjectHeader
+          projectName={project.name}
+          teamId={teamId}
+          actions={actions}
+        />
         {createMutation.isError ? <CreateWorkspaceError /> : null}
         <CollectionPage.Content>
           <CollectionLoading name={project.name} />
@@ -80,12 +82,11 @@ export function ProjectWorkspaces({
   if (workspaces.isError) {
     return (
       <CollectionPage.Frame {...frameProps}>
-        <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
-          <h1 className='min-w-0 flex-1 truncate text-title font-medium text-foreground'>
-            {project.name}
-          </h1>
-          {actions}
-        </CollectionPage.Toolbar>
+        <ProjectHeader
+          projectName={project.name}
+          teamId={teamId}
+          actions={actions}
+        />
         {createMutation.isError ? <CreateWorkspaceError /> : null}
         <CollectionPage.Content>
           <CollectionError
@@ -103,20 +104,19 @@ export function ProjectWorkspaces({
   if (visibleWorkspaces.length === 0) {
     return (
       <CollectionPage.Frame {...frameProps}>
-        <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
-          <h1 className='min-w-0 flex-1 truncate text-title font-medium text-foreground'>
-            {project.name}
-          </h1>
-          {actions}
-        </CollectionPage.Toolbar>
+        <ProjectHeader
+          projectName={project.name}
+          teamId={teamId}
+          actions={actions}
+        />
         {createMutation.isError ? <CreateWorkspaceError /> : null}
         <CollectionPage.Empty>
           <CollectionEmpty
-            title='No workspaces yet'
-            description='Create a workspace or import a design into this project.'
+            title='No files yet'
+            description='Create a file or import a design into this project.'
           >
             <Button onClick={handleCreate} disabled={createMutation.isPending}>
-              Create your first workspace
+              Create your first file
             </Button>
           </CollectionEmpty>
         </CollectionPage.Empty>
@@ -126,9 +126,11 @@ export function ProjectWorkspaces({
 
   return (
     <CollectionPage.Frame {...frameProps}>
-      <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
-        {actions}
-      </CollectionPage.Toolbar>
+      <ProjectHeader
+        projectName={project.name}
+        teamId={teamId}
+        actions={actions}
+      />
       {createMutation.isError ? <CreateWorkspaceError /> : null}
       <CollectionPage.Content>
         <ProjectWorkspaceGrid

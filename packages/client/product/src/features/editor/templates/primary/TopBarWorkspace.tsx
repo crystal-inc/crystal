@@ -134,7 +134,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
           // "DraftsLanding redesign" for assistive tech — the label restores
           // the separator the aria-hidden slash only draws.
           aria-label={project ? `${project.name} / ${name}` : name}
-          title='Switch workspace'
+          title='Switch file'
           className={NAME_TRIGGER_CLASS_NAME}
           onClick={() => setOpen((wasOpen) => !wasOpen)}
         >
@@ -174,7 +174,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
         >
           <FloatingContainer
             role='menu'
-            aria-label='Switch workspace'
+            aria-label='Switch file'
             tone='inverted'
             className='w-[240px] p-1.5'
           >
@@ -206,7 +206,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
               }}
             >
               <Pencil aria-hidden='true' size={14} strokeWidth={1.75} />
-              Rename workspace
+              Rename file
             </button>
             <button
               type='button'

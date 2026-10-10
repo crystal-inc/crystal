@@ -261,7 +261,7 @@ describe('ProductApp document sync on the editor route', () => {
       />,
     );
     await waitFor(() => expect(probe).toHaveBeenCalledOnce());
-    expect(screen.getByText('Opening workspace…')).toBeTruthy();
+    expect(screen.getByText('Opening file…')).toBeTruthy();
     expect(
       screen.queryByRole('banner', { name: 'Editor titlebar' }),
     ).toBeNull();

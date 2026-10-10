@@ -118,7 +118,7 @@ function AwaitingAuthorityFallback({
   return (
     <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
       <p className='text-title text-foreground-muted' role='status'>
-        Can&apos;t reach the server. Still trying to open this workspace…
+        Can&apos;t reach the server. Still trying to open this file…
       </p>
       <button type='button' onClick={awaiting.retry}>
         Retry connection

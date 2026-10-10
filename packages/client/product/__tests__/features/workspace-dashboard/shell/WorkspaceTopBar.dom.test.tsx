@@ -15,7 +15,8 @@ import { APP_CORNER_RADIUS, AppShell } from '@/shared/app-shell';
 const navigation = vi.hoisted(() => ({
   route: { screen: 'dashboard' } as const,
   navigate: vi.fn(),
-  captureNavigation: () => navigation.navigate,
+  captureNavigation: () =>
+    Object.assign(navigation.navigate, { isCurrent: () => true }),
   back: vi.fn(),
   forward: vi.fn(),
 }));
@@ -116,7 +117,7 @@ describe('WorkspaceTopBar', () => {
     expect(screen.queryByRole('heading')).toBeNull();
     expect(titlebar.textContent).toContain('Crystal');
     expect(
-      titlebar.contains(screen.getByRole('button', { name: 'New workspace' })),
+      titlebar.contains(screen.getByRole('button', { name: 'New file' })),
     ).toBe(true);
     // Identity lives in the sidebar's account row now, not in the bar.
     expect(screen.queryByRole('img', { name: 'Your profile' })).toBeNull();
@@ -131,7 +132,7 @@ describe('WorkspaceTopBar', () => {
   it('draws the titlebar action black, at the shared corner, past Button own', () => {
     renderTopBar({ screen: 'dashboard' });
 
-    const action = screen.getByRole('button', { name: 'New workspace' });
+    const action = screen.getByRole('button', { name: 'New file' });
 
     // The ui-kit's filled call to action is deliberately near-black.
     expect(action.classList.contains('bg-foreground')).toBe(true);
@@ -142,41 +143,19 @@ describe('WorkspaceTopBar', () => {
     expect(action.classList.contains('rounded-[12px]')).toBe(false);
   });
 
-  it('creates a workspace from the titlebar and opens it', async () => {
+  it('opens an explicit project choice for the current location on Recents', async () => {
     const user = userEvent.setup();
     renderTopBar({ screen: 'dashboard' });
-
-    await user.click(screen.getByRole('button', { name: 'New workspace' }));
-
-    // The dashboard names no project, so the workspace lands in the team's
-    // first visible one and the editor opens on the result.
-    expect(useCreateWorkspaceMutation).toHaveBeenCalledWith(
-      {
-        kind: 'project',
-        teamId: 'team-1',
-        projectId: 'project-1',
-      },
-      undefined,
-    );
-    expect(navigation.navigate).toHaveBeenCalledWith({
-      screen: 'editor',
-      workspaceId: 'workspace-new',
-    });
+    await user.click(screen.getByRole('button', { name: 'New file' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'New file' }),
+    ).toBeTruthy();
+    expect(createMutation.mutate).not.toHaveBeenCalled();
   });
 
-  it('creates in the open project on a project detail route', async () => {
-    const user = userEvent.setup();
+  it('keeps project file creation in the project page instead of duplicating it in the global titlebar', () => {
     renderTopBar({ screen: 'project', projectId: 'project-2' as ProjectId });
-
-    await user.click(screen.getByRole('button', { name: 'New workspace' }));
-
-    expect(useCreateWorkspaceMutation).toHaveBeenCalledWith(
-      {
-        kind: 'project',
-        teamId: 'team-1',
-        projectId: 'project-2',
-      },
-      undefined,
-    );
+    expect(screen.queryByRole('button', { name: 'New file' })).toBeNull();
+    expect(useCreateWorkspaceMutation).not.toHaveBeenCalled();
   });
 });

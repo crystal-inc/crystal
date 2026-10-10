@@ -1,7 +1,13 @@
 import { TeamSwitcher } from '@/features/teams/ui/TeamSwitcher';
 import { useTeamSelection } from '@/features/teams/queries/useTeamSelection';
 import { useState, type ReactNode } from 'react';
-import { Clock, Folder, Plus } from '@repo/ui-kit/icons';
+import {
+  Clock,
+  Folder,
+  Plus,
+  ChevronDown,
+  ChevronRight,
+} from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   DEFAULT_WORK_SURFACE_COLOR,
@@ -18,6 +24,9 @@ import {
 } from '@/features/workspace-catalog';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { CreateProjectDialog } from '../projects/create-project/CreateProjectDialog';
+import { useTeams } from '@/features/teams/queries/useTeams';
+import { teamDisplayName } from '@/features/teams/ui/teamLabels';
+import { useProjectRoute } from '../projects/queries/useProjectRoute';
 import { APP_NAVIGATION_SIDEBAR_WIDTH } from '@/shared/app-shell';
 
 /**
@@ -39,16 +48,7 @@ export const DASHBOARD_SIDEBAR_WIDTH = APP_NAVIGATION_SIDEBAR_WIDTH;
 
 export function DashboardSidebar({ route }: { route: DashboardRoute }) {
   const { navigate } = useNavigation();
-  const currentTeam = useCurrentTeam();
   const selection = useTeamSelection();
-  const { hosted } = useWorkspaceCatalog();
-  const teamId =
-    route.screen === 'team' || route.screen === 'team-settings'
-      ? route.teamId
-      : (currentTeam.data?.id ?? null);
-  const activeTeam = selection.teams.find((team) => team.id === teamId);
-  const canCreateProject =
-    hosted?.version !== 2 || activeTeam?.capabilities?.canCreateChild === true;
 
   return (
     <nav
@@ -56,16 +56,16 @@ export function DashboardSidebar({ route }: { route: DashboardRoute }) {
       className='flex shrink-0 flex-col overflow-y-auto pb-3 pl-3 pr-1.5'
       style={{ width: DASHBOARD_SIDEBAR_WIDTH }}
     >
-      <TeamSwitcher />
-      <div className='select-none px-2 pb-2 pt-1 text-caption font-medium text-foreground-muted'>
-        Personal
-      </div>
+      <RouteTeamSwitcher route={route} />
       <SidebarRow
         icon={<Clock aria-hidden='true' size={15} strokeWidth={1.75} />}
         label='Recents'
         active={route.screen === 'dashboard'}
         onClick={() => navigate({ screen: 'dashboard' })}
       />
+      <h2 className='select-none px-2 pb-2 pt-1 text-caption font-medium text-foreground-muted'>
+        Personal
+      </h2>
       <SidebarRow
         icon={<Folder size={15} />}
         label='Drafts'
@@ -90,23 +90,7 @@ export function DashboardSidebar({ route }: { route: DashboardRoute }) {
         active={route.screen === 'resource-trash'}
         onClick={() => navigate({ screen: 'resource-trash' })}
       />
-      <div className='select-none px-2 pb-1 pt-3 text-caption font-semibold uppercase tracking-wide text-foreground-muted'>
-        {activeTeam ? `${activeTeam.name} projects` : 'Projects'}
-      </div>
-      {activeTeam && teamId ? (
-        <SidebarRow
-          icon={<Folder size={15} />}
-          label='All projects'
-          active={route.screen === 'team' && route.teamId === teamId}
-          onClick={() => navigate({ screen: 'team', teamId })}
-        />
-      ) : null}
-      <div className='flex min-h-0 flex-col gap-0.5 overflow-y-auto'>
-        {teamId ? <ProjectRows teamId={teamId} route={route} /> : null}
-      </div>
-      {canCreateProject && teamId && teamId === currentTeam.data?.id ? (
-        <NewProjectRow key={teamId} teamId={teamId} />
-      ) : null}
+      <RouteTeamTree route={route} />
       <AccountRow />
     </nav>
   );
@@ -162,29 +146,258 @@ function SidebarRow({
   );
 }
 
+function RouteTeamSwitcher({ route }: { route: DashboardRoute }) {
+  const { hosted } = useWorkspaceCatalog();
+  if (route.screen === 'dashboard') return <TeamSwitcher />;
+  if (route.screen === 'project')
+    return hosted?.version === 2 ? (
+      <ProjectTeamSwitcher route={route} />
+    ) : (
+      <TeamSwitcher />
+    );
+  return (
+    <TeamSwitcher
+      teamId={
+        route.screen === 'team' || route.screen === 'team-settings'
+          ? route.teamId
+          : null
+      }
+    />
+  );
+}
+function ProjectTeamSwitcher({
+  route,
+}: {
+  route: Extract<DashboardRoute, { screen: 'project' }>;
+}) {
+  const project = useProjectRoute(route.projectId, route.linkId);
+  return (
+    <TeamSwitcher
+      teamId={(project.data?.project.teamId as TeamId | undefined) ?? null}
+    />
+  );
+}
+function RouteTeamTree({ route }: { route: DashboardRoute }) {
+  const { hosted } = useWorkspaceCatalog();
+  const current = useCurrentTeam();
+  if (route.screen === 'project' && hosted?.version === 2)
+    return <ProjectTeamTree route={route} />;
+  const active =
+    route.screen === 'team' || route.screen === 'team-settings'
+      ? route.teamId
+      : route.screen === 'project'
+        ? current.data?.id
+        : null;
+  return <TeamTree route={route} activeTeamId={active} />;
+}
+function ProjectTeamTree({
+  route,
+}: {
+  route: Extract<DashboardRoute, { screen: 'project' }>;
+}) {
+  const query = useProjectRoute(route.projectId, route.linkId);
+  return (
+    <TeamTree
+      route={route}
+      activeTeamId={query.data?.project.teamId as TeamId | undefined}
+    />
+  );
+}
+function TeamTree({
+  route,
+  activeTeamId,
+}: {
+  route: DashboardRoute;
+  activeTeamId?: TeamId | null;
+}) {
+  const teams = useTeams();
+  const current = useCurrentTeam();
+  const { hosted } = useWorkspaceCatalog();
+  const entries = (teams.data ?? []).map((team) => ({
+    id: team.id,
+    name: teamDisplayName(team),
+    local: team.authority !== 'hosted',
+    canCreate: team.authority !== 'hosted' || team.capabilities.canCreateChild,
+  }));
+  // Legacy catalogs can retain a selected device team without a list projection.
+  if (
+    hosted?.version !== 2 &&
+    current.data &&
+    !entries.some((team) => team.id === current.data?.id)
+  )
+    entries.push({
+      id: current.data.id,
+      name: teamDisplayName(current.data),
+      local: true,
+      canCreate: true,
+    });
+  const groups = [
+    { name: 'Teams', items: entries.filter((team) => !team.local) },
+    {
+      name: hosted ? 'Connected projects' : 'On this device',
+      items: entries.filter((team) => team.local),
+    },
+  ];
+  return (
+    <>
+      {teams.isError ? (
+        <p role='alert' className='px-2 text-caption'>
+          Teams could not load.{' '}
+          <button onClick={() => void teams.refetch()}>Retry</button>
+        </p>
+      ) : null}
+      {groups.map((group) =>
+        group.items.length || group.name === 'Teams' ? (
+          <section key={group.name} className='mt-4'>
+            <h2 className='select-none px-2 pb-2 text-caption font-semibold text-foreground-muted'>
+              {group.name}
+            </h2>
+            {group.items.map((team) =>
+              team.local &&
+              team.name === 'On this device' &&
+              group.items.length === 1 ? (
+                <div
+                  key={team.id}
+                  role='group'
+                  aria-label='On this device projects'
+                  className='pl-2'
+                >
+                  <ProjectRows teamId={team.id} local route={route} />
+                  {team.canCreate ? (
+                    <NewProjectRow
+                      teamId={team.id}
+                      teamName={team.name}
+                      local={team.local}
+                    />
+                  ) : null}
+                </div>
+              ) : (
+                <TeamProjectRows
+                  key={team.id}
+                  route={route}
+                  team={team}
+                  active={activeTeamId === team.id}
+                  defaultExpanded={team.local && group.items.length === 1}
+                />
+              ),
+            )}
+            {group.name === 'Teams' && group.items.length === 0 ? (
+              <p className='px-2 text-caption leading-relaxed text-foreground-muted'>
+                Create a team from the menu above to share projects and files.
+              </p>
+            ) : null}
+          </section>
+        ) : null,
+      )}
+    </>
+  );
+}
+function TeamProjectRows({
+  team,
+  active,
+  defaultExpanded,
+  route,
+}: {
+  team: { id: TeamId; name: string; local: boolean; canCreate: boolean };
+  active: boolean;
+  defaultExpanded: boolean;
+  route: DashboardRoute;
+}) {
+  const selection = useTeamSelection();
+  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const open = expanded ?? (active || defaultExpanded);
+  return (
+    <div>
+      <div className='flex items-center gap-0.5'>
+        <button
+          type='button'
+          aria-label={`${open ? 'Collapse' : 'Expand'} ${team.name}`}
+          aria-expanded={open}
+          className='rounded-md p-1 text-foreground-muted hover:bg-app-control focus-visible:outline-2 focus-visible:outline-accent'
+          onClick={() => setExpanded(!open)}
+        >
+          {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+        </button>
+        <button
+          type='button'
+          aria-label={`Open ${team.name}`}
+          aria-current={active && route.screen === 'team' ? 'page' : undefined}
+          className='min-w-0 flex-1 truncate rounded-lg px-1 py-2 text-left text-label font-semibold hover:bg-app-control focus-visible:outline-2 focus-visible:outline-accent'
+          onClick={() => {
+            setExpanded(true);
+            selection.selectTeam(team.id);
+          }}
+        >
+          {team.name}
+        </button>
+      </div>
+      {open ? (
+        <div
+          role='group'
+          aria-label={`${team.name} projects`}
+          className='ml-3 border-l border-border pl-2'
+        >
+          <SidebarRow
+            icon={<Folder size={14} />}
+            label='All projects'
+            active={active && route.screen === 'team'}
+            onClick={() => selection.selectTeam(team.id)}
+          />
+          <ProjectRows teamId={team.id} local={team.local} route={route} />
+          {team.canCreate ? (
+            <NewProjectRow
+              teamId={team.id}
+              teamName={team.name}
+              local={team.local}
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 function ProjectRows({
   teamId,
+  local,
   route,
 }: {
   teamId: TeamId;
+  local: boolean;
   route: DashboardRoute;
 }) {
   const { navigate } = useNavigation();
+  const selection = useTeamSelection();
   const projects = useProjects(teamId);
-  const visible =
-    projects.data?.filter(
-      (project) => project.teamId === teamId && project.trashedAt === null,
-    ) ?? [];
-
+  const visible = (projects.data ?? []).filter(
+    (project) => project.teamId === teamId && project.trashedAt === null,
+  );
   return (
     <>
+      {projects.isPending ? (
+        <p role='status' className='px-2 text-caption text-foreground-muted'>
+          Loading projects…
+        </p>
+      ) : projects.isError ? (
+        <p role='alert' className='px-2 text-caption'>
+          Projects could not load.{' '}
+          <button onClick={() => void projects.refetch()}>Retry</button>
+        </p>
+      ) : visible.length === 0 ? (
+        <p className='px-2 py-1 text-caption text-foreground-muted'>
+          No projects yet
+        </p>
+      ) : null}
       {visible.map((project) => (
         <SidebarRow
           key={project.id}
-          icon={<Folder aria-hidden='true' size={15} strokeWidth={1.75} />}
+          icon={<Folder size={14} />}
           label={project.name}
           active={route.screen === 'project' && route.projectId === project.id}
-          onClick={() => navigate({ screen: 'project', projectId: project.id })}
+          onClick={() =>
+            local
+              ? selection.selectProject(teamId, project.id)
+              : navigate({ screen: 'project', projectId: project.id })
+          }
         />
       ))}
     </>
@@ -205,8 +418,17 @@ function AccountRow() {
 }
 
 /** The create affordance lives WITH the list it extends, as its last row. */
-function NewProjectRow({ teamId }: { teamId: TeamId }) {
+function NewProjectRow({
+  teamId,
+  teamName,
+  local,
+}: {
+  teamId: TeamId;
+  teamName: string;
+  local: boolean;
+}) {
   const { captureNavigation } = useNavigation();
+  const selection = useTeamSelection();
   const [intent, setIntent] = useState<{
     navigate: ReturnType<typeof captureNavigation>;
   } | null>(null);
@@ -221,10 +443,13 @@ function NewProjectRow({ teamId }: { teamId: TeamId }) {
       {intent ? (
         <CreateProjectDialog
           teamId={teamId}
+          teamName={teamName}
           onClose={() => setIntent(null)}
           onCreated={(projectId) => {
             setIntent(null);
-            intent?.navigate({ screen: 'project', projectId });
+            if (local)
+              selection.selectProject(teamId, projectId, intent.navigate);
+            else intent.navigate({ screen: 'project', projectId });
           }}
         />
       ) : null}

@@ -164,7 +164,7 @@ describe('Teams pending publication origins', () => {
       const destination = await targetUi.createProject(
         `Explicit link target ${id}`,
       );
-      await targetUi.click('Share project…');
+      await targetUi.click('Share project');
       await targetUi.select(
         'Who can open this link',
         'Anyone with the link, signed in',

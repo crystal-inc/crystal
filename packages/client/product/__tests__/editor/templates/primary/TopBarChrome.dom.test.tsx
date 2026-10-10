@@ -259,7 +259,7 @@ describe('primary editor top-bar chrome', () => {
     // It opens the workspace SELECT, not a rename: workspaces grouped by
     // project, so changing project and changing workspace are one menu.
     await user.click(display);
-    const menu = screen.getByRole('menu', { name: 'Switch workspace' });
+    const menu = screen.getByRole('menu', { name: 'Switch file' });
     expect(menu.getAttribute('data-tone')).toBe('inverted');
     // Group headings have room, so they keep the FULL project name.
     expect(within(menu).getByText("Default's project")).toBeTruthy();
@@ -277,10 +277,8 @@ describe('primary editor top-bar chrome', () => {
         name: "Default's project / Landing redesign",
       }),
     );
-    await user.click(
-      screen.getByRole('menuitem', { name: 'Rename workspace' }),
-    );
-    const input = screen.getByRole('textbox', { name: 'Workspace name' });
+    await user.click(screen.getByRole('menuitem', { name: 'Rename file' }));
+    const input = screen.getByRole('textbox', { name: 'File name' });
     await user.clear(input);
     await user.type(input, 'Q3 site{Enter}');
 

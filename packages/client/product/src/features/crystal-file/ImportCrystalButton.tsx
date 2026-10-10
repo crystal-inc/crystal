@@ -50,7 +50,7 @@ export function ImportCrystalButton({
               disabled={disabled}
               onClick={importer.open}
             >
-              Open workspace
+              Open file
             </Button>
           </div>
         </div>

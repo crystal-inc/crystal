@@ -33,14 +33,14 @@ export function RecentSection({ teamId }: { teamId: TeamId | null }) {
   if (recent.data.length === 0) {
     return (
       <DashboardSection title={TITLE} headingLevel={1}>
-        <SectionEmpty>Workspaces you open will appear here.</SectionEmpty>
+        <SectionEmpty>Files you open will appear here.</SectionEmpty>
       </DashboardSection>
     );
   }
 
   return (
     <DashboardSection title={TITLE} headingLevel={1}>
-      <WorkspaceGrid aria-label='Recent workspaces'>
+      <WorkspaceGrid aria-label='Recent files'>
         {recent.data.map((workspace) => (
           <WorkspaceCard
             key={workspace.id}

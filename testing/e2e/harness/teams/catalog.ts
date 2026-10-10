@@ -196,7 +196,7 @@ export function teamsUi(driver: TeamsBrowser = browser) {
       return new URL(await driver.getUrl()).pathname;
     },
     async createWorkspace() {
-      await this.click('New workspace');
+      await this.click('New file');
       await driver.waitUntil(
         async () =>
           new URL(await driver.getUrl()).pathname.startsWith('/editor/'),
@@ -210,7 +210,7 @@ export function teamsUi(driver: TeamsBrowser = browser) {
     },
     async createTeam(name: string) {
       const switcher = driver.$(
-        "//button[starts-with(@aria-label, 'Switch workspace: ')]",
+        "//button[starts-with(@aria-label, 'Switch team: ')]",
       );
       await switcher.waitForDisplayed({ timeout: TEAMS_TIMEOUT });
       await switcher.waitForEnabled({ timeout: TEAMS_TIMEOUT });
@@ -224,7 +224,7 @@ export function teamsUi(driver: TeamsBrowser = browser) {
         async () =>
           /^\/teams\/[^/]+$/.test(new URL(await driver.getUrl()).pathname) &&
           (await switcher.getAttribute('aria-label')) ===
-            `Switch workspace: ${name}`,
+            `Switch team: ${name}`,
         {
           timeout: TEAMS_TIMEOUT,
           timeoutMsg: `Created team ${name} must open its team page and be the current workspace`,
@@ -237,7 +237,7 @@ export function teamsUi(driver: TeamsBrowser = browser) {
     async createProject(name: string) {
       await this.click('New project');
       await this.fill('Project name', name);
-      await this.click('Create');
+      await this.click('Create project');
       await driver
         .$(`//h1[normalize-space(.)=${xpathLiteral(name)}]`)
         .waitForDisplayed({ timeout: TEAMS_TIMEOUT });

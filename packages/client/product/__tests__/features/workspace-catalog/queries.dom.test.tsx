@@ -388,7 +388,7 @@ describe('workspace catalog hooks', () => {
               })
             }
           >
-            Rename workspace
+            Rename file
           </button>
         </>
       );
@@ -399,7 +399,7 @@ describe('workspace catalog hooks', () => {
 
     await userEvent
       .setup()
-      .click(screen.getByRole('button', { name: 'Rename workspace' }));
+      .click(screen.getByRole('button', { name: 'Rename file' }));
 
     expect(await screen.findByText('Workspace renamed')).not.toBeNull();
     expect(fake.catalog.renameWorkspace).toHaveBeenCalledOnce();
@@ -442,7 +442,7 @@ describe('workspace catalog hooks', () => {
               })
             }
           >
-            Rename workspace
+            Rename file
           </button>
         </>
       );
@@ -452,7 +452,7 @@ describe('workspace catalog hooks', () => {
     expect(await screen.findByText('Default/Website/Homepage')).not.toBeNull();
     await userEvent
       .setup()
-      .click(screen.getByRole('button', { name: 'Rename workspace' }));
+      .click(screen.getByRole('button', { name: 'Rename file' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain(
       'rename failed',

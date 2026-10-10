@@ -137,7 +137,7 @@ describe('ImportFromWebButton', () => {
       'https://example.com',
       undefined,
     );
-    // No warning summary, no manual "Open workspace" gate.
+    // No warning summary, no manual "Open file" gate.
     expect(screen.queryByRole('status')).toBeNull();
   });
 
@@ -166,7 +166,7 @@ describe('ImportFromWebButton', () => {
     expect(onImported).not.toHaveBeenCalled();
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Open workspace' }));
+    await user.click(screen.getByRole('button', { name: 'Open file' }));
     expect(onImported).toHaveBeenCalledWith(expect.any(String));
   });
 

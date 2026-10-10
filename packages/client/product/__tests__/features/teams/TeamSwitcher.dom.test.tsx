@@ -69,7 +69,7 @@ it('switches independent teams and selecting personal Drafts persists a null tea
   const mounted = render(view());
   const user = userEvent.setup();
   await user.click(
-    await screen.findByRole('button', { name: 'Switch workspace: Alpha' }),
+    await screen.findByRole('button', { name: 'Switch team: Alpha' }),
   );
   expect(
     screen.getByRole('menuitem', { name: 'Alpha (current)' }),
@@ -83,15 +83,13 @@ it('switches independent teams and selecting personal Drafts persists a null tea
     expect(screen.getByLabelText('route').textContent).toContain('Beta'),
   );
   await user.click(
-    await screen.findByRole('button', { name: 'Switch workspace: Beta' }),
+    await screen.findByRole('button', { name: 'Switch team: Beta' }),
   );
   expect(screen.getByRole('menuitem', { name: 'Beta (current)' })).toBeTruthy();
   expect(
     screen.queryByRole('menuitem', { name: 'Alpha (current)' }),
   ).toBeNull();
-  await user.click(
-    screen.getByRole('menuitem', { name: 'Personal workspace' }),
-  );
+  await user.click(screen.getByRole('menuitem', { name: 'Personal' }));
   await waitFor(() =>
     expect(fake.catalog.setCurrentTeam).toHaveBeenLastCalledWith(null),
   );
@@ -101,19 +99,19 @@ it('switches independent teams and selecting personal Drafts persists a null tea
   expect(selected).toBeNull();
   await user.click(
     await screen.findByRole('button', {
-      name: 'Switch workspace: Personal workspace',
+      name: 'Switch team: Personal',
     }),
   );
   expect(
-    screen.getByRole('menuitem', { name: 'Personal workspace (current)' }),
+    screen.getByRole('menuitem', { name: 'Personal (current)' }),
   ).toBeTruthy();
   await user.keyboard('{Escape}');
   mounted.unmount();
   render(view());
   await waitFor(() =>
     expect(
-      screen.getByRole('button', { name: /^Switch workspace:/ }).textContent,
-    ).toContain('Personal workspace'),
+      screen.getByRole('button', { name: /^Switch team:/ }).textContent,
+    ).toContain('Personal'),
   );
   expect(fake.catalog.setCurrentTeam).toHaveBeenCalledTimes(2);
   client.clear();

@@ -1,3 +1,6 @@
+import { NewWorkspaceButton } from '@/features/workspace-dashboard/shell/NewWorkspaceButton';
+import { ProjectFileButton } from '@/features/workspace-dashboard/projects/CreateFileButton';
+import type { DashboardRoute } from '@/navigation/routes';
 import { File as NodeFile } from 'node:buffer';
 import {
   WorkspaceDoc,
@@ -753,8 +756,6 @@ it('actual duplicate menu ignores a delayed result from a retired account', asyn
 });
 
 it('personal creation keeps a newer navigation intent after the server returns its actual child', async () => {
-  const { NewWorkspaceButton } =
-    await import('@/features/workspace-dashboard/shell/NewWorkspaceButton');
   const f = fixture(
     <RouterProvider>
       <NewWorkspaceButton route={{ screen: 'drafts' }} />
@@ -781,9 +782,7 @@ it('personal creation keeps a newer navigation intent after the server returns i
     capabilities,
   };
   f.handlers.set('catalog/workspaces/get', () => metadata);
-  await f.user.click(
-    await screen.findByRole('button', { name: 'New workspace' }),
-  );
+  await f.user.click(await screen.findByRole('button', { name: 'New file' }));
   await waitFor(() => expect(resolve).toBeTypeOf('function'));
   act(() => {
     window.history.pushState(null, '', '/shared');
@@ -804,11 +803,9 @@ it('personal creation keeps a newer navigation intent after the server returns i
   );
 });
 it('hosted project creation stays disabled during refetch and after current permission lookup fails', async () => {
-  const { NewWorkspaceButton } =
-    await import('@/features/workspace-dashboard/shell/NewWorkspaceButton');
   const f = fixture(
     <RouterProvider>
-      <NewWorkspaceButton
+      <ProjectCreationControl
         route={{
           screen: 'project',
           projectId: 'project' as import('@repo/workspace').ProjectId,
@@ -826,7 +823,7 @@ it('hosted project creation stays disabled during refetch and after current perm
     expect(
       (
         screen.getByRole('button', {
-          name: 'New workspace',
+          name: 'New file',
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(false),
@@ -844,7 +841,7 @@ it('hosted project creation stays disabled during refetch and after current perm
   });
   await waitFor(() => expect(resolve).toBeTypeOf('function'));
   expect(
-    (screen.getByRole('button', { name: 'New workspace' }) as HTMLButtonElement)
+    (screen.getByRole('button', { name: 'New file' }) as HTMLButtonElement)
       .disabled,
   ).toBe(true);
   await act(async () =>
@@ -856,7 +853,7 @@ it('hosted project creation stays disabled during refetch and after current perm
     ),
   );
   expect(
-    (screen.getByRole('button', { name: 'New workspace' }) as HTMLButtonElement)
+    (screen.getByRole('button', { name: 'New file' }) as HTMLButtonElement)
       .disabled,
   ).toBe(true);
   expect(f.calls.some((c) => c.path === 'catalog/workspaces/create')).toBe(
@@ -1392,8 +1389,6 @@ it.each(['import', 'create'] as const)(
       await import('@/features/crystal-file/useCrystalImport');
     const { ImportCrystalButton } =
       await import('@/features/crystal-file/ImportCrystalButton');
-    const { NewWorkspaceButton } =
-      await import('@/features/workspace-dashboard/shell/NewWorkspaceButton');
     const { pickFiles } = await import('../../_setup/clientHost');
     const file = new File(
       [new Uint8Array(await seededBundleBytes())],
@@ -1453,8 +1448,7 @@ it.each(['import', 'create'] as const)(
     vi.spyOn(WorkspaceDoc, 'open').mockRejectedValueOnce(
       new Error('local storage unavailable'),
     );
-    const trigger =
-      operation === 'import' ? 'Import .crystal' : 'New workspace';
+    const trigger = operation === 'import' ? 'Import .crystal' : 'New file';
     await f.user.click(screen.getByRole('button', { name: trigger }));
     expect(
       await screen.findByText('File created, but setup did not finish.'),
@@ -1707,7 +1701,7 @@ it('I2 cancelling an admitted server create suppresses its late partial outcome 
   expect(
     screen.queryByText('File created, but setup did not finish.'),
   ).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Open workspace' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
   expect(window.location.pathname).toBe('/');
 });
 
@@ -1846,9 +1840,7 @@ it.each([
       expect(window.location.pathname).toBe('/');
       if (ending === 'cancel') {
         expect(screen.getByText('No pending import')).toBeVisible();
-        expect(
-          screen.queryByRole('button', { name: 'Open workspace' }),
-        ).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
         // Cancellation leaves the same flow usable for a fresh current import.
         await f.user.click(
           screen.getByRole('button', { name: 'Import current selection' }),
@@ -1865,9 +1857,7 @@ it.each([
             (db) => db.name === obsoleteDatabase,
           ),
         ).toBe(false);
-      await f.user.click(
-        screen.getByRole('button', { name: 'Open workspace' }),
-      );
+      await f.user.click(screen.getByRole('button', { name: 'Open file' }));
       expect(navigate).toHaveBeenCalledExactlyOnceWith(
         f.fake.workspaces[0]!.id,
       );
@@ -1890,11 +1880,9 @@ it.each([
 it.each(['refetch', 'permission-error', 'permission-loss'] as const)(
   'hosted creation keeps its original pending observer through background %s and opens only the actual returned child',
   async (ending) => {
-    const { NewWorkspaceButton } =
-      await import('@/features/workspace-dashboard/shell/NewWorkspaceButton');
     const f = fixture(
       <RouterProvider>
-        <NewWorkspaceButton
+        <ProjectCreationControl
           route={{
             screen: 'project',
             projectId:
@@ -1915,7 +1903,7 @@ it.each(['refetch', 'permission-error', 'permission-loss'] as const)(
       expect(
         (
           screen.getByRole('button', {
-            name: 'New workspace',
+            name: 'New file',
           }) as HTMLButtonElement
         ).disabled,
       ).toBe(false),
@@ -1947,7 +1935,7 @@ it.each(['refetch', 'permission-error', 'permission-loss'] as const)(
         }),
     );
     f.handlers.set('catalog/workspaces/get', () => metadata);
-    await f.user.click(screen.getByRole('button', { name: 'New workspace' }));
+    await f.user.click(screen.getByRole('button', { name: 'New file' }));
     await waitFor(() => expect(releaseCreation).toBeTypeOf('function'));
     f.handlers.set(
       'catalog/projects/get',
@@ -1963,7 +1951,7 @@ it.each(['refetch', 'permission-error', 'permission-loss'] as const)(
     expect(
       (
         screen.getByRole('button', {
-          name: 'New workspace',
+          name: 'New file',
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
@@ -1993,7 +1981,7 @@ it.each(['refetch', 'permission-error', 'permission-loss'] as const)(
       expect(
         (
           screen.getByRole('button', {
-            name: 'New workspace',
+            name: 'New file',
           }) as HTMLButtonElement
         ).disabled,
       ).toBe(true);
@@ -2029,14 +2017,12 @@ it.each(['refetch', 'permission-error', 'permission-loss'] as const)(
 it.each(['parent', 'link'] as const)(
   'hosted creation retires its old observer when the actual %s target changes',
   async (ending) => {
-    const { NewWorkspaceButton } =
-      await import('@/features/workspace-dashboard/shell/NewWorkspaceButton');
     function Targets() {
       const [changed, setChanged] = useState(false);
       return (
         <>
           <button onClick={() => setChanged(true)}>Change target</button>
-          <NewWorkspaceButton
+          <ProjectCreationControl
             route={{
               screen: 'project',
               projectId: (changed && ending === 'parent'
@@ -2064,7 +2050,7 @@ it.each(['parent', 'link'] as const)(
       expect(
         (
           screen.getByRole('button', {
-            name: 'New workspace',
+            name: 'New file',
           }) as HTMLButtonElement
         ).disabled,
       ).toBe(false),
@@ -2095,14 +2081,14 @@ it.each(['parent', 'link'] as const)(
         }),
     );
     f.handlers.set('catalog/workspaces/get', () => metadata);
-    await f.user.click(screen.getByRole('button', { name: 'New workspace' }));
+    await f.user.click(screen.getByRole('button', { name: 'New file' }));
     await waitFor(() => expect(release).toBeTypeOf('function'));
     await f.user.click(screen.getByRole('button', { name: 'Change target' }));
     await waitFor(() =>
       expect(
         (
           screen.getByRole('button', {
-            name: 'New workspace',
+            name: 'New file',
           }) as HTMLButtonElement
         ).disabled,
       ).toBe(false),
@@ -2139,6 +2125,8 @@ it.each(['parent', 'link'] as const)(
 );
 
 it('project Share keeps the acquired dialog through its own committed link-save revision refetch', async () => {
+  const { ProjectShare } =
+    await import('@/features/workspace-dashboard/shell/WorkspaceTopBar');
   const { ProjectPage } =
     await import('@/features/workspace-dashboard/projects/ProjectPage');
   let revision = 1;
@@ -2152,6 +2140,9 @@ it('project Share keeps the acquired dialog through its own committed link-save 
   };
   const f = fixture(
     <RouterProvider>
+      <ProjectShare
+        projectId={'project' as import('@repo/workspace').ProjectId}
+      />
       <ProjectPage
         projectId={'project' as import('@repo/workspace').ProjectId}
       />
@@ -2195,7 +2186,7 @@ it('project Share keeps the acquired dialog through its own committed link-save 
     return link;
   });
   await f.user.click(
-    await screen.findByRole('button', { name: 'Share project…' }),
+    await screen.findByRole('button', { name: 'Share project' }),
   );
   await screen.findByRole('dialog', { name: 'Share' });
   await f.user.selectOptions(
@@ -2445,3 +2436,13 @@ it.each([false, true])(
     ).toHaveLength(1);
   },
 );
+
+function ProjectCreationControl({
+  route,
+}: {
+  route: Extract<DashboardRoute, { screen: 'project' }>;
+}) {
+  return (
+    <ProjectFileButton projectId={route.projectId} linkId={route.linkId} />
+  );
+}

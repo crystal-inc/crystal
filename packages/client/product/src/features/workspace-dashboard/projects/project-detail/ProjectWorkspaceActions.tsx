@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { ResourceOrigin } from '@/features/workspace-catalog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Plus } from '@repo/ui-kit/icons';
@@ -14,9 +15,10 @@ interface ProjectWorkspaceActionsProps {
   location: WorkspaceLocation;
   origin?: ResourceOrigin;
   disabled?: boolean;
-  createPending: boolean;
+  createPending?: boolean;
+  creationAction?: ReactNode;
   crystalImport: CrystalImporter;
-  onCreate(): void;
+  onCreate?(): void;
   onImported(workspaceId: string): void;
 }
 
@@ -25,20 +27,26 @@ export function ProjectWorkspaceActions({
   origin,
   disabled = false,
   createPending,
+  creationAction,
   crystalImport,
   onCreate,
   onImported,
 }: ProjectWorkspaceActionsProps) {
   return (
     <>
-      <Button
-        variant='primary'
-        icon={<Plus aria-hidden='true' size={15} />}
-        disabled={disabled || createPending}
-        onClick={onCreate}
-      >
-        Create Workspace
-      </Button>
+      {creationAction === undefined ? (
+        <Button
+          variant='primary'
+          icon={<Plus aria-hidden='true' size={15} />}
+          disabled={disabled || createPending}
+          onClick={onCreate}
+        >
+          New file
+        </Button>
+      ) : (
+        creationAction
+      )}
+
       <ImportFigButton
         onImported={onImported}
         location={location}

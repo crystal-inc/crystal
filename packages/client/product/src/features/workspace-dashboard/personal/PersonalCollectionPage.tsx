@@ -19,11 +19,10 @@ const labels = {
   'resource-trash': 'Personal trash',
 };
 const empty = {
-  drafts:
-    'Your personal workspaces will appear here. Create a workspace to get started.',
+  drafts: 'Your personal files stay in Drafts. Use New file to get started.',
   'shared-with-me':
     'Projects and files shared directly with you will appear here.',
-  favorites: 'Your favorite workspaces will appear here.',
+  favorites: 'Your favorite files will appear here.',
   'resource-trash':
     'Your deleted personal resources will appear here for 30 days.',
 };
@@ -39,7 +38,7 @@ function WorkspacePersonalCollection({ kind }: { kind: PersonalCollection }) {
   const { navigate } = useNavigation();
   const title = labels[kind];
   return (
-    <CollectionPage.Frame aria-label={`${title} workspace collection`}>
+    <CollectionPage.Frame aria-label={`${title} file collection`}>
       <CollectionPage.Toolbar>
         <h1 className='text-title font-medium text-foreground'>{title}</h1>
       </CollectionPage.Toolbar>
@@ -97,7 +96,7 @@ function WorkspacePersonalCollection({ kind }: { kind: PersonalCollection }) {
                 ))}
               </ul>
             ) : null}
-            <WorkspaceGrid aria-label={`${title} workspaces`}>
+            <WorkspaceGrid aria-label={`${title} files`}>
               {collection.data.items.map((workspace) => (
                 <WorkspaceCard
                   key={workspace.id}

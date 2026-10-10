@@ -6,9 +6,11 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { Folder, Plus } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { CreateProjectDialog } from '@/features/workspace-dashboard/projects/create-project/CreateProjectDialog';
+import { teamDisplayName } from './teamLabels';
 import { TeamNavigation } from './TeamNavigation';
 
 import { useTeamDetails } from '../queries/useTeams';
+import { useTeamSelection } from '../queries/useTeamSelection';
 import { TeamActivity } from '@/features/notifications/ui/TeamActivity';
 import { ResourceTrashPage } from '@/features/workspace-dashboard/trash/ResourceTrashPage';
 
@@ -37,6 +39,7 @@ function TeamProjects({ teamId }: { teamId: TeamId }) {
   const { hosted } = useWorkspaceCatalog();
   const details = useTeamDetails(teamId);
   const { navigate, captureNavigation } = useNavigation();
+  const selection = useTeamSelection();
   const [creating, setCreating] = useState<{
     navigate: ReturnType<typeof captureNavigation>;
   } | null>(null);
@@ -86,19 +89,19 @@ function TeamProjects({ teamId }: { teamId: TeamId }) {
           <div className='min-w-0'>
             <p className='text-caption text-foreground-muted'>
               {shared
-                ? 'Team workspace'
+                ? 'Team'
                 : hosted
-                  ? 'Workspace'
+                  ? 'Connected projects'
                   : 'Local projects'}
             </p>
             <h1 className='break-words text-title font-semibold'>
-              {team.data.name}
+              {teamDisplayName(team.data)}
             </h1>
             <p className='mt-1 text-label text-foreground-muted'>
               {team.data.description ||
                 (shared
-                  ? 'Projects and files for your team.'
-                  : 'Projects in your personal workspace.')}
+                  ? 'Team → Projects → Files. Open a project to create and organize your team’s files.'
+                  : 'Projects stored on this device.')}
             </p>
           </div>
         </div>
@@ -149,8 +152,8 @@ function TeamProjects({ teamId }: { teamId: TeamId }) {
           <p className='mt-2 max-w-sm text-label leading-relaxed text-foreground-muted'>
             {canCreate
               ? canInvite
-                ? 'Keep related design files together in a project. Then invite people to work with your team.'
-                : 'Keep related design files together in a project.'
+                ? 'Create a project, then open it and choose New file. Invite people to work with your team.'
+                : 'Create a project, then open it and choose New file. Files created there belong to this team.'
               : checking
                 ? 'Checking what you can do in this team…'
                 : 'Ask a team admin to create a project or give you edit access.'}
@@ -183,7 +186,9 @@ function TeamProjects({ teamId }: { teamId: TeamId }) {
                 <button
                   className='flex min-h-28 w-full flex-col items-start gap-4 rounded-xl border border-border bg-app-control/40 p-4 text-left transition-colors hover:bg-app-control focus-visible:outline-2 focus-visible:outline-accent'
                   onClick={() =>
-                    navigate({ screen: 'project', projectId: project.id })
+                    shared
+                      ? navigate({ screen: 'project', projectId: project.id })
+                      : selection.selectProject(teamId, project.id)
                   }
                 >
                   <Folder
@@ -204,9 +209,11 @@ function TeamProjects({ teamId }: { teamId: TeamId }) {
       {creating ? (
         <CreateProjectDialog
           teamId={teamId}
+          teamName={teamDisplayName(team.data)}
           onClose={() => setCreating(null)}
           onCreated={(projectId) => {
-            creating.navigate({ screen: 'project', projectId });
+            if (shared) creating.navigate({ screen: 'project', projectId });
+            else selection.selectProject(teamId, projectId, creating.navigate);
             setCreating(null);
           }}
         />
