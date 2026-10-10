@@ -108,6 +108,97 @@ describe('createNativeHost', () => {
     expect(host.renderer.kind).toBe('native');
   });
 
+  it('keeps a hidden canvas cursor invisible during native refresh and restores the arrow afterwards', () => {
+    document.documentElement.classList.add('native-macos');
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    try {
+      const host = createNativeHost();
+      host.renderer.setCanvasCursor?.('none');
+      expect(invoke).toHaveBeenLastCalledWith(
+        'set_canvas_cursor',
+        expect.objectContaining({
+          svg: expect.any(String),
+          keyword: 'none',
+        }),
+      );
+      host.renderer.setCanvasCursor?.('default');
+      expect(invoke).toHaveBeenLastCalledWith(
+        'set_canvas_cursor',
+        expect.objectContaining({
+          svg: null,
+          keyword: 'default',
+        }),
+      );
+    } finally {
+      document.documentElement.classList.remove('native-macos');
+    }
+  });
+
+  it('exposes system color sampling only when the native platform supports it', async () => {
+    expect(createNativeHost().colorSampler).toBeUndefined();
+    vi.mocked(invoke).mockResolvedValue({ r: 0.2, g: 0.4, b: 0.6, a: 1 });
+
+    const host = createNativeHost({ enableColorSampling: true });
+
+    expect(host.colorSampler).toBeDefined();
+    await expect(host.colorSampler?.sample()).resolves.toEqual({
+      r: 0.2,
+      g: 0.4,
+      b: 0.6,
+      a: 1,
+    });
+    expect(invoke).toHaveBeenCalledWith('sample_screen_color');
+  });
+
+  it('returns cancellation without starting a system sampler for an aborted request', async () => {
+    const abort = new AbortController();
+    abort.abort();
+    const host = createNativeHost({ enableColorSampling: true });
+
+    await expect(host.colorSampler?.sample(abort.signal)).resolves.toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('discards an aborted sample and keeps later requests out of the old system session', async () => {
+    let complete!: (value: unknown) => void;
+    vi.mocked(invoke).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
+    const abort = new AbortController();
+    const host = createNativeHost({ enableColorSampling: true });
+    const pending = host.colorSampler?.sample(abort.signal);
+    abort.abort();
+
+    await expect(pending).resolves.toBeNull();
+    await expect(host.colorSampler?.sample()).resolves.toBeNull();
+    expect(invoke).toHaveBeenCalledTimes(1);
+
+    complete({ r: 1, g: 0, b: 0, a: 1 });
+    await Promise.resolve();
+    vi.mocked(invoke).mockResolvedValue({ r: 0, g: 1, b: 0, a: 1 });
+    await expect(host.colorSampler?.sample()).resolves.toEqual({
+      r: 0,
+      g: 1,
+      b: 0,
+      a: 1,
+    });
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it('propagates sampler errors and permits a new session after failure', async () => {
+    vi.mocked(invoke).mockRejectedValueOnce(new Error('AppKit unavailable'));
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    const host = createNativeHost({ enableColorSampling: true });
+
+    await expect(host.colorSampler?.sample()).rejects.toThrow(
+      'AppKit unavailable',
+    );
+    await expect(host.colorSampler?.sample()).resolves.toBeNull();
+  });
+
   it('installs the production detached native renderer by default', async () => {
     vi.mocked(invoke).mockImplementation(async (command) => {
       if (command === 'detached_renderer_create_session') {

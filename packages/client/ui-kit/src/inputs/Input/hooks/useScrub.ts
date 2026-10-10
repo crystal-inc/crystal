@@ -1,4 +1,10 @@
-import { useState, useRef, useCallback, type PointerEvent } from 'react';
+import {
+  useState,
+  useRef,
+  useCallback,
+  useEffectEvent,
+  type PointerEvent,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { useMountEffect, useWindowEvent } from '@repo/shared/react';
 
@@ -7,6 +13,7 @@ interface UseScrubOptions {
   onChange: (v: number) => void;
   clamp: (v: number) => number;
   step: number;
+  precision?: number;
   /** Fires once when a scrub gesture begins (pointer-down on the drag label). */
   onScrubStart?: () => void;
   /** Fires once when a scrub ends normally (pointer released). Pairs with
@@ -29,6 +36,7 @@ export function useScrub({
   onChange,
   clamp,
   step,
+  precision,
   onScrubStart,
   onScrubEnd,
   onScrubCancel,
@@ -38,7 +46,11 @@ export function useScrub({
   const active = useRef(false);
   const cancelCallback = useRef(onScrubCancel);
   const scrubStartValue = useRef(value);
-  const accumulatedDelta = useRef(0);
+  const scrubValue = useRef(value);
+  const scrubElement = useRef<HTMLElement | null>(null);
+  const scrubPointerId = useRef<number | null>(null);
+  const lastClientX = useRef(0);
+  const lockGranted = useRef(false);
   const controlledCaughtUp =
     draft !== null && !scrubbing && !Object.is(value, draft.controlledAtStart);
   if (controlledCaughtUp) {
@@ -55,26 +67,55 @@ export function useScrub({
 
   const startScrub = useCallback(
     (e: PointerEvent) => {
-      if (active.current) return;
+      if (active.current || e.button > 0) return;
       e.preventDefault();
       scrubStartValue.current = displayValue;
-      accumulatedDelta.current = 0;
+      scrubValue.current = displayValue;
+      const element = e.currentTarget as HTMLElement;
+      scrubElement.current = element;
+      scrubPointerId.current = e.pointerId;
+      lastClientX.current = e.clientX;
+      lockGranted.current = false;
       cancelCallback.current = onScrubCancel;
       active.current = true;
+      element.setPointerCapture?.(e.pointerId);
       setDraft({ value: displayValue, controlledAtStart: value });
       setScrubbing(true);
       onScrubStart?.();
-      (e.currentTarget as HTMLElement).requestPointerLock();
+      // Lock can be asynchronous, rejected, or absent in a native WebView.
+      // Until it is actually granted, keep tracking ordinary cursor positions.
+      try {
+        element.requestPointerLock?.()?.then(
+          () => {
+            if (!active.current && document.pointerLockElement === element) {
+              document.exitPointerLock();
+            }
+          },
+          () => {
+            /* Ordinary cursor tracking remains active. */
+          },
+        );
+      } catch {
+        // Older WebViews can throw synchronously instead of rejecting.
+      }
     },
     [displayValue, value, onScrubStart, onScrubCancel],
   );
 
-  const handleMove = useCallback(
-    (e: MouseEvent) => {
+  const updateFromDistance = useCallback(
+    (distance: number, shiftKey: boolean) => {
       if (!active.current) return;
-      const multiplier = e.shiftKey ? 10 : 1;
-      accumulatedDelta.current += e.movementX * step * multiplier;
-      const next = clamp(scrubStartValue.current + accumulatedDelta.current);
+      if (distance === 0) return;
+      const multiplier = shiftKey ? 10 : 1;
+      // Constrain the accumulator itself so reversing at a bound responds to
+      // the very next movement. Keep sub-step motion until display rounding.
+      scrubValue.current = clamp(
+        scrubValue.current + distance * step * multiplier,
+      );
+      const next =
+        precision === undefined
+          ? scrubValue.current
+          : Number(scrubValue.current.toFixed(precision));
       // React batches continuous-event updates. Flush only this tiny input
       // subtree before the external preview path does renderer/IPC work, so the
       // user sees the value in the same movement frame.
@@ -86,19 +127,39 @@ export function useScrub({
       });
       onChange(next);
     },
-    [step, onChange, clamp, value],
+    [step, precision, onChange, clamp, value],
   );
 
-  // Single teardown for both outcomes: exit pointer lock, drop the scrubbing
-  // flag (which detaches the window listeners), and fire exactly one of
-  // end/cancel. `scrubbing` gating the listeners means a release after an
-  // Escape can't double-fire — the mouseup listener is already gone.
+  const handleLockedMove = useCallback(
+    (e: MouseEvent) => {
+      if (
+        !active.current ||
+        document.pointerLockElement !== scrubElement.current
+      )
+        return;
+      lockGranted.current = true;
+      updateFromDistance(e.movementX, e.shiftKey);
+    },
+    [updateFromDistance],
+  );
+  const releaseCapture = useCallback(() => {
+    const element = scrubElement.current;
+    const pointerId = scrubPointerId.current;
+    scrubPointerId.current = null;
+    if (pointerId !== null && element?.hasPointerCapture?.(pointerId)) {
+      element.releasePointerCapture(pointerId);
+    }
+  }, []);
+
+  // All completion paths clear ownership synchronously. A second release or
+  // subsequent hover cannot update the draft or commit the gesture again.
   const finish = useCallback(
     (cancelled: boolean) => {
       if (!active.current) return;
       active.current = false;
+      releaseCapture();
       setScrubbing(false);
-      document.exitPointerLock();
+      document.exitPointerLock?.();
       if (cancelled) {
         flushSync(() => {
           setDraft({
@@ -111,10 +172,50 @@ export function useScrub({
         onScrubEnd?.();
       }
     },
-    [value, onScrubEnd, onScrubCancel],
+    [value, onScrubEnd, onScrubCancel, releaseCapture],
   );
 
-  const handleUp = useCallback(() => finish(false), [finish]);
+  const handlePointerMove = useCallback(
+    (e: globalThis.PointerEvent) => {
+      if (!active.current || e.pointerId !== scrubPointerId.current) return;
+      // With chorded mouse buttons, releasing left while right is held emits
+      // pointermove, not pointerup. End before accepting any further distance.
+      if ((e.buttons & 1) === 0) {
+        finish(false);
+        return;
+      }
+      // Locked motion is handled only by mousemove. Some engines emit both
+      // streams, so consuming pointermove too would count the distance twice.
+      if (document.pointerLockElement === scrubElement.current) return;
+      const distance = e.clientX - lastClientX.current;
+      lastClientX.current = e.clientX;
+      updateFromDistance(distance, e.shiftKey);
+    },
+    [updateFromDistance, finish],
+  );
+
+  const handlePointerUp = useCallback(
+    (e: globalThis.PointerEvent) => {
+      if (e.pointerId === scrubPointerId.current) finish(false);
+    },
+    [finish],
+  );
+  const handlePointerCancel = useCallback(
+    (e: globalThis.PointerEvent) => {
+      if (e.pointerId === scrubPointerId.current) finish(true);
+    },
+    [finish],
+  );
+  const handleLockedUp = useCallback(
+    (e: MouseEvent) => {
+      if (
+        e.button === 0 &&
+        document.pointerLockElement === scrubElement.current
+      )
+        finish(false);
+    },
+    [finish],
+  );
   const handleBlur = useCallback(() => finish(true), [finish]);
   const handleKey = useCallback(
     (e: KeyboardEvent) => {
@@ -122,16 +223,45 @@ export function useScrub({
     },
     [finish],
   );
+  const handlePointerLockChange = useEffectEvent(() => {
+    if (
+      scrubElement.current &&
+      document.pointerLockElement === scrubElement.current
+    ) {
+      if (active.current) lockGranted.current = true;
+      else document.exitPointerLock?.();
+    } else if (active.current && lockGranted.current) {
+      // Escape can be consumed by the browser's pointer-lock UI instead of
+      // reaching keydown. Never continue the gesture with a relocated cursor.
+      finish(true);
+    }
+  });
 
-  useWindowEvent('mousemove', handleMove, scrubbing);
-  useWindowEvent('mouseup', handleUp, scrubbing);
-  useWindowEvent('keydown', handleKey, scrubbing);
-  useWindowEvent('blur', handleBlur, scrubbing);
-  useMountEffect(() => () => {
-    if (!active.current) return;
-    active.current = false;
-    document.exitPointerLock();
-    cancelCallback.current?.();
+  // Keep subscriptions mounted so even down/up within one React batch is
+  // observed. The active ref, rather than a delayed render, owns the gesture.
+  // Cancelling pointerdown suppresses compatibility mousemove/mouseup while
+  // pressed, so unlocked dragging must use the same pointer event stream.
+  useWindowEvent('pointermove', handlePointerMove);
+  useWindowEvent('pointerup', handlePointerUp);
+  useWindowEvent('pointercancel', handlePointerCancel);
+  useWindowEvent('mousemove', handleLockedMove);
+  useWindowEvent('mouseup', handleLockedUp);
+  useWindowEvent('keydown', handleKey);
+  useWindowEvent('blur', handleBlur);
+  useMountEffect(() => {
+    const onPointerLockChange = () => {
+      // eslint-disable-next-line react-hooks/rules-of-hooks -- useMountEffect owns this effect subscription.
+      handlePointerLockChange();
+    };
+    document.addEventListener('pointerlockchange', onPointerLockChange);
+    return () => {
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
+      if (!active.current) return;
+      active.current = false;
+      releaseCapture();
+      document.exitPointerLock?.();
+      cancelCallback.current?.();
+    };
   });
 
   return { scrubbing, displayValue, startScrub };

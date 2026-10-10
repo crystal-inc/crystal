@@ -16,7 +16,11 @@ export interface OverlayVirtualAnchor {
 }
 
 /** An overlay anchor: a live element, a static rect, a raw point, or a virtual reference. */
-export type OverlayAnchor = HTMLElement | DOMRect | { x: number; y: number } | OverlayVirtualAnchor;
+export type OverlayAnchor =
+  | HTMLElement
+  | DOMRect
+  | { x: number; y: number }
+  | OverlayVirtualAnchor;
 
 type Interactions = ReturnType<typeof useInteractions>;
 
@@ -58,7 +62,10 @@ export interface UseOverlayOptions {
   gap?: number;
   viewportPadding?: number;
   /** Defaults: escapeKey true, outsidePress true. */
-  dismiss?: { escapeKey?: boolean; outsidePress?: boolean };
+  dismiss?: {
+    escapeKey?: boolean;
+    outsidePress?: boolean | ((event: MouseEvent) => boolean);
+  };
 }
 
 /**
@@ -108,7 +115,9 @@ export function useOverlay({
       return;
     }
     const rect =
-      anchor instanceof DOMRect ? anchor : new DOMRect(anchor.x, anchor.y, 0, 0);
+      anchor instanceof DOMRect
+        ? anchor
+        : new DOMRect(anchor.x, anchor.y, 0, 0);
     refs.setPositionReference({ getBoundingClientRect: () => rect });
   }, [anchor, refs]);
 

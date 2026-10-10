@@ -1,6 +1,16 @@
-import type { AutoLayoutSizingPreviewPort } from '@repo/renderer';
+import type {
+  AutoLayoutSizingPreviewPort,
+  EyedropperSession,
+} from '@repo/renderer';
+
+export interface CanvasEyedropperPort {
+  start(session: EyedropperSession): () => void;
+  cancel(): void;
+}
+
 export interface CanvasEngineResetPort {
   readonly id: string;
+  readonly eyedropper?: CanvasEyedropperPort;
   readonly autoLayoutPreview?: AutoLayoutSizingPreviewPort;
   beginReset(): Promise<void>;
   endReset(): void;
@@ -23,6 +33,7 @@ export function publishCurrentCanvasEngine(
 ): void {
   publicationGeneration++;
   if (current === engine) return;
+  current?.eyedropper?.cancel();
   current?.autoLayoutPreview?.clearPreview();
   current = engine;
   for (const listener of listeners) listener();

@@ -3,8 +3,8 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { screen, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
-import { LayoutChildInputs } from '@/features/editor/ui/properties/sections/LayoutChildInputs';
-import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
+import { LayoutSection } from '@/features/editor/ui/properties/sections/LayoutSection';
+import { SizeInputs } from '@/features/editor/ui/properties/sections/SizeInputs';
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
@@ -23,7 +23,7 @@ const baseLayout = {
 async function renderChild(
   primary: FlexItemSizing,
   wrap = false,
-  component: typeof LayoutChildInputs = LayoutChildInputs,
+  component: typeof LayoutSection | typeof SizeInputs = LayoutSection,
   participation: 'flow' | 'absolute' = 'flow',
 ) {
   const utils = await renderWithDoc(
@@ -58,7 +58,7 @@ async function renderChild(
 
 afterEach(() => cleanup());
 
-describe('LayoutChildInputs — current Fill allocation', () => {
+describe('Layout section — current Fill allocation of a layout child', () => {
   it('does not expose obsolete weighted Grow for a fill child', async () => {
     await renderChild('fill');
     expect(screen.queryByLabelText('Grow')).toBeNull();
@@ -70,7 +70,7 @@ describe('LayoutChildInputs — current Fill allocation', () => {
   });
 
   it('offers no cross-axis Fill while horizontal wrapping is active', async () => {
-    const { user } = await renderChild('fixed', true, TransformInputs);
+    const { user } = await renderChild('fixed', true, SizeInputs);
 
     await user.click(screen.getByRole('combobox', { name: 'Width sizing' }));
     expect(
@@ -85,7 +85,7 @@ describe('LayoutChildInputs — current Fill allocation', () => {
   });
 
   it('offers no Fill for an absolute-positioned child', async () => {
-    await renderChild('fixed', false, TransformInputs, 'absolute');
+    await renderChild('fixed', false, SizeInputs, 'absolute');
 
     // A rect offers no Hug either, so both axes are Fixed-only and chooserless.
     expect(screen.queryByRole('combobox', { name: 'Width sizing' })).toBeNull();

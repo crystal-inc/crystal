@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useCanvasSceneStore } from './useCanvasState';
 
 /** Scene read/write actions. Stable function references — does NOT trigger re-renders on scene changes. */
@@ -32,16 +33,56 @@ export function useSceneActions() {
   };
 }
 
-/** Scene actions + re-renders on structural changes (add/remove/reparent nodes). */
+type SceneActions = ReturnType<typeof useSceneActions>;
+
+/**
+ * The read functions re-created for one scene revision. The store's getters are
+ * stable references over a MUTABLE graph, so anything memoized on them — by hand
+ * or by the React Compiler, which keys a cached read on the function it called —
+ * would keep answering with the scene it first read. Giving the reads the
+ * revision's identity makes every such cache invalidate exactly when the scene
+ * it read has moved.
+ */
+function useRevisionReads(
+  actions: SceneActions,
+  revision: number,
+): SceneActions {
+  return useMemo(
+    () => ({
+      ...actions,
+      getNode: (id) => actions.getNode(id),
+      getChildren: (id) => actions.getChildren(id),
+      getParent: (id) => actions.getParent(id),
+      getAncestors: (id) => actions.getAncestors(id),
+      getDescendants: (id) => actions.getDescendants(id),
+      getRootIds: () => actions.getRootIds(),
+      getAllNodes: () => actions.getAllNodes(),
+    }),
+    // `revision` is the point: a new revision is a new set of reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      actions.getNode,
+      actions.getChildren,
+      actions.getParent,
+      actions.getAncestors,
+      actions.getDescendants,
+      actions.getRootIds,
+      actions.getAllNodes,
+      revision,
+    ],
+  );
+}
+
+/** Scene actions + re-renders on structural changes (add/remove/reparent nodes). Reads are bound to the structural revision. */
 export function useSceneWithStructure() {
   const actions = useSceneActions();
   const structuralVersion = useCanvasSceneStore((s) => s.structuralVersion);
-  return { ...actions, structuralVersion };
+  return { ...useRevisionReads(actions, structuralVersion), structuralVersion };
 }
 
-/** Scene actions + re-renders on every scene change (property edits, transforms, colors). Use sparingly. */
+/** Scene actions + re-renders on every scene change (property edits, transforms, colors). Reads are bound to the scene revision. Use sparingly. */
 export function useSceneWithVersion() {
   const actions = useSceneActions();
   const version = useCanvasSceneStore((s) => s.version);
-  return { ...actions, version };
+  return { ...useRevisionReads(actions, version), version };
 }

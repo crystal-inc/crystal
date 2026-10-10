@@ -103,6 +103,7 @@ import {
   resolveBoxLabelPlacement,
 } from '../../../src/rendering/helpers/boxLabelPlacement';
 import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
+import { uniformValue } from '@repo/shared';
 
 interface Plugins {
   autoLayoutPointer?: AutoLayoutPointer | null;
@@ -215,6 +216,81 @@ function makeContext(
     lodFlags: opts.lodFlags ?? { ...FULL_DETAIL },
   };
 }
+
+describe('ChromeProducer — live corner-radius handles', () => {
+  it.each(['cancel', 'commit'] as const)(
+    'follows LocalScene transform and radius previews through revisions and %s',
+    (ending) => {
+      const graph = createStandaloneSceneGraph();
+      const rect = createTestNode('rect', {
+        transform: { x: 10, y: 20, width: 120, height: 80, rotation: 0 },
+        cornerRadius: { cornerRadius: uniformValue(8) },
+      });
+      graph.addNode(rect);
+      const context = makeContext(
+        {},
+        { graph, selectedIds: new Set([rect.id]) },
+      );
+      const producer = new ChromeProducer(context);
+      const owner = context.localScene.forOwner('property-scrub');
+      try {
+        const initial = producer.build().cornerHandles[0];
+        expect(initial).toMatchObject({
+          x: 10,
+          y: 20,
+          w: 120,
+          h: 80,
+          radii: [8, 8, 8, 8],
+        });
+        const version = graph.getVersion();
+        for (const x of [60, 75]) {
+          owner.overrideNode(rect.id, {
+            transform: { x, y: 50, width: 180, height: 140, rotation: 0 },
+            cornerRadius: { cornerRadius: uniformValue(32) },
+          });
+          const preview = producer.build();
+          expect(preview.selection[0]?.bbox).toMatchObject({
+            x,
+            y: 50,
+            w: 180,
+            h: 140,
+          });
+          expect(preview.cornerHandles[0]).toMatchObject({
+            x,
+            y: 50,
+            w: 180,
+            h: 140,
+            radii: [32, 32, 32, 32],
+          });
+          expect(graph.getNode(rect.id)?.components).toMatchObject(
+            rect.components,
+          );
+          expect(graph.getVersion()).toBe(version);
+        }
+        const lastPreview = producer.build().cornerHandles[0];
+        if (ending === 'commit') {
+          graph.updateComponent(rect.id, 'transform', {
+            x: 75,
+            y: 50,
+            width: 180,
+            height: 140,
+            rotation: 0,
+          });
+          graph.updateComponent(rect.id, 'cornerRadius', {
+            cornerRadius: uniformValue(32),
+          });
+        }
+        owner.clear();
+        expect(producer.build().cornerHandles[0]).toEqual(
+          ending === 'commit' ? lastPreview : initial,
+        );
+      } finally {
+        owner.clear();
+        producer.dispose();
+      }
+    },
+  );
+});
 
 describe('ChromeProducer — path edit projection', () => {
   it('draws the projected anchor while a vertex drag previews an uncommitted path', () => {

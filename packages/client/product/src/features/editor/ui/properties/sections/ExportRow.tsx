@@ -1,6 +1,5 @@
-import { Download, X } from '@repo/ui-kit/icons';
+import { Minus } from '@repo/ui-kit/icons';
 import type { ExportSetting } from '@repo/engine/nodes';
-import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Properties } from '../index';
@@ -16,71 +15,55 @@ const FORMAT_OPTIONS: { value: ExportSetting['format']; label: string }[] = [
   { value: 'pdf', label: 'PDF' },
 ];
 
-/** One export row: format select + scale + suffix, with per-row Export + remove. */
+/**
+ * One export setting on one line: scale and format, with remove in the gutter.
+ * A vector format has no scale, so its format takes the whole line. The stored
+ * `suffix` is kept as it is — it has no field here for now.
+ */
 export function ExportRow({
   setting,
   onUpdate,
   onRemove,
-  onExport,
 }: {
   setting: ExportSetting;
   onUpdate: (patch: Partial<ExportSetting>) => void;
   onRemove: () => void;
-  onExport: () => void;
 }) {
   return (
-    <Properties.Stack gap="1.5">
-      <Properties.Field
-        gutter={
-          <>
-            <IconButton icon={Download} variant="compact" title="Export" onClick={onExport} />
-            <IconButton icon={X} variant="compact" title="Remove export" onClick={onRemove} />
-          </>
-        }
-      >
+    <Properties.Field
+      gutter={
+        <IconButton
+          icon={Minus}
+          variant='compact'
+          title='Remove export'
+          ariaLabel='Remove export'
+          onClick={onRemove}
+        />
+      }
+    >
+      <div className='flex min-w-0 gap-1.5'>
+        {setting.format !== 'svg' && (
+          <PropertyInput
+            ariaLabel='Scale'
+            value={setting.scale}
+            suffix='×'
+            min={0.1}
+            step={1}
+            onChange={(v) => onUpdate({ scale: v })}
+            className='w-[60px] shrink-0'
+          />
+        )}
         <Select
-          aria-label="Export format"
+          aria-label='Export format'
           value={setting.format}
           onChange={(v) => {
             const format = v as ExportSetting['format'];
             onUpdate(format === 'svg' ? { format, scale: 1 } : { format });
           }}
           options={FORMAT_OPTIONS}
+          className='min-w-0 flex-1'
         />
-      </Properties.Field>
-
-      <Properties.Field>
-        {setting.format === 'svg' ? (
-          <SuffixInput suffix={setting.suffix} onCommit={(suffix) => onUpdate({ suffix })} />
-        ) : (
-          <Properties.Grid>
-            <PropertyInput
-              ariaLabel="Scale"
-              label="Scale"
-              value={setting.scale}
-              min={0.1}
-              step={1}
-              onChange={(v) => onUpdate({ scale: v })}
-            />
-            <SuffixInput suffix={setting.suffix} onCommit={(suffix) => onUpdate({ suffix })} />
-          </Properties.Grid>
-        )}
-      </Properties.Field>
-    </Properties.Stack>
-  );
-}
-
-/** Suffix text field — draft + commit-on-Enter/blur via `useDraftEditor`
- *  (identity parse: any string is a valid suffix). */
-function SuffixInput({ suffix, onCommit }: { suffix: string; onCommit: (next: string) => void }) {
-  const { bindings } = useDraftEditor<string>({ external: suffix, onCommit });
-  return (
-    <input
-      type="text"
-      aria-label="Suffix"
-      placeholder="Suffix"
-      {...bindings}
-      className="h-7 w-full rounded bg-[var(--panel-input-bg)] px-2 text-label text-foreground focus:outline-none"
-    />
+      </div>
+    </Properties.Field>
   );
 }

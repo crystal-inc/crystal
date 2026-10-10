@@ -701,9 +701,12 @@ describe('SourceablePropertyInput', () => {
       .exitPointerLock;
     (
       HTMLElement.prototype as { requestPointerLock?: () => void }
-    ).requestPointerLock = () => {};
-    (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock =
-      () => {};
+    ).requestPointerLock = function (this: HTMLElement) {
+      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: this });
+    };
+    (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock = () => {
+        Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: null });
+      };
     return fn().finally(() => {
       (
         HTMLElement.prototype as { requestPointerLock?: () => void }

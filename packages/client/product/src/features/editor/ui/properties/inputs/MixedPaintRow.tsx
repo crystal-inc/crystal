@@ -102,7 +102,7 @@ export function MixedPaintRow({
               onInteractionCancel={cancel}
             />
           )}
-          <span className='flex-1 text-label text-foreground-muted truncate'>
+          <span className='flex-1 text-control text-foreground-muted truncate'>
             Mixed
           </span>
         </div>

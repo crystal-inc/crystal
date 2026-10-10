@@ -1,4 +1,4 @@
-import { perCornerValue } from '@repo/shared';
+import { perCornerValue, uniformValue } from '@repo/shared';
 /**
  * Corner-handle gestures operate from projected chrome geometry; there is no
  * dedicated corner-radius painter — `getPlugin('cornerRadius')` resolves to
@@ -171,6 +171,26 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
     );
     expect(started).toBe(false);
     expect(interaction.isActive).toBe(false);
+  });
+
+  it('picks the live rounding dots while a property preview moves and resizes the rect', () => {
+    const { ctx } = setup();
+    const interaction = new CornerRadiusInteraction(ctx);
+    expect(interaction.hitDistance(16, 16)).toBe(0);
+    const owner = ctx.localScene.forOwner('property-preview');
+    owner.overrideNode('a', {
+      transform: { x: 100, y: 50, width: 240, height: 160, rotation: 0 },
+      cornerRadius: { cornerRadius: uniformValue(32) },
+    });
+    try {
+      expect(interaction.hitDistance(132, 82)).toBe(0);
+      expect(interaction.hitDistance(16, 16)).toBeNull();
+      owner.clear();
+      expect(interaction.hitDistance(16, 16)).toBe(0);
+      expect(interaction.hitDistance(132, 82)).toBeNull();
+    } finally {
+      owner.clear();
+    }
   });
 
   it('commits a rounded corner on pointerup (drag from TL toward center)', async () => {

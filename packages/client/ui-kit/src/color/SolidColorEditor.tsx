@@ -4,7 +4,7 @@ import {
   type HSVA,
   type SolidPaint,
 } from '@repo/paint';
-import { useCallback } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { AlphaSlider } from './AlphaSlider';
 import { ColorInputs } from './ColorInputs';
 import { HueSlider } from './HueSlider';
@@ -16,6 +16,8 @@ interface SolidColorEditorProps {
   paint: SolidPaint;
   opacity: number;
   opacityMode: SolidOpacityMode;
+  /** Rendered at the end of the opacity slider's row. */
+  opacityAccessory?: ReactNode;
   onChange: (paint: SolidPaint, opacity: number) => void;
   onInteractionStart?: () => void;
   onInteractionEnd?: () => void;
@@ -26,6 +28,7 @@ export function SolidColorEditor({
   paint,
   opacity,
   opacityMode,
+  opacityAccessory,
   onChange,
   onInteractionStart,
   onInteractionEnd,
@@ -75,14 +78,19 @@ export function SolidColorEditor({
         onInteractionCancel={onInteractionCancel}
       />
       {opacityMode !== 'none' && (
-        <AlphaSlider
-          value={alphaValue}
-          color={paint.color}
-          onChange={handleOpacityChange}
-          onInteractionStart={onInteractionStart}
-          onInteractionEnd={onInteractionEnd}
-          onInteractionCancel={onInteractionCancel}
-        />
+        <div className='flex items-center gap-1.5'>
+          <div className='min-w-0 flex-1'>
+            <AlphaSlider
+              value={alphaValue}
+              color={paint.color}
+              onChange={handleOpacityChange}
+              onInteractionStart={onInteractionStart}
+              onInteractionEnd={onInteractionEnd}
+              onInteractionCancel={onInteractionCancel}
+            />
+          </div>
+          {opacityAccessory}
+        </div>
       )}
       <ColorInputs hsva={hsva} onChange={handleColorChange} />
     </div>

@@ -59,6 +59,10 @@
   --color-app-option-selected-label: var(--app-ink);
   --color-app-label-muted: var(--app-label-muted);
 
+  /* The purple a component wears: the same as the canvas's component outline
+     and label (`COMPONENT_SELECTION_COLOR` in @repo/renderer). */
+  --color-component: #9747ff;
+
   --color-shadow-glow: var(--shadow-glow);
   --shadow-shadow-elevated: var(--shadow-elevated);
 
@@ -93,6 +97,13 @@
   --text-title: 14px;
   --text-display: 24px;
   --text-display-lg: 64px;
+
+  /* Form controls — the text and height of an input, select or segmented
+     control. These are the defaults; a dense surface (the properties panel)
+     overrides both on its root, so every control inside follows at once
+     instead of each one carrying its own size. */
+  --text-control: 12px;
+  --spacing-control: 28px;
 
   /* Properties-panel right gutter: the reserved column for a row's auxiliary
      buttons (a constraints toggle, remove, add, run…). This is the MIN width —

@@ -269,6 +269,7 @@ function makeStateProvider(initial: SceneGraph): {
     createInstance: vi.fn().mockReturnValue(null),
     removeComponent: vi.fn(),
     toggleAutoLayoutOnSelection: vi.fn(),
+    nudgeSelection: vi.fn(),
     subscribe: (cb: () => void) => {
       subs.add(cb);
       return () => subs.delete(cb);

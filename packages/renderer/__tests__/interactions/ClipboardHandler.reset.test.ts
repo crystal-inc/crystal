@@ -601,7 +601,8 @@ describe('ClipboardHandler reset boundary', () => {
     await vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
 
     const pasted = [...graph.getAllNodes().values()][0];
-    expect(pasted?.components.transform).toMatchObject({ x: 30, y: 40 });
+    // Nothing selected: the copy lands exactly where its source sat.
+    expect(pasted?.components.transform).toMatchObject({ x: 10, y: 20 });
     expect(textFragmentToPmJson(pasted!.components.text!.doc)).toEqual(
       copiedText,
     );
