@@ -307,7 +307,7 @@ describe('convertWebLayers', () => {
     expect(child.parentId).toBe(rootIds[0]);
   });
 
-  it('warns when a frame with an image fill drops its background image (children kept)', async () => {
+  it('preserves a frame background image as a content-addressed fill', async () => {
     const tree: WebImportLayerTree = {
       root: {
         kind: 'frame',
@@ -320,8 +320,10 @@ describe('convertWebLayers', () => {
       },
       assets: [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }],
     };
-    const { warnings } = await convertWebLayers(tree);
-    expect(warnings.map((w) => w.reason)).toContain('Background image not imported for "Hero section"');
+    const { nodes, warnings, assets } = await convertWebLayers(tree);
+    expect(nodes[0]?.components.fills?.fills[0]?.paint.type).toBe('image');
+    expect(assets.size).toBe(1);
+    expect(warnings).toEqual([]);
   });
 
   it('keeps a text node with a background image as text (never a malformed image+text node)', async () => {
@@ -344,11 +346,11 @@ describe('convertWebLayers', () => {
     expect(root?.type).toBe('text');
     expect(root?.components.text).toBeDefined();
     expect(root?.components.image).toBeUndefined();
-    // The dropped background image is surfaced, not silent.
-    expect(warnings.map((w) => w.reason)).toContain('Background image not imported for "Hero heading"');
+    expect(root?.components.fills?.fills[0]?.paint.type).toBe('image');
+    expect(warnings).toEqual([]);
   });
 
-  it('flattens an ellipse with a background image to a rectangular image node and warns about the lost shape', async () => {
+  it('preserves an ellipse image fill and its shape', async () => {
     const tree: WebImportLayerTree = {
       root: {
         kind: 'ellipse',
@@ -362,9 +364,9 @@ describe('convertWebLayers', () => {
     };
     const { nodes, rootIds, warnings } = await convertWebLayers(tree);
     const root = nodes.find((n) => n.id === rootIds[0]);
-    expect(root?.type).toBe('image');
-    expect(root?.components.image?.src).toBe(SAMPLE_ASSET_DATA_URL);
-    expect(warnings.map((w) => w.reason)).toContain('Ellipse background image imported as a rectangle for "Avatar"');
+    expect(root?.type).toBe('ellipse');
+    expect(root?.components.fills?.fills[0]?.paint.type).toBe('image');
+    expect(warnings).toEqual([]);
   });
 
   it('warns and skips the src when an image node references a missing asset', async () => {
