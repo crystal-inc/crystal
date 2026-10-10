@@ -129,7 +129,6 @@ async function main(): Promise<void> {
       baseline,
       timing: renderTiming(head.timing),
       headResults: head.results,
-      releaseTiming: head.releaseTiming,
     }),
     args.baselineError,
   );

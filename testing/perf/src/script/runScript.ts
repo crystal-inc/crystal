@@ -2,7 +2,7 @@ import type { BootedEditor } from '../boot/bootEditor';
 import type { Step, Script, StepOutcome } from './types';
 
 export interface RunScriptOptions {
-  onPointerRelease?: (phase: string, startedMs: number) => void;
+  onPointerRelease?: (step: Extract<Step, { kind: 'pointer' }>) => void;
 }
 
 /**
@@ -85,7 +85,7 @@ async function runPointer(
   }
 
   if (!hover) {
-    options.onPointerRelease?.(step.phase, performance.now());
+    options.onPointerRelease?.(step);
     dispatchPointer(booted.canvas, 'pointerup', toX, toY, 0, shift);
     await settleMicrotasks();
     booted.flushFrames(1);
