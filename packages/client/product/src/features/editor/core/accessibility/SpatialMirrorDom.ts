@@ -103,9 +103,9 @@ export class SpatialMirrorDom {
   }
 
   /**
-   * Toggle `aria-busy` on the canvas AX root. The controller raises it while a
-   * chunked build is materializing the tree and clears it on completion — the
-   * readiness signal an E2E run waits on before a name query.
+   * Toggle `aria-busy` on the canvas AX root. The controller keeps it raised
+   * until initial materialization and queued incremental publication settle —
+   * the readiness signal a scene query observes before reading the mirror.
    */
   setBusy(busy: boolean): void {
     if (this.destroyed) return;
