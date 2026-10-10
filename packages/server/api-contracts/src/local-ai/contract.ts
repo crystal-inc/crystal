@@ -1,15 +1,6 @@
 import { eventIterator, oc } from '@orpc/contract';
 import { z } from 'zod';
-import {
-  AgentModelDiscoverySchema,
-  CompleteConversationTurnInputSchema,
-  ConversationTurnEventSchema,
-  DeleteConversationSessionInputSchema,
-  DeleteConversationSessionResultSchema,
-  SendConversationMessageInputSchema,
-  SendConversationMessageResultSchema,
-  StopAgentNodeInputSchema,
-} from '../ai/contract';
+import { AgentModelDiscoverySchema } from './discovery';
 import {
   LocalAiAssignmentFenceSchema,
   LocalAiAssignmentStatusSchema,
@@ -17,10 +8,8 @@ import {
   LocalAiIdSchema,
   LocalAiPublicationSchema,
 } from './execution';
-import { LocalAiCanvasRequestSchema } from './canvas';
 
 const counter = z.number().int().nonnegative().safe();
-const device = { deviceId: LocalAiIdSchema, connectionId: LocalAiIdSchema };
 export const LocalAiConnectInputSchema = z
   .object({
     version: z.literal(1),
@@ -33,9 +22,7 @@ export const LocalAiConnectInputSchema = z
   })
   .strict();
 export type LocalAiConnectInput = z.infer<typeof LocalAiConnectInputSchema>;
-export const LocalAiConversationTurnInputSchema = z
-  .object({ ...device, turn: CompleteConversationTurnInputSchema })
-  .strict();
+const device = { deviceId: LocalAiIdSchema, connectionId: LocalAiIdSchema };
 export const localAiDiscoveryContract = {
   updateDiscovery: oc
     .input(
@@ -49,7 +36,6 @@ export const localAiDiscoveryContract = {
     )
     .output(z.boolean()),
 };
-
 export const localAiContract = {
   ...localAiDiscoveryContract,
   deviceChallenge: oc
@@ -103,25 +89,4 @@ export const localAiContract = {
   disconnect: oc
     .input(z.object({ connectionId: LocalAiIdSchema }).strict())
     .output(z.boolean()),
-  canvas: oc.input(LocalAiCanvasRequestSchema).output(z.unknown()),
-  completeConversationTurn: oc
-    .input(LocalAiConversationTurnInputSchema)
-    .output(eventIterator(ConversationTurnEventSchema)),
-  stopNode: oc
-    .input(z.object({ ...device, input: StopAgentNodeInputSchema }).strict())
-    .output(z.boolean()),
-  sendMessage: oc
-    .input(
-      z
-        .object({ ...device, input: SendConversationMessageInputSchema })
-        .strict(),
-    )
-    .output(SendConversationMessageResultSchema),
-  deleteConversationSession: oc
-    .input(
-      z
-        .object({ ...device, input: DeleteConversationSessionInputSchema })
-        .strict(),
-    )
-    .output(DeleteConversationSessionResultSchema),
 };

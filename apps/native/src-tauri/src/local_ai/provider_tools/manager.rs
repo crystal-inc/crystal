@@ -106,6 +106,8 @@ impl ProviderTools {
         for artifact in saved {
             let baseline = &self.tools[&artifact.provider];
             if artifact.architecture != baseline.artifact.architecture
+                || (baseline.artifact.format == catalog::Format::CodexPackage
+                    && artifact.format != catalog::Format::CodexPackage)
                 || !releases::eligible(&baseline.artifact, &artifact.version).unwrap_or(false)
                 || (baseline.verify_signer && artifact.validate_descriptor().is_err())
             {
@@ -179,12 +181,12 @@ impl ProviderTools {
             .iter()
             .filter(move |policy| selected.is_none_or(|provider| provider == policy.provider))
             .map(|policy| {
-            (
-                policy.id,
-                policy.binary_environment,
-                self.executable_for_helper(policy.provider),
-            )
-        })
+                (
+                    policy.id,
+                    policy.binary_environment,
+                    self.executable_for_helper(policy.provider),
+                )
+            })
     }
     pub fn executable_for_helper(&self, provider: Provider) -> PathBuf {
         let tool = self.active(provider);
@@ -388,7 +390,7 @@ impl ProviderTools {
                         let artifact = pending.artifact.clone();
                         let verify_signer = pending.tool.verify_signer;
                         tauri::async_runtime::spawn_blocking(move || {
-                            storage::validate_owned_ancestors(&executable)?;
+                            storage::validate_installation_ancestors(&executable, &artifact)?;
                             storage::validate(&executable, &artifact, verify_signer)
                         })
                         .await

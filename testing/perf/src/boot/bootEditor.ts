@@ -2,11 +2,11 @@ import { WorkspaceDoc } from '@repo/workspace';
 import type { ViewportState } from '@repo/engine/geometry';
 import {
   attachSceneGraph,
-  createRenderCoreEngine,
-  createStateProvider,
-  presenceProvider,
+  createMainCanvasSession,
   clearLocalPresence,
-  setCurrentDoc,
+  publishCurrentDoc,
+  createEditorSpace,
+  registerMainCanvasSession,
 } from '@repo/product/editor-engine';
 import { installJsdomStubs } from '../env/jsdomSetup';
 import { createFrameQueue } from '../env/frameQueue';
@@ -85,10 +85,11 @@ export async function bootEditor(opts: {
 
   // The two module-level publications the state provider needs to resolve a document/scene.
   // `getActivePageId` resolves through `findScenePage`, so no active-page seeding is needed.
-  setCurrentDoc(doc);
+  const sessionScope = new AbortController();
+  const releaseDocument = publishCurrentDoc(doc, sessionScope.signal);
   const page = doc.getPages()[0];
   if (!page) {
-    setCurrentDoc(null);
+    releaseDocument();
     await doc.destroy();
     frameQueue.restore();
     surface.restore();
@@ -97,18 +98,25 @@ export async function bootEditor(opts: {
   const detachScene = attachSceneGraph(page.sceneGraph);
 
   const { host, counts, reset } = createRecordingHost();
-  const engine = createRenderCoreEngine(host, surface.canvas);
-  const state = createStateProvider();
+  const session = createMainCanvasSession(doc, sessionScope.signal);
+  const releaseSession = registerMainCanvasSession(
+    createEditorSpace(),
+    session,
+  );
+  const engine = session.createRenderCoreEngine(host, surface.canvas);
+  const state = session.state;
 
   try {
-    engine.init(surface.container, state, presenceProvider);
+    engine.init(surface.container, state, session.presence);
   } catch (error) {
     // Unwinds exactly what `destroy()` below unwinds, same order: a partial `init` can have
     // already subscribed to presence and written a local key, which would leak into the
     // next boot in this worker if `clearLocalPresence` were skipped here.
+    sessionScope.abort();
+    releaseSession();
     engine.destroy();
     detachScene();
-    setCurrentDoc(null);
+    releaseDocument();
     clearLocalPresence();
     await doc.destroy();
     frameQueue.restore();
@@ -134,11 +142,13 @@ export async function bootEditor(opts: {
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
+      sessionScope.abort();
+      releaseSession();
       engine.destroy();
       // Module-level product state is process-global; this unwinds only what THIS module
       // published — see the README's "What `destroy()` does not unwind" for the rest.
       detachScene();
-      setCurrentDoc(null);
+      releaseDocument();
       // AFTER `engine.destroy()`: `clearLocalPresence` calls `notify()` over subscriber sets
       // it does NOT clear itself — the engine's own teardown drains those. Reversed, this
       // would fire a wake into a live engine listener mid-teardown.

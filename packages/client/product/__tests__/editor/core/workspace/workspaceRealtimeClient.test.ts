@@ -9,7 +9,7 @@ import { publishCurrentCanvasEngine } from '@/features/editor/core/engine/curren
 import { suspendAutomaticGeometry } from '@/features/editor/core/engine/automaticGeometryPolicy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import type { DesignAgentCommitReceiptV1, WorkspaceDoc } from '@repo/workspace';
+import type { WorkspaceDoc } from '@repo/workspace';
 import { sha256 } from '@repo/shared';
 import * as Y from 'yjs';
 import {
@@ -146,7 +146,6 @@ function nextStateHash(previous: string, update: Uint8Array): string {
 async function startConnected(input: {
   doc: WorkspaceDoc;
   socket?: FakeSocket;
-  readLatestReceipt?: (doc: WorkspaceDoc) => DesignAgentCommitReceiptV1 | null;
   enqueueLargeUpdate?: WorkspaceRealtimeClientOptions['enqueueLargeUpdate'];
   fetch?: WorkspaceRealtimeClientOptions['fetch'];
   scheduleReconnect?: WorkspaceRealtimeClientOptions['scheduleReconnect'];
@@ -174,7 +173,6 @@ async function startConnected(input: {
       (input.reconnectBackoff ? undefined : () => () => undefined),
     reconnectBackoff: input.reconnectBackoff,
     replayRetryBackoff: input.replayRetryBackoff,
-    readLatestReceipt: input.readLatestReceipt,
     enqueueLargeUpdate: input.enqueueLargeUpdate,
     fetch: input.fetch,
     setTimer: input.setTimer,
@@ -1829,29 +1827,14 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     expect(second.listenerCount('close')).toBe(0);
   });
 
-  it('applies a gap-free remote update before publishing its verified hash and receipt', async () => {
+  it('applies a gap-free remote update before publishing its verified hash', async () => {
     const doc = await openDoc();
     const server = new Y.Doc();
     Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
     const update = captureUpdate(server, () => {
       server.getMap('meta').set('server-marker', 'applied');
     });
-    const observedReceipt = {
-      runId: 'run-1',
-      transactionId: 'transaction-1',
-      committedRevision: 'yjs-state:revision-1',
-      receiptHash: digest('c'),
-    } as unknown as DesignAgentCommitReceiptV1;
-    const readLatestReceipt = vi.fn((current: WorkspaceDoc) => {
-      return current.ydoc.getMap('meta').get('server-marker') === 'applied'
-        ? observedReceipt
-        : null;
-    });
-    const { client, head, socket } = await startConnected({
-      doc,
-      readLatestReceipt,
-    });
-    readLatestReceipt.mockClear();
+    const { client, head, socket } = await startConnected({ doc });
     const stateHash = nextStateHash(digest('a'), update);
 
     socket.message({
@@ -1864,12 +1847,10 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       stateHash,
     });
 
-    expect(readLatestReceipt).toHaveBeenCalledTimes(1);
     expect(doc.ydoc.getMap('meta').get('server-marker')).toBe('applied');
     expect(head.store.getSnapshot()).toMatchObject({
       serverSequence: 6,
       stateHash,
-      lastDesignAgentReceipt: observedReceipt,
     });
     await client.dispose();
     server.destroy();

@@ -106,6 +106,7 @@ export function composeServerEnv(
     // stack holding an account with a known password must not be reachable from the local
     // network while a run lasts.
     BIND_ADDRESS: '127.0.0.1',
+    LOCAL_DOCUMENT_PROVISIONING_TENANT_ID: 'e2e-tenant',
     // The web origin doubles as the CORS/CSRF allow-list entry and the auth mail-link host —
     // one value, so the stack can never mail a link to an origin it also refuses at the door.
     CORS_ORIGINS: webOrigin,
@@ -115,6 +116,13 @@ export function composeServerEnv(
     // main/compose.ts and main/api.ts only mount the auth + realtime surfaces under
     // `production` — see the NODE_ENV comment in apps/server/.env.example.
     NODE_ENV: 'production',
+    // The unified agent runs its real loop against a deterministic model (apps/server
+    // src/main/agent/e2e-scripted-model.ts): no Vertex, no Chromium render, no device. The server
+    // admits that model only on a loopback bind, which BIND_ADDRESS above already is.
+    AGENT_E2E_SCRIPTED_MODEL: 'true',
+    AGENT_WORKER_ENABLED: 'true',
+    CRYSTAL_AGENT_LOOK: 'false',
+    CRYSTAL_CRITIC_ENABLED: 'false',
     ...secrets,
   };
 

@@ -71,7 +71,7 @@ function renderProduct(path: string, server: FakeAuthServer) {
               fetch: server.fetch,
             }),
           },
-          conversations: local.conversations,
+          agent: local.agent,
           workspaceCatalog: {
             ...local.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,

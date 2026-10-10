@@ -36,7 +36,6 @@ export const SUITE_TREE = [
               { kind: "suite", name: "tokens" },
             ],
           },
-          { kind: "suite", name: "design-agent" },
           { kind: "suite", name: "renderer" },
           { kind: "suite", name: "auth" },
         ],

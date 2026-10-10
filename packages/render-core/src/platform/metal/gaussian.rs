@@ -577,6 +577,12 @@ impl crate::render::effects::executor::FilteredOutput for GaussianOutput {
 }
 
 impl crate::render::effects::executor::EffectExecutor for GaussianExecutor {
+    fn set_budget(&mut self, budget: VramBudget) {
+        // Submitted outputs and their completion markers retain ownership. A
+        // changed admission target neither polls retirement nor credits release.
+        self.budget = budget;
+    }
+
     fn begin_frame(&mut self) {
         self.frame_bytes = 0;
         self.poll();

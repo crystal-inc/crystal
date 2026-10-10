@@ -1,3 +1,5 @@
+import { useOptionalCanvasSession } from './CanvasSessionContext';
+import { useOptionalCanvasPropertyEditBinding } from './CanvasPropertyEditScope';
 import { SceneLiveEditSession } from '@repo/renderer';
 import type { EditIntent } from '@repo/engine/operations';
 import { useCallback, useMemo, useRef } from 'react';
@@ -132,41 +134,48 @@ const binding: LiveEditSessionBinding = {
 };
 
 export function useLiveEditSession(): LiveEditSessionBinding {
-  return binding;
+  return useOptionalCanvasPropertyEditBinding() ?? binding;
 }
 
 export function useOwnedLiveEditSession(): OwnedLiveEditSessionBinding {
+  const binding = useLiveEditSession();
   const owner = useRef<LiveEditOwner | null>(null);
   const beginOwned = useCallback(() => {
     owner.current = binding.begin();
-  }, []);
-  const previewOwned = useCallback((intents: readonly EditIntent[]) => {
-    if (owner.current) binding.preview(intents, owner.current);
-  }, []);
+  }, [binding]);
+  const previewOwned = useCallback(
+    (intents: readonly EditIntent[]) => {
+      if (owner.current) binding.preview(intents, owner.current);
+    },
+    [binding],
+  );
   const writeOwned = useCallback(
     (label: string, intents: readonly EditIntent[]) => {
       binding.write(label, intents, owner.current ?? undefined);
     },
-    [],
+    [binding],
   );
-  const commitOwned = useCallback(async (label?: string) => {
-    const token = owner.current;
-    if (!token) return;
-    owner.current = null;
-    await binding.commit(label, token);
-  }, []);
+  const commitOwned = useCallback(
+    async (label?: string) => {
+      const token = owner.current;
+      if (!token) return;
+      owner.current = null;
+      await binding.commit(label, token);
+    },
+    [binding],
+  );
   const cancelOwned = useCallback(() => {
     const token = owner.current;
     if (!token) return;
     owner.current = null;
     binding.cancel(token);
-  }, []);
+  }, [binding]);
   const endOwned = useCallback(() => {
     const token = owner.current;
     if (!token) return;
     owner.current = null;
     binding.end(token);
-  }, []);
+  }, [binding]);
 
   useMountEffect(() => () => {
     const token = owner.current;
@@ -188,15 +197,16 @@ export function useOwnedLiveEditSession(): OwnedLiveEditSessionBinding {
 }
 
 export function useOwnedCanvasBackgroundLiveEditSession(): OwnedCanvasBackgroundLiveEditSessionBinding {
+  const canvas = useOptionalCanvasSession();
   const current = useRef<CanvasBackgroundLiveEditSession | null>(null);
   const beginCanvasEdit = useCallback(() => {
     current.current?.cancel();
     current.current = new CanvasBackgroundLiveEditSession({
-      presence: presenceProvider,
+      presence: canvas?.presence ?? presenceProvider,
       preferences: useCanvasPreferencesStore.getState(),
     });
     current.current.begin();
-  }, []);
+  }, [canvas]);
   const previewCanvasEdit = useCallback((background: CanvasBackgroundState) => {
     current.current?.preview(background);
   }, []);

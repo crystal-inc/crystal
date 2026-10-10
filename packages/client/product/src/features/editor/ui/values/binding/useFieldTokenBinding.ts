@@ -41,7 +41,7 @@ export function useFieldTokenBinding({
   const bindToken = picker.bind;
   const surfaces = useBindingSurfaces({
     currentValue: available ? currentValue : null,
-    bind: (token) => void bindToken(token),
+    bind: (token) => bindToken(token),
   });
   const { closePicker } = surfaces;
   const binding = picker.binding;

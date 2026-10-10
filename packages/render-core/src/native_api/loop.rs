@@ -808,6 +808,7 @@ pub(crate) fn run_thread(
     // Capability belongs to the target, even before its first render cycle.
     gpu.set_supported(target.supports_gpu_timing());
     let mut dirty = false;
+    let mut resource_active = true;
     let mut retry_after_missing_drawable = false;
     let mut export_replies = ExportReplies::new();
     let mut presentations = PendingPresentations::default();
@@ -823,7 +824,7 @@ pub(crate) fn run_thread(
                 .map_or(0, |trace| trace.runtime.control().recording_generation()),
         );
         let next = match receive_strategy(
-            dirty && render_drive == RenderDrivePolicy::Autonomous,
+            dirty && resource_active && render_drive == RenderDrivePolicy::Autonomous,
             export_replies.has_pending(),
             state.has_background(),
             retry_after_missing_drawable,
@@ -846,6 +847,73 @@ pub(crate) fn run_thread(
 
         match next {
             Some(Msg::Shutdown) => break,
+            Some(Msg::ClaimResourceBudget { generation, reply }) => {
+                let Some(_work) = RenderWorkGuard::try_start(&control) else {
+                    drop(reply);
+                    continue;
+                };
+                let result = with_resource_host_identity(
+                    state.claim_resource_budget(generation),
+                    presentation.snapshot().host_instance,
+                );
+                let _ = reply.send(result);
+            }
+            Some(Msg::SetResourceBudget {
+                generation,
+                revision,
+                cap_bytes,
+                reply,
+            }) => {
+                let Some(_work) = RenderWorkGuard::try_start(&control) else {
+                    drop(reply);
+                    continue;
+                };
+                let result = with_resource_host_identity(
+                    state.apply_resource_budget(generation, revision, cap_bytes),
+                    presentation.snapshot().host_instance,
+                );
+                let _ = reply.send(result);
+            }
+            Some(Msg::ReadResourceBudget { generation, reply }) => {
+                let Some(_work) = RenderWorkGuard::try_start(&control) else {
+                    drop(reply);
+                    continue;
+                };
+                let result = with_resource_host_identity(
+                    state.read_resource_budget(generation),
+                    presentation.snapshot().host_instance,
+                );
+                let _ = reply.send(result);
+            }
+            Some(Msg::DiscardDerivedResources { generation, reply }) => {
+                let Some(_work) = RenderWorkGuard::try_start(&control) else {
+                    drop(reply);
+                    continue;
+                };
+                // A queued hidden-cache request may arrive AFTER a visible return.
+                // Validate ownership in either case, but never clear a visible
+                // working set or override its actual render admission.
+                let result = if resource_active {
+                    state.read_resource_budget(generation)
+                } else {
+                    state.discard_derived_resources(generation)
+                };
+                if result.is_ok() && !resource_active {
+                    retry_after_missing_drawable = false;
+                    dirty = true;
+                }
+                let _ = reply.send(with_resource_host_identity(
+                    result,
+                    presentation.snapshot().host_instance,
+                ));
+            }
+            Some(Msg::SetResourceActive { active }) => {
+                resource_active = active;
+                retry_after_missing_drawable = false;
+                if active {
+                    dirty = true;
+                }
+            }
             Some(Msg::ReadPresentationState { reply }) => {
                 let Some(_work) = RenderWorkGuard::try_start(&control) else {
                     drop(reply);
@@ -871,6 +939,10 @@ pub(crate) fn run_thread(
                     drop(reply);
                     continue;
                 };
+                if !resource_active {
+                    let _ = reply.send(Err(super::RenderSettleError::Cancelled));
+                    continue;
+                }
                 let result = wait_explicit_until_full(
                     &mut *target,
                     &mut ctx,
@@ -909,7 +981,8 @@ pub(crate) fn run_thread(
                     ReadDependency::Text(id) => state.prepare_text_read(id),
                     _ => false,
                 };
-                if render_drive == RenderDrivePolicy::Autonomous
+                if resource_active
+                    && render_drive == RenderDrivePolicy::Autonomous
                     && dependency == ReadDependency::Surface
                     && dirty
                     && state.has_background()
@@ -949,7 +1022,7 @@ pub(crate) fn run_thread(
                 export_replies.publish_ready(&mut state);
             }
             None => {
-                if dirty && render_drive == RenderDrivePolicy::Autonomous {
+                if resource_active && dirty && render_drive == RenderDrivePolicy::Autonomous {
                     debug_assert!(state.has_background());
                     match present_one_frame(
                         &mut *target,
@@ -1083,7 +1156,37 @@ fn handle(
     #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
 ) -> bool {
     match message {
-        Msg::ReadPresentationState { .. } => unreachable!("loop-owned presentation observation"),
+        Msg::ReadPresentationState { .. } | Msg::SetResourceActive { .. } => {
+            unreachable!("loop-owned lifecycle observation")
+        }
+        Msg::ClaimResourceBudget { .. }
+        | Msg::SetResourceBudget { .. }
+        | Msg::ReadResourceBudget { .. }
+        | Msg::DiscardDerivedResources { .. } => unreachable!("loop-owned resource lifecycle"),
+        #[cfg(feature = "test-seams")]
+        Msg::SetMemoryExperimentBudget { budget } => {
+            state.set_memory_experiment_budget(budget);
+            true
+        }
+        #[cfg(feature = "test-seams")]
+        Msg::ReadMemoryExperimentEvidence { reply } => {
+            let budget = state.budget();
+            let (cpu_encoded_raster_est, cpu_rgba_source_est) = state.cpu_asset_bytes();
+            let _ = reply.send(super::MemoryExperimentEvidence {
+                configured_cap_bytes: budget.cap_bytes(),
+                configured_cache_limit_bytes: budget.skia_cache_limit_bytes(),
+                configured_tile_pool_bytes: budget.tile_pool_bytes(),
+                context: state.vram_report(),
+                external_effect_bytes: state.effect_transient_bytes(),
+                cpu_encoded_raster_est,
+                cpu_rgba_source_est,
+                device_resident_bytes: None,
+                pinned_bytes: None,
+                in_flight_bytes: None,
+                reclaimed_bytes: None,
+            });
+            false
+        }
         Msg::FrameCommit {
             buf,
             #[cfg(debug_assertions)]
@@ -2095,4 +2198,20 @@ mod trace_tests {
                 || record.site_id == TRACE_SITE_RENDER_PRESENT
         }));
     }
+}
+
+fn with_resource_host_identity(
+    result: Result<
+        crate::resource_budget::ResourceBudgetSnapshot,
+        crate::resource_budget::ResourceBudgetError,
+    >,
+    host_instance: u64,
+) -> Result<
+    crate::resource_budget::ResourceBudgetSnapshot,
+    crate::resource_budget::ResourceBudgetError,
+> {
+    result.map(|mut snapshot| {
+        snapshot.host_instance = Some(host_instance);
+        snapshot
+    })
 }

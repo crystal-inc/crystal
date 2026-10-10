@@ -79,16 +79,23 @@ import {
   WorkspacePreviewRuntimeProvider,
 } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
-import { ConversationProvider } from '@/features/conversations';
-import { AgentDiscoveryStartup } from '@/features/ai-agent/lifecycle/AgentDiscoveryStartup';
-import { acquireDesignRunApplication } from '@/features/design-agent/composition/designRunApplicationLifecycle';
-import { DesignRunApplicationProvider } from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
+import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import { AgentDiscoveryStartup } from '@/features/agent/queries/AgentDiscoveryStartup';
 import { AuthBoundary, AuthServicesProvider } from '@/features/auth';
 import { SettingsScreen } from '@/features/settings/SettingsScreen';
 import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
 import { AuthenticatedOnboardingBoundary } from '@/features/onboarding/AuthenticatedOnboardingBoundary';
 import { env } from '@/env';
-import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import {
+  WorkspaceRealtimeProvider,
+  WorkspaceRealtimeScope,
+} from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
+import { WorkspaceCanvas } from '@/features/editor/ui/editor/components/WorkspaceCanvas';
+import { restoreBrowserContent } from '@/features/editor/core/browser/browserContent';
+import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
+import { useSession } from '@/features/auth/core/hooks/useSession';
+import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
@@ -243,6 +250,54 @@ function AppRoutes({
   return assertNeverRoute(route);
 }
 
+/** Durable content lives above the keyed Main document and every route. */
+function ProductEditorLifetime({
+  auth,
+  children,
+}: {
+  auth: ProductAuthService;
+  children: React.ReactNode;
+}) {
+  const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
+  const session = useSession();
+  if (session.status !== 'authenticated') return null;
+  return (
+    <WorkspaceRealtimeScope
+      configuration={{
+        endpoint: workspaceRealtimeEndpoint(env.VITE_API_URL),
+        webSocketProtocols: auth.session.requireRealtimeProtocols,
+        reauthorizeWebSocketProtocols:
+          auth.session.reauthorizeRealtimeProtocols,
+        fetchDocument: documentFetch,
+        currentUserId: () => {
+          const snapshot = auth.session.getSnapshot();
+          return snapshot.status === 'authenticated'
+            ? snapshot.principal.userId
+            : null;
+        },
+      }}
+    >
+      <EditorSpaceProvider
+        persistence={{
+          ownerId: session.principal.userId,
+          content: {
+            browser: (tab) =>
+              restoreBrowserContent(tab, getClientHost().browser, (request) => (
+                <BrowserView request={request} />
+              )),
+            canvas: (tab) =>
+              restoreWorkspaceCanvasContent(tab, (request) => (
+                <WorkspaceCanvas request={request} />
+              )),
+          },
+        }}
+      >
+        {children}
+      </EditorSpaceProvider>
+    </WorkspaceRealtimeScope>
+  );
+}
+
 function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
   // Catalog and preview storage are dashboard PRECONDITIONS — every screen
   // below reads them through hooks that require them, so they are stated here
@@ -303,15 +358,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
 
   useMountEffect(() => getClientHost().configureViewport(document));
 
-  // The design-agent runtime is acquired for the product's lifetime, bound to
-  // the session every composition supplies. A host without the runtime runs
-  // without design generation — the editor says so.
-  const { auth, designAgent = null } = composition.services;
-  useMountEffect(() =>
-    designAgent
-      ? acquireDesignRunApplication(designAgent, auth.session)
-      : undefined,
-  );
+  const { auth } = composition.services;
 
   const routes = (
     <ReactProfilerBoundary id='route'>
@@ -325,18 +372,18 @@ function ProductRuntime({ composition }: ProductAppProps) {
   // cannot work without them say so themselves (see `WorkspaceDashboard`).
   const product = (
     <ReactProfilerBoundary id='product'>
-      <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
-        <DesignRunApplicationProvider
-          runtime={designAgent}
-          authSession={auth.session}
+      <AgentSessionProvider service={composition.services.agent}>
+        <AgentDiscoveryStartup />
+        <WorkspaceCatalogProvider
+          service={composition.services.workspaceCatalog}
         >
           <WorkspacePreviewRuntimeProvider
             service={composition.services.workspacePreview}
           >
             {routes}
           </WorkspacePreviewRuntimeProvider>
-        </DesignRunApplicationProvider>
-      </WorkspaceCatalogProvider>
+        </WorkspaceCatalogProvider>
+      </AgentSessionProvider>
     </ReactProfilerBoundary>
   );
 
@@ -348,24 +395,23 @@ function ProductRuntime({ composition }: ProductAppProps) {
           behind. */}
       <ApiProvider>
         <AuthServicesProvider session={auth.session} api={auth.api}>
-          <ConversationProvider service={composition.services.conversations}>
-            <AgentDiscoveryStartup />
-            <AuthBoundary>
-              <AuthenticatedOnboardingBoundary>
-                <DocumentSyncProvider
-                  session={auth.session}
-                  createDocumentSync={composition.services.createDocumentSync}
-                >
+          <AuthBoundary>
+            <AuthenticatedOnboardingBoundary>
+              <DocumentSyncProvider
+                session={auth.session}
+                createDocumentSync={composition.services.createDocumentSync}
+              >
+                <ProductEditorLifetime auth={auth}>
                   {product}
-                </DocumentSyncProvider>
-              </AuthenticatedOnboardingBoundary>
-            </AuthBoundary>
-            {E2EAuthBridge ? (
-              <Suspense fallback={null}>
-                <E2EAuthBridge />
-              </Suspense>
-            ) : null}
-          </ConversationProvider>
+                </ProductEditorLifetime>
+              </DocumentSyncProvider>
+            </AuthenticatedOnboardingBoundary>
+          </AuthBoundary>
+          {E2EAuthBridge ? (
+            <Suspense fallback={null}>
+              <E2EAuthBridge />
+            </Suspense>
+          ) : null}
         </AuthServicesProvider>
       </ApiProvider>
       {/* One route-independent profiler shell. It sits outside the product

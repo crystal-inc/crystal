@@ -1,4 +1,9 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AgentModelSummary } from '@repo/api-contracts';
@@ -34,13 +39,11 @@ it('groups equal display names by execution location and never offers an unavail
   render(
     <AiModelSelect models={models} value='missing-cli' onChange={onChange} />,
   );
-  expect(screen.queryByText('Connect Codex')).toBeNull();
-  expect(screen.queryByText('Connect Claude Code')).toBeNull();
   // Availability is the composer's notice, not a caption under the picker.
   expect(screen.queryByRole('status')).toBeNull();
   await user.click(screen.getByRole('combobox', { name: 'AI model' }));
   const list = screen.getByRole('listbox');
-  expect(within(list).getByText('Na tym urządzeniu')).toBeTruthy();
+  expect(within(list).getByText('On this device')).toBeTruthy();
   expect(within(list).getByText('AI Crystal')).toBeTruthy();
   expect(
     within(list).getAllByRole('option', { name: 'Same name' }),
@@ -66,13 +69,13 @@ it('explains a missing local executor only inside the empty local group', async 
       ]}
     />,
   );
-  expect(screen.queryByText('Connect Codex')).toBeNull();
   expect(screen.queryByText(/macOS/)).toBeNull();
   await user.click(screen.getByRole('combobox', { name: 'AI model' }));
   const list = screen.getByRole('listbox');
-  expect(within(list).getByText('Na tym urządzeniu')).toBeTruthy();
+  expect(within(list).getByText('On this device')).toBeTruthy();
+  expect(screen.queryByText('Connect Codex')).toBeNull();
   expect(
-    within(list).getByText('Dostępne w aplikacji Crystal na macOS.'),
+    within(list).getByText('Available in the Crystal macOS app.'),
   ).toBeTruthy();
   // The note is not a choice.
   expect(within(list).getAllByRole('option')).toHaveLength(1);
@@ -80,10 +83,10 @@ it('explains a missing local executor only inside the empty local group', async 
 });
 
 it.each([
-  ['agent.executable-missing', 'Zainstaluj CLI'],
-  ['agent.provider-not-authenticated', 'Zaloguj się'],
-  ['agent.unsupported-version', 'Zaktualizuj'],
-  ['agent.process-startup-failed', 'Nie udało się uruchomić'],
+  ['agent.executable-missing', 'Install this provider’s CLI'],
+  ['agent.provider-not-authenticated', 'Sign in'],
+  ['agent.unsupported-version', 'Update'],
+  ['agent.process-startup-failed', 'Could not start'],
 ] as const)(
   'explains local %s under the local group while Crystal AI stays selected',
   async (code, message) => {

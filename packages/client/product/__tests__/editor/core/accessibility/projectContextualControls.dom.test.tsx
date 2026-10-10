@@ -42,7 +42,6 @@ function makeProvider(
     getViewport: () => viewport,
     getSelection: () => ({
       targets: selection.targets,
-      primaryKey: selection.primaryKey,
       hoveredTarget: null,
       dropTargetFrameId: null,
     }),
@@ -305,7 +304,6 @@ describe('projectContextualControls', () => {
       getComponentIndex: () => components,
       getSelection: () => ({
         targets: selection.targets,
-        primaryKey: selection.primaryKey,
         hoveredTarget: null,
         dropTargetFrameId: null,
       }),

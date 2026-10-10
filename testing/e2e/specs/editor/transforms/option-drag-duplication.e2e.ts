@@ -26,8 +26,10 @@ const VIEWPORT = { x: 200, y: 0, scale: 1 } as const;
 
 /** A plain rect at the document root — 60,420, 120 x 80. */
 const SENTINEL = 'History Sentinel';
+const SENTINEL_COPY = 'History Sentinel 1';
 /** An instance of `Main Component`'s Default variant — 380,40, 240 x 140. */
 const INSTANCE = 'Instance A';
+const INSTANCE_COPY = 'Instance A 1';
 
 /**
  * Landings chosen EMPTY and clear of every snap target by well over
@@ -92,8 +94,7 @@ const UNDO_SHORTCUT = {
 } satisfies Record<E2ETarget['os'], string>;
 
 /**
- * Wait until the SELECTED node (the copy) reports `from + delta`. The copy
- * shares its source's name, so the inspector is the unambiguous way to ask.
+ * Wait until the selected copy reports `from + delta` in the inspector.
  */
 async function waitForMovedSelection(
   harness: Harness,
@@ -132,7 +133,7 @@ async function optionDragDuplicate(
   harness: Harness,
   name: string,
   delta: Point,
-  { watchTheCopy }: { watchTheCopy: boolean },
+  { copyName, watchTheCopy }: { copyName: string; watchTheCopy: boolean },
 ): Promise<void> {
   await harness.editor.selectLayerPath([name]);
   await harness.editor.waitForSelectedNames([name]);
@@ -165,10 +166,9 @@ async function optionDragDuplicate(
     await sourceNode.dragBy(delta, gesture);
   }
 
-  await harness.editor.canvas.waitForNodeCount(name, 2);
-  // Exactly one node named `name` is selected — the copy. Two would report the
-  // name twice, and the source alone would fail the placement wait below.
-  await harness.editor.waitForSelectedNames([name]);
+  await harness.editor.canvas.waitForNodeCount(name, 1);
+  await harness.editor.canvas.waitForNodeCount(copyName, 1);
+  await harness.editor.waitForSelectedNames([copyName]);
   await waitForMovedSelection(harness, source, delta);
 }
 
@@ -185,15 +185,18 @@ describe('editor option drag duplication', () => {
       // An ordinary node, watched mid-drag. One Undo removing the copy proves
       // the gesture recorded exactly one history entry.
       await optionDragDuplicate(harness, SENTINEL, SENTINEL_DELTA, {
+        copyName: SENTINEL_COPY,
         watchTheCopy: true,
       });
       await harness.input.keyboard.press(UNDO_SHORTCUT[harness.target.os]);
+      await harness.editor.canvas.waitForNodeCount(SENTINEL_COPY, 0);
       await harness.editor.canvas.waitForNodeCount(SENTINEL, 1);
 
       // An EXISTING instance must copy as an instance of the same variant. No
       // mid-drag colour read: this landing sits partly behind the Editor tools
       // toolbar, and the sentinel already covers the preview.
       await optionDragDuplicate(harness, INSTANCE, INSTANCE_DELTA, {
+        copyName: INSTANCE_COPY,
         watchTheCopy: false,
       });
       await waitForUniqueByAccessibleName(
@@ -203,6 +206,7 @@ describe('editor option drag duplication', () => {
       );
       await (await harness.editor.property('Density')).waitForValue('Default');
       await harness.input.keyboard.press(UNDO_SHORTCUT[harness.target.os]);
+      await harness.editor.canvas.waitForNodeCount(INSTANCE_COPY, 0);
       await harness.editor.canvas.waitForNodeCount(INSTANCE, 1);
     } finally {
       try {

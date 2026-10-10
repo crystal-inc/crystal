@@ -1,3 +1,4 @@
+import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   Settings2,
@@ -276,6 +277,7 @@ export function TextInputs({
   // its writes — see `TextEditScope` for the three cases. Whole / range /
   // cursor each have a coherent mark / paragraph-attr / list-kind behavior,
   // dispatched through `apply*AtScope`.
+  const submitText = useWorkspaceCommand();
   const scope = useTextEditScope(ids);
 
   // Editing a bound field replaces its Token with the typed value. In the
@@ -298,9 +300,9 @@ export function TextInputs({
       return;
     }
     detachThen(binding, () => {
-      applyMarkAtScope(scope, ids, markName, value).catch((e) =>
-        console.error('Edit text failed:', e),
-      );
+      submitText((scene) =>
+        applyMarkAtScope(scope, ids, markName, value, undefined, scene),
+      ).catch((e) => console.error('Edit text failed:', e));
     });
   };
   const fontSizeEdit = useTextMarkNumberEditBinding({
@@ -331,9 +333,9 @@ export function TextInputs({
       return;
     }
     const write = () => {
-      applyParagraphAttrAtScope(scope, ids, attrName, value).catch((e) =>
-        console.error('Edit text failed:', e),
-      );
+      submitText((scene) =>
+        applyParagraphAttrAtScope(scope, ids, attrName, value, scene),
+      ).catch((e) => console.error('Edit text failed:', e));
     };
     if (binding) detachThen(binding, write);
     else write();
@@ -345,8 +347,8 @@ export function TextInputs({
       );
       return;
     }
-    applyListKindAtScope(scope, ids, kind).catch((e) =>
-      console.error('Edit text failed:', e),
+    submitText((scene) => applyListKindAtScope(scope, ids, kind, scene)).catch(
+      (e) => console.error('Edit text failed:', e),
     );
   };
 

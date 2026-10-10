@@ -7,9 +7,7 @@ import {
   AgentModelDiscoverySchema,
   LocalAiAssignmentSchema,
   LocalAiAssignmentStatusSchema,
-  LocalAiCanvasRequestSchema,
   LocalAiIdSchema,
-  LocalAiMediaChunkSchema,
 } from '@repo/api-contracts';
 import type {
   LocalAiHost,
@@ -39,12 +37,6 @@ export function createNativeLocalAiHost(
   subscribeProviderToolsReady?: (listener: () => void) => Promise<() => void>,
 ): LocalAiHost {
   let disposed = false;
-  let canvasHandler:
-    | ((
-        request: import('@repo/api-contracts').LocalAiCanvasRequest,
-      ) => Promise<unknown>)
-    | null = null;
-  let canvasSubscribed = false;
   const available = () => {
     if (disposed) throw nativeError('DISPOSED');
   };
@@ -270,12 +262,6 @@ export function createNativeLocalAiHost(
         if (!ended) cancel();
       }
     },
-    async receiveMedia(chunk) {
-      available();
-      await invoke('local_ai_media_chunk', {
-        chunk: LocalAiMediaChunkSchema.parse(chunk),
-      });
-    },
     async acknowledge(fence, sequence) {
       available();
       if (!Number.isSafeInteger(sequence) || sequence < 0)
@@ -287,46 +273,9 @@ export function createNativeLocalAiHost(
       const value = await invoke('local_ai_status', { fence });
       return LocalAiAssignmentStatusSchema.nullable().parse(value);
     },
-    onCanvasRequest(handler) {
-      available();
-      canvasHandler = handler;
-      if (!canvasSubscribed) {
-        canvasSubscribed = true;
-        const events = channel((value) => {
-          const frame = value as { requestId?: unknown; request?: unknown };
-          const requestId =
-            typeof frame?.requestId === 'string' ? frame.requestId : null;
-          if (!requestId || !canvasHandler) return;
-          void Promise.resolve()
-            .then(async () => {
-              const request = LocalAiCanvasRequestSchema.parse(frame.request);
-              return canvasHandler!(request);
-            })
-            .then(
-              (result) =>
-                invoke('local_ai_canvas_respond', { requestId, result }),
-              () =>
-                invoke('local_ai_canvas_respond', {
-                  requestId,
-                  error: 'UNAVAILABLE',
-                }),
-            )
-            .catch(() => undefined);
-        });
-        void invoke('local_ai_canvas_subscribe', { channel: events }).catch(
-          () => {
-            canvasSubscribed = false;
-          },
-        );
-      }
-      return () => {
-        if (canvasHandler === handler) canvasHandler = null;
-      };
-    },
     async dispose() {
       if (disposed) return;
       disposed = true;
-      canvasHandler = null;
       await invoke('local_ai_dispose');
     },
   };

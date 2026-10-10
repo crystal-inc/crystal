@@ -23,6 +23,7 @@ export { parse, type ParseOptions, type ParseResult, type ParseDiagnostic } from
 export { print, printSubtree, printOpenTag, type PrintOptions } from './text/print';
 export { printRichText, parseRichText, canonicalizeTextDoc, emptyTextDoc } from './text/richText';
 export { type CrystalPatch, type CrystalPatchOp, opNodeId } from './diff/patch';
+export { isWithinScope, writeScopeAllows, type ParentLookup } from './diff/writeScope';
 export { diff } from './diff/diff';
 export { applyPatchToModel } from './diff/applyToModel';
 export { merge3, type MergePolicy, type MergeConflict, type MergeResult } from './diff/merge3';

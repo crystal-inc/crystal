@@ -10,9 +10,7 @@ import {
   componentLayerId,
   nodeSceneTarget,
   resolveSceneTarget,
-  sceneTargetKey,
   type SceneTarget,
-  type SceneTargetKey,
 } from '@repo/engine/scene';
 import {
   createStandaloneSceneGraph,
@@ -79,14 +77,8 @@ function setup(graph: Graph) {
     clearSelection: () => {
       selection = createSceneSelection();
     },
-    select: (
-      targets: readonly SceneTarget[],
-      preferredPrimaryKey?: SceneTargetKey | null,
-    ) => {
-      selection = normalizeSceneSelection(
-        createSceneSelection(targets, preferredPrimaryKey),
-        graph,
-      );
+    select: (targets: readonly SceneTarget[]) => {
+      selection = normalizeSceneSelection(createSceneSelection(targets), graph);
     },
   } as unknown as CanvasStateProvider;
   const context = {
@@ -99,15 +91,8 @@ function setup(graph: Graph) {
   const rect = {} as DOMRect;
   const move = (point: Point) =>
     marquee.onPointerMove({} as PointerEvent, point, rect);
-  const begin = (
-    point: Point,
-    prior: readonly SceneTarget[] = [],
-    primaryKey?: SceneTargetKey,
-  ) => {
-    selection = normalizeSceneSelection(
-      createSceneSelection(prior, primaryKey),
-      graph,
-    );
+  const begin = (point: Point, prior: readonly SceneTarget[] = []) => {
+    selection = normalizeSceneSelection(createSceneSelection(prior), graph);
     marquee.onPointerDown(
       { shiftKey: prior.length > 0 } as PointerEvent,
       point,
@@ -259,7 +244,7 @@ describe('Marquee selection identity and ancestor acceptance', () => {
     );
   });
 
-  it('preserves candidate order and primary when a child precedes its accepted parent', () => {
+  it('keeps the accepted parent and independent target when a child candidate comes first', () => {
     const graph = createStandaloneSceneGraph();
     add(graph, 'parent', 0, 0, undefined, 'frame');
     add(graph, 'child', 10, 10, 'parent');
@@ -275,10 +260,9 @@ describe('Marquee selection identity and ancestor acceptance', () => {
       nodeSceneTarget('other'),
       nodeSceneTarget('parent'),
     ]);
-    expect(selected.primaryKey).toBe(sceneTargetKey(nodeSceneTarget('parent')));
   });
 
-  it('preserves prior insertion order and primary when Shift finds no new hits', () => {
+  it('preserves prior members when Shift finds no new hits', () => {
     const graph = createStandaloneSceneGraph();
     add(graph, 'a', 0, 0);
     add(graph, 'b', 200, 0);
@@ -288,36 +272,34 @@ describe('Marquee selection identity and ancestor acceptance', () => {
     );
   });
 
-  it('preserves a non-last primary when Shift leaves the exact ordered selection unchanged', () => {
+  it('preserves prior members when Shift leaves the selection unchanged', () => {
     const graph = createStandaloneSceneGraph();
     add(graph, 'a', 0, 0);
     add(graph, 'b', 200, 0);
     const driver = setup(graph);
     const prior = [nodeSceneTarget('a'), nodeSceneTarget('b')];
-    const primaryKey = sceneTargetKey(prior[0]!);
-    driver.begin({ x: 9000, y: 9000 }, prior, primaryKey);
+    driver.begin({ x: 9000, y: 9000 }, prior);
     driver.move({ x: 9010, y: 9010 });
-    expect(driver.selection()).toEqual(createSceneSelection(prior, primaryKey));
+    expect(driver.selection()).toEqual(createSceneSelection(prior));
   });
 
-  it('restores the prior non-last primary after the Shift union grows and shrinks', () => {
+  it('restores prior members after the Shift union grows and shrinks', () => {
     const graph = createStandaloneSceneGraph();
     add(graph, 'a', 0, 0);
     add(graph, 'b', 200, 0);
     add(graph, 'new', 500, 500);
     const driver = setup(graph);
     const prior = [nodeSceneTarget('a'), nodeSceneTarget('b')];
-    const primaryKey = sceneTargetKey(prior[0]!);
-    driver.begin({ x: 490, y: 490 }, prior, primaryKey);
+    driver.begin({ x: 490, y: 490 }, prior);
     driver.move({ x: 610, y: 610 });
     expect(driver.selection()).toEqual(
       createSceneSelection([...prior, nodeSceneTarget('new')]),
     );
     driver.move({ x: 495, y: 495 });
-    expect(driver.selection()).toEqual(createSceneSelection(prior, primaryKey));
+    expect(driver.selection()).toEqual(createSceneSelection(prior));
   });
 
-  it('restores the prior primary after an added target is removed by live pruning', () => {
+  it('preserves prior members after an added target is removed by live pruning', () => {
     const graph = createStandaloneSceneGraph();
     add(graph, 'a', 0, 0);
     add(graph, 'b', 200, 0);
@@ -325,17 +307,15 @@ describe('Marquee selection identity and ancestor acceptance', () => {
     const driver = setup(graph);
     const prior = [nodeSceneTarget('a'), nodeSceneTarget('b')];
     const c = nodeSceneTarget('c');
-    const primaryKey = sceneTargetKey(prior[0]!);
-    driver.begin({ x: 490, y: 490 }, prior, primaryKey);
+    driver.begin({ x: 490, y: 490 }, prior);
     driver.move({ x: 610, y: 610 });
     expect(driver.selection()).toEqual(createSceneSelection([...prior, c]));
     graph.removeNode('c');
     driver.prune(c);
     driver.refresh();
-    // Pruning falls back to b, so equal target keys alone cannot skip the write.
     expect(driver.selection()).toEqual(createSceneSelection(prior));
     driver.move({ x: 620, y: 620 });
-    expect(driver.selection()).toEqual(createSceneSelection(prior, primaryKey));
+    expect(driver.selection()).toEqual(createSceneSelection(prior));
   });
 
   it('does not restore a deleted prior node on the next Shift marquee move', () => {

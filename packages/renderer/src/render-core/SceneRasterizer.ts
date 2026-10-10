@@ -587,7 +587,7 @@ export function preflightSceneRasterizerRequest(
     const rawSelectionRoots = selection
       ? assertDenseDataArray(selection.rootIds, 'request.selection.rootIds')
       : rawSnapshotRoots;
-    const ownedRootIds: string[] = [];
+    const pageRootIds: string[] = [];
     const seenRoots = new Set<string>();
     for (const [index, rootId] of rawSelectionRoots.entries()) {
       if (typeof rootId !== 'string' || rootId.length === 0) {
@@ -603,7 +603,7 @@ export function preflightSceneRasterizerRequest(
         );
       }
       seenRoots.add(rootId);
-      ownedRootIds.push(rootId);
+      pageRootIds.push(rootId);
     }
 
     const rawFonts = assertDenseDataArray(
@@ -756,7 +756,7 @@ export function preflightSceneRasterizerRequest(
       );
     }
     const resolvedRootIds = selection
-      ? ownedRootIds
+      ? pageRootIds
       : [...parsedSnapshot.rootIds];
     if (!isCandidateRootCountWithinLimits(resolvedRootIds.length)) {
       return resourceLimitResult(

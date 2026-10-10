@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  OPS,
+  POSITION_RECORD_SIZE,
+  POSITION_OFFSETS,
   HEADER_SIZE,
   DELTA_V2_VERSION,
   RECORD_TAG_V2_SIZE,
@@ -85,7 +88,10 @@ import {
 
 describe('delta layout v2', () => {
   it('pins core layout constants', () => {
-    expect(DELTA_V2_VERSION).toBe(11);
+    expect(DELTA_V2_VERSION).toBe(12);
+    expect(OPS.POSITION).toBe(4);
+    expect(POSITION_RECORD_SIZE).toBe(12);
+    expect(POSITION_OFFSETS).toEqual({ id: 0, x: 4, y: 8 });
     expect(HEADER_SIZE).toBe(12);
     expect(RECORD_TAG_V2_SIZE).toBe(8); // op u8 + pad3 + bodyLen u32
     // The CORE record size is the TS↔Rust layout contract: the Rust reader

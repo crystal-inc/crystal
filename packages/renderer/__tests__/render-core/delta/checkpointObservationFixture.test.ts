@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { expect, it } from 'vitest';
@@ -84,7 +84,10 @@ it('pins the real REVIEW overlay and LIVE serializer bytes consumed by the Metal
       dirname(fileURLToPath(import.meta.url)),
       `../../../../render-core/tests/fixtures/checkpoint-observation-${name}.bin`,
     );
-    expect(new Uint8Array(readFileSync(path))).toEqual(new Uint8Array(bytes));
+    if (process.env.UPDATE_FIXTURES === '1')
+      writeFileSync(path, new Uint8Array(bytes));
+    else
+      expect(new Uint8Array(readFileSync(path))).toEqual(new Uint8Array(bytes));
   }
   serializer.dispose();
   live.dispose();

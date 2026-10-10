@@ -15,6 +15,7 @@ import {
 } from '../core/runtime/adapters.ts';
 import {
   inspectorScrollContainer,
+  MAIN_LAYERS_ACCESSIBLE_NAME,
   sidebarScrollContainer,
 } from './inspector.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
@@ -120,7 +121,7 @@ async function waitForUniqueActionableLayerRow(
         const layers = await waitForUniqueByAccessibleName(
           target,
           automationProfile,
-          'Layer tree',
+          MAIN_LAYERS_ACCESSIBLE_NAME,
         );
         const rows = await actionableLayerRows(
           target,
@@ -229,7 +230,7 @@ async function isActionableLayerMaterialized(
   const layers = await waitForUniqueByAccessibleName(
     target,
     automationProfile,
-    'Layer tree',
+    MAIN_LAYERS_ACCESSIBLE_NAME,
   );
   const rows = await actionableLayerRows(
     target,

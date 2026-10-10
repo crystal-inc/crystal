@@ -1053,3 +1053,11 @@ pub(crate) use entry::paint_region_root_slice_with_effects;
 
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 mod filtered_tests_metal;
+
+#[cfg(test)]
+mod retained_tests;
+
+mod retained;
+
+#[cfg(test)]
+pub(crate) use entry::paint_viewport_oracle;

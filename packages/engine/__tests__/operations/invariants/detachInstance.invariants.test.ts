@@ -78,12 +78,16 @@ describe('detach instance invariants', () => {
       expect(detached.components.instanceOverrides).toBeUndefined();
       const detachedLayers = graph.getChildren(instance.id);
       expect(detachedLayers).toHaveLength(layers.length);
-      for (const { id, opacityPercent } of layers) {
-        const layer = detachedLayers.find(
-          ({ name }) => name === `Layer ${id}`,
-        )!;
+      const firstCloneNumber = Math.max(...layers.map(({ id }) => id)) + 1;
+      for (const [index, { id, opacityPercent }] of layers.entries()) {
+        const layer = detachedLayers[index]!;
+        expect(layer.name).toBe(`Layer ${firstCloneNumber + index}`);
         expect(layer.components.appearance.opacity).toBe(opacityPercent / 100);
         expect(layer.components.componentLayer).toBeUndefined();
+        expect(graph.getNode(`source-${id}`)?.name).toBe(`Layer ${id}`);
+        expect(
+          graph.getNode(`source-${id}`)?.components.appearance.opacity,
+        ).toBe(1);
       }
     },
   );

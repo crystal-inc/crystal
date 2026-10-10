@@ -1,6 +1,7 @@
 import { lazy, Suspense, useRef, useMemo, type ReactNode } from 'react';
 import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
-import { useWorkspaceSurface } from '@/features/editor/core/workspace/useWorkspaceSurface';
+import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
 import {
   CanvasContext,
@@ -45,8 +46,9 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
 
   // Engine lifecycle + preview consumer + viewport-size tracking. All
   // container-mount concerns live behind this hook.
-  const workspace = useWorkspaceSurface();
-  useCanvasEngine(containerRef, workspace.signal);
+  const session = useCanvasSession();
+  const editorSpace = useEditorSpace();
+  useCanvasEngine(containerRef, session.signal, session);
 
   const value: CanvasContextValue = useMemo(
     () => ({
@@ -59,29 +61,37 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
 
   return (
     <CanvasContext value={value}>
-      {E2EBridge ? (
+      {E2EBridge && session.main ? (
         <Suspense fallback={null}>
           <E2EBridge />
         </Suspense>
       ) : null}
-      {CandidateRenderE2EBridge ? (
+      {CandidateRenderE2EBridge && session.main ? (
         <Suspense fallback={null}>
           <CandidateRenderE2EBridge />
         </Suspense>
       ) : null}
       <div
         ref={containerRef}
+        data-canvas-view={session.descriptor.viewId}
+        onPointerDownCapture={() =>
+          editorSpace?.focus(session.descriptor.viewId)
+        }
+        onDropCapture={() => editorSpace?.focus(session.descriptor.viewId)}
         className='absolute inset-0'
-        style={
-          paintsDomBackground
+        style={{
+          // A canvas cannot scroll when PM asks to reveal a caret. Clip its
+          // owned DOM overlays at the same surface boundary as native output.
+          overflow: 'clip',
+          ...(paintsDomBackground
             ? {
                 backgroundColor: resolveWorkSurfaceColor(
                   background.color,
                   theme,
                 ),
               }
-            : undefined
-        }
+            : {}),
+        }}
         onDragEnter={handlers.onDragEnter}
         onDragLeave={handlers.onDragLeave}
         onDrop={handlers.onDrop}

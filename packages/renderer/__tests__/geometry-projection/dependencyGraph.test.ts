@@ -3,7 +3,9 @@ import {
   createTestNode as createNode,
 } from '@repo/engine/testing';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import fc from 'fast-check';
+import type { NodeComponents } from '@repo/engine/nodes';
 import { geometryInvalidationsForDirty } from '../../src/systems/SceneGeometryProjection';
 import type { DirtyFlags } from '../../src/types';
 import {
@@ -17,6 +19,85 @@ function compareCodeUnits(left: string, right: string): number {
 }
 
 describe('geometry quantity dependency graph', () => {
+  it('returns the same canonical frontier for node and component permutations', () => {
+    const graph = createStandaloneSceneGraph();
+    const ids = ['z-root', 'a-child', 'm-text', 'b-rect'];
+    for (const [index, id] of ids.entries()) {
+      const node = createNode(
+        index === 0 ? 'frame' : index === 2 ? 'text' : 'rect',
+      );
+      node.id = id;
+      graph.addNode(node, index === 1 ? ids[0] : undefined);
+    }
+    const components: readonly (keyof NodeComponents)[] = [
+      'transform',
+      'text',
+      'children',
+      'strokes',
+      'appearance',
+      'points',
+      'fills',
+    ];
+    const version = graph.getVersion();
+    const snapshots = ids.map((id) => graph.getNode(id));
+    try {
+      fc.assert(
+        fc.property(
+          fc.shuffledSubarray(ids, {
+            minLength: ids.length,
+            maxLength: ids.length,
+          }),
+          fc.array(fc.subarray([...components]), {
+            minLength: ids.length,
+            maxLength: ids.length,
+          }),
+          fc.boolean(),
+          (permutation, componentSets, allowTranslation) => {
+            const touches = new Map(
+              ids.map((id, index) => [id, new Set(componentSets[index])]),
+            );
+            const dirty: DirtyFlags = {
+              isEmpty: false,
+              nodes: new Set(ids),
+              nodeTouches: touches,
+              transformPositionOnly: new Map(ids.map((id) => [id, true])),
+              viewport: false,
+              selection: false,
+              background: false,
+              cursor: false,
+              editing: false,
+              tokens: false,
+              presence: false,
+            };
+            const expected = geometryInvalidationsForDirty(
+              graph,
+              dirty,
+              allowTranslation,
+            );
+            const reordered = {
+              ...dirty,
+              nodes: new Set(permutation),
+              nodeTouches: new Map(
+                [...touches]
+                  .reverse()
+                  .map(([id, keys]) => [id, new Set([...keys].reverse())]),
+              ),
+            };
+            expect(
+              geometryInvalidationsForDirty(graph, reordered, allowTranslation),
+            ).toEqual(expected);
+            expect(graph.getVersion()).toBe(version);
+            for (const [index, id] of ids.entries())
+              expect(graph.getNode(id)).toBe(snapshots[index]);
+          },
+        ),
+        { numRuns: 200, seed: 20261002 },
+      );
+    } finally {
+      graph.destroy();
+    }
+  });
+
   it('maps production dirty component facts to the minimal semantic frontier', () => {
     const graph = createStandaloneSceneGraph();
     const text = createNode('text');
@@ -48,7 +129,7 @@ describe('geometry quantity dependency graph', () => {
     expect(geometryInvalidationsForDirty(graph, fillDirty)).toEqual([]);
   });
 
-  it('treats only a root x/y edit as an isolated translation', () => {
+  it('omits only a settled root x/y edit from derived local geometry', () => {
     const graph = createStandaloneSceneGraph();
     const root = createNode('frame');
     root.id = 'root';
@@ -66,10 +147,13 @@ describe('geometry quantity dependency graph', () => {
       editing: false,
     } as unknown as DirtyFlags;
 
-    expect(geometryInvalidationsForDirty(graph, dirty, true)).toEqual([
-      { nodeId: root.id, quantity: 'final-transform', reason: 'translation' },
-    ]);
+    expect(geometryInvalidationsForDirty(graph, dirty, true)).toEqual([]);
     expect(geometryInvalidationsForDirty(graph, dirty, false)).toHaveLength(5);
+    const sourceProof = vi
+      .spyOn(graph, 'hasCompleteShadowProjection')
+      .mockReturnValue(false);
+    expect(geometryInvalidationsForDirty(graph, dirty, true)).toHaveLength(5);
+    sourceProof.mockRestore();
     transformPositionOnly.set(root.id, false);
     expect(geometryInvalidationsForDirty(graph, dirty, true)).toHaveLength(5);
     nodes.clear();
@@ -177,21 +261,6 @@ describe('geometry quantity dependency graph', () => {
     expect(
       textContentWorklist.some(({ nodeId }) => nodeId === unrelated.id),
     ).toBe(false);
-
-    const translationWorklist = planGeometryWorklist(
-      dependencyGraph,
-      [
-        {
-          nodeId: text.id,
-          quantity: 'final-transform',
-          reason: 'translation',
-        },
-      ],
-      compareCodeUnits,
-    );
-    expect(translationWorklist).toEqual([
-      { nodeId: text.id, quantity: 'final-transform' },
-    ]);
   });
 
   it('canonicalizes duplicate and permuted invalidation facts byte-for-byte', () => {

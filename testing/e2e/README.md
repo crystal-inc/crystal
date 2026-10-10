@@ -26,7 +26,6 @@ full
 │   ├── creation
 │   │   └── smoke
 │   └── tokens
-├── design-agent
 ├── renderer
 └── auth
 ```
@@ -161,11 +160,28 @@ project — that one runs under a fixed name other worktrees keep live data in �
 torn down in `onComplete`, pass or fail, so containers and the server process never outlive
 a run.
 
+The stack enables the unified agent's real `/rpc/agent/*` route and turn worker.
+`composeServerEnv` sets `AGENT_WORKER_ENABLED=true`,
+`AGENT_E2E_SCRIPTED_MODEL=true`, `CRYSTAL_AGENT_LOOK=false` and
+`CRYSTAL_CRITIC_ENABLED=false`. It also provisions the loopback document tenant;
+the web build enables local document sync when the agent spec is selected. The
+deterministic `crystal:e2e:scripted` model
+streams an `edit` tool call and a final answer through the normal agent service,
+document command path and event stream; it needs no external model credentials,
+renderer or device. The server rejects `AGENT_E2E_SCRIPTED_MODEL=true` unless
+`BIND_ADDRESS=127.0.0.1`, which this stack sets. These runs still use the real
+session, document membership and stream liveness checks.
+
 The run's test account is created the way a person creates one: `POST
 /auth/password/register` (email + display name, no password), a real confirmation mail
 collected from the stack's own Mailpit, then `POST /auth/password/confirm` with a token
 pulled from that mail and a freshly generated password. Nothing here is written to the
 repo — the account's email and password exist only in this run's processes.
+Provisioning also completes optional onboarding through the real account API,
+then signs that provisioning session out. This is account preparation, not a
+local bypass: completion stays on the server across scene resets and app
+restarts. Editor specs do not replay onboarding; every isolated run still gets
+its own account and database.
 
 The application page then signs **itself** in: `signInPage` drives the built page to call
 `fetch('/auth/password/sign-in', …)` and `fetch('/auth/session', …)` from the page's own
@@ -175,14 +191,9 @@ anything other than this real session. A test-only shortcut would leave a code p
 shipped server that skips the same checks a stolen credential would skip, so the sign-in a
 spec observes has to be the one a real user gets.
 
-Not every spec wants this. A spec under `specs/editor/design-agent/` or
-`specs/design-agent/` brings its own server stack and its own sign-in and navigates to that
-stack's own origin — see `pageSessionForSpec` in `config/suites.ts`. Signing the harness's
-page in for those would be actively harmful (a `localhost` session cookie is scoped to the
-host, not the port, so it would ride along to their stack too), so the harness does not do
-it: `specEntriesNeedE2EAccount` checks every spec in the run and only starts the auth stack
-when at least one of them is actually served by the static E2E server. A run selecting only
-own-session specs needs no Docker for this stack at all.
+`specEntriesNeedE2EAccount` starts the auth stack only when a selected spec is
+served by the static E2E server. Each such spec uses the same real sign-in path
+as a user.
 
 ### The packaged macOS app
 
@@ -385,6 +396,13 @@ deterministic request through the native page runtime because XCTest accepts a
 wheel gesture against the WebKit accessibility group without moving the DOM
 scroll region. The pointer click remains real; only its visibility precondition
 is established through the page runtime.
+
+A text field can be fully covered by its idle value overlay while remaining
+keyboard-editable. On embedded macOS, focus-only activation then uses native
+Option-Tab (or Option-Shift-Tab) and observes the exact input after every key,
+with at most one tab-order cycle. It never types before focus is confirmed or
+uses a DOM focus write to bypass the interaction. Ordinary and modifier clicks
+still require a reachable pointer target.
 
 Prefer:
 

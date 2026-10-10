@@ -1,3 +1,4 @@
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useMemo } from 'react';
 import type { ExportSetting } from '@repo/engine/nodes';
 import { runExport } from '@/features/editor/core/operations/runExport';
@@ -22,6 +23,7 @@ export function makeDefaultExportSetting(): ExportSetting {
  */
 export function useExportSettings(targets: readonly ResolvedSceneTarget[]) {
   const edit = useEditSelection(targets);
+  const canvas = useOptionalCanvasSession();
   const primary = targets[0];
   const node = primary?.node;
 
@@ -48,7 +50,10 @@ export function useExportSettings(targets: readonly ResolvedSceneTarget[]) {
       write(settings.filter((_, i) => i !== index)),
     runExport: (setting: ExportSetting) => {
       if (primary?.target.kind === 'node') {
-        void runExport({ nodeId: primary.target.nodeId, setting });
+        void runExport(
+          { nodeId: primary.target.nodeId, setting },
+          canvas ?? undefined,
+        );
       }
     },
   };

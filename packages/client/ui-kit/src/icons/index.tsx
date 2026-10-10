@@ -66,6 +66,7 @@ import {
   Pin as IconoirPin,
   Play as IconoirPlay,
   Plus as IconoirPlus,
+  PlusSquare as IconoirPlusSquare,
   PlusCircle as IconoirPlusCircle,
   Puzzle as IconoirPuzzle,
   Refresh as IconoirRefresh,
@@ -281,6 +282,7 @@ export const Pentagon = createIcon(IconoirPentagon, 'Pentagon');
 export const Pin = createIcon(IconoirPin, 'Pin');
 export const Play = createIcon(IconoirPlay, 'Play');
 export const Plus = createIcon(IconoirPlus, 'Plus');
+export const PlusSquare = createIcon(IconoirPlusSquare, 'PlusSquare');
 export const Puzzle = createIcon(IconoirPuzzle, 'Puzzle');
 export const Replace = createIcon(IconoirRepeat, 'Replace');
 export const RotateCw = createIcon(IconoirRefresh, 'RotateCw');

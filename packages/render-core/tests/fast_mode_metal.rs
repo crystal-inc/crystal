@@ -442,7 +442,7 @@ fn presence_gesture_engages_fast_mode_immediately() {
 
     // A presence drag overlay = an active transform gesture. It must engage
     // fast-mode IMMEDIATELY (no magnitude / sustain gate) — the legitimate case.
-    state.set_modifier(1, 5.0, 5.0);
+    assert!(state.set_modifier_group(&[1], 5.0, 5.0));
     let clock = InstantClock { start: Instant::now() };
     state.render(16.0, &clock);
     assert!(
@@ -458,7 +458,7 @@ fn first_full_frame_after_motion_has_restored_fidelity() {
         return;
     };
     settle_at_rest(&mut state);
-    state.set_modifier(1, 5.0, 5.0);
+    assert!(state.set_modifier_group(&[1], 5.0, 5.0));
     let clock = InstantClock {
         start: Instant::now(),
     };
@@ -551,4 +551,226 @@ fn explicit_fast_mode_override_does_not_keep_the_host_awake_forever() {
         "a caller-owned override must not schedule endless idle frames"
     );
     assert!(state.fast_mode_active_for_test());
+}
+
+// Explicit CLEAN owns only presence's quality lifetime. These owner-level
+// controls intentionally drive RenderState::render, including modifier flush,
+// instead of testing a detached counter model.
+fn terminal_quality_frame(
+    state: &mut RenderState,
+    x: f32,
+    y: f32,
+    scale: f32,
+) -> render_core::render::FrameType {
+    state.set_viewport(x, y, scale, SURFACE as f32, SURFACE as f32, 1.0);
+    let clock = InstantClock { start: Instant::now() };
+    state.render(1000.0, &clock)
+}
+
+#[test]
+fn explicit_clean_restores_full_quality_in_its_first_render_including_live_flush() {
+    let Some(mut state) = fresh_state() else { return; };
+    settle_at_rest(&mut state);
+    assert!(state.set_modifier_box(1, 223.3, 211.7, 170.4, 133.6, 12.0, 0.0, false));
+    terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+    assert!(state.fast_mode_active_for_test());
+    assert!(state.clean_modifiers());
+    // Cleanup leaves pending committed reindex work. The pre-frame flush must
+    // not turn this ended presence gesture back on.
+    terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+    assert!(!state.fast_mode_active_for_test());
+}
+
+#[test]
+fn explicit_clean_before_first_preview_is_terminal_and_repeated_clean_is_noop() {
+    let Some(mut state) = fresh_state() else { return; };
+    settle_at_rest(&mut state);
+    assert!(!state.clean_modifiers(), "empty CLEAN at rest is still a no-op");
+    assert!(state.set_modifier_group(&[1], 5.0, 5.0));
+    assert!(state.clean_modifiers());
+    assert!(!state.clean_modifiers(), "second CLEAN retains the terminal event");
+    terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+    assert!(!state.fast_mode_active_for_test());
+    assert!(!state.clean_modifiers());
+}
+
+#[test]
+fn successful_new_presence_after_clean_cancels_terminal_even_before_a_render() {
+    let Some(mut state) = fresh_state() else { return; };
+    settle_at_rest(&mut state);
+    assert!(state.set_modifier_group(&[1], 5.0, 5.0));
+    assert!(state.clean_modifiers());
+    assert!(state.set_modifier_group(&[1], 9.0, 7.0));
+    terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+    assert!(state.fast_mode_active_for_test());
+    assert!(state.clean_modifiers());
+    assert!(state.set_modifier_box(1, 221.0, 213.0, 170.0, 130.0, 0.0, 0.0, false));
+    terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+    assert!(state.fast_mode_active_for_test());
+}
+
+#[test]
+fn rejected_or_empty_presence_write_after_clean_does_not_cancel_terminal() {
+    let Some(mut state) = fresh_state() else { return; };
+    settle_at_rest(&mut state);
+    assert!(state.set_modifier_group(&[1], 5.0, 5.0));
+    terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+    assert!(state.clean_modifiers());
+    assert!(!state.set_modifier_group(&[], 9.0, 7.0));
+    assert!(!state.update_modifier_group(9.0, 7.0));
+    terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+    assert!(!state.fast_mode_active_for_test());
+}
+
+#[test]
+fn silent_presence_without_clean_keeps_the_four_frame_idle_window() {
+    let Some(mut state) = fresh_state() else { return; };
+    settle_at_rest(&mut state);
+    assert!(state.set_modifier_group(&[1], 5.0, 5.0));
+    terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+    assert!(state.fast_mode_active_for_test());
+    for idle_frame in 1..=4 {
+        terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+        assert_eq!(state.fast_mode_active_for_test(), idle_frame < 4);
+    }
+}
+
+#[test]
+fn clean_during_sustained_pan_preserves_viewport_idle_window() {
+    let Some(mut state) = fresh_state() else { return; };
+    settle_at_rest(&mut state);
+    terminal_quality_frame(&mut state, 40.0, 0.0, 1.0);
+    assert!(!state.fast_mode_active_for_test(), "first viewport tick is below sustain");
+    assert!(state.set_modifier_group(&[1], 5.0, 5.0));
+    terminal_quality_frame(&mut state, 80.0, 0.0, 1.0);
+    assert!(state.fast_mode_active_for_test());
+    assert!(state.clean_modifiers());
+    // CLEAN must not reset the viewport sustain counter or pending motion latch.
+    terminal_quality_frame(&mut state, 120.0, 0.0, 1.0);
+    assert!(state.fast_mode_active_for_test());
+    for idle_frame in 1..=4 {
+        terminal_quality_frame(&mut state, 120.0, 0.0, 1.0);
+        assert_eq!(state.fast_mode_active_for_test(), idle_frame < 4);
+    }
+}
+
+#[test]
+fn clean_preserves_both_explicit_override_values_and_clear_uses_ended_presence() {
+    let Some(mut state) = fresh_state() else { return; };
+    settle_at_rest(&mut state);
+    for forced in [true, false] {
+        state.set_fast_mode(forced);
+        assert!(state.set_modifier_group(&[1], 5.0, 5.0));
+        terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+        assert_eq!(state.fast_mode_active_for_test(), forced);
+        assert!(state.clean_modifiers());
+        terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+        assert_eq!(state.fast_mode_active_for_test(), forced);
+        assert!(!state.clean_modifiers());
+        state.clear_fast_mode();
+        terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+        assert!(!state.fast_mode_active_for_test());
+    }
+}
+
+#[test]
+fn clean_does_not_shorten_zoom_retile_or_its_viewport_quality_window() {
+    let Some(mut state) = fresh_state() else { return; };
+    let Some(mut reference) = fresh_state() else { return; };
+    settle_at_rest(&mut state);
+    settle_at_rest(&mut reference);
+    terminal_quality_frame(&mut state, 0.0, 0.0, 1.5);
+    assert!(state.set_modifier_group(&[1], 5.0, 5.0));
+    terminal_quality_frame(&mut state, 0.0, 0.0, 3.0);
+    assert!(state.fast_mode_active_for_test());
+    assert!(state.clean_modifiers());
+    terminal_quality_frame(&mut state, 0.0, 0.0, 3.0);
+    assert!(state.fast_mode_active_for_test(), "viewport idle frame 1 remains fast");
+    for _ in 0..12 {
+        terminal_quality_frame(&mut state, 0.0, 0.0, 3.0);
+        terminal_quality_frame(&mut reference, 0.0, 0.0, 3.0);
+    }
+    assert!(!state.fast_mode_active_for_test());
+    assert_eq!(frame_metrics().bake_scale_milli, 3000);
+    assert_eq!(state.read_screen_rgba_for_test(), reference.read_screen_rgba_for_test());
+}
+
+#[test]
+fn canonical_delta_then_clean_paints_full_quality_once_and_matches_fresh_pixels() {
+    let Some(mut state) = fresh_state() else { return; };
+    let Some(mut reference) = fresh_state() else { return; };
+    settle_at_rest(&mut state);
+    assert!(state.set_modifier_group(&[1], 5.0, 5.0));
+    terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+    let mut committed = bulk_header(1);
+    write_upsert(
+        &mut committed,
+        &core_bytes(1, 0, KIND_RECT, 205.3, 205.7, 160.4, 120.4,
+                    SECTION_BIT_FILLS | SECTION_BIT_EFFECTS),
+        &[fills_section(RED), vec![0, 0]].concat(),
+    );
+    state.apply_deltas(&committed);
+    reference.apply_deltas(&committed);
+    assert!(state.clean_modifiers());
+    let outcome = terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+    assert!(!state.fast_mode_active_for_test(), "release renders full AA immediately");
+    assert_eq!(outcome, render_core::render::FrameType::Partial);
+    let release_pixels = state.read_screen_rgba_for_test();
+    let mut completed = false;
+    for _ in 0..8 {
+        let outcome = terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+        assert!(release_pixels == state.read_screen_rgba_for_test(), "tile catchup must preserve the first full-quality release image");
+        if completed {
+            assert_eq!(frame_metrics().tiles_rerastered, 0, "no later presence falling-edge bake");
+        }
+        completed |= outcome == render_core::render::FrameType::Full;
+    }
+    assert!(completed, "the release tile schedule must converge");
+    assert_eq!(release_pixels, state.read_screen_rgba_for_test());
+    for _ in 0..8 {
+        terminal_quality_frame(&mut reference, 0.0, 0.0, 1.0);
+    }
+    assert_eq!(release_pixels, reference.read_screen_rgba_for_test());
+}
+
+#[test]
+fn repeated_empty_clean_after_committed_cleanup_flush_keeps_noop_wake_semantics() {
+    let Some(mut state) = fresh_state() else { return; };
+    settle_at_rest(&mut state);
+    assert!(state.set_modifier_box(1, 220.0, 213.0, 170.0, 130.0, 0.0, 0.0, false));
+    terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+    assert!(state.clean_modifiers());
+    // A delta resolves the cleanup reindex before render and internally raises
+    // the ordinary presence latch. The second CLEAN remains an idempotent no-op.
+    state.apply_deltas(&blur_leaf());
+    assert!(!state.clean_modifiers());
+    terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+    assert!(!state.fast_mode_active_for_test());
+}
+
+#[test]
+fn new_per_node_translation_and_corner_after_clean_cancel_terminal() {
+    let Some(mut state) = fresh_state() else { return; };
+    // Two roots make the per-node translation a live-raster fallback, retaining
+    // its existing flush-based engage behavior rather than changing the
+    // compositor-only full-root translation policy.
+    let mut scene = bulk_header(2);
+    for (id, x) in [(1, 200.0), (2, 420.0)] {
+        write_upsert(
+            &mut scene,
+            &core_bytes(id, 0, KIND_RECT, x, 200.0, 160.0, 120.0, SECTION_BIT_FILLS),
+            &fills_section(RED),
+        );
+    }
+    state.apply_deltas(&scene);
+    settle_at_rest(&mut state);
+    assert!(state.set_modifier_group(&[1, 2], 5.0, 5.0));
+    assert!(state.clean_modifiers());
+    assert!(state.set_modifier(1, 11.0, 7.0));
+    terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+    assert!(state.fast_mode_active_for_test(), "accepted per-node flush restarts presence");
+    assert!(state.clean_modifiers());
+    assert!(state.set_modifier_corner(1, [3.0, 4.0, 5.0, 6.0]));
+    terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
+    assert!(state.fast_mode_active_for_test(), "accepted corner write restarts presence");
 }

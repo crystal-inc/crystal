@@ -8,7 +8,13 @@ mod frame_target;
 mod gpu_metrics;
 mod host;
 mod r#loop;
+#[cfg(feature = "test-seams")]
+mod memory_experiment;
 mod messages;
+#[cfg(feature = "test-seams")]
+pub use memory_experiment::{
+    MemoryExperimentControl, MemoryExperimentError, MemoryExperimentEvidence,
+};
 mod present_metrics;
 mod presentation;
 
@@ -38,6 +44,48 @@ pub use present_metrics::{
     NativePresentMetrics, NATIVE_PRESENT_METRICS_BYTES, NATIVE_PRESENT_METRICS_MAGIC,
 };
 pub use presentation::{PresentationSnapshot, PresentedFrameCallback};
+
+#[cfg(all(test, feature = "test-seams", feature = "metal", target_os = "macos"))]
+mod memory_experiment_host_tests {
+    use super::*;
+    use crate::{budget::VramBudget, render::Viewport};
+
+    #[test]
+    fn runtime_targets_and_observations_cross_the_real_host_without_reclaim_credit() {
+        let host = RenderHost::spawn(
+            || OffscreenTarget::build_metal(64, 64),
+            HostConfig {
+                viewport: Viewport {
+                    surface_w: 64.0,
+                    surface_h: 64.0,
+                    ..Viewport::default()
+                },
+                budget: Some(VramBudget::with_cap_bytes(32 * 1024 * 1024)),
+                frame_budget_ms: 16.0,
+                render_drive: RenderDrivePolicy::Explicit,
+            },
+        )
+        .expect("real Metal host required; absent GPU is not a pass");
+        assert_eq!(
+            host.set_memory_experiment_budget(VramBudget::with_cap_bytes(1)),
+            Err(MemoryExperimentError::InvalidBudget)
+        );
+        host.set_memory_experiment_budget(VramBudget::with_cap_bytes(16 * 1024 * 1024))
+            .unwrap();
+        let observed = host.read_memory_experiment_evidence().unwrap();
+        assert_eq!(observed.configured_cap_bytes, 16 * 1024 * 1024);
+        assert_eq!(observed.configured_tile_pool_bytes, 8 * 1024 * 1024);
+        assert_eq!(observed.device_resident_bytes, None);
+        assert_eq!(observed.pinned_bytes, None);
+        assert_eq!(observed.in_flight_bytes, None);
+        assert_eq!(observed.reclaimed_bytes, None);
+        host.shutdown();
+        assert_eq!(
+            host.set_memory_experiment_budget(VramBudget::desktop()),
+            Err(MemoryExperimentError::HostDead)
+        );
+    }
+}
 
 #[cfg(test)]
 use crate::render::engine::{ExportOutcome, NodeExportRequest, RegionExportRequest};
@@ -81,7 +129,8 @@ mod protocol_tests {
                 h: 1,
                 reply
             }
-            .read_dependency() == messages::ReadDependency::Surface,
+            .read_dependency()
+                == messages::ReadDependency::Surface,
             "pixel readbacks still require completed surface content"
         );
     }
@@ -818,7 +867,8 @@ mod metal_tests {
         let scene = text_heavy_scene();
         let host = spawn_counting_host(frames)?;
         use crate::testing::export_fixture::{FONT_BYTES, FONT_ID};
-        host.register_font(FONT_ID, FONT_ID, FONT_BYTES.to_vec(), 400, 0, 0).unwrap();
+        host.register_font(FONT_ID, FONT_ID, FONT_BYTES.to_vec(), 400, 0, 0)
+            .unwrap();
         assert_eq!(
             host.apply_deltas(scene.clone()).unwrap(),
             0,
@@ -860,7 +910,8 @@ mod metal_tests {
             let clock = InstantClock::new();
             for _ in 0..1_000 {
                 if state.export_step(f64::INFINITY, &clock) == FrameType::Full {
-                    let Some(ExportOutcome::Completed(bytes)) = state.take_export_outcome(id) else {
+                    let Some(ExportOutcome::Completed(bytes)) = state.take_export_outcome(id)
+                    else {
                         panic!("reference export must complete");
                     };
                     // The shared decoder accepts any Skia encoded image, including JPEG.
@@ -1111,9 +1162,7 @@ mod metal_tests {
     fn active_and_queued_exports_are_cancellable_by_id() {
         let frames = Arc::new(AtomicUsize::new(0));
         let Some((host, _scene)) = parked_host_on_text_scene(Arc::clone(&frames)) else {
-            eprintln!(
-                "active_and_queued_exports_are_cancellable_by_id: no Metal device; skipping"
-            );
+            eprintln!("active_and_queued_exports_are_cancellable_by_id: no Metal device; skipping");
             return;
         };
 
@@ -1224,5 +1273,67 @@ mod metal_tests {
         host.shutdown();
 
         assert_eq!(ticket.wait(), Err(HostDead));
+    }
+}
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+mod production_resource_budget_tests {
+    use super::*;
+    use crate::{budget::VramBudget, render::Viewport, resource_budget::ResourceBudgetError};
+    #[test]
+    fn production_quota_and_derived_discard_preserve_sole_rgba_sources_and_fence_replaced_owners() {
+        let host = RenderHost::spawn(
+            || OffscreenTarget::build_metal(64, 64),
+            HostConfig {
+                viewport: Viewport {
+                    surface_w: 64.0,
+                    surface_h: 64.0,
+                    ..Default::default()
+                },
+                budget: Some(VramBudget::desktop()),
+                frame_budget_ms: 16.0,
+                render_drive: RenderDrivePolicy::Explicit,
+            },
+        )
+        .expect("actual Metal host required; unavailable is not pass");
+        host.register_asset_rgba(91, vec![255; 16], 2, 2).unwrap();
+        let original = host.claim_resource_budget(11).unwrap();
+        assert_eq!(original.reference_bytes, 512 * 1024 * 1024);
+        assert_eq!(original.cpu_rgba_bytes_estimate, 16);
+        let changed = host.set_resource_budget(11, 1, 16 * 1024 * 1024).unwrap();
+        assert!(original.host_instance.is_some());
+        assert_eq!(changed.host_instance, original.host_instance);
+        assert_eq!(changed.cap_bytes, 16 * 1024 * 1024);
+        assert_eq!(changed.tile_pool_bytes, 8 * 1024 * 1024);
+        assert_eq!(changed.cpu_decoded_limit_bytes, 16 * 1024 * 1024);
+        assert_eq!(changed.retained_text_limit_bytes, 16 * 1024 * 1024);
+        assert!(matches!(
+            host.set_resource_budget(11, 2, 1),
+            Err(ResourceBudgetError::InvalidBudget)
+        ));
+        host.set_resource_active(false).unwrap();
+        let trimmed = host.discard_derived_resources(11).unwrap();
+        assert_eq!(trimmed.cpu_rgba_bytes_estimate, 16);
+        host.claim_resource_budget(12).unwrap();
+        assert!(matches!(
+            host.set_resource_budget(11, 3, 32 * 1024 * 1024),
+            Err(ResourceBudgetError::StaleOwner)
+        ));
+        assert!(matches!(
+            host.discard_derived_resources(11),
+            Err(ResourceBudgetError::StaleOwner)
+        ));
+        assert_eq!(
+            host.read_resource_budget(12)
+                .unwrap()
+                .cpu_rgba_bytes_estimate,
+            16
+        );
+        host.set_resource_active(true).unwrap();
+        host.shutdown();
+        assert!(matches!(
+            host.read_resource_budget(12),
+            Err(ResourceBudgetError::HostDead)
+        ));
     }
 }

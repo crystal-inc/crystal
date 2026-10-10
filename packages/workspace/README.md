@@ -39,21 +39,17 @@ src/
 │   ├── insertNodeForest.ts   — insertNodeForest(doc, pageId, nodes, { label, parentId? }): one doc.atomic → batchUpdate → parents-first addNode → maybeCleanupNode sweep = a forest of pre-built nodes inserted as ONE undo. The shared "bulk import" insert step; both importers (web-import + .fig) route through it (callers sort to parents-first first).
 │   ├── createImportedWorkspace.ts — createImportedWorkspace({ workspaceId, workspaceName, register }, populate): the shared "import → NEW workspace" document orchestration. The product application supplies the canonical ID and metadata callback; this helper owns the pooled WorkspaceDoc open, populate-before-register transaction boundary, failure cleanup, and warm handoff lifecycle. Successful imports hold their document until editor bootstrap claims the handoff (or the safety net expires), so the pool refcount never drops to zero during navigation.
 │   ├── values/                — direct atomic Property-source prepare+edit, indexed propagation, and consumer routing
-│   └── candidate/            — validated, replayable candidate-operation batches
-│       ├── candidateOperation.ts — trust-boundary parsing, budgets, exact keys, and deep freeze
-│       ├── applyCandidateOperations.ts — validate → isolated dry run → re-validate →
-│                                   atomic execution through `WorkspaceActionRunner` as one
-│                                   labeled undo step; frozen resources are re-hashed before use
-│       ├── createCandidateInstance.ts / nodeForestToCandidateOperations.ts — producers
-│       ├── postInsertEditContract.ts / postInsertEditPrivacyProjection.ts — strict bounded,
-│                                   content-free edit-batch wire contract and privacy projection
-│       ├── postInsertEditCapture.ts — consented local tracked transaction attribution,
-│                                   deterministic batching, retry, and lifecycle cleanup
-│       └── index.ts
+│   └── candidate/            — retained document compatibility helpers
+│       ├── preparedCandidateResourceStore.ts — verified resource bodies for snapshot hydration
+│       ├── rawWorkspaceUpdateProtection.ts — protected-root guard for raw updates
+│       └── index.ts          — public raw-update guard
 │
 ├── snapshots/                — canonical native scene data ⇄ a workspace
 │   ├── createWorkspaceFromNativeSnapshot.ts — validated hydration into an ephemeral document
 │   └── tokenSetResourceShape.ts — portable path-keyed ⇄ canonical identity-keyed mapping
+│
+├── web-import/               — @repo/workspace/web-import: captured web layers → SourceImportIR
+│                               with an injected font resolver; shared by product import and agent URL attachments
 │
 ├── undo/Undo.ts              — Y.UndoManager wrapper with labeled stack items
 └── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
@@ -87,53 +83,14 @@ Barrel exports from `./src/index.ts`:
 | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `WorkspaceDoc`, `WorkspaceDocOptions`, `workspaceDbName(id)`, `WorkspacePage`                            | document composition                                                                      |
 | `ValueSourceIndex`, `ConsumerAddress`, `PropertySourceDiagnostics`, `ComponentRegistry`                  | cross-page source ownership, runtime diagnostics, and component indexes                   |
-| `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)`, `atomicWithBinaryResources(...)`                  | labeled undo plus rollback-safe candidate resource writes                                 |
+| `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)`, `atomicWithBinaryResources(...)`                  | labeled undo plus rollback-safe binary resource writes                                 |
 | `Persistence`                                                                                            | IndexedDB persistence                                                                     |
 | `createLocalWorkspaceCatalog`, `WorkspaceCatalog`                                                        | product workspace metadata and visits                                                     |
 | `createWorkspaceFromNativeSnapshot`, `identityKeyedTokenSet`, `resourceShapeFromSet`                     | native snapshot hydration and Token Set resource mapping                                  |
 | `createToken`, `setPropertySource`, `propagateValueSources`, `propagateAllValueSources`                  | lazy first-Token creation, atomic Property-source apply/detach, and indexed re-evaluation |
-| candidate-operation parsers, applicators, placement binders, commit contracts, and producers             | validated generator-to-workspace contract                                                 |
-| `createPostInsertEditCaptureSession`, `parsePostInsertEditBatch`, `POST_INSERT_EDIT_BATCH_CONTRACT_HASH` | consented, bounded post-insert edit summaries                                             |
-
-`candidate-place` is the only authority mode that can execute the
-`placeCandidateRoot` operation. Placement is not a parallel mutation path: it
-stays inside the shared candidate executor's **validate → isolated dry run →
-re-validate → atomic execute** invariant. `candidate-create` and
-`candidate-patch` reject every placement operation, and placement cannot widen
-ordinary candidate operations to mutate an existing parent or sibling.
-`assertAndApplyCandidateRootPlacement` is deliberately internal: the public
-barrel exposes read-only target validation/derivation, while every public
-placement mutation route funnels through `applyCandidateOperations`.
-
-A successful `bindCandidatePlacement` handoff returns both the frozen cumulative
-artifact and `cumulativeOperationsHash`. That hash covers the complete creation
-and placement operation sequence and is equal across repeated independent binds.
-Its parser, deep-freeze, and hash all consume the same bounded canonical
-descriptor snapshot; no live proxy value is reread after validation.
-It is distinct from `placementBinding.placementOperationHash` (the placement
-suffix only), from the artifact's source/snapshot references, and from the
-placement-binding hash.
+| `inspectRawWorkspaceUpdateProtection`                                                            | checks raw updates before document persistence                                            |
 
 `SceneGraph`, `TokenStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/tokens` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
-
-### Post-insert edit observation
-
-Post-insert capture is an observational workspace boundary, not a mutation or
-selection authority. A session starts only after independently re-hashing the
-current page snapshot against an exact `CandidateCommitReceiptV1`, confirming
-every unique created root, and receiving explicit telemetry consent. It listens
-at the Yjs transaction boundary and includes only local tracked direct, undo,
-and redo changes attributable to those roots. Remote, ephemeral, bootstrap,
-selection/viewport, and outside-subtree writes are excluded.
-
-Serialized batches contain closed category/source/node counts, elapsed counts,
-and hashes of a projection limited to node identity/type/parent relation,
-component-key presence, finite geometry, and text-length buckets. Raw text,
-names, paint/material/resource/Token/plugin values, snapshots, node payloads,
-prompts, presentation order, and pick labels are never serialized or hashed.
-Delivery runs after the editor transaction and cannot roll back or block it;
-failed bounded batches remain retryable, while close, abort, destroy, root
-deletion, and exact limits detach observation idempotently.
 
 ## Testing subpath
 
@@ -281,7 +238,7 @@ The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynce
 
 ## Ephemeral documents and resource registries
 
-`WorkspaceDoc.createEphemeral(opts)` creates an isolated document with no persistence and no pool membership. Calls using the same `workspaceId` still produce independent instances, and `destroy()` tears each one down immediately. Candidate dry runs and native-snapshot hydration use this path so they never contend with the user's persisted document or attach IndexedDB.
+`WorkspaceDoc.createEphemeral(opts)` creates an isolated document with no persistence and no pool membership. Calls using the same `workspaceId` still produce independent instances, and `destroy()` tears each one down immediately. Native-snapshot hydration uses this path so they never contend with the user's persisted document or attach IndexedDB.
 
 `doc.addImage(hash, bytes)` / `getImage(hash)` and `doc.addFont({ id, family, weight, italic, bytes })` / `getFont(id)` / `getFonts()` are document resource registries. Font resources retain their exact text tuple, letting isolated renderers match cloned document bytes to serialized text runs without guessing from an opaque resource id. Both registries copy on write and read so callers cannot mutate CRDT-owned byte arrays through shared references. The registries stay outside UndoManager scope: immutable, content-addressed resources may outlive the node that currently references them.
 

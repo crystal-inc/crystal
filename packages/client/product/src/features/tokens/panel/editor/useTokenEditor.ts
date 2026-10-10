@@ -13,7 +13,10 @@ export type TokenEditorTarget =
       readonly value: TokenValue | null;
       /** Told the new Token's path once it exists (e.g. to bind it to the field). */
       readonly onCreated:
-        | ((token: { readonly name: string; readonly type: TokenType }) => void)
+        | ((token: {
+            readonly name: string;
+            readonly type: TokenType;
+          }) => void | Promise<unknown>)
         | null;
       /** Where focus goes when the editor closes; null = where it came from. */
       readonly returnFocus: RefObject<HTMLElement | null> | null;

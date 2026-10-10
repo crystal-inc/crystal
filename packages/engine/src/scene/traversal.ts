@@ -85,17 +85,36 @@ export function hitTest(
   effectiveBox?: (id: string) => EffectiveNodeBox | null,
 ): string | null {
   const rootIds = graph.getRootIds();
+  // A spatial candidate needs its ancestors for visibility and clipping, even
+  // when those ancestors are not candidates themselves. This is a structural
+  // filter, never an AABB prune: an unclipped child may paint outside its parent.
+  const candidateBranches =
+    candidateIds === undefined ? undefined : new Set<string>();
+  if (candidateIds !== undefined && candidateBranches) {
+    for (const candidateId of candidateIds) {
+      let id: string | null = candidateId;
+      while (id !== null && !candidateBranches.has(id)) {
+        const node: BaseNode | undefined = graph.getNode(id);
+        if (!node) break;
+        candidateBranches.add(id);
+        id = node.parentId;
+      }
+    }
+  }
 
   for (let i = rootIds.length - 1; i >= 0; i--) {
+    const rootId = rootIds[i]!;
+    if (candidateBranches && !candidateBranches.has(rootId)) continue;
     const hit = hitTestNode(
       graph,
-      rootIds[i]!,
+      rootId,
       worldPoint,
       sliceOutlineTolerance,
       fullHitIds,
       candidateIds,
       grabTolerance,
       effectiveBox,
+      candidateBranches,
     );
     if (hit) return hit;
   }
@@ -179,6 +198,7 @@ function hitTestNode(
   candidateIds: ReadonlySet<string> | undefined,
   grabTolerance: number,
   effectiveBox: ((id: string) => EffectiveNodeBox | null) | undefined,
+  candidateBranches: ReadonlySet<string> | undefined,
 ): string | null {
   const node = graph.getNode(id);
   if (!node || !node.components.appearance.visible) return null;
@@ -190,15 +210,18 @@ function hitTestNode(
     if (descendantsPassClip) {
       const children = autoLayoutPaintOrder(node, graph.getChildIds(id));
       for (let i = children.length - 1; i >= 0; i--) {
+        const childId = children[i]!;
+        if (candidateBranches && !candidateBranches.has(childId)) continue;
         const hit = hitTestNode(
           graph,
-          children[i]!,
+          childId,
           worldPoint,
           sliceOutlineTolerance,
           fullHitIds,
           candidateIds,
           grabTolerance,
           effectiveBox,
+          candidateBranches,
         );
         if (hit) return hit;
       }

@@ -4,7 +4,6 @@ import {
   componentLayerId,
   nodeSceneTarget,
   nodeSceneTargets,
-  sceneTargetKey,
   type SceneTarget,
 } from '@repo/engine/scene';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -60,9 +59,6 @@ describe('highest selected ancestors', () => {
     hierarchy();
     useSelectionStore.getState().setSelection(nodeSceneTargets(ids));
     expect(selected()).toEqual([nodeSceneTarget('outer')]);
-    expect(useSelectionStore.getState().selection.primaryKey).toBe(
-      sceneTargetKey(nodeSceneTarget('outer')),
-    );
   });
 
   it('shift-selecting an ancestor replaces descendants and toggling it off does not resurrect them', () => {
@@ -77,27 +73,16 @@ describe('highest selected ancestors', () => {
     expect(selected()).toEqual([]);
   });
 
-  it('keeps siblings and preserves a surviving history primary', () => {
+  it('keeps siblings and restores history members', () => {
     const graph = hierarchy();
     graph.addNode({ ...createTestNode('rect'), id: 'other-child' }, 'inner');
     const targets = nodeSceneTargets(['child', 'other-child']);
-    useSelectionStore
-      .getState()
-      .restoreSelection({ targets, primaryKey: sceneTargetKey(targets[0]!) });
+    useSelectionStore.getState().restoreSelection({ targets });
     expect(selected()).toEqual(targets);
-    expect(useSelectionStore.getState().selection.primaryKey).toBe(
-      sceneTargetKey(targets[0]!),
-    );
-    useSelectionStore
-      .getState()
-      .restoreSelection({
-        targets: nodeSceneTargets(['child', 'outer']),
-        primaryKey: sceneTargetKey(targets[0]!),
-      });
+    useSelectionStore.getState().restoreSelection({
+      targets: nodeSceneTargets(['child', 'outer']),
+    });
     expect(selected()).toEqual([nodeSceneTarget('outer')]);
-    expect(useSelectionStore.getState().selection.primaryKey).toBe(
-      sceneTargetKey(nodeSceneTarget('outer')),
-    );
   });
 
   it('uses exact instance path prefixes without conflating other instances or source nodes', () => {
@@ -124,16 +109,14 @@ describe('highest selected ancestors', () => {
   it('covers instance layers through a selected concrete ancestor above their root', () => {
     const graph = hierarchy();
     graph.addNode({ ...createTestNode('frame'), id: 'instance-a' }, 'inner');
-    useSelectionStore
-      .getState()
-      .setSelection([
-        {
-          kind: 'instance-layer',
-          instanceId: 'instance-a',
-          layerPath: [componentLayerId('label')],
-        },
-        nodeSceneTarget('outer'),
-      ]);
+    useSelectionStore.getState().setSelection([
+      {
+        kind: 'instance-layer',
+        instanceId: 'instance-a',
+        layerPath: [componentLayerId('label')],
+      },
+      nodeSceneTarget('outer'),
+    ]);
     expect(selected()).toEqual([nodeSceneTarget('outer')]);
   });
 
@@ -175,13 +158,10 @@ describe('highest selected ancestors', () => {
         components: createTestComponentIndex(graph),
       }),
     );
-    const primaryKey = sceneTargetKey(nodeSceneTarget('outer'));
     useSelectionStore.getState().restoreSelection({
       targets: nodeSceneTargets(['outer', 'sibling', 'independent']),
-      primaryKey,
     });
     graph.moveNode('sibling', 'inner');
     expect(selected()).toEqual(nodeSceneTargets(['outer', 'independent']));
-    expect(useSelectionStore.getState().selection.primaryKey).toBe(primaryKey);
   });
 });
