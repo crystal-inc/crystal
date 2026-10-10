@@ -1,6 +1,6 @@
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import { createCanvasSession } from './canvasSession';
-import { createSceneStore } from '../stores/scene';
+import { createSceneStore, attachSceneGraph } from '../stores/scene';
 import { createSelectionStore } from '../stores/selection';
 import { createViewportStore } from '../stores/viewport';
 import { createFrameLockStore } from '../stores/frameLock';
@@ -38,6 +38,7 @@ export function createPageCanvasSession(
   const scene = createSceneStore();
   scene.setState({
     graph: page.sceneGraph,
+    attachmentToken: Symbol('page-canvas-attachment'),
     version: page.sceneGraph.getVersion(),
     structuralVersion: page.sceneGraph.getStructuralVersion(),
   });
@@ -49,6 +50,7 @@ export function createPageCanvasSession(
   const selection = createSelectionStore(
     () => page.sceneGraph,
     (targets) => captureCreationProperties(targets, captureContext),
+    scene,
   );
   const viewport = createViewportStore(selection);
   if (initial?.workspaceId === document.id && initial.pageId === page.id) {
@@ -104,6 +106,7 @@ export function createPageCanvasSession(
   return {
     session,
     attach() {
+      const releaseGraph = attachSceneGraph(page.sceneGraph, scene);
       // Reconcile view-local state against the current canonical content on cold return.
       const previous = selection.getState();
       previous.setSelection(
@@ -115,7 +118,6 @@ export function createPageCanvasSession(
             target,
           }),
         ),
-        previous.selection.primaryKey,
       );
       previous.setHovered(null);
       scene.setState({
@@ -130,12 +132,7 @@ export function createPageCanvasSession(
       void ensureDocumentFontsResident(page).catch((error: unknown) =>
         console.warn('[side canvas] document font load failed', error),
       );
-      const releaseGraph = page.sceneGraph.subscribeAll(() =>
-        scene.setState({
-          version: page.sceneGraph.getVersion(),
-          structuralVersion: page.sceneGraph.getStructuralVersion(),
-        }),
-      );
+
       const releaseEditing = document.subscribeEditingSessions(() => {
         const id = document.getLocalEditingNodeId();
         editing
@@ -158,6 +155,7 @@ export function createPageCanvasSession(
       };
     },
     close() {
+      selection.getState().cancelSelectionInteraction();
       editing.getState().exitEditing();
       controller.abort();
       session.content.release();

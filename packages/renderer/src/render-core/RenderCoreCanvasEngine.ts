@@ -666,7 +666,7 @@ export class RenderCoreCanvasEngine {
     const tSystems = mark();
 
     // SHARED-DRAIN HANDOFF (the text-edit-no-repaint fix): the `DirtyTracker`'s
-    // `poll()` above ALREADY drained `graph.getRecentChangedNodeIds()` (a
+    // `poll()` above ALREADY drained `graph.getRecentNodeChanges()` (a
     // drain-once accumulator). If the serializer re-pulled it inside
     // `serializeIncremental`, it would get an EMPTY set and silently drop every
     // committed edit. So hand the tracker's flushed node-id set to the
@@ -789,7 +789,10 @@ export class RenderCoreCanvasEngine {
    * through this — the renderer package never imports the overlay.
    */
   public setFrameMetricsSink(sink: FrameMetricsSink | null): void {
-    this.frameDriver.setMetricsSink(sink);
+    this.frameDriver.setMetricsSink(
+      sink,
+      import.meta.env.DEV && this.core !== null,
+    );
     // The latency probe follows the sink: it reads the drawing buffer, which is
     // real work, so it runs while somebody is watching and not otherwise.
     const core = this.core;
@@ -880,7 +883,7 @@ export class RenderCoreCanvasEngine {
     // FINAL status so a still-unresolved failure retries naturally next frame
     // instead of silently reverting to (possibly stale) incremental pushes.
     const t0 = mark();
-    this.graphBinding.pushDelta(changedNodeIds);
+    this.graphBinding.pushDelta(changedNodeIds, dirty);
     const t1 = mark();
 
     // ── Viewport ─────────────────────────────────────────────────────────────

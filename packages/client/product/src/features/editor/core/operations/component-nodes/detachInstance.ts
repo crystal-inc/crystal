@@ -3,14 +3,14 @@ import type { OperationResult } from '@repo/workspace/operations';
 import { hasComponent, type NodeId } from '@repo/engine/nodes';
 import {
   detachInstanceInPlace,
-  type DetachInstanceFailure,
+  withNumberedNodeNames,
 } from '@repo/engine/operations';
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
-import type { ComponentIndexReader, SceneGraphLike } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 
 /**
  * What the user is told when a detach does not happen.
@@ -47,26 +47,6 @@ function noActiveDoc(): OperationResult {
     ok: false,
     error: { code: 'no-doc', message: 'No active workspace document' },
   };
-}
-
-/**
- * Detach ONE instance in place — the actual work, with no transaction of its
- * own so a batch can put many of them inside a single one.
- * Returns the failure, or `null` when the node was detached.
- */
-function _detachInstance(
-  graph: SceneGraphLike,
-  components: ComponentIndexReader,
-  pageId: string,
-  instanceId: NodeId,
-): OperationFailure | null {
-  const failure: DetachInstanceFailure | null = detachInstanceInPlace({
-    instanceGraph: graph,
-    components,
-    instancePageId: pageId,
-    instanceId,
-  });
-  return failure;
 }
 
 /**
@@ -107,15 +87,20 @@ async function runDetach(
       label,
       (mutation) => {
         const scene = mutation.scene(page.id);
-        for (const id of instanceIds) {
-          const failure = _detachInstance(
-            scene,
-            doc.componentIndex,
-            page.id,
-            id,
-          );
-          if (failure) throw new DetachFailure(failure);
-        }
+        withNumberedNodeNames((assignName) => {
+          for (const id of instanceIds) {
+            const failure = detachInstanceInPlace(
+              {
+                instanceGraph: scene,
+                components: doc.componentIndex,
+                instancePageId: page.id,
+                instanceId: id,
+              },
+              assignName,
+            );
+            if (failure) throw new DetachFailure(failure);
+          }
+        });
       },
       context?.captureSelection,
     );

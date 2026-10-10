@@ -3,7 +3,12 @@ import { ActionQueue } from './ActionQueue';
 import { AtomicContext } from './AtomicContext';
 import { AtomicError } from './AtomicError';
 import type { LocalOrigin } from '@repo/engine/scene';
-import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
+import {
+  measureDevWork,
+  devTrace,
+  devTraceId,
+  devTraceObjectId,
+} from '@repo/shared';
 
 type AttachedAtomic = <T>(
   label: string,
@@ -91,7 +96,11 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     // was never set — surface the error directly. rolledBack=false because
     // there were no writes to revert.
     try {
-      ctx.open();
+      measureDevWork(
+        'atomic.open',
+        () => ctx.open(),
+        () => ({ runtimeId, label }),
+      );
       devTrace('atomic.run.opened', () => ({ runtimeId, label }));
     } catch (cause) {
       devTrace('atomic.run.open-failed', () => ({ runtimeId, label, cause }));
@@ -107,9 +116,15 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     activeRollbackCallbacks = rollbackCallbacks;
     try {
       devTrace('atomic.run.body-entered', () => ({ runtimeId, label }));
-      const result = await Promise.resolve(fn());
+      const result = await Promise.resolve(
+        measureDevWork('atomic.body-sync', fn, () => ({ runtimeId, label })),
+      );
       devTrace('atomic.run.body-resolved', () => ({ runtimeId, label }));
-      ctx.commit();
+      measureDevWork(
+        'atomic.commit',
+        () => ctx.commit(),
+        () => ({ runtimeId, label }),
+      );
       devTrace('atomic.run.committed', () => ({ runtimeId, label }));
       return result;
     } catch (cause) {

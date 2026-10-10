@@ -13,7 +13,7 @@
  *
  *   - `NodeIndex`               — `byParent` index + getAllNodes / sorted-children caches
  *   - `BatchSiblingAllocator`   — `sys:index` allocation + batch sibling cache
- *   - `RecentChanges`           — dirty-id accumulators + the drain-order contract
+ *   - `RecentChanges`           — atomic dirty journal + independent metadata reads
  *   - `SubscriptionHub`         — subscriber sets + phase-5 fan-out
  *   - `nodeWrites` / `collectionItems` / `observerBatch` (pure modules)
  *
@@ -31,13 +31,20 @@ import type {
 } from '../nodes/types';
 import type {
   AddNodeOptions,
+  SceneGraphLike,
   CollectionKey,
   CollectionItem,
   UpdateComponentOptions,
 } from './SceneGraphLike';
 import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import { transact } from '../crdt/transact';
-import { rebuildShadow } from './shadow';
+import {
+  rebuildShadow,
+  rebuildPositionShadow,
+  rebuildTransactionShadow,
+  rebuildNodePlacement,
+} from './shadow';
+import { placementOfNode, type NodePlacement } from './nodePlacement';
 import {
   buildNodeYMap,
   clearComponent,
@@ -56,10 +63,12 @@ import {
 } from './collectionItems';
 import { NodeIndex } from './NodeIndex';
 import { BatchSiblingAllocator } from './BatchSiblingAllocator';
-import { RecentChanges } from './RecentChanges';
+import { RecentChanges, type RecentNodeChange } from './RecentChanges';
 import { SubscriptionHub } from './SubscriptionHub';
 import {
   COMPONENT_PROPERTIES,
+  INSTANCE_COMPONENT_SET_ID,
+  INSTANCE_OVERRIDES_PROPERTIES,
   SYS_INDEX,
   SYS_NAME,
   SYS_PARENT_ID,
@@ -68,10 +77,21 @@ import {
 import { compareIndices, indexAfter } from '../crdt/FractionalIndex';
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
+import { getInstanceRootNameOverride } from './instanceOverrideStorage';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
 import { assertNever } from '../utils/assert';
 import { safeCall } from '../crdt/observerDispatch';
-import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
+import {
+  measureDevWork,
+  devTrace,
+  devTraceId,
+  devTraceObjectId,
+} from '@repo/shared';
+
+interface ShadowChangeSummary {
+  readonly xyMetadata: boolean;
+  readonly hasStructural: boolean;
+}
 
 export type NodeListener = (node: BaseNode | undefined) => void;
 export type ChildrenListener = (childIds: readonly string[]) => void;
@@ -88,6 +108,9 @@ export type AllListener = (
   batch: SceneGraphBatchInfo,
 ) => void;
 
+// Weak construction provenance only: no node/history data is retained here.
+const nativeSceneReaders = new WeakSet<object>();
+
 export class SceneGraph {
   private readonly debugId = devTraceId('scene-graph');
   private readonly ydoc: Y.Doc;
@@ -95,6 +118,10 @@ export class SceneGraph {
   private readonly origin: unknown;
 
   private readonly shadow = new Map<string, BaseNode>();
+  // Precise reuse requires a fully hydrated canonical projection. Yjs keeps
+  // writes after an observer rejects them, so any failed/null rebuild revokes
+  // that proof for this owner. Only fresh hydration can establish it again.
+  private shadowProjectionComplete = true;
   private readonly removedShadows = new Map<string, BaseNode>();
 
   // Collaborators (one state-slice each; disjoint writer-sets).
@@ -104,6 +131,7 @@ export class SceneGraph {
   private readonly subscriptions = new SubscriptionHub();
 
   private versionCounter = 0;
+  private nonPositionCounter = 0;
   private structuralCounter = 0;
   private isNotifying = false;
   private destroyed = false;
@@ -131,24 +159,55 @@ export class SceneGraph {
 
     for (const [id, yNode] of this.yNodes) {
       const node = rebuildShadow(yNode);
-      if (!node) continue;
+      if (!node) {
+        this.shadowProjectionComplete = false;
+        continue;
+      }
       this.shadow.set(id, node);
       this.nodeIndex.indexAdd(id, node.parentId ?? null);
     }
 
     // Stored as a bound field so `destroy()` can detach it via unobserveDeep.
-    this.observerCallback = (events) => this.handleObserver(events);
+    this.observerCallback = (events) =>
+      measureDevWork(
+        'scene.observer',
+        () => this.handleObserver(events),
+        () => ({ graphId: this.debugId, events: events.length }),
+      );
     this.yNodes.observeDeep(this.observerCallback);
+    if (new.target === SceneGraph) nativeSceneReaders.add(this);
+  }
+
+  /** Closed native revision facts; foreign/subclass/projected readers decline. */
+  static readNativeRevision(graph: SceneGraphLike): {
+    readonly version: number;
+    readonly nonPositionVersion: number;
+    readonly complete: boolean;
+  } | null {
+    if (!isNativeSceneReader(graph)) return null;
+    if (
+      graph.destroyed ||
+      graph.isNotifying ||
+      graph.requiresLiveTransactionRead()
+    )
+      return null;
+    return {
+      version: graph.versionCounter,
+      nonPositionVersion: graph.nonPositionCounter,
+      complete: graph.shadowProjectionComplete,
+    };
   }
 
   /** Detach the Yjs observer and clear all listeners, shadows, and caches.
    *  Call when the owning page is removed so the SceneGraph can be GC'd. */
   destroy(): void {
+    nativeSceneReaders.delete(this);
     this.destroyed = true;
     this.yNodes.unobserveDeep(this.observerCallback);
     this.subscriptions.clear();
     this.recentChanges.dispose();
     this.shadow.clear();
+    this.shadowProjectionComplete = false;
     this.nodeIndex.dispose();
     this.batchSiblings.dispose();
     this.removedShadows.clear();
@@ -166,23 +225,48 @@ export class SceneGraph {
   getNode(id: string): BaseNode | undefined {
     if (this.requiresLiveTransactionRead()) {
       const yNode = this.yNodes.get(id);
-      return yNode ? (rebuildShadow(yNode) ?? undefined) : undefined;
+      return yNode
+        ? (this.readTransactionNode(id, yNode) ?? undefined)
+        : undefined;
     }
     return this.shadow.get(id);
   }
 
+  getNodePlacement(id: string): NodePlacement | undefined {
+    if (this.requiresLiveTransactionRead()) {
+      const yNode = this.yNodes.get(id);
+      return yNode ? rebuildNodePlacement(yNode) : undefined;
+    }
+    return placementOfNode(this.shadow.get(id));
+  }
+
   getNodeLive(id: string): BaseNode | undefined {
+    if (this.requiresLiveTransactionRead()) return this.getNode(id);
     const yNode = this.yNodes.get(id);
     return yNode === undefined
       ? undefined
       : (rebuildShadow(yNode) ?? undefined);
   }
 
+  *getNodeNames(): IterableIterator<string> {
+    for (const yNode of this.yNodes.values()) {
+      const authoredName = yNode.has(INSTANCE_COMPONENT_SET_ID)
+        ? getInstanceRootNameOverride(
+            yNode.get(INSTANCE_OVERRIDES_PROPERTIES) as
+              | NonNullable<NodeComponents['instanceOverrides']>['properties']
+              | undefined,
+          )
+        : undefined;
+      const name: unknown = authoredName ?? yNode.get(SYS_NAME);
+      if (typeof name === 'string') yield name;
+    }
+  }
+
   getAllNodes(): ReadonlyMap<string, BaseNode> {
     if (this.requiresLiveTransactionRead()) {
       const nodes = new Map<string, BaseNode>();
       for (const [id, yNode] of this.yNodes) {
-        const node = rebuildShadow(yNode);
+        const node = this.readTransactionNode(id, yNode);
         if (node) nodes.set(id, node);
       }
       return nodes;
@@ -303,8 +387,42 @@ export class SceneGraph {
     return this.ydoc._transaction != null && !this.isNotifying;
   }
 
+  private readTransactionNode(
+    id: string,
+    yNode: Y.Map<unknown>,
+  ): BaseNode | null {
+    const transaction = this.ydoc._transaction;
+    if (!transaction) return rebuildShadow(yNode);
+    // Reentrant observer transactions are queued behind an unpublished change.
+    // Their changed sets describe only the new transaction, not the preceding
+    // one. A complete shadow is reusable only after every earlier transaction
+    // has published; otherwise read the authoritative Y.Map directly.
+    const cleanups = this.ydoc._transactionCleanups;
+    if (cleanups.length !== 1 || cleanups[0] !== transaction) {
+      return rebuildShadow(yNode);
+    }
+    // Replacement can keep an id while changing every component. The old
+    // shadow is reusable only when the top-level map entry stayed the same.
+    const changes: ReadonlyMap<
+      object,
+      ReadonlySet<string | null>
+    > = transaction.changed;
+    const prev = changes.get(this.yNodes)?.has(id)
+      ? undefined
+      : this.shadow.get(id);
+    return rebuildTransactionShadow(
+      yNode,
+      this.shadowProjectionComplete ? prev : undefined,
+      transaction,
+    );
+  }
+
   getVersion(): number {
     return this.versionCounter;
+  }
+
+  getNonPositionVersion(): number {
+    return this.nonPositionCounter;
   }
 
   getStructuralVersion(): number {
@@ -313,45 +431,38 @@ export class SceneGraph {
 
   /** Start independent delivery at current content; caller seeds once and owns disposal. */
   createChangeReader() {
-    return this.recentChanges.createReader();
+    const reader = this.recentChanges.createReader();
+    return {
+      read: () => this.withShadowPrecision(reader.read()),
+      dispose: () => reader.dispose(),
+    };
   }
 
-  /**
-   * Drains the set of ids changed since the last call. Accumulates across
-   * observer batches so a polling consumer (e.g. the renderer's
-   * `DirtyTracker`, which runs on the next rAF tick) sees every mutation
-   * even if several batches fired between polls.
-   *
-   * Side effect: also clears the touched-component and precise transform
-   * accumulators. Drain either before changed ids when needed.
-   */
-  getRecentChangedNodeIds(): ReadonlySet<string> {
-    return this.recentChanges.drainChangedNodeIds();
+  /** Detach one coherent cross-batch change journal for the polling renderer. */
+  getRecentNodeChanges(): ReadonlyMap<string, RecentNodeChange> {
+    return this.withShadowPrecision(this.recentChanges.drainNodeChanges());
   }
 
-  /**
-   * Drains the per-node component keys touched since the last call — the
-   * precise companion to `getRecentChangedNodeIds()`. Returns only nodes that
-   * received incremental component edits (`'touched'` op); nodes that were
-   * added / recreated / removed are ABSENT (a polling consumer treats "in
-   * changed-ids but absent here" as a full update). Accumulates (unions)
-   * across observer batches, then swap-and-clears so the next call starts
-   * fresh — mirrors `getRecentChangedNodeIds()`.
-   *
-   * NOTE: `getRecentChangedNodeIds()` clears this accumulator as a side effect
-   * (so the page-switch stale-discard path can't leak). Consumers draining
-   * BOTH in the same poll MUST call `getRecentTouchedComponents()` BEFORE
-   * `getRecentChangedNodeIds()`, or this returns empty.
-   */
-  getRecentTouchedComponents(): ReadonlyMap<
-    string,
-    ReadonlySet<keyof NodeComponents>
-  > {
-    return this.recentChanges.drainTouchedComponents();
+  private withShadowPrecision(
+    changes: ReadonlyMap<string, RecentNodeChange>,
+  ): ReadonlyMap<string, RecentNodeChange> {
+    if (this.shadowProjectionComplete) return changes;
+    // A failed observer may revoke a witness already held by the renderer.
+    // Absence would not revoke it, so publish an explicit false witness.
+    return new Map(
+      [...changes].map(([id, row]) => [
+        id,
+        {
+          touched: row.touched,
+          positionOnly: row.positionOnly === undefined ? undefined : false,
+        },
+      ]),
+    );
   }
 
-  getRecentTransformPositionOnly(): ReadonlyMap<string, boolean> {
-    return this.recentChanges.drainTransformPositionOnly();
+  /** Precision can be revoked by a failed observer before the version advances. */
+  hasCompleteShadowProjection(): boolean {
+    return this.shadowProjectionComplete;
   }
 
   // --- Writes ---
@@ -682,6 +793,11 @@ export class SceneGraph {
     return this.subscriptions.subscribeNode(nodeId, cb);
   }
 
+  /** Invalidate a multi-node snapshot once after an intersecting graph batch. */
+  subscribeNodes(nodeIds: Iterable<string>, cb: () => void): () => void {
+    return this.subscriptions.subscribeNodes(nodeIds, cb);
+  }
+
   subscribeChildren(parentId: string | null, cb: ChildrenListener): () => void {
     return this.subscriptions.subscribeChildren(parentId, cb);
   }
@@ -713,12 +829,18 @@ export class SceneGraph {
     // so we don't operate on cleared shadow/listener state.
     if (this.destroyed) return;
     this.batchSiblings.clear();
-    const batch = scanEvents(events, this.yNodes, this.shadow);
+    const batch = measureDevWork(
+      'scene.scan-events',
+      () => scanEvents(events, this.yNodes, this.shadow),
+      () => ({ events: events.length }),
+    );
     if (batch.empty) return;
     devTrace('scene-graph.observer-batch.begin', () => ({
       graphId: this.debugId,
-      nodeOps: [...batch.nodeOps],
-      touched: [...batch.touched].map(([id, keys]) => [id, [...keys]]),
+      nodeOps: [...batch.nodeChanges].map(([id, c]) => [id, c.op]),
+      touched: [...batch.nodeChanges].flatMap(([id, change]) =>
+        change.touched === undefined ? [] : [[id, [...change.touched]]],
+      ),
       parentChanges: [...batch.parentChanges],
       yNodeCount: this.yNodes.size,
       versionBefore: this.versionCounter,
@@ -727,18 +849,69 @@ export class SceneGraph {
 
     this.isNotifying = true;
     try {
-      this.applyShadowChanges(batch);
-      this.invalidateCaches(batch);
-      this.fireHooks(batch);
-      this.subscriptions.fanOut(
-        batch,
-        this.recentChanges.currentBatch(),
-        (id) => this.shadow.get(id),
-        (pid) => this.nodeIndex.sortedChildIdsOf(pid),
+      const shadowSummary = measureDevWork(
+        'scene.shadow-rebuild',
+        () => {
+          try {
+            // A preceding observer can enqueue canonical writes whose event
+            // keys are absent from this batch. Reuse only when this is the
+            // sole transaction awaiting cleanup and publication.
+            const cleanups = this.ydoc._transactionCleanups;
+            const canReuseShadow =
+              cleanups.length === 1 && cleanups[0] === events[0]?.transaction;
+            return this.applyShadowChanges(batch, canReuseShadow);
+          } catch (error) {
+            // Do not reuse a pre-batch projection after canonical writes
+            // have survived a rejected observer. Preserve the original
+            // exceptional publication behavior; do not guess missed hooks.
+            this.shadowProjectionComplete = false;
+            throw error;
+          }
+        },
+        () => ({
+          graphId: this.debugId,
+          nodes: batch.nodeChanges.size,
+          touched: batch.touchedCount,
+          parents: batch.parentsAffected.size,
+        }),
+      );
+      // Teardown during canonical decoding remains terminal.
+      if (this.destroyed) return;
+      measureDevWork(
+        'scene.invalidate',
+        () => this.invalidateCaches(batch, shadowSummary),
+        () => ({
+          graphId: this.debugId,
+          nodes: batch.nodeChanges.size,
+          touched: batch.touchedCount,
+          parents: batch.parentsAffected.size,
+        }),
+      );
+      measureDevWork(
+        'scene.hooks',
+        () => this.fireHooks(batch, shadowSummary.hasStructural),
+        () => ({
+          graphId: this.debugId,
+          nodes: batch.nodeChanges.size,
+          touched: batch.touchedCount,
+          parents: batch.parentsAffected.size,
+        }),
+      );
+      measureDevWork(
+        'scene.notify-subscribers',
+        () =>
+          this.subscriptions.fanOut(
+            batch,
+            this.recentChanges.currentBatch(),
+            (id) => this.shadow.get(id),
+            (pid) => this.nodeIndex.sortedChildIdsOf(pid),
+            shadowSummary.hasStructural,
+          ),
+        () => ({ nodes: batch.nodeChanges.size }),
       );
       devTrace('scene-graph.observer-batch.applied', () => ({
         graphId: this.debugId,
-        nodeOps: [...batch.nodeOps],
+        nodeOps: [...batch.nodeChanges].map(([id, c]) => [id, c.op]),
         yNodeCount: this.yNodes.size,
         shadowCount: this.shadow.size,
         versionAfter: this.versionCounter,
@@ -754,8 +927,27 @@ export class SceneGraph {
   }
 
   /** Phase 1 — rebuild shadow cache + byParent index per NodeOp. */
-  private applyShadowChanges(batch: ObserverBatch): void {
-    for (const [id, op] of batch.nodeOps) {
+  private applyShadowChanges(
+    batch: ObserverBatch,
+    canReuseShadow: boolean,
+  ): ShadowChangeSummary {
+    let xyMetadata = canReuseShadow && batch.nodeChanges.size > 0;
+    let hasStructural = false;
+    for (const [id, change] of batch.nodeChanges) {
+      const { op, touched: prefixes, positionOnly: precision } = change;
+      // Same metadata predicate formerly evaluated by invalidateCaches.
+      // Classify even missing/malformed nodes; successful publication decides
+      // completeness only after the entire apply pass finishes.
+
+      if (
+        op !== 'touched' ||
+        prefixes?.size !== 1 ||
+        !prefixes.has('transform') ||
+        precision !== true
+      )
+        xyMetadata = false;
+      if (op === 'added' || op === 'removed' || op === 'recreated')
+        hasStructural = true;
       switch (op) {
         case 'removed': {
           const prev = this.shadow.get(id);
@@ -764,7 +956,7 @@ export class SceneGraph {
             this.nodeIndex.indexRemove(id, prev.parentId ?? null);
           }
           this.shadow.delete(id);
-          this.recentChanges.recordChanged(id);
+          this.recentChanges.recordChanged(id, true);
           break;
         }
         case 'recreated': {
@@ -776,17 +968,19 @@ export class SceneGraph {
           this.shadow.delete(id);
           const yNode = this.yNodes.get(id);
           if (!yNode) {
-            this.recentChanges.recordChanged(id);
+            this.recentChanges.recordChanged(id, true);
             break;
           }
           const node = rebuildShadow(yNode);
+          if (this.destroyed) return { xyMetadata: false, hasStructural };
           if (!node) {
-            this.recentChanges.recordChanged(id);
+            this.shadowProjectionComplete = false;
+            this.recentChanges.recordChanged(id, true);
             break;
           }
           this.shadow.set(id, node);
           this.nodeIndex.indexAdd(id, node.parentId ?? null);
-          this.recentChanges.recordChanged(id);
+          this.recentChanges.recordChanged(id, true);
           // Fresh sys:index written; invalidate parent's sort cache.
           batch.parentsWithReorder.add(node.parentId ?? null);
           break;
@@ -795,10 +989,14 @@ export class SceneGraph {
           const yNode = this.yNodes.get(id);
           if (!yNode) continue;
           const node = rebuildShadow(yNode);
-          if (!node) continue;
+          if (this.destroyed) return { xyMetadata: false, hasStructural };
+          if (!node) {
+            this.shadowProjectionComplete = false;
+            continue;
+          }
           this.shadow.set(id, node);
           this.nodeIndex.indexAdd(id, node.parentId ?? null);
-          this.recentChanges.recordChanged(id);
+          this.recentChanges.recordChanged(id, true);
           // Fresh sys:index written; invalidate parent's sort cache.
           batch.parentsWithReorder.add(node.parentId ?? null);
           break;
@@ -807,27 +1005,48 @@ export class SceneGraph {
           const yNode = this.yNodes.get(id);
           if (!yNode) continue;
           const prev = this.shadow.get(id);
-          const prefixes = batch.touched.get(id);
-          const next = rebuildShadow(yNode, prev, prefixes);
-          if (!next) continue;
+          const fullUpdate = batch.fullUpdateNodes.has(id);
+          const positionOnly =
+            canReuseShadow &&
+            this.shadowProjectionComplete &&
+            prev !== undefined &&
+            !fullUpdate &&
+            prefixes?.size === 1 &&
+            prefixes.has('transform') &&
+            precision === true;
+          const next = !canReuseShadow
+            ? rebuildShadow(yNode)
+            : positionOnly
+              ? rebuildPositionShadow(yNode, prev)
+              : rebuildShadow(yNode, prev, prefixes);
+          if (this.destroyed) return { xyMetadata: false, hasStructural };
+          if (!next) {
+            this.shadowProjectionComplete = false;
+            continue;
+          }
           this.shadow.set(id, next);
           if (prev && prev.parentId !== next.parentId) {
+            // Queued writes may move a node before their parent event arrives.
+            // Invalidate the actual index endpoints while the old shadow still
+            // identifies them; the queued event will see the new parent already.
+            batch.parentsAffected.add(prev.parentId ?? null);
+            batch.parentsAffected.add(next.parentId ?? null);
+            batch.reparented.set(id, {
+              previousParentId: prev.parentId ?? null,
+              parentId: next.parentId ?? null,
+            });
+            hasStructural = true;
             this.nodeIndex.indexMove(
               id,
               prev.parentId ?? null,
               next.parentId ?? null,
             );
           }
-          this.recentChanges.recordChanged(id, false);
-          // Accumulate WHICH components changed for the polling consumer.
-          // Union across batches (don't overwrite) — multiple observer
-          // batches can fire between two `getRecentTouchedComponents()`
-          // drains. Only the `'touched'` op populates this; structural ops
-          // stay absent (= full update signal).
-          this.recentChanges.recordTouched(id, prefixes);
-          this.recentChanges.recordTransformPositionOnly(
+          this.recentChanges.recordTouchedChange(
             id,
-            batch.transformPositionOnly.get(id),
+            prefixes,
+            !canReuseShadow && precision === true ? false : precision,
+            fullUpdate,
           );
           break;
         }
@@ -835,20 +1054,23 @@ export class SceneGraph {
           assertNever(op);
       }
     }
+    return { xyMetadata, hasStructural };
   }
 
   /** Phase 1b — bump counters, drop stale caches. parentsAffected is computed
    *  up front in `scanEvents` (phase purity: scan computes, apply applies). */
-  private invalidateCaches(batch: ObserverBatch): void {
+  private invalidateCaches(
+    batch: ObserverBatch,
+    summary: ShadowChangeSummary,
+  ): void {
     this.versionCounter++;
-    let structural = 0;
-    for (const op of batch.nodeOps.values()) {
-      if (op === 'added' || op === 'removed' || op === 'recreated')
-        structural++;
-    }
-    if (structural > 0 || batch.parentChanges.size) {
+    const xyOnly =
+      this.shadowProjectionComplete &&
+      batch.fullUpdateNodes.size === 0 &&
+      summary.xyMetadata;
+    if (!xyOnly) this.nonPositionCounter++;
+    if (summary.hasStructural || batch.parentChanges.size)
       this.structuralCounter++;
-    }
 
     // Invalidate cached views before fan-out.
     this.nodeIndex.invalidateAllNodes();
@@ -859,53 +1081,115 @@ export class SceneGraph {
   }
 
   /** Phase 2 — fire lifecycle hooks. */
-  private fireHooks(batch: ObserverBatch): void {
+  private fireHooks(batch: ObserverBatch, hasStructural: boolean): void {
     const hooks = this.hooks;
     if (!hooks) return;
+    const publish = () => this.fireNodeHooks(batch, hooks, hasStructural);
+    if (hooks.withBatch) {
+      safeCall('[SceneGraph] hook batch publication failed', () =>
+        hooks.withBatch?.(publish),
+      );
+    } else {
+      publish();
+    }
+  }
+
+  private fireNodeHooks(
+    batch: ObserverBatch,
+    hooks: NodeLifecycleHooks,
+    hasStructural: boolean,
+  ): void {
     // Order matters for index-maintaining hooks (e.g. BindingIndex): for a
     // `recreated` node, the fresh shadow has the new bindings and the
     // removedShadow has the old. If `onNodeAdded` fires first (tracking new)
     // and `onNodeRemoved` fires second (untracking old), the common case of
     // "same paths before+after" produces track→untrack = empty index. Fire
     // removes first so a recreated node ends up net-tracked.
-    for (const [id, op] of batch.nodeOps) {
-      if (op === 'removed' || op === 'recreated') {
-        const prev = this.removedShadows.get(id);
-        if (prev) {
-          safeCall(`[SceneGraph] onNodeRemoved hook failed for ${id}`, () =>
-            hooks.onNodeRemoved?.(id, prev),
-          );
+    if (hasStructural) {
+      for (const [id, { op }] of batch.nodeChanges) {
+        if (op === 'removed' || op === 'recreated') {
+          const prev = this.removedShadows.get(id);
+          if (prev) {
+            safeCall(`[SceneGraph] onNodeRemoved hook failed for ${id}`, () =>
+              hooks.onNodeRemoved?.(id, prev),
+            );
+          }
+        }
+      }
+      for (const [id, { op }] of batch.nodeChanges) {
+        if (op === 'added' || op === 'recreated') {
+          const n = this.shadow.get(id);
+          if (n) {
+            safeCall(`[SceneGraph] onNodeAdded hook failed for ${id}`, () =>
+              hooks.onNodeAdded?.(n),
+            );
+          }
         }
       }
     }
-    for (const [id, op] of batch.nodeOps) {
-      if (op === 'added' || op === 'recreated') {
-        const n = this.shadow.get(id);
-        if (n) {
-          safeCall(`[SceneGraph] onNodeAdded hook failed for ${id}`, () =>
-            hooks.onNodeAdded?.(n),
-          );
-        }
-      }
-    }
-    for (const [id, prefixes] of batch.touched) {
+    for (const [id, change] of batch.nodeChanges) {
+      if (change.touched === undefined) continue;
+      const prefixes = change.touched;
       // Recreated/added nodes get a full rebuild via onNodeAdded above; skip
       // component callbacks for them (the fresh node is fully new to subscribers).
-      const op = batch.nodeOps.get(id);
+      const op = change.op;
       if (op === 'recreated' || op === 'added') continue;
+      if (op === 'touched' && batch.fullUpdateNodes.has(id)) {
+        try {
+          hooks.onNodeMetadataChanged?.(id);
+        } catch (err) {
+          console.error(
+            `[SceneGraph] onNodeMetadataChanged hook failed for ${id}`,
+            err,
+          );
+        }
+      }
       for (const p of prefixes) {
-        safeCall(
-          `[SceneGraph] onComponentChanged hook failed for ${id}.${p}`,
-          () => hooks.onComponentChanged?.(id, p),
-        );
+        // Successful publication needs no diagnostic string or per-node closure.
+        try {
+          hooks.onComponentChanged?.(id, p);
+        } catch (err) {
+          console.error(
+            `[SceneGraph] onComponentChanged hook failed for ${id}.${p}`,
+            err,
+          );
+        }
       }
     }
     for (const [id, { previousParentId, parentId }] of batch.reparented) {
-      const op = batch.nodeOps.get(id);
+      const op = batch.nodeChanges.get(id)?.op;
       if (op === 'recreated' || op === 'added') continue;
       safeCall(`[SceneGraph] onNodeReparented hook failed for ${id}`, () =>
         hooks.onNodeReparented?.(id, previousParentId, parentId),
       );
     }
   }
+}
+
+const nativeSceneReadMethods = {
+  getNode: SceneGraph.prototype.getNode,
+  getAllNodes: SceneGraph.prototype.getAllNodes,
+  getVersion: SceneGraph.prototype.getVersion,
+  getNonPositionVersion: SceneGraph.prototype.getNonPositionVersion,
+  hasCompleteShadowProjection: SceneGraph.prototype.hasCompleteShadowProjection,
+  getDescendants: SceneGraph.prototype.getDescendants,
+  getChildIds: SceneGraph.prototype.getChildIds,
+  getParent: SceneGraph.prototype.getParent,
+  getAncestors: SceneGraph.prototype.getAncestors,
+};
+
+function isNativeSceneReader(graph: SceneGraphLike): graph is SceneGraph {
+  // WeakSet.has does not execute Proxy traps. Inspect descriptors only after
+  // exact native construction has been established, without invoking getters.
+  if (!nativeSceneReaders.has(graph)) return false;
+  for (const name of Object.keys(nativeSceneReadMethods)) {
+    if (Object.getOwnPropertyDescriptor(graph, name) !== undefined)
+      return false;
+    if (
+      Object.getOwnPropertyDescriptor(SceneGraph.prototype, name)?.value !==
+      Reflect.get(nativeSceneReadMethods, name)
+    )
+      return false;
+  }
+  return true;
 }

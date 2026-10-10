@@ -29,7 +29,7 @@ test('encodes pointer-only programs and preserves tick checkpoints and durations
   );
 
   assert.deepEqual(encoded, {
-    protocolVersion: 4,
+    protocolVersion: 5,
     coordinateSpace: 'viewport-css-pixels',
     programId: 'drag-through-checkpoints',
     ticks: [
@@ -194,18 +194,19 @@ test('encodes native keyboard-only clipboard chords', () => {
   }
 });
 
-test('rejects wheel-only programs with a deterministic capability diagnostic', () => {
+test('encodes wheel origin, signed pixel deltas, and tick duration', () => {
   const program = createInputProgram('wheel-only', [
-    inputTick([wheelScroll(viewportPoint(2, 3), 0, 20)]),
+    inputTick([wheelScroll(viewportPoint(2, 3), -60, 20)], 100),
   ]);
-
-  assert.throws(
-    () => encodeNativePointerProgram(program),
-    /native pointer.*unsupported capabilities: scrollWheel/i,
-  );
+  assert.deepEqual(encodeNativePointerProgram(program).ticks, [
+    {
+      durationMs: 100,
+      actions: [{ type: 'scroll', x: 2, y: 3, deltaX: -60, deltaY: 20 }],
+    },
+  ]);
 });
 
-test('rejects mixed modifier-pointer-wheel programs and names the unsupported wheel', () => {
+test('rejects simultaneous modifier-pointer-wheel actions before native dispatch', () => {
   const program = createInputProgram('mixed-devices', [
     inputTick([
       keyDown('Shift'),
@@ -217,6 +218,31 @@ test('rejects mixed modifier-pointer-wheel programs and names the unsupported wh
 
   assert.throws(
     () => encodeNativePointerProgram(program),
-    /unsupported capabilities: scrollWheel/i,
+    /at most one native input action/i,
   );
 });
+
+for (const backwards of [false, true]) {
+  test(`encodes native Option-${backwards ? 'Shift-' : ''}Tab without losing modifiers`, () => {
+    const program = createInputProgram('focus-navigation', [
+      inputTick([keyDown('Alt')]),
+      ...(backwards ? [inputTick([keyDown('Shift')])] : []),
+      inputTick([keyDown('Tab')]),
+      inputTick([keyUp('Tab')]),
+      ...(backwards ? [inputTick([keyUp('Shift')])] : []),
+      inputTick([keyUp('Alt')]),
+    ]);
+    const encoded = encodeNativePointerProgram(program);
+    assert.deepEqual(
+      encoded.ticks.map((tick) => tick.actions),
+      [
+        [{ type: 'modifierDown', modifier: 'alt' }],
+        ...(backwards ? [[{ type: 'modifierDown', modifier: 'shift' }]] : []),
+        [{ type: 'keyDown', key: 'tab' }],
+        [{ type: 'keyUp', key: 'tab' }],
+        ...(backwards ? [[{ type: 'modifierUp', modifier: 'shift' }]] : []),
+        [{ type: 'modifierUp', modifier: 'alt' }],
+      ],
+    );
+  });
+}

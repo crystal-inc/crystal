@@ -1,3 +1,6 @@
+import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
+import { commonOrMixed } from '@/features/editor/core/utils/mixed';
+import { useLiveSceneTargets } from '../../../core/hooks/useLiveSceneTargets';
 import { flipTransform, type FlipAxis } from '@repo/engine/geometry';
 import type { ResolvedSceneTarget, SceneTarget } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
@@ -96,9 +99,11 @@ const QUARTER_TURN_DEGREES = 90;
  *   renderer-published selection scope around that scope's visible box.
  */
 export function useTransform(targets: readonly ResolvedSceneTarget[]) {
+  const ports = useCanvasPorts();
   const { getLocalScene, session, capturePropertyEditState } =
     useCanvasRuntime();
   const { write } = useLiveEditSession();
+  const readTargets = useLiveSceneTargets(targets);
   const ownedLayoutEdit = useOwnedLayoutEditSession();
   const nodes = targets.map(({ node }) => node);
   const read = useNodeReader(nodes);
@@ -112,7 +117,10 @@ export function useTransform(targets: readonly ResolvedSceneTarget[]) {
     [nodes],
   );
   const parentById = new Map(
-    useSceneNodes(parentIds).map((parent) => [parent.id, parent]),
+    useSceneNodes(parentIds, 'except-position').map((parent) => [
+      parent.id,
+      parent,
+    ]),
   );
 
   const isLineOrArrow =
@@ -162,7 +170,7 @@ export function useTransform(targets: readonly ResolvedSceneTarget[]) {
     field: PerElementField,
     valueFor: (node: BaseNode) => number,
   ): EditIntent[] =>
-    targets.flatMap(({ target, node }) => {
+    readTargets().flatMap(({ target, node }) => {
       const value = valueFor(node);
       if (field !== 'width' && field !== 'height') {
         return [transformIntent(target, field, value)];
@@ -170,7 +178,7 @@ export function useTransform(targets: readonly ResolvedSceneTarget[]) {
       const localScene = getLocalScene();
       const parent = node.parentId
         ? (localScene?.getEffectiveNode(node.parentId) ??
-          parentById.get(node.parentId) ??
+          ports.scene.getState().graph?.getNode(node.parentId) ??
           null)
         : null;
       return createAutoLayoutResizeEditIntents(
@@ -212,10 +220,11 @@ export function useTransform(targets: readonly ResolvedSceneTarget[]) {
       ? {
           begin: ownedLayoutEdit.begin,
           write: (value) => {
-            const intents = targets.flatMap(({ target, node }) => {
+            const live = readTargets();
+            const intents = live.flatMap(({ target, node }) => {
               const parent = node.parentId
                 ? (getLocalScene()?.getEffectiveNode(node.parentId) ??
-                  parentById.get(node.parentId) ??
+                  ports.scene.getState().graph?.getNode(node.parentId) ??
                   null)
                 : null;
               return createAutoLayoutResizeEditIntents(
@@ -226,7 +235,7 @@ export function useTransform(targets: readonly ResolvedSceneTarget[]) {
                 value,
               );
             });
-            for (const { target } of targets) {
+            for (const { target } of live) {
               intents.push({
                 kind: 'clear-binding',
                 target,
@@ -254,24 +263,30 @@ export function useTransform(targets: readonly ResolvedSceneTarget[]) {
   const setRotation = (v: number) =>
     setOnEach(EDIT_LABEL.rotation, 'rotation', () => v);
   const rotate90 = () => {
+    const liveNodes = readTargets().map(({ node }) => node);
+    const currentRotation = commonOrMixed(
+      liveNodes,
+      (n) => n.components.transform.rotation,
+    );
     const base =
-      typeof rotation === 'number'
-        ? rotation
-        : (nodes[0]?.components.transform.rotation ?? 0);
+      typeof currentRotation === 'number'
+        ? currentRotation
+        : (liveNodes[0]?.components.transform.rotation ?? 0);
     setRotation(base + QUARTER_TURN_DEGREES);
   };
 
   const writeFlip = (label: string, axis: FlipAxis) => {
-    const nodeIds = targets.flatMap(({ target }) =>
+    const live = readTargets();
+    const nodeIds = live.flatMap(({ target }) =>
       target.kind === 'node' ? [target.nodeId] : [],
     );
-    if (targets.length >= 2 && nodeIds.length === targets.length) {
+    if (live.length >= 2 && nodeIds.length === live.length) {
       const state = capturePropertyEditState();
       if (state) void flipSelection(nodeIds, axis, session ?? undefined, state);
       return;
     }
     emit(label, () =>
-      targets.flatMap(({ target, node }) => {
+      readTargets().flatMap(({ target, node }) => {
         const next = flipTransform(
           {
             flipHorizontal: node.components.transform.flipHorizontal ?? false,
@@ -294,8 +309,6 @@ export function useTransform(targets: readonly ResolvedSceneTarget[]) {
   };
 
   return {
-    x: read((n) => getNodePanelPosition(n).x),
-    y: read((n) => getNodePanelPosition(n).y),
     width: read((n) => n.components.transform.width),
     height: read((n) => n.components.transform.height),
     rotation,

@@ -43,6 +43,7 @@ const createHost: ProductCanvasHostFactory = ({
   resourceSnapshot,
   setResourceTarget,
 }) => {
+  let canvasActivation = 0;
   return {
     ...createTauriRenderCoreHost({
       textMeasurement: inertTextMeasurement(),
@@ -89,7 +90,13 @@ const createHost: ProductCanvasHostFactory = ({
             throw new Error('invalid canvas output geometry');
           work.rects.push(rect);
         } else if (command === 'set_canvas_active') {
-          work.active.push((args as { active: boolean }).active);
+          const active = (args as { active: boolean }).active;
+          work.active.push(active);
+          return active
+            ? nativeWork.indexOf(work) === 0
+              ? String(++canvasActivation)
+              : `${nativeWork.indexOf(work)}:${++canvasActivation}`
+            : null;
         } else if (command === 'frame_commit') {
           const bytes = args as Uint8Array;
           const data = new DataView(

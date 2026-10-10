@@ -33,6 +33,7 @@ export interface SceneState {
    * a non-null shorthand.
    */
   graph: SceneGraph | null;
+  attachmentToken: symbol | null;
   version: number;
   structuralVersion: number;
 
@@ -84,6 +85,7 @@ const EMPTY_MAP = new Map<string, BaseNode>();
 export const createSceneStore = () =>
   create<SceneState>((_set, get) => ({
     graph: null,
+    attachmentToken: null,
     version: 0,
     structuralVersion: 0,
 
@@ -169,37 +171,43 @@ export function useSceneNodes(ids: readonly string[]): readonly BaseNode[] {
   );
 }
 
-let activeSceneGraphOwner: symbol | null = null;
+/** Opaque attachment identity at the owning view, without retired graph retention. */
+export function getSceneGraphAttachmentToken(
+  store: Pick<typeof useSceneStore, 'getState'> = useSceneStore,
+): symbol | null {
+  return store.getState().attachmentToken;
+}
 
-/**
- * Called by the workspace bootstrap after mounting a `WorkspaceDoc`.
- * Wires the active-page graph and a subscribeAll listener that bumps
- * version counters on every adapter batch.
- */
-export function attachSceneGraph(graph: SceneGraph): () => void {
+export function attachSceneGraph(
+  graph: SceneGraph,
+  store: Pick<typeof useSceneStore, 'getState' | 'setState'> = useSceneStore,
+): () => void {
   const owner = Symbol('scene-graph-attachment');
-  activeSceneGraphOwner = owner;
-  useSceneStore.setState({
+  store.setState({
     graph,
+    attachmentToken: owner,
     version: graph.getVersion(),
     structuralVersion: graph.getStructuralVersion(),
   });
   const unsubscribe = graph.subscribeAll(() => {
     if (
-      activeSceneGraphOwner !== owner ||
-      useSceneStore.getState().graph !== graph
+      store.getState().attachmentToken !== owner ||
+      store.getState().graph !== graph
     )
       return;
-    useSceneStore.setState({
+    store.setState({
       version: graph.getVersion(),
       structuralVersion: graph.getStructuralVersion(),
     });
   });
   return () => {
     unsubscribe();
-    if (activeSceneGraphOwner !== owner) return;
-    activeSceneGraphOwner = null;
-    if (useSceneStore.getState().graph !== graph) return;
-    useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
+    if (store.getState().attachmentToken !== owner) return;
+    store.setState({
+      graph: null,
+      attachmentToken: null,
+      version: 0,
+      structuralVersion: 0,
+    });
   };
 }

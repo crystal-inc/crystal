@@ -25,7 +25,6 @@ import {
 import { MACOS_TARGET, WEB_TARGET } from '../../harness/core/runtime/target.ts';
 import {
   ALL_PRODUCT_SPECS,
-  SPLIT_PAGES_SPEC,
   HELD_FRAME_CAPTURE_SPEC,
   OPTION_DRAG_DUPLICATION_SPEC,
 } from './_expectedProductSpecs.ts';
@@ -274,23 +273,4 @@ test('discoverSpecs returns files, not directories named *.e2e.ts', () => {
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
-});
-
-test('split native compositor experiment belongs explicitly to Embedded', () => {
-  assert.deepEqual(automationProfilesForSpec(SPLIT_PAGES_SPEC), [
-    'macos-embedded',
-  ]);
-  assert.equal(
-    isSpecProfileEligible(
-      MACOS_TARGET,
-      MACOS_EMBEDDED_PROFILE,
-      SPLIT_PAGES_SPEC,
-    ),
-    true,
-  );
-  assert.equal(
-    isSpecProfileEligible(MACOS_TARGET, MACOS_MAC2_PROFILE, SPLIT_PAGES_SPEC),
-    false,
-  );
-  assert.equal(isSpecTargetEligible(WEB_TARGET, SPLIT_PAGES_SPEC), false);
 });

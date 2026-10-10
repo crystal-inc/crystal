@@ -39,6 +39,7 @@ export {
 } from './useInstanceOverrideRows';
 export {
   useResolvedSceneTargets,
+  useResolvedSceneTargetGroups,
   useSceneGraph,
   useScenePageId,
   useSelectedScene,

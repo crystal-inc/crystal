@@ -1,3 +1,4 @@
+import { captureSelectionSnapshot } from './captureSelection';
 import { useMemo } from 'react';
 import { useStore } from 'zustand';
 import { SceneGeometryProjection } from '@repo/renderer';
@@ -35,6 +36,8 @@ export function useCanvasImagePlacement() {
             doc: session.document,
             page: session.binding.getPage(),
             graph: session.binding.getGraph(),
+            captureSelection: () =>
+              captureSelectionSnapshot(ports.selection.getState()),
           }
         : undefined,
   };

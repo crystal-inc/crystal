@@ -658,3 +658,8 @@ fn v2_advanced_sections() {
     assert_eq!(refs[1], None, "characters ref unbound");
     assert_eq!(refs[2], None, "mainComponent ref unbound");
 }
+
+#[test]
+fn v2_position_retains_untouched_sections() {
+    assert_fixture_v2(&["v2-position-retained.bulk.bin", "v2-position-retained.delta.bin"], "v2-position-retained");
+}

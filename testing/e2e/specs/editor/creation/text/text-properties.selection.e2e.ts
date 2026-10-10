@@ -168,4 +168,3 @@ describe('editor text creation properties — canvas selection', () => {
     });
   });
 });
-import { browser } from '@wdio/globals';

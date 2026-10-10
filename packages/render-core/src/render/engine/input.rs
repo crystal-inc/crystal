@@ -1,5 +1,5 @@
 use super::tile_space::{viewport_center_tile, zoom_step};
-use super::tiles::update_subtree_tiles;
+use super::tiles::update_subtrees_tiles;
 use super::RenderState;
 use crate::scene::chrome_state::{decode_chrome, ChromeState};
 use skia_safe::{gpu, Surface};
@@ -119,6 +119,7 @@ impl RenderState {
         let Some(screen) = build(&mut self.ctx) else {
             return false;
         };
+        self.scene_presentation.invalidate();
         self.coverage.clear();
         self.screen = screen;
         self.viewport.surface_w = width;
@@ -255,6 +256,7 @@ impl RenderState {
             self.fast_viewport_motion_this_frame = true;
         }
 
+        self.scene_presentation.invalidate();
         self.viewport.tx = x;
         self.viewport.ty = y;
         self.viewport.scale = scale;
@@ -349,6 +351,7 @@ impl RenderState {
         if self.pending_modifier_ids.is_empty()
             && !self.modifier_group_changed
             && self.compositor_translation.is_none()
+            && !self.direct_modifier_paint
         {
             return;
         }
@@ -370,16 +373,17 @@ impl RenderState {
         self.direct_modifier_paint = false;
         self.direct_paint_plan = None;
         self.compositor_uses_group = false;
-        self.modifier_tiles_live = true;
+        // Canonical cleanup reprojects the grid without rasterizing an overlay.
+        // It must not poison the next gesture's representation indefinitely.
+        let overlay_active = !self.modifiers.is_empty();
+        self.modifier_tiles_live = overlay_active;
         self.content_epoch = self.content_epoch.wrapping_add(1);
-        self.fast_presence_this_frame = true;
-        for &id in &changed {
-            update_subtree_tiles(self, id);
-        }
+        self.fast_presence_this_frame |= overlay_active;
         let applied = crate::scene::apply_delta_v2::AppliedDelta {
             upserted: changed.into_iter().collect(),
             ..Default::default()
         };
+        update_subtrees_tiles(self, &applied.upserted);
         let variants = super::delta::stale_variants(self, &applied);
         // Overlay geometry does not change immutable structural variant facts.
         super::delta::invalidate_variants_and_repaint_instances(self, variants);
@@ -410,7 +414,13 @@ impl RenderState {
             self.modifier_group_changed = false;
             return;
         }
-        let common = (!self.modifier_tiles_live)
+        // Compositor tiles must represent the current canonical scene. A new
+        // gesture may arrive after POSITION+CLEAN while its old raster is still
+        // queued; in that case the existing direct ordered painter is complete.
+        let canonical_tiles_ready = !self.grid.has_dirty()
+            && self.pending.as_ref().is_none_or(|pending| pending.is_empty())
+            && self.inflight_metatile.is_none();
+        let common = (!self.modifier_tiles_live && canonical_tiles_ready)
             .then(|| {
                 self.modifiers
                     .common_translation_for_roots(self.pool.roots())
@@ -453,6 +463,8 @@ impl RenderState {
         if !self.modifiers.set_modifier(id, tx, ty) {
             return false;
         }
+        self.scene_presentation.resume();
+        self.fast_presence_ended_this_frame = false;
         self.mark_modifier_changed(id);
         true
     }
@@ -463,6 +475,12 @@ impl RenderState {
     pub fn set_modifier_group(&mut self, ids: &[u32], tx: f32, ty: f32) -> bool {
         if ids.is_empty() {
             return false;
+        }
+        // Finish a previous CLEAN's canonical projection before a new group
+        // installs its overlay. Otherwise direct admission would discard cleanup
+        // ids and could leave formerly selected static nodes in old grid cells.
+        if self.modifiers.is_empty() && !self.pending_modifier_ids.is_empty() {
+            self.invalidate_pending_modifiers();
         }
         // Replacing a group is a semantic replacement. When the previous group
         // was already rasterized, its former members must be dirtied as well so
@@ -478,6 +496,7 @@ impl RenderState {
             return false;
         }
         if self.modifiers.translation_group_membership_revision() != membership_revision {
+            self.scene_presentation.clear();
             self.direct_paint_plan = None;
         }
         if let Some(previously_rasterized_ids) = previously_rasterized_ids {
@@ -486,6 +505,8 @@ impl RenderState {
         self.pending_modifier_ids.extend(ids.iter().copied());
         self.modifier_group_changed = true;
         self.fast_presence_this_frame = true;
+        self.scene_presentation.resume();
+        self.fast_presence_ended_this_frame = false;
         true
     }
 
@@ -495,6 +516,8 @@ impl RenderState {
         }
         self.modifier_group_changed = true;
         self.fast_presence_this_frame = true;
+        self.scene_presentation.resume();
+        self.fast_presence_ended_this_frame = false;
         true
     }
 
@@ -529,6 +552,8 @@ impl RenderState {
         // FAST-MODE (B1): a resize/rotate/scale gesture in flight — latch the
         // presence channel (immediate engage, see `set_modifier`).
         self.fast_presence_this_frame = true;
+        self.scene_presentation.resume();
+        self.fast_presence_ended_this_frame = false;
         self.mark_modifier_changed(id);
         true
     }
@@ -549,6 +574,8 @@ impl RenderState {
         // FAST-MODE (B1): a corner-radius gesture in flight — latch the presence
         // channel (immediate engage, see `set_modifier`).
         self.fast_presence_this_frame = true;
+        self.scene_presentation.resume();
+        self.fast_presence_ended_this_frame = false;
         self.mark_modifier_changed(id);
         true
     }
@@ -592,6 +619,16 @@ impl RenderState {
         let _scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::ModifierClean,
         );
+        // End inferred presence quality, but keep the viewport detector and
+        // explicit override intact. CLEAN is the only owner operation removing
+        // overlays, and successful setters retain their IDs even for identity
+        // transforms, so an empty/repeated CLEAN keeps its no-op return value.
+        self.fast_presence_this_frame = false;
+        self.fast_presence_ended_this_frame = true;
+        self.fast_presence_idle_frames = super::FAST_MODE_IDLE_FRAMES;
+        if !self.modifiers.is_empty() {
+            self.scene_presentation.finish();
+        }
         let dirty_ids = self.modifiers.clean();
         if dirty_ids.is_empty() {
             return false;

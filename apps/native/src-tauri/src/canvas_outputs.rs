@@ -6,10 +6,17 @@ use render_core::native_api::RenderHost;
 use render_core::platform::metal::SendLayer;
 use render_core::render::Viewport;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
+// Zero is reserved for the application-owned main output. This generation is
+// shared by all side outputs and is never reused after close/recreate.
+static NEXT_OUTPUT_GENERATION: AtomicU64 = AtomicU64::new(1);
+
 pub(crate) struct CanvasOutput {
+    pub generation: u64,
+    pub activity: crate::canvas_activity::CanvasActivity,
     pub host: Arc<RenderHost>,
     pub layer: SendLayer,
     pub export_tickets: Arc<Mutex<HashMap<u32, ExportTicket>>>,
@@ -85,6 +92,11 @@ pub async fn create_canvas_output(app: tauri::AppHandle, id: String) -> Result<(
             if outputs.contains_key(&id) {
                 return Err("canvas output already exists".to_owned());
             }
+            let generation = NEXT_OUTPUT_GENERATION
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |generation| {
+                    generation.checked_add(1)
+                })
+                .map_err(|_| "canvas output generation exhausted".to_owned())?;
             let window = handle
                 .get_webview_window("main")
                 .ok_or_else(|| "main window unavailable".to_owned())?;
@@ -108,6 +120,8 @@ pub async fn create_canvas_output(app: tauri::AppHandle, id: String) -> Result<(
                     outputs.insert(
                         id,
                         CanvasOutput {
+                            generation,
+                            activity: crate::canvas_activity::CanvasActivity::default(),
                             host: Arc::new(host),
                             layer,
                             export_tickets: Arc::new(Mutex::new(HashMap::new())),

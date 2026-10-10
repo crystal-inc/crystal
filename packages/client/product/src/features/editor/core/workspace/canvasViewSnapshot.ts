@@ -1,9 +1,5 @@
 import { z } from 'zod';
-import {
-  sceneTargetKey,
-  componentLayerId,
-  type SceneTarget,
-} from '@repo/engine/scene';
+import { componentLayerId, type SceneTarget } from '@repo/engine/scene';
 import type { ViewportState } from '@repo/engine/geometry';
 import {
   createSceneSelection,
@@ -52,7 +48,6 @@ const snapshotSchema = z.object({
         }),
       ]),
     ),
-    primaryKey: z.string().nullable(),
   }),
 });
 
@@ -74,11 +69,8 @@ export function decodeCanvasViewSnapshot(
       ? target
       : { ...target, layerPath: target.layerPath.map(componentLayerId) },
   );
-  const primary = targets
-    .map(sceneTargetKey)
-    .find((key) => key === parsed.data.selection.primaryKey);
   return {
     ...parsed.data,
-    selection: captureSceneSelection(createSceneSelection(targets, primary)),
+    selection: captureSceneSelection(createSceneSelection(targets)),
   };
 }

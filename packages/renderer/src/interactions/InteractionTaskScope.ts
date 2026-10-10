@@ -10,8 +10,20 @@ export type InteractionGeneration = number;
  */
 export class InteractionTaskScope {
   private generation = 0;
+  private cancellationRevision = 0;
   private frozen = false;
   private readonly pending = new Set<Promise<unknown>>();
+
+  /** Retire presentation completions without cancelling already accepted writes. */
+  cancelPresentation(): void {
+    this.cancellationRevision += 1;
+  }
+  capturePresentation(): number {
+    return this.cancellationRevision;
+  }
+  isPresentationCurrent(revision: number): boolean {
+    return revision === this.cancellationRevision && !this.frozen;
+  }
 
   canStart(): boolean {
     return !this.frozen;
@@ -41,6 +53,7 @@ export class InteractionTaskScope {
   /** Freeze input immediately so reset-owned cancellation can be queued safely. */
   freeze(): void {
     if (!this.frozen) {
+      this.cancelPresentation();
       this.frozen = true;
       this.generation += 1;
     }

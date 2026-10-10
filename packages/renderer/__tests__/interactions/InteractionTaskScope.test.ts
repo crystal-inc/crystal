@@ -91,3 +91,24 @@ describe('InteractionTaskScope', () => {
     expect(drained).toBe(true);
   });
 });
+
+it('abandoning a presentation does not reject an already accepted document command', async () => {
+  const scope = new InteractionTaskScope(),
+    gate = deferred();
+  const command = scope.capture(),
+    presentation = scope.capturePresentation();
+  let written = false,
+    revealed = false;
+  const task = scope.track(
+    gate.promise.then(() => {
+      if (scope.isCurrent(command)) written = true;
+      if (scope.isPresentationCurrent(presentation)) revealed = true;
+    }),
+  );
+  scope.cancelPresentation();
+  gate.resolve();
+  await task;
+  expect(written).toBe(true);
+  expect(revealed).toBe(false);
+  expect(scope.canStart()).toBe(true);
+});

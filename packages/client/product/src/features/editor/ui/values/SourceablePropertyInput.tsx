@@ -464,7 +464,18 @@ export function SourceablePropertyInput({
   }
 
   return (
-    <div className='relative'>
+    <div
+      className='relative'
+      onKeyDown={(event) => {
+        // This Enter commits a Property, and can restore focus to the selected
+        // canvas text. Consume its native default so WebKit cannot insert the
+        // keypad Enter's U+0003 into that newly focused editor. ValueSourceInput
+        // still leaves Enter available to its other hosts, such as Token forms.
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+          event.preventDefault();
+        }
+      }}
+    >
       <Input.Provider
         value={value}
         onChange={handleScrub}

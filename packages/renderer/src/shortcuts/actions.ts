@@ -22,6 +22,8 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import {
+  assignNumberedNodeNames,
+  withNumberedNodeNames,
   maybeAbsorbAfterPlace,
   maybeCleanupNode,
   removeNodesPreservingComponentInstances,
@@ -253,6 +255,7 @@ export async function handleBooleanOp(
   const pageId = context.state.getActivePageId();
   const components = context.state.getComponentIndex();
   await context.state.commit(label, (scene, scenes) => {
+    assignNumberedNodeNames(scene, [newNode]);
     scene.addNode(newNode);
     removeNodesPreservingComponentInstances({
       pageId,
@@ -290,71 +293,79 @@ export function pasteInternalClipboard(
   // inside a pasted frame would persist past the paste action.
   const allCloneIds: string[] = [];
 
-  for (const item of items) {
-    if (item.kind === 'variant') {
-      const componentSet = graph.getNode(item.componentSetId);
-      if (componentSet && hasComponent(componentSet, 'componentSet')) {
-        context.state.createInstance(
-          componentSet.id,
-          pastedPosition(componentSet.components.transform),
-          item.variantId,
-        );
+  withNumberedNodeNames((assignName) => {
+    for (const item of items) {
+      if (item.kind === 'variant') {
+        const componentSet = graph.getNode(item.componentSetId);
+        if (componentSet && hasComponent(componentSet, 'componentSet')) {
+          const named = { type: 'frame' as const, name: componentSet.name };
+          assignName(graph, named);
+          context.state.createInstance(
+            componentSet.id,
+            pastedPosition(componentSet.components.transform),
+            item.variantId,
+            named.name,
+          );
+        }
+        continue;
       }
-      continue;
+
+      const snapshotById = new Map(item.nodes.map((node) => [node.id, node]));
+      const clones = deepCloneSubtree(
+        {
+          getNode: (id) => snapshotById.get(id),
+          getDescendants: (rootId) =>
+            rootId === item.rootId ? item.nodes.slice(1) : [],
+        },
+        item.rootId,
+        'independent',
+      );
+      if (clones.length === 0) continue;
+      for (const clone of clones) assignName(graph, clone);
+
+      const materializedGeometry = new Set(
+        item.materializedGeometryNodeIds ?? [],
+      );
+      const addClone = (index: number, parentId: string | null) => {
+        const node = clones[index]!;
+        if (materializedGeometry.has(item.nodes[index]!.id))
+          graph.addNode(node, parentId ?? undefined, undefined, {
+            preserveFractionalTransform: true,
+          });
+        else context.state.addNode(node, parentId);
+      };
+
+      clones[0]!.components.transform = {
+        ...clones[0]!.components.transform,
+        ...pastedPosition(clones[0]!.components.transform),
+      };
+
+      const destinationParent =
+        item.destinationParentId === null
+          ? undefined
+          : graph.getNode(item.destinationParentId);
+      const parentId =
+        destinationParent &&
+        canAcceptChildInGraph(graph, destinationParent, clones[0]!)
+          ? destinationParent.id
+          : null;
+      addClone(0, parentId);
+      newIds.push(clones[0]!.id);
+      allCloneIds.push(clones[0]!.id);
+      maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
+
+      for (let i = 1; i < clones.length; i++) {
+        const child = clones[i]!;
+        const parent = child.parentId
+          ? graph.getNode(child.parentId)
+          : undefined;
+        if (!parent || !canAcceptChildInGraph(graph, parent, child))
+          throw new Error('Clipboard child has an invalid destination parent');
+        addClone(i, child.parentId);
+        allCloneIds.push(child.id);
+      }
     }
-
-    const snapshotById = new Map(item.nodes.map((node) => [node.id, node]));
-    const clones = deepCloneSubtree(
-      {
-        getNode: (id) => snapshotById.get(id),
-        getDescendants: (rootId) =>
-          rootId === item.rootId ? item.nodes.slice(1) : [],
-      },
-      item.rootId,
-      'independent',
-    );
-    if (clones.length === 0) continue;
-
-    const materializedGeometry = new Set(
-      item.materializedGeometryNodeIds ?? [],
-    );
-    const addClone = (index: number, parentId: string | null) => {
-      const node = clones[index]!;
-      if (materializedGeometry.has(item.nodes[index]!.id))
-        graph.addNode(node, parentId ?? undefined, undefined, {
-          preserveFractionalTransform: true,
-        });
-      else context.state.addNode(node, parentId);
-    };
-
-    clones[0]!.components.transform = {
-      ...clones[0]!.components.transform,
-      ...pastedPosition(clones[0]!.components.transform),
-    };
-
-    const destinationParent =
-      item.destinationParentId === null
-        ? undefined
-        : graph.getNode(item.destinationParentId);
-    const parentId =
-      destinationParent &&
-      canAcceptChildInGraph(graph, destinationParent, clones[0]!)
-        ? destinationParent.id
-        : null;
-    addClone(0, parentId);
-    newIds.push(clones[0]!.id);
-    allCloneIds.push(clones[0]!.id);
-    maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
-
-    for (let i = 1; i < clones.length; i++) {
-      const child = clones[i]!;
-      const parent = child.parentId ? graph.getNode(child.parentId) : undefined;
-      if (!parent || !canAcceptChildInGraph(graph, parent, child))
-        throw new Error('Clipboard child has an invalid destination parent');
-      addClone(i, child.parentId);
-      allCloneIds.push(child.id);
-    }
-  }
+  }, 'collision-only');
 
   // Cleanup any degenerate clone (empty text doc, zero-size shape) — applied
   // across the FULL clone set, not just the paste roots. `maybeCleanupNode`
@@ -429,6 +440,7 @@ export async function handleFlatten(
   const pageId = context.state.getActivePageId();
   const components = context.state.getComponentIndex();
   await context.state.commit('Flatten', (scene, scenes) => {
+    assignNumberedNodeNames(scene, [newNode]);
     scene.addNode(newNode, replacementParentId, replacementIndex);
     removeNodesPreservingComponentInstances({
       pageId,

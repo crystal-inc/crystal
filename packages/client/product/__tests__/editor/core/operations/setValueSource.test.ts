@@ -541,7 +541,6 @@ it.each([false, true])(
     const page = doc.getPages()[0]!;
     const snapshot: SelectionSnapshot = {
       targets: [{ kind: 'node', nodeId: node.id }],
-      primaryKey: null,
       hoveredTarget: null,
       editingPathId: null,
     };

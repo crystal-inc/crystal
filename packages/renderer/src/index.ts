@@ -2,6 +2,7 @@
 // Types
 export type {
   CanvasStateProvider,
+  SelectionInteractionCompletion,
   DirtyFlags,
   InteractionMode,
   EditingState,
@@ -28,6 +29,10 @@ export type {
 } from './core/PresenceProvider';
 // Local canvas-preference preview slot.
 export { CANVAS_BACKGROUND_GESTURE_SLOT } from './core/PresenceProvider';
+export {
+  getPreparedTranslationReadout,
+  type AuthoredPositionReadout,
+} from './core/PreparedTranslationReadout';
 export {
   getActiveAuthoredEditProjection,
   subscribeActiveAuthoredEditProjection,

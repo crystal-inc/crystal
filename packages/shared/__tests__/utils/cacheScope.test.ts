@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { createCacheScope } from '../../src/utils/cacheScope';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createCacheScope,
+  createCachedSnapshotSource,
+} from '../../src/utils/cacheScope';
 
 describe('createCacheScope', () => {
   it('keeps cache data in independent owner scopes', () => {
@@ -99,4 +102,135 @@ describe('createCacheScope', () => {
     expect(() => scope.map()).toThrow('disposed scope');
     expect(() => scope.dispose()).not.toThrow();
   });
+});
+
+describe('subscribed cache snapshots', () => {
+  it('shares exact snapshots, disposes after the last subscriber and rejects retired notifications across remount', () => {
+    const fallback: readonly number[] = [];
+    let value = 1;
+    const callbacks: (() => void)[] = [];
+    const source = createCachedSnapshotSource<readonly number[]>({
+      fallback,
+      read: () => [value],
+      equal: (a, b) =>
+        a.length === b.length && a.every((entry, i) => entry === b[i]),
+      subscribe: (notify) => {
+        callbacks.push(notify);
+        return () => {};
+      },
+    });
+    const notify = vi.fn();
+    const firstStop = source.subscribe(notify);
+    const secondStop = source.subscribe(notify);
+    const first = source.getSnapshot();
+    expect(source.getSnapshot()).toBe(first);
+    firstStop();
+    expect(source.getSnapshot()).toBe(first);
+    callbacks[0]!();
+    expect(notify).not.toHaveBeenCalled();
+    value = 2;
+    callbacks[1]!();
+    expect(notify).toHaveBeenCalledOnce();
+    expect(source.getSnapshot()).toEqual([2]);
+    secondStop();
+    secondStop();
+    expect(source.getSnapshot()).toBe(fallback);
+    const remountedStop = source.subscribe(notify);
+    expect(source.getSnapshot()).toEqual([2]);
+    notify.mockClear();
+    callbacks[1]!();
+    expect(notify).not.toHaveBeenCalled();
+    remountedStop();
+    expect(source.getSnapshot()).toBe(fallback);
+  });
+
+  it.each(['subscribe', 'unsubscribe'] as const)(
+    'clears retained snapshots when foreign %s throws',
+    (stage) => {
+      const fallback = null;
+      const source = createCachedSnapshotSource<object | null>({
+        fallback,
+        read: () => ({}),
+        equal: Object.is,
+        subscribe: () => {
+          if (stage === 'subscribe') throw new Error('subscribe failed');
+          return () => {
+            throw new Error('unsubscribe failed');
+          };
+        },
+      });
+      expect(source.getSnapshot()).not.toBeNull();
+      if (stage === 'subscribe')
+        expect(() => source.subscribe(() => {})).toThrow('subscribe failed');
+      else {
+        const stop = source.subscribe(() => {});
+        expect(stop).toThrow('unsubscribe failed');
+        expect(stop).not.toThrow();
+      }
+      expect(source.getSnapshot()).toBe(fallback);
+    },
+  );
+});
+
+it.each(['read', 'equal'] as const)(
+  'rejects a retired %s result when its source remounts synchronously',
+  (stage) => {
+    const fallback: readonly number[] = [];
+    let value = 1,
+      retire = () => {},
+      reenter = false;
+    const reenterOnce = () => {
+      if (reenter) {
+        reenter = false;
+        retire();
+      }
+    };
+    const source = createCachedSnapshotSource<readonly number[]>({
+      fallback,
+      read: () => {
+        const next = [value];
+        if (stage === 'read') reenterOnce();
+        return next;
+      },
+      equal: (a, b) => {
+        if (stage === 'equal') reenterOnce();
+        return a.length === b.length && a.every((entry, i) => entry === b[i]);
+      },
+      subscribe: () => () => {},
+    });
+    let stop = source.subscribe(() => {});
+    const initial = source.getSnapshot();
+    retire = () => {
+      stop();
+      value = 2;
+      stop = source.subscribe(() => {});
+    };
+    value = 3;
+    reenter = true;
+    expect(source.getSnapshot()).toBe(fallback);
+    expect(source.getSnapshot()).toEqual([2]);
+    expect(source.getSnapshot()).not.toBe(initial);
+    stop();
+  },
+);
+
+it('deactivates a snapshot subscription before foreign teardown notifies or calls cleanup again', () => {
+  let stop = () => {};
+  const notify = vi.fn();
+  const cleanup = vi.fn<(callback: () => void) => void>((callback) => {
+    callback();
+    stop();
+  });
+  const source = createCachedSnapshotSource({
+    fallback: null,
+    read: () => 'live',
+    equal: Object.is,
+    subscribe: (callback) => () => cleanup(callback),
+  });
+  stop = source.subscribe(notify);
+  expect(source.getSnapshot()).toBe('live');
+  expect(stop).not.toThrow();
+  expect(cleanup).toHaveBeenCalledOnce();
+  expect(notify).not.toHaveBeenCalled();
+  expect(source.getSnapshot()).toBeNull();
 });

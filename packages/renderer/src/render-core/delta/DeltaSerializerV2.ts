@@ -10,7 +10,12 @@ import type { BaseNode } from '@repo/engine/nodes';
 import { autoLayoutPaintOrder } from '@repo/engine/layout';
 import { OPS, HEADER_FLAGS } from '../generated/deltaLayoutV2';
 import { mergedEntries } from '../preview/mergeLocalScene';
-import { DeltaWireRegistry, appendTo, arraysEqual } from './deltaWireRegistry';
+import {
+  DeltaWireRegistry,
+  appendTo,
+  arraysEqual,
+  preserveReceiverRootOrder,
+} from './deltaWireRegistry';
 import { isSerializable } from './nodeWireIdentity';
 import { resolveInstanceWireDependency } from './nodeWireIdentity';
 import {
@@ -41,6 +46,13 @@ import {
 } from '../../shapes/text/fontReadyInvalidation';
 export { CONTAINER_WIRE_KINDS, coreBlendMode } from './coreBlendWire';
 
+/** Call-local membership accompanies ordered dependency DFS. The array remains
+ * authoritative: reconciliation/removal can replace it during nested visits. */
+type DependencySiblingMembership = Map<
+  string | null,
+  { order: string[] | undefined; members: Set<string> }
+>;
+
 function dependencyKey(pageId: string, setId: string): string {
   return `${pageId}:${setId}`;
 }
@@ -62,6 +74,17 @@ function belongsToDependency(
   return node?.id === source.address.nodeId;
 }
 
+/** Exact canonical changes against an acknowledged, quiescent receiver baseline. */
+export interface CommittedPositionChanges {
+  readonly nodes: ReadonlySet<string>;
+  readonly nodeTouches: ReadonlyMap<
+    string,
+    ReadonlySet<keyof BaseNode['components']>
+  >;
+  readonly transformPositionOnly?: ReadonlyMap<string, boolean>;
+  readonly tokens?: boolean;
+}
+
 /**
  * The TypeScript writer for the render-core v2 delta boundary.
  *
@@ -73,7 +96,8 @@ function belongsToDependency(
  * and text docs (paragraphs + spans + a trailing UTF-8 blob) as
  * variable-length sections after the fixed schema-generated CORE block.
  *
- * Three ops: UPSERT (CORE + sections), REMOVE (interned id), REORDER (parent +
+ * Four ops: UPSERT (CORE + sections), POSITION (interned id + XY), REMOVE
+ * (interned id), REORDER (parent +
  * FULL ordered child list — emitted whenever the graph's child order diverges
  * from the order the Rust mirror would predictably hold, see
  * `reconcileChildOrder`).
@@ -99,6 +123,31 @@ function belongsToDependency(
  * thin composition shell that owns the cross-frame state and dispatches.
  */
 export class DeltaSerializerV2 {
+  // The binding supplies precise changes only after current receiver publication.
+  // Standalone callers omit this argument and emit complete UPSERT records.
+  private positionWitness: CommittedPositionChanges | undefined;
+  private positionAdmitted(node: BaseNode): boolean {
+    const hint = this.positionWitness;
+    const touched = hint?.nodeTouches.get(node.id);
+    return (
+      hint !== undefined &&
+      !hint.tokens &&
+      !hint.nodes.has('__all__') &&
+      hint.nodes.has(node.id) &&
+      touched?.size === 1 &&
+      touched.has('transform') &&
+      hint.transformPositionOnly?.get(node.id) === true &&
+      node.parentId === null &&
+      node.components.instance === undefined &&
+      node.components.children?.flexLayout === undefined &&
+      this.registry.isInterned(node.id) &&
+      this.registry.parentOf.has(node.id) &&
+      this.registry.parentOf.get(node.id) === null &&
+      !this.overlayWasActive &&
+      !overlayActive(this.localScene)
+    );
+  }
+
   private readonly debugId = devTraceId('delta-serializer');
   private readonly cacheScope = createCacheScope();
   private readonly graph: SceneGraph;
@@ -108,10 +157,15 @@ export class DeltaSerializerV2 {
     | InstanceOverrideResolutionContext
     | undefined;
 
-  /** Revision/fingerprint of the last text UPSERT encoded for render-core. */
+  /** Exact last emitted text revision and geometry/content fingerprint parts.
+   * POSITION preserves the content part; live readback still validates both. */
   private readonly textLayoutIdentity = this.cacheScope.map<
     string,
-    { readonly revision: number; readonly fingerprint: string }
+    {
+      readonly revision: number;
+      readonly geometry: string;
+      readonly payload: string;
+    }
   >();
 
   /** The wire id space + structure mirror (intern tables + child-order mirror). */
@@ -325,7 +379,8 @@ export class DeltaSerializerV2 {
     const current = this.localScene.getEffectiveNode(nodeId);
     if (emitted === undefined || current?.components.text === undefined)
       return null;
-    return textLayoutFingerprint(current) === emitted.fingerprint
+    return textLayoutFingerprint(current) ===
+      '{"transform":' + emitted.geometry + emitted.payload
       ? emitted.revision
       : null;
   }
@@ -471,11 +526,8 @@ export class DeltaSerializerV2 {
       }
     }
 
-    // Drain the dirty accumulators — a bulk re-establishes everything, so any
-    // pending incremental state is stale. Touched FIRST (drain-order contract:
-    // getRecentChangedNodeIds clears the touched accumulator as a side effect).
-    void this.graph.getRecentTouchedComponents();
-    void this.graph.getRecentChangedNodeIds();
+    // A bulk re-establishes everything; discard its complete stale journal.
+    void this.graph.getRecentNodeChanges();
 
     const buffer = encodeRecords(records, HEADER_FLAGS.BULK, this.encodeCtx());
     this.textLayoutIdentity.clear();
@@ -500,7 +552,8 @@ export class DeltaSerializerV2 {
     node: BaseNode,
     records: RecordV2[],
     referencePageId = this.instanceResolution?.pageId,
-    active = new Set<string>(),
+    active?: Set<string>,
+    siblings?: DependencySiblingMembership,
   ): void {
     const resolution = this.instanceResolution;
     if (resolution === undefined || referencePageId === undefined) return;
@@ -521,7 +574,14 @@ export class DeltaSerializerV2 {
       source.address.pageId === resolution.pageId &&
       this.graph.getNode(source.address.nodeId) !== undefined;
     if (isActiveSceneSource) return;
-    this.emitDependency(source, records, active);
+    // Traversal scratch belongs to a real foreign closure. Ordinary nodes and
+    // active-page sources need neither cycle tracking nor sibling membership.
+    this.emitDependency(
+      source,
+      records,
+      active ?? new Set<string>(),
+      siblings ?? new Map(),
+    );
     if (
       referencePageId === resolution.pageId &&
       this.graph.getNode(node.id) === node
@@ -537,6 +597,7 @@ export class DeltaSerializerV2 {
     source: ResolvedComponentSet,
     records: RecordV2[],
     active: Set<string>,
+    siblings: DependencySiblingMembership = new Map(),
   ): void {
     const key = dependencyKey(source.address.pageId, source.address.nodeId);
     if (active.has(key)) return;
@@ -569,6 +630,7 @@ export class DeltaSerializerV2 {
         records,
         source.address.pageId,
         active,
+        siblings,
       );
       const wireNode = hideDependencyRoot
         ? {
@@ -600,9 +662,18 @@ export class DeltaSerializerV2 {
         }
       }
       this.registry.parentOf.set(sourceNode.id, parentId);
-      const childOrder = this.registry.childOrder.get(parentId) ?? [];
-      if (!childOrder.includes(sourceNode.id)) {
+      const childOrder = this.registry.childOrder.get(parentId);
+      let membership = siblings.get(parentId);
+      if (membership === undefined || membership.order !== childOrder) {
+        membership = { order: childOrder, members: new Set(childOrder) };
+        siblings.set(parentId, membership);
+      }
+      // One membership index per ordered sibling list, rather than scanning
+      // the growing list for each node. No derived state survives this DFS.
+      if (!membership.members.has(sourceNode.id)) {
         appendTo(this.registry.childOrder, parentId, sourceNode.id);
+        membership.order = this.registry.childOrder.get(parentId);
+        membership.members.add(sourceNode.id);
       }
       for (const childId of autoLayoutPaintOrder(
         sourceNode,
@@ -612,7 +683,6 @@ export class DeltaSerializerV2 {
         if (child) visit(child, sourceNode.id);
       }
     };
-    this.registry.retainDependencyRoot(set.id);
     visit(set, null, true);
     for (const previousId of installed?.nodeIds ?? []) {
       if (nodeIds.has(previousId)) continue;
@@ -785,13 +855,8 @@ export class DeltaSerializerV2 {
    * that frame (the bulk is the equivalence reference — covered by
    * `DeltaSerializerV2.overlay.test.ts`).
    *
-   * DRAIN-ORDER CONTRACT (load-bearing): `getRecentChangedNodeIds()` clears
-   * the touched accumulator as a side effect, so `getRecentTouchedComponents()`
-   * MUST be drained FIRST. v2 re-emits whole nodes (no per-component diffing),
-   * but the drain keeps the engine's accumulator semantics intact.
-   *
-   * SHARED-DRAIN CONTRACT (`changedIds` arg): `getRecentChangedNodeIds()` is a
-   * DRAIN-ONCE accumulator — the FIRST consumer to call it clears it. When the
+   * SHARED-DRAIN CONTRACT (`changedIds` arg): `getRecentNodeChanges()` is a
+   * drain-once journal: the first consumer detaches it. When the
    * serializer runs behind `RenderCoreCanvasEngine`, the tracker's `poll()`
    * ALREADY drained the graph
    * before this serialize, so a second pull here would come back EMPTY and the
@@ -802,7 +867,10 @@ export class DeltaSerializerV2 {
    * tests) omit the arg and the serializer pulls + drains the graph itself — the
    * single-consumer case where competing for the drain is correct.
    */
-  serializeIncremental(changedIds?: ReadonlySet<string>): ArrayBuffer {
+  serializeIncremental(
+    changedIds?: ReadonlySet<string>,
+    positionWitness?: CommittedPositionChanges,
+  ): ArrayBuffer {
     // Choose reseeding before opening an incremental collector: a nested
     // bulk would publish its deferred tail, then have it overwritten by the
     // outer incremental's empty collector.
@@ -825,6 +893,7 @@ export class DeltaSerializerV2 {
     const collected = new Set<string>();
     this.collectingDeferred = collected;
     try {
+      this.positionWitness = positionWitness;
       const buffer = this.serializeIncrementalAttempt(changed);
       // Progress is the ledger's: a fresh batch admits any request within the
       // per-request limit, an oversized one is never deferred, and an
@@ -841,6 +910,7 @@ export class DeltaSerializerV2 {
       this.needsBulkReseed = true;
       throw error;
     } finally {
+      this.positionWitness = undefined;
       this.collectingDeferred = null;
     }
   }
@@ -867,6 +937,8 @@ export class DeltaSerializerV2 {
         localScene: this.localScene,
         overlayPrev: this.overlayPrev,
         committedChanged: effectiveChanged,
+        hasForeignRoots:
+          this.installedDependencies.size > 0 && this.hasLiveForeignRoots(),
       });
       this.overlayPrev = result.overlayPrev;
       this.overlayWasActive = result.overlayWasActive;
@@ -1124,14 +1196,10 @@ export class DeltaSerializerV2 {
     return expanded ?? changedIds;
   }
 
-  /**
-   * Drain the graph's changed-node accumulator (the single-consumer path).
-   * Honors the drain-order contract — touched FIRST (so its accumulator isn't
-   * cleared out from under it), then the changed ids.
-   */
+  /** The standalone serializer consumes one coherent journal; frame rendering
+   * passes DirtyTracker's already-owned ids instead of draining again. */
   private drainGraphChanges(): ReadonlySet<string> {
-    void this.graph.getRecentTouchedComponents();
-    return this.graph.getRecentChangedNodeIds();
+    return new Set(this.graph.getRecentNodeChanges().keys());
   }
 
   /** The committed-graph incremental body, over an already-resolved changed set. */
@@ -1178,10 +1246,16 @@ export class DeltaSerializerV2 {
         continue;
       }
 
+      // POSITION preserves the acknowledged parent and child order. Its
+      // witness excludes insertion, reparenting, index and child-list changes.
+      // Structural changes elsewhere in this batch still reconcile below.
+      this.emitForeignDependency(node, records);
+      if (this.positionAdmitted(node)) {
+        records.push({ op: OPS.POSITION, node, parentId: null });
+        continue;
+      }
       const wasEmitted = this.registry.isInterned(nodeId);
       const oldParent = this.registry.parentOf.get(nodeId) ?? null;
-      // Pass-through overlay (the gate above): effective parent == committed.
-      this.emitForeignDependency(node, records);
       records.push({ op: OPS.UPSERT, node, parentId: node.parentId });
       this.registry.intern(nodeId);
       const newParent = node.parentId;
@@ -1232,7 +1306,7 @@ export class DeltaSerializerV2 {
 
   private recordTextLayoutUpserts(records: readonly RecordV2[]): void {
     for (const record of records) {
-      if (record.op !== OPS.UPSERT) continue;
+      if (record.op !== OPS.UPSERT && record.op !== OPS.POSITION) continue;
       const { node } = record;
       if (node.components.text === undefined) {
         this.textLayoutIdentity.delete(node.id);
@@ -1241,9 +1315,28 @@ export class DeltaSerializerV2 {
       const previous = this.textLayoutIdentity.get(node.id);
       this.textLayoutIdentity.set(node.id, {
         revision: previous === undefined ? 1 : previous.revision + 1,
-        fingerprint: textLayoutFingerprint(node),
+        geometry: JSON.stringify(node.components.transform),
+        payload:
+          record.op === OPS.POSITION && previous !== undefined
+            ? previous.payload
+            : textLayoutPayload(node),
       });
     }
+  }
+
+  /** Removed sources retain qualification entries until an explicit rebind.
+   * Only their still-emitted roots contribute receiver membership. */
+  private hasLiveForeignRoots(): boolean {
+    for (const dependency of this.installedDependencies.values()) {
+      const rootId = dependency.source.address.nodeId;
+      if (
+        this.registry.isInterned(rootId) &&
+        this.registry.parentOf.get(rootId) === null
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -1275,13 +1368,12 @@ export class DeltaSerializerV2 {
       parent === null
         ? structuralChildIds
         : autoLayoutPaintOrder(this.graph.getNode(parent), structuralChildIds);
-    const actual = this.registry.includeDependencyRoots(
-      parent,
-      childIds.filter(
-        (id) =>
-          this.registry.isInterned(id) &&
-          this.registry.parentOf.get(id) === parent,
-      ),
+    // Keep authored order separate from the receiver's hidden definitions.
+    // Their existing slots are composed once, below, from the live mirror.
+    const actual = childIds.filter(
+      (id) =>
+        this.registry.isInterned(id) &&
+        this.registry.parentOf.get(id) === parent,
     );
 
     const cached = this.registry.childOrder.get(parent) ?? [];
@@ -1298,14 +1390,20 @@ export class DeltaSerializerV2 {
       }
     }
 
-    if (!arraysEqual(actual, predicted)) {
+    const receiverOrder =
+      parent === null &&
+      this.installedDependencies.size > 0 &&
+      this.hasLiveForeignRoots()
+        ? preserveReceiverRootOrder(actual, predicted)
+        : actual;
+    if (!arraysEqual(receiverOrder, predicted)) {
       records.push({
         op: OPS.REORDER,
         parent: parent === null ? 0 : this.registry.intern(parent),
-        childIds: actual.map((id) => this.registry.intern(id)),
+        childIds: receiverOrder.map((id) => this.registry.intern(id)),
       });
     }
-    this.registry.childOrder.set(parent, actual);
+    this.registry.childOrder.set(parent, receiverOrder);
   }
 
   /**
@@ -1356,6 +1454,20 @@ function textLayoutFingerprint(node: BaseNode): string {
     },
     strokes: node.components.strokes,
   });
+}
+
+function textLayoutPayload(node: BaseNode): string {
+  const text = node.components.text;
+  if (text === undefined) return '';
+  // Keep the original fingerprint's text/stroke key order and escaping. This
+  // suffix joins the separately serialized transform without parsing content.
+  return (
+    ',' +
+    JSON.stringify({
+      text: { ...text, doc: text.doc.toJSON() },
+      strokes: node.components.strokes,
+    }).slice(1)
+  );
 }
 
 /**

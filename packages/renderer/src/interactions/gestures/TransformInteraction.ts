@@ -1,3 +1,4 @@
+import { buildSelectionSummaryHitGeometry } from '../helpers/selectionHitGeometry';
 import {
   resizeControlDistance,
   rotationControlScreenPoint,
@@ -1476,8 +1477,63 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   onHover(e: PointerEvent, canvasRect: DOMRect): void {
-    const selectedIds = selectedNodeIds(this.context.state.getSelection());
+    const readSummary = this.context.readSelectionWorldSummary;
+    let summary = readSummary?.();
+    if (summary === undefined) {
+      this.onHoverLegacy(e, canvasRect);
+      return;
+    }
     const cursorManager = this.getCursorManager();
+    // Plugin lookup may lazily initialize external state. The final source
+    // read follows it, as the legacy geometry derivation did.
+    summary = readSummary!();
+    if (summary === undefined) {
+      this.onHoverLegacy(e, canvasRect, cursorManager, true);
+      return;
+    }
+    if (summary === null) {
+      if (this.cursorSet) {
+        cursorManager?.resetTemporary();
+        this.cursorSet = false;
+      }
+      return;
+    }
+    const viewport = this.context.state.getViewport();
+    const geometry = buildSelectionSummaryHitGeometry(summary, viewport);
+    const hit = hitTestHandles(
+      e.clientX - canvasRect.left,
+      e.clientY - canvasRect.top,
+      geometry,
+    );
+    if (hit?.type === 'handle') {
+      cursorManager?.setTemporary(
+        resizeCursorForWorldBox(hit.position, summary.box, viewport),
+      );
+      this.cursorSet = true;
+    } else if (hit?.type === 'rotate') {
+      cursorManager?.setTemporary(
+        rotateCursorForWorldBox(hit.position, summary.box, viewport),
+      );
+      this.cursorSet = true;
+    } else if (this.cursorSet) {
+      cursorManager?.resetTemporary();
+      this.cursorSet = false;
+    }
+  }
+
+  private onHoverLegacy(
+    e: PointerEvent,
+    canvasRect: DOMRect,
+    providedCursor?: {
+      setTemporary(value: string): void;
+      resetTemporary(): void;
+    },
+    hasProvidedCursor = false,
+  ): void {
+    const selectedIds = selectedNodeIds(this.context.state.getSelection());
+    const cursorManager = hasProvidedCursor
+      ? providedCursor
+      : this.getCursorManager();
     if (selectedIds.size === 0) {
       if (this.cursorSet) {
         cursorManager?.resetTemporary();

@@ -1,13 +1,21 @@
 import { StrictMode, type ReactNode } from 'react';
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { createNode } from '@repo/engine/nodes';
-import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import {
+  LocalScene,
+  nodeSceneTarget,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { useSceneNodesFromGraph } from '@/features/editor/core/hooks/sceneNodeSubscriptions';
 import { useOverlayOnlySceneNodes } from '@/features/editor/core/hooks/useEffectiveScene';
-import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import {
+  attachSceneGraph,
+  getSceneGraphAttachmentToken,
+} from '@/features/editor/core/stores/scene';
+import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
@@ -121,4 +129,98 @@ it('keeps overlay snapshots stable and reconnects their real source across publi
   });
   expect(remounted.result.current).toEqual([]);
   remounted.unmount();
+});
+
+it('keeps another view pending when a side selection is rebound or closed before completion', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'selection-view-lifetimes',
+  });
+  const page = doc.getPages()[0]!;
+  const first = createNode('rect');
+  const second = createNode('rect');
+  page.sceneGraph.addNode(first);
+  page.sceneGraph.addNode(second);
+  const createView = (viewId: string) =>
+    createPageCanvasSession(
+      doc,
+      page,
+      { viewId, paneId: 'side', resource: { kind: 'canvas', key: doc.id } },
+      () => true,
+    );
+  const side = createView('side');
+  const peer = createView('peer');
+  const sideScene = side.session.binding.state.scene;
+  const sideSelection = side.session.binding.state.selection;
+  const peerSelection = peer.session.binding.state.selection;
+  let releaseSide = side.attach();
+  const releasePeer = peer.attach();
+  const subscribeToSide = sideScene.subscribe.bind(sideScene);
+  const stopSideSubscriptions = vi.fn();
+  const sideSubscriptions = vi
+    .spyOn(sideScene, 'subscribe')
+    .mockImplementation((listener) => {
+      const stop = subscribeToSide(listener);
+      return () => {
+        stopSideSubscriptions();
+        stop();
+      };
+    });
+  let releaseReplacement = () => {};
+  try {
+    const retired = sideSelection.getState().beginSelectionInteraction();
+    const pendingPeer = peerSelection.getState().beginSelectionInteraction();
+    sideSelection
+      .getState()
+      .setSelection([nodeSceneTarget(first.id)], 'preview');
+    peerSelection
+      .getState()
+      .setSelection([nodeSceneTarget(first.id)], 'preview');
+    expect(sideSelection.getState().hasPendingSelectionInteraction()).toBe(
+      true,
+    );
+    expect(peerSelection.getState().hasPendingSelectionInteraction()).toBe(
+      true,
+    );
+    releaseReplacement = side.attach();
+    const replacementOwner = getSceneGraphAttachmentToken(sideScene);
+    expect(retired.isCurrent?.()).toBe(false);
+    expect(stopSideSubscriptions).toHaveBeenCalledOnce();
+    expect(sideSelection.getState().hasPendingSelectionInteraction()).toBe(
+      false,
+    );
+    expect(pendingPeer.isCurrent?.()).toBe(true);
+    const pendingSide = sideSelection.getState().beginSelectionInteraction();
+    sideSelection
+      .getState()
+      .setSelection([nodeSceneTarget(second.id)], 'preview');
+    releaseSide();
+    releaseSide = () => {};
+    expect(getSceneGraphAttachmentToken(sideScene)).toBe(replacementOwner);
+    retired(true);
+    expect(sideSelection.getState().selectionCommitVersion).toBe(0);
+    expect(pendingSide.isCurrent?.()).toBe(true);
+    side.close();
+    expect(sideSelection.getState().hasPendingSelectionInteraction()).toBe(
+      false,
+    );
+    expect(pendingSide.isCurrent?.()).toBe(false);
+    expect(sideSubscriptions).toHaveBeenCalledTimes(2);
+    expect(stopSideSubscriptions).toHaveBeenCalledTimes(2);
+    pendingSide(true);
+    expect(sideSelection.getState().selectionCommitVersion).toBe(0);
+    expect(pendingPeer.isCurrent?.()).toBe(true);
+    pendingPeer(true);
+    expect(peerSelection.getState().selectionCommitVersion).toBe(1);
+    expect(peerSelection.getState().hasPendingSelectionInteraction()).toBe(
+      false,
+    );
+  } finally {
+    releaseSide();
+    releaseReplacement();
+    releasePeer();
+    side.close();
+    peer.close();
+    sideSubscriptions.mockRestore();
+    await doc.destroy();
+  }
 });

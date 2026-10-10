@@ -1036,59 +1036,125 @@ pub async fn set_toolbar_glass_rects(
     }
 }
 
-/// `set_canvas_active` — show or hide the `CAMetalLayer` under the webview.
-///
-/// Carries NO geometry: the layer is pinned to the webview by its autoresizing
-/// mask, so the OS drives every size change and the webview — whose layout trails
-/// a live resize — is out of that path. The product owns only lifecycle, so
-/// nothing paints behind non-editor routes.
-///
-/// The layer is view-owned, so this hops to the main thread.
+/// Tickets address both an output lifetime and one activation within it. The
+/// main output has lifetime zero because its activity survives WebView reloads.
+fn canvas_owner(owner: &str) -> Result<(u64, u64), String> {
+    let (generation, activation) = owner.split_once(':').unwrap_or(("0", owner));
+    Ok((
+        generation
+            .parse::<u64>()
+            .map_err(|error| error.to_string())?,
+        activation
+            .parse::<u64>()
+            .map_err(|error| error.to_string())?,
+    ))
+}
+
+fn update_canvas_activity(
+    activity: &mut crate::canvas_activity::CanvasActivity,
+    generation: u64,
+    active: bool,
+    release_owner: Option<(u64, u64)>,
+) -> Result<(Option<String>, bool), String> {
+    if active {
+        let activation = activity.activate()?;
+        let ticket = if generation == 0 {
+            activation.to_string()
+        } else {
+            format!("{generation}:{activation}")
+        };
+        Ok((Some(ticket), true))
+    } else {
+        let (owner_generation, activation) = release_owner.expect("validated canvas owner");
+        Ok((
+            None,
+            owner_generation == generation && activity.release(activation),
+        ))
+    }
+}
+
+/// Show an independently addressed native canvas and return its ownership ticket
+/// after the main-thread update. A delayed cleanup can only release the matching
+/// output lifetime and activation, including after render-thread death.
 #[tauri::command]
-pub fn set_canvas_active(
+pub async fn set_canvas_active(
     app: tauri::AppHandle,
     request: Request<'_>,
     active: bool,
-) -> Result<(), String> {
+    owner: Option<String>,
+) -> Result<Option<String>, String> {
     let id = crate::canvas_outputs::output_id(&request)?.to_owned();
-    // Admission is renderer-owned, but layer cleanup must still work after a
-    // dead render thread so teardown never leaves its last Metal frame visible.
-    if let Ok(render) = crate::canvas_outputs::host(&app.state::<AppState>(), &id) {
-        let _ = render.set_resource_active(active);
-    }
     log_first_command("set_canvas_active");
+    let release_owner = if active {
+        None
+    } else {
+        Some(canvas_owner(
+            &owner.ok_or_else(|| "canvas owner required".to_string())?,
+        )?)
+    };
     let handle = app.clone();
-    if let Err(e) = app.run_on_main_thread(move || {
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
-        {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        let result = (|| {
             let state = handle.state::<AppState>();
-            let guard = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
-            let outputs = state
+            let main_layer = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
+            let mut outputs = state
                 .canvas_outputs
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            let layer = if id == "main-canvas" {
-                guard.as_ref()
+            let (ticket, update, layer, render) = if id == "main-canvas" {
+                let mut activity = state
+                    .canvas_activity
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                let (ticket, update) =
+                    update_canvas_activity(&mut activity, 0, active, release_owner)?;
+                let render = state.host.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                (ticket, update, main_layer.as_ref(), render)
+            } else if let Some(output) = outputs.get_mut(&id) {
+                let (ticket, update) = update_canvas_activity(
+                    &mut output.activity,
+                    output.generation,
+                    active,
+                    release_owner,
+                )?;
+                (
+                    ticket,
+                    update,
+                    Some(&output.layer),
+                    Some(Arc::clone(&output.host)),
+                )
+            } else if active {
+                return Err("canvas output is closed".to_owned());
             } else {
-                outputs.get(&id).map(|output| &output.layer)
+                // A side output may be removed while its activation reply is
+                // pending. Its delayed release has no remaining layer to hide.
+                return Ok(None);
             };
-            if let Some(layer) = layer {
-                // SAFETY: this closure is executing through `run_on_main_thread`;
-                // visibility is a main-role layer-tree mutation.
-                let layer = unsafe { layer.as_raw_unchecked() };
-                crate::platform::apple::layer::set_layer_active(layer, active);
+            if update {
+                // Admission follows the accepted owner transition. A stale
+                // release must not suspend a replacement's render host either.
+                if let Some(render) = render {
+                    let _ = render.set_resource_active(active);
+                }
+                #[cfg(any(target_os = "macos", target_os = "ios"))]
+                if let Some(layer) = layer {
+                    // SAFETY: visibility is a main-role layer-tree mutation,
+                    // executing only through run_on_main_thread.
+                    let layer = unsafe { layer.as_raw_unchecked() };
+                    crate::platform::apple::layer::set_layer_active(layer, active);
+                }
             }
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-        {
-            let _ = (&handle, active);
-        }
-    }) {
-        // Rare, but the canvas would stay hidden (or keep painting after the
-        // editor left), so surface it rather than swallow it.
-        return Err(format!("set_canvas_active: {e}"));
-    }
-    Ok(())
+            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+            let _ = layer;
+            Ok::<_, String>(ticket)
+        })();
+        let _ = tx.send(result);
+    })
+    .map_err(|error| error.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(|error| error.to_string())?)
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// The OS this shell was BUILT for.
@@ -1137,6 +1203,75 @@ pub fn app_update_restart(app: tauri::AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visibility_owners_remain_independent_across_outputs() {
+        let mut main = crate::canvas_activity::CanvasActivity::default();
+        let mut side = crate::canvas_activity::CanvasActivity::default();
+        let main_owner = update_canvas_activity(&mut main, 0, true, None)
+            .unwrap()
+            .0
+            .unwrap();
+        let side_owner = update_canvas_activity(&mut side, 1, true, None)
+            .unwrap()
+            .0
+            .unwrap();
+        assert!(
+            update_canvas_activity(
+                &mut main,
+                0,
+                false,
+                Some(canvas_owner(&main_owner).unwrap())
+            )
+            .unwrap()
+            .1
+        );
+        assert!(
+            update_canvas_activity(
+                &mut side,
+                1,
+                false,
+                Some(canvas_owner(&side_owner).unwrap())
+            )
+            .unwrap()
+            .1
+        );
+    }
+
+    #[test]
+    fn a_delayed_release_cannot_hide_a_recreated_output() {
+        let mut old = crate::canvas_activity::CanvasActivity::default();
+        let mut replacement = crate::canvas_activity::CanvasActivity::default();
+        let old_owner = update_canvas_activity(&mut old, 1, true, None)
+            .unwrap()
+            .0
+            .unwrap();
+        let replacement_owner = update_canvas_activity(&mut replacement, 2, true, None)
+            .unwrap()
+            .0
+            .unwrap();
+        assert!(
+            !update_canvas_activity(
+                &mut replacement,
+                2,
+                false,
+                Some(canvas_owner(&old_owner).unwrap())
+            )
+            .unwrap()
+            .1
+        );
+        assert!(
+            update_canvas_activity(
+                &mut replacement,
+                2,
+                false,
+                Some(canvas_owner(&replacement_owner).unwrap())
+            )
+            .unwrap()
+            .1
+        );
+    }
+
 
     #[test]
     fn generation_mismatch_never_finalizes_adapter_and_fresh_start_reconciles_idle_watchdog() {
@@ -1677,6 +1812,7 @@ mod tests {
             detached_sessions: crate::production_detached_sessions(),
             export_tickets: Arc::new(Mutex::new(std::collections::HashMap::new())),
             main_layer: Mutex::new(None),
+            canvas_activity: Mutex::new(crate::canvas_activity::CanvasActivity::default()),
             native_webview: Mutex::new(None),
             #[cfg(debug_assertions)]
             native_trace: Mutex::new(None),

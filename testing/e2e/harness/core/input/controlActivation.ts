@@ -5,6 +5,11 @@ import { inputAdapterKey } from '../runtime/adapters.ts';
 import type { AutomationProfile } from '../runtime/automationProfile.ts';
 import type { E2ETarget } from '../runtime/target.ts';
 import { domElementBounds } from '../accessibility/element.ts';
+import { createKeyboard, type Keyboard } from './keyboard.ts';
+import {
+  canFocusControlWithKeyboard,
+  focusControlWithKeyboard,
+} from './controlKeyboardFocus.ts';
 import { clickGesture, rightClickGesture } from './gesture.ts';
 import type { HeldKey } from './program.ts';
 import { clickMac2ControlById } from './transport/mac2.ts';
@@ -57,8 +62,9 @@ export interface ControlActivationOptions {
    * - `'requires-pointer-event'` — the native accessibility action is accepted
    *   but the WebKit control does not receive the pointer event it handles.
    *
-   * Either way the click is aimed at a point instead, which is only sound where
-   * the reported geometry is the control's own.
+   * These controls need a verified pointer aim. On embedded macOS a covered
+   * text input can instead take focus through native Option-Tab navigation;
+   * subsequent typing still waits for that exact input to own focus.
    */
   readonly mustBeAimed?:
     | 'takes-focus'
@@ -313,12 +319,38 @@ type AimOutcome =
 async function prepareControlForPointer(
   key: InputAdapterKey,
   element: ControlElement,
-): Promise<Readonly<{ x: number; y: number }> | null> {
+  keyboard?: Pick<Keyboard, 'press'>,
+): Promise<
+  Readonly<{ x: number; y: number }> | PreparedControlActivation | null
+> {
   if (key !== 'web-bidi' && key !== 'macos-native-pointer') return null;
   const domElement = element as WebdriverIO.Element;
+  // Native activation must precede layout observation: WebKit stops animation
+  // frames while the window is inactive, before a pointer event can activate it.
+  if (key === 'macos-native-pointer') {
+    requireNativeRuntimeCommand(browser, 'crystalActivateMainWindow');
+    await browser.crystalActivateMainWindow();
+  }
   await scrollControlIntoView(domElement, 'nearest');
+  // Layout in a sibling can move the control too. Observe its actual bounds,
+  // then authorize the point, rather than predicting which animation affects it.
+  if (key === 'macos-native-pointer')
+    await domElement.waitForStable({ timeout: POINTER_AIM_TIMEOUT_MS });
   const near = await firstReachableAim(domElement);
   if (near.reached !== undefined) return near.reached;
+
+  // The field's value can be deliberately covered by a binding pill. Typing
+  // needs focus, which normal Tab navigation can provide through that layout.
+  if (keyboard !== undefined) {
+    if (await canFocusControlWithKeyboard(domElement))
+      return {
+        activate: () =>
+          focusControlWithKeyboard(domElement, keyboard, {
+            next: 'Alt+Tab',
+            previous: 'Alt+Shift+Tab',
+          }),
+      };
+  }
 
   await scrollControlIntoView(domElement, 'center');
   let settled: Readonly<{ x: number; y: number }> | null = null;
@@ -503,7 +535,20 @@ export function createControlActivation(
       element: ControlElement,
       activationOptions: ControlActivationOptions = {},
     ): Promise<PreparedControlActivation> {
-      const verifiedAim = await prepareControlForPointer(key, element);
+      const needsTextFocus =
+        activationOptions.mustBeAimed === 'takes-focus' &&
+        activationOptions.button !== 'secondary' &&
+        (activationOptions.whileHolding?.length ?? 0) === 0;
+      const verifiedAim = await prepareControlForPointer(
+        key,
+        element,
+        // Option-Tab is WebKit's native form-navigation gesture. Plain Tab
+        // can invoke a page shortcut when the body owns focus.
+        needsTextFocus && key === 'macos-native-pointer'
+          ? createKeyboard(options.executeProgram)
+          : undefined,
+      );
+      if (verifiedAim !== null && 'activate' in verifiedAim) return verifiedAim;
       // Scrolling happens only inside a container the caller named — see
       // `scrollMac2ControlIntoView` for why nothing else is scrolled.
       const aimed =

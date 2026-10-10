@@ -184,7 +184,7 @@ struct Bracket {
     close: Retained<ProtocolObject<dyn MTLCommandBuffer>>,
 }
 
-/// REAL GPU time for a frame, from the only clock Metal exposes without a counter
+/// GPU-clock frame span, from the clock Metal exposes without a counter
 /// sample buffer: `MTLCommandBuffer`'s `GPUStartTime` / `GPUEndTime`.
 ///
 /// # Why two markers rather than one command buffer
@@ -206,7 +206,11 @@ struct Bracket {
 ///
 /// # What the number contains
 ///
-/// Everything the GPU did for the frame, plus the two markers' own scheduling.
+/// Everything the GPU did for the frame, the two markers' own scheduling, and
+/// idle gaps while the CPU prepares/submits work after the opening marker.
+/// This is an upper bound on GPU execution time, not an isolated GPU workload
+/// duration. A CPU-only pause between the markers increases this number even
+/// when no drawing is submitted.
 /// It does NOT contain the wait for a drawable — the bracket opens after
 /// `nextDrawable` returns, because that wait is display pacing and
 /// `NativePresentMetrics::next_drawable_us` already reports it. Charging it to

@@ -1,8 +1,10 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { createCacheScope } from '@repo/shared';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { ResolvedSceneTarget, SceneGraphLike } from '@repo/engine/scene';
 import {
   createEffectiveTransformFrame,
+  getPreparedTranslationReadout,
   getActiveAuthoredEditProjection,
   projectAuthoredEditNode,
   subscribeActiveAuthoredEditProjection,
@@ -47,27 +49,108 @@ export function useIsAuthoredCreationActive(
   );
 }
 
+export type AuthoredProjectionDependency = 'all' | 'except-position';
+
 /** Overlay the active authored gesture on resolved canonical node targets. */
 export function useAuthoredEditProjection(
   graph: SceneGraphLike | null,
   canonicalTargets: readonly ResolvedSceneTarget[],
+  dependency: AuthoredProjectionDependency = 'all',
 ): readonly ResolvedSceneTarget[] {
-  const authoredEdit = useActiveAuthoredEditProjection();
-  const worldTransformCache = useMemo(() => new WorldTransformCache(), []);
+  const session = useOptionalCanvasSession();
+  const owner = session?.presence ?? presenceProvider;
+  const getSnapshot = useCallback(
+    () => getActiveAuthoredEditProjection(owner),
+    [owner],
+  );
+  const subscribe = useCallback(
+    (notify: () => void) =>
+      subscribeActiveAuthoredEditProjection(owner, notify),
+    [owner],
+  );
+  const readSnapshot = useMemo(
+    () => () => {
+      const presence = getSnapshot();
+      if (!presence || presence.overrides.size === 0) return null;
+      return dependency === 'except-position' &&
+        getPreparedTranslationReadout(graph, presence)
+        ? null
+        : presence;
+    },
+    [graph, dependency, getSnapshot],
+  );
+  // One subscribed graph owns one world cache. Source identity replaces the
+  // owner; null frames clear it and unsubscription disposes it. This also keeps
+  // a document switch with the same revision from reusing the previous graph.
+  const cacheOwner = useMemo(() => {
+    const create = () => {
+      const scope = createCacheScope();
+      const world = new WorldTransformCache();
+      scope.own(() => world.dispose());
+      return { scope, world };
+    };
+    let owned = create();
+    return {
+      subscribe: (notify: () => void) => {
+        if (owned.scope.disposed) owned = create();
+        const lease = owned;
+        let released = false;
+        let unsubscribe: () => void;
+        try {
+          unsubscribe = subscribe(() => {
+            if (!released && !lease.scope.disposed) notify();
+          });
+        } catch (error) {
+          released = true;
+          lease.scope.dispose();
+          throw error;
+        }
+        return () => {
+          if (released) return;
+          released = true;
+          try {
+            unsubscribe();
+          } finally {
+            lease.scope.dispose();
+          }
+        };
+      },
+      project: (presence: ReturnType<typeof getSnapshot>) => {
+        if (!graph || !presence) {
+          owned.world.clear();
+          return canonicalTargets;
+        }
+        // React may read during StrictMode cleanup or before subscribing.
+        const world = owned.scope.disposed
+          ? new WorldTransformCache()
+          : owned.world;
+        try {
+          const frame = createEffectiveTransformFrame(presence);
+          return canonicalTargets.map((resolved) => {
+            if (resolved.target.kind !== 'node') return resolved;
+            const node = projectAuthoredEditNode(
+              graph,
+              world,
+              resolved.node,
+              presence,
+              frame,
+            );
+            return node === resolved.node ? resolved : { ...resolved, node };
+          });
+        } finally {
+          if (owned.scope.disposed) world.dispose();
+        }
+      },
+    };
+  }, [graph, canonicalTargets, subscribe]);
+  const authoredEdit = useSyncExternalStore(
+    cacheOwner.subscribe,
+    readSnapshot,
+    getServerSnapshot,
+  );
 
-  return useMemo(() => {
-    if (!graph || !authoredEdit) return canonicalTargets;
-    const frame = createEffectiveTransformFrame(authoredEdit);
-    return canonicalTargets.map((resolved) => {
-      if (resolved.target.kind !== 'node') return resolved;
-      const node = projectAuthoredEditNode(
-        graph,
-        worldTransformCache,
-        resolved.node,
-        authoredEdit,
-        frame,
-      );
-      return node === resolved.node ? resolved : { ...resolved, node };
-    });
-  }, [authoredEdit, canonicalTargets, graph, worldTransformCache]);
+  return useMemo(
+    () => cacheOwner.project(authoredEdit),
+    [authoredEdit, cacheOwner],
+  );
 }
