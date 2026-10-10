@@ -124,6 +124,15 @@ export interface SceneGraphLike {
     index?: number,
     options?: AddNodeOptions,
   ): void;
+  /** Co-create a fresh container and adopt children in the supplied order.
+   * Foreign graphs may omit this native bulk capability; callers then use
+   * addNode + moveNode within the same batch. Child local transforms are unchanged. */
+  addNodeWithReparentedChildren?(
+    node: BaseNode,
+    parentId: string | null,
+    index: number | undefined,
+    orderedChildIds: readonly string[],
+  ): void;
   removeNode(id: string): void;
   /**
    * Delete only this node's own Y.Map entry — does NOT traverse or delete

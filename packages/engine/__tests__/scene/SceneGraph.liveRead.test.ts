@@ -179,3 +179,81 @@ describe('SceneGraph reads inside a transaction', () => {
     }
   });
 });
+
+it('keeps canonical read references until a transaction changes, then reads raw writes immediately', () => {
+  const { doc, nodes, graph } = fixture();
+  try {
+    const beforeNodes = graph.getAllNodes();
+    const beforeRoots = graph.getRootIds();
+    doc.transact(() => {
+      expect(graph.getAllNodes()).toBe(beforeNodes);
+      expect(graph.getRootIds()).toBe(beforeRoots);
+      // Revision admission still declines an open transaction.
+      expect(SceneGraph.readNativeRevision(graph)).toBeNull();
+      nodes.get('rect')!.set(SYS_PARENT_ID, 'new-parent');
+      nodes.get('rect')!.set(TRANSFORM_X, 42);
+      expect(graph.getRootIds()).toEqual([]);
+      expect(graph.getChildIds('new-parent')).toEqual(['rect']);
+      expect(graph.getAllNodes().get('rect')?.components.transform.x).toBe(42);
+      expect(graph.getAllNodes()).not.toBe(beforeNodes);
+    });
+  } finally {
+    graph.destroy();
+    doc.destroy();
+  }
+});
+
+it('reads the pending hierarchy in an empty transaction opened before its preceding observer publishes', () => {
+  const doc = new Y.Doc();
+  const nodes = doc.getMap<Y.Map<unknown>>('nodes');
+  let armed = false;
+  let observed: readonly string[] | undefined;
+  nodes.observeDeep(() => {
+    if (!armed) return;
+    armed = false;
+    doc.transact(() => {
+      observed = graph.getRootIds();
+    });
+  });
+  const graph = new SceneGraph(doc, nodes, Symbol('queued-empty-read'));
+  try {
+    const first = createNode('rect');
+    first.id = 'first';
+    graph.addNode(first);
+    graph.getRootIds();
+    const second = createNode('rect');
+    second.id = 'second';
+    armed = true;
+    graph.addNode(second);
+    expect(observed).toEqual(['first', 'second']);
+  } finally {
+    graph.destroy();
+    doc.destroy();
+  }
+});
+
+it('declines native revision authority after a receiver gains a projected prototype', () => {
+  const doc = new Y.Doc();
+  const graph = new SceneGraph(doc, doc.getMap<Y.Map<unknown>>('nodes'), {});
+  const prototype = Object.getPrototypeOf(graph);
+  let projectionReads = 0;
+  try {
+    const node = createNode('rect');
+    graph.addNode(node);
+    expect(SceneGraph.readNativeRevision(graph)?.complete).toBe(true);
+    const projected = Object.create(prototype);
+    Object.defineProperty(projected, 'getNode', {
+      get() {
+        projectionReads += 1;
+        return () => ({ ...node, parentId: 'projected' });
+      },
+    });
+    Object.setPrototypeOf(graph, projected);
+    expect(SceneGraph.readNativeRevision(graph)).toBeNull();
+    expect(projectionReads).toBe(0);
+  } finally {
+    Object.setPrototypeOf(graph, prototype);
+    graph.destroy();
+    doc.destroy();
+  }
+});

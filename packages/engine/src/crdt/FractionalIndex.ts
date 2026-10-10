@@ -35,11 +35,37 @@ export function indicesBetween(
   return generateNKeysBetween(prev, next, count);
 }
 
+/** Parent-local positions can be reused when a new container is co-created.
+ * Validate through the same key generator, without asking for random jitter.
+ * Collisions or malformed legacy keys fall back to ordinary fresh allocation. */
+export function sortedReusableIndices(
+  indices: readonly (string | undefined)[],
+): string[] | null {
+  const sorted: string[] = [];
+  try {
+    for (const index of indices) {
+      if (typeof index !== 'string' || !/^[A-Za-z][A-Za-z0-9]+$/.test(index))
+        return null;
+      generateKeyBetween(index, null, { jitterBits: 0 });
+      sorted.push(index);
+    }
+  } catch {
+    return null;
+  }
+  sorted.sort(compareIndices);
+  return sorted.some((index, i) => i > 0 && index === sorted[i - 1])
+    ? null
+    : sorted;
+}
+
 /**
  * Compare two index strings for sort order. `null` / `undefined` entries
  * sort last — helpful for rebuilding arrays while a value is being moved.
  */
-export function compareIndices(a: string | null | undefined, b: string | null | undefined): number {
+export function compareIndices(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): number {
   if (a == null && b == null) return 0;
   if (a == null) return 1;
   if (b == null) return -1;

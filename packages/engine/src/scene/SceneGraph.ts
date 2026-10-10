@@ -74,7 +74,11 @@ import {
   SYS_PARENT_ID,
   SYS_TYPE,
 } from './keys';
-import { compareIndices, indexAfter } from '../crdt/FractionalIndex';
+import {
+  compareIndices,
+  indexAfter,
+  sortedReusableIndices,
+} from '../crdt/FractionalIndex';
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { getInstanceRootNameOverride } from './instanceOverrideStorage';
@@ -185,11 +189,7 @@ export class SceneGraph {
     readonly complete: boolean;
   } | null {
     if (!isNativeSceneReader(graph)) return null;
-    if (
-      graph.destroyed ||
-      graph.isNotifying ||
-      graph.requiresLiveTransactionRead()
-    )
+    if (graph.destroyed || graph.isNotifying || graph.ydoc._transaction != null)
       return null;
     return {
       version: graph.versionCounter,
@@ -384,7 +384,18 @@ export class SceneGraph {
     // During observer fan-out phase 1 has already rebuilt the structural-
     // sharing shadow, so it remains the canonical subscriber view. The live
     // path is only for caller code executing before that observer boundary.
-    return this.ydoc._transaction != null && !this.isNotifying;
+    const transaction = this.ydoc._transaction;
+    if (transaction == null || this.isNotifying) return false;
+    // Before the first write the published shadow is still authoritative. An
+    // empty reentrant transaction may follow an unpublished change, so require
+    // this transaction to be the only pending publication as well.
+    const cleanups = this.ydoc._transactionCleanups;
+    return !(
+      transaction.changed.size === 0 &&
+      this.shadowProjectionComplete &&
+      cleanups.length === 1 &&
+      cleanups[0] === transaction
+    );
   }
 
   private readTransactionNode(
@@ -535,6 +546,50 @@ export class SceneGraph {
     }));
   }
 
+  /** New parent identity makes existing unique index values reusable: their
+   * meaning is parent-local, and no peer could have inserted into this parent
+   * before this transaction. Later inserts retain normal jittered allocation. */
+  addNodeWithReparentedChildren(
+    node: BaseNode,
+    parentId: string | null,
+    index: number | undefined,
+    orderedChildIds: readonly string[],
+  ): void {
+    // Projected adapters may inherit this method while overriding their writes.
+    // Only the exact native receiver may reach raw Yjs storage.
+    if (!isNativeSceneWriter(this)) {
+      this.batchUpdate(() => {
+        this.addNode(node, parentId, index);
+        for (const id of orderedChildIds) this.moveNode(id, node.id);
+      });
+      return;
+    }
+    this.assertNotNotifying('addNodeWithReparentedChildren');
+    if (this.yNodes.has(node.id))
+      throw new Error(`Container id "${node.id}" already exists`);
+    // A deleted/recreated identity may already be known by a peer. Yjs keeps
+    // its map-key tombstone, so that case uses ordinary allocation as well.
+    const indices =
+      !this.yNodes._map.has(node.id) &&
+      new Set(orderedChildIds).size === orderedChildIds.length
+        ? sortedReusableIndices(
+            orderedChildIds.map(
+              (id) => this.yNodes.get(id)?.get(SYS_INDEX) as string | undefined,
+            ),
+          )
+        : null;
+    this.batchUpdate(() => {
+      this.addNode(node, parentId, index);
+      for (let i = 0; i < orderedChildIds.length; i += 1) {
+        const id = orderedChildIds[i]!;
+        const child = this.yNodes.get(id);
+        if (!child) continue;
+        if (indices === null) this.moveNode(id, node.id);
+        else this.writeNodeParent(id, child, node.id, indices[i]!);
+      }
+    });
+  }
+
   removeNode(id: string): void {
     devTrace('scene-graph.remove-node.begin', () => ({
       graphId: this.debugId,
@@ -594,18 +649,26 @@ export class SceneGraph {
       transact(this.ydoc, this.origin, () => {
         const yNode = this.yNodes.get(id);
         if (!yNode) return;
-        const oldParentId = (yNode.get(SYS_PARENT_ID) as string | null) ?? null;
         const sysIndex = this.batchSiblings.computeIndexAt(newParentId, index);
-        yNode.set(SYS_PARENT_ID, newParentId);
-        yNode.set(SYS_INDEX, sysIndex);
-        // Batch sibling cache: the node leaves its old slot and lands at the
-        // new index — AFTER computeIndexAt, so a same-parent reposition sees
-        // the same sibling set the live-scan path saw (self included).
-        this.batchSiblings.drop(oldParentId, id);
-        this.batchSiblings.drop(newParentId, id);
-        this.batchSiblings.record(newParentId, id, sysIndex);
+        this.writeNodeParent(id, yNode, newParentId, sysIndex);
       });
     });
+  }
+
+  private writeNodeParent(
+    id: string,
+    yNode: Y.Map<unknown>,
+    newParentId: string | null,
+    sysIndex: string,
+  ): void {
+    const oldParentId = (yNode.get(SYS_PARENT_ID) as string | null) ?? null;
+    // Always write both cells, even if a reused key equals its old value:
+    // the reparent action must own both writes for undo and CRDT conflicts.
+    yNode.set(SYS_PARENT_ID, newParentId);
+    yNode.set(SYS_INDEX, sysIndex);
+    this.batchSiblings.drop(oldParentId, id);
+    this.batchSiblings.drop(newParentId, id);
+    this.batchSiblings.record(newParentId, id, sysIndex);
   }
 
   reorderChildren(parentId: string, newOrder: readonly string[]): void {
@@ -1178,18 +1241,41 @@ const nativeSceneReadMethods = {
   getAncestors: SceneGraph.prototype.getAncestors,
 };
 
-function isNativeSceneReader(graph: SceneGraphLike): graph is SceneGraph {
-  // WeakSet.has does not execute Proxy traps. Inspect descriptors only after
-  // exact native construction has been established, without invoking getters.
-  if (!nativeSceneReaders.has(graph)) return false;
-  for (const name of Object.keys(nativeSceneReadMethods)) {
+function hasUnchangedNativeMethods(
+  graph: SceneGraphLike,
+  methods: Readonly<Record<string, unknown>>,
+): boolean {
+  for (const name of Object.keys(methods)) {
     if (Object.getOwnPropertyDescriptor(graph, name) !== undefined)
       return false;
     if (
       Object.getOwnPropertyDescriptor(SceneGraph.prototype, name)?.value !==
-      Reflect.get(nativeSceneReadMethods, name)
+      methods[name]
     )
       return false;
   }
   return true;
+}
+
+function isNativeSceneReader(graph: SceneGraphLike): graph is SceneGraph {
+  // WeakSet.has does not execute Proxy traps. Inspect descriptors only after
+  // exact native construction has been established, without invoking getters.
+  return (
+    nativeSceneReaders.has(graph) &&
+    Object.getPrototypeOf(graph) === SceneGraph.prototype &&
+    hasUnchangedNativeMethods(graph, nativeSceneReadMethods)
+  );
+}
+
+const nativeSceneWriteMethods = {
+  addNode: SceneGraph.prototype.addNode,
+  moveNode: SceneGraph.prototype.moveNode,
+  batchUpdate: SceneGraph.prototype.batchUpdate,
+};
+
+function isNativeSceneWriter(graph: SceneGraph): boolean {
+  return (
+    isNativeSceneReader(graph) &&
+    hasUnchangedNativeMethods(graph, nativeSceneWriteMethods)
+  );
 }
