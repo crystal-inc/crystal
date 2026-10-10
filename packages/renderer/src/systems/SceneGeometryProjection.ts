@@ -1,4 +1,8 @@
 import {
+  changedTransformCyclePath,
+  createGeometryPlanCycleDetector,
+} from './sceneGeometry/planCycles';
+import {
   getParentingConfig,
   isAutoFittingContainer,
   type NodeComponents,
@@ -156,32 +160,6 @@ function fullTasks(
     : orderedGeometryTasks(graph, compareIds);
 }
 
-function canonicalGeometryValue(value: unknown): unknown {
-  if (typeof value === 'number') return value === 0 ? 0 : value;
-  if (Array.isArray(value)) return value.map(canonicalGeometryValue);
-  if (value && typeof value === 'object') {
-    const output: Record<string, unknown> = {};
-    for (const key of Object.keys(value).sort(compareCodeUnits)) {
-      output[key] = canonicalGeometryValue(
-        (value as Record<string, unknown>)[key],
-      );
-    }
-    return output;
-  }
-  return value;
-}
-
-function geometryPlanFingerprint(
-  plan: SceneGeometryPlan,
-  compareIds: (left: string, right: string) => number,
-): string {
-  return JSON.stringify(
-    [...plan]
-      .sort(([left], [right]) => compareIds(left, right))
-      .map(([id, patch]) => [id, canonicalGeometryValue(patch)]),
-  );
-}
-
 function factsForAffectedIds(
   affectedIds: ReadonlySet<string>,
 ): readonly GeometryInvalidationFact[] {
@@ -272,26 +250,6 @@ function geometryGraphScope(
     rootIds: [...roots].sort(compareCodeUnits),
     overflow: null,
   };
-}
-
-function changedTransformCyclePath(
-  before: SceneGeometryPlan,
-  after: SceneGeometryPlan,
-  compareIds: (left: string, right: string) => number,
-): readonly GeometryQuantityRef[] {
-  const changedIds = [...new Set([...before.keys(), ...after.keys()])]
-    .filter(
-      (nodeId) =>
-        JSON.stringify(canonicalGeometryValue(before.get(nodeId))) !==
-        JSON.stringify(canonicalGeometryValue(after.get(nodeId))),
-    )
-    .sort(compareIds);
-  if (changedIds.length === 0) return [];
-  const path = changedIds.map((nodeId) => ({
-    nodeId,
-    quantity: 'final-transform' as const,
-  }));
-  return [...path, { ...path[0]! }];
 }
 
 /** Collect an accumulated per-stage map into the result's stage list. */
@@ -583,9 +541,11 @@ export class SceneGeometryProjection {
     let passes = 0;
     let executedTaskCount = 0;
     let changingStages: string[] = [];
-    const fingerprints = new Map<string, number>([
-      [geometryPlanFingerprint(patches, compareIds), 0],
-    ]);
+    const repeatedPlanAtPass = createGeometryPlanCycleDetector(
+      compareIds,
+      canUseNodeFrontier,
+    );
+    repeatedPlanAtPass(patches, 0);
     let passDiagnostics: GeometryProjectionDiagnostic[] = [];
     // Per-stage wall time, accumulated across passes. `null` on an unmeasured
     // frame so the loop below takes no clock reading at all.
@@ -796,8 +756,7 @@ export class SceneGeometryProjection {
           stageDurations: collectStageDurations(stageMs),
         };
       }
-      const fingerprint = geometryPlanFingerprint(patches, compareIds);
-      const repeatedAtPass = fingerprints.get(fingerprint);
+      const repeatedAtPass = repeatedPlanAtPass(patches, pass);
       if (repeatedAtPass !== undefined) {
         const dependencyCycle = stableCyclePath(
           dependencies(),
@@ -824,7 +783,6 @@ export class SceneGeometryProjection {
           stageDurations: collectStageDurations(stageMs),
         };
       }
-      fingerprints.set(fingerprint, pass);
     }
 
     return {
