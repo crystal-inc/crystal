@@ -48,8 +48,15 @@ export interface UpdateComponentOptions {
   /** Reconcile derived transforms after canonical normalization; authored setters
    * otherwise retain their explicit-write semantics. */
   readonly reconcileTransform?: boolean;
+  /** A prepared reparent owns explicit x/y even when their final numbers match. */
+  readonly authoredPosition?: boolean;
   /** Preserve exact derived layout geometry at the current Flex write seam. */
   readonly preserveFractionalTransform?: boolean;
+}
+
+export interface BatchUpdateOptions {
+  /** Reject a prepared native mutation if its source or transaction entry changed. */
+  readonly expectedVersion: number;
 }
 
 /** Minimal page-qualified scene capability for one multi-page mutation. */
@@ -132,6 +139,7 @@ export interface SceneGraphLike {
     parentId: string | null,
     index: number | undefined,
     orderedChildIds: readonly string[],
+    options?: AddNodeOptions,
   ): void;
   removeNode(id: string): void;
   /**
@@ -225,5 +233,5 @@ export interface SceneGraphLike {
   ): CollectionItem<K> | undefined;
 
   // --- Batching ---
-  batchUpdate(fn: () => void): void;
+  batchUpdate(fn: () => void, options?: BatchUpdateOptions): void;
 }

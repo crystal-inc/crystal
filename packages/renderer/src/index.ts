@@ -232,6 +232,7 @@ export {
   SceneGeometrySystem,
   LayoutLiveEditSession,
   materializeSceneGeometry,
+  materializePreparedContainerWrap,
   type GeometryProjectionDiagnostic,
   type GeometryProjectionOptions,
   type GeometryProjectionResult,

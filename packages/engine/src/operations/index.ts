@@ -5,7 +5,13 @@ export {
   type NodeNameAssigner,
 } from './assignNumberedNodeNames';
 export { moveNodePreservingWorldPosition } from './moveNode';
-export { wrapInContainer } from './wrapInContainer';
+export {
+  wrapInContainer,
+  prepareWrapInContainer,
+  type PreparedContainerWrap,
+  type PreparedContainerWrapRead,
+  type PreparedWrapTransform,
+} from './wrapInContainer';
 export { unwrapContainer } from './unwrapContainer';
 export {
   combineNodesAsPath,

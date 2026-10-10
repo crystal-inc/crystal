@@ -31,6 +31,7 @@ import type {
 } from '../nodes/types';
 import type {
   AddNodeOptions,
+  BatchUpdateOptions,
   SceneGraphLike,
   CollectionKey,
   CollectionItem,
@@ -204,6 +205,19 @@ export class SceneGraph {
       nonPositionVersion: graph.nonPositionCounter,
       complete: graph.shadowProjectionComplete,
     };
+  }
+
+  /** Prepared writes require a closed writer and no unpublished observer cleanup. */
+  static readNativeMutationRevision(
+    graph: SceneGraphLike,
+  ): ReturnType<typeof SceneGraph.readNativeRevision> {
+    if (
+      !isNativeSceneReader(graph) ||
+      !hasUnchangedNativeMethods(graph, nativePreparedWriteMethods) ||
+      graph.ydoc._transactionCleanups.length !== 0
+    )
+      return null;
+    return SceneGraph.readNativeRevision(graph);
   }
 
   /** Detach the Yjs observer and clear all listeners, shadows, and caches.
@@ -514,10 +528,31 @@ export class SceneGraph {
 
   // --- Writes ---
 
-  batchUpdate(fn: () => void): void {
+  batchUpdate(fn: () => void, options?: BatchUpdateOptions): void {
     this.assertNotNotifying('batchUpdate');
+    if (options !== undefined) {
+      const source = SceneGraph.readNativeMutationRevision(this);
+      if (!source?.complete || source.version !== options.expectedVersion)
+        throw new Error('Prepared scene mutation is stale');
+    }
     transact(this.ydoc, this.origin, () => {
       const transaction = this.ydoc._transaction;
+      // beforeTransaction runs before this callback and can author raw Yjs
+      // writes without advancing the published version. Reject that entry.
+      if (
+        options !== undefined &&
+        (transaction == null ||
+          transaction.changed.size !== 0 ||
+          this.ydoc._transactionCleanups.length !== 1 ||
+          this.ydoc._transactionCleanups[0] !== transaction ||
+          !this.shadowProjectionComplete ||
+          this.versionCounter !== options.expectedVersion ||
+          !isNativeSceneReader(this) ||
+          !hasUnchangedNativeMethods(this, nativePreparedWriteMethods))
+      )
+        throw new Error(
+          'Prepared scene mutation changed before its first write',
+        );
       const previous = this.batchReadContext;
       if (transaction == null || previous?.transaction === transaction) {
         fn();
@@ -615,12 +650,13 @@ export class SceneGraph {
     parentId: string | null,
     index: number | undefined,
     orderedChildIds: readonly string[],
+    options?: AddNodeOptions,
   ): void {
     // Projected adapters may inherit this method while overriding their writes.
     // Only the exact native receiver may reach raw Yjs storage.
     if (!isNativeSceneWriter(this)) {
       this.batchUpdate(() => {
-        this.addNode(node, parentId, index);
+        this.addNode(node, parentId, index, options);
         for (const id of orderedChildIds) this.moveNode(id, node.id);
       });
       return;
@@ -640,7 +676,7 @@ export class SceneGraph {
           )
         : null;
     this.batchUpdate(() => {
-      this.addNode(node, parentId, index);
+      this.addNode(node, parentId, index, options);
       for (let i = 0; i < orderedChildIds.length; i += 1) {
         const id = orderedChildIds[i]!;
         const child = this.yNodes.get(id);
@@ -1332,6 +1368,16 @@ const nativeSceneWriteMethods = {
   addNode: SceneGraph.prototype.addNode,
   moveNode: SceneGraph.prototype.moveNode,
   batchUpdate: SceneGraph.prototype.batchUpdate,
+};
+
+const nativePreparedWriteMethods = {
+  ...nativeSceneWriteMethods,
+  getRootIds: SceneGraph.prototype.getRootIds,
+  getNodeNames: SceneGraph.prototype.getNodeNames,
+  addNodeWithReparentedChildren:
+    SceneGraph.prototype.addNodeWithReparentedChildren,
+  updateComponent: SceneGraph.prototype.updateComponent,
+  removeNodeOnly: SceneGraph.prototype.removeNodeOnly,
 };
 
 function isNativeSceneWriter(graph: SceneGraph): boolean {

@@ -19,13 +19,17 @@ import {
   sortByPrimaryAxis,
   type FlexLayout,
 } from '@repo/engine/layout';
-import { convertNodeType } from '@repo/engine/operations';
+import {
+  convertNodeType,
+  prepareWrapInContainer,
+} from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import {
   materializeSceneGeometry,
-  type SceneGeometryProjection,
+  materializePreparedContainerWrap,
+  SceneGeometryProjection,
 } from '@repo/renderer';
 import { _wrapInContainer } from './wrapInContainer';
 
@@ -123,6 +127,37 @@ export async function _applyAutoLayout(
     wrappable,
     input.config?.direction,
   );
+  const layoutProjection = projection ?? new SceneGeometryProjection();
+  const prepared = SceneGeometryProjection.hasCanonicalDefaultStages(
+    layoutProjection,
+  )
+    ? prepareWrapInContainer(graph, ids, 'frame')
+    : undefined;
+  if (prepared !== undefined) {
+    if (prepared === null) {
+      return {
+        ok: false,
+        error: { code: 'wrap-failed', message: 'no nodes to wrap' },
+      };
+    }
+    const container = prepared.container;
+    materializePreparedContainerWrap(
+      prepared,
+      {
+        ...container,
+        components: {
+          ...container.components,
+          children: {
+            ...container.components.children!,
+            flexLayout: layoutConfig(input.config, layout),
+          },
+        },
+      },
+      layoutProjection,
+    );
+    return { ok: true, data: { frameIds: [container.id] } };
+  }
+
   const wrap = await _wrapInContainer({ nodeIds: ids, type: 'frame' }, graph);
   if (!wrap.ok) return { ok: false, error: wrap.error! };
   writeLayout(graph, wrap.data!.containerId, input.config, layout);
@@ -228,7 +263,16 @@ function writeLayout(
   overrides?: Partial<FlexLayout>,
   inferred: FlexLayout = DEFAULT_FLEX_LAYOUT,
 ): void {
-  const layout: FlexLayout = {
+  graph.updateComponent(frameId, 'children', {
+    flexLayout: layoutConfig(overrides, inferred),
+  });
+}
+
+function layoutConfig(
+  overrides: Partial<FlexLayout> | undefined,
+  inferred: FlexLayout,
+): FlexLayout {
+  return {
     ...inferred,
     ...overrides,
     sizing: overrides?.sizing ?? inferred.sizing,
@@ -237,9 +281,6 @@ function writeLayout(
     counterAxis: overrides?.counterAxis ?? inferred.counterAxis,
     padding: overrides?.padding ?? inferred.padding,
   };
-  graph.updateComponent(frameId, 'children', {
-    flexLayout: layout,
-  });
 }
 
 /** Sort ids along the inferred primary axis and return the matching layout. */

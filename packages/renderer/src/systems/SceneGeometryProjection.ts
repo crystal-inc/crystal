@@ -2,12 +2,15 @@ import {
   getParentingConfig,
   isAutoFittingContainer,
   type NodeComponents,
+  type BaseNode,
 } from '@repo/engine/nodes';
 import {
   EditIntentRejectedError,
   editIntentKey,
   planEditIntents,
   type LayoutEditIntent,
+  type PreparedContainerWrap,
+  type PreparedWrapTransform,
 } from '@repo/engine/operations';
 import type {
   ComponentIndexReader,
@@ -61,7 +64,10 @@ import {
   writeGeometryPlan,
 } from './sceneGeometry/readPlan';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../core/frameTiming';
-import { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
+import {
+  ZERO_GEOMETRY_FRAME_STATS,
+  isCurrentFlexFractionalTransform,
+} from './sceneGeometry/types';
 import {
   GEOMETRY_QUANTITIES,
   buildGeometryDependencies,
@@ -461,6 +467,9 @@ function assertTextMeasurementBudget(bytes: number): number {
   return bytes;
 }
 
+// Construction provenance, without retaining projection instances.
+const nativeGeometryProjections = new WeakSet<SceneGeometryProjection>();
+
 /** Pure coordinator for geometry derived from an effective scene read. */
 export class SceneGeometryProjection {
   private readonly stages: readonly GeometryStage[];
@@ -506,12 +515,20 @@ export class SceneGeometryProjection {
     this.maxTextMeasurementBytesPerPass = assertTextMeasurementBudget(
       options.maxTextMeasurementBytesPerPass ?? MAX_SYNC_TEXT_MEASUREMENT_BYTES,
     );
+    if (new.target === SceneGeometryProjection)
+      nativeGeometryProjections.add(this);
   }
 
   /** Closed authority: names and subclass overrides do not grant default-stage semantics. */
   static hasCanonicalDefaultStages(
     projection: SceneGeometryProjection,
   ): boolean {
+    if (!nativeGeometryProjections.has(projection)) return false;
+    const stages: unknown = Object.getOwnPropertyDescriptor(
+      projection,
+      'stages',
+    )?.value;
+    if (!Array.isArray(stages)) return false;
     return (
       Object.getPrototypeOf(projection) === SceneGeometryProjection.prototype &&
       Object.getOwnPropertyDescriptor(projection, 'project') === undefined &&
@@ -519,8 +536,8 @@ export class SceneGeometryProjection {
         SceneGeometryProjection.prototype,
         'project',
       )?.value === CANONICAL_PROJECTION_PROJECT &&
-      projection.stages.length === CANONICAL_DEFAULT_STAGE_METHODS.length &&
-      projection.stages.every((stage, index) => {
+      stages.length === CANONICAL_DEFAULT_STAGE_METHODS.length &&
+      stages.every((stage, index) => {
         const canonical = CANONICAL_DEFAULT_STAGE_METHODS[index];
         return (
           canonical !== undefined &&
@@ -961,6 +978,41 @@ export function materializeSceneGeometry(
     throw new Error('Scene geometry projection did not converge');
   }
   writeGeometryPlan(graph, result.patches);
+  return result;
+}
+
+/**
+ * Project a prepared structural operation before publishing its geometry and
+ * parent links together. The engine owns placement, normalization and authored
+ * position writes; this seam uses the same canonical stages as materialization.
+ */
+export function materializePreparedContainerWrap(
+  prepared: PreparedContainerWrap,
+  container: BaseNode,
+  projection: SceneGeometryProjection = new SceneGeometryProjection(),
+): GeometryProjectionResult {
+  if (!SceneGeometryProjection.hasCanonicalDefaultStages(projection)) {
+    throw new Error('Prepared wrapping requires canonical geometry stages');
+  }
+  const result = projection.project(prepared.project(container), {
+    invalidatedIds: [container.id],
+  });
+  if (result.diagnostics.length > 0) {
+    throw new Error('Scene geometry projection did not converge');
+  }
+  const transforms = new Map<string, PreparedWrapTransform>();
+  for (const [id, patch] of result.patches) {
+    if (Object.keys(patch).some((key) => key !== 'transform')) {
+      throw new Error('Prepared wrapping requires transform geometry');
+    }
+    if (patch.transform !== undefined) {
+      transforms.set(id, {
+        transform: patch.transform,
+        preserveFractionalTransform: isCurrentFlexFractionalTransform(patch),
+      });
+    }
+  }
+  prepared.materialize(container, transforms);
   return result;
 }
 

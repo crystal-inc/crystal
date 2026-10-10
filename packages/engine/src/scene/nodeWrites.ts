@@ -561,7 +561,12 @@ function writeTransformPartial(
   // Compare only after normalization and validation, and against live Yjs
   // cells so preceding writes in the same transaction are authoritative.
   const write = (key: string, value: number | boolean): void => {
-    if (!options?.reconcileTransform || !Object.is(yNode.get(key), value)) {
+    if (
+      !options?.reconcileTransform ||
+      (options.authoredPosition &&
+        (key === TRANSFORM_X || key === TRANSFORM_Y)) ||
+      !Object.is(yNode.get(key), value)
+    ) {
       yNode.set(key, value);
     }
   };
