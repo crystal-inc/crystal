@@ -55,14 +55,6 @@ the document itself — web and macOS embedded:
 | `FRAME-CAPTURE-001 — held pixels reveal content before one-step hierarchy settlement` | a held frame stays transparent over visible content, then reveals its fill, captures the child in Layers, and restores the exact hierarchy through undo and redo                                    |
 | `FRAME-CAPTURE-002 — <target> paints identically in the first settled frame`          | run once for a component and once for an instance: what the held frame covered is still painted the frame after release, and stays painted through opening the inspector and selecting it in Layers |
 
-### Two workspace Pages beside one another (macOS embedded native)
-
-| test                                                                                                                    | what it checks                                                                                                                                                                                                                                            |
-| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `uses real native output geometry/pixels/input, independent cameras and selections, shared creation and safe side text` | two Pages of one workspace have correctly placed and clipped native images, independently addressed input/cameras/selection, shared creation tools, and one safely owned text editor; closing Side preserves its Page and Main                            |
-| `records matched actual native hosting/resource lifecycle controls for one versus two copies of the text scene`         | matched one-view and two-view text scenes retain actual presentation and record bounded opening, interaction, closing and process-footprint observations over three cycles; observations remain diagnostics rather than final performance budgets         |
-| `restores native split cards, partition and independent cameras through current-session reload and Dashboard return`    | current-session reload and Dashboard return retain Side cards, active view, maximize state, split partition and independent cameras; restored edits use the current canonical Page. Production process restart with a persistent profile remains deferred |
-
 ### Native pointer gates (explicit-only, not part of `full`)
 
 These verify the test infrastructure itself — that a real macOS pointer reaches
@@ -77,12 +69,6 @@ the app — rather than product behaviour.
 | `cheap-resets the same boot and creates one rectangle by trusted captured native drag` | the cheap reset leaves a state clean enough to create again   |
 
 ---
-
-## editor / native — canvas presentation (macOS)
-
-| test | what it checks |
-| --- | --- |
-| `keeps the scene visible across document reload and fixture reset` | reloading a document and resetting its scene keep the rendered canvas visible in the actual native window, rather than leaving a white area behind working panels |
 
 ## editor / auto-layout — current Flex contract
 

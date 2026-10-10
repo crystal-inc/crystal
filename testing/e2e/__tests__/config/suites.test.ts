@@ -36,8 +36,6 @@ import {
   FILE_SPECS,
   FRAME_SPEC,
   NATIVE_GATES,
-  NATIVE_CANVAS_SPEC,
-  SPLIT_PAGES_SPEC,
   TRANSFORM_SPECS,
 } from './_expectedProductSpecs.ts';
 
@@ -104,9 +102,8 @@ test('every discovered spec belongs to exactly one real primary suite', () => {
 });
 
 test('creation profile metadata and explicit native gates are registered', () => {
-  assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES, SPLIT_PAGES_SPEC]);
+  assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES]);
   assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), [
-    NATIVE_CANVAS_SPEC,
     'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts',
     'specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts',
     'specs/editor/creation/create-ellipse.e2e.ts',
@@ -118,7 +115,6 @@ test('creation profile metadata and explicit native gates are registered', () =>
     'specs/editor/creation/create-star.e2e.ts',
     'specs/editor/creation/frame-held-capture.e2e.ts',
     ...NATIVE_GATES,
-    SPLIT_PAGES_SPEC,
     'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
     'specs/auth/sign-up-journey.e2e.ts',
     ...TRANSFORM_SPECS,
@@ -127,20 +123,6 @@ test('creation profile metadata and explicit native gates are registered', () =>
     ...AUTOCOMPLETE_SPECS,
     ...AGENT_SPECS,
   ]);
-
-  assert.equal(isSpecTargetEligible(WEB_TARGET, NATIVE_CANVAS_SPEC), false);
-  assert.equal(
-    isSpecProfileEligible(
-      MACOS_TARGET,
-      MACOS_EMBEDDED_PROFILE,
-      NATIVE_CANVAS_SPEC,
-    ),
-    false,
-  );
-  assert.equal(
-    isSpecProfileEligible(MACOS_TARGET, MACOS_MAC2_PROFILE, NATIVE_CANVAS_SPEC),
-    true,
-  );
 
   const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);
   for (const name of ['full', 'editor', 'creation'] as const) {

@@ -39,8 +39,6 @@ export const COMPONENT_OVERRIDE_SPECS = [
   'specs/editor/components/instance-property-overrides/instance-property-overrides.rendering.e2e.ts',
 ] as const;
 
-export const SPLIT_PAGES_SPEC = 'specs/editor/creation/split-pages.e2e.ts';
-
 export const NATIVE_GATES = [
   'specs/editor/creation/native-pointer.delivery.gate.e2e.ts',
   'specs/editor/creation/native-pointer.gate.e2e.ts',
@@ -92,10 +90,7 @@ export const AUTH_SPECS = [
   'specs/auth/sign-up-journey.e2e.ts',
 ] as const;
 
-export const NATIVE_CANVAS_SPEC = 'specs/editor/native/canvas-lifecycle.e2e.ts';
-
 export const ORDINARY_PRODUCT_SPECS = [
-  NATIVE_CANVAS_SPEC,
   ...ORDINARY_CREATION_SPECS,
   ...AUTO_LAYOUT_SPECS,
   ...COMPONENT_OVERRIDE_SPECS,
@@ -106,14 +101,11 @@ export const ORDINARY_PRODUCT_SPECS = [
   ...AGENT_SPECS,
 ].toSorted();
 
-export const WEB_PRODUCT_SPECS = ORDINARY_PRODUCT_SPECS.filter(
-  (spec) => spec !== NATIVE_CANVAS_SPEC,
-);
+export const WEB_PRODUCT_SPECS = ORDINARY_PRODUCT_SPECS;
 
 export const ALL_PRODUCT_SPECS = [
   ...ORDINARY_PRODUCT_SPECS,
   ...NATIVE_GATES,
-  SPLIT_PAGES_SPEC,
   ...RENDERER_SPECS,
   ...AUTH_SPECS,
 ].toSorted();
