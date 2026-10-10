@@ -179,15 +179,22 @@ function topmostSlot(
   parentId: string | null,
 ): number | undefined {
   const siblings = graph.getChildIds(parentId);
-  let slot = -1;
+  const branches = new Set<string>();
   for (const id of ids) {
     let branch = graph.getNode(id);
     while (branch && branch.parentId !== parentId) {
       branch = branch.parentId ? graph.getNode(branch.parentId) : undefined;
     }
-    if (branch) slot = Math.max(slot, siblings.indexOf(branch.id));
+    if (branch) branches.add(branch.id);
   }
-  return slot < 0 ? undefined : slot;
+  if (branches.size === 1) {
+    const slot = siblings.indexOf(branches.values().next().value!);
+    return slot < 0 ? undefined : slot;
+  }
+  for (let slot = siblings.length - 1; slot >= 0; slot -= 1) {
+    if (branches.has(siblings[slot]!)) return slot;
+  }
+  return undefined;
 }
 
 /**

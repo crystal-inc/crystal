@@ -548,20 +548,36 @@ function writeTransformPartial(
   const type = yNode.get(SYS_TYPE) as NodeType;
   const r = transformForWrite(p, type, options);
   const changesBasis = r.rotation !== undefined || 'skew' in p;
-  const nextBasis = changesBasis
+  const previousBasis = changesBasis
+    ? decodeCanonicalTransformBasis(yNode.get(TRANSFORM_BASIS))
+    : undefined;
+  const nextBasis = previousBasis
     ? decodeCanonicalTransformBasis({
-        ...decodeCanonicalTransformBasis(yNode.get(TRANSFORM_BASIS)),
+        ...previousBasis,
         ...(r.rotation === undefined ? {} : { rotation: r.rotation }),
         ...(!('skew' in p) ? {} : { skew: r.skew ?? 0 }),
       })
     : undefined;
-  if (r.x !== undefined) yNode.set(TRANSFORM_X, r.x);
-  if (r.y !== undefined) yNode.set(TRANSFORM_Y, r.y);
-  if (r.width !== undefined) yNode.set(TRANSFORM_WIDTH, r.width);
-  if (r.height !== undefined) yNode.set(TRANSFORM_HEIGHT, r.height);
-  if (nextBasis !== undefined) yNode.set(TRANSFORM_BASIS, nextBasis);
+  // Compare only after normalization and validation, and against live Yjs
+  // cells so preceding writes in the same transaction are authoritative.
+  const write = (key: string, value: number | boolean): void => {
+    if (!options?.reconcileTransform || !Object.is(yNode.get(key), value)) {
+      yNode.set(key, value);
+    }
+  };
+  if (r.x !== undefined) write(TRANSFORM_X, r.x);
+  if (r.y !== undefined) write(TRANSFORM_Y, r.y);
+  if (r.width !== undefined) write(TRANSFORM_WIDTH, r.width);
+  if (r.height !== undefined) write(TRANSFORM_HEIGHT, r.height);
+  if (
+    nextBasis !== undefined &&
+    (!options?.reconcileTransform ||
+      !Object.is(previousBasis?.rotation, nextBasis.rotation) ||
+      !Object.is(previousBasis?.skew, nextBasis.skew))
+  )
+    yNode.set(TRANSFORM_BASIS, nextBasis);
   if ('flipHorizontal' in p)
-    yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal ?? false);
+    write(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal ?? false);
 }
 
 function transformForWrite<T extends Partial<NodeComponents['transform']>>(

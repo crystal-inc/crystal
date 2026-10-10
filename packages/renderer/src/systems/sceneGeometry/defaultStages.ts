@@ -1,5 +1,7 @@
 import {
   getParentingConfig,
+  isAutoFittingContainer,
+  type BaseNode,
   hasComponent,
   type TextCreationProperties,
   type TransformComponent,
@@ -20,7 +22,6 @@ import type { FlatTextEmptyParagraphStyle } from '../../render-core/readback/fla
 import { measureTextIntrinsic, textBoxFromMetrics } from './textIntrinsicSize';
 import { resolveAutoLayoutBaselineOffset } from '../autoLayoutBaseline';
 import {
-  geometryDepth,
   geometryValueEqual,
   orderedGeometryIds,
   patchedGeometryRead,
@@ -41,6 +42,21 @@ import {
   type GeometryProjectionEnvironment,
 } from '../../geometry-projection/environment';
 import type { TextMeasurementAdmission } from '../../text-metrics/types';
+
+function orderedCandidateIds(
+  read: GeometryReadView,
+  ids: Iterable<string>,
+  direction: 'top-down' | 'bottom-up',
+  eligible: (node: BaseNode) => boolean,
+  compareIds?: (left: string, right: string) => number,
+): string[] {
+  const candidates = new Set<string>();
+  for (const id of ids) {
+    const node = read.getNode(id);
+    if (node && eligible(node)) candidates.add(id);
+  }
+  return orderedGeometryIds(read, candidates, direction, compareIds);
+}
 
 function setDesiredTransform(
   plan: Map<string, NodeComponentOverride>,
@@ -131,10 +147,13 @@ const textIntrinsicStage: GeometryStage = {
     } = context;
     const plan = new Map<string, NodeComponentOverride>();
     if (!textLayoutMetrics) return plan;
-    for (const id of orderedGeometryIds(
+    for (const id of orderedCandidateIds(
       read,
       affectedIds,
       'bottom-up',
+      (node) =>
+        hasComponent(node, 'text') &&
+        node.components.text.autoResize !== 'fixed',
       environment?.compareCodeUnits,
     )) {
       const node = read.getNode(id);
@@ -199,13 +218,13 @@ export function projectAutoLayout(
 ): SceneGeometryPlan {
   const plan = new Map<string, NodeComponentOverride>();
   const effective = patchedGeometryRead(read, plan);
-  const frames = [...new Set(frameIds)].sort(
-    (left, right) =>
-      geometryDepth(read, right) - geometryDepth(read, left) ||
-      (
-        environment?.compareCodeUnits ??
-        ((leftId, rightId) => leftId.localeCompare(rightId))
-      )(left, right),
+  const frames = orderedCandidateIds(
+    read,
+    frameIds,
+    'bottom-up',
+    (node) => node.components.children?.flexLayout != null,
+    environment?.compareCodeUnits ??
+      ((leftId, rightId) => leftId.localeCompare(rightId)),
   );
 
   for (const frameId of frames) {
@@ -332,12 +351,7 @@ const autoLayoutStage: GeometryStage = {
       context;
     return projectAutoLayout(
       read,
-      orderedGeometryIds(
-        read,
-        affectedIds,
-        'bottom-up',
-        environment?.compareCodeUnits,
-      ),
+      [...affectedIds],
       environment,
       context.textLayoutMetrics,
       activeTextCreationProperties,
@@ -351,10 +365,11 @@ const groupResizeStage: GeometryStage = {
   project(context) {
     const { baseRead, read, affectedIds, environment } = context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(
+    for (const id of orderedCandidateIds(
       read,
       affectedIds,
       'top-down',
+      (node) => getParentingConfig(node).boxless,
       environment?.compareCodeUnits,
     )) {
       const group = read.getNode(id);
@@ -409,10 +424,14 @@ const constraintsStage: GeometryStage = {
     const { baseRead, read, affectedIds, previousContainerSizes, environment } =
       context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(
+    for (const id of orderedCandidateIds(
       read,
       affectedIds,
       'top-down',
+      (node) => {
+        const parenting = getParentingConfig(node);
+        return parenting.acceptsChildren && parenting.constrainsChildren;
+      },
       environment?.compareCodeUnits,
     )) {
       const frame = read.getNode(id);
@@ -471,10 +490,11 @@ const autoFitStage: GeometryStage = {
   project(context) {
     const { read, affectedIds, environment } = context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(
+    for (const id of orderedCandidateIds(
       read,
       affectedIds,
       'bottom-up',
+      isAutoFittingContainer,
       environment?.compareCodeUnits,
     )) {
       const node = read.getNode(id);

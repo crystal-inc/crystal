@@ -61,11 +61,19 @@ import { NO_STAGE_TIMINGS, type StageTiming } from '../core/frameTiming';
 import { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
 import {
   GEOMETRY_QUANTITIES,
-  buildGeometryDependencyGraph,
+  buildGeometryDependencies,
+  buildGeometryNodeOrder,
+  orderedGeometryTasks,
+  orderedGeometryNodes,
+  coversGeometryScope,
+  hasGeometryDependencies,
   planGeometryWorklist,
+  planGeometryAffectedIds,
   stableCyclePath,
   type GeometryDependencyGraph,
   type GeometryDependencyIndex,
+  type GeometryTaskOrder,
+  type GeometryNodeOrder,
   type GeometryInvalidationFact,
   type GeometryQuantityRef,
 } from './sceneGeometry/dependencyGraph';
@@ -116,20 +124,18 @@ function compareCodeUnits(left: string, right: string): number {
 }
 
 function hasFullTasks(
-  graph: GeometryDependencyIndex | GeometryDependencyGraph,
-): graph is GeometryDependencyGraph {
-  return Array.isArray((graph as Partial<GeometryDependencyGraph>).tasks);
+  graph: GeometryDependencyIndex | GeometryNodeOrder,
+): graph is GeometryTaskOrder {
+  return Array.isArray((graph as Partial<GeometryTaskOrder>).tasks);
 }
 
 function fullTasks(
-  graph: GeometryDependencyIndex | GeometryDependencyGraph,
+  graph: GeometryDependencyIndex | GeometryNodeOrder,
+  compareIds: (left: string, right: string) => number,
 ): readonly GeometryQuantityRef[] {
-  if (!hasFullTasks(graph)) {
-    throw new Error(
-      'Full geometry projection requires a full dependency graph',
-    );
-  }
-  return graph.tasks;
+  return hasFullTasks(graph)
+    ? graph.tasks
+    : orderedGeometryTasks(graph, compareIds);
 }
 
 function canonicalGeometryValue(value: unknown): unknown {
@@ -522,7 +528,7 @@ export class SceneGeometryProjection {
   project(
     read: GeometryReadView,
     options: GeometryProjectionOptions = {},
-    preparedGraph?: GeometryDependencyGraph | GeometryDependencyIndex,
+    preparedGraph?: GeometryDependencyIndex | GeometryNodeOrder,
   ): GeometryProjectionResult {
     const textLayoutMetrics = this.getTextLayoutMetrics
       ? this.getTextLayoutMetrics()
@@ -552,7 +558,9 @@ export class SceneGeometryProjection {
     const reusableGraph =
       options.maxTasks === undefined &&
       (options.invalidations !== undefined ||
-        (preparedGraph !== undefined && hasFullTasks(preparedGraph)))
+        (preparedGraph !== undefined &&
+          (hasFullTasks(preparedGraph) ||
+            !hasGeometryDependencies(preparedGraph))))
         ? preparedGraph
         : undefined;
     const shouldDiscoverScope =
@@ -578,31 +586,74 @@ export class SceneGeometryProjection {
         stageDurations: NO_STAGE_TIMINGS,
       };
     }
-    const dependencyGraph =
-      reusableGraph ??
-      buildGeometryDependencyGraph(read, compareIds, scope?.rootIds);
-    const worklist =
-      options.invalidations !== undefined
-        ? planGeometryWorklist(
-            dependencyGraph,
-            options.invalidations,
+    const taskOrder =
+      reusableGraph ?? buildGeometryNodeOrder(read, scope?.rootIds);
+    let dependencyGraph =
+      reusableGraph && hasGeometryDependencies(reusableGraph)
+        ? reusableGraph
+        : undefined;
+    const dependencies = (): GeometryDependencyIndex => {
+      if (dependencyGraph === undefined) {
+        dependencyGraph = buildGeometryDependencies(read, taskOrder);
+      }
+      return dependencyGraph;
+    };
+    // Canonical stages consume the affected node set, not quantity ordering.
+    // With every node already seeded, reachability cannot enlarge that set.
+    // Explicit task budgets and custom stages still use the exact worklist;
+    // cycle diagnostics resolve that same worklist lazily if needed.
+    const invalidatedNodes =
+      options.invalidations === undefined &&
+      options.invalidatedIds !== undefined &&
+      options.invalidatedIds.length > 0
+        ? collectGeometryInvalidation(read, options.invalidatedIds, compareIds)
+        : undefined;
+    const coversScope =
+      invalidatedNodes === undefined ||
+      (invalidatedNodes.size === taskOrder.depthByNodeId.size &&
+        [...invalidatedNodes].every((id) => taskOrder.depthByNodeId.has(id)));
+    const canUseNodeFrontier =
+      options.maxTasks === undefined &&
+      read.getRevision !== undefined &&
+      SceneGeometryProjection.hasCanonicalDefaultStages(this);
+    const wholeFrontier =
+      canUseNodeFrontier &&
+      (options.invalidations === undefined
+        ? coversScope
+        : coversGeometryScope(taskOrder, options.invalidations));
+    const resolveWorklist = (): readonly GeometryQuantityRef[] => {
+      if (options.invalidations !== undefined) {
+        return planGeometryWorklist(
+          dependencies(),
+          options.invalidations,
+          compareIds,
+        );
+      }
+      if (
+        options.invalidatedIds === undefined ||
+        options.invalidatedIds.length === 0
+      ) {
+        return fullTasks(taskOrder, compareIds);
+      }
+      return coversScope
+        ? fullTasks(taskOrder, compareIds)
+        : planGeometryWorklist(
+            dependencies(),
+            factsForAffectedIds(invalidatedNodes!),
             compareIds,
-          )
-        : options.invalidatedIds === undefined ||
-            options.invalidatedIds.length === 0
-          ? fullTasks(dependencyGraph)
-          : planGeometryWorklist(
-              dependencyGraph,
-              factsForAffectedIds(
-                collectGeometryInvalidation(
-                  read,
-                  options.invalidatedIds,
-                  compareIds,
-                ),
-              ),
+          );
+    };
+    const worklist = canUseNodeFrontier ? null : resolveWorklist();
+    const affectedIds =
+      worklist !== null
+        ? new Set(worklist.map(({ nodeId }) => nodeId))
+        : wholeFrontier
+          ? orderedGeometryNodes(taskOrder, compareIds)
+          : planGeometryAffectedIds(
+              dependencies(),
+              options.invalidations ?? factsForAffectedIds(invalidatedNodes!),
               compareIds,
             );
-    const affectedIds = new Set(worklist.map(({ nodeId }) => nodeId));
     const previousContainerSizes = options.previousContainerSizes ?? new Map();
     const sourceRevision = read.getRevision?.();
     let patches: SceneGeometryPlan = new Map();
@@ -677,7 +728,10 @@ export class SceneGeometryProjection {
       const beforePass = patches;
       changingStages = [];
       for (const stage of this.stages) {
-        if (executedTaskCount + worklist.length > maxTasks) {
+        if (
+          worklist !== null &&
+          executedTaskCount + worklist.length > maxTasks
+        ) {
           return {
             patches: new Map(),
             passes,
@@ -694,7 +748,7 @@ export class SceneGeometryProjection {
             stageDurations: collectStageDurations(stageMs),
           };
         }
-        executedTaskCount += worklist.length;
+        executedTaskCount += worklist?.length ?? 0;
         const beforeStage = patches;
         const start = stageMs ? performance.now() : 0;
         let desired: SceneGeometryPlan;
@@ -820,8 +874,8 @@ export class SceneGeometryProjection {
       const repeatedAtPass = fingerprints.get(fingerprint);
       if (repeatedAtPass !== undefined) {
         const dependencyCycle = stableCyclePath(
-          dependencyGraph,
-          worklist,
+          dependencies(),
+          worklist ?? resolveWorklist(),
           compareIds,
         );
         return {
@@ -984,6 +1038,7 @@ export class SceneGeometrySystem implements EngineSystem {
   private dependencyGraph:
     | GeometryDependencyGraph
     | GeometryDependencyIndex
+    | GeometryNodeOrder
     | null = null;
   private dependencyStructuralVersion: number | undefined;
   private previousContainerSizes = new Map<string, GeometrySize>();
@@ -1163,11 +1218,27 @@ export class SceneGeometrySystem implements EngineSystem {
       }
     }
     if (!preservesDependencies) {
-      this.dependencyGraph = buildGeometryDependencyGraph(
+      this.dependencyGraph = buildGeometryNodeOrder(
         graphGeometryRead(readGraph),
-        compareCodeUnits,
       );
       this.dependencyStructuralVersion = graph.getStructuralVersion?.();
+    }
+    const canUseWholeScope =
+      SceneGeometryProjection.hasCanonicalDefaultStages(this.projection) &&
+      (invalidations === undefined ||
+        coversGeometryScope(this.dependencyGraph!, invalidations));
+    if (!canUseWholeScope && !hasGeometryDependencies(this.dependencyGraph!)) {
+      const dependencies = buildGeometryDependencies(
+        graphGeometryRead(readGraph),
+        this.dependencyGraph!,
+      );
+      this.dependencyGraph =
+        invalidations === undefined
+          ? {
+              ...dependencies,
+              tasks: orderedGeometryTasks(dependencies, compareCodeUnits),
+            }
+          : dependencies;
     }
     const editingNodeId = this.context.state.getEditingState().nodeId;
     const result = this.projection.project(
@@ -1190,7 +1261,11 @@ export class SceneGeometrySystem implements EngineSystem {
     // The full task vector is only needed when projecting an entire scene.
     // Incremental planning uses node/order indexes and edges; retaining a
     // million redundant task objects would cost ~48 MiB on a 100k-node scene.
-    if (this.dependencyGraph && hasFullTasks(this.dependencyGraph)) {
+    if (
+      this.dependencyGraph &&
+      hasGeometryDependencies(this.dependencyGraph) &&
+      'edges' in this.dependencyGraph
+    ) {
       this.dependencyGraph = {
         outgoing: this.dependencyGraph.outgoing,
         depthByNodeId: this.dependencyGraph.depthByNodeId,

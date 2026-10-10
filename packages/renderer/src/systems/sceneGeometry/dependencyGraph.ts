@@ -54,14 +54,21 @@ export interface GeometryDependencyEdge {
 }
 
 /** The reusable part of a dependency graph; incremental planning needs no full task vector. */
-export interface GeometryDependencyIndex {
+export interface GeometryDependencyIndex extends GeometryNodeOrder {
   readonly outgoing: ReadonlyMap<string, readonly GeometryDependencyEdge[]>;
+}
+
+export interface GeometryNodeOrder {
   readonly depthByNodeId: ReadonlyMap<string, number>;
   readonly documentOrderByNodeId: ReadonlyMap<string, number>;
 }
 
-export interface GeometryDependencyGraph extends GeometryDependencyIndex {
+export interface GeometryTaskOrder extends GeometryNodeOrder {
   readonly tasks: readonly GeometryQuantityRef[];
+}
+
+export interface GeometryDependencyGraph
+  extends GeometryDependencyIndex, GeometryTaskOrder {
   readonly edges: readonly GeometryDependencyEdge[];
 }
 
@@ -69,8 +76,30 @@ const quantityOrdinal = new Map<GeometryQuantity, number>(
   GEOMETRY_QUANTITIES.map((quantity, index) => [quantity, index]),
 );
 
+function isBottomUpQuantity(ordinal: number): boolean {
+  return ordinal <= 2 || ordinal >= 7;
+}
+
+const quantitiesInTaskGroupOrder = [
+  ...GEOMETRY_QUANTITIES.filter((_, ordinal) => isBottomUpQuantity(ordinal)),
+  ...GEOMETRY_QUANTITIES.filter((_, ordinal) => !isBottomUpQuantity(ordinal)),
+];
+
 function taskKey(task: GeometryQuantityRef): string {
   return `${task.nodeId}\u0000${task.quantity}`;
+}
+
+function indexOutgoingEdges(
+  edges: readonly GeometryDependencyEdge[],
+): Map<string, GeometryDependencyEdge[]> {
+  const outgoing = new Map<string, GeometryDependencyEdge[]>();
+  for (const edge of edges) {
+    const key = taskKey(edge.from);
+    const list = outgoing.get(key);
+    if (list) list.push(edge);
+    else outgoing.set(key, [edge]);
+  }
+  return outgoing;
 }
 
 function compareTasks(
@@ -84,8 +113,8 @@ function compareTasks(
 ): number {
   const leftOrdinal = quantityOrdinal.get(left.quantity) ?? 0;
   const rightOrdinal = quantityOrdinal.get(right.quantity) ?? 0;
-  const leftBottomUp = leftOrdinal <= 2 || leftOrdinal >= 7;
-  const rightBottomUp = rightOrdinal <= 2 || rightOrdinal >= 7;
+  const leftBottomUp = isBottomUpQuantity(leftOrdinal);
+  const rightBottomUp = isBottomUpQuantity(rightOrdinal);
   if (leftBottomUp !== rightBottomUp) return leftBottomUp ? -1 : 1;
   const leftDepth = graph.depthByNodeId.get(left.nodeId) ?? 0;
   const rightDepth = graph.depthByNodeId.get(right.nodeId) ?? 0;
@@ -150,18 +179,62 @@ function axisSizing(
   return 'fixed';
 }
 
+export function buildGeometryNodeOrder(
+  read: GeometryReadView,
+  rootIds: readonly string[] = read.getRootIds(),
+): GeometryNodeOrder {
+  const { depthByNodeId, documentOrderByNodeId } = collectNodeOrder(
+    read,
+    rootIds,
+  );
+  return { depthByNodeId, documentOrderByNodeId };
+}
+
+export function orderedGeometryTasks(
+  order: GeometryNodeOrder,
+  compareCodeUnits: (left: string, right: string) => number,
+): readonly GeometryQuantityRef[] {
+  return [...order.documentOrderByNodeId.keys()]
+    .flatMap((nodeId) =>
+      GEOMETRY_QUANTITIES.map((quantity) => ({ nodeId, quantity })),
+    )
+    .sort((left, right) => compareTasks(left, right, order, compareCodeUnits));
+}
+
+/** Whole-scope projection needs every task, without first traversing edges. */
+export function buildGeometryTaskOrder(
+  read: GeometryReadView,
+  compareCodeUnits: (left: string, right: string) => number,
+  rootIds: readonly string[] = read.getRootIds(),
+): GeometryTaskOrder {
+  const order = buildGeometryNodeOrder(read, rootIds);
+  return { tasks: orderedGeometryTasks(order, compareCodeUnits), ...order };
+}
+
 export function buildGeometryDependencyGraph(
   read: GeometryReadView,
   compareCodeUnits: (left: string, right: string) => number,
   rootIds: readonly string[] = read.getRootIds(),
 ): GeometryDependencyGraph {
-  const { nodeIds, depthByNodeId, documentOrderByNodeId } = collectNodeOrder(
-    read,
-    rootIds,
+  const order = buildGeometryTaskOrder(read, compareCodeUnits, rootIds);
+  const graph = buildGeometryDependencies(read, order);
+  const edges = [...graph.edges].sort(
+    (left, right) =>
+      compareTasks(left.from, right.from, order, compareCodeUnits) ||
+      compareTasks(left.to, right.to, order, compareCodeUnits) ||
+      compareCodeUnits(left.reason, right.reason),
   );
-  const tasks = nodeIds.flatMap((nodeId) =>
-    GEOMETRY_QUANTITIES.map((quantity) => ({ nodeId, quantity })),
-  );
+  const outgoing = indexOutgoingEdges(edges);
+  return { ...order, edges, outgoing };
+}
+
+/** Expand the order from this same read when reachable-edge planning is needed. */
+export function buildGeometryDependencies(
+  read: GeometryReadView,
+  order: GeometryNodeOrder,
+): Omit<GeometryDependencyGraph, 'tasks'> {
+  const { depthByNodeId, documentOrderByNodeId } = order;
+  const nodeIds = [...documentOrderByNodeId.keys()];
   const edges: GeometryDependencyEdge[] = [];
   const edgeKeys = new Set<string>();
   const addEdge = (
@@ -287,28 +360,110 @@ export function buildGeometryDependencyGraph(
     }
   }
 
-  const graphShape = { depthByNodeId, documentOrderByNodeId };
-  tasks.sort((left, right) =>
-    compareTasks(left, right, graphShape, compareCodeUnits),
-  );
-  edges.sort(
-    (left, right) =>
-      compareTasks(left.from, right.from, graphShape, compareCodeUnits) ||
-      compareTasks(left.to, right.to, graphShape, compareCodeUnits) ||
-      compareCodeUnits(left.reason, right.reason),
-  );
-  const outgoing = new Map<string, readonly GeometryDependencyEdge[]>();
-  for (const edge of edges) {
-    const key = taskKey(edge.from);
-    outgoing.set(key, [...(outgoing.get(key) ?? []), edge]);
+  // Reachability needs adjacency, not a globally sorted full task/edge vector.
+  // Worklists and cycle diagnostics apply their own canonical ordering.
+  const outgoing = indexOutgoingEdges(edges);
+  return { edges, outgoing, depthByNodeId, documentOrderByNodeId };
+}
+
+/** An initial bottom-up fact on every node proves membership and collapsed task order. */
+export function coversGeometryScope(
+  order: Pick<GeometryTaskOrder, 'depthByNodeId'>,
+  invalidations: readonly GeometryInvalidationFact[],
+): boolean {
+  const nodes = new Set<string>();
+  for (const fact of invalidations) {
+    const ordinal = quantityOrdinal.get(fact.quantity);
+    if (
+      order.depthByNodeId.has(fact.nodeId) &&
+      ordinal !== undefined &&
+      isBottomUpQuantity(ordinal)
+    ) {
+      nodes.add(fact.nodeId);
+    }
   }
-  return {
-    tasks,
-    edges,
-    outgoing,
-    depthByNodeId,
-    documentOrderByNodeId,
+  return nodes.size === order.depthByNodeId.size;
+}
+
+export function hasGeometryDependencies(
+  order: GeometryDependencyIndex | GeometryNodeOrder,
+): order is GeometryDependencyIndex {
+  return 'outgoing' in order;
+}
+
+function collectGeometryReachability(
+  graph: GeometryDependencyIndex,
+  invalidations: readonly GeometryInvalidationFact[],
+) {
+  // Each node has exactly ten quantities. Keep reachability in ten bits
+  // rather than allocating a node/quantity string for every visited edge.
+  const queuedByNode = new Map<string, number>();
+  const pending: GeometryQuantityRef[] = [];
+  const enqueue = (task: GeometryQuantityRef): void => {
+    const ordinal = quantityOrdinal.get(task.quantity);
+    if (ordinal === undefined) return;
+    const bit = 1 << ordinal;
+    const previous = queuedByNode.get(task.nodeId) ?? 0;
+    if ((previous & bit) !== 0) return;
+    queuedByNode.set(task.nodeId, previous | bit);
+    pending.push(task);
   };
+  for (const fact of invalidations) {
+    if (graph.depthByNodeId.has(fact.nodeId)) {
+      enqueue({ nodeId: fact.nodeId, quantity: fact.quantity });
+    }
+  }
+  for (let index = 0; index < pending.length; index += 1) {
+    const current = pending[index]!;
+    for (const edge of graph.outgoing.get(taskKey(current)) ?? []) {
+      enqueue(edge.to);
+    }
+  }
+  return { pending, queuedByNode };
+}
+
+function orderedNodeFrontier(
+  order: GeometryNodeOrder,
+  firstTasks: GeometryQuantityRef[],
+  compareCodeUnits: (left: string, right: string) => number,
+): ReadonlySet<string> {
+  firstTasks.sort((left, right) =>
+    compareTasks(left, right, order, compareCodeUnits),
+  );
+  return new Set(firstTasks.map(({ nodeId }) => nodeId));
+}
+
+/** Every full-scope node has a bottom-up task; quantity ordering within it is unused. */
+export function orderedGeometryNodes(
+  order: GeometryNodeOrder,
+  compareCodeUnits: (left: string, right: string) => number,
+): ReadonlySet<string> {
+  return orderedNodeFrontier(
+    order,
+    [...order.depthByNodeId.keys()].map((nodeId) => ({
+      nodeId,
+      quantity: GEOMETRY_QUANTITIES[0],
+    })),
+    compareCodeUnits,
+  );
+}
+
+/** Canonical stages need the reachable nodes, without unused quantity sorting. */
+export function planGeometryAffectedIds(
+  graph: GeometryDependencyIndex,
+  invalidations: readonly GeometryInvalidationFact[],
+  compareCodeUnits: (left: string, right: string) => number,
+): ReadonlySet<string> {
+  const { queuedByNode } = collectGeometryReachability(graph, invalidations);
+  // Preserve the collapsed task order, including ties in a stage's locale
+  // comparator, but sort only one earliest task per reached node.
+  const firstTasks = [...queuedByNode].map(([nodeId, mask]) => ({
+    nodeId,
+    quantity: quantitiesInTaskGroupOrder.find(
+      (quantity) => (mask & (1 << quantityOrdinal.get(quantity)!)) !== 0,
+    )!,
+  }));
+  return orderedNodeFrontier(graph, firstTasks, compareCodeUnits);
 }
 
 export function planGeometryWorklist(
@@ -316,32 +471,8 @@ export function planGeometryWorklist(
   invalidations: readonly GeometryInvalidationFact[],
   compareCodeUnits: (left: string, right: string) => number,
 ): readonly GeometryQuantityRef[] {
-  if (invalidations.length === 0) return [];
-  const queued = new Map<string, GeometryQuantityRef>();
-  for (const fact of invalidations) {
-    // Every node in the graph has every quantity. A full task lookup map
-    // duplicates all of them on each drag commit, even when only one fact is
-    // invalidated; membership in the graph's node index is sufficient.
-    if (
-      !graph.depthByNodeId.has(fact.nodeId) ||
-      !quantityOrdinal.has(fact.quantity)
-    )
-      continue;
-    const key = taskKey(fact);
-    queued.set(key, { nodeId: fact.nodeId, quantity: fact.quantity });
-  }
-  const pending = [...queued.values()];
-  for (let index = 0; index < pending.length; index += 1) {
-    const current = pending[index]!;
-    for (const edge of graph.outgoing.get(taskKey(current)) ?? []) {
-      const key = taskKey(edge.to);
-      if (queued.has(key)) continue;
-      queued.set(key, edge.to);
-      pending.push(edge.to);
-    }
-  }
-  return [...queued.values()].sort((left, right) =>
-    compareTasks(left, right, graph, compareCodeUnits),
+  return collectGeometryReachability(graph, invalidations).pending.sort(
+    (left, right) => compareTasks(left, right, graph, compareCodeUnits),
   );
 }
 

@@ -45,6 +45,9 @@ export interface AddNodeOptions {
 }
 
 export interface UpdateComponentOptions {
+  /** Reconcile derived transforms after canonical normalization; authored setters
+   * otherwise retain their explicit-write semantics. */
+  readonly reconcileTransform?: boolean;
   /** Preserve exact derived layout geometry at the current Flex write seam. */
   readonly preserveFractionalTransform?: boolean;
 }

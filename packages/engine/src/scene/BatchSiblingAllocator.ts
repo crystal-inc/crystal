@@ -13,6 +13,95 @@ import { SYS_INDEX, SYS_PARENT_ID } from './keys';
 import { indexAfter, indexBetween } from '../crdt/FractionalIndex';
 import type { NodeIndex } from './NodeIndex';
 
+interface SiblingEntry {
+  readonly id: string;
+  sysIndex: string;
+  live: boolean;
+}
+
+function compareEntries(left: SiblingEntry, right: SiblingEntry): number {
+  return left.sysIndex < right.sysIndex
+    ? -1
+    : left.sysIndex > right.sysIndex
+      ? 1
+      : 0;
+}
+
+/** Transaction-local ordered bucket. Removals leave bounded holes so moving
+ * every sibling doesn't repeatedly scan and shift the same array. */
+class SiblingBucket {
+  private entries: SiblingEntry[] = [];
+  private readonly byId = new Map<string, SiblingEntry>();
+
+  get size(): number {
+    return this.byId.size;
+  }
+
+  get last(): SiblingEntry | undefined {
+    return this.entries[this.entries.length - 1];
+  }
+
+  at(index: number): SiblingEntry | undefined {
+    this.compact();
+    return this.entries[index];
+  }
+
+  append(id: string, sysIndex: string): void {
+    this.drop(id);
+    const entry = { id, sysIndex, live: true };
+    this.entries.push(entry);
+    this.byId.set(id, entry);
+  }
+
+  insert(id: string, sysIndex: string): void {
+    this.drop(id);
+    if (!this.last || this.last.sysIndex < sysIndex) {
+      this.append(id, sysIndex);
+      return;
+    }
+    this.compact();
+    let lo = 0;
+    let hi = this.entries.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.entries[mid]!.sysIndex < sysIndex) lo = mid + 1;
+      else hi = mid;
+    }
+    const entry = { id, sysIndex, live: true };
+    this.entries.splice(lo, 0, entry);
+    this.byId.set(id, entry);
+  }
+
+  drop(id: string): void {
+    const entry = this.byId.get(id);
+    if (!entry) return;
+    this.byId.delete(id);
+    entry.live = false;
+    while (this.last?.live === false) this.entries.pop();
+    // Bound holes even if a long transaction repeatedly moves the same ID.
+    if (this.entries.length > 2 * this.size + 64) this.compact();
+  }
+
+  sort(readIndex?: (id: string) => string): void {
+    this.compact();
+    if (readIndex) {
+      for (const entry of this.entries) entry.sysIndex = readIndex(entry.id);
+    }
+    this.entries.sort(compareEntries);
+  }
+
+  clear(): void {
+    this.entries.length = 0;
+    this.byId.clear();
+  }
+
+  private compact(): void {
+    if (this.entries.length !== this.size) {
+      this.entries = this.entries.filter((entry) => entry.live);
+    }
+  }
+}
+
 export class BatchSiblingAllocator {
   private readonly ydoc: Y.Doc;
   private readonly yNodes: Y.Map<Y.Map<unknown>>;
@@ -31,11 +120,14 @@ export class BatchSiblingAllocator {
   /** One live scan seeds ALL parent groups on first use in a transaction.
    *  Seeding each parent separately makes a nested import quadratic even when
    *  every parent has only a handful of children. Mutators maintain the groups
-   *  incrementally; only an explicit reorder needs its own group refreshed. */
+   *  incrementally; only an explicit reorder needs its own group refreshed.
+   *  Owner: this allocator; valid for one Yjs transaction. Each bucket retains
+   *  at most 2 * live siblings + 64 entries. Observer clear and terminal
+   *  dispose reset its array and membership index together. */
   private readonly batchSiblingsTx = this.cacheScope.slot<unknown>(null);
   private readonly batchSiblingsCache = this.cacheScope.map<
     string | null,
-    { id: string; sysIndex: string }[]
+    SiblingBucket
   >();
   private readonly reorderedParents = this.cacheScope.set<string>();
 
@@ -47,6 +139,11 @@ export class BatchSiblingAllocator {
     this.ydoc = ydoc;
     this.yNodes = yNodes;
     this.nodeIndex = nodeIndex;
+    // The one owner scope clears every bucket's nested index before releasing
+    // the parent map. No cache registrations accumulate per transaction.
+    this.cacheScope.own(() => {
+      for (const bucket of this.batchSiblingsCache.values()) bucket.clear();
+    });
   }
 
   /**
@@ -100,24 +197,17 @@ export class BatchSiblingAllocator {
     }
 
     const siblings = this.batchSiblingsOf(parentId);
-
-    if (
-      siblings.length === 0 ||
-      index === undefined ||
-      index >= siblings.length
-    ) {
-      const last = siblings[siblings.length - 1]?.sysIndex;
-      return indexAfter(last ?? null);
+    if (siblings.size === 0 || index === undefined || index >= siblings.size) {
+      return indexAfter(siblings.last?.sysIndex ?? null);
     }
-    const prev = siblings[index - 1]?.sysIndex;
-    const next = siblings[index]?.sysIndex;
-    return indexBetween(prev ?? null, next ?? null);
+    return indexBetween(
+      siblings.at(index - 1)?.sysIndex ?? null,
+      siblings.at(index)?.sysIndex ?? null,
+    );
   }
 
   /** Sorted siblings reflecting prior writes in this same transaction. */
-  private batchSiblingsOf(
-    parentId: string | null,
-  ): { id: string; sysIndex: string }[] {
+  private batchSiblingsOf(parentId: string | null): SiblingBucket {
     if (this.batchSiblingsTx.current !== this.ydoc._transaction) {
       this.cacheScope.clear();
       this.batchSiblingsTx.current = this.ydoc._transaction;
@@ -125,32 +215,20 @@ export class BatchSiblingAllocator {
         const parent = (yNode.get(SYS_PARENT_ID) as string | null) ?? null;
         let siblings = this.batchSiblingsCache.get(parent);
         if (!siblings) {
-          siblings = [];
+          siblings = new SiblingBucket();
           this.batchSiblingsCache.set(parent, siblings);
         }
-        siblings.push({ id, sysIndex: yNode.get(SYS_INDEX) as string });
+        siblings.append(id, yNode.get(SYS_INDEX) as string);
       }
-      for (const siblings of this.batchSiblingsCache.values()) {
-        siblings.sort((a, b) =>
-          a.sysIndex < b.sysIndex ? -1 : a.sysIndex > b.sysIndex ? 1 : 0,
-        );
-      }
+      for (const siblings of this.batchSiblingsCache.values()) siblings.sort();
     }
     let list = this.batchSiblingsCache.get(parentId);
     if (!list) {
-      list = [];
+      list = new SiblingBucket();
       this.batchSiblingsCache.set(parentId, list);
     }
     if (parentId !== null && this.reorderedParents.delete(parentId)) {
-      // Membership is maintained by record/drop even after invalidation. Only
-      // this group's ordering changed, so refresh its entries without scanning
-      // every other parent in the scene.
-      for (const entry of list) {
-        entry.sysIndex = this.yNodes.get(entry.id)!.get(SYS_INDEX) as string;
-      }
-      list.sort((a, b) =>
-        a.sysIndex < b.sysIndex ? -1 : a.sysIndex > b.sysIndex ? 1 : 0,
-      );
+      list.sort((id) => this.yNodes.get(id)!.get(SYS_INDEX) as string);
     }
     return list;
   }
@@ -174,35 +252,20 @@ export class BatchSiblingAllocator {
     if (!this.isLive()) return;
     let list = this.batchSiblingsCache.get(parentId);
     if (!list) {
-      list = [];
+      list = new SiblingBucket();
       this.batchSiblingsCache.set(parentId, list);
     }
-    if (
-      (parentId !== null && this.reorderedParents.has(parentId)) ||
-      list.length === 0 ||
-      list[list.length - 1]!.sysIndex < sysIndex
-    ) {
-      list.push({ id, sysIndex });
-      return;
+    if (parentId !== null && this.reorderedParents.has(parentId)) {
+      list.append(id, sysIndex);
+    } else {
+      list.insert(id, sysIndex);
     }
-    let lo = 0;
-    let hi = list.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (list[mid]!.sysIndex < sysIndex) lo = mid + 1;
-      else hi = mid;
-    }
-    list.splice(lo, 0, { id, sysIndex });
   }
 
-  /** Drop `id` from `parentId`'s batch sibling cache entry (a removal or the
-   *  source side of a move). No-op when the cache isn't live/seeded. */
+  /** Drop also checks destination membership: a raw Yjs parent write may
+   * have left a stale entry there within this transaction. */
   drop(parentId: string | null, id: string): void {
-    if (!this.isLive()) return;
-    const list = this.batchSiblingsCache.get(parentId);
-    if (!list) return;
-    const at = list.findIndex((e) => e.id === id);
-    if (at >= 0) list.splice(at, 1);
+    if (this.isLive()) this.batchSiblingsCache.get(parentId)?.drop(id);
   }
 
   /** A reorder rewrites the parent's sys:index chain. Keep membership, but

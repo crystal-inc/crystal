@@ -249,6 +249,7 @@ function sortAndInfer(
   preferredDirection?: FlexLayout['direction'],
 ) {
   const bounds = ids.map((id) => getNodeWorldBounds(graph, id));
+  const boundsById = new Map(ids.map((id, index) => [id, bounds[index]!]));
   const layout = inferCurrentLayoutFromBounds(
     bounds,
     undefined,
@@ -256,7 +257,7 @@ function sortAndInfer(
   );
   const sorted = sortByPrimaryAxis(
     ids,
-    (id) => getNodeWorldBounds(graph, id),
+    (id) => boundsById.get(id)!,
     layout.direction,
   );
   return { ids: sorted as NodeId[], layout };
