@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib';
 
 import { describe, expect, it } from 'vitest';
 
-import { COMMENT_MARKER, extractEmbeddedResults, extractEmbeddedReleaseTiming, renderComment } from '../../src/ci/comment';
+import { COMMENT_MARKER, extractEmbeddedResults, renderComment } from '../../src/ci/comment';
 import {
   findStickyComment,
   formatSummaryLine,
@@ -83,14 +83,16 @@ describe('findStickyComment', () => {
 
 describe('rediffOpenPullRequests', () => {
   it('re-diffs a pull request with a valid embed and updates its comment in place', async () => {
-    const headResults = [rec({ value: 130 })];
-    const releaseTiming = [{ script: 'drag-all', scene: 'mixed-15006', phase: 'cold', selectedCount: 10_005, elapsedMs: 123.456 }];
+    const headResults = [
+      rec({ value: 130 }),
+      rec({ script: 'drag-all', scene: 'mixed-15006', phase: 'cold-release',
+        metric: 'deltaRecords', label: 'elements sent to the renderer', value: 10_005, unit: 'count' }),
+    ];
     const original = renderComment({
       comparison: { deltas: [], unchanged: 1, notMeasured: 0 },
       baseline: { kind: 'merge-base', sha: 'old-sha', distance: 0 },
       timing: null,
       headResults,
-      releaseTiming,
     });
 
     const api = fakeApi({ 42: [{ id: 555, body: original }] });
@@ -110,8 +112,8 @@ describe('rediffOpenPullRequests', () => {
     expect(md).toContain('**1 action got more expensive.**'); // 100 -> 130 is a regression
     // The original head results ride forward so a LATER rediff still works.
     expect(extractEmbeddedResults(md)).toEqual(headResults);
-    expect(extractEmbeddedReleaseTiming(md)).toEqual(releaseTiming);
-    expect(md).toContain('| mixed-15006 | cold | 10,005 | 123.456 |');
+    expect(md).toContain('cold-release new 10.0K');
+    expect(md).not.toContain('Release ms');
   });
 
   it('skips a pull request whose comment has no embed at all', async () => {

@@ -657,28 +657,33 @@ just select more nodes" — the two are conflated by the current
 `gates.json` entry is declared for this until that script exists and is
 independently verified to hold its selected count flat.
 
-## 10k drag release timing in CI
+## 10k drag release in CI
 
-The ordinary `perf / bench` run also reports the existing `drag-all` scenario's
-cold and warm releases in milliseconds, in a separate **HEAD only** table and
-`releaseTiming` JSON array. It adds no extra scene or repeat loop to that run.
-A single integration test verifies both 10,005-element releases, their final
-position delta counts, and the CLI/comment output.
+The ordinary `perf / bench` run reports the existing `drag-all` scenario's
+complete cold and warm releases as **work counters**, using the same
+`PerfResult` records, baseline comparison, comment tables and embedded results
+as every other action. The additional `cold-release` and `warm-release` windows
+start immediately before `pointerup` and end after the following `settle` drains
+the editor's frame queue. They overlap the existing gesture/settle phases;
+those phases keep their previous meaning and values. No extra scene or repeat
+loop is added to the bench run. A single integration test checks both
+10,005-element releases, their final delta counts, and ordinary comment output.
+A new window without a recorded baseline is shown as **new**, never as a
+regression from zero.
 
-The clock starts immediately before `pointerup` dispatch and ends after the
-following `settle` step has drained the editor's frame queue. It includes the
-Yjs commit, its asynchronous completion and deferred TypeScript frame work;
-scene loading and pointer movement precede the clock. A capped or missing
-settle fails rather than publishing an incomplete, apparently faster sample.
+The window includes Yjs commit completion and deferred TypeScript frames;
+the measured work is renderer packets, interface data, input-event operations
+and frame callbacks. It does not count Yjs's internal searches or writes.
 The existing headless host does not mount React panels or rasterize: GPU,
 IPC, persistence and network transport are outside this measurement.
+A capped or missing settle fails rather than publishing incomplete counters.
 
-Each row is one release. These shared-runner wall times are informational,
-not a deterministic comparison with a stored baseline or a 16–20 ms gate.
-Re-diffing counters after a main merge preserves the original HEAD samples.
-The optional `perf-timing` job adds one `drag-all` run per revision for paired
-base/head release timing on the same runner. A base without this timing field
-reports **not measured**, and unequal selection sizes report **not comparable**.
+Release milliseconds are recorded only when `--repeat` requests timing.
+The optional `perf-timing` job adds one `drag-all --repeat 1` run per revision
+for paired base/head release timing on the same runner. Timings are
+informational, not a 16–20 ms gate. A base without this timing field reports
+**not measured**, and unequal selection sizes report **not comparable**.
+Release timings are not included in the ordinary bench comment or re-diff.
 
 ## The CI layer
 

@@ -5,7 +5,7 @@
  */
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-import type { PerfResult, DragReleaseTiming } from '../metrics/result';
+import type { PerfResult } from '../metrics/result';
 import { SCRIPT_LABELS } from '../script/scriptLabels';
 import { PERF_HARNESS_VERSION } from '../version';
 import type { Comparison, Delta } from './compare';
@@ -34,7 +34,6 @@ export interface RenderCommentOptions {
   baseline: CommentBaseline;
   timing: { label: string; totalMs: number }[] | null;
   headResults: PerfResult[];
-  releaseTiming?: DragReleaseTiming[];
 }
 
 /**
@@ -219,39 +218,14 @@ function renderTiming(timing: { label: string; totalMs: number }[]): string {
   ].join('\n');
 }
 
-function renderReleaseTiming(samples: DragReleaseTiming[]): string {
-  return [
-    '### 10k drag release · HEAD only',
-    '',
-    'From pointerup through the Yjs commit and deferred editor frames settling. Each row is one release, not the entire drag or scene setup. Informational wall time on this runner; not compared across runners and not a PR time-budget gate. Excludes React panels, GPU rasterization, IPC, persistence and network transport.',
-    '',
-    '| Scene | Phase | Selected | Release ms |',
-    '| --- | --- | ---: | ---: |',
-    ...samples.map(
-      (s) =>
-        `| ${s.scene} | ${s.phase} | ${s.selectedCount.toLocaleString('en-US')} | ${s.elapsedMs.toFixed(3)} |`,
-    ),
-  ].join('\n');
-}
-
 interface EmbeddedPayload {
   harnessVersion: number;
   results: PerfResult[];
-  releaseTiming?: DragReleaseTiming[];
 }
 
-function encodeResults(
-  results: PerfResult[],
-  releaseTiming?: DragReleaseTiming[],
-): string {
-  const payload: EmbeddedPayload = {
-    harnessVersion: PERF_HARNESS_VERSION,
-    results,
-    releaseTiming,
-  };
-  return gzipSync(Buffer.from(JSON.stringify(payload), 'utf8')).toString(
-    'base64',
-  );
+function encodeResults(results: PerfResult[]): string {
+  const payload: EmbeddedPayload = { harnessVersion: PERF_HARNESS_VERSION, results };
+  return gzipSync(Buffer.from(JSON.stringify(payload), 'utf8')).toString('base64');
 }
 
 /** Every field the comparator reads, plus a coherent measured/unavailable discriminant. */
@@ -275,54 +249,23 @@ function isValidPerfResult(value: unknown): value is PerfResult {
   return false;
 }
 
-function isValidDragReleaseTiming(value: unknown): value is DragReleaseTiming {
-  if (typeof value !== 'object' || value === null) return false;
-  const sample = value as Record<string, unknown>;
-  return (
-    typeof sample.script === 'string' &&
-    typeof sample.scene === 'string' &&
-    typeof sample.phase === 'string' &&
-    typeof sample.selectedCount === 'number' &&
-    Number.isInteger(sample.selectedCount) &&
-    sample.selectedCount > 0 &&
-    typeof sample.elapsedMs === 'number' &&
-    Number.isFinite(sample.elapsedMs) &&
-    sample.elapsedMs >= 0
-  );
-}
-
 /**
  * This block may be read back weeks later, from a comment a PAST version of
  * this renderer wrote — never trust it structurally. A version mismatch or
  * a malformed record returns `null`, same as a comment with no embed at all.
  */
-function decodeResults(encoded: string): EmbeddedPayload | null {
+function decodeResults(encoded: string): PerfResult[] | null {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(
-      gunzipSync(Buffer.from(encoded, 'base64')).toString('utf8'),
-    );
+    parsed = JSON.parse(gunzipSync(Buffer.from(encoded, 'base64')).toString('utf8'));
   } catch {
     return null;
   }
   if (typeof parsed !== 'object' || parsed === null) return null;
   const payload = parsed as Record<string, unknown>;
   if (payload.harnessVersion !== PERF_HARNESS_VERSION) return null;
-  if (
-    !Array.isArray(payload.results) ||
-    !payload.results.every(isValidPerfResult)
-  )
-    return null;
-  const releaseTiming =
-    Array.isArray(payload.releaseTiming) &&
-    payload.releaseTiming.every(isValidDragReleaseTiming)
-      ? payload.releaseTiming
-      : undefined;
-  return {
-    harnessVersion: PERF_HARNESS_VERSION,
-    results: payload.results,
-    releaseTiming,
-  };
+  if (!Array.isArray(payload.results) || !payload.results.every(isValidPerfResult)) return null;
+  return payload.results;
 }
 
 /** Spec §6: the baseline is ALWAYS named. A reader must never be unable to
@@ -375,7 +318,6 @@ function renderBody(opts: RenderCommentOptions): string {
   }
 
   if (timing !== null && timing.length > 0) sections.push('', renderTiming(timing));
-  if (opts.releaseTiming?.length) sections.push('', renderReleaseTiming(opts.releaseTiming));
 
   return sections.join('\n');
 }
@@ -386,7 +328,7 @@ function renderBody(opts: RenderCommentOptions): string {
  */
 export function renderComment(opts: RenderCommentOptions): string {
   const body = renderBody(opts);
-  const embed = `${RESULTS_PREFIX}${encodeResults(opts.headResults, opts.releaseTiming)}${RESULTS_SUFFIX}`;
+  const embed = `${RESULTS_PREFIX}${encodeResults(opts.headResults)}${RESULTS_SUFFIX}`;
   const withEmbed = `${body}\n\n${embed}\n`;
   if (withEmbed.length <= GITHUB_COMMENT_LIMIT) return withEmbed;
   return `${body}\n\n_Embedded results omitted — the full comment would exceed GitHub's comment size limit._\n`;
@@ -394,13 +336,5 @@ export function renderComment(opts: RenderCommentOptions): string {
 
 export function extractEmbeddedResults(commentBody: string): PerfResult[] | null {
   const match = RESULTS_LINE_PATTERN.exec(commentBody);
-  return match ? (decodeResults(match[1]!)?.results ?? null) : null;
-}
-
-/** Preserve HEAD's own timings when a new main baseline only re-diffs counters. */
-export function extractEmbeddedReleaseTiming(
-  commentBody: string,
-): DragReleaseTiming[] | undefined {
-  const match = RESULTS_LINE_PATTERN.exec(commentBody);
-  return match ? decodeResults(match[1]!)?.releaseTiming : undefined;
+  return match ? decodeResults(match[1]!) : null;
 }

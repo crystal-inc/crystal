@@ -6,7 +6,7 @@ import type { TimingResult } from './runAll';
 const CLI_TARGET = 'node-headless' as const;
 
 /** The CLI's output contract: `{ target, harnessVersion, results }`. `timing` is additive
- *  and OMITTED unless `--repeat` was given. */
+ *  and OMITTED unless `--repeat` was given, as is `releaseTiming`. */
 export interface PerfCliOutput {
   target: typeof CLI_TARGET;
   harnessVersion: number;

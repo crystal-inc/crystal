@@ -269,7 +269,7 @@ jobs:
           pnpm --filter @repo/perf perf \
             --script hover --script drag-one --script marquee \
             --scene mixed-1506 --repeat "$PERF_TIMING_REPEAT" --json "$BASE_JSON"
-          pnpm --filter @repo/perf perf --script drag-all --json "$BASE_RELEASE_JSON"
+          pnpm --filter @repo/perf perf --script drag-all --repeat 1 --json "$BASE_RELEASE_JSON"
 
       # `clean: true` (the default) wipes untracked files, which is why
       # $BASE_JSON lives outside $GITHUB_WORKSPACE — this checkout must not
@@ -289,7 +289,7 @@ jobs:
           pnpm --filter @repo/perf perf \
             --script hover --script drag-one --script marquee \
             --scene mixed-1506 --repeat "$PERF_TIMING_REPEAT" --json "$HEAD_JSON"
-          pnpm --filter @repo/perf perf --script drag-all --json "$HEAD_RELEASE_JSON"
+          pnpm --filter @repo/perf perf --script drag-all --repeat 1 --json "$HEAD_RELEASE_JSON"
 
       # Hand-built, not `renderComment`: reusing it would inject the same
       # COMMENT_MARKER as the counters job's comment and risk patching over

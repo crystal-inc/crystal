@@ -144,18 +144,16 @@ export async function runScenario(opts: {
 
   const phaseTotals = new Map<string, Record<PerfMetric, number>>();
   const phaseOrder: string[] = [];
+  const { instrumented, framesTicked } = withFrameTally(booted);
   let release: {
     phase: string;
-    startedMs: number;
+    gesturePhase: string;
+    startedMs: number | null;
     selectedCount: number;
+    before: HostCountsSnapshot;
+    framesBefore: number;
+    totals: Record<PerfMetric, number>;
   } | null = null;
-  const onPointerRelease = opts.onReleaseTiming
-    ? (phase: string, startedMs: number): void => {
-        if (phase !== 'cold' && phase !== 'warm') return;
-        if (release) throw new Error('previous drag release was not settled');
-        release = { phase, startedMs, selectedCount: booted.selectionCount() };
-      }
-    : undefined;
 
   function totalsFor(phase: string): Record<PerfMetric, number> {
     let totals = phaseTotals.get(phase);
@@ -167,36 +165,12 @@ export async function runScenario(opts: {
     return totals;
   }
 
-  async function runOneStep(step: Step): Promise<void> {
-    const { instrumented, framesTicked } = withFrameTally(booted);
-    const before = snapshotHostCounts(booted);
-    const [outcome] = await runScript(
-      instrumented,
-      { ...opts.script, steps: [step] },
-      opts.scene,
-      { onPointerRelease },
-    );
-    // Include the actual commit's async hops and all deferred editor frames.
-    // A capped/unsettled sample is a failure, never an apparent speedup.
-    if (step.kind === 'settle' && release) {
-      const elapsedMs = performance.now() - release.startedMs;
-      if (booted.pending() !== 0)
-        throw new Error('drag release did not settle');
-      opts.onReleaseTiming!({
-        script: opts.script.id,
-        scene: opts.scene,
-        phase: release.phase,
-        selectedCount: release.selectedCount,
-        elapsedMs,
-      });
-      release = null;
-    }
-    const after = snapshotHostCounts(booted);
-    const interactionEvents = drainInteractionEventCosts();
-
-    if (!outcome?.executed) return;
-
-    const totals = totalsFor(step.phase);
+  function addHostWork(
+    totals: Record<PerfMetric, number>,
+    before: HostCountsSnapshot,
+    after: HostCountsSnapshot,
+    frames: number,
+  ): void {
     totals.deltaBytes += after.deltaBytes - before.deltaBytes;
     totals.deltaRecords += after.deltaRecords - before.deltaRecords;
     totals.chromeBytes += after.chromeBytes - before.chromeBytes;
@@ -205,16 +179,83 @@ export async function runScenario(opts: {
     totals.hostRenderCalls += after.renderCalls - before.renderCalls;
     totals.hostModifierPushes += after.modifierPushes - before.modifierPushes;
     totals.hostModifierIds += after.modifierIds - before.modifierIds;
-    // framesRendered and hostRenderCalls read the same delta here: this host renders
-    // exactly when a tick's `rendered` is true, though the two stay distinct fields.
     totals.framesRendered += after.renderCalls - before.renderCalls;
-    totals.framesSignalled += framesTicked();
+    totals.framesSignalled += frames;
+  }
 
-    for (const event of interactionEvents) {
+  function addInteractionWork(
+    totals: Record<PerfMetric, number>,
+    events: ReturnType<typeof drainInteractionEventCosts>,
+  ): void {
+    for (const event of events) {
       totals.effectiveSceneGraph += event.ops.effectiveSceneGraph ?? 0;
       totals.resolveSceneTarget += event.ops.resolveSceneTarget ?? 0;
       totals.hitTestGrab += event.ops.hitTestGrab ?? 0;
     }
+  }
+
+  async function runOneStep(step: Step): Promise<void> {
+    if (release && step.kind !== 'settle')
+      throw new Error('drag release must be followed by a settle step');
+    const before = snapshotHostCounts(booted);
+    const framesBefore = framesTicked();
+    let beforeReleaseEvents: ReturnType<typeof drainInteractionEventCosts> = [];
+    const [outcome] = await runScript(
+      instrumented,
+      { ...opts.script, steps: [step] },
+      opts.scene,
+      {
+        onPointerRelease: (pointer) => {
+          if (!pointer.releasePhase) return;
+          beforeReleaseEvents = drainInteractionEventCosts();
+          release = {
+            phase: pointer.releasePhase,
+            gesturePhase: pointer.phase,
+            startedMs: opts.onReleaseTiming ? performance.now() : null,
+            selectedCount: booted.selectionCount(),
+            before: snapshotHostCounts(booted),
+            framesBefore: framesTicked(),
+            totals: zeroPhaseTotals(),
+          };
+        },
+      },
+    );
+    const after = snapshotHostCounts(booted);
+    const interactionEvents = drainInteractionEventCosts();
+    if (release) {
+      addInteractionWork(release.totals, interactionEvents);
+      // Snapshot immediately before pointerup, finish after all deferred work.
+      // This additional window leaves the existing gesture/settle counters intact.
+      if (step.kind === 'settle') {
+        if (booted.pending() !== 0)
+          throw new Error('drag release did not settle');
+        addHostWork(
+          release.totals,
+          release.before,
+          after,
+          framesTicked() - release.framesBefore,
+        );
+        const totals = totalsFor(release.phase);
+        for (const metric of PERF_METRICS)
+          totals[metric] += release.totals[metric];
+        if (release.startedMs !== null) {
+          opts.onReleaseTiming!({
+            script: opts.script.id,
+            scene: opts.scene,
+            phase: release.gesturePhase,
+            selectedCount: release.selectedCount,
+            elapsedMs: performance.now() - release.startedMs,
+          });
+        }
+        release = null;
+      }
+    }
+    if (!outcome?.executed) return;
+
+    const totals = totalsFor(step.phase);
+    addHostWork(totals, before, after, framesTicked() - framesBefore);
+    addInteractionWork(totals, beforeReleaseEvents);
+    addInteractionWork(totals, interactionEvents);
   }
 
   try {

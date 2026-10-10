@@ -105,7 +105,7 @@ export async function runAll(opts: RunAllOptions = {}): Promise<RunAllResult> {
         scene,
         script,
         onReleaseTiming:
-          script.id === 'drag-all' && scene === script.scene
+          wantsTiming
             ? (sample) => releaseTiming.push(sample)
             : undefined,
       });
