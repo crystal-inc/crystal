@@ -13,17 +13,20 @@ import { apiClient } from '@/shared/api/client';
 import { resolveOrpcErrorMessage } from '@/shared/api/orpcError';
 
 /**
- * Capture a live URL and return the FULL capture result — the normalized layer tree plus the
+ * Capture a live URL as lossless browser viewport frames and return the layer tree plus the
  * server's diagnostics (warnings + metrics). The caller threads the warnings to the UI; metrics are
- * observability-only. The viewport defaults to a 1440px-wide full-height render.
+ * observability-only. The original viewport defaults to1440x900 CSS pixels at the current display density.
  */
 export function renderWebLayers(
   url: string,
   width = 1440,
+  height = 900,
+  pixelRatio = Number.isFinite(globalThis.devicePixelRatio) ? Math.max(1, Math.min(3, Math.ceil(globalThis.devicePixelRatio))) : 1,
 ): Promise<CaptureResult> {
   return apiClient.capture.renderWebLayers({
     url,
-    viewport: { width, fullHeight: true },
+    viewport: { width, height, pixelRatio, fullHeight: true },
+    mode: 'pixel-perfect',
     formatVersion: 2,
   });
 }
