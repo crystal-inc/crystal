@@ -32,7 +32,8 @@ export const UNDO_STACK_LIMIT = 100;
  * Direct-manipulation gestures (drag/resize/rotate) do NOT rely on this window and
  * are NOT merged by it: each commits through `doc.atomic`, and `AtomicContext`
  * brackets every action with `stopCapturing()` (at open + commit) to force an
- * undo-stack boundary — so two fast consecutive gestures land as TWO separate undo
+ * undo-stack boundary, while its atomic history scope groups all transactions
+ * regardless of elapsed time — so two fast consecutive gestures land as TWO separate undo
  * entries. Asserted by `atomicAction.edge.test.ts` (Category G: "two consecutive
  * atomic Moves produce two separate undo entries").
  */
@@ -139,6 +140,9 @@ export class Undo {
   private hasPendingHistoryError = false;
   private currentHistoryAction: UndoHistoryAction | null = null;
   private currentAtomicScope: AtomicRedoScope | null = null;
+  /** One active action owns the temporary capture policy; settling or terminal
+   * teardown restores the ordinary typing policy before releasing that owner. */
+  private captureTimeoutBeforeAtomic: number | null = null;
   private readonly atomicLifecycleHandlers =
     new Set<AtomicHistoryLifecycleHandler>();
   private scheduleHistoryAction: HistoryActionScheduler = (action) => {
@@ -357,6 +361,8 @@ export class Undo {
       settled: false,
     };
     this.currentAtomicScope = scope;
+    this.captureTimeoutBeforeAtomic = this.manager.captureTimeout;
+    this.manager.captureTimeout = Number.POSITIVE_INFINITY;
     return scope;
   }
 
@@ -376,27 +382,38 @@ export class Undo {
   /** @internal A successful new action invalidates the detached redo branch. */
   commitAtomicRedoScope(scope: AtomicRedoScope): void {
     this.assertOpenRedoScope(scope);
-    this.clearRedo();
-    this.manager.redoStack.push(...scope.stackItems);
-    this.clearRedo();
-    scope.settled = true;
-    this.finishAtomicScope(scope, 'committed');
+    try {
+      this.clearRedo();
+      this.manager.redoStack.push(...scope.stackItems);
+      this.clearRedo();
+      scope.settled = true;
+      this.finishAtomicScope(scope, 'committed');
+    } finally {
+      this.restoreAtomicCaptureTimeout(scope);
+    }
   }
 
   /** @internal A failed action discards only its inverse items and restores prior redo. */
   rollbackAtomicRedoScope(scope: AtomicRedoScope): void {
     this.assertOpenRedoScope(scope);
-    this.clearRedo();
-    this.manager.redoStack.push(...scope.stackItems);
-    scope.settled = true;
-    this.finishAtomicScope(scope, 'rolled-back');
+    try {
+      this.clearRedo();
+      this.manager.redoStack.push(...scope.stackItems);
+      scope.settled = true;
+      this.finishAtomicScope(scope, 'rolled-back');
+    } finally {
+      this.restoreAtomicCaptureTimeout(scope);
+    }
   }
 
   private finishAtomicScope(
     scope: AtomicRedoScope,
     outcome: AtomicHistoryLifecycleEvent['outcome'],
   ): void {
-    if (this.currentAtomicScope === scope) this.currentAtomicScope = null;
+    if (this.currentAtomicScope === scope) {
+      this.restoreAtomicCaptureTimeout(scope);
+      this.currentAtomicScope = null;
+    }
     this.trimUndoStack();
     const event = Object.freeze({ scope, outcome });
     for (const handler of this.atomicLifecycleHandlers) {
@@ -407,6 +424,16 @@ export class Undo {
         // workspace commit/rollback outcome.
       }
     }
+  }
+
+  private restoreAtomicCaptureTimeout(scope: AtomicRedoScope): void {
+    if (
+      this.currentAtomicScope !== scope ||
+      this.captureTimeoutBeforeAtomic === null
+    )
+      return;
+    this.manager.captureTimeout = this.captureTimeoutBeforeAtomic;
+    this.captureTimeoutBeforeAtomic = null;
   }
 
   private trimUndoStack(): void {
@@ -526,6 +553,8 @@ export class Undo {
 
   destroy(): void {
     this.atomicLifecycleHandlers.clear();
+    if (this.currentAtomicScope !== null)
+      this.restoreAtomicCaptureTimeout(this.currentAtomicScope);
     this.currentAtomicScope = null;
     this.manager.destroy();
   }
