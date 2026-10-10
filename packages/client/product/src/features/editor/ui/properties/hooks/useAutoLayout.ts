@@ -1,3 +1,4 @@
+import { useLiveSceneTargets } from '../../../core/hooks/useLiveSceneTargets';
 import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useCallback, useMemo, useRef } from 'react';
 import { EDIT_LABEL, editLabelFor } from '@/features/editor/core/constants';
@@ -46,6 +47,7 @@ import {
 } from '@/features/editor/core/operations/autoLayoutSelection';
 
 function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
+  const readTargets = useLiveSceneTargets(targets);
   const {
     capturePropertyEditState,
     getLocalScene,
@@ -78,7 +80,7 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
   const intents = useCallback(
     (edit: FlexLayoutEdit) => {
       const localScene = getLocalScene();
-      return createAutoLayoutEditIntents(targets, edit, ({ node }) =>
+      return createAutoLayoutEditIntents(readTargets(), edit, ({ node }) =>
         localScene
           ? localScene
               .getEffectiveChildEntries(node.id)
@@ -86,7 +88,7 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
           : [],
       );
     },
-    [targets, getLocalScene],
+    [readTargets, getLocalScene],
   );
   const write = useCallback(
     (nextLabel: string, edit: FlexLayoutEdit) => {
@@ -158,6 +160,7 @@ function layoutEq(a: FlexLayout | null, b: FlexLayout | null): boolean {
 
 export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
   const edit = useEditSelection(targets);
+  const readTargets = useLiveSceneTargets(targets);
   const applyAutoLayoutOp = useWorkspaceOperation(applyAutoLayoutOpRaw);
   const removeAutoLayoutOp = useWorkspaceOperation(removeAutoLayoutOpRaw);
   const nodes = targets.map(({ node }) => node);
@@ -169,10 +172,14 @@ export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
       return current != null && isCounterAxisLayout(current);
     }),
   );
-  const nodeIds = targets.flatMap(({ target }) =>
-    target.kind === 'node' ? [target.nodeId] : [],
-  );
-  const hasOnlyNodeTargets = nodeIds.length === targets.length;
+  const readNodeIds = () => {
+    const live = readTargets();
+    return live.length > 0 && live.every(({ target }) => target.kind === 'node')
+      ? live.flatMap(({ target }) =>
+          target.kind === 'node' ? [target.nodeId] : [],
+        )
+      : null;
+  };
   const { hasAutoLayout, hasNoAutoLayout, layout } =
     reduceAutoLayoutSelection(nodes);
   const clipContent = read(
@@ -194,17 +201,21 @@ export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
           value,
         ),
       ),
-    addAutoLayout: (direction?: FlexDirection) =>
-      hasOnlyNodeTargets
+    addAutoLayout: (direction?: FlexDirection) => {
+      const nodeIds = readNodeIds();
+      return nodeIds
         ? applyAutoLayoutOp({
             nodeIds: nodeIds as readonly NodeId[],
             ...(direction ? { config: { direction } } : {}),
           })
-        : undefined,
-    removeAutoLayout: () =>
-      hasOnlyNodeTargets
+        : undefined;
+    },
+    removeAutoLayout: () => {
+      const nodeIds = readNodeIds();
+      return nodeIds
         ? removeAutoLayoutOp({ nodeIds: nodeIds as readonly NodeId[] })
-        : undefined,
+        : undefined;
+    },
     setDirection: (direction: FlexDirection) =>
       write(editLabelFor('direction'), { direction }),
     setAlignment: (horizontal: FlexAlignment, vertical: FlexAlignment) =>
@@ -288,7 +299,7 @@ export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
       ),
     [nodes],
   );
-  const parents = useSceneNodes(parentIds);
+  const parents = useSceneNodes(parentIds, 'except-position');
   const parentById = useMemo(
     () => new Map(parents.map((parent) => [parent.id, parent])),
     [parents],

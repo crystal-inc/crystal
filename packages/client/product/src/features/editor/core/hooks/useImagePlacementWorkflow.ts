@@ -157,8 +157,8 @@ export function useImagePlacementWorkflow() {
 
       const input = { worldX: x, worldY: y, node };
       const result = target
-        ? await insertNodeAtPoint(input, target, projection)
-        : await insertNodeAtPoint(input);
+        ? await insertNodeAtPoint(input, target, projection, 'automatic')
+        : await insertNodeAtPoint(input, undefined, undefined, 'automatic');
       if (result.ok && (!session || session.binding.isCurrent()))
         select(nodeSceneTarget(result.data!.nodeId));
     } catch (error) {

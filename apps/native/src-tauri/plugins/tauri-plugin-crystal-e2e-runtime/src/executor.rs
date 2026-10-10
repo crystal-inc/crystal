@@ -64,6 +64,7 @@ pub(crate) struct NativeKeyEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NativePointerPhase {
     Move,
+    Scroll { delta_x: i32, delta_y: i32 },
     Drag,
     Down,
     Up,
@@ -73,6 +74,7 @@ impl NativePointerPhase {
     fn diagnostic_name(self) -> &'static str {
         match self {
             Self::Move => "move",
+            Self::Scroll { .. } => "scroll",
             Self::Drag => "drag",
             Self::Down => "down",
             Self::Up => "up",
@@ -345,6 +347,26 @@ where
                     executed_event_count,
                 )
                 .await?;
+            }
+            PointerAction::Scroll {
+                x,
+                y,
+                delta_x,
+                delta_y,
+            } => {
+                let phase = NativePointerPhase::Scroll {
+                    delta_x: *delta_x,
+                    delta_y: *delta_y,
+                };
+                let event = state.program_event(
+                    phase,
+                    PointerPosition { x: *x, y: *y },
+                    None,
+                    state.pressed_buttons.clone(),
+                );
+                self.emit(event, tick_index, phase, executed_event_count)
+                    .await?;
+                self.wait_if_needed(deadline).await;
             }
             PointerAction::PointerDown { button } => {
                 let position = state.position.clone().ok_or_else(|| DispatchFailure {
@@ -979,6 +1001,92 @@ mod tests {
     }
 
     #[test]
+    fn modifier_wheel_runs_in_tick_order_and_releases_its_modifiers() {
+        tauri::async_runtime::block_on(async {
+            let clock = Arc::new(FakeClock::default());
+            let sink = Arc::new(RecordingSink::new(Arc::clone(&clock)));
+            let executor = test_executor(Arc::clone(&clock), Arc::clone(&sink));
+            let request = crate::protocol::parse_request(serde_json::json!({
+                "protocolVersion": PROTOCOL_VERSION,
+                "coordinateSpace": "viewport-css-pixels",
+                "programId": "control-wheel",
+                "ticks": [
+                    {"durationMs": 0, "actions": [{"type": "modifierDown", "modifier": "control"}]},
+                    {"durationMs": 100, "actions": [{"type": "scroll", "x": 956, "y": 343, "deltaX": 60, "deltaY": -80}]},
+                    {"durationMs": 0, "actions": [{"type": "modifierUp", "modifier": "control"}]}
+                ]
+            })).unwrap();
+            let result = executor.perform(request).await.unwrap();
+            assert_eq!(result.executed_event_count, 1);
+            assert_eq!(result.elapsed_duration_ms, 100);
+            assert!(result.final_pointer_state.pressed_modifiers.is_empty());
+            assert_eq!(result.final_pointer_state.position, None);
+            let attempts = sink.attempts();
+            assert_eq!(attempts.len(), 1);
+            assert_eq!(attempts[0].at, Duration::ZERO);
+            assert_eq!(attempts[0].event.position, position(956, 343));
+            assert_eq!(
+                attempts[0].event.phase,
+                NativePointerPhase::Scroll {
+                    delta_x: 60,
+                    delta_y: -80
+                }
+            );
+            assert_eq!(attempts[0].event.pressed_modifiers, vec![Modifier::Control]);
+            assert_eq!(attempts[0].event.tick_index, Some(1));
+            let request = crate::protocol::parse_request(serde_json::json!({
+                "protocolVersion": PROTOCOL_VERSION,
+                "coordinateSpace": "viewport-css-pixels",
+                "programId": "plain-wheel",
+                "ticks": [{"durationMs": 0, "actions": [{"type": "scroll", "x": 2, "y": 3, "deltaX": 0, "deltaY": 20}]}]
+            })).unwrap();
+            executor.perform(request).await.unwrap();
+            assert!(sink.attempts()[1].event.pressed_modifiers.is_empty());
+            assert_eq!(sink.attempts()[1].at, Duration::from_millis(100));
+        });
+    }
+
+    #[test]
+    fn scroll_failure_releases_held_button_and_modifiers() {
+        tauri::async_runtime::block_on(async {
+            let clock = Arc::new(FakeClock::default());
+            let sink = Arc::new(RecordingSink::new(Arc::clone(&clock)));
+            sink.fail_attempt(2, "scroll rejected");
+            let executor = test_executor(Arc::clone(&clock), Arc::clone(&sink));
+            let error = executor
+                .perform(request(
+                    "wheel-failure",
+                    vec![
+                        tick(0, Some(modifier_down(Modifier::Control))),
+                        tick(0, Some(move_to(10, 20))),
+                        tick(0, Some(down(PointerButton::Primary))),
+                        tick(
+                            100,
+                            Some(PointerAction::Scroll {
+                                x: 30,
+                                y: 40,
+                                delta_x: 60,
+                                delta_y: -80,
+                            }),
+                        ),
+                        tick(0, Some(up(PointerButton::Primary))),
+                        tick(0, Some(modifier_up(Modifier::Control))),
+                    ],
+                ))
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, InputErrorCode::NativeDispatchFailed);
+            assert_eq!(error.tick_index, Some(3));
+            assert!(error.platform_reason.unwrap().contains("scroll rejected"));
+            assert_eq!(error.final_pointer_state, PointerState::cleared());
+            let events = sink.attempts();
+            assert_eq!(events[2].event.pressed_modifiers, vec![Modifier::Control]);
+            assert_eq!(events[3].event.phase, NativePointerPhase::Up);
+            assert_eq!(events[3].event.dispatch_phase, NativeDispatchPhase::Cleanup);
+        });
+    }
+
+    #[test]
     fn zero_duration_move_emits_the_exact_final_coordinate_once() {
         tauri::async_runtime::block_on(async {
             let clock = Arc::new(FakeClock::default());
@@ -1104,6 +1212,39 @@ mod tests {
             }));
             assert_eq!(result.executed_event_count, 2);
             assert!(result.final_pointer_state.position.is_none());
+            assert!(result.final_pointer_state.pressed_modifiers.is_empty());
+        });
+    }
+
+    #[test]
+    fn backwards_form_navigation_preserves_option_and_shift_and_releases_them() {
+        tauri::async_runtime::block_on(async {
+            let clock = Arc::new(FakeClock::default());
+            let sink = Arc::new(RecordingSink::new(Arc::clone(&clock)));
+            let executor = test_executor(Arc::clone(&clock), Arc::clone(&sink));
+            let result = executor
+                .perform(request(
+                    "form-navigation",
+                    vec![
+                        tick(0, Some(modifier_down(Modifier::Alt))),
+                        tick(0, Some(modifier_down(Modifier::Shift))),
+                        tick(0, Some(key_down(PhysicalKey::Tab))),
+                        tick(0, Some(key_up(PhysicalKey::Tab))),
+                        tick(0, Some(modifier_up(Modifier::Shift))),
+                        tick(0, Some(modifier_up(Modifier::Alt))),
+                    ],
+                ))
+                .await
+                .unwrap();
+            let attempts = sink.key_attempts();
+            assert_eq!(attempts.len(), 2);
+            assert_eq!(attempts[0].event.phase, NativeKeyPhase::Down);
+            assert_eq!(attempts[1].event.phase, NativeKeyPhase::Up);
+            assert!(attempts
+                .iter()
+                .all(|attempt| attempt.event.key == PhysicalKey::Tab
+                    && attempt.event.pressed_modifiers == vec![Modifier::Alt, Modifier::Shift]));
+            assert!(result.final_pointer_state.pressed_keys.is_empty());
             assert!(result.final_pointer_state.pressed_modifiers.is_empty());
         });
     }

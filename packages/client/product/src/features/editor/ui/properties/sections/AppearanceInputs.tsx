@@ -1,12 +1,8 @@
-import { useMemo } from 'react';
 import { useAppearance } from '../hooks/useAppearance';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
-import {
-  MixedValuesPopover,
-  type MixedValueItem,
-} from '../components/MixedValuesPopover';
+import { MixedValuesPopover } from '../components/MixedValuesPopover';
 import { Blend } from '@repo/ui-kit/icons';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { TokenThemeOverrideField } from './TokenThemeOverrideField';
@@ -45,18 +41,6 @@ export function AppearanceInputs({
   const { exists, opacity, setOpacity } = useAppearance(selection.targets);
   const { nodes } = selection;
 
-  const opacityItems = useMemo<MixedValueItem[] | null>(
-    () =>
-      selection.targets.length < 2
-        ? null
-        : nodes.map((n) => ({
-            id: n.id,
-            name: n.name,
-            display: `${Math.round(n.components.appearance.opacity * 100)}%`,
-          })),
-    [nodes, selection.targets.length],
-  );
-
   if (!exists) return null;
   // Single-selection callers thread token-binding state via the first id;
   // multi-selection legs deliberately bypass binding plumbing (binding fan-out
@@ -91,8 +75,16 @@ export function AppearanceInputs({
             max={100}
             mixed={isMixed(opacity)}
             mixedDetails={
-              opacityItems ? (
-                <MixedValuesPopover items={opacityItems} />
+              selection.targets.length > 1 ? (
+                <MixedValuesPopover
+                  getItems={() =>
+                    nodes.map((n) => ({
+                      id: n.id,
+                      name: n.name,
+                      display: `${Math.round(n.components.appearance.opacity * 100)}%`,
+                    }))
+                  }
+                />
               ) : undefined
             }
           />

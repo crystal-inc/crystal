@@ -1,3 +1,4 @@
+import { placementOfNode } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 
@@ -14,30 +15,25 @@ import type { SceneGraphLike } from '@repo/engine/scene';
  * derived here, once, from the projection — and a view says only what it does
  * to a node.
  *
- * TOPOLOGY IS THE INPUT GRAPH'S. Child order, parent links and the root list
- * read straight through, so this is for a view that changes what a node IS, not
- * where it sits.
- *
- * `project` must be idempotent-per-id within one view: it is called on demand,
- * not eagerly, so a projection that answered differently on two calls would let
- * two readers of the same node see two different nodes. Cache inside it if the
- * work is not cheap.
- *
- * TWO OLDER COPIES OF THIS SHAPE REMAIN. `effectiveSceneGraph` and
- * `effectiveInstanceRootGraph` next door each restate the five derived readers
- * by hand. Neither is migrated here because both would need the topology
- * override this deliberately does not take — `effectiveSceneGraph` reads child
- * order out of the `LocalScene` rather than the graph — and because rewriting
- * files a change did not otherwise touch is a decision to be asked for rather
- * than taken. Whoever adds that override should bring both across with it.
+ * The input graph supplies topology unless a preview supplies effective child
+ * order, roots and enumeration. Derived hierarchy reads always use that same
+ * topology and node projection, so hit testing and bounds walks cannot diverge.
+ * Projection lifetime and any memoization remain owned by the caller.
  */
 export function projectedSceneGraph(
   graph: SceneGraphLike,
   project: (id: string) => BaseNode | undefined,
+  reads: Partial<
+    Pick<
+      SceneGraphLike,
+      'getChildIds' | 'getChildEntries' | 'getRootIds' | 'getAllNodes'
+    >
+  > = {},
 ): SceneGraphLike {
+  const getChildIds =
+    reads.getChildIds ?? ((id: string | null) => graph.getChildIds(id));
   const getChildren = (parentId: string): BaseNode[] =>
-    graph
-      .getChildIds(parentId)
+    getChildIds(parentId)
       .map(project)
       .filter((node): node is BaseNode => node !== undefined);
   const getParent = (id: string): BaseNode | null => {
@@ -66,18 +62,22 @@ export function projectedSceneGraph(
   };
 
   return Object.assign(Object.create(graph) as SceneGraphLike, {
+    ...reads,
     getNode: project,
+    getNodePlacement: (id: string) => placementOfNode(project(id)),
     getNodeLive: project,
     getParent,
     getChildren,
     getAncestors,
     getDescendants,
-    getAllNodes: () =>
-      new Map(
-        [...graph.getAllNodes()].flatMap(([id]) => {
-          const node = project(id);
-          return node ? [[id, node] as const] : [];
-        }),
-      ),
+    getAllNodes:
+      reads.getAllNodes ??
+      (() =>
+        new Map(
+          [...graph.getAllNodes()].flatMap(([id]) => {
+            const node = project(id);
+            return node ? [[id, node] as const] : [];
+          }),
+        )),
   });
 }

@@ -10,7 +10,10 @@ import {
   type InputActionTraceEntry,
 } from '../../../../harness/core/input/actionTrace.ts';
 import { createControlActivation } from '../../../../harness/core/input/controlActivation.ts';
-import { clickGesture } from '../../../../harness/core/input/gesture.ts';
+import {
+  clickGesture,
+  wheelGesture,
+} from '../../../../harness/core/input/gesture.ts';
 import {
   createInput,
   InputUnavailableError,
@@ -825,7 +828,7 @@ test('Mac2 rejects Space drag but routes drag-and-cancel through one native prog
   assert.deepEqual(recording.executeCalls, [ACTIVATE_CRYSTAL]);
 });
 
-test('embedded input uses native pointer and keeps standalone keyboard and wheel on W3C', async () => {
+test('embedded input uses native pointer and wheel while keeping standalone keyboard on W3C', async () => {
   const recording = installEmbeddedBrowser();
   const input = createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
 
@@ -835,14 +838,17 @@ test('embedded input uses native pointer and keeps standalone keyboard and wheel
 
   assert.deepEqual(recording.nativeCalls, [
     encodeNativePointerProgram(clickGesture(viewportPoint(140, 220))),
+    encodeNativePointerProgram(
+      wheelGesture(viewportPoint(140, 220), { deltaY: 120 }),
+    ),
   ]);
   assert.deepEqual(
     recording.w3cPerformCalls.map((sources) =>
       sources.map((source) => source.type),
     ),
-    [['key'], ['wheel']],
+    [['key']],
   );
-  assert.deepEqual(recording.w3cReleaseCalls, [1, 2]);
+  assert.deepEqual(recording.w3cReleaseCalls, [1]);
 });
 
 test('embedded drag-and-cancel uses one atomic native pointer-key program', async () => {

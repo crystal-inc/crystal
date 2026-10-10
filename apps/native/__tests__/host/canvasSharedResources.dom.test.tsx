@@ -492,6 +492,7 @@ it.each(cases)(
             kind: 'native',
             createHost: (options) => {
               const index = hostCount++;
+              let canvasActivation = 0;
               let revision = 0,
                 cap = 512 * 1024 * 1024,
                 generation = 0;
@@ -542,6 +543,7 @@ it.each(cases)(
                       try {
                         const payload = args as
                           | {
+                              active?: boolean;
                               ownerGeneration?: number;
                               revision?: number;
                               targetBytes?: number;
@@ -561,13 +563,19 @@ it.each(cases)(
                           cap = payload!.targetBytes!;
                         }
                         const reply =
-                          command.includes('resource_budget') ||
-                          command === 'discard_canvas_derived_resources'
-                            ? snapshot()
-                            : command.startsWith('read_') ||
-                                command.includes('snapshot')
-                              ? new Uint8Array(0)
-                              : 0;
+                          command === 'set_canvas_active'
+                            ? payload!.active
+                              ? index === 0
+                                ? String(++canvasActivation)
+                                : `${index}:${++canvasActivation}`
+                              : null
+                            : command.includes('resource_budget') ||
+                                command === 'discard_canvas_derived_resources'
+                              ? snapshot()
+                              : command.startsWith('read_') ||
+                                  command.includes('snapshot')
+                                ? new Uint8Array(0)
+                                : 0;
                         captured.reply =
                           reply instanceof Uint8Array
                             ? reply.slice()

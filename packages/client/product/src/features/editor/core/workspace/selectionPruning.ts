@@ -70,16 +70,13 @@ function reconcileExactTargets(
   if (hierarchyChanged || nextTargets.length !== targets.length) {
     const surviving = restoreSceneSelection({
       targets: nextTargets,
-      primaryKey: selection.selection.primaryKey,
     });
     const nextSelection = hierarchyChanged
       ? normalizeSceneSelection(surviving, scope.sceneGraph)
       : surviving;
     if (nextSelection.targets.size !== targets.length) {
-      selection.setSelection(
-        nextSelection.targets.values(),
-        nextSelection.primaryKey,
-      );
+      // Reconciliation updates membership; it is not a user reveal command.
+      selection.setSelection(nextSelection.targets.values(), 'preview');
     }
   }
   if (

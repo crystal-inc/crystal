@@ -127,7 +127,7 @@ describe('useTextMarkNumberEditBinding', () => {
     }
   });
 
-  it('commits a range value behind external I/O and returns focus to its active text editor', async () => {
+  it('consumes Enter while queueing a range value behind external I/O and returns focus to its active text editor', async () => {
     let view!: EditorView;
     const { user, doc } = await renderWithDoc(<RangeHarness />, {
       setup(doc) {
@@ -182,7 +182,21 @@ describe('useTextMarkNumberEditBinding', () => {
     try {
       await user.click(input);
       await user.clear(input);
-      await user.type(input, '30{Enter}');
+      await user.type(input, '30');
+      // Observe Enter after React handles it, before a browser default could
+      // insert a newline into the text editor that the queued commit refocuses.
+      const keys: KeyboardEvent[] = [];
+      const observeEnter = (event: KeyboardEvent) => {
+        if (event.key === 'Enter') keys.push(event);
+      };
+      document.addEventListener('keydown', observeEnter);
+      try {
+        await user.keyboard('{Enter}');
+      } finally {
+        document.removeEventListener('keydown', observeEnter);
+      }
+      expect(keys).toHaveLength(1);
+      expect(keys[0]!.defaultPrevented).toBe(true);
       expect(
         fontSize(
           doc

@@ -140,11 +140,11 @@ import { createNativeResourceBudget } from './render-core/NativeResourceBudget';
  *                       |                     |   ignores the on-screen viewport entirely
  *   awaitExport         | await_export        | { id } → addressed terminal outcome
  *   cancelExport        | cancel_export       | { id } → bool
- *   setCanvasActive     | set_canvas_active   | { active }
- *                       |                     |   LIFECYCLE only — no geometry. The layer spans
- *                       |                     |   the window and the OS keeps it sized, so the
- *                       |                     |   webview never reports a rect (its layout trails
- *                       |                     |   a live resize). See wireCanvasActive.ts
+ *   setCanvasRect       | set_canvas_output_rect | { rect } → this output's clip geometry
+ *   setCanvasActive     | set_canvas_active   | { active, owner? } → opaque activation ticket
+ *                       |                     |   LIFECYCLE only — no geometry. A hide returns
+ *                       |                     |   its exact ticket, protecting replacements and
+ *                       |                     |   independent outputs. See wireCanvasActive.ts
  *
  * Raster begin calls share the ordered mutation lane. Their long wait and
  * cancellation dispatch independently, so frame commits keep flowing while the
@@ -277,7 +277,7 @@ function errMessage(err: unknown): string {
  * registrations a later frame's delta references. `flushFrame` explicitly
  * opts an all-viewport frame into coalescing because it is total camera state.
  *
- * Outside `frame_commit`, only `resize_surface` qualifies today.
+ * Outside `frame_commit`, `resize_surface` and `set_canvas_output_rect` qualify.
  */
 function coalesceKey(cmd: string): string | null {
   return cmd === 'resize_surface' || cmd === 'set_canvas_output_rect'
@@ -317,8 +317,88 @@ export function createTauriRenderCoreHost(
   let canvasVisible = true;
   const hostClosed = Symbol('host closed');
 
+  type CanvasActivityRequest =
+    | {
+        active: true;
+        dispatched: boolean;
+        acknowledge(owner: string | null): void;
+      }
+    | {
+        active: false;
+        dispatched: boolean;
+        owner: Promise<string | null>;
+      };
+
+  let canvasOwner: Promise<string | null> | null = null;
+  const dispatchCanvasActivity = (
+    request: CanvasActivityRequest,
+  ): Promise<unknown> => {
+    request.dispatched = true;
+    if (request.active) {
+      // Capture the native receipt independently of the ordered queue's promise:
+      // closing that queue cannot erase an activation already sent to native.
+      return invoke('set_canvas_active', { active: true }).then(
+        (owner) => {
+          request.acknowledge(typeof owner === 'string' ? owner : null);
+          return owner;
+        },
+        (error) => {
+          request.acknowledge(null);
+          throw error;
+        },
+      );
+    }
+    return request.owner.then((owner) =>
+      owner === null
+        ? undefined
+        : invoke('set_canvas_active', { active: false, owner }),
+    );
+  };
+  const enqueueCanvasActivity = (request: CanvasActivityRequest): void => {
+    const delivery = dead
+      ? dispatchCanvasActivity(request)
+      : orderedInvoke('set_canvas_active', request);
+    void delivery.catch(() => {
+      if (request.dispatched) return;
+      if (request.active) {
+        request.acknowledge(null);
+      } else {
+        // Teardown and render-thread death close the normal queue. Layer cleanup
+        // still belongs to the native main thread and must receive its ticket.
+        void dispatchCanvasActivity(request).catch(() => {});
+      }
+    });
+  };
+  const setCanvasActive = (active: boolean): void => {
+    if (disposed) return;
+    canvasVisible = active;
+    if (active) {
+      if (canvasOwner !== null) return;
+      let acknowledge!: (owner: string | null) => void;
+      canvasOwner = new Promise((resolve) => {
+        acknowledge = resolve;
+      });
+      enqueueCanvasActivity({ active: true, dispatched: false, acknowledge });
+    } else {
+      const pendingOwner = canvasOwner;
+      canvasOwner = null;
+      // A ticketless hide still forms a queue barrier, but cannot touch another
+      // host's native owner. Each ticket is released once when its reply arrives.
+      enqueueCanvasActivity({
+        active: false,
+        dispatched: false,
+        owner: pendingOwner ?? Promise.resolve(null),
+      });
+    }
+  };
+
   const invokeQueue = new NativeInvokeQueue(
-    invoke,
+    (command, args) =>
+      command === 'set_canvas_active'
+        ? dispatchCanvasActivity(args as CanvasActivityRequest)
+        : args === undefined
+          ? invoke(command)
+          : invoke(command, args),
     coalesceKey,
     activeTrace !== null
       ? (event) => {
@@ -834,31 +914,14 @@ export function createTauriRenderCoreHost(
       fireVoid('set_canvas_output_rect', { rect });
     },
 
-    setCanvasActive(active): void {
-      canvasVisible = active;
-      if (disposed) return;
-      // EXEMPT from the dead-latch no-op (unlike every other void method):
-      // `set_canvas_active` updates the injected CAMetalLayer independently of
-      // best-effort RenderHost admission, so it stays VALID after render-thread
-      // death. The dispose `false` must still reach native, or a
-      // stale Metal frame remains visible after renderer death.
-      // Rejections are caught + ignored so a fully-dead IPC can't throw; it never
-      // latches dead (the latch is already set on that path, and a layer
-      // visibility failure isn't a render fault).
-      void (
-        dead
-          ? invoke('set_canvas_active', { active })
-          : orderedInvoke('set_canvas_active', { active })
-      ).catch(() => {
-        /* layer visibility is main-thread-only; a dead IPC just means no update */
-      });
-    },
+    setCanvasActive,
 
     // ── teardown ─────────────────────────────────────────────────────────────
     teardown(): void {
       // Latch dead WITHOUT firing onHostDead — this is a deliberate shutdown,
       // not a fault, so it must not trigger the mount chain's fatal handler.
       if (disposed) return;
+      setCanvasActive(false);
       disposed = true;
       dead = true;
       invokeQueue.close(hostClosed);

@@ -1,3 +1,4 @@
+import { registerCanonicalSelectionProvider } from '@repo/renderer/core/CanonicalSelectionSpatialFold';
 import type { CanvasStateProvider } from '@repo/renderer';
 import type { ComponentIndexReader } from '@repo/engine/scene';
 import type { NodeComponents } from '@repo/engine/nodes';
@@ -127,6 +128,7 @@ function requireActiveWorkspaceScene() {
 
 export function createStateProvider(
   binding?: CanvasStateBinding,
+  options: { readonly acceptsCommands?: () => boolean } = {},
 ): AppCanvasStateProvider {
   const state = binding?.state ?? mainCanvasViewState;
   const getDocument = () => binding?.document ?? getCurrentDoc();
@@ -146,6 +148,7 @@ export function createStateProvider(
   const providerId = devTraceId('state-provider');
   devTrace('state-provider.created', () => ({ providerId }));
   const provider: AppCanvasStateProvider = {
+    acceptsCommands: options.acceptsCommands,
     captureOperationState: () => {
       if (!binding) return provider;
       if (!binding.isCurrent()) return null;
@@ -163,6 +166,7 @@ export function createStateProvider(
         },
       });
     },
+
     // Scene reads
     getScene: () => {
       const graph = getGraph();
@@ -181,7 +185,6 @@ export function createStateProvider(
       const s = state.selection.getState();
       return {
         targets: s.selection.targets,
-        primaryKey: s.selection.primaryKey,
         hoveredTarget: s.hoveredTarget,
         dropTargetFrameId: s.dropTargetFrameId,
       };
@@ -370,18 +373,34 @@ export function createStateProvider(
     },
 
     // Selection mutations
-    select: (targets, preferredPrimaryKey) =>
+    beginSelectionInteraction: () => {
+      if (!ownsView())
+        return Object.assign(() => {}, { isCurrent: () => false });
+      const finish = state.selection.getState().beginSelectionInteraction();
+      return Object.assign(
+        (committed: boolean) => finish(committed && ownsView()),
+        {
+          isCurrent: () => ownsView() && (finish.isCurrent?.() ?? true),
+        },
+      );
+    },
+    select: (targets, presentation) =>
       updateView(() =>
-        state.selection.getState().setSelection(targets, preferredPrimaryKey),
+        state.selection.getState().setSelection(targets, presentation),
       ),
-    deselect: (target) =>
-      updateView(() => state.selection.getState().deselect(target)),
-    toggleSelect: (target) =>
-      updateView(() => state.selection.getState().toggleSelect(target)),
-    clearSelection: () =>
-      updateView(() => state.selection.getState().clearSelection()),
+    deselect: (target, presentation) =>
+      updateView(() =>
+        state.selection.getState().deselect(target, presentation),
+      ),
+    toggleSelect: (target, presentation) =>
+      updateView(() =>
+        state.selection.getState().toggleSelect(target, presentation),
+      ),
+    clearSelection: (presentation) =>
+      updateView(() => state.selection.getState().clearSelection(presentation)),
     setHovered: (target) =>
       updateView(() => state.selection.getState().setHovered(target)),
+
     setDropTargetFrame: (id) =>
       updateView(() => state.selection.getState().setDropTargetFrame(id)),
 
@@ -451,7 +470,7 @@ export function createStateProvider(
         captureScene(),
         state.selection.getState().selection,
       ),
-    createInstance: (componentSetId, position, variantId) => {
+    createInstance: (componentSetId, position, variantId, reservedName) => {
       const result = createInstanceSync(
         {
           componentSetId,
@@ -467,6 +486,7 @@ export function createStateProvider(
               ),
           },
         },
+        reservedName,
       );
       return result.ok ? result.data!.instanceId : null;
     },
@@ -506,8 +526,18 @@ export function createStateProvider(
       };
       const unsubs = [
         state.scene.subscribe(notify),
-        state.selection.subscribe(notify),
+        state.selection.subscribe((state, previous) => {
+          // Layers-only completion is not a canvas selection/hover mutation.
+          if (
+            state.selection !== previous.selection ||
+            state.hoveredTarget !== previous.hoveredTarget ||
+            state.dropTargetFrameId !== previous.dropTargetFrameId ||
+            state.editingPathId !== previous.editingPathId
+          )
+            notify();
+        }),
         state.viewport.subscribe(notify),
+
         useToolStore.subscribe(notify),
         useAppThemeStore.subscribe(notify),
         state.locks.subscribe(notify),
@@ -518,5 +548,7 @@ export function createStateProvider(
       return () => unsubs.forEach((u) => u());
     },
   };
+  registerCanonicalSelectionProvider(provider);
+
   return provider;
 }

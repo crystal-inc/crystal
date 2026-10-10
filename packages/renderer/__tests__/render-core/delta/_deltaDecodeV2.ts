@@ -19,6 +19,8 @@ import {
   RECORD_TAG_V2_SIZE,
   UPSERT_CORE_SIZE,
   REMOVE_SIZE,
+  POSITION_RECORD_SIZE,
+  POSITION_OFFSETS,
   CORE_OFFSETS,
   CORE_FLAGS,
   KINDS_V2,
@@ -1058,6 +1060,30 @@ function decodeUpsertV2(
 /** Shared UTF-8 decoder for span blob slices. */
 const TEXT_BLOB_DECODER = new TextDecoder();
 
+// Rust Shape::PartialEq treats signed zero as equal, and NaN as unequal.
+// An equal UPSERT retains the prior shape bits instead of replacing the pool.
+function sameDecodedValue(a: unknown, b: unknown): boolean {
+  if (typeof a === 'number' || typeof b === 'number') return a === b;
+  if (a === b) return true;
+  if (
+    a === null ||
+    b === null ||
+    typeof a !== 'object' ||
+    typeof b !== 'object'
+  )
+    return false;
+  const keys = Object.keys(a),
+    other = Object.keys(b);
+  return (
+    keys.length === other.length &&
+    keys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(b, key) &&
+        sameDecodedValue(Reflect.get(a, key), Reflect.get(b, key)),
+    )
+  );
+}
+
 /** Apply a single v2 delta buffer onto `pool` (BULK clears first). */
 export function applyDeltaV2ToPool(
   pool: DecodedPoolV2,
@@ -1087,7 +1113,19 @@ export function applyDeltaV2ToPool(
     const bodyEnd = bodyOff + bodyLen;
 
     if (op === OPS.UPSERT) {
-      pool.upsert(decodeUpsertV2(view, bodyOff, bodyEnd));
+      const shape = decodeUpsertV2(view, bodyOff, bodyEnd);
+      if (!sameDecodedValue(pool.get(shape.id), shape)) pool.upsert(shape);
+    } else if (op === OPS.POSITION) {
+      if ((flags & HEADER_FLAGS.BULK) !== 0)
+        throw new Error('POSITION in BULK');
+      if (bodyLen !== POSITION_RECORD_SIZE)
+        throw new Error(`POSITION bodyLen ${bodyLen}`);
+      const id = view.getUint32(bodyOff + POSITION_OFFSETS.id, true);
+      const shape = pool.get(id);
+      if (shape === undefined) throw new Error('MissingPositionNode');
+      const x = view.getFloat32(bodyOff + POSITION_OFFSETS.x, true);
+      const y = view.getFloat32(bodyOff + POSITION_OFFSETS.y, true);
+      if (shape.x !== x || shape.y !== y) pool.upsert({ ...shape, x, y });
     } else if (op === OPS.REMOVE) {
       if (bodyLen !== REMOVE_SIZE) throw new Error(`REMOVE bodyLen ${bodyLen}`);
       pool.remove(view.getUint32(bodyOff, true));

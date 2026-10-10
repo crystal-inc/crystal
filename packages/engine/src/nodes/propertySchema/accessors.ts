@@ -593,6 +593,59 @@ export function resolvePropertyAvailability(
   return evaluatePropertySelection(input, true);
 }
 
+// Finite schema catalogue. Components with a default are supported even when
+// omitted; only the remaining presence bits can distinguish edit policies.
+const POLICY_PRESENCE_COMPONENTS = Object.entries(NODE_PROPERTY_SCHEMA)
+  .filter(([, schema]) => !('create' in schema && schema.create !== undefined))
+  .map(([name]) => name as keyof NodeComponents);
+
+/**
+ * Compile one immutable selection's decision inputs for repeated property reads.
+ * This is a selection index, not a memo of property values. The scratch map is
+ * discarded after construction; representatives live with the input snapshot.
+ *
+ * Keep the equivalence key beside resolveOneTargetDecision: ordinary addresses
+ * depend only on kind/component support, lock, read-only and occurrence policy.
+ * An exact collection-item address also depends on individual item identities,
+ * so it continues to inspect the complete selection through the same evaluator.
+ */
+export function preparePropertyAvailability(
+  targets: readonly EditTargetContext[],
+): (property: PropertyTarget) => PropertyAvailability {
+  const classes = new Map<string, EditTargetContext>();
+  const componentsByType = new Map<
+    BaseNode['type'],
+    readonly (keyof NodeComponents)[]
+  >();
+  for (const context of targets) {
+    let components = componentsByType.get(context.node.type);
+    if (!components) {
+      components = POLICY_PRESENCE_COMPONENTS.filter((component) =>
+        canNodeTypeCarryComponent(context.node.type, component),
+      );
+      componentsByType.set(context.node.type, components);
+    }
+    let presence = '';
+    for (const component of components)
+      presence +=
+        Reflect.get(context.node.components, component) !== undefined
+          ? '1'
+          : '0';
+    const key = `${context.node.type}|${context.readOnly ? 1 : 0}|${context.node.components.appearance.locked ? 1 : 0}|${context.target.kind}|${presence}`;
+    if (!classes.has(key)) classes.set(key, context);
+  }
+  const representatives = [...classes.values()];
+  return (property) =>
+    evaluatePropertySelection(
+      {
+        property,
+        targets:
+          property.kind === 'collection-item-field' ? targets : representatives,
+      },
+      true,
+    );
+}
+
 export function resolveEditDecision(
   input: ResolveEditDecisionInput,
 ): EditDecision {

@@ -32,7 +32,7 @@ async function numericProperty(
 async function expectSelectedFrameSize(
   harness: Harness,
   expected: Readonly<{ width: number; height: number }>,
-  selectedName = 'Frame',
+  selectedName = 'Frame 1',
 ): Promise<void> {
   await harness.editor.waitForSelectedNames([selectedName]);
   expect(await numericProperty(harness, 'Width')).toBe(expected.width);
@@ -58,7 +58,7 @@ describe('editor frame creation', () => {
     await harness.editor.clickCanvas(click);
 
     await expectSelectedFrameSize(harness, DEFAULT_FRAME_SIZE);
-    const bounds = await (await harness.editor.node('Frame')).bounds();
+    const bounds = await (await harness.editor.node('Frame 1')).bounds();
     expect(Math.abs(bounds.x + bounds.width / 2 - click.x)).toBeLessThanOrEqual(
       2,
     );

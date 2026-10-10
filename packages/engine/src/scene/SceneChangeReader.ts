@@ -1,11 +1,14 @@
 import type { NodeComponents } from '../nodes/types';
 
-/** Changes since this consumer's last read; absence of touches means full update. */
-export interface SceneChanges {
-  readonly nodes: ReadonlySet<string>;
-  readonly touches: ReadonlyMap<string, ReadonlySet<keyof NodeComponents>>;
-  readonly transformPositionOnly: ReadonlyMap<string, boolean>;
+/** One node's changes since a consumer's last read. Missing touched keys mean
+ * a full update; one non-position transform edit revokes batch precision. */
+export interface RecentNodeChange {
+  readonly touched: ReadonlySet<keyof NodeComponents> | undefined;
+  readonly positionOnly: boolean | undefined;
 }
+
+/** Atomic changed membership, component keys and position precision. */
+export type SceneChanges = ReadonlyMap<string, RecentNodeChange>;
 
 /** One consumer's pending delivery, independent of every other reader. */
 export interface SceneChangeReader {
@@ -13,70 +16,57 @@ export interface SceneChangeReader {
   dispose(): void;
 }
 
-/** Pending delivery state, bounded by unread changed IDs/component keys. */
+interface PendingNodeChange {
+  full: boolean;
+  touched: Set<keyof NodeComponents> | undefined;
+  positionOnly: boolean | undefined;
+}
+
+/** Pending delivery state, bounded by unread changed IDs/component keys.
+ * Every consumer uses this same row accumulator; reads transfer ownership. */
 export class SceneChangeAccumulator {
-  private nodes = new Set<string>();
-  private touches = new Map<string, Set<keyof NodeComponents>>();
-  private positions = new Map<string, boolean>();
-  private fullUpdates = new Set<string>();
+  private pending = new Map<string, PendingNodeChange>();
 
-  recordChanged(id: string, fullUpdate: boolean): void {
-    this.nodes.add(id);
-    if (fullUpdate) {
-      this.fullUpdates.add(id);
-      this.touches.delete(id);
-      this.positions.delete(id);
+  private row(id: string): PendingNodeChange {
+    let row = this.pending.get(id);
+    if (!row) {
+      row = { full: false, touched: undefined, positionOnly: undefined };
+      this.pending.set(id, row);
     }
+    return row;
   }
 
-  recordTouched(
+  recordChanged(id: string, fullUpdate = false): void {
+    const row = this.row(id);
+    if (fullUpdate) this.markFull(row);
+  }
+
+  recordTouchedChange(
     id: string,
-    keys: ReadonlySet<keyof NodeComponents> | undefined,
+    prefixes: ReadonlySet<keyof NodeComponents> | undefined,
+    positionOnly: boolean | undefined,
+    fullUpdate: boolean,
   ): void {
-    if (!keys?.size || this.fullUpdates.has(id)) return;
-    let accumulated = this.touches.get(id);
-    if (!accumulated) this.touches.set(id, (accumulated = new Set()));
-    for (const key of keys) accumulated.add(key);
+    const row = this.row(id);
+    if (fullUpdate) this.markFull(row);
+    if (row.full) return;
+    if (prefixes && prefixes.size > 0) {
+      const keys = row.touched ?? (row.touched = new Set());
+      for (const key of prefixes) keys.add(key);
+    }
+    if (positionOnly !== undefined)
+      row.positionOnly = (row.positionOnly ?? true) && positionOnly;
   }
 
-  recordTransformPositionOnly(id: string, value: boolean | undefined): void {
-    if (value === undefined || this.fullUpdates.has(id)) return;
-    this.positions.set(id, (this.positions.get(id) ?? true) && value);
+  private markFull(row: PendingNodeChange): void {
+    row.full = true;
+    row.touched = undefined;
+    row.positionOnly = undefined;
   }
 
   read(): SceneChanges {
-    // The legacy API has the same drain-order contract: IDs clear both
-    // companion journals. Independent consumers take all three atomically.
-    const touches = this.drainTouchedComponents();
-    const transformPositionOnly = this.drainTransformPositionOnly();
-    return {
-      nodes: this.drainChangedNodeIds(),
-      touches,
-      transformPositionOnly,
-    };
-  }
-
-  drainChangedNodeIds(): ReadonlySet<string> {
-    const nodes = this.nodes;
-    this.nodes = new Set();
-    this.touches = new Map();
-    this.positions = new Map();
-    this.fullUpdates.clear();
-    return nodes;
-  }
-
-  drainTouchedComponents(): ReadonlyMap<
-    string,
-    ReadonlySet<keyof NodeComponents>
-  > {
-    const touches = this.touches;
-    this.touches = new Map();
-    return touches;
-  }
-
-  drainTransformPositionOnly(): ReadonlyMap<string, boolean> {
-    const positions = this.positions;
-    this.positions = new Map();
-    return positions;
+    const out = this.pending;
+    this.pending = new Map();
+    return out;
   }
 }

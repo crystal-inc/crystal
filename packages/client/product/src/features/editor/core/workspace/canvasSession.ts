@@ -11,6 +11,7 @@ import type { BaseNode, NodeId } from '@repo/engine/nodes';
 import {
   getEffectiveSceneNodeFrom,
   subscribeEffectiveSceneNodeFrom,
+  subscribeEffectiveSceneNodesFrom,
   type EffectiveSceneNodeSource,
 } from '../engine/currentLocalScene';
 import type { PresenceProvider, RenderCoreHost } from '@repo/renderer';
@@ -148,10 +149,9 @@ export function createCanvasSession(options: CanvasSessionOptions) {
     binding,
     main: options.main ?? false,
     content,
-    state: {
-      ...createStateProvider(binding),
+    state: createStateProvider(binding, {
       acceptsCommands: options.acceptsCommands,
-    },
+    }),
     presence: options.presence,
     createRenderCoreEngine: (host: RenderCoreHost, canvas: HTMLCanvasElement) =>
       createRenderCoreEngine(
@@ -176,6 +176,13 @@ export function createCanvasSession(options: CanvasSessionOptions) {
       options.signal.aborted
         ? () => {}
         : subscribeEffectiveSceneNodeFrom(effectiveSource, nodeId, listener),
+    subscribeEffectiveNodes: (
+      nodeIds: Iterable<NodeId>,
+      listener: () => void,
+    ) =>
+      options.signal.aborted
+        ? () => {}
+        : subscribeEffectiveSceneNodesFrom(effectiveSource, nodeIds, listener),
     captureTextProperties:
       options.captureTextProperties ?? captureActiveTextCreationProperties,
     getExportChannel: () => textSources?.exportChannel?.() ?? null,
@@ -240,6 +247,10 @@ export interface CanvasSession {
   getLocalScene(): LocalScene | null;
   getEffectiveNode(nodeId: NodeId): BaseNode | undefined;
   subscribeEffectiveNode(nodeId: NodeId, listener: () => void): () => void;
+  subscribeEffectiveNodes(
+    nodeIds: Iterable<NodeId>,
+    listener: () => void,
+  ): () => void;
   getExportChannel(): RasterExportChannel | null;
   getTextLayoutSource(): TextLayoutSource | null;
   getTextLayoutSnapshot(nodeId: string): LayoutResult | null;

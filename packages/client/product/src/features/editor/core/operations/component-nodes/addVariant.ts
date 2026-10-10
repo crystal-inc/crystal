@@ -1,3 +1,4 @@
+import { assignNumberedNodeNames } from '@repo/engine/operations';
 import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import type { OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
@@ -57,8 +58,8 @@ async function _addVariant(
     }
 
     const clonedVariant = clones[0]!;
-    const variantNumber = variantIds.length + 1;
-    clonedVariant.name = `Variant ${variantNumber}`;
+    clonedVariant.name = 'Variant';
+    assignNumberedNodeNames(graph, clones);
 
     const lastVariant = graph.getNode(lastVariantId);
     if (lastVariant) {

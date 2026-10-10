@@ -67,13 +67,21 @@ function fixedBands(
  * at `extent - margin`. A degenerate case (gutters/margins exceed the extent)
  * clamps each band length to `>= 0`.
  */
-function stretchBands(count: number, gutter: number, margin: number, extent: number): GridBand[] {
+function stretchBands(
+  count: number,
+  gutter: number,
+  margin: number,
+  extent: number,
+): GridBand[] {
   const available = extent - 2 * margin;
   const totalGutter = gutter * (count - 1);
   const bandLength = Math.max(0, (available - totalGutter) / count);
   const bands: GridBand[] = [];
   for (let i = 0; i < count; i++) {
-    bands.push({ start: margin + i * (bandLength + gutter), length: bandLength });
+    bands.push({
+      start: margin + i * (bandLength + gutter),
+      length: bandLength,
+    });
   }
   return bands;
 }
@@ -92,10 +100,18 @@ function gridCells(size: number, extent: number): GridBand[] {
 function axisBands(grid: LayoutGrid, extent: number): GridBand[] {
   // count guard is shared; a non-positive count yields no bands on any alignment.
   if (grid.count <= 0) return [];
-  if (grid.alignment === 'stretch') return stretchBands(grid.count, grid.gutter, grid.margin, extent);
+  if (grid.alignment === 'stretch')
+    return stretchBands(grid.count, grid.gutter, grid.margin, extent);
   // Fixed-size alignments need a positive size.
   if (grid.size <= 0) return [];
-  return fixedBands(grid.count, grid.size, grid.gutter, grid.margin, extent, grid.alignment);
+  return fixedBands(
+    grid.count,
+    grid.size,
+    grid.gutter,
+    grid.margin,
+    extent,
+    grid.alignment,
+  );
 }
 
 /**
@@ -107,17 +123,59 @@ export function computeGridLines(
   grid: LayoutGrid,
   frameSize: { width: number; height: number },
 ): GridLines {
+  return computeGridLinesImpl(grid, frameSize);
+}
+
+/** Call-local accumulator: a definition can emit bands after geometry changes. */
+export interface GridGeometrySourceSummary {
+  hasGeometrySensitiveSources: boolean;
+}
+
+/**
+ * Collect the same geometry while accumulating its source capability. Captures
+ * the existing metadata reads; it does not re-read grid fields or change the
+ * public computeGridLines return shape. The caller owns and resets the summary.
+ */
+export function computeGridLinesWithSourceSummary(
+  grid: LayoutGrid,
+  frameSize: { width: number; height: number },
+  summary: GridGeometrySourceSummary,
+): GridLines {
+  return computeGridLinesImpl(grid, frameSize, summary);
+}
+
+function computeGridLinesImpl(
+  grid: LayoutGrid,
+  frameSize: { width: number; height: number },
+  summary?: GridGeometrySourceSummary,
+): GridLines {
   switch (grid.pattern) {
-    case 'columns':
-      return { axis: 'x', bands: axisBands(grid, frameSize.width) };
-    case 'rows':
-      return { axis: 'y', bands: axisBands(grid, frameSize.height) };
-    case 'grid':
-      return {
-        axis: 'both',
-        bands: gridCells(grid.size, frameSize.width),
-        crossBands: gridCells(grid.size, frameSize.height),
-      };
+    case 'columns': {
+      const bands = axisBands(grid, frameSize.width);
+      // Axis-band count depends only on metadata, never the frame extent.
+      if (summary && bands.length > 0)
+        summary.hasGeometrySensitiveSources = true;
+      return { axis: 'x', bands };
+    }
+    case 'rows': {
+      const bands = axisBands(grid, frameSize.height);
+      if (summary && bands.length > 0)
+        summary.hasGeometrySensitiveSources = true;
+      return { axis: 'y', bands };
+    }
+    case 'grid': {
+      // Preserve both existing size reads and their order, including custom
+      // getter/error behavior. Positive sizes can emit cells at a later extent.
+      const xSize = grid.size;
+      const bands = gridCells(xSize, frameSize.width);
+      const ySize = grid.size;
+      const crossBands = gridCells(ySize, frameSize.height);
+      // Match the existing <= 0 guard; unexpected NaN stays conservative.
+      if (summary && !(xSize <= 0) && !(ySize <= 0)) {
+        summary.hasGeometrySensitiveSources = true;
+      }
+      return { axis: 'both', bands, crossBands };
+    }
   }
 }
 

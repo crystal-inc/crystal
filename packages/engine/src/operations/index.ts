@@ -1,3 +1,9 @@
+export {
+  assignNumberedNodeNames,
+  isDefaultNodeName,
+  withNumberedNodeNames,
+  type NodeNameAssigner,
+} from './assignNumberedNodeNames';
 export { moveNodePreservingWorldPosition } from './moveNode';
 export { wrapInContainer } from './wrapInContainer';
 export { unwrapContainer } from './unwrapContainer';

@@ -1,3 +1,5 @@
+import { useAuthoredPosition } from '@/features/editor/core/hooks/useAuthoredPosition';
+import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
 import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -61,6 +63,13 @@ function worldCenterAndHandedness(
   };
 }
 
+function useTransformWithPosition(ids: readonly string[]) {
+  const targets = useResolvedNodeTargets(ids);
+  const transform = useTransform(targets);
+  const position = useAuthoredPosition(useSceneGraph(), targets);
+  return { ...transform, ...position };
+}
+
 describe('useTransform', () => {
   it('returns the single transform for 1-id selection', async () => {
     const { doc, wrapper } = await setup();
@@ -72,10 +81,9 @@ describe('useTransform', () => {
       id: 'a',
     });
 
-    const { result } = renderHook(
-      () => useTransform(useResolvedNodeTargets(['a'])),
-      { wrapper },
-    );
+    const { result } = renderHook(() => useTransformWithPosition(['a']), {
+      wrapper,
+    });
     expect(result.current.x).toBe(10);
     expect(result.current.y).toBe(20);
     expect(result.current.width).toBe(30);
@@ -99,10 +107,9 @@ describe('useTransform', () => {
     };
     page.sceneGraph.addNode(line);
 
-    const { result } = renderHook(
-      () => useTransform(useResolvedNodeTargets(['a'])),
-      { wrapper },
-    );
+    const { result } = renderHook(() => useTransformWithPosition(['a']), {
+      wrapper,
+    });
 
     expect(result.current.x).toBeCloseTo(20.5, 12);
     expect(result.current.y).toBeCloseTo(10.25, 12);
@@ -236,10 +243,9 @@ describe('useTransform', () => {
       id: 'b',
     });
 
-    const { result } = renderHook(
-      () => useTransform(useResolvedNodeTargets(['a', 'b'])),
-      { wrapper },
-    );
+    const { result } = renderHook(() => useTransformWithPosition(['a', 'b']), {
+      wrapper,
+    });
     expect(result.current.x).toBe(MIXED);
     expect(result.current.y).toBe(MIXED);
     expect(result.current.width).toBe(10);

@@ -187,6 +187,7 @@ interface SchemaV2 {
   ops: Record<string, number>;
   recordTag: Field[];
   removeRecord: Field[];
+  positionRecord: Field[];
   upsertCore: Field[];
   radialRecord: Field[];
   instanceOverrideHeader: Field[];
@@ -255,6 +256,7 @@ const headerV2 = layout(schemaV2.header);
 const recordTagV2 = layout(schemaV2.recordTag);
 const upsertCoreV2 = layout(schemaV2.upsertCore);
 const removeV2 = layout(schemaV2.removeRecord);
+const positionV2 = layout(schemaV2.positionRecord);
 const radialRecord = layout(schemaV2.radialRecord);
 const instanceOverrideHeader = layout(schemaV2.instanceOverrideHeader);
 const instanceOverrideRecord = layout(schemaV2.instanceOverrideRecord);
@@ -263,6 +265,7 @@ const HEADER_V2_SIZE = headerV2.size;
 const RECORD_TAG_V2_SIZE = recordTagV2.size;
 const UPSERT_CORE_SIZE = upsertCoreV2.size;
 const REMOVE_V2_SIZE = removeV2.size;
+const POSITION_RECORD_SIZE = positionV2.size;
 const RADIAL_RECORD_SIZE = radialRecord.size;
 const INSTANCE_OVERRIDE_HEADER_SIZE = instanceOverrideHeader.size;
 const INSTANCE_OVERRIDE_RECORD_SIZE = instanceOverrideRecord.size;
@@ -363,6 +366,9 @@ function rustF32(n: number): string {
 }
 
 function emitTsV2(): string {
+  const positionOffsetEntries = positionV2.fields
+    .map((f) => `  ${f.name}: ${f.offset},`)
+    .join("\n");
   const coreOffsetEntries = upsertCoreV2.fields
     .map((f) => `  ${f.name}: ${f.offset},`)
     .join("\n");
@@ -465,6 +471,12 @@ export const HEADER_SIZE = ${HEADER_V2_SIZE};
 export const RECORD_TAG_V2_SIZE = ${RECORD_TAG_V2_SIZE};
 export const UPSERT_CORE_SIZE = ${UPSERT_CORE_SIZE};
 export const REMOVE_SIZE = ${REMOVE_V2_SIZE};
+
+// Absolute x/y patch for an existing node in an incremental buffer.
+export const POSITION_RECORD_SIZE = ${POSITION_RECORD_SIZE};
+export const POSITION_OFFSETS = {
+${positionOffsetEntries}
+} as const;
 
 // Fixed RADIAL section record — polygon/star parametric shape data.
 export const RADIAL_RECORD_SIZE = ${RADIAL_RECORD_SIZE};
@@ -735,6 +747,9 @@ export const LOD_MIN_LABEL = ${vc.lodMinLabel};
 }
 
 function emitRustV2(): string {
+  const positionOffsetConsts = positionV2.fields
+    .map((f) => `pub const POSITION_OFFSET_${upperSnake(f.name)}: usize = ${f.offset};`)
+    .join("\n");
   const coreOffsetConsts = upsertCoreV2.fields
     .map(
       (f) =>
@@ -895,6 +910,10 @@ pub const HEADER_SIZE: usize = ${HEADER_V2_SIZE};
 pub const RECORD_TAG_V2_SIZE: usize = ${RECORD_TAG_V2_SIZE};
 pub const UPSERT_CORE_SIZE: usize = ${UPSERT_CORE_SIZE};
 pub const REMOVE_SIZE: usize = ${REMOVE_V2_SIZE};
+
+// Absolute x/y patch for an existing node in an incremental buffer.
+pub const POSITION_RECORD_SIZE: usize = ${POSITION_RECORD_SIZE};
+${positionOffsetConsts}
 
 // Fixed RADIAL section record — polygon/star parametric shape data.
 pub const RADIAL_RECORD_SIZE: usize = ${RADIAL_RECORD_SIZE};
@@ -1079,6 +1098,10 @@ mod tests {
         // read by a few bytes at runtime.
         assert_eq!(UPSERT_CORE_SIZE, 68);
         assert_eq!(REMOVE_SIZE, 4);
+        assert_eq!(POSITION_RECORD_SIZE, 12);
+        assert_eq!(POSITION_OFFSET_ID, 0);
+        assert_eq!(POSITION_OFFSET_X, 4);
+        assert_eq!(POSITION_OFFSET_Y, 8);
         assert_eq!(OFFSET_ID, 0);
         assert_eq!(OFFSET_KIND, 8);
         assert_eq!(OFFSET_BLENDMODE, 10);
@@ -1091,6 +1114,7 @@ mod tests {
         assert_eq!(OP_UPSERT, 1);
         assert_eq!(OP_REMOVE, 2);
         assert_eq!(OP_REORDER, 3);
+        assert_eq!(OP_POSITION, 4);
         assert_eq!(KIND_SECTION, 8);
         assert_eq!(KIND_TEXT, 10);
         assert_eq!(KIND_INSTANCE, 11);

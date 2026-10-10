@@ -17,11 +17,16 @@
  * verify the wiring: pointerdown → engine helper → PM selection.
  */
 /** @jest-environment jsdom */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { waitFor } from '@testing-library/react';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { renderWithDoc } from '../_test-utils';
-import { textSchema } from '@repo/engine/nodes';
+import {
+  DEFAULT_TEXT_CREATION_PROPERTIES,
+  textSchema,
+} from '@repo/engine/nodes';
+import type { EditorView } from 'prosemirror-view';
 import { LocalScene } from '@repo/engine/scene';
 import { layoutTextDoc } from '@repo/renderer/shapes/text/layout';
 import { setActiveTextLayoutSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
@@ -30,6 +35,7 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useTextEditMode } from '@/features/text-editor/editMode';
 import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
+import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
 
 function makeFragmentWithText(text: string): Y.XmlFragment {
   const tempDoc = new Y.Doc();
@@ -161,6 +167,7 @@ function firePointer(
 }
 
 beforeEach(() => {
+  creationPropertyMemory.reset('text');
   useEditingStore.setState({
     nodeId: null,
     cursorPos: 0,
@@ -190,12 +197,426 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  creationPropertyMemory.reset('text');
   useSceneStore.setState({ graph: null } as never);
   setCurrentLocalScene(null);
   setActiveTextLayoutSource(null);
 });
 
+const BOLD_30 = {
+  ...DEFAULT_TEXT_CREATION_PROPERTIES,
+  fontWeight: 700,
+  fontSize: 30,
+  lineHeight: { unit: 'px', value: 24 },
+  letterSpacing: { unit: 'percent', value: 5 },
+  horizontalAlignment: 'right',
+  verticalAlignment: 'bottom',
+} as const;
+
+async function mountMixedFallbackEditor() {
+  const { doc, unmount } = await renderWithDoc(<TextEditorOverlay />);
+  const nodeId = await seedTextNode(doc, 'placeholder');
+  const text = doc.getPages()[0]!.sceneGraph.getNode(nodeId)!.components.text!;
+  const richDoc = textSchema.nodes.doc!.create(null, [
+    textSchema.nodes.paragraph!.create(null, [
+      textSchema.text('ABC', [
+        textSchema.marks.fontSize.create({ value: 40, tokenRef: null }),
+      ]),
+      textSchema.text('DEF', [
+        textSchema.marks.fontSize.create({ value: 18, tokenRef: null }),
+      ]),
+    ]),
+  ]);
+  prosemirrorJSONToYXmlFragment(textSchema, richDoc.toJSON(), text.doc);
+  setActiveTextLayoutSource({ getLayoutSnapshot: () => null });
+  creationPropertyMemory.capture('text', BOLD_30);
+  useEditingStore.getState().enterEditing(nodeId);
+  await findProseMirror();
+  const view = useTextEditMode.getState().mountedEditor!.view;
+  const host = view.dom.parentElement!;
+  stubHostGeometry(host, view.dom);
+  view.focus();
+
+  const textNodes: Text[] = [];
+  const walker = document.createTreeWalker(view.dom, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node instanceof Text) textNodes.push(node);
+  }
+  const big = textNodes.find((node) => node.data === 'ABC')!;
+  const small = textNodes.find((node) => node.data === 'DEF')!;
+  expect(big).toBeInstanceOf(Text);
+  expect(small).toBeInstanceOf(Text);
+  // jsdom lacks the browser's caret-from-point geometry. The native fallback
+  // still runs real ProseMirror mouse handlers and reads the real DOM Selection.
+  const caret = document.createRange();
+  caret.setStart(small, 2);
+  caret.collapse(true);
+  vi.spyOn(document, 'elementFromPoint').mockImplementation(
+    () => small.parentElement,
+  );
+  const previousCaret = Object.getOwnPropertyDescriptor(
+    document,
+    'caretRangeFromPoint',
+  );
+  Object.defineProperty(document, 'caretRangeFromPoint', {
+    configurable: true,
+    value: () => caret,
+  });
+  return {
+    view,
+    host,
+    big,
+    small,
+    unmount,
+    cleanup() {
+      if (previousCaret)
+        Object.defineProperty(document, 'caretRangeFromPoint', previousCaret);
+      else Reflect.deleteProperty(document, 'caretRangeFromPoint');
+    },
+  };
+}
+
+function beginObservedNativeGesture(view: EditorView) {
+  const owners: EventTarget[] = [window, document, view.dom];
+  const resources = owners.map((owner) => ({
+    add: vi.spyOn(owner, 'addEventListener'),
+    remove: vi.spyOn(owner, 'removeEventListener'),
+  }));
+  firePointer(view.dom, 'pointerdown', 105, 32);
+  const leases = resources.flatMap(({ add, remove }) =>
+    add.mock.calls.map((args) => ({ args, remove })),
+  );
+  expect(leases.length).toBeGreaterThan(0);
+  return () => {
+    for (const { args, remove } of leases) {
+      expect(remove.mock.calls).toContainEqual(args);
+    }
+  };
+}
+
+async function browserSelect(
+  view: EditorView,
+  anchor: Text,
+  anchorOffset: number,
+  head: Text,
+  headOffset: number,
+  expected: readonly [number, number],
+) {
+  document
+    .getSelection()!
+    .setBaseAndExtent(anchor, anchorOffset, head, headOffset);
+  document.dispatchEvent(new Event('selectionchange'));
+  await waitFor(() => {
+    expect([view.state.selection.anchor, view.state.selection.head]).toEqual(
+      expected,
+    );
+  });
+}
+
 describe('text editor pointer hit-testing', () => {
+  it.each([1, 2, 3])(
+    'preserves the seeded snapshot through a native fallback drag ending in a mixed range (click count: %s)',
+    async (detail) => {
+      const editor = await mountMixedFallbackEditor();
+      const { view, small, big } = editor;
+      try {
+        expect(creationPropertyMemory.get('text')).toEqual(BOLD_30);
+        expect(
+          firePointer(view.dom, 'pointerdown', 105, 32, { detail })
+            .defaultPrevented,
+        ).toBe(false);
+        view.dom.dispatchEvent(
+          new MouseEvent('mousedown', {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            buttons: 1,
+            clientX: 105,
+            clientY: 32,
+          }),
+        );
+        await browserSelect(view, small, 2, small, 2, [6, 6]);
+        expect(creationPropertyMemory.get('text')).toEqual(BOLD_30);
+        await browserSelect(view, small, 2, small, 0, [6, 4]);
+        expect(creationPropertyMemory.get('text')).toEqual(BOLD_30);
+        firePointer(view.dom, 'pointerup', 0, 32);
+        expect(creationPropertyMemory.get('text')).toEqual(BOLD_30);
+        document.getSelection()!.setBaseAndExtent(small, 2, big, 0);
+        view.dom.dispatchEvent(
+          new MouseEvent('mouseup', {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            clientX: 0,
+            clientY: 32,
+          }),
+        );
+        // WebKit may deliver this final selectionchange after both release events.
+        await browserSelect(view, small, 2, big, 0, [6, 1]);
+        expect(creationPropertyMemory.get('text')).toEqual(BOLD_30);
+        view.dom.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Escape',
+            keyCode: 27,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(creationPropertyMemory.get('text')).toEqual(BOLD_30);
+      } finally {
+        editor.cleanup();
+      }
+    },
+  );
+
+  it.each([false, true])(
+    'captures a completed native fallback selection (expanded: %s) and later keyboard movement',
+    async (expanded) => {
+      const editor = await mountMixedFallbackEditor();
+      const { view, small } = editor;
+      try {
+        firePointer(view.dom, 'pointerdown', 105, 32);
+        view.dom.dispatchEvent(
+          new MouseEvent('mousedown', {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            buttons: 1,
+            clientX: 105,
+            clientY: 32,
+          }),
+        );
+        await browserSelect(view, small, 2, small, expanded ? 0 : 2, [
+          6,
+          expanded ? 4 : 6,
+        ]);
+        expect(creationPropertyMemory.get('text')).toEqual(BOLD_30);
+        firePointer(view.dom, 'pointerup', 105, 32);
+        expect(creationPropertyMemory.get('text')).toEqual(BOLD_30);
+        view.dom.dispatchEvent(
+          new MouseEvent('mouseup', {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            clientX: 105,
+            clientY: 32,
+          }),
+        );
+        const expected = { ...DEFAULT_TEXT_CREATION_PROPERTIES, fontSize: 18 };
+        await waitFor(() =>
+          expect(creationPropertyMemory.get('text')).toEqual(expected),
+        );
+        creationPropertyMemory.capture('text', BOLD_30);
+        view.dom.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'End',
+            keyCode: 35,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        // jsdom has no native keyboard default; supply its actual DOM selection,
+        // then let the real PM observer deliver the keyboard transition.
+        await browserSelect(view, small, 3, small, 3, [7, 7]);
+        expect(creationPropertyMemory.get('text')).toEqual(expected);
+      } finally {
+        editor.cleanup();
+      }
+    },
+  );
+
+  it('cancels a native fallback drag without leaking its capture gate into keyboard selection', async () => {
+    const editor = await mountMixedFallbackEditor();
+    const { view, small } = editor;
+    try {
+      const assertReleased = beginObservedNativeGesture(view);
+      view.dom.dispatchEvent(
+        new MouseEvent('mousedown', {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          buttons: 1,
+          clientX: 105,
+          clientY: 32,
+        }),
+      );
+      await browserSelect(view, small, 2, small, 2, [6, 6]);
+      firePointer(view.dom, 'pointercancel', 105, 32);
+      assertReleased();
+      expect(creationPropertyMemory.get('text')).toEqual(BOLD_30);
+      view.dom.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'End',
+          keyCode: 35,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await browserSelect(view, small, 3, small, 3, [7, 7]);
+      await waitFor(() => {
+        expect(view.state.selection.from).toBe(7);
+        expect(creationPropertyMemory.get('text')).toEqual({
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
+          fontSize: 18,
+        });
+      });
+    } finally {
+      editor.cleanup();
+    }
+  });
+
+  it('retires a released native gesture with no DOM selection and lets a later keyboard transition capture', async () => {
+    const editor = await mountMixedFallbackEditor();
+    const { view, small } = editor;
+    try {
+      const assertReleased = beginObservedNativeGesture(view);
+      await browserSelect(view, small, 2, small, 2, [6, 6]);
+      firePointer(view.dom, 'pointerup', 105, 32);
+      document.getSelection()!.removeAllRanges();
+      view.dom.dispatchEvent(
+        new MouseEvent('mouseup', { bubbles: true, button: 0 }),
+      );
+      expect(creationPropertyMemory.get('text')).toEqual(BOLD_30);
+      assertReleased();
+      view.dom.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'End',
+          keyCode: 35,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await browserSelect(view, small, 3, small, 3, [7, 7]);
+      expect(creationPropertyMemory.get('text')).toEqual({
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontSize: 18,
+      });
+    } finally {
+      editor.cleanup();
+    }
+  });
+
+  it('keeps an abandoned native gesture scoped to its destroyed editor', async () => {
+    const first = await mountMixedFallbackEditor();
+    try {
+      const assertReleased = beginObservedNativeGesture(first.view);
+      await browserSelect(first.view, first.small, 2, first.small, 2, [6, 6]);
+      expect(creationPropertyMemory.get('text')).toEqual(BOLD_30);
+      first.unmount();
+      expect(first.view.isDestroyed).toBe(true);
+      assertReleased();
+    } finally {
+      first.cleanup();
+    }
+    useEditingStore.setState({
+      nodeId: null,
+      cursorPos: 0,
+      selectionStart: null,
+      selectionEnd: null,
+    });
+    const next = await mountMixedFallbackEditor();
+    try {
+      // Late release/selection events from the old editor cannot complete a
+      // gesture against this newly mounted owner or suppress its keyboard capture.
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
+      document.dispatchEvent(new Event('selectionchange'));
+      expect(creationPropertyMemory.get('text')).toEqual(BOLD_30);
+      next.view.dom.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'End',
+          keyCode: 35,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await browserSelect(next.view, next.small, 3, next.small, 3, [7, 7]);
+      expect(creationPropertyMemory.get('text')).toEqual({
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontSize: 18,
+      });
+    } finally {
+      next.cleanup();
+    }
+  });
+
+  it.each([
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ] as const)(
+    'retires a native gesture when focus moves to another control (released first: %s, retained DOM range: %s)',
+    async (releasedFirst, retainDOMRange) => {
+      const editor = await mountMixedFallbackEditor();
+      const { view, small } = editor;
+      const control = document.createElement('input');
+      document.body.appendChild(control);
+      try {
+        const assertReleased = beginObservedNativeGesture(view);
+        await browserSelect(view, small, 2, small, 2, [6, 6]);
+        firePointer(view.dom, 'pointerup', 105, 32);
+        if (releasedFirst) {
+          document.getSelection()!.setBaseAndExtent(small, 2, editor.big, 0);
+          view.dom.dispatchEvent(
+            new MouseEvent('mouseup', { bubbles: true, button: 0 }),
+          );
+        }
+        const selection = document.getSelection()!;
+        const retained = {
+          anchor: selection.anchorNode!,
+          anchorOffset: selection.anchorOffset,
+          head: selection.focusNode!,
+          headOffset: selection.focusOffset,
+        };
+        if (retainDOMRange) {
+          const browserFocus = control.focus.bind(control);
+          // jsdom focus forcibly collapses DocumentSelection into the input.
+          // Preserve the browser's retained text range at this I/O boundary only.
+          vi.spyOn(control, 'focus').mockImplementation((options) => {
+            browserFocus(options);
+            selection.setBaseAndExtent(
+              retained.anchor,
+              retained.anchorOffset,
+              retained.head,
+              retained.headOffset,
+            );
+          });
+        }
+        control.focus();
+        expect(document.activeElement).toBe(control);
+        if (retainDOMRange) {
+          expect([
+            selection.anchorNode,
+            selection.anchorOffset,
+            selection.focusNode,
+            selection.focusOffset,
+          ]).toEqual([
+            retained.anchor,
+            retained.anchorOffset,
+            retained.head,
+            retained.headOffset,
+          ]);
+        }
+        if (!releasedFirst)
+          control.dispatchEvent(
+            new MouseEvent('mouseup', { bubbles: true, button: 0 }),
+          );
+        expect(creationPropertyMemory.get('text')).toEqual(BOLD_30);
+        await waitFor(assertReleased);
+        view.focus();
+        await browserSelect(view, small, 3, small, 3, [7, 7]);
+        expect(creationPropertyMemory.get('text')).toEqual({
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
+          fontSize: 18,
+        });
+      } finally {
+        control.remove();
+        editor.cleanup();
+      }
+    },
+  );
+
   it('leaves the native/ProseMirror pointer sequence untouched on a canonical miss', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const nodeId = await seedTextNode(doc, 'hello');

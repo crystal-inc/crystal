@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { Panel } from '@/shared/panel';
 import {
   useInspectorContent,
-  useResolvedSceneTargets,
+  useResolvedSceneTargetGroups,
   useSelectedScene,
 } from '@/features/editor/core/hooks';
 import { hasComponent } from '@repo/engine/nodes';
@@ -36,10 +36,8 @@ import {
   AlignDistributeSection,
   ExportSection,
 } from '@/features/editor/ui/properties/sections';
-import {
-  createPropertyPanelSelection,
-  type PropertyPanelSectionId,
-} from '@/features/editor/ui/properties/propertyPanelRegistry';
+import { type PropertyPanelSectionId } from '@/features/editor/ui/properties/propertyPanelRegistry';
+import { usePropertyPanelSelection } from '@/features/editor/ui/properties/hooks/usePropertyPanelSelection';
 import { PropertyDecisionBoundary } from '@/features/editor/ui/properties/PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
 
@@ -95,11 +93,9 @@ function SelectionInspector({
 }: {
   showPathEdit?: boolean;
 }) {
-  const { targets, graph } = useSelectedScene();
-  const selection = useMemo(
-    () => createPropertyPanelSelection(targets),
-    [targets],
-  );
+  const { targets, addresses, ids, graph } =
+    useSelectedScene('except-position');
+  const selection = usePropertyPanelSelection(targets);
   const singleTarget = targets.length === 1 ? targets[0] : undefined;
   const isMultiInstanceSelection =
     selection.nodeIds.length >= 2 &&
@@ -116,56 +112,42 @@ function SelectionInspector({
   // Resolve every style property through the engine's explicit policy so reads,
   // mixed-state detection, writes, and future callers cannot drift apart.
   const styleSceneTargets = useMemo(() => {
-    const selectedSceneTargets = targets.map(({ target }) => target);
-    if (!graph || selection.nodeIds.length !== targets.length) {
+    if (!graph || ids.length !== addresses.length) {
       return {
-        fill: selectedSceneTargets,
-        stroke: selectedSceneTargets,
-        cornerRadius: selectedSceneTargets,
-        effect: selectedSceneTargets,
+        fill: addresses,
+        stroke: addresses,
+        cornerRadius: addresses,
+        effect: addresses,
       };
     }
     const resolve = (
       property: Parameters<typeof resolveStyleTargetIds>[2],
     ): SceneTarget[] =>
-      resolveStyleTargetIds(graph, selection.nodeIds, property).map(
-        nodeSceneTarget,
-      );
+      resolveStyleTargetIds(graph, ids, property).map(nodeSceneTarget);
     return {
       fill: resolve('fill'),
       stroke: resolve('stroke'),
       cornerRadius: resolve('cornerRadius'),
       effect: resolve('effect'),
     };
-  }, [graph, selection.nodeIds, targets]);
-  const { targets: fillTargets } = useResolvedSceneTargets(
-    styleSceneTargets.fill,
+  }, [graph, ids, addresses]);
+  const {
+    fill: fillTargets,
+    stroke: strokeTargets,
+    cornerRadius: cornerRadiusTargets,
+    effect: effectTargets,
+  } = useResolvedSceneTargetGroups(
+    styleSceneTargets,
+    targets,
+    'except-position',
   );
-  const { targets: strokeTargets } = useResolvedSceneTargets(
-    styleSceneTargets.stroke,
+  const fillSelection = usePropertyPanelSelection(fillTargets, selection);
+  const strokeSelection = usePropertyPanelSelection(strokeTargets, selection);
+  const cornerRadiusSelection = usePropertyPanelSelection(
+    cornerRadiusTargets,
+    selection,
   );
-  const { targets: cornerRadiusTargets } = useResolvedSceneTargets(
-    styleSceneTargets.cornerRadius,
-  );
-  const { targets: effectTargets } = useResolvedSceneTargets(
-    styleSceneTargets.effect,
-  );
-  const fillSelection = useMemo(
-    () => createPropertyPanelSelection(fillTargets),
-    [fillTargets],
-  );
-  const strokeSelection = useMemo(
-    () => createPropertyPanelSelection(strokeTargets),
-    [strokeTargets],
-  );
-  const cornerRadiusSelection = useMemo(
-    () => createPropertyPanelSelection(cornerRadiusTargets),
-    [cornerRadiusTargets],
-  );
-  const effectSelection = useMemo(
-    () => createPropertyPanelSelection(effectTargets),
-    [effectTargets],
-  );
+  const effectSelection = usePropertyPanelSelection(effectTargets, selection);
 
   if (targets.length === 0) return showPathEdit ? <PathEditSection /> : null;
 
@@ -184,12 +166,16 @@ function SelectionInspector({
             }
           />
         )}
-      {singleTarget && <NodeNameInput selection={selection} />}
+      {singleTarget && <NodeNameInput graph={graph} selection={selection} />}
       {showPathEdit && <PathEditSection />}
       {singleTarget && <ComponentSection selection={selection} />}
       {has('transform') && (
         <ReactProfilerBoundary id='inspector-transform'>
-          <TransformInputs selection={selection} showPosition={!singleTarget} />
+          <TransformInputs
+            graph={graph}
+            selection={selection}
+            showPosition={!singleTarget}
+          />
         </ReactProfilerBoundary>
       )}
       {/* Layout-grid authoring is unfinished and not needed right now, so its

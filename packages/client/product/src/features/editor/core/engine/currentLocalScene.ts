@@ -70,22 +70,24 @@ export function getEffectiveSceneNodeFrom(
 }
 
 /** One invalidation mechanism reconnects both contributing sources on owner rebind. */
-export function subscribeEffectiveSceneNodeFrom(
+export function subscribeEffectiveSceneNodesFrom(
   source: EffectiveSceneNodeSource,
-  nodeId: NodeId,
+  nodeIds: Iterable<NodeId>,
   listener: () => void,
 ): () => void {
+  const ids = new Set(nodeIds);
+  if (ids.size === 0) return () => {};
   let unsubscribeScene: (() => void) | undefined;
   let unsubscribeGraph: (() => void) | undefined;
   const bindScene = () => {
     unsubscribeScene?.();
     unsubscribeScene = source.getLocalScene()?.subscribe((change) => {
-      if (change.affectedIds.includes(nodeId)) listener();
+      if (change.affectedIds.some((id) => ids.has(id))) listener();
     });
   };
   const bindGraph = () => {
     unsubscribeGraph?.();
-    unsubscribeGraph = source.getGraph()?.subscribeNode(nodeId, listener);
+    unsubscribeGraph = source.getGraph()?.subscribeNodes(ids, listener);
   };
   const rebind = () => {
     bindScene();
@@ -104,23 +106,40 @@ export function subscribeEffectiveSceneNodeFrom(
   };
 }
 
+export function subscribeEffectiveSceneNodeFrom(
+  source: EffectiveSceneNodeSource,
+  nodeId: NodeId,
+  listener: () => void,
+): () => void {
+  return subscribeEffectiveSceneNodesFrom(source, [nodeId], listener);
+}
+
+const mainEffectiveSource: EffectiveSceneNodeSource = {
+  getLocalScene: getCurrentLocalScene,
+  getGraph: () => useSceneStore.getState().graph,
+  subscribeLocalScene: subscribeCurrentLocalScene,
+  subscribeGraph: (changed) =>
+    useSceneStore.subscribe((state, previous) => {
+      if (state.graph !== previous.graph) changed();
+    }),
+};
+
+export function subscribeEffectiveSceneNodes(
+  nodeIds: Iterable<NodeId>,
+  listener: () => void,
+): () => void {
+  return subscribeEffectiveSceneNodesFrom(
+    mainEffectiveSource,
+    nodeIds,
+    listener,
+  );
+}
+
 export function subscribeEffectiveSceneNode(
   nodeId: NodeId,
   listener: () => void,
 ): () => void {
-  return subscribeEffectiveSceneNodeFrom(
-    {
-      getLocalScene: getCurrentLocalScene,
-      getGraph: () => useSceneStore.getState().graph,
-      subscribeLocalScene: subscribeCurrentLocalScene,
-      subscribeGraph: (changed) =>
-        useSceneStore.subscribe((state, previous) => {
-          if (state.graph !== previous.graph) changed();
-        }),
-    },
-    nodeId,
-    listener,
-  );
+  return subscribeEffectiveSceneNodes([nodeId], listener);
 }
 
 /** Same-value republishes still have distinct owners during replacement/StrictMode. */

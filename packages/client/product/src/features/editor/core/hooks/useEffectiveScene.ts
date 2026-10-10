@@ -4,17 +4,18 @@
  * graph, where a preview ghost has no place.
  */
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
+import { createCachedSnapshotSource } from '@repo/shared';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
   getCurrentEffectiveNode,
-  subscribeEffectiveSceneNode,
+  subscribeEffectiveSceneNodes,
 } from '@/features/editor/core/engine/currentLocalScene';
 import { useCanvasPorts } from './useCanvasState';
-import { useSceneNodeSnapshotCache } from './sceneNodeSubscriptions';
 import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
 
 const NOOP_UNSUB = () => {};
+const EMPTY_NODES: readonly BaseNode[] = Object.freeze([]);
 
 /**
  * The ghosts among `ids`, in order. Committed ids are skipped: an overridden real
@@ -25,36 +26,40 @@ export function useOverlayOnlySceneNodes(
 ): readonly BaseNode[] {
   const session = useOptionalCanvasSession();
   const ports = useCanvasPorts();
-  const cache = useSceneNodeSnapshotCache();
   const idsKey = ids.join(',');
+  const source = useMemo(
+    () =>
+      createCachedSnapshotSource<readonly BaseNode[]>({
+        // Owner: overlay/ID subscription; at most ids.length latest ghost nodes.
+        fallback: EMPTY_NODES,
+        equal: (previous, next) =>
+          previous.length === next.length &&
+          previous.every((node, index) => Object.is(node, next[index])),
+        subscribe: (notify) =>
+          ids.length === 0
+            ? NOOP_UNSUB
+            : session
+              ? session.subscribeEffectiveNodes(ids, notify)
+              : subscribeEffectiveSceneNodes(ids, notify),
+        read: () => {
+          const committed = ports.scene.getState().graph;
+          const next: BaseNode[] = [];
+          for (const id of ids) {
+            if (committed?.getNode(id)) continue;
+            const node = session
+              ? session.getEffectiveNode(id)
+              : getCurrentEffectiveNode(id);
+            if (node) next.push(node);
+          }
+          return next.length === 0 ? EMPTY_NODES : next;
+        },
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- idsKey is the stable proxy for the ids array
+    [idsKey, session, ports],
+  );
   return useSyncExternalStore(
-    useCallback(
-      (notify) => {
-        if (ids.length === 0) return NOOP_UNSUB;
-        const unsubscribes = ids.map((id) =>
-          session
-            ? session.subscribeEffectiveNode(id, notify)
-            : subscribeEffectiveSceneNode(id, notify),
-        );
-        return () => {
-          for (const unsubscribe of unsubscribes) unsubscribe();
-        };
-      },
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- idsKey is the stable proxy for the ids array
-      [idsKey, session, ports],
-    ),
-    useCallback(() => {
-      const committed = ports.scene.getState().graph;
-      const next: BaseNode[] = [];
-      for (const id of ids) {
-        if (committed?.getNode(id)) continue;
-        const node = session
-          ? session.getEffectiveNode(id)
-          : getCurrentEffectiveNode(id);
-        if (node) next.push(node);
-      }
-      return cache.read(next, session ?? ports, committed, idsKey);
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- idsKey is the stable proxy for the ids array
-    }, [idsKey, session, ports, cache]),
+    source.subscribe,
+    source.getSnapshot,
+    source.getSnapshot,
   );
 }

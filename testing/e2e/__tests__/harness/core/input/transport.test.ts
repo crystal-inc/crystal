@@ -114,7 +114,13 @@ class NativeDualFailureServiceBrowser {
                   'viewport-css-pixels',
                   'screen-points',
                 ],
-                supportedDevices: ['pointer', 'modifier-state', 'physical-key'],
+                supportedDevices: [
+                  'pointer',
+                  'modifier-state',
+                  'physical-key',
+                  'scroll-wheel',
+                ],
+                scrollDeltaRange: [-2_147_483_647, 2_147_483_647],
               },
             };
           }
@@ -591,7 +597,183 @@ test('selects native keyboard transport for embedded macOS clipboard chords', ()
   }
 });
 
-test('keeps embedded wheel-only programs on the macOS W3C transport', () => {
+test('delivers an embedded modifier wheel through the owned native tick stream', async () => {
+  const program = wheelGesture(viewportPoint(956, 343), {
+    deltaX: 60,
+    deltaY: -80,
+    whileHolding: ['Control'],
+  });
+  const calls: unknown[] = [];
+  const transport = createInputProgramTransport(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    program,
+    browserDriver({
+      async crystalPerformNativePointer(request: unknown) {
+        calls.push(request);
+        return {
+          status: 'success',
+          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+          command: 'perform',
+          programId: program.id,
+          executedEventCount: 1,
+          elapsedDurationMs: 100,
+          finalPointerState: {
+            position: null,
+            pressedButtons: [],
+            pressedModifiers: [],
+            pressedKeys: [],
+          },
+          nativeDispatchLog: [],
+        } as const;
+      },
+      async performActions() {
+        assert.fail(
+          'modifier wheel must not use the driver that loses its modifier state',
+        );
+      },
+      async releaseActions() {},
+    }),
+  );
+  await transport.perform(program);
+  assert.equal(transport.key, 'macos-native-pointer');
+  assert.deepEqual(calls, [
+    {
+      protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+      coordinateSpace: 'viewport-css-pixels',
+      programId: 'wheel',
+      ticks: [
+        {
+          durationMs: 0,
+          actions: [{ type: 'modifierDown', modifier: 'control' }],
+        },
+        {
+          durationMs: 100,
+          actions: [
+            { type: 'scroll', x: 956, y: 343, deltaX: 60, deltaY: -80 },
+          ],
+        },
+        {
+          durationMs: 0,
+          actions: [{ type: 'modifierUp', modifier: 'control' }],
+        },
+      ],
+    },
+  ]);
+});
+
+test('delivers sequential pointer and wheel ticks as one native program', async () => {
+  for (const withControl of [false, true]) {
+    const program = createInputProgram('sequential-pointer-wheel', [
+      ...(withControl ? [inputTick([keyDown('Control')])] : []),
+      inputTick([pointerMove(viewportPoint(10, 20))]),
+      inputTick([pointerDown('left')]),
+      inputTick([wheelScroll(viewportPoint(30, 40), 60, -80)], 100),
+      inputTick([pointerUp('left')]),
+      ...(withControl ? [inputTick([keyUp('Control')])] : []),
+    ]);
+    const calls: unknown[] = [];
+    const transport = createInputProgramTransport(
+      MACOS_TARGET,
+      MACOS_EMBEDDED_PROFILE,
+      program,
+      browserDriver({
+        async crystalPerformNativePointer(request: unknown) {
+          calls.push(request);
+          return {
+            status: 'success',
+            protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+            command: 'perform',
+            programId: program.id,
+            executedEventCount: 4,
+            elapsedDurationMs: 100,
+            finalPointerState: {
+              position: { x: 10, y: 20 },
+              pressedButtons: [],
+              pressedModifiers: [],
+              pressedKeys: [],
+            },
+            nativeDispatchLog: [],
+          } as const;
+        },
+        async performActions() {
+          assert.fail(
+            'sequential native ticks must not split across driver transports',
+          );
+        },
+      }),
+    );
+    assert.equal(transport.key, 'macos-native-pointer');
+    await transport.perform(program);
+    assert.deepEqual(calls, [
+      {
+        protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+        coordinateSpace: 'viewport-css-pixels',
+        programId: program.id,
+        ticks: [
+          ...(withControl
+            ? [
+                {
+                  durationMs: 0,
+                  actions: [{ type: 'modifierDown', modifier: 'control' }],
+                },
+              ]
+            : []),
+          { durationMs: 0, actions: [{ type: 'pointerMove', x: 10, y: 20 }] },
+          {
+            durationMs: 0,
+            actions: [{ type: 'pointerDown', button: 'primary' }],
+          },
+          {
+            durationMs: 100,
+            actions: [
+              { type: 'scroll', x: 30, y: 40, deltaX: 60, deltaY: -80 },
+            ],
+          },
+          {
+            durationMs: 0,
+            actions: [{ type: 'pointerUp', button: 'primary' }],
+          },
+          ...(withControl
+            ? [
+                {
+                  durationMs: 0,
+                  actions: [{ type: 'modifierUp', modifier: 'control' }],
+                },
+              ]
+            : []),
+        ],
+      },
+    ]);
+  }
+});
+
+test('rejects physical wheel range overflow before any driver access', () => {
+  for (const delta of [
+    2_147_483_648,
+    -2_147_483_648,
+    Number.MAX_SAFE_INTEGER,
+  ]) {
+    const program = wheelGesture(viewportPoint(10, 20), {
+      deltaY: delta,
+      whileHolding: ['Control'],
+    });
+    const recording = inaccessibleDriver();
+    assert.throws(
+      () =>
+        createInputProgramTransport(
+          MACOS_TARGET,
+          MACOS_EMBEDDED_PROFILE,
+          program,
+          recording.driver,
+        ),
+      /scroll delta within \[-2147483647, 2147483647\]/,
+    );
+    assert.deepEqual(recording.accesses, []);
+  }
+});
+
+test('selects the native wheel transport for embedded wheel-only programs', () => {
   const program = createInputProgram('embedded-wheel', [
     inputTick([wheelScroll(viewportPoint(10, 20), 0, 120)]),
   ]);
@@ -604,7 +786,7 @@ test('keeps embedded wheel-only programs on the macOS W3C transport', () => {
     recording.driver,
   );
 
-  assert.equal(transport.key, 'macos-w3c');
+  assert.equal(transport.key, 'macos-native-pointer');
   assert.deepEqual(recording.accesses, []);
 });
 
@@ -730,7 +912,7 @@ test('explicitly rejects embedded native pointer plus W3C keyboard programs with
   assert.deepEqual(recording.accesses, []);
 });
 
-test('explicitly rejects embedded native pointer plus W3C wheel programs without driver access', () => {
+test('explicitly rejects embedded simultaneous pointer and wheel programs without driver access', () => {
   const program = createInputProgram('mixed-pointer-wheel', [
     inputTick([
       pointerMove(viewportPoint(1, 2)),

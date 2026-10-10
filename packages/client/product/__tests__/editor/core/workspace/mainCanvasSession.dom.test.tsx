@@ -1,5 +1,10 @@
 import '../../../features/onboarding/_existingAccountRpc';
 import { createLocalProductServices } from '@/createLocalProductServices';
+import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibility/canvasAccessibilityStore';
+import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
+import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
+import { captureCanvasViewSnapshot } from '@/features/editor/core/workspace/canvasViewSnapshot';
+import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
 import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
 import { setNumericPropertySource } from '@/features/editor/core/operations/values/setValueSource';
 import { createEditorSpaceStorage } from '@/features/editor/core/storage/editorSpaceStorage';
@@ -211,7 +216,7 @@ it.each([false, true])(
         within(currentEditor).getByRole('button', {
           name: 'Rename selected layer',
         }).textContent,
-      ).toBe('Rectangle');
+      ).toBe('Rectangle 1');
     else
       expect(
         within(currentEditor).queryByRole('button', {
@@ -242,7 +247,7 @@ it.each([false, true])(
     expect(
       within(replacement).getByRole('button', { name: 'Rename selected layer' })
         .textContent,
-    ).toBe('Rectangle');
+    ).toBe(sameDocument ? 'Rectangle 2' : 'Rectangle 1');
     await user.keyboard('{Control>}z{/Control}');
     await waitFor(() =>
       expect(current.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(
@@ -323,7 +328,7 @@ it('keeps pending image and keyboard edits on their original page after public p
   await waitFor(() => expect(second.sceneGraph.getRootIds()).toHaveLength(1));
   expect(
     screen.getByRole('button', { name: 'Rename selected layer' }).textContent,
-  ).toBe('Rectangle');
+  ).toBe('Rectangle 1');
   await user.keyboard('{Control>}z{/Control}');
   await waitFor(() => expect(second.sceneGraph.getRootIds()).toHaveLength(0));
   expect(original.sceneGraph.getAllNodes().size).toBeGreaterThan(1);
@@ -1055,6 +1060,97 @@ it('updates both same-Page renderer mirrors for edits from either canvas and sha
     }),
   );
   await expectMirrors(3);
+});
+
+it('submits a duplicated text Page and its background on the first real Side renderer drive', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'copied-text-first-frame',
+  });
+  documents.push(doc);
+  const page = doc.getPages()[0]!;
+  const text = createNode('text');
+  text.components.text!.doc = buildTextDocFragment([
+    {
+      runs: [
+        {
+          text: 'Copied text',
+          marks: [{ type: 'fontWeight', attrs: { value: 700 } }],
+        },
+      ],
+    },
+    {
+      runs: [
+        {
+          text: 'Second line',
+          marks: [{ type: 'fontStyle', attrs: { value: 'italic' } }],
+        },
+      ],
+    },
+  ]);
+  page.sceneGraph.addNode(text);
+  const original = page.sceneGraph.getNode(text.id)!.components.text!.doc;
+  const expected = textFragmentToPmJson(original);
+  const copy = doc.getPage(doc.duplicatePage(page.id))!;
+  const side = createPageCanvasSession(
+    doc,
+    copy,
+    {
+      viewId: 'copied-text-side',
+      paneId: 'side',
+      resource: { kind: 'canvas', key: doc.id },
+    },
+    () => false,
+  );
+  const releaseSide = side.attach();
+  const renderer = platform.getClientHost().renderer;
+  if (renderer.kind !== 'native')
+    throw new Error('The native host fixture is required');
+  const host = renderer.createHost({
+    outputId: side.session.descriptor.viewId,
+    onReady: () => {},
+    onHostDead: (reason) => {
+      throw new Error(reason);
+    },
+  });
+  const background = vi.spyOn(host, 'setBackground');
+  const submit = vi.spyOn(host, 'render');
+  const container = document.createElement('div');
+  const canvas = document.createElement('canvas');
+  container.append(canvas);
+  document.body.append(container);
+  const engine = side.session.createRenderCoreEngine(host, canvas);
+  try {
+    await host.whenReady?.();
+    engine.init(container, side.session.state, side.session.presence);
+    // The public drive uses the real graph binding, text serializer and push path.
+    // An IPC host acknowledges submission here; native presentation is tested in E2E.
+    expect(() => engine.settleToFull()).not.toThrow();
+    expect(background).toHaveBeenCalledOnce();
+    expect(submit).toHaveBeenCalledOnce();
+    expect(background.mock.invocationCallOrder[0]).toBeLessThan(
+      submit.mock.invocationCallOrder[0]!,
+    );
+    const scene = nativeScenes[0]!;
+    expect(scene.sortedIds()).toHaveLength(1);
+    expect(
+      scene
+        .get(scene.sortedIds()[0]!)
+        ?.text?.paragraphs.map((paragraph) =>
+          paragraph.spans.map((span) => span.text).join(''),
+        ),
+    ).toEqual(['Copied text', 'Second line']);
+    const copied = copy.sceneGraph.getNode(copy.sceneGraph.getRootIds()[0]!)!
+      .components.text!.doc;
+    expect(copied).toBeInstanceOf(Y.XmlFragment);
+    expect(textFragmentToPmJson(copied)).toEqual(expected);
+    expect(textFragmentToPmJson(original)).toEqual(expected);
+  } finally {
+    engine.destroy();
+    host.teardown();
+    releaseSide();
+    side.close();
+    container.remove();
+  }
 });
 
 it('delivers text edits from both same-Page overlays to both renderer mirrors', async () => {
@@ -4123,6 +4219,159 @@ it('explains Main-only Tokens during Side maximize and authors only Main after t
   );
 });
 
+it.each([false, true])(
+  'restores Main selection without recapturing empty text after a failed session write and reload (StrictMode: %s)',
+  async (strict) => {
+    const bold = {
+      ...DEFAULT_TEXT_CREATION_PROPERTIES,
+      fontWeight: 700,
+      fontSize: 30,
+      lineHeight: { unit: 'px', value: 24 },
+      letterSpacing: { unit: 'percent', value: 5 },
+      horizontalAlignment: 'right',
+      verticalAlignment: 'bottom',
+    } as const;
+    const doc = await WorkspaceDoc.open({
+      workspaceId: `passive-main-selection-${crypto.randomUUID()}`,
+    });
+    documents.push(doc);
+    const page = doc.getPages()[0]!;
+    const source = createNode(
+      'text',
+      {
+        transform: { x: 100, y: 100, width: 200, height: 70, rotation: 0 },
+      },
+      { creationProperties: bold, content: { textContent: 'Bold source' } },
+    );
+    source.name = 'Bold source';
+    page.sceneGraph.addNode(source);
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    const product = persistedProduct([doc]);
+    const first = render(strict ? <StrictMode>{product}</StrictMode> : product);
+    let firstMounted = true;
+    let second: ReturnType<typeof render> | undefined;
+    const fault = vi
+      .spyOn(Object.getPrototypeOf(window.sessionStorage), 'setItem')
+      .mockImplementation(() => {
+        throw new Error('Session writes unavailable');
+      });
+    try {
+      await screen.findByText(`Ready ${doc.id}`);
+      await user.click(
+        within(screen.getByRole('tree', { name: 'Main layers' })).getByRole(
+          'treeitem',
+          { name: source.name },
+        ),
+      );
+      expect(creationPropertyMemory.get('text')).toEqual(bold);
+      await user.click(
+        within(screen.getByRole('toolbar', { name: 'Editor tools' })).getByRole(
+          'button',
+          { name: 'Text' },
+        ),
+      );
+      await user.pointer({
+        keys: '[MouseLeft]',
+        target: document.querySelector('canvas')!,
+        coords: { clientX: 500, clientY: 400 },
+      });
+      await waitFor(() => expect(page.sceneGraph.getRootIds()).toHaveLength(2));
+      const emptyId = page.sceneGraph
+        .getRootIds()
+        .find((id) => id !== source.id)!;
+      await waitFor(() =>
+        expect(getActiveTextEditingContext()?.nodeId).toBe(emptyId),
+      );
+      expect(creationPropertyMemory.get('text')).toEqual(bold);
+      const selected = { targets: [{ kind: 'node', nodeId: emptyId }] };
+      expect(
+        captureCanvasViewSnapshot(mainCanvasSession.read()!.session).selection,
+      ).toEqual(selected);
+      expect(
+        window.sessionStorage.getItem('editor:creationPropertyMemory:text'),
+      ).toBeNull();
+
+      first.unmount();
+      firstMounted = false;
+      await waitFor(() =>
+        expect(nativeWork.every((host) => host.closed)).toBe(true),
+      );
+      await doc.destroy();
+      documents.splice(documents.indexOf(doc), 1);
+      await waitFor(() => expect(doc.ydoc.isDestroyed).toBe(true));
+      fault.mockRestore();
+      // Model fresh module state after a WebView reload; durable view UI remains in localStorage.
+      __resetForMeasurement();
+      expect(creationPropertyMemory.get('text')).toEqual(
+        DEFAULT_TEXT_CREATION_PROPERTIES,
+      );
+      const restarted = await WorkspaceDoc.open({ workspaceId: doc.id });
+      documents.push(restarted);
+      expect(restarted).not.toBe(doc);
+      const restoredEmpty = restarted
+        .getPage(page.id)!
+        .sceneGraph.getNode(emptyId)!.components.text!;
+      expect(restoredEmpty.verticalAlign).toBe('bottom');
+      expect(textFragmentToPmJson(restoredEmpty.doc)).toMatchObject({
+        content: [{ attrs: { textAlign: 'right' } }],
+      });
+      const reopened = persistedProduct([restarted]);
+      second = render(strict ? <StrictMode>{reopened}</StrictMode> : reopened);
+      await screen.findByText(`Ready ${restarted.id}`);
+      const restored = mainCanvasSession.read()!.session;
+      expect(restored.document).toBe(restarted);
+      expect(restored.binding.isCurrent()).toBe(true);
+      expect(captureCanvasViewSnapshot(restored).selection).toEqual(selected);
+      expect(creationPropertyMemory.get('text')).toEqual(
+        DEFAULT_TEXT_CREATION_PROPERTIES,
+      );
+
+      await user.click(
+        within(screen.getByRole('toolbar', { name: 'Editor tools' })).getByRole(
+          'button',
+          { name: 'Text' },
+        ),
+      );
+      await user.pointer({
+        keys: '[MouseLeft]',
+        target: document.querySelector('canvas')!,
+        coords: { clientX: 650, clientY: 450 },
+      });
+      const graph = restarted.getPage(page.id)!.sceneGraph;
+      await waitFor(() => expect(graph.getRootIds()).toHaveLength(3));
+      const createdId = graph
+        .getRootIds()
+        .find((id) => id !== source.id && id !== emptyId)!;
+      await waitFor(() =>
+        expect(getActiveTextEditingContext()?.nodeId).toBe(createdId),
+      );
+      const created = graph.getNode(createdId)!.components.text!;
+      expect(created.verticalAlign).toBe('top');
+      expect(textFragmentToPmJson(created.doc)).toMatchObject({
+        content: [{ attrs: { textAlign: 'left' } }],
+      });
+      expect(creationPropertyMemory.get('text')).toEqual(
+        DEFAULT_TEXT_CREATION_PROPERTIES,
+      );
+      // A subsequent user choice still captures that source's complete styling.
+      await user.click(
+        within(screen.getByRole('tree', { name: 'Main layers' })).getByRole(
+          'treeitem',
+          { name: source.name },
+        ),
+      );
+      await waitFor(() =>
+        expect(creationPropertyMemory.get('text')).toEqual(bold),
+      );
+    } finally {
+      fault.mockRestore();
+      second?.unmount();
+      if (firstMounted) first.unmount();
+    }
+  },
+);
+
 /** Reload exercises a new product lifetime with the same real durable document pool. */
 it('restores actual ProductApp cards, active canvas, split partition and camera in a new product lifetime', async () => {
   const doc = await WorkspaceDoc.open({
@@ -4316,48 +4565,144 @@ it('restores ordered cards with their active view and separate same-Page cameras
   );
 });
 
-it('returns from the real dashboard to the retained cards and current Main Page with its camera', async () => {
-  const doc = await WorkspaceDoc.open({
-    workspaceId: `dashboard-restore-${crypto.randomUUID()}`,
-  });
-  documents.push(doc);
-  const pageId = doc.addPage('Reference');
-  const user = userEvent.setup();
-  window.history.replaceState(null, '', `/editor/${doc.id}`);
-  render(persistedProduct([doc]));
-  await screen.findByText(`Ready ${doc.id}`);
-  await openRestartPage(user, 'Reference');
-  await user.click(
-    within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
-      name: 'Reference',
-    }),
-  );
-  await user.click(document.querySelectorAll('canvas')[0]!);
-  await user.keyboard('+');
-  await waitFor(() =>
-    expect(nativeViewportCalls[0]!.at(-1)![2]).toBeGreaterThan(1.25),
-  );
-  const camera = nativeViewportCalls[0]!.at(-1)!.slice(0, 3);
-  await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
-  const returnLink = await screen.findByRole('link', {
-    name: /Open Main document/,
-  });
-  const restoredMainHost = nativeViewportCalls.length;
-  await user.click(returnLink);
-  await screen.findByText(`Ready ${doc.id}`);
-  await screen.findByRole('tablist', { name: 'Side views' });
-  expect(
-    within(screen.getByRole('tablist', { name: 'Pages' }))
-      .getByRole('tab', { name: 'Reference' })
-      .getAttribute('aria-selected'),
-  ).toBe('true');
-  await waitFor(() =>
-    expect(nativeViewportCalls[restoredMainHost]!.at(-1)!.slice(0, 3)).toEqual(
-      camera,
-    ),
-  );
-  expect(doc.getPage(pageId)).toBeTruthy();
-});
+it.each([
+  { accessibility: false, strict: false },
+  { accessibility: true, strict: false },
+  { accessibility: true, strict: true },
+])(
+  'returns from the real dashboard to the retained cards and current Main Page with its camera (accessibility: $accessibility; StrictMode: $strict)',
+  async ({ accessibility, strict }) => {
+    useCanvasAccessibilityStore.getState().setEnabled(accessibility);
+    const doc = await WorkspaceDoc.open({
+      workspaceId: `dashboard-restore-${crypto.randomUUID()}`,
+    });
+    documents.push(doc);
+    const firstPage = doc.getPages()[0]!;
+    const pageId = doc.addPage('Reference');
+    const reference = doc.getPage(pageId)!;
+    const node = createNode('rect');
+    node.name = 'Retained Reference shape';
+    reference.sceneGraph.addNode(node);
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    const renderer = platform.getClientHost().renderer;
+    if (renderer.kind !== 'native')
+      throw new Error('Native host fixture required');
+    const createHost = vi.spyOn(renderer, 'createHost');
+    const currentMainViewport = () => {
+      const owner = createHost.mock.calls.findLastIndex(
+        ([options], index) =>
+          options.outputId === 'main-canvas' && !nativeWork[index]!.closed,
+      );
+      return nativeViewportCalls[owner]!.at(-1)!;
+    };
+    const product = persistedProduct([doc]);
+    const mounted = render(
+      strict ? <StrictMode>{product}</StrictMode> : product,
+    );
+    try {
+      await screen.findByText(`Ready ${doc.id}`);
+      await openRestartPage(user, 'Reference');
+      await waitFor(() =>
+        expect(document.querySelectorAll('canvas')).toHaveLength(2),
+      );
+      await user.click(
+        within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
+          'tab',
+          {
+            name: 'Reference',
+          },
+        ),
+      );
+      await user.click(document.querySelectorAll('canvas')[0]!);
+      await user.keyboard('+');
+      await waitFor(() =>
+        expect(currentMainViewport()[2]).toBeGreaterThan(1.25),
+      );
+      const camera = currentMainViewport().slice(0, 3);
+      const previousHosts = [...nativeWork];
+      await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
+      const returnLink = await screen.findByRole('link', {
+        name: /Open Main document/,
+      });
+      await waitFor(() =>
+        expect(previousHosts.every((host) => host.closed)).toBe(true),
+      );
+      expect(
+        document.querySelector('[data-canvas-accessibility-root]'),
+      ).toBeNull();
+      await user.click(returnLink);
+      await screen.findByText(`Ready ${doc.id}`);
+      await screen.findByRole('tablist', { name: 'Side views' });
+      expect(
+        within(screen.getByRole('tablist', { name: 'Pages' }))
+          .getByRole('tab', { name: 'Reference' })
+          .getAttribute('aria-selected'),
+      ).toBe('true');
+      await waitFor(() =>
+        expect(currentMainViewport().slice(0, 3)).toEqual(camera),
+      );
+      expect(doc.getPage(pageId)).toBeTruthy();
+      if (accessibility) {
+        await waitFor(() =>
+          expect(
+            document.querySelectorAll(`[data-node-id="${node.id}"]`),
+          ).toHaveLength(2),
+        );
+        // Main can change its Page without retargeting the retained Side's observer.
+        await user.click(
+          within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
+            'tab',
+            {
+              name: firstPage.name,
+            },
+          ),
+        );
+        await waitFor(() => {
+          expect(
+            document.querySelector(
+              '[data-canvas-view="main-canvas"] [data-node-id]',
+            ),
+          ).toBeNull();
+          expect(
+            document.querySelectorAll(`[data-node-id="${node.id}"]`),
+          ).toHaveLength(1);
+        });
+        act(() =>
+          reference.sceneGraph.updateNode(node.id, {
+            name: 'Current Reference shape',
+          }),
+        );
+        await waitFor(() =>
+          expect(
+            document
+              .querySelector(`[data-node-id="${node.id}"]`)
+              ?.getAttribute('aria-label'),
+          ).toBe('Current Reference shape'),
+        );
+      }
+      const sideHost = nativeWork.at(-1)!;
+      await user.click(activeSideCloseButton());
+      await waitFor(() => {
+        expect(document.querySelectorAll('canvas')).toHaveLength(1);
+        expect(sideHost.closed).toBe(true);
+      });
+      await openRestartPage(user, 'Reference');
+      await waitFor(() =>
+        expect(document.querySelectorAll('canvas')).toHaveLength(2),
+      );
+      if (accessibility)
+        await waitFor(() =>
+          expect(
+            document.querySelectorAll(`[data-node-id="${node.id}"]`),
+          ).toHaveLength(1),
+        );
+    } finally {
+      mounted.unmount();
+      useCanvasAccessibilityStore.getState().setEnabled(false);
+    }
+  },
+);
 
 it('keeps a deleted restored Page unavailable instead of resurrecting its content or binding another Page', async () => {
   const doc = await WorkspaceDoc.open({

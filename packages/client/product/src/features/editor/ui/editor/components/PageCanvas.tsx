@@ -30,8 +30,17 @@ function MountedPageCanvas({
 }: {
   owned: ReturnType<typeof createPageCanvasSession>;
 }) {
+  const attached = useMountedPageCanvas(owned);
+  // A retained Page's graph is detached while its outlet is absent. Mount
+  // graph consumers only after this mount owns the renewed state attachment.
+  return attached ? <AttachedPageCanvas owned={owned} /> : null;
+}
+function AttachedPageCanvas({
+  owned,
+}: {
+  owned: ReturnType<typeof createPageCanvasSession>;
+}) {
   const status = useCanvasSessionStatus(owned.session);
-  useMountedPageCanvas(owned);
   useUndoSelectionSidecar(
     owned.session.document,
     owned.session.binding,

@@ -115,29 +115,6 @@ export class DeltaWireRegistry {
    * `removeNode` surfaces only the container's id, so descendants are walked
    * through this map — fixing v1's accepted intern leak). Cleared on a bulk.
    */
-  /** Hidden component dependency roots are part of the live wire pool, even
-   * though they belong to another Page. Reset/retire/dispose with the id space. */
-  private readonly dependencyRoots = this.cacheScope.set<string>();
-
-  retainDependencyRoot(nodeId: string): void {
-    this.dependencyRoots.add(nodeId);
-  }
-
-  /** Include hidden roots in a complete pool REORDER without making them
-   * active-Page content or changing the visible siblings' own order. */
-  includeDependencyRoots(parent: string | null, children: string[]): string[] {
-    if (parent !== null || this.dependencyRoots.size === 0) return children;
-    const authored = new Set(children);
-    const retained = (this.childOrder.get(null) ?? []).filter(
-      (id) =>
-        this.dependencyRoots.has(id) &&
-        this.isInterned(id) &&
-        this.parentOf.get(id) === null &&
-        !authored.has(id),
-    );
-    return [...retained, ...children];
-  }
-
   readonly childOrder = this.cacheScope.map<string | null, string[]>();
 
   /** Parent each emitted node was last serialized under (`null` = root).
@@ -258,7 +235,6 @@ export class DeltaWireRegistry {
    * (their identity outlives the node id space).
    */
   resetIdSpace(): void {
-    this.dependencyRoots.clear();
     this.nodeAssetSources.clear();
     this.interned.clear();
     this.nextInternId = 1;
@@ -276,7 +252,6 @@ export class DeltaWireRegistry {
 
   /** Recursively retire a removed subtree's intern entries + order mirror. */
   retireSubtree(nodeId: string): void {
-    this.dependencyRoots.delete(nodeId);
     this.nodeAssetSources.delete(nodeId);
     const children = this.childOrder.get(nodeId);
     if (children !== undefined) {
@@ -311,4 +286,26 @@ export function arraysEqual(
     if (a[i] !== b[i]) return false;
   }
   return true;
+}
+
+/** Compose desired authored paint order with roots already emitted outside
+ * the authored scene. The caller supplies its live predicted receiver list,
+ * after REMOVE/reparent filtering. No derived state survives this call.
+ * Receiver-only roots keep their slots and relative order where possible. */
+export function preserveReceiverRootOrder(
+  authoredOrder: string[],
+  predictedOrder: readonly string[],
+): string[] {
+  const authoredIds = new Set(authoredOrder);
+  if (predictedOrder.every((id) => authoredIds.has(id))) return authoredOrder;
+  const receiverOrder: string[] = [];
+  let nextAuthored = 0;
+  for (const id of predictedOrder) {
+    if (!authoredIds.has(id)) receiverOrder.push(id);
+    else if (nextAuthored < authoredOrder.length)
+      receiverOrder.push(authoredOrder[nextAuthored++]!);
+  }
+  while (nextAuthored < authoredOrder.length)
+    receiverOrder.push(authoredOrder[nextAuthored++]!);
+  return receiverOrder;
 }

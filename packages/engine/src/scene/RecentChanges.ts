@@ -1,13 +1,16 @@
-/** Graph-owned change fan-out, with an independent legacy destructive journal. */
 import type { NodeComponents } from '../nodes/types';
 import {
   SceneChangeAccumulator,
   type SceneChangeReader,
+  type RecentNodeChange,
 } from './SceneChangeReader';
+export type { RecentNodeChange } from './SceneChangeReader';
 
+/** Graph-owned change fan-out. Every consumer receives an independent coherent
+ * journal with metadata owned separately from observer rows and subscribers. */
 export class RecentChanges {
   private changedNodeIds = new Set<string>();
-  private readonly legacy = new SceneChangeAccumulator();
+  private readonly journal = new SceneChangeAccumulator();
   // Pending delivery registry, bounded by live consumers. Readers start at
   // current content; their owner seeds once and disposes on rebind/close.
   private readonly readers = new Set<SceneChangeAccumulator>();
@@ -27,35 +30,29 @@ export class RecentChanges {
   dispose(): void {
     for (const reader of this.readers) reader.read();
     this.readers.clear();
-    this.legacy.read();
+    this.journal.read();
     this.clearBatch();
   }
 
-  recordChanged(id: string, fullUpdate = true): void {
+  recordChanged(id: string, fullUpdate = false): void {
     this.changedNodeIds.add(id);
-    // Preserve the legacy journal's exact touched-key behavior. Independent
-    // readers additionally retain structural/full-update dominance until read.
-    this.legacy.recordChanged(id, false);
+    this.journal.recordChanged(id, fullUpdate);
     for (const reader of this.readers) reader.recordChanged(id, fullUpdate);
   }
 
-  recordTouched(
+  recordTouchedChange(
     id: string,
     prefixes: ReadonlySet<keyof NodeComponents> | undefined,
-  ): void {
-    this.legacy.recordTouched(id, prefixes);
-    for (const reader of this.readers) reader.recordTouched(id, prefixes);
-  }
-
-  recordTransformPositionOnly(
-    id: string,
     positionOnly: boolean | undefined,
+    fullUpdate: boolean,
   ): void {
-    this.legacy.recordTransformPositionOnly(id, positionOnly);
+    this.changedNodeIds.add(id);
+    this.journal.recordTouchedChange(id, prefixes, positionOnly, fullUpdate);
     for (const reader of this.readers)
-      reader.recordTransformPositionOnly(id, positionOnly);
+      reader.recordTouchedChange(id, prefixes, positionOnly, fullUpdate);
   }
 
+  /** The per-observer-batch set is independent of every polling journal. */
   currentBatch(): ReadonlySet<string> {
     return this.changedNodeIds;
   }
@@ -64,18 +61,7 @@ export class RecentChanges {
     this.changedNodeIds = new Set();
   }
 
-  drainChangedNodeIds(): ReadonlySet<string> {
-    return this.legacy.drainChangedNodeIds();
-  }
-
-  drainTouchedComponents(): ReadonlyMap<
-    string,
-    ReadonlySet<keyof NodeComponents>
-  > {
-    return this.legacy.drainTouchedComponents();
-  }
-
-  drainTransformPositionOnly(): ReadonlyMap<string, boolean> {
-    return this.legacy.drainTransformPositionOnly();
+  drainNodeChanges(): ReadonlyMap<string, RecentNodeChange> {
+    return this.journal.read();
   }
 }

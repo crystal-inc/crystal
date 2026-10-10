@@ -1,11 +1,11 @@
-import { expect } from "@wdio/globals";
+import { expect } from '@wdio/globals';
 
-import type { Point, Rect } from "../../../harness/core/input/input.ts";
-import { createHarness } from "../../../harness/index.ts";
+import type { Point, Rect } from '../../../harness/core/input/input.ts';
+import { createHarness } from '../../../harness/index.ts';
 import type {
   LinearClickCase,
   LinearToolContract,
-} from "./creation.contracts.ts";
+} from './creation.contracts.ts';
 
 const SCREEN_GEOMETRY_TOLERANCE_PX = 2;
 
@@ -29,7 +29,7 @@ function worldPointFor(
 
 async function numericProperty(
   harness: ReturnType<typeof createHarness>,
-  name: "Width" | "Height" | "Rotation",
+  name: 'Width' | 'Height' | 'Rotation',
 ): Promise<number> {
   const value = Number(await (await harness.editor.property(name)).value());
   if (!Number.isFinite(value)) {
@@ -50,14 +50,14 @@ export async function runLinearCreationScenario(
     y: testCase.expectedWorldClick.y,
   });
 
-  await harness.app.prepareScenario("empty", {
+  await harness.app.prepareScenario('empty', {
     viewport: testCase.viewport,
   });
   await harness.editor.setPanels(testCase.panels);
-  if (testCase.panels === "closed") {
+  if (testCase.panels === 'closed') {
     // The viewport precondition is canvas-local. Reapply it through the cheap
     // in-app reset after the visible canvas origin changes with the panels.
-    await harness.app.prepareScenario("empty", {
+    await harness.app.prepareScenario('empty', {
       viewport: testCase.viewport,
     });
   }
@@ -76,13 +76,12 @@ export async function runLinearCreationScenario(
 
   await harness.editor.selectTool(contract.tool);
   await harness.editor.clickCanvas(click);
-  await harness.editor.waitForSelectedNames([contract.accessibleName]);
+  const nodeName = `${contract.accessibleName} 1`;
+  await harness.editor.waitForSelectedNames([nodeName]);
 
   // Measure against the same canvas layout in which creation happened. Opening
   // the inspector can move the canvas without changing the created geometry.
-  const nodeBounds = await (
-    await harness.editor.node(contract.accessibleName)
-  ).bounds();
+  const nodeBounds = await (await harness.editor.node(nodeName)).bounds();
   const center = {
     x: nodeBounds.x + nodeBounds.width / 2,
     y: nodeBounds.y + nodeBounds.height / 2,
@@ -97,15 +96,19 @@ export async function runLinearCreationScenario(
     Math.abs(nodeBounds.width - testCase.expectedScreenLength),
   ).toBeLessThanOrEqual(SCREEN_GEOMETRY_TOLERANCE_PX);
 
-  if (testCase.panels === "closed") {
-    await harness.editor.setPanels("open");
+  if (testCase.panels === 'closed') {
+    await harness.editor.setPanels('open');
   }
 
   await harness.editor.waitForPosition(testCase.expectedPosition);
   expect(await harness.editor.position()).toEqual(testCase.expectedPosition);
-  expect(await numericProperty(harness, "Width")).toBe(contract.click.size.width);
-  expect(await numericProperty(harness, "Height")).toBe(contract.click.size.height);
-  expect(await numericProperty(harness, "Rotation")).toBe(
+  expect(await numericProperty(harness, 'Width')).toBe(
+    contract.click.size.width,
+  );
+  expect(await numericProperty(harness, 'Height')).toBe(
+    contract.click.size.height,
+  );
+  expect(await numericProperty(harness, 'Rotation')).toBe(
     contract.click.rotation,
   );
 }

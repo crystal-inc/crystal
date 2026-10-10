@@ -2,6 +2,7 @@ import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { DirtyFlags } from '../../types';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { GesturePresence } from '../../core/PresenceProvider';
+import { getPreparedTranslationTransport } from '../../core/PreparedRootTranslation';
 import {
   createAssetPushChannel,
   type AssetPushChannel,
@@ -12,7 +13,7 @@ import { ChromeProducer } from '../chrome/ChromeProducer';
 import { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import { applyDeltaWithRecovery } from '../delta/deltaApplyRecovery';
 import { DELTA_APPLY_OK } from '../delta/deltaApplyStatus';
-import { HEADER_SIZE } from '../generated/deltaLayoutV2';
+import { DELTA_V2_VERSION, HEADER_SIZE } from '../generated/deltaLayoutV2';
 import { createPresenceModifierBridge } from '../preview/PresenceModifierBridge';
 import { createPresenceModifierResolvers } from '../preview/presenceModifierResolvers';
 import {
@@ -61,6 +62,39 @@ export class RenderCoreGraphBinding {
   private disposeAssetPush: (() => void) | null = null;
   private readonly pendingDeltaApplications = new Set<Promise<void>>();
   private sourceGeneration: object = {};
+  private positionGeneration: object = {};
+  private positionBaseline: {
+    generation: object;
+    source: object;
+    core: RenderCoreHost;
+    serializer: DeltaSerializerV2;
+    graph: SceneGraph;
+  } | null = null;
+
+  private invalidatePositionBaseline(): void {
+    this.positionGeneration = {};
+    this.positionBaseline = null;
+  }
+
+  /** Actual receipt + current identity + no outstanding prospective updates. */
+  canUsePositionDelta(): boolean {
+    const baseline = this.positionBaseline;
+    return (
+      baseline !== null &&
+      baseline.generation === this.positionGeneration &&
+      baseline.source === this.sourceGeneration &&
+      baseline.core === this.host.getCore() &&
+      baseline.serializer === this.serializer &&
+      baseline.graph === this.graph &&
+      this.graph !== null &&
+      this.graph.hasCompleteShadowProjection() &&
+      this.localScene?.isBasedOn(this.graph) === true &&
+      !this.needsBulk &&
+      !this.host.isDestroyed() &&
+      !this.host.isReloadRequired() &&
+      this.pendingDeltaApplications.size === 0
+    );
+  }
   textLayoutSource: ReturnType<typeof installTextLayoutSource> = null;
   textLayoutMetrics: ReturnType<typeof installTextLayoutMetricsProvider> = null;
 
@@ -90,7 +124,51 @@ export class RenderCoreGraphBinding {
     isDestroyed: () => this.host.isDestroyed(),
     isReloadRequired: () => this.host.isReloadRequired(),
     armBulk: () => {
+      this.invalidatePositionBaseline();
       this.needsBulk = true;
+    },
+    beforeBulkApply: () => {
+      this.invalidatePositionBaseline();
+      this.bridge?.invalidateBaseline();
+    },
+    captureApplyResult: (isBulk: boolean, wireVersion: number) => {
+      const generation = this.positionGeneration;
+      const source = this.sourceGeneration;
+      const core = this.host.getCore();
+      const serializer = this.serializer;
+      const graph = this.graph;
+      let completed = false;
+      return (status: number): void => {
+        if (completed) return;
+        completed = true;
+        if (
+          generation !== this.positionGeneration ||
+          source !== this.sourceGeneration ||
+          core !== this.host.getCore() ||
+          serializer !== this.serializer ||
+          graph !== this.graph ||
+          this.host.isDestroyed() ||
+          this.host.isReloadRequired()
+        )
+          return;
+        if (status !== DELTA_APPLY_OK) {
+          this.invalidatePositionBaseline();
+        } else if (
+          isBulk &&
+          wireVersion === DELTA_V2_VERSION &&
+          core &&
+          serializer &&
+          graph
+        ) {
+          this.positionBaseline = {
+            generation,
+            source,
+            core,
+            serializer,
+            graph,
+          };
+        }
+      };
     },
     wake: () => this.host.markDirty(),
     trackPending: (promise: Promise<void>) => {
@@ -135,7 +213,9 @@ export class RenderCoreGraphBinding {
 
   private bindGraph(graph: SceneGraph): void {
     this.sourceGeneration = {};
+    this.invalidatePositionBaseline();
     this.serializer?.dispose();
+    this.bridge?.dispose();
     const localScene = this.localScene ?? new LocalScene(graph);
     this.localScene = localScene;
     localScene.rebind(graph);
@@ -185,16 +265,20 @@ export class RenderCoreGraphBinding {
           resolvers.bodyParentOffset,
           resolvers.baseWorldTransform,
           resolvers.committedParentOffset,
+          (presence) =>
+            localScene.isEmpty()
+              ? getPreparedTranslationTransport(graph, presence)
+              : null,
         )
       : null;
   }
 
-  pushDelta(changedNodeIds?: ReadonlySet<string>): void {
+  pushDelta(changedNodeIds?: ReadonlySet<string>, dirty?: DirtyFlags): void {
     const core = this.host.getCore();
     const serializer = this.serializer;
     if (!core || !serializer || this.host.isReloadRequired()) return;
     try {
-      this.pushDeltaOnce(core, serializer, changedNodeIds);
+      this.pushDeltaOnce(core, serializer, changedNodeIds, dirty);
     } finally {
       // Instance occurrence text past one batch's measurement budget went out
       // with source boxes. Marking those instances dirty wakes the next frame
@@ -209,6 +293,7 @@ export class RenderCoreGraphBinding {
     core: RenderCoreHost,
     serializer: DeltaSerializerV2,
     changedNodeIds: ReadonlySet<string> | undefined,
+    dirty?: DirtyFlags,
   ): void {
     if (this.needsBulk) {
       const status = applyDeltaWithRecovery(
@@ -216,20 +301,19 @@ export class RenderCoreGraphBinding {
         core,
         serializer,
         serializer.serializeBulk(),
-        true,
       );
       this.needsBulk = status !== DELTA_APPLY_OK;
       return;
     }
 
-    const buffer = serializer.serializeIncremental(changedNodeIds);
+    const precision = this.canUsePositionDelta() ? dirty : undefined;
+    const buffer = serializer.serializeIncremental(changedNodeIds, precision);
     if (isEmptyIncrementalDelta(buffer)) return;
     const status = applyDeltaWithRecovery(
       this.recoveryHost,
       core,
       serializer,
       buffer,
-      false,
     );
     if (status !== DELTA_APPLY_OK && !this.host.isReloadRequired()) {
       this.needsBulk = true;
@@ -275,6 +359,7 @@ export class RenderCoreGraphBinding {
 
   armRestore(): void {
     this.sourceGeneration = {};
+    this.invalidatePositionBaseline();
     this.needsBulk = true;
     this.fontPushChannel.pushAll();
     this.assetPushChannel.pushAll();
@@ -301,6 +386,7 @@ export class RenderCoreGraphBinding {
   }
 
   destroy(): void {
+    this.invalidatePositionBaseline();
     this.disposeFontPush?.();
     this.disposeFontPush = null;
     this.disposeAssetPush?.();
@@ -315,6 +401,7 @@ export class RenderCoreGraphBinding {
     this.textLayoutMetrics = null;
     this.serializer?.dispose();
     this.serializer = null;
+    this.bridge?.dispose();
     this.bridge = null;
     this.chromeProducer?.dispose();
     this.chromeProducer = null;

@@ -143,7 +143,6 @@ function makeProvider(
     getViewport: () => viewport,
     getSelection: () => ({
       targets: selection.targets,
-      primaryKey: selection.primaryKey,
       hoveredTarget,
       dropTargetFrameId: null,
     }),
@@ -832,7 +831,10 @@ describe('CanvasAccessibilityController', () => {
 
     state.setSelection(new Set(['rect']));
     state.notify();
+    expect(canvasRoot(host).getAttribute('aria-busy')).toBe('true');
+    expect(node.getAttribute('aria-selected')).toBe('false');
     flushFrame();
+    expect(canvasRoot(host).hasAttribute('aria-busy')).toBe(false);
 
     expect(host.querySelector<HTMLElement>('[data-node-id="rect"]')).toBe(node);
     expect(node.getAttribute('aria-selected')).toBe('true');
@@ -840,7 +842,10 @@ describe('CanvasAccessibilityController', () => {
 
     state.setSelection(new Set());
     state.notify();
+    expect(canvasRoot(host).getAttribute('aria-busy')).toBe('true');
+    expect(node.getAttribute('aria-selected')).toBe('true');
     flushFrame();
+    expect(canvasRoot(host).hasAttribute('aria-busy')).toBe(false);
 
     expect(node.getAttribute('aria-selected')).toBe('false');
   });
@@ -928,9 +933,11 @@ describe('CanvasAccessibilityController', () => {
 
     graph.updateNode('rect', { name: 'Queued' });
     expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+    expect(canvasRoot(host).getAttribute('aria-busy')).toBe('true');
     const staleCallback = [...frameCallbacks.values()][0]!;
     controller.destroy();
     controller.destroy();
+    expect(frameCallbacks.size).toBe(0);
     state.notify();
     graph.updateNode('rect', { name: 'After destroy' });
     staleCallback(16);
@@ -941,6 +948,101 @@ describe('CanvasAccessibilityController', () => {
     expect(host.querySelector('[data-canvas-accessibility-root]')).toBeNull();
     controller.start();
     expect(graphSubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the mirror busy while a queued transform still exposes previous geometry', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('rect', 'rect', { x: 20, y: 30 }));
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    const controller = new CanvasAccessibilityController(host, provider);
+    controller.start();
+    const root = canvasRoot(host);
+    const node = host.querySelector<HTMLElement>('[data-node-id="rect"]')!;
+    expect(root.hasAttribute('aria-busy')).toBe(false);
+    expect(node.style.transform).toBe('matrix(1, 0, 0, 1, 20, 30)');
+    expect(node.style.width).toBe('100px');
+    const mutations = new MutationObserver(() => {});
+    mutations.observe(root, {
+      attributes: true,
+      attributeFilter: ['aria-busy'],
+    });
+
+    graph.updateComponent('rect', 'transform', { x: 320, y: 280, width: 60 });
+    graph.updateComponent('rect', 'transform', { x: 321 });
+    graph.updateComponent('rect', 'transform', { x: 322 });
+
+    expect(root.getAttribute('aria-busy')).toBe('true');
+    expect(mutations.takeRecords()).toHaveLength(1);
+    expect(frameCallbacks.size).toBe(1);
+    expect(node.style.transform).toBe('matrix(1, 0, 0, 1, 20, 30)');
+    expect(node.style.width).toBe('100px');
+    flushFrame();
+    expect(host.querySelector('[data-node-id="rect"]')).toBe(node);
+    expect(node.style.transform).toBe('matrix(1, 0, 0, 1, 322, 280)');
+    expect(node.style.width).toBe('60px');
+    expect(root.hasAttribute('aria-busy')).toBe(false);
+    expect(mutations.takeRecords()).toHaveLength(1);
+    mutations.disconnect();
+    controller.destroy();
+  });
+
+  it('keeps the mirror busy when the initial build completes before queued dirty publication', () => {
+    installSteppingClock();
+    const graph = createStandaloneSceneGraph();
+    for (let index = 0; index < 3; index++)
+      graph.addNode(sceneNode(`n${index}`));
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    const controller = new CanvasAccessibilityController(host, provider);
+    controller.start();
+    const root = canvasRoot(host);
+    const node = host.querySelector<HTMLElement>('[data-node-id="n0"]')!;
+    const completeInitialBuild = [...frameCallbacks.values()][0]!;
+    frameCallbacks.clear();
+    graph.updateComponent('n0', 'transform', { x: 42 });
+
+    completeInitialBuild(16);
+
+    expect(materializedNodeIds(host).size).toBe(3);
+    expect(root.getAttribute('aria-busy')).toBe('true');
+    expect(node.style.transform).toBe('matrix(1, 0, 0, 1, 0, 0)');
+    flushFrame();
+    expect(node.style.transform).toBe('matrix(1, 0, 0, 1, 42, 0)');
+    expect(root.hasAttribute('aria-busy')).toBe(false);
+    controller.destroy();
+  });
+
+  it('keeps new graph publication busy when cancelled old build and dirty callbacks fire', () => {
+    installSteppingClock();
+    const first = createStandaloneSceneGraph();
+    const second = createStandaloneSceneGraph();
+    for (let index = 0; index < 3; index++) {
+      first.addNode(sceneNode(`old-${index}`));
+      second.addNode(sceneNode(`new-${index}`));
+    }
+    const host = document.createElement('div');
+    const state = makeProvider(first);
+    const controller = new CanvasAccessibilityController(host, state.provider);
+    controller.start();
+    first.updateComponent('old-0', 'transform', { x: 20 });
+    const staleCallbacks = [...frameCallbacks.values()];
+
+    state.setGraph(second);
+    state.notify();
+    second.updateComponent('new-0', 'transform', { x: 42 });
+    const root = canvasRoot(host);
+    const node = host.querySelector<HTMLElement>('[data-node-id="new-0"]')!;
+    for (const callback of staleCallbacks) callback(16);
+
+    expect(root.getAttribute('aria-busy')).toBe('true');
+    expect(node.style.transform).toBe('matrix(1, 0, 0, 1, 0, 0)');
+    expect(host.querySelector('[data-node-id="old-0"]')).toBeNull();
+    flushAllFrames();
+    expectMirrorMatchesGraph(host, second);
+    expect(node.style.transform).toBe('matrix(1, 0, 0, 1, 42, 0)');
+    expect(root.hasAttribute('aria-busy')).toBe(false);
+    controller.destroy();
   });
 
   it('exposes aria-busy while a chunked build runs and clears it on completion', () => {

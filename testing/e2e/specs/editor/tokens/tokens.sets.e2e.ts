@@ -16,11 +16,15 @@ import {
   prepareTokensLibrary,
   readPropertyValue,
   readTokenBinding,
-  readTokenChipLines,
+  readTokenSetStatus,
+  showTableSet,
+  readTableCell,
+  libraryToken,
+  openTokensList,
+  waitForTokenChipAbsent,
   rectangleComposite,
   runTokensCase,
   selectNode,
-  showTokenSet,
   waitForPropertyValue,
   waitForTokenBinding,
 } from './_tokensTestKit.ts';
@@ -41,21 +45,10 @@ import {
  * of "this Set does nothing", and a product that had simply broken
  * reference-only would pass every other case in this file.
  *
- * WHAT "CANNOT BE APPLIED" LOOKS LIKE, read from the product rather than
- * guessed: the chip is PRESENT and INERT. The panel's Token list shows the
- * selected Set's Tokens whatever its status, and the right-click offer is
- * computed from the NODE alone, so neither the chip nor the offer disappears.
- * The refusal happens on the write: `setPropertySource` fails with
- * `missing-reference` for a disabled Set (its Tokens are not in the resolution
- * context at all) and with `reference-only` for a reference-only one (in the
- * context, absent from the enabled paths). Nothing is written, and the property
- * keeps both the value and the binding it had.
- *
- * So the observables are the swatch and the binding readout, which is also what
- * a designer sees: the fill does not change, and the property still says it is
- * driven by nothing. The product ALSO raises an error toast, but a toast is
- * `role="status"` and takes its text from its contents, which that role does not
- * name — so it has no accessible name and this file cannot assert it.
+ * The effective List offers only applicable paths. Manage still exposes the
+ * stored Tokens in disabled/reference-only Sets, so these cases prove the
+ * storage remains intact, the List offers no apply gesture, and the selected
+ * property's value and binding remain unchanged.
  *
  * THE THREE SETS ARE SEEDED, one per status, and so are the Tokens in them.
  * Founding a Set and writing a Token are `tokens.authoring`'s subject; a status
@@ -68,7 +61,6 @@ import {
 
 // ── The Sets, and the Tokens that live in them ──────────────────────────────
 
-const CORE_SET = TOKENS_LIBRARY_SETS.core.name;
 const PRIMITIVES_SET = TOKENS_LIBRARY_SETS.primitives.name;
 const RETIRED_SET = TOKENS_LIBRARY_SETS.retired.name;
 
@@ -136,7 +128,6 @@ describe('editor tokens — Set status', () => {
 
   it('TOK-SET-001 — a Token in an enabled Set applies, and the canvas shows it', async () => {
     await runTokensCase(async (harness) => {
-      await showTokenSet(harness, CORE_SET);
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
 
       await applyToken(harness, BRAND_INK);
@@ -161,25 +152,20 @@ describe('editor tokens — Set status', () => {
 
   it('TOK-SET-002 — a Token in a disabled Set cannot be applied', async () => {
     await runTokensCase(async (harness) => {
-      await showTokenSet(harness, RETIRED_SET);
       await selectNode(harness, [TOKENS_FIXTURE.shadowed]);
 
-      // The pill is listed when the list is narrowed to its Set — dimmed and
-      // inert, because a disabled Set lends nothing — and a click leaves the
-      // fill as it was. Inert rather than disabled (it still opens its editor),
-      // so it SAYS so in its tooltip.
-      // Compared against the colour the Token was WRITTEN with, not one it
-      // resolves to: a disabled Set is absent from the resolution context, so
-      // this Token has no resolved value — which is the rule under test.
+      // Storage remains inspectable in Manage; the effective List deliberately
+      // offers no direct apply action for a disabled path.
       const before = await readPropertyValue(harness, FILL_COLOUR);
       expect(before).not.toBe(libraryAuthoredColour(OLD_INK));
 
-      expect(
-        (await readTokenChipLines(harness, OLD_INK)).some((line) =>
-          line.includes('is disabled'),
-        ),
-      ).toBe(true);
-      await applyToken(harness, OLD_INK);
+      expect(await readTokenSetStatus(harness, RETIRED_SET)).toBe('disabled');
+      await showTableSet(harness, RETIRED_SET);
+      expect((await readTableCell(harness, `Value of ${OLD_INK}`)).text).toBe(
+        libraryToken(OLD_INK).source,
+      );
+      await openTokensList(harness);
+      await waitForTokenChipAbsent(harness, OLD_INK);
 
       expect(await readPropertyValue(harness, FILL_COLOUR)).toBe(before);
       expect(await readTokenBinding(harness, FILL_COLOUR)).toBe(UNBOUND);
@@ -188,13 +174,20 @@ describe('editor tokens — Set status', () => {
 
   it('TOK-SET-003 — a Token in a reference-only Set cannot be applied directly', async () => {
     await runTokensCase(async (harness) => {
-      await showTokenSet(harness, PRIMITIVES_SET);
       await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
 
       const before = await readPropertyValue(harness, FILL_COLOUR);
       expect(before).not.toBe(librarySwatch(BASE_INK));
 
-      await applyToken(harness, BASE_INK);
+      expect(await readTokenSetStatus(harness, PRIMITIVES_SET)).toBe(
+        'reference-only',
+      );
+      await showTableSet(harness, PRIMITIVES_SET);
+      expect((await readTableCell(harness, `Value of ${BASE_INK}`)).text).toBe(
+        libraryToken(BASE_INK).source,
+      );
+      await openTokensList(harness);
+      await waitForTokenChipAbsent(harness, BASE_INK);
 
       expect(await readPropertyValue(harness, FILL_COLOUR)).toBe(before);
       expect(await readTokenBinding(harness, FILL_COLOUR)).toBe(UNBOUND);
@@ -203,7 +196,6 @@ describe('editor tokens — Set status', () => {
 
   it('TOK-SET-004 — a Token referencing a reference-only Token applies, and resolves to it', async () => {
     await runTokensCase(async (harness) => {
-      await showTokenSet(harness, CORE_SET);
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
 
       const beforeAlias = await harness.editor.canvas.nodePixel(

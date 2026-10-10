@@ -53,7 +53,7 @@ export function E2EBridge() {
     subscribeCurrentCanvasEngine,
     getCurrentCanvasEngine,
   );
-  useSyncExternalStore(
+  const viewportState = useSyncExternalStore(
     useCanvasViewportSizeStore.subscribe,
     useCanvasViewportSizeStore.getState,
   );
@@ -61,7 +61,9 @@ export function E2EBridge() {
     useEditingStore.subscribe,
     useEditingStore.getState,
   );
-  const canvasVisibleRect = getCanvasVisibleRect();
+  const canvasVisibleRect = getCanvasVisibleRect({
+    getState: () => viewportState,
+  });
   const rendererLabel =
     rendererStatus.kind === 'ready'
       ? READY_LABELS[getClientHost().renderer.kind]

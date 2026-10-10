@@ -40,7 +40,7 @@ function makeDefaultEffect(type: Effect['type']): Effect {
  */
 export function useEffects(targets: readonly ResolvedSceneTarget[]) {
   const edit = useEditSelection(targets);
-  const { itemsByTarget, itemIdsByTarget } = useInstanceCollections(
+  const { itemsByTarget, itemId: getItemId } = useInstanceCollections(
     targets,
     'effects',
   );
@@ -67,7 +67,7 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
     },
     removeEffect: (index: number) =>
       edit('Remove effect', ({ target }) => {
-        const itemId = itemIdsByTarget.get(sceneTargetKey(target))?.[index];
+        const itemId = getItemId(sceneTargetKey(target), index);
         return itemId === undefined
           ? undefined
           : {
@@ -80,7 +80,7 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
       }),
     updateEffect: (index: number, patch: Partial<Effect>) =>
       edit(EDIT_LABEL.effect, ({ target }) => {
-        const itemId = itemIdsByTarget.get(sceneTargetKey(target))?.[index];
+        const itemId = getItemId(sceneTargetKey(target), index);
         return itemId === undefined
           ? undefined
           : {
