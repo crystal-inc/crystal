@@ -209,19 +209,30 @@ export function teamsUi(driver: TeamsBrowser = browser) {
       return new URL(await driver.getUrl()).pathname;
     },
     async createTeam(name: string) {
+      const switcher = driver.$(
+        "//button[starts-with(@aria-label, 'Switch workspace: ')]",
+      );
+      await switcher.waitForDisplayed({ timeout: TEAMS_TIMEOUT });
+      await switcher.waitForEnabled({ timeout: TEAMS_TIMEOUT });
+      await activate(switcher);
       await this.click('Create team');
       await this.fill('Team name', name);
       await activate(
         await driver.$('//div[@role="dialog"]//button[@type="submit"]'),
       );
       await driver.waitUntil(
-        async () => (await field('Workspace context').getText()).includes(name),
+        async () =>
+          /^\/teams\/[^/]+$/.test(new URL(await driver.getUrl()).pathname) &&
+          (await switcher.getAttribute('aria-label')) ===
+            `Switch workspace: ${name}`,
         {
           timeout: TEAMS_TIMEOUT,
-          timeoutMsg: `Created team ${name} must appear in Workspace context`,
+          timeoutMsg: `Created team ${name} must open its team page and be the current workspace`,
         },
       );
-      await this.select('Workspace context', name);
+      return decodeURIComponent(
+        new URL(await driver.getUrl()).pathname.split('/').at(-1)!,
+      );
     },
     async createProject(name: string) {
       await this.click('New project');

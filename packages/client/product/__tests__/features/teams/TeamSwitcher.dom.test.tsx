@@ -68,20 +68,29 @@ it('switches independent teams and selecting personal Drafts persists a null tea
   );
   const mounted = render(view());
   const user = userEvent.setup();
-  await screen.findByRole('option', { name: 'Beta' });
-  await user.selectOptions(
-    await screen.findByRole('combobox', { name: 'Workspace context' }),
-    'Beta',
+  await user.click(
+    await screen.findByRole('button', { name: 'Switch workspace: Alpha' }),
   );
+  expect(
+    screen.getByRole('menuitem', { name: 'Alpha (current)' }),
+  ).toBeTruthy();
+  expect(screen.queryByRole('menuitem', { name: 'Beta (current)' })).toBeNull();
+  await user.click(await screen.findByRole('menuitem', { name: 'Beta' }));
   await waitFor(() =>
     expect(fake.catalog.setCurrentTeam).toHaveBeenCalledWith('Beta'),
   );
   await waitFor(() =>
     expect(screen.getByLabelText('route').textContent).toContain('Beta'),
   );
-  await user.selectOptions(
-    screen.getByRole('combobox', { name: 'Workspace context' }),
-    '',
+  await user.click(
+    await screen.findByRole('button', { name: 'Switch workspace: Beta' }),
+  );
+  expect(screen.getByRole('menuitem', { name: 'Beta (current)' })).toBeTruthy();
+  expect(
+    screen.queryByRole('menuitem', { name: 'Alpha (current)' }),
+  ).toBeNull();
+  await user.click(
+    screen.getByRole('menuitem', { name: 'Personal workspace' }),
   );
   await waitFor(() =>
     expect(fake.catalog.setCurrentTeam).toHaveBeenLastCalledWith(null),
@@ -90,16 +99,21 @@ it('switches independent teams and selecting personal Drafts persists a null tea
     expect(screen.getByLabelText('route').textContent).toContain('drafts'),
   );
   expect(selected).toBeNull();
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Switch workspace: Personal workspace',
+    }),
+  );
+  expect(
+    screen.getByRole('menuitem', { name: 'Personal workspace (current)' }),
+  ).toBeTruthy();
+  await user.keyboard('{Escape}');
   mounted.unmount();
   render(view());
   await waitFor(() =>
     expect(
-      (
-        screen.getByRole('combobox', {
-          name: 'Workspace context',
-        }) as HTMLSelectElement
-      ).value,
-    ).toBe(''),
+      screen.getByRole('button', { name: /^Switch workspace:/ }).textContent,
+    ).toContain('Personal workspace'),
   );
   expect(fake.catalog.setCurrentTeam).toHaveBeenCalledTimes(2);
   client.clear();

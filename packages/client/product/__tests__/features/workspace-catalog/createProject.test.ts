@@ -3,6 +3,7 @@ import type {
   CreateProjectInput,
   Project,
   ProjectId,
+  TeamId,
   WorkspaceCatalog,
 } from '@repo/workspace';
 import { createProject } from '@/features/workspace-catalog/application/createProject';
@@ -112,4 +113,26 @@ describe('createProject', () => {
     expect(first.length).toBeGreaterThan(0);
     expect(second.length).toBeGreaterThan(0);
   });
+});
+
+it('creates in the explicitly opened team while personal space remains selected', async () => {
+  const fake = createFakeWorkspaceCatalog();
+  vi.mocked(fake.catalog.getCurrentTeam).mockResolvedValue(null);
+  fake.catalog.createProject = vi.fn(async (input) => project(input));
+  const input = {
+    catalog: fake.catalog,
+    name: 'Route project',
+    teamId: 'opened-team' as TeamId,
+    generateId: () => 'route-project',
+    now: () => 42,
+  };
+  expect(await createProject(input)).toBe('route-project');
+  expect(fake.catalog.createProject).toHaveBeenCalledWith({
+    id: 'route-project',
+    teamId: 'opened-team',
+    name: 'Route project',
+    actorId: fakeUserId,
+    at: 42,
+  });
+  expect(fake.catalog.setCurrentTeam).not.toHaveBeenCalled();
 });

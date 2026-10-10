@@ -7,13 +7,13 @@ import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { type AvatarReference, type TeamSummary } from '@repo/api-contracts';
 import { type TeamId } from '@repo/workspace';
 
-import { useNavigation } from '@/navigation/RouterProvider';
 import { ImageCropDialog } from '@/shared/images/ImageCropDialog';
 import { useImageSource } from '@/shared/images/useImageSource';
 import { useTeamDetails, useTeams } from '../queries/useTeams';
 import { useTeamMembers } from '../queries/useTeamMembers';
 import { useTeamActions, type TeamActions } from '../mutations/useTeamActions';
 import { TeamMembers } from './TeamMembers';
+import { TeamNavigation } from './TeamNavigation';
 import { TeamInvitations } from './TeamInvitations';
 import { TransferTeamOwnershipDialog } from './TransferTeamOwnershipDialog';
 
@@ -62,6 +62,7 @@ function LocalTeamSettings({ teamId }: { teamId: TeamId }) {
   return (
     <section aria-label='Team settings' className='flex flex-col gap-4 p-6'>
       <h1 className='text-title font-semibold'>{team.name} settings</h1>
+      <TeamNavigation teamId={teamId} section='general' local />
       <p className='text-label text-foreground-muted'>
         Team administration is available for hosted teams. Your local projects
         remain available.
@@ -80,7 +81,6 @@ function HostedTeamSettings({
   const details = useTeamDetails(teamId);
   const members = useTeamMembers(teamId);
   const actions = useTeamActions(teamId);
-  const { navigate } = useNavigation();
   const [transferOpen, setTransferOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   if (details.isPending)
@@ -103,7 +103,7 @@ function HostedTeamSettings({
       className='flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4 sm:p-6'
     >
       <header>
-        <p className='text-caption text-foreground-muted'>Independent team</p>
+        <p className='text-caption text-foreground-muted'>Team workspace</p>
         <h1 className='text-title font-semibold'>{team.name} settings</h1>
         <p className='mt-1 text-label text-foreground-muted'>
           Your role: {team.role} ·{' '}
@@ -114,24 +114,11 @@ function HostedTeamSettings({
               : 'Can view'}
         </p>
       </header>
-      <nav aria-label='Team settings sections' className='flex flex-wrap gap-2'>
-        {(['general', 'members', 'invitations'] as const).map((value) => (
-          <Button
-            key={value}
-            variant={section === value ? 'primary' : 'ghost'}
-            aria-current={section === value ? 'page' : undefined}
-            onClick={() =>
-              navigate({ screen: 'team-settings', teamId, section: value })
-            }
-          >
-            {value === 'general'
-              ? 'General'
-              : value === 'members'
-                ? 'Members'
-                : 'Invitations'}
-          </Button>
-        ))}
-      </nav>
+      <TeamNavigation
+        teamId={teamId}
+        section={section}
+        canManage={team.capabilities.canManageAccess}
+      />
       <div className='w-full max-w-4xl'>
         {section === 'general' ? (
           <GeneralSettings
