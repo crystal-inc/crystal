@@ -2,7 +2,7 @@ import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach } from 'vitest';
 import { act, screen, waitFor, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
-import { LayoutChildInputs } from '@/features/editor/ui/properties/sections/LayoutChildInputs';
+import { LayoutSection } from '@/features/editor/ui/properties/sections/LayoutSection';
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
@@ -24,11 +24,12 @@ const baseLayout = {
 
 async function renderChild(
   initial?: Partial<FlexItemLayout['bounds']['horizontal']>,
+  { locked = false }: { locked?: boolean } = {},
 ) {
   const utils = await renderWithDoc(
     <PropertyPanelSelectionHarness
       ids={['child']}
-      component={LayoutChildInputs}
+      component={LayoutSection}
     />,
     {
       setup: (doc) => {
@@ -45,6 +46,7 @@ async function renderChild(
         graph.addNode(
           {
             ...createTestNode('rect', {
+              appearance: { locked },
               transform: {
                 x: 0,
                 y: 0,
@@ -82,7 +84,7 @@ afterEach(() => {
   clearLiveTestScene();
 });
 
-describe('LayoutChildInputs — min/max size limits', () => {
+describe('Layout section — min/max size limits on a layout child', () => {
   it('reveals the min/max inputs when the size-limit toggle is pressed', async () => {
     const { user } = await renderChild();
     // Collapsed by default (no clamp set).
@@ -95,6 +97,20 @@ describe('LayoutChildInputs — min/max size limits', () => {
     expect(screen.getByLabelText('Min width')).toBeTruthy();
     expect(screen.getByLabelText('Max height')).toBeTruthy();
     expect(screen.getByLabelText('Min height')).toBeTruthy();
+  });
+
+  it('shows the limits once, disabled with the rest of the child when it is locked', async () => {
+    const { user } = await renderChild({ max: 200 }, { locked: true });
+    const toggles = screen.getAllByRole('button', {
+      name: 'Toggle size limits',
+    });
+    expect(toggles).toHaveLength(1);
+    expect(toggles[0]!.closest('fieldset[disabled]')).not.toBeNull();
+    const input = screen.getByLabelText('Max width');
+    expect(input.closest('fieldset[disabled]')).not.toBeNull();
+    // A disabled toggle cannot collapse the limits either.
+    await user.click(toggles[0]!);
+    expect(screen.getByLabelText('Max width')).toBeTruthy();
   });
 
   it('writes a typed maxWidth to the child layoutChild', async () => {

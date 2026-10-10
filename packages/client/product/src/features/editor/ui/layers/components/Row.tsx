@@ -184,7 +184,7 @@ export function LayersRow({
           selectRow(e.shiftKey);
         }
       }}
-      className={`flex items-center justify-between w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
+      className={`group flex items-center justify-between w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
         isDropTarget
           ? 'ring-1 ring-inset ring-foreground bg-primary/8 text-primary'
           : isSelected
@@ -226,7 +226,14 @@ export function LayersRow({
       </span>
 
       <span className='flex shrink-0 items-center gap-0.5'>
+        {/* The eye is an action, shown while the row is pointed at or focused.
+            A hidden layer keeps its crossed eye: that is the row's state. */}
         <span
+          className={
+            isVisible
+              ? 'opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100'
+              : undefined
+          }
           onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
           onClick={(e: React.MouseEvent) => e.stopPropagation()}
         >

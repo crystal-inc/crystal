@@ -2668,7 +2668,7 @@ describe('SelectionHandler Auto Layout spacing', () => {
     t.handler.destroy();
   });
   it.each([20, 0, -20])(
-    'drags a signed gap %i over child overlap and a plain click opens no input',
+    'drags a signed gap %i over child overlap without opening an input',
     async (gap) => {
       const t = spacing(gap);
       const x = 490 + gap / 2;
@@ -2684,6 +2684,55 @@ describe('SelectionHandler Auto Layout spacing', () => {
       t.handler.destroy();
     },
   );
+  it.each([20, -20])(
+    'clicks the gap %i knob to type a signed value, committed as one undo',
+    async (gap) => {
+      const t = spacing(gap);
+      const x = 490 + gap / 2;
+      const readGap = () =>
+        t.ctx.localScene.getEffectiveNode('f')!.components.children!.flexLayout!
+          .distribution.gap;
+      await send(t, 'pointerdown', x, 450);
+      await send(t, 'pointerup', x, 450);
+      const input = t.ctx.interactionSurface!.querySelector('input')!;
+      expect(input.getAttribute('aria-label')).toBe('Auto layout gap');
+      expect(input.value).toBe(String(gap));
+      input.value = '-7.5';
+      input.dispatchEvent(new Event('input'));
+      expect(readGap()).toBe(-7.5);
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+      await t.ctx.interactionTasks.beginReset();
+      t.ctx.interactionTasks.endReset();
+      expect(t.ctx.interactionSurface!.querySelector('input')).toBeNull();
+      expect(
+        t.graph.getNode('f')!.components.children!.flexLayout!.distribution.gap,
+      ).toBe(-7.5);
+      expect(t.undo!.undoStack).toHaveLength(1);
+      t.undo!.undo();
+      expect(readGap()).toBe(gap);
+      t.handler.destroy();
+    },
+  );
+  it('Escape in the gap input restores the gap and records nothing', async () => {
+    const t = spacing();
+    await send(t, 'pointerdown', 500, 450);
+    await send(t, 'pointerup', 500, 450);
+    const input = t.ctx.interactionSurface!.querySelector('input')!;
+    input.value = '44';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+    expect(t.ctx.interactionSurface!.querySelector('input')).toBeNull();
+    expect(
+      t.ctx.localScene.getEffectiveNode('f')!.components.children!.flexLayout!
+        .distribution.gap,
+    ).toBe(20);
+    expect(t.undo!.undoStack).toHaveLength(0);
+    t.handler.destroy();
+  });
   it('chooses the nearer resize handle where spacing hit slop overlaps it', async () => {
     const t = spacing();
     await send(t, 'pointerdown', 402, 500);
@@ -2924,10 +2973,16 @@ describe('SelectionHandler Auto Layout spacing', () => {
     expect(t.undo!.undoStack).toHaveLength(0);
     t.handler.destroy();
   });
-  it('Auto gaps stay read-only, leave the press to the body and plain gap clicks open no input', async () => {
+  it('Auto gaps stay read-only and leave the press to the body', async () => {
     const t = spacing();
+    // A fixed gap's plain click types its value; Escape leaves it unchanged.
     await send(t, 'pointerdown', 500, 450);
     await send(t, 'pointerup', 500, 450);
+    t.ctx
+      .interactionSurface!.querySelector('input')!
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
     expect(t.ctx.interactionSurface!.querySelector('input')).toBeNull();
     const layout = t.graph.getNode('f')!.components.children!.flexLayout!;
     t.graph.updateComponent('f', 'children', {

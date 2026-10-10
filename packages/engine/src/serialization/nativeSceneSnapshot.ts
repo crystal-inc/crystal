@@ -7,6 +7,11 @@ import {
   type TextDocJson,
 } from '../nodes/text/textDocFragment';
 import { SceneGraph } from '../scene/SceneGraph';
+import { portableTextColorSources } from '../scene/textColorSourceHydration';
+import {
+  nativeInstanceTextRangeMapper,
+  reanchorNativeInstanceTextRanges,
+} from './nativeSceneTextRanges';
 import {
   canonicalJsonStringify,
   cloneCanonicalJson,
@@ -535,6 +540,7 @@ export function encodeNativeSceneSnapshot(
   }
 
   const nodes: NativeSceneNodeSnapshot[] = [];
+  const portableInstanceRanges = nativeInstanceTextRangeMapper(graph);
   const emitted = new Set<string>();
   const emit = (id: string, parentId: string | null, depth = 0): void => {
     if (depth > NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth)
@@ -548,7 +554,21 @@ export function encodeNativeSceneSnapshot(
     const runtime = graph.getNode(id);
     if (!runtime) throw new Error(`Missing scene node "${id}"`);
     emitted.add(id);
-    nodes.push(runtimeNodeToSnapshot(runtime, parentId));
+    const properties = portableInstanceRanges(runtime, false);
+    nodes.push(
+      runtimeNodeToSnapshot(
+        properties
+          ? {
+              ...runtime,
+              components: {
+                ...runtime.components,
+                instanceOverrides: { properties },
+              },
+            }
+          : runtime,
+        parentId,
+      ),
+    );
     for (const childId of graph.getChildIds(id)) emit(childId, id, depth + 1);
   };
   for (const id of rootIds) {
@@ -582,6 +602,19 @@ function runtimeNodeToSnapshot(
         hangingPunctuation: text.hangingPunctuation,
         hangingList: text.hangingList,
         doc: textFragmentToPmJson(text.doc),
+      };
+    } else if (
+      key === 'valueSources' &&
+      node.components.text &&
+      node.components.valueSources
+    ) {
+      components.valueSources = {
+        sources: cloneCanonicalJson(
+          portableTextColorSources(
+            node.components.text.doc,
+            node.components.valueSources.sources,
+          ),
+        ),
       };
     } else if (key === 'themeOverrides') {
       components.themeOverrides = cloneCanonicalJson(component);
@@ -641,6 +674,7 @@ export function decodeNativeSceneSnapshot(input: unknown): SceneGraph {
     added.add(node.id);
   };
   for (const node of snapshot.nodes) add(node.id);
+  reanchorNativeInstanceTextRanges(graph);
   return graph;
 }
 

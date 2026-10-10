@@ -267,6 +267,7 @@ export function fixtureState(
     createInstance: unexpectedTestCall,
     removeComponent: unexpectedTestCall,
     toggleAutoLayoutOnSelection: unexpectedTestCall,
+    nudgeSelection: unexpectedTestCall,
     enterEditing: unexpectedTestCall,
     exitEditing: unexpectedTestCall,
     updateEditingCursor: unexpectedTestCall,

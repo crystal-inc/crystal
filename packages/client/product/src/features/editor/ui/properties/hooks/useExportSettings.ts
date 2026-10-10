@@ -32,6 +32,9 @@ export function useExportSettings(targets: readonly ResolvedSceneTarget[]) {
     [node],
   );
 
+  const shown = () =>
+    settings.length > 0 ? settings : [makeDefaultExportSetting()];
+
   const write = (next: ExportSetting[]) => {
     edit('Update export settings', ({ target }) =>
       createSetPropertyIntent(target, PROPERTY_TARGET.exportSettings, next),
@@ -40,11 +43,11 @@ export function useExportSettings(targets: readonly ResolvedSceneTarget[]) {
 
   return {
     settings,
-    addExport: () => write([...settings, makeDefaultExportSetting()]),
+    // The panel always shows one row, the virtual default, when nothing is
+    // stored — so adding to an empty list adds a SECOND row beside it.
+    addExport: () => write([...shown(), makeDefaultExportSetting()]),
     updateExport: (index: number, patch: Partial<ExportSetting>) => {
-      const current =
-        settings.length > 0 ? settings : [makeDefaultExportSetting()];
-      write(current.map((s, i) => (i === index ? { ...s, ...patch } : s)));
+      write(shown().map((s, i) => (i === index ? { ...s, ...patch } : s)));
     },
     removeExport: (index: number) =>
       write(settings.filter((_, i) => i !== index)),

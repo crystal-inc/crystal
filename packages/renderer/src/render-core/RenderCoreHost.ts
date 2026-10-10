@@ -220,6 +220,13 @@ export interface RenderCoreHost {
    * `Promise` (the eyedropper awaits it). `x` / `y` are DEVICE pixels.
    */
   samplePixel(x: number, y: number): RGBA | null | Promise<RGBA | null>;
+  /** One tightly packed, unpremultiplied RGBA8888 rectangle for the pixel loupe. */
+  sampleRegion?(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ): Uint8Array | null | Promise<Uint8Array | null>;
   /** `true` between a context loss and a successful restore (render() no-ops). */
   isContextLost(): boolean;
   /**

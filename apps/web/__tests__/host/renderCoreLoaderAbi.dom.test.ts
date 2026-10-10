@@ -578,3 +578,26 @@ describe('loadRenderCore canvas resource capability at WASM/GL I/O', () => {
     ]).toEqual(before);
   });
 });
+
+it('reads normalized colors and detached pixel regions through the renderer host', async () => {
+  const fake = fakeModule();
+  const { canvas } = canvasWith(context());
+  fake.module.HEAPU8.set([255, 128, 0, 64, 0, 255, 128, 255], 256);
+  vi.mocked(fake.module._sample_pixels).mockReturnValue(256);
+  vi.mocked(fake.module._sample_pixels_len)
+    .mockReturnValueOnce(4)
+    .mockReturnValue(8);
+  const host = await load(fake, canvas);
+  expect(host.samplePixel(12, 34)).toEqual({
+    r: 1,
+    g: 128 / 255,
+    b: 0,
+    a: 64 / 255,
+  });
+  const region = host.sampleRegion(12, 34, 2, 1);
+  expect(region).toEqual(new Uint8Array([255, 128, 0, 64, 0, 255, 128, 255]));
+  fake.module.HEAPU8.fill(0, 256, 264);
+  expect(region?.[0]).toBe(255);
+  expect(fake.module._sample_pixels).toHaveBeenLastCalledWith(12, 34, 2, 1);
+  host.teardown();
+});

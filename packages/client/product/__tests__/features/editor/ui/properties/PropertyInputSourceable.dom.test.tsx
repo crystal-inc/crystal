@@ -373,8 +373,12 @@ describe('PropertyInput — sourceable delegation', () => {
   it('delegates scrub lifecycle and values to an explicit edit binding', async () => {
     const requestPointerLock = HTMLElement.prototype.requestPointerLock;
     const exitPointerLock = document.exitPointerLock;
-    HTMLElement.prototype.requestPointerLock = vi.fn();
-    document.exitPointerLock = vi.fn();
+    HTMLElement.prototype.requestPointerLock = vi.fn(async function (this: HTMLElement) {
+      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: this });
+    });
+    document.exitPointerLock = vi.fn(() => {
+      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: null });
+    });
     const begin = vi.fn();
     const write = vi.fn();
     const end = vi.fn();

@@ -301,6 +301,7 @@ export function FlipGateSpikeScreen() {
       createInstance: () => null,
       removeComponent: () => {},
       toggleAutoLayoutOnSelection: () => {},
+      nudgeSelection: () => {},
       subscribe: (cb) => {
         subs.add(cb);
         return () => subs.delete(cb);

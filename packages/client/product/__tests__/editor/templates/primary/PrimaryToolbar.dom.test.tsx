@@ -1,7 +1,14 @@
 import { useReducer, type ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  render as renderDom,
+  screen,
+} from '@testing-library/react';
 import type { AgentModelSummary } from '@repo/api-contracts';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { WorkspaceTesting } from '@repo/workspace/testing';
 import userEvent from '@testing-library/user-event';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { useAiModeStore } from '@/features/editor/core/stores/aiMode';
@@ -9,6 +16,17 @@ import { useToolStore } from '@/features/editor/core/stores/tools';
 import { Toolbar } from '@/features/editor/ui/toolbar';
 import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
 import { resetE2EEditorToolbarTransientState } from '@/features/e2e-fixtures/editorTransientStateReset';
+import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+
+let toolbarDoc: WorkspaceDoc;
+function render(ui: Parameters<typeof renderDom>[0]) {
+  const doc = toolbarDoc;
+  return renderDom(ui, {
+    wrapper: ({ children }) => (
+      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+    ),
+  });
+}
 
 function ResettablePrimaryToolbar({
   forceAiOpen,
@@ -66,7 +84,10 @@ function menuGroup(label: string) {
     ?.parentElement;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  toolbarDoc = await WorkspaceTesting.open({
+    workspaceId: `toolbar-${crypto.randomUUID()}`,
+  });
   useAiModeStore.setState({ aiActive: false });
   useToolStore.setState({
     activeTool: 'move',
@@ -80,7 +101,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => cleanup());
+afterEach(async () => {
+  cleanup();
+  await toolbarDoc.destroy();
+});
 
 describe('PrimaryToolbar', () => {
   it('exposes one named toolbar as the scope for tool controls', () => {

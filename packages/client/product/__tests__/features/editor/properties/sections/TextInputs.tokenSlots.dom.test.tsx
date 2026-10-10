@@ -131,7 +131,9 @@ describe('TextInputs — Token slots', () => {
     const { user } = await renderText();
     await user.click(screen.getByRole('button', { name: 'Show advanced text options' }));
     for (const control of document.querySelectorAll('button[value="unbound"]')) {
-      expect(control.className).not.toContain('w-0');
+      // A class token, not a substring: `min-w-0` lets a control shrink, `w-0`
+      // collapses it.
+      expect(control.classList.contains('w-0')).toBe(false);
     }
   });
 });
