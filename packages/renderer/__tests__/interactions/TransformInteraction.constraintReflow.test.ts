@@ -77,6 +77,7 @@ function makeCtx(
     },
     worldTransformCache: new WorldTransformCache(),
     presence: {
+      getRemotePresences: () => new Map(),
       getLocalPresence: () => lastPresence,
       setLocalPresence: (p: Presence | null) => {
         lastPresence = p;
