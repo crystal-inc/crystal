@@ -253,7 +253,14 @@ fn harden_webview_scroll(view: &objc2_ui_kit::UIView) {
 /// Explicit pane geometry. CSS origin is top-left of the webview, while the
 /// injected parent layer uses the native webview frame and AppKit's origin.
 /// Called only on the main thread. Render-thread owns drawableSize separately.
-pub fn set_canvas_output_rect(layer: &CAMetalLayer, frame: CGRect, dpr: f64, full_window: bool) {
+pub fn set_canvas_output_rect(
+    layer: &CAMetalLayer,
+    frame: CGRect,
+    dpr: f64,
+    full_window: bool,
+    anchor_right: bool,
+    clip: Option<CGRect>,
+) {
     CATransaction::begin();
     CATransaction::setDisableActions(true);
     layer.setAutoresizingMask(if full_window {
@@ -261,9 +268,43 @@ pub fn set_canvas_output_rect(layer: &CAMetalLayer, frame: CGRect, dpr: f64, ful
     } else {
         CAAutoresizingMask::empty()
     });
+    // Geometry and rendering cross separate native threads. Until the next
+    // drawable arrives, clip the previous frame at its stable screen edge;
+    // CALayer's default Resize gravity stretches it to the new pane width.
+    // Side's right edge is stable as its divider / Tokens opening moves; Main
+    // stays at the window's left edge. Neither order of frame/rect arrival pans
+    // the old image. Respect the texture's vertical orientation on both OSes.
+    // SAFETY: QuartzCore exports these immutable NSString constants for the
+    // entire process lifetime. No mutable framework storage is accessed here.
+    let gravity = unsafe {
+        match (anchor_right, layer.contentsAreFlipped()) {
+            (false, false) => objc2_quartz_core::kCAGravityTopLeft,
+            (false, true) => objc2_quartz_core::kCAGravityBottomLeft,
+            (true, false) => objc2_quartz_core::kCAGravityTopRight,
+            (true, true) => objc2_quartz_core::kCAGravityBottomRight,
+        }
+    };
+    layer.setContentsGravity(gravity);
     layer.setFrame(frame);
     layer.setContentsScale(dpr);
     layer.setMasksToBounds(true);
+    if let Some(clip) = clip {
+        // Reuse one inexpensive mask; the full-window drawable and its painted
+        // pixels stay intact while a divider reveals or hides more of Main.
+        let mask = layer.mask().unwrap_or_else(|| {
+            let mask = CALayer::new();
+            let color = objc2_core_graphics::CGColor::new_generic_gray(0.0, 1.0);
+            mask.setBackgroundColor(Some(&color));
+            mask
+        });
+        mask.setFrame(clip);
+        // SAFETY: this Main-thread-owned mask is neither this layer nor any
+        // ancestor and has no superlayer. CALayer retains it for this lifetime.
+        unsafe { layer.setMask(Some(&mask)) };
+    } else {
+        // SAFETY: removing the owned mask cannot create a layer hierarchy cycle.
+        unsafe { layer.setMask(None) };
+    }
     CATransaction::commit();
 }
 

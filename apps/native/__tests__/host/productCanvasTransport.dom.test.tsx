@@ -292,6 +292,7 @@ it('restores before a preceding quota reply and preserves admission, geometry an
     expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
   );
   const camera = nativeViewportCalls[1]!.at(-1)!;
+  const cameraOrigin = canvases[1]!.getBoundingClientRect();
   await spaces[0]!.resourceBudgets.whenIdle();
   expect(spaces[0]!.resourceBudgets.read().owners).toHaveLength(2);
   const canonical = JSON.stringify(
@@ -352,13 +353,26 @@ it('restores before a preceding quota reply and preserves admission, geometry an
       .getAttribute('aria-valuenow'),
   ).toBe(restoredPartition);
   reconcile();
-  await waitFor(() =>
-    expect(nativeWork[0]!.budgets.at(-1)).toBeGreaterThan(1024 * 1024),
-  );
+  await spaces[0]!.resourceBudgets.whenIdle();
+  // Main can retain its original admitted target throughout a clipped resize.
+  // Verify current admission, rather than require an unnecessary quota write.
+  const mainAdmission = spaces[0]!.resourceBudgets
+    .read()
+    .owners.find((owner) => owner.identity.id === 'main-canvas');
+  expect(mainAdmission?.appliedBytes).toBeGreaterThan(1024 * 1024);
+  expect(mainAdmission?.expansionDeferred).toBe(false);
   expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
   expect(nativeWork).toHaveLength(2);
-  expect(nativeViewportCalls[1]!.at(-1)!.slice(0, 3)).toEqual(
-    camera.slice(0, 3),
+  const returnedCamera = nativeViewportCalls[1]!.at(-1)!;
+  const returnedRect = nativeWork[1]!.rects.at(-1)!;
+  expect(returnedCamera[2]).toBe(camera[2]);
+  expect(returnedRect.x + returnedCamera[0] * returnedCamera[2]).toBeCloseTo(
+    cameraOrigin.x + camera[0] * camera[2],
+    4,
+  );
+  expect(returnedRect.y + returnedCamera[1] * returnedCamera[2]).toBeCloseTo(
+    cameraOrigin.y + camera[1] * camera[2],
+    4,
   );
   expect(nativeWork[1]!.rects.at(-1)?.width).toBe(
     canvases[1]!.getBoundingClientRect().width,
@@ -481,6 +495,17 @@ it('reconciles rapid split resize through the real native transport while a came
   fixture.pendingSideFrame = { entered: enter, reply };
   await user.keyboard('+');
   await entered;
+  const initialViewport = nativeViewportCalls[1]!.at(-1)!;
+  const initialRect = nativeWork[1]!.rects.at(-1)!;
+  const initialScreenX =
+    initialRect.x + (initialViewport[0] + 250) * initialViewport[2];
+  // Like Tokens, the opening changes over an already painted full-window
+  // Main surface. No new backing size may be required to reveal more pixels.
+  const mainSurfaceStart = nativeWork[0]!.sizes.length;
+  expect(nativeWork[0]!.sizes.at(-1)).toEqual([
+    window.innerWidth * 2,
+    window.innerHeight * 2,
+  ]);
   const surfaceStart = nativeWork[1]!.sizes.length;
   const rectStart = nativeWork[1]!.rects.length;
   const separator = screen.getByRole('separator', {
@@ -512,6 +537,24 @@ it('reconciles rapid split resize through the real native transport while a came
   );
   expect(nativeWork[1]!.sizes.slice(surfaceStart)).toEqual([[700, 1200]]);
   expect(nativeWork[1]!.rects.slice(rectStart)).toHaveLength(1);
+  // The actual encoded camera and delivered native rect must cancel the pane's
+  // origin movement, even when intermediate geometry is coalesced behind a frame.
+  await waitFor(() => {
+    const camera = nativeViewportCalls[1]!.at(-1)!;
+    const rect = nativeWork[1]!.rects.at(-1)!;
+    expect(rect.x + (camera[0] + 250) * camera[2]).toBeCloseTo(
+      initialScreenX,
+      3,
+    );
+  });
+  expect(nativeWork[0]!.sizes).toHaveLength(mainSurfaceStart);
+  expect(nativeWork[0]!.rects.at(-1)).toMatchObject({
+    x: 0,
+    y: 0,
+    width: window.innerWidth,
+    height: window.innerHeight,
+    clip: { x: 0, y: 0, width: 562, height: window.innerHeight },
+  });
   expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
     100, 100,
   ]);

@@ -60,6 +60,7 @@ import { profilerFrameFromSample } from '@/features/editor/devtools/tabs/perform
 import type { WakeSource } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import { getClientHost, type NativeRenderCoreHost } from '@/platform';
 import { mainCanvasViewState } from '../engine/canvasStateBinding';
+import { createCanvasGeometryPublisher } from './canvasGeometry';
 import { isMainCanvasSession, type CanvasSession } from './canvasSession';
 import { isTypingInInput } from '@/shared/utils/keyboard';
 
@@ -100,6 +101,9 @@ export function useCanvasEngine(
     const main = session?.main ?? true;
     const container = containerRef.current;
     if (!container || signal.aborted) return;
+    // An opening clips input/overlays independently of the renderer's surface.
+    // Main stays full-window beneath Tokens and the resource-independent split.
+    const opening = container.closest<HTMLElement>('[data-canvas-opening]');
     const renderer = getClientHost().renderer;
     const resourceBudgets =
       editorSpace?.resourceBudgets ?? createSharedResourceBudget();
@@ -174,20 +178,20 @@ export function useCanvasEngine(
     // root itself unmounts.
     const detachAccessibility = attachCanvasAccessibility(container, provider);
 
+    const publishGeometry = createCanvasGeometryPublisher(state, !main);
     const publishOrigin = (): void => {
       const rect = container.getBoundingClientRect();
-      state.viewportSize.getState().setOrigin(rect.x, rect.y);
+      publishGeometry({
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+      });
     };
     publishOrigin();
-    // Track CSS size of the canvas mount for viewport-focus math.
-    state.viewportSize
-      .getState()
-      .setSize(container.clientWidth, container.clientHeight);
     const resizeObserver = new ResizeObserver(([entry]) => {
       if (!entry || !canPublish()) return;
-      const { width, height } = entry.contentRect;
       publishOrigin();
-      state.viewportSize.getState().setSize(width, height);
     });
     resizeObserver.observe(container);
 
@@ -531,6 +535,13 @@ export function useCanvasEngine(
         const publishRect = () => {
           publishOrigin();
           const rect = canvas.getBoundingClientRect();
+          const openingRect = opening?.getBoundingClientRect();
+          const clipped =
+            openingRect &&
+            (openingRect.x !== rect.x ||
+              openingRect.y !== rect.y ||
+              openingRect.width !== rect.width ||
+              openingRect.height !== rect.height);
           host.setCanvasRect?.({
             x: rect.x,
             y: rect.y,
@@ -539,10 +550,22 @@ export function useCanvasEngine(
             dpr: window.devicePixelRatio || 1,
             viewportHeight: window.innerHeight,
             viewportWidth: window.innerWidth,
+            contentAnchor: main ? 'left' : 'right',
+            clip:
+              clipped && openingRect
+                ? {
+                    x: openingRect.x,
+                    y: openingRect.y,
+                    width: openingRect.width,
+                    height: openingRect.height,
+                  }
+                : undefined,
           });
         };
+        // Observe the opening too: divider movement changes the native mask,
+        // while the engine's density watcher sees an unchanged Main surface.
         const geometryWatcher = installCanvasDensityWatcher(
-          container!,
+          opening ?? container!,
           publishRect,
         );
         publishRect();

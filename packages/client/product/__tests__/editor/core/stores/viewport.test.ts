@@ -1,6 +1,9 @@
 import { nodeSceneTarget } from '@repo/engine/scene';
-import { describe, it, expect, beforeEach } from 'vitest';
-import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import {
+  createViewportStore,
+  useViewportStore,
+} from '@/features/editor/core/stores/viewport';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { DEFAULT_VIEWPORT } from '@repo/engine/geometry';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
@@ -47,5 +50,48 @@ describe('useViewportStore camera move clears hover', () => {
     useSelectionStore.getState().setHovered(nodeSceneTarget('node-a'));
     useViewportStore.getState().setViewport({ scale: DEFAULT_VIEWPORT.scale });
     expect(hoveredNodeId()).toBe('node-a');
+  });
+});
+
+describe('viewport origin rebasing', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('keeps hover because the scene did not move on screen', () => {
+    useSelectionStore.getState().setHovered(nodeSceneTarget('node-a'));
+    const viewport = createViewportStore();
+    viewport.getState().rebaseOrigin(80, -20);
+    expect(viewport.getState()).toMatchObject({
+      x: DEFAULT_VIEWPORT.x + 80,
+      y: DEFAULT_VIEWPORT.y - 20,
+      scale: DEFAULT_VIEWPORT.scale,
+    });
+    expect(hoveredNodeId()).toBe('node-a');
+  });
+
+  it('preserves an in-flight zoom and its final target across origin changes', () => {
+    let tick: FrameRequestCallback | undefined;
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      tick = callback;
+      return 1;
+    });
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const viewport = createViewportStore();
+      viewport.getState().setViewport({ x: 0, y: 0, scale: 1 });
+      viewport.getState().animateTo({ x: 100, y: 50, scale: 2 }, 200);
+      viewport.getState().rebaseOrigin(80, -20);
+      tick?.(100);
+      expect(viewport.getState()).toMatchObject({
+        x: 167.5,
+        y: 23.75,
+        scale: 1.875,
+      });
+      viewport.getState().rebaseOrigin(-30, 10);
+      tick?.(200);
+      expect(viewport.getState()).toMatchObject({ x: 150, y: 40, scale: 2 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

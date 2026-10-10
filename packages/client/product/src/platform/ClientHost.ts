@@ -317,9 +317,8 @@ export interface NativeRenderCoreHost extends RenderCoreHost {
   /**
    * Show or hide the native canvas layer — lifecycle, not geometry.
    *
-   * The OS keeps the layer sized, so the product never reports a rect: that would
-   * tie the layer to a measurement only the webview can take, and its layout
-   * trails a live window resize.
+   * Visibility is independent of pane geometry, which setCanvasRect publishes.
+   * The OS keeps a full-window surface sized during live window resizing.
    */
   setCanvasActive(active: boolean): void;
   /** Pane geometry in webview CSS pixels; absent keeps the transitional full-window host. */
@@ -331,6 +330,10 @@ export interface NativeRenderCoreHost extends RenderCoreHost {
     dpr: number;
     viewportHeight: number;
     viewportWidth: number;
+    /** Keep the previous native frame stationary while its opening resizes. */
+    contentAnchor?: 'left' | 'right';
+    /** Visible opening in webview CSS pixels, independent of backing size. */
+    clip?: { x: number; y: number; width: number; height: number };
   }): void;
   teardown(): void;
   /**

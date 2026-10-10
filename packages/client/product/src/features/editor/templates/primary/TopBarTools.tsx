@@ -3,6 +3,7 @@ import {
   Minimize2,
   PanelRightClose,
   PlusSquare,
+  Square,
 } from '@repo/ui-kit/icons';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
@@ -52,8 +53,13 @@ export function TopBarTools({ separated = true }: { separated?: boolean }) {
           >
             <span
               aria-hidden='true'
-              className='flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border-[1.5px] px-0.5 text-[11px] font-medium leading-none tabular-nums'
+              className='relative flex size-4 items-center justify-center text-[9px] font-medium leading-none tabular-nums'
             >
+              <Square
+                size={16}
+                strokeWidth={1.75}
+                className='absolute inset-0'
+              />
               {editor.sidePane?.tabs.length}
             </span>
           </button>
@@ -70,7 +76,7 @@ export function TopBarTools({ separated = true }: { separated?: boolean }) {
             >
               <PanelRightClose
                 aria-hidden='true'
-                size={18}
+                size={16}
                 strokeWidth={1.75}
               />
             </button>
@@ -84,7 +90,7 @@ export function TopBarTools({ separated = true }: { separated?: boolean }) {
             onClick={() => (restoreHidden ? editor.show() : editor.openTools())}
             className={`${TOP_BAR_ICON_BUTTON_CLASS_NAME} aria-expanded:bg-app-control-hover aria-expanded:text-foreground`}
           >
-            <PlusSquare aria-hidden='true' size={18} strokeWidth={1.75} />
+            <PlusSquare aria-hidden='true' size={16} strokeWidth={1.75} />
           </button>
         </>
       )}
