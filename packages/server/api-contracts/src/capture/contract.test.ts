@@ -7,12 +7,19 @@ import {
 
 describe('capture viewport', () => {
   it('defaults to a 1440px full-height render', () => {
-    expect(ViewportSchema.parse({})).toEqual({ width: 1440, height: 900, pixelRatio: 1, fullHeight: true })
-  })
+    expect(ViewportSchema.parse({})).toEqual({
+      width: 1440,
+      height: 900,
+      pixelRatio: 1,
+      fullHeight: true,
+    });
+  });
 
   it('accepts widths up to the cap', () => {
-    expect(ViewportSchema.parse({ width: MAX_CAPTURE_VIEWPORT_WIDTH }).width).toBe(4096)
-  })
+    expect(
+      ViewportSchema.parse({ width: MAX_CAPTURE_VIEWPORT_WIDTH }).width,
+    ).toBe(4096);
+  });
 
   it.each([MAX_CAPTURE_VIEWPORT_WIDTH + 1, 1_000_000, 0, -1, 1.5])(
     'refuses width %s',
@@ -38,10 +45,11 @@ it('accepts the old capture input and only known editable format versions', () =
   ).toBe(false);
 });
 
-
-it('defaults web import to pixel-perfect mode and accepts an explicit editable capture', () => {
-  expect(CaptureInputSchema.parse({ url: 'https://example.com' }).mode).toBe('pixel-perfect')
-  expect(CaptureInputSchema.parse({ url: 'https://example.com', mode: 'editable' }).mode).toBe('editable')
-  expect(CaptureInputSchema.safeParse({ url: 'https://example.com', mode: 'unknown' }).success).toBe(false)
-  expect(ViewportSchema.parse({ width: 800, height: 600 }).height).toBe(600)
-})
+it('has a single design-layer output and ignores obsolete bitmap selectors', () => {
+  const input = CaptureInputSchema.parse({
+    url: 'https://example.com',
+    mode: 'pixel-perfect',
+  });
+  expect(input).not.toHaveProperty('mode');
+  expect(ViewportSchema.parse({ width: 800, height: 600 }).height).toBe(600);
+});

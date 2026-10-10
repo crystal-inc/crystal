@@ -10,9 +10,12 @@ vi.mock('@/shared/api/client', () => ({
   apiClient: { capture: { renderWebLayers: capture } },
 }));
 
-afterEach(() => { capture.mockReset(); vi.unstubAllGlobals() })
+afterEach(() => {
+  capture.mockReset();
+  vi.unstubAllGlobals();
+});
 
-it('requests a pixel-perfect import at a fixed original viewport', async () => {
+it('requests editable design layers at the original viewport', async () => {
   capture.mockResolvedValueOnce({
     layerTree: { root: {} },
     warnings: [],
@@ -22,17 +25,24 @@ it('requests a pixel-perfect import at a fixed original viewport', async () => {
   expect(capture).toHaveBeenCalledWith({
     url: 'https://example.com',
     viewport: { width: 800, height: 900, pixelRatio: 1, fullHeight: true },
-    mode: 'pixel-perfect',
     formatVersion: 2,
   });
 });
 
-it('captures at the current Retina density so imported text is not upscaled from a low-resolution bitmap', async () => {
-  vi.stubGlobal('devicePixelRatio', 2)
-  capture.mockResolvedValueOnce({ layerTree: { root: {} }, warnings: [], metrics: {} })
-  await renderWebLayers('https://example.com')
-  expect(capture).toHaveBeenLastCalledWith({ url: 'https://example.com', viewport: { width: 1440, height: 900, pixelRatio: 2, fullHeight: true }, mode: 'pixel-perfect', formatVersion: 2 })
-})
+it('requests current display density while preserving editable design layers', async () => {
+  vi.stubGlobal('devicePixelRatio', 2);
+  capture.mockResolvedValueOnce({
+    layerTree: { root: {} },
+    warnings: [],
+    metrics: {},
+  });
+  await renderWebLayers('https://example.com');
+  expect(capture).toHaveBeenLastCalledWith({
+    url: 'https://example.com',
+    viewport: { width: 1440, height: 900, pixelRatio: 2, fullHeight: true },
+    formatVersion: 2,
+  });
+});
 
 describe('captureErrorMessage', () => {
   it('maps UNSAFE_URL to a safety message', () => {
@@ -66,8 +76,12 @@ describe('captureErrorMessage', () => {
   });
 
   it('falls back to a generic message for a non-error value', () => {
-    expect(captureErrorMessage('boom')).toBe('Import failed. Please try again.');
+    expect(captureErrorMessage('boom')).toBe(
+      'Import failed. Please try again.',
+    );
     expect(captureErrorMessage(null)).toBe('Import failed. Please try again.');
-    expect(captureErrorMessage(undefined)).toBe('Import failed. Please try again.');
+    expect(captureErrorMessage(undefined)).toBe(
+      'Import failed. Please try again.',
+    );
   });
 });

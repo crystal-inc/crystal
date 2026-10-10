@@ -11,18 +11,29 @@ import type {
   WebImportLayerNode,
   WebImportLayerTree,
 } from '@repo/api-contracts';
-import type { ImportWarning } from '@repo/engine/import';
+import type { ImportWarning, SourceImportFont } from '@repo/engine/import';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 import { mapKind } from './mapKind';
 import { convertTransform } from './convertTransform';
 import { convertFills, convertStrokes, hasImageFill } from './convertPaint';
 import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
-import { resolveImageSrc, isImportAssetWithinCap, MAX_IMPORT_ASSET_BYTES } from './convertImage';
-import { appendSvgVectorNodes, isSvgDataUrl, decodeSvgDataUrl } from './convertSvg';
+import {
+  resolveImageSrc,
+  isImportAssetWithinCap,
+  MAX_IMPORT_ASSET_BYTES,
+} from './convertImage';
+import {
+  appendSvgVectorNodes,
+  isSvgDataUrl,
+  decodeSvgDataUrl,
+} from './convertSvg';
 import type { FontFamilyResolver } from './fontFamily';
+import { convertWebFonts } from './convertWebFonts';
 
-export type ConvertWebLayersOptions = Readonly<{ resolveFontFamily?: FontFamilyResolver }>;
+export type ConvertWebLayersOptions = Readonly<{
+  resolveFontFamily?: FontFamilyResolver;
+}>;
 
 export interface ConvertResult {
   nodes: BaseNode[];
@@ -35,6 +46,7 @@ export interface ConvertResult {
    *  merges these with the server's capture warnings for the UI. */
   warnings: ImportWarning[];
   assets: Map<string, Uint8Array>;
+  fonts?: readonly SourceImportFont[];
 }
 
 /**
@@ -77,6 +89,7 @@ interface ConversionContext {
   readonly options: ConvertWebLayersOptions;
   readonly stagedAssets: Map<string, Uint8Array>;
   readonly fontSubstitutions: Set<string>;
+  readonly sourceFontFamilies: ReadonlySet<string>;
   readonly decodedFills: Map<
     string,
     { hash: string; bytes: Uint8Array } | null
@@ -92,6 +105,7 @@ function applyCapturedStyle(
   const { assets, warnings, stagedAssets } = context;
   node.components.transform = {
     ...node.components.transform,
+    ...convertTransform(layer.rect),
     rotation: layer.rotation ?? node.components.transform.rotation,
   };
   node.components.appearance = {
@@ -203,7 +217,10 @@ async function processNode(
     } else {
       // SVG node with empty markup — nothing to decode; fall through to a default
       // (empty) path placeholder and surface the loss.
-      warnings.push({ feature: 'Web import', reason: `SVG content empty for "${layer.name}"` });
+      warnings.push({
+        feature: 'Web import',
+        reason: `SVG content empty for "${layer.name}"`,
+      });
     }
   }
 
@@ -217,7 +234,10 @@ async function processNode(
   // the more specific "too large" loss).
   let assetOversized = false;
   if (nodeType === 'image') {
-    const assetId = layer.kind === 'image' ? layer.assetId : hasImageFill(layer.fills)?.assetId;
+    const assetId =
+      layer.kind === 'image'
+        ? layer.assetId
+        : hasImageFill(layer.fills)?.assetId;
     const resolved = assetId ? resolveImageSrc(assetId, assets) : null;
 
     // Oversized-asset guard: a data URL far beyond a sane cap is DROPPED (never
@@ -281,6 +301,16 @@ async function processNode(
   applyCapturedStyle(node, layer, context);
 
   if (layer.kind === 'text') {
+    // A measured run begins at the browser's font-cell top, which already includes
+    // CSS half-leading. The renderer expects the line-box top; undo that offset
+    // while preserving the captured line-height as an editable typography value.
+    if (layer.text.measured && layer.text.lineHeight) {
+      const lineHeight =
+        layer.text.lineHeight.unit === 'px'
+          ? layer.text.lineHeight.value
+          : (layer.text.fontSize * layer.text.lineHeight.value) / 100;
+      node.components.transform.y += (layer.rect.height - lineHeight) / 2;
+    }
     node.components.text = convertText(layer, options.resolveFontFamily);
     const sourceFamily = layer.text.fontFamily;
     if (options.resolveFontFamily && sourceFamily) {
@@ -293,6 +323,7 @@ async function processNode(
       );
       if (
         !stack.includes(resolved.toLowerCase()) &&
+        !context.sourceFontFamilies.has(resolved) &&
         !context.fontSubstitutions.has(sourceFamily)
       ) {
         context.fontSubstitutions.add(sourceFamily);
@@ -373,7 +404,18 @@ async function processNode(
  * Async because SVG layers are decoded to vector geometry through the engine's
  * `parseSvg` importer.
  */
-export async function convertWebLayers(tree: WebImportLayerTree, options: ConvertWebLayersOptions = {}): Promise<ConvertResult> {
+export async function convertWebLayers(
+  tree: WebImportLayerTree,
+  options: ConvertWebLayersOptions = {},
+): Promise<ConvertResult> {
+  const sourceFonts = convertWebFonts(
+    tree.fonts ?? [],
+    options.resolveFontFamily,
+  );
+  const resolvedOptions = {
+    ...options,
+    resolveFontFamily: sourceFonts.resolveFontFamily,
+  };
   const nodes: BaseNode[] = [];
   const warnings: ImportWarning[] = [];
   const stagedAssets = new Map<string, Uint8Array>();
@@ -389,7 +431,10 @@ export async function convertWebLayers(tree: WebImportLayerTree, options: Conver
         assets: tree.assets,
         nodes,
         warnings,
-        options,
+        options: resolvedOptions,
+        sourceFontFamilies: new Set(
+          sourceFonts.fonts.map((font) => font.family),
+        ),
         stagedAssets,
         fontSubstitutions: new Set(),
         decodedFills: new Map(),
@@ -403,5 +448,11 @@ export async function convertWebLayers(tree: WebImportLayerTree, options: Conver
       reason: `Skipped "${tree.root.name || tree.root.kind}" — conversion failed: ${reason}`,
     });
   }
-  return { nodes, rootIds, warnings, assets: stagedAssets };
+  return {
+    nodes,
+    rootIds,
+    warnings,
+    assets: stagedAssets,
+    ...(sourceFonts.fonts.length ? { fonts: sourceFonts.fonts } : {}),
+  };
 }

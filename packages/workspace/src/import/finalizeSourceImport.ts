@@ -78,7 +78,9 @@ import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
 const DESCRIBED_PROBLEMS = 3;
 
 function describeImportRejection(problems: readonly SourceIRProblem[]): string {
-  const described = problems.slice(0, DESCRIBED_PROBLEMS).map(describeSourceIRProblem);
+  const described = problems
+    .slice(0, DESCRIBED_PROBLEMS)
+    .map(describeSourceIRProblem);
   const more = problems.length - described.length;
   return [
     'This file could not be imported.',
@@ -118,7 +120,8 @@ export async function finalizeSourceImport(
   // 1. Validate the WHOLE IR off-document FIRST. A defect aborts before any
   //    write with a typed error — the document is never partially mutated.
   const validation = validateSourceIR(ir);
-  if (!validation.ok) throw new SourceImportValidationError(validation.problems);
+  if (!validation.ok)
+    throw new SourceImportValidationError(validation.problems);
 
   // Map IR pages to doc pages positionally. Allocation is OUTSIDE the atomic (see
   // the "Pages" note above — the page-registry observer only registers a new page
@@ -138,9 +141,12 @@ export async function finalizeSourceImport(
   const runner = new WorkspaceActionRunner(doc, { ownerId: 'source-import' });
   const outcome = await runner.run(options.label, (mutation) => {
     // 2. Stage assets content-addressed; dedup — skip a hash already registered.
-    for (const [hash, bytes] of ir.assets) {
-      if (doc.getImage(hash) === null) doc.addImage(hash, bytes);
-    }
+    doc.stageBinaryResourcesForAtomic({
+      fonts: ir.fonts ?? [],
+      images: [...ir.assets]
+        .filter(([id]) => doc.getImage(id) === null)
+        .map(([id, bytes]) => ({ id, bytes })),
+    });
 
     // 3. Insert each page's nodes (parents-first is a validated invariant → no
     //    re-sort) and name the page after its IR meta.
@@ -154,7 +160,11 @@ export async function finalizeSourceImport(
   });
 
   if (!outcome.ok) {
-    throw new AtomicError(options.label, outcome.error.cause, outcome.error.rolledBack);
+    throw new AtomicError(
+      options.label,
+      outcome.error.cause,
+      outcome.error.rolledBack,
+    );
   }
 
   return { warnings: ir.warnings, rootIdsByPage };

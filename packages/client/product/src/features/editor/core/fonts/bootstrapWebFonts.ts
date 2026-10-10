@@ -9,7 +9,7 @@ import {
   type FontLoader,
 } from '@repo/renderer';
 import { fontTupleKey, scanDocFonts, type UsedFont } from '@repo/engine/nodes';
-import type { WorkspacePage } from '@repo/workspace';
+import type { WorkspacePage, WorkspaceFontResource } from '@repo/workspace';
 import { FONT_LIST } from './fontList';
 import { buildFontManifest } from './fontManifest';
 
@@ -120,8 +120,26 @@ export interface DocObserverHandle {
 export function createDocObserverHandle(
   initialScene: WorkspacePage['sceneGraph'],
   loader: FontLoader = getSharedFontLoader(),
+  getEmbeddedFonts: () => readonly WorkspaceFontResource[] = () => [],
 ): DocObserverHandle {
   // This handle's ownership identity for the shared font-count slot.
+  const documentLoader: FontLoader = {
+    ...loader,
+    async ensureFontLoaded(family, weight, italic) {
+      const stored = findDocumentFont(
+        getEmbeddedFonts(),
+        family,
+        weight,
+        italic,
+      );
+      if (!stored) return loader.ensureFontLoaded(family, weight, italic);
+      await registerFont(family, stored.bytes.slice().buffer, {
+        weight,
+        italic,
+        axes: { wght: weight },
+      });
+    },
+  };
   const token: object = {};
   let fontLoadUnsub: (() => void) | null = null;
   let disposed = false;
@@ -142,7 +160,7 @@ export function createDocObserverHandle(
     // The font-load observer keeps the harfbuzz byte-bus fed as new (family,
     // weight, italic) tuples enter the doc — typing, a multiplayer peer, a
     // page switch — so render-core always has the bytes it needs to paint.
-    fontLoadUnsub = attachFontLoadObserver({ scene, loader });
+    fontLoadUnsub = attachFontLoadObserver({ scene, loader: documentLoader });
   }
 
   attach(initialScene);
@@ -187,6 +205,7 @@ export async function loadDocumentFonts(
   page: Pick<WorkspacePage, 'sceneGraph'>,
   loader: FontLoader = getSharedFontLoader(),
   handle?: DocObserverHandle,
+  embedded: readonly WorkspaceFontResource[] = [],
 ): Promise<DocumentFontBootstrapResult> {
   const scanned = scanDocFonts(page.sceneGraph);
   const fontCount = new Set(
@@ -208,7 +227,7 @@ export async function loadDocumentFonts(
     setCurrentDocFontCount(fontCount);
   }
 
-  return ensureDocumentFontsResident(page, loader, scanned);
+  return ensureDocumentFontsResident(page, loader, scanned, embedded);
 }
 
 /**
@@ -228,6 +247,7 @@ export async function ensureDocumentFontsResident(
   page: Pick<WorkspacePage, 'sceneGraph'>,
   loader: FontLoader = getSharedFontLoader(),
   scanned: readonly UsedFont[] = scanDocFonts(page.sceneGraph),
+  embedded: readonly WorkspaceFontResource[] = [],
 ): Promise<DocumentFontBootstrapResult> {
   if (scanned.length === 0) return { scanned, failed: [] };
 
@@ -267,6 +287,28 @@ export async function ensureDocumentFontsResident(
   const failed: UsedFont[] = [];
   await Promise.all(
     scanned.map(async (font) => {
+      const exact = findDocumentFont(
+        embedded,
+        font.family,
+        font.weight,
+        font.italic,
+      );
+      if (exact) {
+        try {
+          await registerFont(font.family, exact.bytes.slice().buffer, {
+            weight: font.weight,
+            italic: font.italic,
+            axes: { wght: font.weight },
+          });
+        } catch (error) {
+          failed.push(font);
+          console.warn(
+            `[loadDocumentFonts] exact document font failed for ${font.family}`,
+            error,
+          );
+        }
+        return;
+      }
       const hit = cachedByTuple.get(
         fontTupleKey(font.family, font.weight, font.italic),
       );
@@ -315,4 +357,20 @@ export async function ensureDocumentFontsResident(
     }),
   );
   return { scanned, failed };
+}
+
+/** Source variable fonts remain usable when edits introduce a new weight tuple. */
+export function findDocumentFont(
+  fonts: readonly WorkspaceFontResource[],
+  family: string,
+  weight: number,
+  italic: boolean,
+) {
+  return fonts
+    .filter((font) => font.family === family)
+    .sort(
+      (a, b) =>
+        Number(a.italic !== italic) - Number(b.italic !== italic) ||
+        Math.abs(a.weight - weight) - Math.abs(b.weight - weight),
+    )[0];
 }

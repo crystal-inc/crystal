@@ -386,3 +386,67 @@ describe('ImportWarning shape', () => {
     expect(attached?.nodeId).toBe('n-42');
   });
 });
+
+it.each([
+  {
+    id: '',
+    family: 'Source',
+    weight: 400,
+    italic: false,
+    bytes: new Uint8Array([1]),
+  },
+  {
+    id: 'font',
+    family: '',
+    weight: 400,
+    italic: false,
+    bytes: new Uint8Array([1]),
+  },
+  {
+    id: 'font',
+    family: 'Source',
+    weight: Infinity,
+    italic: false,
+    bytes: new Uint8Array([1]),
+  },
+  {
+    id: 'font',
+    family: 'Source',
+    weight: 400,
+    italic: false,
+    bytes: new Uint8Array(),
+  },
+  {
+    id: 'font',
+    family: 'Source',
+    weight: 400,
+    italic: false,
+    bytes: new Uint8Array(5_000_001),
+  },
+])('rejects invalid exact font resources before import mutation', (font) => {
+  const result = validateSourceIR({
+    pages: [],
+    assets: new Map(),
+    warnings: [],
+    fonts: [font],
+  });
+  expect(result.ok).toBe(false);
+  if (!result.ok) expect(result.problems[0]!.kind).toBe('malformed-source-ir');
+});
+
+it('rejects ambiguous duplicated exact font resource identities', () => {
+  const font = {
+    id: 'font',
+    family: 'Source',
+    weight: 400,
+    italic: false,
+    bytes: new Uint8Array([1]),
+  };
+  const result = validateSourceIR({
+    pages: [],
+    assets: new Map(),
+    warnings: [],
+    fonts: [font, font],
+  });
+  expect(result.ok).toBe(false);
+});
