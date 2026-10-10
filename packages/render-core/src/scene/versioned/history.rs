@@ -40,6 +40,32 @@ where
         }
     }
 
+    /// Capture only when a live pin lacks a recorded value for this key.
+    /// Existing pins resolve the first change after their revision, so further
+    /// copies are unnecessary until a pin reaches the last captured change.
+    /// `change_revision` must already be allocated on this owner's clock.
+    /// A pin registered concurrently after that advance has revision at least
+    /// `change_revision`: it observes this mutation and needs the NEXT pre-value.
+    pub(crate) fn record_lazy(
+        &mut self,
+        registry: &PinRegistry,
+        change_revision: u64,
+        key: K,
+        capture: impl FnOnce() -> V,
+    ) {
+        self.collect(registry);
+        let last_captured_revision = self
+            .entries
+            .get(&key)
+            .and_then(|versions| versions.last())
+            .map(|(revision, _)| *revision)
+            .unwrap_or(0);
+        if !registry.has_pin_in_range(last_captured_revision, change_revision) {
+            return;
+        }
+        self.record(registry, change_revision, key, capture());
+    }
+
     pub fn resolve(&self, key: &K, pin_revision: u64) -> Option<&V> {
         self.entries.get(key).and_then(|versions| {
             versions

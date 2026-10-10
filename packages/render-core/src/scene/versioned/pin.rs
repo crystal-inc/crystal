@@ -50,6 +50,13 @@ impl PinRegistry {
         self.lock().active.values().copied().min()
     }
 
+    pub(super) fn has_pin_in_range(&self, from_inclusive: u64, to_exclusive: u64) -> bool {
+        self.lock()
+            .active
+            .values()
+            .any(|revision| from_inclusive <= *revision && *revision < to_exclusive)
+    }
+
     pub fn revision(&self) -> u64 {
         self.lock().revision
     }

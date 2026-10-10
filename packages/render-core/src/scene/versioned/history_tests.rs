@@ -91,6 +91,111 @@ fn old_and_new_pins_resolve_their_own_value_and_release_storage() {
     assert_eq!(history.resolve(&1, later.revision()), Some(&Some(20)));
 }
 
+#[test]
+fn lazy_capture_runs_only_for_a_revision_a_live_pin_can_read() {
+    let registry = PinRegistry::new();
+    let mut history = VersionHistory::new();
+    let captures = std::cell::Cell::new(0);
+    let unpinned = registry.advance();
+    history.record_lazy(&registry, unpinned, 1, || {
+        captures.set(captures.get() + 1);
+        Some(10)
+    });
+    assert_eq!(captures.get(), 0);
+    let earlier = registry.pin();
+    for value in 10..20 {
+        let revision = registry.advance();
+        history.record_lazy(&registry, revision, 1, || {
+            captures.set(captures.get() + 1);
+            Some(value)
+        });
+    }
+    assert_eq!(captures.get(), 1);
+    assert_eq!(history.resolve(&1, earlier.revision()), Some(&Some(10)));
+
+    let current = registry.pin();
+    let revision = registry.advance();
+    history.record_lazy(&registry, revision, 1, || {
+        captures.set(captures.get() + 1);
+        None
+    });
+    history.record_lazy(&registry, revision, 1, || panic!("duplicate pre-value"));
+    assert_eq!(captures.get(), 2);
+    assert_eq!(history.resolve(&1, current.revision()), Some(&None));
+    drop(earlier);
+    history.collect(&registry);
+    assert_eq!(history.len(), 1);
+    drop(current);
+    history.collect(&registry);
+    assert!(history.is_empty());
+}
+
+#[test]
+fn a_concurrent_pin_after_clock_advance_needs_the_next_pre_value() {
+    let registry = PinRegistry::new();
+    let mut history = VersionHistory::new();
+    let earlier = registry.pin();
+    let first = registry.advance();
+    history.record_lazy(&registry, first, 1, || Some(10));
+
+    let second = registry.advance();
+    let shared = registry.clone();
+    let current = std::thread::spawn(move || shared.pin()).join().unwrap();
+    assert_eq!(current.revision(), second);
+    history.record_lazy(&registry, second, 1, || {
+        panic!("pin observes this mutation")
+    });
+    let third = registry.advance();
+    history.record_lazy(&registry, third, 1, || Some(30));
+    assert_eq!(history.resolve(&1, earlier.revision()), Some(&Some(10)));
+    assert_eq!(history.resolve(&1, current.revision()), Some(&Some(30)));
+    assert_eq!(history.len(), 2);
+    drop(earlier);
+    history.collect(&registry);
+    assert_eq!(history.len(), 1);
+    assert_eq!(history.resolve(&1, current.revision()), Some(&Some(30)));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(128))]
+    #[test]
+    fn lazy_history_reads_match_independent_snapshots(
+        steps in prop::collection::vec((0u8..6, 0u32..12, prop::option::of(any::<i16>())), 1..256)
+    ) {
+        let registry = PinRegistry::new();
+        let mut history = VersionHistory::new();
+        let mut live = HashMap::<u32, i16>::new();
+        let mut snapshots = Vec::<(ScenePin, HashMap<u32, i16>)>::new();
+        for (action, key, value) in steps {
+            match action {
+                0 if snapshots.len() < 16 => snapshots.push((registry.pin(), live.clone())),
+                1 if !snapshots.is_empty() => { snapshots.remove(key as usize % snapshots.len()); }
+                2 => history.collect(&registry),
+                _ => {
+                    let revision = registry.advance();
+                    let previous = live.get(&key).copied();
+                    history.record_lazy(&registry, revision, key, || previous);
+                    if let Some(value) = value {
+                        live.insert(key, value);
+                    } else {
+                        live.remove(&key);
+                    }
+                }
+            }
+            for (pin, snapshot) in &snapshots {
+                for key in 0..12 {
+                    let actual = history.resolve(&key, pin.revision()).copied()
+                        .unwrap_or_else(|| live.get(&key).copied());
+                    prop_assert_eq!(actual, snapshot.get(&key).copied());
+                }
+            }
+        }
+        drop(snapshots);
+        history.collect(&registry);
+        prop_assert!(history.is_empty());
+    }
+}
+
 struct PinOnDrop {
     registry: PinRegistry,
     pins: Arc<Mutex<Vec<ScenePin>>>,
@@ -139,6 +244,46 @@ fn no_pin_collection_clears_values_recorded_after_reentrant_pin_creation() {
         },
     );
     assert_eq!(pins.lock().unwrap().len(), 1);
+    assert_eq!(history.len(), 1);
+    pins.lock().unwrap().clear();
+    history.collect(&registry);
+    assert!(history.is_empty());
+    assert_eq!(drops.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn lazy_capture_rechecks_pins_created_by_collection_destructors() {
+    let registry = PinRegistry::new();
+    let pins = Arc::new(Mutex::new(Vec::new()));
+    let drops = Arc::new(AtomicUsize::new(0));
+    let mut history = VersionHistory::new();
+    let initial = registry.pin();
+    let first = registry.advance();
+    history.record(
+        &registry,
+        first,
+        1,
+        PinOnDrop {
+            registry: registry.clone(),
+            pins: pins.clone(),
+            drops: drops.clone(),
+            activate: true,
+        },
+    );
+    drop(initial);
+    let second = registry.advance();
+    history.record_lazy(&registry, second, 2, || {
+        panic!("new pin observes this mutation")
+    });
+    assert_eq!(pins.lock().unwrap().len(), 1);
+    assert!(history.is_empty());
+    let third = registry.advance();
+    history.record_lazy(&registry, third, 2, || PinOnDrop {
+        registry: registry.clone(),
+        pins: pins.clone(),
+        drops: drops.clone(),
+        activate: false,
+    });
     assert_eq!(history.len(), 1);
     pins.lock().unwrap().clear();
     history.collect(&registry);

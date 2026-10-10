@@ -20,6 +20,23 @@ fn pool_with_children() -> ShapesPool {
     pool
 }
 
+#[test]
+fn exhausted_sibling_order_keys_rebase_without_changing_paint_order() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(shape(9, ROOT_PARENT));
+    pool.upsert(shape(2, ROOT_PARENT));
+    pool.child_orders.insert(9, (ROOT_PARENT, usize::MAX - 1));
+    pool.child_orders.insert(2, (ROOT_PARENT, usize::MAX));
+    let retained = pool.pin();
+
+    pool.upsert(shape(1, ROOT_PARENT));
+    assert_eq!(pool.roots(), &[9, 2, 1]);
+    assert_eq!(pool.child_order(9), Some((ROOT_PARENT, 0)));
+    assert_eq!(pool.child_order(2), Some((ROOT_PARENT, 1)));
+    assert_eq!(pool.child_order(1), Some((ROOT_PARENT, 2)));
+    assert_eq!(pool.pinned(&retained).roots(), &[9, 2]);
+}
+
 fn kind_shape(id: u32, parent: u32, kind: Kind) -> Shape {
     Shape {
         id,
@@ -867,6 +884,125 @@ fn history_collection_follows_the_oldest_live_pin() {
     assert_eq!(pool.pinned(&newer).get(1).map(|shape| shape.x), Some(20.0));
 
     drop(newer);
+    assert_eq!(pool.history_entry_count_for_test(), 0);
+}
+
+#[test]
+fn retained_history_captures_each_needed_value_once_between_pins() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    pool.upsert(versioned_shape(2, ROOT_PARENT, 20));
+    for id in 3..=14 {
+        pool.upsert(versioned_shape(id, 1, id as i16));
+    }
+    let older = pool.pin();
+    let revision = pool.pin_registry().revision();
+
+    for id in 3..=14 {
+        pool.upsert(versioned_shape(id, 2, id as i16 + 100));
+    }
+    for id in 3..=14 {
+        pool.upsert(versioned_shape(id, 2, id as i16 + 200));
+    }
+    // Twelve changed shapes and the two changed child lists have one value
+    // each that the single retained snapshot can read. Later edits cannot
+    // require additional copies until another revision is pinned.
+    assert_eq!(pool.history_entry_count_for_test(), 14);
+    assert_eq!(pool.pin_registry().revision(), revision + 24);
+    let old = pool.pinned(&older);
+    assert_eq!(old.roots(), &[1, 2]);
+    assert_eq!(old.children_of(1), &(3..=14).collect::<Vec<_>>());
+    assert!(old.children_of(2).is_empty());
+    for id in 3..=14 {
+        assert_eq!(
+            old.get(id).map(|shape| (shape.parent, shape.x)),
+            Some((1, id as f32))
+        );
+    }
+
+    let newer = pool.pin();
+    pool.upsert(versioned_shape(3, 2, 303));
+    pool.upsert(versioned_shape(4, 1, 304));
+    assert_eq!(pool.history_entry_count_for_test(), 18);
+    let recent = pool.pinned(&newer);
+    assert!(recent.children_of(1).is_empty());
+    assert_eq!(recent.children_of(2), &(3..=14).collect::<Vec<_>>());
+    assert_eq!(
+        recent.get(3).map(|shape| (shape.parent, shape.x)),
+        Some((2, 203.0))
+    );
+    assert_eq!(
+        recent.get(4).map(|shape| (shape.parent, shape.x)),
+        Some((2, 204.0))
+    );
+
+    drop(older);
+    assert_eq!(pool.history_entry_count_for_test(), 4);
+    assert_eq!(
+        pool.pinned(&newer).get(4).map(|shape| shape.parent),
+        Some(2)
+    );
+    drop(newer);
+    assert_eq!(pool.history_entry_count_for_test(), 0);
+}
+
+#[test]
+fn history_admission_preserves_absence_across_delete_and_recreate() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    pool.upsert(versioned_shape(2, 1, 20));
+    let original = pool.pin();
+    pool.upsert(versioned_shape(2, 1, 21));
+    pool.upsert(versioned_shape(2, 1, 22));
+    pool.remove(1);
+    let absent = pool.pin();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 30));
+    pool.upsert(versioned_shape(2, 1, 40));
+    pool.upsert(versioned_shape(2, 1, 41));
+
+    let old = pool.pinned(&original);
+    assert_eq!(old.roots(), &[1]);
+    assert_eq!(old.children_of(1), &[2]);
+    assert_eq!(old.get(1).map(|shape| shape.x), Some(10.0));
+    assert_eq!(old.get(2).map(|shape| shape.x), Some(20.0));
+    let removed = pool.pinned(&absent);
+    assert!(removed.roots().is_empty());
+    assert!(removed.children_of(1).is_empty());
+    assert!(removed.get(1).is_none());
+    assert!(removed.get(2).is_none());
+
+    drop(original);
+    pool.collect_version_history();
+    let removed = pool.pinned(&absent);
+    assert!(removed.roots().is_empty());
+    assert!(removed.get(1).is_none());
+    assert!(removed.get(2).is_none());
+    drop(absent);
+    assert_eq!(pool.history_entry_count_for_test(), 0);
+    assert_eq!(pool.get(2).map(|shape| shape.x), Some(41.0));
+}
+
+#[test]
+fn repeated_scene_resets_keep_only_values_the_old_pin_can_read() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    pool.upsert(versioned_shape(2, 1, 20));
+    let original = pool.pin();
+    pool.clear();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 30));
+    pool.upsert(versioned_shape(2, 1, 40));
+    pool.clear();
+
+    // Two original shapes, the root list, and the frame's child list are the
+    // complete retained scene. Its intermediate replacement is unobserved.
+    assert_eq!(pool.history_entry_count_for_test(), 4);
+    let old = pool.pinned(&original);
+    assert_eq!(old.roots(), &[1]);
+    assert_eq!(old.children_of(1), &[2]);
+    assert_eq!(old.get(1).map(|shape| shape.x), Some(10.0));
+    assert_eq!(old.get(2).map(|shape| shape.x), Some(20.0));
+    assert!(pool.is_empty());
+    drop(original);
     assert_eq!(pool.history_entry_count_for_test(), 0);
 }
 

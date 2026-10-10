@@ -114,4 +114,37 @@ mod tests {
             .children_of(0)
             .is_empty());
     }
+    #[test]
+    fn sparse_paint_order_survives_gaps_tail_removal_and_new_lower_ids() {
+        let mut pool = ShapesPool::new();
+        for id in [90, 80, 70, 60, 50] {
+            pool.upsert(shape(id, 0));
+        }
+        let assert_order = |pool: &ShapesPool| {
+            let relevant = pool.ids().collect();
+            let tree = PaintTree::new(&relevant, pool);
+            for parent in [0, 90] {
+                assert_eq!(tree.children_of(parent), pool.children_of(parent));
+            }
+        };
+        pool.remove(90);
+        pool.remove(70);
+        pool.upsert(shape(1, 0));
+        assert_order(&pool);
+        pool.remove(1);
+        pool.upsert(shape(2, 0));
+        assert_order(&pool);
+        pool.reorder_children(0, &[2, 50, 80, 60]).unwrap();
+        pool.remove(80);
+        pool.upsert(shape(1, 0));
+        assert_order(&pool);
+        pool.upsert(shape(90, 0));
+        for id in [2, 50, 60, 1] {
+            pool.upsert(shape(id, 90));
+            assert_order(&pool);
+        }
+        pool.remove(90);
+        pool.upsert(shape(3, 0));
+        assert_order(&pool);
+    }
 }

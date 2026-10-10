@@ -83,7 +83,7 @@ pub struct ShapesPool {
     // parent id (0 = root) → ordered child ids. A parent's entry can exist
     // before the parent shape itself is inserted (forward references).
     by_parent: HashMap<u32, Vec<u32>>,
-    // Parent and position in the authoritative sibling list, for sparse traversal.
+    // Parent and increasing sibling order key, for sparse traversal. Keys may have gaps.
     child_orders: HashMap<u32, (u32, usize)>,
     // Revisions of authored text inputs (base style, property values and normalized
     // overrides), stamped on the shared monotonic scene clock. Placement and
@@ -188,23 +188,15 @@ impl ShapesPool {
     pub fn clear(&mut self) {
         let change_revision = self.begin_change();
         if let Some(revision) = change_revision {
-            let shapes: Vec<(u32, Shape)> = self
-                .shapes
-                .iter()
-                .map(|shape| (shape.id, shape.clone()))
-                .collect();
-            let children: Vec<(u32, Vec<u32>)> = self
-                .by_parent
-                .iter()
-                .map(|(parent, ids)| (*parent, ids.clone()))
-                .collect();
-            for (id, shape) in shapes {
+            for shape in &self.shapes {
                 self.shape_history
-                    .record(&self.pin_registry, revision, id, Some(shape));
+                    .record_lazy(&self.pin_registry, revision, shape.id, || {
+                        Some(shape.clone())
+                    });
             }
-            for (parent, ids) in children {
+            for (&parent, ids) in &self.by_parent {
                 self.children_history
-                    .record(&self.pin_registry, revision, parent, ids);
+                    .record_lazy(&self.pin_registry, revision, parent, || ids.clone());
             }
         }
         self.position_reflexive = Vec::new();
@@ -279,7 +271,27 @@ impl ShapesPool {
 
     fn append_child(&mut self, parent: u32, id: u32) {
         let children = self.by_parent.entry(parent).or_default();
-        self.child_orders.insert(id, (parent, children.len()));
+        // These keys encode relative paint order, not dense positions. Leaving
+        // gaps on unlink avoids rewriting every remaining sibling for each move.
+        // Derive the next key from the live tail, so no historical parent counter
+        // survives an empty list. Rebase once if the finite key space is exhausted.
+        let order = match children.last() {
+            None => 0,
+            Some(last) => match self
+                .child_orders
+                .get(last)
+                .and_then(|(_, key)| key.checked_add(1))
+            {
+                Some(next) => next,
+                None => {
+                    for (position, &child) in children.iter().enumerate() {
+                        self.child_orders.insert(child, (parent, position));
+                    }
+                    children.len()
+                }
+            },
+        };
+        self.child_orders.insert(id, (parent, order));
         children.push(id);
     }
 
@@ -571,9 +583,6 @@ impl ShapesPool {
         if let Some(children) = self.by_parent.get_mut(&parent) {
             if let Some(pos) = children.iter().position(|&c| c == id) {
                 children.remove(pos);
-                for (offset, &child) in children[pos..].iter().enumerate() {
-                    self.child_orders.insert(child, (parent, pos + offset));
-                }
             }
         }
     }
@@ -592,18 +601,20 @@ impl ShapesPool {
         let Some(revision) = change_revision else {
             return;
         };
-        let old_shape = self.get(id).cloned();
+        let old_shape = self.id_to_idx.get(&id).map(|&idx| &self.shapes[idx]);
         self.shape_history
-            .record(&self.pin_registry, revision, id, old_shape);
+            .record_lazy(&self.pin_registry, revision, id, || old_shape.cloned());
     }
 
     fn capture_children_before(&mut self, change_revision: Option<u64>, parent: u32) {
         let Some(revision) = change_revision else {
             return;
         };
-        let old_children = self.children_of(parent).to_vec();
+        let old_children = self.by_parent.get(&parent);
         self.children_history
-            .record(&self.pin_registry, revision, parent, old_children);
+            .record_lazy(&self.pin_registry, revision, parent, || {
+                old_children.cloned().unwrap_or_default()
+            });
     }
 
     pub(crate) fn collect_version_history(&mut self) {
