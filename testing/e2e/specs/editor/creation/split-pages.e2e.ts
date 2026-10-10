@@ -27,6 +27,7 @@ import {
   prepareScenarioLabel,
 } from '../../../harness/core/lifecycle/scenario.ts';
 import { createViewportAdapter } from '../../../harness/core/viewport.ts';
+import { waitForCompletedCreation } from '../../../harness/editor/creation.ts';
 
 const harness = createHarness();
 const ownedSideViewIds = new Set<string>();
@@ -608,6 +609,7 @@ describe('same-workspace split Pages', () => {
       from: { x: 1, y: 0 },
       to: { x: 0, y: 1 },
     });
+    await waitForCompletedCreation(side.id);
     const edgeNode = await browser.execute((viewId: string) => {
       const root = Array.from(
         document.querySelectorAll<HTMLElement>('[data-canvas-view]'),
