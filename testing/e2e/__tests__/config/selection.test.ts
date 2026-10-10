@@ -15,7 +15,6 @@ import {
   COMPONENT_OVERRIDE_SPECS,
   FRAME_SPEC,
   NATIVE_GATES,
-  SPLIT_PAGES_SPEC,
   ORDINARY_CREATION_SPECS,
   WEB_PRODUCT_SPECS,
   RENDERER_SPECS,
@@ -36,7 +35,7 @@ test('components resolves the instance property override contracts', () => {
 test('creation resolves deterministic concrete registry candidates', () => {
   assert.deepEqual(
     resolveSuiteCandidates('creation'),
-    [...ORDINARY_CREATION_SPECS, ...NATIVE_GATES, SPLIT_PAGES_SPEC].toSorted(),
+    [...ORDINARY_CREATION_SPECS, ...NATIVE_GATES].toSorted(),
   );
 });
 
@@ -84,7 +83,7 @@ test('multi-suite selection rejects an empty suite list defensively', () => {
 });
 
 test('named suites exclude explicit-only gates', () => {
-  assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES, SPLIT_PAGES_SPEC]);
+  assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES]);
   for (const name of [
     'full',
     'editor',
