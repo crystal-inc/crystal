@@ -134,25 +134,19 @@ export function scanEvents(
     }
 
     const nodeId = String(event.path[0]);
-    // Only direct, local, still-present coordinate writes admit name-only
-    // classification. Every other event retains canonical net-key decoding.
-    const directPositionKeys =
+    // Direct local setters append winning values. If every changed cell still
+    // exists, classification needs their names, never their actions/old values.
+    // Deletion, remote conflicts and queued publication retain net-key decoding.
+    const directSurvivingKeys =
       exclusiveLocalPublication &&
       event instanceof Y.YMapEvent &&
       event.path.length === 1 &&
       event.target === yNodes.get(nodeId) &&
-      ((event.keysChanged.size === 1 &&
-        (event.keysChanged.has(TRANSFORM_X) ||
-          event.keysChanged.has(TRANSFORM_Y))) ||
-        (event.keysChanged.size === 2 &&
-          event.keysChanged.has(TRANSFORM_X) &&
-          event.keysChanged.has(TRANSFORM_Y))) &&
-      event.target.has(TRANSFORM_X) &&
-      event.target.has(TRANSFORM_Y)
-        ? event.keysChanged
+      event.keysChanged.size > 0
+        ? survivingMapKeys(event)
         : null;
-    const keyChanges = directPositionKeys === null ? event.keys : null;
-    const changedKeys = directPositionKeys ?? keyChanges!.keys();
+    const keyChanges = directSurvivingKeys === null ? event.keys : null;
+    const changedKeys = directSurvivingKeys ?? keyChanges!.keys();
     const change = nodeChanges.get(nodeId);
     const op = change?.op;
     // Pure removal — nested events are meaningless once the node is gone.
@@ -241,4 +235,13 @@ export function scanEvents(
     parentsAffected,
     empty: nodeChanges.size === 0 && touchedCount === 0,
   };
+}
+
+function survivingMapKeys(
+  event: Y.YMapEvent<unknown>,
+): ReadonlySet<string> | null {
+  for (const key of event.keysChanged) {
+    if (!event.target.has(key)) return null;
+  }
+  return event.keysChanged;
 }

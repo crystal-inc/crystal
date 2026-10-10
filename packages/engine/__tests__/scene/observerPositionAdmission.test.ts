@@ -218,13 +218,13 @@ describe('local position event admission', () => {
     [TRANSFORM_BASIS, { rotation: 31, skew: -12 }, true, false],
     [SYS_NAME, 'renamed', false, true],
   ] as const)(
-    'retains net-key classification for %s beside XY',
+    'preserves classification for surviving local %s beside XY',
     (key, value, transformOnly, precision) => {
       const f = fixture();
       let publications = 0;
       f.nodes.observeDeep((events) => {
         const { batch, reads } = inspect(events, f.nodes, f.shadow);
-        expect(reads).toEqual([1]);
+        expect(reads).toEqual([0]);
         expect(batch.nodeChanges.get(f.node.id)?.touched).toEqual(
           new Set(['transform']),
         );
