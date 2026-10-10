@@ -13,6 +13,7 @@ import {
   PERF_METRICS,
   type PerfMetric,
   type PerfResult,
+  type DragReleaseTiming,
 } from './result';
 
 /**
@@ -131,6 +132,7 @@ function withFrameTally(booted: BootedEditor): {
 export async function runScenario(opts: {
   scene: string;
   script: Script;
+  onReleaseTiming?: (sample: DragReleaseTiming) => void;
 }): Promise<PerfResult[]> {
   const booted = await bootEditor({
     workspaceId: `perf-${opts.script.id}`,
@@ -142,6 +144,18 @@ export async function runScenario(opts: {
 
   const phaseTotals = new Map<string, Record<PerfMetric, number>>();
   const phaseOrder: string[] = [];
+  let release: {
+    phase: string;
+    startedMs: number;
+    selectedCount: number;
+  } | null = null;
+  const onPointerRelease = opts.onReleaseTiming
+    ? (phase: string, startedMs: number): void => {
+        if (phase !== 'cold' && phase !== 'warm') return;
+        if (release) throw new Error('previous drag release was not settled');
+        release = { phase, startedMs, selectedCount: booted.selectionCount() };
+      }
+    : undefined;
 
   function totalsFor(phase: string): Record<PerfMetric, number> {
     let totals = phaseTotals.get(phase);
@@ -160,7 +174,23 @@ export async function runScenario(opts: {
       instrumented,
       { ...opts.script, steps: [step] },
       opts.scene,
+      { onPointerRelease },
     );
+    // Include the actual commit's async hops and all deferred editor frames.
+    // A capped/unsettled sample is a failure, never an apparent speedup.
+    if (step.kind === 'settle' && release) {
+      const elapsedMs = performance.now() - release.startedMs;
+      if (booted.pending() !== 0)
+        throw new Error('drag release did not settle');
+      opts.onReleaseTiming!({
+        script: opts.script.id,
+        scene: opts.scene,
+        phase: release.phase,
+        selectedCount: release.selectedCount,
+        elapsedMs,
+      });
+      release = null;
+    }
     const after = snapshotHostCounts(booted);
     const interactionEvents = drainInteractionEventCosts();
 
@@ -195,6 +225,7 @@ export async function runScenario(opts: {
     drainInteractionEventCosts();
 
     for (const step of opts.script.steps) await runOneStep(step);
+    if (release) throw new Error('drag release has no terminal settle step');
   } finally {
     setInteractionCostRecording(wasRecording);
     await booted.destroy();
