@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from 'zod';
 
 export const ColorSchema = z.object({
   r: z.number(),
@@ -48,7 +48,10 @@ export const FillSchema = z.discriminatedUnion('type', [
 ]);
 
 /** A solid border. Vendor-neutral: CSS borders and inside-aligned strokes both map here. */
-export const StrokeSchema = z.object({ color: ColorSchema, weight: z.number().nonnegative() })
+export const StrokeSchema = z.object({
+  color: ColorSchema,
+  weight: z.number().nonnegative(),
+});
 
 /** A drop/inner shadow (CSS `box-shadow`). Blur radius + spread in px; offset in px. */
 export const EffectSchema = z.discriminatedUnion('type', [
@@ -68,14 +71,19 @@ export const EffectSchema = z.discriminatedUnion('type', [
 /** Corner radius: a single value, or per-corner `[topLeft, topRight, bottomRight, bottomLeft]`. */
 export const CornerRadiusSchema = z.union([
   z.number().nonnegative(),
-  z.tuple([z.number().nonnegative(), z.number().nonnegative(), z.number().nonnegative(), z.number().nonnegative()]),
-])
+  z.tuple([
+    z.number().nonnegative(),
+    z.number().nonnegative(),
+    z.number().nonnegative(),
+    z.number().nonnegative(),
+  ]),
+]);
 
 /** A length-or-auto typographic value (line-height / letter-spacing). */
 export const TextDimensionSchema = z.object({
   unit: z.enum(['px', 'percent']),
   value: z.number(),
-})
+});
 
 const BaseNode = z.object({
   name: z.string(),
@@ -112,7 +120,7 @@ const BaseNode = z.object({
   // extractor from the element's CSS `overflow` ≠ visible).
   // Meaningful only on frames; the converter reads it to set `clipContent`.
   clipsContent: z.boolean().optional(),
-})
+});
 
 /**
  * Node kinds. Two distinct image concepts (both resolve their asset id against `assets`):
@@ -127,7 +135,10 @@ const BaseNode = z.object({
  * keep the two in sync and rely on the per-kind tests to catch schema drift.
  */
 export type WebImportLayerNode =
-  | (z.infer<typeof BaseNode> & { kind: 'frame'; children: WebImportLayerNode[] })
+  | (z.infer<typeof BaseNode> & {
+      kind: 'frame';
+      children: WebImportLayerNode[];
+    })
   | (z.infer<typeof BaseNode> & { kind: 'rect' })
   | (z.infer<typeof BaseNode> & { kind: 'ellipse' })
   | (z.infer<typeof BaseNode> & {
@@ -137,7 +148,7 @@ export type WebImportLayerNode =
     })
   | (z.infer<typeof BaseNode> & { kind: 'svg'; svg: string })
   | (z.infer<typeof BaseNode> & {
-      kind: 'text'
+      kind: 'text';
       text: {
         measured?: boolean;
         characters: string;
@@ -146,6 +157,9 @@ export type WebImportLayerNode =
         color: z.infer<typeof ColorSchema>;
         fontWeight?: number;
         fontStyle?: 'normal' | 'italic';
+        fontOpticalSizing?: boolean;
+        fontOpticalSize?: number;
+        fontVariations?: Record<string, number>;
         lineHeight?: z.infer<typeof TextDimensionSchema>;
         letterSpacing?: z.infer<typeof TextDimensionSchema>;
         textAlign?: 'left' | 'center' | 'right' | 'justify';
@@ -154,9 +168,16 @@ export type WebImportLayerNode =
       };
     });
 
-export const WebImportLayerNodeSchema: z.ZodType<WebImportLayerNode, z.ZodTypeDef, unknown> = z.lazy(() =>
+export const WebImportLayerNodeSchema: z.ZodType<
+  WebImportLayerNode,
+  z.ZodTypeDef,
+  unknown
+> = z.lazy(() =>
   z.discriminatedUnion('kind', [
-    BaseNode.extend({ kind: z.literal('frame'), children: z.array(WebImportLayerNodeSchema).default([]) }),
+    BaseNode.extend({
+      kind: z.literal('frame'),
+      children: z.array(WebImportLayerNodeSchema).default([]),
+    }),
     BaseNode.extend({ kind: z.literal('rect') }),
     BaseNode.extend({ kind: z.literal('ellipse') }),
     BaseNode.extend({
@@ -175,25 +196,42 @@ export const WebImportLayerNodeSchema: z.ZodType<WebImportLayerNode, z.ZodTypeDe
         color: ColorSchema,
         fontWeight: z.number().optional(),
         fontStyle: z.enum(['normal', 'italic']).optional(),
+        fontOpticalSizing: z.boolean().optional(),
+        fontOpticalSize: z.number().finite().nonnegative().optional(),
+        fontVariations: z
+          .record(z.string().regex(/^[\x20-\x7e]{4}$/), z.number().finite())
+          .refine((value) => Object.keys(value).length <= 16)
+          .optional(),
         lineHeight: TextDimensionSchema.optional(),
         letterSpacing: TextDimensionSchema.optional(),
         textAlign: z.enum(['left', 'center', 'right', 'justify']).optional(),
-        textCase: z.enum(['none', 'upper', 'lower', 'title', 'small-caps']).optional(),
+        textCase: z
+          .enum(['none', 'upper', 'lower', 'title', 'small-caps'])
+          .optional(),
         textDecoration: z.enum(['none', 'underline', 'strike']).optional(),
       }),
     }),
   ]),
-)
+);
 
 export const WebImportAssetSchema = z.object({
   id: z.string(),
   dataUrl: z.string().startsWith('data:'),
-})
+});
+
+export const WebImportFontAssetSchema = z.object({
+  family: z.string().min(1).max(256),
+  weight: z.number().int().min(1).max(1000),
+  italic: z.boolean(),
+  dataUrl: z.string().startsWith('data:'),
+});
+export type WebImportFontAsset = z.infer<typeof WebImportFontAssetSchema>;
 
 export const WebImportLayerTreeSchema = z.object({
   root: WebImportLayerNodeSchema,
   assets: z.array(WebImportAssetSchema).default([]),
-})
+  fonts: z.array(WebImportFontAssetSchema).max(256).optional(),
+});
 
-export type WebImportLayerTree = z.infer<typeof WebImportLayerTreeSchema>
-export type WebImportAsset = z.infer<typeof WebImportAssetSchema>
+export type WebImportLayerTree = z.infer<typeof WebImportLayerTreeSchema>;
+export type WebImportAsset = z.infer<typeof WebImportAssetSchema>;

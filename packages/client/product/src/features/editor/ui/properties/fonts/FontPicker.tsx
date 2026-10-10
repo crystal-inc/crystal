@@ -61,7 +61,7 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
         className={`w-full h-7 rounded px-2 text-label text-left truncate cursor-pointer focus:outline-none ${mixed ? 'text-foreground-muted' : 'text-foreground-secondary'}`}
         style={{ background: 'var(--panel-input-bg)' }}
       >
-        {mixed ? 'Mixed' : value}
+        {mixed ? 'Mixed' : value.replace(/ \[web [0-9a-f]{8}\]$/, '')}
       </button>
 
       {open && (

@@ -84,6 +84,8 @@ pub struct FontStore {
     /// Decode-only manager. Never resolves families; just `new_from_data`.
     decoder: FontMgr,
     provider: TypefaceFontProvider,
+    /// Last physical face for each wire alias; Skia providers append rather than replace.
+    typefaces: HashMap<String, Typeface>,
     collection: FontCollection,
     /// The one logical text-fallback family, with one alias per registered
     /// weight/slant. Physical unicode-subset faces remain in `family_faces`.
@@ -113,6 +115,7 @@ impl FontStore {
         Self {
             decoder,
             provider,
+            typefaces: HashMap::new(),
             collection,
             text_fallback: None,
             aliases: HashSet::new(),
@@ -181,7 +184,22 @@ impl FontStore {
                 })
             })
             .unwrap_or(0);
-        self.provider.register_typeface(typeface, Some(face_alias));
+        let previous = self
+            .typefaces
+            .insert(face_alias.to_string(), typeface.clone());
+        if previous.is_some() {
+            // A fresh document can reuse numeric wire ids for different source fonts.
+            // Appending another same-style face lets Skia keep resolving the old one.
+            let mut provider = TypefaceFontProvider::new();
+            for (alias, face) in &self.typefaces {
+                provider.register_typeface(face.clone(), Some(alias.as_str()));
+            }
+            self.collection
+                .set_default_font_manager(FontMgr::from(provider.clone()), None);
+            self.provider = provider;
+        } else {
+            self.provider.register_typeface(typeface, Some(face_alias));
+        }
         self.face_table_bytes
             .insert(face_alias.to_string(), table_bytes);
         // SkParagraph caches family-resolution misses inside FontCollection. A
@@ -468,6 +486,22 @@ mod tests {
         assert!(store.register(bytes, "inter-400-normal", FontFlags::default()));
         assert!(store.uses_family("inter-400-normal"));
         assert!(!store.uses_family("nope-700-italic"));
+    }
+
+    #[test]
+    fn reusing_a_wire_alias_replaces_the_previous_document_typeface() {
+        let mut store = FontStore::new();
+        let inter = include_bytes!("text_fonts/Inter-Regular.ttf");
+        let arabic =
+            include_bytes!("../../../client/product/src/assets/fonts/NotoSansArabic-Regular.ttf");
+        let alias = "6-400-normal";
+        assert!(store.register(inter, alias, FontFlags::default()));
+        assert!(store.register(arabic, alias, FontFlags::default()));
+        let resolved = FontMgr::from(store.provider.clone())
+            .match_family_style(alias, font_style(400, false))
+            .unwrap();
+        let expected = store.decoder.new_from_data(arabic, None).unwrap();
+        assert_eq!(resolved.family_name(), expected.family_name());
     }
 
     #[test]

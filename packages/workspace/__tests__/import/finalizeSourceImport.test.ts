@@ -81,12 +81,15 @@ describe('finalizeSourceImport', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-dedup' });
     const page = doc.getPages()[0]!;
 
-    const spy = vi.spyOn(doc, 'addImage');
+    const spy = vi.spyOn(doc, 'stageBinaryResourcesForAtomic');
     await finalizeSourceImport(doc, validIR(['img-1', 'img-2'], HASH), {
       label: 'Import',
     });
 
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith({
+      fonts: [],
+      images: [{ id: HASH, bytes: BYTES }],
+    });
     expect(doc.getImage(HASH)).toEqual(BYTES);
     expect(page.sceneGraph.getNode('img-1')).toBeDefined();
     expect(page.sceneGraph.getNode('img-2')).toBeDefined();
@@ -100,12 +103,12 @@ describe('finalizeSourceImport', () => {
     const original = new Uint8Array([9, 9, 9]);
     doc.addImage(HASH, original);
 
-    const spy = vi.spyOn(doc, 'addImage');
+    const spy = vi.spyOn(doc, 'stageBinaryResourcesForAtomic');
     await finalizeSourceImport(doc, validIR(['img-1'], HASH), {
       label: 'Import',
     });
 
-    expect(spy).not.toHaveBeenCalled();
+    expect(spy).toHaveBeenCalledWith({ fonts: [], images: [] });
     // The pre-existing bytes are untouched — finalize never overwrote them.
     expect(doc.getImage(HASH)).toEqual(original);
   });
@@ -221,4 +224,43 @@ describe('finalizeSourceImport', () => {
     expect(page.sceneGraph.getAllNodes().size).toBe(nodesBefore);
     expect(doc.getImage(HASH)).toBeNull();
   });
+});
+
+it('rolls back exact font and image resources when scene insertion fails', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'source-font-rollback',
+  });
+  const font = {
+    id: 'import-font',
+    family: 'Source Font',
+    weight: 400,
+    italic: false,
+    bytes: new Uint8Array([1, 2, 3]),
+  };
+  const original = {
+    ...font,
+    family: 'Prior Font',
+    bytes: new Uint8Array([9, 9]),
+  };
+  doc.addFont(original);
+  const before = doc.getPages()[0]!.sceneGraph.getAllNodes().size;
+  const rename = vi.spyOn(doc, 'renamePage').mockImplementation(() => {
+    throw new Error('forced import failure');
+  });
+  try {
+    await expect(
+      finalizeSourceImport(
+        doc,
+        { ...validIR(), fonts: [font, { ...font, id: 'new-import-font' }] },
+        { label: 'Import' },
+      ),
+    ).rejects.toThrow();
+    expect(doc.getFont(font.id)).toEqual(original);
+    expect(doc.getFont('new-import-font')).toBeNull();
+    expect(doc.getImage(HASH)).toBeNull();
+    expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBe(before);
+  } finally {
+    rename.mockRestore();
+    doc.destroy();
+  }
 });

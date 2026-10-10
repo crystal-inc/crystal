@@ -238,7 +238,11 @@ async function bootstrapWorkspace(
     // The handle is scoped to this bootstrap: dispose tears down only its own
     // observer, and shared font-count writes are identity-guarded. Concurrent
     // StrictMode bootstraps cannot detach the winning scene's observer.
-    const docObserverHandle = createDocObserverHandle(firstPage.sceneGraph);
+    const docObserverHandle = createDocObserverHandle(
+      firstPage.sceneGraph,
+      undefined,
+      () => doc.getFonts(),
+    );
     setupCleanups.push(() => docObserverHandle.dispose());
 
     // Document pre-scan: fan out parallel fetches for every (family,
@@ -249,14 +253,14 @@ async function bootstrapWorkspace(
     // Pass the handle so the prescan can gate its shared module writes
     // (`setCurrentDocFontCount`) on still being the current owner. A StrictMode
     // loser that resolves after the winner exits before changing that slot.
-    loadDocumentFonts(firstPage, undefined, docObserverHandle).catch(
-      (err: unknown) => {
-        console.warn(
-          '[useBootstrapWorkspace] document font prescan failed',
-          err,
-        );
-      },
-    );
+    loadDocumentFonts(
+      firstPage,
+      undefined,
+      docObserverHandle,
+      doc.getFonts(),
+    ).catch((err: unknown) => {
+      console.warn('[useBootstrapWorkspace] document font prescan failed', err);
+    });
 
     const sceneSync = attachActivePageScene(doc, firstPage, docObserverHandle);
     setupCleanups.push(sceneSync);
