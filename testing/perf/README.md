@@ -657,6 +657,29 @@ just select more nodes" — the two are conflated by the current
 `gates.json` entry is declared for this until that script exists and is
 independently verified to hold its selected count flat.
 
+## 10k drag release timing in CI
+
+The ordinary `perf / bench` run also reports the existing `drag-all` scenario's
+cold and warm releases in milliseconds, in a separate **HEAD only** table and
+`releaseTiming` JSON array. It adds no extra scene or repeat loop to that run.
+A single integration test verifies both 10,005-element releases, their final
+position delta counts, and the CLI/comment output.
+
+The clock starts immediately before `pointerup` dispatch and ends after the
+following `settle` step has drained the editor's frame queue. It includes the
+Yjs commit, its asynchronous completion and deferred TypeScript frame work;
+scene loading and pointer movement precede the clock. A capped or missing
+settle fails rather than publishing an incomplete, apparently faster sample.
+The existing headless host does not mount React panels or rasterize: GPU,
+IPC, persistence and network transport are outside this measurement.
+
+Each row is one release. These shared-runner wall times are informational,
+not a deterministic comparison with a stored baseline or a 16–20 ms gate.
+Re-diffing counters after a main merge preserves the original HEAD samples.
+The optional `perf-timing` job adds one `drag-all` run per revision for paired
+base/head release timing on the same runner. A base without this timing field
+reports **not measured**, and unequal selection sizes report **not comparable**.
+
 ## The CI layer
 
 The other class of check: diff a pull request's run against a recorded

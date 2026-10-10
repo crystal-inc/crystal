@@ -7,7 +7,7 @@
  */
 import type { BaselineRecord } from './baselineStore';
 import { compare } from './compare';
-import { COMMENT_MARKER, extractEmbeddedResults, renderComment } from './comment';
+import { COMMENT_MARKER, extractEmbeddedResults, extractEmbeddedReleaseTiming, renderComment } from './comment';
 
 export interface OpenPullRequest {
   number: number;
@@ -107,6 +107,7 @@ export async function rediffOpenPullRequests(
         baseline: { kind: 'main-tip', sha: baseline.sha },
         timing: null,
         headResults,
+        releaseTiming: extractEmbeddedReleaseTiming(sticky.body),
       });
 
       await api.updateComment(sticky.id, markdown);
