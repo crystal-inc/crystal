@@ -397,7 +397,13 @@ describe('current Flex contract', () => {
 
     expect(second).toEqual(first);
     expect(first.diagnostics).toHaveLength(MAX_FLEX_DIAGNOSTICS);
-    expect(first.truncatedDiagnosticCount).toBeGreaterThan(0);
+    expect(first.truncatedDiagnosticCount).toBe(24);
+    expect(first.diagnostics).toEqual(
+      Array.from({ length: MAX_FLEX_DIAGNOSTICS }, (_, index) => ({
+        code: 'invalid-value',
+        path: `items[${index + 3}].geometry.x`,
+      })),
+    );
     expect(first.state.container.distribution.gap).toBe(0);
     expect(first.state.container.padding.left).toBe(-4);
     expect(first.state.container.padding.top).toBe(0);
@@ -412,6 +418,37 @@ describe('current Flex contract', () => {
       surface: 'native',
       revision: 'crystal-flex-1',
     });
+  });
+
+  it('retains sparse item indexes and the snapshot before item getters mutate the array', () => {
+    const authored = basicState();
+    const first = authored.items[0]!;
+    const last = {
+      ...authored.items[2]!,
+      geometry: { ...authored.items[2]!.geometry, width: NaN },
+    };
+    const items: Array<AuthoredFlexState['items'][number]> = [
+      {
+        ...first,
+        get id() {
+          items.length = 0;
+          return first.id;
+        },
+      },
+      authored.items[1]!,
+      last,
+    ];
+    delete items[1];
+    authored.items = items;
+    const result = canonicalizeFlexState(authored);
+    expect(result.state.items.map(({ id }) => id)).toEqual([
+      'first',
+      'second',
+    ]);
+    expect(result.diagnostics).toEqual([
+      { code: 'invalid-value', path: 'items[2].geometry.width' },
+    ]);
+    expect(result.truncatedDiagnosticCount).toBe(0);
   });
 
   it('solves the horizontal Fixed/Start tracer without delegating item semantics', () => {

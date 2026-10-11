@@ -3,6 +3,7 @@ import {
   MAX_FLEX_MAGNITUDE,
   type AuthoredFlexState,
   type CanonicalFlexResult,
+  type CanonicalFlexItemState,
   type FlexDiagnostic,
   type FlexGeometry,
 } from './types';
@@ -17,8 +18,16 @@ export function canonicalizeFlexState(
 ): CanonicalFlexResult {
   const diagnostics: FlexDiagnostic[] = [];
   let truncatedDiagnosticCount = 0;
+  // Valid items need no indexed diagnostic strings. This index belongs to
+  // the snapshotted item walk only; container diagnostics keep their paths.
+  let itemIndex: number | undefined;
   const diagnose = (diagnostic: FlexDiagnostic): void => {
-    if (diagnostics.length < MAX_FLEX_DIAGNOSTICS) diagnostics.push(diagnostic);
+    if (diagnostics.length < MAX_FLEX_DIAGNOSTICS)
+      diagnostics.push(
+        itemIndex === undefined
+          ? diagnostic
+          : { ...diagnostic, path: `items[${itemIndex}].${diagnostic.path}` },
+      );
     else truncatedDiagnosticCount += 1;
   };
   const finite = (value: number, path: string, nonNegative = false): number => {
@@ -87,83 +96,66 @@ export function canonicalizeFlexState(
   if (authored.items.length > MAX_FLEX_ITEMS) {
     diagnose({ code: 'invalid-value', path: 'items.length' });
   }
-  const items = authored.items
-    .slice(0, MAX_FLEX_ITEMS)
-    .flatMap((item, index) => {
-      const id = text(item.id, `items[${index}].id`, `item-${index}`);
-      if (seen.has(id)) {
-        diagnose({ code: 'duplicate-item', path: `items[${index}].id` });
-        return [];
-      }
-      seen.add(id);
-      return [
-        {
-          id,
-          sizing: {
-            horizontal: member(
-              item.sizing.horizontal,
-              FLEX_LAYOUT_CONTRACT.itemSizing,
-              'fixed',
-              `items[${index}].sizing.horizontal`,
-            ),
-            vertical: member(
-              item.sizing.vertical,
-              FLEX_LAYOUT_CONTRACT.itemSizing,
-              'fixed',
-              `items[${index}].sizing.vertical`,
-            ),
-          },
-          participation: member(
-            item.participation,
-            FLEX_LAYOUT_CONTRACT.participation,
-            'flow',
-            `items[${index}].participation`,
-          ),
-          geometry: geometry(item.geometry, `items[${index}].geometry`),
-          bounds: {
-            horizontal: {
-              min: bound(
-                item.bounds?.horizontal.min,
-                `items[${index}].bounds.horizontal.min`,
-              ),
-              max: bound(
-                item.bounds?.horizontal.max,
-                `items[${index}].bounds.horizontal.max`,
-              ),
-            },
-            vertical: {
-              min: bound(
-                item.bounds?.vertical.min,
-                `items[${index}].bounds.vertical.min`,
-              ),
-              max: bound(
-                item.bounds?.vertical.max,
-                `items[${index}].bounds.vertical.max`,
-              ),
-            },
-          },
-          nonContentInsets: {
-            horizontal: finite(
-              item.nonContentInsets?.horizontal ?? 0,
-              `items[${index}].nonContentInsets.horizontal`,
-            ),
-            vertical: finite(
-              item.nonContentInsets?.vertical ?? 0,
-              `items[${index}].nonContentInsets.vertical`,
-            ),
-          },
-          ...(item.baselineOffset === undefined
-            ? {}
-            : {
-                baselineOffset: finite(
-                  item.baselineOffset,
-                  `items[${index}].baselineOffset`,
-                  true,
-                ),
-              }),
+  const items: CanonicalFlexItemState[] = [];
+  authored.items.slice(0, MAX_FLEX_ITEMS).forEach((item, index) => {
+    itemIndex = index;
+    const id = text(item.id, 'id', `item-${index}`);
+    if (seen.has(id)) {
+      diagnose({ code: 'duplicate-item', path: 'id' });
+      return;
+    }
+    seen.add(id);
+    items.push({
+      id,
+      sizing: {
+        horizontal: member(
+          item.sizing.horizontal,
+          FLEX_LAYOUT_CONTRACT.itemSizing,
+          'fixed',
+          'sizing.horizontal',
+        ),
+        vertical: member(
+          item.sizing.vertical,
+          FLEX_LAYOUT_CONTRACT.itemSizing,
+          'fixed',
+          'sizing.vertical',
+        ),
+      },
+      participation: member(
+        item.participation,
+        FLEX_LAYOUT_CONTRACT.participation,
+        'flow',
+        'participation',
+      ),
+      geometry: geometry(item.geometry, 'geometry'),
+      bounds: {
+        horizontal: {
+          min: bound(item.bounds?.horizontal.min, 'bounds.horizontal.min'),
+          max: bound(item.bounds?.horizontal.max, 'bounds.horizontal.max'),
         },
-      ];
+        vertical: {
+          min: bound(item.bounds?.vertical.min, 'bounds.vertical.min'),
+          max: bound(item.bounds?.vertical.max, 'bounds.vertical.max'),
+        },
+      },
+      nonContentInsets: {
+        horizontal: finite(
+          item.nonContentInsets?.horizontal ?? 0,
+          'nonContentInsets.horizontal',
+        ),
+        vertical: finite(
+          item.nonContentInsets?.vertical ?? 0,
+          'nonContentInsets.vertical',
+        ),
+      },
+      ...(item.baselineOffset === undefined
+        ? {}
+        : {
+            baselineOffset: finite(item.baselineOffset, 'baselineOffset', true),
+          }),
     });
+  });
+  itemIndex = undefined;
 
   const padding = {
     top: finite(authored.container.padding.top, 'container.padding.top'),
