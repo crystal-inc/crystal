@@ -13,36 +13,18 @@ import type {
   SceneGraph,
 } from '@repo/engine/scene';
 
+import {
+  PageComponentIndex,
+  getOrCreate,
+  layerPathKey,
+} from './PageComponentIndex';
+
 interface PendingComponentChange {
   allNodes: boolean;
   readonly nodeIds: Set<string>;
   readonly componentSetIds: Set<string>;
   readonly dependentInstances: Map<string, ComponentNodeAddress>;
   hasDependentSnapshot: boolean;
-}
-
-interface IndexedLayer {
-  readonly variantId: string;
-  readonly pathKey: string;
-}
-
-interface IndexedNode {
-  readonly componentSet: boolean;
-  readonly variantId?: string;
-  readonly variantComponentSetId?: string;
-  readonly layer?: IndexedLayer;
-  readonly instanceComponentSetId?: string;
-}
-
-interface PageComponentIndex {
-  graph: SceneGraph;
-  complete: boolean;
-  readonly componentSetIds: Set<string>;
-  readonly componentSetIdByVariantId: Map<string, string>;
-  readonly variantIdsByComponentSetId: Map<string, Set<string>>;
-  readonly layerNodeIdByVariantIdAndPath: Map<string, Map<string, string>>;
-  readonly indexedByNodeId: Map<string, IndexedNode>;
-  readonly instanceComponentSetIdByNodeId: Map<string, string>;
 }
 
 export interface WorkspaceComponentSetEntry {
@@ -225,25 +207,24 @@ export class ComponentRegistry
       onNodeAdded: (node) => {
         const graph = getGraph();
         const page = this.ensurePage(pageId, graph);
-        this.reindexNodes(page, [node]);
+        if (page.reindexNodes([node])) this.reverseInstancesDirty = true;
         this.notify(pageId, node.id, componentSetAncestors(graph, node));
       },
       onNodeRemoved: (nodeId, node) => {
         const page = this.pages.get(pageId);
-        if (page && this.untrackNode(page, nodeId))
-          this.reverseInstancesDirty = true;
+        if (page && page.untrackNode(nodeId)) this.reverseInstancesDirty = true;
         this.notify(pageId, nodeId, componentSetAncestors(getGraph(), node));
       },
       onNodeMetadataChanged: (nodeId) => {
         const graph = getGraph();
-        const previous = this.pages.get(pageId)?.indexedByNodeId.get(nodeId);
+        const previous = this.pages.get(pageId)?.getIndexedNode(nodeId);
         const sourceSets = componentSetAncestors(graph, graph.getNode(nodeId));
         if (previous?.componentSet) sourceSets.add(nodeId);
         this.notify(pageId, nodeId, sourceSets);
       },
       onComponentChanged: (nodeId, componentKey) => {
         const graph = getGraph();
-        const previous = this.pages.get(pageId)?.indexedByNodeId.get(nodeId);
+        const previous = this.pages.get(pageId)?.getIndexedNode(nodeId);
         if (componentKey === 'instance') {
           const currentSetId =
             graph.getNode(nodeId)?.components.instance?.componentSetId;
@@ -284,7 +265,7 @@ export class ComponentRegistry
   rebuildPage(pageId: string, graph: SceneGraph): void {
     this.pages.delete(pageId);
     const page = this.ensurePage(pageId, graph);
-    for (const node of graph.getAllNodes().values()) this.indexNode(page, node);
+    for (const node of graph.getAllNodes().values()) page.indexNode(node);
     page.complete = true;
     this.reverseInstancesDirty = true;
     this.notify(pageId, undefined, new Set(page.componentSetIds));
@@ -300,8 +281,7 @@ export class ComponentRegistry
     this.removedSourceByReference.clear();
     for (const { pageId, graph } of pageEntries) {
       const page = this.ensurePage(pageId, graph);
-      for (const node of graph.getAllNodes().values())
-        this.indexNode(page, node);
+      for (const node of graph.getAllNodes().values()) page.indexNode(node);
     }
     // Commit completeness only after every hydrated page has been indexed.
     for (const { pageId } of pageEntries) {
@@ -447,16 +427,7 @@ export class ComponentRegistry
       }
       return existing;
     }
-    const created: PageComponentIndex = {
-      graph,
-      complete: false,
-      componentSetIds: new Set(),
-      componentSetIdByVariantId: new Map(),
-      variantIdsByComponentSetId: new Map(),
-      layerNodeIdByVariantIdAndPath: new Map(),
-      indexedByNodeId: new Map(),
-      instanceComponentSetIdByNodeId: new Map(),
-    };
+    const created = new PageComponentIndex(graph);
     this.pages.set(pageId, created);
     return created;
   }
@@ -478,129 +449,7 @@ export class ComponentRegistry
     if (!root) return;
     const page = this.ensurePage(pageId, graph);
     const nodes = [root, ...graph.getDescendants(rootId)];
-    this.reindexNodes(page, nodes);
-  }
-
-  private reindexNodes(
-    page: PageComponentIndex,
-    nodes: readonly BaseNode[],
-  ): void {
-    let reverseDirty = false;
-    for (const node of nodes) {
-      reverseDirty = this.untrackNode(page, node.id) || reverseDirty;
-    }
-    for (const node of nodes) {
-      reverseDirty = this.indexNode(page, node) || reverseDirty;
-    }
-    if (reverseDirty) this.reverseInstancesDirty = true;
-  }
-
-  private indexNode(page: PageComponentIndex, node: BaseNode): boolean {
-    const componentSet = hasComponent(node, 'componentSet');
-    if (componentSet) page.componentSetIds.add(node.id);
-
-    let variantId: string | undefined;
-    let variantComponentSetId: string | undefined;
-    if (hasComponent(node, 'componentVariant') && node.parentId !== null) {
-      const parent = page.graph.getNode(node.parentId);
-      if (parent && hasComponent(parent, 'componentSet')) {
-        variantId = node.id;
-        variantComponentSetId = parent.id;
-        page.componentSetIdByVariantId.set(node.id, parent.id);
-        const variantIds = getOrCreate(
-          page.variantIdsByComponentSetId,
-          parent.id,
-          () => new Set(),
-        );
-        variantIds.add(node.id);
-      }
-    }
-
-    const layer = hasComponent(node, 'componentLayer')
-      ? this.resolveLayer(page.graph, node)
-      : undefined;
-    if (layer) {
-      const byPath = getOrCreate(
-        page.layerNodeIdByVariantIdAndPath,
-        layer.variantId,
-        () => new Map(),
-      );
-      byPath.set(layer.pathKey, node.id);
-    }
-
-    const instanceComponentSetId = node.components.instance?.componentSetId;
-    if (instanceComponentSetId !== undefined) {
-      page.instanceComponentSetIdByNodeId.set(node.id, instanceComponentSetId);
-    }
-
-    page.indexedByNodeId.set(node.id, {
-      componentSet,
-      ...(variantId ? { variantId } : {}),
-      ...(variantComponentSetId ? { variantComponentSetId } : {}),
-      ...(layer ? { layer } : {}),
-      ...(instanceComponentSetId ? { instanceComponentSetId } : {}),
-    });
-    return componentSet || instanceComponentSetId !== undefined;
-  }
-
-  private untrackNode(page: PageComponentIndex, nodeId: string): boolean {
-    const indexed = page.indexedByNodeId.get(nodeId);
-    if (!indexed) return false;
-    if (indexed.componentSet) page.componentSetIds.delete(nodeId);
-    if (indexed.variantId) {
-      page.componentSetIdByVariantId.delete(indexed.variantId);
-      page.layerNodeIdByVariantIdAndPath.delete(indexed.variantId);
-      if (indexed.variantComponentSetId) {
-        const variantIds = page.variantIdsByComponentSetId.get(
-          indexed.variantComponentSetId,
-        );
-        variantIds?.delete(indexed.variantId);
-        if (variantIds?.size === 0) {
-          page.variantIdsByComponentSetId.delete(indexed.variantComponentSetId);
-        }
-      }
-    }
-    if (indexed.layer) {
-      const byPath = page.layerNodeIdByVariantIdAndPath.get(
-        indexed.layer.variantId,
-      );
-      if (byPath?.get(indexed.layer.pathKey) === nodeId) {
-        byPath.delete(indexed.layer.pathKey);
-        if (byPath.size === 0) {
-          page.layerNodeIdByVariantIdAndPath.delete(indexed.layer.variantId);
-        }
-      }
-    }
-    if (indexed.instanceComponentSetId) {
-      page.instanceComponentSetIdByNodeId.delete(nodeId);
-    }
-    page.indexedByNodeId.delete(nodeId);
-    return indexed.componentSet || indexed.instanceComponentSetId !== undefined;
-  }
-
-  private resolveLayer(
-    graph: SceneGraph,
-    node: BaseNode,
-  ): IndexedLayer | undefined {
-    const path: string[] = [];
-    const visited = new Set<string>();
-    let current: BaseNode | undefined = node;
-    while (current) {
-      if (visited.has(current.id)) return undefined;
-      visited.add(current.id);
-      if (current.components.componentLayer) {
-        path.unshift(current.components.componentLayer.id);
-      }
-      if (hasComponent(current, 'componentVariant')) {
-        const set = current.parentId
-          ? graph.getNode(current.parentId)
-          : undefined;
-        if (!set || !hasComponent(set, 'componentSet')) return undefined;
-        return { variantId: current.id, pathKey: layerPathKey(path) };
-      }
-      current = current.parentId ? graph.getNode(current.parentId) : undefined;
-    }
-    return undefined;
+    if (page.reindexNodes(nodes)) this.reverseInstancesDirty = true;
   }
 
   private rebuildReverseInstances(): void {
@@ -681,20 +530,4 @@ function addEnclosingComponentSet(
     current =
       current.parentId === null ? undefined : graph.getNode(current.parentId);
   }
-}
-
-function layerPathKey(path: readonly string[]): string {
-  return JSON.stringify(path);
-}
-
-function getOrCreate<Key, Value>(
-  map: Map<Key, Value>,
-  key: Key,
-  create: () => Value,
-): Value {
-  const existing = map.get(key);
-  if (existing !== undefined) return existing;
-  const value = create();
-  map.set(key, value);
-  return value;
 }

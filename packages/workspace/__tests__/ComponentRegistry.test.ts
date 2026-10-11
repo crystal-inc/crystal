@@ -174,6 +174,45 @@ describe('ComponentRegistry', () => {
       expect([...registry.getComponentSetIds('p1')]).toEqual([]);
     });
 
+    it('removing an ordinary node cannot remove a variant through inherited cleanup metadata', () => {
+      const { graph, ydoc } = freshGraph();
+      const registry = new ComponentRegistry();
+      graph.setHooks(registry.createHooksForPage('source', () => graph));
+      addFamily(graph, 'set', 'variant');
+      graph.addNode(plainRect('ordinary'));
+      const address = {
+        pageId: 'source',
+        componentSetId: 'set',
+        variantId: 'variant',
+      };
+      const keys = ['variantId', 'variantComponentSetId'];
+      const descriptors = keys.map((key) =>
+        Object.getOwnPropertyDescriptor(Object.prototype, key),
+      );
+      try {
+        Object.defineProperties(Object.prototype, {
+          variantId: { configurable: true, value: 'variant' },
+          variantComponentSetId: { configurable: true, value: 'set' },
+        });
+        graph.removeNode('ordinary');
+        expect(registry.getVariant(address)?.id).toBe('variant');
+        expect(
+          registry
+            .getVariants({ pageId: 'source', nodeId: 'set' })
+            .map((node) => node.id),
+        ).toEqual(['variant']);
+      } finally {
+        keys.forEach((key, i) => {
+          const descriptor = descriptors[i];
+          if (descriptor)
+            Object.defineProperty(Object.prototype, key, descriptor);
+          else Reflect.deleteProperty(Object.prototype, key);
+        });
+        graph.destroy();
+        ydoc.destroy();
+      }
+    });
+
     it('onComponentChanged adds entry when componentSet appears on an existing node', () => {
       const { graph } = freshGraph();
       const registry = new ComponentRegistry();
