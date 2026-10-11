@@ -7,6 +7,8 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { convertNodeTypeFromSelection } from '@/features/editor/core/operations/interactive/convertNodeTypeFromSelection';
+import { exportSelectionAsHtml } from '@/features/editor/core/operations/interactive/exportSelectionAsHtml';
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { exportSelectionFromContext } from '@/features/editor/core/operations/interactive/exportSelectionFromContext';
 import {
   addAutoLayoutFromSelection,
@@ -37,6 +39,7 @@ interface Actions {
   selectAllWithSameStroke: () => void;
   selectAllWithSameType: () => void;
   export: () => void;
+  exportHtml: () => void;
 }
 
 interface Meta {
@@ -94,6 +97,7 @@ export function CanvasContextMenuProvider({
 }: {
   children: ReactNode;
 }) {
+  const canvas = useOptionalCanvasSession();
   const selection = useSelectionStore((s) => s.selection);
   const setSelection = useSelectionStore((s) => s.setSelection);
   const graph = useSceneStore((s) => s.graph);
@@ -188,6 +192,7 @@ export function CanvasContextMenuProvider({
       );
     },
     export: () => void exportSelectionFromContext(),
+    exportHtml: () => void exportSelectionAsHtml(canvas ?? undefined),
   };
 
   const value: ContextValue = {

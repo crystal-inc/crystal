@@ -4,6 +4,7 @@ import { screen, waitFor, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { ExportSection } from '@/features/editor/ui/properties/sections/ExportSection';
+import { save } from '../../../../_setup/clientHost';
 import { createNode } from '@repo/engine/nodes';
 
 /** Seed a single rect; render the Export section for it. */
@@ -116,4 +117,27 @@ describe('ExportSection', () => {
     await user.click(screen.getByTitle('Remove export'));
     await waitFor(() => expect(readSettings()).toHaveLength(0));
   });
+});
+
+it('offers a local HTML export for the selected node', async () => {
+  const { user } = await renderRect();
+  await openExport(user);
+  expect(screen.getByRole('button', { name: 'Export HTML' })).toBeTruthy();
+});
+
+it('saves HTML for the inspector selection without mutating its document', async () => {
+  save.mockClear();
+  const { user, doc } = await renderRect();
+  const graph = doc.getPages()[0]!.sceneGraph;
+  const version = graph.getVersion();
+  await openExport(user);
+  await user.click(screen.getByRole('button', { name: 'Export HTML' }));
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith(
+      expect.stringContaining('<!doctype html>'),
+      'Rectangle.html',
+      'text/html',
+    ),
+  );
+  expect(graph.getVersion()).toBe(version);
 });
