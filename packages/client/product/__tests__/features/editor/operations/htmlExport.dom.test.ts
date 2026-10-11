@@ -103,3 +103,41 @@ describe('HTML document semantics', () => {
     }
   });
 });
+
+it('preserves a custom underline color on real HTML text', () => {
+  const graph = createStandaloneSceneGraph();
+  const node = createNode('text', {
+    text: {
+      ...createNode('text').components.text!,
+      doc: createStandaloneTextFragment({
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                text: 'Underline',
+                marks: [
+                  { type: 'textDecoration', attrs: { value: 'underline' } },
+                  {
+                    type: 'textDecorationColor',
+                    attrs: { value: { r: 1, g: 0, b: 0, a: 0.5 } },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    },
+  });
+  graph.addNode(node);
+  const result = serializeNodesToHtml(graph, [node.id]);
+  if (!result.ok) throw new Error(result.error.kind);
+  const span = parsed(result.html).querySelector(
+    '.crystal-text span',
+  )! as HTMLSpanElement;
+  expect(span.style.textDecorationLine).toBe('underline');
+  expect(span.style.textDecorationColor).toBe('rgba(255, 0, 0, 0.5)');
+});
