@@ -151,13 +151,36 @@ describe('decodeCanonicalTransformBasis', () => {
     });
   });
 
-  it('returns a frozen copy rather than trusting remote object identity', () => {
-    const remote = { rotation: 23, skew: 12 };
-
+  it.each([
+    { rotation: 23, skew: 12 },
+    { rotation: 0, skew: 0 },
+    { rotation: -0, skew: 0 },
+    { rotation: 0, skew: -0 },
+  ])('isolates the immutable basis from remote mutation: %o', (remote) => {
+    const expected = { ...remote };
     const decoded = decodeCanonicalTransformBasis(remote);
 
-    expect(decoded).toEqual(remote);
+    expect(decoded).toEqual(expected);
     expect(decoded).not.toBe(remote);
     expect(Object.isFrozen(decoded)).toBe(true);
+    expect(Reflect.set(decoded, 'rotation', 42)).toBe(false);
+    remote.rotation = 45;
+    remote.skew = 12;
+    expect(decoded).toEqual(expected);
+  });
+
+  it('validates a changing skew getter before accepting a zero basis', () => {
+    let reads = 0;
+    const failure = new Error('Skew changed while decoding');
+    const remote = {
+      rotation: 0,
+      get skew() {
+        reads += 1;
+        if (reads === 2) throw failure;
+        return 0;
+      },
+    };
+    expect(() => decodeCanonicalTransformBasis(remote)).toThrow(failure);
+    expect(reads).toBe(2);
   });
 });

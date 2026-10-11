@@ -6,6 +6,9 @@ export interface TransformBasis {
   readonly skew: number;
 }
 
+// Input-independent immutable value; no authored object or node is retained.
+const ZERO_BASIS: TransformBasis = Object.freeze({ rotation: 0, skew: 0 });
+
 const INVALID_TRANSFORM_FIELDS = Object.freeze(['skew'] as const);
 
 function invalidTransform(fields: readonly ('rotation' | 'skew')[]): never {
@@ -36,7 +39,7 @@ export function decodeCanonicalTransformBasis(raw: unknown): TransformBasis {
   }
 
   const record = raw as Record<string, unknown>;
-  const invalidFields: Array<'rotation' | 'skew'> = [];
+  let invalidFields: Array<'rotation' | 'skew'> | undefined;
   const rotation = record.rotation;
   if (
     !Object.prototype.hasOwnProperty.call(record, 'rotation') ||
@@ -45,7 +48,7 @@ export function decodeCanonicalTransformBasis(raw: unknown): TransformBasis {
     rotation < -180 ||
     rotation >= 180
   ) {
-    invalidFields.push('rotation');
+    (invalidFields ??= []).push('rotation');
   }
 
   let skew: number | undefined;
@@ -53,16 +56,17 @@ export function decodeCanonicalTransformBasis(raw: unknown): TransformBasis {
     !Object.prototype.hasOwnProperty.call(record, 'skew') ||
     record.skew === undefined
   ) {
-    invalidFields.push('skew');
+    (invalidFields ??= []).push('skew');
   } else {
     try {
       skew = decodeCanonicalSkew(record.skew);
     } catch (error) {
       if (!(error instanceof SceneSchemaError)) throw error;
-      invalidFields.push('skew');
+      (invalidFields ??= []).push('skew');
     }
   }
 
-  if (invalidFields.length > 0) invalidTransform(invalidFields);
+  if (invalidFields !== undefined) invalidTransform(invalidFields);
+  if (Object.is(rotation, 0) && Object.is(skew, 0)) return ZERO_BASIS;
   return Object.freeze({ rotation: rotation as number, skew: skew as number });
 }
