@@ -156,14 +156,14 @@ export class PageComponentIndex {
       if (visited.has(current.id)) return undefined;
       visited.add(current.id);
       if (current.components.componentLayer) {
-        path.unshift(current.components.componentLayer.id);
+        path.push(current.components.componentLayer.id);
       }
       if (hasComponent(current, 'componentVariant')) {
         const set = current.parentId
           ? graph.getNode(current.parentId)
           : undefined;
         if (!set || !hasComponent(set, 'componentSet')) return undefined;
-        return { variantId: current.id, pathKey: layerPathKey(path) };
+        return { variantId: current.id, pathKey: layerPathKey(path.reverse()) };
       }
       current = current.parentId ? graph.getNode(current.parentId) : undefined;
     }
