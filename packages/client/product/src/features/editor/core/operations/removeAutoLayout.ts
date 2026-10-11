@@ -6,6 +6,7 @@ import type {
 import type { SceneGraph } from '@repo/engine/scene';
 import type { NodeId } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
+import { autoLayoutPaintOrder } from '@repo/engine/layout';
 import {
   materializeSceneGeometry,
   type SceneGeometryProjection,
@@ -53,6 +54,12 @@ export async function _removeAutoLayout(
       materializeSceneGeometry(graph, [id], projection);
     }
 
+    // Without Flex the structural list becomes the painter list. Materialize
+    // its current effective order before dropping first-on-top compensation.
+    graph.reorderChildren(
+      id,
+      autoLayoutPaintOrder(node, graph.getChildIds(id)),
+    );
     for (const childId of graph.getChildIds(id)) {
       const child = graph.getNode(childId);
       if (child?.components.layoutChild) {
