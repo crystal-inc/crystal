@@ -19,8 +19,15 @@ export function ExportSection({
 }: {
   selection: PropertyPanelSelection;
 }) {
-  const { settings, addExport, updateExport, removeExport, runExport } =
-    useExportSettings(selection.targets);
+  const {
+    settings,
+    addExport,
+    updateExport,
+    removeExport,
+    runExport,
+    runHtmlExport,
+    canExportHtml,
+  } = useExportSettings(selection.targets);
   const visibleSettings =
     settings.length > 0 ? settings : [makeDefaultExportSetting()];
   const name = selection.nodes.length === 1 ? selection.nodes[0]!.name : null;
@@ -50,6 +57,16 @@ export function ExportSection({
           <span className='truncate'>
             {name ? `Export ${name}` : 'Export selection'}
           </span>
+        </button>
+        <button
+          type='button'
+          onClick={runHtmlExport}
+          disabled={!canExportHtml}
+          className='flex h-control w-full min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 text-control text-foreground transition-colors hover:bg-surface-hover disabled:cursor-default disabled:opacity-50'
+          style={{ background: 'var(--panel-input-bg)' }}
+        >
+          <Download size={14} className='shrink-0' aria-hidden='true' />
+          Export HTML
         </button>
       </Properties.Stack>
     </Properties.Section>
