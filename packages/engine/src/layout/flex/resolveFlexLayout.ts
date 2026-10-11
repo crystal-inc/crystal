@@ -99,16 +99,26 @@ function transformedGeometry(
   width: number,
   height: number,
 ): FlexGeometry {
+  // Presence follows the first read; a getter may change its second value.
+  const hasRotation = geometry.rotation !== undefined;
+  const rotation = hasRotation ? geometry.rotation : undefined;
+  const hasSkew = geometry.skew !== undefined;
+  const skew = hasSkew ? geometry.skew : undefined;
+  const hasFlip = geometry.flipHorizontal !== undefined;
+  const flipHorizontal = hasFlip ? geometry.flipHorizontal : undefined;
+  // Build the common five/six-field shape without per-field spread objects.
+  if (hasRotation && !hasSkew)
+    return hasFlip
+      ? { x, y, width, height, rotation, flipHorizontal }
+      : { x, y, width, height, rotation };
   return {
     x,
     y,
     width,
     height,
-    ...(geometry.rotation === undefined ? {} : { rotation: geometry.rotation }),
-    ...(geometry.skew === undefined ? {} : { skew: geometry.skew }),
-    ...(geometry.flipHorizontal === undefined
-      ? {}
-      : { flipHorizontal: geometry.flipHorizontal }),
+    ...(hasRotation ? { rotation } : {}),
+    ...(hasSkew ? { skew } : {}),
+    ...(hasFlip ? { flipHorizontal } : {}),
   };
 }
 

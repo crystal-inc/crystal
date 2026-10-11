@@ -53,27 +53,37 @@ export function canonicalizeFlexState(
     diagnose({ code: 'invalid-value', path });
     return fallback;
   };
-  const geometry = (value: FlexGeometry, path: string) => ({
-    x: finite(value.x, `${path}.x`),
-    y: finite(value.y, `${path}.y`),
-    width: finite(value.width, `${path}.width`, true),
-    height: finite(value.height, `${path}.height`, true),
-    ...(value.rotation === undefined
-      ? {}
-      : { rotation: finite(value.rotation, `${path}.rotation`) }),
-    ...(value.skew === undefined
-      ? {}
-      : { skew: finite(value.skew, `${path}.skew`) }),
-    ...(value.flipHorizontal === undefined
-      ? {}
-      : {
-          flipHorizontal: boolean(
-            value.flipHorizontal,
-            `${path}.flipHorizontal`,
-            false,
-          ),
-        }),
-  });
+  const geometry = (value: FlexGeometry, path: string): FlexGeometry => {
+    const x = finite(value.x, `${path}.x`);
+    const y = finite(value.y, `${path}.y`);
+    const width = finite(value.width, `${path}.width`, true);
+    const height = finite(value.height, `${path}.height`, true);
+    const rotation =
+      value.rotation === undefined
+        ? undefined
+        : finite(value.rotation, `${path}.rotation`);
+    const skew =
+      value.skew === undefined ? undefined : finite(value.skew, `${path}.skew`);
+    const flipHorizontal =
+      value.flipHorizontal === undefined
+        ? undefined
+        : boolean(value.flipHorizontal, `${path}.flipHorizontal`, false);
+    // Present fields normalize to defined scalars, even if their second read changes.
+    // Build the common five/six-field shape without per-field spread objects.
+    if (rotation !== undefined && skew === undefined)
+      return flipHorizontal === undefined
+        ? { x, y, width, height, rotation }
+        : { x, y, width, height, rotation, flipHorizontal };
+    return {
+      x,
+      y,
+      width,
+      height,
+      ...(rotation === undefined ? {} : { rotation }),
+      ...(skew === undefined ? {} : { skew }),
+      ...(flipHorizontal === undefined ? {} : { flipHorizontal }),
+    };
+  };
 
   const text = (value: string, path: string, fallback: string): string => {
     if (value.length > 0 && value.length <= MAX_PROVENANCE_TEXT) return value;
