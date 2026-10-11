@@ -420,14 +420,17 @@ impl ShapesPool {
     ) {
         let id = shape.id;
         let new_parent = shape.parent;
-        if let Some(pending) = deferred.as_deref_mut() {
-            pending.prepare_upsert(self, id, new_parent);
+        // This pool is exclusively borrowed; lookup has no callback or mutation.
+        let old_parent = self.get(id).map(|old| old.parent);
+        if old_parent != Some(new_parent) {
+            if let Some(pending) = deferred.as_deref_mut() {
+                pending.prepare_upsert(self, id, new_parent);
+            }
         }
         let position_reflexive = shape.eq(&shape);
         let change_revision = self.begin_change();
         self.capture_shape_before(change_revision, id);
 
-        let old_parent = self.get(id).map(|old| old.parent);
         match old_parent {
             Some(parent) if parent != new_parent => {
                 self.capture_children_before_pending(change_revision, parent, deferred.as_deref());
@@ -465,8 +468,7 @@ impl ShapesPool {
 
         if let Some(&idx) = self.id_to_idx.get(&id) {
             self.position_reflexive[idx] = position_reflexive;
-            let old_parent = self.shapes[idx].parent;
-            if old_parent != new_parent {
+            if let Some(old_parent) = old_parent.filter(|parent| *parent != new_parent) {
                 if let Some(pending) = deferred.as_deref_mut() {
                     pending.defer(old_parent, id);
                 } else {

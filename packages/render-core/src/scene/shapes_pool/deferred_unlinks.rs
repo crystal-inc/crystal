@@ -92,7 +92,7 @@ impl<'a> ParentLinkApplyWindow<'a> {
             .upsert_with_parent_unlinks(shape, Some(&mut self.pending));
     }
     pub(crate) fn update_position(&mut self, id: u32, x: f32, y: f32) -> Option<bool> {
-        self.pending.flush_repeated(self.pool, id);
+        // Both the precise path and the non-reflexive eager fallback retain parent.
         self.pool.update_position(id, x, y)
     }
     pub(crate) fn remove(&mut self, id: u32) -> Vec<u32> {
@@ -180,5 +180,101 @@ mod tests {
         assert!(pool.children_of(2).is_empty());
         assert_eq!(pool.roots(), &[1, 2]);
         assert_eq!(pool.get(1).unwrap().parent, ROOT_PARENT);
+    }
+
+    #[test]
+    fn mid_window_pins_keep_exact_prefixes_across_nonstructural_updates_and_return() {
+        let mut pool = fixture();
+        let registry = pool.pin_registry();
+        let before = registry.pin();
+        let after_reparent;
+        let after_same_parent;
+        {
+            let mut window = ParentLinkApplyWindow::new(&mut pool);
+            window.upsert(shape(3, 2));
+            after_reparent = registry.pin();
+            let mut changed = shape(3, 2);
+            changed.x = 10.0;
+            window.upsert(changed);
+            window.upsert(shape(4, 2));
+            after_same_parent = registry.pin();
+            assert_eq!(window.update_position(3, 20.0, 30.0), Some(true));
+            window.upsert(shape(5, 2));
+            window.upsert(shape(3, 1));
+        }
+        let original = pool.pinned(&before);
+        assert_eq!(original.children_of(1), &[3, 4, 5]);
+        assert!(original.children_of(2).is_empty());
+        assert_eq!(original.get(3).unwrap().parent, 1);
+        let first = pool.pinned(&after_reparent);
+        assert_eq!(first.children_of(1), &[4, 5]);
+        assert_eq!(first.children_of(2), &[3]);
+        assert_eq!(first.get(3).unwrap().x, 0.0);
+        assert_eq!(first.get(3).unwrap().parent, 2);
+        let second = pool.pinned(&after_same_parent);
+        assert_eq!(second.children_of(1), &[5]);
+        assert_eq!(second.children_of(2), &[3, 4]);
+        assert_eq!(second.get(3).unwrap().x, 10.0);
+        assert_eq!(second.get(3).unwrap().parent, 2);
+        assert_eq!(pool.children_of(1), &[3]);
+        assert_eq!(pool.children_of(2), &[4, 5]);
+        assert_eq!(pool.get(3).unwrap().parent, 1);
+    }
+
+    #[test]
+    fn non_reflexive_position_fallback_keeps_mid_window_pin_and_pending_hierarchy() {
+        use crate::scene::{apply_delta_v2, Kind};
+        use std::{fs, path::Path};
+        let bytes =
+            fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/v2-text.bin"))
+                .unwrap();
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &bytes).unwrap();
+        let id = pool.text_ids().next().unwrap();
+        let (from, to, sibling) = (990001, 990002, 990003);
+        for parent in [from, to] {
+            pool.upsert(Shape {
+                id: parent,
+                kind: Kind::Frame,
+                ..Shape::default()
+            });
+        }
+        let mut text = pool.get(id).unwrap().clone();
+        text.parent = from;
+        text.text.as_mut().unwrap().paragraphs[0].spans[0].font_size = f32::from_bits(0x7fc01234);
+        let original_x = text.x;
+        pool.upsert(text.clone());
+        pool.upsert(shape(sibling, from));
+        let registry = pool.pin_registry();
+        let middle;
+        {
+            let mut window = ParentLinkApplyWindow::new(&mut pool);
+            text.parent = to;
+            window.upsert(text);
+            middle = registry.pin();
+            assert_eq!(window.update_position(id, 20.0, 30.0), Some(true));
+            window.upsert(shape(sibling, to));
+        }
+        let prefix = pool.pinned(&middle);
+        assert_eq!(prefix.children_of(from), &[sibling]);
+        assert_eq!(prefix.children_of(to), &[id]);
+        assert_eq!(prefix.get(id).unwrap().parent, to);
+        assert_eq!(prefix.get(id).unwrap().x, original_x);
+        assert_eq!(
+            prefix.get(id).unwrap().text.as_ref().unwrap().paragraphs[0].spans[0]
+                .font_size
+                .to_bits(),
+            0x7fc01234
+        );
+        assert!(pool.children_of(from).is_empty());
+        assert_eq!(pool.children_of(to), &[id, sibling]);
+        assert_eq!(pool.get(id).unwrap().x, 20.0);
+        assert_eq!(pool.get(id).unwrap().y, 30.0);
+        assert_eq!(
+            pool.get(id).unwrap().text.as_ref().unwrap().paragraphs[0].spans[0]
+                .font_size
+                .to_bits(),
+            0x7fc01234
+        );
     }
 }
