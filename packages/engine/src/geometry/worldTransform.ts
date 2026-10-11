@@ -181,12 +181,24 @@ export function localPositionUnderParent(
   if (!parentId) return { x: world.x, y: world.y };
 
   const { width, height } = node.components.transform;
-  const centre = mapAffinePoint(
+  return localPositionFromWorldBoxOrigin(
+    world,
+    width,
+    height,
     invertAffine(nodeWorldAffine(graph, parentId)),
-    {
-      x: world.x + width / 2,
-      y: world.y + height / 2,
-    },
   );
+}
+
+/** Internal pure projection shared by scalar and native wrapping placement. */
+export function localPositionFromWorldBoxOrigin(
+  world: Point,
+  width: number,
+  height: number,
+  parentInverse: Affine2D,
+): Point {
+  const centre = mapAffinePoint(parentInverse, {
+    x: world.x + width / 2,
+    y: world.y + height / 2,
+  });
   return { x: centre.x - width / 2, y: centre.y - height / 2 };
 }

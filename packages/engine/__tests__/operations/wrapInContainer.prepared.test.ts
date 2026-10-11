@@ -1,7 +1,6 @@
 import * as Y from 'yjs';
-import { describe, expect, it, vi } from 'vitest';
-import { fc, it as property } from '@fast-check/vitest';
-import { createNode } from '../../src/nodes/factory';
+import { fixture } from './_wrapFixture';
+import { expect, it, vi } from 'vitest';
 import type { BaseNode } from '../../src/nodes/types';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { STROKES, TRANSFORM_WIDTH, TRANSFORM_X } from '../../src/scene/keys';
@@ -11,34 +10,6 @@ import {
   type PreparedContainerWrap,
   type PreparedWrapTransform,
 } from '../../src/operations/wrapInContainer';
-
-function fixture(clientID?: number) {
-  const doc = new Y.Doc();
-  if (clientID !== undefined) doc.clientID = clientID;
-  const nodes = doc.getMap<Y.Map<unknown>>('nodes');
-  const origin = Symbol('prepared-wrap');
-  const graph = new SceneGraph(doc, nodes, origin);
-  const a = createNode('rect', {
-    transform: { x: 100, y: 20, width: 20, height: 20, rotation: 0 },
-  });
-  const b = createNode('rect', {
-    transform: { x: 200, y: 20, width: 20, height: 20, rotation: 0 },
-  });
-  a.id = 'a';
-  b.id = 'b';
-  graph.addNode(a);
-  graph.addNode(b);
-  return {
-    doc,
-    nodes,
-    origin,
-    graph,
-    dispose() {
-      graph.destroy();
-      doc.destroy();
-    },
-  };
-}
 
 function requirePrepared(graph: SceneGraph): PreparedContainerWrap {
   const prepared = prepareWrapInContainer(graph, ['a', 'b'], 'frame');
@@ -364,53 +335,3 @@ it.each(['id', 'type', 'parentId'])(
     }
   },
 );
-
-describe('prepared placement oracle', () => {
-  property.prop({
-    placements: fc.array(
-      fc.record({
-        x: fc.integer({ min: -200, max: 200 }),
-        y: fc.integer({ min: -200, max: 200 }),
-        width: fc.integer({ min: 1, max: 50 }),
-        height: fc.integer({ min: 1, max: 50 }),
-      }),
-      { minLength: 1, maxLength: 6 },
-    ),
-  })(
-    'materializes the same native geometry and child order as legacy wrapping',
-    ({ placements }) => {
-      const left = fixture();
-      const right = fixture();
-      try {
-        const ids = placements.map((placement, index) => {
-          const node = createNode('rect', {
-            transform: { ...placement, rotation: 0 },
-          });
-          node.id = `item-${index}`;
-          left.graph.addNode(node);
-          right.graph.addNode(node);
-          return node.id;
-        });
-        const prepared = prepareWrapInContainer(left.graph, ids, 'frame');
-        if (!prepared) throw new Error('Expected a native prepared wrap');
-        prepared.materialize(prepared.container, new Map());
-        const legacyId = wrapInContainer(right.graph, ids, 'frame');
-        if (!legacyId) throw new Error('Expected a legacy wrap');
-        expect(left.graph.getNode(prepared.container.id)?.components).toEqual(
-          right.graph.getNode(legacyId)?.components,
-        );
-        expect(left.graph.getChildIds(prepared.container.id)).toEqual(
-          right.graph.getChildIds(legacyId),
-        );
-        for (const id of ids) {
-          expect(left.graph.getNode(id)?.components).toEqual(
-            right.graph.getNode(id)?.components,
-          );
-        }
-      } finally {
-        left.dispose();
-        right.dispose();
-      }
-    },
-  );
-});
