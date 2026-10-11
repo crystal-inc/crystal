@@ -71,6 +71,9 @@ function nativeSiblingAncestorId(
   )
     return undefined;
   const parentId = nodes[0]!.parentId;
+  // An ID callback can mutate borrowed rows without publishing a revision.
+  // The earlier distinct-parent set is a snapshot, not current membership.
+  if (nodes.some((node) => node!.parentId !== parentId)) return undefined;
   // Native ancestor/world walkers treat the empty string as root as well.
   if (!parentId) return null;
   const parent = graph.getNode(parentId);

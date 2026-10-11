@@ -167,3 +167,23 @@ it.each([false, true])(
     }
   },
 );
+
+
+it('rechecks sibling facts when an ID callback mutates a borrowed parent without a revision', () => {
+  const f = nestedFixture();
+  const version = f.graph.getVersion();
+  const id = vi.spyOn(shared, 'generateId').mockImplementation(() => {
+    f.graph.getNode('a')!.parentId = 'other';
+    return 'borrowed-parent-wrapper';
+  });
+  try {
+    const prepared = prepareWrapInContainer(f.graph, ['a', 'b'], 'frame');
+    if (!prepared) throw new Error('Expected native placement');
+    expect(f.graph.getVersion()).toBe(version);
+    expect(SceneGraph.readNativeMutationRevision(f.graph)?.complete).toBe(true);
+    expect(prepared.container.parentId).toBe('root');
+  } finally {
+    id.mockRestore();
+    f.dispose();
+  }
+});
