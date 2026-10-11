@@ -10,10 +10,11 @@ import { requireGraph } from '../stores/scene';
 import { getCurrentDoc } from '../engine/currentDoc';
 import { svgExportSceneContext } from './svgExportSceneContext';
 import { createHtmlExportResources } from '@/features/html-export/createHtmlExportResources';
-import { getClientHost } from '@/platform/clientHostRegistry';
+import type { BrowserHtmlDocument } from '@/platform/BrowserHost';
 
 export interface OpenNodesInBrowserInput {
   readonly nodeIds: readonly string[];
+  readonly openPreview: (document: BrowserHtmlDocument) => boolean;
   readonly maxBytes?: number;
 }
 
@@ -22,15 +23,12 @@ export interface HtmlPreviewPayload {
   readonly warnings: readonly HtmlExportWarning[];
 }
 
-/** A read-only local snapshot; opening remains in the user gesture before the first await. */
+/** Read-only conversion opened by the owning editor space in an embedded browser tab. */
 export async function openNodesInBrowser(
   input: OpenNodesInBrowserInput,
   canvas?: CanvasSession,
 ): Promise<OperationResult<HtmlPreviewPayload>> {
   try {
-    const preview = getClientHost().htmlPreview;
-    if (!preview)
-      throw new Error('Open in browser is unavailable on this platform.');
     const graph = canvas?.binding.getGraph() ?? requireGraph();
     const doc = canvas?.document ?? getCurrentDoc();
     const name =
@@ -61,8 +59,10 @@ export async function openNodesInBrowser(
         },
       };
     }
-    // Everything before this call is synchronous, including embedded resource reads.
-    await preview.open(result.html);
+    if (!input.openPreview({ html: result.html, title: name }))
+      throw new Error(
+        'Could not open the built-in browser beside this canvas.',
+      );
     if (result.warnings.length) {
       const first = result.warnings[0]!;
       notify(

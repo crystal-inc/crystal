@@ -506,17 +506,3 @@ describe('createNativeHost', () => {
     await expect(pending).resolves.toEqual({ code: 'one-time' });
   });
 });
-
-it('opens HTML in the system browser without a file picker', async () => {
-  vi.mocked(invoke).mockClear();
-  vi.mocked(invoke).mockResolvedValue(undefined);
-  vi.mocked(save).mockClear();
-  vi.mocked(writeFile).mockClear();
-  const host = createNativeHost({ enableHtmlPreview: true });
-  await host.htmlPreview!.open('<!doctype html><title>Frame</title>');
-  expect(invoke).toHaveBeenCalledWith('open_html_in_browser', {
-    html: '<!doctype html><title>Frame</title>',
-  });
-  expect(save).not.toHaveBeenCalled();
-  expect(writeFile).not.toHaveBeenCalled();
-});

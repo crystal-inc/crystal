@@ -52,7 +52,7 @@ export function useBrowserSurface(session: BrowserSession) {
       };
       const state = session.getSnapshot();
       const visible =
-        !!state.url &&
+        (!!state.url || state.previewTitle !== undefined) &&
         !state.error &&
         !covered &&
         rect.width > 0 &&

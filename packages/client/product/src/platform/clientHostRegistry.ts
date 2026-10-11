@@ -9,10 +9,7 @@ export function installClientHost(host: ClientHost): () => void {
 
   installedHost = host;
   return () => {
-    if (installedHost === host) {
-      installedHost = null;
-      host.htmlPreview?.dispose?.();
-    }
+    if (installedHost === host) installedHost = null;
   };
 }
 

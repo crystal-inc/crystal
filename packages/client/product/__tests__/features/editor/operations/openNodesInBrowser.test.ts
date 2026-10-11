@@ -9,7 +9,10 @@ import { createPageCanvasSession } from '@/features/editor/core/workspace/create
 import { createRegisteredFontSources } from '@/features/html-export/createRegisteredFontSources';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
-import { openHtmlPreview, save } from '../../../_setup/clientHost';
+import { save } from '../../../_setup/clientHost';
+import type { BrowserHtmlDocument } from '@/platform/BrowserHost';
+const openPreview = vi.fn((_preview: BrowserHtmlDocument) => true);
+const openedHtml = () => openPreview.mock.calls[0]![0].html;
 import { notify } from '@repo/ui-kit/feedback/notify';
 
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -25,7 +28,7 @@ async function setup() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(openHtmlPreview).mockResolvedValue(undefined);
+  openPreview.mockImplementation(() => true);
 });
 afterEach(async () => {
   setCurrentDoc(null);
@@ -36,10 +39,16 @@ describe('Open in browser', () => {
   it('opens standalone HTML through the shared host without saving or mutating the document', async () => {
     const { graph, node } = await setup();
     const version = graph.getVersion();
-    const result = await openNodesInBrowser({ nodeIds: [node.id] });
+    const result = await openNodesInBrowser({
+      openPreview,
+      nodeIds: [node.id],
+    });
     expect(result.ok).toBe(true);
-    expect(openHtmlPreview).toHaveBeenCalledWith(
-      expect.stringContaining('<!doctype html>'),
+    expect(openPreview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        html: expect.stringContaining('<!doctype html>'),
+        title: '../<Design>/',
+      }),
     );
     expect(save).not.toHaveBeenCalled();
     expect(graph.getVersion()).toBe(version);
@@ -98,9 +107,12 @@ describe('Open in browser', () => {
       }),
       node.id,
     );
-    const result = await openNodesInBrowser({ nodeIds: [node.id] });
+    const result = await openNodesInBrowser({
+      openPreview,
+      nodeIds: [node.id],
+    });
     expect(result.ok).toBe(true);
-    const html = vi.mocked(openHtmlPreview).mock.calls[0]![0];
+    const html = openedHtml();
     expect(html).toContain('data:image/png;base64,iVBORw==');
     expect(html).toContain('data:font/ttf;base64,AAEAAA==');
     expect(html).toContain('font-weight:700');
@@ -108,15 +120,15 @@ describe('Open in browser', () => {
   });
   it('reports a blocked browser without saving a file', async () => {
     const { node } = await setup();
-    vi.mocked(openHtmlPreview).mockRejectedValue(
-      new Error('Pop-up blocked. Allow pop-ups and try again.'),
-    );
-    expect(await openNodesInBrowser({ nodeIds: [node.id] })).toMatchObject({
+    openPreview.mockReturnValue(false);
+    expect(
+      await openNodesInBrowser({ openPreview, nodeIds: [node.id] }),
+    ).toMatchObject({
       ok: false,
       error: { code: 'preview-failed' },
     });
     expect(notify).toHaveBeenCalledWith(
-      expect.stringContaining('Pop-up blocked'),
+      expect.stringContaining('built-in browser'),
       { error: true },
     );
     expect(save).not.toHaveBeenCalled();
@@ -130,7 +142,10 @@ describe('Open in browser', () => {
       node.id,
     );
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const result = await openNodesInBrowser({ nodeIds: [node.id] });
+    const result = await openNodesInBrowser({
+      openPreview,
+      nodeIds: [node.id],
+    });
     expect(result.ok).toBe(true);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(expect.stringContaining('warning'));
@@ -138,13 +153,19 @@ describe('Open in browser', () => {
   });
   it('does not save a partial file on a missing selection or output limit', async () => {
     const { node } = await setup();
-    expect(await openNodesInBrowser({ nodeIds: ['missing'] })).toMatchObject({
+    expect(
+      await openNodesInBrowser({ openPreview, nodeIds: ['missing'] }),
+    ).toMatchObject({
       ok: false,
     });
     expect(
-      await openNodesInBrowser({ nodeIds: [node.id], maxBytes: 50 }),
+      await openNodesInBrowser({
+        openPreview,
+        nodeIds: [node.id],
+        maxBytes: 50,
+      }),
     ).toMatchObject({ ok: false });
-    expect(openHtmlPreview).not.toHaveBeenCalled();
+    expect(openPreview).not.toHaveBeenCalled();
   });
   it('rejects oversized local assets before encoding them', async () => {
     const { doc } = await setup();
@@ -187,9 +208,13 @@ it('returns the resource-limit code when local font bytes exceed the export budg
     node.id,
   );
   expect(
-    await openNodesInBrowser({ nodeIds: [node.id], maxBytes: 3000 }),
+    await openNodesInBrowser({
+      openPreview,
+      nodeIds: [node.id],
+      maxBytes: 3000,
+    }),
   ).toMatchObject({ ok: false, error: { code: 'preview-resource-limit' } });
-  expect(openHtmlPreview).not.toHaveBeenCalled();
+  expect(openPreview).not.toHaveBeenCalled();
 });
 
 it('keeps canvas font subset preference in CSS declaration order', () => {
@@ -261,9 +286,15 @@ it('uses the supplied side canvas document and graph rather than the main worksp
     () => side.destroy(),
     () => view.close(),
   );
-  const result = await openNodesInBrowser({ nodeIds: [node.id] }, view.session);
+  const result = await openNodesInBrowser(
+    { openPreview, nodeIds: [node.id] },
+    view.session,
+  );
   expect(result.ok).toBe(true);
-  expect(openHtmlPreview).toHaveBeenCalledWith(
-    expect.stringContaining('<title>Side selection</title>'),
+  expect(openPreview).toHaveBeenCalledWith(
+    expect.objectContaining({
+      html: expect.stringContaining('<title>Side selection</title>'),
+      title: 'Side selection',
+    }),
   );
 });

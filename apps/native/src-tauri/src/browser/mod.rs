@@ -1,7 +1,7 @@
 //! Trusted editor control plane. Guests are plain WebKit views with no Tauri runtime.
 mod types;
 use tauri::ipc::Channel;
-pub use types::{BrowserEvent, BrowserRect, BrowserState};
+pub use types::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -37,22 +37,29 @@ pub async fn browser_create(
     webview: tauri::Webview,
     id: String,
     initial_url: Option<String>,
+    initial_html: Option<BrowserHtmlDocument>,
     on_event: Channel<BrowserEvent>,
 ) -> Result<(), String> {
     trusted_caller(&webview)?;
+    if initial_url.is_some() && initial_html.is_some() {
+        return Err("Choose either a web address or a frame preview".into());
+    }
+    if let Some(document) = &initial_html {
+        document.validate()?;
+    }
     #[cfg(target_os = "macos")]
     {
         use tauri::Manager;
         let app = webview.app_handle().clone();
         let owner = app.clone();
         return on_main(&app, move || {
-            macos::create(&owner, id, initial_url, on_event)
+            macos::create(&owner, id, initial_url, initial_html, on_event)
         })
         .await;
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (id, initial_url, on_event);
+        let _ = (id, initial_url, initial_html, on_event);
         Err("Embedded browsing is available on macOS".into())
     }
 }

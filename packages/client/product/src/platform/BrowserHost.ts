@@ -1,7 +1,14 @@
+export interface BrowserHtmlDocument {
+  readonly html: string;
+  readonly title: string;
+}
+
 /** Observed engine state, including provisional URLs. Entry text belongs to the product. */
 export interface BrowserState {
   readonly url: string | null;
   readonly title: string;
+  /** Present for an app-generated document with no navigable web address. */
+  readonly previewTitle?: string;
   readonly loading: boolean;
   readonly canGoBack: boolean;
   readonly canGoForward: boolean;
@@ -47,6 +54,8 @@ export interface BrowserHost {
     /** Unique identity for this session lifetime, not a reusable tab identity. */
     readonly id: string;
     readonly initialUrl?: string | null;
+    /** Mutually exclusive with initialUrl. Rendered in the isolated guest without app IPC. */
+    readonly initialHtml?: BrowserHtmlDocument;
     readonly onOpenUrl?: (url: string) => void;
     /** Native address shortcut received while the guest has keyboard focus. */
     readonly onFocusAddress?: () => void;

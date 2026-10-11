@@ -1,3 +1,4 @@
+import { useOpenBrowserBeside } from '@/features/editor/ui/editor/components/useOpenBrowserBeside';
 import { Globe } from '@repo/ui-kit/icons';
 import { getClientHost } from '@/platform/clientHostRegistry';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
@@ -10,8 +11,9 @@ export function OpenInBrowserButton({
   selection: PropertyPanelSelection;
 }) {
   const canvas = useOptionalCanvasSession();
+  const openBrowser = useOpenBrowserBeside();
   if (
-    !getClientHost().htmlPreview ||
+    !getClientHost().browser ||
     selection.nodeIds.length === 0 ||
     selection.nodeIds.length !== selection.targets.length ||
     selection.nodes.some((node) => node.type === 'slice')
@@ -23,7 +25,10 @@ export function OpenInBrowserButton({
         type='button'
         onClick={() =>
           void openNodesInBrowser(
-            { nodeIds: selection.nodeIds },
+            {
+              nodeIds: selection.nodeIds,
+              openPreview: (document) => openBrowser(null, document),
+            },
             canvas ?? undefined,
           )
         }
