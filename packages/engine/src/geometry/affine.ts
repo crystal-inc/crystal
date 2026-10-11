@@ -1,3 +1,7 @@
+import {
+  readAncestorAffineProjector,
+  withAncestorAffineScope,
+} from './ancestorAffineReuse';
 import type { BaseNode, TransformComponent } from '../nodes';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { Bounds, Point } from './types';
@@ -298,6 +302,8 @@ export function nodeLocalAffine(node: BaseNode): Affine2D {
 }
 
 export function nodeWorldAffine(graph: SceneGraphLike, id: string): Affine2D {
+  const projectAncestor = readAncestorAffineProjector();
+  let initial = true;
   let current = graph.getNode(id);
   if (!current) return IDENTITY_AFFINE;
 
@@ -310,7 +316,13 @@ export function nodeWorldAffine(graph: SceneGraphLike, id: string): Affine2D {
       );
     }
     visited.add(current.id);
-    world = concatAffine(nodeLocalAffine(current), world);
+    world = concatAffine(
+      initial || projectAncestor === undefined
+        ? nodeLocalAffine(current)
+        : projectAncestor(current),
+      world,
+    );
+    initial = false;
     current = current.parentId ? graph.getNode(current.parentId) : undefined;
   }
   return world;
@@ -429,4 +441,9 @@ export function invertAffine(matrix: Affine2D): Affine2D {
     tx: normalize(-(inverseA * matrix.tx + inverseC * matrix.ty)),
     ty: normalize(-(inverseB * matrix.tx + inverseD * matrix.ty)),
   };
+}
+
+/** Internal synchronous ownership; public scalar geometry stays unchanged. */
+export function withAncestorAffineReuse<T>(calculate: () => T): T {
+  return withAncestorAffineScope(transformAffine, calculate);
 }

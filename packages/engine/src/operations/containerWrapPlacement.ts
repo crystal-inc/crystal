@@ -1,3 +1,4 @@
+import { withAncestorAffineReuse } from '../geometry/affine';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { SceneGraph } from '../scene/SceneGraph';
 import { createNode } from '../nodes/factory';
@@ -111,25 +112,7 @@ function nativeLocalPositionsUnderParent(
   );
 }
 
-/**
- * Wraps the given nodes in a new container node (frame, section, or group).
- *
- * The wrapper is placed at the selection's DEEPEST COMMON ANCESTOR (the
- * document root when the selection spans disjoint subtrees), and every node —
- * regardless of its original parent — is reparented into it keeping its
- * on-screen (world) position. A same-parent selection resolves its common
- * ancestor to that shared parent, so it behaves exactly as before.
- *
- * If the common ancestor cannot legally hold the wrapper type (e.g. a
- * `section` wrapper whose common ancestor is a plain frame — a section may only
- * live under a section or the root), the placement walks UP to the nearest
- * accepting ancestor; the root always accepts a non-`rootOnly` wrapper.
- *
- * Returns the raw container placement, or `null` when `nodeIds` is empty, a node is
- * missing, or any node cannot be a legal child of the wrapper (e.g. a
- * `rootOnly` slice).
- */
-export function calculateContainerWrap(
+function calculateContainerWrapUnscoped(
   graph: SceneGraphLike,
   nodeIds: string[],
   type: Extract<NodeType, 'frame' | 'section' | 'group'>,
@@ -277,4 +260,33 @@ function boundsInParentSpace(
     points.push({ x: b.x, y: b.y }, { x: b.x + b.width, y: b.y + b.height });
   }
   return boundsFromPoints(points);
+}
+
+/**
+ * Wraps the given nodes in a new container node (frame, section, or group).
+ *
+ * The wrapper is placed at the selection's DEEPEST COMMON ANCESTOR (the
+ * document root when the selection spans disjoint subtrees), and every node —
+ * regardless of its original parent — is reparented into it keeping its
+ * on-screen (world) position. A same-parent selection resolves its common
+ * ancestor to that shared parent, so it behaves exactly as before.
+ *
+ * If the common ancestor cannot legally hold the wrapper type (e.g. a
+ * `section` wrapper whose common ancestor is a plain frame — a section may only
+ * live under a section or the root), the placement walks UP to the nearest
+ * accepting ancestor; the root always accepts a non-`rootOnly` wrapper.
+ *
+ * Returns the raw container placement, or `null` when `nodeIds` is empty, a node is
+ * missing, or any node cannot be a legal child of the wrapper (e.g. a
+ * `rootOnly` slice).
+ */
+export function calculateContainerWrap(
+  graph: SceneGraphLike,
+  nodeIds: string[],
+  type: Extract<NodeType, 'frame' | 'section' | 'group'>,
+  nativeSourceVersion?: number,
+) {
+  return withAncestorAffineReuse(() =>
+    calculateContainerWrapUnscoped(graph, nodeIds, type, nativeSourceVersion),
+  );
 }

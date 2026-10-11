@@ -187,3 +187,69 @@ it('rechecks sibling facts when an ID callback mutates a borrowed parent without
     f.dispose();
   }
 });
+
+
+it('rechecks a shared ancestor getter before creating the wrapper and releases the failed calculation', () => {
+  const f = nestedFixture();
+  const parent = f.graph.getNode('parent')!;
+  const transform = parent.components.transform;
+  const original = Object.getOwnPropertyDescriptor(transform, 'width');
+  const width = transform.width;
+  let reads = 0;
+  const id = vi
+    .spyOn(shared, 'generateId')
+    .mockReturnValue('after-failure-wrapper');
+  try {
+    Object.defineProperty(transform, 'width', {
+      configurable: true,
+      get() {
+        reads += 1;
+        if (reads > 1) throw new RangeError('ancestor width changed');
+        return width;
+      },
+    });
+    expect(() => prepareWrapInContainer(f.graph, ['a', 'b'], 'frame')).toThrow(
+      'ancestor width changed',
+    );
+    expect(id).not.toHaveBeenCalled();
+    if (original) Object.defineProperty(transform, 'width', original);
+    const prepared = prepareWrapInContainer(f.graph, ['a', 'b'], 'frame');
+    expect(prepared?.container.parentId).toBe('parent');
+    expect(id).toHaveBeenCalledTimes(1);
+    expect(f.graph.getNode('after-failure-wrapper')).toBeUndefined();
+  } finally {
+    if (original) Object.defineProperty(transform, 'width', original);
+    else Reflect.deleteProperty(transform, 'width');
+    id.mockRestore();
+    f.dispose();
+  }
+});
+
+it('uses a borrowed ancestor changed by the wrapper ID callback without a published revision', () => {
+  const f = nestedFixture();
+  const id = vi.spyOn(shared, 'generateId');
+  try {
+    const before = prepareWrapInContainer(f.graph, ['a', 'b'], 'frame');
+    if (!before) throw new Error('Expected initial placement');
+    const beforePosition = before.project().getNode('a')!.components.transform;
+    const version = f.graph.getVersion();
+    id.mockImplementation(() => {
+      f.graph.getNode('parent')!.components.transform.rotation = 90;
+      return 'borrowed-rotation-wrapper';
+    });
+    const after = prepareWrapInContainer(f.graph, ['a', 'b'], 'frame');
+    if (!after) throw new Error('Expected later placement');
+    expect(f.graph.getVersion()).toBe(version);
+    // Parent and child worlds must both use the changed ancestor. Their relative
+    // placement stays the same, allowing the original floating-point rounding.
+    expect(after.container.components.transform).toEqual(
+      before.container.components.transform,
+    );
+    const afterPosition = after.project().getNode('a')!.components.transform;
+    expect(afterPosition.x).toBeCloseTo(beforePosition.x, 12);
+    expect(afterPosition.y).toBeCloseTo(beforePosition.y, 12);
+  } finally {
+    id.mockRestore();
+    f.dispose();
+  }
+});
