@@ -219,7 +219,7 @@ export class ComponentRegistry
         const graph = getGraph();
         const previous = this.pages.get(pageId)?.getIndexedNode(nodeId);
         const sourceSets = componentSetAncestors(graph, graph.getNode(nodeId));
-        if (previous?.componentSet) sourceSets.add(nodeId);
+        if (previous?.componentSet) sourceSets.push(nodeId);
         this.notify(pageId, nodeId, sourceSets);
       },
       onComponentChanged: (nodeId, componentKey) => {
@@ -239,7 +239,7 @@ export class ComponentRegistry
           }
         }
         const sourceSets = componentSetAncestors(graph, graph.getNode(nodeId));
-        if (previous?.componentSet) sourceSets.add(nodeId);
+        if (previous?.componentSet) sourceSets.push(nodeId);
         this.notify(pageId, nodeId, sourceSets);
         if (
           componentKey !== 'componentSet' &&
@@ -332,14 +332,16 @@ export class ComponentRegistry
   private notify(
     pageId: string,
     nodeId: string | undefined,
-    componentSetIds: ReadonlySet<string>,
+    componentSetIds: ReadonlySet<string> | string[],
     dependentInstances?: readonly ComponentNodeAddress[],
   ): void {
     if (this.batchDepth === 0) {
       this.publish({
         pageId,
         ...(nodeId === undefined ? {} : { nodeIds: new Set([nodeId]) }),
-        componentSetIds,
+        componentSetIds: Array.isArray(componentSetIds)
+          ? new Set(componentSetIds)
+          : componentSetIds,
         ...(dependentInstances ? { dependentInstances } : {}),
       });
       return;
@@ -504,10 +506,11 @@ function resolvedPageId(
 function componentSetAncestors(
   graph: SceneGraph,
   node: BaseNode | undefined,
-): Set<string> {
-  const result = new Set<string>();
+): string[] {
+  // Deduplicate once in the publication owner, rather than in each hook.
+  const result: string[] = [];
   if (node === undefined) return result;
-  if (hasComponent(node, 'componentSet')) result.add(node.id);
+  if (hasComponent(node, 'componentSet')) result.push(node.id);
   addEnclosingComponentSet(graph, node.parentId, result);
   return result;
 }
@@ -515,7 +518,7 @@ function componentSetAncestors(
 function addEnclosingComponentSet(
   graph: SceneGraph,
   parentId: string | null,
-  result: Set<string>,
+  result: string[],
 ): void {
   let current = parentId === null ? undefined : graph.getNode(parentId);
   if (current === undefined) return;
@@ -524,7 +527,7 @@ function addEnclosingComponentSet(
     if (visited.has(current.id)) return;
     visited.add(current.id);
     if (hasComponent(current, 'componentSet')) {
-      result.add(current.id);
+      result.push(current.id);
       return;
     }
     current =

@@ -141,6 +141,51 @@ describe('ComponentRegistry', () => {
       expect(listener).toHaveBeenCalledTimes(3);
     });
 
+    it('keeps source publications complete and independent outside a hook batch', () => {
+      const { graph, ydoc } = freshGraph();
+      const parent = frameWithComponentSet('parent', '');
+      parent.components.componentSet = undefined;
+      graph.addNode(parent);
+      graph.addNode(frameWithComponentSet('source', 'variant'), 'parent');
+      const registry = new ComponentRegistry();
+      const hooks = registry.createHooksForPage('page', () => graph);
+      const source = graph.getNode('source')!;
+      hooks.onNodeAdded?.(source);
+      const listener = vi.fn();
+      registry.subscribeComponentIndex(listener);
+      const ancestor = graph.getNode('parent')!;
+      const descriptor = Object.getOwnPropertyDescriptor(ancestor, 'id');
+      if (!descriptor) throw new Error('Missing parent ID descriptor');
+      let reads = 0;
+      Object.defineProperty(ancestor, 'id', {
+        configurable: true,
+        get() {
+          if (++reads === 2) throw new Error('ancestor read failed');
+          return 'parent';
+        },
+      });
+      try {
+        expect(() => hooks.onNodeMetadataChanged?.('source')).toThrow(
+          'ancestor read failed',
+        );
+        expect(listener).not.toHaveBeenCalled();
+        Object.defineProperty(ancestor, 'id', descriptor);
+        hooks.onNodeMetadataChanged?.('source');
+        hooks.onNodeMetadataChanged?.('source');
+        const changes = listener.mock.calls.map(([change]) => change);
+        expect(changes).toHaveLength(2);
+        for (const change of changes) {
+          expect(change.componentSetIds).toBeInstanceOf(Set);
+          expect([...change.componentSetIds]).toEqual(['source']);
+        }
+        expect(changes[0].componentSetIds).not.toBe(changes[1].componentSetIds);
+      } finally {
+        Object.defineProperty(ancestor, 'id', descriptor);
+        graph.destroy();
+        ydoc.destroy();
+      }
+    });
+
     it('publishes the source set for a changed descendant', () => {
       const { graph } = freshGraph();
       const registry = new ComponentRegistry();
