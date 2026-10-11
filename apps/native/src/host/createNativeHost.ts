@@ -204,6 +204,7 @@ function createSessionCarrier(
 interface CreateNativeHostOptions {
   /** Selected from the authoritative Rust host_platform value at startup. */
   readonly enableBrowser?: boolean;
+  readonly enableHtmlPreview?: boolean;
   readonly enableLocalAi?: boolean;
   readonly enableColorSampling?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
@@ -243,6 +244,15 @@ export function createNativeHost(
             (receive) => new Channel<unknown>(receive),
             (url) => openUrl(url),
           ),
+        }
+      : {}),
+    ...(options.enableHtmlPreview
+      ? {
+          htmlPreview: {
+            async open(html: string) {
+              await invoke('open_html_in_browser', { html });
+            },
+          },
         }
       : {}),
     navigation: createWebviewNavigation(),

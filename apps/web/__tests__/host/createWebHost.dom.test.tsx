@@ -188,3 +188,101 @@ describe('createWebHost', () => {
     expect(input?.isConnected).toBe(false);
   });
 });
+
+describe('Open in browser', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('opens local HTML in a new tab with its opener disconnected and keeps reload working', async () => {
+    const tab = {
+      opener: window,
+      closed: false,
+      location: { replace: vi.fn() },
+      close: vi.fn(),
+    };
+    const popup = vi
+      .spyOn(window, 'open')
+      .mockReturnValue(tab as unknown as Window);
+    const createObjectURL = vi.fn(() => 'blob:frame-preview');
+    const revokeObjectURL = vi.fn();
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+    const host = createWebHost();
+    await host.htmlPreview!.open('<!doctype html><title>Frame</title>');
+    expect(popup).toHaveBeenCalledWith('about:blank', '_blank');
+    expect(tab.opener).toBeNull();
+    expect(tab.location.replace).toHaveBeenCalledWith('blob:frame-preview');
+    expect(createObjectURL.mock.calls[0]![0]).toBeInstanceOf(Blob);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    host.htmlPreview!.dispose?.();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:frame-preview');
+  });
+
+  it('reports a blocked popup without allocating a preview URL', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    const createObjectURL = vi.fn();
+    Object.assign(URL, { createObjectURL });
+    const host = createWebHost();
+    await expect(
+      host.htmlPreview!.open('<title>Frame</title>'),
+    ).rejects.toThrow('pop-up');
+    expect(createObjectURL).not.toHaveBeenCalled();
+    host.htmlPreview!.dispose?.();
+  });
+
+  it('releases preview bytes when its tab closes', async () => {
+    vi.useFakeTimers();
+    try {
+      const tab = {
+        opener: window,
+        closed: false,
+        location: { replace: vi.fn() },
+        close: vi.fn(),
+      };
+      vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+      const revokeObjectURL = vi.fn();
+      Object.assign(URL, {
+        createObjectURL: vi.fn(() => 'blob:closed-preview'),
+        revokeObjectURL,
+      });
+      const host = createWebHost();
+      await host.htmlPreview!.open('<title>Frame</title>');
+      tab.closed = true;
+      vi.advanceTimersByTime(1000);
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:closed-preview');
+      host.htmlPreview!.dispose?.();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+it('keeps previews usable when the editor is restored from the back/forward cache', async () => {
+  const tab = {
+    opener: window,
+    closed: false,
+    location: { replace: vi.fn() },
+    close: vi.fn(),
+  };
+  vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+  const revokeObjectURL = vi.fn();
+  Object.assign(URL, {
+    createObjectURL: vi.fn(() => 'blob:bfcache-preview'),
+    revokeObjectURL,
+  });
+  const host = createWebHost();
+  try {
+    await host.htmlPreview!.open('<title>First frame</title>');
+    window.dispatchEvent(
+      new PageTransitionEvent('pagehide', { persisted: true }),
+    );
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    window.dispatchEvent(
+      new PageTransitionEvent('pageshow', { persisted: true }),
+    );
+    await expect(
+      host.htmlPreview!.open('<title>Second frame</title>'),
+    ).resolves.toBeUndefined();
+  } finally {
+    host.htmlPreview!.dispose?.();
+    vi.restoreAllMocks();
+  }
+});

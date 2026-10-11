@@ -1,7 +1,6 @@
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useMemo } from 'react';
 import type { ExportSetting } from '@repo/engine/nodes';
-import { runHtmlExport } from '@/features/editor/core/operations/runHtmlExport';
 import { runExport } from '@/features/editor/core/operations/runExport';
 import type { ResolvedSceneTarget } from '@repo/engine/scene';
 import { createSetPropertyIntent } from '@repo/engine/operations';
@@ -44,13 +43,6 @@ export function useExportSettings(targets: readonly ResolvedSceneTarget[]) {
 
   return {
     settings,
-    canExportHtml: targets.some((target) => target.target.kind === 'node'),
-    runHtmlExport: () => {
-      const nodeIds = targets.flatMap((target) =>
-        target.target.kind === 'node' ? [target.target.nodeId] : [],
-      );
-      if (nodeIds.length) void runHtmlExport({ nodeIds }, canvas ?? undefined);
-    },
     // The panel always shows one row, the virtual default, when nothing is
     // stored — so adding to an empty list adds a SECOND row beside it.
     addExport: () => write([...shown(), makeDefaultExportSetting()]),

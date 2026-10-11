@@ -48,6 +48,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 atomic-write-file = "0.3.0"
+tempfile = "3"
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 sha2 = "0.10.9"
@@ -86,7 +87,7 @@ objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["
 block2 = "0.6.2"
 libc = "0.2"
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKNavigationDelegate", "WKNavigationAction", "WKNavigationResponse", "WKNavigation", "WKUIDelegate", "WKFrameInfo", "WKSecurityOrigin", "WKOpenPanelParameters", "WKWindowFeatures", "WKDownload"] }
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["block2", "objc2-core-foundation", "objc2-quartz-core", "NSBitmapImageRep", "NSImageRep", "NSApplication", "NSColor", "NSColorSampler", "NSColorSpace", "NSCursor", "NSGlassEffectView", "NSGraphics", "NSImage", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow", "NSEvent", "NSMenu", "NSGraphicsContext"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["block2", "objc2-core-foundation", "objc2-quartz-core", "NSBitmapImageRep", "NSImageRep", "NSApplication", "NSColor", "NSColorSampler", "NSColorSpace", "NSCursor", "NSGlassEffectView", "NSGraphics", "NSImage", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow", "NSWorkspace", "NSEvent", "NSMenu", "NSGraphicsContext"] }
 objc2-screen-capture-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "block2", "SCShareableContent", "SCScreenshotManager", "SCStream", "objc2-core-foundation", "objc2-core-graphics"] }
 # The plugin platform crate: the sandbox launcher + XPC host embedding (`macos-host`)
 # and the plugin network broker (`native-host`). The app consumes the reusable host
@@ -117,7 +118,6 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["objc2
 crystal-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime-native", features = ["native-host"] }
 
 [dev-dependencies]
-tempfile = "3"
 render-core = { path = "../../../packages/render-core", features = ["metal", "test-seams"] }
 
 # Cargo ignores `[patch]` sections declared by dependencies. Repeat render-core's

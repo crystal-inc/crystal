@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
+
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode, createStandaloneTextFragment } from '@repo/engine/nodes';
-import { runHtmlExport } from '@/features/editor/core/operations/runHtmlExport';
+import { openNodesInBrowser } from '@/features/editor/core/operations/openNodesInBrowser';
 import { createHtmlExportResources } from '@/features/html-export/createHtmlExportResources';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { createRegisteredFontSources } from '@/features/html-export/createRegisteredFontSources';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
-import { saveFile } from '@/platform/saveFile';
+import { openHtmlPreview, save } from '../../../_setup/clientHost';
 import { notify } from '@repo/ui-kit/feedback/notify';
 
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -25,24 +25,23 @@ async function setup() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(saveFile).mockResolvedValue('saved');
+  vi.mocked(openHtmlPreview).mockResolvedValue(undefined);
 });
 afterEach(async () => {
   setCurrentDoc(null);
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-describe('local HTML export', () => {
-  it('saves standalone HTML through the shared host without a renderer', async () => {
+describe('Open in browser', () => {
+  it('opens standalone HTML through the shared host without saving or mutating the document', async () => {
     const { graph, node } = await setup();
     const version = graph.getVersion();
-    const result = await runHtmlExport({ nodeIds: [node.id] });
+    const result = await openNodesInBrowser({ nodeIds: [node.id] });
     expect(result.ok).toBe(true);
-    expect(saveFile).toHaveBeenCalledWith(
+    expect(openHtmlPreview).toHaveBeenCalledWith(
       expect.stringContaining('<!doctype html>'),
-      expect.stringMatching(/^[^/<>]+\.html$/),
-      'text/html',
     );
+    expect(save).not.toHaveBeenCalled();
     expect(graph.getVersion()).toBe(version);
   });
   it('exports document image paints and exact stored source fonts', async () => {
@@ -99,22 +98,28 @@ describe('local HTML export', () => {
       }),
       node.id,
     );
-    const result = await runHtmlExport({ nodeIds: [node.id] });
+    const result = await openNodesInBrowser({ nodeIds: [node.id] });
     expect(result.ok).toBe(true);
-    const html = vi.mocked(saveFile).mock.calls[0]![0];
+    const html = vi.mocked(openHtmlPreview).mock.calls[0]![0];
     expect(html).toContain('data:image/png;base64,iVBORw==');
     expect(html).toContain('data:font/ttf;base64,AAEAAA==');
     expect(html).toContain('font-weight:700');
     expect(notify).not.toHaveBeenCalled();
   });
-  it('preserves save cancellation as a result', async () => {
+  it('reports a blocked browser without saving a file', async () => {
     const { node } = await setup();
-    vi.mocked(saveFile).mockResolvedValue('cancelled');
-    expect(await runHtmlExport({ nodeIds: [node.id] })).toMatchObject({
+    vi.mocked(openHtmlPreview).mockRejectedValue(
+      new Error('Pop-up blocked. Allow pop-ups and try again.'),
+    );
+    expect(await openNodesInBrowser({ nodeIds: [node.id] })).toMatchObject({
       ok: false,
-      error: { code: 'save-cancelled' },
+      error: { code: 'preview-failed' },
     });
-    expect(notify).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(
+      expect.stringContaining('Pop-up blocked'),
+      { error: true },
+    );
+    expect(save).not.toHaveBeenCalled();
   });
   it('reports missing assets instead of fetching them', async () => {
     const { graph, node } = await setup();
@@ -125,7 +130,7 @@ describe('local HTML export', () => {
       node.id,
     );
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const result = await runHtmlExport({ nodeIds: [node.id] });
+    const result = await openNodesInBrowser({ nodeIds: [node.id] });
     expect(result.ok).toBe(true);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(expect.stringContaining('warning'));
@@ -133,13 +138,13 @@ describe('local HTML export', () => {
   });
   it('does not save a partial file on a missing selection or output limit', async () => {
     const { node } = await setup();
-    expect(await runHtmlExport({ nodeIds: ['missing'] })).toMatchObject({
+    expect(await openNodesInBrowser({ nodeIds: ['missing'] })).toMatchObject({
       ok: false,
     });
     expect(
-      await runHtmlExport({ nodeIds: [node.id], maxBytes: 50 }),
+      await openNodesInBrowser({ nodeIds: [node.id], maxBytes: 50 }),
     ).toMatchObject({ ok: false });
-    expect(saveFile).not.toHaveBeenCalled();
+    expect(openHtmlPreview).not.toHaveBeenCalled();
   });
   it('rejects oversized local assets before encoding them', async () => {
     const { doc } = await setup();
@@ -182,9 +187,9 @@ it('returns the resource-limit code when local font bytes exceed the export budg
     node.id,
   );
   expect(
-    await runHtmlExport({ nodeIds: [node.id], maxBytes: 3000 }),
-  ).toMatchObject({ ok: false, error: { code: 'export-resource-limit' } });
-  expect(saveFile).not.toHaveBeenCalled();
+    await openNodesInBrowser({ nodeIds: [node.id], maxBytes: 3000 }),
+  ).toMatchObject({ ok: false, error: { code: 'preview-resource-limit' } });
+  expect(openHtmlPreview).not.toHaveBeenCalled();
 });
 
 it('keeps canvas font subset preference in CSS declaration order', () => {
@@ -256,11 +261,9 @@ it('uses the supplied side canvas document and graph rather than the main worksp
     () => side.destroy(),
     () => view.close(),
   );
-  const result = await runHtmlExport({ nodeIds: [node.id] }, view.session);
+  const result = await openNodesInBrowser({ nodeIds: [node.id] }, view.session);
   expect(result.ok).toBe(true);
-  expect(saveFile).toHaveBeenCalledWith(
+  expect(openHtmlPreview).toHaveBeenCalledWith(
     expect.stringContaining('<title>Side selection</title>'),
-    'Side selection.html',
-    'text/html',
   );
 });
