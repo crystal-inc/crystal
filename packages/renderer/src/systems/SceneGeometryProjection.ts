@@ -73,6 +73,7 @@ import {
   mergeDesiredGeometry,
   mergeGeometryPlans,
   patchedGeometryRead,
+  ownedTransformGeometryRead,
   writeGeometryPlan,
 } from './sceneGeometry/readPlan';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../core/frameTiming';
@@ -697,7 +698,9 @@ export class SceneGeometryProjection {
           desired = Reflect.apply(project, stage, [
             {
               baseRead: read,
-              read: patchedGeometryRead(read, patches),
+              read: ownsTransformPlan
+                ? ownedTransformGeometryRead(read, patches)
+                : patchedGeometryRead(read, patches),
               affectedIds,
               ...(getDefaultStageCandidates === undefined
                 ? {}

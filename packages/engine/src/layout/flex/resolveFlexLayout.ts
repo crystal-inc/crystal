@@ -68,6 +68,11 @@ interface AxisItem {
 }
 
 const SYNTHETIC_BASELINE_RATIO = 0.8;
+// Private bounds have no caller-owned data and are never mutated by the solver.
+const UNBOUNDED_AXIS_BOUNDS = Object.freeze({
+  min: 0,
+  max: Number.POSITIVE_INFINITY,
+});
 
 function baselineOffset(entry: AxisItem, horizontal: boolean): number {
   const crossSize = reservationCrossSize(entry, horizontal);
@@ -235,7 +240,10 @@ function axisBounds(
     ? item.nonContentInsets.horizontal
     : item.nonContentInsets.vertical;
   const min = Math.max(0, inset, bounds.min ?? 0);
-  return { min, max: Math.max(min, bounds.max ?? Number.POSITIVE_INFINITY) };
+  const max = Math.max(min, bounds.max ?? Number.POSITIVE_INFINITY);
+  return min === 0 && max === Number.POSITIVE_INFINITY
+    ? UNBOUNDED_AXIS_BOUNDS
+    : { min, max };
 }
 
 function clampAxisSize(value: number, min: number, max: number): number {

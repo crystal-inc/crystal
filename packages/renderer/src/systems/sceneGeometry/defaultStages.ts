@@ -24,7 +24,7 @@ import { resolveAutoLayoutBaselineOffset } from '../autoLayoutBaseline';
 import {
   geometryValueEqual,
   orderedGeometryIds,
-  patchedGeometryRead,
+  ownedTransformGeometryRead,
 } from './readPlan';
 import { projectAutoFitContainer } from '../../rendering/helpers/autoFit';
 import type {
@@ -333,7 +333,7 @@ function projectOrderedAutoLayout(
   textMeasurementAdmission?: TextMeasurementAdmission,
 ): SceneGeometryPlan {
   const plan = new Map<string, NodeComponentOverride>();
-  const effective = patchedGeometryRead(read, plan);
+  const effective = ownedTransformGeometryRead(read, plan);
 
   for (const frameId of frames) {
     const frame = effective.getNode(frameId);

@@ -36,12 +36,50 @@ export function patchedGeometryRead(
   base: GeometryReadView,
   patches: SceneGeometryPlan,
 ): GeometryReadView {
+  return createPatchedGeometryRead(base, patches, mergeComponents);
+}
+
+/** Closed default stages own every row: one transform component, never a
+ * caller-provided patch. The coordinator revokes this path after a foreign stage.
+ */
+export function ownedTransformGeometryRead(
+  base: GeometryReadView,
+  patches: SceneGeometryPlan,
+): GeometryReadView {
+  return createPatchedGeometryRead(base, patches, mergeTransformComponents);
+}
+
+function mergeTransformComponents(
+  components: BaseNode['components'],
+  patch: NodeComponentOverride,
+): BaseNode['components'] {
+  const result: BaseNode['components'] & Record<string, unknown> = {
+    ...components,
+  };
+  const value = patch.transform;
+  const key: string = 'transform';
+  const previous = result[key];
+  result[key] =
+    previous &&
+    value &&
+    typeof previous === 'object' &&
+    typeof value === 'object'
+      ? { ...(previous as object), ...(value as object) }
+      : value;
+  return result;
+}
+
+function createPatchedGeometryRead(
+  base: GeometryReadView,
+  patches: SceneGeometryPlan,
+  merge: typeof mergeComponents,
+): GeometryReadView {
   return {
     getNode(id) {
       const node = base.getNode(id);
       const patch = patches.get(id);
       return node && patch
-        ? { ...node, components: mergeComponents(node.components, patch) }
+        ? { ...node, components: merge(node.components, patch) }
         : node;
     },
     getParentId: (id) => base.getParentId(id),
