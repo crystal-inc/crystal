@@ -163,6 +163,11 @@ export class SceneGraph {
       ydoc,
       yNodes,
       this.nodeIndex,
+      () =>
+        !this.destroyed &&
+        !this.isNotifying &&
+        this.shadowProjectionComplete &&
+        isNativeSceneReader(this),
     );
     devTrace('scene-graph.created', () => ({
       graphId: this.debugId,

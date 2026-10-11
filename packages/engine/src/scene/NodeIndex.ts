@@ -28,7 +28,7 @@ export class NodeIndex {
   > | null>(null);
   private readonly sortedChildrenCache = this.cacheScope.map<
     string | null,
-    readonly string[]
+    { readonly ids: readonly string[]; readonly safeForAllocation: boolean }
   >();
 
   constructor(
@@ -77,21 +77,27 @@ export class NodeIndex {
 
   sortedChildIdsOf(parentId: string | null): readonly string[] {
     const cached = this.sortedChildrenCache.get(parentId);
-    if (cached) return cached;
+    if (cached) return cached.ids;
     const set = this.byParent.get(parentId);
     if (!set || set.size === 0) {
       const empty: readonly string[] = [];
-      this.sortedChildrenCache.set(parentId, empty);
+      this.sortedChildrenCache.set(parentId, {
+        ids: empty,
+        safeForAllocation: true,
+      });
       return empty;
     }
     // Pre-extract `[id, sys:index]` tuples so the comparator doesn't
     // re-read from Y.Map on every pair — O(N) reads instead of O(N log N).
     const entries: Array<readonly [string, string | undefined]> = [];
+    let safeForAllocation = true;
     for (const id of set) {
-      entries.push([
-        id,
-        this.yNodes.get(id)?.get(SYS_INDEX) as string | undefined,
-      ]);
+      const sysIndex = this.yNodes.get(id)?.get(SYS_INDEX) as
+        | string
+        | undefined;
+      safeForAllocation =
+        safeForAllocation && id !== '' && typeof sysIndex === 'string';
+      entries.push([id, sysIndex]);
     }
     entries.sort((a, b) => {
       const cmp = compareIndices(a[1], b[1]);
@@ -99,8 +105,16 @@ export class NodeIndex {
       return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
     });
     const sorted = entries.map(([id]) => id);
-    this.sortedChildrenCache.set(parentId, sorted);
+    this.sortedChildrenCache.set(parentId, { ids: sorted, safeForAllocation });
     return sorted;
+  }
+
+  /** Computed during the existing sorted snapshot read, invalidated with it.
+   * Non-string cells use coercive live-bucket ordering, and an empty node ID
+   * is ambiguous to the scalar index-neighbour lookup. Both keep live buckets. */
+  canReuseSiblingOrderForAllocation(parentId: string | null): boolean {
+    this.sortedChildIdsOf(parentId);
+    return this.sortedChildrenCache.get(parentId)!.safeForAllocation;
   }
 
   collectDescendants(id: string): string[] {

@@ -135,6 +135,7 @@ export class BatchSiblingAllocator {
     ydoc: Y.Doc,
     yNodes: Y.Map<Y.Map<unknown>>,
     nodeIndex: NodeIndex,
+    private readonly canReadPublishedIndex: () => boolean,
   ) {
     this.ydoc = ydoc;
     this.yNodes = yNodes;
@@ -165,14 +166,18 @@ export class BatchSiblingAllocator {
   }
 
   computeIndexAt(parentId: string | null, index: number | undefined): string {
-    // Fast path: outside any outer transaction the shadow reflects the
-    // pre-op state, which is exactly the input we want for one append.
+    // Published siblings also remain authoritative inside an exclusive batch
+    // whose preceding writes have not changed any node metadata. Avoid seeding
+    // and maintaining all sibling buckets for transform-then-wrap operations.
     // Slow path: nested inside a `batchUpdate` / external `doc.atomic`
     // the shadow misses prior writes in the same batch — scan `yNodes`
     // directly so consecutive moves to the same parent don't collide on
     // `sys:index` (the canonical case: `wrapInContainer` moving N pre-
     // sorted ids into a freshly added wrapper).
-    if (this.nestedTxDepth === 0) {
+    if (
+      this.nestedTxDepth === 0 ||
+      (!this.isLive() && this.canUsePublishedSiblingOrder(parentId))
+    ) {
       const siblings = this.nodeIndex.sortedChildIdsOf(parentId);
       if (
         siblings.length === 0 ||
@@ -204,6 +209,28 @@ export class BatchSiblingAllocator {
       siblings.at(index - 1)?.sysIndex ?? null,
       siblings.at(index)?.sysIndex ?? null,
     );
+  }
+
+  /** No cached admission: raw writes and queued publications must be checked
+   * again at each allocation before consulting the published parent index. */
+  private canUsePublishedSiblingOrder(parentId: string | null): boolean {
+    const tx = this.ydoc._transaction;
+    if (
+      !tx ||
+      !this.canReadPublishedIndex() ||
+      this.ydoc._transactionCleanups.length !== 1 ||
+      this.ydoc._transactionCleanups[0] !== tx
+    )
+      return false;
+    const changes: ReadonlyMap<object, ReadonlySet<string | null>> = tx.changed;
+    if (changes.has(this.yNodes)) return false;
+    for (const keys of changes.values()) {
+      for (const key of keys) {
+        if (typeof key === 'string' && key.startsWith('sys:')) return false;
+      }
+    }
+    // Invalid ordering cells and empty IDs retain the live bucket path.
+    return this.nodeIndex.canReuseSiblingOrderForAllocation(parentId);
   }
 
   /** Sorted siblings reflecting prior writes in this same transaction. */
