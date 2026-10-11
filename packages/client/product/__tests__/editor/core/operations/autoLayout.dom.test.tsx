@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 describe('autoLayout (canonical)', () => {
-  it('applyAutoLayout on a bare frame attaches default layout config', async () => {
+  it('applyAutoLayout on a bare frame attaches fixed snapshot layout config', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as never);
@@ -44,14 +44,14 @@ describe('autoLayout (canonical)', () => {
     expect(node.components.children?.flexLayout).toEqual({
       mode: 'flex',
       direction: 'horizontal',
-      sizing: { horizontal: 'hug', vertical: 'hug' },
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
       alignment: { horizontal: 'start', vertical: 'start' },
-      distribution: { mode: 'packed', gap: 10 },
+      distribution: { mode: 'packed', gap: 0 },
       wrap: false,
-      counterAxis: { mode: 'auto' },
+      counterAxis: { mode: 'auto', gap: 0 },
       stacking: 'last-on-top',
-      padding: { top: 10, right: 10, bottom: 10, left: 10 },
-      strokesIncludedInLayout: true,
+      padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      strokesIncludedInLayout: false,
     });
     expect(node.components.transform).toMatchObject({
       width: 200,
@@ -118,13 +118,13 @@ describe('autoLayout (canonical)', () => {
     expect(
       page.sceneGraph.getNode(frame.data!.nodeId)?.components.transform,
     ).toMatchObject({
-      width: 100,
-      height: 70,
+      width: 150,
+      height: 100,
     });
     expect(
       page.sceneGraph.getNode(child.data!.nodeId)?.components.transform,
     ).toMatchObject({
-      x: 40,
+      x: 90,
       y: 30,
     });
     await doc.undo.undoAsync();
@@ -152,8 +152,8 @@ describe('autoLayout (canonical)', () => {
     expect(
       page.sceneGraph.getNode(frame.data!.nodeId)?.components.transform,
     ).toMatchObject({
-      width: 100,
-      height: 70,
+      width: 150,
+      height: 100,
     });
 
     doc.undo.stopCapturing();
@@ -272,10 +272,15 @@ describe('autoLayout (canonical)', () => {
         ?.flexLayout,
     ).toMatchObject({
       direction: 'horizontal',
-      sizing: { horizontal: 'hug', vertical: 'hug' },
-      distribution: { mode: 'packed', gap: 35 },
-      padding: { top: 110, right: 0, bottom: 110, left: 0 },
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      distribution: { mode: 'packed', gap: 50 },
+      padding: { top: 110, right: 40, bottom: 110, left: 10 },
     });
+    for (const [index, id] of childIds.entries()) {
+      expect(page.sceneGraph.getNode(id)!.components.transform).toEqual(
+        inferredTransforms[index],
+      );
+    }
     const afterReenable = JSON.stringify(
       encodeNativeSceneSnapshot(page.sceneGraph, [frame.data!.nodeId]),
     );
@@ -373,7 +378,7 @@ describe('autoLayout (canonical)', () => {
         direction: 'horizontal',
         sizing: { horizontal: 'fixed', vertical: 'fixed' },
         alignment: { horizontal: 'start', vertical: 'start' },
-        distribution: { mode: 'packed', gap: 10 },
+        distribution: { mode: 'packed', gap: 0 },
         wrap: false,
         counterAxis: { mode: 'auto' },
         stacking: 'last-on-top',
@@ -524,7 +529,7 @@ describe('autoLayout (canonical)', () => {
     expect(wrapper.components.children?.flexLayout).toBeDefined();
     expect(wrapper.components.children?.flexLayout).toMatchObject({
       direction: 'horizontal',
-      sizing: { horizontal: 'hug', vertical: 'hug' },
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
       padding: { top: 0, right: 0, bottom: 0, left: 0 },
     });
     expect(wrapper.components.transform).toMatchObject({

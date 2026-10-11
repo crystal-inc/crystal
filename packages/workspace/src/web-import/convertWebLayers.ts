@@ -13,6 +13,7 @@ import type {
 } from '@repo/api-contracts';
 import type { ImportWarning, SourceImportFont } from '@repo/engine/import';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
+import { applyCapturedAutoLayout } from './applyCapturedAutoLayout';
 import { mapKind } from './mapKind';
 import { convertTransform } from './convertTransform';
 import { convertFills, convertStrokes, hasImageFill } from './convertPaint';
@@ -33,6 +34,8 @@ import { convertWebFonts } from './convertWebFonts';
 
 export type ConvertWebLayersOptions = Readonly<{
   resolveFontFamily?: FontFamilyResolver;
+  /** Keep a measured snapshot without inferred layout semantics when false. */
+  inferAutoLayout?: boolean;
 }>;
 
 export interface ConvertResult {
@@ -85,6 +88,7 @@ function resolveNodeType(layer: WebImportLayerNode): NodeType {
 interface ConversionContext {
   readonly assets: readonly WebImportAsset[];
   readonly nodes: BaseNode[];
+  readonly frameIds: Set<string>;
   readonly warnings: ImportWarning[];
   readonly options: ConvertWebLayersOptions;
   readonly stagedAssets: Map<string, Uint8Array>;
@@ -392,6 +396,8 @@ async function processNode(
     }
   }
 
+  if (layer.kind === 'frame' && layer.children.length > 0)
+    context.frameIds.add(node.id);
   return node.id;
 }
 
@@ -425,11 +431,13 @@ export async function convertWebLayers(
   // reported as a typed diagnostic and yields an empty forest rather than
   // aborting the whole import with an unhandled throw.
   const rootIds: string[] = [];
+  const frameIds = new Set<string>();
   try {
     rootIds.push(
       await processNode(tree.root, null, {
         assets: tree.assets,
         nodes,
+        frameIds,
         warnings,
         options: resolvedOptions,
         sourceFontFamilies: new Set(
@@ -448,6 +456,8 @@ export async function convertWebLayers(
       reason: `Skipped "${tree.root.name || tree.root.kind}" — conversion failed: ${reason}`,
     });
   }
+  if (options.inferAutoLayout !== false)
+    applyCapturedAutoLayout(nodes, frameIds, warnings);
   return {
     nodes,
     rootIds,
