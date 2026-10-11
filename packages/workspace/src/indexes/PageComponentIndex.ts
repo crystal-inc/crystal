@@ -29,7 +29,11 @@ export class PageComponentIndex {
   readonly instanceComponentSetIdByNodeId = new Map<string, string>();
   private readonly indexedByNodeId = new Map<string, IndexedNode>();
 
-  constructor(public graph: SceneGraph) {}
+  declare graph: SceneGraph;
+
+  constructor(graph: SceneGraph) {
+    this.graph = graph;
+  }
 
   getIndexedNode(nodeId: string): IndexedNode | undefined {
     return this.indexedByNodeId.get(nodeId);

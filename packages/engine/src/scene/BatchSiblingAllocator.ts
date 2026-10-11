@@ -106,6 +106,7 @@ export class BatchSiblingAllocator {
   private readonly ydoc: Y.Doc;
   private readonly yNodes: Y.Map<Y.Map<unknown>>;
   private readonly nodeIndex: NodeIndex;
+  declare private readonly canReadPublishedIndex: () => boolean;
 
   /** Depth counter for addNode/moveNode calls that entered while a Yjs
    *  transaction was already active (i.e. nested inside a `batchUpdate`,
@@ -135,8 +136,9 @@ export class BatchSiblingAllocator {
     ydoc: Y.Doc,
     yNodes: Y.Map<Y.Map<unknown>>,
     nodeIndex: NodeIndex,
-    private readonly canReadPublishedIndex: () => boolean,
+    canReadPublishedIndex: () => boolean,
   ) {
+    this.canReadPublishedIndex = canReadPublishedIndex;
     this.ydoc = ydoc;
     this.yNodes = yNodes;
     this.nodeIndex = nodeIndex;
