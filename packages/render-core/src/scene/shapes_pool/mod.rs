@@ -11,6 +11,7 @@ use super::shape::{Kind, Shape};
 use super::versioned::{PinRegistry, ScenePin, VersionHistory};
 
 mod affine;
+mod deferred_unlinks;
 mod indexes;
 mod pinned;
 mod reorder;
@@ -20,6 +21,7 @@ mod walk;
 
 pub use affine::{local_affine, Aabb, Affine};
 pub use pinned::PinnedShapes;
+pub(crate) use deferred_unlinks::ParentLinkApplyWindow;
 pub(crate) use walk::{
     SceneWalk, SceneWalkBudget, SceneWalkError, SceneWalkEvent, SceneWalkOptions,
     SCENE_WALK_VISIT_LIMIT,
@@ -407,8 +409,20 @@ impl ShapesPool {
     /// append under the new one). A not-yet-present parent is fine — its child
     /// list is created eagerly, so a child can arrive before its parent.
     pub fn upsert(&mut self, shape: Shape) {
+        self.upsert_with_parent_unlinks(shape, None);
+    }
+
+    // Direct upserts and the delta window share every mutation; only unlink differs.
+    fn upsert_with_parent_unlinks(
+        &mut self,
+        shape: Shape,
+        mut deferred: Option<&mut deferred_unlinks::DeferredParentUnlinks>,
+    ) {
         let id = shape.id;
         let new_parent = shape.parent;
+        if let Some(pending) = deferred.as_deref_mut() {
+            pending.prepare_upsert(self, id, new_parent);
+        }
         let position_reflexive = shape.eq(&shape);
         let change_revision = self.begin_change();
         self.capture_shape_before(change_revision, id);
@@ -416,10 +430,18 @@ impl ShapesPool {
         let old_parent = self.get(id).map(|old| old.parent);
         match old_parent {
             Some(parent) if parent != new_parent => {
-                self.capture_children_before(change_revision, parent);
-                self.capture_children_before(change_revision, new_parent);
+                self.capture_children_before_pending(change_revision, parent, deferred.as_deref());
+                self.capture_children_before_pending(
+                    change_revision,
+                    new_parent,
+                    deferred.as_deref(),
+                );
             }
-            None => self.capture_children_before(change_revision, new_parent),
+            None => self.capture_children_before_pending(
+                change_revision,
+                new_parent,
+                deferred.as_deref(),
+            ),
             _ => {}
         }
 
@@ -445,7 +467,11 @@ impl ShapesPool {
             self.position_reflexive[idx] = position_reflexive;
             let old_parent = self.shapes[idx].parent;
             if old_parent != new_parent {
-                self.unlink_from_parent(old_parent, id);
+                if let Some(pending) = deferred.as_deref_mut() {
+                    pending.defer(old_parent, id);
+                } else {
+                    self.unlink_from_parent(old_parent, id);
+                }
                 self.append_child(new_parent, id);
             }
             // In-place update: drop the OLD shape's count contribution before the
@@ -607,13 +633,35 @@ impl ShapesPool {
     }
 
     fn capture_children_before(&mut self, change_revision: Option<u64>, parent: u32) {
+        self.capture_children_before_pending(change_revision, parent, None);
+    }
+
+    fn capture_children_before_pending(
+        &mut self,
+        change_revision: Option<u64>,
+        parent: u32,
+        pending: Option<&deferred_unlinks::DeferredParentUnlinks>,
+    ) {
         let Some(revision) = change_revision else {
             return;
         };
         let old_children = self.by_parent.get(&parent);
         self.children_history
             .record_lazy(&self.pin_registry, revision, parent, || {
-                old_children.cloned().unwrap_or_default()
+                // A pin may be registered through a cloned registry between records.
+                // Capture the logical prefix, before this record enqueues its unlink.
+                match (
+                    old_children,
+                    pending.and_then(|pending| pending.ids_of(parent)),
+                ) {
+                    (Some(children), Some(removed)) => children
+                        .iter()
+                        .filter(|id| !removed.contains(*id))
+                        .copied()
+                        .collect(),
+                    (Some(children), None) => children.clone(),
+                    (None, _) => Vec::new(),
+                }
             });
     }
 
