@@ -7,7 +7,6 @@ import type {
 } from '@repo/product/platform';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createDetachedRenderCoreHost } from './detached-renderer/createDetachedRenderCoreHost.web';
-import { createWebHtmlPreviewHost } from './htmlPreviewHost';
 import { downloadBlob } from './downloadBlob';
 import { loadRenderCore } from './loadRenderCore.web';
 
@@ -93,7 +92,6 @@ function pickBrowserFiles(request: PickFilesRequest): Promise<PickFilesResult> {
 export function createWebHost(options: CreateWebHostOptions = {}): ClientHost {
   return {
     navigation: createBrowserNavigation(),
-    htmlPreview: createWebHtmlPreviewHost(),
     files: {
       pickFiles: pickBrowserFiles,
       async save(data, filename, mimeType) {

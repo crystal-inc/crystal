@@ -203,7 +203,7 @@ function BrowserControls({
             spellCheck={false}
             aria-label='Search or enter a URL'
             placeholder='Search or enter a URL'
-            value={entry ?? state.url ?? ''}
+            value={entry ?? state.url ?? state.previewTitle ?? ''}
             onChange={(event) => setEntry(event.target.value)}
             onFocus={(event) => event.currentTarget.select()}
             onKeyDown={(event) => {
@@ -270,7 +270,7 @@ function BrowserControls({
               <RotateCw size={16} />
             </button>
           </div>
-        ) : !state.url ? (
+        ) : !state.url && state.previewTitle === undefined ? (
           <div className='flex h-full items-center justify-center p-5 text-label text-foreground-secondary'>
             Search or enter a URL.
           </div>

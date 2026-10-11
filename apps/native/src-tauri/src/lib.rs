@@ -16,8 +16,6 @@ mod canvas_outputs;
 mod commands;
 mod detached_renderer;
 #[cfg(target_os = "macos")]
-mod html_preview_files;
-#[cfg(target_os = "macos")]
 mod local_ai;
 #[cfg(debug_assertions)]
 pub mod native_profile_trace;
@@ -344,8 +342,7 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(platform::macos::app_updates::UpdateState::default())
-        .manage(platform::macos::html_preview::HtmlPreviewState::default());
+        .manage(platform::macos::app_updates::UpdateState::default());
 
     builder
         // Native file export (save dialog + fs write) for the native ClientHost.
@@ -606,8 +603,6 @@ pub fn run() {
             commands::set_toolbar_glass_rects,
             commands::host_platform,
             #[cfg(target_os = "macos")]
-            platform::macos::html_preview::open_html_in_browser,
-            #[cfg(target_os = "macos")]
             platform::macos::color_sampler::sample_screen_color,
             #[cfg(target_os = "macos")]
             platform::macos::cursor::restore_canvas_cursor,
@@ -701,8 +696,6 @@ pub fn run() {
             // remains the backstop, but draining here guarantees the render thread
             // is joined before the event loop tears the process down.
             if let tauri::RunEvent::Exit = event {
-                #[cfg(target_os = "macos")]
-                app_handle.state::<platform::macos::html_preview::HtmlPreviewState>().clear();
                 #[cfg(target_os = "macos")]
                 app_handle.state::<local_ai::provider_tools::ProviderTools>().shutdown();
                 #[cfg(target_os = "macos")]

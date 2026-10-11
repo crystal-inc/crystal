@@ -1,4 +1,5 @@
 import { createContext, use, type ReactNode } from 'react';
+import { useOpenBrowserBeside } from '@/features/editor/ui/editor/components/useOpenBrowserBeside';
 import { getClientHost } from '@/platform/clientHostRegistry';
 import { canConvertNodeType } from '@repo/engine/operations';
 import { getParentingConfig, hasComponent } from '@repo/engine/nodes';
@@ -100,6 +101,7 @@ export function CanvasContextMenuProvider({
   children: ReactNode;
 }) {
   const canvas = useOptionalCanvasSession();
+  const openBrowser = useOpenBrowserBeside();
   const selection = useSelectionStore((s) => s.selection);
   const setSelection = useSelectionStore((s) => s.setSelection);
   const graph = useSceneStore((s) => s.graph);
@@ -155,7 +157,7 @@ export function CanvasContextMenuProvider({
 
   const canExport = hasSelection;
   const canOpenInBrowser =
-    !!getClientHost().htmlPreview &&
+    !!getClientHost().browser &&
     hasSelection &&
     ids.length === selection.targets.size &&
     nodes.every((node) => node.type !== 'slice');
@@ -199,7 +201,11 @@ export function CanvasContextMenuProvider({
       );
     },
     export: () => void exportSelectionFromContext(),
-    openInBrowser: () => void openSelectionInBrowser(canvas ?? undefined),
+    openInBrowser: () =>
+      void openSelectionInBrowser(
+        (document) => openBrowser(null, document),
+        canvas ?? undefined,
+      ),
   };
 
   const value: ContextValue = {

@@ -1,5 +1,4 @@
 import type { BrowserHost } from './BrowserHost';
-import type { HtmlPreviewHost } from './HtmlPreviewHost';
 import type {
   FrameMetricsSnapshot,
   RenderCoreHost,
@@ -440,8 +439,6 @@ export interface ColorSamplerHost {
 export interface ClientHost {
   /** Present only when the shell supports isolated embedded browser sessions. */
   browser?: BrowserHost;
-  /** Opens locally generated HTML in an external browser, without a save dialog. */
-  htmlPreview?: HtmlPreviewHost;
   navigation: NavigationHost;
   files: FileHost;
   renderer: RendererHost;

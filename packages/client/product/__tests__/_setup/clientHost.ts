@@ -9,10 +9,6 @@ export const pickFiles = vi.fn<ClientHost['files']['pickFiles']>(async () => ({
   status: 'cancelled',
 }));
 
-export const openHtmlPreview = vi.fn(
-  async (_html: string): Promise<void> => {},
-);
-
 export const save = vi.fn<ClientHost['files']['save']>(async () => 'saved');
 
 let localFileDragListener: ((event: LocalFileDragEvent) => void) | undefined;
@@ -36,7 +32,6 @@ export function resetLocalFileDrag(): void {
 }
 
 const cleanupHost = installClientHost({
-  htmlPreview: { open: openHtmlPreview },
   navigation: {
     currentPath: () => window.location.pathname,
     currentQuery: () => window.location.search,
