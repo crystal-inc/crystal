@@ -1,4 +1,5 @@
 import { createContext, use, type ReactNode } from 'react';
+import { getClientHost } from '@/platform/clientHostRegistry';
 import { canConvertNodeType } from '@repo/engine/operations';
 import { getParentingConfig, hasComponent } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
@@ -7,7 +8,7 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { convertNodeTypeFromSelection } from '@/features/editor/core/operations/interactive/convertNodeTypeFromSelection';
-import { exportSelectionAsHtml } from '@/features/editor/core/operations/interactive/exportSelectionAsHtml';
+import { openSelectionInBrowser } from '@/features/editor/core/operations/interactive/openSelectionInBrowser';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { exportSelectionFromContext } from '@/features/editor/core/operations/interactive/exportSelectionFromContext';
 import {
@@ -39,7 +40,7 @@ interface Actions {
   selectAllWithSameStroke: () => void;
   selectAllWithSameType: () => void;
   export: () => void;
-  exportHtml: () => void;
+  openInBrowser: () => void;
 }
 
 interface Meta {
@@ -63,6 +64,7 @@ interface Meta {
   /** True when the selection is non-empty. Gates "Export…" (any node is
    *  exportable — SVG always, PNG/JPG via render-core). */
   canExport: boolean;
+  canOpenInBrowser: boolean;
   /** True when at least one of the action items is eligible. Read by
    *  `Trigger` (capture-phase gate) and `Content` (conditional render). */
   hasAnyAction: boolean;
@@ -152,6 +154,11 @@ export function CanvasContextMenuProvider({
     focused.components.strokes.strokes.length > 0;
 
   const canExport = hasSelection;
+  const canOpenInBrowser =
+    !!getClientHost().htmlPreview &&
+    hasSelection &&
+    ids.length === selection.targets.size &&
+    nodes.every((node) => node.type !== 'slice');
 
   const hasAnyAction =
     canWrap ||
@@ -192,7 +199,7 @@ export function CanvasContextMenuProvider({
       );
     },
     export: () => void exportSelectionFromContext(),
-    exportHtml: () => void exportSelectionAsHtml(canvas ?? undefined),
+    openInBrowser: () => void openSelectionInBrowser(canvas ?? undefined),
   };
 
   const value: ContextValue = {
@@ -209,6 +216,7 @@ export function CanvasContextMenuProvider({
       canSelectSameStroke,
       canSelectSameType,
       canExport,
+      canOpenInBrowser,
       hasAnyAction,
     },
   };

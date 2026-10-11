@@ -42,4 +42,5 @@ export {
   ProfileRecordingTerminalError,
 } from './ClientHost';
 export { getClientHost, installClientHost } from './clientHostRegistry';
+export type { HtmlPreviewHost } from './HtmlPreviewHost';
 export { pickFiles } from './pickFiles';

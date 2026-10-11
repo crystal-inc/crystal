@@ -6,12 +6,5 @@ import { useCanvasContextMenu } from '../context/CanvasContextMenuContext';
 export function ExportItem() {
   const { actions, meta } = useCanvasContextMenu();
   if (!meta.canExport) return null;
-  return (
-    <>
-      <ContextMenu.Item onSelect={actions.export}>Export…</ContextMenu.Item>
-      <ContextMenu.Item onSelect={actions.exportHtml}>
-        Export HTML…
-      </ContextMenu.Item>
-    </>
-  );
+  return <ContextMenu.Item onSelect={actions.export}>Export…</ContextMenu.Item>;
 }
