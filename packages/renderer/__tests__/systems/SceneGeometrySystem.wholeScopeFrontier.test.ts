@@ -17,6 +17,7 @@ import {
 } from '../../src/systems/SceneGeometryProjection';
 import { graphGeometryRead } from '../../src/systems/sceneGeometry/readPlan';
 import { buildGeometryNodeOrder } from '../../src/systems/sceneGeometry/dependencyGraph';
+import { DEFAULT_GEOMETRY_STAGES } from '../../src/systems/sceneGeometry/defaultStages';
 import {
   drain,
   fixturePresence,
@@ -108,6 +109,56 @@ function context(graph: ReturnType<typeof fixture>): SharedEngineContext {
 }
 
 describe('whole-scope semantic geometry frontier', () => {
+  it('preserves component patches when a revision callback replaces a default stage', () => {
+    const graph = createStandaloneSceneGraph();
+    const group = createNode('group', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    graph.addNode(group);
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 20, y: 30, width: 12, height: 12, rotation: 0 },
+      }),
+      group.id,
+    );
+    const stage = DEFAULT_GEOMETRY_STAGES.find(
+      ({ name }) => name === 'auto-layout',
+    );
+    if (stage === undefined)
+      throw new Error('Expected default Auto Layout stage');
+    const original = stage.project;
+    let replaced = false;
+    const read = graphGeometryRead(graph);
+    read.getRevision = () => {
+      if (!replaced) {
+        replaced = true;
+        stage.project = () =>
+          new Map([
+            [
+              group.id,
+              { appearance: { ...group.components.appearance, opacity: 0.5 } },
+            ],
+          ]);
+      }
+      return graph.getVersion();
+    };
+    try {
+      const result = new SceneGeometryProjection().project(read);
+      expect(replaced).toBe(true);
+      expect(result.diagnostics).toEqual([]);
+      // Auto-fit must keep the earlier foreign component patch when it adds geometry.
+      expect(result.patches.get(group.id)).toMatchObject({
+        appearance: { opacity: 0.5 },
+        transform: { width: 12, height: 12 },
+      });
+      expect(graph.getNode(group.id)?.components.appearance.opacity).toBe(1);
+      expect(graph.getNode(group.id)?.components.transform.width).toBe(100);
+    } finally {
+      stage.project = original;
+      graph.destroy();
+    }
+  });
+
   it.each([
     'transform',
     'text',

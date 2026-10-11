@@ -67,6 +67,7 @@ import {
 import {
   collectGeometryInvalidation,
   geometryPlansEqual,
+  geometryValueEqual,
   graphGeometryRead,
   localGeometryRead,
   mergeDesiredGeometry,
@@ -75,6 +76,7 @@ import {
   writeGeometryPlan,
 } from './sceneGeometry/readPlan';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../core/frameTiming';
+import type { NodeComponentOverride } from '../core/PresenceProvider';
 import {
   ZERO_GEOMETRY_FRAME_STATS,
   isCurrentFlexFractionalTransform,
@@ -105,6 +107,7 @@ import type {
   GeometryReadView,
   GeometrySize,
   GeometryStage,
+  GeometryStageContext,
   SceneGeometryPlan,
 } from './sceneGeometry/types';
 import {
@@ -260,6 +263,54 @@ function collectStageDurations(
   return Object.freeze(
     [...stageMs].map(([name, ms]) => Object.freeze({ name, ms })),
   );
+}
+
+/** Closed default stages create private, transform-only Maps. Reuse their
+ * wrappers and transfer the first non-empty Map instead of copying every row.
+ * The coordinator revokes this ownership after any non-canonical invocation.
+ */
+function mergeCanonicalTransformPlans(
+  baseRead: GeometryReadView,
+  current: SceneGeometryPlan,
+  desired: SceneGeometryPlan,
+): SceneGeometryPlan {
+  if (desired.size === 0) return current;
+  if (current.size === 0) {
+    // No previous plan or cycle-history entry can own this fresh stage Map.
+    const result = desired as Map<string, NodeComponentOverride>;
+    for (const [id, patch] of desired) {
+      const base = baseRead.getNode(id);
+      if (
+        !base ||
+        geometryValueEqual(patch.transform, base.components.transform)
+      )
+        result.delete(id);
+    }
+    return result.size === 0 ? current : result;
+  }
+  let result: Map<string, NodeComponentOverride> | undefined;
+  for (const [id, patch] of desired) {
+    const base = baseRead.getNode(id);
+    if (!base) continue;
+    const previous = (result ?? current).get(id);
+    if (geometryValueEqual(patch.transform, base.components.transform)) {
+      if (previous !== undefined) {
+        result ??= new Map(current);
+        result.delete(id);
+      }
+      continue;
+    }
+    if (
+      previous !== undefined &&
+      geometryValueEqual(previous.transform, patch.transform) &&
+      isCurrentFlexFractionalTransform(previous) ===
+        isCurrentFlexFractionalTransform(patch)
+    )
+      continue;
+    result ??= new Map(current);
+    result.set(id, patch);
+  }
+  return result ?? current;
 }
 
 /**
@@ -538,6 +589,7 @@ export class SceneGeometryProjection {
           ))
       : undefined;
     let patches: SceneGeometryPlan = new Map();
+    let ownsTransformPlan = canUseNodeFrontier;
     let passes = 0;
     let executedTaskCount = 0;
     let changingStages: string[] = [];
@@ -610,7 +662,7 @@ export class SceneGeometryProjection {
       passDiagnostics = [];
       const beforePass = patches;
       changingStages = [];
-      for (const stage of this.stages) {
+      for (const [stageIndex, stage] of this.stages.entries()) {
         if (
           worklist !== null &&
           executedTaskCount + worklist.length > maxTasks
@@ -636,20 +688,30 @@ export class SceneGeometryProjection {
         const start = stageMs ? performance.now() : 0;
         let desired: SceneGeometryPlan;
         try {
-          desired = stage.project({
-            baseRead: read,
-            read: patchedGeometryRead(read, patches),
-            affectedIds,
-            ...(getDefaultStageCandidates === undefined
-              ? {}
-              : { getDefaultStageCandidates }),
-            previousContainerSizes,
-            environment: this.environment,
-            textLayoutMetrics,
-            activeTextCreationProperties: options.activeTextCreationProperties,
-            textMeasurementAdmission,
-            reportDiagnostic: (diagnostic) => passDiagnostics.push(diagnostic),
-          });
+          const project = stage.project;
+          // Providers can replace exported stage methods during this call.
+          // Once foreign patches enter the plan, later default stages cannot
+          // regain transform-only ownership by restoring those methods.
+          ownsTransformPlan &&=
+            project === CANONICAL_DEFAULT_STAGE_METHODS[stageIndex]?.project;
+          desired = Reflect.apply(project, stage, [
+            {
+              baseRead: read,
+              read: patchedGeometryRead(read, patches),
+              affectedIds,
+              ...(getDefaultStageCandidates === undefined
+                ? {}
+                : { getDefaultStageCandidates }),
+              previousContainerSizes,
+              environment: this.environment,
+              textLayoutMetrics,
+              activeTextCreationProperties:
+                options.activeTextCreationProperties,
+              textMeasurementAdmission,
+              reportDiagnostic: (diagnostic) =>
+                passDiagnostics.push(diagnostic),
+            } satisfies GeometryStageContext,
+          ]);
         } catch (error) {
           if (error instanceof GeometryInvalidInputError) {
             return {
@@ -724,7 +786,9 @@ export class SceneGeometryProjection {
             stageDurations: collectStageDurations(stageMs),
           };
         }
-        patches = mergeDesiredGeometry(read, patches, desired);
+        patches = ownsTransformPlan
+          ? mergeCanonicalTransformPlans(read, patches, desired)
+          : mergeDesiredGeometry(read, patches, desired);
         if (stageMs) {
           stageMs.set(
             stage.name,
