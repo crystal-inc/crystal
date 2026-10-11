@@ -13,6 +13,49 @@ export const MAX_FLEX_DIAGNOSTICS = 32;
 export const MAX_FLEX_ITEMS = 10_000;
 const MAX_PROVENANCE_TEXT = 256;
 
+// Canonical outputs are deeply readonly. These finite default values hold no
+// authored rows and cannot couple item/call lifetimes through mutation.
+const EMPTY_AXIS_BOUNDS = Object.freeze({ min: undefined, max: undefined });
+const EMPTY_ITEM_BOUNDS = Object.freeze({
+  horizontal: EMPTY_AXIS_BOUNDS,
+  vertical: EMPTY_AXIS_BOUNDS,
+});
+const FIXED_ITEM_SIZING = Object.freeze({
+  horizontal: 'fixed' as const,
+  vertical: 'fixed' as const,
+});
+const ZERO_ITEM_INSETS = Object.freeze({ horizontal: 0, vertical: 0 });
+
+function canonicalAxisBounds(min: number | undefined, max: number | undefined) {
+  return min === undefined && max === undefined
+    ? EMPTY_AXIS_BOUNDS
+    : { min, max };
+}
+
+function canonicalItemBounds(
+  horizontal: Readonly<{ min: number | undefined; max: number | undefined }>,
+  vertical: Readonly<{ min: number | undefined; max: number | undefined }>,
+): CanonicalFlexItemState['bounds'] {
+  return horizontal === EMPTY_AXIS_BOUNDS && vertical === EMPTY_AXIS_BOUNDS
+    ? EMPTY_ITEM_BOUNDS
+    : { horizontal, vertical };
+}
+
+function canonicalItemSizing(
+  horizontal: CanonicalFlexItemState['sizing']['horizontal'],
+  vertical: CanonicalFlexItemState['sizing']['vertical'],
+): CanonicalFlexItemState['sizing'] {
+  return horizontal === 'fixed' && vertical === 'fixed'
+    ? FIXED_ITEM_SIZING
+    : { horizontal, vertical };
+}
+
+function canonicalItemInsets(horizontal: number, vertical: number) {
+  return horizontal === 0 && vertical === 0
+    ? ZERO_ITEM_INSETS
+    : { horizontal, vertical };
+}
+
 export function canonicalizeFlexState(
   authored: AuthoredFlexState,
 ): CanonicalFlexResult {
@@ -117,20 +160,20 @@ export function canonicalizeFlexState(
     seen.add(id);
     items.push({
       id,
-      sizing: {
-        horizontal: member(
+      sizing: canonicalItemSizing(
+        member(
           item.sizing.horizontal,
           FLEX_LAYOUT_CONTRACT.itemSizing,
           'fixed',
           'sizing.horizontal',
         ),
-        vertical: member(
+        member(
           item.sizing.vertical,
           FLEX_LAYOUT_CONTRACT.itemSizing,
           'fixed',
           'sizing.vertical',
         ),
-      },
+      ),
       participation: member(
         item.participation,
         FLEX_LAYOUT_CONTRACT.participation,
@@ -138,26 +181,26 @@ export function canonicalizeFlexState(
         'participation',
       ),
       geometry: geometry(item.geometry, 'geometry'),
-      bounds: {
-        horizontal: {
-          min: bound(item.bounds?.horizontal.min, 'bounds.horizontal.min'),
-          max: bound(item.bounds?.horizontal.max, 'bounds.horizontal.max'),
-        },
-        vertical: {
-          min: bound(item.bounds?.vertical.min, 'bounds.vertical.min'),
-          max: bound(item.bounds?.vertical.max, 'bounds.vertical.max'),
-        },
-      },
-      nonContentInsets: {
-        horizontal: finite(
+      bounds: canonicalItemBounds(
+        canonicalAxisBounds(
+          bound(item.bounds?.horizontal.min, 'bounds.horizontal.min'),
+          bound(item.bounds?.horizontal.max, 'bounds.horizontal.max'),
+        ),
+        canonicalAxisBounds(
+          bound(item.bounds?.vertical.min, 'bounds.vertical.min'),
+          bound(item.bounds?.vertical.max, 'bounds.vertical.max'),
+        ),
+      ),
+      nonContentInsets: canonicalItemInsets(
+        finite(
           item.nonContentInsets?.horizontal ?? 0,
           'nonContentInsets.horizontal',
         ),
-        vertical: finite(
+        finite(
           item.nonContentInsets?.vertical ?? 0,
           'nonContentInsets.vertical',
         ),
-      },
+      ),
       ...(item.baselineOffset === undefined
         ? {}
         : {
