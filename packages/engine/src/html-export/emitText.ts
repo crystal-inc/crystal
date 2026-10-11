@@ -8,7 +8,7 @@ import {
   resolveLeafFontTuple,
 } from '../nodes/text/fontDefaults';
 import { DEFAULT_TEXT_FONT_SIZE } from '../nodes/text/textCreationProperties';
-import { cssString, escapeHtml, number, safeLink } from './format';
+import { colorCss, cssString, escapeHtml, number, safeLink } from './format';
 import type { HtmlFontTuple } from './types';
 
 export function emitHtmlText(
@@ -106,6 +106,24 @@ export function emitHtmlText(
           case 'textDecorationThickness':
             if (typeof v === 'number')
               style.push(`text-decoration-thickness:${number(v)}px`);
+            break;
+          case 'textDecorationColor':
+            if (
+              typeof v === 'object' &&
+              v !== null &&
+              'r' in v &&
+              'g' in v &&
+              'b' in v &&
+              'a' in v &&
+              typeof v.r === 'number' &&
+              typeof v.g === 'number' &&
+              typeof v.b === 'number' &&
+              typeof v.a === 'number'
+            ) {
+              style.push(
+                `text-decoration-color:${colorCss({ r: v.r, g: v.g, b: v.b, a: v.a })}`,
+              );
+            }
             break;
           case 'textDecorationSkipInk':
             if (typeof v === 'boolean')
