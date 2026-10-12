@@ -1,3 +1,4 @@
+import { McpWorkspaceAttachment } from '@/features/mcp-host/ui/McpWorkspaceAttachment';
 import { lazy, Suspense, useRef, useMemo, type ReactNode } from 'react';
 import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
@@ -61,6 +62,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
 
   return (
     <CanvasContext value={value}>
+      <McpWorkspaceAttachment document={session.document} />
       {E2EBridge && session.main ? (
         <Suspense fallback={null}>
           <E2EBridge />
