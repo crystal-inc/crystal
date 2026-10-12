@@ -37,6 +37,15 @@ pub struct TextSpan {
     pub decoration_offset: f32,
 }
 
+/// Authored line-breaking policy; Wrap preserves the historical greedy path.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextWrapStrategy {
+    #[default]
+    Wrap,
+    Balance,
+    Pretty,
+}
+
 /// One paragraph: its block-level attrs + the ordered spans it owns.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextParagraph {
@@ -45,6 +54,7 @@ pub struct TextParagraph {
     pub paragraph_spacing: f32,
     pub paragraph_indent: f32,
     pub list_level: u16,
+    pub wrap_strategy: TextWrapStrategy,
     pub spans: Vec<TextSpan>,
 }
 
@@ -105,6 +115,7 @@ mod tests {
                 paragraph_spacing: 0.0,
                 paragraph_indent: 0.0,
                 list_level: 0,
+                wrap_strategy: Default::default(),
                 spans: vec![span("1-400-normal"), span("2-700-italic")],
             }],
             ..Default::default()

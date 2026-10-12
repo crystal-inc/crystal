@@ -9,6 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
+import { buildTextDocFragment } from '@repo/engine/nodes';
 import { flattenTextDoc } from '../../../src/render-core/readback/flattenTextDoc';
 import {
   makeFragmentFromParagraphs,
@@ -139,3 +140,19 @@ describe('flattenTextDoc — the empty paragraph', () => {
     expect(flat.paragraphs.map((p) => p.spans[0]!.pmStart)).toEqual([1, 4, 6]);
   });
 });
+
+it.each(['balance', 'pretty'])(
+  'shares %s paragraph policy between geometry and paint payloads',
+  (strategy) => {
+    const doc = buildTextDocFragment([
+      {
+        attrs: { textWrapStrategy: strategy },
+        runs: [{ text: 'Less repetition. More imagination.', marks: [] }],
+      },
+    ]);
+    expect(
+      flattenTextDoc({ ...CONTAINER, doc }, interner()).paragraphs[0]!
+        .textWrapStrategy,
+    ).toBe(strategy);
+  },
+);

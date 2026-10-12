@@ -112,7 +112,9 @@ function caretParagraphStyle(
  *   would reflow differently during a drag than after it.
  * - **No provider means no patch.** Never an estimated box and never a stale
  *   one: the node keeps whatever box it already had until an authority exists.
- * - **The lower bound is restored, and it is the only quantization here.**
+ * - **Measurement precision follows the commit policy.** Native Flex retains
+ *   fractional extents and positions. Elsewhere the lower bound is restored:
+ *
  *   `textBoxFromMetrics` ceils every axis a mode owns, so the transform this
  *   stage writes is already the smallest whole-pixel box that contains the
  *   measurement — never a fraction the storage boundary would otherwise round
@@ -176,13 +178,26 @@ const textIntrinsicStage: GeometryStage = {
         }
         throw error;
       }
+      const parentId = read.getParentId(id);
+      const parent = parentId ? read.getNode(parentId) : undefined;
+      const preserveFractional =
+        Boolean(parent?.components.children?.flexLayout) &&
+        isCurrentFlexFlowChild(node);
       const { width, height } = textBoxFromMetrics(
         node.components.text.autoResize,
         metrics,
         transform,
+        preserveFractional,
       );
       if (width !== transform.width || height !== transform.height) {
-        setDesiredTransform(plan, id, { ...transform, width, height });
+        // Flex already owns fractional positions. An intrinsic-only extent
+        // change must keep that precision even when layout needs no further patch.
+        setDesiredTransform(
+          plan,
+          id,
+          { ...transform, width, height },
+          preserveFractional,
+        );
       }
     }
     return plan;

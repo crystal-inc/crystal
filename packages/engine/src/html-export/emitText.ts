@@ -1,3 +1,4 @@
+import { paragraphLayoutCss } from '../nodes/text/paragraphLayoutCss';
 import type { Node as PMNode } from 'prosemirror-model';
 import type { BaseNode } from '../nodes/types';
 import { textSchema } from '../nodes/text/schema';
@@ -159,6 +160,11 @@ export function emitHtmlText(
         )
           ? current.attrs.textAlign
           : 'left';
+        const wrapCss = paragraphLayoutCss(
+          align,
+          current.attrs.textWrapStrategy,
+          text.autoResize !== 'auto-width' && text.autoResize !== 'auto-both',
+        );
         const first = current.firstChild;
         const tuple = resolveLeafFontTuple(
           first?.marks.map((mark) => ({
@@ -183,7 +189,7 @@ export function emitHtmlText(
         // Paragraph struts must use the run's metrics. A fixed 16px strut
         // silently enlarges small text and explicit short line heights.
         const base = `font-family:${cssString(tuple.family)},sans-serif;font-size:${number(typeof size === 'number' ? size : DEFAULT_TEXT_FONT_SIZE)}px;font-weight:${number(tuple.weight)};font-style:${tuple.italic ? 'italic' : 'normal'};line-height:${lineCss};`;
-        open = `<p style="${escapeHtml(base)}text-align:${align};text-indent:${number(Number(current.attrs.paragraphIndent ?? 0))}px;margin-bottom:${number(Number(current.attrs.paragraphSpacing ?? 0))}px">`;
+        open = `<p style="${escapeHtml(base)}text-align:${align};${wrapCss}text-indent:${number(Number(current.attrs.paragraphIndent ?? 0))}px;margin-bottom:${number(Number(current.attrs.paragraphSpacing ?? 0))}px">`;
         close = '</p>';
         break;
       }

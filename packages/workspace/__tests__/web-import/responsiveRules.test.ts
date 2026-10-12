@@ -221,3 +221,60 @@ it('keeps cleanup-excluded leaves out of source flex flow and preserves neighbou
     resolved.items.get(children.find((node) => node.name === 'last')!.id)!.x,
   ).toBe(60);
 });
+
+it('never re-enables irregular inline fragments as vertical block flow', async () => {
+  const tree = row([
+    child('normal', 0, 50),
+    child('inline', 55, 40),
+    child('next line', 0, 90),
+  ]);
+  if (tree.root.kind !== 'frame') throw new Error('frame fixture');
+  tree.root.rect.height = 48;
+  tree.root.layout!.display = 'block';
+  tree.root.layout!.direction = 'vertical';
+  tree.root.children[0]!.rect.height = 20;
+  tree.root.children[1]!.rect.height = 20;
+  tree.root.children[2]!.rect = { x: 0, y: 24, width: 90, height: 20 };
+  const result = await solved(tree);
+  expect(
+    result.nodes[0]!.components.children!.flexLayout!.sizing.vertical,
+  ).toBe('fixed');
+});
+
+it('normalizes a measured anonymous label to its line box before inferring parent padding', async () => {
+  const tree = row([]);
+  if (tree.root.kind !== 'frame') throw new Error('frame fixture');
+  tree.root.rect = { x: 0, y: 0, width: 148.546875, height: 44 };
+  tree.root.layout!.alignment = { horizontal: 'center', vertical: 'center' };
+  tree.root.layout!.padding = [10, 22, 10, 22];
+  tree.root.layout!.gap = 0;
+  tree.root.children = [
+    {
+      kind: 'text',
+      name: 'label',
+      rect: { x: 22, y: 13.5, width: 104.546875, height: 17 },
+      opacity: 1,
+      fills: [],
+      cornerRadius: 0,
+      text: {
+        measured: true,
+        characters: 'Join the waitlist',
+        fontFamily: 'Inter',
+        fontSize: 14,
+        fontWeight: 500,
+        lineHeight: { unit: 'px', value: 19.6 },
+        color: { r: 0, g: 0, b: 0, a: 1 },
+      },
+    },
+  ];
+  const result = await convertWebLayers(tree);
+  const text = result.nodes[1]!;
+  expect(text.components.transform.y).toBeCloseTo(12.2);
+  expect(text.components.transform.height).toBe(19.6);
+  expect(result.nodes[0]!.components.children!.flexLayout!.padding).toEqual({
+    top: 10,
+    right: 22,
+    bottom: 10,
+    left: 22,
+  });
+});

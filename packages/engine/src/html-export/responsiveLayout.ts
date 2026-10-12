@@ -31,6 +31,15 @@ export function resolveResponsiveLayoutPass(
 ): boolean {
   const nodes = new Map(model.nodes.map((node) => [node.key, node]));
   const previous = new Map(geometry);
+  const flowText = new Set(
+    model.nodes
+      .filter((node) => node.flex)
+      .flatMap((node) =>
+        node.children.filter(
+          (key) => nodes.get(key)?.item?.participation !== 'absolute',
+        ),
+      ),
+  );
   const differs = (before: FlexGeometry, after: FlexGeometry): boolean =>
     Math.abs(before.x - after.x) > 0.001 ||
     Math.abs(before.y - after.y) > 0.001 ||
@@ -52,17 +61,20 @@ export function resolveResponsiveLayoutPass(
     if (!result) return;
     metrics.set(node.key, result);
     const mode = node.text.autoResize;
+    // Flex commits fractional geometry; whole-pixel ceilings would move siblings.
+    const extent = (value: number) =>
+      flowText.has(node.key) ? value : Math.ceil(value);
     set(node.key, {
       ...current,
       width:
         mode === 'auto-width' || mode === 'auto-both'
-          ? Math.ceil(result.width)
+          ? extent(result.width)
           : current.width,
       height:
         mode === 'auto-width'
-          ? Math.ceil(result.firstLineHeight)
+          ? extent(result.firstLineHeight)
           : mode === 'auto-height' || mode === 'auto-both'
-            ? Math.ceil(result.height)
+            ? extent(result.height)
             : current.height,
     });
   };

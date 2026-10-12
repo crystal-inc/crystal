@@ -1,6 +1,6 @@
 import { expandCornerValue } from '@repo/shared';
 import { imageAdjustmentsAreNeutral, type Fill } from '@repo/paint';
-import { cropTransformIsIdentity, type BaseNode } from '../nodes/types';
+import type { BaseNode, ImageCropTransform } from '../nodes/types';
 import { serializeNodeToSvg } from '../svg-export/serialize';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { drawnCornerRadii } from '../geometry/borderGeometry';
@@ -82,6 +82,35 @@ export function effectsCss(node: BaseNode, warn: Warn): string {
   return `${shadows.length ? `box-shadow:${shadows.join(',')};` : ''}${filters.length ? `filter:${filters.join(' ')};` : ''}${backdrops.length ? `backdrop-filter:${backdrops.join(' ')};` : ''}`;
 }
 
+/** Match render-core's normalized source rectangle, including its bounds clamp. */
+function cropImageMarkup(
+  src: string,
+  name: string,
+  crop: ImageCropTransform | undefined,
+  style: string,
+  warn: Warn,
+): string | undefined {
+  const [a, b, tx, c, d, ty] = crop ?? [1, 0, 0, 0, 1, 0];
+  const clamp = (value: number) => Math.max(0, Math.min(1, value));
+  const xs = [tx, a + tx, b + tx, a + b + tx];
+  const ys = [ty, c + ty, d + ty, c + d + ty];
+  const left = clamp(Math.min(...xs)),
+    top = clamp(Math.min(...ys)),
+    width = clamp(Math.max(...xs)) - left,
+    height = clamp(Math.max(...ys)) - top;
+  if (!(width > 0 && height > 0)) {
+    // Native's degenerate fallback selects one source pixel. Its intrinsic
+    // dimensions are unavailable to this pure serializer, so keep the visual
+    // fallback explicit instead of inventing a source-pixel size.
+    warn(
+      'image-crop-approximated',
+      'Degenerate image crop is approximated as cover',
+    );
+    return undefined;
+  }
+  return `<div class="crystal-paint" style="overflow:hidden;${escapeHtml(style)}"><img alt="${escapeHtml(name)}" src="${escapeHtml(src)}" style="position:absolute;max-width:none;max-height:none;object-fit:fill;width:${number(100 / width)}%;height:${number(100 / height)}%;left:${number((-100 * left) / width)}%;top:${number((-100 * top) / height)}%"></div>`;
+}
+
 export function emitHtmlPaint(
   graph: SceneGraphLike,
   node: BaseNode,
@@ -147,18 +176,23 @@ export function emitHtmlPaint(
     const img = node.components.image;
     const src = image(img.src);
     if (src) {
-      if (
-        img.fit === 'crop' &&
-        img.cropTransform &&
-        !cropTransformIsIdentity(img.cropTransform)
-      )
-        warn('image-crop-approximated', 'Image crop is approximated as cover');
       if (!imageAdjustmentsAreNeutral(img.adjustments))
         warn(
           'image-adjustments-unsupported',
           'Image tone adjustments are omitted',
         );
-      if (img.fit === 'tile') {
+      const cropped =
+        img.fit === 'crop'
+          ? cropImageMarkup(
+              src,
+              node.name,
+              img.cropTransform,
+              `border-radius:${radius};`,
+              warn,
+            )
+          : undefined;
+      if (cropped) parts.push(cropped);
+      else if (img.fit === 'tile') {
         if (img.tileScale !== undefined && img.tileScale !== 1)
           warn('image-tile-approximated', 'Image tile scale is omitted');
         parts.push(
@@ -185,15 +219,6 @@ export function emitHtmlPaint(
             : paint.scaleMode === 'tile'
               ? 'auto'
               : 'cover';
-      if (
-        paint.scaleMode === 'crop' &&
-        paint.cropTransform &&
-        !cropTransformIsIdentity(paint.cropTransform)
-      )
-        warn(
-          'image-crop-approximated',
-          'Image paint crop is approximated as cover',
-        );
       if (!imageAdjustmentsAreNeutral(paint.adjustments))
         warn(
           'image-adjustments-unsupported',
@@ -206,8 +231,14 @@ export function emitHtmlPaint(
           'image-shape-approximated',
           'Image fill is clipped to the HTML box',
         );
+      const style = `border-radius:${radius};opacity:${number(fill.opacity)};${blendCss(fill.blendMode, warn)}`;
+      const cropped =
+        paint.scaleMode === 'crop'
+          ? cropImageMarkup(src, node.name, paint.cropTransform, style, warn)
+          : undefined;
       parts.push(
-        `<div class="crystal-paint" style="border-radius:${radius};opacity:${number(fill.opacity)};background-image:url(${escapeHtml(cssString(src))});background-position:center;background-size:${fit};background-repeat:${paint.scaleMode === 'tile' ? 'repeat' : 'no-repeat'};${blendCss(fill.blendMode, warn)}"></div>`,
+        cropped ??
+          `<div class="crystal-paint" style="${style}background-image:url(${escapeHtml(cssString(src))});background-position:center;background-size:${fit};background-repeat:${paint.scaleMode === 'tile' ? 'repeat' : 'no-repeat'};"></div>`,
       );
     } else if (fill.paint.type === 'solid' && rectangular) {
       parts.push(

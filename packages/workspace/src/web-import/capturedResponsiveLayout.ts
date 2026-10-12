@@ -4,6 +4,7 @@ import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
   inferResponsiveAutoLayout,
+  inferSnapshotAutoLayout,
   createAuthoredFlexState,
   canonicalizeFlexState,
   resolveFlexLayout,
@@ -86,7 +87,8 @@ export function capturedResponsiveLayout(
     items.set(child.id, {
       ...fallback,
       participation:
-        child.components.layoutChild?.participation === 'absolute'
+        child.components.layoutChild?.participation === 'absolute' ||
+        (!structured && fallback.participation === 'absolute')
           ? 'absolute'
           : flow.participation,
       sizing,
@@ -142,7 +144,8 @@ export function capturedResponsiveLayout(
       b: { x: number; y: number; width: number; height: number },
     ) =>
       (['x', 'y', 'width', 'height'] as const).every(
-        (key) => Math.abs(a[key] - b[key]) < 1e-6,
+        // Browser layout quantizes used CSS boxes to 1/64 px.
+        (key) => Math.abs(a[key] - b[key]) <= 1 / 64,
       );
     return (
       !resolved.diagnostics.length &&
@@ -158,14 +161,20 @@ export function capturedResponsiveLayout(
     );
   };
   let sourceFallback = false;
-  if (structured && !reproduces()) {
+  if (!reproduces()) {
     // Margins, weighted flex and unsupported CSS policy must never silently
     // replace source geometry with a superficially similar native layout.
     layout = fallbackLayout;
     childOrder = snapshot.childOrder;
     sourceFallback = true;
-    if (!reproduces())
-      return { ...snapshot, layout: fallbackLayout, sourceFallback };
+    items.clear();
+    for (const [id, item] of snapshot.items) items.set(id, item);
+    if (!reproduces()) {
+      const measured = inferSnapshotAutoLayout(frame, children, css?.direction);
+      return measured
+        ? { ...measured, textResize: new Map(), sourceFallback }
+        : null;
+    }
   }
   return {
     ...snapshot,

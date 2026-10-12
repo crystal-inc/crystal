@@ -39,6 +39,7 @@ fn paragraph(spans: Vec<TextSpan>) -> TextParagraph {
         paragraph_spacing: 0.0,
         paragraph_indent: 0.0,
         list_level: 0,
+        wrap_strategy: Default::default(),
         spans,
     }
 }
@@ -1743,6 +1744,7 @@ mod canonical_metrics {
                     paragraph_spacing: 0.0,
                     paragraph_indent: 0.0,
                     list_level: 0,
+                    wrap_strategy: Default::default(),
                     spans: vec![styled(line, line_height, spacing_percent)],
                 })
                 .collect(),
@@ -2645,4 +2647,584 @@ B", AUTO, 0.0);
             );
         }
     }
+}
+
+#[test]
+fn fractional_authored_line_height_is_shared_by_layout_caret_and_measurement() {
+    let fonts = FontStore::with_bundled();
+    let mut run = span(
+        "First line\nSecond line\nThird line",
+        "inter-400-normal",
+        17.0,
+        0x000000ff,
+    );
+    run.line_height = 23.25;
+    run.line_height_unit = LineHeightUnit::Px;
+    let text = TextData {
+        paragraphs: vec![paragraph(vec![run])],
+        ..Default::default()
+    };
+    let cached = layout_text(&fonts, &text, 641.0, 200.0, 1, None);
+    assert!(
+        (cached.total_height - 69.75).abs() < 0.001,
+        "authored 23.25 × 3: {}",
+        cached.total_height
+    );
+    let first = caret_rect_for(&cached, 0);
+    let second = caret_rect_for(&cached, 11);
+    let third = caret_rect_for(&cached, 23);
+    assert!((second.1 - first.1 - 23.25).abs() < 0.001);
+    assert!((third.1 - second.1 - 23.25).abs() < 0.001);
+    for pos in [0, 11, 23] {
+        let caret = caret_rect_for(&cached, pos);
+        assert_eq!(
+            pm_pos_at_point(&cached, caret.0 + 0.001, caret.1 + caret.2 / 2.0),
+            pos
+        );
+    }
+    let measurement = measure_text_layout(&fonts, &text, 641.0, 200.0, 2);
+    assert_eq!(measurement.logical_height, cached.total_height);
+    assert_eq!(measurement.first_line.unwrap().block_size, 23.25);
+}
+
+#[test]
+fn fractional_line_height_truncation_uses_authored_height_budget() {
+    let fonts = FontStore::with_bundled();
+    let mut run = span("First\nSecond\nThird", "inter-400-normal", 17.0, 0x000000ff);
+    run.line_height = 23.25;
+    run.line_height_unit = LineHeightUnit::Px;
+    let text = TextData {
+        paragraphs: vec![paragraph(vec![run])],
+        truncation: TextTruncation::Ending,
+        ..Default::default()
+    };
+    let cached = layout_text(&fonts, &text, 300.0, 46.25, 1, None);
+    assert_eq!(
+        cached.paragraphs[0].get_line_metrics().len(),
+        1,
+        "two authored lines require 46.5 px"
+    );
+    assert!((cached.total_height - 23.25).abs() < 0.001);
+}
+
+fn fractional_fixture(content: &str, height: f32) -> TextData {
+    let mut run = span(content, "inter-400-normal", 17.0, 0x000000ff);
+    run.line_height = height;
+    run.line_height_unit = LineHeightUnit::Px;
+    TextData {
+        paragraphs: vec![paragraph(vec![run])],
+        ..Default::default()
+    }
+}
+
+fn fractional_raster(draw: impl FnOnce(&skia_safe::Canvas)) -> Vec<u8> {
+    let info = skia_safe::ImageInfo::new_n32_premul((1200, 480), None);
+    let mut surface = skia_safe::surfaces::raster_n32_premul((1200, 480)).unwrap();
+    let canvas = surface.canvas();
+    canvas.clear(skia_safe::Color::WHITE);
+    canvas.scale((4.0, 4.0));
+    draw(canvas);
+    let mut pixels = vec![0; 1200 * 480 * 4];
+    assert!(canvas.read_pixels(&info, &mut pixels, 1200 * 4, (0, 0)));
+    pixels
+}
+
+#[test]
+fn fractional_paint_and_strokes_match_native_lines_at_authored_origins() {
+    let fonts = FontStore::with_bundled();
+    let strings = ["First line", "Second line", "Third line"];
+    for height in [23.25, 23.75] {
+        for position in [
+            None,
+            Some(StrokePosition::Center),
+            Some(StrokePosition::Inside),
+            Some(StrokePosition::Outside),
+        ] {
+            let stroke = position.map(|position| TextStroke {
+                width: 1.5,
+                color: 0xff0000ff,
+                position,
+            });
+            let text = fractional_fixture(&strings.join("\n"), height);
+            let cached = layout_text(&fonts, &text, 280.0, 100.0, 1, stroke);
+            let lines: Vec<_> = strings
+                .iter()
+                .map(|content| {
+                    layout_text(
+                        &fonts,
+                        &fractional_fixture(content, height),
+                        280.0,
+                        100.0,
+                        1,
+                        stroke,
+                    )
+                })
+                .collect();
+            let actual =
+                fractional_raster(|canvas| paint_text(canvas, &cached, 4.0, 8.0, 0.0, 0.6));
+            let expected = fractional_raster(|canvas| {
+                for (index, line) in lines.iter().enumerate() {
+                    paint_text(canvas, line, 4.0, 8.0 + index as f32 * height, 0.0, 0.6);
+                }
+            });
+            assert_eq!(
+                actual, expected,
+                "fractional glyph/stroke raster: height={height} position={position:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn fractional_shadow_and_ink_follow_the_same_authored_line_origins() {
+    use crate::scene::paint_data::{Effect, EffectKind};
+    let fonts = FontStore::with_bundled();
+    let height = 23.25;
+    let strings = ["First line", "Second line", "Third line"];
+    let text = fractional_fixture(&strings.join("\n"), height);
+    let cached = layout_text(&fonts, &text, 280.0, 100.0, 1, None);
+    let lines: Vec<_> = strings
+        .iter()
+        .map(|content| {
+            layout_text(
+                &fonts,
+                &fractional_fixture(content, height),
+                280.0,
+                100.0,
+                1,
+                None,
+            )
+        })
+        .collect();
+    let shadow = Effect {
+        kind: EffectKind::DropShadow,
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        rgba: 0x0033ffff,
+        offset: (2.0, 1.0),
+        radius: 0.0,
+        spread: 0.0,
+    };
+    let actual = fractional_raster(|canvas| {
+        paint_text_shadows(canvas, &cached, 4.0, 8.0, 0.0, &[shadow], 0.7)
+    });
+    let expected = fractional_raster(|canvas| {
+        for (index, line) in lines.iter().enumerate() {
+            paint_text_shadows(
+                canvas,
+                line,
+                4.0,
+                8.0 + index as f32 * height,
+                0.0,
+                &[shadow],
+                0.7,
+            );
+        }
+    });
+    assert_eq!(actual, expected, "glyph shadow uses corrected line replay");
+    let ink = cached.paint_ink.unwrap();
+    let last = lines.last().unwrap().paint_ink.unwrap();
+    assert!((ink.y + ink.height - (last.y + last.height + 2.0 * height)).abs() < 0.001);
+}
+
+#[test]
+fn fractional_snapshot_selection_and_empty_lines_use_corrected_metrics() {
+    let fonts = FontStore::with_bundled();
+    let text = fractional_fixture("A\nB\nC", 23.25);
+    let cached = layout_text(&fonts, &text, 280.0, 100.0, 9, None);
+    let selection = selection_rects_for(&cached, 0, 5);
+    assert_eq!(selection.len(), 3);
+    for pair in selection.windows(2) {
+        assert!((pair[1].1 - pair[0].1 - 23.25).abs() < 0.001);
+    }
+    let snapshot = serialize_layout_snapshot(&cached, &text, 7.0, 9);
+    let read = |offset: usize| f32::from_le_bytes(snapshot[offset..offset + 4].try_into().unwrap());
+    let read_len = |offset: usize| {
+        u32::from_le_bytes(snapshot[offset..offset + 4].try_into().unwrap()) as usize
+    };
+    let mut offset = 13;
+    let mut previous_baseline: Option<f32> = None;
+    for _ in 0..3 {
+        assert_eq!(read(offset + 8), 23.25);
+        let baseline = read(offset + 4);
+        if let Some(previous) = previous_baseline {
+            assert!((baseline - previous - 23.25_f32).abs() < 0.001);
+        }
+        previous_baseline = Some(baseline);
+        let run_count = read_len(offset + 24);
+        offset += 28;
+        for _ in 0..run_count {
+            offset += 16;
+            let source_len = read_len(offset);
+            offset += 4 + source_len;
+            let painted_len = read_len(offset);
+            offset += 4 + painted_len;
+            let steps = read_len(offset);
+            offset += 4 + steps * 8;
+        }
+    }
+    let empty = fractional_fixture("", 23.25);
+    let empty_cached = layout_text(&fonts, &empty, 280.0, 100.0, 10, None);
+    assert_eq!(empty_cached.total_height, 23.25);
+    assert_eq!(caret_rect_for(&empty_cached, 0).2, 23.25);
+    assert_eq!(
+        measure_text_layout(&fonts, &empty, 280.0, 100.0, 10)
+            .first_line
+            .unwrap()
+            .block_size,
+        23.25
+    );
+}
+
+#[test]
+fn fractional_replay_preserves_integer_and_unsupported_rich_text_paths() {
+    let fonts = FontStore::with_bundled();
+    for height in [23.0, 23.25] {
+        let mut text = fractional_fixture("ffi\ntext", height);
+        text.paragraphs[0].spans[0].decoration = TextDecoration::Underline;
+        let cached = layout_text(&fonts, &text, 280.0, 100.0, 1, None);
+        assert!(cached.fractional_paragraphs[0].is_none());
+        assert_eq!(cached.total_height, cached.paragraphs[0].height());
+        let actual = fractional_raster(|canvas| paint_text(canvas, &cached, 4.0, 8.0, 0.0, 1.0));
+        let expected = fractional_raster(|canvas| cached.paragraphs[0].paint(canvas, (4.0, 8.0)));
+        assert_eq!(actual, expected);
+    }
+    let integer = layout_text(
+        &fonts,
+        &fractional_fixture("A\nB", 23.0),
+        280.0,
+        100.0,
+        1,
+        None,
+    );
+    assert!(integer.fractional_paragraphs[0].is_none());
+    let mut mixed = fractional_fixture("f", 23.25);
+    let mut second = mixed.paragraphs[0].spans[0].clone();
+    second.text = "fi".into();
+    second.color = 0xff0000ff;
+    second.pm_start = 1;
+    mixed.paragraphs[0].spans.push(second);
+    assert!(layout_text(&fonts, &mixed, 280.0, 100.0, 2, None).fractional_paragraphs[0].is_none());
+}
+
+#[test]
+fn fractional_constraint_keeps_a_caption_on_one_line_when_its_advance_fits() {
+    let fonts = FontStore::with_bundled();
+    let mut run = span("Centered caption", "inter-400-normal", 20.0, 0x12263aff);
+    run.line_height = 26.0;
+    run.line_height_unit = LineHeightUnit::Px;
+    let text = TextData {
+        auto_resize: AutoResize::AutoHeight,
+        paragraphs: vec![paragraph(vec![run])],
+        ..Default::default()
+    };
+    let wide = layout_text(&fonts, &text, 1000.0, 100.0, 1, None);
+    let advance = wide.paragraphs[0].max_intrinsic_width();
+    // A CSS pixel constraint on its 1/64 grid, above the actual shaped advance
+    // and below its integer ceiling. Skia must use this width verbatim.
+    let width = advance.ceil() - 1.0 / 64.0;
+    assert!(
+        width >= advance && width < advance.ceil(),
+        "fixture advance={advance} width={width}"
+    );
+    let fractional = layout_text(&fonts, &text, width, 100.0, 2, None);
+    assert_eq!(
+        fractional.paragraphs[0].get_line_metrics().len(),
+        1,
+        "caption advance {advance} fits authored width {width}"
+    );
+    assert_eq!(fractional.total_height, 26.0);
+    assert_eq!(fractional.paragraphs[0].max_width(), width);
+    let integer = layout_text(&fonts, &text, advance.ceil(), 100.0, 3, None);
+    assert_eq!(integer.paragraphs[0].get_line_metrics().len(), 1);
+    let too_narrow = layout_text(&fonts, &text, advance.floor(), 100.0, 4, None);
+    assert!(too_narrow.paragraphs[0].get_line_metrics().len() > 1);
+}
+
+#[test]
+fn fractional_trailing_empty_line_does_not_overlap_the_preceding_caret_range() {
+    let fonts = FontStore::with_bundled();
+    let text = fractional_fixture("A\n\nB\n", 23.25);
+    let cached = layout_text(&fonts, &text, 280.0, 100.0, 1, None);
+    assert_eq!(cached.total_height, 93.0);
+    let before_b = caret_rect_for(&cached, 3);
+    let after_b = caret_rect_for(&cached, 4);
+    let final_empty = caret_rect_for(&cached, 5);
+    assert_eq!(
+        before_b.1, after_b.1,
+        "caret after B belongs to B's visual line"
+    );
+    assert!((final_empty.1 - before_b.1 - 23.25).abs() < 0.001);
+    let selection = selection_rects_for(&cached, 0, 5);
+    assert_eq!(
+        selection.len(),
+        3,
+        "A, the blank line and B have one band each"
+    );
+    for pair in selection.windows(2) {
+        assert!((pair[1].1 - pair[0].1 - 23.25).abs() < 0.001);
+    }
+    let snapshot = serialize_layout_snapshot(&cached, &text, 0.0, 1);
+    let read_u32 = |offset: usize| {
+        u32::from_le_bytes(snapshot[offset..offset + 4].try_into().unwrap()) as usize
+    };
+    let mut cursor = 13;
+    let mut ranges = Vec::new();
+    for _ in 0..read_u32(9) {
+        ranges.push((read_u32(cursor + 16), read_u32(cursor + 20)));
+        let runs = read_u32(cursor + 24);
+        cursor += 28;
+        for _ in 0..runs {
+            cursor += 16;
+            let source = read_u32(cursor);
+            cursor += 4 + source;
+            let painted = read_u32(cursor);
+            cursor += 4 + painted;
+            let steps = read_u32(cursor);
+            cursor += 4 + steps * 8;
+        }
+    }
+    assert_eq!(
+        ranges.last(),
+        Some(&(5, 5)),
+        "snapshot's final empty line has an empty source range"
+    );
+}
+
+#[test]
+fn css_quantized_fractional_width_accepts_one_quantum_without_shifting_alignment() {
+    let fonts = FontStore::with_bundled();
+    let mut text = fractional_fixture("Centered caption", 23.25);
+    let wide = layout_text(&fonts, &text, 1000.5, 100.0, 1, None);
+    let advance = wide.paragraphs[0].max_intrinsic_width();
+    let width = advance - 15.0 / 1024.0;
+    for (align, factor) in [
+        (TextAlign::Left, 0.0),
+        (TextAlign::Center, 0.5),
+        (TextAlign::Right, 1.0),
+    ] {
+        text.paragraphs[0].align = align;
+        let cached = layout_text(&fonts, &text, width, 100.0, 2, None);
+        let metrics = cached.paragraphs[0].get_line_metrics();
+        assert_eq!(
+            metrics.len(),
+            1,
+            "a CSS quantization-sized gap must not wrap: {align:?}"
+        );
+        assert_eq!(cached.box_w, width);
+        assert!(
+            (metrics[0].left as f32 + cached.x_origins[0] - (width - advance) * factor).abs()
+                < 0.001
+        );
+        let narrow = layout_text(&fonts, &text, advance - 2.0 / 64.0, 100.0, 3, None);
+        assert!(
+            narrow.paragraphs[0].get_line_metrics().len() > 1,
+            "a gap greater than 1/64 still wraps"
+        );
+    }
+}
+
+fn painted_visual_lines(cached: &CachedText, text: &str) -> Vec<String> {
+    let units: Vec<_> = text.encode_utf16().collect();
+    cached.paragraphs[0]
+        .get_line_metrics()
+        .iter()
+        .map(|line| {
+            String::from_utf16_lossy(&units[line.start_index..line.end_index])
+                .trim()
+                .to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn authored_balance_reflows_the_title_and_preserves_full_column_centering() {
+    use crate::text::doc::TextWrapStrategy;
+    let fonts = FontStore::with_bundled();
+    let content = "Less repetition. More imagination.";
+    let mut run = span(content, "inter-400-normal", 28.0, 0x000000ff);
+    run.line_height = 34.0;
+    run.line_height_unit = LineHeightUnit::Px;
+    let mut para = paragraph(vec![run]);
+    para.align = TextAlign::Center;
+    para.wrap_strategy = TextWrapStrategy::Balance;
+    let text = TextData {
+        paragraphs: vec![para],
+        auto_resize: AutoResize::AutoHeight,
+        ..Default::default()
+    };
+    let balanced = layout_text(&fonts, &text, 340.0, 200.0, 1, None);
+    assert_eq!(
+        painted_visual_lines(&balanced, content),
+        ["Less repetition.", "More imagination."]
+    );
+    for line in balanced.paragraphs[0].get_line_metrics() {
+        assert!(
+            (line.left as f32 + balanced.x_origins[0] - (340.0 - line.width as f32) / 2.0).abs()
+                < 0.02
+        );
+    }
+    let narrower = layout_text(&fonts, &text, 180.0, 200.0, 2, None);
+    assert!(
+        narrower.paragraphs[0].get_line_metrics().len() > 2,
+        "balance remains responsive to its constraint"
+    );
+}
+
+#[test]
+fn authored_pretty_avoids_a_one_word_last_line_without_adding_a_line() {
+    use crate::text::doc::TextWrapStrategy;
+    let fonts = FontStore::with_bundled();
+    let content = "Crystal is an AI design editor for user interfaces. Create with AI agents, design autocomplete, and a collaborative canvas — so your ideas get more of your time.";
+    let mut run = span(content, "inter-400-normal", 16.56, 0x000000ff);
+    run.letter_spacing = -0.2484;
+    run.letter_spacing_unit = LetterSpacingUnit::Px;
+    run.line_height = 24.84;
+    run.line_height_unit = LineHeightUnit::Px;
+    let mut para = paragraph(vec![run]);
+    para.align = TextAlign::Center;
+    let mut text = TextData {
+        paragraphs: vec![para],
+        auto_resize: AutoResize::AutoHeight,
+        ..Default::default()
+    };
+    let greedy = layout_text(&fonts, &text, 600.0, 200.0, 1, None);
+    assert_eq!(
+        painted_visual_lines(&greedy, content).last().unwrap(),
+        "time.",
+        "fixture exposes a one-word widow"
+    );
+    text.paragraphs[0].wrap_strategy = TextWrapStrategy::Pretty;
+    let pretty = layout_text(&fonts, &text, 600.0, 200.0, 2, None);
+    let lines = painted_visual_lines(&pretty, content);
+    assert_eq!(lines.len(), greedy.paragraphs[0].get_line_metrics().len());
+    assert!(
+        lines.last().unwrap().split_whitespace().count() >= 2,
+        "pretty keeps at least two final words: {lines:?}"
+    );
+}
+
+#[test]
+fn paragraph_wrap_strategy_flags_decode_without_expanding_the_wire_header() {
+    use crate::delta::generated_layout_v2::{
+        TEXT_CONTAINER_HEADER_SIZE, TEXT_PARAGRAPH_HEADER_SIZE, TEXT_PARAGRAPH_OFFSET_FLAGS,
+    };
+    use crate::text::doc::TextWrapStrategy;
+    let mut payload = vec![0; TEXT_CONTAINER_HEADER_SIZE + TEXT_PARAGRAPH_HEADER_SIZE];
+    payload[4..8].copy_from_slice(&(-1_i32).to_le_bytes());
+    payload[8..10].copy_from_slice(&1_u16.to_le_bytes());
+    for (flag, expected) in [
+        (0_u16, TextWrapStrategy::Wrap),
+        (1, TextWrapStrategy::Balance),
+        (2, TextWrapStrategy::Pretty),
+    ] {
+        let offset = TEXT_CONTAINER_HEADER_SIZE + TEXT_PARAGRAPH_OFFSET_FLAGS;
+        payload[offset..offset + 2].copy_from_slice(&flag.to_le_bytes());
+        assert_eq!(
+            crate::scene::apply_delta_v2::parse_text_section(&payload)
+                .unwrap()
+                .paragraphs[0]
+                .wrap_strategy,
+            expected
+        );
+    }
+    let offset = TEXT_CONTAINER_HEADER_SIZE + TEXT_PARAGRAPH_OFFSET_FLAGS;
+    payload[offset..offset + 2].copy_from_slice(&3_u16.to_le_bytes());
+    assert!(crate::scene::apply_delta_v2::parse_text_section(&payload).is_err());
+}
+
+#[test]
+fn authored_balance_changes_line_breaks_without_changing_intrinsic_width() {
+    use crate::text::doc::TextWrapStrategy;
+    let fonts = FontStore::with_bundled();
+    let mut text = fractional_fixture("Less repetition. More imagination.", 34.0);
+    text.paragraphs[0].spans[0].font_size = 28.0;
+    text.paragraphs[0].align = TextAlign::Center;
+    text.paragraphs[0].wrap_strategy = TextWrapStrategy::Balance;
+    let cached = layout_text(&fonts, &text, 340.0, 200.0, 1, None);
+    assert_eq!(
+        cached.content_width,
+        cached.paragraphs[0].max_intrinsic_width(),
+        "the full-column paint-origin correction is not an intrinsic text advance"
+    );
+}
+
+#[test]
+fn authored_balance_centers_negative_spacing_when_line_breaker_rounds_an_advance() {
+    use crate::text::doc::TextWrapStrategy;
+    let fonts = FontStore::with_bundled();
+    let mut text = fractional_fixture("Less repetition. More imagination.", 34.0);
+    let para = &mut text.paragraphs[0];
+    para.spans[0].font_size = 28.0;
+    para.spans[0].letter_spacing = -0.8;
+    para.spans[0].letter_spacing_unit = LetterSpacingUnit::Px;
+    para.align = TextAlign::Center;
+    para.wrap_strategy = TextWrapStrategy::Balance;
+    let cached = layout_text(&fonts, &text, 340.0, 200.0, 1, None);
+    for line in cached.paragraphs[0].get_line_metrics() {
+        let center = line.left as f32 + cached.x_origins[0] + line.width as f32 / 2.0;
+        assert!(
+            (center - 170.0).abs() < 0.02,
+            "balanced line keeps full-column center: {center}"
+        );
+    }
+}
+
+#[test]
+fn authored_balance_stroke_uses_the_fill_line_breaks_under_an_ending_cap() {
+    use crate::text::doc::TextWrapStrategy;
+    let fonts = FontStore::with_bundled();
+    let mut text = fractional_fixture("Less repetition. More imagination.", 34.0);
+    text.paragraphs[0].spans[0].font_size = 28.0;
+    text.paragraphs[0].align = TextAlign::Center;
+    text.paragraphs[0].wrap_strategy = TextWrapStrategy::Balance;
+    text.truncation = TextTruncation::Ending;
+    text.max_lines = Some(2);
+    let cached = layout_text(
+        &fonts,
+        &text,
+        340.0,
+        200.0,
+        1,
+        Some(TextStroke {
+            width: 1.5,
+            color: 0xff0000ff,
+            position: StrokePosition::Center,
+        }),
+    );
+    let fill = cached.paragraphs[0].get_line_metrics();
+    let stroke = cached.stroke_paragraphs.as_ref().unwrap()[0].get_line_metrics();
+    assert_eq!(fill.len(), 2);
+    assert_eq!(stroke.len(), fill.len());
+    for (fill, stroke) in fill.iter().zip(stroke.iter()) {
+        assert_eq!(
+            (stroke.start_index, stroke.end_index),
+            (fill.start_index, fill.end_index)
+        );
+        assert_eq!(
+            (stroke.left, stroke.width, stroke.baseline),
+            (fill.left, fill.width, fill.baseline)
+        );
+    }
+}
+
+#[test]
+fn authored_wrap_strategy_is_visible_in_semantic_dumps_without_changing_zero_flags() {
+    use crate::scene::{
+        shape::{Kind, Shape},
+        shapes_pool::ShapesPool,
+    };
+    use crate::text::doc::TextWrapStrategy;
+    let mut pool = ShapesPool::new();
+    let mut shape = Shape {
+        id: 1,
+        kind: Kind::Text,
+        text: Some(fractional_fixture("Title", 23.25)),
+        ..Default::default()
+    };
+    pool.upsert(shape.clone());
+    assert!(!crate::scene::dump::dump_json_v2(&pool).contains("wrap_strategy"));
+    shape.text.as_mut().unwrap().paragraphs[0].wrap_strategy = TextWrapStrategy::Balance;
+    pool.upsert(shape);
+    assert!(crate::scene::dump::dump_json_v2(&pool).contains("\"wrap_strategy\":1"));
 }
