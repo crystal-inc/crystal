@@ -364,6 +364,7 @@ pub fn draw_text_single(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: vec![span],
         }],
         ..Default::default()
@@ -440,6 +441,7 @@ pub fn draw_text_marks(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans,
         }],
         ..Default::default()
@@ -497,6 +499,7 @@ pub fn draw_text_lineheight(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         paragraph_spacing: 0.0,
         paragraph_indent: 0.0,
         list_level: 0,
+        wrap_strategy: Default::default(),
         spans: vec![span],
     };
 
@@ -603,6 +606,7 @@ pub fn draw_text_decoration(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         paragraph_spacing: 0.0,
         paragraph_indent: 0.0,
         list_level: 0,
+        wrap_strategy: Default::default(),
         spans: vec![span],
     };
 
@@ -687,6 +691,7 @@ pub fn draw_text_case(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         paragraph_spacing: 0.0,
         paragraph_indent: 0.0,
         list_level: 0,
+        wrap_strategy: Default::default(),
         spans: vec![span],
     };
 
@@ -770,6 +775,7 @@ pub fn draw_text_lists(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         paragraph_spacing,
         paragraph_indent,
         list_level,
+        wrap_strategy: Default::default(),
         spans: vec![span(text)],
     };
 
@@ -850,6 +856,7 @@ pub fn draw_text_valign(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: vec![span.clone()],
         }],
         ..Default::default()
@@ -949,6 +956,7 @@ pub fn draw_text_truncate(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: vec![span.clone()],
         }],
         ..Default::default()
@@ -1027,6 +1035,7 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: vec![span],
         }],
         ..Default::default()
@@ -1108,6 +1117,7 @@ pub fn draw_text_stroke_positions(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
                 paragraph_spacing: 0.0,
                 paragraph_indent: 0.0,
                 list_level: 0,
+                wrap_strategy: Default::default(),
                 spans: vec![span],
             }],
             ..Default::default()
@@ -1211,6 +1221,7 @@ pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: vec![span],
         }],
         ..Default::default()

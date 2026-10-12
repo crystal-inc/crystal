@@ -147,7 +147,7 @@ describe('responsive HTML layout solver seam', () => {
     expect(geometry.get('overlay')).toMatchObject({ x: 270, width: 30 });
   });
 
-  it('uses current text width and ceils intrinsic extents before Hug propagation', () => {
+  it('preserves fractional intrinsic flow extents before Hug propagation', () => {
     const model: ResponsiveDocument = {
       roots: ['root'],
       width: 600,
@@ -167,8 +167,8 @@ describe('responsive HTML layout solver seam', () => {
         height: current.width < 400 ? 60.2 : 20.2,
         firstLineHeight: 20.2,
       }));
-    expect(geometry.get('text')).toMatchObject({ width: 300, height: 61 });
-    expect(geometry.get('root')?.height).toBe(81);
+    expect(geometry.get('text')).toMatchObject({ width: 300, height: 60.2 });
+    expect(geometry.get('root')?.height).toBe(80.2);
   });
 });
 

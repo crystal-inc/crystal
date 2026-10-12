@@ -121,6 +121,36 @@ export const WebImportFlowSchema = z.object({
 });
 export type WebImportFlow = z.infer<typeof WebImportFlowSchema>;
 
+export const WebImportTextRunSchema = z.object({
+  characters: z.string(),
+  fontSize: z.number(),
+  fontFamily: z.string(),
+  color: ColorSchema,
+  fontWeight: z.number().optional(),
+  fontStyle: z.enum(['normal', 'italic']).optional(),
+  fontOpticalSizing: z.boolean().optional(),
+  fontOpticalSize: z.number().finite().nonnegative().optional(),
+  fontVariations: z
+    .record(z.string().regex(/^[\x20-\x7e]{4}$/), z.number().finite())
+    .refine((value) => Object.keys(value).length <= 16)
+    .optional(),
+  lineHeight: TextDimensionSchema.optional(),
+  letterSpacing: TextDimensionSchema.optional(),
+  textAlign: z.enum(['left', 'center', 'right', 'justify']).optional(),
+  paragraphIndent: z.number().finite().optional(),
+  textCase: z
+    .enum(['none', 'upper', 'lower', 'title', 'small-caps'])
+    .optional(),
+  textDecoration: z.enum(['none', 'underline', 'strike']).optional(),
+});
+export type WebImportTextRun = z.infer<typeof WebImportTextRunSchema>;
+const WebImportTextSchema = WebImportTextRunSchema.extend({
+  measured: z.boolean().optional(),
+  wrapStrategy: z.enum(['wrap', 'balance', 'pretty']).optional(),
+  sourceId: z.number().int().nonnegative().optional(),
+  runs: z.array(WebImportTextRunSchema).optional(),
+});
+
 const BaseNode = z.object({
   name: z.string(),
   layout: WebImportLayoutSchema.optional(),
@@ -128,7 +158,16 @@ const BaseNode = z.object({
   textFlow: z
     .object({
       characters: z.string(),
+      segments: z
+        .array(
+          z.object({
+            characters: z.string(),
+            sourceId: z.number().int().nonnegative().optional(),
+          }),
+        )
+        .optional(),
       wrap: z.boolean(),
+      wrapStrategy: z.enum(['wrap', 'balance', 'pretty']).optional(),
       textAlign: z.enum(['left', 'center', 'right', 'justify']),
       paragraphIndent: z.number().finite().optional(),
     })
@@ -195,24 +234,7 @@ export type WebImportLayerNode =
   | (z.infer<typeof BaseNode> & { kind: 'svg'; svg: string })
   | (z.infer<typeof BaseNode> & {
       kind: 'text';
-      text: {
-        measured?: boolean;
-        characters: string;
-        fontSize: number;
-        fontFamily: string;
-        color: z.infer<typeof ColorSchema>;
-        fontWeight?: number;
-        fontStyle?: 'normal' | 'italic';
-        fontOpticalSizing?: boolean;
-        fontOpticalSize?: number;
-        fontVariations?: Record<string, number>;
-        lineHeight?: z.infer<typeof TextDimensionSchema>;
-        letterSpacing?: z.infer<typeof TextDimensionSchema>;
-        textAlign?: 'left' | 'center' | 'right' | 'justify';
-        paragraphIndent?: number;
-        textCase?: 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
-        textDecoration?: 'none' | 'underline' | 'strike';
-      };
+      text: z.infer<typeof WebImportTextSchema>;
     });
 
 export const WebImportLayerNodeSchema: z.ZodType<
@@ -235,29 +257,7 @@ export const WebImportLayerNodeSchema: z.ZodType<
     BaseNode.extend({ kind: z.literal('svg'), svg: z.string() }),
     BaseNode.extend({
       kind: z.literal('text'),
-      text: z.object({
-        measured: z.boolean().optional(),
-        characters: z.string(),
-        fontSize: z.number(),
-        fontFamily: z.string(),
-        color: ColorSchema,
-        fontWeight: z.number().optional(),
-        fontStyle: z.enum(['normal', 'italic']).optional(),
-        fontOpticalSizing: z.boolean().optional(),
-        fontOpticalSize: z.number().finite().nonnegative().optional(),
-        fontVariations: z
-          .record(z.string().regex(/^[\x20-\x7e]{4}$/), z.number().finite())
-          .refine((value) => Object.keys(value).length <= 16)
-          .optional(),
-        lineHeight: TextDimensionSchema.optional(),
-        letterSpacing: TextDimensionSchema.optional(),
-        textAlign: z.enum(['left', 'center', 'right', 'justify']).optional(),
-        paragraphIndent: z.number().finite().optional(),
-        textCase: z
-          .enum(['none', 'upper', 'lower', 'title', 'small-caps'])
-          .optional(),
-        textDecoration: z.enum(['none', 'underline', 'strike']).optional(),
-      }),
+      text: WebImportTextSchema,
     }),
   ]),
 );

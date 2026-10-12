@@ -316,6 +316,10 @@ async function processNode(
           ? layer.text.lineHeight.value
           : (layer.text.fontSize * layer.text.lineHeight.value) / 100;
       node.components.transform.y += (layer.rect.height - lineHeight) / 2;
+      // Inference must reserve the same line box that intrinsic layout will
+      // measure, otherwise glyph-cell height becomes false parent padding.
+      if (layer.rect.width > 0 && layer.rect.height > 0)
+        node.components.transform.height = lineHeight;
     }
     node.components.text = convertText(layer, options.resolveFontFamily);
     if (layer.flow?.sizing.horizontal === 'fill')
