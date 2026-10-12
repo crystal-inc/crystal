@@ -4,7 +4,7 @@
 #[path = "../src/browser/types.rs"]
 mod types;
 #[cfg(target_os = "macos")]
-use types::{BrowserEvent, BrowserRect, BrowserState};
+use types::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState};
 #[cfg(target_os = "macos")]
 #[path = "../src/browser/macos.rs"]
 mod native;
@@ -156,6 +156,104 @@ fn main() {
         let value = result.lock().unwrap().take().unwrap();
         value
     };
+    let html_events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+    native::create_on_view(
+        main.clone(),
+        "com.crystal.design.browser-probe",
+        vec![],
+        "html-preview".into(),
+        None,
+        channel(html_events.clone()),
+    )
+    .unwrap();
+    let html = std::env::var("CRYSTAL_BROWSER_PREVIEW_HTML_FILE")
+        .map(|path| std::fs::read_to_string(path).unwrap())
+        .unwrap_or_else(|_| "<!doctype html><title>Frame preview</title><main style='width:320px;height:180px'>Frame from Crystal</main>".to_owned());
+    native::load_html(
+        "html-preview",
+        BrowserHtmlDocument {
+            html,
+            title: "Frame preview".into(),
+        },
+    )
+    .unwrap();
+    native::update_view(
+        "html-preview",
+        BrowserRect {
+            x: 400.,
+            y: 40.,
+            width: 400.,
+            height: 560.,
+        },
+        true,
+    )
+    .unwrap();
+    pump(&|| {
+        state_has(&html_events, "previewTitle", "Frame preview".into())
+            && state_has(&html_events, "loading", false.into())
+            && html_events.lock().unwrap().last().is_some_and(|event| {
+                event["state"]["title"]
+                    .as_str()
+                    .is_some_and(|title| !title.is_empty())
+            })
+    });
+    let html_guest = {
+        window
+            .contentView()
+            .unwrap()
+            .subviews()
+            .lastObject()
+            .unwrap()
+            .downcast::<WKWebView>()
+            .unwrap()
+    };
+    assert_eq!(
+        read_js(&html_guest, "typeof window.__TAURI_INTERNALS__"),
+        "undefined"
+    );
+    assert_eq!(
+        read_js(
+            &html_guest,
+            "Object.keys(window.webkit?.messageHandlers ?? {})"
+        ),
+        serde_json::json!([])
+    );
+    let content = read_js(&html_guest, "document.querySelector('main').textContent");
+    assert!(!content.as_str().unwrap().is_empty());
+    assert!(state_has(&html_events, "url", serde_json::Value::Null));
+    native::action("html-preview", "reload").unwrap();
+    pump(&|| {
+        state_has(&html_events, "loading", false.into())
+            && read_js(
+                &html_guest,
+                "document.querySelector('main')?.textContent ?? ''",
+            ) == content
+    });
+    assert_eq!(
+        read_js(&html_guest, "document.querySelector('main').textContent"),
+        content
+    );
+    println!("PASS generated frame HTML renders and reloads in isolated split browser; no app IPC or external URL");
+    eval(&html_guest, "location.href='tauri://localhost/'");
+    pump(&|| {
+        html_events.lock().unwrap().last().is_some_and(|event| {
+            event["state"]["notice"]
+                .as_str()
+                .is_some_and(|value| value.contains("blocked"))
+        })
+    });
+    assert_eq!(
+        read_js(&html_guest, "document.querySelector('main').textContent"),
+        content
+    );
+    println!("PASS generated frame keeps app URL navigation blocked");
+    native::action("html-preview", "close").unwrap();
+    if std::env::var_os("CRYSTAL_BROWSER_PROBE_HTML_ONLY").is_some() {
+        native::shutdown();
+        window.close();
+        println!("PASS browser HTML probe complete");
+        return;
+    }
     unsafe {
         main.loadRequest(&NSURLRequest::requestWithURL(
             &NSURL::URLWithString(&NSString::from_str(&base)).unwrap(),

@@ -39,6 +39,7 @@ import { type PropertyPanelSectionId } from '@/features/editor/ui/properties/pro
 import { usePropertyPanelSelection } from '@/features/editor/ui/properties/hooks/usePropertyPanelSelection';
 import { PropertyDecisionBoundary } from '@/features/editor/ui/properties/PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
+import { OpenInBrowserButton } from '@/features/editor/ui/properties/sections/OpenInBrowserButton';
 import { SelectionColorsSection } from '@/features/editor/ui/properties/sections/SelectionColorsSection';
 
 export function PrimaryPropertiesPanel() {
@@ -171,6 +172,7 @@ function SelectionInspector({
           />
         )}
       {singleTarget && <NodeNameInput selection={selection} />}
+      <OpenInBrowserButton selection={selection} />
       {showPathEdit && <PathEditSection />}
       {has('transform') && (
         <ReactProfilerBoundary id='inspector-transform'>

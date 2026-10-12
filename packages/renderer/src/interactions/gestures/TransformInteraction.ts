@@ -38,6 +38,7 @@ import {
   resolveConstraints,
   textAutoResizeHugging,
   scaleFlexItemBounds,
+  scaleFlexItemWrapBasis,
   scaleFlexLayoutLengths,
   type ConstraintChildInput,
   type ConstraintPatch,
@@ -477,7 +478,12 @@ function gestureOwnershipWrites(
       clearedBindingKeys.push(...FLEX_LAYOUT_SCALE_BINDING_KEYS);
     }
     if (item) {
-      layoutChild = { bounds: scaleFlexItemBounds(item, scaleFactor) };
+      layoutChild = {
+        bounds: scaleFlexItemBounds(item, scaleFactor),
+        ...(item.wrapBasis === undefined
+          ? {}
+          : { wrapBasis: scaleFlexItemWrapBasis(item, scaleFactor) }),
+      };
       clearedBindingKeys.push(...FLEX_ITEM_BOUND_SCALE_BINDING_KEYS);
     }
   } else if (mode === 'resize') {

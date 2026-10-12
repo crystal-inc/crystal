@@ -15,6 +15,7 @@ pub(crate) fn single_text(
             paragraph_spacing: 0.,
             paragraph_indent: 0.,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: vec![TextSpan {
                 font_id,
                 font_alias: font_alias.into(),

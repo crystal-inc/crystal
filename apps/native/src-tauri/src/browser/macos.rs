@@ -1,5 +1,5 @@
 //! Main-thread-owned WKWebView guests. No IPC, app schemes, or injected scripts.
-use super::{BrowserEvent, BrowserRect, BrowserState};
+use super::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState};
 use objc2::{
     define_class, msg_send,
     rc::Retained,
@@ -40,6 +40,7 @@ struct DelegateState {
     error: RefCell<Option<String>>,
     error_url: RefCell<Option<String>>,
     requested_url: RefCell<Option<String>>,
+    preview: RefCell<Option<BrowserHtmlDocument>>,
     notice: RefCell<Option<String>>,
     last: RefCell<Option<BrowserState>>,
     denied_origins: Vec<url::Origin>,
@@ -86,7 +87,7 @@ define_class!(
             unsafe {
                 let requested = action.request().URL().and_then(|url| url.absoluteString()).map(|url| url.to_string());
                 let subframe = action.targetFrame().is_some_and(|frame| !frame.isMainFrame());
-                let valid = requested.as_deref().is_some_and(|url| allowed_url(url, &self.ivars().denied_origins) || (subframe && matches!(url, "about:blank" | "about:srcdoc")));
+                let valid = requested.as_deref().is_some_and(|url| allowed_url(url, &self.ivars().denied_origins) || (self.ivars().preview.borrow().is_some() && preview_url(url)) || (subframe && matches!(url, "about:blank" | "about:srcdoc")));
                 let policy = if action.shouldPerformDownload() {
                     self.deny("Downloads are unavailable in this browser."); WKNavigationActionPolicy::Cancel
                 } else if !valid {
@@ -165,7 +166,18 @@ impl BrowserDelegate {
                     .URL()
                     .and_then(|url| url.absoluteString())
                     .map(|url| url.to_string())
-                    .filter(|url| url != "about:blank"),
+                    .filter(|url| !preview_url(url)),
+                preview_title: self
+                    .ivars()
+                    .preview
+                    .borrow()
+                    .as_ref()
+                    .filter(|_| {
+                        view.URL()
+                            .and_then(|url| url.absoluteString())
+                            .is_none_or(|url| preview_url(&url.to_string()))
+                    })
+                    .map(|document| document.title.clone()),
                 title: view
                     .title()
                     .map(|title| title.to_string())
@@ -174,7 +186,12 @@ impl BrowserDelegate {
                 can_go_back: view.canGoBack(),
                 can_go_forward: view.canGoForward(),
                 error: self.ivars().error.borrow().clone(),
-                error_url: self.ivars().error_url.borrow().clone(),
+                error_url: self
+                    .ivars()
+                    .error_url
+                    .borrow()
+                    .clone()
+                    .filter(|url| !preview_url(url)),
                 notice: self.ivars().notice.borrow().clone(),
                 focused: is_focused(view),
                 profile_persistent: self.ivars().persistent,
@@ -253,7 +270,7 @@ define_class!(
                 let key = event.charactersIgnoringModifiers().map(|key| key.to_string()).unwrap_or_default();
                 unsafe { match key.to_ascii_lowercase().as_str() {
                     "l" => { if let Some(delegate) = self.ivars().get().as_ref() { delegate.focus_address(); } return objc2::runtime::Bool::YES; },
-                    "r" => { self.reload(); return objc2::runtime::Bool::YES; },
+                    "r" => { if let Some(delegate) = self.ivars().get().as_ref() { reload_view(self, delegate); } return objc2::runtime::Bool::YES; },
                     "[" => { self.goBack(); return objc2::runtime::Bool::YES; },
                     "]" => { self.goForward(); return objc2::runtime::Bool::YES; },
                     _ => (),
@@ -314,6 +331,7 @@ pub fn create(
     app: &tauri::AppHandle,
     id: String,
     initial_url: Option<String>,
+    initial_html: Option<BrowserHtmlDocument>,
     channel: Channel<BrowserEvent>,
 ) -> Result<(), String> {
     let main = app
@@ -333,10 +351,17 @@ pub fn create(
         main_view,
         &app.config().identifier,
         denied_origins,
-        id,
+        id.clone(),
         initial_url,
         channel,
-    )
+    )?;
+    if let Some(document) = initial_html {
+        if let Err(error) = load_html(&id, document) {
+            let _ = action(&id, "close");
+            return Err(error);
+        }
+    }
+    Ok(())
 }
 
 /// Native ownership seam also exercised by the real WKWebView probe. Kept
@@ -386,6 +411,7 @@ pub(super) fn create_on_view(
         error: RefCell::new(None),
         error_url: RefCell::new(None),
         requested_url: RefCell::new(None),
+        preview: RefCell::new(None),
         notice: RefCell::new(None),
         last: RefCell::new(None),
         denied_origins,
@@ -530,7 +556,7 @@ pub fn action(id: &str, action: &str) -> Result<(), String> {
                     guest.view.goForward();
                 }
                 "reload" => {
-                    guest.view.reload();
+                    reload_view(&guest.view, &guest.delegate);
                 }
                 "stop" => guest.view.stopLoading(),
                 "focus" => {
@@ -552,4 +578,45 @@ pub fn shutdown() {
     PROFILE.with(|profile| {
         profile.borrow_mut().take();
     });
+}
+
+fn preview_url(value: &str) -> bool {
+    value.split('#').next() == Some("about:blank")
+}
+
+fn reload_view(view: &WKWebView, delegate: &BrowserDelegate) {
+    let is_preview = unsafe { view.URL().and_then(|url| url.absoluteString()) }
+        .is_none_or(|url| preview_url(&url.to_string()));
+    let document = if is_preview {
+        delegate.ivars().preview.borrow().clone()
+    } else {
+        None
+    };
+    unsafe {
+        if let Some(document) = document {
+            view.loadHTMLString_baseURL(&NSString::from_str(&document.html), None);
+        } else {
+            view.reload();
+        }
+    }
+}
+
+pub(super) fn load_html(id: &str, document: BrowserHtmlDocument) -> Result<(), String> {
+    document.validate()?;
+    SESSIONS.with(|sessions| {
+        let sessions = sessions.borrow();
+        let guest = sessions.get(id).ok_or("Browser session is closed")?;
+        *guest.delegate.ivars().preview.borrow_mut() = Some(document.clone());
+        *guest.delegate.ivars().requested_url.borrow_mut() = None;
+        *guest.delegate.ivars().error.borrow_mut() = None;
+        *guest.delegate.ivars().error_url.borrow_mut() = None;
+        *guest.delegate.ivars().notice.borrow_mut() = None;
+        unsafe {
+            guest
+                .view
+                .loadHTMLString_baseURL(&NSString::from_str(&document.html), None);
+        }
+        guest.delegate.emit();
+        Ok(())
+    })
 }

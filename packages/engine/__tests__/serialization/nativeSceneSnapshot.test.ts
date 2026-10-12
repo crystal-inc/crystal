@@ -3,6 +3,7 @@ import { perCornerValue, uniformValue } from '@repo/shared';
 import { DEFAULT_FLEX_LAYOUT } from '../../src/layout';
 import {
   buildTextListDocFragment,
+  buildTextDocFragment,
   textFragmentToPmJson,
 } from '../../src/nodes';
 import {
@@ -1695,3 +1696,29 @@ describe('NativeSceneSnapshotV4', () => {
     );
   });
 });
+
+it.each(['balance', 'pretty'])(
+  'round-trips %s paragraph wrapping through a native snapshot',
+  (strategy) => {
+    const graph = createStandaloneSceneGraph();
+    const text = node('text', 'wrapped');
+    text.components.text!.doc = buildTextDocFragment([
+      {
+        attrs: { textWrapStrategy: strategy },
+        runs: [{ text: 'Less repetition. More imagination.', marks: [] }],
+      },
+    ]);
+    graph.addNode(text);
+    const snapshot = encodeNativeSceneSnapshot(graph, ['wrapped']);
+    const decoded = decodeNativeSceneSnapshot(snapshot);
+    expect(
+      textFragmentToPmJson(decoded.getNode('wrapped')!.components.text!.doc),
+    ).toMatchObject({ content: [{ attrs: { textWrapStrategy: strategy } }] });
+    const malformed = structuredClone(snapshot);
+    malformed.nodes[0]!.components.text!.doc.content[0].attrs.textWrapStrategy =
+      'unknown';
+    expect(() => parseNativeSceneSnapshot(malformed)).toThrow(
+      'textWrapStrategy',
+    );
+  },
+);

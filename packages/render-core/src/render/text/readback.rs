@@ -77,7 +77,15 @@ pub fn caret_rect_for(cached: &CachedText, pm_pos: u32) -> (f32, f32, f32) {
     };
     let paragraph = &cached.paragraphs[slot];
     let dx = cached.x_origins[slot];
-    let dy = cached.block_offsets[slot];
+    let fractional = cached.fractional_paragraphs[slot].as_ref();
+    let line = fractional.map(|p| p.line_at_offset(offset));
+    let dy = cached.block_offsets[slot] + line.map_or(0.0, |line| line.translation);
+    // Skia returns a rounded synthetic rect even for an empty paragraph.
+    if cached.pm_ranges[slot].code_unit_len == 0 {
+        if let Some(line) = line {
+            return (dx, cached.block_offsets[slot] + line.top, line.height);
+        }
+    }
 
     let leading = paragraph.get_rects_for_range(
         offset..offset + 1,
@@ -107,7 +115,10 @@ pub fn caret_rect_for(cached: &CachedText, pm_pos: u32) -> (f32, f32, f32) {
         .get_line_metrics_at(0)
         .map(|m| m.height as f32)
         .unwrap_or_else(|| paragraph.height());
-    (dx, dy, h)
+    match line {
+        Some(line) => (dx, cached.block_offsets[slot] + line.top, line.height),
+        None => (dx, dy, h),
+    }
 }
 
 /// range (node-level PM `from..to`) → selection rects, one per visible line
@@ -157,14 +168,37 @@ pub fn selection_rects_for(cached: &CachedText, from: u32, to: u32) -> Vec<(f32,
         let paragraph = &cached.paragraphs[slot];
         let dx = cached.x_origins[slot];
         let dy = cached.block_offsets[slot];
-        let boxes = paragraph.get_rects_for_range(
-            off_lo..off_hi,
-            RectHeightStyle::Max,
-            RectWidthStyle::Tight,
-        );
-        for tb in boxes {
-            let r = tb.rect;
-            rects.push((r.left + dx, r.top + dy, r.width(), r.height()));
+        if let Some(precise) = &cached.fractional_paragraphs[slot] {
+            for line in &precise.lines {
+                let lo = off_lo.max(line.start);
+                let hi = off_hi.min(line.end);
+                if hi <= lo {
+                    continue;
+                }
+                for tb in paragraph.get_rects_for_range(
+                    lo..hi,
+                    RectHeightStyle::Max,
+                    RectWidthStyle::Tight,
+                ) {
+                    let r = tb.rect;
+                    rects.push((
+                        r.left + dx,
+                        r.top + dy + line.translation,
+                        r.width(),
+                        r.height(),
+                    ));
+                }
+            }
+        } else {
+            let boxes = paragraph.get_rects_for_range(
+                off_lo..off_hi,
+                RectHeightStyle::Max,
+                RectWidthStyle::Tight,
+            );
+            for tb in boxes {
+                let r = tb.rect;
+                rects.push((r.left + dx, r.top + dy, r.width(), r.height()));
+            }
         }
     }
     rects
@@ -197,7 +231,10 @@ pub fn pm_pos_at_point(cached: &CachedText, x: f32, y: f32) -> u32 {
     }
     let paragraph = &cached.paragraphs[slot];
     let local_x = x - cached.x_origins[slot];
-    let local_y = y - cached.block_offsets[slot];
+    let mut local_y = y - cached.block_offsets[slot];
+    if let Some(precise) = &cached.fractional_paragraphs[slot] {
+        local_y = precise.original_y(local_y);
+    }
     let pos = paragraph.get_glyph_position_at_coordinate(skia_safe::Point::new(local_x, local_y));
     let painted_offset = pos.position.max(0) as usize;
     let range = &cached.pm_ranges[slot];

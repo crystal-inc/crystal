@@ -8,7 +8,7 @@ use super::reader::{f32_at, i32_at, u16_at, u32_at, Cursor};
 use crate::delta::generated_layout_v2::{
     TEXT_CONTAINER_HEADER_SIZE, TEXT_CONTAINER_OFFSET_AUTORESIZE, TEXT_CONTAINER_OFFSET_MAXLINES,
     TEXT_CONTAINER_OFFSET_PARAGRAPHCOUNT, TEXT_CONTAINER_OFFSET_TEXTTRUNCATION,
-    TEXT_CONTAINER_OFFSET_VERTICALALIGN, TEXT_PARAGRAPH_HEADER_SIZE,
+    TEXT_CONTAINER_OFFSET_VERTICALALIGN, TEXT_PARAGRAPH_HEADER_SIZE, TEXT_PARAGRAPH_OFFSET_FLAGS,
     TEXT_PARAGRAPH_OFFSET_LISTLEVEL, TEXT_PARAGRAPH_OFFSET_LISTSTYLE,
     TEXT_PARAGRAPH_OFFSET_PARAGRAPHINDENT, TEXT_PARAGRAPH_OFFSET_PARAGRAPHSPACING,
     TEXT_PARAGRAPH_OFFSET_SPANCOUNT, TEXT_PARAGRAPH_OFFSET_TEXTALIGN, TEXT_SPAN_OFFSET_BYTELEN,
@@ -24,7 +24,7 @@ use crate::scene::paint_data::{
     AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
     TextTruncation, VerticalAlign,
 };
-use crate::text::doc::{TextData, TextParagraph, TextSpan};
+use crate::text::doc::{TextData, TextParagraph, TextSpan, TextWrapStrategy};
 
 /// The font alias the FontStore is keyed by: `{font_id}-{weight}-{style}`,
 /// style = "italic"/"normal". MUST match the render engine's `font_alias` and
@@ -110,7 +110,13 @@ pub(super) fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
         let paragraph_spacing = f32_at(buf, off + TEXT_PARAGRAPH_OFFSET_PARAGRAPHSPACING);
         let paragraph_indent = f32_at(buf, off + TEXT_PARAGRAPH_OFFSET_PARAGRAPHINDENT);
         let list_level = u16_at(buf, off + TEXT_PARAGRAPH_OFFSET_LISTLEVEL);
-        // _pad u16 @14.
+        let flags = u16_at(buf, off + TEXT_PARAGRAPH_OFFSET_FLAGS);
+        let wrap_strategy = match flags {
+            0 => TextWrapStrategy::Wrap,
+            1 => TextWrapStrategy::Balance,
+            2 => TextWrapStrategy::Pretty,
+            _ => return Err(DeltaError::UnknownKind(flags.min(u8::MAX as u16) as u8)),
+        };
         off += TEXT_PARAGRAPH_HEADER_SIZE;
 
         // Same preflight for spans: validate all fixed records before a
@@ -178,6 +184,7 @@ pub(super) fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
             paragraph_spacing,
             paragraph_indent,
             list_level,
+            wrap_strategy,
             spans,
         });
     }

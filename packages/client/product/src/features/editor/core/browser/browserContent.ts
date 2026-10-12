@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import {
   normalizeBrowserUrl,
   type BrowserHost,
+  type BrowserHtmlDocument,
   type BrowserSession,
   type BrowserState,
 } from '@/platform/BrowserHost';
@@ -32,6 +33,7 @@ const resourceSchema = z.object({
 const savedStateSchema = z.object({
   url: browserUrl.nullable(),
   requestedUrl: browserUrl.nullable().optional(),
+  preview: z.literal(false).optional(),
 });
 
 /** Observable session ownership; React must subscribe to this value instead of reading a mutable getter during render. */
@@ -63,11 +65,22 @@ export function restoreBrowserContent(
     return null;
   const state = savedStateSchema.safeParse(saved.viewState);
   if (!state.success) return null;
+  return ownBrowserContent(saved, host, render, state.data);
+}
+
+function ownBrowserContent(
+  saved: SavedEditorTab,
+  host: BrowserHost,
+  render: (request: BrowserContentRequest) => ReactNode,
+  state: { url: string | null; requestedUrl?: string | null },
+  initialHtml?: BrowserHtmlDocument,
+): EditorPaneContent {
   const controller = new AbortController();
   const descriptor = saved.descriptor;
   const initial: BrowserState = {
-    url: state.data.url,
+    url: state.url,
     title: saved.title ?? 'Browser',
+    ...(initialHtml ? { previewTitle: initialHtml.title } : {}),
     loading: false,
     canGoBack: false,
     canGoForward: false,
@@ -78,7 +91,7 @@ export function restoreBrowserContent(
     profilePersistent: false,
   };
   let runtime: BrowserRuntimeSnapshot = { session: null, sessionId: '' };
-  let requestedUrl = state.data.requestedUrl ?? initial.url;
+  let requestedUrl = state.requestedUrl ?? initial.url;
   let creationFailed = false;
   let popup: ((url: string) => void) | undefined;
   const addressListeners = new Set<() => void>();
@@ -92,6 +105,8 @@ export function restoreBrowserContent(
     };
   };
   const notify = () => {
+    // Only an observed web navigation replaces the owner-known local document.
+    if (runtime.session?.getSnapshot().url) initialHtml = undefined;
     for (const listener of listeners) listener();
   };
   const createSession = (url: string | null) => {
@@ -99,7 +114,8 @@ export function restoreBrowserContent(
     const sessionId = crypto.randomUUID();
     const created = host.create({
       id: sessionId,
-      initialUrl: url,
+      initialUrl: initialHtml && url === null ? null : url,
+      ...(initialHtml && url === null ? { initialHtml } : {}),
       onOpenUrl: (value) => {
         if (!controller.signal.aborted) popup?.(value);
       },
@@ -122,10 +138,17 @@ export function restoreBrowserContent(
     signal: controller.signal,
     commands: {},
     release() {},
-    captureViewState: () => ({
-      url: getSnapshot().url,
-      requestedUrl: getSnapshot().errorUrl ?? requestedUrl,
-    }),
+    captureViewState: () => {
+      const snapshot = getSnapshot();
+      return {
+        url: snapshot.url,
+        requestedUrl: snapshot.errorUrl ?? requestedUrl,
+        ...(snapshot.previewTitle !== undefined ||
+        (initialHtml && snapshot.url === null)
+          ? { preview: true }
+          : {}),
+      };
+    },
     subscribeViewState: subscribe,
     getMetadata: getSnapshot,
     subscribeMetadata: subscribe,
@@ -178,6 +201,7 @@ export function restoreBrowserContent(
     close() {
       if (controller.signal.aborted) return;
       controller.abort();
+      initialHtml = undefined;
       unsubscribe?.();
       listeners.clear();
       addressListeners.clear();
@@ -204,5 +228,30 @@ export function createBrowserContent(
     },
     host,
     render,
+  );
+}
+
+/** Ephemeral frame snapshots never serialize HTML into saved editor layout storage. */
+export function createBrowserPreviewContent(
+  host: BrowserHost | undefined,
+  render: (request: BrowserContentRequest) => ReactNode,
+  document: BrowserHtmlDocument,
+): EditorPaneContent | null {
+  if (!host) return null;
+  const viewId = crypto.randomUUID();
+  return ownBrowserContent(
+    {
+      descriptor: {
+        viewId,
+        paneId: 'side',
+        resource: { kind: 'browser', key: viewId },
+      },
+      title: document.title,
+      viewState: { url: null },
+    },
+    host,
+    render,
+    { url: null },
+    document,
   );
 }
