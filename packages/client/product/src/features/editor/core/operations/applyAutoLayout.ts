@@ -16,7 +16,7 @@ import {
   DEFAULT_FLEX_LAYOUT,
   autoLayoutPaintOrder,
   hasAutoLayout,
-  inferSnapshotAutoLayout,
+  inferResponsiveAutoLayout,
   type FlexLayout,
 } from '@repo/engine/layout';
 import { convertNodeType } from '@repo/engine/operations';
@@ -90,7 +90,7 @@ export async function _applyAutoLayout(
       } else {
         if (hasComponent(node, 'componentSet'))
           preserveOverlappingVariants(graph, onlyId);
-        writeSnapshotLayout(graph, onlyId, input.config);
+        writeResponsiveTree(graph, onlyId, input.config);
         materializeSceneGeometry(graph, [onlyId], projection);
         return { ok: true, data: { frameIds: [onlyId] } };
       }
@@ -108,7 +108,7 @@ export async function _applyAutoLayout(
   const ids = inPaintOrder(graph, wrappable);
   const wrap = await _wrapInContainer({ nodeIds: ids, type: 'frame' }, graph);
   if (!wrap.ok) return { ok: false, error: wrap.error! };
-  writeSnapshotLayout(graph, wrap.data!.containerId, input.config);
+  writeResponsiveTree(graph, wrap.data!.containerId, input.config);
   materializeSceneGeometry(graph, [wrap.data!.containerId], projection);
   return { ok: true, data: { frameIds: [wrap.data!.containerId] } };
 }
@@ -225,8 +225,34 @@ function writeLayout(
   });
 }
 
+/** Infer inner content before its parent, keeping the entire resize chain editable. */
+function writeResponsiveTree(
+  graph: SceneGraphLike,
+  rootId: string,
+  overrides?: Partial<FlexLayout>,
+): void {
+  const pending = [rootId];
+  const hosts: string[] = [];
+  while (pending.length) {
+    const id = pending.pop()!;
+    const node = graph.getNode(id);
+    if (
+      !node ||
+      hasComponent(node, 'instance') ||
+      (id !== rootId &&
+        (hasComponent(node, 'componentVariant') ||
+          hasComponent(node, 'componentSet')))
+    )
+      continue;
+    if (getAutoLayoutConfig(node).hosts && !hasAutoLayout(node)) hosts.push(id);
+    for (const childId of graph.getChildIds(id)) pending.push(childId);
+  }
+  for (const id of hosts.reverse())
+    writeResponsiveLayout(graph, id, id === rootId ? overrides : undefined);
+}
+
 /** Infer only in the host's local axes, then install the validated proposal. */
-function writeSnapshotLayout(
+function writeResponsiveLayout(
   graph: SceneGraphLike,
   frameId: string,
   overrides?: Partial<FlexLayout>,
@@ -236,7 +262,7 @@ function writeSnapshotLayout(
     const node = graph.getNode(id);
     return node ? [node] : [];
   });
-  const proposal = inferSnapshotAutoLayout(
+  const proposal = inferResponsiveAutoLayout(
     frame,
     children,
     overrides?.direction,
@@ -246,6 +272,8 @@ function writeSnapshotLayout(
   graph.reorderChildren(frameId, proposal.childOrder);
   for (const [id, item] of proposal.items)
     graph.updateComponent(id, 'layoutChild', item);
+  for (const [id, autoResize] of proposal.textResize)
+    graph.updateComponent(id, 'text', { autoResize });
   writeLayout(graph, frameId, overrides, proposal.layout);
 }
 

@@ -14,6 +14,7 @@ import type {
 import type { ImportWarning, SourceImportFont } from '@repo/engine/import';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 import { applyCapturedAutoLayout } from './applyCapturedAutoLayout';
+import { coalesceCapturedText } from './coalesceCapturedText';
 import { mapKind } from './mapKind';
 import { convertTransform } from './convertTransform';
 import { convertFills, convertStrokes, hasImageFill } from './convertPaint';
@@ -89,6 +90,7 @@ interface ConversionContext {
   readonly assets: readonly WebImportAsset[];
   readonly nodes: BaseNode[];
   readonly frameIds: Set<string>;
+  readonly sourceById: Map<string, WebImportLayerNode>;
   readonly warnings: ImportWarning[];
   readonly options: ConvertWebLayersOptions;
   readonly stagedAssets: Map<string, Uint8Array>;
@@ -316,6 +318,8 @@ async function processNode(
       node.components.transform.y += (layer.rect.height - lineHeight) / 2;
     }
     node.components.text = convertText(layer, options.resolveFontFamily);
+    if (layer.flow?.sizing.horizontal === 'fill')
+      node.components.text.autoResize = 'auto-height';
     const sourceFamily = layer.text.fontFamily;
     if (options.resolveFontFamily && sourceFamily) {
       const resolved = options.resolveFontFamily(sourceFamily);
@@ -373,9 +377,12 @@ async function processNode(
   }
 
   nodes.push(node);
+  context.sourceById.set(node.id, layer);
 
   if (layer.kind === 'frame') {
-    for (const child of layer.children) {
+    for (const child of options.inferAutoLayout === false
+      ? layer.children
+      : coalesceCapturedText(layer)) {
       // Per-node resilience: a single child that fails to convert (malformed SVG,
       // an unexpected shape, a bad text doc, …) is SKIPPED with a warning instead
       // of aborting the WHOLE import — the same "surface the loss, never fail
@@ -432,12 +439,14 @@ export async function convertWebLayers(
   // aborting the whole import with an unhandled throw.
   const rootIds: string[] = [];
   const frameIds = new Set<string>();
+  const sourceById = new Map<string, WebImportLayerNode>();
   try {
     rootIds.push(
       await processNode(tree.root, null, {
         assets: tree.assets,
         nodes,
         frameIds,
+        sourceById,
         warnings,
         options: resolvedOptions,
         sourceFontFamilies: new Set(
@@ -457,7 +466,7 @@ export async function convertWebLayers(
     });
   }
   if (options.inferAutoLayout !== false)
-    applyCapturedAutoLayout(nodes, frameIds, warnings);
+    applyCapturedAutoLayout(nodes, frameIds, warnings, sourceById);
   return {
     nodes,
     rootIds,

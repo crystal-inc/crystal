@@ -11,10 +11,14 @@ import { firstFontFamily, type FontFamilyResolver } from './fontFamily';
 type WebTextNode = Extract<WebImportLayerNode, { kind: 'text' }>;
 
 /** Resolve a line's height in px from the captured fontSize + optional lineHeight. */
-function effectiveLineHeightPx(fontSize: number, lineHeight: WebTextNode['text']['lineHeight']): number {
+function effectiveLineHeightPx(
+  fontSize: number,
+  lineHeight: WebTextNode['text']['lineHeight'],
+): number {
   if (lineHeight) {
     if (lineHeight.unit === 'px') return lineHeight.value;
-    if (lineHeight.unit === 'percent') return (fontSize * lineHeight.value) / 100;
+    if (lineHeight.unit === 'percent')
+      return (fontSize * lineHeight.value) / 100;
   }
   // No captured line-height — approximate the CSS `normal` line box.
   return fontSize * 1.25;
@@ -75,36 +79,78 @@ function resolveAutoResize(
  * `color` mark. The captured `font-family` (often a CSS stack or a system font)
  * is resolved by the injected resolver (the product passes its font catalogue).
  */
-export function convertText(node: WebTextNode, resolveFontFamily: FontFamilyResolver = firstFontFamily): TextComponent {
-  const { characters, fontFamily, color, fontWeight, fontStyle, lineHeight, letterSpacing, textAlign, textCase, textDecoration } =
-    node.text;
+export function convertText(
+  node: WebTextNode,
+  resolveFontFamily: FontFamilyResolver = firstFontFamily,
+): TextComponent {
+  const {
+    characters,
+    fontFamily,
+    color,
+    fontWeight,
+    fontStyle,
+    lineHeight,
+    letterSpacing,
+    textAlign,
+    textCase,
+    textDecoration,
+  } = node.text;
   const fontSize =
     canonicalizeTextFontSize(node.text.fontSize) ?? DEFAULT_TEXT_FONT_SIZE;
   const colorHex = color.a < 1 ? rgbaToHex8(color) : rgbaToHex(color);
 
   const marks: { type: string; attrs: { value: unknown; tokenRef: null } }[] = [
     { type: 'fontSize', attrs: { value: fontSize, tokenRef: null } },
-    { type: 'fontFamily', attrs: { value: resolveFontFamily(fontFamily), tokenRef: null } },
+    {
+      type: 'fontFamily',
+      attrs: { value: resolveFontFamily(fontFamily), tokenRef: null },
+    },
     { type: 'color', attrs: { value: colorHex, tokenRef: null } },
   ];
   // Weight + italic recovered by the capture's computed-style pass (the extractor drops them);
   // omitted when default, so a bold heading no longer imports as regular.
-  if (fontWeight) marks.push({ type: 'fontWeight', attrs: { value: fontWeight, tokenRef: null } });
-  if (fontStyle === 'italic') marks.push({ type: 'fontStyle', attrs: { value: 'italic', tokenRef: null } });
+  if (fontWeight)
+    marks.push({
+      type: 'fontWeight',
+      attrs: { value: fontWeight, tokenRef: null },
+    });
+  if (fontStyle === 'italic')
+    marks.push({
+      type: 'fontStyle',
+      attrs: { value: 'italic', tokenRef: null },
+    });
   // The contract carries lineHeight/letterSpacing as `{ unit: 'px'|'percent', value }`,
   // which is already a valid engine tagged-dimension value — pass it through.
-  if (lineHeight) marks.push({ type: 'lineHeight', attrs: { value: lineHeight, tokenRef: null } });
-  if (letterSpacing) marks.push({ type: 'letterSpacing', attrs: { value: letterSpacing, tokenRef: null } });
+  if (lineHeight)
+    marks.push({
+      type: 'lineHeight',
+      attrs: { value: lineHeight, tokenRef: null },
+    });
+  if (letterSpacing)
+    marks.push({
+      type: 'letterSpacing',
+      attrs: { value: letterSpacing, tokenRef: null },
+    });
   if (textDecoration && textDecoration !== 'none') {
-    marks.push({ type: 'textDecoration', attrs: { value: textDecoration, tokenRef: null } });
+    marks.push({
+      type: 'textDecoration',
+      attrs: { value: textDecoration, tokenRef: null },
+    });
   }
   if (textCase && textCase !== 'none') {
-    marks.push({ type: 'textCase', attrs: { value: textCase, tokenRef: null } });
+    marks.push({
+      type: 'textCase',
+      attrs: { value: textCase, tokenRef: null },
+    });
   }
 
   const fragment = buildTextDocFragment([
     {
-      attrs: { textAlign: textAlign ?? 'left', paragraphSpacing: 0, paragraphIndent: 0 },
+      attrs: {
+        textAlign: textAlign ?? 'left',
+        paragraphSpacing: 0,
+        paragraphIndent: node.text.paragraphIndent ?? 0,
+      },
       runs: characters.length > 0 ? [{ text: characters, marks }] : [],
     },
   ]);

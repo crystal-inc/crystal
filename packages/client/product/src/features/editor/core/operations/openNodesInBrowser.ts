@@ -37,6 +37,7 @@ export async function openNodesInBrowser(
         : 'selection';
     const result = serializeNodesToHtml(graph, input.nodeIds, {
       title: name,
+      layout: 'responsive',
       resources: createHtmlExportResources(doc, {
         maxResourceBytes: input.maxBytes,
       }),

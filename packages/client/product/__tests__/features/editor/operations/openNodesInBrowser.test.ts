@@ -50,6 +50,14 @@ describe('Open in browser', () => {
         title: '../<Design>/',
       }),
     );
+    const model = openedHtml().match(
+      /<script type="application\/json" id="crystal-layout">([^]*?)<\/script>/,
+    )?.[1];
+    expect(model).toBeDefined();
+    expect(JSON.parse(model!)).toMatchObject({
+      roots: [node.id],
+      nodes: [{ key: node.id }],
+    });
     expect(save).not.toHaveBeenCalled();
     expect(graph.getVersion()).toBe(version);
   });

@@ -24,6 +24,12 @@ import {
 } from '../layout/stacking';
 import { emitHtmlText } from './emitText';
 import {
+  captureResponsiveNode,
+  type ResponsiveNode,
+  type ResponsiveItem,
+} from './responsiveModel';
+import { RESPONSIVE_HTML_RUNTIME } from './responsiveRuntime.generated';
+import {
   blendCss,
   cornerCss,
   effectsCss,
@@ -59,6 +65,10 @@ export function serializeNodesToHtml(
   options: SerializeHtmlOptions = {},
 ): HtmlSerializationResult {
   const warnings: HtmlExportWarning[] = [];
+  const responsive = options.layout === 'responsive';
+  const responsiveNodes: ResponsiveNode[] = [];
+  const responsiveItems = new Map<string, ResponsiveItem>();
+  const responsiveRoots: string[] = [];
   const maxBytes = options.maxBytes ?? 32 * 1024 * 1024;
   const maxNodes = options.maxNodes ?? 100_000;
   const encoder = new TextEncoder();
@@ -303,14 +313,20 @@ export function serializeNodesToHtml(
         },
       };
     };
+    if (responsive && roots.length > 1)
+      warn(
+        roots[0]!.id,
+        'responsive-selection-unsupported',
+        'Multiple selected roots retain their captured arrangement; export one frame for viewport reflow',
+      );
     const css =
       '*{box-sizing:border-box}html,body{margin:0;padding:0}body{background:transparent}main{position:relative;isolation:isolate}.crystal-node{position:absolute;left:0;top:0;transform-origin:0 0}.crystal-paint{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.crystal-children{position:absolute;inset:0;pointer-events:none}.crystal-node,.crystal-text{pointer-events:auto}.crystal-text{position:absolute;inset:0;display:flex;flex-direction:column;font-size:16px;line-height:normal;color:#000;font-optical-sizing:none}.crystal-text p{margin:0}.crystal-text ul,.crystal-text ol{margin:0;padding-left:1.5em}.crystal-text a{color:inherit;text-decoration:none}';
     append(
-      `<!doctype html>\n<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="generator" content="Crystal"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${escapeHtml(options.title ?? roots[0]!.name)}</title><style>${css}`,
+      `<!doctype html>\n<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="generator" content="Crystal"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'${responsive ? "; script-src 'unsafe-inline'" : ''}; base-uri 'none'; form-action 'none'"><title>${escapeHtml(options.title ?? roots[0]!.name)}</title><style>${css}`,
     );
     const fontInsert = tokens.length;
     append(
-      `</style></head><body><main style="width:${number(width)}px;height:${number(height)}px;overflow:hidden">`,
+      `</style></head><body><main style="width:${responsive ? '100%' : `${number(width)}px`};height:${number(height)}px;overflow:${responsive ? 'visible' : 'hidden'}">`,
     );
     const active = new Set<string>();
     const visited = new Set<string>();
@@ -326,6 +342,10 @@ export function serializeNodesToHtml(
         ),
       }))
       .reverse();
+    if (responsive)
+      responsiveRoots.push(
+        ...stack.map((entry) => entry.occurrence.key).reverse(),
+      );
     while (stack.length) {
       const entry = stack.pop()!;
       const occurrence = entry.occurrence;
@@ -354,7 +374,7 @@ export function serializeNodesToHtml(
         `opacity:${number(target.components.appearance.opacity)};${blendCss(target.components.appearance.blendMode, warnNode)}`;
       const t = node.components.transform;
       append(
-        `<div class="crystal-node" data-crystal-id="${escapeHtml(node.id)}" data-crystal-name="${escapeHtml(node.name)}" style="width:${number(t.width)}px;height:${number(t.height)}px;transform:${matrixCss(occurrence.transform)};${appearanceCss(occurrence.wrapper ?? node)}border-radius:${cornerCss(node)};${occurrence.wrapper ? '' : effectsCss(node, warnNode)}">`,
+        `<div class="crystal-node" data-crystal-id="${escapeHtml(node.id)}" data-crystal-name="${escapeHtml(node.name)}"${responsive ? ` data-crystal-key="${escapeHtml(occurrence.key)}"` : ''} style="width:${number(t.width)}px;height:${number(t.height)}px;transform:${matrixCss(occurrence.transform)};${appearanceCss(occurrence.wrapper ?? node)}border-radius:${cornerCss(node)};${occurrence.wrapper ? '' : effectsCss(node, warnNode)}">`,
       );
       if (occurrence.wrapper)
         append(
@@ -389,10 +409,48 @@ export function serializeNodesToHtml(
         close: `</div>${innerShadowMarkup(node)}${occurrence.wrapper ? '</div></div>' : '</div>'}`,
       });
       const children = occurrence.children();
+      if (responsive) {
+        const layoutChildren =
+          getAutoLayoutStacking(node) === 'first-on-top'
+            ? [...children].reverse()
+            : children;
+        const captured = captureResponsiveNode(
+          occurrence.key,
+          node,
+          occurrence.transform,
+          layoutChildren,
+        );
+        responsiveNodes.push(captured.node);
+        warnings.push(...captured.warnings);
+        captured.items.forEach((item, index) =>
+          responsiveItems.set(layoutChildren[index]!.key, item),
+        );
+      }
       for (let i = children.length - 1; i >= 0; i--)
         stack.push({ occurrence: children[i]! });
     }
-    append('</main></body></html>');
+    append('</main>');
+    if (responsive) {
+      const model = {
+        roots: responsiveRoots,
+        width,
+        height,
+        nodes: responsiveNodes.map((node) => ({
+          ...node,
+          ...(responsiveItems.has(node.key)
+            ? { item: responsiveItems.get(node.key)! }
+            : {}),
+        })),
+      };
+      const json = JSON.stringify(model)
+        .replace(/</g, '\\u003c')
+        .replace(/\u2028/g, '\\u2028')
+        .replace(/\u2029/g, '\\u2029');
+      append(
+        `<script type="application/json" id="crystal-layout">${json}</script><script>${RESPONSIVE_HTML_RUNTIME}</script>`,
+      );
+    }
+    append('</body></html>');
     tokens.splice(fontInsert, 0, ...fontCss);
     return { ok: true, html: tokens.join(''), warnings };
   } catch (error) {

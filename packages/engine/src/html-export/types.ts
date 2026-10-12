@@ -25,6 +25,8 @@ export interface HtmlExportWarning {
 }
 
 export interface SerializeHtmlOptions {
+  /** Snapshot preserves captured geometry; responsive reflows with the native layout solver. */
+  readonly layout?: 'snapshot' | 'responsive';
   readonly title?: string;
   readonly resources?: HtmlExportResources;
   readonly scene?: {

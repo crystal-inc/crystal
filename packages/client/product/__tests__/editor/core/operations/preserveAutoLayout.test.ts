@@ -69,7 +69,7 @@ describe('apply auto-layout preserves the authored snapshot', () => {
       context.graph.getNode(frame.id)!.components.children!.flexLayout,
     ).toMatchObject({
       direction: 'vertical',
-      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      sizing: { horizontal: 'fixed', vertical: 'hug' },
       alignment: { horizontal: 'center', vertical: 'start' },
       distribution: { gap: 7.375 },
       padding: { left: 7.25, right: 172.75, top: 20, bottom: 122.625 },

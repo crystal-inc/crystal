@@ -1,4 +1,6 @@
 import type { BaseNode } from '@repo/engine/nodes';
+import type { WebImportLayerNode } from '@repo/api-contracts';
+import { capturedResponsiveLayout } from './capturedResponsiveLayout';
 import type { ImportWarning } from '@repo/engine/import';
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
@@ -11,6 +13,7 @@ export function applyCapturedAutoLayout(
   nodes: BaseNode[],
   frameIds: ReadonlySet<string>,
   warnings: ImportWarning[],
+  sources: ReadonlyMap<string, WebImportLayerNode> = new Map(),
 ): void {
   const byParent = new Map<string, BaseNode[]>();
   for (const node of nodes) {
@@ -29,12 +32,19 @@ export function applyCapturedAutoLayout(
       };
     }
   }
+  const responsive = [...sources.values()].some(
+    (source) => source.flow || source.layout,
+  );
   let reordered = false;
   for (let index = nodes.length - 1; index >= 0; index -= 1) {
     const frame = nodes[index]!;
     if (!frameIds.has(frame.id)) continue;
     const children = byParent.get(frame.id) ?? [];
-    const proposal = inferSnapshotAutoLayout(frame, children);
+    const responsiveProposal = responsive
+      ? capturedResponsiveLayout(frame, children, sources)
+      : null;
+    const proposal =
+      responsiveProposal ?? inferSnapshotAutoLayout(frame, children);
     if (!proposal) {
       warnings.push({
         nodeId: frame.id,
@@ -43,7 +53,28 @@ export function applyCapturedAutoLayout(
       });
       continue;
     }
+    if (responsiveProposal?.sourceFallback)
+      warnings.push({
+        nodeId: frame.id,
+        feature: 'Web import',
+        reason: `CSS layout rules for "${frame.name}" exceed the native layout contract; preserved the measured geometry with inferred responsive rules`,
+      });
     frame.components.children!.flexLayout = proposal.layout;
+    if (responsiveProposal) {
+      for (const [id, autoResize] of responsiveProposal.textResize) {
+        const text = children.find((child) => child.id === id)?.components.text;
+        if (text) text.autoResize = autoResize;
+      }
+    }
+    if (
+      sources.get(frame.id)?.layout?.display === 'grid' &&
+      sources.get(frame.id)?.layout?.gridBasis === undefined
+    )
+      warnings.push({
+        nodeId: frame.id,
+        feature: 'Web import',
+        reason: `Grid track rules for "${frame.name}" are not expressible as equal wrapped tracks; inferred responsive layout from the captured boxes`,
+      });
     if (
       proposal.childOrder.some((id, position) => children[position]?.id !== id)
     ) {

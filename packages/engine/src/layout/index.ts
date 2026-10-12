@@ -2,6 +2,7 @@ export * from './types';
 export * from './defaults';
 export * from './inference';
 export * from './inferSnapshotAutoLayout';
+export * from './inferResponsiveAutoLayout';
 export * from './access';
 export * from './constraints';
 export * from './resolveConstraints';

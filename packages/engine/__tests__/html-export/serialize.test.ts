@@ -7,7 +7,7 @@ import { createInstanceNode, createNode } from '../../src/nodes/factory';
 import { createStandaloneTextFragment } from '../../src/nodes/text/textDocFragment';
 import { serializeNodesToHtml } from '../../src/html-export';
 import { componentLayerId } from '../../src/scene/componentIdentity';
-import { perCornerValue, uniformValue } from '@repo/shared';
+import { perCornerValue, perSideValue, uniformValue } from '@repo/shared';
 import { DEFAULT_FLEX_LAYOUT } from '../../src/layout';
 import { nodeLocalAffine } from '../../src/geometry';
 
@@ -499,4 +499,157 @@ it('does not share SVG gradient IDs between multiple vector paint layers', () =>
   expect(ids).toHaveLength(2);
   expect(new Set(ids).size).toBe(2);
   for (const id of ids) expect(result.html).toContain(`url(#${id})`);
+});
+
+it('emits a responsive model with safe occurrence keys and charges the complete runtime against byte limits', () => {
+  const graph = createStandaloneSceneGraph();
+  const root = {
+    ...createNode('frame'),
+    id: '</script><script>alert(1)</script>',
+    name: '<Unsafe>',
+  };
+  graph.addNode(root);
+  const result = serializeNodesToHtml(graph, [root.id], {
+    layout: 'responsive',
+  });
+  if (!result.ok) throw new Error(result.error.kind);
+  const json = result.html.match(
+    /<script type="application\/json" id="crystal-layout">([^]*?)<\/script>/,
+  )?.[1];
+  expect(json).toBeDefined();
+  expect(JSON.parse(json!).roots).toEqual([root.id]);
+  expect(json).not.toContain('<');
+  const size = new TextEncoder().encode(result.html).byteLength;
+  expect(
+    serializeNodesToHtml(graph, [root.id], {
+      layout: 'responsive',
+      maxBytes: size,
+    }).ok,
+  ).toBe(true);
+  expect(
+    serializeNodesToHtml(graph, [root.id], {
+      layout: 'responsive',
+      maxBytes: size - 1,
+    }),
+  ).toMatchObject({
+    ok: false,
+    html: '',
+    error: { kind: 'resource-limit', limit: 'bytes' },
+  });
+});
+
+it('keeps responsive layout order independent from first-on-top paint stacking', () => {
+  const graph = createStandaloneSceneGraph();
+  const root = createNode('frame', {
+    transform: { x: 0, y: 0, width: 300, height: 50, rotation: 0 },
+    children: {
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        stacking: 'first-on-top',
+        sizing: { horizontal: 'fixed', vertical: 'hug' },
+      },
+    },
+  });
+  graph.addNode(root);
+  const a = createNode('rect', {
+    transform: { x: 10, y: 10, width: 50, height: 30, rotation: 0 },
+  });
+  const b = createNode('rect', {
+    transform: { x: 70, y: 10, width: 50, height: 30, rotation: 0 },
+  });
+  graph.addNode(a, root.id);
+  graph.addNode(b, root.id);
+  const result = serializeNodesToHtml(graph, [root.id], {
+    layout: 'responsive',
+  });
+  if (!result.ok) throw new Error(result.error.kind);
+  const json = result.html.match(
+    /<script type="application\/json" id="crystal-layout">([^]*?)<\/script>/,
+  )![1]!;
+  const model = JSON.parse(json);
+  expect(model.nodes[0].children).toEqual([a.id, b.id]);
+  expect(result.html.indexOf(`data-crystal-id="${b.id}"`)).toBeLessThan(
+    result.html.indexOf(`data-crystal-id="${a.id}"`),
+  );
+});
+
+it('keys repeated virtual component nodes by their occurrence', () => {
+  const graph = createStandaloneSceneGraph();
+  const set = {
+    ...createNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    }),
+    id: 'set',
+  };
+  const variant = {
+    ...createNode('frame', { componentVariant: { coordinates: {} } }),
+    id: 'variant',
+  };
+  const label = createNode('text', {
+    componentLayer: { id: componentLayerId('label-layer') },
+  });
+  graph.addNode(set);
+  graph.addNode(variant, set.id);
+  graph.addNode(label, variant.id);
+  const root = createNode('frame');
+  graph.addNode(root);
+  for (const x of [0, 120]) {
+    const instance = createInstanceNode({
+      transform: { x, y: 0, width: 100, height: 100, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    graph.addNode(instance, root.id);
+  }
+  const result = serializeNodesToHtml(graph, [root.id], {
+    layout: 'responsive',
+    scene: { pageId: 'page', components: createTestComponentIndex(graph) },
+  });
+  if (!result.ok) throw new Error(result.error.kind);
+  const json = result.html.match(
+    /<script type="application\/json" id="crystal-layout">([^]*?)<\/script>/,
+  )![1]!;
+  const model = JSON.parse(json);
+  expect(model.nodes).toHaveLength(5);
+  expect(
+    new Set(model.nodes.map((node: { key: string }) => node.key)).size,
+  ).toBe(5);
+});
+
+it('keeps responsive border descriptors aligned with painted per-side strokes', () => {
+  const { graph, root } = fixture();
+  const stroke = {
+    opacity: 1,
+    visible: true,
+    position: 'inside' as const,
+    paint: { type: 'solid' as const, color: { r: 0, g: 0, b: 0, a: 1 } },
+  };
+  graph.addNode(
+    createNode('rect', {
+      strokes: {
+        strokes: [
+          {
+            ...stroke,
+            weight: perSideValue({ top: 0, right: 0, bottom: 0, left: 0 }),
+          },
+          {
+            ...stroke,
+            weight: perSideValue({ top: 2, right: 3, bottom: 4, left: 5 }),
+          },
+        ],
+      },
+    }),
+    root.id,
+  );
+  const result = serializeNodesToHtml(graph, [root.id], {
+    layout: 'responsive',
+  });
+  if (!result.ok) throw new Error(result.error.kind);
+  const model = JSON.parse(
+    result.html.match(
+      /<script type="application\/json" id="crystal-layout">([^]*?)<\/script>/,
+    )![1]!,
+  );
+  expect(model.nodes[1].paint.borders).toHaveLength(1);
+  expect(model.nodes[1].paint.borders[0].weight.values.left).toBe(5);
 });
