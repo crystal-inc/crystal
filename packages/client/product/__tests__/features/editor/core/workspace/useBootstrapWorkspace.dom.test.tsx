@@ -46,6 +46,9 @@ class FakeDoc {
       },
     ];
   }
+  getFonts() {
+    return [];
+  }
   subscribePages(_cb: () => void): () => void {
     return () => {};
   }
@@ -92,7 +95,10 @@ vi.mock('@/features/editor/core/engine/presenceProvider', () => ({
   presenceProvider: {},
 }));
 
-vi.mock('@/features/editor/core/stores/scene', () => ({
+vi.mock('@/features/editor/core/stores/scene', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/features/editor/core/stores/scene')
+  >()),
   attachSceneGraph: vi.fn(() => detachSceneGraph),
 }));
 

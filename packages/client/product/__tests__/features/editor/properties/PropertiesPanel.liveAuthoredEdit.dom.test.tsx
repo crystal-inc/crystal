@@ -363,10 +363,7 @@ describe('PropertiesPanel — live authored edits', () => {
       },
     });
     const graph = rendered.doc.getPages()[0]!.sceneGraph;
-    // Corner radius reads from inside Appearance, which opens closed.
-    await rendered.user.click(
-      screen.getByRole('button', { name: 'Appearance' }),
-    );
+    // Corner radius reads from inside Appearance, which is open by default.
 
     act(() => {
       publishAuthoredEdit({

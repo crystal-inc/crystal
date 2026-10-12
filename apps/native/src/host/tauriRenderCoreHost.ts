@@ -882,6 +882,24 @@ export function createTauriRenderCoreHost(
     readFrameMetrics(): NativeFrameMetricsSnapshot {
       return readCache.readFrameMetrics();
     },
+    sampleRegion(x, y, width, height): Promise<Uint8Array | null> | null {
+      if (dead || width <= 0 || height <= 0) return null;
+      return orderedInvoke('sample_pixels', {
+        x: Math.floor(x),
+        y: Math.floor(y),
+        w: Math.floor(width),
+        h: Math.floor(height),
+      }).then(
+        (result) => {
+          if (!isHostAlive()) return null;
+          const bytes = decodeNativeBytes(result);
+          return bytes?.length === Math.floor(width) * Math.floor(height) * 4
+            ? bytes
+            : null;
+        },
+        () => null,
+      );
+    },
     samplePixel(x, y): Promise<RGBA | null> | null {
       // Eyedropper read — async, returned directly. A failure is non-fatal (it
       // does NOT latch dead: a bad pixel read shouldn't kill the whole host).

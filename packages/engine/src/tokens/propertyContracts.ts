@@ -161,6 +161,8 @@ export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
   'cornerRadius.bottomRight': nonNegativeLength,
   'cornerRadius.bottomLeft': nonNegativeLength,
   'text.content': string,
+  'text.color': color,
+  'text.colorOpacity': opacity,
   'text.fontFamily': string,
   'text.fontWeight': numeric({
     units: UNITLESS,

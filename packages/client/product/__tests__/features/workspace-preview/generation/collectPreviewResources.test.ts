@@ -105,6 +105,31 @@ describe('collectPreviewResources', () => {
     ]);
   });
 
+  it('keeps inline web image bytes available in a reopened preview clone', async () => {
+    const src = 'data:image/png;base64,AQID';
+    const result = await collectPreviewResources(
+      { getImage: () => null, getFonts: () => [] },
+      pageWithImages(src),
+      fontSource(),
+    );
+    expect(result.images).toEqual([{ src, bytes: new Uint8Array([1, 2, 3]) }]);
+  });
+
+  it('uses the document source face for a weight introduced by an edit', async () => {
+    const body = new Uint8Array([4, 5, 6]);
+    const source = fontSource();
+    const result = await collectPreviewResources(
+      {
+        getImage: () => null,
+        getFonts: () => [{ id: 'web-face', ...INTER, bytes: body }],
+      },
+      pageWithText({ ...INTER, weight: 700 }),
+      source,
+    );
+    expect(result.fonts).toEqual([{ ...INTER, weight: 700, bytes: body }]);
+    expect(source.ensureResident).not.toHaveBeenCalled();
+  });
+
   it('rejects a required image that is absent from the immutable clone', async () => {
     await expect(
       collectPreviewResources(

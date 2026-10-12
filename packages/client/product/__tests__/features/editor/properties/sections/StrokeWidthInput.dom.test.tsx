@@ -120,22 +120,16 @@ describe('StrokeInputs — width commit', () => {
     const hex = screen.getByText('#000000');
     const colorSurface = hex.closest('[style*="--panel-input-bg"]');
     const opacitySurface = opacity.closest('[style*="--panel-input-bg"]');
-    // The opacity field sits in its own separated column of the paint row; the
-    // field's right-click menu wraps it, so the column is found by its role in
-    // the row rather than by a fixed ancestor depth.
-    const opacityColumn = opacitySurface?.closest('.border-l');
 
     expect(visibility.parentElement).toBe(remove.parentElement);
     expect(visibility.querySelector('svg')?.getAttribute('width')).toBe('13');
+    // As Fill: colour and opacity are two surfaces side by side.
     expect(colorSurface).toBeTruthy();
     expect(opacitySurface).toBeTruthy();
-    expect(colorSurface).not.toBe(opacitySurface);
-    expect(opacityColumn?.classList.contains('border-l')).toBe(true);
-    expect(opacityColumn?.classList.contains('pl-2')).toBe(true);
-    expect(opacityColumn?.contains(colorSurface ?? null)).toBe(false);
-    expect(opacitySurface?.classList.contains('[&_input]:text-left')).toBe(
-      true,
-    );
+    expect(opacitySurface).not.toBe(colorSurface);
+    expect(
+      opacitySurface && colorSurface?.parentElement?.contains(opacitySurface),
+    ).toBe(true);
   });
 
   it('shows the disclosure when strokes exist', async () => {
@@ -149,7 +143,7 @@ describe('StrokeInputs — width commit', () => {
     expect(toggle.nextElementSibling?.contains(add)).toBe(true);
   });
 
-  it('keeps position and width primary while more reveals stroke style', async () => {
+  it("shows the chosen stroke's position and weight, with more options behind the gutter toggle", async () => {
     const { user } = await setupStroke();
 
     const position = screen.getByRole('combobox', {
@@ -162,7 +156,6 @@ describe('StrokeInputs — width commit', () => {
     const more = screen.getByRole('button', { name: 'More stroke options' });
     const primaryGutter = more.parentElement;
     const primaryControls = primaryGutter?.previousElementSibling;
-    const strokeStack = primaryGutter?.parentElement?.parentElement;
     const paintGutter = screen.getByRole('button', {
       name: 'Hide stroke 1',
     }).parentElement;
@@ -170,14 +163,7 @@ describe('StrokeInputs — width commit', () => {
     expect(primaryControls?.contains(position)).toBe(true);
     expect(primaryControls?.contains(width)).toBe(true);
     expect(primaryGutter?.contains(perSide)).toBe(true);
-    expect(primaryGutter?.style.minWidth).toBe('var(--panel-gutter)');
     expect(primaryGutter?.className).toBe(paintGutter?.className);
-    expect(strokeStack?.classList.contains('gap-1.5')).toBe(true);
-    expect(strokeStack?.classList.contains('gap-1')).toBe(false);
-    expect(
-      width.compareDocumentPosition(position) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
     expect(
       screen.queryByRole('combobox', { name: 'Stroke 1 style' }),
     ).toBeNull();
@@ -187,6 +173,27 @@ describe('StrokeInputs — width commit', () => {
     expect(
       screen.getByRole('combobox', { name: 'Stroke 1 style' }),
     ).toBeTruthy();
+    expect(
+      screen.getByRole('combobox', { name: 'Stroke 1 blend mode' }),
+    ).toBeTruthy();
+  });
+
+  it('switches the settings to the stroke chosen in the list', async () => {
+    const { user } = await setupTwoStrokes();
+    expect(screen.getByLabelText('Stroke 1 width')).toBeTruthy();
+    expect(screen.queryByLabelText('Stroke 2 width')).toBeNull();
+
+    await user.click(screen.getByRole('group', { name: 'Stroke 2' }));
+
+    expect(screen.queryByLabelText('Stroke 1 width')).toBeNull();
+    expect(
+      (screen.getByLabelText('Stroke 2 width') as HTMLInputElement).value,
+    ).toBe('3');
+    expect(
+      screen
+        .getByRole('group', { name: 'Stroke 2' })
+        .getAttribute('aria-current'),
+    ).toBe('true');
   });
 
   it('typing "8" then Enter persists strokes[0].width = 8 (was reverting to 1)', async () => {
@@ -224,6 +231,7 @@ describe('StrokeInputs — width commit', () => {
     expect(strokeWidthAt(doc, nodeId, 0)).toBe(1);
     expect(strokeWidthAt(doc, nodeId, 1)).toBe(3);
 
+    await user.click(screen.getByRole('group', { name: 'Stroke 2' }));
     const input = screen.getByLabelText('Stroke 2 width') as HTMLInputElement;
 
     await user.click(input);
@@ -244,9 +252,6 @@ describe('StrokeInputs — width commit', () => {
     const firstInput = screen.getByLabelText(
       'Stroke 1 width',
     ) as HTMLInputElement;
-    const secondInput = screen.getByLabelText(
-      'Stroke 2 width',
-    ) as HTMLInputElement;
 
     await user.click(firstInput);
     await user.clear(firstInput);
@@ -254,6 +259,10 @@ describe('StrokeInputs — width commit', () => {
     await user.keyboard('{Enter}');
     await waitFor(() => expect(strokeWidthAt(doc, nodeId, 0)).toBe(5));
 
+    await user.click(screen.getByRole('group', { name: 'Stroke 2' }));
+    const secondInput = screen.getByLabelText(
+      'Stroke 2 width',
+    ) as HTMLInputElement;
     await user.click(secondInput);
     await user.clear(secondInput);
     await user.type(secondInput, '7');
@@ -279,9 +288,19 @@ describe('SourceablePropertyInput — stroke width scrub (onChange path)', () =>
       .exitPointerLock;
     (
       HTMLElement.prototype as { requestPointerLock?: () => void }
-    ).requestPointerLock = () => {};
+    ).requestPointerLock = function (this: HTMLElement) {
+      Object.defineProperty(document, 'pointerLockElement', {
+        configurable: true,
+        value: this,
+      });
+    };
     (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock =
-      () => {};
+      () => {
+        Object.defineProperty(document, 'pointerLockElement', {
+          configurable: true,
+          value: null,
+        });
+      };
 
     try {
       const { doc } = await renderWithDoc(<div />);

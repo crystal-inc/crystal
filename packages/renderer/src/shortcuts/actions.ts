@@ -24,13 +24,19 @@ import {
 import {
   assignNumberedNodeNames,
   withNumberedNodeNames,
-  maybeAbsorbAfterPlace,
+  applyPreparedSiblingReparent,
   maybeCleanupNode,
+  prepareSiblingAbsorption,
   removeNodesPreservingComponentInstances,
 } from '@repo/engine/operations';
 
 import type { SharedEngineContext } from '../core/EnginePlugin';
-import { pastedPosition } from '../interactions/helpers/pastePlacement';
+import {
+  pastedPosition,
+  planPasteDestination,
+  resolvePasteTarget,
+  type PasteContext,
+} from '../interactions/helpers/pastePlacement';
 import { selectedNodeIdsEligibility } from '../selection/projectSceneSelection';
 import { materializeEngineGeometry } from '../systems/SceneGeometryProjection';
 
@@ -50,6 +56,12 @@ import { materializeEngineGeometry } from '../systems/SceneGeometryProjection';
 export type InternalClipboardItem =
   | {
       readonly kind: 'subtree';
+      /**
+       * The copied node, so a paste can tell it from its own destination.
+       * Absent when the item was rebuilt without a single source node (a
+       * variant transferred as its own component set).
+       */
+      readonly sourceId?: string;
       readonly destinationParentId: string | null;
       readonly rootId: string;
       readonly nodes: readonly BaseNode[];
@@ -114,6 +126,7 @@ export function captureInternalClipboard(
     return [
       {
         kind: 'subtree',
+        sourceId: source.id,
         destinationParentId: source.parentId,
         rootId: nodes[0]!.id,
         nodes,
@@ -131,6 +144,36 @@ export function getInternalClipboard(): readonly InternalClipboardItem[] {
 
 export function getInternalClipboardSnapshot(): InternalClipboardSnapshot {
   return internalClipboard;
+}
+
+/** Arrow keys, by the name `matchShortcutKey` reports them under. */
+export const NUDGE_KEYS = ['arrowleft', 'arrowright', 'arrowup', 'arrowdown'];
+
+const NUDGE_DIRECTIONS = {
+  arrowleft: 'left',
+  arrowright: 'right',
+  arrowup: 'up',
+  arrowdown: 'down',
+} as const;
+
+function nudgeDirection(key: string) {
+  return NUDGE_DIRECTIONS[key as keyof typeof NUDGE_DIRECTIONS];
+}
+
+/** Arrow: nudge the selection one step (or one flow position). */
+export function handleNudge(
+  context: SharedEngineContext,
+  key: string,
+): void | Promise<unknown> {
+  return context.state.nudgeSelection(nudgeDirection(key), 'nudge');
+}
+
+/** Shift + arrow: the big nudge. */
+export function handleBigNudge(
+  context: SharedEngineContext,
+  key: string,
+): void | Promise<unknown> {
+  return context.state.nudgeSelection(nudgeDirection(key), 'big-nudge');
 }
 
 /** Enter text editing mode on selected text node. */
@@ -273,19 +316,34 @@ export async function handleBooleanOp(
  * markup / images, handled by `ClipboardHandler.onPaste`).
  *
  * Variant → instance, ComponentSet → deep clone, others → deep clone.
- * Each copy lands where `pastedPosition` puts it. Returns the ids
- * of the new top-level nodes so the caller can update selection.
+ * Where each copy lands follows the selection at paste time (`context`):
+ * INTO one selected container, directly AFTER a selected layer, or back where
+ * its source sat — see `resolvePasteTarget` / `planPasteDestination`. Every
+ * destination passes `canAcceptChildInGraph` before it is written. Returns the
+ * ids of the new top-level nodes so the caller can update selection.
  *
  * Lives here (not inline in `ClipboardHandler`) because it leans on
- * engine APIs (`deepCloneSubtree`, `hasComponent`, `maybeAbsorbAfterPlace`,
+ * engine APIs (`deepCloneSubtree`, `hasComponent`, `prepareSiblingAbsorption`,
  * `createInstance`) that the interaction layer otherwise stays clear of.
  */
 export function pasteInternalClipboard(
   context: SharedEngineContext,
   items: readonly InternalClipboardItem[],
+  paste: PasteContext = { selectedIds: [] },
 ): string[] {
   if (items.length === 0) return [];
   const graph = context.state.getGraph();
+  const sourceIds = new Set(
+    items.flatMap((item) =>
+      item.kind === 'subtree' && item.sourceId !== undefined
+        ? [item.sourceId]
+        : [],
+    ),
+  );
+  const target = resolvePasteTarget(graph, paste.selectedIds, sourceIds);
+  // The previously pasted root, so the next item lands after it rather than
+  // between the anchor and it.
+  let previousRootId: string | null = null;
   const newIds: string[] = [];
   // Track every clone id created in this paste — roots AND descendants —
   // so the cleanup pass at the end can sweep degenerate child clones too,
@@ -326,33 +384,40 @@ export function pasteInternalClipboard(
       const materializedGeometry = new Set(
         item.materializedGeometryNodeIds ?? [],
       );
-      const addClone = (index: number, parentId: string | null) => {
+      const addClone = (
+        index: number,
+        parentId: string | null,
+        siblingIndex?: number,
+      ) => {
         const node = clones[index]!;
         if (materializedGeometry.has(item.nodes[index]!.id))
-          graph.addNode(node, parentId ?? undefined, undefined, {
+          graph.addNode(node, parentId ?? undefined, siblingIndex, {
             preserveFractionalTransform: true,
           });
-        else context.state.addNode(node, parentId);
+        else context.state.addNode(node, parentId, siblingIndex);
       };
 
+      const destination = planPasteDestination(
+        graph,
+        clones[0]!,
+        item.destinationParentId,
+        target,
+        previousRootId,
+        paste.viewport,
+      );
       clones[0]!.components.transform = {
         ...clones[0]!.components.transform,
-        ...pastedPosition(clones[0]!.components.transform),
+        ...destination.position,
       };
-
-      const destinationParent =
-        item.destinationParentId === null
-          ? undefined
-          : graph.getNode(item.destinationParentId);
-      const parentId =
-        destinationParent &&
-        canAcceptChildInGraph(graph, destinationParent, clones[0]!)
-          ? destinationParent.id
-          : null;
-      addClone(0, parentId);
+      addClone(0, destination.parentId, destination.index);
+      if (destination.kind === 'after') previousRootId = clones[0]!.id;
       newIds.push(clones[0]!.id);
       allCloneIds.push(clones[0]!.id);
-      maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
+      absorbSiblingsExceptPasted(
+        context.state.getGraph(),
+        clones[0]!.id,
+        new Set([...sourceIds, ...newIds]),
+      );
 
       for (let i = 1; i < clones.length; i++) {
         const child = clones[i]!;
@@ -386,6 +451,25 @@ export function pasteInternalClipboard(
     materializeEngineGeometry(context, updatedGraph, survivingIds);
   }
   return survivingIds;
+}
+
+/**
+ * A pasted absorber (a section) takes in the siblings it lands over — but never
+ * the original it was copied from, nor another copy of this same paste: a
+ * paste lands IN PLACE, so a section pasted over its own source would otherwise
+ * swallow it. Same exclusion as an Alt-drag duplicate's terminal absorption.
+ */
+function absorbSiblingsExceptPasted(
+  graph: SceneGraphLike,
+  rootId: string,
+  excludedIds: ReadonlySet<string>,
+): void {
+  const prepared = prepareSiblingAbsorption(graph, rootId);
+  if (!prepared) return;
+  const children = prepared.children.filter(({ id }) => !excludedIds.has(id));
+  if (children.length > 0) {
+    applyPreparedSiblingReparent(graph, { ...prepared, children });
+  }
 }
 
 /**

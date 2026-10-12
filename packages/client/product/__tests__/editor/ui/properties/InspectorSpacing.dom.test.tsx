@@ -37,11 +37,12 @@ async function renderNode(
 }
 
 describe('inspector product spacing', () => {
-  it('keeps extra breathing room below the properties content', async () => {
+  it('keeps the breathing room inside the scroll, not below the panel', async () => {
     const { container } = await renderNode(<PrimaryPropertiesPanel />);
     const content = container.firstElementChild;
 
-    expect(content?.classList.contains('pb-12')).toBe(true);
+    expect(content?.classList.contains('pb-12')).toBe(false);
+    expect(content?.querySelector('.pb-12')).toBeTruthy();
   });
 
   it('does not add top padding inside Effects', async () => {

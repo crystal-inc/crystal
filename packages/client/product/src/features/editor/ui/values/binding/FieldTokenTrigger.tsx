@@ -4,19 +4,27 @@ import { cn } from '@repo/ui-kit/utils/cn';
 import type { FieldTokenBinding } from './useFieldTokenBinding';
 
 /**
- * Where the trigger sits. Both absolute placements reserve no layout width, so
+ * Where the trigger sits. The absolute placements reserve no layout width, so
  * showing or hiding the trigger never moves the field's value.
  *
  * - `value-start`: over the left edge of a right-aligned value cell (the cell
  *   must be `relative`), i.e. just right of the field's label.
  * - `after`: just right of a leading element (the element must be `relative`).
+ * - `end`: over the right end of a pill the trigger shares (the pill's wrapper
+ *   must be `relative`); the caller adds the right inset its pill needs, e.g.
+ *   clearing a select's chevron.
  * - `inline`: an ordinary flex item, for a slot the layout already reserves.
  */
-export type FieldTokenTriggerPlacement = 'value-start' | 'after' | 'inline';
+export type FieldTokenTriggerPlacement =
+  | 'value-start'
+  | 'after'
+  | 'end'
+  | 'inline';
 
 const PLACEMENT_CLASS: Record<FieldTokenTriggerPlacement, string> = {
   'value-start': 'absolute left-0 top-1/2 z-10 -translate-y-1/2',
   after: 'absolute left-full top-1/2 z-10 ml-1 -translate-y-1/2',
+  end: 'absolute top-1/2 z-10 -translate-y-1/2',
   inline: 'relative',
 };
 

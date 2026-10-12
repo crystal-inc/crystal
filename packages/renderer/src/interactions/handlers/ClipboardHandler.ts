@@ -27,6 +27,7 @@ import {
   type InternalClipboardSnapshot,
 } from '../../shortcuts/actions';
 import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
+import type { PasteContext, PasteViewport } from '../helpers/pastePlacement';
 import { selectedNodeIdsEligibility } from '../../selection/projectSceneSelection';
 import { materializeEngineGeometry } from '../../systems/SceneGeometryProjection';
 
@@ -368,6 +369,29 @@ export class ClipboardHandler extends BaseInputHandler {
     return screenToWorld(x, y, viewport);
   }
 
+  /**
+   * The world rectangle the canvas shows, and its centre; `undefined` while
+   * the canvas has no size, when nothing can be judged off-screen.
+   */
+  private visibleWorld(
+    state: CanvasStateProvider = this.context.state,
+  ): PasteViewport | undefined {
+    const rect = this.context.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return undefined;
+    const viewport = state.getViewport();
+    const topLeft = screenToWorld(0, 0, viewport);
+    const bottomRight = screenToWorld(rect.width, rect.height, viewport);
+    return {
+      bounds: {
+        x: topLeft.x,
+        y: topLeft.y,
+        width: bottomRight.x - topLeft.x,
+        height: bottomRight.y - topLeft.y,
+      },
+      center: this.worldAt(null, state),
+    };
+  }
+
   private async payloadToNode(
     payload: Exclude<Payload, { kind: 'internal' }>,
     state: CanvasStateProvider,
@@ -410,6 +434,11 @@ export class ClipboardHandler extends BaseInputHandler {
     state: CanvasStateProvider,
   ): Promise<void> {
     if (payload.kind === 'internal') {
+      const selection = selectedNodeIdsEligibility(state.getSelection());
+      const paste: PasteContext = {
+        selectedIds: selection.eligible ? selection.values : [],
+        viewport: this.visibleWorld(state),
+      };
       const prepared =
         payload.snapshot.transfer === undefined
           ? { items: payload.snapshot.items, stageResources() {} }
@@ -429,6 +458,7 @@ export class ClipboardHandler extends BaseInputHandler {
         const newIds = pasteInternalClipboard(
           { ...this.context, state },
           prepared.items,
+          paste,
         );
         if (newIds.length > 0) state.select(nodeSceneTargets(newIds));
       });

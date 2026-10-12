@@ -44,6 +44,7 @@ import {
   isCounterAxisLayout,
   reduceAutoLayoutSelection,
   reduceLayoutChildSelection,
+  reduceSizeLimitSelection,
 } from '@/features/editor/core/operations/autoLayoutSelection';
 
 function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
@@ -326,34 +327,42 @@ export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
       : null;
   const childSelection = reduceLayoutChildSelection(nodes, parentLayouts);
 
+  /** One child's sizing write plus the parent Hug it may have to fix. */
+  const sizingIntentsFor = (
+    { target, node }: ResolvedSceneTarget,
+    axis: 'horizontal' | 'vertical',
+    value: FlexItemSizing,
+  ) => {
+    const localScene = getLocalScene();
+    const parent = node.parentId
+      ? (localScene?.getEffectiveNode(node.parentId) ??
+        parentById.get(node.parentId) ??
+        null)
+      : null;
+    const resolvedParentLayout = parent ? getNodeAutoLayout(parent) : null;
+    if (!parent || !resolvedParentLayout) return undefined;
+    const flowChildren =
+      localScene
+        ?.getEffectiveChildEntries(parent.id)
+        .map(({ node: child }) => child)
+        .filter(isCurrentFlexFlowChild) ?? [];
+    return createLayoutChildSizingEditIntents({
+      target,
+      node,
+      axis,
+      value,
+      parent,
+      parentLayout: resolvedParentLayout,
+      flowChildren,
+    });
+  };
   const writePhysicalSizing = (
     axis: 'horizontal' | 'vertical',
     value: FlexItemSizing,
   ) =>
-    editLayout(EDIT_LABEL.layoutChildSizing, ({ target, node }) => {
-      const localScene = getLocalScene();
-      const parent = node.parentId
-        ? (localScene?.getEffectiveNode(node.parentId) ??
-          parentById.get(node.parentId) ??
-          null)
-        : null;
-      const resolvedParentLayout = parent ? getNodeAutoLayout(parent) : null;
-      if (!parent || !resolvedParentLayout) return undefined;
-      const flowChildren =
-        localScene
-          ?.getEffectiveChildEntries(parent.id)
-          .map(({ node: child }) => child)
-          .filter(isCurrentFlexFlowChild) ?? [];
-      return createLayoutChildSizingEditIntents({
-        target,
-        node,
-        axis,
-        value,
-        parent,
-        parentLayout: resolvedParentLayout,
-        flowChildren,
-      });
-    });
+    editLayout(EDIT_LABEL.layoutChildSizing, (resolved) =>
+      sizingIntentsFor(resolved, axis, value),
+    );
 
   const writeBound = (
     axis: 'horizontal' | 'vertical',
@@ -371,6 +380,7 @@ export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
     values: childSelection.values,
     widthFillUnavailable: childSelection.widthFillUnavailable,
     heightFillUnavailable: childSelection.heightFillUnavailable,
+    sizingIntentsFor,
     setWidthSizing: (value: FlexItemSizing) =>
       writePhysicalSizing('horizontal', value),
     setHeightSizing: (value: FlexItemSizing) =>
@@ -383,6 +393,10 @@ export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
       writeBound('vertical', 'min', value),
     setMaxHeight: (value: number | undefined) =>
       writeBound('vertical', 'max', value),
+    /** Min/max clamps of the selected nodes themselves, wherever they sit —
+     *  an auto layout frame clamps its own size even outside a layout. */
+    sizeLimits: reduceSizeLimitSelection(nodes),
+    setSizeLimit: writeBound,
     setIsAbsolute: (absolute: boolean) =>
       editLayout(EDIT_LABEL.absolutePosition, ({ target, node }) => {
         const item = node.components.layoutChild;

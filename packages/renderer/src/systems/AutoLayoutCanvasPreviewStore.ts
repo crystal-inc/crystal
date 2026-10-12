@@ -5,24 +5,14 @@ import type {
 import { mapAffinePoint, type Point } from '@repo/engine/geometry';
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
-  canFillAutoLayoutAxis,
-  childFillFixesParent,
-  containerHugFixesFillChildren,
   getNodeAutoLayout,
-  isCurrentFlexFlowChild,
 } from '@repo/engine/layout';
-import { componentFieldTarget, type BaseNode } from '@repo/engine/nodes';
-import {
-  createSetPropertyIntent,
-  planEditIntents,
-  type LayoutEditIntent,
-} from '@repo/engine/operations';
+import type { BaseNode } from '@repo/engine/nodes';
+import { planEditIntents } from '@repo/engine/operations';
 import {
   resolveSceneTarget,
-  resolveInstanceTree,
   sceneTargetKey,
   type ResolvedSceneTarget,
-  type SceneTarget,
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import { singleSelectedTarget } from '../selection/projectSceneSelection';
@@ -30,6 +20,7 @@ import { effectiveSceneGraph } from '../rendering/helpers/effectiveSceneGraph';
 import { projectedSceneGraph } from '../rendering/helpers/projectedSceneGraph';
 import { projectWireAutoLayout } from '../render-core/delta/projectWireAutoLayout';
 import { projectPlannedEditIntents } from '../interactions/projectPlannedEditIntents';
+import { autoLayoutSizingIntents } from '../interactions/helpers/autoLayoutSizingIntents';
 
 interface SizingBoundary {
   readonly points: readonly [Point, Point, Point, Point];
@@ -142,101 +133,8 @@ export class AutoLayoutCanvasPreviewStore implements AutoLayoutSizingPreviewPort
       return boundaries;
     }
     const axis = request.axis;
-    const childrenOf = (parent: ResolvedSceneTarget): ResolvedSceneTarget[] => {
-      const instanceId = parent.rootInstance?.id;
-      if (instanceId) {
-        const tree = resolveInstanceTree({ ...read, instanceId });
-        return (
-          tree?.layers.filter(
-            (layer) =>
-              layer.parentTarget &&
-              sceneTargetKey(layer.parentTarget) ===
-                sceneTargetKey(parent.target),
-          ) ?? []
-        );
-      }
-      return graph.getChildIds(parent.node.id).flatMap((id) => {
-        const child = resolveSceneTarget({
-          ...read,
-          target: { kind: 'node', nodeId: id },
-        });
-        return child ? [child] : [];
-      });
-    };
-    const intents: LayoutEditIntent[] = [];
-    const sizeChild = (target: SceneTarget, value: 'fixed' | 'hug' | 'fill') =>
-      createSetPropertyIntent(
-        target,
-        componentFieldTarget('layoutChild', ['sizing', axis] as const),
-        value,
-      );
-    const sizeContainer = (target: SceneTarget, value: 'fixed' | 'hug') =>
-      createSetPropertyIntent(
-        target,
-        componentFieldTarget('children', [
-          'flexLayout',
-          'sizing',
-          axis,
-        ] as const),
-        value,
-      );
-    if (request.kind === 'child-sizing') {
-      const parent = resolved.parentTarget
-        ? resolveSceneTarget({ ...read, target: resolved.parentTarget })
-        : undefined;
-      const layout = parent ? getNodeAutoLayout(parent.node) : null;
-      if (
-        !parent ||
-        !layout ||
-        (request.value === 'fill' && !canFillAutoLayoutAxis(node, layout, axis))
-      )
-        return [];
-      intents.push(sizeChild(resolved.target, request.value));
-      if (
-        childFillFixesParent(
-          node,
-          layout,
-          childrenOf(parent)
-            .map((child) => child.node)
-            .filter(isCurrentFlexFlowChild),
-          axis,
-          request.value,
-        )
-      )
-        intents.push(sizeContainer(parent.target, 'fixed'));
-    } else {
-      const layout = getNodeAutoLayout(node);
-      if (!layout) return [];
-      intents.push(sizeContainer(resolved.target, request.value));
-      if (request.value === 'hug') {
-        if (layout.direction === axis)
-          intents.push(
-            createSetPropertyIntent(
-              resolved.target,
-              componentFieldTarget('children', [
-                'flexLayout',
-                'distribution',
-                'mode',
-              ] as const),
-              'packed',
-            ),
-          );
-        const flowChildren = childrenOf(resolved).filter((child) =>
-          isCurrentFlexFlowChild(child.node),
-        );
-        if (
-          containerHugFixesFillChildren(
-            layout,
-            flowChildren.map((child) => child.node),
-            axis,
-          )
-        ) {
-          for (const child of flowChildren)
-            if (child.node.components.layoutChild?.sizing[axis] === 'fill')
-              intents.push(sizeChild(child.target, 'fixed'));
-        }
-      }
-    }
+    const intents = autoLayoutSizingIntents(read, resolved, request);
+    if (!intents) return [];
     const planned = planEditIntents(read, intents);
     if (!planned.ok) return [];
     const patches = new Map<string, BaseNode>();

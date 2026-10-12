@@ -190,6 +190,7 @@ export function RenderCoreEngineSpikeScreen() {
       createInstance: () => null,
       removeComponent: () => {},
       toggleAutoLayoutOnSelection: () => {},
+      nudgeSelection: () => {},
       subscribe: (cb) => {
         subs.add(cb);
         return () => subs.delete(cb);

@@ -1,4 +1,5 @@
-import { ChevronDown } from '@repo/ui-kit/icons';
+import { SelectPoint3d } from '@repo/ui-kit/icons';
+import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { BoundTokenPill } from './BoundTokenPill';
 import { FieldTokenOverlays } from './FieldTokenOverlays';
@@ -11,8 +12,9 @@ interface CompositeTokenSlotProps {
 }
 
 /**
- * A section header's "Style ▾" slot (spec §5.3): unbound, a quiet `Style ▾`;
- * bound, the style's pill (glyph + leaf) whose ✕ detaches the whole style.
+ * A section header's style-token slot (spec §5.3): unbound, the Token glyph as
+ * a header action beside the others; bound, the style's pill (glyph + leaf)
+ * whose ✕ detaches the whole style.
  */
 export function CompositeTokenSlot({ binding, name }: CompositeTokenSlotProps) {
   const path = binding.boundPath;
@@ -24,17 +26,16 @@ export function CompositeTokenSlot({ binding, name }: CompositeTokenSlotProps) {
           type='button'
           aria-label={readout}
           value='unbound'
-          title='Bind a style token'
+          title={`Bind a ${name.toLowerCase()} token`}
           onClick={(event) =>
             binding.openPicker(event.currentTarget.getBoundingClientRect())
           }
           className={cn(
-            'flex h-5 items-center gap-0.5 rounded-md px-1.5 text-caption text-app-label-muted hover:bg-[var(--panel-input-bg)] hover:text-foreground',
+            SECTION_HEADER_ACTION_CLASS,
             'outline-none focus-visible:ring-2 focus-visible:ring-foreground/30',
           )}
         >
-          Style
-          <ChevronDown aria-hidden='true' size={10} strokeWidth={1.5} />
+          <SelectPoint3d aria-hidden='true' size={14} />
         </button>
       ) : (
         <BoundTokenPill

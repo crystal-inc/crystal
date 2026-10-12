@@ -245,6 +245,17 @@ export interface CanvasStateProvider {
   // Auto-layout
   toggleAutoLayoutOnSelection(): void;
 
+  /**
+   * Arrow-key nudge of the current selection: pixels for free layers, one
+   * flow position for auto layout children. The product owns the distances
+   * and the policy; the renderer only reports which arrow and whether Shift
+   * asked for the big step.
+   */
+  nudgeSelection(
+    direction: 'left' | 'right' | 'up' | 'down',
+    step: 'nudge' | 'big-nudge',
+  ): void | Promise<unknown>;
+
   // Editing
   getEditingState(): EditingState;
   enterEditing(

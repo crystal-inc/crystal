@@ -17,7 +17,7 @@ import {
   type GeometryProjectionEnvironment,
 } from '@repo/renderer/geometry-projection';
 import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
-import { LayoutChildInputs } from '@/features/editor/ui/properties/sections/LayoutChildInputs';
+import { LayoutSection } from '@/features/editor/ui/properties/sections/LayoutSection';
 import type { PropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { createDefaultStroke } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
@@ -42,7 +42,7 @@ function CurrentFlexControls({
   return (
     <>
       <TransformInputs selection={selection} />
-      <LayoutChildInputs selection={selection} />
+      <LayoutSection selection={selection} />
     </>
   );
 }

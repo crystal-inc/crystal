@@ -281,7 +281,9 @@ describe('PropertiesPanel — instance descendant', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Replacement' })).toBeTruthy();
+      expect(
+        screen.getByRole('combobox', { name: 'Swap component' }).textContent,
+      ).toContain('Replacement');
     });
   });
 

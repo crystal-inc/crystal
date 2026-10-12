@@ -55,6 +55,7 @@ const NUMERIC_TARGETS = [
   ['cornerRadius.bottomLeft', { kind: 'cornerRadius', field: 'bottomLeft' }],
   ['text.fontWeight', { kind: 'text', field: 'fontWeight' }],
   ['text.fontSize', { kind: 'text', field: 'fontSize' }],
+  ['text.colorOpacity', { kind: 'text', field: 'colorOpacity' }],
   ['text.lineHeight', { kind: 'text', field: 'lineHeight' }],
   ['text.letterSpacing', { kind: 'text', field: 'letterSpacing' }],
   ['text.paragraphSpacing', { kind: 'text', field: 'paragraphSpacing' }],

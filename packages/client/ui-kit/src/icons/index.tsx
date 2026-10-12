@@ -21,6 +21,7 @@ import {
   InfoCircle as IconoirInfoCircle,
   Code as IconoirCode,
   CodeBrackets as IconoirCodeBrackets,
+  ColorPicker as IconoirColorPicker,
   Collapse as IconoirCollapse,
   CompAlignBottom as IconoirCompAlignBottom,
   CompAlignLeft as IconoirCompAlignLeft,
@@ -280,6 +281,7 @@ export const PenTool = createIcon(IconoirDesignNib, 'PenTool');
 export const Pencil = createIcon(IconoirEditPencil, 'Pencil');
 export const Pentagon = createIcon(IconoirPentagon, 'Pentagon');
 export const Pin = createIcon(IconoirPin, 'Pin');
+export const Pipette = createIcon(IconoirColorPicker, 'Pipette');
 export const Play = createIcon(IconoirPlay, 'Play');
 export const Plus = createIcon(IconoirPlus, 'Plus');
 export const PlusSquare = createIcon(IconoirPlusSquare, 'PlusSquare');
