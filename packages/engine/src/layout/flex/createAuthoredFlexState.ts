@@ -94,6 +94,7 @@ function createFlexState(
             ? 'excluded-hidden'
             : 'absolute',
       geometry: child.components.transform,
+      ...(item?.wrapBasis === undefined ? {} : { wrapBasis: item.wrapBasis }),
       bounds: {
         horizontal: item?.bounds.horizontal ?? {},
         vertical: item?.bounds.vertical ?? {},

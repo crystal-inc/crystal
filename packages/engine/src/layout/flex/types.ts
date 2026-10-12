@@ -16,6 +16,7 @@ export const FLEX_LAYOUT_CONTRACT = {
   distributions: values('packed', 'between', 'around', 'evenly'),
   counterAxisModes: values('auto', 'space-between'),
   stacking: values('last-on-top', 'first-on-top'),
+  wrapTrackSizing: values('equal'),
   participation: values('flow', 'absolute', 'excluded-hidden'),
   keys: {
     layout: values(
@@ -30,6 +31,7 @@ export const FLEX_LAYOUT_CONTRACT = {
       'padding',
       'strokesIncludedInLayout',
     ),
+    optionalLayout: values('wrapTrackSizing'),
     axes: values('horizontal', 'vertical'),
     distribution: values('mode', 'gap'),
     counterAxis: values('mode', 'gap'),
@@ -91,6 +93,8 @@ export interface FlexItemLayout {
   sizing: PhysicalSizing<FlexItemSizing>;
   participation: 'flow' | 'absolute';
   bounds: PhysicalSizing<FlexSizeBounds>;
+  /** Preferred untransformed width for wrapped Fill line membership. */
+  wrapBasis?: number;
 }
 
 export interface FlexSideInsets {
@@ -115,6 +119,8 @@ export interface FlexLayout {
   alignment: PhysicalAlignment;
   distribution: { mode: FlexDistribution; gap: number };
   wrap: boolean;
+  /** Equal outer-width tracks across wrapped rows; missing retains per-line Fill. */
+  wrapTrackSizing?: 'equal';
   /** Missing gap is the authored linked state and resolves from item gap. */
   counterAxis: { mode: FlexCounterAxisMode; gap?: number };
   stacking: FlexStacking;
@@ -130,6 +136,8 @@ export interface AuthoredFlexItemState {
   geometry: FlexGeometry;
   /** Outer-size limits authored on the item. */
   bounds?: PhysicalSizing<FlexSizeBounds>;
+  /** Source width independent of the last derived Fill allocation. */
+  wrapBasis?: number;
   /** Padding and participating decoration excluded from the Fill content area. */
   nonContentInsets?: PhysicalSizing<number>;
   /** First-line baseline from the item's top edge; absent uses a synthetic baseline. */
@@ -162,6 +170,7 @@ export interface CanonicalFlexItemState {
   readonly geometry: Readonly<FlexGeometry>;
   readonly bounds: Readonly<PhysicalSizing<Readonly<FlexSizeBounds>>>;
   readonly nonContentInsets: Readonly<PhysicalSizing<number>>;
+  readonly wrapBasis?: number;
   readonly baselineOffset?: number;
 }
 
