@@ -278,7 +278,7 @@ function validatePmMarkValue(
   value: unknown,
   label: string,
 ): void {
-  if (['fontSize', 'fontWeight'].includes(type))
+  if (['fontSize', 'fontWeight', 'colorOpacity'].includes(type))
     return assertNumber(value, label);
   if (['fontFamily', 'color'].includes(type)) return assertString(value, label);
   if (type === 'fontStyle')

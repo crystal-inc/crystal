@@ -99,13 +99,16 @@ describe('CP-C — boolean (child-visibility) component property', () => {
       />,
     );
     await user.click(
-      await screen.findByRole('button', { name: '+ Boolean property' }),
+      await screen.findByRole('button', { name: 'Add to component' }),
     );
-    await user.type(
-      await screen.findByRole('textbox', { name: 'Property name' }),
-      'Show icon',
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Boolean property' }),
     );
-    await user.click(screen.getByRole('button', { name: 'Create' }));
+    const nameField = await screen.findByRole('textbox', {
+      name: 'Property 1 name',
+    });
+    await user.clear(nameField);
+    await user.type(nameField, 'Show icon{Enter}');
 
     await waitFor(() => {
       const bool = defsOf(doc, setId).find((d) => d.type === 'boolean');

@@ -108,14 +108,43 @@ export function reduceAutoLayoutSelection(
   };
 }
 
-export interface LayoutChildSelectionValues {
-  readonly widthSizing: WithMixed<FlexItemSizing>;
-  readonly heightSizing: WithMixed<FlexItemSizing>;
-  readonly participation: WithMixed<FlexItemLayout['participation']>;
+/** A selection's min/max size clamps, wherever the node sits. */
+export interface SizeLimitSelectionValues {
   readonly minWidth: WithMixed<number | undefined>;
   readonly maxWidth: WithMixed<number | undefined>;
   readonly minHeight: WithMixed<number | undefined>;
   readonly maxHeight: WithMixed<number | undefined>;
+}
+
+export interface LayoutChildSelectionValues extends SizeLimitSelectionValues {
+  readonly widthSizing: WithMixed<FlexItemSizing>;
+  readonly heightSizing: WithMixed<FlexItemSizing>;
+  readonly participation: WithMixed<FlexItemLayout['participation']>;
+}
+
+function itemLayouts(nodes: readonly BaseNode[]): FlexItemLayout[] {
+  return nodes.map(
+    (node) => node.components.layoutChild ?? DEFAULT_FLEX_ITEM_LAYOUT,
+  );
+}
+
+function reduceBounds(
+  configs: readonly FlexItemLayout[],
+): SizeLimitSelectionValues {
+  return {
+    minWidth: common(configs.map((value) => value.bounds.horizontal.min)),
+    maxWidth: common(configs.map((value) => value.bounds.horizontal.max)),
+    minHeight: common(configs.map((value) => value.bounds.vertical.min)),
+    maxHeight: common(configs.map((value) => value.bounds.vertical.max)),
+  };
+}
+
+/** The clamps an auto layout frame carries for its own size (Figma offers
+ *  min/max on the frame itself, not only on its children). */
+export function reduceSizeLimitSelection(
+  nodes: readonly BaseNode[],
+): SizeLimitSelectionValues | null {
+  return nodes.length === 0 ? null : reduceBounds(itemLayouts(nodes));
 }
 
 export interface LayoutChildSelectionState {
@@ -139,19 +168,14 @@ export function reduceLayoutChildSelection(
       heightFillUnavailable: false,
     };
   }
-  const configs = nodes.map(
-    (node) => node.components.layoutChild ?? DEFAULT_FLEX_ITEM_LAYOUT,
-  );
+  const configs = itemLayouts(nodes);
   return {
     isInsideAutoLayout,
     values: {
       widthSizing: common(configs.map((value) => value.sizing.horizontal)),
       heightSizing: common(configs.map((value) => value.sizing.vertical)),
       participation: common(configs.map((value) => value.participation)),
-      minWidth: common(configs.map((value) => value.bounds.horizontal.min)),
-      maxWidth: common(configs.map((value) => value.bounds.horizontal.max)),
-      minHeight: common(configs.map((value) => value.bounds.vertical.min)),
-      maxHeight: common(configs.map((value) => value.bounds.vertical.max)),
+      ...reduceBounds(configs),
     },
     widthFillUnavailable: false,
     heightFillUnavailable: parentLayouts.some(

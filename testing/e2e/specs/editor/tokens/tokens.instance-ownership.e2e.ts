@@ -32,7 +32,6 @@ describe('editor tokens — component instance ownership', () => {
         harness.automationProfile,
         TOKENS_FIXTURE.componentLayer,
       );
-      await (await harness.editor.property('Appearance')).click();
       await applyTokenFromMenu(harness, OPACITY, ['Opacity']);
       await waitForTokenBinding(harness, 'Opacity', OPACITY);
       await waitForPropertyValue(harness, 'Opacity', '50');

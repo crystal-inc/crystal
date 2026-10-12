@@ -48,6 +48,9 @@ export class KeyboardHandler extends BaseInputHandler {
           : [shortcut.key];
         const matchedKey = matchShortcutKey(e, keys);
         if (matchedKey !== null && matchesModifiers(e, shortcut.modifiers)) {
+          if (shortcut.yieldsToFocusedControl && yieldsToFocusedControl(e)) {
+            return;
+          }
           if (shortcut.preventDefault !== false) {
             e.preventDefault();
           }
@@ -84,4 +87,10 @@ export class KeyboardHandler extends BaseInputHandler {
   destroy(): void {
     this.unsubscribe?.();
   }
+}
+
+function yieldsToFocusedControl(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented) return true;
+  const target = e.target as HTMLElement | null;
+  return target?.isContentEditable === true;
 }

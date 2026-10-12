@@ -15,6 +15,7 @@ import { useAppThemeStore } from '@/shared/stores/theme';
 import { resolveWorkSurfaceColor } from '@/shared/work-surface';
 import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
 import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
+import { nudgeFromSelection } from '@/features/editor/core/operations/interactive/nudgeFromSelection';
 import { createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { getCurrentDoc } from './currentDoc';
 import { effectivePageCanvasBackground } from '../pages/pageCanvasBackground';
@@ -480,6 +481,8 @@ export function createStateProvider(
       createComponentFromSelection(
         captureScene(),
         state.selection.getState().selection,
+        (targets) =>
+          updateView(() => state.selection.getState().setSelection(targets)),
       ),
     createInstance: (componentSetId, position, variantId, reservedName) => {
       const result = createInstanceSync(
@@ -516,6 +519,13 @@ export function createStateProvider(
         state.selection.getState(),
         binding?.signal,
         ownsView,
+      ),
+    nudgeSelection: (direction, step) =>
+      nudgeFromSelection(
+        direction,
+        step,
+        captureScene(),
+        state.selection.getState().selection,
       ),
 
     // Observation — re-run whenever any contributing store mutates.

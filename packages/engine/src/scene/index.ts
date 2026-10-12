@@ -32,6 +32,7 @@ export {
 export {
   resolveSceneTarget,
   resolveSceneTargets,
+  textRangeReferenceForTarget,
   type ResolvedSceneTarget,
   type ResolveSceneTargetInput,
   type ResolveSceneTargetsInput,

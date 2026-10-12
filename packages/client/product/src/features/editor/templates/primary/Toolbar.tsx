@@ -10,6 +10,7 @@ import {
   useActiveTool,
 } from '@/features/editor/core/hooks';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
+import { TokenEditorPopover } from '@/features/tokens/panel/editor/TokenEditorPopover';
 import { AiChatInput, AiNotices } from '@/features/editor/ui/ai';
 import {
   composerNotices,
@@ -120,7 +121,7 @@ export function PrimaryToolbar({
   onReloadModels,
   onSubmitAiPrompt,
 }: PrimaryToolbarProps) {
-  useToolShortcuts();
+  const samplingEditor = useToolShortcuts();
   const { activeTool, setTool } = useActiveTool();
   const { aiActive, toggleAi } = useAiMode();
   const [aiPromptHandedOff, setAiPromptHandedOff] = useState(false);
@@ -156,6 +157,16 @@ export function PrimaryToolbar({
 
   return (
     <ReactProfilerBoundary id='toolbar'>
+      {samplingEditor.target && (
+        <TokenEditorPopover
+          key={samplingEditor.target.key}
+          target={samplingEditor.target}
+          onClose={() => {
+            void samplingEditor.close();
+          }}
+          registerFlush={samplingEditor.registerFlush}
+        />
+      )}
       <Toolbar.Provider orientation='horizontal' menuResetKey={activeTool}>
         <div className='flex flex-col items-stretch gap-2'>
           {aiOpen ? (

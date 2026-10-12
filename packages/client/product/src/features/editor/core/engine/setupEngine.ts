@@ -92,7 +92,12 @@ export function createRenderCoreEngine(
     }),
   );
   engine.interactions.register(
-    new EyedropperHandler((x, y) => core.samplePixel(x, y)),
+    new EyedropperHandler(
+      (x, y) => core.samplePixel(x, y),
+      core.sampleRegion
+        ? (x, y, width, height) => core.sampleRegion!(x, y, width, height)
+        : undefined,
+    ),
   );
 
   return engine;

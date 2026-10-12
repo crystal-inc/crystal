@@ -41,6 +41,12 @@ export type DuplicateForestFailure =
 export interface DuplicateForestRoot {
   readonly sourceId: string;
   readonly resultId: string;
+  /**
+   * The node the copy stands beside in its default parent: the source itself,
+   * or — for a variant duplicated as an instance — its Component Set. A caller
+   * placing the copy "right after the original" places it after this node.
+   */
+  readonly anchorId: string;
 }
 
 /**
@@ -167,9 +173,13 @@ export class PreparedDuplicateForest {
     this.sourceGraph = sourceGraph;
     this.fingerprints = fingerprints;
     this.nodes = nodes;
-    this.forestRoots = fingerprints.map(({ sourceId, resultId }) => ({
+    this.forestRoots = fingerprints.map(({ sourceId, resultId, reads }) => ({
       sourceId,
       resultId,
+      // Every root records exactly one `destination` read: the node whose
+      // parent the copy lands in by default.
+      anchorId:
+        reads.find((read) => read.role === 'destination')?.nodeId ?? sourceId,
     }));
     this.resultRootIds = new Set(fingerprints.map((root) => root.resultId));
     this.resultNodeIds = nodes.map((node) => node.id);

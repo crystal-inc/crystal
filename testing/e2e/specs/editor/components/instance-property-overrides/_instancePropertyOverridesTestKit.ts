@@ -440,18 +440,31 @@ export async function selectComponentSet(harness: Harness): Promise<void> {
   await harness.editor.waitForSelectedNames([OVERRIDE_FIXTURE.main[0]]);
 }
 
+/** Grow the selected component from its section header's "+" menu. */
+export async function addToComponentThroughInspector(
+  harness: Harness,
+  item:
+    | 'Variant'
+    | 'Boolean property'
+    | 'Text property'
+    | 'Instance swap property',
+): Promise<void> {
+  const trigger = await waitForUniqueByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    'Add to component',
+  );
+  await harness.input.clickControl(
+    trigger,
+    await inspectorScrollContainer(harness.target, harness.automationProfile),
+  );
+  await activateMenuItem(harness, item);
+}
+
 export async function addVariantThroughInspector(
   harness: Harness,
 ): Promise<void> {
-  const control = await waitForUniqueByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    '+ Add Variant',
-  );
-  await harness.input.clickControl(
-    control,
-    await inspectorScrollContainer(harness.target, harness.automationProfile),
-  );
+  await addToComponentThroughInspector(harness, 'Variant');
 }
 
 export async function waitForSelectedNodeToBeDetached(

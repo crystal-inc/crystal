@@ -2,7 +2,7 @@ import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   childFillFixesParent,
   clampLayoutChildSize,
-  getNodeAutoLayout,
+  manualResizeSizing,
   type FlexItemLayout,
   type FlexItemSizing,
   type FlexLayout,
@@ -170,19 +170,20 @@ export function createAutoLayoutResizeEditIntents(
       clampLayoutChildSize(node.components.layoutChild, field, value),
     ),
   ];
-  const ownLayout = getNodeAutoLayout(node);
-  if (ownLayout?.sizing[axis] === 'hug') {
+  const sizing = manualResizeSizing(node, parentLayout, axis);
+  if (sizing.container) {
     intents.push(
       createSetPropertyIntent(
         target,
         AUTO_LAYOUT_PROPERTY_TARGETS.flexLayoutLeaf.sizing[axis],
-        'fixed',
+        sizing.container,
       ),
     );
   }
-  const item = node.components.layoutChild;
-  if (item && parentLayout && item.sizing[axis] === 'fill') {
-    intents.push(createLayoutChildSizingIntent(target, node, axis, 'fixed'));
+  if (sizing.item) {
+    intents.push(
+      createLayoutChildSizingIntent(target, node, axis, sizing.item),
+    );
   }
   return intents;
 }

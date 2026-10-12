@@ -60,6 +60,8 @@ export interface SourceImportIR {
    * here — enforced by `validateSourceIR`.
    */
   readonly assets: ReadonlyMap<string, Uint8Array>;
+  /** Exact document-owned font bytes; tuple family names are isolated from global catalogue faces. */
+  readonly fonts?: readonly SourceImportFont[];
   /** Every client- and server-side fidelity loss, unified (see {@link ImportWarning}). */
   readonly warnings: readonly ImportWarning[];
 }
@@ -111,4 +113,13 @@ export interface ImportWarning {
   readonly feature: string;
   /** One-line, human-readable explanation of what was dropped or changed. */
   readonly reason: string;
+}
+
+/** Renderer-ready font bytes and the text tuple that references them. */
+export interface SourceImportFont {
+  readonly id: string;
+  readonly family: string;
+  readonly weight: number;
+  readonly italic: boolean;
+  readonly bytes: Uint8Array;
 }

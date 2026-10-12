@@ -86,7 +86,6 @@ describe('propertyPanelRegistry', () => {
       'transform',
       'layoutGrid',
       'radialShape',
-      'layoutChild',
       'fill',
       'stroke',
       'cornerRadius',

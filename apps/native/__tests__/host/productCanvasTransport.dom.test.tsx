@@ -634,7 +634,7 @@ it('keeps copied canonical content through persistent hidden-source discard, the
   expect(
     target.sceneGraph.getNode(target.sceneGraph.getRootIds()[0]!)!.components
       .transform,
-  ).toMatchObject({ x: 60, y: 70, width: 120, height: 80 });
+  ).toMatchObject({ x: 40, y: 50, width: 120, height: 80 }); // pasted in place
   await user.keyboard('{Control>}z{/Control}');
   await waitFor(() => expect(target.sceneGraph.getRootIds()).toHaveLength(0));
   await user.click(screen.getByRole('button', { name: 'Restore split' }));

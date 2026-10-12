@@ -526,7 +526,7 @@ export function SourceablePropertyInput({
               // (its parent is the block `relative` wrapper) and the input overflows
               // the cell to the right.
               containerClassName='min-w-0 flex-1'
-              className='w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums'
+              className='w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-control tabular-nums'
             />
           </IdleValueCell>
 
