@@ -19,6 +19,12 @@ export interface BrowserViewRect {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  /**
+   * Rounds the guest's BOTTOM corners so it sits flush in the rounded pane
+   * holding it; the top edge meets the browser controls and stays square. A
+   * native guest draws above the DOM, so nothing in the page can clip it.
+   */
+  readonly bottomCornerRadius?: number;
 }
 
 export interface BrowserSession {

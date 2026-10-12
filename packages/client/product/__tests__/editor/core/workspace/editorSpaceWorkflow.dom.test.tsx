@@ -27,6 +27,7 @@ import {
   measuredSplitGeometry,
   persistedProduct,
   openRestartPage,
+  showSideLayers,
   setupProductCanvasHarness,
 } from './_productCanvasHarness';
 
@@ -98,7 +99,7 @@ it('completes A/B shared chrome, text, transfer Undo, rapid resize, tabs/hide an
   );
   const sideCamera = nativeViewportCalls[1]!.at(-1)!.slice(0, 3);
   expect(nativeViewportCalls[0]!.at(-1)!.slice(0, 3)).toEqual(mainCamera);
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await showSideLayers(user);
   await user.click(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',
@@ -220,7 +221,7 @@ it('completes A/B shared chrome, text, transfer Undo, rapid resize, tabs/hide an
       .transform.width,
   ).toBe(215);
   expect(restoredA.getPages()[0]!.sceneGraph.getNode(shape.id)).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await showSideLayers(user);
   await user.click(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',

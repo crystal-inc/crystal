@@ -36,6 +36,13 @@ const SOLID = 'linear-gradient(var(--app-surface-bg), var(--app-surface-bg))';
 export function titlebarSurfaceLayers(
   topExtension: WorkSurfaceTopExtension | null,
   frameLeftOffset = 0,
+  /**
+   * Paint for the tab's silhouette itself. Absent, the silhouette is left
+   * unpainted so the canvas below shows through; given, it is filled — the
+   * one case being a split, where the tab merges into the panes' tray and no
+   * canvas lies under it.
+   */
+  silhouetteFill?: string,
 ): CSSProperties {
   const style: CSSProperties = topExtension
     ? (() => {
@@ -61,6 +68,17 @@ export function titlebarSurfaceLayers(
         const shoulderNotch = (corner: 'left' | 'right') =>
           `radial-gradient(circle at top ${corner}, var(--app-surface-bg) 0 ${shoulderRadius}px, transparent ${shoulderRadius}px)`;
 
+        // Listed LAST, so it is the bottom layer: every layer above it paints
+        // the bar's own colour over the parts of the opening that are not the
+        // tab, and what is left showing is exactly the silhouette.
+        const fill = silhouetteFill
+          ? {
+              image: `linear-gradient(${silhouetteFill}, ${silhouetteFill})`,
+              position: `${openingLeft}px ${tabTop}px`,
+              size: `${openingWidth}px ${height}px`,
+            }
+          : null;
+
         return {
           backgroundImage: [
             topCorner('left'),
@@ -72,6 +90,7 @@ export function titlebarSurfaceLayers(
             SOLID,
             SOLID,
             SOLID,
+            ...(fill ? [fill.image] : []),
           ].join(', '),
           backgroundPosition: [
             `${titlebarLeft}px ${tabTop}px`,
@@ -83,6 +102,7 @@ export function titlebarSurfaceLayers(
             `${openingLeft}px ${tabTop}px`,
             `${titlebarRight}px ${tabTop}px`,
             `${openingLeft}px 0`,
+            ...(fill ? [fill.position] : []),
           ].join(', '),
           // The trailing column is a full-width layer parked at the opening's
           // far edge. It overshoots the bar and is clipped, which is cheaper
@@ -98,6 +118,7 @@ export function titlebarSurfaceLayers(
             `${shoulderRadius}px ${flankHeight}px`,
             `${shoulderRadius}px ${flankHeight}px`,
             `${openingWidth}px ${tabTop}px`,
+            ...(fill ? [fill.size] : []),
           ].join(', '),
           backgroundRepeat: 'no-repeat',
         };
@@ -109,8 +130,10 @@ export function titlebarSurfaceLayers(
 
 export function TitlebarSurface({
   frameLeftOffset = 0,
+  silhouetteFill,
 }: {
   frameLeftOffset?: number;
+  silhouetteFill?: string;
 }) {
   const { topExtension } = usePageTabWorkSurfaceExtension();
 
@@ -119,7 +142,11 @@ export function TitlebarSurface({
       aria-hidden='true'
       data-editor-titlebar-surface=''
       className='pointer-events-none absolute inset-0'
-      style={titlebarSurfaceLayers(topExtension, frameLeftOffset)}
+      style={titlebarSurfaceLayers(
+        topExtension,
+        frameLeftOffset,
+        silhouetteFill,
+      )}
     />
   );
 }
