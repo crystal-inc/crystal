@@ -369,6 +369,12 @@
   --app-shell-bg: #f2f2f2;
   --app-surface-bg: #ffffff;
   --app-control-bg: #f3f3f3;
+  /* The container a split work surface's panes sit in — and the tab merged
+     into it. A breath off the white bar, so the container still reads. */
+  --app-split-tray-bg: #ffffff;
+  /* Tight on purpose: the tray margin it falls on is only a few px wide. */
+  --app-split-pane-shadow:
+    0 0 1px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
   --app-control-hover-bg: #ededed;
   --app-tile-bg: #f6f6f6;
   --app-menu-fg: #626262;
@@ -570,6 +576,9 @@
   --app-shell-bg: #101010;
   --app-surface-bg: #151515;
   --app-control-bg: #2b2b2d;
+  --app-split-tray-bg: #202022;
+  --app-split-pane-shadow:
+    0 0 1px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.3);
   --app-control-hover-bg: #343436;
   --app-tile-bg: var(--app-control-bg);
   --app-menu-fg: #dedede;

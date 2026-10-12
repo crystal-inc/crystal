@@ -9,8 +9,9 @@ interface PageGroupMenuProps {
   onSetColor: (color: PageGroupColor) => void;
   onToggleCollapse: () => void;
   onUngroup: () => void;
-  onDeletePages: () => void;
-  disableDelete: boolean;
+  /** Closes the group's tabs; the pages stay in the document. */
+  onClosePages: () => void;
+  disableClose: boolean;
 }
 
 const COLOR_LABELS: Record<PageGroupColor, string> = {
@@ -29,8 +30,8 @@ export function PageGroupMenu({
   onSetColor,
   onToggleCollapse,
   onUngroup,
-  onDeletePages,
-  disableDelete,
+  onClosePages,
+  disableClose,
 }: PageGroupMenuProps) {
   return (
     <ContextMenu>
@@ -52,12 +53,8 @@ export function PageGroupMenu({
         </ContextMenu.Item>
         <ContextMenu.Separator />
         <ContextMenu.Item onSelect={onUngroup}>Ungroup</ContextMenu.Item>
-        <ContextMenu.Item
-          onSelect={onDeletePages}
-          destructive
-          disabled={disableDelete}
-        >
-          Delete pages
+        <ContextMenu.Item onSelect={onClosePages} disabled={disableClose}>
+          Close pages
         </ContextMenu.Item>
       </ContextMenu.Content>
     </ContextMenu>

@@ -21,6 +21,8 @@ const schema = z
         id,
         hidden: z.boolean(),
         activeViewId: id.nullable(),
+        // Absent in spaces saved before panes were anchored to a page.
+        anchor: id.nullable().optional(),
         tabs: z.array(tab),
       }),
     ),

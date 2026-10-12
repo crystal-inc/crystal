@@ -56,7 +56,10 @@ function browserBounds(rect: BrowserViewRect): BrowserViewRect {
   if (
     ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) ||
     rect.width < 0 ||
-    rect.height < 0
+    rect.height < 0 ||
+    (rect.bottomCornerRadius !== undefined &&
+      !(Number.isFinite(rect.bottomCornerRadius) &&
+        rect.bottomCornerRadius >= 0))
   )
     throw new Error('Invalid browser view bounds.');
   return rect;

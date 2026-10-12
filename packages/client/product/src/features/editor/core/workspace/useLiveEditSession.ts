@@ -196,17 +196,30 @@ export function useOwnedLiveEditSession(): OwnedLiveEditSessionBinding {
   );
 }
 
-export function useOwnedCanvasBackgroundLiveEditSession(): OwnedCanvasBackgroundLiveEditSessionBinding {
+/**
+ * A canvas-background drag: previews live on this canvas, then lands once on
+ * release through `commitTo` — the page's own background when the caller
+ * edits a page, the reader's default otherwise.
+ */
+export function useOwnedCanvasBackgroundLiveEditSession(
+  commitTo?: (background: CanvasBackgroundState) => void,
+): OwnedCanvasBackgroundLiveEditSessionBinding {
   const canvas = useOptionalCanvasSession();
   const current = useRef<CanvasBackgroundLiveEditSession | null>(null);
+  // A drag commits where it began: the target is captured when it starts.
   const beginCanvasEdit = useCallback(() => {
     current.current?.cancel();
     current.current = new CanvasBackgroundLiveEditSession({
       presence: canvas?.presence ?? presenceProvider,
-      preferences: useCanvasPreferencesStore.getState(),
+      preferences: {
+        setBackground: (background) =>
+          (commitTo ?? useCanvasPreferencesStore.getState().setBackground)(
+            background,
+          ),
+      },
     });
     current.current.begin();
-  }, [canvas]);
+  }, [canvas, commitTo]);
   const previewCanvasEdit = useCallback((background: CanvasBackgroundState) => {
     current.current?.preview(background);
   }, []);

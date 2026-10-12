@@ -11,6 +11,7 @@ use objc2_app_kit::{
     NSWindowDidResignKeyNotification, NSWindowDidUpdateNotification,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use objc2_quartz_core::CACornerMask;
 use objc2_foundation::{
     NSDictionary, NSError, NSKeyValueObservingOptions, NSNotification, NSNotificationCenter,
     NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSString, NSURLRequest, NSURL,
@@ -467,6 +468,8 @@ pub fn update_view(id: &str, rect: BrowserRect, visible: bool) -> Result<(), Str
         .any(|value| !value.is_finite())
         || rect.width < 0.
         || rect.height < 0.
+        || !rect.bottom_corner_radius.is_finite()
+        || rect.bottom_corner_radius < 0.
     {
         return Err("Invalid browser rectangle".into());
     }
@@ -491,6 +494,7 @@ pub fn update_view(id: &str, rect: BrowserRect, visible: bool) -> Result<(), Str
         let parent = unsafe { main.superview() }.ok_or("Main webview has no parent")?;
         let frame = main.convertRect_toView(local, Some(&parent));
         view.setFrame(frame);
+        round_bottom_corners(view, rect.bottom_corner_radius);
         let show = visible && rect.width > 0. && rect.height > 0.;
         if !show && is_focused(view) {
             if let Some(window) = view.window() {
@@ -502,6 +506,23 @@ pub fn update_view(id: &str, rect: BrowserRect, visible: bool) -> Result<(), Str
         Ok(())
     })
 }
+/// A native guest cannot be clipped by the DOM above it, so the pane's rounded
+/// corners are applied to its own layer. Which layer edge is the visual bottom
+/// depends on whether the layer's geometry is flipped, so ask the layer rather
+/// than assume WKWebView's orientation.
+fn round_bottom_corners(view: &WKWebView, radius: f64) {
+    view.setWantsLayer(true);
+    let Some(layer) = view.layer() else { return };
+    let bottom = if layer.contentsAreFlipped() {
+        CACornerMask::LayerMinXMaxYCorner | CACornerMask::LayerMaxXMaxYCorner
+    } else {
+        CACornerMask::LayerMinXMinYCorner | CACornerMask::LayerMaxXMinYCorner
+    };
+    layer.setMaskedCorners(bottom);
+    layer.setCornerRadius(radius);
+    layer.setMasksToBounds(radius > 0.);
+}
+
 pub fn navigate(id: &str, value: &str) -> Result<(), String> {
     SESSIONS.with(|sessions| {
         let sessions = sessions.borrow();

@@ -11,20 +11,38 @@ import { usePages } from '../../core/hooks/usePage';
 import type { CanvasSession } from '../../core/workspace/canvasSession';
 
 function CanvasLayers({ label, focus }: { label: string; focus: () => void }) {
-  const { pages, activePageId } = usePages();
-  const page = pages.find((page) => page.id === activePageId);
   return (
     <section
       className='flex min-h-0 flex-1 flex-col'
       onPointerDownCapture={focus}
       onFocusCapture={focus}
     >
-      <h3 className='px-2 py-1 text-section-label text-foreground-muted'>
-        {label}
-        {page ? ` · ${page.name}` : ''}
-      </h3>
       <Layers.Tree label={`${label} layers`} />
     </section>
+  );
+}
+
+function LayersTitle() {
+  const { pages, activePageId } = usePages();
+  const name = pages.find((page) => page.id === activePageId)?.name;
+  return name ? `Layers (${name})` : 'Layers';
+}
+
+/**
+ * The panel's heading, naming the page whose layers it lists — the focused
+ * canvas's page: "Layers (Page 1)". Read inside that canvas's own scope, so
+ * a side canvas on another page or document names ITS page.
+ */
+export function SharedLayersTitle() {
+  const main = useOptionalCanvasSession();
+  const layers = useSharedLayers();
+  const session = layers.showsSide && layers.side ? layers.side : main;
+  return session ? (
+    <ScopedLayers session={session}>
+      <LayersTitle />
+    </ScopedLayers>
+  ) : (
+    <LayersTitle />
   );
 }
 function ScopedLayers({
@@ -45,23 +63,22 @@ function MainLayersOwner({ children }: { children: ReactNode }) {
   const existing = use(LayersContext);
   return existing ? children : <Layers.Provider>{children}</Layers.Provider>;
 }
-/** Two labeled trees reuse the same Layers compound in the one sidebar module. */
+/** One tree, for whichever canvas has the focus, reusing the same Layers compound. */
 export function SharedLayers() {
   const main = useOptionalCanvasSession();
   const layers = useSharedLayers();
   return (
     <MainLayersOwner>
-      {layers.side && !layers.maximized ? (
-        <button
-          type='button'
-          aria-expanded={layers.visible}
-          onClick={layers.toggle}
-          className='px-2 py-1 text-left text-section-label text-foreground-secondary'
-        >
-          {layers.visible ? 'Hide side layers' : 'Show side layers'}
-        </button>
-      ) : null}
-      {layers.maximized ? null : main ? (
+      {layers.showsSide && layers.side ? (
+        <ScopedLayers key={layers.side.descriptor.viewId} session={layers.side}>
+          <Layers.Provider>
+            <CanvasLayers
+              label='Side'
+              focus={() => layers.focus(layers.side!.descriptor.viewId)}
+            />
+          </Layers.Provider>
+        </ScopedLayers>
+      ) : main ? (
         <ScopedLayers session={main}>
           <CanvasLayers
             label='Main'
@@ -71,16 +88,6 @@ export function SharedLayers() {
       ) : (
         <Layers.Tree />
       )}
-      {layers.visible && layers.side ? (
-        <ScopedLayers key={layers.side.descriptor.viewId} session={layers.side}>
-          <Layers.Provider>
-            <CanvasLayers
-              label='Side'
-              focus={() => layers.focus(layers.side!.descriptor.viewId)}
-            />
-          </Layers.Provider>
-        </ScopedLayers>
-      ) : null}
     </MainLayersOwner>
   );
 }
