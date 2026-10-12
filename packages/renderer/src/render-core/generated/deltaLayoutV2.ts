@@ -274,7 +274,7 @@ export const TEXT_PARAGRAPH_OFFSETS = {
   paragraphSpacing: 4,
   paragraphIndent: 8,
   listLevel: 12,
-  _pad: 14,
+  flags: 14,
 } as const;
 
 export const TEXT_SPAN_OFFSETS = {

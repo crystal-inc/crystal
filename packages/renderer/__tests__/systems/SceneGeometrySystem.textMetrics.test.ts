@@ -1074,7 +1074,11 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     settle(frame);
 
     expect(
-      ids.filter((id) => graph.getNode(id)!.components.transform.width !== 130),
+      ids.filter(
+        (id) =>
+          graph.getNode(id)!.components.transform.width !==
+          CANONICAL.logicalSize.width,
+      ),
     ).toEqual([]);
     // The oversized node keeps its box and stays reported, not owed.
     expect(graph.getNode(huge!)!.components.transform.width).toBe(7);
@@ -1119,12 +1123,16 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     }
 
     expect(
-      ids.filter((id) => graph.getNode(id)!.components.transform.width !== 130),
+      ids.filter(
+        (id) =>
+          graph.getNode(id)!.components.transform.width !==
+          CANONICAL.logicalSize.width,
+      ),
     ).toEqual([]);
     const box = graph.getNode(stack.id)!.components.transform;
     expect({ width: box.width, height: box.height }).toEqual({
-      width: 130,
-      height: 200 * 122,
+      width: CANONICAL.logicalSize.width,
+      height: 200 * CANONICAL.logicalSize.height,
     });
   });
 });

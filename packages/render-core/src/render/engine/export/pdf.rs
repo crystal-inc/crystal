@@ -1681,6 +1681,7 @@ mod island_budget_tests {
                     paragraph_spacing: 0.0,
                     paragraph_indent: 0.0,
                     list_level: 0,
+                    wrap_strategy: Default::default(),
                     spans: vec![span; 10_000],
                 }],
                 ..TextData::default()

@@ -1,6 +1,7 @@
 export {
   normalizeBrowserUrl,
   type BrowserHost,
+  type BrowserHtmlDocument,
   type BrowserSession,
   type BrowserState,
   type BrowserViewRect,

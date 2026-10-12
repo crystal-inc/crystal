@@ -34,7 +34,9 @@ export function insertNodeForest(
 ): void {
   scene.batchUpdate(() => {
     for (const node of nodes) {
-      scene.addNode(node, node.parentId ?? parentId ?? null);
+      scene.addNode(node, node.parentId ?? parentId ?? null, undefined, {
+        preserveFractionalTransform: true,
+      });
     }
     for (const node of nodes) {
       maybeCleanupNode(scene, node.id);

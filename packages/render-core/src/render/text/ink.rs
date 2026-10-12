@@ -119,18 +119,22 @@ pub(super) fn union_ink(a: Option<InkBounds>, b: Option<InkBounds>) -> Option<In
 /// tight `bounds` — exact, cheap, and independent of any surface. A dark-pixel
 /// scan of a rendered surface would answer the same question, but only at some
 /// resolution and only after allocating one.
-pub(super) fn paragraph_ink(paragraph: &mut Paragraph) -> Option<InkBounds> {
+pub(super) fn paragraph_ink(
+    paragraph: &mut Paragraph,
+    fractional: Option<&super::fractional::FractionalParagraph>,
+) -> Option<InkBounds> {
     let mut min_x = f32::INFINITY;
     let mut min_y = f32::INFINITY;
     let mut max_x = f32::NEG_INFINITY;
     let mut max_y = f32::NEG_INFINITY;
 
-    paragraph.extended_visit(|_line, info| {
+    paragraph.extended_visit(|line, info| {
         let Some(info) = info else {
             // `None` marks the end of a line; there is no run to measure.
             return;
         };
-        let origin = info.origin();
+        let mut origin = info.origin();
+        origin.y += fractional.map_or(0.0, |p| p.lines[line].translation);
         for (bounds, position) in info.bounds().iter().zip(info.positions().iter()) {
             if bounds.is_empty() {
                 // A space (and any zero-area glyph) contributes no ink.

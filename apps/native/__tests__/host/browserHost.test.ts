@@ -277,3 +277,52 @@ describe('native browser session', () => {
     expect(changed).toHaveBeenCalledOnce();
   });
 });
+
+it('loads a local frame document in an isolated embedded guest without a URL or external browser', async () => {
+  const native = transport();
+  const document = {
+    title: 'Frame preview',
+    html: '<!doctype html><title>Frame preview</title>',
+  };
+  const session = native.host.create({
+    id: 'frame-preview',
+    initialHtml: document,
+  });
+  await session.readiness;
+  expect(native.invoke).toHaveBeenCalledWith(
+    'browser_create',
+    expect.objectContaining({
+      id: 'frame-preview',
+      initialUrl: null,
+      initialHtml: document,
+    }),
+  );
+  native.send({
+    type: 'state',
+    state: { ...committed, url: null, previewTitle: 'Frame preview' },
+  });
+  expect(session.getSnapshot()).toMatchObject({
+    url: null,
+    previewTitle: 'Frame preview',
+    error: null,
+  });
+  await session.reload();
+  expect(native.invoke).toHaveBeenLastCalledWith('browser_reload', {
+    id: 'frame-preview',
+  });
+  await session.close();
+  expect(native.invoke).toHaveBeenLastCalledWith('browser_close', {
+    id: 'frame-preview',
+  });
+});
+
+it('rejects ambiguous browser initialization before creating a native guest', async () => {
+  const native = transport();
+  const session = native.host.create({
+    id: 'ambiguous',
+    initialUrl: 'https://example.com',
+    initialHtml: { html: '<title>Frame</title>', title: 'Frame' },
+  });
+  await expect(session.readiness).rejects.toThrow('either');
+  expect(native.invoke).not.toHaveBeenCalled();
+});

@@ -246,7 +246,7 @@ const COMPONENT_FIELD_KEYS: Record<
   cornerSmoothing: new Set(['cornerSmoothing']),
   radialShape: new Set(['pointCount', 'innerRatio']),
   children: new Set(['clipContent', 'flexLayout']),
-  layoutChild: new Set(['sizing', 'participation', 'bounds']),
+  layoutChild: new Set(['sizing', 'participation', 'bounds', 'wrapBasis']),
   constraints: new Set(['horizontal', 'vertical']),
   layoutGrids: new Set(['grids']),
   points: new Set(['points']),
@@ -681,7 +681,10 @@ function validateComponentPayload(
         assertPlainObject(value.flexLayout, flexLabel);
         assertExactKeys(
           value.flexLayout,
-          new Set(FLEX_LAYOUT_CONTRACT.keys.layout),
+          new Set([
+            ...FLEX_LAYOUT_CONTRACT.keys.layout,
+            ...FLEX_LAYOUT_CONTRACT.keys.optionalLayout,
+          ]),
           flexLabel,
         );
         assertRequiredKeys(
@@ -689,6 +692,12 @@ function validateComponentPayload(
           FLEX_LAYOUT_CONTRACT.keys.layout,
           flexLabel,
         );
+        if (value.flexLayout.wrapTrackSizing !== undefined)
+          assertEnum(
+            value.flexLayout.wrapTrackSizing,
+            FLEX_LAYOUT_CONTRACT.wrapTrackSizing,
+            `${flexLabel}.wrapTrackSizing`,
+          );
         assertEnum(
           value.flexLayout.mode,
           FLEX_LAYOUT_CONTRACT.modes,
@@ -835,6 +844,13 @@ function validateComponentPayload(
       return;
     }
     case 'layoutChild': {
+      if (value.wrapBasis !== undefined) {
+        assertNumber(value.wrapBasis, `${label}.wrapBasis`);
+        if (value.wrapBasis < 0)
+          throw new Error(
+            `${label}.wrapBasis is outside the non-negative range`,
+          );
+      }
       assertRequiredKeys(value, ['sizing', 'participation', 'bounds'], label);
       assertPlainObject(value.sizing, `${label}.sizing`);
       assertExactKeys(
