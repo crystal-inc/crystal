@@ -30,7 +30,11 @@ import {
 } from '@repo/engine/scene';
 import { WorkspacePage } from './WorkspacePage';
 import { clonePageInto } from './pageClone';
-import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
+import {
+  PAGE_CANVAS_BACKGROUND,
+  PAGE_EMPTY_CANVAS_INTRO_PENDING,
+} from './pageKeys';
+import type { PageCanvasBackground } from './pageCanvasBackground';
 import type { Undo } from '../undo/Undo';
 import type { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import type { ComponentRegistry } from '../indexes/ComponentRegistry';
@@ -127,6 +131,22 @@ export class WorkspacePages {
   removePage(id: string): void {
     transact(this.ydoc, this.host, () => {
       this.yPages.delete(id);
+    });
+  }
+
+  setPageCanvasBackground(
+    id: string,
+    background: PageCanvasBackground | null,
+  ): void {
+    transact(this.ydoc, this.host, () => {
+      const yPage = this.yPages.get(id);
+      if (!yPage) return;
+      if (background === null) yPage.delete(PAGE_CANVAS_BACKGROUND);
+      else
+        yPage.set(PAGE_CANVAS_BACKGROUND, {
+          color: background.color,
+          pattern: background.pattern,
+        });
     });
   }
 

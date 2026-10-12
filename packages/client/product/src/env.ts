@@ -29,6 +29,7 @@ export const env = createEnv({
     VITE_QUERY_DEVTOOLS: z.enum(['true', 'false']).optional(),
     VITE_LOCAL_DOCUMENT_CONNECTION: z.enum(['true', 'false']).optional(),
     VITE_HOSTED_WORKSPACE_CATALOG: z.enum(['true', 'false']).optional(),
+    VITE_MCP_RELAY_ORIGIN: z.string().url().optional(),
   },
   runtimeEnv: import.meta.env,
   emptyStringAsUndefined: true,

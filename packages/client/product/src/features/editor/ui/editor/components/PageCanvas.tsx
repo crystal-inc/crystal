@@ -10,6 +10,8 @@ import { EditorCanvasRoot } from './CanvasRoot';
 import { useUndoSelectionSidecar } from '@/features/editor/core/workspace/useUndo';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useCanvasSessionStatus } from '@/features/editor/core/workspace/useCanvasSessionStatus';
+import { useEmptyCanvasIntroPending } from '@/features/editor/core/hooks/useEmptyCanvasIntroPending';
+import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 
 export function PageCanvas({
   owned,
@@ -50,6 +52,7 @@ function AttachedPageCanvas({
     <WorkspaceDocProvider value={owned.session.document}>
       <CanvasSessionProvider value={owned.session}>
         <EditorCanvasRoot>
+          <PageEmptyCanvasIntro />
           <EditorDropOverlay />
           <EditorImagePlacer />
           <TextEditorOverlay />
@@ -65,4 +68,9 @@ function AttachedPageCanvas({
       </CanvasSessionProvider>
     </WorkspaceDocProvider>
   );
+}
+
+/** This canvas's own empty-page mark, for its own page. */
+function PageEmptyCanvasIntro() {
+  return useEmptyCanvasIntroPending() ? <EmptyCanvasIntro /> : null;
 }

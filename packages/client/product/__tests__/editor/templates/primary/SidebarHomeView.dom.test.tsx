@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
 import { renderWithProductData } from '../../../_test-utils';
 import { createFakeAgentSessionService, SCRIPTED_MODEL } from '../../../features/agent/_fakeAgentSessionService';
@@ -70,6 +71,15 @@ describe('editor sidebar', () => {
     expect(row.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('status', { name: 'Workspace view' }).textContent).toBe('chat:s1');
     expect(screen.getByRole('heading', { name: 'Layers' })).toBeTruthy();
+  });
+
+  it('names the page whose layers it lists in the Layers heading', async () => {
+    const { doc } = await renderView({ layers: true });
+    act(() => useActivePageStore.setState({ activePageId: doc.getPages()[0]!.id }));
+    expect(
+      await screen.findByRole('heading', { name: 'Layers (Page 1)' }),
+    ).toBeTruthy();
+    useActivePageStore.setState({ activePageId: null });
   });
 
   it('toggles Tokens in the same workspace slot', async () => {

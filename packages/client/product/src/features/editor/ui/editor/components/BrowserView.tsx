@@ -21,6 +21,7 @@ import {
   useEditorSpace,
 } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from '@/features/editor/templates/primary/topBarStyles';
+import { WORK_SURFACE_CORNER_RADIUS } from '@/shared/app-shell/metrics';
 import { useBrowserSurface } from './useBrowserSurface';
 
 /** Mounted by the tab owner, even while its outlet is hidden or another tab is active. */
@@ -122,7 +123,9 @@ function BrowserControls({
   return (
     <section
       aria-label='Browser'
-      className='absolute inset-0 flex min-h-0 flex-col bg-app-shell'
+      // Its own rounded container, the pane's shape, whichever pane holds it.
+      className='absolute inset-0 flex min-h-0 flex-col overflow-hidden bg-[var(--app-surface-bg)]'
+      style={{ borderRadius: WORK_SURFACE_CORNER_RADIUS }}
       onFocusCapture={focus}
     >
       <form
@@ -251,7 +254,16 @@ function BrowserControls({
           {state.notice}
         </p>
       ) : null}
-      <div ref={surface} className='relative min-h-0 flex-1'>
+      {/* The native page fills this box and copies its bottom rounding —
+          see `useBrowserSurface`. */}
+      <div
+        ref={surface}
+        className='relative min-h-0 flex-1'
+        style={{
+          borderBottomLeftRadius: WORK_SURFACE_CORNER_RADIUS,
+          borderBottomRightRadius: WORK_SURFACE_CORNER_RADIUS,
+        }}
+      >
         {state.error ? (
           <div
             role='alert'
