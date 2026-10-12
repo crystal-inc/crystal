@@ -1,3 +1,4 @@
+import { McpWorkspaceAttachment } from '@/features/mcp-host/ui/McpWorkspaceAttachment';
 import { useReducer, type CSSProperties } from 'react';
 import { Editor } from '@/features/editor/ui/editor';
 import { TokensTitlebarActions } from '@/features/tokens/panel';
@@ -156,6 +157,7 @@ export function PrimaryLayout({
 
   const content = (
     <WorkspaceSurfaceProvider value={boot.surface}>
+      <McpWorkspaceAttachment document={boot.doc} />
       {/*
         Two product-wide acquisitions this open document feeds. Each gate
         mounts its owner when its acquisition is ready — on a cold deep link
