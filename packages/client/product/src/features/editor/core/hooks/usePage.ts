@@ -16,6 +16,8 @@ import { useCallback, useSyncExternalStore } from 'react';
 import type { WorkspacePage } from '@repo/workspace';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '../workspace/workspaceActions';
+import { nextPageName } from '../operations/pages/nextPageName';
+import { neighborPageId } from '../operations/pages/neighborPageId';
 import { useCanvasPageStore, useCanvasPorts } from './useCanvasState';
 
 interface PageInfo {
@@ -38,50 +40,63 @@ export function usePageActions() {
   const doc = useWorkspaceDoc();
   const setActivePageId = useCanvasPageStore((s) => s.setActivePageId);
 
+  /**
+   * A new page lands right AFTER the active one (in its group), named the next
+   * "Page N" — where the reader is working, not at the far end of the strip.
+   */
   const addPage = useCallback(
     async (name?: string): Promise<string> => {
-      const id = await runWorkspaceAction(doc, 'Add page', () =>
-        doc.addPage(name ?? 'Untitled'),
-      );
+      const activeId = ports.page.getState().activePageId;
+      const id = await runWorkspaceAction(doc, 'Add page', () => {
+        const added = doc.addPage(name ?? nextPageName(doc.getPages()));
+        const active = activeId ? doc.getPage(activeId) : undefined;
+        if (active) {
+          const groupId =
+            active.groupId !== null &&
+            doc.getPageGroups().some((group) => group.id === active.groupId)
+              ? active.groupId
+              : null;
+          doc.movePagesToGroup([added], groupId, { after: active.id });
+        }
+        return added;
+      });
       setActivePageId(id);
       return id;
-    },
-    [doc, setActivePageId],
-  );
-
-  const removePage = useCallback(
-    (id: string) => {
-      const activeId = ports.page.getState().activePageId;
-      // Post-action logic runs inside the atomic fn so we stay fire-and-forget.
-      runWorkspaceAction(doc, 'Remove page', () => {
-        const nextId =
-          doc.getPages().find((page) => page.id !== id)?.id ?? null;
-        doc.removePage(id);
-        // If we just deleted the active page, fall back to the first
-        // remaining page. The structuralVersion bump from removal triggers
-        // consumer re-renders; this keeps the scene shim pointed at a
-        // live page.
-        if (activeId === id) {
-          setActivePageId(nextId);
-        }
-      }).catch((e) => console.error('Remove page failed:', e));
     },
     [doc, setActivePageId, ports],
   );
 
+  /**
+   * Deleting the active page hands over to its neighbour — `preferredNextId`
+   * when the caller knows better (the next OPEN tab), else the next surviving
+   * page in document order — never back to the first page of the document.
+   */
   const removePages = useCallback(
-    (ids: readonly string[]) => {
+    (ids: readonly string[], preferredNextId?: string | null) => {
       const removing = new Set(ids);
       const activeId = ports.page.getState().activePageId;
       runWorkspaceAction(doc, 'Delete pages', () => {
         const nextId =
-          doc.getPages().find((page) => !removing.has(page.id))?.id ?? null;
+          preferredNextId && !removing.has(preferredNextId)
+            ? preferredNextId
+            : activeId === null
+              ? null
+              : neighborPageId(
+                  doc.getPages().map((page) => page.id),
+                  activeId,
+                  removing,
+                );
         doc.removePages(ids);
         if (activeId !== null && removing.has(activeId))
           setActivePageId(nextId);
       }).catch((e) => console.error('Delete pages failed:', e));
     },
     [doc, setActivePageId, ports],
+  );
+
+  const removePage = useCallback(
+    (id: string) => removePages([id]),
+    [removePages],
   );
 
   const renamePage = useCallback(

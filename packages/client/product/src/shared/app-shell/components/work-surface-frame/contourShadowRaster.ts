@@ -113,6 +113,8 @@ interface ShadowColors {
 
 export interface ContourShadowRasterInput extends ShadowColors {
   dpr: number;
+  /** The frame's outer corner radius — it shapes the 9-slice's corners. */
+  cornerRadius: number;
   tabHeight: number;
   shoulderRadius: number;
   topRadius: number;
@@ -121,7 +123,7 @@ export interface ContourShadowRasterInput extends ShadowColors {
 type RasterGeometry = Pick<
   WorkSurfaceTopExtension,
   'height' | 'shoulderRadius' | 'topRadius'
->;
+> & { cornerRadius: number };
 
 function rasterizeContour(
   pathData: string,
@@ -207,8 +209,8 @@ function cropCanvas(
 export async function createContourShadowRasters(
   input: ContourShadowRasterInput,
 ): Promise<ContourShadowRasters> {
-  const { dpr, tabHeight, shoulderRadius, topRadius } = input;
-  const cap = WORK_SURFACE_CORNER_RADIUS + BLUR_REACH + BAKE_BLEED;
+  const { dpr, cornerRadius, tabHeight, shoulderRadius, topRadius } = input;
+  const cap = cornerRadius + BLUR_REACH + BAKE_BLEED;
   const rectSize = cap * 2 + 8;
   const layers: readonly InnerShadowLayer[] = [
     { color: parseColor(input.ambient), sigma: AMBIENT_SIGMA * dpr },
@@ -227,7 +229,7 @@ export async function createContourShadowRasters(
     topInset: BAKE_BLEED,
     rightInset: BAKE_BLEED,
     bottomInset: BAKE_BLEED,
-    cornerRadius: WORK_SURFACE_CORNER_RADIUS,
+    cornerRadius,
   });
 
   const rectCanvas = rasterizeContour(
@@ -273,7 +275,7 @@ export async function createContourShadowRasters(
     topInset: 0,
     rightInset: WORK_SURFACE_GUTTER,
     bottomInset: WORK_SURFACE_GUTTER,
-    cornerRadius: WORK_SURFACE_CORNER_RADIUS,
+    cornerRadius,
     extension: {
       left: localLeft + overhang,
       width: bakeTabWidth,
@@ -380,6 +382,7 @@ function keyOf(input: ContourShadowRasterInput): string {
     input.tight,
     input.ambient,
     input.dpr,
+    input.cornerRadius,
     input.tabHeight,
     input.shoulderRadius,
     input.topRadius,
@@ -396,6 +399,7 @@ function keyOf(input: ContourShadowRasterInput): string {
  */
 export function useContourShadowRasters(
   extension: WorkSurfaceTopExtension | null | undefined,
+  cornerRadius: number = WORK_SURFACE_CORNER_RADIUS,
 ): ContourShadowRasters | null {
   const enabled = !!extension;
   const tabHeight = extension?.height ?? 0;
@@ -405,7 +409,12 @@ export function useContourShadowRasters(
   const subscribe = useCallback(
     (onChange: () => void) => {
       if (!enabled) return () => {};
-      const geometry = { height: tabHeight, shoulderRadius, topRadius };
+      const geometry = {
+        height: tabHeight,
+        shoulderRadius,
+        topRadius,
+        cornerRadius,
+      };
       listeners.add(onChange);
       // A theme flip is a class change on <html>; watching the attribute keeps
       // this from having to know which store, media query or toggle caused it.
@@ -422,17 +431,24 @@ export function useContourShadowRasters(
         observer.disconnect();
       };
     },
-    [enabled, shoulderRadius, tabHeight, topRadius],
+    [cornerRadius, enabled, shoulderRadius, tabHeight, topRadius],
   );
 
   const getSnapshot = useCallback(() => {
     if (!enabled) return null;
     return (
       cache.get(
-        keyOf(inputFor({ height: tabHeight, shoulderRadius, topRadius })),
+        keyOf(
+          inputFor({
+            height: tabHeight,
+            shoulderRadius,
+            topRadius,
+            cornerRadius,
+          }),
+        ),
       ) ?? null
     );
-  }, [enabled, shoulderRadius, tabHeight, topRadius]);
+  }, [cornerRadius, enabled, shoulderRadius, tabHeight, topRadius]);
 
   return useSyncExternalStore(subscribe, getSnapshot, () => null);
 }
@@ -441,6 +457,7 @@ function inputFor(geometry: RasterGeometry): ContourShadowRasterInput {
   return {
     ...readColors(),
     dpr: window.devicePixelRatio || 1,
+    cornerRadius: geometry.cornerRadius,
     tabHeight: geometry.height,
     shoulderRadius: geometry.shoulderRadius,
     topRadius: geometry.topRadius,

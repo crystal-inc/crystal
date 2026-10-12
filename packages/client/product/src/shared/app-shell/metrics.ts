@@ -52,6 +52,24 @@ export const WORK_SURFACE_CORNER_RADIUS = 12;
 export const WORK_SURFACE_GUTTER = 6;
 
 /**
+ * The editor's work surface holds its canvases as PANES nested inside it
+ * rather than drawing a canvas edge to edge: each pane is inset from the
+ * surface's edges by this much, and two neighbouring panes keep the same
+ * distance from each other, so one uniform margin of tray shows around and
+ * between them.
+ */
+export const WORK_SURFACE_PANE_INSET = 6;
+
+/**
+ * The editor work surface's OUTER corner radius — the tray around the panes.
+ * The panes keep the standard work-surface radius, so overlay cards sit in a
+ * pane the way they always have, and the tray grows by the inset around them,
+ * so the two curves share a centre and read as one container inside another.
+ */
+export const WORK_SURFACE_TRAY_RADIUS =
+  WORK_SURFACE_CORNER_RADIUS + WORK_SURFACE_PANE_INSET;
+
+/**
  * The inset a work surface's own CONTENT keeps from the surface's edge, and so
  * the column every collection on it lines up in.
  *

@@ -12,8 +12,7 @@ import {
   EDITOR_STORAGE_KEYS,
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
-import { SharedLayersTree, SharedLayersToggle } from './SharedLayers';
-import { sharedLayersPanelWidth } from './sidebar-modules/sharedLayersPanelWidth';
+import { SharedLayers, SharedLayersTitle } from './SharedLayers';
 import { MainTokensUnavailable } from './MainTokensUnavailable';
 import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
 import { useSharedLayers } from '../../core/hooks/useSharedLayers';
@@ -330,10 +329,6 @@ function SidebarHomeViewContent() {
     }),
   });
   const sharedLayers = useSharedLayers();
-  const sharedLayersWidth = sharedLayersPanelWidth(
-    layersWidth,
-    sharedLayers.expanded ? sharedLayers.canvases.length : 1,
-  );
   const mainTokens = useMainTokensEligibility();
   const rootLayerIds = useSceneRootIds();
   // A region resizing is the column saying that every module's top edge may
@@ -656,7 +651,7 @@ function SidebarHomeViewContent() {
           // the last to be asked for height it is not using.
           <SidebarModuleRegion
             module={layersHeight}
-            width={sharedLayersWidth}
+            width={layersWidth}
             widthHandleLabel='Resize Layers width'
             surfaceRadius={RIGHT_PANEL_MODULE_RADIUS}
             below={canvasTokensShown ? tokensHeight : null}
@@ -694,16 +689,13 @@ function SidebarHomeViewContent() {
               }`}
               style={{ height: layersHeight.height ?? undefined }}
             >
-              <div className='flex items-center px-2 pb-2'>
-                <div
-                  id='sidebar-layers-heading'
-                  role='heading'
-                  aria-level={2}
-                  className='text-section-label font-normal leading-[1.3] text-app-label-muted'
-                >
-                  Layers
-                </div>
-                <SharedLayersToggle layers={sharedLayers} />
+              <div
+                id='sidebar-layers-heading'
+                role='heading'
+                aria-level={2}
+                className='truncate px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+              >
+                <SharedLayersTitle />
               </div>
 
               {/*
@@ -713,7 +705,7 @@ function SidebarHomeViewContent() {
                 nested scrollers would fight over the same wheel.
               */}
               <div className='flex min-h-0 flex-1 flex-col'>
-                <SharedLayersTree layers={sharedLayers} />
+                <SharedLayers />
               </div>
             </FloatingContainer>
           </SidebarModuleRegion>
