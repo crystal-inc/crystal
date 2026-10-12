@@ -55,9 +55,9 @@ export function SharedLayersToggle({ layers }: { layers: SharedLayersState }) {
       title={label}
       aria-expanded={layers.expanded}
       onClick={layers.toggle}
-      className='ml-auto flex size-6 shrink-0 items-center justify-center rounded-md text-foreground-secondary hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground'
+      className='ml-auto flex size-3 shrink-0 items-center justify-center rounded-md text-foreground-secondary hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground'
     >
-      <Columns3 aria-hidden='true' size={14} />
+      <Columns3 aria-hidden='true' size={12} />
     </button>
   );
 }
