@@ -88,3 +88,35 @@ describe('titlebar surface layers', () => {
     expect(sizes[8]).toBe('138px 6px');
   });
 });
+
+describe('titlebar surface layers with a filled silhouette', () => {
+  const EXT = {
+    frameWidth: 900,
+    frameHeight: 600,
+    left: 200,
+    width: 118,
+    height: 36,
+    shoulderRadius: 10,
+    topRadius: 10,
+  };
+
+  it('adds exactly one bottom layer spanning the opening, so only the silhouette shows the fill', () => {
+    const plain = titlebarSurfaceLayers(EXT, 0);
+    const filled = titlebarSurfaceLayers(EXT, 0, 'var(--app-control-bg)');
+
+    expect(filled.backgroundImage).toBe(
+      `${plain.backgroundImage}, linear-gradient(var(--app-control-bg), var(--app-control-bg))`,
+    );
+    // Opening: shoulder to shoulder, from the tab's top to the bar's bottom.
+    expect(filled.backgroundPosition).toBe(
+      `${plain.backgroundPosition}, 190px 6px`,
+    );
+    expect(filled.backgroundSize).toBe(`${plain.backgroundSize}, 138px 36px`);
+  });
+
+  it('stays one solid layer while no tab is connected', () => {
+    expect(titlebarSurfaceLayers(null, 0, 'var(--app-control-bg)')).toEqual(
+      titlebarSurfaceLayers(null),
+    );
+  });
+});

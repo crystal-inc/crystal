@@ -257,4 +257,50 @@ describe('AppShell.WorkSurfaceFrame', () => {
       container.querySelectorAll('[data-work-surface-decoration]'),
     ).toHaveLength(6);
   });
+
+  it('draws every outer corner, and rounds its surface, at the radius it is given', () => {
+    const { container } = render(
+      <AppShell.WorkSurfaceFrame
+        leftInset={WORK_SURFACE_GUTTER}
+        cornerRadius={18}
+      />,
+    );
+    const { surface } = getFrameParts(container);
+
+    expect(surface.style.borderRadius).toBe('18px');
+    const corners = container.querySelectorAll<HTMLElement>(
+      '[data-work-surface-decoration^="corner-"]',
+    );
+    expect(corners).toHaveLength(4);
+    for (const corner of corners) {
+      expect(corner.style.width).toBe('18px');
+      expect(corner.style.height).toBe('18px');
+      expect(corner.style.backgroundImage).toContain('transparent 18px');
+    }
+  });
+
+  it('lays content out in the inset box it is given while the surface stays the whole frame', () => {
+    const surfaceRef = createRef<HTMLDivElement>();
+    const { container } = render(
+      <AppShell.WorkSurfaceFrame
+        leftInset={WORK_SURFACE_GUTTER}
+        surfaceRef={surfaceRef}
+        contentInset={{ top: 6, right: 240, bottom: 6, left: 6 }}
+      >
+        <button type='button'>Overlay</button>
+      </AppShell.WorkSurfaceFrame>,
+    );
+    const { surface } = getFrameParts(container);
+    const box = screen.getByRole('button', { name: 'Overlay' }).parentElement!;
+
+    expect(surfaceRef.current).toBe(surface);
+    expect(box.parentElement).toBe(surface);
+    expect(box.style.position).toBe('absolute');
+    expect([
+      box.style.top,
+      box.style.right,
+      box.style.bottom,
+      box.style.left,
+    ]).toEqual(['6px', '240px', '6px', '6px']);
+  });
 });

@@ -76,6 +76,8 @@ import {
   nativeViewportCalls,
   nativeWork,
   openRestartPage,
+  showMainLayers,
+  showSideLayers,
   openWorkspaceMenu,
   persistedProduct,
   renderWorkspacePair,
@@ -538,28 +540,6 @@ it('edits side text through its own overlay and exits it when the other canvas r
     ).toBe(true),
   );
   expect(main.sceneGraph.getRootIds()).toHaveLength(0);
-  await user.click(
-    within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
-      name: 'Other',
-    }),
-  );
-  await awaitWorkspaceActionsIdle(doc);
-  await waitFor(() =>
-    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
-      1,
-    ),
-  );
-  const remainingEditor = document.querySelector<HTMLElement>(
-    '[contenteditable="true"]',
-  )!;
-  await user.click(remainingEditor);
-  await user.paste(' still side');
-  await awaitWorkspaceActionsIdle(doc);
-  expect(
-    [...side.sceneGraph.getAllNodes().values()].some((node) =>
-      node.components.text?.doc.toString().includes('still side'),
-    ),
-  ).toBe(true);
   await user.pointer({
     keys: '[MouseLeft]',
     target: mainCanvas,
@@ -575,6 +555,19 @@ it('edits side text through its own overlay and exits it when the other canvas r
       node.components.text?.doc.toString().includes('Reference only'),
     ),
   ).toBe(true);
+  // The split belongs to the page it was made on: leaving that page leaves the
+  // side canvas behind, and its own split tab brings it back, edit and all.
+  const pagesStrip = screen.getByRole('tablist', { name: 'Pages' });
+  await user.click(within(pagesStrip).getByRole('tab', { name: 'Other' }));
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(1),
+  );
+  await user.click(
+    within(pagesStrip).getByRole('tab', { name: 'Split: Page 1' }),
+  );
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
 });
 
 it('restores one focused Side text editor when shared history reopens editing on a Page also shown in Main', async () => {
@@ -585,6 +578,13 @@ it('restores one focused Side text editor when shared history reopens editing on
   render(<DocumentEditor doc={doc} />);
   await screen.findByText('Ready split-shared-text');
   const mainCanvas = document.querySelector('canvas')!;
+  // Main shows Reference first: the split then belongs to Reference, and the
+  // same Page is on screen in both canvases.
+  await user.click(
+    within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
+      name: 'Reference',
+    }),
+  );
   await user.pointer({
     keys: '[MouseRight]',
     target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
@@ -620,12 +620,6 @@ it('restores one focused Side text editor when shared history reopens editing on
   await awaitWorkspaceActionsIdle(doc);
   const editingNodeId = doc.getLocalEditingNodeId();
   expect(editingNodeId).not.toBeNull();
-  await user.click(
-    within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
-      name: 'Reference',
-    }),
-  );
-  await awaitWorkspaceActionsIdle(doc);
   await waitFor(() =>
     expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
       1,
@@ -1033,33 +1027,29 @@ it('updates both same-Page renderer mirrors for edits from either canvas and sha
   await awaitWorkspaceActionsIdle(doc);
   await waitFor(() => expect(nativeScenes.map(hasWidth)).toEqual([true, true]));
   await doc.addPage('Other');
+  // The split belongs to its page: Main leaving it takes the side canvas off
+  // screen, and returning restores both mirrors of the same Page.
   await user.click(
     within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
       name: 'Other',
     }),
   );
   await waitFor(() =>
-    expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
-      0, 2,
-    ]),
-  );
-  await user.click(screen.getByRole('button', { name: 'Shapes' }));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: canvases[1]!,
-    coords: { clientX: 650, clientY: 470 },
-  });
-  await waitFor(() =>
-    expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
-      0, 3,
-    ]),
+    expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );
   await user.click(
     within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
       name: page.name,
     }),
   );
-  await expectMirrors(3);
+  // Coming back mounts the side view again, on a renderer host of its own.
+  await waitFor(() =>
+    expect(
+      [nativeScenes[0]!, nativeScenes.at(-1)!].map(
+        (scene) => scene.sortedIds().length,
+      ),
+    ).toEqual([2, 2]),
+  );
 });
 
 it('submits a duplicated text Page and its background on the first real Side renderer drive', async () => {
@@ -1678,7 +1668,7 @@ async function verifyRecoveredSideAndMainHistory(
   shape: ReturnType<typeof createNode>,
   mainCanvas: Element,
 ) {
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await showSideLayers(user);
   await user.click(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',
@@ -2614,11 +2604,12 @@ it.each([false, true])(
       expect(document.querySelectorAll('canvas')).toHaveLength(2),
     );
     expect(screen.queryByRole('tree', { name: 'Side layers' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Show side layers' }));
-    const mainTree = screen.getByRole('tree', { name: 'Main layers' });
-    const sideTree = screen.getByRole('tree', { name: 'Side layers' });
+    await showSideLayers(user);
+    // The panel lists the focused canvas: reading a tree focuses its canvas.
+    const mainTree = () => showMainLayers(user);
+    const sideTree = () => showSideLayers(user);
     await user.click(
-      within(mainTree).getByRole('treeitem', { name: 'Main shape' }),
+      within(await mainTree()).getByRole('treeitem', { name: 'Main shape' }),
     );
     await waitFor(() =>
       expect(nativeViewportCalls[0]?.length).toBeGreaterThan(0),
@@ -2626,13 +2617,15 @@ it.each([false, true])(
     // Observe camera commands at the existing renderer I/O boundary.
     const mainCamera = [...nativeViewportCalls[0]!.at(-1)!];
     await user.click(
-      within(sideTree).getByRole('treeitem', { name: 'Side shape' }),
+      within(await sideTree()).getByRole('treeitem', { name: 'Side shape' }),
     );
     expect(
-      within(mainTree)
+      within(await mainTree())
         .getByRole('treeitem', { name: 'Main shape' })
         .getAttribute('aria-selected'),
     ).toBe('true');
+    // Reading Main's tree handed it the focus; the scrub below is the side's.
+    await sideTree();
     const requestLock = Object.getOwnPropertyDescriptor(
       HTMLElement.prototype,
       'requestPointerLock',
@@ -2711,13 +2704,13 @@ it.each([false, true])(
       '333{Enter}',
     );
     await user.dblClick(
-      within(sideTree).getByRole('treeitem', { name: 'Side shape' }),
+      within(await sideTree()).getByRole('treeitem', { name: 'Side shape' }),
     );
     const layerName = screen.getByRole('textbox', { name: 'Layer name' });
     await user.clear(layerName);
     await user.type(layerName, 'Renamed side{Enter}');
     await user.click(
-      within(mainTree).getByRole('treeitem', { name: 'Main shape' }),
+      within(await mainTree()).getByRole('treeitem', { name: 'Main shape' }),
     );
     await user.clear(screen.getByRole('textbox', { name: 'Width' }));
     await user.type(
@@ -2746,12 +2739,12 @@ it.each([false, true])(
     );
     expect(nativeViewportCalls[0]!.at(-1)).toEqual(mainCamera);
     expect(
-      within(mainTree)
+      within(await mainTree())
         .getByRole('treeitem', { name: 'Main shape' })
         .getAttribute('aria-selected'),
     ).toBe('true');
     await user.click(
-      within(sideTree).getByRole('treeitem', { name: 'Renamed side' }),
+      within(await sideTree()).getByRole('treeitem', { name: 'Renamed side' }),
     );
     await user.click(
       screen.getByRole('button', { name: 'Token binding: Corner radius' }),
@@ -2803,9 +2796,7 @@ it('reveals Side layers while Main is empty and selects the Side row for subsequ
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
   );
-  await user.click(
-    await screen.findByRole('button', { name: 'Show side layers' }),
-  );
+  await showSideLayers(user);
   await user.click(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',
@@ -2935,31 +2926,34 @@ it.each(
         await screen.findByRole('menuitem', { name: 'Open beside main' }),
       );
     } else await openWorkspaceMenu(user);
+    await showSideLayers(user);
+    // The panel lists the focused canvas: reading a tree focuses its canvas.
+    const mainTree = () => showMainLayers(user);
+    const sideTree = () => showSideLayers(user);
     await user.click(
-      await screen.findByRole('button', { name: 'Show side layers' }),
+      within(await mainTree()).getByRole('treeitem', { name: 'Main shape' }),
     );
-    const mainTree = screen.getByRole('tree', { name: 'Main layers' });
-    const sideTree = screen.getByRole('tree', { name: 'Side layers' });
     await user.click(
-      within(mainTree).getByRole('treeitem', { name: 'Main shape' }),
-    );
-    await user.click(
-      within(sideTree).getByRole('treeitem', { name: 'Side shape 0' }),
+      within(await sideTree()).getByRole('treeitem', { name: 'Side shape 0' }),
     );
     if (action !== 'component') {
       await user.keyboard('{Shift>}');
       await user.click(
-        within(sideTree).getByRole('treeitem', { name: 'Side shape 1' }),
+        within(await sideTree()).getByRole('treeitem', {
+          name: 'Side shape 1',
+        }),
       );
       await user.click(
-        within(sideTree).getByRole('treeitem', { name: 'Side shape 2' }),
+        within(await sideTree()).getByRole('treeitem', {
+          name: 'Side shape 2',
+        }),
       );
       await user.keyboard('{/Shift}');
     }
     const selectedCount = action === 'component' ? 1 : 3;
     for (let index = 0; index < selectedCount; index++)
       expect(
-        within(sideTree)
+        within(await sideTree())
           .getByRole('treeitem', { name: `Side shape ${index}` })
           .getAttribute('aria-selected'),
       ).toBe('true');
@@ -2981,7 +2975,7 @@ it.each(
       await user.click(await screen.findByRole('button', { name: label }));
       if (action === 'preset') await user.keyboard('v');
       await user.click(
-        within(mainTree).getByRole('treeitem', { name: 'Main shape' }),
+        within(await mainTree()).getByRole('treeitem', { name: 'Main shape' }),
       );
       expect(sidePage.sceneGraph.getRootIds()).toHaveLength(3);
       release();
@@ -3016,7 +3010,7 @@ it.each(
         mainPage.sceneGraph.getNode('queued-shape-0')!.components.transform.x,
       ).toBe(0);
       expect(
-        within(mainTree)
+        within(await mainTree())
           .getByRole('treeitem', { name: 'Main shape' })
           .getAttribute('aria-selected'),
       ).toBe('true');
@@ -3031,20 +3025,20 @@ it.each(
         coords: { clientX: 700, clientY: 550 },
       });
       await user.keyboard('{Escape}');
-      for (let index = 0; index < selectedCount; index++)
-        expect(
-          within(sideTree)
-            .getByRole('treeitem', { name: `Side shape ${index}` })
-            .getAttribute('aria-selected'),
-        ).toBe('false');
+      // The side tree mounted afresh when the side canvas took the focus, so
+      // a component's members may sit collapsed; nothing in it is selected.
+      expect(
+        within(await sideTree()).queryAllByRole('treeitem', { selected: true }),
+      ).toHaveLength(0);
       await user.keyboard(
         isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
       );
       await waitFor(() => expect(sideDoc.undo.canRedo()).toBe(true));
+      await sideTree();
       await waitFor(() => {
         for (let index = 0; index < selectedCount; index++)
           expect(
-            within(sideTree)
+            within(screen.getByRole('tree', { name: 'Side layers' }))
               .getByRole('treeitem', { name: `Side shape ${index}` })
               .getAttribute('aria-selected'),
           ).toBe('true');
@@ -3085,11 +3079,12 @@ it.each([false, true])(
       await user.click(
         await screen.findByRole('menuitem', { name: 'Open beside main' }),
       );
-      await user.click(
-        await screen.findByRole('button', { name: 'Show side layers' }),
-      );
+      await showSideLayers(user);
     }
-    const mainTree = screen.getByRole('tree', { name: 'Main layers' });
+    // The panel lists the focused canvas, so Main's tree is Main's focus.
+    const mainTree = showSide
+      ? await showMainLayers(user)
+      : screen.getByRole('tree', { name: 'Main layers' });
     await user.click(
       within(mainTree).getByRole('treeitem', { name: 'Main rename' }),
     );
@@ -3102,7 +3097,7 @@ it.each([false, true])(
     await awaitWorkspaceActionsIdle(doc);
     expect(mainPage.sceneGraph.getNode(main.id)?.name).toBe('Main renamed');
     if (showSide) {
-      const sideTree = screen.getByRole('tree', { name: 'Side layers' });
+      const sideTree = await showSideLayers(user);
       await user.click(
         within(sideTree).getByRole('treeitem', { name: 'Side rename' }),
       );
@@ -3110,9 +3105,8 @@ it.each([false, true])(
       const sideInput = await within(sideTree).findByRole('textbox', {
         name: 'Layer name',
       });
-      expect(
-        within(mainTree).queryByRole('textbox', { name: 'Layer name' }),
-      ).toBeNull();
+      // Main's tree is not on screen while the side canvas has the focus.
+      expect(screen.queryByRole('tree', { name: 'Main layers' })).toBeNull();
       await user.clear(sideInput);
       await user.type(sideInput, 'Side renamed{Enter}');
       await awaitWorkspaceActionsIdle(doc);
@@ -3224,16 +3218,19 @@ it.each(
         await screen.findByRole('menuitem', { name: 'Open beside main' }),
       );
     } else await openWorkspaceMenu(user);
+    await showSideLayers(user);
+    // The panel lists the focused canvas: reading a tree focuses its canvas.
+    const mainTree = () => showMainLayers(user);
+    const sideTree = () => showSideLayers(user);
     await user.click(
-      await screen.findByRole('button', { name: 'Show side layers' }),
+      within(await mainTree()).getByRole('treeitem', {
+        name: 'Main bound text',
+      }),
     );
-    const mainTree = screen.getByRole('tree', { name: 'Main layers' });
-    const sideTree = screen.getByRole('tree', { name: 'Side layers' });
     await user.click(
-      within(mainTree).getByRole('treeitem', { name: 'Main bound text' }),
-    );
-    await user.click(
-      within(sideTree).getByRole('treeitem', { name: 'Side bound text' }),
+      within(await sideTree()).getByRole('treeitem', {
+        name: 'Side bound text',
+      }),
     );
     await user.keyboard('{Enter}');
     await waitFor(() =>
@@ -3268,7 +3265,9 @@ it.each(
         expect(weight()).toBe(400);
       }
       await user.click(
-        within(mainTree).getByRole('treeitem', { name: 'Main bound text' }),
+        within(await mainTree()).getByRole('treeitem', {
+          name: 'Main bound text',
+        }),
       );
       release();
       await pending;
@@ -3277,7 +3276,7 @@ it.each(
       await waitFor(() => expect(binding(sidePage, sideId)).toBeUndefined());
       await waitFor(() => expect(weight()).toBe(600));
       expect(
-        within(mainTree)
+        within(await mainTree())
           .getByRole('treeitem', { name: 'Main bound text' })
           .getAttribute('aria-selected'),
       ).toBe('true');
@@ -3313,9 +3312,10 @@ it.each(
         expect(binding(sidePage, sideId)).toBe('{weight.seed}'),
       );
       expect(binding(mainPage, mainId)).toBe('{weight.seed}');
+      await sideTree();
       await waitFor(() =>
         expect(
-          within(sideTree)
+          within(screen.getByRole('tree', { name: 'Side layers' }))
             .getByRole('treeitem', { name: 'Side bound text' })
             .getAttribute('aria-selected'),
         ).toBe('true'),
@@ -3355,12 +3355,25 @@ it('retains several Side Page views through Main Page navigation, hide, reopen a
   const strip = screen.getByRole('tablist', { name: 'Side views' });
   expect(within(strip).getAllByRole('tab')).toHaveLength(3);
   await user.click(within(strip).getByRole('tab', { name: 'Detail' }));
-  await user.click(
-    screen
-      .getAllByRole('tab', { name: 'Reference' })
-      .find((tab) => !strip.contains(tab))!,
+  // Main navigation leaves the split with the page it belongs to, and coming
+  // back finds every view it held.
+  const pageTab = (name: string) =>
+    within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
+      name,
+    });
+  await user.click(pageTab('Reference'));
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );
-  expect(within(strip).getAllByRole('tab')).toHaveLength(3);
+  await user.click(pageTab(`Split: ${first.name}`));
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+  expect(
+    within(screen.getByRole('tablist', { name: 'Side views' })).getAllByRole(
+      'tab',
+    ),
+  ).toHaveLength(3);
   await user.click(screen.getByRole('button', { name: 'Hide side panel' }));
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
@@ -3394,7 +3407,7 @@ it('retains several Side Page views through Main Page navigation, hide, reopen a
   ]);
 });
 
-it('keeps the real ProductApp Side lifetime across Main workspace navigation and drains pending edits after the final close', async () => {
+it('retains the real ProductApp Side view across Main workspace navigation and drains pending edits after closing it', async () => {
   const main = await WorkspaceTesting.open({
     workspaceId: 'product-tabs-main',
   });
@@ -3491,7 +3504,7 @@ it('keeps the real ProductApp Side lifetime across Main workspace navigation and
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await showSideLayers(user);
   await user.click(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',
@@ -3515,16 +3528,28 @@ it('keeps the real ProductApp Side lifetime across Main workspace navigation and
     await screen.findByRole('menuitemradio', { name: 'Next document' }),
   );
   await screen.findByText(`Ready ${next.id}`);
+  // The split belongs to its page, which is not in this document: the side
+  // canvas leaves the screen, but the view — and the document it holds — stay.
+  await waitFor(() =>
+    expect(document.querySelectorAll('canvas')).toHaveLength(1),
+  );
+  expect(destroy).not.toHaveBeenCalled();
+  await user.click(
+    await screen.findByRole('button', { name: 'Main project / Next document' }),
+  );
+  await user.click(
+    await screen.findByRole('menuitemradio', { name: 'Main document' }),
+  );
+  await screen.findByText(`Ready ${main.id}`);
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
-  expect(destroy).not.toHaveBeenCalled();
   expect(
     document
       .querySelector('[data-canvas-view]:not([data-canvas-view="main-canvas"])')
       ?.getAttribute('data-canvas-view'),
   ).toBe(before);
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await showSideLayers(user);
   await user.click(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',
@@ -3560,8 +3585,8 @@ it('keeps the real ProductApp Side lifetime across Main workspace navigation and
         234,
       ),
     );
-    await waitFor(() => expect(destroy).toHaveBeenCalledOnce());
-    expect(next.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0);
+    // Main still holds this document, so closing its last side view does not.
+    expect(destroy).not.toHaveBeenCalled();
   } finally {
     release();
     await pending;
@@ -3594,7 +3619,7 @@ it('restores independent camera and validated selection for two retained views o
     );
   };
   await open();
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await showSideLayers(user);
   await user.click(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',
@@ -3673,7 +3698,7 @@ it.each([false, true])(
     await waitFor(() =>
       expect(document.querySelectorAll('canvas')).toHaveLength(2),
     );
-    await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+    await showSideLayers(user);
     await user.click(
       within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
         'treeitem',
@@ -3847,7 +3872,7 @@ it('drains pending Properties edits before releasing the last local pooled Side 
   await side.destroy();
   documents.splice(documents.indexOf(side), 1);
   const destroy = vi.spyOn(side, 'destroy');
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await showSideLayers(user);
   await user.click(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',
@@ -3980,7 +4005,7 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
   await user.keyboard('{ArrowLeft}');
   const partition = separator.getAttribute('aria-valuenow');
   reconcile();
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await showSideLayers(user);
   await user.click(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',
@@ -4457,7 +4482,7 @@ it('restores actual ProductApp cards, active canvas, split partition and camera 
   await waitFor(() =>
     expect(nativeViewportCalls[0]!.at(-1)!.slice(0, 3)).toEqual(mainCamera),
   );
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await showSideLayers(user);
   expect(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',
@@ -4572,6 +4597,8 @@ it.each([
 ])(
   'returns from the real dashboard to the retained cards and current Main Page with its camera (accessibility: $accessibility; StrictMode: $strict)',
   async ({ accessibility, strict }) => {
+    // Keyboard zoom anchors on the visible canvas, so the panes need a size.
+    const reconcile = measuredSplitGeometry();
     useCanvasAccessibilityStore.getState().setEnabled(accessibility);
     const doc = await WorkspaceDoc.open({
       workspaceId: `dashboard-restore-${crypto.randomUUID()}`,
@@ -4602,10 +4629,8 @@ it.each([
     );
     try {
       await screen.findByText(`Ready ${doc.id}`);
-      await openRestartPage(user, 'Reference');
-      await waitFor(() =>
-        expect(document.querySelectorAll('canvas')).toHaveLength(2),
-      );
+      // Main goes to Reference first, so the split — which belongs to the
+      // page it is made on — is Reference's, with that Page in both canvases.
       await user.click(
         within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
           'tab',
@@ -4614,6 +4639,11 @@ it.each([
           },
         ),
       );
+      await openRestartPage(user, 'Reference');
+      await waitFor(() =>
+        expect(document.querySelectorAll('canvas')).toHaveLength(2),
+      );
+      reconcile();
       await user.click(document.querySelectorAll('canvas')[0]!);
       await user.keyboard('+');
       await waitFor(() =>
@@ -4634,9 +4664,11 @@ it.each([
       await user.click(returnLink);
       await screen.findByText(`Ready ${doc.id}`);
       await screen.findByRole('tablist', { name: 'Side views' });
+      // Main is back on Reference with its split on screen, so the split's
+      // own tab is the selected one.
       expect(
         within(screen.getByRole('tablist', { name: 'Pages' }))
-          .getByRole('tab', { name: 'Reference' })
+          .getByRole('tab', { name: 'Split: Reference' })
           .getAttribute('aria-selected'),
       ).toBe('true');
       await waitFor(() =>
@@ -4649,37 +4681,35 @@ it.each([
             document.querySelectorAll(`[data-node-id="${node.id}"]`),
           ).toHaveLength(2),
         );
-        // Main can change its Page without retargeting the retained Side's observer.
-        await user.click(
+        // Leaving the split's page takes both mirrors of the shape off screen;
+        // coming back observes the current Page in both, not a stale one.
+        const pageTab = (name: string) =>
           within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
             'tab',
-            {
-              name: firstPage.name,
-            },
-          ),
-        );
-        await waitFor(() => {
-          expect(
-            document.querySelector(
-              '[data-canvas-view="main-canvas"] [data-node-id]',
-            ),
-          ).toBeNull();
+            { name },
+          );
+        await user.click(pageTab(firstPage.name));
+        await waitFor(() =>
           expect(
             document.querySelectorAll(`[data-node-id="${node.id}"]`),
-          ).toHaveLength(1);
-        });
+          ).toHaveLength(0),
+        );
         act(() =>
           reference.sceneGraph.updateNode(node.id, {
             name: 'Current Reference shape',
           }),
         );
-        await waitFor(() =>
-          expect(
-            document
-              .querySelector(`[data-node-id="${node.id}"]`)
-              ?.getAttribute('aria-label'),
-          ).toBe('Current Reference shape'),
-        );
+        await user.click(pageTab('Split: Reference'));
+        await waitFor(() => {
+          const mirrors = document.querySelectorAll(
+            `[data-node-id="${node.id}"]`,
+          );
+          expect(mirrors).toHaveLength(2);
+          for (const mirror of mirrors)
+            expect(mirror.getAttribute('aria-label')).toBe(
+              'Current Reference shape',
+            );
+        });
       }
       const sideHost = nativeWork.at(-1)!;
       await user.click(activeSideCloseButton());
@@ -4691,11 +4721,12 @@ it.each([
       await waitFor(() =>
         expect(document.querySelectorAll('canvas')).toHaveLength(2),
       );
+      // Main is on Reference too, so the shape is mirrored in both canvases.
       if (accessibility)
         await waitFor(() =>
           expect(
             document.querySelectorAll(`[data-node-id="${node.id}"]`),
-          ).toHaveLength(1),
+          ).toHaveLength(2),
         );
     } finally {
       mounted.unmount();
@@ -4848,7 +4879,7 @@ it.each(['workspace', 'page'] as const)(
     const first = render(product);
     await screen.findByText(`Ready ${doc.id}`);
     await openRestartPage(user, 'Reference');
-    await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+    await showSideLayers(user);
     await user.click(
       within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
         'treeitem',
@@ -5010,7 +5041,7 @@ it('removes Side baseline layout with its live metrics after the unrelated Main 
   await waitFor(() =>
     expect(page.sceneGraph.getNode(small.id)!.components.transform.y).toBe(16),
   );
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await showSideLayers(user);
   await user.click(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',
