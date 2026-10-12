@@ -85,8 +85,54 @@ export const TextDimensionSchema = z.object({
   value: z.number(),
 });
 
+const WebSizingSchema = z.enum(['fixed', 'fill', 'hug']);
+const WebAlignmentSchema = z.enum(['start', 'center', 'end', 'baseline']);
+/** Computed CSS intent, separate from the browser's used pixel rectangles. */
+export const WebImportLayoutSchema = z.object({
+  display: z.enum(['block', 'flex', 'grid']),
+  direction: z.enum(['horizontal', 'vertical']),
+  wrap: z.boolean(),
+  reverse: z.boolean().optional(),
+  alignment: z.object({
+    horizontal: WebAlignmentSchema,
+    vertical: WebAlignmentSchema,
+  }),
+  distribution: z.enum(['packed', 'between', 'around', 'evenly']),
+  gap: z.number().finite(),
+  counterGap: z.number().finite(),
+  padding: z.tuple([
+    z.number().finite(),
+    z.number().finite(),
+    z.number().finite(),
+    z.number().finite(),
+  ]),
+  /** CSS auto-fit/auto-fill min track width; absence uses measured track width. */
+  gridBasis: z.number().finite().nonnegative().optional(),
+});
+export type WebImportLayout = z.infer<typeof WebImportLayoutSchema>;
+export const WebImportFlowSchema = z.object({
+  participation: z.enum(['flow', 'absolute']),
+  sizing: z.object({ horizontal: WebSizingSchema, vertical: WebSizingSchema }),
+  minWidth: z.number().finite().nonnegative().optional(),
+  maxWidth: z.number().finite().nonnegative().optional(),
+  minHeight: z.number().finite().nonnegative().optional(),
+  maxHeight: z.number().finite().nonnegative().optional(),
+  basis: z.number().finite().nonnegative().optional(),
+});
+export type WebImportFlow = z.infer<typeof WebImportFlowSchema>;
+
 const BaseNode = z.object({
   name: z.string(),
+  layout: WebImportLayoutSchema.optional(),
+  flow: WebImportFlowSchema.optional(),
+  textFlow: z
+    .object({
+      characters: z.string(),
+      wrap: z.boolean(),
+      textAlign: z.enum(['left', 'center', 'right', 'justify']),
+      paragraphIndent: z.number().finite().optional(),
+    })
+    .optional(),
   rotation: z.number().optional(),
   blendMode: z
     .enum([
@@ -163,6 +209,7 @@ export type WebImportLayerNode =
         lineHeight?: z.infer<typeof TextDimensionSchema>;
         letterSpacing?: z.infer<typeof TextDimensionSchema>;
         textAlign?: 'left' | 'center' | 'right' | 'justify';
+        paragraphIndent?: number;
         textCase?: 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
         textDecoration?: 'none' | 'underline' | 'strike';
       };
@@ -205,6 +252,7 @@ export const WebImportLayerNodeSchema: z.ZodType<
         lineHeight: TextDimensionSchema.optional(),
         letterSpacing: TextDimensionSchema.optional(),
         textAlign: z.enum(['left', 'center', 'right', 'justify']).optional(),
+        paragraphIndent: z.number().finite().optional(),
         textCase: z
           .enum(['none', 'upper', 'lower', 'title', 'small-caps'])
           .optional(),
