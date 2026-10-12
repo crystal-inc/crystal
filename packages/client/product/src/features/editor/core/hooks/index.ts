@@ -22,6 +22,7 @@ export {
 export { useViewport, useViewportActions } from './useViewport';
 export { useTheme } from './useTheme';
 export { usePageActions, usePages } from './usePage';
+export { usePageCanvasBackground } from './usePageCanvasBackground';
 export { usePageGroupActions, usePageStrip } from './usePageGroups';
 export { useIsEditing, useEditingNodeId, useEditingState } from './useEditing';
 export {

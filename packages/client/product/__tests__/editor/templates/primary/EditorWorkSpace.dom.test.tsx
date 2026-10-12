@@ -33,6 +33,12 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useZoomKeyboard: () => undefined,
   useInspectorContent: () => 'selection',
   usePages: () => pageView.current,
+  // The canvas shows the reader's default background in these tests.
+  usePageCanvasBackground: () => ({
+    background: { pattern: 'plain', color: '#ffffff' },
+    own: false,
+    setBackground: vi.fn(),
+  }),
   useSceneRootIds: () => sceneRootIds.current,
   useSelectedIds: () => [],
   useSelectionActions: () => ({ setSelection: vi.fn() }),

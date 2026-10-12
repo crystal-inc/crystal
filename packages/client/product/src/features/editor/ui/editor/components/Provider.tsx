@@ -10,6 +10,8 @@ import { useUndoKeyboard } from '@/features/editor/core/workspace/useUndoKeyboar
 import { useUndoSelectionSidecar } from '@/features/editor/core/workspace/useUndo';
 import { usePageChangeExitEditing } from '@/features/editor/core/workspace/usePageChangeExitEditing';
 import { useKeyDown } from '@repo/shared/react';
+import { usePageEditorSpaceAnchor } from '@/features/editor/core/workspace/usePageEditorSpaceAnchor';
+import type { CanvasStateBinding } from '@/features/editor/core/engine/canvasStateBinding';
 
 /** Installs editor-wide workspace and keyboard hooks. */
 export function EditorProvider({ children }: { children: ReactNode }) {
@@ -24,10 +26,28 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   return (
     <CanvasSessionProvider value={session}>
       {editor ? (
-        children
+        <>
+          <PageAnchor documentId={doc.id} binding={session.binding} />
+          {children}
+        </>
       ) : (
-        <EditorSpaceProvider space={space}>{children}</EditorSpaceProvider>
+        <EditorSpaceProvider space={space}>
+          <PageAnchor documentId={doc.id} binding={session.binding} />
+          {children}
+        </EditorSpaceProvider>
       )}
     </CanvasSessionProvider>
   );
+}
+
+/** Inside whichever space provider is in force, so it registers with that one. */
+function PageAnchor({
+  documentId,
+  binding,
+}: {
+  documentId: string;
+  binding: CanvasStateBinding;
+}) {
+  usePageEditorSpaceAnchor(documentId, binding);
+  return null;
 }

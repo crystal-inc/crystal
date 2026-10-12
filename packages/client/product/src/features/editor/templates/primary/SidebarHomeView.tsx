@@ -12,7 +12,7 @@ import {
   EDITOR_STORAGE_KEYS,
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
-import { SharedLayers } from './SharedLayers';
+import { SharedLayers, SharedLayersTitle } from './SharedLayers';
 import { MainTokensUnavailable } from './MainTokensUnavailable';
 import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
 import { useSharedLayers } from '../../core/hooks/useSharedLayers';
@@ -693,9 +693,9 @@ function SidebarHomeViewContent() {
                 id='sidebar-layers-heading'
                 role='heading'
                 aria-level={2}
-                className='px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+                className='truncate px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
               >
-                Layers
+                <SharedLayersTitle />
               </div>
 
               {/*

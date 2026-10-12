@@ -44,11 +44,17 @@ export function useBrowserSurface(session: BrowserSession) {
           overlays.delete(overlay);
         }
       }
+      // The surface's own rounding is the single statement of the pane's
+      // shape; the native guest copies it rather than knowing about panes.
+      const bottomCornerRadius =
+        Number.parseFloat(getComputedStyle(element).borderBottomLeftRadius) ||
+        0;
       const bounds = {
         x: rect.x,
         y: rect.y,
         width: rect.width,
         height: rect.height,
+        bottomCornerRadius,
       };
       const state = session.getSnapshot();
       const visible =
@@ -58,7 +64,7 @@ export function useBrowserSurface(session: BrowserSession) {
         rect.width > 0 &&
         rect.height > 0 &&
         element.isConnected;
-      const key = `${rect.x}:${rect.y}:${rect.width}:${rect.height}:${visible}`;
+      const key = `${rect.x}:${rect.y}:${rect.width}:${rect.height}:${bottomCornerRadius}:${visible}`;
       if (key === previous) return;
       previous = key;
       void session.updateView(bounds, visible);

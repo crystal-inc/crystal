@@ -27,4 +27,9 @@ pub struct BrowserRect {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    /// Rounds the guest's BOTTOM corners so it sits flush in the rounded pane
+    /// holding it. The top edge meets the product's own controls and stays
+    /// square. Absent from older callers, which keep a square guest.
+    #[serde(default, rename = "bottomCornerRadius")]
+    pub bottom_corner_radius: f64,
 }

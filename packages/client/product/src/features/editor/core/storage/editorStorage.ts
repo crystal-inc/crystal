@@ -44,6 +44,12 @@ export const EDITOR_STORAGE_KEYS = {
   /** Collapsed page groups, keyed by workspace id then group id. */
   pageGroupCollapse: 'pageGroupCollapse',
   /**
+   * The pages this reader has OPEN as tabs, keyed by workspace id. A reader's
+   * working set, not the document's: closing a tab hides the page from this
+   * reader's strip and nobody else's.
+   */
+  openPageTabs: 'openPageTabs',
+  /**
    * Heights the reader dragged the canvas column's modules to, keyed by
    * workspace id then module.
    *
