@@ -143,6 +143,12 @@ function inspectDecodedUpdateRoots(
 ): DecodedUpdateRoots {
   const decoded = Y.decodeUpdate(rawUpdate);
   const decodedItems = decodedItemsByClient(decoded.structs);
+  const itemCount = [...decodedItems.values()].reduce(
+    (count, items) => count + items.length,
+    0,
+  );
+  if (itemCount > MAX_RAW_WORKSPACE_STRUCT_INSPECTIONS)
+    throw new Error('raw workspace update exceeds inspection bound');
   const decodedStructs = decodedStructsByClient(decoded.structs);
   const roots = new Set<string>();
   let unresolved = false;
