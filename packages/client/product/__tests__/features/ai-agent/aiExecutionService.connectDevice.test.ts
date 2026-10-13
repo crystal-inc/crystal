@@ -84,7 +84,7 @@ describe('connectDevice', () => {
     await service.dispose();
   });
 
-  it('reconnects automatically when the same account rotates its credential', async () => {
+  it('keeps the device connection and helper when the same session rotates its credential', async () => {
     let credential = 'first';
     let authChanged!: () => void;
     const rotatingSession = {
@@ -92,8 +92,9 @@ describe('connectDevice', () => {
       requireRequestAuthorization: () => ({ credential }),
       subscribe: (listener: () => void) => { authChanged = listener; return () => undefined; },
     } as unknown as BrowserAuthSession;
+    const bindPrincipal = vi.fn(async () => undefined);
     const host = {
-      bindPrincipal: async () => undefined,
+      bindPrincipal,
       deviceId: async () => 'device',
       publicKey: async () => 'key',
       signDeviceChallenge: async () => 'signature',
@@ -113,10 +114,133 @@ describe('connectDevice', () => {
     const service = createAiExecutionService({ localHost: () => host, session: rotatingSession, api, reconnectDelaysMs: [1] });
     const connected = vi.fn();
     service.subscribeConnected(connected);
-    await service.connectDevice();
-    credential = 'second';
-    authChanged();
-    await vi.waitFor(() => expect(connected).toHaveBeenCalledWith({ kind: 'connected', deviceId: 'device', connectionId: 'connection-2' }));
-    await service.dispose();
+    try {
+      await service.connectDevice();
+      credential = 'second';
+      authChanged();
+      expect(await service.connectDevice()).toEqual({
+        kind: 'connected', deviceId: 'device', connectionId: 'connection-1',
+      });
+      expect(connections).toBe(1);
+      expect(connected).toHaveBeenCalledOnce();
+      expect(bindPrincipal).toHaveBeenCalledOnce();
+      expect(bindPrincipal).toHaveBeenCalledWith('user');
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it('publishes an in-flight task once with the renewed credential without aborting the helper', async () => {
+    let credential = 'first';
+    let authChanged!: () => void;
+    let releaseAssignment!: () => void;
+    const assignmentGate = new Promise<void>(resolve => { releaseAssignment = resolve; });
+    let finish!: () => void;
+    const taskGate = new Promise<void>(resolve => { finish = resolve; });
+    const assignment = {
+      fence: { assignmentId: 'assignment', connectionId: 'connection', generation: 1 },
+      principalId: 'user', deviceId: 'device', offeringId: 'device:codex:model',
+      command: {
+        kind: 'session.run-turn', sessionHandle: 'local-session',
+        turn: {
+          requestId: 'turn', messages: [{ role: 'user', content: 'Continue the design.' }],
+          params: { maxTokens: 100 }, executionProfile: { timeoutMs: 1000 },
+          output: { kind: 'text' },
+        },
+      },
+    } as const;
+    const bindPrincipal = vi.fn(async () => undefined);
+    const execute = vi.fn(async function* (_input: unknown, signal: AbortSignal) {
+      await taskGate;
+      signal.throwIfAborted();
+      yield { fence: assignment.fence, sequence: 1, event: { kind: 'completed', outcome: 'completed' } } as const;
+    });
+    const acknowledge = vi.fn(async () => undefined);
+    const host = {
+      bindPrincipal, execute, acknowledge,
+      deviceId: async () => 'device', publicKey: async () => 'key',
+      signDeviceChallenge: async () => 'signature',
+    } as unknown as LocalAiHost;
+    const rotatingSession = {
+      getSnapshot: session.getSnapshot,
+      requireRequestAuthorization: () => ({ credential }),
+      subscribe: (listener: () => void) => { authChanged = listener; return () => undefined; },
+    } as unknown as BrowserAuthSession;
+    const receipts: Array<{ credential: string; outcome: string }> = [];
+    const connect = vi.fn(async (_input: unknown, options: { signal: AbortSignal }) => (async function* () {
+      yield { kind: 'connected', connectionId: 'connection', generation: 1 };
+      await assignmentGate;
+      yield { kind: 'assignment', assignment };
+      await new Promise<void>(resolve => options.signal.addEventListener('abort', () => resolve(), { once: true }));
+    })());
+    const api = { localAi: {
+      deviceChallenge: async () => ({ challengeId: 'challenge', bytes: 'bytes', expiresAtMs: 1 }),
+      connect,
+      claim: async () => ({ stage: 'accepted', lastSequence: 0 }),
+      started: async () => ({ stage: 'started', lastSequence: 0 }),
+      publish: async (publication: { event: { outcome: string } }) => {
+        receipts.push({ credential, outcome: publication.event.outcome });
+        return { lastSequence: 1 };
+      },
+    } } as unknown as ApiClient;
+    const service = createAiExecutionService({ localHost: () => host, session: rotatingSession, api });
+    try {
+      await service.connectDevice();
+      releaseAssignment();
+      await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
+      credential = 'second';
+      authChanged();
+      await service.connectDevice();
+      finish();
+      await vi.waitFor(() => expect(acknowledge).toHaveBeenCalledOnce());
+      expect(receipts).toEqual([{ credential: 'second', outcome: 'completed' }]);
+      expect(connect).toHaveBeenCalledOnce();
+      expect(execute).toHaveBeenCalledOnce();
+      expect(bindPrincipal).toHaveBeenCalledOnce();
+    } finally {
+      releaseAssignment();
+      finish();
+      await service.dispose();
+    }
+  });
+
+  it.each(['logout', 'account', 'session'] as const)('retires the helper on %s changes', async change => {
+    let current: { status: 'authenticated'; principal: { userId: string; sessionId: string } } | { status: 'anonymous' } = {
+      status: 'authenticated', principal: { userId: 'user', sessionId: 'session' },
+    };
+    let authChanged!: () => void;
+    let streamSignal: AbortSignal | undefined;
+    const changingSession = {
+      getSnapshot: () => current,
+      subscribe: (listener: () => void) => { authChanged = listener; return () => undefined; },
+    } as unknown as BrowserAuthSession;
+    const bindPrincipal = vi.fn(async () => undefined);
+    const host = {
+      bindPrincipal, deviceId: async () => 'device', publicKey: async () => 'key',
+      signDeviceChallenge: async () => 'signature',
+    } as unknown as LocalAiHost;
+    const api = { localAi: {
+      deviceChallenge: async () => ({ challengeId: 'challenge', bytes: 'bytes', expiresAtMs: 1 }),
+      connect: async (_input: unknown, { signal }: { signal: AbortSignal }) => {
+        streamSignal = signal;
+        return (async function* () {
+          yield { kind: 'connected', connectionId: 'connection', generation: 1 };
+          await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+        })();
+      },
+    } } as unknown as ApiClient;
+    const service = createAiExecutionService({ localHost: () => host, session: changingSession, api });
+    try {
+      await service.connectDevice();
+      current = change === 'logout' ? { status: 'anonymous' } : {
+        status: 'authenticated',
+        principal: { userId: change === 'account' ? 'other' : 'user', sessionId: 'another-session' },
+      };
+      authChanged();
+      await vi.waitFor(() => expect(bindPrincipal).toHaveBeenCalledWith(null));
+      expect(streamSignal?.aborted).toBe(true);
+    } finally {
+      await service.dispose();
+    }
   });
 });

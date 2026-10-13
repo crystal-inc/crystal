@@ -9,6 +9,7 @@ import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createDetachedRenderCoreHost } from './detached-renderer/createDetachedRenderCoreHost.web';
 import { downloadBlob } from './downloadBlob';
 import { loadRenderCore } from './loadRenderCore.web';
+import { MCP_LOCAL_ORIGIN } from '@repo/api-contracts/mcp-host/relay';
 
 function createBrowserNavigation(): NavigationHost {
   return {
@@ -91,6 +92,9 @@ function pickBrowserFiles(request: PickFilesRequest): Promise<PickFilesResult> {
 
 export function createWebHost(options: CreateWebHostOptions = {}): ClientHost {
   return {
+    mcp: {
+      relayOrigin: import.meta.env.VITE_MCP_RELAY_ORIGIN || MCP_LOCAL_ORIGIN,
+    },
     navigation: createBrowserNavigation(),
     files: {
       pickFiles: pickBrowserFiles,
