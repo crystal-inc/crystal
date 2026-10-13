@@ -21,6 +21,9 @@ function browserState(value: unknown): BrowserState {
   if (
     !(state.url === null || typeof state.url === 'string') ||
     typeof state.title !== 'string' ||
+    !(
+      state.previewTitle === undefined || typeof state.previewTitle === 'string'
+    ) ||
     typeof state.loading !== 'boolean' ||
     typeof state.canGoBack !== 'boolean' ||
     typeof state.canGoForward !== 'boolean' ||
@@ -34,6 +37,9 @@ function browserState(value: unknown): BrowserState {
   return {
     url: state.url === null ? null : normalizeBrowserUrl(state.url),
     title: state.title,
+    ...(typeof state.previewTitle === 'string'
+      ? { previewTitle: state.previewTitle }
+      : {}),
     loading: state.loading,
     canGoBack: state.canGoBack,
     canGoForward: state.canGoForward,
@@ -50,7 +56,10 @@ function browserBounds(rect: BrowserViewRect): BrowserViewRect {
   if (
     ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) ||
     rect.width < 0 ||
-    rect.height < 0
+    rect.height < 0 ||
+    (rect.bottomCornerRadius !== undefined &&
+      !(Number.isFinite(rect.bottomCornerRadius) &&
+        rect.bottomCornerRadius >= 0))
   )
     throw new Error('Invalid browser view bounds.');
   return rect;
@@ -68,7 +77,7 @@ export function createNativeBrowserHost(
     async openExternal(url) {
       await openExternal(normalizeBrowserUrl(url));
     },
-    create({ id, initialUrl = null, onOpenUrl, onFocusAddress }) {
+    create({ id, initialUrl = null, initialHtml, onOpenUrl, onFocusAddress }) {
       let state: BrowserState = {
         url: null,
         title: '',
@@ -114,11 +123,14 @@ export function createNativeBrowserHost(
       });
       let creationUrl: string | null = null;
       const readiness = (async () => {
+        if (initialHtml && initialUrl !== null)
+          throw new Error('Choose either a web address or a frame preview.');
         creationUrl =
           initialUrl === null ? null : normalizeBrowserUrl(initialUrl);
         await invoke('browser_create', {
           id,
           initialUrl: creationUrl,
+          ...(initialHtml ? { initialHtml } : {}),
           onEvent,
         });
       })().then(

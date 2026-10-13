@@ -466,15 +466,7 @@ export function measuredSplitGeometry() {
       '[aria-label="Side canvas pane"], [aria-label="Main canvas pane"]',
     );
     if (!pane) return new DOMRect(0, 0, 800, 600);
-    if (pane.getAttribute('aria-label') === 'Main canvas pane') {
-      const width =
-        pane.style.right === '100%'
-          ? 0
-          : pane.style.right.startsWith('calc(')
-            ? Number(pane.style.right.match(/([\d.]+)px/)?.[1])
-            : window.innerWidth;
-      return new DOMRect(0, 0, width, window.innerHeight);
-    }
+    // Both panes are nested in the work area and placed by their own box.
     return new DOMRect(
       Number.parseFloat(pane.style.left),
       Number.parseFloat(pane.style.top),
@@ -855,4 +847,22 @@ export async function openRestartPage(
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
+}
+
+/**
+ * The layers panel lists the FOCUSED canvas, so showing a canvas's layers is
+ * focusing it — here through its half of the split tab, the control a person
+ * would use without touching the canvas itself.
+ */
+export async function showSideLayers(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('tab', { name: /^Side view: / }));
+  return screen.findByRole('tree', { name: 'Side layers' });
+}
+
+export async function showMainLayers(user: ReturnType<typeof userEvent.setup>) {
+  const split = (
+    await screen.findByRole('tab', { name: /^Side view: / })
+  ).closest<HTMLElement>('[data-split-tab]')!;
+  await user.click(within(split).getAllByRole('tab')[0]!);
+  return screen.findByRole('tree', { name: 'Main layers' });
 }

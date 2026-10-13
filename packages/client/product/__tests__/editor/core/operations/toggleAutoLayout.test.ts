@@ -65,9 +65,9 @@ describe('toggleAutoLayoutFromSelection', () => {
     expect(after.components.children!.flexLayout).toMatchObject({
       mode: 'flex',
       direction: 'horizontal',
-      sizing: { horizontal: 'hug', vertical: 'hug' },
-      distribution: { mode: 'packed', gap: 10 },
-      padding: { top: 10, right: 10, bottom: 10, left: 10 },
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      distribution: { mode: 'packed', gap: 0 },
+      padding: { top: 0, right: 0, bottom: 0, left: 0 },
     });
     expect(
       sceneSelectionNodeIds(useSelectionStore.getState().selection).has(
@@ -141,7 +141,7 @@ describe('toggleAutoLayoutFromSelection', () => {
     ).toBe(true);
   });
 
-  it('multi-selection of horizontally-arranged rects → horizontal layout, gap inferred, children sorted by x', async () => {
+  it('multi-selection of horizontally-arranged rects → horizontal layout, gap inferred, paint order preserved', async () => {
     const scene = useSceneStore.getState();
     const r1 = createNode('rect', {
       transform: { x: 240, y: 0, width: 100, height: 100, rotation: 0 },
@@ -171,7 +171,7 @@ describe('toggleAutoLayoutFromSelection', () => {
     expect(layout.alignment.vertical).toBe('start');
     expect([
       ...useSceneStore.getState().graph!.getChildIds(wrapper.id),
-    ]).toEqual([r2.id, r3.id, r1.id]);
+    ]).toEqual([r1.id, r2.id, r3.id]);
   });
 
   it('multi-selection of vertically-arranged rects → vertical layout', async () => {
@@ -256,7 +256,7 @@ describe('toggleAutoLayoutFromSelection', () => {
     expect(wrapperChildren).toContain(sibling.id);
   });
 
-  it('uses current basic start alignment when wrapping centered items', async () => {
+  it('preserves cross-axis centering when wrapping centered items', async () => {
     const scene = useSceneStore.getState();
     const a = createNode('rect', {
       transform: { x: 0, y: 25, width: 50, height: 50, rotation: 0 },
@@ -274,10 +274,10 @@ describe('toggleAutoLayoutFromSelection', () => {
       .getState()
       .graph!.getNode(useSceneStore.getState().graph!.getRootIds()[0]!)!;
     expect(wrapper.components.children!.flexLayout!.alignment.vertical).toBe(
-      'start',
+      'center',
     );
     expect(wrapper.components.children!.flexLayout).toMatchObject({
-      alignment: { horizontal: 'start', vertical: 'start' },
+      alignment: { horizontal: 'start', vertical: 'center' },
     });
   });
 });
@@ -511,7 +511,7 @@ describe('applyAutoLayout (pure ADD)', () => {
     expect(childIds).toHaveLength(2);
   });
 
-  it('an explicit wrapped direction drives inference and child order', async () => {
+  it('an explicit wrapped direction preserves diagonal geometry and paint order', async () => {
     const scene = useSceneStore.getState();
     const lowerLeft = createNode('rect', {
       transform: { x: 0, y: 100, width: 20, height: 20, rotation: 0 },
@@ -532,12 +532,18 @@ describe('applyAutoLayout (pure ADD)', () => {
       .graph!.getNode(result.data!.frameIds[0]!)!;
     expect(wrapper.components.children?.flexLayout).toMatchObject({
       direction: 'vertical',
-      distribution: { mode: 'packed', gap: 80 },
+      distribution: { mode: 'packed', gap: 0 },
     });
     expect(useSceneStore.getState().graph!.getChildIds(wrapper.id)).toEqual([
-      upperRight.id,
       lowerLeft.id,
+      upperRight.id,
     ]);
+    // The diagonal pair cannot share a flex cross-axis alignment. The second
+    // stays absolute, rather than being moved to make the requested axis fit.
+    expect(
+      useSceneStore.getState().graph!.getNode(upperRight.id)!.components
+        .layoutChild?.participation,
+    ).toBe('absolute');
   });
 });
 

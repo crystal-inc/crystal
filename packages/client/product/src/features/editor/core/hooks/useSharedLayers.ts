@@ -1,13 +1,16 @@
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
-import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
-import type { CanvasSession } from '../workspace/canvasSession';
+import { useActiveEditorPane } from '../workspace/useActiveEditorPane';
 const noop = () => () => {};
-/** Shared layer columns follow visible canvas sessions, not open non-canvas tabs. */
+/**
+ * Which canvas the one layers panel lists: the FOCUSED one. Clicking into the
+ * side canvas — or choosing its half of the split tab — turns the panel to its
+ * layers, and Main takes it back the same way; there is no second tree to
+ * disclose.
+ */
 export function useSharedLayers() {
   const editor = useEditorSpace();
-  const main = useOptionalCanvasSession();
-  const [requestedViews, setRequestedViews] = useState<string | null>(null);
+  const activePane = useActiveEditorPane();
   const sideId = editor?.side?.adapter.descriptor.viewId;
   const side = useSyncExternalStore(
     editor?.space.subscribe ?? noop,
@@ -18,23 +21,13 @@ export function useSharedLayers() {
       return session?.binding.isCurrent() ? session : null;
     }, [editor, sideId]),
   );
-  const maximizedPaneId = editor?.layout.maximizedPaneId ?? null;
-  const canvases = [main, side].filter(
-    (session): session is CanvasSession =>
-      session !== null &&
-      session.binding.isCurrent() &&
-      (maximizedPaneId === null || session.descriptor.paneId === maximizedPaneId),
-  );
-  const viewKey = canvases.map((session) => session.descriptor.viewId).join('\0');
-  const canSplit = canvases.length >= 2;
+  const maximized =
+    editor?.layout.maximizedPaneId === 'side' && editor.side !== null;
   return {
     side,
-    canvases,
-    canSplit,
-    expanded: canSplit && requestedViews === viewKey,
-    toggle: () => setRequestedViews((value) => value === viewKey ? null : viewKey),
+    maximized,
+    /** Whether the panel lists the side canvas rather than Main. */
+    showsSide: side !== null && (maximized || activePane === 'side'),
     focus: (viewId: string) => editor?.focus(viewId),
   };
 }
-
-export type SharedLayersState = ReturnType<typeof useSharedLayers>;

@@ -257,6 +257,7 @@ export interface DecodedSpanV2 {
 
 export interface DecodedParagraphV2 {
   textAlign: number;
+  textWrapStrategy?: 'balance' | 'pretty';
   listStyle: number;
   paragraphSpacing: number;
   paragraphIndent: number;
@@ -785,7 +786,10 @@ function parseText(
     const paragraphSpacing = view.getFloat32(off + 4, true);
     const paragraphIndent = view.getFloat32(off + 8, true);
     const listLevel = view.getUint16(off + 12, true);
-    // _pad u16 @14.
+    const wrapFlags = view.getUint16(off + 14, true);
+    if (wrapFlags > 2) throw new Error('unknown paragraph wrapping flags');
+    const textWrapStrategy =
+      wrapFlags === 1 ? 'balance' : wrapFlags === 2 ? 'pretty' : undefined;
     off += TEXT_PARAGRAPH_HEADER_SIZE;
 
     const spans: DecodedSpanV2[] = [];
@@ -853,6 +857,7 @@ function parseText(
     }
     paragraphs.push({
       textAlign,
+      ...(textWrapStrategy ? { textWrapStrategy } : {}),
       listStyle,
       paragraphSpacing,
       paragraphIndent,
@@ -1287,6 +1292,9 @@ function paragraphJson(p: DecodedParagraphV2): string {
     `{"text_align":${p.textAlign},"list_style":${p.listStyle}` +
     `,"paragraph_spacing_bits":${f32Bits(p.paragraphSpacing)}` +
     `,"paragraph_indent_bits":${f32Bits(p.paragraphIndent)},"list_level":${p.listLevel}` +
+    (p.textWrapStrategy
+      ? `,"wrap_strategy":${p.textWrapStrategy === 'balance' ? 1 : 2}`
+      : '') +
     `,"spans":[${p.spans.map(spanJson).join(',')}]}`
   );
 }

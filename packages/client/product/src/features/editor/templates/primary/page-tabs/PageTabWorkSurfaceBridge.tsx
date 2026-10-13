@@ -16,6 +16,7 @@ import {
   connectNativeToolbarGlass,
   type NativeToolbarGlassConnection,
 } from '../toolbarGlass';
+import { WORK_SURFACE_CORNER_RADIUS } from '@/shared/app-shell/metrics';
 import {
   measurePageTabWorkSurfaceCutout,
   resolvePageTabWorkSurfaceCutout,
@@ -49,6 +50,8 @@ export function connectPageTabWorkSurfaceGeometry(
   frame: HTMLElement,
   onChange: GeometryListener,
   onMeasure: () => void = () => undefined,
+  /** The frame's outer corner radius — the corner the tab has to clear. */
+  frameCornerRadius: number = WORK_SURFACE_CORNER_RADIUS,
 ): () => void {
   if (typeof ResizeObserver === 'undefined') {
     onChange(null);
@@ -79,7 +82,9 @@ export function connectPageTabWorkSurfaceGeometry(
       candidate.getBoundingClientRect(),
       frameRect,
     );
-    commit(resolvePageTabWorkSurfaceCutout(cutout, frameRect));
+    commit(
+      resolvePageTabWorkSurfaceCutout(cutout, frameRect, frameCornerRadius),
+    );
     onMeasure();
     if (settleFrames > 0) {
       settleFrames -= 1;
@@ -97,7 +102,11 @@ export function connectPageTabWorkSurfaceGeometry(
     }
     if (measurement === 'frame') {
       commit(
-        resolvePageTabWorkSurfaceCutout(cutout, frame.getBoundingClientRect()),
+        resolvePageTabWorkSurfaceCutout(
+          cutout,
+          frame.getBoundingClientRect(),
+          frameCornerRadius,
+        ),
       );
       onMeasure();
     }
@@ -199,6 +208,7 @@ export function connectPageTabWorkSurfaceGeometry(
 
 interface PageTabWorkSurfaceContextValue {
   canvasColor: string;
+  frameCornerRadius: number;
   setFrameElement: RefCallback<HTMLDivElement>;
   topExtension: WorkSurfaceTopExtension | null;
   registerCandidate(element: HTMLElement): void;
@@ -211,11 +221,17 @@ const PageTabWorkSurfaceContext =
 interface PageTabWorkSurfaceBridgeProps {
   canvasColor: string;
   children: ReactNode;
+  /**
+   * The connected frame's outer corner radius. The tab has to clear the
+   * corner the frame actually draws, and the frame draws this one.
+   */
+  frameCornerRadius?: number;
 }
 
 export function PageTabWorkSurfaceBridge({
   canvasColor,
   children,
+  frameCornerRadius = WORK_SURFACE_CORNER_RADIUS,
 }: PageTabWorkSurfaceBridgeProps) {
   const candidateElementRef = useRef<HTMLElement | null>(null);
   const frameElementRef = useRef<HTMLDivElement | null>(null);
@@ -256,8 +272,11 @@ export function PageTabWorkSurfaceBridge({
         // scheduled measurement without publishing React geometry again.
         disconnectNativeBlurRef.current?.refresh();
       },
+      // Measured against the corner the frame actually draws, so the answer
+      // needs no second pass when that corner is not the standard one.
+      frameCornerRadius,
     );
-  }, []);
+  }, [frameCornerRadius]);
 
   const registerCandidate = useCallback(
     (element: HTMLElement) => {
@@ -292,6 +311,7 @@ export function PageTabWorkSurfaceBridge({
   const contextValue = useMemo(
     () => ({
       canvasColor,
+      frameCornerRadius,
       setFrameElement,
       topExtension,
       registerCandidate,
@@ -299,6 +319,7 @@ export function PageTabWorkSurfaceBridge({
     }),
     [
       canvasColor,
+      frameCornerRadius,
       registerCandidate,
       setFrameElement,
       topExtension,
@@ -315,7 +336,7 @@ export function PageTabWorkSurfaceBridge({
 
 type PageTabConnectedWorkSurfaceFrameProps = Omit<
   ComponentProps<typeof AppShell.WorkSurfaceFrame>,
-  'frameRef' | 'topExtension' | 'topExtensionColor'
+  'cornerRadius' | 'frameRef' | 'topExtension' | 'topExtensionColor'
 >;
 
 export function PageTabConnectedWorkSurfaceFrame(
@@ -331,6 +352,7 @@ export function PageTabConnectedWorkSurfaceFrame(
   return (
     <AppShell.WorkSurfaceFrame
       {...props}
+      cornerRadius={context.frameCornerRadius}
       frameRef={context.setFrameElement}
       topExtension={context.topExtension}
       topExtensionColor={context.canvasColor}

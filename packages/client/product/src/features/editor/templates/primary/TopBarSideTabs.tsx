@@ -1,13 +1,4 @@
-import { useSyncExternalStore } from 'react';
-import {
-  Frame,
-  File,
-  Globe,
-  Loader2,
-  Plus,
-  PlusSquare,
-  X,
-} from '@repo/ui-kit/icons';
+import { Plus, X } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   useEditorSpace,
@@ -20,8 +11,16 @@ import {
   PAGE_STRIP_FOCUS_RING_CLASS_NAME,
 } from './page-tabs/styles';
 import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
+import {
+  SideViewIcon,
+  useSideViewPresentation,
+} from './side-views/sideViewPresentation';
 
-/** Resource tabs share one strip component in split and full layouts. */
+/**
+ * The side pane's views as a strip of their own — the maximized (`full`)
+ * layout's presentation. Side by side, the split tab in the page strip names
+ * the active view and lists the rest instead (`SplitTabSideHalf`).
+ */
 export function TopBarSideTabs() {
   const editor = useEditorSpace();
   if (!editor?.sidePaneVisible) return null;
@@ -48,31 +47,15 @@ export function TopBarSideTabs() {
   );
 }
 
-const EMPTY_METADATA = { title: '', loading: false };
-const noopSubscribe = () => () => {};
-const emptyMetadata = () => EMPTY_METADATA;
-
 function SideTab({ tab }: { tab: EditorPaneContent }) {
   const editor = useEditorSpace();
-  const metadata = useSyncExternalStore(
-    tab.adapter.subscribeMetadata ?? noopSubscribe,
-    tab.adapter.getMetadata ?? emptyMetadata,
-  );
+  const presentation = useSideViewPresentation(tab);
   if (!editor) return null;
   const id = tab.adapter.descriptor.viewId;
-  const title = metadata.title || tab.title || 'Untitled view';
+  const { title } = presentation;
   const active =
     editor.sidePane?.activeViewId === id &&
     editor.layout.maximizedPaneId !== 'main';
-  const Icon = metadata.loading
-    ? Loader2
-    : tab.adapter.descriptor.resource.kind === 'tools'
-      ? PlusSquare
-      : tab.adapter.descriptor.resource.kind === 'browser'
-        ? Globe
-        : tab.adapter.canvasSession
-          ? Frame
-          : File;
   return (
     <div
       className={cn(
@@ -95,11 +78,7 @@ function SideTab({ tab }: { tab: EditorPaneContent }) {
             : 'text-foreground-secondary hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground',
         )}
       >
-        <Icon
-          aria-hidden='true'
-          size={13}
-          className={cn('shrink-0', metadata.loading && 'animate-spin')}
-        />
+        <SideViewIcon presentation={presentation} />
         <span className='truncate'>{title}</span>
       </button>
       <button
