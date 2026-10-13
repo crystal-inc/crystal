@@ -16,6 +16,7 @@ function makeHarness() {
   const commit = vi.fn(async (_label: string, action: (scene: typeof graph) => void) => action(graph));
   const state = {
     getActiveTool: vi.fn(() => ({ activeTool: 'pen', activeSubTool: 'pencil' } satisfies ActiveTool)),
+    isEditable: () => true,
     getViewport: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
     getGraph: vi.fn(() => graph),
     commit,

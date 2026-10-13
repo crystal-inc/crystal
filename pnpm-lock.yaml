@@ -1493,6 +1493,9 @@ importers:
       webdriverio:
         specifier: 9.29.1
         version: 9.29.1
+      yjs:
+        specifier: 'catalog:'
+        version: 13.6.30
 
   testing/perf:
     dependencies:

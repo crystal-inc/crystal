@@ -2,11 +2,25 @@ import type { LayoutEditIntent } from '@repo/engine/operations';
 import type { ResolvedSceneTarget } from '@repo/engine/scene';
 import { LayoutLiveEditSession } from '@repo/renderer';
 import { useMountEffect } from '@repo/shared/react';
-import { useCallback, useRef } from 'react';
-import { getCurrentLocalScene } from '../engine/currentLocalScene';
-import { createStateProvider } from '../engine/stateProvider';
+import { useCallback, useMemo, useRef } from 'react';
+import {
+  getCurrentLocalScene,
+  subscribeCurrentLocalScene,
+} from '../engine/currentLocalScene';
+import { createViewStateProvider } from '../engine/stateProvider';
+import { useOptionalWorkspaceDoc } from './WorkspaceDocContext';
+import { useWorkspacePresence } from './collaboration/useWorkspacePresence';
+import { getCurrentDoc } from '../engine/currentDoc';
 
-const state = createStateProvider();
+export function useViewEditState() {
+  const doc = useOptionalWorkspaceDoc() ?? getCurrentDoc();
+  const presence = useWorkspacePresence();
+  const state = useMemo(
+    () => createViewStateProvider(doc, presence),
+    [doc, presence],
+  );
+  return { state, presence };
+}
 
 /** Fail closed unless every selected target contributes a complete intent set. */
 export function collectLayoutEditIntents(
@@ -29,9 +43,14 @@ export function collectLayoutEditIntents(
   return intents.length === 0 ? null : intents;
 }
 
-function createSession(): LayoutLiveEditSession | null {
-  const localScene = getCurrentLocalScene();
-  return localScene ? new LayoutLiveEditSession({ state, localScene }) : null;
+function createSession({
+  state,
+  presence,
+}: ReturnType<typeof useViewEditState>): LayoutLiveEditSession | null {
+  const localScene = getCurrentLocalScene(presence);
+  return localScene
+    ? new LayoutLiveEditSession({ state, localScene, presence })
+    : null;
 }
 
 /** Commit a discrete semantic layout edit together with its derived geometry. */
@@ -43,11 +62,12 @@ export function useLayoutEditSelection(
     target: ResolvedSceneTarget,
   ) => LayoutEditIntent | readonly LayoutEditIntent[] | undefined,
 ) => void {
+  const { state, presence } = useViewEditState();
   return useCallback(
     (label, intentsFor) => {
       const intents = collectLayoutEditIntents(targets, intentsFor);
       if (intents === null) return;
-      const session = createSession();
+      const session = createSession({ state, presence });
       if (!session) return;
       session.begin();
       session.preview(intents);
@@ -55,18 +75,19 @@ export function useLayoutEditSelection(
         console.error('[useLayoutEditSelection] commit failed', error);
       });
     },
-    [targets],
+    [targets, state, presence],
   );
 }
 
 /** Owned live lifecycle for numeric layout-affecting edits. */
 export function useOwnedLayoutEditSession() {
+  const { state, presence } = useViewEditState();
   const current = useRef<LayoutLiveEditSession | null>(null);
   const begin = useCallback(() => {
     current.current?.cancel();
-    current.current = createSession();
+    current.current = createSession({ state, presence });
     current.current?.begin();
-  }, []);
+  }, [state, presence]);
   const preview = useCallback((intents: readonly LayoutEditIntent[]) => {
     current.current?.preview(intents);
   }, []);
@@ -80,6 +101,12 @@ export function useOwnedLayoutEditSession() {
     current.current = null;
   }, []);
 
-  useMountEffect(() => cancel);
+  useMountEffect(() => {
+    const off = subscribeCurrentLocalScene(cancel, presence);
+    return () => {
+      off();
+      cancel();
+    };
+  });
   return { begin, preview, commit, cancel };
 }

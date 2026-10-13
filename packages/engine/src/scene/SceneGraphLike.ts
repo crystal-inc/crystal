@@ -1,3 +1,4 @@
+import type { CausalAllListener } from './SceneGraph';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type {
   BaseNode,
@@ -50,6 +51,15 @@ export interface UpdateComponentOptions {
 export interface SceneGraphsByPage {
   getPageIds(): readonly string[];
   scene(pageId: string): SceneGraphLike;
+}
+
+/** Optional causal observer capability. Read-only/resolved adapters may omit it;
+ * consumers without this capability must treat derived results as unowned. */
+export interface SceneGraphCausalSubscription {
+  subscribeAll(
+    cb: CausalAllListener,
+    options: { readonly causal: true },
+  ): () => void;
 }
 
 /**

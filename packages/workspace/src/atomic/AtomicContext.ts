@@ -70,6 +70,7 @@ export class AtomicContext {
       }
     >
   >();
+  private releaseGeometryOrigin: (() => void) | null = null;
   private readonly beforeRollback: (() => void) | null;
 
   constructor(
@@ -106,6 +107,9 @@ export class AtomicContext {
     let listenerAttached = false;
     let networkOpened = false;
     try {
+      this.releaseGeometryOrigin = this.doc.registerAuthoredGeometryOrigin(
+        this.localOrigin,
+      );
       const roots = bindWorkspaceRoots(this.doc.ydoc);
       this.structuralUndo = new Y.UndoManager([roots.pages, roots.pageGroups], {
         trackedOrigins: new Set([this.doc, this.localOrigin]),
@@ -241,6 +245,8 @@ export class AtomicContext {
         label: this.label,
         error: e,
       }));
+      this.releaseGeometryOrigin?.();
+      this.releaseGeometryOrigin = null;
       this.releaseMetadata();
       // Unwind in reverse order of mutation.
       if (networkOpened) this.networkBuffer.discard();
@@ -277,6 +283,8 @@ export class AtomicContext {
         firstError ??= e;
       }
     };
+    step(() => this.releaseGeometryOrigin?.());
+    this.releaseGeometryOrigin = null;
     step(() => this.releaseListener());
     step(() => this.doc.undo.removeTrackedOrigin(this.localOrigin));
     // Boundary AFTER the atomic too, not just before. Y.UndoManager
@@ -354,6 +362,8 @@ export class AtomicContext {
     });
     step(() => this.networkBuffer.discard());
     step(() => this.releaseMetadata());
+    step(() => this.releaseGeometryOrigin?.());
+    this.releaseGeometryOrigin = null;
     step(() => this.releaseListener());
     step(() => this.doc.undo.removeTrackedOrigin(this.localOrigin));
     // Mirror `commit()`'s post-step boundary: the undo-loop above pops the

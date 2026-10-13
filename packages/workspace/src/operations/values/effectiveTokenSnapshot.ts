@@ -5,6 +5,7 @@ import {
 } from '@repo/engine/scene';
 import {
   type TokenPreviewOwner,
+  type TokenPreviewSelection,
   type TokenResolutionSnapshot,
   type PropertySourceTokenSnapshot,
   type TokenValue,
@@ -13,6 +14,7 @@ import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 
 export interface NodeAwareResolutionOptions {
   readonly excludePreviewOwner?: TokenPreviewOwner;
+  readonly previewSelection?: TokenPreviewSelection;
 }
 
 /** One node-aware Token Theme snapshot shared by initial apply and propagation. */
@@ -38,7 +40,7 @@ export function getNodeAwareResolutionSnapshot(
  * instance root and its physical ancestors. A plain graph.parentId walk starts
  * at the instance root and silently skips the component half of that chain.
  */
-function collectSceneTargetTokenThemeOverrides(
+export function collectSceneTargetTokenThemeOverrides(
   doc: WorkspaceDoc,
   pageId: string,
   graph: SceneGraphLike,

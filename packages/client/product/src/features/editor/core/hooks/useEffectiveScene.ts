@@ -1,61 +1,60 @@
-/**
- * Reads of nodes that exist ONLY on the live `LocalScene` overlay (e.g. an
- * Option-drag copy). Layers and the accessibility mirror stay on the committed
- * graph, where a preview ghost has no place.
- */
-
-import { useCallback, useRef, useSyncExternalStore } from 'react';
-import type { BaseNode } from '@repo/engine/nodes';
+import { useMemo, useSyncExternalStore } from 'react';
+import type { SceneGraphLike } from '@repo/engine/scene';
+import type { PresenceProvider } from '@repo/renderer';
 import {
-  getCurrentEffectiveNode,
-  subscribeEffectiveSceneNode,
+  getCurrentLocalScene,
+  subscribeCurrentLocalScene,
 } from '@/features/editor/core/engine/currentLocalScene';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
 
-const NOOP_UNSUB = () => {};
-const EMPTY_NODES: readonly BaseNode[] = Object.freeze([]);
-
-/**
- * The ghosts among `ids`, in order. Committed ids are skipped: an overridden real
- * node merges into a fresh object per read, which no snapshot can be stable over.
- */
-export function useOverlayOnlySceneNodes(
+/** Selected-node invalidation, including committed nodes with private geometry. */
+export function useEffectiveSceneRevision(
   ids: readonly string[],
-): readonly BaseNode[] {
-  const cacheRef = useRef<readonly BaseNode[]>(EMPTY_NODES);
-  const idsKey = ids.join(',');
-  return useSyncExternalStore(
-    useCallback(
-      (notify) => {
-        if (ids.length === 0) return NOOP_UNSUB;
-        const unsubscribes = ids.map((id) =>
-          subscribeEffectiveSceneNode(id, notify),
-        );
+  presence: PresenceProvider,
+  graph: SceneGraphLike | null,
+): number {
+  const idsKey = JSON.stringify(ids);
+  const store = useMemo(() => {
+    // Subscription state, not a node cache: the snapshot is a stable primitive.
+    // Each subscription owns its listeners and can be replayed after cleanup.
+    const selected = new Set(ids);
+    let revision = 0;
+    return {
+      getSnapshot: () => revision,
+      subscribe(notify: () => void) {
+        let unsubscribeScene: (() => void) | undefined;
+        const invalidate = () => {
+          revision += 1;
+          notify();
+        };
+        const bind = () => {
+          unsubscribeScene?.();
+          const scene = getCurrentLocalScene(presence);
+          unsubscribeScene =
+            graph && scene?.isBasedOn(graph)
+              ? scene.subscribe((change) => {
+                  if (change.affectedIds.some((id) => selected.has(id)))
+                    invalidate();
+                })
+              : undefined;
+        };
+        const unsubscribeCurrent = subscribeCurrentLocalScene(() => {
+          bind();
+          invalidate();
+        }, presence);
+        bind();
+        // Cover changes between render and subscription, including replay.
+        invalidate();
         return () => {
-          for (const unsubscribe of unsubscribes) unsubscribe();
+          unsubscribeCurrent();
+          unsubscribeScene?.();
         };
       },
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- idsKey is the stable proxy for the ids array
-      [idsKey],
-    ),
-    useCallback(() => {
-      const committed = useSceneStore.getState().graph;
-      const next: BaseNode[] = [];
-      for (const id of ids) {
-        if (committed?.getNode(id)) continue;
-        const node = getCurrentEffectiveNode(id);
-        if (node) next.push(node);
-      }
-      const previous = cacheRef.current;
-      if (
-        previous.length === next.length &&
-        previous.every((node, index) => Object.is(node, next[index]))
-      ) {
-        return previous;
-      }
-      cacheRef.current = next.length === 0 ? EMPTY_NODES : next;
-      return cacheRef.current;
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- idsKey is the stable proxy for the ids array
-    }, [idsKey]),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- idsKey captures exact selected IDs
+  }, [idsKey, presence, graph]);
+  return useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getSnapshot,
   );
 }

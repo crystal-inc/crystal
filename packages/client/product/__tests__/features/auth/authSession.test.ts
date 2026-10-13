@@ -85,7 +85,7 @@ describe('browser auth session', () => {
     await proof;
     expect(proofReady).toHaveBeenCalledWith('rotated');
     await expect(protocols).resolves.toEqual([
-      'crystal-workspace-v2',
+      'crystal-workspace-v3',
       'rotated',
     ]);
     await signingOut;
@@ -338,7 +338,7 @@ describe('browser auth session', () => {
     await session.bootstrap();
 
     expect(await session.requireRealtimeProtocols()).toEqual([
-      'crystal-workspace-v2',
+      'crystal-workspace-v3',
       'csrf-secret',
     ]);
     session.invalidate();
@@ -505,7 +505,7 @@ describe('bearer auth session', () => {
     const { session } = await signedIn();
 
     await expect(session.requireRealtimeProtocols()).resolves.toEqual([
-      'crystal-workspace-bearer-v2',
+      'crystal-workspace-bearer-v3',
       session.requireRequestAuthorization().credential,
     ]);
   });

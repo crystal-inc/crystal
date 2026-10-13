@@ -1,3 +1,4 @@
+import { releaseWorkspaceCollaboration } from './collaboration/documentPresence';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   WorkspaceDoc,
@@ -158,6 +159,7 @@ function createDocumentLifecycle(): DocumentLifecycle {
           resource.unpublishHead();
           await resource.client.dispose();
         } finally {
+          releaseWorkspaceCollaboration(resource.document);
           await resource.document.destroy();
         }
       };

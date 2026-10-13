@@ -13,6 +13,7 @@ import { createTextGeometryProvider } from '@/features/editor/core/operations/te
 import { svgExportSceneContext } from '@/features/editor/core/operations/svgExportSceneContext';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportPolicy';
+import { effectiveExportReader } from './effectiveExportReader';
 import { saveFile } from '@/platform/saveFile';
 
 export interface RunExportInput {
@@ -147,7 +148,9 @@ async function runExportUnsafe(
   input: RunExportInput,
 ): Promise<OperationResult<ExportPayload>> {
   const { nodeId, setting } = input;
-  const graph = requireGraph();
+  const doc = getCurrentDoc();
+  const canonicalGraph = requireGraph();
+  const graph = effectiveExportReader(doc, canonicalGraph);
   const node = graph.getNode(nodeId);
   if (!node) {
     return {
@@ -161,7 +164,7 @@ async function runExportUnsafe(
     const result = serializeNodeToSvg(graph, nodeId, {
       text: createTextGeometryProvider(graph),
       contentsOnly: setting.contentsOnly ?? true,
-      scene: svgExportSceneContext(getCurrentDoc(), graph),
+      scene: svgExportSceneContext(doc, canonicalGraph),
     });
     if (!result.ok) {
       const mapped = mapExportError('svg', result.error);

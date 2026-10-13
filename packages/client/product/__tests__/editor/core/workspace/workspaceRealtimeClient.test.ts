@@ -1,3 +1,4 @@
+import { LocalScene } from '@repo/engine/scene';
 import { SceneGeometryProjection, SceneGeometrySystem } from '@repo/renderer';
 import { createDefaultGeometryStages } from '@repo/renderer/geometry-projection';
 import { createNode, textSchema } from '@repo/engine/nodes';
@@ -38,11 +39,14 @@ vi.mock('@repo/shared', async (importOriginal) => {
   return { ...actual, sha256: vi.fn(actual.sha256) };
 });
 
+import { getWorkspaceCollaboration } from '@/features/editor/core/workspace/collaboration/documentPresence';
+
 const documentId = 'document-1';
 const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
 
 class FakeSocket implements WorkspaceRealtimeSocket {
   readyState = 0;
+  bufferedAmount = 0;
   readonly sent: string[] = [];
   readonly closeCalls: Array<
     readonly [number | undefined, string | undefined]
@@ -148,6 +152,7 @@ function nextStateHash(previous: string, update: Uint8Array): string {
 
 async function startConnected(input: {
   doc: WorkspaceDoc;
+  webSocketProtocols?: readonly [string, ...string[]];
   socket?: FakeSocket;
   enqueueLargeUpdate?: WorkspaceRealtimeClientOptions['enqueueLargeUpdate'];
   freezeRealtimeUpdate?: WorkspaceRealtimeClientOptions['freezeRealtimeUpdate'];
@@ -169,7 +174,10 @@ async function startConnected(input: {
     document: input.doc,
     roomId: input.doc.id,
     endpoint: 'wss://crystal.test/realtime/workspace',
-    webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+    webSocketProtocols: input.webSocketProtocols ?? [
+      'crystal-workspace-v2',
+      'csrf-proof',
+    ],
     head,
     webSocketFactory: factory,
     createUpdateId: vi.fn(() => `update-local-${++updateOrdinal}`),
@@ -1307,7 +1315,8 @@ describe('authenticated WorkspaceDoc realtime client', () => {
         },
       }),
     );
-    system.init({ state } as never);
+    const localScene = new LocalScene(graph);
+    system.init({ state, localScene } as never);
     const updates = () =>
       connected.socket.sent
         .map((frame) => JSON.parse(frame))
@@ -1338,13 +1347,23 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       expect(resync).toHaveBeenCalledOnce();
       expect(graph.getVersion()).toBe(version);
       system.update();
+      expect(graph.getVersion()).toBe(version);
       expect(graph.getNode(node.id)!.components.transform).toMatchObject({
+        x: 9,
+        y: 8,
+        width: 76,
+        height: 24,
+      });
+      expect(
+        localScene.getEffectiveNode(node.id)!.components.transform,
+      ).toMatchObject({
         x: 9,
         y: 8,
         width: 75,
         height: 24,
       });
-      expect(updates()).toHaveLength(2);
+      expect(updates()).toHaveLength(1);
+      expect(updates()[0]).toEqual(userUpdate);
     } finally {
       release();
       system.destroy();
@@ -4222,7 +4241,7 @@ describe('a session behind the realtime socket', () => {
     await vi.waitFor(() => expect(sockets).toHaveLength(2));
     const after = session.requireRequestAuthorization().credential;
     expect(after).not.toBe(before);
-    expect(opened[1]).toEqual(['crystal-workspace-bearer-v2', after]);
+    expect(opened[1]).toEqual(['crystal-workspace-bearer-v3', after]);
     expect(refreshes()).toBe(1);
     expect(session.getSnapshot().status).toBe('authenticated');
     expect(head.store.getSnapshot().connectivity).not.toBe('revoked');
@@ -4280,7 +4299,7 @@ describe('a session behind the realtime socket', () => {
 
       await vi.waitFor(() => expect(sockets).toHaveLength(2));
       expect(opened[1]).toEqual([
-        'crystal-workspace-bearer-v2',
+        'crystal-workspace-bearer-v3',
         session.requireRequestAuthorization().credential,
       ]);
       expect(refreshes()).toBe(1);
@@ -4805,6 +4824,286 @@ describe('Task19 cached deletion conservative controls', () => {
         await client.dispose();
         server.destroy();
       }
+    },
+  );
+});
+
+describe('negotiated collaboration beside canonical document sync', () => {
+  it('receives v3 roster frames without failing strict durable frame parsing and publishes view state', async () => {
+    const doc = await openDoc();
+    const { client, socket, head } = await startConnected({
+      doc,
+      webSocketProtocols: ['crystal-workspace-v3', 'csrf-proof'],
+    });
+    const collaboration = getWorkspaceCollaboration(doc);
+    socket.message({
+      kind: 'collaboration',
+      version: 1,
+      event: 'snapshot',
+      documentId,
+      epoch: 'room',
+      clock: 1,
+      selfConnectionId: 'self',
+      participants: [
+        {
+          connectionId: 'peer',
+          userId: 'other',
+          state: {
+            seq: 1,
+            views: [
+              {
+                viewId: 'remote',
+                pageId: doc.getPages()[0]!.id,
+                cursor: { x: 10, y: 20 },
+                selectedNodeIds: [],
+                activity: 'active',
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(collaboration.getSnapshot()).toHaveLength(1);
+    expect(head.store.getSnapshot().connectivity).toBe('online');
+    collaboration.getView('main').publishLocalViewState({
+      pageId: doc.getPages()[0]!.id,
+      cursor: { x: 3, y: 4 },
+      selectedNodeIds: [],
+    });
+    await vi.waitFor(() =>
+      expect(
+        socket.sent
+          .map((raw) => JSON.parse(raw))
+          .some(
+            (frame) =>
+              frame.kind === 'collaboration' &&
+              frame.state?.views[0]?.cursor?.x === 3,
+          ),
+      ).toBe(true),
+    );
+    await client.dispose();
+  });
+
+  it('does not associate unrelated writes with an active preview', async () => {
+    const doc = await openDoc();
+    const { client, socket } = await startConnected({
+      doc,
+      webSocketProtocols: ['crystal-workspace-v3', 'csrf-proof'],
+    });
+    const view = getWorkspaceCollaboration(doc).getView('main');
+    view.publishLocalViewState({
+      pageId: doc.getPages()[0]!.id,
+      cursor: null,
+      selectedNodeIds: [],
+    });
+    view.setLocalPresence({
+      gestureId: 'active',
+      kind: 'drag',
+      nodeIds: [],
+      overrides: new Map(),
+    });
+    doc.ydoc.transact(
+      () => doc.ydoc.getMap('meta').set('unrelated', true),
+      doc,
+    );
+    const update = socket.sent
+      .map((raw) => JSON.parse(raw))
+      .find((frame) => frame.kind === 'update');
+    expect(update).toBeDefined();
+    expect(update.gesture).toBeUndefined();
+    await client.dispose();
+  });
+
+  it('finishes a multi-update authored gesture only after the last immutable update is accepted', async () => {
+    const doc = await openDoc();
+    const { client, socket } = await startConnected({
+      doc,
+      webSocketProtocols: ['crystal-workspace-v3', 'csrf-proof'],
+    });
+    const owner = getWorkspaceCollaboration(doc),
+      view = owner.getView('main');
+    socket.message({
+      kind: 'collaboration',
+      version: 1,
+      event: 'snapshot',
+      documentId,
+      epoch: 'room',
+      clock: 1,
+      selfConnectionId: 'self',
+      participants: [],
+    });
+    view.publishLocalViewState({
+      pageId: doc.getPages()[0]!.id,
+      cursor: null,
+      selectedNodeIds: [],
+    });
+    view.setLocalPresence({
+      gestureId: 'authored',
+      kind: 'drag',
+      nodeIds: [],
+      overrides: new Map(),
+    });
+    const end = view.beginAuthoredCommit('authored');
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('part-one', true), doc);
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('part-two', true), doc);
+    end();
+    view.setLocalPresence(null);
+    const updates = () =>
+      socket.sent
+        .map((raw) => JSON.parse(raw))
+        .filter((frame) => frame.kind === 'update');
+    const first = updates()[0];
+    expect(first.gesture).toEqual({ viewId: 'main', gestureId: 'authored' });
+    const firstHash = nextStateHash(
+      digest('a'),
+      new Uint8Array(Buffer.from(first.update, 'base64')),
+    );
+    socket.message({
+      kind: 'updateAccepted',
+      documentId,
+      generation: 3,
+      updateId: first.updateId,
+      serverSeq: 6,
+      stateHash: firstHash,
+    });
+    expect(
+      socket.sent
+        .map((raw) => JSON.parse(raw))
+        .some((frame) => frame.event === 'finish'),
+    ).toBe(false);
+    const second = updates()[1];
+    expect(second.gesture).toEqual({ viewId: 'main', gestureId: 'authored' });
+    const secondHash = nextStateHash(
+      firstHash,
+      new Uint8Array(Buffer.from(second.update, 'base64')),
+    );
+    socket.message({
+      kind: 'updateAccepted',
+      documentId,
+      generation: 3,
+      updateId: second.updateId,
+      serverSeq: 7,
+      stateHash: secondHash,
+    });
+    await vi.waitFor(() =>
+      expect(
+        socket.sent
+          .map((raw) => JSON.parse(raw))
+          .find((frame) => frame.event === 'finish'),
+      ).toMatchObject({
+        updateId: second.updateId,
+        serverSeq: 7,
+        viewId: 'main',
+        gestureId: 'authored',
+      }),
+    );
+    await client.dispose();
+  });
+  it.each([0, 128 * 1024])(
+    'finishes queued A after B begins on another page, even with %i buffered bytes',
+    async (bufferedAmount) => {
+      const doc = await openDoc();
+      const { client, socket } = await startConnected({
+        doc,
+        webSocketProtocols: ['crystal-workspace-v3', 'csrf-proof'],
+      });
+      const owner = getWorkspaceCollaboration(doc),
+        view = owner.getView('main');
+      socket.message({
+        kind: 'collaboration',
+        version: 1,
+        event: 'snapshot',
+        documentId,
+        epoch: 'room',
+        clock: 1,
+        selfConnectionId: 'self',
+        participants: [],
+      });
+      doc.ydoc.transact(
+        () => doc.ydoc.getMap('meta').set('previous', true),
+        doc,
+      );
+      view.publishLocalViewState({
+        pageId: doc.getPages()[0]!.id,
+        cursor: null,
+        selectedNodeIds: [],
+      });
+      view.setLocalPresence({
+        gestureId: 'A',
+        kind: 'drag',
+        nodeIds: [],
+        overrides: new Map(),
+      });
+      const end = view.beginAuthoredCommit('A');
+      doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('A', true), doc);
+      end();
+      view.setLocalPresence(null);
+      view.publishLocalViewState({
+        pageId: 'another-page',
+        cursor: null,
+        selectedNodeIds: [],
+      });
+      view.setLocalPresence({
+        gestureId: 'B',
+        kind: 'drag',
+        nodeIds: [],
+        overrides: new Map(),
+      });
+      expect(
+        owner.getLocalState().views[0]?.pendingGestures?.[0]?.gesture.id,
+      ).toBe('A');
+      const updates = () =>
+        socket.sent
+          .map((raw) => JSON.parse(raw))
+          .filter((frame) => frame.kind === 'update');
+      const first = updates()[0];
+      const firstHash = nextStateHash(
+        digest('a'),
+        new Uint8Array(Buffer.from(first.update, 'base64')),
+      );
+      socket.bufferedAmount = bufferedAmount;
+      socket.message({
+        kind: 'updateAccepted',
+        documentId,
+        generation: 3,
+        updateId: first.updateId,
+        serverSeq: 6,
+        stateHash: firstHash,
+      });
+      await vi.waitFor(() => expect(updates()).toHaveLength(2));
+      const second = updates()[1];
+      if (bufferedAmount === 0)
+        expect(second.gesture).toEqual({ viewId: 'main', gestureId: 'A' });
+      else expect(second.gesture).toBeUndefined();
+      const secondHash = nextStateHash(
+        firstHash,
+        new Uint8Array(Buffer.from(second.update, 'base64')),
+      );
+      socket.message({
+        kind: 'updateAccepted',
+        documentId,
+        generation: 3,
+        updateId: second.updateId,
+        serverSeq: 7,
+        stateHash: secondHash,
+      });
+      await vi.waitFor(() =>
+        expect(
+          socket.sent
+            .map((raw) => JSON.parse(raw))
+            .filter((frame) => frame.event === 'finish'),
+        ).toMatchObject([
+          {
+            gestureId: 'A',
+            updateId: second.updateId,
+            serverSeq: 7,
+            stateHash: secondHash,
+          },
+        ]),
+      );
+      expect(owner.getLocalState().views[0]?.gesture?.id).toBe('B');
+      expect(owner.getLocalState().views[0]?.pendingGestures).toBeUndefined();
+      await client.dispose();
     },
   );
 });

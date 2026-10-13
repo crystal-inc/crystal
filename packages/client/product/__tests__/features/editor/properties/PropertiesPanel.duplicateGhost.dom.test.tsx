@@ -181,9 +181,8 @@ describe('PropertiesPanel — the copy an Option-drag is carrying', () => {
     await waitFor(() => expect(inputValue('X')).toBe('11'));
   });
 
-  it('keeps reading the committed node while the overlay overrides it', async () => {
-    // An overridden real node is merged into a fresh object on every overlay
-    // read; reading it back would loop the panel's external-store snapshot.
+  it('reads effective committed-node overrides with a stable external snapshot', async () => {
+    // Effective reads allocate merged nodes; invalidation snapshots stay primitive.
     let overlay!: ReturnType<LocalScene['forOwner']>;
     await renderWithDoc(<PrimaryPropertiesPanel />, {
       setup: (doc) => {
@@ -210,6 +209,6 @@ describe('PropertiesPanel — the copy an Option-drag is carrying', () => {
       overlay.overrideNode('committed', { transform: { x: 300 } });
     });
 
-    await waitFor(() => expect(inputValue('X')).toBe('11'));
+    await waitFor(() => expect(inputValue('X')).toBe('300'));
   });
 });

@@ -189,3 +189,8 @@ export {
 export * from './operations/tokenThemes';
 export * from './operations/tokenSets';
 export * from './operations/tokens';
+
+export {
+  planValueSourcePreviews,
+  type ValueSourcePreviewOptions,
+} from './operations/values/planValueSourcePreviews';

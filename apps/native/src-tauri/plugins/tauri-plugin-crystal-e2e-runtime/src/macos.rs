@@ -13,7 +13,7 @@ use objc2::{
 use objc2_app_kit::{
     NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSScreen, NSView, NSWindow,
 };
-use objc2_core_graphics::{CGEvent, CGEventFlags};
+use objc2_core_graphics::{CGEvent, CGEventField, CGEventFlags};
 use objc2_foundation::{NSObjectNSDelayedPerforming, NSPoint, NSProcessInfo, NSString};
 use tauri::{
     async_runtime::{channel, Mutex as AsyncMutex},
@@ -36,6 +36,7 @@ type NativeExecutor<R> = SequenceExecutor<MonotonicClock, MacosEventSink<R>>;
 const APPKIT_ACTIVATION_TIMEOUT: Duration = Duration::from_secs(2);
 const APPKIT_ACTIVATION_POLL_INTERVAL: Duration = Duration::from_millis(10);
 const APPKIT_EVENT_SETTLE_INTERVAL: Duration = Duration::from_millis(16);
+const APPKIT_POINTER_GEOMETRY_TOLERANCE: f64 = 1e-6;
 static PRESSED_MOUSE_BUTTONS_OVERRIDE_INSTALLATION: OnceLock<Result<(), String>> = OnceLock::new();
 static PRESSED_MOUSE_BUTTONS_MASK: AtomicUsize = AtomicUsize::new(0);
 
@@ -707,6 +708,11 @@ fn dispatch_event(
                 format!("nativeType={:?}; window={}", native_type, window.windowNumber()),
             ))
         })?;
+    // Observe both native representations before synchronizing CG modifiers.
+    // Logical request geometry alone cannot prove the event WebKit receives.
+    let pre_event_point = native_event.locationInWindow();
+    let pre_event_delta = (native_event.deltaX(), native_event.deltaY());
+    let pre_event_window = native_event.windowNumber();
     let cg_event = native_event.CGEvent().ok_or_else(|| {
         Box::new(dispatch_error(
             InputErrorCode::NativeDispatchFailed,
@@ -717,19 +723,55 @@ fn dispatch_event(
             ),
         ))
     })?;
+    let cg_point = CGEvent::location(Some(&cg_event));
+    let cg_unflipped_point = CGEvent::unflipped_location(Some(&cg_event));
+    let cg_delta = (
+        CGEvent::integer_value_field(Some(&cg_event), CGEventField::MouseEventDeltaX),
+        CGEvent::integer_value_field(Some(&cg_event), CGEventField::MouseEventDeltaY),
+    );
     let cg_modifiers = cg_modifier_flags(&event.pressed_modifiers);
     CGEvent::set_flags(Some(&cg_event), cg_modifiers);
-    let native_event = NSEvent::eventWithCGEvent(&cg_event).ok_or_else(|| {
-        Box::new(dispatch_error(
+    // Keep the original exact-point NSEvent. The CG reconstruction path was
+    // observed to change X before WebKit dispatch. Its native
+    // modifiers were already supplied by the factory above; the backing flags
+    // can be synchronized without replacing the original object.
+    let post_event_point = native_event.locationInWindow();
+    let post_event_delta = (native_event.deltaX(), native_event.deltaY());
+    let post_event_window = native_event.windowNumber();
+    let original_after_flags_modifiers = native_event.modifierFlags();
+    if post_event_window != window.windowNumber()
+        || !post_event_point.x.is_finite()
+        || !post_event_point.y.is_finite()
+        || (post_event_point.x - window_point.x).abs() > APPKIT_POINTER_GEOMETRY_TOLERANCE
+        || (post_event_point.y - window_point.y).abs() > APPKIT_POINTER_GEOMETRY_TOLERANCE
+    {
+        return Err(Box::new(dispatch_error(
             InputErrorCode::NativeDispatchFailed,
-            "AppKit refused the modifier-synchronized Core Graphics event",
+            "Original pointer geometry differs after CG flag synchronization",
             format!(
-                "nativeType={native_type:?}; window={}; cgModifierFlags={}",
+                "nativeType={native_type:?}; expectedWindow={}; originalWindow={post_event_window}; expectedWindowPoint={window_point:?}; preWindowPoint={pre_event_point:?}; originalAfterFlagsWindowPoint={post_event_point:?}; cgLocation={cg_point:?}; originalAfterFlagsModifierFlags={}; cgModifierFlags={}",
                 window.windowNumber(),
-                cg_modifiers.0
+                original_after_flags_modifiers.0,
+                CGEvent::flags(Some(&cg_event)).0,
             ),
-        ))
-    })?;
+        )));
+    }
+    let post_event_view_point = webview.convertPoint_fromView(post_event_point, None);
+    // The inverse CSS projection is diagnostic only. Keep out-of-bounds values
+    // intact so native and physical points outside the WebView stay observable.
+    let css_point = |point: NSPoint| {
+        let x = point.x - view_bounds.origin_x;
+        let y = point.y - view_bounds.origin_y;
+        (
+            x,
+            if view_bounds.flipped {
+                y
+            } else {
+                view_bounds.height - y
+            },
+        )
+    };
+    let post_event_css = css_point(post_event_view_point);
 
     let responder = webview
         .hitTest(NSPoint {
@@ -749,8 +791,7 @@ fn dispatch_event(
     let first_responder_set = window.makeFirstResponder(Some(webview));
     let pressed_buttons_mask = pressed_mouse_buttons_mask(&event.pressed_buttons);
     set_pressed_mouse_buttons_override(pressed_buttons_mask)?;
-    let simulate_move_available =
-        webview.respondsToSelector(sel!(_simulateMouseMove:));
+    let simulate_move_available = webview.respondsToSelector(sel!(_simulateMouseMove:));
     let selector = delivery_selector(native_type, simulate_move_available).ok_or_else(|| {
         Box::new(dispatch_error(
             InputErrorCode::NativeDispatchFailed,
@@ -767,11 +808,21 @@ fn dispatch_event(
     // Schedule the responder call for the next main-run-loop turn so it cannot
     // re-enter the Tauri command currently producing it. Foundation retains
     // the argument until the delayed perform runs.
+    // Sample the physical pointer in the same AppKit screen convention as the
+    // expected point. These reads never move the cursor or alter the event.
+    let expected_screen_point = window.convertPointToScreen(window_point);
+    let physical_screen_point = NSEvent::mouseLocation();
+    let physical_window_point = window.convertPointFromScreen(physical_screen_point);
+    let physical_view_point = webview.convertPoint_fromView(physical_window_point, None);
+    let physical_css = css_point(physical_view_point);
+    let window_frame = window.frame();
+    let webview_frame = webview.frame();
+    let selector_name = selector.name().to_string_lossy();
     unsafe {
         webview.performSelector_withObject_afterDelay(selector, Some(&native_event), 0.0);
     }
     let delivery = "webview-responder-run-loop";
-    let diagnostic = format!(
+    let mut diagnostic = format!(
         "delivery={delivery} phase={:?} eventType={:?} timestamp={timestamp:.6} systemUptime={:.6} activationRequested={activation_requested} activationPolicy={:?} appActive={} windowNumber={} eventWindowNumber={} windowCanBecomeKey={} windowKey={} windowMain={} firstResponderSet={first_responder_set} pressedButtonsMask={pressed_buttons_mask} modifierFlags={} cgModifierFlags={} coordinateSpace={:?} mainScreenTop={:?} webviewBounds=({:.3},{:.3},{:.3},{:.3}) safeAreaInsets=({:.3},{:.3},{:.3},{:.3}) input=({},{}) viewPoint=({:.3},{:.3}) windowPoint=({:.3},{:.3}) hitTestResponder={} responderTarget=({},{}) eventRefAvailable={} cgEventAvailable={}",
         event.phase,
         native_type,
@@ -807,6 +858,15 @@ fn dispatch_event(
         !native_event.eventRef().is_null(),
         native_event.CGEvent().is_some(),
     );
+    diagnostic.push_str(&format!(
+        " programId={:?} tickIndex={:?} actionIndex={:?} dispatchPhase={:?} selector={selector_name} preNSEventWindowPoint={pre_event_point:?} preNSEventDelta={pre_event_delta:?} preNSEventWindowNumber={pre_event_window} cgLocation={cg_point:?} cgUnflippedLocation={cg_unflipped_point:?} cgDelta={cg_delta:?} postNSEventWindowPoint={post_event_point:?} postNSEventDelta={post_event_delta:?} postNSEventWindowNumber={post_event_window} originalAfterFlagsWindowPoint={post_event_point:?} originalAfterFlagsModifierFlags={} postWebviewPoint={post_event_view_point:?} postViewportCss={post_event_css:?} expectedAppkitScreenPoint={expected_screen_point:?} physicalAppkitScreenPoint={physical_screen_point:?} physicalWindowPoint={physical_window_point:?} physicalWebviewPoint={physical_view_point:?} physicalViewportCss={physical_css:?} windowFrame={window_frame:?} webviewFrame={webview_frame:?} webviewFlipped={}",
+        event.program_id,
+        event.tick_index,
+        event.action_index,
+        event.dispatch_phase,
+        original_after_flags_modifiers.0,
+        view_bounds.flipped,
+    ));
     Ok(diagnostic)
 }
 
@@ -834,6 +894,7 @@ fn dispatch_key_event(
         PhysicalKey::C => ("c", 8),
         PhysicalKey::V => ("v", 9),
         PhysicalKey::X => ("x", 7),
+        PhysicalKey::Z => ("z", 6),
     };
     let characters = NSString::from_str(characters);
     let modifiers = modifier_flags(&event.pressed_modifiers);

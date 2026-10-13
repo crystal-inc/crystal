@@ -219,6 +219,10 @@ export class RenderCoreGraphBinding {
     }
   }
 
+  hasChromeAnimations(): boolean {
+    return this.chromeProducer?.isAnimating() ?? false;
+  }
+
   serializeChrome(dirty?: DirtyFlags): Uint8Array | null {
     return this.chromeProducer?.serialize(dirty) ?? null;
   }

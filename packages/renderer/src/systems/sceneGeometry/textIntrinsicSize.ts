@@ -20,6 +20,20 @@ import {
 /** The only writing mode currently implemented by the text pipeline. */
 const WRITING_MODE: WritingMode = 'horizontal-tb';
 
+// Opaque resource generations follow the provider lifetime; they retain no
+// metrics, document content or source origins in pending causal work.
+const resourceVersions = new WeakMap<TextLayoutMetricsProvider, object>();
+export function textMetricsResourceVersion(
+  provider: TextLayoutMetricsProvider,
+): object {
+  let version = resourceVersions.get(provider);
+  if (!version) {
+    version = {};
+    resourceVersions.set(provider, version);
+  }
+  return version;
+}
+
 /**
  * Mirror of render-core's `render::text::layout::layout_width` — the ONLY use
  * the measurement makes of the box's width.
@@ -201,6 +215,7 @@ export function clearTextIntrinsicMetricsCache(
   provider: TextLayoutMetricsProvider,
 ): void {
   cachesByProvider.delete(provider);
+  resourceVersions.set(provider, {});
 }
 
 /**
@@ -335,7 +350,8 @@ export function measureTextIntrinsic(
   );
 
   const passCache = admission
-    ? (passCachesByAdmission.get(admission) ?? new Map<string, PassCacheEntry>())
+    ? (passCachesByAdmission.get(admission) ??
+      new Map<string, PassCacheEntry>())
     : undefined;
   if (admission && !passCachesByAdmission.has(admission)) {
     passCachesByAdmission.set(admission, passCache!);

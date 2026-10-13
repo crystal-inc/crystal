@@ -134,6 +134,42 @@ export async function finishE2EOnboarding(
             (element) => element.textContent?.trim() === 'Skip',
           );
           if (!button) return false;
+          // AnimatePresence updates the progress marker before replacing its old
+          // panel. Two stable RAFs can otherwise sample the preceding footer.
+          const form = button.closest('form');
+          const panels = form?.querySelectorAll('fieldset:not([inert])');
+          const current = document
+            .querySelector(
+              '[aria-label="Onboarding progress"] button[aria-current="step"]',
+            )
+            ?.getAttribute('aria-label');
+          if (
+            !panels ||
+            panels.length !== 1 ||
+            !current ||
+            panels[0]?.querySelector('h1')?.textContent?.trim() !==
+              current.replace(/^Question \d+: /, '')
+          )
+            return false;
+          // Footer position is the only motion relevant to the click. Its
+          // layout projection must finish; do not disable product animation.
+          for (
+            let ancestor = button.parentElement;
+            ancestor && ancestor !== form;
+            ancestor = ancestor.parentElement
+          ) {
+            const transform = getComputedStyle(ancestor).transform;
+            if (
+              transform !== 'none' &&
+              !new DOMMatrixReadOnly(transform).isIdentity
+            )
+              return false;
+          }
+          // A later question can grow after the preceding progress marker changed.
+          // Reestablish the physical visibility precondition before measuring its hit target.
+          const buttonRect = button.getBoundingClientRect();
+          if (buttonRect.y < 0 || buttonRect.bottom > innerHeight)
+            button.scrollIntoView({ block: 'center', inline: 'nearest' });
           const measure = () => {
             const r = button.getBoundingClientRect();
             return [r.x, r.y, r.width, r.height].join(',');

@@ -117,6 +117,7 @@ function PercentInner({ nodeId }: { nodeId: string }) {
   return (
     <SourceablePropertyInput
       nodeId={nodeId}
+      sceneTarget={{ kind: 'node', nodeId }}
       target={{ kind: 'appearance', field: 'opacity' }}
       value={Math.round(opacity * 100)}
       onChange={(v) => {

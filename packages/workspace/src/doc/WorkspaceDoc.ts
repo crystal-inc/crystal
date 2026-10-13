@@ -13,6 +13,7 @@
  */
 
 import * as Y from 'yjs';
+import { ySyncPluginKey } from 'y-prosemirror';
 import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import { PropertySourceDiagnostics } from '../indexes/PropertySourceDiagnostics';
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
@@ -42,6 +43,7 @@ import {
   transact,
   type ComponentIndexReader,
   type LocalOrigin,
+  type SceneGraphTransactionSource,
 } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
 import { reconcileAllPropertySourceDiagnostics } from '../operations/values/propagateValueSources';
@@ -398,6 +400,40 @@ export class WorkspaceDoc {
   private readonly pooled: boolean;
   private persistence?: WorkspacePersistenceProvider;
   private destroyed = false;
+  private readonly authoredGeometryOrigins = new Map<
+    LocalOrigin,
+    Set<object>
+  >();
+
+  /** Register the actual origin while its authored atomic scope is open. */
+  registerAuthoredGeometryOrigin(origin: LocalOrigin): () => void {
+    const registration = {};
+    const registrations =
+      this.authoredGeometryOrigins.get(origin) ?? new Set<object>();
+    registrations.add(registration);
+    this.authoredGeometryOrigins.set(origin, registrations);
+    return () => {
+      registrations.delete(registration);
+      if (!registrations.size) this.authoredGeometryOrigins.delete(origin);
+    };
+  }
+
+  /** Classify synchronously; retain only document lifetime after the scope closes. */
+  captureAuthoredGeometrySource(
+    source: SceneGraphTransactionSource,
+  ): (() => boolean) | null {
+    if (this.destroyed || !source.local) return null;
+    const origin = source.origin;
+    if (
+      origin !== this &&
+      (this._undo === null || origin !== this._undo.manager) &&
+      origin !== ySyncPluginKey &&
+      !this.authoredGeometryOrigins.has(origin as LocalOrigin)
+    )
+      return null;
+    return () => !this.destroyed;
+  }
+
   private runtimeInitialized = false;
   private readonly onFreshDocument: WorkspaceDocOptions['onFreshDocument'];
   private awaitingAuthority = false;
@@ -1355,6 +1391,7 @@ export class WorkspaceDoc {
   private async teardown(primaryError?: unknown): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.authoredGeometryOrigins.clear();
     if (this.revisionObserverAttached) {
       this.ydoc.off('afterTransaction', this.afterRevisionTransaction);
       this.revisionObserverAttached = false;

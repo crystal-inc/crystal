@@ -59,6 +59,12 @@ function createWebviewNavigation(): NavigationHost {
   };
 }
 
+/** An OS delivery is external to RouterProvider.navigate and must notify its subscribers. */
+export function replaceNativeNavigation(navigation: NavigationHost, path: string): void {
+  navigation.replace(path);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
 function createToolbarGlassHost(): ToolbarGlassHost {
   let viewportHeight = window.innerHeight;
   return {

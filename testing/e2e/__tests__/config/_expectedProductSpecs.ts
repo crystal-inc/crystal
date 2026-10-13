@@ -103,6 +103,11 @@ export const ORDINARY_PRODUCT_SPECS = [
 
 export const TEAMS_SPECS = [
   'specs/teams/guest-file-access.e2e.ts',
+  'specs/teams/live-collaboration.e2e.ts',
+  'specs/teams/live-collaboration-tools.e2e.ts',
+  'specs/teams/live-collaboration-text.e2e.ts',
+  'specs/teams/live-collaboration-tokens.e2e.ts',
+  'specs/teams/live-collaboration-native.e2e.ts',
   'specs/teams/membership-journey.e2e.ts',
   'specs/teams/native-links.e2e.ts',
   'specs/teams/pending-origins.e2e.ts',

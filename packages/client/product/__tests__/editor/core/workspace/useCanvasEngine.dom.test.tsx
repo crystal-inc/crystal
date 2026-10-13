@@ -80,7 +80,7 @@ vi.mock('@/platform', () => ({
 }));
 
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
-import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { getCurrentPresence } from '@/features/editor/core/engine/presenceProvider';
 import { readEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import { usePerformanceTab } from '@/features/editor/devtools/tabs/performance/usePerformanceTab';
@@ -160,6 +160,7 @@ describe('useCanvasEngine — one render-core backend', () => {
   });
 
   it('builds the render-core fork with the real provider and reports READY', async () => {
+    const presence = getCurrentPresence();
     mountWithContainer();
     expect(loadRenderCore).toHaveBeenCalledTimes(1);
     await waitFor(() =>
@@ -169,11 +170,11 @@ describe('useCanvasEngine — one render-core backend', () => {
       loadedCore,
       expect.any(HTMLCanvasElement),
     );
-    // The fork receives the SAME production stateProvider + presenceProvider.
+    // The fork captures the concrete presence belonging to this view.
     expect(forkInit).toHaveBeenCalledWith(
       expect.any(HTMLElement),
       realStateProvider,
-      presenceProvider,
+      presence,
     );
     await waitFor(() =>
       expect(useRendererStatusStore.getState().status).toEqual({
@@ -329,8 +330,8 @@ describe('useCanvasEngine — one render-core backend', () => {
     const { result, div } = mountWithContainer();
     const canvas = div.querySelector('canvas')!;
     let hovered = true;
-    vi.spyOn(canvas, 'matches').mockImplementation((selector) =>
-      selector === ':hover' && hovered,
+    vi.spyOn(canvas, 'matches').mockImplementation(
+      (selector) => selector === ':hover' && hovered,
     );
 
     window.dispatchEvent(new KeyboardEvent('keyup', { key: 'r' }));

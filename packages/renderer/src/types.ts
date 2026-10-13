@@ -13,6 +13,7 @@ import type { EditIntent } from '@repo/engine/operations';
 import type {
   ComponentIndexReader,
   SceneGraphLike,
+  SceneGraphTransactionSource,
   SceneGraphsByPage,
   CollectionKey,
   CollectionItem,
@@ -197,6 +198,12 @@ export interface CanvasStateProvider {
 
   /** Gate background geometry persistence without disabling explicit user edits. */
   canCommitDerivedGeometry?(): boolean;
+  /** Projection readiness is independent of document edit permission. */
+  canProjectDerivedGeometry?(): boolean;
+  /** Capture exact local authorship now; retain only this revocable permission. */
+  getGeometryPublicationPermit?(
+    source: SceneGraphTransactionSource,
+  ): (() => boolean) | null;
 
   // Selection mutations
   select(

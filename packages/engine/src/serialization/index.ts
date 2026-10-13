@@ -3,4 +3,7 @@ export * from './nativeSceneResources';
 export * from './candidateResourceManifest';
 export * from './bundledInterCandidateResources';
 export * from './candidateRevisionDigest';
-export { isImageContentHash } from './nativeSceneComponentValidation';
+export {
+  isImageContentHash,
+  validateComponents as validateNativeSceneComponents,
+} from './nativeSceneComponentValidation';

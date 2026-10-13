@@ -1,4 +1,7 @@
-import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
+import {
+  registerLiveTestScene,
+  useResolvedNodeTargets,
+} from '@test/_sceneTargetTestUtils';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -9,11 +12,15 @@ import { LocalScene } from '@repo/engine/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useCornerRadius } from '@/features/editor/ui/properties/hooks/useCornerRadius';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createTestNode } from '@repo/engine/testing';
+
+const liveSceneReleases: Array<() => void> = [];
+afterEach(() => {
+  for (const release of liveSceneReleases.splice(0)) release();
+});
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
@@ -25,6 +32,8 @@ async function setup(): Promise<{
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
+  const scene = registerLiveTestScene(doc);
+  liveSceneReleases.push(scene.release);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );
@@ -33,10 +42,6 @@ async function setup(): Promise<{
 
 // The scrub tests drive the module-level live-edit controller; reset the
 // engine singletons after each so no gesture / doc / overlay leaks into the next.
-afterEach(() => {
-  setCurrentDoc(null);
-  setCurrentLocalScene(null);
-});
 
 describe('useCornerRadius', () => {
   it('returns uniform value for 1-id selection', async () => {
@@ -142,7 +147,7 @@ describe('useCornerRadius', () => {
     // release commits through a real `doc.atomic` (exactly one labeled entry).
     const localScene = new LocalScene(page.sceneGraph);
     setCurrentDoc(doc);
-    setCurrentLocalScene(localScene);
+    liveSceneReleases.push(registerLiveTestScene(doc, localScene).release);
 
     const { result } = renderHook(
       () => ({

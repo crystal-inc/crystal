@@ -26,7 +26,6 @@ import {
   getCurrentLocalScene,
   subscribeCurrentLocalScene,
 } from '@/features/editor/core/engine/currentLocalScene';
-import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import type { NumberEditBinding } from '../inputs/NumberEditBinding';
 import { PROPERTY_TARGET } from '../propertyTargets';
 import {
@@ -38,7 +37,10 @@ import {
   createLayoutChildSizingEditIntents,
 } from '@/features/editor/core/operations/createLayoutChildEditIntents';
 import { AUTO_LAYOUT_PROPERTY_TARGETS } from '@/features/editor/core/operations/autoLayoutPropertyTargets';
-import { useLayoutEditSelection } from '@/features/editor/core/workspace/useLayoutEditSession';
+import {
+  useLayoutEditSelection,
+  useViewEditState,
+} from '@/features/editor/core/workspace/useLayoutEditSession';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import {
   isCounterAxisLayout,
@@ -46,9 +48,8 @@ import {
   reduceLayoutChildSelection,
 } from '@/features/editor/core/operations/autoLayoutSelection';
 
-const layoutState = createStateProvider();
-
 function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
+  const { state: layoutState, presence } = useViewEditState();
   const targetKey = targets
     .map(({ target }) => sceneTargetKey(target))
     .join('\0');
@@ -64,18 +65,19 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
   }, []);
   const begin = useCallback(() => {
     cancel();
-    const localScene = getCurrentLocalScene();
+    const localScene = getCurrentLocalScene(presence);
     if (!localScene) return;
     const session = new LayoutLiveEditSession({
       state: layoutState,
       localScene,
+      presence,
     });
     session.begin();
     current.current = { session, targetKey };
-  }, [cancel, targetKey]);
+  }, [cancel, targetKey, layoutState, presence]);
   const intents = useCallback(
     (edit: FlexLayoutEdit) => {
-      const localScene = getCurrentLocalScene();
+      const localScene = getCurrentLocalScene(presence);
       return createAutoLayoutEditIntents(targets, edit, ({ node }) =>
         localScene
           ? localScene
@@ -84,7 +86,7 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
           : [],
       );
     },
-    [targets],
+    [targets, presence],
   );
   const write = useCallback(
     (nextLabel: string, edit: FlexLayoutEdit) => {
@@ -96,11 +98,12 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
       }
       active?.session.cancel();
       current.current = null;
-      const localScene = getCurrentLocalScene();
+      const localScene = getCurrentLocalScene(presence);
       if (!localScene) return;
       const discrete = new LayoutLiveEditSession({
         state: layoutState,
         localScene,
+        presence,
       });
       discrete.begin();
       discrete.preview(intents(edit));
@@ -108,7 +111,7 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
         console.error('[useAutoLayout] commit failed', error);
       });
     },
-    [intents, targetKey],
+    [intents, targetKey, layoutState, presence],
   );
   const end = useCallback(() => {
     const active = current.current;
@@ -136,7 +139,7 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
   );
 
   useMountEffect(() => {
-    const unsubscribe = subscribeCurrentLocalScene(cancel);
+    const unsubscribe = subscribeCurrentLocalScene(cancel, presence);
     return () => {
       unsubscribe();
       cancel();
@@ -267,6 +270,7 @@ export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
 }
 
 export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
+  const { presence } = useViewEditState();
   const editLayout = useLayoutEditSelection(targets);
   const nodes = targets.map(({ node }) => node);
   const read = useNodeReader(nodes);
@@ -313,7 +317,7 @@ export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
     value: FlexItemSizing,
   ) =>
     editLayout(EDIT_LABEL.layoutChildSizing, ({ target, node }) => {
-      const localScene = getCurrentLocalScene();
+      const localScene = getCurrentLocalScene(presence);
       const parent = node.parentId
         ? (localScene?.getEffectiveNode(node.parentId) ??
           parentById.get(node.parentId) ??

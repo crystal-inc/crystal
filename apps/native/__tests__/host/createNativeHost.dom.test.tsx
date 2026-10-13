@@ -12,7 +12,9 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { readFile, writeFile } from '@tauri-apps/plugin-fs';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
-import { createNativeHost } from '../../src/host/createNativeHost';
+import { useNavigation } from '@/navigation/RouterProvider';
+import { receiveNativeInvitations } from '../../src/host/invitationDeepLink';
+import { createNativeHost, replaceNativeNavigation } from '../../src/host/createNativeHost';
 
 type NativeDragDropPayload =
   | {
@@ -528,4 +530,75 @@ it('missing public application configuration is explicitly unavailable', () => {
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+
+it('warm native invitation updates the actual router and survives explicit auth navigation', async () => {
+  const previous = Reflect.get(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+  Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+  window.history.replaceState(null, '', '/drafts');
+  const host = createNativeHost();
+  const restore = installClientHost(host);
+  const capture = vi.fn<(intent: ReturnType<ReturnType<typeof useNavigation>['captureNavigation']>) => void>();
+  function RouteProbe() {
+    const current = useNavigation();
+    return createElement('div', null,
+      createElement('output', null, JSON.stringify({ route: current.route, pendingTarget: current.pendingTarget })),
+      createElement('button', { id: 'sign-in', onClick: () => current.navigate({ screen: 'sign-in' }) }, 'Sign in'),
+      createElement('button', { id: 'sign-up', onClick: () => current.navigate({ screen: 'sign-up' }) }, 'Sign up'),
+      createElement('button', { id: 'resume', onClick: () => current.resumeAfterSignIn() }, 'Resume'),
+      createElement('button', { id: 'capture', onClick: () => capture(current.captureNavigation()) }, 'Capture'),
+    );
+  }
+  const container = document.createElement('div'); document.body.append(container);
+  const root = createRoot(container);
+  const readRoute = () => JSON.parse(container.querySelector('output')!.textContent!);
+  const click = (id: string) => {
+    const button = container.querySelector(`#${id}`);
+    if (!(button instanceof HTMLButtonElement)) throw new Error('missing action');
+    button.click();
+  };
+  const receiver = receiveNativeInvitations({
+    scheme: 'crystal-auth', getCurrent: async () => null, onOpenUrl: deepLinks.onOpenUrl,
+    deliver: (target) => replaceNativeNavigation(host.navigation, target),
+  });
+  try {
+    await receiver.ready;
+    await act(async () => root.render(createElement(RouterProvider, null, createElement(RouteProbe))));
+    await act(async () => deepLinks.deliver('crystal-auth://invitations#token=warm-proof'));
+    expect(readRoute().route).toEqual({ screen: 'invitation', token: 'warm-proof' });
+    await act(async () => click('sign-in'));
+    await act(async () => click('sign-up'));
+    expect(readRoute().pendingTarget).toEqual({ screen: 'invitation', token: 'warm-proof' });
+    await act(async () => click('resume'));
+    expect(readRoute().route).toEqual({ screen: 'invitation', token: 'warm-proof' });
+    await act(async () => click('capture'));
+    await act(async () => deepLinks.deliver('crystal-auth://invitations#token=newer-proof'));
+    expect(capture.mock.calls[0]?.[0].isCurrent()).toBe(false);
+    expect(readRoute().route).toEqual({ screen: 'invitation', token: 'newer-proof' });
+  } finally {
+    receiver.dispose(); await act(async () => root.unmount()); container.remove(); restore();
+    Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', previous);
+    window.history.replaceState(null, '', '/');
+  }
+});
+
+it('invitation and provider listeners remain independent while a native sign-in is outstanding', async () => {
+  const host = createNativeHost({ documentLocation: { protocol: 'tauri:' } });
+  if (host.sessionCarrier.kind !== 'bearer') throw new Error('expected bearer');
+  const receiver = receiveNativeInvitations({
+    scheme: 'crystal-auth', getCurrent: async () => null, onOpenUrl: deepLinks.onOpenUrl,
+    deliver: (target) => replaceNativeNavigation(host.navigation, target),
+  });
+  await receiver.ready;
+  const pending = host.sessionCarrier.openProviderSignIn('https://api.test/auth/oidc/google/start?client=native', new AbortController().signal);
+  try {
+    await vi.waitFor(() => expect(openUrl).toHaveBeenCalled());
+    deepLinks.deliver('crystal-auth://invitations#token=recipient');
+    expect(window.location.hash).toBe('#token=recipient');
+    deepLinks.deliver('crystal-auth://callback?code=provider-code');
+    await expect(pending).resolves.toEqual({ code: 'provider-code' });
+    expect(window.location.pathname).toBe('/invitations');
+    expect(window.location.hash).toBe('#token=recipient');
+  } finally { receiver.dispose(); window.history.replaceState(null, '', '/'); }
 });

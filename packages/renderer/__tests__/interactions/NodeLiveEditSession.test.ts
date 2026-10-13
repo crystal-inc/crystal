@@ -563,3 +563,35 @@ it('drops the gesture preview and never commits when edit is revoked before poin
   expect(graph.getNode('rect')?.components.transform.x).toBe(0);
   expect(localScene.isOverridden('rect')).toBe(false);
 });
+
+it('scopes only the actual authored commit and ends its scope before releasing preview', async () => {
+  const f = setup();
+  const events: string[] = [];
+  const presence: PresenceProvider = f.presence;
+  presence.beginAuthoredCommit = (id) => {
+    events.push(`begin:${id}`);
+    return () => {
+      expect(presence.getLocalPresence()?.gestureId).toBe('causal');
+      events.push('end');
+    };
+  };
+  const session = new NodeLiveEditSession({
+    presence,
+    state: f.state,
+    localScene: f.localScene.forOwner('causal'),
+    overlay: 'presence',
+    gestureId: 'causal',
+  });
+  session.begin(['rect']);
+  session.preview({
+    kind: 'node',
+    id: 'rect',
+    patch: {
+      transform: { ...f.graph.getNode('rect')!.components.transform, x: 20 },
+    },
+  });
+  expect(events).toEqual([]);
+  await session.commit('Move', () => events.push('apply'));
+  expect(events).toEqual(['begin:causal', 'apply', 'end']);
+  expect(presence.getLocalPresence()).toBeNull();
+});

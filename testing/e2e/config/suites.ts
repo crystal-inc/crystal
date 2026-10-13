@@ -221,6 +221,27 @@ export function pageSessionForSpec(_spec: string): PageSession {
 }
 
 export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
+  // Separate drivers exercise each renderer's actual held-input transport.
+  'specs/teams/live-collaboration.e2e.ts': {
+    platforms: ['web'],
+    automationProfiles: ['web-chromium'],
+  },
+  'specs/teams/live-collaboration-tools.e2e.ts': {
+    platforms: ['web'],
+    automationProfiles: ['web-chromium'],
+  },
+  'specs/teams/live-collaboration-text.e2e.ts': {
+    platforms: ['web'],
+    automationProfiles: ['web-chromium'],
+  },
+  'specs/teams/live-collaboration-tokens.e2e.ts': {
+    platforms: ['web'],
+    automationProfiles: ['web-chromium'],
+  },
+  'specs/teams/live-collaboration-native.e2e.ts': {
+    platforms: ['macos'],
+    automationProfiles: ['macos-embedded'],
+  },
   'specs/teams/pending-origins.e2e.ts': {
     platforms: ['web'],
     automationProfiles: ['web-chromium'],

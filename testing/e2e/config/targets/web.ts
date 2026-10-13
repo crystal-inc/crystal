@@ -123,7 +123,11 @@ const capabilities = {
     // it never had this transform. Without the flag the two targets read the
     // same paint as different colours, and a spec asserting one constant on
     // both could only ever be right on one of them.
-    args: ['--window-size=1200,800', '--force-color-profile=srgb'],
+    args: [
+      '--window-size=1200,800',
+      '--force-color-profile=srgb',
+      ...(process.env.CRYSTAL_E2E_HEADLESS === '1' ? ['--headless=new'] : []),
+    ],
     // A product export is a browser download. Landing it in the harness's
     // export OUTPUT directory, without a save prompt, is what lets a file spec
     // assert the file appeared through `listExportedFiles()`. A LOCAL browser

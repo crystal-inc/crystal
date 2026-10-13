@@ -194,6 +194,23 @@ test('encodes native keyboard-only clipboard chords', () => {
   }
 });
 
+test('encodes Meta+Z Undo through the physical native key route', () => {
+  for (const key of ['z', 'Z']) {
+    const program = createInputProgram('native-undo', [
+      inputTick([keyDown('Meta')]),
+      inputTick([keyDown(key)]),
+      inputTick([keyUp(key)]),
+      inputTick([keyUp('Meta')]),
+    ]);
+    assert.deepEqual(encodeNativePointerProgram(program).ticks, [
+      { durationMs: 0, actions: [{ type: 'modifierDown', modifier: 'meta' }] },
+      { durationMs: 0, actions: [{ type: 'keyDown', key: 'z' }] },
+      { durationMs: 0, actions: [{ type: 'keyUp', key: 'z' }] },
+      { durationMs: 0, actions: [{ type: 'modifierUp', modifier: 'meta' }] },
+    ]);
+  }
+});
+
 test('rejects wheel-only programs with a deterministic capability diagnostic', () => {
   const program = createInputProgram('wheel-only', [
     inputTick([wheelScroll(viewportPoint(2, 3), 0, 20)]),

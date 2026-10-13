@@ -41,6 +41,7 @@
     "testcontainers": "12.1.0",
     "tsx": "catalog:",
     "typescript": "catalog:typescript-5",
-    "webdriverio": "9.29.1"
+    "webdriverio": "9.29.1",
+    "yjs": "catalog:"
   }
 }

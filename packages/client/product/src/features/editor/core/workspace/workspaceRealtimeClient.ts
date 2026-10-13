@@ -1,4 +1,9 @@
 import {
+  CollaborationServerFrameSchema,
+  type CollaborationState,
+} from '@repo/api-contracts';
+import { getWorkspaceCollaboration } from './collaboration/documentPresence';
+import {
   inspectRawWorkspaceUpdateProtection,
   type UndoStackItem,
   type WorkspaceDoc,
@@ -225,6 +230,7 @@ export type WorkspaceRealtimeClientUpdateFrameV1 = Readonly<{
   generation: number;
   updateId: string;
   update: string;
+  gesture?: { readonly viewId: string; readonly gestureId: string };
 }>;
 
 export type WorkspaceRealtimeServerUpdateFrameV1 =
@@ -249,6 +255,7 @@ export type WorkspaceRealtimeServerUpdateFrameV1 =
 
 export interface WorkspaceRealtimeSocket {
   readonly readyState: number;
+  readonly bufferedAmount?: number;
   addEventListener(type: string, listener: (event: unknown) => void): void;
   removeEventListener(type: string, listener: (event: unknown) => void): void;
   send(data: string): void;
@@ -653,6 +660,64 @@ export function createWorkspaceRealtimeClient(
   const setTimer = options.setTimer ?? defaultSetTimer;
   const fetchDocument: AuthorizedFetch =
     options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+  const collaboration = getWorkspaceCollaboration(options.document);
+  const flushCollaboration = (): boolean => {
+    if (
+      !collaborationProtocol ||
+      socket?.readyState !== 1 ||
+      !handshakeAccepted ||
+      latestCollaboration === undefined
+    )
+      return false;
+    if ((socket.bufferedAmount ?? 0) > 64 * 1024) return false;
+    const state = latestCollaboration;
+    latestCollaboration = undefined;
+    socket.send(
+      JSON.stringify({ kind: 'collaboration', version: 1, documentId, state }),
+    );
+    return true;
+  };
+  const scheduleCollaboration = (): void => {
+    if (!collaborationProtocol || disposed || cancelCollaborationTick) return;
+    cancelCollaborationTick = setTimer(() => {
+      cancelCollaborationTick = null;
+      flushCollaboration();
+      if (latestCollaboration !== undefined && handshakeAccepted)
+        scheduleCollaboration();
+    }, 33);
+  };
+  const detachCollaboration = collaboration.attachTransport(
+    (state) => {
+      latestCollaboration = state;
+      scheduleCollaboration();
+    },
+    (receipt) => {
+      if (
+        !collaborationProtocol ||
+        socket?.readyState !== 1 ||
+        !handshakeAccepted
+      )
+        return;
+      flushCollaboration();
+      socket.send(
+        JSON.stringify({
+          kind: 'collaboration',
+          version: 1,
+          event: 'finish',
+          documentId,
+          viewId: receipt.viewId,
+          gestureId: receipt.gestureId,
+          updateId: receipt.updateId,
+          generation: receipt.generation,
+          serverSeq: receipt.serverSeq,
+          stateHash: receipt.stateHash,
+        }),
+      );
+    },
+  );
+  const detachCollaborationHead = options.head.store.subscribe(() =>
+    collaboration.publishApplied(options.head.store.getSnapshot()),
+  );
   const pending: PendingUpdate[] = [];
   // Pending items are frozen, so each large local update is hashed once.
   const pendingHashes = new WeakMap<PendingUpdate, string>();
@@ -672,6 +737,11 @@ export function createWorkspaceRealtimeClient(
   let socketProtocols: readonly [string, ...string[]] | null = null;
   let detachSocketListeners: (() => void) | null = null;
   let socketEpoch = 0;
+  let collaborationProtocol = false;
+  let legacyFallback = false;
+  let handshakeAccepted = false;
+  let latestCollaboration: CollaborationState | null | undefined;
+  let cancelCollaborationTick: (() => void) | null = null;
   let access: RoomAccess | null = null;
   let inFlightUpdateId: string | null = null;
   let cancelReconnect: (() => void) | null = null;
@@ -750,6 +820,11 @@ export function createWorkspaceRealtimeClient(
 
   // Every path that drops a socket passes here, so no replay outlives it.
   const clearSocketListeners = (): void => {
+    handshakeAccepted = false;
+    cancelCollaborationTick?.();
+    cancelCollaborationTick = null;
+    latestCollaboration = undefined;
+    collaboration.connectionLost();
     abortReconciliation();
     snapshotDownload?.abort();
     snapshotDownload = null;
@@ -792,6 +867,11 @@ export function createWorkspaceRealtimeClient(
   };
 
   const resolveHandshake = (): void => {
+    handshakeAccepted = true;
+    if (collaborationProtocol) {
+      latestCollaboration = collaboration.getLocalState();
+      scheduleCollaboration();
+    }
     resolveConnection?.();
     resolveConnection = null;
     rejectConnection = null;
@@ -1016,6 +1096,7 @@ export function createWorkspaceRealtimeClient(
           if (!disposed) failProtocol(error);
         });
     }
+    if (item) collaboration.acknowledgeQueuedUpdate({ ...receipt, updateId });
     if (index >= 0) pending.splice(index, 1);
     stagedReceipts.delete(updateId);
     stagedUpdates.delete(updateId);
@@ -1320,12 +1401,30 @@ export function createWorkspaceRealtimeClient(
       stageUpdate(next, head.generation);
       return;
     }
+    let frameGesture: WorkspaceRealtimeClientUpdateFrameV1['gesture'];
+    if (collaborationProtocol) {
+      const gesture = collaboration.queuedAssociation(next.updateId);
+      if (gesture) {
+        latestCollaboration = collaboration.getLocalState();
+        const advertised = latestCollaboration.views.some(
+          (view) =>
+            view.viewId === gesture.viewId &&
+            (view.gesture?.id === gesture.gestureId ||
+              view.pendingGestures?.some(
+                (entry) => entry.gesture.id === gesture.gestureId,
+              )),
+        );
+        if (advertised && flushCollaboration()) frameGesture = gesture;
+        // Durable correlation survives a dropped transient frame; exact receipt validation owns finish.
+      }
+    }
     const frame: WorkspaceRealtimeClientUpdateFrameV1 = {
       kind: 'update',
       documentId,
       generation: head.generation,
       updateId: next.updateId,
       update: bytesToBase64(next.update),
+      ...(frameGesture ? { gesture: frameGesture } : {}),
     };
     inFlightUpdateId = next.updateId;
     socket.send(JSON.stringify(frame));
@@ -1910,7 +2009,18 @@ export function createWorkspaceRealtimeClient(
     )
       return;
     try {
-      enqueueLocalUpdate(update);
+      const updateId = enqueueLocalUpdate(update);
+      if (
+        collaborationProtocol &&
+        (origin === options.document ||
+          (origin !== null &&
+            typeof origin === 'object' &&
+            'kind' in origin &&
+            (origin.kind === 'local' ||
+              origin.kind === 'action' ||
+              origin.kind === 'drag')))
+      )
+        collaboration.captureQueuedUpdate(updateId, origin);
       pump();
     } catch (error) {
       failProtocol(error);
@@ -1984,6 +2094,12 @@ export function createWorkspaceRealtimeClient(
           'SESSION_SUBPROTOCOL_PROOF_REQUIRED',
         );
       }
+      if (legacyFallback && protocols[0].endsWith('-v3'))
+        protocols = [
+          protocols[0].replace(/-v3$/, '-v2'),
+          ...protocols.slice(1),
+        ];
+      collaborationProtocol = protocols[0].endsWith('-v3');
       const nextSocket = createSocket(options.endpoint, protocols);
       socket = nextSocket;
       const armHandshakeTimer = (delayMs: number, reason: string): void => {
@@ -2028,9 +2144,21 @@ export function createWorkspaceRealtimeClient(
       const onMessage = (event: unknown): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
         try {
-          const parsed = serverFrameSchema.parse(
-            JSON.parse(socketMessageData(event)) as unknown,
-          );
+          const wire: unknown = JSON.parse(socketMessageData(event));
+          if (
+            wire !== null &&
+            typeof wire === 'object' &&
+            'kind' in wire &&
+            wire.kind === 'collaboration'
+          ) {
+            if (!collaborationProtocol)
+              throw new WorkspaceRealtimeProtocolError(
+                'UNNEGOTIATED_COLLABORATION_FRAME',
+              );
+            collaboration.receive(CollaborationServerFrameSchema.parse(wire));
+            return;
+          }
+          const parsed = serverFrameSchema.parse(wire);
           // Any valid frame proves the server processed `hello`.
           clearHandshakeTimer();
           // A terminal stop jumps the queue: the server closes right after it,
@@ -2061,11 +2189,24 @@ export function createWorkspaceRealtimeClient(
       };
       const onClose = (event: unknown): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
+        const wasAccepted = handshakeAccepted;
         socket = null;
         socketProtocols = null;
         clearSocketListeners();
         releaseSocketInFlight();
         const code = socketCloseCode(event);
+        if (
+          collaborationProtocol &&
+          !legacyFallback &&
+          !wasAccepted &&
+          code !== CLOSE.unauthenticated &&
+          code !== CLOSE.forbidden &&
+          code !== CLOSE.protocolRetired
+        ) {
+          legacyFallback = true;
+          scheduleReconnectAfterLoss();
+          return;
+        }
         if (code === CLOSE.protocolRetired) {
           options.head.setConnectivity('failed', 'protocol-retired');
           rejectHandshake(
@@ -2144,6 +2285,8 @@ export function createWorkspaceRealtimeClient(
       if (disposed) return;
       disposed = true;
       outgoingReadinessController.abort();
+      detachCollaboration();
+      detachCollaborationHead();
       cancelReconnect?.();
       cancelReconnect = null;
       detachDocument();
