@@ -5,6 +5,10 @@
 //! lives here rather than under the shared `apple` folder.
 pub mod app_icon;
 pub mod app_updates;
+pub mod color_sampler;
 pub mod cursor;
 pub mod sandbox;
 pub mod toolbar_glass;
+
+#[cfg(feature = "e2e-runtime")]
+pub mod own_window_capture;

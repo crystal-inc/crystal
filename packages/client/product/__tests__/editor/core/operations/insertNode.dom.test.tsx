@@ -81,7 +81,14 @@ describe('insertNode (canonical)', () => {
         },
       } as never,
     });
-    await applyAutoLayout({ nodeIds: [parent.data!.nodeId] });
+    await applyAutoLayout({
+      nodeIds: [parent.data!.nodeId],
+      // Insertion must settle an authored Hug parent, not change a fixed snapshot.
+      config: {
+        sizing: { horizontal: 'hug', vertical: 'hug' },
+        padding: { top: 10, right: 10, bottom: 10, left: 10 },
+      },
+    });
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
     const before = JSON.stringify(

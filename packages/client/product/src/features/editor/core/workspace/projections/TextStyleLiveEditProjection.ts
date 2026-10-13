@@ -28,7 +28,8 @@ import type {
   WorkspaceDoc,
   WorkspaceMutationContext,
 } from '@repo/workspace';
-import { runWorkspaceAction } from '../workspaceActions';
+import type { SelectionSnapshot } from '../selectionSnapshot';
+import { runWorkspaceAction, submitWorkspaceAction } from '../workspaceActions';
 import { captureEditedTextCreationProperties } from '../../text-creation-properties/captureCurrentTextCreationProperties';
 
 export type TextStyleScope =
@@ -71,6 +72,7 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
   WorkspaceMutationContext
 > {
   private readonly pageId: string;
+  private readonly sceneContext: import('../workspaceSceneContext').WorkspaceSceneContext;
   private readonly graph: SceneGraph;
   private readonly owner: OverlayOwner;
   private readonly localScene: LocalSceneView;
@@ -100,6 +102,7 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
     const page = options.doc.getPage(options.pageId);
     if (!page) throw new Error(`Workspace page not found: ${options.pageId}`);
     this.pageId = options.pageId;
+    this.sceneContext = { doc: options.doc, page, graph: page.sceneGraph };
     this.graph = page.sceneGraph;
     this.owner = options.owner;
     this.localScene = options.localScene;
@@ -214,6 +217,7 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
     captureEditedTextCreationProperties(
       this.targetNodeIds(plan.intent),
       plan.intent.scope.kind === 'range' ? 'active-editor' : 'canvas',
+      this.sceneContext,
     );
   }
 
@@ -385,6 +389,8 @@ export class TextStyleLiveEditSession {
     readonly owner?: OverlayOwner;
     readonly presence?: PresenceProvider;
     readonly gestureId?: string;
+    readonly captureSelection?: () => SelectionSnapshot;
+    readonly topLevel?: boolean;
   }) {
     const owner = options.owner ?? Symbol('text-style-live-edit');
     const gestureId = options.gestureId ?? generateId();
@@ -406,7 +412,12 @@ export class TextStyleLiveEditSession {
       runAction: async (label, action) => {
         const end = options.presence?.beginAuthoredCommit?.(gestureId);
         try {
-          await runWorkspaceAction(options.doc, label, action);
+          await (options.topLevel ? submitWorkspaceAction : runWorkspaceAction)(
+            options.doc,
+            label,
+            action,
+            options.captureSelection,
+          );
         } finally {
           end?.();
         }

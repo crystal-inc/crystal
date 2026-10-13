@@ -32,11 +32,17 @@ export interface SerializeContext {
   provider?: TextGeometryProvider;
   textOccurrence?: TextGeometryOccurrence;
   nextId(prefix: string): string;
-  addDegradation(code: ExportDegradationCode, detail?: string, kind?: DegradationKind): void;
+  addDegradation(
+    code: ExportDegradationCode,
+    detail?: string,
+    kind?: DegradationKind,
+  ): void;
 }
 
 /** A `prefix` → `prefix0`, `prefix1`, … generator, monotonic across prefixes. */
-export function createIdGen(): (prefix: string) => string {
+export function createIdGen(idPrefix = ''): (prefix: string) => string {
+  if (idPrefix && !/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(idPrefix))
+    throw new Error('Invalid SVG id prefix');
   let n = 0;
-  return (prefix: string) => `${prefix}${n++}`;
+  return (prefix: string) => `${idPrefix}${prefix}${n++}`;
 }

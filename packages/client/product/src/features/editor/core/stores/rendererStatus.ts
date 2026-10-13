@@ -23,7 +23,10 @@ interface RendererStatusState {
   setRendererStatus(status: RendererStatus): void;
 }
 
-export const useRendererStatusStore = create<RendererStatusState>((set) => ({
-  status: { kind: 'pending' },
-  setRendererStatus: (status) => set((s) => ({ ...s, status })),
-}));
+export const createRendererStatusStore = () =>
+  create<RendererStatusState>((set) => ({
+    status: { kind: 'pending' },
+    setRendererStatus: (status) => set((s) => ({ ...s, status })),
+  }));
+
+export const useRendererStatusStore = createRendererStatusStore();

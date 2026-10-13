@@ -131,6 +131,9 @@ src/
 │   │                            then previewed or written (variant → instance,
 │   │                            else deep clone)
 │   ├── insertAtWorldPoint.ts  — insertAtWorldPoint (uses resolveDropPoint internally)
+│   ├── insertionPointAfter.ts — insertionPointsAfter / insertionPointAfter: the
+│   │                            (parent, index) that puts each new node directly
+│   │                            after its anchor (z-order above, next in a flow)
 │   ├── alignNodes.ts          — alignNodes (start / center / end on either axis)
 │   └── distributeNodes.ts     — distributeNodes (equal spacing on either axis)
 ├── serialization/         — portable, content-hashed projections of a scene
@@ -275,8 +278,8 @@ graph.getDescendants(id)      // BaseNode[] (recursive)
 graph.getRootIds()            // readonly string[] — equivalent to getChildIds(null)
 graph.getAllNodes()           // ReadonlyMap<string, BaseNode>
 graph.getVersion()            // number (bumps on every batch)
-graph.getRecentChangedNodeIds()  // ids touched since last call — drives DirtyTracker
-graph.getRecentTouchedComponents()  // per-node CHANGED component keys — precise companion
+graph.getRecentNodeChanges()  // atomically drains changed ids and their metadata
+graph.createChangeReader()    // independent pending delivery for each view; dispose on close
 
 // Lifecycle / subscription
 graph.subscribeNode(id, cb)
@@ -293,17 +296,17 @@ node's outgoing edge is cut in each cycle. Fresh additions under an existing
 canonical parent skip full-forest projection; orphan arrivals, cycles, deletion,
 recreation and reparenting still reproject the affected forest deterministically.
 
-`SceneGraphLike` in `scene/SceneGraphLike.ts` is a structural interface — geometry/snapping/hit-testing functions accept any object that satisfies it. Both `getRecentChangedNodeIds()` and `getRecentTouchedComponents()` are part of it.
+`SceneGraphLike` in `scene/SceneGraphLike.ts` is a structural interface — geometry/snapping/hit-testing functions accept any object that satisfies it. `getRecentNodeChanges()` is its polling journal boundary.
 
-**Dirty-pull pair.** `getRecentChangedNodeIds()` returns the set of ids touched since the last call; `getRecentTouchedComponents()` is its precise companion — a `ReadonlyMap<id, ReadonlySet<keyof NodeComponents>>` of the per-node component keys that received incremental edits (`{'transform'}`, `{'fills'}`, …). A node that was structurally **added / recreated / removed** is ABSENT from the touched map (a polling consumer treats "in changed-ids but absent here" as a full update). Both accumulate (union) across observer batches between polls, then swap-and-clear.
+**Coherent change journal.** `getRecentNodeChanges()` returns a `ReadonlyMap<nodeId, RecentNodeChange>` containing every changed id plus its touched component keys and transform-position precision. Changes accumulate across observer batches; reading detaches the complete journal and clears the next polling batch. Missing `touched` means a full update (structural or unclassified changes), and a full update dominates later incremental edits until drained. A non-position transform write revokes position-only precision for that accumulated row. Detached journals remain unchanged by later writes or teardown.
 
-**Drain-order contract.** `getRecentChangedNodeIds()` clears the touched accumulator as a side effect — this keeps the page-switch stale-discard path (which drains only ids) leak-proof, but it means a consumer draining BOTH in the same poll MUST call `getRecentTouchedComponents()` FIRST, or the touched map comes back empty. The renderer's `DirtyTracker` relies on exactly this ordering.
+**Independent view delivery.** `createChangeReader()` gives each long-lived consumer its own pending journal, seeded at current content and disposed on rebind or close. Each `DirtyTracker` reads its own journal once and passes the collected changes to its renderer; consumers behind that tracker use those dirty flags. `getRecentNodeChanges()` remains the single-consumer fallback drain. A rejected observer can revoke precision without advancing the graph version; `hasCompleteShadowProjection()` exposes that completeness check.
 
 ### Observer pipeline
 
 `SceneGraph` attaches one `observeDeep` on the `yNodes` map. Each batch goes through five named phases:
 
-1. **scanEvents** — build an `ObserverBatch` with a unified `nodeOps: Map<id, NodeOp>` (`'added' | 'removed' | 'recreated' | 'touched'`), a per-node `touched: Set<componentKey>`, and `parentsAffected` / `parentsWithReorder` sets.
+1. **scanEvents** — build an `ObserverBatch` with unified `nodeChanges` rows with an operation (`'added' | 'removed' | 'recreated' | 'touched'`), touched component keys and position precision, and `parentsAffected` / `parentsWithReorder` sets.
 2. **applyShadowChanges** — rebuild POJO shadows. Structural sharing: unchanged component slots are reused by reference from the previous shadow, so `Object.is` comparisons stay cheap.
 3. **invalidateCaches** — drop `getAllNodes()` cache + per-parent `sortedChildrenCache` entries.
 4. **fireHooks** — run `onNodeRemoved` BEFORE `onNodeAdded` for `recreated` nodes so index-keeping hooks don't retrack-then-untrack the fresh bindings.
@@ -1236,7 +1239,7 @@ A `DuplicateForestFailure` is one of `missing-source`, `invalid-root-set`,
 `singular-placement`, `stale-source` or `already-materialized`.
 
 ```ts
-prepared.roots; // readonly { sourceId, resultId }[] — normalized source order
+prepared.roots; // readonly { sourceId, resultId, anchorId }[] — normalized source order
 prepared.nodeIds; // every id a terminal writes, in insertion order (ids only)
 prepared.project(overlay, placement, options?); // draw it as LocalScene ghosts
 prepared.materialize(graph, placement); // write it, as one batch
@@ -1250,7 +1253,12 @@ overrides where one result root lands (`parentId` / `index` / `transform`) —
 keyed by RESULT id, since a gesture places the copy, not the source — and the
 caller owes it a `canAcceptChildInGraph` check, exactly as every other insertion
 path does. Omitting a placement is always safe: the copy then lands under the
-source's own parent.
+source's own parent, as its last child. `anchorId` names the node the copy
+stands beside in that parent (the source, or a variant's Component Set);
+Cmd+D places each copy directly after it with
+`insertionPointsAfter(graph, roots.map((r) => r.anchorId))`, planned in one
+pass because each insertion shifts the siblings after it. Paste uses the same
+helper for "after the selected layer".
 
 ## Layout (`@repo/engine/layout`)
 

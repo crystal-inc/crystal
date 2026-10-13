@@ -1,13 +1,13 @@
 {
   "_versionComment": "THE BUNDLE-COMPATIBILITY STAMP FOR BOTH CHANNELS. Bump it for ANY wire-shape change, scene or chrome. The scene channel checks magic+version and recovers through deltaApplyRecovery -> signalReloadRequired; the chrome channel has neither, and set_chrome silently keeps the previous frame on a decode failure, so a chrome-only skew freezes the canvas chrome with no error anywhere. Deltas are pushed on any scene change, so bumping this is what makes a chrome skew surface at all. Three chrome wire changes (8937142f6, 172bd8af3, and the label-placement record) shipped without a bump before this note existed.",
-  "magic": "GLZD", "version": 11,
+  "magic": "GLZD", "version": 12,
   "header": [
     { "name": "magic", "type": "u8x4" },
     { "name": "version", "type": "u16" },
     { "name": "count", "type": "u32" },
     { "name": "flags", "type": "u16", "bits": ["bulk"] }
   ],
-  "ops": { "UPSERT": 1, "REMOVE": 2, "REORDER": 3 },
+  "ops": { "UPSERT": 1, "REMOVE": 2, "REORDER": 3, "POSITION": 4 },
   "recordTag": [
     { "name": "op", "type": "u8" },
     { "name": "_pad", "type": "u8x3" },
@@ -15,6 +15,11 @@
   ],
   "removeRecord": [
     { "name": "id", "type": "u32" }
+  ],
+  "positionRecord": [
+    { "name": "id", "type": "u32" },
+    { "name": "x", "type": "f32" },
+    { "name": "y", "type": "f32" }
   ],
   "upsertCore": [
     { "name": "id", "type": "u32" },
@@ -236,7 +241,7 @@
       { "name": "paragraphSpacing", "type": "f32" },
       { "name": "paragraphIndent", "type": "f32" },
       { "name": "listLevel", "type": "u16" },
-      { "name": "_pad", "type": "u16" }
+      { "name": "flags", "type": "u16" }
     ],
     "spanRecord": [
       { "name": "fontId", "type": "u32" },

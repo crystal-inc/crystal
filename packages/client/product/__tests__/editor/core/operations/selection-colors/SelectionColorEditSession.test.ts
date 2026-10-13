@@ -1,0 +1,780 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { createTestNode } from '@repo/engine/testing';
+import {
+  createStandaloneTextFragment,
+  textFragmentToPmJson,
+  textSchema,
+  hydrateTextFragment,
+} from '@repo/engine/nodes';
+import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { rgbaToHex, type Fill, type Paint, type Stroke } from '@repo/paint';
+import { uniformValue } from '@repo/shared';
+import { parseTokenId } from '@repo/engine/tokens';
+import * as Y from 'yjs';
+import { collectSelectionColors } from '@/features/editor/core/operations/selection-colors/collectSelectionColors';
+import {
+  SelectionColorEditSession,
+  bindSelectionColor,
+} from '@/features/editor/core/operations/selection-colors/SelectionColorEditSession';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { remainingSelectionColors } from '@/features/editor/core/operations/selection-colors/remainingSelectionColors';
+
+const red: Paint = { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } };
+const blue: Paint = { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } };
+const green: Paint = { type: 'solid', color: { r: 0, g: 1, b: 0, a: 1 } };
+const fill = (paint: Paint): Fill => ({ paint, opacity: 1, visible: true });
+const stroke = (paint: Paint): Stroke => ({
+  ...fill(paint),
+  weight: uniformValue(2),
+  position: 'center',
+});
+afterEach(() => setCurrentDoc(null));
+
+async function fixture() {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `color-edit-${crypto.randomUUID()}`,
+  });
+  setCurrentDoc(doc);
+  const page = doc.getPages()[0]!;
+  const graph = page.sceneGraph;
+  graph.addNode({
+    ...createTestNode('rect', {
+      fills: { fills: [fill(red), fill(blue)] },
+      strokes: { strokes: [stroke(red)] },
+    }),
+    id: 'first',
+  });
+  graph.addNode({
+    ...createTestNode('rect', { fills: { fills: [fill(red)] } }),
+    id: 'second',
+  });
+  const colors = collectSelectionColors({
+    pageId: page.id,
+    graph,
+    components: doc.componentIndex,
+    targets: [nodeSceneTarget('first'), nodeSceneTarget('second')],
+  });
+  const entry = colors.find(
+    (color) => color.paint.type === 'solid' && color.paint.color.r === 1,
+  )!;
+  doc.undo.stopCapturing();
+  return { doc, page, graph, entry, localScene: new LocalScene(graph) };
+}
+
+describe('SelectionColorEditSession', () => {
+  it('subtracts a pinned run after PM merges it with an unchanged adjacent color', async () => {
+    const { doc, page, graph, localScene } = await fixture();
+    graph.addNode({
+      ...createTestNode('text', {
+        fills: { fills: [] },
+        text: {
+          ...createTestNode('text').components.text!,
+          doc: createStandaloneTextFragment({
+            type: 'doc',
+            content: [
+              {
+                type: 'paragraph',
+                content: [
+                  {
+                    type: 'text',
+                    text: 'red',
+                    marks: [{ type: 'color', attrs: { value: '#ff0000ff' } }],
+                  },
+                  {
+                    type: 'text',
+                    text: 'blue',
+                    marks: [{ type: 'color', attrs: { value: '#0000ffff' } }],
+                  },
+                  {
+                    type: 'text',
+                    text: 'yellow',
+                    marks: [{ type: 'color', attrs: { value: '#ffff00ff' } }],
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      }),
+      id: 'residual-text',
+    });
+    const scope = {
+      pageId: page.id,
+      graph,
+      components: doc.componentIndex,
+      targets: [nodeSceneTarget('residual-text')],
+    };
+    const pinned = collectSelectionColors(scope)[0]!;
+    const first = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry: pinned,
+      localScene,
+    });
+    first.preview(blue, 1);
+    await first.commit();
+    const remainder = remainingSelectionColors({
+      scope,
+      colors: collectSelectionColors(scope),
+      pinned,
+    }).find(
+      (entry) => entry.paint.type === 'solid' && entry.paint.color.b === 1,
+    )!;
+    expect(
+      remainder.occurrences.map((occurrence) =>
+        occurrence.kind === 'text' ? occurrence.displayedRange : null,
+      ),
+    ).toEqual([{ from: 4, to: 8 }]);
+    const second = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry: remainder,
+      localScene,
+    });
+    second.preview(green, 1);
+    await second.commit();
+    const runColors = new Map<string, unknown>();
+    textSchema
+      .nodeFromJSON(
+        textFragmentToPmJson(
+          graph.getNode('residual-text')!.components.text!.doc,
+        ),
+      )
+      .descendants((run) => {
+        if (run.isText)
+          runColors.set(
+            run.text ?? '',
+            run.marks.find((mark) => mark.type.name === 'color')?.attrs.value,
+          );
+      });
+    expect(runColors.get('red')).toBe('#0000ffff');
+    expect(runColors.get('blue')).toBe('#00ff00ff');
+  });
+  it('preserves a text color token while editing its independent run opacity', async () => {
+    const { doc, page, graph, localScene } = await fixture();
+    graph.addNode({
+      ...createTestNode('text', {
+        fills: { fills: [] },
+        text: {
+          ...createTestNode('text').components.text!,
+          doc: createStandaloneTextFragment({
+            type: 'doc',
+            content: [
+              {
+                type: 'paragraph',
+                content: [
+                  {
+                    type: 'text',
+                    text: 'red',
+                    marks: [{ type: 'color', attrs: { value: '#FF0000' } }],
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      }),
+      id: 'alpha-text',
+    });
+    const id = parseTokenId('alpha-color');
+    doc.tokenStore.addSet({
+      id: 'text-colors',
+      name: 'Text colors',
+      tokens: {
+        [id]: {
+          id,
+          setId: 'text-colors',
+          path: 'brand.alpha',
+          name: 'brand.alpha',
+          type: 'color',
+          value: { type: 'color', source: '#00FF0080' },
+        },
+      },
+    });
+    const collect = () =>
+      collectSelectionColors({
+        pageId: page.id,
+        graph,
+        components: doc.componentIndex,
+        targets: [nodeSceneTarget('alpha-text')],
+      });
+    await bindSelectionColor({
+      doc,
+      pageId: page.id,
+      entry: collect()[0]!,
+      path: 'brand.alpha',
+    });
+    const entry = collect()[0]!;
+    const edit = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry,
+      localScene,
+    });
+    edit.preview(entry.paint, 0.5);
+    await edit.commit();
+    const next = collect()[0]!;
+    expect(next.boundPath).toBe('brand.alpha');
+    expect(next.opacity).toBe(0.5);
+    expect(next.paint.type === 'solid' ? next.paint.color.a : null).toBeCloseTo(
+      128 / 255,
+    );
+  });
+
+  it('rejects a deleted pinned paragraph instead of recoloring replacement text', async () => {
+    const { doc, page, graph, localScene } = await fixture();
+    graph.addNode({
+      ...createTestNode('text', {
+        fills: { fills: [] },
+        text: {
+          ...createTestNode('text').components.text!,
+          doc: createStandaloneTextFragment({
+            type: 'doc',
+            content: [
+              {
+                type: 'paragraph',
+                content: [
+                  {
+                    type: 'text',
+                    text: 'red',
+                    marks: [{ type: 'color', attrs: { value: '#FF0000' } }],
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      }),
+      id: 'deleted-text',
+    });
+    const entry = collectSelectionColors({
+      pageId: page.id,
+      graph,
+      components: doc.componentIndex,
+      targets: [nodeSceneTarget('deleted-text')],
+    })[0]!;
+    const fragment = graph.getNode('deleted-text')!.components.text!.doc;
+    fragment.delete(0, fragment.length);
+    hydrateTextFragment(fragment, {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'new',
+              marks: [{ type: 'color', attrs: { value: '#0000FF' } }],
+            },
+          ],
+        },
+      ],
+    });
+    const edit = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry,
+      localScene,
+    });
+    expect(() => edit.preview(green, 1)).toThrow('text range was removed');
+    edit.cancel();
+    expect(JSON.stringify(textFragmentToPmJson(fragment))).toContain('#0000FF');
+  });
+  it('preserves occurrence-local gradient stop handles while replacing the matching gradient', async () => {
+    const { doc, page, graph, localScene } = await fixture();
+    const gradient = (prefix: string): Paint => ({
+      type: 'linear-gradient',
+      angle: 90,
+      stops: [
+        {
+          id: `${prefix}-start`,
+          position: 0,
+          color: { r: 1, g: 0, b: 0, a: 1 },
+        },
+        { id: `${prefix}-end`, position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+      ],
+    });
+    graph.replaceCollectionItems('first', 'fills', [fill(gradient('first'))]);
+    graph.replaceCollectionItems('second', 'fills', [fill(gradient('second'))]);
+    const entry = collectSelectionColors({
+      pageId: page.id,
+      graph,
+      components: doc.componentIndex,
+      targets: [nodeSceneTarget('first'), nodeSceneTarget('second')],
+    }).find((color) => color.paint.type === 'linear-gradient')!;
+    if (entry.paint.type !== 'linear-gradient')
+      throw new Error('expected gradient');
+    const next = {
+      ...entry.paint,
+      angle: 45,
+      stops: entry.paint.stops.map((stop) =>
+        stop.position === 0
+          ? { ...stop, color: { r: 0, g: 1, b: 0, a: 1 } }
+          : stop,
+      ),
+    };
+    const edit = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry,
+      localScene,
+    });
+    edit.preview(next, 1);
+    await edit.commit();
+    const first = graph.getNode('first')!.components.fills!.fills[0]!.paint;
+    const second = graph.getNode('second')!.components.fills!.fills[0]!.paint;
+    expect(
+      first.type === 'linear-gradient'
+        ? first.stops.map((stop) => stop.id)
+        : null,
+    ).toEqual(['first-start', 'first-end']);
+    expect(
+      second.type === 'linear-gradient'
+        ? second.stops.map((stop) => stop.id)
+        : null,
+    ).toEqual(['second-start', 'second-end']);
+    expect(
+      second.type === 'linear-gradient' ? second.stops[0]?.color.g : null,
+    ).toBe(1);
+  });
+  it('binds a sampled token to corresponding stops in matching gradients as one undo', async () => {
+    const { doc, page, graph } = await fixture();
+    for (const id of ['first', 'second']) {
+      graph.replaceCollectionItems(id, 'fills', [
+        fill({
+          type: 'linear-gradient',
+          angle: 90,
+          stops: [
+            {
+              id: `${id}-start`,
+              position: 0,
+              color: { r: 1, g: 0, b: 0, a: 1 },
+            },
+            { id: `${id}-end`, position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+          ],
+        }),
+      ]);
+    }
+    const tokenId = parseTokenId('sampled-green');
+    doc.tokenStore.addSet({
+      id: 'sampled',
+      name: 'Sampled',
+      tokens: {
+        [tokenId]: {
+          id: tokenId,
+          setId: 'sampled',
+          name: 'brand.green',
+          path: 'brand.green',
+          type: 'color',
+          value: { type: 'color', source: '#00ff00' },
+        },
+      },
+    });
+    const entry = collectSelectionColors({
+      pageId: page.id,
+      graph,
+      components: doc.componentIndex,
+      targets: [nodeSceneTarget('first'), nodeSceneTarget('second')],
+    }).find((entry) => entry.paint.type === 'linear-gradient')!;
+    doc.undo.stopCapturing();
+    const before = doc.undo.undoStackLength;
+    await bindSelectionColor({
+      doc,
+      pageId: page.id,
+      entry,
+      path: 'brand.green',
+      stopId: 'first-start',
+      source: {
+        source: '{brand.green}',
+        modifier: { type: 'alpha', value: '0.5', space: 'srgb' },
+      },
+    });
+    expect(doc.undo.undoStackLength).toBe(before + 1);
+    for (const id of ['first', 'second']) {
+      const paint = graph.getNode(id)!.components.fills!.fills[0]!.paint;
+      expect(paint.type).toBe('linear-gradient');
+      if (paint.type !== 'linear-gradient')
+        throw new Error('Expected gradient');
+      expect(paint.stops.map((stop) => stop.id)).toEqual([
+        `${id}-start`,
+        `${id}-end`,
+      ]);
+      expect(paint.stops[0]!.color).toEqual({ r: 0, g: 1, b: 0, a: 0.5 });
+      expect(paint.stops[1]!.color.b).toBe(1);
+      expect(
+        Object.values(graph.getNode(id)!.components.valueSources!.sources).some(
+          (source) =>
+            source.source === '{brand.green}' &&
+            source.modifier?.type === 'alpha',
+        ),
+      ).toBe(true);
+    }
+    doc.undo.undo();
+    for (const id of ['first', 'second']) {
+      const paint = graph.getNode(id)!.components.fills!.fills[0]!.paint;
+      expect(
+        paint.type === 'linear-gradient' ? paint.stops[0]!.color.r : null,
+      ).toBe(1);
+    }
+  });
+  it('binds a newly created gradient stop after changing a pinned solid row to a gradient', async () => {
+    const { doc, page, graph, entry, localScene } = await fixture();
+    const gradient: Paint = {
+      type: 'linear-gradient',
+      angle: 45,
+      stops: [
+        { id: 'new-start', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+        { id: 'new-end', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+      ],
+    };
+    const edit = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry,
+      localScene,
+    });
+    edit.preview(gradient, 1);
+    await edit.commit();
+    const tokenId = parseTokenId('transition-green');
+    doc.tokenStore.addSet({
+      id: 'transition',
+      name: 'Transition',
+      tokens: {
+        [tokenId]: {
+          id: tokenId,
+          setId: 'transition',
+          name: 'brand.green',
+          path: 'brand.green',
+          type: 'color',
+          value: { type: 'color', source: '#00ff00' },
+        },
+      },
+    });
+    await bindSelectionColor({
+      doc,
+      pageId: page.id,
+      entry,
+      path: 'brand.green',
+      stopId: 'new-start',
+    });
+    const paints = [
+      graph.getNode('first')!.components.fills!.fills[0]!.paint,
+      graph.getNode('first')!.components.strokes!.strokes[0]!.paint,
+      graph.getNode('second')!.components.fills!.fills[0]!.paint,
+    ];
+    for (const paint of paints) {
+      expect(paint.type).toBe('linear-gradient');
+      expect(
+        paint.type === 'linear-gradient' ? paint.stops[0]!.color.g : null,
+      ).toBe(1);
+    }
+    expect(graph.getNode('first')!.components.fills!.fills[1]!.paint).toEqual(
+      blue,
+    );
+  });
+  it('a text-only change has one undo entry and an unchanged bound run remains untouched', async () => {
+    const { doc, page, graph, localScene } = await fixture();
+    graph.addNode({
+      ...createTestNode('text', {
+        fills: { fills: [] },
+        text: {
+          ...createTestNode('text').components.text!,
+          doc: createStandaloneTextFragment({
+            type: 'doc',
+            content: [
+              {
+                type: 'paragraph',
+                content: [
+                  {
+                    type: 'text',
+                    text: 'red',
+                    marks: [
+                      {
+                        type: 'color',
+                        attrs: { value: '#FF0000', tokenRef: 'brand.red' },
+                      },
+                    ],
+                  },
+                  {
+                    type: 'text',
+                    text: 'blue',
+                    marks: [{ type: 'color', attrs: { value: '#0000FF' } }],
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      }),
+      id: 'text-only',
+    });
+    const original = textFragmentToPmJson(
+      graph.getNode('text-only')!.components.text!.doc,
+    );
+    const entry = collectSelectionColors({
+      pageId: page.id,
+      graph,
+      components: doc.componentIndex,
+      targets: [nodeSceneTarget('text-only')],
+    }).find((color) => color.boundPath === 'brand.red')!;
+    doc.undo.stopCapturing();
+    const before = doc.undo.undoStackLength;
+    const unchanged = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry,
+      localScene,
+    });
+    unchanged.preview(red, 1);
+    await unchanged.commit();
+    expect(
+      textFragmentToPmJson(graph.getNode('text-only')!.components.text!.doc),
+    ).toEqual(original);
+    expect(doc.undo.undoStackLength).toBe(before);
+    const edit = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry,
+      localScene,
+    });
+    edit.preview(green, 1);
+    await edit.commit();
+    expect(doc.undo.undoStackLength).toBe(before + 1);
+    doc.undo.undo();
+    expect(
+      textFragmentToPmJson(graph.getNode('text-only')!.components.text!.doc),
+    ).toEqual(original);
+  });
+
+  it('keeps a picker-pinned text run after an insertion between successive edits', async () => {
+    const { doc, page, graph, localScene } = await fixture();
+    graph.addNode({
+      ...createTestNode('text', {
+        fills: { fills: [] },
+        text: {
+          ...createTestNode('text').components.text!,
+          doc: createStandaloneTextFragment({
+            type: 'doc',
+            content: [
+              {
+                type: 'paragraph',
+                content: [
+                  {
+                    type: 'text',
+                    text: 'red',
+                    marks: [
+                      { type: 'color', attrs: { value: '#FF0000' } },
+                      { type: 'fontSize', attrs: { value: 24 } },
+                    ],
+                  },
+                  {
+                    type: 'text',
+                    text: 'blue',
+                    marks: [{ type: 'color', attrs: { value: '#0000FF' } }],
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      }),
+      id: 'pinned-text',
+    });
+    const entry = collectSelectionColors({
+      pageId: page.id,
+      graph,
+      components: doc.componentIndex,
+      targets: [nodeSceneTarget('pinned-text')],
+    }).find(
+      (color) => color.paint.type === 'solid' && color.paint.color.r === 1,
+    )!;
+    const first = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry,
+      localScene,
+    });
+    first.preview(green, 1);
+    await first.commit();
+    const paragraph = graph.getNode('pinned-text')!.components.text!.doc.get(0);
+    if (!(paragraph instanceof Y.XmlElement))
+      throw new Error('expected paragraph');
+    const text = paragraph.get(0);
+    if (!(text instanceof Y.XmlText)) throw new Error('expected text run');
+    text.insert(0, 'new ');
+    const second = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry,
+      localScene,
+    });
+    second.preview(blue, 1);
+    await second.commit();
+    const result = textFragmentToPmJson(
+      graph.getNode('pinned-text')!.components.text!.doc,
+    );
+    const runColors = new Map<string, unknown>();
+    textSchema.nodeFromJSON(result).descendants((run) => {
+      if (run.isText)
+        runColors.set(
+          run.text ?? '',
+          run.marks.find((mark) => mark.type.name === 'color')?.attrs.value,
+        );
+    });
+    expect(runColors.get('red')).toBe('#0000ffff');
+    expect(runColors.get('new ')).not.toBe('#0000ffff');
+  });
+  it('previews exact slots and commits all matching fills and strokes as one undo', async () => {
+    const { doc, page, graph, entry, localScene } = await fixture();
+    const before = doc.undo.undoStackLength;
+    const edit = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry,
+      localScene,
+    });
+    edit.preview(green, 1);
+    expect(graph.getNode('first')?.components.fills?.fills[0]?.paint).toEqual(
+      red,
+    );
+    expect(
+      localScene
+        .getEffectiveNode('first')
+        ?.components.fills?.fills.map((item) => item.paint),
+    ).toEqual([green, blue]);
+    edit.preview(blue, 1);
+    await edit.commit();
+    expect(
+      graph.getNode('first')?.components.fills?.fills.map((item) => item.paint),
+    ).toEqual([blue, blue]);
+    expect(
+      graph.getNode('first')?.components.strokes?.strokes[0]?.paint,
+    ).toEqual(blue);
+    expect(graph.getNode('second')?.components.fills?.fills[0]?.paint).toEqual(
+      blue,
+    );
+    expect(doc.undo.undoStackLength).toBe(before + 1);
+    expect(localScene.isEmpty()).toBe(true);
+    doc.undo.undo();
+    expect(
+      graph.getNode('first')?.components.fills?.fills.map((item) => item.paint),
+    ).toEqual([red, blue]);
+    expect(graph.getNode('second')?.components.fills?.fills[0]?.paint).toEqual(
+      red,
+    );
+  });
+
+  it('cancel and returning to the original paint leave no edits or stale previews', async () => {
+    const { doc, page, graph, entry, localScene } = await fixture();
+    const before = doc.undo.undoStackLength;
+    const edit = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry,
+      localScene,
+    });
+    edit.preview(green, 1);
+    edit.preview(red, 1);
+    expect(
+      localScene.getEffectiveNode('first')?.components.fills?.fills[0]?.paint,
+    ).toEqual(red);
+    edit.cancel();
+    expect(localScene.isEmpty()).toBe(true);
+    expect(graph.getNode('first')?.components.fills?.fills[0]?.paint).toEqual(
+      red,
+    );
+    expect(doc.undo.undoStackLength).toBe(before);
+  });
+
+  it('rejects a moved unstamped slot before it can overwrite a newly inserted paint', async () => {
+    const { doc, page, graph, entry, localScene } = await fixture();
+    const edit = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry,
+      localScene,
+    });
+    graph.insertCollectionItem('first', 'fills', fill(green), 0);
+    expect(() => edit.preview(blue, 1)).toThrow('paint slot has changed');
+    edit.cancel();
+    expect(
+      graph.getNode('first')?.components.fills?.fills.map((item) => item.paint),
+    ).toEqual([green, red, blue]);
+    expect(localScene.isEmpty()).toBe(true);
+  });
+
+  it('replaces only matching text runs and shape paints in the same undo item', async () => {
+    const { doc, page, graph, localScene } = await fixture();
+    const fragment = createStandaloneTextFragment({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'red',
+              marks: [
+                { type: 'color', attrs: { value: '#FF0000' } },
+                { type: 'fontSize', attrs: { value: 24 } },
+              ],
+            },
+            {
+              type: 'text',
+              text: 'blue',
+              marks: [{ type: 'color', attrs: { value: '#0000FF' } }],
+            },
+          ],
+        },
+      ],
+    });
+    graph.addNode({
+      ...createTestNode('text', {
+        text: { ...createTestNode('text').components.text!, doc: fragment },
+        fills: { fills: [] },
+      }),
+      id: 'text',
+    });
+    const original = textFragmentToPmJson(
+      graph.getNode('text')!.components.text!.doc,
+    );
+    const entry = collectSelectionColors({
+      pageId: page.id,
+      graph,
+      components: doc.componentIndex,
+      targets: [nodeSceneTarget('first'), nodeSceneTarget('text')],
+    }).find(
+      (color) =>
+        color.paint.type === 'solid' &&
+        rgbaToHex(color.paint.color) === '#ff0000',
+    )!;
+    expect(
+      entry.occurrences.some((occurrence) => occurrence.kind === 'text'),
+    ).toBe(true);
+    doc.undo.stopCapturing();
+    const before = doc.undo.undoStackLength;
+    const edit = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry,
+      localScene,
+    });
+    edit.preview(green, 1);
+    await edit.commit();
+    const result = textFragmentToPmJson(
+      graph.getNode('text')!.components.text!.doc,
+    );
+    expect(JSON.stringify(result)).toContain('#00ff00ff');
+    expect(JSON.stringify(result)).toContain('#0000FF');
+    expect(JSON.stringify(result)).toContain('24');
+    expect(doc.undo.undoStackLength).toBe(before + 1);
+    doc.undo.undo();
+    expect(
+      textFragmentToPmJson(graph.getNode('text')!.components.text!.doc),
+    ).toEqual(original);
+    expect(graph.getNode('first')?.components.fills?.fills[0]?.paint).toEqual(
+      red,
+    );
+  });
+});

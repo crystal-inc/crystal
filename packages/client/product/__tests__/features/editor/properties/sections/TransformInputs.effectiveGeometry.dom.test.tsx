@@ -1,3 +1,8 @@
+import { SizeInputs } from '@/features/editor/ui/properties/sections/SizeInputs';
+import type { PropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
+import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { nodeSceneTarget } from '@repo/engine/scene';
 import { createAuthoredEditProjectionPublisher } from '../../../../../../../renderer/src/core/AuthoredEditProjection';
 import type { TransformComponent } from '@repo/engine/nodes';
 import type { GestureKind } from '@repo/renderer';
@@ -13,10 +18,19 @@ import { TransformInputs } from '@/features/editor/ui/properties/sections/Transf
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { renderWithDoc } from '@test/_test-utils';
 
+function GeometryInputs({ selection }: { selection: PropertyPanelSelection }) {
+  return (
+    <>
+      <TransformInputs selection={selection} />
+      <SizeInputs selection={selection} />
+    </>
+  );
+}
+
 describe('TransformInputs effective geometry', () => {
   it('shows private dimensions and sparse catch-up while preserving canonical data and normal draft precedence', async () => {
     const rendered = await renderWithDoc(
-      <PropertyPanelSelectionHarness ids={['a']} component={TransformInputs} />,
+      <PropertyPanelSelectionHarness ids={['a']} component={GeometryInputs} />,
       {
         setup(doc) {
           attachSceneGraph(doc.getPages()[0]!.sceneGraph);
@@ -191,7 +205,7 @@ it.each<{
   'retains private residuals for sparse $kind $patch',
   async ({ kind, patch, expected }) => {
     const rendered = await renderWithDoc(
-      <PropertyPanelSelectionHarness ids={['a']} component={TransformInputs} />,
+      <PropertyPanelSelectionHarness ids={['a']} component={GeometryInputs} />,
       {
         setup(doc) {
           const graph = doc.getPages()[0]!.sceneGraph;
@@ -280,3 +294,39 @@ it.each<{
     }
   },
 );
+
+it('shows private readonly-sized geometry in the current primary inspector without changing the canonical size', async () => {
+  const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {
+    setup(doc) {
+      const graph = doc.getPages()[0]!.sceneGraph;
+      attachSceneGraph(graph);
+      graph.addNode({
+        ...createNode('rect', { transform: { width: 100, height: 40 } }),
+        id: 'primary-private-size',
+      });
+      useSelectionStore
+        .getState()
+        .setSelection([nodeSceneTarget('primary-private-size')]);
+    },
+  });
+  const graph = rendered.doc.getPages()[0]!.sceneGraph;
+  const derived = rendered.localScene.forOwner('derived-size', {
+    role: 'derived-background',
+  });
+  act(() =>
+    derived.replaceOverride('primary-private-size', {
+      transform: { width: 153, height: 48 },
+    }),
+  );
+  expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+    '153',
+  );
+  expect((screen.getByLabelText('Height') as HTMLInputElement).value).toBe(
+    '48',
+  );
+  expect(
+    graph.getNode('primary-private-size')!.components.transform,
+  ).toMatchObject({ width: 100, height: 40 });
+  rendered.unmount();
+  await rendered.doc.destroy();
+});

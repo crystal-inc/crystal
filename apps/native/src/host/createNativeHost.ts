@@ -20,6 +20,7 @@ import type {
   ToolbarGlassMode,
 } from '@repo/product/platform';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
+import type { RGBA } from '@repo/paint';
 import {
   CanvasTraceRecorder,
   CausalContextStore,
@@ -31,6 +32,8 @@ import {
   type ProviderSignInPorts,
 } from './providerSignIn';
 import { createNativeLocalAiHost } from './localAiHost';
+import { createNativeBrowserHost } from './browserHost';
+import { createNativeColorSampler } from './colorSampler';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { applyNativePlatformClass } from './nativePlatformClass';
@@ -60,7 +63,10 @@ function createWebviewNavigation(): NavigationHost {
 }
 
 /** An OS delivery is external to RouterProvider.navigate and must notify its subscribers. */
-export function replaceNativeNavigation(navigation: NavigationHost, path: string): void {
+export function replaceNativeNavigation(
+  navigation: NavigationHost,
+  path: string,
+): void {
   navigation.replace(path);
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
@@ -214,8 +220,11 @@ function createSessionCarrier(
 }
 
 interface CreateNativeHostOptions {
+  /** Selected from the authoritative Rust host_platform value at startup. */
+  readonly enableBrowser?: boolean;
   readonly enableLocalAi?: boolean;
   readonly providerSignInPorts?: ProviderSignInPorts;
+  readonly enableColorSampling?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
   /** Where the document was served from; the webview's own location unless a test says otherwise. */
   readonly documentLocation?: Pick<Location, 'protocol'>;
@@ -246,6 +255,15 @@ export function createNativeHost(
       )
     : undefined;
   return {
+    ...(options.enableBrowser
+      ? {
+          browser: createNativeBrowserHost(
+            (command, args) => invoke(command, args),
+            (receive) => new Channel<unknown>(receive),
+            (url) => openUrl(url),
+          ),
+        }
+      : {}),
     navigation: createWebviewNavigation(),
     publicApplicationOrigin: () =>
       publicApplicationOrigin(import.meta.env.VITE_PUBLIC_APP_URL),
@@ -275,8 +293,17 @@ export function createNativeHost(
             cursor,
           );
         if (cursor.startsWith('image-set(') && !custom) return;
+        // AppKit's keyword fallback is an arrow. Use an empty image for CSS
+        // `none`, so stationary refresh stays invisible without globally hiding
+        // the pointer after it leaves the canvas.
+        const svg =
+          cursor === 'none'
+            ? '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"></svg>'
+            : custom
+              ? decodeURIComponent(custom[1]!)
+              : null;
         void invoke('set_canvas_cursor', {
-          svg: custom ? decodeURIComponent(custom[1]!) : null,
+          svg,
           hotspotX: custom ? Number(custom[2]) : 0,
           hotspotY: custom ? Number(custom[3]) : 0,
           keyword: custom ? custom[4] : cursor,
@@ -291,10 +318,26 @@ export function createNativeHost(
           console.error('[native cursor] Could not restore pointer', error);
         });
       },
-      createHost: ({ onReady, onHostDead }) =>
-        createTauriRenderCoreHost({
-          invoke: (command, args) =>
-            invoke(command, args as Parameters<typeof invoke>[1]),
+      createHost: ({
+        onReady,
+        onHostDead,
+        outputId: viewId = 'main-canvas',
+      }) => {
+        const outputId =
+          viewId === 'main-canvas' ? 'main-canvas' : crypto.randomUUID();
+        const preparation =
+          outputId === 'main-canvas'
+            ? Promise.resolve()
+            : invoke('create_canvas_output', { id: outputId });
+        const host = createTauriRenderCoreHost({
+          outputId,
+          invoke: (command, args) => {
+            const send = () =>
+              invoke(command, args as Parameters<typeof invoke>[1], {
+                headers: { 'x-crystal-output': outputId },
+              });
+            return outputId === 'main-canvas' ? send() : preparation.then(send);
+          },
           onReady,
           onHostDead,
           // Native drives TWO render-cores: Metal paints through `invoke` above,
@@ -314,7 +357,24 @@ export function createNativeHost(
                   }
                 },
               }),
-        }),
+        });
+        const awaitMeasurement = host.whenReady;
+        host.whenReady = async () => {
+          await preparation;
+          await awaitMeasurement?.();
+        };
+        const teardown = host.teardown;
+        host.teardown = () => {
+          teardown();
+          if (outputId !== 'main-canvas')
+            void preparation
+              .then(() => invoke('close_canvas_output', { id: outputId }))
+              .catch((error) =>
+                console.error('[native output] close failed', error),
+              );
+        };
+        return host;
+      },
     },
     detachedRenderer:
       options.detachedRenderer ?? createDetachedRenderCoreHostNative(),
@@ -322,6 +382,13 @@ export function createNativeHost(
       options.documentLocation ?? window.location,
       options.providerSignInPorts,
     ),
+    ...(options.enableColorSampling
+      ? {
+          colorSampler: createNativeColorSampler(() =>
+            invoke<RGBA | null>('sample_screen_color'),
+          ),
+        }
+      : {}),
     ...(options.enableLocalAi
       ? {
           localAi: createNativeLocalAiHost(

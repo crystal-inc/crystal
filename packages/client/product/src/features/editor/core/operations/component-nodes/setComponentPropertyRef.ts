@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import type {
   OperationResult,
   SetComponentPropertyRefInput,
@@ -9,10 +10,7 @@ import {
   requireGraph,
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import {
-  executeOperationAction,
-  type WorkspaceOperationContext,
-} from '@/features/editor/core/workspace/workspaceOperationContext';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
 
@@ -27,10 +25,11 @@ const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
  */
 async function _setComponentPropertyRef(
   input: SetComponentPropertyRefInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
   try {
-    const scene = useSceneStore.getState();
-    const graph = requireGraph();
+    const scene = context?.graph ?? useSceneStore.getState();
+    const graph = context?.graph ?? requireGraph();
     const node = graph.getNode(input.nodeId);
     if (!node) {
       return {
@@ -72,9 +71,9 @@ async function _setComponentPropertyRef(
 
 export async function setComponentPropertyRef(
   input: SetComponentPropertyRefInput,
-  context?: WorkspaceOperationContext,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc)
     return {
       ok: false,
@@ -83,7 +82,7 @@ export async function setComponentPropertyRef(
   return executeOperationAction(
     doc,
     'Apply component property',
-    () => _setComponentPropertyRef(input),
+    () => _setComponentPropertyRef(input, context),
     context,
   );
 }

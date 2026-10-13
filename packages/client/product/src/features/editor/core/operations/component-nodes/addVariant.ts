@@ -1,3 +1,5 @@
+import { assignNumberedNodeNames } from '@repo/engine/operations';
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import type { OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import {
@@ -5,10 +7,7 @@ import {
   requireGraph,
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import {
-  executeOperationAction,
-  type WorkspaceOperationContext,
-} from '@/features/editor/core/workspace/workspaceOperationContext';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 
@@ -16,12 +15,13 @@ import { deepCloneSubtree } from '@repo/engine/scene';
  * Internal logic for addVariant — pure work, no atomic boundary.
  * Use `addVariant` (without underscore) from external callers.
  */
-async function _addVariant(input: {
-  setId: NodeId;
-}): Promise<OperationResult<{ variantId: NodeId }>> {
+async function _addVariant(
+  input: { setId: NodeId },
+  context?: WorkspaceSceneContext,
+): Promise<OperationResult<{ variantId: NodeId }>> {
   try {
-    const scene = useSceneStore.getState();
-    const graph = requireGraph();
+    const scene = context?.graph ?? useSceneStore.getState();
+    const graph = context?.graph ?? requireGraph();
     const setNode = graph.getNode(input.setId);
     if (
       !setNode ||
@@ -58,8 +58,8 @@ async function _addVariant(input: {
     }
 
     const clonedVariant = clones[0]!;
-    const variantNumber = variantIds.length + 1;
-    clonedVariant.name = `Variant ${variantNumber}`;
+    clonedVariant.name = 'Variant';
+    assignNumberedNodeNames(graph, clones);
 
     const lastVariant = graph.getNode(lastVariantId);
     if (lastVariant) {
@@ -92,9 +92,9 @@ async function _addVariant(input: {
 
 export async function addVariant(
   input: { setId: NodeId },
-  context?: WorkspaceOperationContext,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ variantId: NodeId }>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
@@ -104,7 +104,7 @@ export async function addVariant(
   return executeOperationAction(
     doc,
     'Add variant',
-    () => _addVariant(input),
+    () => _addVariant(input, context),
     context,
   );
 }

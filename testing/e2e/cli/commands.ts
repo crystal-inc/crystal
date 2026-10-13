@@ -117,7 +117,6 @@ export function compileE2EOrchestrationPlan(
   { env = process.env, execPath = process.execPath }: CommandPlanRuntime = {},
 ): E2EOrchestrationPlan {
   const target = options.target === 'web' ? WEB_TARGET : MACOS_TARGET;
-  const runId = resolveRunId(env);
   const concreteSpecs = resolveSpecSelection(options.selection, target);
   const forcedProfile =
     options.profile.mode === 'forced'
@@ -140,6 +139,8 @@ export function compileE2EOrchestrationPlan(
             profile: AUTOMATION_PROFILES[options.profile.id],
           },
   });
+  // Resolve once before process fan-out so launchers and workers share log paths.
+  const runId = resolveRunId(env);
   const runnerArgs = runnerForwardedArgs(options);
   const scope = options.profile.mode === 'auto' ? 'owned' : 'eligible';
   const wdioCli = resolve(e2eRoot, 'node_modules/@wdio/cli/bin/wdio.js');

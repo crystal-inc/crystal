@@ -86,7 +86,7 @@ describe('collaborative hierarchy', () => {
     graph.subscribeNode('child', onChild);
     graph.subscribeChildren(null, onRoots);
     graph.setHooks({ onNodeReparented: reparented });
-    graph.getRecentChangedNodeIds();
+    graph.getRecentNodeChanges();
     graph.removeNodeOnly('parent');
     expect(nodes.get('child')?.get(SYS_PARENT_ID)).toBe('parent');
     expect(graph.getNode('child')?.parentId).toBeNull();
@@ -95,7 +95,7 @@ describe('collaborative hierarchy', () => {
     expect(onChild).toHaveBeenCalledWith(graph.getNode('child'));
     expect(onRoots).toHaveBeenCalledWith(['child']);
     expect(reparented).toHaveBeenLastCalledWith('child', 'parent', null);
-    expect(graph.getRecentChangedNodeIds()).toEqual(
+    expect(new Set(graph.getRecentNodeChanges().keys())).toEqual(
       new Set(['parent', 'child']),
     );
     const replay = peer(Y.encodeStateAsUpdate(doc));
@@ -226,19 +226,21 @@ describe('collaborative hierarchy', () => {
     const { graph } = peer();
     graph.addNode(frame('parent'));
     graph.addNode(frame('child'), 'parent');
-    graph.getRecentChangedNodeIds();
+    graph.getRecentNodeChanges();
     graph.updateComponent('child', 'transform', { x: 1 });
     graph.removeNodeOnly('parent');
     graph.updateComponent('child', 'transform', { x: 2 });
-    expect(graph.getRecentTouchedComponents().has('child')).toBe(false);
-    expect(graph.getRecentTransformPositionOnly().has('child')).toBe(false);
-    expect(graph.getRecentChangedNodeIds()).toEqual(
+    const hierarchyChanges = graph.getRecentNodeChanges();
+    expect(hierarchyChanges.get('child')?.touched).toBeUndefined();
+    expect(hierarchyChanges.get('child')?.positionOnly).toBeUndefined();
+    expect(new Set(hierarchyChanges.keys())).toEqual(
       new Set(['child', 'parent']),
     );
     graph.updateComponent('child', 'transform', { x: 3 });
-    expect(graph.getRecentTouchedComponents().get('child')).toEqual(
+    const positionChanges = graph.getRecentNodeChanges();
+    expect(positionChanges.get('child')?.touched).toEqual(
       new Set(['transform']),
     );
-    expect(graph.getRecentTransformPositionOnly().get('child')).toBe(true);
+    expect(positionChanges.get('child')?.positionOnly).toBe(true);
   });
 });

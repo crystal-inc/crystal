@@ -1,6 +1,8 @@
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
+import { renderWithDoc } from '../../_test-utils';
+import type { WorkspaceDoc } from '@repo/workspace';
 import userEvent from '@testing-library/user-event';
 import { useInspectorContent } from '@/features/editor/core/hooks/useInspectorContent';
 import { useToolShortcuts } from '@/features/editor/core/hooks/useToolShortcuts';
@@ -13,8 +15,8 @@ import { useToolStore } from '@/features/editor/core/stores/tools';
  * content decision as text, so a keystroke can be followed all the way through
  * to the panel the user ends up looking at.
  *
- * No `renderWithDoc` here, unlike this folder's other suites: tool shortcuts
- * read and write only the tool store, so a WorkspaceDoc would be dead weight.
+ * The sampled color shortcut now shares the real document-scoped token editor,
+ * so tool switching is mounted under the same active document context.
  */
 function ShortcutHost() {
   useToolShortcuts();
@@ -22,7 +24,13 @@ function ShortcutHost() {
   return <output>{content}</output>;
 }
 
-afterEach(() => {
+const documents: WorkspaceDoc[] = [];
+async function renderShortcuts() {
+  const rendered = await renderWithDoc(<ShortcutHost />);
+  documents.push(rendered.doc);
+}
+
+afterEach(async () => {
   cleanup();
   useSelectionStore.setState({
     selection: createSceneSelection(),
@@ -37,11 +45,12 @@ afterEach(() => {
       pen: 'pen',
     },
   });
+  for (const doc of documents.splice(0)) await doc.destroy();
 });
 
 describe('keyboard shortcuts: tool switching', () => {
   it('F selects the frame tool on its Frame sub-tool', async () => {
-    render(<ShortcutHost />);
+    await renderShortcuts();
 
     const user = userEvent.setup();
     await user.keyboard('f');
@@ -51,7 +60,7 @@ describe('keyboard shortcuts: tool switching', () => {
   });
 
   it('S selects the frame tool on its Slice sub-tool', async () => {
-    render(<ShortcutHost />);
+    await renderShortcuts();
 
     const user = userEvent.setup();
     await user.keyboard('s');
@@ -61,7 +70,7 @@ describe('keyboard shortcuts: tool switching', () => {
   });
 
   it('Shift+S selects the frame tool on its Section sub-tool', async () => {
-    render(<ShortcutHost />);
+    await renderShortcuts();
 
     const user = userEvent.setup();
     await user.keyboard('{Shift>}s{/Shift}');
@@ -71,7 +80,7 @@ describe('keyboard shortcuts: tool switching', () => {
   });
 
   it('F returns to the Frame sub-tool after S selected Slice', async () => {
-    render(<ShortcutHost />);
+    await renderShortcuts();
 
     const user = userEvent.setup();
     await user.keyboard('s');
@@ -83,7 +92,7 @@ describe('keyboard shortcuts: tool switching', () => {
 
   it('shows the frame presets after S then F, even with a node selected', async () => {
     useSelectionStore.getState().select(nodeSceneTarget('node-1'));
-    render(<ShortcutHost />);
+    await renderShortcuts();
 
     const user = userEvent.setup();
     await user.keyboard('s');

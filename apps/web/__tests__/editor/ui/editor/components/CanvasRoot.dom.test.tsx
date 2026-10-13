@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 
@@ -19,6 +19,35 @@ vi.mock('@/features/editor/ui/editor/hooks/useImageDragDetection', () => ({
   }),
 }));
 
+const releases: Array<() => void> = [];
+
+async function renderCanvas(children: React.ReactNode) {
+  const [
+    { WorkspaceDoc },
+    { createMainCanvasSession },
+    { CanvasSessionProvider },
+  ] = await Promise.all([
+    import('@repo/workspace'),
+    import('@/features/editor/core/workspace/canvasSession'),
+    import('@/features/editor/core/workspace/CanvasSessionContext'),
+  ]);
+  const doc = await WorkspaceDoc.createEphemeral({
+    workspaceId: 'canvas-root-fixture',
+    workspaceName: 'Canvas root fixture',
+    clientId: 1,
+  });
+  const controller = new AbortController();
+  const session = createMainCanvasSession(doc, controller.signal);
+  releases.push(() => {
+    controller.abort();
+    session.content.release();
+    doc.destroy();
+  });
+  return render(
+    React.createElement(CanvasSessionProvider, { value: session, children }),
+  );
+}
+
 describe('EditorCanvasRoot', () => {
   beforeAll(async () => {
     // Transform and initialize the real bridge dependencies as test setup.
@@ -36,6 +65,8 @@ describe('EditorCanvasRoot', () => {
   });
 
   afterEach(() => {
+    cleanup();
+    for (const release of releases.splice(0).reverse()) release();
     // `vi.resetModules()` re-evaluates the preference store, so there is no
     // persisted state to clear between cases. (This environment has no
     // `localStorage` global at all: Node's experimental one stays undefined
@@ -47,32 +78,33 @@ describe('EditorCanvasRoot', () => {
 
   it('mounts the E2E renderer diagnostic beside the canvas accessibility root', async () => {
     vi.stubEnv('VITE_E2E', 'true');
-    const { EditorCanvasRoot } = await import('@/features/editor/ui/editor/components/CanvasRoot');
+    const { EditorCanvasRoot } =
+      await import('@/features/editor/ui/editor/components/CanvasRoot');
 
-    render(
+    await renderCanvas(
       <EditorCanvasRoot>
-        <div data-canvas-accessibility-root="" />
+        <div data-canvas-accessibility-root='' />
       </EditorCanvasRoot>,
     );
 
     const diagnostic = await screen.findByLabelText('Canvas renderer: Loading');
-    expect(document.querySelector('[data-canvas-accessibility-root]')).not.toBeNull();
+    expect(
+      document.querySelector('[data-canvas-accessibility-root]'),
+    ).not.toBeNull();
     expect(diagnostic.closest('[data-canvas-accessibility-root]')).toBeNull();
   });
 
   it('paints the local canvas preference on the renderer host', async () => {
     vi.stubEnv('VITE_E2E', 'false');
-    const { useCanvasPreferencesStore } = await import(
-      '@/features/editor/core/stores/canvasPreferences'
-    );
+    const { useCanvasPreferencesStore } =
+      await import('@/features/editor/core/stores/canvasPreferences');
     useCanvasPreferencesStore
       .getState()
       .setBackground({ pattern: 'plain', color: '#112233' });
-    const { EditorCanvasRoot } = await import(
-      '@/features/editor/ui/editor/components/CanvasRoot'
-    );
+    const { EditorCanvasRoot } =
+      await import('@/features/editor/ui/editor/components/CanvasRoot');
 
-    const { container } = render(
+    const { container } = await renderCanvas(
       <EditorCanvasRoot>
         <div data-canvas-probe='' />
       </EditorCanvasRoot>,
@@ -85,11 +117,10 @@ describe('EditorCanvasRoot', () => {
   it('keeps the native renderer host transparent', async () => {
     vi.stubEnv('VITE_E2E', 'false');
     rendererKind.value = 'native';
-    const { EditorCanvasRoot } = await import(
-      '@/features/editor/ui/editor/components/CanvasRoot'
-    );
+    const { EditorCanvasRoot } =
+      await import('@/features/editor/ui/editor/components/CanvasRoot');
 
-    const { container } = render(
+    const { container } = await renderCanvas(
       <EditorCanvasRoot>
         <div data-canvas-probe='' />
       </EditorCanvasRoot>,

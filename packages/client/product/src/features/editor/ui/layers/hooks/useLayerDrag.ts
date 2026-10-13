@@ -1,23 +1,26 @@
-import { nodeSceneTarget } from '@repo/engine/scene';
+import { captureSelectionSnapshot } from '@/features/editor/core/workspace/captureSelection';
+import {
+  nodeSceneTarget,
+  sceneTargetKey,
+  type SceneTargetKey,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { useState, useMemo, useCallback } from 'react';
 import { useWindowEvent } from '@repo/shared/react';
 import type { DragEndEvent } from '@repo/ui-kit/list/drag';
 import { canAcceptChildInGraph, getParentingConfig } from '@repo/engine/nodes';
 import type { NodeId } from '@repo/engine/nodes';
-import { sceneTargetKey, type SceneTargetKey } from '@repo/engine/scene';
 import {
   moveNodePreservingWorldPosition,
   maybeAbsorbAfterPlace,
   pruneEmptyAncestors,
 } from '@repo/engine/operations';
 import type { WorkspaceDoc } from '@repo/workspace';
-import {
-  useSceneStore,
-  requireGraph,
-} from '@/features/editor/core/stores/scene';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
+import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
+import type { CanvasViewStatePorts } from '@/features/editor/core/engine/canvasStateBinding';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { submitWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import {
   setEscapeLock,
   setEnterLock,
@@ -32,7 +35,10 @@ import {
   layerDropIndex,
 } from '@/features/editor/core/utils/layerDropIndex';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
-import { materializeSceneGeometry } from '@repo/renderer';
+import {
+  materializeSceneGeometry,
+  type SceneGeometryProjection,
+} from '@repo/renderer';
 
 type SetCollapsedKeys = (
   fn: (prev: Set<SceneTargetKey>) => Set<SceneTargetKey>,
@@ -43,9 +49,12 @@ type SetCollapsedKeys = (
  * fall back to the single grabbed id. Centralises the "multi vs single" call
  * so getDragGroup / getDescendantIds / applyIntent stay consistent.
  */
-function resolveMultiSelectionIds(sourceId: string): readonly string[] | null {
+function resolveMultiSelectionIds(
+  sourceId: string,
+  ports: CanvasViewStatePorts,
+): readonly string[] | null {
   const selected = eligibleSceneSelectionNodeIds(
-    useSelectionStore.getState().selection,
+    ports.selection.getState().selection,
   );
   if (!selected) return null;
   if (selected.size > 1 && selected.has(sourceId)) return [...selected];
@@ -56,8 +65,10 @@ function applySingleIntent(
   sourceId: string,
   intent: NonNullable<DropIntent>,
   setCollapsedKeys: SetCollapsedKeys,
+  graph: SceneGraph,
+  ports: CanvasViewStatePorts,
+  projection?: SceneGeometryProjection,
 ): void {
-  const graph = requireGraph();
   const oldParentId = graph.getNode(sourceId)?.parentId ?? null;
   const affectedIds = new Set<string>([sourceId]);
   for (const start of [
@@ -130,6 +141,7 @@ function applySingleIntent(
   materializeSceneGeometry(
     graph,
     [...affectedIds].filter((id) => graph.getNode(id) !== undefined),
+    projection,
   );
 
   if (
@@ -140,15 +152,23 @@ function applySingleIntent(
     // Frame locks are per-user SESSION state (not the document), so setEscapeLock
     // opens no workspace action — it writes the lock store directly and is safe
     // to fire-and-forget from inside this move action.
-    setEscapeLock({ nodeId: sourceId, parentId: oldParentId });
+    setEscapeLock(
+      { nodeId: sourceId, parentId: oldParentId },
+      graph,
+      ports.locks.getState(),
+    );
   }
 
   if (
     newParentId &&
-    requireGraph().getNode(newParentId)?.type === 'frame' &&
+    graph.getNode(newParentId)?.type === 'frame' &&
     newParentId !== oldParentId
   ) {
-    setEnterLock({ nodeId: sourceId, parentId: newParentId });
+    setEnterLock(
+      { nodeId: sourceId, parentId: newParentId },
+      graph,
+      ports.locks.getState(),
+    );
   }
 }
 
@@ -167,9 +187,10 @@ async function applyMultiIntent(
   ids: readonly string[],
   intent: NonNullable<DropIntent>,
   setCollapsedKeys: SetCollapsedKeys,
+  graph: SceneGraph,
+  ports: CanvasViewStatePorts,
+  projection?: SceneGeometryProjection,
 ): Promise<void> {
-  const graph = requireGraph();
-
   // Resolve target parent + drop index from the intent.
   let targetParentId: string | null;
   let dropIndex: number;
@@ -198,7 +219,7 @@ async function applyMultiIntent(
     const parent = graph.getNode(targetParentId);
     if (!parent) return;
     for (const id of ids) {
-      const node = graph.getNode(id);
+      const node = graph?.getNode(id);
       if (!node) return;
       if (!canAcceptChildInGraph(graph, parent, node)) return;
     }
@@ -208,15 +229,19 @@ async function applyMultiIntent(
   // move runs — _moveSelection rewrites `parentId`).
   const oldParents = new Map<string, string | null>();
   for (const id of ids) {
-    oldParents.set(id, graph.getNode(id)?.parentId ?? null);
+    oldParents.set(id, graph?.getNode(id)?.parentId ?? null);
   }
 
-  const result = await _moveSelection({
-    nodeIds: ids as readonly NodeId[],
-    anchorId: anchorId as NodeId,
-    targetParentId: targetParentId as NodeId | null,
-    dropIndex,
-  });
+  const result = await _moveSelection(
+    {
+      nodeIds: ids as readonly NodeId[],
+      anchorId: anchorId as NodeId,
+      targetParentId: targetParentId as NodeId | null,
+      dropIndex,
+    },
+    graph,
+    projection,
+  );
   if (!result.ok) return;
 
   // Frame escape/enter locks — apply for every moved node (mirrors single-drag).
@@ -226,14 +251,22 @@ async function applyMultiIntent(
       graph.getNode(oldParentId)?.type === 'frame' &&
       targetParentId !== oldParentId
     ) {
-      setEscapeLock({ nodeId: id, parentId: oldParentId });
+      setEscapeLock(
+        { nodeId: id, parentId: oldParentId },
+        graph,
+        ports.locks.getState(),
+      );
     }
     if (
       targetParentId &&
       graph.getNode(targetParentId)?.type === 'frame' &&
       targetParentId !== oldParentId
     ) {
-      setEnterLock({ nodeId: id, parentId: targetParentId });
+      setEnterLock(
+        { nodeId: id, parentId: targetParentId },
+        graph,
+        ports.locks.getState(),
+      );
     }
   }
 }
@@ -243,23 +276,57 @@ function applyIntent(
   sourceId: string,
   intent: NonNullable<DropIntent>,
   setCollapsedKeys: SetCollapsedKeys,
+  graph: SceneGraph,
+  ports: CanvasViewStatePorts,
+  projection?: SceneGeometryProjection,
 ): void {
-  const ids = resolveMultiSelectionIds(sourceId);
+  const ids = resolveMultiSelectionIds(sourceId, ports);
   if (!ids) return;
+  const selection = captureSelectionSnapshot(ports.selection.getState());
   if (ids.length > 1) {
-    runWorkspaceAction(doc, 'Move layers', () =>
-      applyMultiIntent(sourceId, ids, intent, setCollapsedKeys),
+    submitWorkspaceAction(
+      doc,
+      'Move layers',
+      () =>
+        applyMultiIntent(
+          sourceId,
+          ids,
+          intent,
+          setCollapsedKeys,
+          graph,
+          ports,
+          projection,
+        ),
+      () => selection,
     ).catch((err) => console.error('Failed to move layers', err));
   } else {
-    runWorkspaceAction(doc, 'Move layer', () => {
-      applySingleIntent(sourceId, intent, setCollapsedKeys);
-    }).catch((err) => console.error('Failed to move layer', err));
+    submitWorkspaceAction(
+      doc,
+      'Move layer',
+      () => {
+        applySingleIntent(
+          sourceId,
+          intent,
+          setCollapsedKeys,
+          graph,
+          ports,
+          projection,
+        );
+      },
+      () => selection,
+    ).catch((err) => console.error('Failed to move layer', err));
   }
 }
 
 /** Manages layer drag-and-drop with pointer tracking and drop intent resolution. */
-export function useLayerDrag(setCollapsedKeys: SetCollapsedKeys) {
+export function useLayerDrag(
+  setCollapsedKeys: SetCollapsedKeys,
+  rowRoot?: () => Element | null,
+) {
   const doc = useWorkspaceDoc();
+  const ports = useCanvasPorts();
+  const projection = useWorkspaceSceneContext()?.geometryProjection;
+  const graph = ports.scene.getState().graph;
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [intent, setIntent] = useState<DropIntent>(null);
 
@@ -267,13 +334,13 @@ export function useLayerDrag(setCollapsedKeys: SetCollapsedKeys) {
     () =>
       new LayerDragController({
         nodeAcceptsChildren: (id) => {
-          const node = requireGraph().getNode(id);
+          const node = graph?.getNode(id);
           return node != null && getParentingConfig(node).acceptsChildren;
         },
-        getNodeParentId: (id) => requireGraph().getNode(id)?.parentId ?? null,
+        getNodeParentId: (id) => graph?.getNode(id)?.parentId ?? null,
         getDescendantIds: (id) => {
-          const state = useSceneStore.getState();
-          const ids = resolveMultiSelectionIds(id);
+          const state = ports.scene.getState();
+          const ids = resolveMultiSelectionIds(id, ports);
           if (!ids) return [];
           // Multi-drag: combine descendants of every selected id PLUS the
           // selected ids themselves (a selected id is never a valid drop
@@ -290,24 +357,24 @@ export function useLayerDrag(setCollapsedKeys: SetCollapsedKeys) {
           return state.getDescendants(id).map((d) => d.id);
         },
         canDrop: (sourceId, newParentId) => {
-          const ids = resolveMultiSelectionIds(sourceId);
+          const ids = resolveMultiSelectionIds(sourceId, ports);
           if (!ids) return false;
           if (newParentId === null) return true; // root always accepts
-          const graph = requireGraph();
-          const parent = graph.getNode(newParentId);
-          if (!parent) return false;
+          const parent = graph?.getNode(newParentId);
+          if (!parent || !graph) return false;
           // Multi-drag: every selected id must be accepted by the target.
           for (const id of ids) {
-            const node = graph.getNode(id);
+            const node = graph?.getNode(id);
             if (!node) return false;
             if (!canAcceptChildInGraph(graph, parent, node)) return false;
           }
           return true;
         },
         rowAttribute: 'data-layer-id',
+        rowRoot,
         onIntentChange: setIntent,
       }),
-    [],
+    [graph, ports, rowRoot],
   );
 
   const handlePointerMove = useCallback(
@@ -327,29 +394,40 @@ export function useLayerDrag(setCollapsedKeys: SetCollapsedKeys) {
       }
 
       const committed = controller.end();
-      if (committed)
-        applyIntent(doc, event.sourceId, committed, setCollapsedKeys);
+      if (committed && graph)
+        applyIntent(
+          doc,
+          event.sourceId,
+          committed,
+          setCollapsedKeys,
+          graph,
+          ports,
+          projection,
+        );
     },
-    [doc, controller, setCollapsedKeys],
+    [doc, controller, setCollapsedKeys, graph, ports, projection],
   );
 
-  const getDragGroup = useCallback((sourceId: string) => {
-    const state = useSceneStore.getState();
-    const ids = resolveMultiSelectionIds(sourceId);
-    if (!ids) return [];
-    // The DragManager already includes `sourceId` itself in the group, so
-    // we only return the *extras*: other selected ids (when multi-drag) and
-    // every selected id's descendants. Dedup via a Set.
-    if (ids.length > 1) {
-      const out = new Set<string>();
-      for (const id of ids) {
-        if (id !== sourceId) out.add(id);
-        for (const d of state.getDescendants(id)) out.add(d.id);
+  const getDragGroup = useCallback(
+    (sourceId: string) => {
+      const state = ports.scene.getState();
+      const ids = resolveMultiSelectionIds(sourceId, ports);
+      if (!ids) return [];
+      // The DragManager already includes `sourceId` itself in the group, so
+      // we only return the *extras*: other selected ids (when multi-drag) and
+      // every selected id's descendants. Dedup via a Set.
+      if (ids.length > 1) {
+        const out = new Set<string>();
+        for (const id of ids) {
+          if (id !== sourceId) out.add(id);
+          for (const d of state.getDescendants(id)) out.add(d.id);
+        }
+        return [...out];
       }
-      return [...out];
-    }
-    return state.getDescendants(sourceId).map((d) => d.id);
-  }, []);
+      return state.getDescendants(sourceId).map((d) => d.id);
+    },
+    [ports],
+  );
 
   const handleDragStart = useCallback(
     ({ sourceId }: { sourceId: string }) => {

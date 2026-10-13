@@ -1,6 +1,7 @@
 import { generateId } from '@repo/shared';
 import type { PresenceProvider } from '../core/PresenceProvider';
 import { createAuthoredLocalScenePublisher } from '../core/AuthoredLocalScenePublisher';
+import { assignNumberedNodeNames } from '@repo/engine/operations';
 import { cloneNode, type BaseNode } from '@repo/engine/nodes';
 import type {
   LocalSceneView,
@@ -95,11 +96,13 @@ export class StagedPathCreation {
       return null;
     }
     const end = this.presence?.beginAuthoredCommit?.(this.previewId);
+    const committed = { ...staged.node };
     try {
       await this.state.commit(label, (scene) => {
-        scene.addNode(staged.node, staged.parentId ?? undefined);
+        assignNumberedNodeNames(scene, [committed]);
+        scene.addNode(committed, staged.parentId ?? undefined);
       });
-      return staged.node;
+      return committed;
     } finally {
       end?.();
       this.release();

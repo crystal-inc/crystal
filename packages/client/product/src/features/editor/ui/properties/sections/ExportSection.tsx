@@ -1,3 +1,5 @@
+import { Download } from '@repo/ui-kit/icons';
+import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { Properties } from '../index';
 import {
   makeDefaultExportSetting,
@@ -7,24 +9,28 @@ import { ExportRow } from './ExportRow';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 /**
- * The Export authoring section (layer E — the point of the feature). Mirrors the
- * The section always exposes one useful default (PNG @1×) when the node has no
- * stored settings. Editing that virtual row materializes it in `exportSettings`;
- * existing stored rows continue to render normally.
+ * Export: one line per setting (scale and format),
+ * a `+` in the header for another, and one button underneath that exports them
+ * all. With nothing stored the section shows a useful default (PNG @1×);
+ * editing that virtual row materializes it in `exportSettings`.
  */
 export function ExportSection({
   selection,
 }: {
   selection: PropertyPanelSelection;
 }) {
-  const { settings, updateExport, removeExport, runExport } = useExportSettings(
-    selection.targets,
-  );
+  const { settings, addExport, updateExport, removeExport, runExport } =
+    useExportSettings(selection.targets);
   const visibleSettings =
     settings.length > 0 ? settings : [makeDefaultExportSetting()];
+  const name = selection.nodes.length === 1 ? selection.nodes[0]!.name : null;
 
   return (
-    <Properties.Section label='Export' defaultOpen={false}>
+    <Properties.Section
+      label='Export'
+      defaultOpen={false}
+      action={<SectionAddButton label='Add export' onClick={addExport} />}
+    >
       <Properties.Stack gap='1.5'>
         {visibleSettings.map((setting, i) => (
           <ExportRow
@@ -32,9 +38,19 @@ export function ExportSection({
             setting={setting}
             onUpdate={(patch) => updateExport(i, patch)}
             onRemove={() => removeExport(i)}
-            onExport={() => runExport(setting)}
           />
         ))}
+        <button
+          type='button'
+          onClick={() => visibleSettings.forEach(runExport)}
+          className='flex h-control w-full min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 text-control text-foreground transition-colors hover:bg-surface-hover'
+          style={{ background: 'var(--panel-input-bg)' }}
+        >
+          <Download size={14} className='shrink-0' />
+          <span className='truncate'>
+            {name ? `Export ${name}` : 'Export selection'}
+          </span>
+        </button>
       </Properties.Stack>
     </Properties.Section>
   );

@@ -26,7 +26,7 @@ describe('editor text creation', () => {
       await harness.editor.clickCanvas(click);
 
       await harness.editor.text.waitForActive();
-      await harness.editor.waitForSelectedNames(['Text']);
+      await harness.editor.waitForSelectedNames(['Text 1']);
       await harness.editor.waitForPosition(TEXT_PROBE.click);
       expect(await harness.editor.position()).toEqual(TEXT_PROBE.click);
       expect(

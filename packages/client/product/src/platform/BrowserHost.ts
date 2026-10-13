@@ -1,0 +1,86 @@
+export interface BrowserHtmlDocument {
+  readonly html: string;
+  readonly title: string;
+}
+
+/** Observed engine state, including provisional URLs. Entry text belongs to the product. */
+export interface BrowserState {
+  readonly url: string | null;
+  readonly title: string;
+  /** Present for an app-generated document with no navigable web address. */
+  readonly previewTitle?: string;
+  readonly loading: boolean;
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+  readonly error: string | null;
+  /** Failed navigation target, separate from the current engine address. */
+  readonly errorUrl: string | null;
+  readonly notice: string | null;
+  readonly focused: boolean;
+  readonly profilePersistent: boolean;
+}
+
+/** Content bounds in the main webview's CSS pixels, below browser controls. */
+export interface BrowserViewRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /**
+   * Rounds the guest's BOTTOM corners so it sits flush in the rounded pane
+   * holding it; the top edge meets the browser controls and stays square. A
+   * native guest draws above the DOM, so nothing in the page can clip it.
+   */
+  readonly bottomCornerRadius?: number;
+}
+
+export interface BrowserSession {
+  /** Rejects if native creation fails; the snapshot also reports the error. */
+  readonly readiness: Promise<void>;
+  /** The same immutable snapshot is returned until observable state changes. */
+  getSnapshot(): BrowserState;
+  subscribe(listener: () => void): () => void;
+  /** Commands report failures in the snapshot and resolve after settlement. */
+  navigate(url: string): Promise<void>;
+  back(): Promise<void>;
+  forward(): Promise<void>;
+  reload(): Promise<void>;
+  stop(): Promise<void>;
+  focus(): Promise<void>;
+  /** Hidden sessions keep their page; hiding is not closing. */
+  updateView(rect: BrowserViewRect, visible: boolean): Promise<void>;
+  /** Terminal and idempotent, including while native creation is pending. */
+  close(): Promise<void>;
+}
+
+export interface BrowserHost {
+  /** Opens a full HTTP(S) address with the system browser; errors reject. */
+  openExternal(url: string): Promise<void>;
+  create(options: {
+    /** Unique identity for this session lifetime, not a reusable tab identity. */
+    readonly id: string;
+    readonly initialUrl?: string | null;
+    /** Mutually exclusive with initialUrl. Rendered in the isolated guest without app IPC. */
+    readonly initialHtml?: BrowserHtmlDocument;
+    readonly onOpenUrl?: (url: string) => void;
+    /** Native address shortcut received while the guest has keyboard focus. */
+    readonly onFocusAddress?: () => void;
+  }): BrowserSession;
+}
+
+/** The shared address policy; native also independently enforces its trust boundary. */
+export function normalizeBrowserUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    if (
+      /^https?:\/\//i.test(value) &&
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      !url.username &&
+      !url.password
+    )
+      return url.href;
+  } catch {
+    // Invalid addresses receive the same actionable error on every host.
+  }
+  throw new Error('Enter a full HTTP or HTTPS address without credentials.');
+}

@@ -4,6 +4,7 @@ import {
   normalizedInstanceOverridesHash,
   type ComponentLayerPath,
   type SceneGraph,
+  type ResolveInstanceTreeResult,
 } from '@repo/engine/scene';
 import { hashCanonicalJsonValue } from '@repo/shared';
 import type { BaseNode } from '@repo/engine/nodes';
@@ -210,6 +211,7 @@ export function collectInstanceOverrideWire(
   registry: DeltaWireRegistry,
   resolution: InstanceOverrideResolutionContext | undefined,
   textProjection?: InstanceTextLayoutProjection,
+  resolvedOccurrence?: ResolveInstanceTreeResult,
 ): FlatInstanceOverrides | undefined {
   if (resolution?.blockedInstanceIds?.has(instance.id)) return undefined;
   const properties = instance.components.instanceOverrides?.properties ?? [];
@@ -220,20 +222,22 @@ export function collectInstanceOverrideWire(
     );
   }
 
-  const occurrenceResult = resolveInstanceTreeResult({
-    pageId: resolution.pageId,
-    graph,
-    components: resolution.components,
-    instanceId: instance.id,
-    projectLayoutNode: (node, occurrenceKey, sourceNode) =>
-      projectInstanceLayoutNode(
-        textProjection,
-        instance.id,
-        node,
-        occurrenceKey,
-        sourceNode,
-      ),
-  });
+  const occurrenceResult =
+    resolvedOccurrence ??
+    resolveInstanceTreeResult({
+      pageId: resolution.pageId,
+      graph,
+      components: resolution.components,
+      instanceId: instance.id,
+      projectLayoutNode: (node, occurrenceKey, sourceNode) =>
+        projectInstanceLayoutNode(
+          textProjection,
+          instance.id,
+          node,
+          occurrenceKey,
+          sourceNode,
+        ),
+    });
   if (occurrenceResult.status === 'rejected') {
     throw new Error(
       `Instance ${instance.id} occurrence encoding failed; refusing a partial section`,

@@ -90,6 +90,11 @@ export {
 } from './doc/workspaceSchema';
 export { WorkspacePage } from './doc/WorkspacePage';
 export {
+  parsePageCanvasBackground,
+  type PageCanvasBackground,
+  type PageCanvasBackgroundPattern,
+} from './doc/pageCanvasBackground';
+export {
   PAGE_GROUP_COLORS,
   buildPageStripEntries,
   flattenPageStrip,

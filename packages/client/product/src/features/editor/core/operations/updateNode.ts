@@ -1,4 +1,4 @@
-import type { WorkspaceOperationContext } from '@/features/editor/core/workspace/workspaceOperationContext';
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type {
   OperationResult,
   UpdateNodeInput,
@@ -9,7 +9,7 @@ import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdit
 
 export async function updateNode(
   input: UpdateNodeInput,
-  context?: WorkspaceOperationContext,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
   if (input.patch.name === undefined) return { ok: true };
   try {
@@ -22,7 +22,10 @@ export async function updateNode(
           input.patch.name,
         ),
       ],
-      requireGraph(),
+      context?.graph ?? requireGraph(),
+      context?.doc,
+      context?.captureSelection,
+      false,
       context,
     );
     return { ok: true };

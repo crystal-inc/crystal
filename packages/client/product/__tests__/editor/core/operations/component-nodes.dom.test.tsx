@@ -153,12 +153,12 @@ describe('component-nodes (canonical)', () => {
     }
   });
 
-  it('createComponent names the set "Component" for an auto-named single frame', async () => {
+  it('createComponent numbers the Component name for an auto-named single frame', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as any);
 
-    // insertNode with no name → the frame carries its default name 'Frame'.
+    // With no authored name, insertion allocates the Frame name family.
     const f = await insertNode({
       parentId: null,
       node: {
@@ -168,11 +168,11 @@ describe('component-nodes (canonical)', () => {
     });
     const c = await createComponent({ nodeIds: [f.data!.nodeId] });
     expect(c.ok).toBe(true);
-    // The raw default name is NOT leaked — the set gets the neutral 'Component'.
-    expect(page.sceneGraph.getNode(c.data!.setId)!.name).toBe('Component');
+    // Component creation allocates the first name in its neutral family.
+    expect(page.sceneGraph.getNode(c.data!.setId)!.name).toBe('Component 1');
   });
 
-  it('createComponent names the set "Component" for an auto-named single group', async () => {
+  it('createComponent numbers the Component name for an auto-named single group', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as any);
@@ -184,15 +184,14 @@ describe('component-nodes (canonical)', () => {
         components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } },
       } as never,
     });
-    // The group carries its default name 'Group'; conversion to a frame leaves
-    // the name untouched, so the set must still resolve to 'Component'.
+    // Generated Group names use the neutral Component family for the set.
     const grp = await wrapInContainer({ nodeIds: [rect.data!.nodeId], type: 'group' });
     const c = await createComponent({ nodeIds: [grp.data!.containerId] });
     expect(c.ok).toBe(true);
-    expect(page.sceneGraph.getNode(c.data!.setId)!.name).toBe('Component');
+    expect(page.sceneGraph.getNode(c.data!.setId)!.name).toBe('Component 1');
   });
 
-  it('createComponent preserves a user-chosen container name on the set', async () => {
+  it('createComponent preserves a user-chosen container name family on the set', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as any);
@@ -207,8 +206,8 @@ describe('component-nodes (canonical)', () => {
     });
     const c = await createComponent({ nodeIds: [f.data!.nodeId] });
     expect(c.ok).toBe(true);
-    // A real, user-chosen name is carried through onto the componentSet.
-    expect(page.sceneGraph.getNode(c.data!.setId)!.name).toBe('Button');
+    // The set keeps the user-chosen base and receives its first number.
+    expect(page.sceneGraph.getNode(c.data!.setId)!.name).toBe('Button 1');
   });
 
   it('createComponent returns an error for an empty nodeIds array', async () => {

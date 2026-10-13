@@ -25,7 +25,6 @@ import {
   nodeSceneTargets,
   sceneTargetKey,
   type SceneTarget,
-  type SceneTargetKey,
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
@@ -45,7 +44,6 @@ export class MarqueeInteraction implements CanvasInteraction {
   private state: MarqueeState | null = null;
   /** Selection snapshot from before the marquee started (for shift-drag union). */
   private previousSelection: readonly SceneTarget[] = [];
-  private previousPrimaryKey: SceneTargetKey | null = null;
 
   private readonly context: SharedEngineContext;
   constructor(context: SharedEngineContext) {
@@ -64,16 +62,13 @@ export class MarqueeInteraction implements CanvasInteraction {
     const { activeTool } = this.context.state.getActiveTool();
     if (activeTool !== 'move') return false;
 
-    this.previousPrimaryKey = e.shiftKey
-      ? this.context.state.getSelection().primaryKey
-      : null;
     if (e.shiftKey) {
       this.previousSelection = [
         ...this.context.state.getSelection().targets.values(),
       ];
     } else {
       this.previousSelection = [];
-      this.context.state.clearSelection();
+      this.context.state.clearSelection('preview');
     }
 
     this.state = {
@@ -116,7 +111,6 @@ export class MarqueeInteraction implements CanvasInteraction {
     if (this.state === null) return;
     this.state = null;
     this.previousSelection = [];
-    this.previousPrimaryKey = null;
     // Gesture-only chrome is not part of document/selection dirty tracking.
     // Publish its mutation through the same invalidation used by snap guides.
     this.context.requestRender();
@@ -169,7 +163,10 @@ export class MarqueeInteraction implements CanvasInteraction {
         const node = graph.getNode(target.nodeId);
         if (node === undefined) return false;
         if (getHitTestConfig(node).outlineOnly) {
-          return marqueeOverlapsOutline(nodeBounds(target.nodeId), marqueeBounds);
+          return marqueeOverlapsOutline(
+            nodeBounds(target.nodeId),
+            marqueeBounds,
+          );
         }
         // A partially covered container leaves its children reachable. Its
         // actual corners must all fit, including rotation and ancestor transforms.
@@ -182,7 +179,9 @@ export class MarqueeInteraction implements CanvasInteraction {
             )
           );
         }
-        return getIntersectionArea(nodeBounds(target.nodeId), marqueeBounds) > 0;
+        return (
+          getIntersectionArea(nodeBounds(target.nodeId), marqueeBounds) > 0
+        );
       },
     );
     // Only actual top-level marquee hits need the same coincident parent entry
@@ -192,30 +191,18 @@ export class MarqueeInteraction implements CanvasInteraction {
         return target;
       return resolveGuardedBodyTarget(target, input, prior).target;
     });
-    const selected = collectTopLevelSceneTargets(graph, guardedHits, () => true);
-    const onlyPriorTargets =
-      prior.size > 0 &&
-      selected.every((target) => prior.has(sceneTargetKey(target)));
-    const preferredPrimary = onlyPriorTargets
-      ? this.previousPrimaryKey
-      : undefined;
+    const selected = collectTopLevelSceneTargets(
+      graph,
+      guardedHits,
+      () => true,
+    );
     const current = this.context.state.getSelection();
     if (
       this.previousSelection.length > 0 &&
-      current.targets.size === selected.length
-    ) {
-      const keys = selected.map(sceneTargetKey);
-      const primary =
-        preferredPrimary != null && keys.includes(preferredPrimary)
-          ? preferredPrimary
-          : (keys.at(-1) ?? null);
-      const currentKeys = current.targets.keys();
-      if (
-        current.primaryKey === primary &&
-        keys.every((key) => currentKeys.next().value === key)
-      )
-        return;
-    }
-    this.context.state.select(selected, preferredPrimary);
+      current.targets.size === selected.length &&
+      selected.every((target) => current.targets.has(sceneTargetKey(target)))
+    )
+      return;
+    this.context.state.select(selected, 'preview');
   }
 }

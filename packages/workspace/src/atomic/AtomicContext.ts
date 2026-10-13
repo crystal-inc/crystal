@@ -49,7 +49,6 @@ export class AtomicContext {
   private readonly networkBuffer: NetworkUpdateBuffer;
   private redoScope: AtomicRedoScope | null = null;
   private unsubscribeStackItem: (() => void) | null = null;
-  private structuralUndo: Y.UndoManager | null = null;
   private readonly createdRegistryItems = new Map<
     Y.Item,
     ReadonlySet<Y.Item>
@@ -111,23 +110,6 @@ export class AtomicContext {
         this.localOrigin,
       );
       const roots = bindWorkspaceRoots(this.doc.ydoc);
-      this.structuralUndo = new Y.UndoManager([roots.pages, roots.pageGroups], {
-        trackedOrigins: new Set([this.doc, this.localOrigin]),
-        captureTimeout: 0,
-        deleteFilter: (item) =>
-          ![...this.remoteDependencies.values()].some((dependencies) =>
-            dependencies.has(item),
-          ),
-        captureTransaction: (transaction) => {
-          const changed: ReadonlyMap<unknown, unknown> = transaction.changed;
-          return (
-            transaction.local &&
-            (transaction.origin === this.doc ||
-              transaction.origin === this.localOrigin) &&
-            (changed.has(roots.pages) || changed.has(roots.pageGroups))
-          );
-        },
-      });
       const observeRegistryOwnership = (transaction: Y.Transaction) => {
         if (transaction.local) {
           if (
@@ -339,20 +321,28 @@ export class AtomicContext {
       }
     };
     if (this.beforeRollback) step(this.beforeRollback);
-    // Restore registry identity first; ordinary node Undo can then resolve
-    // deleted/recreated page types through Yjs redo links.
+    // The document Undo owns registry structure and node edits together. One
+    // compensation pass preserves their causal order; a second registry Undo
+    // would replay those same entries again and erase remote scaffolds.
     step(() => {
-      while (this.structuralUndo?.undoStack.length) this.structuralUndo.undo();
-    });
-    step(() => {
-      while (this.doc.undo.undoStackLength > this.baselineUndoStackLen) {
-        this.doc.undo.undoImmediately();
+      const manager = this.doc.undo.manager;
+      const previousDeleteFilter = manager.deleteFilter;
+      manager.deleteFilter = (item) =>
+        previousDeleteFilter(item) &&
+        ![...this.remoteDependencies.values()].some((dependencies) =>
+          dependencies.has(item),
+        );
+      try {
+        while (this.doc.undo.undoStackLength > this.baselineUndoStackLen) {
+          this.doc.undo.undoImmediately();
+        }
+      } finally {
+        manager.deleteFilter = previousDeleteFilter;
       }
     });
-    // Reconcile metadata that deliberately lives outside the UndoManager only
-    // after tracked writes are back at the baseline, but before their buffered
-    // network updates are discarded. `step` guarantees cleanup continues if a
-    // reconciler fails.
+    // Reconcile exact metadata baselines for surviving scaffolds after tracked
+    // writes are back at the baseline, before buffered updates are discarded.
+    // `step` guarantees cleanup continues if a reconciler fails.
     step(() => this.restoreMetadata());
     if (reconcileUntrackedMetadata) step(reconcileUntrackedMetadata);
     step(() => {
@@ -472,11 +462,30 @@ export class AtomicContext {
           if (!live || (live !== map && live._item !== restoredItem(map._item)))
             continue;
           const item = live._map.get(key);
+          // Registry creation and a later scalar rename now share the document
+          // Undo. If remote content pins that newly created scaffold, Undo can
+          // remove its current authored scalar without redoing the initial
+          // scalar (both belong to this same action). Restore only that exact
+          // compensated cell's known baseline; remote winners still differ by
+          // identity or have retired the metadata journal entry above.
+          const scaffold = map._item;
+          const preservedScaffold =
+            scaffold !== null &&
+            this.createdRegistryItems.has(scaffold) &&
+            [...this.remoteDependencies.values()].some((dependencies) =>
+              dependencies.has(scaffold),
+            );
+          const compensatedDeletion =
+            preservedScaffold &&
+            previous.present &&
+            !previous.deleted &&
+            item?.deleted === true;
           // Identity, not value equality: a remote write of the same scalar
           // belongs to its remote author and must survive this rollback.
           if (
             item !== restoredItem(previous.item) ||
-            (item?.deleted ?? true) !== previous.deleted
+            ((item?.deleted ?? true) !== previous.deleted &&
+              !compensatedDeletion)
           )
             continue;
           if (previous.present) live.set(key, previous.value);
@@ -487,11 +496,6 @@ export class AtomicContext {
   }
 
   private releaseMetadata(): void {
-    if (this.structuralUndo) {
-      this.structuralUndo.clear();
-      this.structuralUndo.destroy();
-      this.structuralUndo = null;
-    }
     for (const dispose of this.metadataCleanup.splice(0)) dispose();
     this.metadataJournal.clear();
     this.createdRegistryItems.clear();

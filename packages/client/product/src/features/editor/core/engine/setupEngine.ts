@@ -16,8 +16,11 @@ import {
   LodSystem,
   SceneGeometrySystem,
 } from '@repo/renderer';
+import { SceneGeometryProjection } from '@repo/renderer';
 import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
+import type { WorkspaceDoc } from '@repo/workspace';
 import { getCurrentDoc } from './currentDoc';
+import { createWorkspaceClipboardTransfer } from '../clipboard/createWorkspaceClipboardTransfer';
 
 /**
  * Assemble the `RenderCoreCanvasEngine` (the render-core renderer) with its
@@ -37,9 +40,13 @@ export function createRenderCoreEngine(
   // fit; no per-handle narrowing needed.
   core: RenderCoreHost,
   canvas: HTMLCanvasElement,
+  document?: WorkspaceDoc,
+  publishLegacyTextSources = true,
 ): RenderCoreCanvasEngine {
   const engine = new RenderCoreCanvasEngine(core, canvas, {
-    resolveAssetBytes: (key) => getCurrentDoc()?.getImage(key) ?? null,
+    publishLegacyTextSources,
+    resolveAssetBytes: (key) =>
+      (document ?? getCurrentDoc())?.getImage(key) ?? null,
   });
 
   // Systems. LodSystem first so ctx.lodFlags is current before the delta
@@ -49,7 +56,13 @@ export function createRenderCoreEngine(
   engine.systems.register(new SpatialIndexSystem());
   engine.systems.register(new ViewportManager(engine.viewportSink));
   engine.systems.register(new CursorManager());
-  engine.systems.register(new SceneGeometrySystem());
+  engine.systems.register(
+    new SceneGeometrySystem(
+      new SceneGeometryProjection({
+        getTextLayoutMetrics: () => engine.getTextLayoutMetricsProvider(),
+      }),
+    ),
+  );
   // SnapGuideStore: the backend-neutral 'snap' plugin. render-core has no
   // rendering layer, so this state-only store receives the gestures'
   // `setGuides`/`clearGuides` (unchanged call sites) and ChromeProducer reads
@@ -65,8 +78,12 @@ export function createRenderCoreEngine(
   engine.interactions.register(new KeyboardHandler());
   engine.interactions.register(
     new ClipboardHandler({
+      clipboardTransfer: createWorkspaceClipboardTransfer(
+        () => document ?? getCurrentDoc(),
+        () => engine.getTextLayoutMetricsProvider(),
+      ),
       stageImagePaint: (file) => {
-        const doc = getCurrentDoc();
+        const doc = document ?? getCurrentDoc();
         if (!doc) {
           throw new Error('Cannot paste an image without an active workspace');
         }
@@ -75,7 +92,12 @@ export function createRenderCoreEngine(
     }),
   );
   engine.interactions.register(
-    new EyedropperHandler((x, y) => core.samplePixel(x, y)),
+    new EyedropperHandler(
+      (x, y) => core.samplePixel(x, y),
+      core.sampleRegion
+        ? (x, y, width, height) => core.sampleRegion!(x, y, width, height)
+        : undefined,
+    ),
   );
 
   return engine;

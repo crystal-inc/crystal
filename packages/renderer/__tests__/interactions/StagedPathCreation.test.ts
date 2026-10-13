@@ -74,6 +74,17 @@ describe('StagedPathCreation', () => {
     expect(localScene.isEmpty()).toBe(true);
   });
 
+  it('commits a numbered copy without mutating the published preview snapshot', async () => {
+    const { graph, staged } = harness();
+    staged.preview(pathNode(), null);
+    const preview = staged.node;
+    expect(preview?.name).toBe('Path');
+    const committed = await staged.commit('Create path');
+    expect(committed?.name).toBe('Path 1');
+    expect(graph.getNode(committed!.id)?.name).toBe('Path 1');
+    expect(preview?.name).toBe('Path');
+  });
+
   it('cancel and destroy only release projection state', () => {
     const { graph, localScene, commit, staged } = harness();
     staged.preview(pathNode(), null);

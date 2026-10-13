@@ -99,6 +99,7 @@ function validatePropertyTarget(value: unknown, label: string): void {
       break;
     case 'collection-item-field': {
       const hasSubField = Object.hasOwn(value, 'subField');
+      const hasStopId = Object.hasOwn(value, 'stopId');
       assertExactKeys(
         value,
         new Set([
@@ -107,6 +108,7 @@ function validatePropertyTarget(value: unknown, label: string): void {
           'itemId',
           'field',
           ...(hasSubField ? ['subField'] : []),
+          ...(hasStopId ? ['stopId'] : []),
         ]),
         label,
       );
@@ -115,11 +117,42 @@ function validatePropertyTarget(value: unknown, label: string): void {
       assertNonEmptyString(value.field, `${label}.field`);
       if (hasSubField)
         assertNonEmptyString(value.subField, `${label}.subField`);
+      if (hasStopId) {
+        if (
+          (value.component !== 'fills' && value.component !== 'strokes') ||
+          value.field !== 'paint' ||
+          hasSubField
+        )
+          throw new Error(`${label}.stopId requires a fill or stroke paint`);
+        assertNonEmptyString(value.stopId, `${label}.stopId`);
+      }
       break;
     }
     case 'text-field':
-      assertExactKeys(value, new Set(['kind', 'field']), label);
+      assertExactKeys(value, new Set(['kind', 'field', 'range']), label);
       assertNonEmptyString(value.field, `${label}.field`);
+      if (value.range !== undefined) {
+        if (value.field !== 'color' && value.field !== 'colorOpacity')
+          throw new Error(`${label}.range requires a text color property`);
+        assertPlainObject(value.range, `${label}.range`);
+        assertExactKeys(
+          value.range,
+          new Set(['from', 'to', 'anchor']),
+          `${label}.range`,
+        );
+        assertNumber(value.range.from, `${label}.range.from`);
+        assertNumber(value.range.to, `${label}.range.to`);
+        if (
+          !Number.isInteger(value.range.from) ||
+          !Number.isInteger(value.range.to) ||
+          value.range.from < 0 ||
+          value.range.to <= value.range.from
+        ) {
+          throw new Error(`${label}.range is not a non-empty PM range`);
+        }
+        if (value.range.anchor !== undefined)
+          assertString(value.range.anchor, `${label}.range.anchor`);
+      }
       break;
     default:
       throw new Error(`${label} is not a canonical property target`);
@@ -213,7 +246,7 @@ const COMPONENT_FIELD_KEYS: Record<
   cornerSmoothing: new Set(['cornerSmoothing']),
   radialShape: new Set(['pointCount', 'innerRatio']),
   children: new Set(['clipContent', 'flexLayout']),
-  layoutChild: new Set(['sizing', 'participation', 'bounds']),
+  layoutChild: new Set(['sizing', 'participation', 'bounds', 'wrapBasis']),
   constraints: new Set(['horizontal', 'vertical']),
   layoutGrids: new Set(['grids']),
   points: new Set(['points']),
@@ -648,7 +681,10 @@ function validateComponentPayload(
         assertPlainObject(value.flexLayout, flexLabel);
         assertExactKeys(
           value.flexLayout,
-          new Set(FLEX_LAYOUT_CONTRACT.keys.layout),
+          new Set([
+            ...FLEX_LAYOUT_CONTRACT.keys.layout,
+            ...FLEX_LAYOUT_CONTRACT.keys.optionalLayout,
+          ]),
           flexLabel,
         );
         assertRequiredKeys(
@@ -656,6 +692,12 @@ function validateComponentPayload(
           FLEX_LAYOUT_CONTRACT.keys.layout,
           flexLabel,
         );
+        if (value.flexLayout.wrapTrackSizing !== undefined)
+          assertEnum(
+            value.flexLayout.wrapTrackSizing,
+            FLEX_LAYOUT_CONTRACT.wrapTrackSizing,
+            `${flexLabel}.wrapTrackSizing`,
+          );
         assertEnum(
           value.flexLayout.mode,
           FLEX_LAYOUT_CONTRACT.modes,
@@ -802,6 +844,13 @@ function validateComponentPayload(
       return;
     }
     case 'layoutChild': {
+      if (value.wrapBasis !== undefined) {
+        assertNumber(value.wrapBasis, `${label}.wrapBasis`);
+        if (value.wrapBasis < 0)
+          throw new Error(
+            `${label}.wrapBasis is outside the non-negative range`,
+          );
+      }
       assertRequiredKeys(value, ['sizing', 'participation', 'bounds'], label);
       assertPlainObject(value.sizing, `${label}.sizing`);
       assertExactKeys(

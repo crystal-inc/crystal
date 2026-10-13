@@ -182,6 +182,24 @@ export function decodeHybridTransformOverride(
   };
 }
 
+/** Decode a drag's world box origin through a previously inverted parent.
+ * Shared by the frame decoder and compiled expression readouts; preserving
+ * the centre operation order also preserves equality at floating boundaries.
+ */
+export function decodeDragWorldPosition(
+  inverseParent: Affine2D,
+  size: EffectiveLocalSize,
+  world: Point,
+): Point | null {
+  const centre = mapAffinePoint(inverseParent, {
+    x: world.x + size.width / 2,
+    y: world.y + size.height / 2,
+  });
+  return isFinitePoint(centre)
+    ? { x: centre.x - size.width / 2, y: centre.y - size.height / 2 }
+    : null;
+}
+
 /**
  * Resolve one node's transform in its committed parent's local space from the
  * captured presence frame. Local-transform overrides layer directly; canvas box
@@ -231,24 +249,24 @@ export function resolveEffectiveLocalTransform(
           frame,
         )
       : IDENTITY_AFFINE;
-    let centre: Point;
+    let position: Point | null;
     try {
-      centre = mapAffinePoint(invertAffine(parentWorld), {
-        x: (override.x ?? committedWorld.x) + local.width / 2,
-        y: (override.y ?? committedWorld.y) + local.height / 2,
+      position = decodeDragWorldPosition(invertAffine(parentWorld), local, {
+        x: override.x ?? committedWorld.x,
+        y: override.y ?? committedWorld.y,
       });
     } catch {
       frame.localTransforms.set(nodeId, null);
       return null;
     }
-    if (!isFinitePoint(centre)) {
+    if (!position) {
       frame.localTransforms.set(nodeId, null);
       return null;
     }
     local = {
       ...local,
-      x: centre.x - local.width / 2,
-      y: centre.y - local.height / 2,
+      x: position.x,
+      y: position.y,
     };
   }
   frame.localTransforms.set(nodeId, local);

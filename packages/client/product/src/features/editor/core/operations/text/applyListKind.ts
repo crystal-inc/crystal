@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import type {
   ApplyListKindInput,
   OperationResult,
@@ -5,15 +6,15 @@ import type {
 import { applyListKindToYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import {
-  executeOperationAction,
-  type WorkspaceOperationContext,
-} from '@/features/editor/core/workspace/workspaceOperationContext';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { editLabelFor } from '@/features/editor/core/constants/editLabels';
 
-export function _applyListKind(input: ApplyListKindInput): OperationResult {
+export function _applyListKind(
+  input: ApplyListKindInput,
+  context?: WorkspaceSceneContext,
+): OperationResult {
   try {
-    const graph = requireGraph();
+    const graph = context?.graph ?? requireGraph();
     if (input.nodeIds.length === 0) return { ok: true };
     for (const id of input.nodeIds) {
       const node = graph.getNode(id);
@@ -36,9 +37,9 @@ export function _applyListKind(input: ApplyListKindInput): OperationResult {
 
 export async function applyListKind(
   input: ApplyListKindInput,
-  context?: WorkspaceOperationContext,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc)
     return {
       ok: false,
@@ -47,7 +48,7 @@ export async function applyListKind(
   return executeOperationAction(
     doc,
     editLabelFor('listStyle'),
-    () => _applyListKind(input),
+    () => _applyListKind(input, context),
     context,
   );
 }

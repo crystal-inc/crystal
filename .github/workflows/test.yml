@@ -27,8 +27,8 @@ jobs:
           fetch-depth: 0
 
       # Step-level, never `on: paths` — that would leave a required check
-      # permanently pending on out-of-scope pull requests. Same regex as
-      # perf-pr.yml: this job tests @repo/perf, which boots those packages.
+      # permanently pending on out-of-scope pull requests. Include dependency
+      # patches and this workflow: both can alter these runtime contracts.
       - name: Skip unless perf-relevant paths changed
         id: scope
         env:
@@ -47,7 +47,7 @@ jobs:
           run=true
           if [ -n "$RANGE" ]; then
             if CHANGED=$(git diff --name-only "$RANGE"); then
-              grep -qE '^(packages/(engine|renderer|render-core|workspace|paint|shared|client/product)|testing/perf)/' <<< "$CHANGED" \
+              grep -qE '^(packages/(engine|renderer|render-core|workspace|paint|shared|client/product)/|testing/perf/|patches/yjs@.*\.patch$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/workflows/test\.yml$)' <<< "$CHANGED" \
                 || run=false
             else
               echo "::warning title=Test scope undetermined::git diff $RANGE failed — running the full job rather than skipping on a range that could not be computed"
@@ -73,6 +73,33 @@ jobs:
       - name: Test @repo/perf
         if: steps.scope.outputs.run == 'true'
         run: pnpm --filter @repo/perf test
+
+      # The editor benchmark does not mount React's properties panel. Protect
+      # its dependency boundary and exact field values with focused DOM tests;
+      # expression grouping is checked against the canonical decoder separately.
+      - name: Test drag projection and inspector contracts
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          pnpm --filter @repo/product exec vitest run authoredPosition canonicalInspectorIdentityWork canonicalInspectorPosition inspectorIntentIdentityWork sceneTargetGroups collectionMixedReads useCollectionIntentIdentities metadataRevision
+          pnpm --filter @repo/engine exec vitest run nodePlacement nodeMetadataLifecycle observerBatch observerPosition observerEventSnapshots SceneGraphHooks RecentChanges shadowPosition nonPositionRevision nodeGroupSubscriptions affineComposition.invariants worldCornerBounds
+          pnpm --filter @repo/engine exec vitest run SceneGraph.test.ts -t "publishes every removal before additions"
+          pnpm --filter @repo/renderer exec vitest run PreparedTranslationReadout translationReadout PreparedDragTranslation rootTranslation preparedScalarTransport foreignDependencyWork dependencyScratchWork instanceWireWork SelectionChromePreparation ContainerLabelPreparation DirtyTracker nodePlacementViews effectiveSceneGraph SelectionRotationSession
+
+      - name: Test canonical drag release and derived geometry contracts
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          pnpm --filter @repo/workspace exec vitest run componentMetadataIndex ComponentRegistry NetworkUpdateBuffer atomicAction.integration atomicAction.edge atomicAction.invariants historyAmendment yjsCleanup.invariants yjsDeletionSearch.invariants
+          pnpm --filter @repo/renderer exec vitest run SceneGeometrySystem.invalidation SceneGeometrySystem.autoFit positionSerialization spatialIndexLiveBounds foreignRootOrder SceneGeometrySystem.fixedFreeBarrier
+          pnpm --filter @repo/engine exec vitest run layoutGrid
+          pnpm --filter @repo/renderer exec vitest run ChromeProducer collectLayoutGridsChrome
+          pnpm --filter @repo/product exec vitest run WorkspacePreviewCheckpointScheduler connectWorkspacePreviewLifecycle
+          pnpm --filter @repo/product exec vitest run selectionSpatialFold.dom.test.ts
+
+      - name: Check generated position protocol schema
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          pnpm gen:delta
+          git diff --exit-code -- packages/renderer/src/render-core/generated/deltaLayoutV2.ts packages/render-core/src/delta/generated_layout_v2.rs
 
       - name: Typecheck @repo/perf
         if: steps.scope.outputs.run == 'true'
@@ -129,6 +156,20 @@ jobs:
       - name: Test portable effects and Gaussian planning
         if: steps.scope.outputs.run == 'true'
         run: 'cargo test --manifest-path packages/render-core/Cargo.toml --locked --lib render::effects::'
+
+      - name: Test retained drag painting against the ordinary pixel oracle
+        if: steps.scope.outputs.run == 'true'
+        run: 'cargo test --manifest-path packages/render-core/Cargo.toml --locked --lib render::paint::retained_tests::'
+
+      - name: Test canonical position updates and pool lifecycle
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          cargo test --manifest-path packages/render-core/Cargo.toml --locked --lib position
+          cargo test --manifest-path packages/render-core/Cargo.toml --locked --lib render::transform::tests
+
+      - name: Test position protocol fixtures end to end
+        if: steps.scope.outputs.run == 'true'
+        run: cargo test --manifest-path packages/render-core/Cargo.toml --locked --test fixtures_roundtrip
 
       - name: Check WASM exports against Rust and host adapters
         if: steps.scope.outputs.run == 'true'

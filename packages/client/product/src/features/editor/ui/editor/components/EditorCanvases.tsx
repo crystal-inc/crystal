@@ -1,0 +1,164 @@
+import { useCallback, type ReactNode } from 'react';
+import {
+  workSurfacePanes,
+  type PaneRect,
+} from '@/features/editor/core/editor-space/workSurfacePanes';
+import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { useCanvasSplitGeometry } from '@/features/editor/core/workspace/useCanvasSplitGeometry';
+import { Panel } from '@/shared/panel';
+import { useCanvasSplitResize } from '@/features/editor/core/hooks/useCanvasSplitResize';
+import {
+  WORK_SURFACE_PANE_INSET,
+  WORK_SURFACE_CORNER_RADIUS,
+} from '@/shared/app-shell/metrics';
+import { paneTraySurfaceLayers } from '@/shared/app-shell/components/work-surface-frame/paneTray';
+import { EditorSideTools } from './EditorSideTools';
+
+/**
+ * The canvases, each in its own rounded pane NESTED in the work area — one
+ * pane while Main is alone, two while split, the side's alone while it is
+ * maximized (see `workSurfacePanes`). Around them, the tray: the page's own
+ * container, painted over the full-window canvas layer everywhere but the
+ * panes, with each pane's shadow cast onto it.
+ */
+export function EditorCanvases({ main }: { main: ReactNode }) {
+  const editor = useEditorSpace();
+  const visible = useCanvasSplitGeometry();
+  const side = editor?.side;
+  const publishOutlet = editor?.publishOutlet;
+  const outlet = useCallback(
+    (element: HTMLDivElement | null) => publishOutlet?.('side', element),
+    [publishOutlet],
+  );
+  const rect =
+    visible.width > 0
+      ? visible
+      : { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+  const presentation = !editor?.sidePaneShown
+    ? 'none'
+    : editor.layout.maximizedPaneId === 'side'
+      ? 'maximized'
+      : 'split';
+  const panes = workSurfacePanes(
+    rect.width,
+    rect.height,
+    editor?.layout,
+    presentation,
+    WORK_SURFACE_PANE_INSET,
+  );
+  const resize = useCanvasSplitResize(panes.contentWidth);
+  const hidden = !panes.mainVisible;
+  const mainLeft = rect.x + panes.main.left;
+  const mainTop = rect.y + panes.main.top;
+  const place = (pane: PaneRect) => ({
+    left: rect.x + pane.left,
+    top: rect.y + pane.top,
+    width: pane.width,
+    height: pane.height,
+  });
+  const holes = [
+    ...(panes.mainVisible ? [panes.main] : []),
+    ...(panes.side ? [panes.side] : []),
+  ];
+
+  return (
+    <>
+      <div
+        role='region'
+        aria-label='Main canvas pane'
+        aria-hidden={hidden || undefined}
+        inert={hidden}
+        data-canvas-opening
+        className='absolute z-0 overflow-clip'
+        style={{
+          ...place(panes.main),
+          visibility: hidden ? 'hidden' : undefined,
+        }}
+      >
+        {/* The pane is only an opening over the same full-window surface used
+            beneath Tokens. Resizing it never allocates a new Main drawable:
+            the surface is offset back by the opening's own origin, so it stays
+            pinned to the window wherever the opening moves. */}
+        <div
+          data-canvas-surface='window'
+          className='absolute left-0 top-0 h-screen w-screen'
+          style={{ left: -mainLeft, top: -mainTop }}
+        >
+          {main}
+        </div>
+      </div>
+      {panes.side && editor ? (
+        <div
+          id='side-canvas-pane'
+          role='region'
+          aria-label='Side canvas pane'
+          className='absolute z-0'
+          style={place(panes.side)}
+        >
+          <div className='absolute inset-0 overflow-hidden' ref={outlet}>
+            {!side || side.adapter.descriptor.resource.kind === 'tools' ? (
+              <EditorSideTools />
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+      {/* The tray: the page's own container, painted opaque over the canvases
+          everywhere but the panes. The frame above rounds its outer corners;
+          this rounds the panes'. Pointer-transparent — the margins are
+          nobody's canvas. */}
+      <div
+        aria-hidden='true'
+        data-pane-tray=''
+        className='pointer-events-none absolute z-0'
+        style={{
+          left: rect.x,
+          top: rect.y,
+          width: rect.width,
+          height: rect.height,
+          ...paneTraySurfaceLayers({
+            width: rect.width,
+            height: rect.height,
+            holes,
+            radius: WORK_SURFACE_CORNER_RADIUS,
+          }),
+        }}
+      />
+      {/* Each pane's shadow, cast onto the tray around it. A box shadow is
+          never painted inside its own box, so these transparent boxes over the
+          panes shade only the tray and leave the canvases — and a browser's
+          native page — untouched. */}
+      {holes.map((pane, index) => (
+        <div
+          key={index}
+          aria-hidden='true'
+          data-pane-shadow=''
+          className='pointer-events-none absolute z-0'
+          style={{
+            ...place(pane),
+            borderRadius: WORK_SURFACE_CORNER_RADIUS,
+            boxShadow: 'var(--app-split-pane-shadow)',
+          }}
+        />
+      ))}
+      {panes.gap ? (
+        // After the tray, so the handle's hover line shows over it; centred
+        // in the gap the user sees between the two panes.
+        <div
+          className='absolute z-0 w-0'
+          style={{
+            left: rect.x + panes.gap.left + panes.gap.width / 2,
+            top: rect.y + panes.main.top,
+            height: panes.main.height,
+          }}
+        >
+          <Panel.Provider {...resize}>
+            <Panel.ResizeHandle
+              label='Resize side canvas'
+              controls='side-canvas-pane'
+            />
+          </Panel.Provider>
+        </div>
+      ) : null}
+    </>
+  );
+}

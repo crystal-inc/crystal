@@ -1,11 +1,11 @@
-import { expect } from "@wdio/globals";
+import { expect } from '@wdio/globals';
 
 import {
   createViewportAdapter,
   type ApplicationViewportSize,
-} from "../../../harness/core/viewport.ts";
-import type { Point, Rect } from "../../../harness/core/input/input.ts";
-import { createHarness } from "../../../harness/index.ts";
+} from '../../../harness/core/viewport.ts';
+import type { Point, Rect } from '../../../harness/core/input/input.ts';
+import { createHarness } from '../../../harness/index.ts';
 import {
   expectedClickBoxSize,
   resolveShapeMatrixZoom,
@@ -13,7 +13,7 @@ import {
   type MatrixClick,
   type ShapeMatrixCase,
   type ShapeOrContainerToolContract,
-} from "./creation.contracts.ts";
+} from './creation.contracts.ts';
 
 function zoomForCase(
   testCase: ShapeMatrixCase,
@@ -43,7 +43,7 @@ function resolveClick(
   click: MatrixClick,
   application: ApplicationViewportSize,
 ): Point {
-  if (click.kind === "absolute") return click.point;
+  if (click.kind === 'absolute') return click.point;
   return {
     x: Math.round(application.innerWidth - click.inset.x),
     y: Math.round(application.innerHeight - click.inset.y),
@@ -51,13 +51,15 @@ function resolveClick(
 }
 
 function accessibleNodeName(contract: ShapeOrContainerToolContract): string {
-  if (contract.nodeType === "rect") return "Rectangle";
-  return contract.nodeType[0]?.toUpperCase() + contract.nodeType.slice(1);
+  if (contract.nodeType === 'rect') return 'Rectangle 1';
+  return (
+    contract.nodeType[0]?.toUpperCase() + contract.nodeType.slice(1) + ' 1'
+  );
 }
 
 async function numericProperty(
   harness: ReturnType<typeof createHarness>,
-  name: "Width" | "Height",
+  name: 'Width' | 'Height',
 ): Promise<number> {
   const value = Number(await (await harness.editor.property(name)).value());
   if (!Number.isFinite(value)) {
@@ -82,19 +84,19 @@ export async function runShapeCreationScenario(
       ): Promise<void> => {
         const zoom = zoomForCase(testCase, application, contract);
         const viewport = {
-          x: testCase.pan.kind === "panned" ? testCase.pan.x : 0,
-          y: testCase.pan.kind === "panned" ? testCase.pan.y : 0,
+          x: testCase.pan.kind === 'panned' ? testCase.pan.x : 0,
+          y: testCase.pan.kind === 'panned' ? testCase.pan.y : 0,
           scale: zoom,
         };
 
-        await harness.app.prepareScenario("empty", { viewport });
+        await harness.app.prepareScenario('empty', { viewport });
         await harness.editor.setPanels(
-          testCase.panels.kind === "panels-open" ? "open" : "closed",
+          testCase.panels.kind === 'panels-open' ? 'open' : 'closed',
         );
-        if (testCase.panels.kind === "panels-closed") {
+        if (testCase.panels.kind === 'panels-closed') {
           // Reapply the canvas-local viewport through the in-app reset after
           // closing the panels changes the visible canvas origin.
-          await harness.app.prepareScenario("empty", { viewport });
+          await harness.app.prepareScenario('empty', { viewport });
         }
 
         expect(await harness.editor.selectedNames()).toEqual([]);
@@ -122,17 +124,17 @@ export async function runShapeCreationScenario(
         const nodeName = accessibleNodeName(contract);
         await harness.editor.waitForSelectedNames([nodeName]);
         const nodeBounds = await (await harness.editor.node(nodeName)).bounds();
-        if (testCase.panels.kind === "panels-closed") {
+        if (testCase.panels.kind === 'panels-closed') {
           // Creation is complete; reopen the real inspector only for the
           // visible X/Y/W/H observations below.
-          await harness.editor.setPanels("open");
+          await harness.editor.setPanels('open');
         }
         // Tauri's embedded WebDriver transport handles one command at a time.
         // Keeping these observations sequential also prevents an early locator
         // failure from leaving unobserved commands running into the next case.
         const position = await harness.editor.position();
-        const width = await numericProperty(harness, "Width");
-        const height = await numericProperty(harness, "Height");
+        const width = await numericProperty(harness, 'Width');
+        const height = await numericProperty(harness, 'Height');
         expect(Number.isFinite(position.x)).toBe(true);
         expect(Number.isFinite(position.y)).toBe(true);
         expect(width).toBe(expectedSize.width);
@@ -156,7 +158,7 @@ export async function runShapeCreationScenario(
         );
       };
 
-      if (testCase.window.kind === "resized-window") {
+      if (testCase.window.kind === 'resized-window') {
         await viewportAdapter.withSize(
           {
             width: testCase.window.width,

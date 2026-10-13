@@ -1,3 +1,4 @@
+import { useOptionalCanvasSession } from '../CanvasSessionContext';
 import { createContext, use, type ReactNode } from 'react';
 import { useOptionalWorkspaceDoc } from '../WorkspaceDocContext';
 import {
@@ -16,7 +17,11 @@ export function WorkspaceViewProvider({
   return <ViewIdContext value={viewId}>{children}</ViewIdContext>;
 }
 export function useWorkspacePresence() {
+  const canvas = useOptionalCanvasSession();
   const doc = useOptionalWorkspaceDoc();
   const viewId = use(ViewIdContext);
-  return doc ? getDocumentPresence(doc, viewId) : getCurrentPresence();
+  return (
+    canvas?.presence ??
+    (doc ? getDocumentPresence(doc, viewId) : getCurrentPresence())
+  );
 }

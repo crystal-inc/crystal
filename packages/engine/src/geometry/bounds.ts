@@ -1,9 +1,9 @@
+import type { AffineBoxEnvelope } from './affine';
 import type { Bounds, Point } from './types';
-import type { SceneGraphLike } from "../scene/SceneGraphLike";
+import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { SideValues } from '@repo/shared';
 import { getWorldTransform } from './worldTransform';
-import { boundsFromPoints } from './transform';
-import { getNodeWorldCorners } from './worldCorners';
+import { getNodeWorldCornerBounds } from './worldCorners';
 import { strokeOutwardExtents } from './borderGeometry';
 import { hasComponent, type BaseNode } from '../nodes';
 
@@ -45,8 +45,16 @@ export function overlapsFrame(
  * that grants half again as much diagonally.
  */
 export function distanceToBounds(bounds: Bounds, point: Point): number {
-  const dx = Math.max(bounds.x - point.x, 0, point.x - (bounds.x + bounds.width));
-  const dy = Math.max(bounds.y - point.y, 0, point.y - (bounds.y + bounds.height));
+  const dx = Math.max(
+    bounds.x - point.x,
+    0,
+    point.x - (bounds.x + bounds.width),
+  );
+  const dy = Math.max(
+    bounds.y - point.y,
+    0,
+    point.y - (bounds.y + bounds.height),
+  );
   return Math.hypot(dx, dy);
 }
 
@@ -64,7 +72,10 @@ export function getIntersectionArea(a: Bounds, b: Bounds): number {
  * `marquee` lies strictly inside the interior (touches no edge). Use this for
  * outline-only selection semantics like slice nodes.
  */
-export function marqueeOverlapsOutline(nodeBounds: Bounds, marqueeBounds: Bounds): boolean {
+export function marqueeOverlapsOutline(
+  nodeBounds: Bounds,
+  marqueeBounds: Bounds,
+): boolean {
   if (getIntersectionArea(nodeBounds, marqueeBounds) <= 0) return false;
   const containedInInterior =
     marqueeBounds.x > nodeBounds.x &&
@@ -179,12 +190,22 @@ export function getEffectPadding(node: BaseNode): number {
 export function getNodeRotatedVisualBounds(
   graph: SceneGraphLike,
   id: string,
+  observer?: {
+    envelopeForNode(id: string, node: BaseNode): AffineBoxEnvelope | undefined;
+    invalidNode(id: string): void;
+  },
 ): Bounds {
   const node = graph.getNode(id);
-  if (!node) return { x: 0, y: 0, width: 0, height: 0 };
-  const corners = getNodeWorldCorners(graph, id);
-  if (!corners) return { x: 0, y: 0, width: 0, height: 0 };
-  const aabb = boundsFromPoints(corners);
+  if (!node) {
+    observer?.invalidNode(id);
+    return { x: 0, y: 0, width: 0, height: 0 };
+  }
+  const envelope = observer?.envelopeForNode(id, node);
+  const aabb = getNodeWorldCornerBounds(graph, id, envelope);
+  if (!aabb) {
+    observer?.invalidNode(id);
+    return { x: 0, y: 0, width: 0, height: 0 };
+  }
 
   const pad = getNodeStrokeOutset(node) + getEffectPadding(node);
   return {
@@ -206,7 +227,10 @@ export function getNodeRotatedVisualBounds(
  * accumulator instead of restating the degenerate-entry rule.
  */
 export function unionBounds(boxes: Iterable<Bounds>): Bounds | null {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
   for (const b of boxes) {
     if (b.width === 0 && b.height === 0) continue;
     minX = Math.min(minX, b.x);

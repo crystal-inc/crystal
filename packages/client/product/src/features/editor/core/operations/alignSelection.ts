@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type {
   AlignSelectionInput,
   OperationResult,
@@ -7,15 +8,9 @@ import {
   type AlignAxis,
   type AlignAnchor,
 } from '@repo/engine/operations';
-import {
-  requireGraph,
-  useSceneStore,
-} from '@/features/editor/core/stores/scene';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import {
-  executeOperationAction,
-  type WorkspaceOperationContext,
-} from '@/features/editor/core/workspace/workspaceOperationContext';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 const ANCHOR_LABELS: Record<AlignAxis, Record<AlignAnchor, string>> = {
   horizontal: {
@@ -36,9 +31,10 @@ const ANCHOR_LABELS: Record<AlignAxis, Record<AlignAnchor, string>> = {
  */
 export async function _alignSelection(
   input: AlignSelectionInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
   try {
-    const graph = requireGraph();
+    const graph = context?.graph ?? requireGraph();
     const deltas = alignNodes(
       graph,
       [...input.nodeIds],
@@ -46,9 +42,8 @@ export async function _alignSelection(
       input.anchor,
     );
     if (deltas.size === 0) return { ok: true };
-    const { updateComponent } = useSceneStore.getState();
     for (const [id, partial] of deltas)
-      updateComponent(id, 'transform', partial);
+      graph.updateComponent(id, 'transform', partial);
     return { ok: true };
   } catch (e) {
     return {
@@ -68,9 +63,9 @@ export async function _alignSelection(
  */
 export async function alignSelection(
   input: AlignSelectionInput,
-  context?: WorkspaceOperationContext,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc)
     return {
       ok: false,
@@ -79,7 +74,7 @@ export async function alignSelection(
   return executeOperationAction(
     doc,
     ANCHOR_LABELS[input.axis][input.anchor],
-    () => _alignSelection(input),
+    () => _alignSelection(input, context),
     context,
   );
 }

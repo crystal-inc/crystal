@@ -1,14 +1,13 @@
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import type {
   WrapInContainerInput,
   OperationResult,
 } from '@repo/workspace/operations';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { NodeId } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import {
-  executeOperationAction,
-  type WorkspaceOperationContext,
-} from '@/features/editor/core/workspace/workspaceOperationContext';
 import {
   wrapInContainer as engineWrapInContainer,
   maybeAbsorbAfterPlace,
@@ -20,6 +19,7 @@ import {
  */
 export async function _wrapInContainer(
   input: WrapInContainerInput,
+  graph?: SceneGraphLike,
 ): Promise<OperationResult<{ containerId: NodeId }>> {
   try {
     const nodeIds = [...input.nodeIds];
@@ -31,7 +31,7 @@ export async function _wrapInContainer(
     }
 
     const type = input.type ?? 'frame';
-    const graph = requireGraph();
+    graph ??= requireGraph();
 
     const containerId = engineWrapInContainer(graph, nodeIds, type);
     if (containerId === null) {
@@ -62,19 +62,32 @@ export async function _wrapInContainer(
  */
 export async function wrapInContainer(
   input: WrapInContainerInput,
-  context?: WorkspaceOperationContext,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ containerId: NodeId }>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
+  if (input.nodeIds.length === 0) return _wrapInContainer(input);
+  let graph: SceneGraphLike;
+  try {
+    graph = context?.graph ?? requireGraph();
+  } catch (e) {
+    return {
+      ok: false,
+      error: {
+        code: 'wrap-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
+  }
   return executeOperationAction(
     doc,
     'Wrap in container',
-    () => _wrapInContainer(input),
+    () => _wrapInContainer(input, graph),
     context,
   );
 }

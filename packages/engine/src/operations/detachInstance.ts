@@ -1,3 +1,7 @@
+import {
+  withNumberedNodeNames,
+  type NodeNameAssigner,
+} from './assignNumberedNodeNames';
 import { cloneNode } from '../nodes/clone';
 import { hasComponent } from '../nodes/guards';
 import { materializePropertyOverrideOnNode } from '../nodes/propertySchema/accessors';
@@ -247,7 +251,8 @@ function cloneDetachedChildren(
   });
 }
 
-function detachedRoot(
+/** Pure canonical appearance snapshot shared by detach and local component materialization. */
+export function materializeInstanceRoot(
   instance: BaseNode,
   variant: BaseNode,
   overrides: readonly InstancePropertyOverride[],
@@ -356,7 +361,13 @@ function replaceNodeState(
  */
 export function detachInstanceInPlace(
   input: DetachInstanceInput,
+  assignName?: NodeNameAssigner,
 ): DetachInstanceFailure | null {
+  if (assignName === undefined) {
+    return withNumberedNodeNames((assign) =>
+      detachInstanceInPlace(input, assign),
+    );
+  }
   const { instanceGraph: graph, instanceId } = input;
   try {
     const instance = graph.getNodeLive(instanceId);
@@ -418,9 +429,12 @@ export function detachInstanceInPlace(
       overrides,
       occurrenceGeometry,
     );
-    const root = detachedRoot(effectiveOwner, variant, []);
+    const root = materializeInstanceRoot(effectiveOwner, variant, []);
 
     replaceNodeState(graph, instanceId, root);
+    for (const clones of materializedChildren) {
+      for (const node of clones) assignName(graph, node);
+    }
     for (const clones of materializedChildren) {
       if (clones.length === 0) continue;
       clones[0]!.parentId = null;

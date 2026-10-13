@@ -1,19 +1,23 @@
-import { useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { useSceneWithStructure } from '@/features/editor/core/hooks';
 import {
-  useSceneStore,
-  requireGraph,
-} from '@/features/editor/core/stores/scene';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+  useCanvasPorts,
+  useCanvasSceneStore,
+  useCanvasPageStore,
+} from '@/features/editor/core/hooks/useCanvasState';
+import { getSceneGraphAttachmentToken } from '@/features/editor/core/stores/scene';
+import type { SceneGraph } from '@repo/engine/scene';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useLayersContext } from '../context/LayersContext';
 import { useLayerDrag } from '../hooks/useLayerDrag';
 import { useRevealSelection } from '../hooks/useRevealSelection';
+import { useLayerMetadataRevision } from '../hooks/useLayerMetadataRevision';
 import { LayersDragRow } from './DragRow';
 import { LayersRow } from './Row';
+import { SelectionReveal } from './SelectionReveal';
 import { buildLayerTreeProjection } from '../layerTreeProjection';
 import { LAYER_ROW_SLOT_PX } from '../layerRowMetrics';
 
@@ -27,40 +31,70 @@ import { LAYER_ROW_SLOT_PX } from '../layerRowMetrics';
 const LAYER_ROW_OVERSCAN = 16;
 
 /** Flat-list layer tree with drag-and-drop reordering. */
-export function LayersTree() {
+export function LayersTree({ label = 'Layer tree' }: { label?: string }) {
+  const graph = useCanvasSceneStore((state) => state.graph);
+  return graph ? (
+    <LayersTreeContent label={label} graph={graph} />
+  ) : (
+    <EmptyLayers />
+  );
+}
+
+function EmptyLayers() {
+  return (
+    <div className='px-5 py-2'>
+      <span className='text-section-label text-foreground-muted'>
+        No layers
+      </span>
+    </div>
+  );
+}
+
+function LayersTreeContent({
+  label,
+  graph,
+}: {
+  label: string;
+  graph: SceneGraph;
+}) {
   const {
     state: { collapsedKeys },
     actions: { setCollapsedKeys },
   } = useLayersContext();
-  useRevealSelection();
+  const selectionReveal = useRevealSelection();
   const doc = useWorkspaceDoc();
   const { getRootIds, structuralVersion } = useSceneWithStructure();
-  const version = useSceneStore((s) => s.version);
-  const activePageId = useActivePageStore((s) => s.activePageId);
+  const ports = useCanvasPorts();
+  const activePageId = useCanvasPageStore((s) => s.activePageId);
 
   const rootIds = getRootIds();
-  const graph = requireGraph();
   const pageId = activePageId ?? findScenePage(doc, graph)?.id ?? '';
+  const version = useLayerMetadataRevision(doc, graph, pageId);
 
-  const { intent, handleDragEnd, getDragGroup, handleDragStart } =
-    useLayerDrag(setCollapsedKeys);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const getRowRoot = useCallback(() => scrollRef.current, []);
+  const { intent, handleDragEnd, getDragGroup, handleDragStart } = useLayerDrag(
+    setCollapsedKeys,
+    getRowRoot,
+  );
 
   const flatItems = useMemo(
     () =>
-      buildLayerTreeProjection({
-        pageId,
-        graph,
-        components: doc.componentIndex,
-        rootIds,
-        collapsedKeys,
-      }),
+      graph
+        ? buildLayerTreeProjection({
+            pageId,
+            graph,
+            components: doc.componentIndex,
+            rootIds,
+            collapsedKeys,
+          })
+        : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [structuralVersion, version, collapsedKeys, doc, graph, pageId],
   );
 
   // The tree owns its own scrolling so the virtualizer has a viewport it can
   // measure without the panel above having to hand one down.
-  const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: flatItems.length,
     getScrollElement: () => scrollRef.current,
@@ -69,16 +103,13 @@ export function LayersTree() {
     getItemKey: (index) => flatItems[index]!.key,
   });
   const virtualRows = virtualizer.getVirtualItems();
+  const revealIndex =
+    selectionReveal?.pending &&
+    selectionReveal.attachment === getSceneGraphAttachmentToken(ports.scene)
+      ? flatItems.findIndex((item) => item.key === selectionReveal.key)
+      : -1;
 
-  if (rootIds.length === 0) {
-    return (
-      <div className='px-5 py-2'>
-        <span className='text-section-label text-foreground-muted'>
-          No layers
-        </span>
-      </div>
-    );
-  }
+  if (rootIds.length === 0) return <EmptyLayers />;
 
   return (
     <DragProvider
@@ -89,7 +120,7 @@ export function LayersTree() {
       <div
         ref={scrollRef}
         role='tree'
-        aria-label='Layer tree'
+        aria-label={label}
         aria-multiselectable='true'
         // `min-h-0 flex-1` rather than `h-full`: a percentage height only
         // resolves against a parent whose own height is definite, and engines
@@ -99,6 +130,16 @@ export function LayersTree() {
         // below it. Filling as a flex item asks no such question.
         className='min-h-0 flex-1 overflow-auto scrollbar-themed'
       >
+        {selectionReveal && revealIndex >= 0 && (
+          <SelectionReveal
+            key={selectionReveal.version}
+            index={revealIndex}
+            request={selectionReveal}
+            scrollToIndex={(index) =>
+              virtualizer.scrollToIndex(index, { align: 'auto' })
+            }
+          />
+        )}
         {/*
           The spacer carries the full scroll height; the block inside holds only
           the rows in the window and is translated to where they belong.

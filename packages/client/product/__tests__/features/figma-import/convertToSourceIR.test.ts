@@ -529,12 +529,15 @@ describe('figma import → finalizeSourceImport', () => {
       new Map(),
     );
 
-    const spy = vi.spyOn(doc, 'addImage');
+    const expectedHash = computeImageHash(PNG_BYTES);
+    const spy = vi.spyOn(doc, 'stageBinaryResourcesForAtomic');
     await finalizeSourceImport(doc, ir, { label: 'Import Figma file' });
 
     // Two identical images collapse to a single yImages registry entry.
-    expect(spy).toHaveBeenCalledTimes(1);
-    const expectedHash = computeImageHash(PNG_BYTES);
+    expect(spy).toHaveBeenCalledExactlyOnceWith({
+      fonts: [],
+      images: [{ id: expectedHash, bytes: PNG_BYTES }],
+    });
     expect(doc.getImage(expectedHash)).toEqual(PNG_BYTES);
 
     const imgA = ir.pages[0]!.nodes.find((n) => n.type === 'image')!;

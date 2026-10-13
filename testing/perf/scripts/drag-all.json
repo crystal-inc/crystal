@@ -21,6 +21,7 @@
     {
       "kind": "pointer",
       "phase": "cold",
+      "releasePhase": "cold-release",
       "from": [57, 57],
       "to": [87, 87],
       "steps": 20,
@@ -30,6 +31,7 @@
     {
       "kind": "pointer",
       "phase": "warm",
+      "releasePhase": "warm-release",
       "from": [87, 87],
       "to": [57, 57],
       "steps": 20,

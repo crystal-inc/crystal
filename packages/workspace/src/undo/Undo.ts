@@ -190,12 +190,9 @@ export class Undo {
           if (receipt) this.receiptsByItem.set(nextItem, receipt);
         }
 
-        // Trim undoStack to prevent unbounded growth (§7.5). Splice is O(n)
-        // vs `while shift()` which is O(n²) amortized across a burst.
-        const stack = this.manager.undoStack;
-        if (stack.length > UNDO_STACK_LIMIT) {
-          stack.splice(0, stack.length - UNDO_STACK_LIMIT);
-        }
+        // Open atomic actions still need every new entry and the full prior
+        // stack for rollback. Enforce the cap only once their outcome settles.
+        this.trimUndoStack();
       },
     );
     this.manager.on('stack-item-popped', (event: UndoEvent) => {
@@ -405,6 +402,7 @@ export class Undo {
     outcome: AtomicHistoryLifecycleEvent['outcome'],
   ): void {
     if (this.currentAtomicScope === scope) this.currentAtomicScope = null;
+    this.trimUndoStack();
     const event = Object.freeze({ scope, outcome });
     for (const handler of this.atomicLifecycleHandlers) {
       try {
@@ -413,6 +411,14 @@ export class Undo {
         // Atomic lifecycle observers are observational and cannot change the
         // workspace commit/rollback outcome.
       }
+    }
+  }
+
+  private trimUndoStack(): void {
+    if (this.currentAtomicScope !== null) return;
+    const stack = this.manager.undoStack;
+    if (stack.length > UNDO_STACK_LIMIT) {
+      stack.splice(0, stack.length - UNDO_STACK_LIMIT);
     }
   }
 

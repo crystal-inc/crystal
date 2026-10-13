@@ -34,7 +34,9 @@ describe('textFragmentToPmJson + createStandaloneTextFragment', () => {
   });
 
   it('returns a fragment integrated into its own standalone Y.Doc', () => {
-    const fragment = createStandaloneTextFragment(textFragmentToPmJson(makeSource()));
+    const fragment = createStandaloneTextFragment(
+      textFragmentToPmJson(makeSource()),
+    );
     expect(fragment.doc).toBeInstanceOf(Y.Doc);
   });
 });
@@ -73,7 +75,9 @@ describe('hydrateTextFragment', () => {
 
 describe('text relative ranges', () => {
   it('keeps the same semantic text range when concurrent content is inserted before it', () => {
-    const fragment = buildTextDocFragment([{ runs: [{ text: 'Hello', marks: [] }] }]);
+    const fragment = buildTextDocFragment([
+      { runs: [{ text: 'Hello', marks: [] }] },
+    ]);
     const relative = captureTextRelativeRange(fragment, { from: 2, to: 5 });
     const paragraph = fragment.get(0) as Y.XmlElement;
     const text = paragraph.get(0) as Y.XmlText;
@@ -85,4 +89,16 @@ describe('text relative ranges', () => {
       to: 6,
     });
   });
+});
+
+it('omits normal wrapping from canonical JSON to preserve the legacy default document shape', () => {
+  const fragment = buildTextDocFragment([
+    {
+      attrs: { textWrapStrategy: 'wrap' },
+      runs: [{ text: 'Normal', marks: [] }],
+    },
+  ]);
+  expect(textFragmentToPmJson(fragment).content[0].attrs).not.toHaveProperty(
+    'textWrapStrategy',
+  );
 });

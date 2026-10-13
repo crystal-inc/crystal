@@ -436,6 +436,15 @@ fn write_paragraph(out: &mut String, p: &TextParagraph) {
     push_bits(out, p.paragraph_indent);
     out.push_str(",\"list_level\":");
     push_u32(out, p.list_level as u32);
+    // Omitted zero preserves canonical dumps of pre-strategy fixtures.
+    if !matches!(p.wrap_strategy, crate::text::doc::TextWrapStrategy::Wrap) {
+        out.push_str(",\"wrap_strategy\":");
+        push_u32(out, match p.wrap_strategy {
+            crate::text::doc::TextWrapStrategy::Balance => 1,
+            crate::text::doc::TextWrapStrategy::Pretty => 2,
+            crate::text::doc::TextWrapStrategy::Wrap => 0,
+        });
+    }
     out.push_str(",\"spans\":[");
     for (i, span) in p.spans.iter().enumerate() {
         if i != 0 {

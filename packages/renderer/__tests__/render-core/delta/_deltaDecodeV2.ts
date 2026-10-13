@@ -19,6 +19,8 @@ import {
   RECORD_TAG_V2_SIZE,
   UPSERT_CORE_SIZE,
   REMOVE_SIZE,
+  POSITION_RECORD_SIZE,
+  POSITION_OFFSETS,
   CORE_OFFSETS,
   CORE_FLAGS,
   KINDS_V2,
@@ -93,16 +95,32 @@ const PROP_VALUE_TEXT = 1;
 const PROP_VALUE_REF = 2;
 const KNOWN_TEXT_ALIGN_BYTES = new Set<number>(Object.values(TEXT_ALIGNS));
 const KNOWN_TEXT_CASE_BYTES = new Set<number>(Object.values(TEXT_CASES));
-const KNOWN_TEXT_DECORATION_BYTES = new Set<number>(Object.values(TEXT_DECORATIONS));
-const KNOWN_LINE_HEIGHT_UNIT_BYTES = new Set<number>(Object.values(LINE_HEIGHT_UNITS));
-const KNOWN_LETTER_SPACING_UNIT_BYTES = new Set<number>(Object.values(LETTER_SPACING_UNITS));
-const KNOWN_VERTICAL_ALIGN_BYTES = new Set<number>(Object.values(VERTICAL_ALIGNS));
-const KNOWN_TEXT_TRUNCATION_BYTES = new Set<number>(Object.values(TEXT_TRUNCATIONS));
-const KNOWN_AUTO_RESIZE_BYTES = new Set<number>(Object.values(AUTO_RESIZE_MODES));
+const KNOWN_TEXT_DECORATION_BYTES = new Set<number>(
+  Object.values(TEXT_DECORATIONS),
+);
+const KNOWN_LINE_HEIGHT_UNIT_BYTES = new Set<number>(
+  Object.values(LINE_HEIGHT_UNITS),
+);
+const KNOWN_LETTER_SPACING_UNIT_BYTES = new Set<number>(
+  Object.values(LETTER_SPACING_UNITS),
+);
+const KNOWN_VERTICAL_ALIGN_BYTES = new Set<number>(
+  Object.values(VERTICAL_ALIGNS),
+);
+const KNOWN_TEXT_TRUNCATION_BYTES = new Set<number>(
+  Object.values(TEXT_TRUNCATIONS),
+);
+const KNOWN_AUTO_RESIZE_BYTES = new Set<number>(
+  Object.values(AUTO_RESIZE_MODES),
+);
 const KNOWN_LIST_STYLE_BYTES = new Set<number>(Object.values(LIST_STYLES));
 const KNOWN_DECORATION_STYLE_BYTES = new Set<number>([0, 1, 2, 3]);
 
-function assertKnown(byte: number, known: ReadonlySet<number>, what: string): number {
+function assertKnown(
+  byte: number,
+  known: ReadonlySet<number>,
+  what: string,
+): number {
   if (!known.has(byte)) throw new Error(`unknown ${what} byte ${byte}`);
   return byte;
 }
@@ -115,7 +133,9 @@ export interface DecodedStopV2 {
 }
 
 /** The optional 2×3 gradient transform (`f32×6`), or `null` when absent. */
-export type DecodedGradientTransformV2 = [number, number, number, number, number, number] | null;
+export type DecodedGradientTransformV2 =
+  | [number, number, number, number, number, number]
+  | null;
 
 export type DecodedPaintV2 =
   | { type: typeof PAINT_TYPES.solid; rgba: number }
@@ -237,6 +257,7 @@ export interface DecodedSpanV2 {
 
 export interface DecodedParagraphV2 {
   textAlign: number;
+  textWrapStrategy?: 'balance' | 'pretty';
   listStyle: number;
   paragraphSpacing: number;
   paragraphIndent: number;
@@ -299,6 +320,30 @@ export interface DecodedShapeV2 {
   componentPropRefs: (number | null)[] | null;
   /** B.1a — an instance's resolved componentProps VALUES; null otherwise. */
   componentProps: DecodedComponentPropV2[] | null;
+  /** Occurrence-owned current-layout and authored overrides, separate from source nodes. */
+  instanceOverrides?: DecodedInstanceOverridesV2 | null;
+}
+
+export interface DecodedInstanceOverridesV2 {
+  hashHigh: number;
+  hashLow: number;
+  records: (ReturnType<typeof parseBaseSections> & {
+    sourceId: number;
+    coreMask: number;
+    sectionMask: number;
+    scope: number[];
+    opacity: number;
+    visible: boolean;
+    clipContent: boolean;
+    blendMode: number;
+    instanceVariant: number | null;
+    cornerRadius: [number, number, number, number];
+    cornerSmoothing: number;
+    width: number;
+    height: number;
+    x: number;
+    y: number;
+  })[];
 }
 
 /**
@@ -395,13 +440,13 @@ export class DecodedPoolV2 {
 
 class Cursor {
   pos: number;
+  private readonly view: DataView;
+  private readonly end: number;
 
-  constructor(
-    private readonly view: DataView,
-    pos: number,
-    private readonly end: number,
-  ) {
+  constructor(view: DataView, pos: number, end: number) {
+    this.view = view;
     this.pos = pos;
+    this.end = end;
   }
 
   private take(n: number): number {
@@ -430,7 +475,9 @@ class Cursor {
   /** Read `n` UTF-8 bytes and decode them (used by the componentProps text value). */
   utf8(n: number): string {
     const at = this.take(n);
-    return TEXT_BLOB_DECODER.decode(new Uint8Array(this.view.buffer, this.view.byteOffset + at, n));
+    return TEXT_BLOB_DECODER.decode(
+      new Uint8Array(this.view.buffer, this.view.byteOffset + at, n),
+    );
   }
 
   skip(n: number): void {
@@ -498,7 +545,11 @@ function parseStrokes(c: Cursor): DecodedStrokeV2[] {
   for (let i = 0; i < count; i++) {
     const visible = c.u8() !== 0;
     const blendMode = assertKnown(c.u8(), KNOWN_BLEND_BYTES, 'blend');
-    const position = assertKnown(c.u8(), KNOWN_POSITION_BYTES, 'stroke position');
+    const position = assertKnown(
+      c.u8(),
+      KNOWN_POSITION_BYTES,
+      'stroke position',
+    );
     const cap = assertKnown(c.u8(), KNOWN_CAP_BYTES, 'stroke cap');
     const opacity = c.f32();
     const width = c.f32();
@@ -513,7 +564,18 @@ function parseStrokes(c: Cursor): DecodedStrokeV2[] {
     // the paint, encoded as a PATH section — decode it with the SAME reader so the
     // cursor stays aligned for the next stroke / section.
     const border = perSideFlag !== 0 ? parsePath(c) : null;
-    strokes.push({ visible, blendMode, position, cap, opacity, width, dash, dashPhase, paint, border });
+    strokes.push({
+      visible,
+      blendMode,
+      position,
+      cap,
+      opacity,
+      width,
+      dash,
+      dashPhase,
+      paint,
+      border,
+    });
   }
   return strokes;
 }
@@ -586,7 +648,11 @@ function parseComponentProps(
 
 function parsePoints(c: Cursor): DecodedPointsV2 {
   const count = c.u16();
-  const startArrowhead = assertKnown(c.u8(), KNOWN_ARROWHEAD_BYTES, 'arrowhead');
+  const startArrowhead = assertKnown(
+    c.u8(),
+    KNOWN_ARROWHEAD_BYTES,
+    'arrowhead',
+  );
   const endArrowhead = assertKnown(c.u8(), KNOWN_ARROWHEAD_BYTES, 'arrowhead');
   const points: [number, number][] = [];
   for (let i = 0; i < count; i++) {
@@ -632,7 +698,8 @@ function parseRadial(c: Cursor): DecodedRadialV2 {
   const flags = c.u8();
   c.skip(1); // pad
   const rawInnerRatio = c.f32();
-  if (c.pos - start !== RADIAL_RECORD_SIZE) throw new Error('invalid RADIAL record size');
+  if (c.pos - start !== RADIAL_RECORD_SIZE)
+    throw new Error('invalid RADIAL record size');
   if ((flags & ~RADIAL_FLAG_HAS_INNER_RATIO) !== 0) {
     throw new Error(`unknown RADIAL flags ${flags}`);
   }
@@ -653,8 +720,13 @@ function parseImage(c: Cursor): DecodedImageV2 {
   const flags = c.u8();
   c.skip(2); // _pad u16
   const adjust =
-    (flags & IMAGE_FLAG_ADJUST) !== 0 ? Array.from({ length: 7 }, () => c.f32()) : null;
-  const crop = (flags & IMAGE_FLAG_CROP) !== 0 ? Array.from({ length: 6 }, () => c.f32()) : null;
+    (flags & IMAGE_FLAG_ADJUST) !== 0
+      ? Array.from({ length: 7 }, () => c.f32())
+      : null;
+  const crop =
+    (flags & IMAGE_FLAG_CROP) !== 0
+      ? Array.from({ length: 6 }, () => c.f32())
+      : null;
   const tileScale = (flags & IMAGE_FLAG_TILE) !== 0 ? c.f32() : null;
   return { assetId, fit, adjust, crop, tileScale };
 }
@@ -667,13 +739,29 @@ function parseImage(c: Cursor): DecodedImageV2 {
  * the blob, so the sequential Cursor can't model it), then advances `c` past
  * the whole section.
  */
-function parseText(c: Cursor, view: DataView, blobDecoder: TextDecoder): DecodedTextV2 {
+function parseText(
+  c: Cursor,
+  view: DataView,
+  blobDecoder: TextDecoder,
+): DecodedTextV2 {
   const base = c.pos;
   let off = base;
 
-  const autoResize = assertKnown(view.getUint8(off + 0), KNOWN_AUTO_RESIZE_BYTES, 'autoResize');
-  const verticalAlign = assertKnown(view.getUint8(off + 1), KNOWN_VERTICAL_ALIGN_BYTES, 'verticalAlign');
-  const textTruncation = assertKnown(view.getUint8(off + 2), KNOWN_TEXT_TRUNCATION_BYTES, 'textTruncation');
+  const autoResize = assertKnown(
+    view.getUint8(off + 0),
+    KNOWN_AUTO_RESIZE_BYTES,
+    'autoResize',
+  );
+  const verticalAlign = assertKnown(
+    view.getUint8(off + 1),
+    KNOWN_VERTICAL_ALIGN_BYTES,
+    'verticalAlign',
+  );
+  const textTruncation = assertKnown(
+    view.getUint8(off + 2),
+    KNOWN_TEXT_TRUNCATION_BYTES,
+    'textTruncation',
+  );
   // _pad u8 @3.
   const maxLines = view.getInt32(off + 4, true);
   const paragraphCount = view.getUint16(off + 8, true);
@@ -685,12 +773,23 @@ function parseText(c: Cursor, view: DataView, blobDecoder: TextDecoder): Decoded
   const spanByteLens: number[] = [];
   for (let p = 0; p < paragraphCount; p++) {
     const spanCount = view.getUint16(off + 0, true);
-    const textAlign = assertKnown(view.getUint8(off + 2), KNOWN_TEXT_ALIGN_BYTES, 'textAlign');
-    const listStyle = assertKnown(view.getUint8(off + 3), KNOWN_LIST_STYLE_BYTES, 'listStyle');
+    const textAlign = assertKnown(
+      view.getUint8(off + 2),
+      KNOWN_TEXT_ALIGN_BYTES,
+      'textAlign',
+    );
+    const listStyle = assertKnown(
+      view.getUint8(off + 3),
+      KNOWN_LIST_STYLE_BYTES,
+      'listStyle',
+    );
     const paragraphSpacing = view.getFloat32(off + 4, true);
     const paragraphIndent = view.getFloat32(off + 8, true);
     const listLevel = view.getUint16(off + 12, true);
-    // _pad u16 @14.
+    const wrapFlags = view.getUint16(off + 14, true);
+    if (wrapFlags > 2) throw new Error('unknown paragraph wrapping flags');
+    const textWrapStrategy =
+      wrapFlags === 1 ? 'balance' : wrapFlags === 2 ? 'pretty' : undefined;
     off += TEXT_PARAGRAPH_HEADER_SIZE;
 
     const spans: DecodedSpanV2[] = [];
@@ -703,12 +802,32 @@ function parseText(c: Cursor, view: DataView, blobDecoder: TextDecoder): Decoded
       const color = view.getUint32(off + 20, true);
       const letterSpacing = view.getFloat32(off + 24, true);
       const lineHeight = view.getFloat32(off + 28, true);
-      const lineHeightUnit = assertKnown(view.getUint8(off + 32), KNOWN_LINE_HEIGHT_UNIT_BYTES, 'lineHeightUnit');
-      const letterSpacingUnit = assertKnown(view.getUint8(off + 33), KNOWN_LETTER_SPACING_UNIT_BYTES, 'letterSpacingUnit');
+      const lineHeightUnit = assertKnown(
+        view.getUint8(off + 32),
+        KNOWN_LINE_HEIGHT_UNIT_BYTES,
+        'lineHeightUnit',
+      );
+      const letterSpacingUnit = assertKnown(
+        view.getUint8(off + 33),
+        KNOWN_LETTER_SPACING_UNIT_BYTES,
+        'letterSpacingUnit',
+      );
       const fontStyle = view.getUint8(off + 34);
-      const textCase = assertKnown(view.getUint8(off + 35), KNOWN_TEXT_CASE_BYTES, 'textCase');
-      const textDecoration = assertKnown(view.getUint8(off + 36), KNOWN_TEXT_DECORATION_BYTES, 'textDecoration');
-      const decorationStyle = assertKnown(view.getUint8(off + 37), KNOWN_DECORATION_STYLE_BYTES, 'decorationStyle');
+      const textCase = assertKnown(
+        view.getUint8(off + 35),
+        KNOWN_TEXT_CASE_BYTES,
+        'textCase',
+      );
+      const textDecoration = assertKnown(
+        view.getUint8(off + 36),
+        KNOWN_TEXT_DECORATION_BYTES,
+        'textDecoration',
+      );
+      const decorationStyle = assertKnown(
+        view.getUint8(off + 37),
+        KNOWN_DECORATION_STYLE_BYTES,
+        'decorationStyle',
+      );
       // _pad u16 @38.
       const decorationColor = view.getUint32(off + 40, true);
       const decorationThickness = view.getFloat32(off + 44, true);
@@ -736,7 +855,15 @@ function parseText(c: Cursor, view: DataView, blobDecoder: TextDecoder): Decoded
         text: '', // filled from the blob below
       });
     }
-    paragraphs.push({ textAlign, listStyle, paragraphSpacing, paragraphIndent, listLevel, spans });
+    paragraphs.push({
+      textAlign,
+      ...(textWrapStrategy ? { textWrapStrategy } : {}),
+      listStyle,
+      paragraphSpacing,
+      paragraphIndent,
+      listLevel,
+      spans,
+    });
   }
 
   // Slice each span's text out of the trailing blob, in span order.
@@ -744,7 +871,9 @@ function parseText(c: Cursor, view: DataView, blobDecoder: TextDecoder): Decoded
   const flat = paragraphs.flatMap((p) => p.spans);
   flat.forEach((span, i) => {
     const len = spanByteLens[i] as number;
-    span.text = blobDecoder.decode(new Uint8Array(view.buffer, view.byteOffset + blobOff, len));
+    span.text = blobDecoder.decode(
+      new Uint8Array(view.buffer, view.byteOffset + blobOff, len),
+    );
     blobOff += len;
   });
 
@@ -754,8 +883,110 @@ function parseText(c: Cursor, view: DataView, blobDecoder: TextDecoder): Decoded
   return { autoResize, verticalAlign, textTruncation, maxLines, paragraphs };
 }
 
-function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): DecodedShapeV2 {
-  if (bodyEnd - bodyOff < UPSERT_CORE_SIZE) throw new Error('truncated v2 CORE block');
+/** Base section order shared with the production Rust upsert/override reader. */
+function parseBaseSections(
+  c: Cursor,
+  view: DataView,
+  sectionMask: number,
+  kind: string,
+) {
+  const fills = (sectionMask & SECTION_BITS.fills) !== 0 ? parseFills(c) : [];
+  const strokes =
+    (sectionMask & SECTION_BITS.strokes) !== 0 ? parseStrokes(c) : [];
+  const effects =
+    (sectionMask & SECTION_BITS.effects) !== 0 ? parseEffects(c) : [];
+  const points =
+    (sectionMask & SECTION_BITS.points) !== 0 ? parsePoints(c) : null;
+  const path = (sectionMask & SECTION_BITS.path) !== 0 ? parsePath(c) : null;
+  const image = (sectionMask & SECTION_BITS.image) !== 0 ? parseImage(c) : null;
+  const text =
+    (sectionMask & SECTION_BITS.text) !== 0
+      ? parseText(c, view, TEXT_BLOB_DECODER)
+      : null;
+  const props =
+    (sectionMask & SECTION_BITS.componentProps) !== 0
+      ? parseComponentProps(c, kind)
+      : { refs: null, values: null };
+  const radial =
+    (sectionMask & SECTION_BITS.radial) !== 0 ? parseRadial(c) : null;
+  return {
+    fills,
+    strokes,
+    effects,
+    points,
+    path,
+    image,
+    text,
+    radial,
+    componentPropRefs: props.refs,
+    componentProps: props.values,
+  };
+}
+
+/** Mirrors scene/apply_delta_v2/instance_overrides.rs, including scoped records.
+ * Every payload is parsed; the enclosing upsert still requires exact body length.
+ */
+function parseInstanceOverrides(
+  c: Cursor,
+  view: DataView,
+): DecodedInstanceOverridesV2 {
+  const hashHigh = c.u32();
+  const hashLow = c.u32();
+  const count = c.u16();
+  const records: DecodedInstanceOverridesV2['records'] = [];
+  for (let index = 0; index < count; index++) {
+    const sourceId = c.u32();
+    const coreMask = c.u16();
+    const sectionMask = c.u16();
+    const scopeCount = c.u16();
+    c.skip(2);
+    const opacity = c.f32();
+    const visible = c.u8() !== 0;
+    const clipContent = c.u8() !== 0;
+    const blendMode = assertKnown(c.u8(), KNOWN_BLEND_BYTES, 'blend');
+    c.skip(1);
+    const variant = c.u32();
+    const cornerRadius: [number, number, number, number] = [
+      c.f32(),
+      c.f32(),
+      c.f32(),
+      c.f32(),
+    ];
+    const cornerSmoothing = c.f32();
+    const width = c.f32();
+    const height = c.f32();
+    const x = c.f32();
+    const y = c.f32();
+    const scope = Array.from({ length: scopeCount }, () => c.u32());
+    records.push({
+      sourceId,
+      coreMask,
+      sectionMask,
+      scope,
+      opacity,
+      visible,
+      clipContent,
+      blendMode,
+      instanceVariant: variant === 0 ? null : variant,
+      cornerRadius,
+      cornerSmoothing,
+      width,
+      height,
+      x,
+      y,
+      ...parseBaseSections(c, view, sectionMask, 'instance'),
+    });
+  }
+  return { hashHigh, hashLow, records };
+}
+
+function decodeUpsertV2(
+  view: DataView,
+  bodyOff: number,
+  bodyEnd: number,
+): DecodedShapeV2 {
+  if (bodyEnd - bodyOff < UPSERT_CORE_SIZE)
+    throw new Error('truncated v2 CORE block');
 
   const kindByte = view.getUint8(bodyOff + CORE_OFFSETS.kind);
   const kind = KIND_NAME_BY_BYTE[kindByte];
@@ -769,30 +1000,24 @@ function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): Decod
   const sectionMask = view.getUint16(bodyOff + CORE_OFFSETS.sectionMask, true);
 
   const c = new Cursor(view, bodyOff + UPSERT_CORE_SIZE, bodyEnd);
-  const fills = (sectionMask & SECTION_BITS.fills) !== 0 ? parseFills(c) : [];
-  const strokes = (sectionMask & SECTION_BITS.strokes) !== 0 ? parseStrokes(c) : [];
-  const effects = (sectionMask & SECTION_BITS.effects) !== 0 ? parseEffects(c) : [];
-  const points = (sectionMask & SECTION_BITS.points) !== 0 ? parsePoints(c) : null;
-  const path = (sectionMask & SECTION_BITS.path) !== 0 ? parsePath(c) : null;
-  const image = (sectionMask & SECTION_BITS.image) !== 0 ? parseImage(c) : null;
-  const text = (sectionMask & SECTION_BITS.text) !== 0 ? parseText(c, view, TEXT_BLOB_DECODER) : null;
-  // B.1a — COMPONENT-PROPS section (bit 128), parsed after TEXT and before
-  // RADIAL in fixed wire order. Dispatch on `kind`: an instance carries its
-  // values, a variant-child its three ref def-ids.
-  const componentPropsSection =
-    (sectionMask & SECTION_BITS.componentProps) !== 0
-      ? parseComponentProps(c, kind)
-      : { refs: null, values: null };
-  const radial = (sectionMask & SECTION_BITS.radial) !== 0 ? parseRadial(c) : null;
+  const sections = parseBaseSections(c, view, sectionMask, kind);
+  const { radial, path } = sections;
+  const instanceOverrides =
+    (sectionMask & SECTION_BITS.instanceOverrides) !== 0
+      ? parseInstanceOverrides(c, view)
+      : null;
   if (c.pos !== bodyEnd) {
-    throw new Error(`bodyLen mismatch: parsed to ${c.pos}, declared end ${bodyEnd}`);
+    throw new Error(
+      `bodyLen mismatch: parsed to ${c.pos}, declared end ${bodyEnd}`,
+    );
   }
 
   // C.7 — an instance node's interned variant id rides in CORE `_reserved`
   // (0 = no live/serializable variant → null). Only `instance` carries it; the
   // Rust reader gates the same way, so the dumps match.
   const reserved = view.getUint32(bodyOff + CORE_OFFSETS._reserved, true);
-  const instanceVariant = kind === 'instance' && reserved !== 0 ? reserved : null;
+  const instanceVariant =
+    kind === 'instance' && reserved !== 0 ? reserved : null;
 
   if (kind === 'polygon') {
     if (radial === null || radial.innerRatio !== null || path !== null) {
@@ -827,26 +1052,48 @@ function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): Decod
       view.getFloat32(bodyOff + CORE_OFFSETS.cornerRadius + 8, true),
       view.getFloat32(bodyOff + CORE_OFFSETS.cornerRadius + 12, true),
     ],
-    cornerSmoothing: view.getFloat32(bodyOff + CORE_OFFSETS.cornerSmoothing, true),
-    fills,
-    strokes,
-    effects,
-    points,
-    path,
-    radial,
-    image,
-    text,
+    cornerSmoothing: view.getFloat32(
+      bodyOff + CORE_OFFSETS.cornerSmoothing,
+      true,
+    ),
+    ...sections,
     instanceVariant,
-    componentPropRefs: componentPropsSection.refs,
-    componentProps: componentPropsSection.values,
+    instanceOverrides,
   };
 }
 
 /** Shared UTF-8 decoder for span blob slices. */
 const TEXT_BLOB_DECODER = new TextDecoder();
 
+// Rust Shape::PartialEq treats signed zero as equal, and NaN as unequal.
+// An equal UPSERT retains the prior shape bits instead of replacing the pool.
+function sameDecodedValue(a: unknown, b: unknown): boolean {
+  if (typeof a === 'number' || typeof b === 'number') return a === b;
+  if (a === b) return true;
+  if (
+    a === null ||
+    b === null ||
+    typeof a !== 'object' ||
+    typeof b !== 'object'
+  )
+    return false;
+  const keys = Object.keys(a),
+    other = Object.keys(b);
+  return (
+    keys.length === other.length &&
+    keys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(b, key) &&
+        sameDecodedValue(Reflect.get(a, key), Reflect.get(b, key)),
+    )
+  );
+}
+
 /** Apply a single v2 delta buffer onto `pool` (BULK clears first). */
-export function applyDeltaV2ToPool(pool: DecodedPoolV2, buf: ArrayBuffer): void {
+export function applyDeltaV2ToPool(
+  pool: DecodedPoolV2,
+  buf: ArrayBuffer,
+): void {
   const view = new DataView(buf);
   const magic = view.getUint32(0, true);
   if (magic !== DELTA_MAGIC_LE) {
@@ -866,11 +1113,24 @@ export function applyDeltaV2ToPool(pool: DecodedPoolV2, buf: ArrayBuffer): void 
     const op = view.getUint8(cursor);
     const bodyLen = view.getUint32(cursor + 4, true);
     const bodyOff = cursor + RECORD_TAG_V2_SIZE;
-    if (buf.byteLength - bodyOff < bodyLen) throw new Error('truncated v2 record body');
+    if (buf.byteLength - bodyOff < bodyLen)
+      throw new Error('truncated v2 record body');
     const bodyEnd = bodyOff + bodyLen;
 
     if (op === OPS.UPSERT) {
-      pool.upsert(decodeUpsertV2(view, bodyOff, bodyEnd));
+      const shape = decodeUpsertV2(view, bodyOff, bodyEnd);
+      if (!sameDecodedValue(pool.get(shape.id), shape)) pool.upsert(shape);
+    } else if (op === OPS.POSITION) {
+      if ((flags & HEADER_FLAGS.BULK) !== 0)
+        throw new Error('POSITION in BULK');
+      if (bodyLen !== POSITION_RECORD_SIZE)
+        throw new Error(`POSITION bodyLen ${bodyLen}`);
+      const id = view.getUint32(bodyOff + POSITION_OFFSETS.id, true);
+      const shape = pool.get(id);
+      if (shape === undefined) throw new Error('MissingPositionNode');
+      const x = view.getFloat32(bodyOff + POSITION_OFFSETS.x, true);
+      const y = view.getFloat32(bodyOff + POSITION_OFFSETS.y, true);
+      if (shape.x !== x || shape.y !== y) pool.upsert({ ...shape, x, y });
     } else if (op === OPS.REMOVE) {
       if (bodyLen !== REMOVE_SIZE) throw new Error(`REMOVE bodyLen ${bodyLen}`);
       pool.remove(view.getUint32(bodyOff, true));
@@ -981,7 +1241,10 @@ function vertexJson(v: DecodedVertexV2): string {
 
 function pathJson(path: DecodedPathV2): string {
   const subPaths = path.subPaths
-    .map((sub) => `{"closed":${sub.closed},"vertices":[${sub.vertices.map(vertexJson).join(',')}]}`)
+    .map(
+      (sub) =>
+        `{"closed":${sub.closed},"vertices":[${sub.vertices.map(vertexJson).join(',')}]}`,
+    )
     .join(',');
   return `{"fill_rule":${path.fillRule},"sub_paths":[${subPaths}]}`;
 }
@@ -998,8 +1261,10 @@ function imageJson(image: DecodedImageV2): string {
   // blocks as `null` when absent, so the two dumps byte-match.
   const adjustBits =
     image.adjust !== null ? `[${image.adjust.map(f32Bits).join(',')}]` : 'null';
-  const cropBits = image.crop !== null ? `[${image.crop.map(f32Bits).join(',')}]` : 'null';
-  const tileScaleBits = image.tileScale !== null ? `${f32Bits(image.tileScale)}` : 'null';
+  const cropBits =
+    image.crop !== null ? `[${image.crop.map(f32Bits).join(',')}]` : 'null';
+  const tileScaleBits =
+    image.tileScale !== null ? `${f32Bits(image.tileScale)}` : 'null';
   return (
     `{"asset_id":${image.assetId},"fit":${image.fit}` +
     `,"adjust_bits":${adjustBits},"crop_bits":${cropBits},"tile_scale_bits":${tileScaleBits}}`
@@ -1027,6 +1292,9 @@ function paragraphJson(p: DecodedParagraphV2): string {
     `{"text_align":${p.textAlign},"list_style":${p.listStyle}` +
     `,"paragraph_spacing_bits":${f32Bits(p.paragraphSpacing)}` +
     `,"paragraph_indent_bits":${f32Bits(p.paragraphIndent)},"list_level":${p.listLevel}` +
+    (p.textWrapStrategy
+      ? `,"wrap_strategy":${p.textWrapStrategy === 'balance' ? 1 : 2}`
+      : '') +
     `,"spans":[${p.spans.map(spanJson).join(',')}]}`
   );
 }
@@ -1070,7 +1338,10 @@ function componentPropsJson(values: DecodedComponentPropV2[] | null): string {
  * sections and the ordered child list. Must byte-match Rust's
  * `dump::write_shape_v2`.
  */
-function shapeToCanonicalJsonV2(pool: DecodedPoolV2, s: DecodedShapeV2): string {
+function shapeToCanonicalJsonV2(
+  pool: DecodedPoolV2,
+  s: DecodedShapeV2,
+): string {
   const cr = s.cornerRadius;
   return (
     `{"id":${s.id}` +

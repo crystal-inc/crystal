@@ -1,4 +1,10 @@
 import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from './workspaceOperationContext';
+import type { WorkspaceSceneContext } from './workspaceSceneContext';
+import type { SelectionSnapshot } from './selectionSnapshot';
+import {
   EditIntentRejectedError,
   planEditIntents,
   type EditIntent,
@@ -10,21 +16,24 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { captureCreationProperties } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import { createCreationPropertyCaptureContext } from '@/features/editor/core/creation-property-memory/currentCreationPropertyContext';
-import {
-  executeOperationAction,
-  type WorkspaceOperationContext,
-} from './workspaceOperationContext';
+import { runWorkspaceAction, submitWorkspaceAction } from './workspaceActions';
 
 /** Commit exact editor intents against the workspace page owning `graph`. */
 export async function commitEditIntents(
   label: string,
   intents: readonly EditIntent[],
   graph: SceneGraphLike = requireGraph(),
-  context?: WorkspaceOperationContext,
-  document: WorkspaceDoc | null = getCurrentDoc(),
+  document?: WorkspaceDoc | WorkspaceOperationContext,
+  captureSelection?: () => SelectionSnapshot,
+  topLevel = false,
+  operationContext?: WorkspaceSceneContext,
 ): Promise<void> {
   if (intents.length === 0) return;
-  const doc = document;
+  const context = document && 'run' in document ? document : operationContext;
+  const doc =
+    document && 'run' in document
+      ? document.document
+      : (document ?? context?.doc ?? getCurrentDoc());
   if (!doc) throw new Error('Cannot edit without an active workspace document');
   const page = findScenePage(doc, graph);
   if (!page) {
@@ -47,12 +56,18 @@ export async function commitEditIntents(
   }
   if (planned.plans.length === 0) return;
 
-  await executeOperationAction(
-    doc,
-    label,
-    (mutation) => applyEditIntents(doc, mutation, { pageId: page.id, intents }),
-    context,
-  );
+  const selection = captureSelection?.();
+  const apply = (
+    mutation: import('@repo/workspace').WorkspaceMutationContext,
+  ) => applyEditIntents(doc, mutation, { pageId: page.id, intents });
+  if (context) await executeOperationAction(doc, label, apply, context);
+  else
+    await (topLevel ? submitWorkspaceAction : runWorkspaceAction)(
+      doc,
+      label,
+      apply,
+      selection ? () => selection : undefined,
+    );
   captureCreationProperties(
     intents.map((intent) => intent.target),
     captureContext,

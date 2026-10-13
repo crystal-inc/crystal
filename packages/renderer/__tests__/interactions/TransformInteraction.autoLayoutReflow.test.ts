@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
 import { SceneGraph, type SceneTarget } from '@repo/engine/scene';
 import { LocalScene } from '@repo/engine/scene';
-import { createNode, type NodeComponents } from '@repo/engine/nodes';
+import {
+  componentFieldTarget,
+  createNode,
+  type NodeComponents,
+} from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import { DEFAULT_FLEX_LAYOUT, type FlexLayout } from '@repo/engine/layout';
 import type { DirtyFlags } from '../../src/types';
@@ -15,7 +19,14 @@ import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { nodeSelection } from '../_sceneSelection';
-import { testCanvasStateProvider } from './_testCanvasStateProvider';
+import {
+  applyEditIntentsToGraph,
+  testCanvasStateProvider,
+} from './_testCanvasStateProvider';
+import {
+  createSetPropertyIntent,
+  type EditIntent,
+} from '@repo/engine/operations';
 
 type Graph = SceneGraph;
 const fixtureDocs = new WeakMap<Graph, Y.Doc>();
@@ -45,12 +56,23 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
   const commit = vi.fn(async (_label: string, fn: (scene: Graph) => void) => {
     fixtureDocs.get(graph)!.transact(() => fn(graph), authoredOrigin);
   });
+  const commitEditIntents = vi.fn(
+    async (_label: string, intents: readonly EditIntent[]) => {
+      fixtureDocs
+        .get(graph)!
+        .transact(
+          () => applyEditIntentsToGraph(graph, intents),
+          authoredOrigin,
+        );
+    },
+  );
   const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
     getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
     commit,
+    commitEditIntents,
     createCreationPropertyCapture: () => captureCreationProperties,
     getGeometryPublicationPermit: (source: {
       local: boolean;
@@ -66,6 +88,7 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
     worldTransformCache: new WorldTransformCache(),
     presence: {
       getLocalPresence: () => lastPresence,
+      getRemotePresences: () => new Map(),
       setLocalPresence: (p: Presence | null) => {
         lastPresence = p;
       },
@@ -78,6 +101,7 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
   return {
     ctx,
     commit,
+    commitEditIntents,
     captureCreationProperties,
     getPresence: () => lastPresence,
     revoke: () => {
@@ -285,10 +309,8 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
       sizing: { horizontal: 'fixed', vertical: 'fixed' },
     });
     addRect(graph, 'a', 'f');
-    const { ctx, commit, captureCreationProperties } = makeCtx(
-      graph,
-      new Set(['f']),
-    );
+    const { ctx, commit, commitEditIntents, captureCreationProperties } =
+      makeCtx(graph, new Set(['f']));
     const system = settle(graph, ctx);
     const t = new TransformInteraction(ctx);
     const point = { x: 200, y: 20 };
@@ -301,10 +323,27 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
     expect(t.onPointerDown(ptr('pointerdown', 200, 20), point, RECT)).toBe(
       true,
     );
-    expect(commit).toHaveBeenCalledExactlyOnceWith(
-      'Resize to Hug',
-      expect.any(Function),
-    );
+    expect(commit).not.toHaveBeenCalled();
+    expect(commitEditIntents).toHaveBeenCalledExactlyOnceWith('Resize to Hug', [
+      createSetPropertyIntent(
+        { kind: 'node', nodeId: 'f' },
+        componentFieldTarget('children', [
+          'flexLayout',
+          'sizing',
+          'horizontal',
+        ] as const),
+        'hug',
+      ),
+      createSetPropertyIntent(
+        { kind: 'node', nodeId: 'f' },
+        componentFieldTarget('children', [
+          'flexLayout',
+          'distribution',
+          'mode',
+        ] as const),
+        'packed',
+      ),
+    ]);
     expect(
       graph.getNode('f')!.components.children!.flexLayout!.sizing.horizontal,
     ).toBe('hug');

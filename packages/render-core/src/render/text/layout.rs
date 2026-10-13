@@ -12,6 +12,9 @@ use crate::scene::paint_data::{AutoResize, ListStyle, StrokePosition, TextAlign,
 use crate::text::doc::{TextData, TextParagraph};
 use crate::text::fonts::FontStore;
 
+use super::fractional::{
+    authored_fractional_height, explicit_fractional_height, FractionalParagraph,
+};
 use super::ink::{decoration_ink, paragraph_ink, union_ink, InkBounds};
 use super::lists::{compute_list_item_indices, list_indent, list_prefix};
 use super::style::{build_paragraph, collect_decoration_overlays, letter_spacing_px};
@@ -63,6 +66,9 @@ pub fn effective_layout_box(
 // admitted before layout begins.
 const OPAQUE_PARAGRAPH_WORKING_BYTES: usize = 64 * 1024;
 const TEXT_INPUT_WORKING_BYTES_PER_BYTE: usize = 256;
+// Copied glyph blobs and line metadata are charged only for paragraphs whose
+// first style could activate replay; the full eligibility scan stays in layout.
+const FRACTIONAL_INPUT_WORKING_BYTES_PER_BYTE: usize = 256;
 
 /// Resumable admission calculation for one text payload. Each `advance` call
 /// inspects at most one paragraph or span, so export preparation can honour its
@@ -89,6 +95,7 @@ impl TextLayoutWorkingBytesCursor {
             .checked_add(usize::from(has_stroke))?;
         let retained_per_paragraph = std::mem::size_of::<LaidParagraph>()
             .checked_add(std::mem::size_of::<Paragraph>())?
+            .checked_add(std::mem::size_of::<Option<FractionalParagraph>>())?
             .checked_add(std::mem::size_of::<ParagraphPmRange>())?
             .checked_add(std::mem::size_of::<Option<ListPrefix>>())?
             .checked_add(std::mem::size_of::<f32>() * 2)?
@@ -129,9 +136,20 @@ impl TextLayoutWorkingBytesCursor {
             }
             if let Some(span) = paragraph.spans.get(self.span) {
                 let input = span.text.len().checked_add(span.font_alias.len())?;
+                let fractional_candidate = paragraph
+                    .spans
+                    .first()
+                    .and_then(explicit_fractional_height)
+                    .is_some();
+                let per_byte = TEXT_INPUT_WORKING_BYTES_PER_BYTE
+                    + if fractional_candidate {
+                        FRACTIONAL_INPUT_WORKING_BYTES_PER_BYTE
+                    } else {
+                        0
+                    };
                 self.bytes = self.bytes.checked_add(
                     input
-                        .checked_mul(TEXT_INPUT_WORKING_BYTES_PER_BYTE)?
+                        .checked_mul(per_byte)?
                         .checked_mul(self.paragraph_passes)?,
                 )?;
                 self.span += 1;
@@ -219,8 +237,13 @@ pub fn layout_text(
     // count (so a truncated heading's stroke ends with the glyphs, not beyond).
     if let Some(stroke) = stroke {
         if stroke.width > 0.0 {
-            cached.stroke_paragraphs =
-                Some(build_stroke_paragraphs(fonts, text, box_w, &cached, stroke));
+            cached.stroke_paragraphs = Some(build_stroke_paragraphs(
+                fonts,
+                text,
+                box_w,
+                &mut cached,
+                stroke,
+            ));
             cached.stroke_position = stroke.position;
         }
     }
@@ -239,7 +262,7 @@ fn build_stroke_paragraphs(
     fonts: &FontStore,
     text: &TextData,
     box_w: f32,
-    cached: &CachedText,
+    cached: &mut CachedText,
     stroke: TextStroke,
 ) -> Vec<Paragraph> {
     // Center strokes at the raw width (the stroke straddles the glyph outline).
@@ -268,7 +291,20 @@ fn build_stroke_paragraphs(
         let (_, available_width) = paragraph_inset(src, box_w);
         let mut paragraph =
             build_paragraph(fonts, src, available_width, max_lines, Some(&transform));
-        layout_paragraph(&mut paragraph, available_width);
+        // Replay the fill's final constraint so a truncation cap cannot bypass
+        // its authored balance/pretty policy or run a second width search.
+        paragraph.layout(fill_para.max_width());
+        let fractional = cached.fractional_paragraphs[slot]
+            .as_ref()
+            .and_then(|fill| {
+                let style = stroke_text_style(
+                    &super::style::span_to_text_style(fonts, &src.spans[0]),
+                    stroke.color,
+                    stroke_w,
+                );
+                FractionalParagraph::build(&mut paragraph, fill.lines[0].height, style.foreground())
+            });
+        cached.fractional_stroke_paragraphs.push(fractional);
         out.push(paragraph);
     }
     out
@@ -295,6 +331,8 @@ fn stroke_text_style(base: &TextStyle, stroke_color: u32, width: f32) -> TextSty
 /// internal — `layout_text` stacks these into the public `CachedText`.
 struct LaidParagraph {
     paragraph: Paragraph,
+    fractional: Option<FractionalParagraph>,
+    alignment_correction: f32,
     /// Index of the source paragraph (used by decoration overlays).
     source_index: usize,
     x_origin: f32,
@@ -352,16 +390,6 @@ fn paragraph_inset(para: &TextParagraph, box_w: f32) -> (f32, f32) {
     (indent + li, avail)
 }
 
-/// The unbounded constraint measures intrinsic width; it is never a paint box.
-/// Center/right alignment at f32::MAX otherwise puts finite glyph coordinates
-/// around 1e38, which expands the spatial index to billions of tiles.
-fn layout_paragraph(paragraph: &mut Paragraph, width: f32) {
-    paragraph.layout(width);
-    if width == f32::MAX {
-        paragraph.layout(paragraph.max_intrinsic_width().ceil().max(1.0));
-    }
-}
-
 /// Build + lay out ONE paragraph at constraint width derived from `box_w`,
 /// capping it at `max_lines` (with an ellipsis on the last visible line) when
 /// `Some`. Derives the x origin, list marker, and decoration overlays. The
@@ -384,7 +412,14 @@ fn lay_out_paragraph(
         InlineSpacingEdges::default()
     };
     let mut paragraph = build_paragraph(fonts, para, avail, max_lines, None);
-    layout_paragraph(&mut paragraph, avail);
+    let alignment_correction =
+        super::wrapping::layout_paragraph(&mut paragraph, para, avail, max_lines);
+
+    let fractional = authored_fractional_height(para).and_then(|height| {
+        let mut paint = Paint::default();
+        paint.set_color(rgba_color(para.spans[0].color));
+        FractionalParagraph::build(&mut paragraph, height, paint)
+    });
 
     // D5: measure the self-painted offset-underline segments against THIS layout.
     let mut overlays = Vec::new();
@@ -430,8 +465,10 @@ fn lay_out_paragraph(
 
     LaidParagraph {
         paragraph,
+        fractional,
+        alignment_correction,
         source_index,
-        x_origin: x_origin - inline_spacing_edges.leading,
+        x_origin: x_origin - inline_spacing_edges.leading + alignment_correction,
         inline_spacing_edges,
         prefix,
         gap_above: if source_index > 0 {
@@ -486,11 +523,15 @@ fn apply_truncation(
     let mut acc_h = 0.0_f32;
     'outer: for lp in laid.iter() {
         acc_h += lp.gap_above;
-        for m in lp.paragraph.get_line_metrics() {
-            if acc_h + m.height as f32 > box_h {
+        for (index, m) in lp.paragraph.get_line_metrics().into_iter().enumerate() {
+            let height = lp
+                .fractional
+                .as_ref()
+                .map_or(m.height as f32, |p| p.lines[index].height);
+            if acc_h + height > box_h {
                 break 'outer;
             }
-            acc_h += m.height as f32;
+            acc_h += height;
             lines_fit_in_height += 1;
         }
     }
@@ -541,6 +582,7 @@ fn apply_truncation(
 /// per-paragraph fields. The same for the truncated and non-truncated paths.
 fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> CachedText {
     let mut paragraphs = Vec::with_capacity(laid.len());
+    let mut fractional_paragraphs = Vec::with_capacity(laid.len());
     let mut block_offsets = Vec::with_capacity(laid.len());
     let mut x_origins = Vec::with_capacity(laid.len());
     let mut prefixes = Vec::with_capacity(laid.len());
@@ -567,14 +609,23 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
         // The node-local ink of this paragraph: glyphs and authored decoration
         // bands, carried from paragraph space into node space by the same
         // `(x_origin, block_offset)` pair `paint_text` places the paragraph at.
-        let placed = union_ink(paragraph_ink(&mut lp.paragraph), lp.decoration_ink)
-            .map(|ink| ink.translate(lp.x_origin, block_y));
+        let placed = union_ink(
+            paragraph_ink(&mut lp.paragraph, lp.fractional.as_ref()),
+            lp.decoration_ink,
+        )
+        .map(|ink| ink.translate(lp.x_origin, block_y));
         paint_ink = union_ink(paint_ink, placed);
         content_width = content_width.max(
-            (lp.paragraph.max_intrinsic_width() + lp.x_origin - lp.inline_spacing_edges.trailing)
+            (lp.paragraph.max_intrinsic_width() + lp.x_origin
+                - lp.alignment_correction
+                - lp.inline_spacing_edges.trailing)
                 .max(0.0),
         );
-        block_y += lp.paragraph.height();
+        block_y += lp
+            .fractional
+            .as_ref()
+            .map_or_else(|| lp.paragraph.height(), |p| p.height);
+        fractional_paragraphs.push(lp.fractional);
         paragraphs.push(lp.paragraph);
     }
     CachedText {
@@ -582,6 +633,8 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
         box_w,
         box_h,
         paragraphs,
+        fractional_paragraphs,
+        fractional_stroke_paragraphs: Vec::new(),
         // Filled by `layout_text` after assembly when the node carries a stroke.
         stroke_paragraphs: None,
         stroke_position: StrokePosition::Center,
@@ -608,6 +661,7 @@ mod memory_tests {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: Vec::new(),
         }
     }

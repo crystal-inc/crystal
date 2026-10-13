@@ -1,7 +1,4 @@
-import {
-  PropertyPanelSelectionHarness,
-  useResolvedNodeTargets,
-} from '@test/_sceneTargetTestUtils';
+import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
@@ -10,7 +7,7 @@ import { createPropertyPanelSelection } from '@/features/editor/ui/properties/pr
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { AppearanceInputs } from '@/features/editor/ui/properties/sections/AppearanceInputs';
-import { CornerRadiusInputs } from '@/features/editor/ui/properties/sections/CornerRadiusInputs';
+import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
 
 afterEach(cleanup);
 
@@ -18,33 +15,37 @@ afterEach(cleanup);
 function CornerHarness() {
   const targets = useResolvedNodeTargets(['rect']);
   const selection = createPropertyPanelSelection(targets);
-  return <CornerRadiusInputs selection={selection} />;
+  return (
+    <AppearanceInputs
+      selection={selection}
+      cornerRadius={{
+        selection,
+        availability: selection.property(PROPERTY_TARGET.cornerRadius),
+      }}
+    />
+  );
 }
 
 describe('AppearanceInputs', () => {
-  it('starts collapsed and can still be expanded from its header', async () => {
+  it('starts open, opacity and corner radius in one row as in Figma', async () => {
     const rendered = await renderWithDoc(<div />);
     const page = rendered.doc.getPages()[0]!;
     attachSceneGraph(page.sceneGraph);
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    page.sceneGraph.addNode({
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'rect',
     });
-    page.sceneGraph.addNode(rect);
-    rendered.rerender(
-      <PropertyPanelSelectionHarness
-        ids={[rect.id]}
-        component={AppearanceInputs}
-      />,
-    );
+    rendered.rerender(<CornerHarness />);
 
     const toggle = screen.getByRole('button', { name: 'Appearance' });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByLabelText('Opacity')).toBeNull();
-
-    await rendered.user.click(toggle);
-
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByLabelText('Opacity')).toBeTruthy();
+    const opacity = screen.getByLabelText('Opacity');
+    const radius = screen.getByLabelText('Corner radius');
+    const row = opacity.closest('.grid');
+    expect(row?.contains(radius)).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Corner Radius' })).toBeNull();
     // Blend mode is deliberately not offered — see TODO(blend-mode-ui).
     expect(screen.queryByRole('combobox', { name: 'Blend mode' })).toBeNull();
   });

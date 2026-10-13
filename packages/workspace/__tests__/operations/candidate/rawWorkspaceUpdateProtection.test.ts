@@ -4,12 +4,71 @@ import {
   DESIGN_AGENT_COMMITS,
   SERVER_WRITE_ONLY_WORKSPACE_ROOTS,
 } from '../../../src/doc/workspaceRoots';
-import {
-  inspectRawWorkspaceUpdateProtection,
-} from '../../../src/operations/candidate/rawWorkspaceUpdateProtection';
+import { inspectRawWorkspaceUpdateProtection } from '../../../src/operations/candidate/rawWorkspaceUpdateProtection';
 import { WorkspaceTesting } from '../../../src/testing';
 
 describe('raw workspace update protection', () => {
+  it.each(['pluginData', DESIGN_AGENT_COMMITS])(
+    'resolves %s roots through item intervals, deleted gaps and incremental updates',
+    async (rootName) => {
+      const workspace = await WorkspaceTesting.open({
+        workspaceId: `root-lookup-${rootName}`,
+      });
+      const source = new Y.Doc();
+      try {
+        Y.applyUpdate(source, Y.encodeStateAsUpdate(workspace.ydoc));
+        const baseline = Y.encodeStateVector(source);
+        const root = source.getMap(rootName);
+        const container = new Y.Map();
+        const text = new Y.Text();
+        const deleted = new Y.Map();
+        container.set('text', text);
+        container.set('deleted', deleted);
+        root.set('lookup', container);
+        text.insert(0, 'abcdefghijklmnop');
+        deleted.set('child', new Y.Map());
+        container.delete('deleted');
+        text.insert(8, 'middle');
+        text.delete(2, 4);
+        const before = Y.encodeStateAsUpdate(workspace.ydoc);
+        const expected =
+          rootName === 'pluginData'
+            ? { ok: true }
+            : {
+                ok: false,
+                code: 'PROTECTED_ROOT_MUTATION',
+                protectedRoots: [DESIGN_AGENT_COMMITS],
+              };
+        const update = Y.encodeStateAsUpdate(source, baseline);
+        expect(inspectRawWorkspaceUpdateProtection(workspace, update)).toEqual(
+          expected,
+        );
+        // After applying the first update to a reference, a new text edit refers
+        // to an already-integrated parent and to the middle of a string item.
+        const reference = await WorkspaceTesting.open({
+          workspaceId: `root-lookup-reference-${rootName}`,
+        });
+        try {
+          Y.applyUpdate(reference.ydoc, Y.encodeStateAsUpdate(source));
+          const nextBaseline = Y.encodeStateVector(source);
+          text.insert(1, 'next');
+          expect(
+            inspectRawWorkspaceUpdateProtection(
+              reference,
+              Y.encodeStateAsUpdate(source, nextBaseline),
+            ),
+          ).toEqual(expected);
+        } finally {
+          await reference.destroy();
+        }
+        expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(before);
+      } finally {
+        source.destroy();
+        await workspace.destroy();
+      }
+    },
+  );
+
   it('keeps the 8 MiB raw update default and allows an explicit seed limit', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: 'design-agent-large-seed-inspection',

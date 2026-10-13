@@ -6,11 +6,14 @@ import {
 } from './styles';
 
 interface WorkSurfaceDecorationsProps {
+  /** The frame's outer corner radius; see `AppShellWorkSurfaceFrame`. */
+  cornerRadius: number;
   leftInset: number;
   topInset: number;
 }
 
 export function WorkSurfaceDecorations({
+  cornerRadius,
   leftInset,
   topInset,
 }: WorkSurfaceDecorationsProps) {
@@ -59,40 +62,40 @@ export function WorkSurfaceDecorations({
         aria-hidden='true'
         data-work-surface-decoration='corner-top-left'
         style={{
-          ...cornerMaskStyle,
+          ...cornerMaskStyle(cornerRadius),
           top: topInset,
           left: leftInset,
-          backgroundImage: inverseCornerGradient('bottom right'),
+          backgroundImage: inverseCornerGradient('bottom right', cornerRadius),
         }}
       />
       <div
         aria-hidden='true'
         data-work-surface-decoration='corner-top-right'
         style={{
-          ...cornerMaskStyle,
+          ...cornerMaskStyle(cornerRadius),
           top: topInset,
           right: WORK_SURFACE_GUTTER,
-          backgroundImage: inverseCornerGradient('bottom left'),
+          backgroundImage: inverseCornerGradient('bottom left', cornerRadius),
         }}
       />
       <div
         aria-hidden='true'
         data-work-surface-decoration='corner-bottom-left'
         style={{
-          ...cornerMaskStyle,
+          ...cornerMaskStyle(cornerRadius),
           bottom: WORK_SURFACE_GUTTER,
           left: leftInset,
-          backgroundImage: inverseCornerGradient('top right'),
+          backgroundImage: inverseCornerGradient('top right', cornerRadius),
         }}
       />
       <div
         aria-hidden='true'
         data-work-surface-decoration='corner-bottom-right'
         style={{
-          ...cornerMaskStyle,
+          ...cornerMaskStyle(cornerRadius),
           right: WORK_SURFACE_GUTTER,
           bottom: WORK_SURFACE_GUTTER,
-          backgroundImage: inverseCornerGradient('top left'),
+          backgroundImage: inverseCornerGradient('top left', cornerRadius),
         }}
       />
     </>

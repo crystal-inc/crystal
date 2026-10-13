@@ -1,3 +1,4 @@
+import { measureDevWork } from '@repo/shared';
 import type { EnginePlugin, SharedEngineContext } from '../core/EnginePlugin';
 import { EngineLayer } from '../core/EngineLayer';
 import type { InteractionMode } from '../types';
@@ -246,13 +247,22 @@ export class InteractionLayer extends EngineLayer {
     const started = measuring ? performance.now() : 0;
     let dispatched: InteractionDispatchResult;
     try {
-      dispatched = this.dispatch(event, canvas, (handler) => {
-        if (latencyReservation !== null) return;
-        const gesture = handler.latencyGesture?.(event) ?? null;
-        if (gesture !== null) {
-          latencyReservation = this.reserveLatency(gesture, event, canvas);
-        }
-      });
+      dispatched = measureDevWork(
+        'input.dispatch',
+        () =>
+          this.dispatch(event, canvas, (handler) => {
+            if (latencyReservation !== null) return;
+            const gesture = handler.latencyGesture?.(event) ?? null;
+            if (gesture !== null) {
+              latencyReservation = this.reserveLatency(gesture, event, canvas);
+            }
+          }),
+        () => ({
+          eventType: event.type,
+          eventTimestampMs: event.timeStamp,
+          activeHandler: activeBefore?.name ?? null,
+        }),
+      );
     } catch (error) {
       if (measuring) drainInteractionOps();
       if (latencyReservation !== null) {
@@ -451,6 +461,7 @@ export class InteractionLayer extends EngineLayer {
     event?: PointerEvent,
     canvas: HTMLCanvasElement | null = this.activeCanvas,
   ): void {
+    this.context?.interactionTasks.cancelPresentation();
     const handler = this.activeHandler;
     const cancellationEvent = event ?? this.activeEvent ?? undefined;
     const latencyCanvas = canvas ?? this.context?.canvas ?? null;

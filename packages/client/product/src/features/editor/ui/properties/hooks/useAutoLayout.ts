@@ -1,6 +1,8 @@
+import { useLiveSceneTargets } from '../../../core/hooks/useLiveSceneTargets';
+import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useCallback, useMemo, useRef } from 'react';
 import { EDIT_LABEL, editLabelFor } from '@/features/editor/core/constants';
-import { useSceneNodes } from '@/features/editor/core/stores/scene';
+import { useSceneNodes } from '@/features/editor/core/hooks/useCanvasSceneNodes';
 import { useEditSelection } from './useEditSelection';
 import { useNodeReader } from './useNodeReader';
 import {
@@ -15,17 +17,16 @@ import {
   type FlexLayout,
   type FlexStacking,
 } from '@repo/engine/layout';
-import { applyAutoLayout as applyAutoLayoutOp } from '@/features/editor/core/operations/applyAutoLayout';
-import { removeAutoLayout as removeAutoLayoutOp } from '@/features/editor/core/operations/removeAutoLayout';
+import { applyAutoLayout as applyAutoLayoutOpRaw } from '@/features/editor/core/operations/applyAutoLayout';
+import { removeAutoLayout as removeAutoLayoutOpRaw } from '@/features/editor/core/operations/removeAutoLayout';
 import type { NodeId } from '@repo/engine/nodes';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
-import { LayoutLiveEditSession } from '@repo/renderer';
+import type { LayoutLiveEditSession } from '@repo/renderer';
+import { createCanvasLayoutEditSession } from '@/features/editor/core/workspace/createCanvasLayoutEditSession';
 import { useMountEffect } from '@repo/shared/react';
-import {
-  getCurrentLocalScene,
-  subscribeCurrentLocalScene,
-} from '@/features/editor/core/engine/currentLocalScene';
+import { subscribeCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { useCanvasRuntime } from '@/features/editor/core/hooks/useCanvasRuntime';
 import type { NumberEditBinding } from '../inputs/NumberEditBinding';
 import { PROPERTY_TARGET } from '../propertyTargets';
 import {
@@ -37,19 +38,22 @@ import {
   createLayoutChildSizingEditIntents,
 } from '@/features/editor/core/operations/createLayoutChildEditIntents';
 import { AUTO_LAYOUT_PROPERTY_TARGETS } from '@/features/editor/core/operations/autoLayoutPropertyTargets';
-import {
-  useLayoutEditSelection,
-  useViewEditState,
-} from '@/features/editor/core/workspace/useLayoutEditSession';
+import { useLayoutEditSelection } from '@/features/editor/core/workspace/useLayoutEditSession';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import {
   isCounterAxisLayout,
   reduceAutoLayoutSelection,
   reduceLayoutChildSelection,
+  reduceSizeLimitSelection,
 } from '@/features/editor/core/operations/autoLayoutSelection';
 
 function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
-  const { state: layoutState, presence } = useViewEditState();
+  const readTargets = useLiveSceneTargets(targets);
+  const {
+    capturePropertyEditState,
+    getLocalScene,
+    session: canvas,
+  } = useCanvasRuntime();
   const targetKey = targets
     .map(({ target }) => sceneTargetKey(target))
     .join('\0');
@@ -65,20 +69,19 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
   }, []);
   const begin = useCallback(() => {
     cancel();
-    const localScene = getCurrentLocalScene(presence);
-    if (!localScene) return;
-    const session = new LayoutLiveEditSession({
-      state: layoutState,
-      localScene,
-      presence,
+    const session = createCanvasLayoutEditSession({
+      session: canvas,
+      getLocalScene,
+      capturePropertyEditState,
     });
+    if (!session) return;
     session.begin();
     current.current = { session, targetKey };
-  }, [cancel, targetKey, layoutState, presence]);
+  }, [cancel, targetKey, getLocalScene, capturePropertyEditState, canvas]);
   const intents = useCallback(
     (edit: FlexLayoutEdit) => {
-      const localScene = getCurrentLocalScene(presence);
-      return createAutoLayoutEditIntents(targets, edit, ({ node }) =>
+      const localScene = getLocalScene();
+      return createAutoLayoutEditIntents(readTargets(), edit, ({ node }) =>
         localScene
           ? localScene
               .getEffectiveChildEntries(node.id)
@@ -86,7 +89,7 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
           : [],
       );
     },
-    [targets, presence],
+    [readTargets, getLocalScene],
   );
   const write = useCallback(
     (nextLabel: string, edit: FlexLayoutEdit) => {
@@ -98,20 +101,19 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
       }
       active?.session.cancel();
       current.current = null;
-      const localScene = getCurrentLocalScene(presence);
-      if (!localScene) return;
-      const discrete = new LayoutLiveEditSession({
-        state: layoutState,
-        localScene,
-        presence,
+      const discrete = createCanvasLayoutEditSession({
+        session: canvas,
+        getLocalScene,
+        capturePropertyEditState,
       });
+      if (!discrete) return;
       discrete.begin();
       discrete.preview(intents(edit));
       void discrete.commit(nextLabel).catch((error: unknown) => {
         console.error('[useAutoLayout] commit failed', error);
       });
     },
-    [intents, targetKey, layoutState, presence],
+    [intents, targetKey, getLocalScene, capturePropertyEditState, canvas],
   );
   const end = useCallback(() => {
     const active = current.current;
@@ -139,7 +141,9 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
   );
 
   useMountEffect(() => {
-    const unsubscribe = subscribeCurrentLocalScene(cancel, presence);
+    const unsubscribe = canvas
+      ? canvas.subscribeRenderer(cancel)
+      : subscribeCurrentLocalScene(cancel);
     return () => {
       unsubscribe();
       cancel();
@@ -157,6 +161,9 @@ function layoutEq(a: FlexLayout | null, b: FlexLayout | null): boolean {
 
 export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
   const edit = useEditSelection(targets);
+  const readTargets = useLiveSceneTargets(targets);
+  const applyAutoLayoutOp = useWorkspaceOperation(applyAutoLayoutOpRaw);
+  const removeAutoLayoutOp = useWorkspaceOperation(removeAutoLayoutOpRaw);
   const nodes = targets.map(({ node }) => node);
   const read = useNodeReader(nodes);
   const liveEdit = useLayoutLiveEdit(targets);
@@ -166,10 +173,14 @@ export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
       return current != null && isCounterAxisLayout(current);
     }),
   );
-  const nodeIds = targets.flatMap(({ target }) =>
-    target.kind === 'node' ? [target.nodeId] : [],
-  );
-  const hasOnlyNodeTargets = nodeIds.length === targets.length;
+  const readNodeIds = () => {
+    const live = readTargets();
+    return live.length > 0 && live.every(({ target }) => target.kind === 'node')
+      ? live.flatMap(({ target }) =>
+          target.kind === 'node' ? [target.nodeId] : [],
+        )
+      : null;
+  };
   const { hasAutoLayout, hasNoAutoLayout, layout } =
     reduceAutoLayoutSelection(nodes);
   const clipContent = read(
@@ -191,17 +202,21 @@ export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
           value,
         ),
       ),
-    addAutoLayout: (direction?: FlexDirection) =>
-      hasOnlyNodeTargets
+    addAutoLayout: (direction?: FlexDirection) => {
+      const nodeIds = readNodeIds();
+      return nodeIds
         ? applyAutoLayoutOp({
             nodeIds: nodeIds as readonly NodeId[],
             ...(direction ? { config: { direction } } : {}),
           })
-        : undefined,
-    removeAutoLayout: () =>
-      hasOnlyNodeTargets
+        : undefined;
+    },
+    removeAutoLayout: () => {
+      const nodeIds = readNodeIds();
+      return nodeIds
         ? removeAutoLayoutOp({ nodeIds: nodeIds as readonly NodeId[] })
-        : undefined,
+        : undefined;
+    },
     setDirection: (direction: FlexDirection) =>
       write(editLabelFor('direction'), { direction }),
     setAlignment: (horizontal: FlexAlignment, vertical: FlexAlignment) =>
@@ -270,7 +285,7 @@ export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
 }
 
 export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
-  const { presence } = useViewEditState();
+  const { getLocalScene } = useCanvasRuntime();
   const editLayout = useLayoutEditSelection(targets);
   const nodes = targets.map(({ node }) => node);
   const read = useNodeReader(nodes);
@@ -285,7 +300,7 @@ export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
       ),
     [nodes],
   );
-  const parents = useSceneNodes(parentIds);
+  const parents = useSceneNodes(parentIds, 'except-position');
   const parentById = useMemo(
     () => new Map(parents.map((parent) => [parent.id, parent])),
     [parents],
@@ -312,34 +327,42 @@ export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
       : null;
   const childSelection = reduceLayoutChildSelection(nodes, parentLayouts);
 
+  /** One child's sizing write plus the parent Hug it may have to fix. */
+  const sizingIntentsFor = (
+    { target, node }: ResolvedSceneTarget,
+    axis: 'horizontal' | 'vertical',
+    value: FlexItemSizing,
+  ) => {
+    const localScene = getLocalScene();
+    const parent = node.parentId
+      ? (localScene?.getEffectiveNode(node.parentId) ??
+        parentById.get(node.parentId) ??
+        null)
+      : null;
+    const resolvedParentLayout = parent ? getNodeAutoLayout(parent) : null;
+    if (!parent || !resolvedParentLayout) return undefined;
+    const flowChildren =
+      localScene
+        ?.getEffectiveChildEntries(parent.id)
+        .map(({ node: child }) => child)
+        .filter(isCurrentFlexFlowChild) ?? [];
+    return createLayoutChildSizingEditIntents({
+      target,
+      node,
+      axis,
+      value,
+      parent,
+      parentLayout: resolvedParentLayout,
+      flowChildren,
+    });
+  };
   const writePhysicalSizing = (
     axis: 'horizontal' | 'vertical',
     value: FlexItemSizing,
   ) =>
-    editLayout(EDIT_LABEL.layoutChildSizing, ({ target, node }) => {
-      const localScene = getCurrentLocalScene(presence);
-      const parent = node.parentId
-        ? (localScene?.getEffectiveNode(node.parentId) ??
-          parentById.get(node.parentId) ??
-          null)
-        : null;
-      const resolvedParentLayout = parent ? getNodeAutoLayout(parent) : null;
-      if (!parent || !resolvedParentLayout) return undefined;
-      const flowChildren =
-        localScene
-          ?.getEffectiveChildEntries(parent.id)
-          .map(({ node: child }) => child)
-          .filter(isCurrentFlexFlowChild) ?? [];
-      return createLayoutChildSizingEditIntents({
-        target,
-        node,
-        axis,
-        value,
-        parent,
-        parentLayout: resolvedParentLayout,
-        flowChildren,
-      });
-    });
+    editLayout(EDIT_LABEL.layoutChildSizing, (resolved) =>
+      sizingIntentsFor(resolved, axis, value),
+    );
 
   const writeBound = (
     axis: 'horizontal' | 'vertical',
@@ -357,6 +380,7 @@ export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
     values: childSelection.values,
     widthFillUnavailable: childSelection.widthFillUnavailable,
     heightFillUnavailable: childSelection.heightFillUnavailable,
+    sizingIntentsFor,
     setWidthSizing: (value: FlexItemSizing) =>
       writePhysicalSizing('horizontal', value),
     setHeightSizing: (value: FlexItemSizing) =>
@@ -369,6 +393,10 @@ export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
       writeBound('vertical', 'min', value),
     setMaxHeight: (value: number | undefined) =>
       writeBound('vertical', 'max', value),
+    /** Min/max clamps of the selected nodes themselves, wherever they sit —
+     *  an auto layout frame clamps its own size even outside a layout. */
+    sizeLimits: reduceSizeLimitSelection(nodes),
+    setSizeLimit: writeBound,
     setIsAbsolute: (absolute: boolean) =>
       editLayout(EDIT_LABEL.absolutePosition, ({ target, node }) => {
         const item = node.components.layoutChild;

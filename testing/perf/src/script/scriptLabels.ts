@@ -14,6 +14,7 @@
  * and other tests key off them by name); the label corrects the reading instead.
  */
 export const SCRIPT_LABELS: Record<string, string> = {
+  'delete-one': 'Delete selected element',
   'drag-all': 'dragging every top-level element in the mixed 10k scene at once',
   'drag-many': 'dragging many selected elements at once',
   'drag-one': 'dragging a single selected element',

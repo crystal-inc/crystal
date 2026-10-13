@@ -1,6 +1,16 @@
-import type { AutoLayoutSizingPreviewPort } from '@repo/renderer';
+import type {
+  AutoLayoutSizingPreviewPort,
+  EyedropperSession,
+} from '@repo/renderer';
+
+export interface CanvasEyedropperPort {
+  start(session: EyedropperSession): () => void;
+  cancel(): void;
+}
+
 export interface CanvasEngineResetPort {
   readonly id: string;
+  readonly eyedropper?: CanvasEyedropperPort;
   readonly autoLayoutPreview?: AutoLayoutSizingPreviewPort;
   beginReset(): Promise<void>;
   endReset(): void;
@@ -11,6 +21,7 @@ export interface CanvasEngineResetPort {
 }
 
 let current: CanvasEngineResetPort | null = null;
+let publicationGeneration = 0;
 const listeners = new Set<() => void>();
 
 export function getCurrentCanvasEngine(): CanvasEngineResetPort | null {
@@ -20,7 +31,9 @@ export function getCurrentCanvasEngine(): CanvasEngineResetPort | null {
 export function publishCurrentCanvasEngine(
   engine: CanvasEngineResetPort | null,
 ): void {
+  publicationGeneration++;
   if (current === engine) return;
+  current?.eyedropper?.cancel();
   current?.autoLayoutPreview?.clearPreview();
   current = engine;
   for (const listener of listeners) listener();
@@ -29,4 +42,18 @@ export function publishCurrentCanvasEngine(
 export function subscribeCurrentCanvasEngine(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** An engine mount may release only the publication it made. */
+export function publishOwnedCanvasEngine(
+  engine: CanvasEngineResetPort,
+): () => void {
+  const generation = publicationGeneration + 1;
+  publishCurrentCanvasEngine(engine);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (publicationGeneration === generation) publishCurrentCanvasEngine(null);
+  };
 }

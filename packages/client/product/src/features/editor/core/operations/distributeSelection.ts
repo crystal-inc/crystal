@@ -1,17 +1,12 @@
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type {
   DistributeSelectionInput,
   OperationResult,
 } from '@repo/workspace/operations';
 import { distributeNodes } from '@repo/engine/operations';
-import {
-  requireGraph,
-  useSceneStore,
-} from '@/features/editor/core/stores/scene';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import {
-  executeOperationAction,
-  type WorkspaceOperationContext,
-} from '@/features/editor/core/workspace/workspaceOperationContext';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 const LABELS = {
   horizontal: 'Distribute horizontal',
@@ -24,14 +19,14 @@ const LABELS = {
  */
 export async function _distributeSelection(
   input: DistributeSelectionInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
   try {
-    const graph = requireGraph();
+    const graph = context?.graph ?? requireGraph();
     const deltas = distributeNodes(graph, [...input.nodeIds], input.axis);
     if (deltas.size === 0) return { ok: true };
-    const { updateComponent } = useSceneStore.getState();
     for (const [id, partial] of deltas)
-      updateComponent(id, 'transform', partial);
+      graph.updateComponent(id, 'transform', partial);
     return { ok: true };
   } catch (e) {
     return {
@@ -50,9 +45,9 @@ export async function _distributeSelection(
  */
 export async function distributeSelection(
   input: DistributeSelectionInput,
-  context?: WorkspaceOperationContext,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc)
     return {
       ok: false,
@@ -61,7 +56,7 @@ export async function distributeSelection(
   return executeOperationAction(
     doc,
     LABELS[input.axis],
-    () => _distributeSelection(input),
+    () => _distributeSelection(input, context),
     context,
   );
 }

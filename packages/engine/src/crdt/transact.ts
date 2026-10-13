@@ -1,3 +1,4 @@
+import { measureDevWork } from '@repo/shared';
 import type * as Y from 'yjs';
 
 /** Neutral refusal marker; hosts supply the permission decision. */
@@ -51,7 +52,15 @@ export function runLocalMutationRollback(
  */
 export function transact(ydoc: Y.Doc, origin: unknown, fn: () => void): void {
   assertLocalMutationAllowed(ydoc);
-  ydoc.transact(fn, origin);
+  // Nested writes share the outer transaction. Timing every per-node call
+  // would make profiling itself scale with selection size.
+  if (ydoc._transaction !== null) {
+    ydoc.transact(fn, origin);
+    return;
+  }
+  measureDevWork('yjs.transaction', () => {
+    ydoc.transact(() => measureDevWork('yjs.write-body', fn), origin);
+  });
 }
 
 /**

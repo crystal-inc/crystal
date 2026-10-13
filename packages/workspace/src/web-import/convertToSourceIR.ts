@@ -26,14 +26,16 @@
  *      node-located `ImportWarning { nodeId, feature: 'asset', reason }` and its
  *      image is dropped, never silently skipped and never a crash.
  *
- * Image FILLS are not produced by web import (a background image is promoted to
- * an image NODE by the converter), so all captured images ride the
- * `imageNodeAssets` channel.
+ * Background image fills reference their content hashes directly. The converter
+ * stages their bytes beside the transitional image-node asset channel.
  */
 import type { WebImportLayerTree } from '@repo/api-contracts';
 import type { ImportWarning, SourceImportIR } from '@repo/engine/import';
 import { stageImageNodeAssets } from '@repo/engine/import';
-import { convertWebLayers, type ConvertWebLayersOptions } from './convertWebLayers';
+import {
+  convertWebLayers,
+  type ConvertWebLayersOptions,
+} from './convertWebLayers';
 
 /** Fresh-import workspaces keep their seeded default page name. */
 const WEB_IMPORT_PAGE_NAME = 'Page 1';
@@ -44,7 +46,13 @@ export async function convertWebLayersToSourceIR(
   tree: WebImportLayerTree,
   options: ConvertWebLayersOptions = {},
 ): Promise<SourceImportIR> {
-  const { nodes, rootIds, warnings } = await convertWebLayers(tree, options);
+  const {
+    nodes,
+    rootIds,
+    warnings,
+    assets: fillAssets,
+    fonts,
+  } = await convertWebLayers(tree, options);
   // Start from the converter's typed diagnostics; asset-staging failures below
   // append to the SAME list so every loss surfaces through one channel.
   const allWarnings: ImportWarning[] = [...warnings];
@@ -54,6 +62,7 @@ export async function convertWebLayersToSourceIR(
   // src (a `blob:` / `http:` URL gone post-capture) or an undecodable data URL is
   // dropped, never silently skipped and never a crash.
   const { assets, imageNodeAssets, failures } = stageImageNodeAssets(nodes);
+  for (const [hash, bytes] of fillAssets) assets.set(hash, bytes);
   for (const failure of failures) {
     allWarnings.push({
       nodeId: failure.nodeId,
@@ -66,8 +75,11 @@ export async function convertWebLayersToSourceIR(
   }
 
   return {
-    pages: [{ meta: { name: WEB_IMPORT_PAGE_NAME }, nodes, rootIds, imageNodeAssets }],
+    pages: [
+      { meta: { name: WEB_IMPORT_PAGE_NAME }, nodes, rootIds, imageNodeAssets },
+    ],
     assets,
+    ...(fonts?.length ? { fonts } : {}),
     warnings: allWarnings,
   };
 }

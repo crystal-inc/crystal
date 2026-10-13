@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import type {
   ApplyParagraphAttrInput,
   OperationResult,
@@ -5,10 +6,7 @@ import type {
 import { applyParagraphAttrToYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import {
-  executeOperationAction,
-  type WorkspaceOperationContext,
-} from '@/features/editor/core/workspace/workspaceOperationContext';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { editLabelFor } from '@/features/editor/core/constants/editLabels';
 import { captureEditedTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 
@@ -16,9 +14,12 @@ import { captureEditedTextCreationProperties } from '@/features/editor/core/text
  * Internal logic for applyParagraphAttr — pure work, no atomic boundary.
  * Use `applyParagraphAttr` (without underscore) from external callers.
  */
-function _applyParagraphAttr(input: ApplyParagraphAttrInput): OperationResult {
+function _applyParagraphAttr(
+  input: ApplyParagraphAttrInput,
+  context?: WorkspaceSceneContext,
+): OperationResult {
   try {
-    const graph = requireGraph();
+    const graph = context?.graph ?? requireGraph();
     if (input.nodeIds.length === 0) return { ok: true };
     const options = { range: input.range };
     for (const id of input.nodeIds) {
@@ -57,9 +58,9 @@ function _applyParagraphAttr(input: ApplyParagraphAttrInput): OperationResult {
  */
 export async function applyParagraphAttr(
   input: ApplyParagraphAttrInput,
-  context?: WorkspaceOperationContext,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc)
     return {
       ok: false,
@@ -68,13 +69,14 @@ export async function applyParagraphAttr(
   const result = await executeOperationAction(
     doc,
     editLabelFor(input.attrName),
-    () => _applyParagraphAttr(input),
+    () => _applyParagraphAttr(input, context),
     context,
   );
   if (result.ok) {
     captureEditedTextCreationProperties(
       input.nodeIds,
       input.range === undefined ? 'canvas' : 'active-editor',
+      context,
     );
   }
   return result;

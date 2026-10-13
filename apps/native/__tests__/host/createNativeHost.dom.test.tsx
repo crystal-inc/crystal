@@ -14,7 +14,10 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { receiveNativeInvitations } from '../../src/host/invitationDeepLink';
-import { createNativeHost, replaceNativeNavigation } from '../../src/host/createNativeHost';
+import {
+  createNativeHost,
+  replaceNativeNavigation,
+} from '../../src/host/createNativeHost';
 
 type NativeDragDropPayload =
   | {
@@ -115,6 +118,97 @@ describe('createNativeHost', () => {
     expect(host).not.toHaveProperty('runtime');
     expect(host).not.toHaveProperty('os');
     expect(host.renderer.kind).toBe('native');
+  });
+
+  it('keeps a hidden canvas cursor invisible during native refresh and restores the arrow afterwards', () => {
+    document.documentElement.classList.add('native-macos');
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    try {
+      const host = createNativeHost();
+      host.renderer.setCanvasCursor?.('none');
+      expect(invoke).toHaveBeenLastCalledWith(
+        'set_canvas_cursor',
+        expect.objectContaining({
+          svg: expect.any(String),
+          keyword: 'none',
+        }),
+      );
+      host.renderer.setCanvasCursor?.('default');
+      expect(invoke).toHaveBeenLastCalledWith(
+        'set_canvas_cursor',
+        expect.objectContaining({
+          svg: null,
+          keyword: 'default',
+        }),
+      );
+    } finally {
+      document.documentElement.classList.remove('native-macos');
+    }
+  });
+
+  it('exposes system color sampling only when the native platform supports it', async () => {
+    expect(createNativeHost().colorSampler).toBeUndefined();
+    vi.mocked(invoke).mockResolvedValue({ r: 0.2, g: 0.4, b: 0.6, a: 1 });
+
+    const host = createNativeHost({ enableColorSampling: true });
+
+    expect(host.colorSampler).toBeDefined();
+    await expect(host.colorSampler?.sample()).resolves.toEqual({
+      r: 0.2,
+      g: 0.4,
+      b: 0.6,
+      a: 1,
+    });
+    expect(invoke).toHaveBeenCalledWith('sample_screen_color');
+  });
+
+  it('returns cancellation without starting a system sampler for an aborted request', async () => {
+    const abort = new AbortController();
+    abort.abort();
+    const host = createNativeHost({ enableColorSampling: true });
+
+    await expect(host.colorSampler?.sample(abort.signal)).resolves.toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('discards an aborted sample and keeps later requests out of the old system session', async () => {
+    let complete!: (value: unknown) => void;
+    vi.mocked(invoke).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
+    const abort = new AbortController();
+    const host = createNativeHost({ enableColorSampling: true });
+    const pending = host.colorSampler?.sample(abort.signal);
+    abort.abort();
+
+    await expect(pending).resolves.toBeNull();
+    await expect(host.colorSampler?.sample()).resolves.toBeNull();
+    expect(invoke).toHaveBeenCalledTimes(1);
+
+    complete({ r: 1, g: 0, b: 0, a: 1 });
+    await Promise.resolve();
+    vi.mocked(invoke).mockResolvedValue({ r: 0, g: 1, b: 0, a: 1 });
+    await expect(host.colorSampler?.sample()).resolves.toEqual({
+      r: 0,
+      g: 1,
+      b: 0,
+      a: 1,
+    });
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it('propagates sampler errors and permits a new session after failure', async () => {
+    vi.mocked(invoke).mockRejectedValueOnce(new Error('AppKit unavailable'));
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    const host = createNativeHost({ enableColorSampling: true });
+
+    await expect(host.colorSampler?.sample()).rejects.toThrow(
+      'AppKit unavailable',
+    );
+    await expect(host.colorSampler?.sample()).resolves.toBeNull();
   });
 
   it('installs the production detached native renderer by default', async () => {
@@ -532,52 +626,117 @@ it('missing public application configuration is explicitly unavailable', () => {
   }
 });
 
-
 it('warm native invitation updates the actual router and survives explicit auth navigation', async () => {
   const previous = Reflect.get(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   window.history.replaceState(null, '', '/drafts');
   const host = createNativeHost();
   const restore = installClientHost(host);
-  const capture = vi.fn<(intent: ReturnType<ReturnType<typeof useNavigation>['captureNavigation']>) => void>();
+  const capture =
+    vi.fn<
+      (
+        intent: ReturnType<
+          ReturnType<typeof useNavigation>['captureNavigation']
+        >,
+      ) => void
+    >();
   function RouteProbe() {
     const current = useNavigation();
-    return createElement('div', null,
-      createElement('output', null, JSON.stringify({ route: current.route, pendingTarget: current.pendingTarget })),
-      createElement('button', { id: 'sign-in', onClick: () => current.navigate({ screen: 'sign-in' }) }, 'Sign in'),
-      createElement('button', { id: 'sign-up', onClick: () => current.navigate({ screen: 'sign-up' }) }, 'Sign up'),
-      createElement('button', { id: 'resume', onClick: () => current.resumeAfterSignIn() }, 'Resume'),
-      createElement('button', { id: 'capture', onClick: () => capture(current.captureNavigation()) }, 'Capture'),
+    return createElement(
+      'div',
+      null,
+      createElement(
+        'output',
+        null,
+        JSON.stringify({
+          route: current.route,
+          pendingTarget: current.pendingTarget,
+        }),
+      ),
+      createElement(
+        'button',
+        {
+          id: 'sign-in',
+          onClick: () => current.navigate({ screen: 'sign-in' }),
+        },
+        'Sign in',
+      ),
+      createElement(
+        'button',
+        {
+          id: 'sign-up',
+          onClick: () => current.navigate({ screen: 'sign-up' }),
+        },
+        'Sign up',
+      ),
+      createElement(
+        'button',
+        { id: 'resume', onClick: () => current.resumeAfterSignIn() },
+        'Resume',
+      ),
+      createElement(
+        'button',
+        { id: 'capture', onClick: () => capture(current.captureNavigation()) },
+        'Capture',
+      ),
     );
   }
-  const container = document.createElement('div'); document.body.append(container);
+  const container = document.createElement('div');
+  document.body.append(container);
   const root = createRoot(container);
-  const readRoute = () => JSON.parse(container.querySelector('output')!.textContent!);
+  const readRoute = () =>
+    JSON.parse(container.querySelector('output')!.textContent!);
   const click = (id: string) => {
     const button = container.querySelector(`#${id}`);
-    if (!(button instanceof HTMLButtonElement)) throw new Error('missing action');
+    if (!(button instanceof HTMLButtonElement))
+      throw new Error('missing action');
     button.click();
   };
   const receiver = receiveNativeInvitations({
-    scheme: 'crystal-auth', getCurrent: async () => null, onOpenUrl: deepLinks.onOpenUrl,
+    scheme: 'crystal-auth',
+    getCurrent: async () => null,
+    onOpenUrl: deepLinks.onOpenUrl,
     deliver: (target) => replaceNativeNavigation(host.navigation, target),
   });
   try {
     await receiver.ready;
-    await act(async () => root.render(createElement(RouterProvider, null, createElement(RouteProbe))));
-    await act(async () => deepLinks.deliver('crystal-auth://invitations#token=warm-proof'));
-    expect(readRoute().route).toEqual({ screen: 'invitation', token: 'warm-proof' });
+    await act(async () =>
+      root.render(
+        createElement(RouterProvider, null, createElement(RouteProbe)),
+      ),
+    );
+    await act(async () =>
+      deepLinks.deliver('crystal-auth://invitations#token=warm-proof'),
+    );
+    expect(readRoute().route).toEqual({
+      screen: 'invitation',
+      token: 'warm-proof',
+    });
     await act(async () => click('sign-in'));
     await act(async () => click('sign-up'));
-    expect(readRoute().pendingTarget).toEqual({ screen: 'invitation', token: 'warm-proof' });
+    expect(readRoute().pendingTarget).toEqual({
+      screen: 'invitation',
+      token: 'warm-proof',
+    });
     await act(async () => click('resume'));
-    expect(readRoute().route).toEqual({ screen: 'invitation', token: 'warm-proof' });
+    expect(readRoute().route).toEqual({
+      screen: 'invitation',
+      token: 'warm-proof',
+    });
     await act(async () => click('capture'));
-    await act(async () => deepLinks.deliver('crystal-auth://invitations#token=newer-proof'));
+    await act(async () =>
+      deepLinks.deliver('crystal-auth://invitations#token=newer-proof'),
+    );
     expect(capture.mock.calls[0]?.[0].isCurrent()).toBe(false);
-    expect(readRoute().route).toEqual({ screen: 'invitation', token: 'newer-proof' });
+    expect(readRoute().route).toEqual({
+      screen: 'invitation',
+      token: 'newer-proof',
+    });
   } finally {
-    receiver.dispose(); await act(async () => root.unmount()); container.remove(); restore();
+    receiver.dispose();
+    await act(async () => root.unmount());
+    container.remove();
+    restore();
     Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', previous);
     window.history.replaceState(null, '', '/');
   }
@@ -587,11 +746,16 @@ it('invitation and provider listeners remain independent while a native sign-in 
   const host = createNativeHost({ documentLocation: { protocol: 'tauri:' } });
   if (host.sessionCarrier.kind !== 'bearer') throw new Error('expected bearer');
   const receiver = receiveNativeInvitations({
-    scheme: 'crystal-auth', getCurrent: async () => null, onOpenUrl: deepLinks.onOpenUrl,
+    scheme: 'crystal-auth',
+    getCurrent: async () => null,
+    onOpenUrl: deepLinks.onOpenUrl,
     deliver: (target) => replaceNativeNavigation(host.navigation, target),
   });
   await receiver.ready;
-  const pending = host.sessionCarrier.openProviderSignIn('https://api.test/auth/oidc/google/start?client=native', new AbortController().signal);
+  const pending = host.sessionCarrier.openProviderSignIn(
+    'https://api.test/auth/oidc/google/start?client=native',
+    new AbortController().signal,
+  );
   try {
     await vi.waitFor(() => expect(openUrl).toHaveBeenCalled());
     deepLinks.deliver('crystal-auth://invitations#token=recipient');
@@ -600,5 +764,8 @@ it('invitation and provider listeners remain independent while a native sign-in 
     await expect(pending).resolves.toEqual({ code: 'provider-code' });
     expect(window.location.pathname).toBe('/invitations');
     expect(window.location.hash).toBe('#token=recipient');
-  } finally { receiver.dispose(); window.history.replaceState(null, '', '/'); }
+  } finally {
+    receiver.dispose();
+    window.history.replaceState(null, '', '/');
+  }
 });

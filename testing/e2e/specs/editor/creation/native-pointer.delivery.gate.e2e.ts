@@ -1,10 +1,11 @@
 import { browser, expect } from '@wdio/globals';
+import { skipPendingAccountOnboarding } from '../../../harness/core/lifecycle/onboarding.ts';
 
 import {
   E2E_WORKSPACE_LAUNCHER_NAME,
   prepareScenarioLabel,
 } from '../../../harness/core/lifecycle/scenario.ts';
-import type { Rect } from '../../../harness/core/input/input.ts';
+import { pointInBounds, type Rect } from '../../../harness/core/input/input.ts';
 import { createHarness } from '../../../harness/index.ts';
 
 interface ObservedPointerEvent {
@@ -30,8 +31,23 @@ interface ObservedClipboardEvent {
   readonly isTrusted: boolean;
 }
 
+interface ObservedWheelEvent {
+  readonly isTrusted: boolean;
+  readonly ctrlKey: boolean;
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+  readonly metaKey: boolean;
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly deltaX: number;
+  readonly deltaY: number;
+  readonly deltaMode: number;
+  readonly canvasView: string | null;
+}
+
 type NativePointerObservationWindow = Window & {
   __crystalNativeDeliveryEvents?: ObservedPointerEvent[];
+  __crystalNativeDeliveryWheelEvents?: ObservedWheelEvent[];
   __crystalNativeDeliveryKeyEvents?: ObservedKeyboardEvent[];
   __crystalNativeDeliveryClipboardEvents?: ObservedClipboardEvent[];
   __crystalNativeDeliveryProbeInstalled?: boolean;
@@ -52,7 +68,10 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
               candidate.textContent?.trim() ?? null,
             ]),
           );
-          return candidateLabels.some((label) => mountedLabels.has(label));
+          return (
+            document.querySelector('form[aria-label="Account onboarding"]') !==
+              null || candidateLabels.some((label) => mountedLabels.has(label))
+          );
         },
         [resetLabel, coldLabel],
       ),
@@ -62,6 +81,20 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
       timeoutMsg: `Missing scenario lifecycle controls ${JSON.stringify([resetLabel, coldLabel])}`,
     },
   );
+  if (
+    await browser.execute(
+      () =>
+        document.querySelector('form[aria-label="Account onboarding"]') !==
+        null,
+    )
+  ) {
+    const harness = createHarness();
+    await skipPendingAccountOnboarding(
+      harness.target,
+      harness.automationProfile,
+      harness.input,
+    );
+  }
   await browser.execute(
     (candidateLabels: readonly string[]) => {
       const controls = Array.from(
@@ -100,6 +133,7 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
         const rect = canvas.getBoundingClientRect();
         const observationWindow = window as NativePointerObservationWindow;
         observationWindow.__crystalNativeDeliveryEvents = [];
+        observationWindow.__crystalNativeDeliveryWheelEvents = [];
         observationWindow.__crystalNativeDeliveryKeyEvents = [];
         observationWindow.__crystalNativeDeliveryClipboardEvents = [];
         if (observationWindow.__crystalNativeDeliveryProbeInstalled !== true) {
@@ -119,6 +153,29 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
                   ?.getAttribute('aria-label') ?? null,
             });
           };
+          document.addEventListener(
+            'wheel',
+            (event: WheelEvent) => {
+              observationWindow.__crystalNativeDeliveryWheelEvents?.push({
+                isTrusted: event.isTrusted,
+                ctrlKey: event.ctrlKey,
+                shiftKey: event.shiftKey,
+                altKey: event.altKey,
+                metaKey: event.metaKey,
+                clientX: event.clientX,
+                clientY: event.clientY,
+                deltaX: event.deltaX,
+                deltaY: event.deltaY,
+                deltaMode: event.deltaMode,
+                canvasView:
+                  event.target instanceof Element
+                    ? (event.target.closest<HTMLElement>('[data-canvas-view]')
+                        ?.dataset.canvasView ?? null)
+                    : null,
+              });
+            },
+            { capture: true, passive: true },
+          );
           document.addEventListener('pointerdown', observe, true);
           document.addEventListener('pointermove', observe, true);
           document.addEventListener('pointerup', observe, true);
@@ -194,6 +251,52 @@ describe('macOS embedded native pointer delivery gate', () => {
           .filter((pointerId) => pointerId !== null),
       ).size,
     ).toBe(1);
+  });
+
+  it('delivers trusted pixel wheels with Control held only for its own tick', async () => {
+    const harness = createHarness();
+    const canvas = await prepareScenarioAndInstallProbe();
+    await harness.editor.setPanels('closed');
+    await harness.input.wheel(canvas, {
+      deltaX: 60,
+      deltaY: -80,
+      whileHolding: ['Control'],
+    });
+    await harness.input.wheel(canvas, { deltaX: -40, deltaY: 30 });
+    const point = pointInBounds(canvas);
+    const events = await browser.execute(
+      () =>
+        (window as NativePointerObservationWindow)
+          .__crystalNativeDeliveryWheelEvents ?? [],
+    );
+    expect(events).toEqual([
+      {
+        isTrusted: true,
+        ctrlKey: true,
+        shiftKey: false,
+        altKey: false,
+        metaKey: false,
+        clientX: point.x,
+        clientY: point.y,
+        deltaX: 60,
+        deltaY: -80,
+        deltaMode: 0,
+        canvasView: 'main-canvas',
+      },
+      {
+        isTrusted: true,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+        metaKey: false,
+        clientX: point.x,
+        clientY: point.y,
+        deltaX: -40,
+        deltaY: 30,
+        deltaMode: 0,
+        canvasView: 'main-canvas',
+      },
+    ]);
   });
 
   it('delivers a trusted click to the shapes toolbar control', async () => {

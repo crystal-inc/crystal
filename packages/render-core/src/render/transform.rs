@@ -75,6 +75,21 @@ fn skew_matrix(skew_deg: f32) -> Matrix {
 /// extraction adds ZERO call overhead vs the pre-refactor in-file version.
 #[inline]
 pub(crate) fn local_matrix(eff: &EffectiveLocal) -> Matrix {
+    if eff.rotation == 0.0 && eff.skew == 0.0 && !eff.flip_horizontal {
+        let half_w = eff.w * 0.5;
+        let half_h = eff.h * 0.5;
+        let center_x = eff.x + half_w;
+        let center_y = eff.y + half_h;
+        if [half_w, half_h, center_x, center_y]
+            .into_iter()
+            .all(|value| value.is_finite() && value != 0.0)
+        {
+            // R, K and F are identities. Keep the two center translations'
+            // rounding: using x/y directly changes large or tiny coordinates.
+            return Matrix::translate((center_x + -half_w, center_y + -half_h));
+        }
+        // Degenerate or nonfinite translations retain Skia's concat semantics.
+    }
     let flip_x = if eff.flip_horizontal { -1.0 } else { 1.0 };
     Matrix::translate((eff.x + eff.w * 0.5, eff.y + eff.h * 0.5))
         * Matrix::rotate_deg(eff.rotation)
@@ -82,3 +97,6 @@ pub(crate) fn local_matrix(eff: &EffectiveLocal) -> Matrix {
         * Matrix::scale((flip_x, 1.0))
         * Matrix::translate((-eff.w * 0.5, -eff.h * 0.5))
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,4 +1,7 @@
-import type { SceneGraph } from '@repo/engine/scene';
+import {
+  materializeInstancePropertyOverrides,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import {
   hasComponent,
   type BaseNode,
@@ -17,9 +20,17 @@ export function instanceComponentPropsSection(
 ): FlatComponentProps | undefined {
   if (resolution?.blockedInstanceIds?.has(instance.id)) return undefined;
   const refs = instance.components.componentPropertyRefs;
+  // The panel stores a value set on an instance as a ROOT instance override
+  // (what Reset instance clears); the engine resolves over it, so the values
+  // sent here are the instance's own with those overrides applied.
+  const effective = materializeInstancePropertyOverrides(
+    instance,
+    [],
+    instance.components.instanceOverrides?.properties ?? [],
+  );
   const values = flattenInstanceComponentProps(
     instance,
-    instance.components.componentProperties?.values ?? {},
+    effective.components.componentProperties?.values ?? {},
     graph,
     registry,
     resolution,

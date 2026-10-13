@@ -1,3 +1,8 @@
+import { transferableAbortController } from 'node:util';
+import { useSyncExternalStore } from 'react';
+import { getWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
+import { createHostedCatalogScope } from '@/features/workspace-catalog/hostedCatalogTransport';
+import { createResourceOriginTransport } from '@/features/workspace-catalog/resourceLinkContext';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +15,8 @@ import {
 } from '@/features/auth/authSession';
 import {
   WorkspaceRealtimeProvider,
+  WorkspaceRealtimeScope,
+  useWorkspaceResourceTransport,
   type WorkspaceRealtimeOpenDocument,
   type WorkspaceRealtimeProviderClientFactory,
   type WorkspaceRealtimeProviderProps,
@@ -30,6 +37,7 @@ const docs: WorkspaceDoc[] = [];
 afterEach(async () => {
   cleanup();
   await Promise.all(docs.splice(0).map((doc) => doc.destroy()));
+  vi.unstubAllGlobals();
 });
 
 function Probe() {
@@ -50,6 +58,63 @@ async function createDoc(workspaceId: string): Promise<WorkspaceDoc> {
 }
 
 describe('WorkspaceRealtimeProvider lifecycle', () => {
+  it('borrows one canonical realtime owner for another view and releases only the closed document', async () => {
+    const main = await createDoc('pooled-main');
+    const side = await createDoc('pooled-side');
+    const opened: string[] = [];
+    const started: string[] = [];
+    const disposed: string[] = [];
+    const openDocument: WorkspaceRealtimeOpenDocument = async ({
+      workspaceId,
+    }) => {
+      opened.push(workspaceId);
+      return workspaceId === main.id ? main : side;
+    };
+    const createClient: WorkspaceRealtimeProviderClientFactory = ({
+      document,
+    }) => ({
+      start: async () => {
+        started.push(document.id);
+      },
+      dispose: async () => {
+        disposed.push(document.id);
+      },
+      retryConnection: async () => undefined,
+    });
+    const props = {
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2'] as const,
+      openDocument,
+      createClient,
+    };
+    function Views({ show }: { show: boolean }) {
+      return (
+        <WorkspaceRealtimeProvider {...props} documentId={main.id}>
+          <span>Main stays open</span>
+          {show ? (
+            <>
+              <WorkspaceRealtimeProvider {...props} documentId={main.id}>
+                <Probe />
+              </WorkspaceRealtimeProvider>
+              <WorkspaceRealtimeProvider {...props} documentId={side.id}>
+                <Probe />
+              </WorkspaceRealtimeProvider>
+            </>
+          ) : null}
+        </WorkspaceRealtimeProvider>
+      );
+    }
+    const mounted = render(<Views show />);
+    await waitFor(() => expect(screen.getAllByTestId('doc')).toHaveLength(2));
+    expect(opened).toEqual([main.id, side.id]);
+    expect(started).toEqual([main.id, side.id]);
+    mounted.rerender(<Views show={false} />);
+    await waitFor(() => expect(disposed).toEqual([side.id]));
+    expect(screen.getByText('Main stays open')).toBeTruthy();
+    mounted.unmount();
+    await waitFor(() => expect(disposed).toEqual([side.id, main.id]));
+  });
+
   it('keeps the local document editable when realtime fails', async () => {
     const first = await createDoc('local-document');
     const onError = vi.fn();
@@ -733,3 +798,218 @@ it('offline access feedback makes no durability promise after the actual freeze 
   expect(screen.getByTestId('doc')).toBeTruthy();
   session.invalidate();
 });
+
+it('retains authority refresh and the captured tool-request carrier after the main borrower closes', async () => {
+  // Node Request and jsdom AbortController have different brands. Use the native pair for this actual transport test.
+  vi.stubGlobal(
+    'AbortSignal',
+    Object.getPrototypeOf(transferableAbortController().signal).constructor,
+  );
+  vi.stubGlobal(
+    'AbortController',
+    class {
+      constructor() {
+        return transferableAbortController();
+      }
+    },
+  );
+  const doc = await createDoc('retained-teams-origin');
+  const session = await authenticatedSession();
+  const requests: Request[] = [];
+  const scope = createHostedCatalogScope({
+    baseUrl: 'https://crystal.test',
+    session,
+    fetch: async (request) => {
+      requests.push(request);
+      return new Response('{}');
+    },
+  });
+  const origin = createResourceOriginTransport(scope, {
+    endpoint: scope.endpoint,
+    accountId: scope.userId,
+    sessionId: scope.sessionId,
+    resource: { kind: 'workspace', id: doc.id },
+    linkId: 'captured-proof',
+  });
+  let refresh!: () => void;
+  let access = {
+    authorizationVersion: 'edit',
+    capabilities: { canView: true, canEdit: true },
+  };
+  const dispose = vi.fn(async () => {});
+  const releaseChanges = vi.fn();
+  const openDocument = vi.fn(async () => doc);
+  const props = {
+    endpoint: 'wss://crystal.test/realtime/workspace',
+    webSocketProtocols: ['crystal-workspace-v3'] as const,
+    cacheKey: 'account-a/session-a/captured-proof',
+    fetchDocument: origin.fetch,
+    releaseOrigin: () => scope.destroy(),
+    openDocument,
+    readAccess: async () => access,
+    subscribeAccessChanges: (callback: () => void) => {
+      refresh = callback;
+      return releaseChanges;
+    },
+    createClient: (options: WorkspaceRealtimeClientOptions) => ({
+      start: async () =>
+        options.head.publishApplied({
+          generation: 1,
+          serverSequence: 0,
+          stateHash: `sha256:${'a'.repeat(64)}`,
+        }),
+      retryConnection: async () => {},
+      dispose,
+    }),
+    failed: (error: Error) => <p role='alert'>{error.name}</p>,
+  };
+  function RetainedView({ name }: { name: string }) {
+    const document = useWorkspaceDoc();
+    const authority = getWorkspaceEditAuthority(document)!;
+    const state = useSyncExternalStore(
+      authority.subscribe,
+      authority.getSnapshot,
+    );
+    const toolFetch = useWorkspaceResourceTransport(document);
+    return (
+      <>
+        <span>
+          {name}:{state.status}
+        </span>
+        <button
+          onClick={async () => {
+            await toolFetch!(
+              new URL('/rpc/design-tools/execute', scope.endpoint),
+              {
+                method: 'POST',
+                headers: {
+                  'content-type': 'application/json',
+                  'x-crystal-resource-link': 'replacement-proof',
+                },
+                body: '{}',
+              },
+            );
+          }}
+        >
+          Request {name}
+        </button>
+      </>
+    );
+  }
+  function Views({ main }: { main: boolean }) {
+    return (
+      <WorkspaceRealtimeScope configuration={props}>
+        {main ? (
+          <WorkspaceRealtimeProvider {...props} documentId={doc.id}>
+            <RetainedView name='main' />
+          </WorkspaceRealtimeProvider>
+        ) : null}
+        <WorkspaceRealtimeProvider {...props} documentId={doc.id}>
+          <RetainedView name='side-a' />
+        </WorkspaceRealtimeProvider>
+        <WorkspaceRealtimeProvider {...props} documentId={doc.id}>
+          <RetainedView name='side-b' />
+        </WorkspaceRealtimeProvider>
+      </WorkspaceRealtimeScope>
+    );
+  }
+  const mounted = render(<Views main />);
+  await screen.findByText('side-a:edit');
+  expect(openDocument).toHaveBeenCalledOnce();
+  mounted.rerender(<Views main={false} />);
+  expect(dispose).not.toHaveBeenCalled();
+  expect(releaseChanges).not.toHaveBeenCalled();
+  await act(async () => {
+    screen.getByRole('button', { name: 'Request side-a' }).click();
+  });
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(requests.at(-1)!.headers.get('x-crystal-resource-link')).toBe(
+    'captured-proof',
+  );
+  access = {
+    authorizationVersion: 'view',
+    capabilities: { canView: true, canEdit: false },
+  };
+  act(() => refresh());
+  await screen.findByText('side-a:view');
+  await screen.findByText('side-b:view');
+  access = {
+    authorizationVersion: 'revoked',
+    capabilities: { canView: false, canEdit: false },
+  };
+  act(() => refresh());
+  await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+  expect(screen.queryByText('side-a:view')).toBeNull();
+  expect(getWorkspaceEditAuthority(doc)!.getSnapshot().status).toBe('revoked');
+  mounted.unmount();
+  await waitFor(() => expect(releaseChanges).toHaveBeenCalled());
+  session.invalidate();
+});
+
+it.each(['account', 'session', 'link'] as const)(
+  'keeps distinct %s acquisition identities out of the same document pool',
+  async (changed) => {
+    const workspaceId = `isolated-${changed}`;
+    const firstKey = 'account-a/session-a/link-a';
+    const secondKey =
+      changed === 'account'
+        ? 'account-b/session-a/link-a'
+        : changed === 'session'
+          ? 'account-a/session-b/link-a'
+          : 'account-a/session-a/link-b';
+    const first = await WorkspaceTesting.open({
+      workspaceId,
+      cacheKey: firstKey,
+    });
+    const second = await WorkspaceTesting.open({
+      workspaceId,
+      cacheKey: secondKey,
+    });
+    docs.push(first, second);
+    const openDocument = vi.fn(
+      async ({ cacheKey }: Parameters<WorkspaceRealtimeOpenDocument>[0]) =>
+        cacheKey === firstKey ? first : second,
+    );
+    const props = {
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v3'] as const,
+      openDocument,
+      readAccess: async () => ({
+        authorizationVersion: 'view',
+        capabilities: { canView: true, canEdit: false },
+      }),
+      createClient: (options: WorkspaceRealtimeClientOptions) => ({
+        start: async () =>
+          options.head.publishApplied({
+            generation: 1,
+            serverSequence: 0,
+            stateHash: `sha256:${'a'.repeat(64)}`,
+          }),
+        dispose: async () => {},
+        retryConnection: async () => {},
+      }),
+    };
+    const mounted = render(
+      <WorkspaceRealtimeScope configuration={props}>
+        <WorkspaceRealtimeProvider
+          {...props}
+          documentId={workspaceId}
+          cacheKey={firstKey}
+        >
+          <Probe />
+        </WorkspaceRealtimeProvider>
+        <WorkspaceRealtimeProvider
+          {...props}
+          documentId={workspaceId}
+          cacheKey={secondKey}
+        >
+          <Probe />
+        </WorkspaceRealtimeProvider>
+      </WorkspaceRealtimeScope>,
+    );
+    await waitFor(() => expect(screen.getAllByTestId('doc')).toHaveLength(2));
+    expect(openDocument).toHaveBeenCalledTimes(2);
+    expect(first).not.toBe(second);
+    mounted.unmount();
+  },
+);

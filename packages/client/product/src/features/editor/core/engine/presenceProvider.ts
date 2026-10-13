@@ -28,3 +28,7 @@ export const presenceProvider: PresenceProvider = {
 export function clearLocalPresence(): void {
   getCurrentPresence().clearLocal();
 }
+
+export function createLocalPresenceProvider(): PresenceProvider {
+  return new LocalPresenceProvider();
+}

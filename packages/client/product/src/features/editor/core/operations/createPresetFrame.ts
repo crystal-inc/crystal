@@ -1,15 +1,17 @@
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type {
   CreatePresetFrameInput,
   OperationResult,
 } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { createNode } from '@repo/engine/nodes';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { assignNumberedNodeNames } from '@repo/engine/operations';
 import {
-  executeOperationAction,
-  type WorkspaceOperationContext,
-} from '@/features/editor/core/workspace/workspaceOperationContext';
+  useSceneStore,
+  requireGraph,
+} from '@/features/editor/core/stores/scene';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 /**
  * Internal logic for createPresetFrame — pure work, no atomic boundary.
@@ -17,13 +19,11 @@ import {
  */
 async function _createPresetFrame(
   input: CreatePresetFrameInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ frameId: NodeId }>> {
   try {
-    const scene = useSceneStore.getState();
-    const existing = Array.from(scene.getAllNodes().values()).filter(
-      (n) => n.type === 'frame',
-    ).length;
-
+    const graph = context?.graph ?? requireGraph();
+    const scene = context?.graph ?? useSceneStore.getState();
     const node = createNode('frame', {
       transform: {
         x: input.position.x,
@@ -33,10 +33,10 @@ async function _createPresetFrame(
         rotation: 0,
       },
     });
-    const named = { ...node, name: `${input.preset.name} ${existing + 1}` };
-
-    scene.addNode(named);
-    return { ok: true, data: { frameId: named.id as NodeId } };
+    node.name = input.preset.name;
+    assignNumberedNodeNames(graph, [node], input.preset.name);
+    scene.addNode(node);
+    return { ok: true, data: { frameId: node.id as NodeId } };
   } catch (e) {
     return {
       ok: false,
@@ -51,8 +51,8 @@ async function _createPresetFrame(
 /**
  * Canonical createPresetFrame — typed input, OperationResult envelope.
  * Creates a frame at the given world position with the preset's dimensions,
- * names it `<preset.name> <N>` where N is the next free index across all
- * frames in the scene, and adds it at the document root.
+ * names it `<preset.name> <N>` where N is the one more than the highest suffix currently used for that
+ * preset name in the scene, and adds it at the document root.
  *
  * Pure surface op — no Zustand selection / viewport reads. The UI wrapper
  * `createPresetFrameFromViewport` (interactive/) computes the viewport-
@@ -60,9 +60,9 @@ async function _createPresetFrame(
  */
 export async function createPresetFrame(
   input: CreatePresetFrameInput,
-  context?: WorkspaceOperationContext,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ frameId: NodeId }>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
@@ -72,7 +72,7 @@ export async function createPresetFrame(
   return executeOperationAction(
     doc,
     'Create frame',
-    () => _createPresetFrame(input),
+    () => _createPresetFrame(input, context),
     context,
   );
 }

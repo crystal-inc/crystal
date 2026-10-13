@@ -4,7 +4,7 @@
  * the same shape; they differ only in what is carried.
  */
 import type { Point } from '@repo/engine/geometry';
-import { nodeSceneTargets, type SceneTarget } from '@repo/engine/scene';
+import type { SceneTarget } from '@repo/engine/scene';
 import type {
   DuplicateRootPlacement,
   PreparedSiblingReparent,
@@ -60,21 +60,22 @@ export interface DragPlacementPlanInput {
   readonly reorder: DragReorderPlacement | null;
   readonly siblingReflow: ReadonlyMap<string, Point>;
   readonly absorptions: readonly PreparedSiblingReparent[];
-  /** The roots the gesture carries, primary first. */
-  readonly carriedRootIds: readonly string[];
+  /** Stable selection for the carried roots, prepared once per gesture mode. */
+  readonly selection: readonly SceneTarget[];
 }
 
 /**
- * Freeze one sample's answer. Collections are copied because the session keeps
- * mutating its own maps while the pointer is down.
+ * Freeze one sample's answer. The world targets and root placements are fresh
+ * maps owned by this sample; only sibling reflow is mutable gesture state and
+ * must be copied before the terminal can await the commit.
  */
 export function buildDragPlacementPlan(
   input: DragPlacementPlanInput,
 ): DragPlacementPlan {
   return Object.freeze({
     mode: input.mode,
-    worldTargets: new Map(input.worldTargets),
-    rootPlacements: new Map(input.rootPlacements),
+    worldTargets: input.worldTargets,
+    rootPlacements: input.rootPlacements,
     primaryParentId: input.primaryParentId,
     reorder: input.reorder
       ? Object.freeze({
@@ -84,6 +85,6 @@ export function buildDragPlacementPlan(
       : null,
     siblingReflow: new Map(input.siblingReflow),
     absorptions: [...input.absorptions],
-    selection: nodeSceneTargets([...input.carriedRootIds]),
+    selection: input.selection,
   });
 }

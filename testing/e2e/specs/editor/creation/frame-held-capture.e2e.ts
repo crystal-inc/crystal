@@ -1,4 +1,13 @@
-import { expect } from '@wdio/globals';
+import { browser, expect } from '@wdio/globals';
+import {
+  readNativeDocument,
+  readNativePresentation,
+} from '../../../harness/core/native/observation.ts';
+import {
+  assertVisibleNativeDocument,
+  isCurrentScenePresented,
+} from '../../../harness/core/native/presentation.ts';
+import { observedValue, waitUntilValue } from '../../../harness/core/wait.ts';
 
 import type { Rect } from '../../../harness/core/input/input.ts';
 import { createHarness } from '../../../harness/index.ts';
@@ -44,6 +53,35 @@ function expectDifferentPixel(
 describe('editor held frame capture', () => {
   const harness = createHarness();
 
+  afterEach(async function () {
+    if (harness.target.os !== 'macos') return;
+    const document = await readNativeDocument();
+    assertVisibleNativeDocument(document);
+    const presentation = await waitUntilValue(
+      async () => observedValue(await readNativePresentation()),
+      isCurrentScenePresented,
+      {
+        description:
+          'the current single-view scene to reach native presentation',
+      },
+    );
+    const canvas = await harness.editor.canvas.bounds();
+    const devicePixelRatio = await browser.execute(
+      () => window.devicePixelRatio,
+    );
+    console.info(
+      '[single-view-control]',
+      JSON.stringify({
+        test: this.currentTest?.title,
+        automationProfile: harness.automationProfile.id,
+        viewport: document.viewport,
+        canvas,
+        devicePixelRatio,
+        presentation,
+      }),
+    );
+  });
+
   it('FRAME-CAPTURE-001 — held pixels reveal content before one-step hierarchy settlement', async () => {
     await harness.app.prepareScenario('empty', {
       viewport: { x: 0, y: 0, scale: 1 },
@@ -62,9 +100,10 @@ describe('editor held frame capture', () => {
 
     await harness.editor.selectTool('rectangle');
     await harness.editor.clickCanvas(rectangleCenter);
-    await harness.editor.waitForSelectedNames(['Rectangle']);
-    await harness.editor.selectLayerPath(['Rectangle']);
-    const rectangleBefore = await harness.editor.canvas.nodePixel('Rectangle');
+    await harness.editor.waitForSelectedNames(['Rectangle 1']);
+    await harness.editor.selectLayerPath(['Rectangle 1']);
+    const rectangleBefore =
+      await harness.editor.canvas.nodePixel('Rectangle 1');
     const backgroundBefore =
       await harness.editor.canvas.canvasPixel(CANVAS_BACKGROUND);
     expectDifferentPixel(
@@ -79,11 +118,11 @@ describe('editor held frame capture', () => {
       FRAME_DELTA,
     );
     try {
-      await harness.editor.waitForSelectedNames(['Frame']);
-      const heldContent = await harness.editor.canvas.nodePixel('Frame', {
+      await harness.editor.waitForSelectedNames(['Frame 1']);
+      const heldContent = await harness.editor.canvas.nodePixel('Frame 1', {
         at: { x: 0.5, y: 0.5 },
       });
-      const heldBody = await harness.editor.canvas.nodePixel('Frame', {
+      const heldBody = await harness.editor.canvas.nodePixel('Frame 1', {
         at: { x: 0.15, y: 0.15 },
       });
       expectSamePixel(
@@ -100,8 +139,8 @@ describe('editor held frame capture', () => {
       await held.release();
     }
 
-    await harness.editor.waitForSelectedNames(['Frame']);
-    const releasedBody = await harness.editor.canvas.nodePixel('Frame', {
+    await harness.editor.waitForSelectedNames(['Frame 1']);
+    const releasedBody = await harness.editor.canvas.nodePixel('Frame 1', {
       at: { x: 0.15, y: 0.15 },
     });
     expectDifferentPixel(
@@ -109,16 +148,16 @@ describe('editor held frame capture', () => {
       backgroundBefore,
       'the released frame must reveal its authored fill',
     );
-    await harness.editor.selectLayerPath(['Frame', 'Rectangle']);
-    expect(await harness.editor.selectedNames()).toEqual(['Rectangle']);
+    await harness.editor.selectLayerPath(['Frame 1', 'Rectangle 1']);
+    expect(await harness.editor.selectedNames()).toEqual(['Rectangle 1']);
 
     await harness.input.keyboard.press('Control+Z');
-    await harness.editor.selectLayerPath(['Rectangle']);
-    expect(await harness.editor.selectedNames()).toEqual(['Rectangle']);
+    await harness.editor.selectLayerPath(['Rectangle 1']);
+    expect(await harness.editor.selectedNames()).toEqual(['Rectangle 1']);
 
     await harness.input.keyboard.press('Control+Shift+Z');
-    await harness.editor.selectLayerPath(['Frame', 'Rectangle']);
-    expect(await harness.editor.selectedNames()).toEqual(['Rectangle']);
+    await harness.editor.selectLayerPath(['Frame 1', 'Rectangle 1']);
+    expect(await harness.editor.selectedNames()).toEqual(['Rectangle 1']);
   });
 
   for (const captureCase of [
@@ -162,7 +201,7 @@ describe('editor held frame capture', () => {
         },
       );
       try {
-        await harness.editor.waitForSelectedNames(['Frame']);
+        await harness.editor.waitForSelectedNames(['Frame 1']);
         expectSamePixel(
           await harness.editor.canvas.nodePixel(captureCase.paintedNode, {
             at: { x: 0.5, y: 0.75 },
@@ -174,7 +213,7 @@ describe('editor held frame capture', () => {
         await held.release();
       }
 
-      await harness.editor.waitForSelectedNames(['Frame']);
+      await harness.editor.waitForSelectedNames(['Frame 1']);
       const firstSettledPaint = await harness.editor.canvas.nodePixel(
         captureCase.paintedNode,
         { at: { x: 0.5, y: 0.75 } },
@@ -192,7 +231,7 @@ describe('editor held frame capture', () => {
         firstSettledPaint,
         `${captureCase.target} must remain painted after opening the inspector`,
       );
-      await harness.editor.selectLayerPath(['Frame', captureCase.target]);
+      await harness.editor.selectLayerPath(['Frame 1', captureCase.target]);
       expect(await harness.editor.selectedNames()).toEqual([
         captureCase.target,
       ]);
