@@ -13,17 +13,30 @@ import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
 import { usePages, useSelectedIds } from '@/features/editor/core/hooks';
 import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { startHostSession } from '../application/startHostSession';
+import { getClientHost } from '@/platform';
 
 export function McpWorkspaceAttachment({
   document,
 }: {
   document: WorkspaceDoc;
 }) {
-  return env.VITE_MCP_RELAY_ORIGIN ? (
-    <ConnectedWorkspace key={document.id} document={document} />
+  const relayOrigin =
+    getClientHost().mcp?.relayOrigin ?? env.VITE_MCP_RELAY_ORIGIN;
+  return relayOrigin ? (
+    <ConnectedWorkspace
+      key={document.id + relayOrigin}
+      document={document}
+      relayOrigin={relayOrigin}
+    />
   ) : null;
 }
-function ConnectedWorkspace({ document }: { document: WorkspaceDoc }) {
+function ConnectedWorkspace({
+  document,
+  relayOrigin,
+}: {
+  document: WorkspaceDoc;
+  relayOrigin: string;
+}) {
   const { session } = useAuthServices();
   const sync = useDocumentSync();
   const { activePageId } = usePages();
@@ -60,12 +73,16 @@ function ConnectedWorkspace({ document }: { document: WorkspaceDoc }) {
           isJsonObject(body) && typeof body.message === 'string'
             ? body.message
             : `Crystal tool request failed (${response.status}).`;
-        throw new McpToolError(response.status >= 500 ? detail + ' Inspect the document before repeating a write.' : detail);
+        throw new McpToolError(
+          response.status >= 500
+            ? detail + ' Inspect the document before repeating a write.'
+            : detail,
+        );
       }
       return parseHostResult(body);
     };
     return startHostSession({
-      relayOrigin: env.VITE_MCP_RELAY_ORIGIN!,
+      relayOrigin,
       apiOrigin: env.VITE_API_URL,
       session,
       execution: {
