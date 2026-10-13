@@ -114,6 +114,11 @@ test('every discovered spec belongs to exactly one real primary suite', () => {
 test('creation profile metadata and explicit native gates are registered', () => {
   assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES]);
   assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), [
+    'specs/teams/live-collaboration.e2e.ts',
+    'specs/teams/live-collaboration-tools.e2e.ts',
+  'specs/teams/live-collaboration-text.e2e.ts',
+    'specs/teams/live-collaboration-tokens.e2e.ts',
+    'specs/teams/live-collaboration-native.e2e.ts',
     'specs/teams/pending-origins.e2e.ts',
     'specs/teams/provider-login.e2e.ts',
     'specs/teams/native-links.e2e.ts',

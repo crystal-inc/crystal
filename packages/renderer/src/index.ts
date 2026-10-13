@@ -21,6 +21,12 @@ export type {
 } from './core/EnginePlugin';
 export type {
   PresenceProvider,
+  RemoteCollaborator,
+  RemoteTextSelection,
+  LocalViewState,
+  AuthoredScenePreview,
+  AuthoredSceneFrame,
+  AuthoredDocumentPreview,
   GesturePresence,
   GestureKind,
   NodeComponentOverride,
@@ -332,3 +338,7 @@ export type {
   AutoLayoutSizingPreview,
   AutoLayoutSizingPreviewPort,
 } from './systems/autoLayoutSizingPreview';
+
+export { createAuthoredLocalScenePublisher } from './core/AuthoredLocalScenePublisher';
+
+export { createAuthoredDocumentPublisher } from './core/AuthoredDocumentPublisher';

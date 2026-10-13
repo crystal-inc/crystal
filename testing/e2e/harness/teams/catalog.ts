@@ -260,7 +260,13 @@ export async function openTeamsBrowser(): Promise<TeamsBrowser> {
       browserName: 'chrome',
       webSocketUrl: true,
       'goog:chromeOptions': {
-        args: ['--window-size=1200,800', '--force-color-profile=srgb'],
+        args: [
+          '--window-size=1200,800',
+          '--force-color-profile=srgb',
+          ...(process.env.CRYSTAL_E2E_HEADLESS === '1'
+            ? ['--headless=new']
+            : []),
+        ],
       },
     },
   });
@@ -316,6 +322,7 @@ export async function readCanonicalWorkspace(
   apiOrigin: string,
   workspaceId: string,
   linkId?: string,
+  diagnosticAfter?: number,
 ) {
   return driver.execute(
     async (
@@ -323,6 +330,7 @@ export async function readCanonicalWorkspace(
       id: string,
       link: string | undefined,
       protocol: string,
+      diagnosticAfter: number | null,
     ) => {
       const sessionResponse = await fetch(`${origin}/auth/session`, {
         credentials: 'include',
@@ -441,6 +449,13 @@ export async function readCanonicalWorkspace(
           updateHash: string;
           stateHash: string;
         }> = [];
+        const diagnosticRows: {
+          serverSeq: number;
+          updateId: string | null;
+          updateHash: string;
+          update: string;
+        }[] = [];
+        let diagnosticBytes = 0;
         let cursor = 0;
         let headSeq: number | undefined;
         let stateHash: string | undefined;
@@ -457,13 +472,30 @@ export async function readCanonicalWorkspace(
             throw new Error('Canonical document advanced during observation');
           headSeq = page.headSeq;
           stateHash = page.headStateHash;
-          for (const row of page.items)
+          for (const row of page.items) {
             history.push({
               serverSeq: row.serverSeq,
               updateId: row.updateId,
               updateHash: row.updateHash,
               stateHash: row.stateHash,
             });
+            if (diagnosticAfter !== null && row.serverSeq > diagnosticAfter) {
+              if (
+                typeof row.update !== 'string' ||
+                diagnosticRows.length >= 16 ||
+                (diagnosticBytes += row.update.length) > 2 * 1024 * 1024
+              )
+                throw new Error(
+                  'Canonical diagnostic rows exceed the bounded inline probe',
+                );
+              diagnosticRows.push({
+                serverSeq: row.serverSeq,
+                updateId: row.updateId,
+                updateHash: row.updateHash,
+                update: row.update,
+              });
+            }
+          }
           if (!page.hasMore) break;
           if (page.nextSeq <= cursor)
             throw new Error('Canonical history cursor did not advance');
@@ -530,6 +562,23 @@ export async function readCanonicalWorkspace(
           history,
           snapshotSha256,
           byteLength: bytes.byteLength,
+          ...(diagnosticAfter === null
+            ? {}
+            : {
+                diagnostics: {
+                  rows: diagnosticRows,
+                  snapshot: (() => {
+                    if (bytes.byteLength > 2 * 1024 * 1024)
+                      throw new Error(
+                        'Canonical diagnostic snapshot exceeds bounded probe',
+                      );
+                    let binary = '';
+                    for (const byte of new Uint8Array(bytes))
+                      binary += String.fromCharCode(byte);
+                    return btoa(binary);
+                  })(),
+                },
+              }),
         };
       } finally {
         window.removeEventListener('pagehide', retire);
@@ -540,6 +589,7 @@ export async function readCanonicalWorkspace(
     workspaceId,
     linkId,
     WORKSPACE_SUBPROTOCOLS.cookie.current,
+    diagnosticAfter ?? null,
   );
 }
 
@@ -747,9 +797,12 @@ export async function waitForCanonicalWorkspace(
       },
     )
     .catch((error) => {
-      throw new Error(`Canonical observation failed for ${workspaceId}`, {
-        cause: lastError ?? error,
-      });
+      throw new Error(
+        `Canonical observation failed for ${workspaceId}; last head ${observed?.headSeq ?? 'unread'}; ${lastError instanceof Error ? lastError.message : error instanceof Error ? error.message : String(error)}`,
+        {
+          cause: lastError ?? error,
+        },
+      );
     });
   if (!observed) throw new Error('Missing successful canonical observation');
   return observed;

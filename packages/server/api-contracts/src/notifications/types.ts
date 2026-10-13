@@ -22,6 +22,11 @@ export const notificationRecordSchema = z
   })
   .strict();
 export type NotificationRecord = z.infer<typeof notificationRecordSchema>;
+/**
+ * `changed` updates metadata without changing effective access. Mutations to
+ * capabilities (including inherited access) use `access-changed` or `removed`.
+ * Consumers refresh authority globally for those events and `resync-required`.
+ */
 export const resourceChangeSchema = z
   .object({
     seq: resourceTimestampSchema,

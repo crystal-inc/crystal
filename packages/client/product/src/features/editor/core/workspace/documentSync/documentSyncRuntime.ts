@@ -26,6 +26,17 @@ export type DocumentSyncStatus = Readonly<{
   error: string | null;
 }>;
 const SYNCED: DocumentSyncStatus = { status: 'synced', error: null };
+function syncErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof DOMException)
+    return error.message.trim() ? error.message : error.name.trim() || fallback;
+  const message =
+    typeof error === 'string'
+      ? error
+      : error instanceof Error
+        ? error.message
+        : null;
+  return message?.trim() ? message : fallback;
+}
 export interface DocumentSyncRuntime {
   getStatus?(workspaceId: string): DocumentSyncStatus;
   subscribeStatus?(listener: () => void): () => void;
@@ -58,13 +69,14 @@ export interface DocumentSyncRuntime {
 
 type Listener = { document: WorkspaceDoc; connected(): void };
 type Job = {
-  status: 'pending' | 'seeding' | 'ready';
+  status: 'pending' | 'recovering' | 'seeding' | 'ready';
   running: boolean;
   listeners: Set<Listener>;
   bytes?: Uint8Array;
   origin?: DocumentSyncOrigin;
   cacheKey?: string;
   cacheBound?: boolean;
+  preparationError?: string;
 };
 
 /** Owns network work across route changes; holds live documents only while attached. */
@@ -190,9 +202,23 @@ export function createDocumentSyncRuntime(input: {
           status: 'ready',
           running: false,
           listeners: new Set<Listener>(),
+          origin: record.origin,
         };
+        if (
+          documentSyncSourceKey(accountId, record.workspaceId, job.origin) !==
+          documentSyncSourceKey(accountId, record.workspaceId, record.origin)
+        ) {
+          // A retained foreign seed can release recovery work, never this
+          // source's authority. Prepare this source independently afterward.
+          if (job.status === 'recovering') {
+            job.status = 'pending';
+            schedule();
+          }
+          return;
+        }
         jobs.set(record.workspaceId, job);
         job.status = 'ready';
+        job.preparationError = undefined;
         job.bytes = undefined;
         notify(record.workspaceId, job);
       } else {
@@ -210,10 +236,7 @@ export function createDocumentSyncRuntime(input: {
       if (!authorized() || record.accountId !== accountId) return;
       publishStatus(record.workspaceId, {
         status: 'unsynced',
-        error:
-          error instanceof Error
-            ? error.message
-            : 'These changes could not be synced.',
+        error: syncErrorMessage(error, 'These changes could not be synced.'),
       });
     },
   );
@@ -227,12 +250,16 @@ export function createDocumentSyncRuntime(input: {
     ]);
     // A lookup begun before another capture/error cannot overwrite its status.
     if (!authorized() || statusRevisions.get(workspaceId) !== revision) return;
+    const preparationError = jobs.get(workspaceId)?.preparationError;
     publishStatus(
       workspaceId,
-      update || seed || pendingFreezes.has(workspaceId)
+      update ||
+        seed ||
+        pendingFreezes.has(workspaceId) ||
+        preparationError !== undefined
         ? {
             status: 'unsynced',
-            error: statuses.get(workspaceId)?.error ?? null,
+            error: preparationError ?? statuses.get(workspaceId)?.error ?? null,
           }
         : SYNCED,
     );
@@ -358,7 +385,7 @@ export function createDocumentSyncRuntime(input: {
       );
       if (!stillPending()) return;
       if (pendingSeed) {
-        job.status = 'seeding';
+        job.status = 'recovering';
         requestDrain();
         return;
       }
@@ -367,6 +394,8 @@ export function createDocumentSyncRuntime(input: {
       if (probe.status === 'existing') {
         retryDelay = 500;
         job.status = 'ready';
+        job.preparationError = undefined;
+        void refreshStatus(workspaceId).catch(retry);
         notify(workspaceId, job);
         return;
       }
@@ -409,7 +438,22 @@ export function createDocumentSyncRuntime(input: {
       job.bytes = undefined;
       requestDrain();
     } catch (error) {
-      if (!signal.aborted) retry(error);
+      if (
+        !signal.aborted &&
+        available() &&
+        jobs.get(workspaceId) === job &&
+        job.status === 'pending'
+      ) {
+        job.preparationError ??= syncErrorMessage(
+          error,
+          'These changes could not be synced.',
+        );
+        publishStatus(workspaceId, {
+          status: 'unsynced',
+          error: job.preparationError,
+        });
+        retry(error);
+      }
     } finally {
       job.running = false;
       if (signal.aborted && available()) schedule();
@@ -496,10 +540,7 @@ export function createDocumentSyncRuntime(input: {
       } catch (error) {
         publishStatus(update.workspaceId, {
           status: 'unsynced',
-          error:
-            error instanceof Error
-              ? error.message
-              : 'Could not save this change.',
+          error: syncErrorMessage(error, 'Could not save this change.'),
         });
         throw error;
       } finally {
@@ -533,7 +574,10 @@ export function createDocumentSyncRuntime(input: {
     async retryWorkspace(workspaceId) {
       if (!authorized() || accountId === null || !coordinator.retryDocument)
         throw new Error('Recovery is unavailable for this account.');
-      publishStatus(workspaceId, { status: 'retrying', error: null });
+      publishStatus(workspaceId, {
+        status: 'retrying',
+        error: jobs.get(workspaceId)?.preparationError ?? null,
+      });
       try {
         await coordinator.retryDocument(accountId, workspaceId);
         if (!authorized()) return;
@@ -542,10 +586,7 @@ export function createDocumentSyncRuntime(input: {
       } catch (error) {
         publishStatus(workspaceId, {
           status: 'unsynced',
-          error:
-            error instanceof Error
-              ? error.message
-              : 'Recovery could not finish.',
+          error: syncErrorMessage(error, 'Recovery could not finish.'),
         });
         throw error;
       }

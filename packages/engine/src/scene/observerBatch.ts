@@ -8,7 +8,96 @@
 
 import * as Y from 'yjs';
 import type { BaseNode, NodeComponents } from '../nodes/types';
-import { SYS_INDEX, SYS_PARENT_ID, TRANSFORM_X, TRANSFORM_Y, componentPrefixOf } from './keys';
+import {
+  SYS_INDEX,
+  SYS_PARENT_ID,
+  TRANSFORM_X,
+  TRANSFORM_Y,
+  componentPrefixOf,
+} from './keys';
+
+/** Copied synchronous provenance; consumers classify origin before retaining causes. */
+export interface SceneGraphTransactionSource {
+  readonly local: boolean;
+  readonly origin: unknown;
+}
+
+export type SceneGraphWriteFact =
+  | {
+      readonly kind: 'map';
+      readonly nodeId: string;
+      readonly path: readonly (string | number)[];
+      readonly keys: readonly {
+        readonly key: string;
+        readonly action: 'add' | 'update' | 'delete';
+      }[];
+    }
+  | {
+      readonly kind: 'node';
+      readonly nodeId: string;
+      readonly action: 'add' | 'update' | 'delete';
+    }
+  | {
+      readonly kind: 'sequence';
+      readonly nodeId: string;
+      readonly path: readonly (string | number)[];
+      readonly inserted: number;
+      readonly deleted: number;
+      readonly formatKeys: readonly string[];
+    };
+
+/** Snapshot before shadow rebuilding, hooks or subscriber dispatch. Never copy content. */
+export function copyWriteFacts(
+  events: readonly Y.YEvent<Y.AbstractType<unknown>>[],
+  yNodes: Y.Map<Y.Map<unknown>>,
+): readonly SceneGraphWriteFact[] {
+  const facts: SceneGraphWriteFact[] = [];
+  for (const event of events) {
+    if (event.target === yNodes) {
+      for (const [nodeId, change] of event.changes.keys)
+        facts.push({ kind: 'node', nodeId, action: change.action });
+      continue;
+    }
+    const nodeId = String(event.path[0]);
+    const path = event.path.slice(1);
+    const keys = [...event.changes.keys].map(([key, change]) => ({
+      key,
+      action: change.action,
+    }));
+    if (keys.length) facts.push({ kind: 'map', nodeId, path, keys });
+    let inserted = 0;
+    let deleted = 0;
+    const formatKeys = new Set<string>();
+    const delta =
+      event instanceof Y.YTextEvent ? event.delta : event.changes.delta;
+    for (const part of delta) {
+      if (part.insert !== undefined)
+        inserted +=
+          typeof part.insert === 'string' || Array.isArray(part.insert)
+            ? part.insert.length
+            : 1;
+      deleted += part.delete ?? 0;
+      // Only effective retained formatting changes are inputs; cleanup-only
+      // events have no delta attributes, and null attributes include removals.
+      if (
+        (part.retain || part.insert !== undefined) &&
+        'attributes' in part &&
+        part.attributes
+      )
+        for (const key of Object.keys(part.attributes)) formatKeys.add(key);
+    }
+    if (inserted || deleted || formatKeys.size)
+      facts.push({
+        kind: 'sequence',
+        nodeId,
+        path,
+        inserted,
+        deleted,
+        formatKeys: [...formatKeys],
+      });
+  }
+  return facts;
+}
 
 export type NodeOp = 'added' | 'removed' | 'recreated' | 'touched';
 
@@ -22,7 +111,10 @@ export interface ObserverBatch {
   readonly parentChanges: Set<string>;
   readonly reparented: Map<
     string,
-    { readonly previousParentId: string | null; readonly parentId: string | null }
+    {
+      readonly previousParentId: string | null;
+      readonly parentId: string | null;
+    }
   >;
   readonly parentsWithReorder: Set<string | null>;
   readonly parentsAffected: Set<string | null>;
@@ -45,9 +137,10 @@ export function scanEvents(
   // Sort so the top-map classification runs before nested touches (required
   // to distinguish 'recreated' from 'touched'). Skip the allocation when
   // there's only one event (common on single-key writes).
-  const sorted = events.length > 1
-    ? [...events].sort((a, b) => a.path.length - b.path.length)
-    : events;
+  const sorted =
+    events.length > 1
+      ? [...events].sort((a, b) => a.path.length - b.path.length)
+      : events;
   const nodeOps = new Map<string, NodeOp>();
   const touched = new Map<string, Set<keyof NodeComponents>>();
   const transformPositionOnly = new Map<string, boolean>();
@@ -69,7 +162,9 @@ export function scanEvents(
           // New parent: read from the freshly-set yNode (shadow isn't
           // populated yet — that happens in Phase 1).
           const yNode = yNodes.get(key);
-          parentsAffected.add((yNode?.get(SYS_PARENT_ID) as string | null | undefined) ?? null);
+          parentsAffected.add(
+            (yNode?.get(SYS_PARENT_ID) as string | null | undefined) ?? null,
+          );
         } else if (change.action === 'update') {
           // Y.Map reports delete+set of the same key in one txn as `update`.
           nodeOps.set(key, 'recreated');
@@ -77,7 +172,9 @@ export function scanEvents(
           parentsAffected.add(shadow.get(key)?.parentId ?? null);
           // New parent: freshly-set yNode.
           const yNode = yNodes.get(key);
-          parentsAffected.add((yNode?.get(SYS_PARENT_ID) as string | null | undefined) ?? null);
+          parentsAffected.add(
+            (yNode?.get(SYS_PARENT_ID) as string | null | undefined) ?? null,
+          );
         } else if (change.action === 'delete') {
           nodeOps.set(key, 'removed');
           parentsAffected.add(shadow.get(key)?.parentId ?? null);
@@ -96,12 +193,13 @@ export function scanEvents(
 
     const prefixes = touched.get(nodeId) ?? new Set<keyof NodeComponents>();
     if (event.changes.keys.size === 0) transformOnly = false;
-    const nestedComponent = event.path.length >= 2
-      ? componentPrefixOf(String(event.path[1]))
-      : null;
+    const nestedComponent =
+      event.path.length >= 2 ? componentPrefixOf(String(event.path[1])) : null;
     for (const key of event.changes.keys.keys()) {
       const component = componentPrefixOf(key);
-      if ((event.path.length >= 2 ? nestedComponent : component) !== 'transform') {
+      if (
+        (event.path.length >= 2 ? nestedComponent : component) !== 'transform'
+      ) {
         transformOnly = false;
       }
       if (key.startsWith('transform:')) {

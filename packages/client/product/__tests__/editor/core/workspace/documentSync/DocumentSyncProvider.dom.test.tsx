@@ -1350,22 +1350,41 @@ it.each(['detach', 'abort', 'session'] as const)(
     );
     const view = render(<f.App />);
     const controller = new AbortController();
-    let complete!: () => void;
+    const heldReads: Array<() => void> = [];
+    let releaseReads = false;
+    let readySettled = false;
     try {
       await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
       await waitFor(() => expect(f.createTicket).toHaveBeenCalledOnce());
+      const runtime = f.createDocumentSync.mock.results[0]!.value;
+      await waitFor(() =>
+        expect(runtime.getStatus!(f.doc.id)).toMatchObject({
+          status: 'unsynced',
+          error: 'Original denied',
+        }),
+      );
       const read = f.outbox.getMetadata.bind(f.outbox);
-      vi.spyOn(f.outbox, 'getMetadata').mockImplementationOnce(async (id) => {
-        await new Promise<void>((resolve) => {
-          complete = resolve;
-        });
+      vi.spyOn(f.outbox, 'getMetadata').mockImplementation(async (id) => {
+        if (id === saved.operationId && !releaseReads) {
+          await new Promise<void>((resolve) => heldReads.push(resolve));
+        }
         return read(id);
       });
       const ready = f.createClient.mock.calls[0]![0].waitForPendingUpdates!(
         controller.signal,
       );
-      const rejected = expect(ready).rejects.toBeDefined();
-      await waitFor(() => expect(complete).toBeTypeOf('function'));
+      const outcome = ready.then(
+        () => {
+          readySettled = true;
+          return { status: 'fulfilled' as const };
+        },
+        (reason: unknown) => {
+          readySettled = true;
+          return { status: 'rejected' as const, reason };
+        },
+      );
+      await waitFor(() => expect(heldReads.length).toBeGreaterThan(0));
+      expect(readySettled).toBe(false);
       if (mode === 'detach') {
         view.rerender(<f.App editor={false} />);
         await screen.findByText('Dashboard');
@@ -1374,12 +1393,17 @@ it.each(['detach', 'abort', 'session'] as const)(
         await act(async () => {
           await f.switchAccount();
         });
-      complete();
-      await rejected;
+      releaseReads = true;
+      heldReads.splice(0).forEach((release) => release());
+      expect(await outcome).toMatchObject({
+        status: 'rejected',
+        reason: expect.anything(),
+      });
       expect(await f.outbox.get(saved.operationId)).toEqual(original);
       expect(f.commit).not.toHaveBeenCalled();
     } finally {
-      complete?.();
+      releaseReads = true;
+      heldReads.splice(0).forEach((release) => release());
       controller.abort();
       view.unmount();
     }

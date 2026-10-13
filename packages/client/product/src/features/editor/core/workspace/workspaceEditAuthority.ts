@@ -1,3 +1,4 @@
+import { cancelWorkspaceLocalEdits } from './collaboration/documentPresence';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { ResourceAccessResult } from '@repo/api-contracts';
 import {
@@ -78,6 +79,12 @@ export function bindWorkspaceEditAuthority(
     throw new Error('Workspace authority is already bound.');
   authorities.set(doc, authority);
   let retired = false;
+  const cancelDeniedDrafts = () => {
+    if (authority.getSnapshot().status !== 'edit')
+      cancelWorkspaceLocalEdits(doc);
+  };
+  const unsubscribe = authority.subscribe(cancelDeniedDrafts);
+  cancelDeniedDrafts();
   installLocalMutationGuard(doc.ydoc, () => {
     if (retired) throw new WorkspaceEditDeniedError();
     authority.assertCanEdit();
@@ -88,6 +95,7 @@ export function bindWorkspaceEditAuthority(
       capabilities: { canView: false, canEdit: false },
       authorizationVersion: authority.getSnapshot().authorizationVersion,
     });
+    unsubscribe();
     // Weak bindings stay denied for callers still holding the retired doc.
     doc.ydoc.off('destroy', dispose);
   };

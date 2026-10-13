@@ -60,7 +60,9 @@ test('editor resolves its product contracts and full also includes renderer pari
       ...RENDERER_SPECS,
       ...AUTH_SPECS,
       ...TEAMS_SPECS.filter(
-        (spec) => spec !== 'specs/teams/native-links.e2e.ts',
+        (spec) =>
+          spec !== 'specs/teams/native-links.e2e.ts' &&
+          spec !== 'specs/teams/live-collaboration-native.e2e.ts',
       ),
     ].toSorted(),
   );
@@ -80,7 +82,9 @@ test('multi-suite selection unions overlapping suites exactly once', () => {
       ...RENDERER_SPECS,
       ...AUTH_SPECS,
       ...TEAMS_SPECS.filter(
-        (spec) => spec !== 'specs/teams/native-links.e2e.ts',
+        (spec) =>
+          spec !== 'specs/teams/native-links.e2e.ts' &&
+          spec !== 'specs/teams/live-collaboration-native.e2e.ts',
       ),
     ].toSorted(),
   );

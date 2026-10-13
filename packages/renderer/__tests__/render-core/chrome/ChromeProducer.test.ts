@@ -2933,3 +2933,139 @@ describe('ChromeProducer — contextual Auto Layout', () => {
     expect(producer.build().autoLayoutMarks).toEqual([]);
   });
 });
+
+describe('ChromeProducer — remote collaboration', () => {
+  it('filters by active page, emits selection geometry, and settles cursor animation', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = {
+      ...createTestNode('rect', {
+        transform: { x: 20, y: 30, width: 50, height: 40, rotation: 30 },
+      }),
+      id: 'remote-node',
+    };
+    graph.addNode(node);
+    const ctx = makeContext({}, { graph });
+    let cursor = { x: 100, y: 200 };
+    let pageId = 'page';
+    ctx.presence.getRemoteCollaborators = () => [
+      {
+        id: 'view',
+        connectionId: 'connection',
+        viewId: 'view',
+        userId: 'user',
+        name: 'Remote',
+        color: 0xff00ffff,
+        pageId,
+        cursor,
+        selectedNodeIds: ['remote-node'],
+      },
+    ];
+    let time = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => time);
+    const producer = new ChromeProducer(ctx);
+    expect(producer.build().cursors).toEqual([
+      { ...cursor, color: 0xff00ffff, name: 'Remote' },
+    ]);
+    expect(producer.build().remoteSelections[0]!.rotation).toBeCloseTo(
+      Math.PI / 6,
+    );
+    cursor = { x: 300, y: 400 };
+    time = 16;
+    expect(producer.build().cursors[0]!.x).toBe(100);
+    expect(producer.isAnimating()).toBe(true);
+    time = 32;
+    expect(producer.build().cursors[0]!.x).toBeGreaterThan(100);
+    time = 2000;
+    expect(producer.build().cursors[0]!.x).toBe(300);
+    expect(producer.isAnimating()).toBe(false);
+    pageId = 'another';
+    expect(producer.build().cursors).toEqual([]);
+    expect(producer.build().remoteSelections).toEqual([]);
+    producer.dispose();
+    clock.mockRestore();
+  });
+});
+
+it('wakes once when a remote text layout becomes available and releases the listener', async () => {
+  const { setActiveTextLayoutSource, notifyTextLayoutSnapshotGeneration } =
+    await import('../../../src/render-core/readback/activeTextLayoutSource');
+  setActiveTextLayoutSource(null);
+  const graph = createStandaloneSceneGraph();
+  const node = createTestNode('text');
+  graph.addNode(node);
+  const ctx = makeContext({}, { graph });
+  const wake = vi.fn();
+  ctx.requestRender = wake;
+  ctx.presence.getRemoteCollaborators = () => [
+    {
+      id: 'view',
+      connectionId: 'connection',
+      viewId: 'view',
+      userId: 'user',
+      name: 'Peer',
+      color: 0x112233ff,
+      pageId: 'page',
+      cursor: null,
+      selectedNodeIds: [],
+      textSelection: { nodeId: node.id, from: 1, to: 1 },
+    },
+  ];
+  const producer = new ChromeProducer(ctx);
+  expect(producer.build().remoteSelections).toEqual([]);
+  setActiveTextLayoutSource({
+    getLayoutSnapshot: () => ({
+      lines: [],
+      truncated: false,
+      writingMode: 'horizontal-tb',
+      inlineSize: 0,
+      blockSize: 19,
+    }),
+  });
+  expect(wake).toHaveBeenCalledTimes(1);
+  expect(producer.build().remoteSelections).toHaveLength(1);
+  notifyTextLayoutSnapshotGeneration();
+  expect(wake).toHaveBeenCalledTimes(1);
+  producer.dispose();
+  notifyTextLayoutSnapshotGeneration();
+  expect(wake).toHaveBeenCalledTimes(1);
+  setActiveTextLayoutSource(null);
+});
+
+it('renders a sheared remote selection as four exact affine edges', () => {
+  const graph = createStandaloneSceneGraph();
+  const node = createTestNode('rect', {
+    transform: { x: 20, y: 40, width: 100, height: 80, rotation: 30, skew: 25 },
+  });
+  graph.addNode(node);
+  const ctx = makeContext({}, { graph });
+  ctx.presence.getRemoteCollaborators = () => [
+    {
+      id: 'view',
+      connectionId: 'connection',
+      viewId: 'view',
+      userId: 'user',
+      name: 'Peer',
+      color: 0x112233ff,
+      pageId: 'page',
+      cursor: null,
+      selectedNodeIds: [node.id],
+    },
+  ];
+  const producer = new ChromeProducer(ctx);
+  const edges = producer.build().remoteSelections;
+  expect(edges).toHaveLength(4);
+  const corners = getNodeWorldCorners(graph, node.id)!;
+  edges.forEach((edge, index) => {
+    const centerX = edge.x + edge.w / 2;
+    expect(centerX - (Math.cos(edge.rotation) * edge.w) / 2).toBeCloseTo(
+      corners[index]!.x,
+      8,
+    );
+    expect(edge.y - (Math.sin(edge.rotation) * edge.w) / 2).toBeCloseTo(
+      corners[index]!.y,
+      8,
+    );
+    expect(edge.color).toBe(0x112233ff);
+  });
+  producer.dispose();
+});

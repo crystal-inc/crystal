@@ -64,6 +64,7 @@ import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { TopBarPlay } from './TopBarPlay';
 import { TopBarResources } from './TopBarResources';
 import { TopBarSyncStatus } from './TopBarSyncStatus';
+import { Collaborators } from '@/features/editor/core/workspace/collaboration/Collaborators';
 import { TopBarWorkspace } from './TopBarWorkspace';
 import { TitlebarSurface } from './TitlebarSurface';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
@@ -423,6 +424,7 @@ function PrimaryEditorBody({
                         {/* Outside the fixed trailing column, which its own
                           children already fill: while shown, the status takes
                           its width from the page strip instead. */}
+                        <Collaborators />
                         <TopBarSyncStatus />
                         {/* Trailing cluster, sized to the properties-panel column
                           so it lines up with the inspector below. Identity

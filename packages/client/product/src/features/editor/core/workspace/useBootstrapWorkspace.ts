@@ -31,7 +31,7 @@ import { claimImportHandoff } from '@repo/workspace/operations';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import { useMountEffect } from '@repo/shared/react';
 import { setCurrentDoc } from '../engine/currentDoc';
-import { presenceProvider } from '../engine/presenceProvider';
+import { getDocumentPresence } from '../engine/presenceProvider';
 import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
@@ -200,7 +200,11 @@ async function bootstrapWorkspace(
 
   try {
     signal.throwIfAborted();
-    const surface = createWorkspaceSurface(doc, presenceProvider, signal);
+    const surface = createWorkspaceSurface(
+      doc,
+      getDocumentPresence(doc),
+      signal,
+    );
     devTrace('bootstrap.surface-created', () => ({
       bootAttemptId,
       surface: devTraceObjectId(surface, 'surface'),

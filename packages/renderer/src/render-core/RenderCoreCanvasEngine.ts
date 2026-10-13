@@ -1,3 +1,4 @@
+import { RemoteSceneProjection } from '../core/RemoteSceneProjection';
 import { autoLayoutCanvasPreviewStore } from '../systems/AutoLayoutCanvasPreviewStore';
 import type { AutoLayoutSizingPreviewPort } from '../systems/autoLayoutSizingPreview';
 // packages/renderer/src/render-core/RenderCoreCanvasEngine.ts
@@ -190,6 +191,7 @@ export class RenderCoreCanvasEngine {
    * calling `applyDensity` on either change. Owned by `canvasDensityWatcher`.
    */
   private densityWatcher: CanvasDensityWatcher | null = null;
+  private remoteSceneProjection: RemoteSceneProjection | null = null;
   private destroyed = false;
   private presentationEpoch = 0;
   private presentationResetting = false;
@@ -318,7 +320,9 @@ export class RenderCoreCanvasEngine {
   });
   private readonly frameDriver = new RenderCoreFrameDriver({
     isDestroyed: () => this.destroyed,
-    hasPendingDirtyWork: () => this.dirtyTracker?.hasPending() ?? false,
+    hasPendingDirtyWork: () =>
+      (this.dirtyTracker?.hasPending() ?? false) ||
+      this.graphBinding.hasChromeAnimations(),
     renderCoreFrame: () => this.renderCoreFrame(),
     sampleFrameMetrics: () => {
       const core = this.core;
@@ -505,7 +509,8 @@ export class RenderCoreCanvasEngine {
       init: () => {},
       destroy: () => {},
       hitTestLabel: (x, y) => this.graphBinding.hitTestLabel(x, y),
-      hitTestLabelDistance: (x, y) => this.graphBinding.hitTestLabelDistance(x, y),
+      hitTestLabelDistance: (x, y) =>
+        this.graphBinding.hitTestLabelDistance(x, y),
     };
     this.plugins.set('containerLabels', labelHitProvider);
 
@@ -524,6 +529,16 @@ export class RenderCoreCanvasEngine {
       wake: signal,
     });
 
+    this.remoteSceneProjection = new RemoteSceneProjection(
+      stateProvider,
+      presence,
+      this.context.localScene,
+      (ids) => {
+        this.context?.worldTransformCache.clear();
+        for (const id of ids) this.dirtyTracker?.markNode(id);
+        signal('presence');
+      },
+    );
     this.dirtyTracker.markAll('init');
     this.frameDriver.signalStateChange('init');
   }
@@ -636,7 +651,7 @@ export class RenderCoreCanvasEngine {
 
     const shouldRun = this.frameDriver.shouldRun(
       dirty.isEmpty,
-      this.dirtyTracker.hasPending(),
+      this.dirtyTracker.hasPending() || this.graphBinding.hasChromeAnimations(),
     );
     if (!shouldRun)
       return { rendered: false, partial: false, visualIdentity: null };
@@ -782,7 +797,9 @@ export class RenderCoreCanvasEngine {
     const core = this.core;
     // Build policy belongs to the profiler owner, not to shared operation
     // counters also imported by server-side geometry consumers.
-    setInteractionCostRecording(import.meta.env.DEV && sink !== null && core !== null);
+    setInteractionCostRecording(
+      import.meta.env.DEV && sink !== null && core !== null,
+    );
     if (sink && core) {
       if (getInputLatencyHostPixelReadbackCapability(core) !== 'sync') {
         this.latencyProbe.setPixelSampler(null);
@@ -945,10 +962,7 @@ export class RenderCoreCanvasEngine {
 
     // ── Render ───────────────────────────────────────────────────────────────
     const code = core.render(now, RENDER_BUDGET_MS);
-    if (
-      code >= 0 &&
-      core.textLayoutSnapshotAvailability !== 'async-cache'
-    ) {
+    if (code >= 0 && core.textLayoutSnapshotAvailability !== 'async-cache') {
       notifyTextLayoutSnapshotGeneration();
     }
     return { code, tsEngine };
@@ -1254,6 +1268,8 @@ export class RenderCoreCanvasEngine {
     // the work the user is walking away from.
     this.exportChannel?.dispose();
     this.exportChannel = null;
+    this.remoteSceneProjection?.dispose();
+    this.remoteSceneProjection = null;
     this.frameDriver.destroy();
 
     // Tear down the six pointer listeners + the wake-source subscriptions in one

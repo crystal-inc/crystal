@@ -29,6 +29,7 @@ pub enum PhysicalKey {
     C,
     V,
     X,
+    Z,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -505,6 +506,23 @@ mod tests {
         });
 
         let parsed = parse_request(request.clone()).expect("valid Escape request");
+        assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+    }
+
+    #[test]
+    fn accepts_a_balanced_keyboard_only_undo_chord() {
+        let request = json!({
+            "protocolVersion": 4,
+            "coordinateSpace": "viewport-css-pixels",
+            "programId": "native-undo",
+            "ticks": [
+                { "durationMs": 0, "actions": [{ "type": "modifierDown", "modifier": "meta" }] },
+                { "durationMs": 0, "actions": [{ "type": "keyDown", "key": "z" }] },
+                { "durationMs": 0, "actions": [{ "type": "keyUp", "key": "z" }] },
+                { "durationMs": 0, "actions": [{ "type": "modifierUp", "modifier": "meta" }] }
+            ]
+        });
+        let parsed = parse_request(request.clone()).expect("valid native Undo chord");
         assert_eq!(serde_json::to_value(parsed).unwrap(), request);
     }
 

@@ -1,3 +1,5 @@
+import { createAuthoredLocalScenePublisher } from '../../../core/AuthoredLocalScenePublisher';
+import { generateId } from '@repo/shared';
 /**
  * One canvas drag, from press to its single labeled commit. Option toggles
  * Move/Duplicate per sample against the same frozen press anchor; nothing
@@ -229,6 +231,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   /** The document and page this gesture is allowed to land in. */
   private readonly beginGraph: SceneGraphLike;
   private readonly beginPageId: string;
+  private readonly authoredScenePreviewId = generateId();
+  private readonly authoredScene: ReturnType<
+    typeof createAuthoredLocalScenePublisher
+  >;
   private active: DragActive | null = null;
   /** The copies, once anything has asked for them. Prepared at most once. */
   private duplicate: DuplicateFrame | null = null;
@@ -244,6 +250,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
   constructor(context: SharedEngineContext, origin: NodeDragOrigin) {
     this.context = context;
+    this.authoredScene = createAuthoredLocalScenePublisher(
+      context.presence,
+      this.authoredScenePreviewId,
+    );
     this.dropHighlight = new DropHighlight(context);
     this.snap = new DragSnapHelper(context);
     this.beginGraph = context.state.getGraph();
@@ -543,7 +553,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const frame: DuplicateFrame = {
       forest,
       owner,
-      overlay: this.context.localScene.forOwner(owner),
+      overlay: this.authoredScene.wrap(this.context.localScene.forOwner(owner)),
       resultBySource,
       rootIds,
       primaryResultId: resultBySource.get(active.nodeId) ?? rootIds[0]!,
@@ -556,7 +566,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   /** Project the copies at the forest's default placement; presence carries them. */
   private projectDuplicate(frame: DuplicateFrame): boolean {
     // The capability in hand may have been retired by the last Option release.
-    frame.overlay = this.context.localScene.forOwner(frame.owner);
+    frame.overlay = this.authoredScene.wrap(
+      this.context.localScene.forOwner(frame.owner),
+    );
     const projected = frame.forest.project(frame.overlay, NO_PLACEMENT, {
       lastSiblingIndex: (parentId) =>
         this.context.localScene.getEffectiveChildEntries(parentId).at(-1)
@@ -584,7 +596,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private restartPresenceFrame(active: DragActive): void {
     // Cancelling retires the overlay capability, so take a fresh one.
     active.gesture.cancel();
-    active.overlay = this.context.localScene.forOwner(active.owner);
+    active.overlay = this.authoredScene.wrap(
+      this.context.localScene.forOwner(active.owner),
+    );
     active.gesture = this.newGestureSession(active.overlay);
     active.gesture.begin(this.carriedRootIds());
   }
@@ -597,6 +611,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       localScene: overlay,
       overlay: 'presence',
       kind: 'drag',
+      gestureId: this.authoredScenePreviewId,
     });
   }
 
@@ -1214,7 +1229,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     );
 
     const owner = Symbol('node-drag');
-    const overlay = this.context.localScene.forOwner(owner);
+    const overlay = this.authoredScene.wrap(
+      this.context.localScene.forOwner(owner),
+    );
     const gesture = this.newGestureSession(overlay);
     // Arm ownership now, but publish no drag presence while this is still a
     // click. The first preview after DragTracker's threshold hides the chrome.

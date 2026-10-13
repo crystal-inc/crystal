@@ -1,3 +1,7 @@
+export type {
+  SceneGraphTransactionSource,
+  SceneGraphWriteFact,
+} from './observerBatch';
 export {
   SceneGraph,
   type NodeListener,
@@ -5,11 +9,14 @@ export {
   type StructureListener,
   type AllListener,
   type SceneGraphBatchInfo,
+  type SceneGraphCausalBatchInfo,
+  type CausalAllListener,
 } from './SceneGraph';
 export {
   COLLECTION_KEYS,
   type AddNodeOptions,
   type SceneGraphLike,
+  type SceneGraphCausalSubscription,
   type SceneGraphsByPage,
   type CollectionKey,
   type CollectionItem,
@@ -144,6 +151,9 @@ export type {
   LocalSceneChangeKind,
   LocalSceneComponentPatch,
   LocalSceneSize,
+  LocalSceneOwnerOptions,
+  LocalSceneOwnerRole,
+  LocalSceneReadOptions,
   LocalSceneView,
   OverlayOwner,
   OwnedLocalScene,

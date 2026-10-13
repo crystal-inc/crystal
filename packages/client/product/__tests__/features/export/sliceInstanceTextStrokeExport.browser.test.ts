@@ -6,7 +6,9 @@ vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
 // Browser Vitest cannot load HarfBuzz's sidecar wasm. Keep the product's real
 // occurrence-aware provider and replace only external shaping with deterministic
 // wrapping driven by the effective occurrence box.
-vi.mock('@repo/renderer/shapes/text/layout', async () => {
+vi.mock('@repo/renderer/shapes/text/layout', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@repo/renderer/shapes/text/layout')>();
   const { textFragmentToPmJson } = await import('@repo/engine/nodes');
   const plainText = (value: unknown): string => {
     if (typeof value === 'string') return value;
@@ -18,6 +20,7 @@ vi.mock('@repo/renderer/shapes/text/layout', async () => {
       : plainText(record.content);
   };
   return {
+    ...actual,
     layoutTextDoc: (
       doc: Parameters<typeof textFragmentToPmJson>[0],
       options: { boxWidth: number },

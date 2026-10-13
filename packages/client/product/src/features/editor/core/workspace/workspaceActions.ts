@@ -9,6 +9,7 @@ import {
 import { devTrace, devTraceObjectId } from '@repo/shared';
 import { assertWorkspaceCanEdit } from './workspaceEditAuthority';
 import { publishWorkspaceAction } from './workspaceActionEvents';
+import { getWorkspaceCollaboration } from './collaboration/documentPresence';
 
 const runners = new WeakMap<WorkspaceDoc, WorkspaceActionRunner>();
 const pendingActions = new WeakMap<WorkspaceDoc, Set<Promise<unknown>>>();
@@ -46,7 +47,14 @@ async function executeWorkspaceAction<T>(
   const pending = pendingActions.get(doc) ?? new Set<Promise<unknown>>();
   pendingActions.set(doc, pending);
   const eventId = {};
-  const operation = runner.run(label, (mutation) => {
+  const collaboration = getWorkspaceCollaboration(doc);
+  const association = collaboration.currentCommitAssociation();
+  let leaveAuthoredAction: (() => void) | undefined;
+  const operation = runner.run(label, (mutation, scope) => {
+    leaveAuthoredAction = collaboration.enterAuthoredAction(
+      association,
+      scope.origin,
+    );
     publishWorkspaceAction(doc, { id: eventId, label, phase: 'started' });
     assertWorkspaceCanEdit(doc);
     const value = action(mutation);
@@ -63,6 +71,7 @@ async function executeWorkspaceAction<T>(
   try {
     result = await operation;
   } finally {
+    leaveAuthoredAction?.();
     pending.delete(operation);
     if (pending.size === 0) pendingActions.delete(doc);
   }

@@ -35,6 +35,11 @@ export type SceneLiveEditPreview =
   | {
       readonly kind: 'local-scene';
       readonly scene: OwnedLocalScene;
+      /** Explicit authored channel; absent for private/plugin previews. */
+      readonly presence?: PresenceProvider;
+      readonly publishAuthoredEdit?: boolean;
+      readonly gestureId?: string;
+      readonly gestureKind?: GestureKind;
     }
   | {
       readonly kind: 'presence';
@@ -70,11 +75,18 @@ class SceneLiveEditProjection implements LiveEditProjection<
     this.readLatest = options.readLatest;
     this.previewTarget = options.preview;
     this.gestureId =
-      options.preview.kind === 'presence'
+      options.preview.kind === 'presence' ||
+      (options.preview.kind === 'local-scene' &&
+        (options.preview.publishAuthoredEdit ||
+          options.preview.gestureId !== undefined) &&
+        options.preview.presence)
         ? (options.preview.gestureId ?? generateId())
         : undefined;
     this.authoredEditPublisher =
-      options.preview.kind === 'presence'
+      (options.preview.kind === 'presence' ||
+        (options.preview.kind === 'local-scene' &&
+          options.preview.publishAuthoredEdit)) &&
+      options.preview.presence
         ? createAuthoredEditProjectionPublisher(
             options.preview.presence,
             this.gestureId!,
@@ -82,11 +94,24 @@ class SceneLiveEditProjection implements LiveEditProjection<
         : null;
   }
 
+  getCommitGestureId(): string | undefined {
+    return this.gestureId;
+  }
+
   capture(): undefined {
     return undefined;
   }
 
   begin(): void {
+    if (this.previewTarget.kind === 'local-scene') {
+      this.authoredEditPublisher?.publish({
+        gestureId: this.gestureId!,
+        kind: this.previewTarget.gestureKind ?? 'local-transform',
+        nodeIds: [],
+        overrides: new Map(),
+      });
+      return;
+    }
     if (this.previewTarget.kind !== 'presence') return;
     const snapshot = {
       gestureId: this.gestureId!,
@@ -126,6 +151,12 @@ class SceneLiveEditProjection implements LiveEditProjection<
       }
     });
     this.projectedNodeIds = new Set(projections.keys());
+    this.authoredEditPublisher?.publish({
+      gestureId: this.gestureId!,
+      kind: this.previewTarget.gestureKind ?? 'local-transform',
+      nodeIds: [...projections.keys()],
+      overrides: projections,
+    });
   }
 
   prepareCommit(
@@ -220,10 +251,20 @@ export class SceneLiveEditSession {
       projection,
       readLatest,
       getCommitIdentity: () => options.state.getGraph(),
-      runAction: (label, action) =>
-        Promise.resolve(
-          action((intents) => options.state.commitEditIntents(label, intents)),
-        ),
+      runAction: async (label, action) => {
+        const gestureId = projection.getCommitGestureId();
+        const end =
+          options.preview.kind !== 'none' && gestureId
+            ? options.preview.presence?.beginAuthoredCommit?.(gestureId)
+            : undefined;
+        try {
+          await action((intents) =>
+            options.state.commitEditIntents(label, intents),
+          );
+        } finally {
+          end?.();
+        }
+      },
     });
   }
 

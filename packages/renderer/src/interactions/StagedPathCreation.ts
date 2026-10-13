@@ -1,3 +1,6 @@
+import { generateId } from '@repo/shared';
+import type { PresenceProvider } from '../core/PresenceProvider';
+import { createAuthoredLocalScenePublisher } from '../core/AuthoredLocalScenePublisher';
 import { cloneNode, type BaseNode } from '@repo/engine/nodes';
 import type {
   LocalSceneView,
@@ -9,6 +12,7 @@ import type { CanvasStateProvider } from '../types';
 export interface StagedPathCreationOptions {
   readonly localScene: LocalSceneView;
   readonly state: CanvasStateProvider;
+  readonly presence?: PresenceProvider;
   readonly owner?: OverlayOwner;
 }
 
@@ -29,12 +33,21 @@ export class StagedPathCreation {
     readonly parentId: string | null;
   } | null = null;
   private terminal = false;
+  private readonly previewId = generateId();
+  private readonly presence: PresenceProvider | undefined;
 
   constructor(options: StagedPathCreationOptions) {
     this.localScene = options.localScene;
+    this.presence = options.presence;
     this.state = options.state;
     this.owner = options.owner ?? Symbol('staged-path-creation');
-    this.overlay = options.localScene.forOwner(this.owner);
+    const scene = options.localScene.forOwner(this.owner);
+    this.overlay = options.presence
+      ? createAuthoredLocalScenePublisher(
+          options.presence,
+          this.previewId,
+        ).wrap(scene)
+      : scene;
   }
 
   get isActive(): boolean {
@@ -81,12 +94,14 @@ export class StagedPathCreation {
       this.release();
       return null;
     }
+    const end = this.presence?.beginAuthoredCommit?.(this.previewId);
     try {
       await this.state.commit(label, (scene) => {
         scene.addNode(staged.node, staged.parentId ?? undefined);
       });
       return staged.node;
     } finally {
+      end?.();
       this.release();
     }
   }
@@ -103,6 +118,7 @@ export class StagedPathCreation {
 
   private release(): void {
     this.staged = null;
+    this.overlay.clear();
     this.localScene.releaseOwner(this.owner);
   }
 }

@@ -42,8 +42,12 @@ export class RecentChanges {
    * here keeps the two accumulators consistent regardless of which getter the
    * consumer calls.
    */
-  private pendingTouchedComponents = new Map<string, Set<keyof NodeComponents>>();
+  private pendingTouchedComponents = new Map<
+    string,
+    Set<keyof NodeComponents>
+  >();
   private pendingTransformPositionOnly = new Map<string, boolean>();
+  private pendingFullChanges = new Set<string>();
 
   /** Record `id` as changed in the current batch AND in the cross-batch
    *  accumulator (every NodeOp records here). */
@@ -52,16 +56,32 @@ export class RecentChanges {
     this.pendingChangedNodeIds.add(id);
   }
 
+  /** A hierarchy change needs a full update even after earlier component edits. */
+  recordFullChange(id: string): void {
+    this.recordChanged(id);
+    this.pendingFullChanges.add(id);
+    this.pendingTouchedComponents.delete(id);
+    this.pendingTransformPositionOnly.delete(id);
+  }
+
   /** Union `prefixes` into the per-node touched-components accumulator. ONLY
    *  the `'touched'` op calls this; structural ops stay absent (= full update
    *  signal). No-op for an empty / absent prefix set. */
-  recordTouched(id: string, prefixes: ReadonlySet<keyof NodeComponents> | undefined): void {
+  recordTouched(
+    id: string,
+    prefixes: ReadonlySet<keyof NodeComponents> | undefined,
+  ): void {
+    if (this.pendingFullChanges.has(id)) return;
     if (!prefixes || prefixes.size === 0) return;
     const acc = getOrCreateSet(this.pendingTouchedComponents, id);
     for (const p of prefixes) acc.add(p);
   }
 
-  recordTransformPositionOnly(id: string, positionOnly: boolean | undefined): void {
+  recordTransformPositionOnly(
+    id: string,
+    positionOnly: boolean | undefined,
+  ): void {
+    if (this.pendingFullChanges.has(id)) return;
     if (positionOnly === undefined) return;
     this.pendingTransformPositionOnly.set(
       id,
@@ -98,6 +118,7 @@ export class RecentChanges {
   drainChangedNodeIds(): ReadonlySet<string> {
     const out = this.pendingChangedNodeIds;
     this.pendingChangedNodeIds = new Set();
+    this.pendingFullChanges.clear();
     // Lockstep: clear the touched accumulator alongside the id accumulator so
     // a consumer that drains ids only (e.g. the renderer's page-switch
     // stale-discard) can't leak stale touched keys into the next poll.
@@ -122,7 +143,10 @@ export class RecentChanges {
    * BOTH in the same poll MUST call `drainTouchedComponents()` BEFORE
    * `drainChangedNodeIds()`, or this returns empty.
    */
-  drainTouchedComponents(): ReadonlyMap<string, ReadonlySet<keyof NodeComponents>> {
+  drainTouchedComponents(): ReadonlyMap<
+    string,
+    ReadonlySet<keyof NodeComponents>
+  > {
     const out = this.pendingTouchedComponents;
     this.pendingTouchedComponents = new Map();
     return out;

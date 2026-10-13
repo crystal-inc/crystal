@@ -28,8 +28,12 @@ import { useMountEffect } from '@repo/shared/react';
 import type { RenderCoreCanvasEngine } from '@repo/renderer';
 import { createRenderCoreEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
-import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
-import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { useWorkspacePresence } from './collaboration/useWorkspacePresence';
+import { useOptionalWorkspaceDoc } from './WorkspaceDocContext';
+import {
+  getCurrentLocalScene,
+  setCurrentLocalScene,
+} from '@/features/editor/core/engine/currentLocalScene';
 import {
   publishCurrentCanvasEngine,
   type CanvasEngineResetPort,
@@ -78,6 +82,8 @@ export function useCanvasEngine(
   containerRef: RefObject<HTMLDivElement | null>,
   workspaceSignal: AbortSignal,
 ): void {
+  const presenceProvider = useWorkspacePresence();
+  const doc = useOptionalWorkspaceDoc();
   useMountEffect(() => {
     const container = containerRef.current;
     if (!container || workspaceSignal.aborted) return;
@@ -104,7 +110,7 @@ export function useCanvasEngine(
 
     // Production state/presence — the SAME instances the backend receives, so
     // committing gestures (drag/resize/create/…) route through `doc.atomic`.
-    const provider = createStateProvider();
+    const provider = createStateProvider(doc ? { document: doc } : undefined);
     // Accessibility is a product service beside the renderer. It observes the
     // same production provider and survives renderer failures until the canvas
     // root itself unmounts.
@@ -168,13 +174,15 @@ export function useCanvasEngine(
       // `useLiveEditSession` scrub previews) can mirror onto the SAME overlay the
       // renderer merges. Cleared on teardown below.
       const localScene = live.getLocalScene();
-      setCurrentLocalScene(localScene);
+      setCurrentLocalScene(localScene, presenceProvider);
       const offLocalScene = localScene?.subscribe(() => live.markDirty());
 
       return () => {
         // The published LocalScene is this engine's — drop it so a scrub after
         // teardown can't mirror onto a dead overlay.
-        setCurrentLocalScene(null);
+        if (getCurrentLocalScene(presenceProvider) === localScene) {
+          setCurrentLocalScene(null, presenceProvider);
+        }
         offLocalScene?.();
         // Dev-only: the render-core profiler handlers close over the engine, so
         // clear them on teardown — otherwise toggling a profiler checkbox after

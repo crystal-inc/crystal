@@ -1,3 +1,5 @@
+import { getDocumentPresence } from '@/features/editor/core/engine/presenceProvider';
+import type { PresenceProvider } from '@repo/renderer';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import {
   getWorkspaceEditAuthority,
@@ -13,8 +15,12 @@ import {
 import { Fragment, Slice, type Mark } from 'prosemirror-model';
 import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
-import { ySyncPlugin, ySyncPluginKey } from 'y-prosemirror';
-import type * as Y from 'yjs';
+import {
+  ySyncPlugin,
+  ySyncPluginKey,
+  getRelativeSelection,
+} from 'y-prosemirror';
+import * as Y from 'yjs';
 import {
   textSchema,
   type TextCreationProperties,
@@ -56,6 +62,7 @@ export interface MountTextEditorOptions {
    * every render — keeping geometry in sync with the canvas.
    */
   nodeId: string;
+  presence?: PresenceProvider;
   fragment: Y.XmlFragment;
   preset: TextPreset;
   /**
@@ -383,6 +390,12 @@ export function mountTextEditor(
   const state = EditorState.create({ schema: textSchema, plugins });
 
   const workspaceDocument = getCurrentDoc();
+  const documentPresence = workspaceDocument
+    ? getDocumentPresence(workspaceDocument)
+    : null;
+  const collaborationPresence =
+    options.presence ??
+    (workspaceDocument ? getDocumentPresence(workspaceDocument) : null);
   const canEdit = () =>
     workspaceDocument === null || isWorkspaceEditable(workspaceDocument);
   const view: EditorView = new EditorView(hostElement, {
@@ -457,6 +470,25 @@ export function mountTextEditor(
       useEditingStore
         .getState()
         .updateCursor(from, from === to ? null : from, from === to ? null : to);
+      if (!options.presence && documentPresence) {
+        // Reuse the live CRDT mapping rather than rebuilding text per pointer tick.
+        const sync:
+          | { binding?: Parameters<typeof getRelativeSelection>[0] }
+          | undefined = ySyncPluginKey.getState(next);
+        if (sync?.binding) {
+          const range = getRelativeSelection(sync.binding, next);
+          documentPresence.publishRelativeTextSelection({
+            nodeId,
+            anchor: Y.relativePositionToJSON(range.anchor),
+            head: Y.relativePositionToJSON(range.head),
+          });
+        }
+      } else
+        collaborationPresence?.publishLocalTextSelection?.({
+          nodeId,
+          from,
+          to,
+        });
       notifyActiveTextEditingContextChanged();
       if (shouldClaimTextEditingOwnershipForTransaction(tr)) {
         useEditingStore.getState().claimEditingOwnership(options.nodeId);
@@ -591,6 +623,7 @@ export function mountTextEditor(
     view,
     destroy: () => {
       releaseAuthority?.();
+      collaborationPresence?.publishLocalTextSelection?.(null);
       view.destroy();
     },
   };

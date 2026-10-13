@@ -232,7 +232,9 @@ function EditorOrigin({
             for await (const event of events) {
               if (signal.aborted) return;
               sinceSeq = event.seq;
-              refresh();
+              // Metadata (including thumbnails) cannot change access. Other
+              // kinds may affect a team/project ancestor, so keep them global.
+              if (event.kind !== 'changed') refresh();
             }
           } catch {
             /* The next connection refreshes current permission. */

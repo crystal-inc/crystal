@@ -103,6 +103,14 @@ class NodeLiveEditProjection implements LiveEditProjection<
     }));
   }
 
+  beginAuthoredCommit(): (() => void) | undefined {
+    return this.presence.beginAuthoredCommit?.(this.gestureId);
+  }
+
+  getCommitGestureId(): string {
+    return this.gestureId;
+  }
+
   capture(): undefined {
     return undefined;
   }
@@ -333,7 +341,16 @@ export class NodeLiveEditSession {
       projection: this.projection,
       readLatest: () => options.state.getGraph(),
       getCommitIdentity: () => options.state.getGraph(),
-      runAction: (label, action) => options.state.commit(label, action),
+      runAction: async (label, action) => {
+        const end = options.presence.beginAuthoredCommit?.(
+          this.projection.getCommitGestureId(),
+        );
+        try {
+          await options.state.commit(label, action);
+        } finally {
+          end?.();
+        }
+      },
     });
     devTrace('node-live-edit.created', () => ({
       sessionId: this.debugId,
@@ -341,6 +358,16 @@ export class NodeLiveEditSession {
       graph: devTraceObjectId(options.state.getGraph() as object, 'graph'),
       overlay: options.overlay ?? 'routed',
     }));
+  }
+
+  /** Scope direct authored amendments that deliberately bypass a second history action. */
+  runAuthoredCommit<T>(action: () => T): T {
+    const end = this.projection.beginAuthoredCommit();
+    try {
+      return action();
+    } finally {
+      end?.();
+    }
   }
 
   begin(nodeIds?: readonly string[]): void {

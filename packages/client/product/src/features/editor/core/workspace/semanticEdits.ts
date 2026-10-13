@@ -4,7 +4,7 @@ import {
   type EditIntent,
 } from '@repo/engine/operations';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { applyEditIntents } from '@repo/workspace';
+import { applyEditIntents, type WorkspaceDoc } from '@repo/workspace';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
@@ -21,9 +21,10 @@ export async function commitEditIntents(
   intents: readonly EditIntent[],
   graph: SceneGraphLike = requireGraph(),
   context?: WorkspaceOperationContext,
+  document: WorkspaceDoc | null = getCurrentDoc(),
 ): Promise<void> {
   if (intents.length === 0) return;
-  const doc = getCurrentDoc();
+  const doc = document;
   if (!doc) throw new Error('Cannot edit without an active workspace document');
   const page = findScenePage(doc, graph);
   if (!page) {
