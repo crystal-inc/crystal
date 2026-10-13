@@ -9,6 +9,9 @@ export type Step = (
       from: [number, number];
       to: [number, number];
       steps: number;
+      /** Additional work-count window from pointerup through the next settle.
+       * It overlaps the gesture/settle phases, which retain their existing meaning. */
+      releasePhase?: string;
       buttons?: number;
       shift?: boolean;
       /**

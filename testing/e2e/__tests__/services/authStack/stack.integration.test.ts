@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
+import { createORPCClient } from '@orpc/client';
+import { RPCLink } from '@orpc/client/fetch';
+import type { ContractRouterClient } from '@orpc/contract';
+import { onboardingContract } from '@repo/api-contracts/onboarding';
+import { E2E_NATIVE_APP_ORIGIN } from '../../../services/authStack/serverEnv.ts';
 
 import {
   isPortFree,
@@ -24,7 +29,10 @@ test(
     const { port } = resolveE2EApiServer();
     const stack = await startAuthStack({
       documentTransportFault: true,
-      log: (line) => console.log(`[auth-stack] ${line}`),
+      log: (line) => {
+        if (!line.startsWith('server stdout:'))
+          console.log(`[auth-stack] ${line}`);
+      },
     });
     try {
       // 401, not 200: auth is mounted and answers, and nobody is signed in yet.
@@ -91,18 +99,21 @@ test(
         csrfToken: string;
         principal: { userId: string };
       };
-      const onboarding = await fetch(`${stack.apiOrigin}/rpc/onboarding/get`, {
-        method: 'POST',
-        headers: {
-          Origin: stack.webOrigin,
-          Cookie: jar,
-          'Content-Type': 'application/json',
-          'x-crystal-csrf': payload.csrfToken,
+      const onboardingResponse = await fetch(
+        `${stack.apiOrigin}/rpc/onboarding/get`,
+        {
+          method: 'POST',
+          headers: {
+            Origin: stack.webOrigin,
+            Cookie: jar,
+            'Content-Type': 'application/json',
+            'x-crystal-csrf': payload.csrfToken,
+          },
+          body: JSON.stringify({ json: null }),
         },
-        body: JSON.stringify({ json: null }),
-      });
+      );
       assert.equal(
-        onboarding.status,
+        onboardingResponse.status,
         200,
         'actual account onboarding RPC must resolve its production module',
       );
@@ -128,8 +139,44 @@ test(
         signIn.headers
           .getSetCookie()
           .some((cookie) => cookie.startsWith('crystal_access_token=')),
-        `sign-in must set crystal_access_token; got ${JSON.stringify(signIn.headers.getSetCookie())}`,
+        'sign-in must set crystal_access_token',
       );
+
+      // A separate product session must see durable completion. Provisioning
+      // signed its own session out; no local flag/cache can satisfy this read.
+      const nativeSignIn = await fetch(
+        `${stack.apiOrigin}/auth/password/sign-in`,
+        {
+          method: 'POST',
+          headers: {
+            Origin: E2E_NATIVE_APP_ORIGIN,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(account),
+        },
+      );
+      assert.equal(nativeSignIn.status, 200);
+      const nativeSession: unknown = await nativeSignIn.json();
+      assert.ok(
+        nativeSession !== null &&
+          typeof nativeSession === 'object' &&
+          'accessToken' in nativeSession &&
+          typeof nativeSession.accessToken === 'string',
+      );
+      const client = createORPCClient<
+        ContractRouterClient<typeof onboardingContract>
+      >(
+        new RPCLink({
+          url: `${stack.apiOrigin}/rpc/onboarding`,
+          headers: {
+            Origin: E2E_NATIVE_APP_ORIGIN,
+            Authorization: `Bearer ${nativeSession.accessToken}`,
+          },
+        }),
+      );
+      const onboarding = await client.get();
+      assert.equal(onboarding.status, 'completed');
+      assert.deepEqual(await client.get(), onboarding);
     } finally {
       await stack.stop();
     }

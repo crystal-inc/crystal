@@ -172,6 +172,7 @@ function makeStateProvider(initial: SceneGraph): {
     createInstance: vi.fn().mockReturnValue(null),
     removeComponent: vi.fn(),
     toggleAutoLayoutOnSelection: vi.fn(),
+    nudgeSelection: vi.fn(),
     subscribe: (cb: () => void) => {
       subs.add(cb);
       return () => subs.delete(cb);
@@ -681,8 +682,10 @@ describe('native presented scene capture', () => {
 });
 
 function makeEyedropperContext(): SharedEngineContext {
+  const canvas = makeCanvas();
+  canvas.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
   return {
-    canvas: makeCanvas(),
+    canvas,
     state: { setCursor: () => {} },
     getPlugin: () => undefined,
   } as unknown as SharedEngineContext;
@@ -691,7 +694,8 @@ function makeEyedropperContext(): SharedEngineContext {
 describe('EyedropperHandler — awaited sampler (Task F2-2)', () => {
   it('awaits an async sampler and delivers the color to onPick', async () => {
     const rgba: RGBA = { r: 0.1, g: 0.2, b: 0.3, a: 1 };
-    const handler = new EyedropperHandler((_x, _y) => Promise.resolve(rgba));
+    const sampler = vi.fn((_x: number, _y: number) => Promise.resolve(rgba));
+    const handler = new EyedropperHandler(sampler);
     handler.init(makeEyedropperContext());
     const picked: RGBA[] = [];
     handler.activate(
@@ -705,13 +709,15 @@ describe('EyedropperHandler — awaited sampler (Task F2-2)', () => {
     );
     await flushMicrotasks();
 
+    expect(sampler).toHaveBeenCalledExactlyOnceWith(10, 20);
     expect(picked).toEqual([rgba]);
     handler.destroy();
   });
 
   it('still delivers a sync sampler result unchanged', async () => {
     const rgba: RGBA = { r: 0.5, g: 0.6, b: 0.7, a: 1 };
-    const handler = new EyedropperHandler((_x, _y) => rgba);
+    const sampler = vi.fn((_x: number, _y: number) => rgba);
+    const handler = new EyedropperHandler(sampler);
     handler.init(makeEyedropperContext());
     const picked: RGBA[] = [];
     handler.activate(
@@ -725,6 +731,7 @@ describe('EyedropperHandler — awaited sampler (Task F2-2)', () => {
     );
     await flushMicrotasks();
 
+    expect(sampler).toHaveBeenCalledExactlyOnceWith(5, 6);
     expect(picked).toEqual([rgba]);
     handler.destroy();
   });

@@ -16,6 +16,7 @@ import {
   type TextCreationProperties,
 } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { drainNodeChanges } from '../_nodeChanges';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import {
@@ -939,10 +940,9 @@ describe('text intrinsic sizing — first-frame lifecycle', () => {
 describe('text intrinsic sizing — a large remote update settles across frames', () => {
   /**
    * The engine's frame loop, reduced to what Scene Geometry sees: each frame
-   * drains the graph's dirty accumulators (touched components FIRST, as the
-   * DirtyTracker does), unions whatever a system `markNode`-ed during the
-   * previous frame, and runs `update` only when that set is non-empty — an
-   * empty dirty set is a frame the engine sleeps through.
+   * drains the graph's coherent change journal, unions whatever a system
+   * `markNode`-ed during the previous frame, and runs `update` only when that
+   * set is non-empty — an empty dirty set is a frame the engine sleeps through.
    */
   function frameLoop(graph: ReturnType<typeof createStandaloneSceneGraph>) {
     const marked = new Set<string>();
@@ -961,21 +961,15 @@ describe('text intrinsic sizing — a large remote update settles across frames'
         markNode: (id: string) => marked.add(id),
       },
     } as never);
-    graph.getRecentTouchedComponents();
-    graph.getRecentChangedNodeIds();
+    graph.getRecentNodeChanges();
     system.update();
     marked.clear();
     /** Run one frame; `false` when the loop would have slept instead. */
     const frame = (): boolean => {
-      const touches = graph.getRecentTouchedComponents();
-      const nodes = new Set([...graph.getRecentChangedNodeIds(), ...marked]);
+      const { nodes: changed, nodeTouches } = drainNodeChanges(graph);
+      const nodes = new Set([...changed, ...marked]);
       marked.clear();
       if (nodes.size === 0) return false;
-      const nodeTouches = new Map<string, Set<never>>();
-      for (const id of nodes) {
-        const touched = touches.get(id);
-        if (touched) nodeTouches.set(id, new Set(touched) as Set<never>);
-      }
       system.update({
         isEmpty: false,
         nodes,
@@ -1131,7 +1125,7 @@ describe('text intrinsic sizing — a large remote update settles across frames'
       ids.filter(
         (id) =>
           geometryTestScene(graph).getEffectiveNode(id)!.components.transform
-            .width !== 130,
+            .width !== CANONICAL.logicalSize.width,
       ),
     ).toEqual([]);
     // The oversized node keeps its box and stays reported, not owed.
@@ -1183,14 +1177,14 @@ describe('text intrinsic sizing — a large remote update settles across frames'
       ids.filter(
         (id) =>
           geometryTestScene(graph).getEffectiveNode(id)!.components.transform
-            .width !== 130,
+            .width !== CANONICAL.logicalSize.width,
       ),
     ).toEqual([]);
     const box = geometryTestScene(graph).getEffectiveNode(stack.id)!.components
       .transform;
     expect({ width: box.width, height: box.height }).toEqual({
-      width: 130,
-      height: 200 * 122,
+      width: CANONICAL.logicalSize.width,
+      height: 200 * CANONICAL.logicalSize.height,
     });
   });
 });

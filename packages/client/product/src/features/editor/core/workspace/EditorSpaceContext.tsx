@@ -1,0 +1,576 @@
+import { createSharedResourceBudget } from '@repo/renderer';
+import {
+  createContext,
+  use,
+  useCallback,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
+import {
+  createEditorSpaceStorage,
+  type SavedEditorTab,
+} from '../storage/editorSpaceStorage';
+import { createPortal } from 'react-dom';
+import { createEditorSpacePersistence } from '../editor-space/editorSpacePersistence';
+import { createEditorPaneLayout } from '../editor-space/editorPaneLayout';
+import { createToolsContent } from '../editor-space/toolsContent';
+import { useMountEffect } from '@repo/shared/react';
+import {
+  createEditorSpace,
+  type EditorContentAdapter,
+} from '../editor-space/editorSpace';
+
+export interface EditorPaneContent {
+  readonly adapter: EditorContentAdapter;
+  readonly render: ReactNode;
+  readonly title?: string;
+  close(): void;
+}
+export interface EditorPane {
+  readonly id: string;
+  readonly tabs: readonly EditorPaneContent[];
+  readonly activeViewId: string | null;
+  readonly hidden: boolean;
+  /**
+   * The place this pane belongs to — today, the Main page it was opened
+   * beside — or `null` for a pane that belongs everywhere. A pane is only on
+   * screen while the space's current anchor matches; leaving its page leaves
+   * it behind, and returning brings it back. Opaque here: the container
+   * compares keys and never interprets them.
+   */
+  readonly anchor: string | null;
+}
+
+/** Where the space currently is, as an opaque key panes are anchored to. */
+export interface EditorSpaceAnchorSource {
+  get(): string | null;
+  /** Fires when the current anchor changes or an anchor stops existing. */
+  subscribe(listener: () => void): () => void;
+  /**
+   * Whether the place an anchor names still exists. A pane anchored to a
+   * place that is gone — its page was deleted — can never be shown again,
+   * so the space closes it. Anchors this source does not recognise exist.
+   */
+  exists(anchor: string): boolean;
+}
+const NO_ANCHOR = () => null;
+
+/** Whether a pane belongs where the space currently is. */
+export function isAnchoredAt(
+  pane: Pick<EditorPane, 'anchor'>,
+  anchor: string | null,
+): boolean {
+  return pane.anchor === null || pane.anchor === anchor;
+}
+const noAnchorSubscribe = () => () => {};
+export interface WorkArea {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+const EMPTY_AREA: WorkArea = { x: 0, y: 0, width: 0, height: 0 };
+const ContentContext = createContext<{
+  active: boolean;
+  outlet: HTMLElement | null;
+} | null>(null);
+export function useEditorContentMount() {
+  return use(ContentContext);
+}
+export function EditorContentPresentation({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const mount = useEditorContentMount();
+  return mount
+    ? mount.active && mount.outlet
+      ? createPortal(children, mount.outlet)
+      : null
+    : children;
+}
+
+export interface EditorSpacePersistence {
+  readonly ownerId: string;
+  readonly content: Readonly<
+    Record<string, (tab: SavedEditorTab) => EditorPaneContent | null>
+  >;
+}
+
+/** Tabs own canonical content, while an outlet owns only the currently visible runtime. */
+function useOwnedEditorSpace(
+  space: ReturnType<typeof createEditorSpace>,
+  persistence?: EditorSpacePersistence,
+) {
+  const [resourceBudgets] = useState(createSharedResourceBudget);
+  const [storage] = useState(() =>
+    persistence ? createEditorSpaceStorage(persistence.ownerId) : null,
+  );
+  const [initial] = useState(() => storage?.read() ?? null);
+  const [layoutOwner] = useState(() => createEditorPaneLayout(initial?.layout));
+  const layout = useSyncExternalStore(
+    layoutOwner.subscribe,
+    layoutOwner.getSnapshot,
+  );
+  const [panes, setPanesState] = useState<readonly EditorPane[]>(
+    () =>
+      initial?.panes.flatMap((pane) => {
+        const tabs = pane.tabs.flatMap((tab) => {
+          const kind = tab.descriptor.resource.kind;
+          const restore =
+            persistence && Object.hasOwn(persistence.content, kind)
+              ? persistence.content[kind]
+              : undefined;
+          const restored =
+            kind === 'tools'
+              ? createToolsContent(pane.id, tab.descriptor)
+              : restore?.(tab);
+          return restored ? [restored] : [];
+        });
+        // Upgrade the previous empty picker to an owned new tab on restore.
+        const picker =
+          pane.activeViewId === null ? createToolsContent(pane.id) : null;
+        if (picker) tabs.push(picker);
+        return tabs.length
+          ? [
+              {
+                ...pane,
+                anchor: pane.anchor ?? null,
+                tabs,
+                activeViewId:
+                  picker?.adapter.descriptor.viewId ??
+                  (tabs.some(
+                    (tab) =>
+                      tab.adapter.descriptor.viewId === pane.activeViewId,
+                  )
+                    ? pane.activeViewId
+                    : tabs[0]!.adapter.descriptor.viewId),
+              },
+            ]
+          : [];
+      }) ?? [],
+  );
+  const panesRef = useRef(panes);
+  const mainViews = useRef(
+    new Map(initial?.mainViews.map((view) => [view.key, view.viewState]) ?? []),
+  );
+  const persistenceOwner = useRef<ReturnType<
+    typeof createEditorSpacePersistence
+  > | null>(null);
+  const getPersistenceOwner = () => {
+    // Events and mount lifecycle own checkpoint creation; rendering never reads the live refs.
+    if (!persistenceOwner.current)
+      persistenceOwner.current = createEditorSpacePersistence(() =>
+        storage?.write({
+          version: 1,
+          layout: layoutOwner.getSnapshot(),
+          panes: panesRef.current.map((pane) => ({
+            ...pane,
+            tabs: pane.tabs.map((tab) => ({
+              descriptor: tab.adapter.descriptor,
+              title: tab.adapter.getMetadata?.().title || tab.title,
+              viewState: tab.adapter.captureViewState?.() ?? null,
+            })),
+          })),
+          mainViews: [...mainViews.current].map(([key, viewState]) => ({
+            key,
+            viewState,
+          })),
+        }),
+      );
+    return persistenceOwner.current;
+  };
+  const checkpoint = () => getPersistenceOwner().request();
+  const setPanes = (
+    update: (previous: readonly EditorPane[]) => readonly EditorPane[],
+  ) => {
+    panesRef.current = update(panesRef.current);
+    setPanesState(panesRef.current);
+    checkpoint();
+  };
+  // Live view ownership, not a derived cache. Lifetime ends only on explicit close or product teardown.
+  const owners = useRef(
+    new Map(
+      panes.flatMap((pane) =>
+        pane.tabs.map((tab) => [tab.adapter.descriptor.viewId, tab] as const),
+      ),
+    ),
+  );
+  const subscriptions = useRef(new Map<string, () => void>());
+  const observeContent = (content: EditorPaneContent) => {
+    const id = content.adapter.descriptor.viewId;
+    if (subscriptions.current.has(id)) return;
+    const release = content.adapter.subscribeViewState?.(checkpoint);
+    if (release) subscriptions.current.set(id, release);
+  };
+  const lifetime = useRef(0);
+  const [outlets, setOutlets] = useState<ReadonlyMap<string, HTMLElement>>(
+    new Map(),
+  );
+  const [workArea, setWorkArea] = useState(EMPTY_AREA);
+  const [anchorSource, setAnchorSource] =
+    useState<EditorSpaceAnchorSource | null>(null);
+  const anchorSourceRef = useRef<EditorSpaceAnchorSource | null>(null);
+  const anchor = useSyncExternalStore(
+    anchorSource?.subscribe ?? noAnchorSubscribe,
+    anchorSource?.get ?? NO_ANCHOR,
+  );
+  // Read in event handlers, where the subscribed value may be a render behind.
+  const currentAnchor = () => anchorSourceRef.current?.get() ?? null;
+  const mainFocus = () =>
+    space.focus('main-canvas', { awaitRegistration: true });
+  const open = (content: EditorPaneContent) => {
+    const { viewId, paneId, resource } = content.adapter.descriptor;
+    if (owners.current.has(viewId))
+      throw new Error(`Editor tab ${viewId} is already open`);
+    const pane = panesRef.current.find((value) => value.id === paneId);
+    const active = pane?.tabs.find(
+      (tab) => tab.adapter.descriptor.viewId === pane.activeViewId,
+    );
+    // Choosing content fills the selected new tab; another plus always adds one.
+    const replaced =
+      resource.kind !== 'tools' &&
+      active?.adapter.descriptor.resource.kind === 'tools'
+        ? active
+        : undefined;
+    if (replaced) {
+      const replacedId = replaced.adapter.descriptor.viewId;
+      owners.current.delete(replacedId);
+      subscriptions.current.get(replacedId)?.();
+      subscriptions.current.delete(replacedId);
+      replaced.close();
+    }
+    owners.current.set(viewId, content);
+    observeContent(content);
+    const preserveMaximize =
+      layoutOwner.getSnapshot().maximizedPaneId === paneId &&
+      (replaced || resource.kind === 'tools');
+    if (!preserveMaximize) layoutOwner.restore();
+    if (preserveMaximize) space.focus(viewId, { awaitRegistration: true });
+    else mainFocus();
+    setPanes((previous) => {
+      const pane = previous.find((value) => value.id === paneId);
+      const next: EditorPane = {
+        id: paneId,
+        tabs: replaced
+          ? (pane?.tabs ?? []).map((tab) => (tab === replaced ? content : tab))
+          : [...(pane?.tabs ?? []), content],
+        activeViewId: viewId,
+        hidden: false,
+        // Opening content beside Main anchors the pane HERE: a split belongs
+        // to the page it was made on, even if it was made on another before.
+        anchor: currentAnchor(),
+      };
+      return pane
+        ? previous.map((value) => (value.id === paneId ? next : value))
+        : [...previous, next];
+    });
+  };
+  const openTools = (paneId = 'side') => open(createToolsContent(paneId));
+  const activateMain = () => {
+    if (layoutOwner.getSnapshot().maximizedPaneId !== null)
+      layoutOwner.maximize('main');
+    mainFocus();
+  };
+  const select = (viewId: string) => {
+    const content = owners.current.get(viewId);
+    if (!content || content.adapter.signal.aborted) return;
+    if (layoutOwner.getSnapshot().maximizedPaneId !== null)
+      layoutOwner.maximize(content.adapter.descriptor.paneId);
+    setPanes((previous) =>
+      previous.map((pane) =>
+        pane.id === content.adapter.descriptor.paneId
+          ? { ...pane, activeViewId: viewId, hidden: false }
+          : pane,
+      ),
+    );
+    if (
+      content.adapter.descriptor.resource.kind === 'tools' &&
+      layoutOwner.getSnapshot().maximizedPaneId === null
+    )
+      mainFocus();
+    else space.focus(viewId, { awaitRegistration: true });
+  };
+  const close = (viewId?: string) => {
+    const id = viewId ?? panes.find((pane) => pane.id === 'side')?.activeViewId;
+    if (!id) return;
+    const content = owners.current.get(id);
+    if (!content) return;
+    if (
+      panes.find((pane) => pane.id === content.adapter.descriptor.paneId)?.tabs
+        .length === 1
+    )
+      layoutOwner.restore();
+    if (space.getFocusedViewId() === id) {
+      const pane = panes.find((value) => value.tabs.includes(content));
+      const siblings = pane?.tabs.filter((tab) => tab !== content) ?? [];
+      const replacement =
+        siblings[
+          Math.min(pane?.tabs.indexOf(content) ?? 0, siblings.length - 1)
+        ];
+      if (replacement && layoutOwner.getSnapshot().maximizedPaneId === pane?.id)
+        space.focus(replacement.adapter.descriptor.viewId, {
+          awaitRegistration: true,
+        });
+      else mainFocus();
+    }
+    owners.current.delete(id);
+    subscriptions.current.get(id)?.();
+    subscriptions.current.delete(id);
+    content.close();
+    setPanes((previous) =>
+      previous
+        .map((pane) => {
+          if (!pane.tabs.includes(content)) return pane;
+          const index = pane.tabs.indexOf(content);
+          const tabs = pane.tabs.filter((tab) => tab !== content);
+          return {
+            ...pane,
+            tabs,
+            activeViewId:
+              pane.activeViewId === id
+                ? (tabs[Math.min(index, tabs.length - 1)]?.adapter.descriptor
+                    .viewId ?? null)
+                : pane.activeViewId,
+          };
+        })
+        .filter((pane) => pane.tabs.length > 0),
+    );
+  };
+  const hide = (paneId = 'side') => {
+    if (layoutOwner.getSnapshot().maximizedPaneId !== null)
+      layoutOwner.restore();
+    mainFocus();
+    setPanes((previous) =>
+      previous.map((pane) =>
+        pane.id === paneId ? { ...pane, hidden: true } : pane,
+      ),
+    );
+  };
+  const show = (paneId = 'side') =>
+    setPanes((previous) =>
+      previous.map((pane) =>
+        pane.id === paneId
+          ? { ...pane, hidden: false, anchor: currentAnchor() }
+          : pane,
+      ),
+    );
+  const publishOutlet = useCallback(
+    (paneId: string, outlet: HTMLElement | null) =>
+      setOutlets((previous) => {
+        if ((previous.get(paneId) ?? null) === outlet) return previous;
+        const next = new Map(previous);
+        if (outlet) next.set(paneId, outlet);
+        else next.delete(paneId);
+        return next;
+      }),
+    [],
+  );
+  /**
+   * The editor below says where the space is (Main's page) by registering a
+   * source once; the space reads it as an external store. Leaving a pane's
+   * anchor takes the keyboard back to Main, since the pane it was in is no
+   * longer on screen.
+   */
+  const registerAnchor = (source: EditorSpaceAnchorSource) => {
+    anchorSourceRef.current = source;
+    setAnchorSource(source);
+    // A pane whose anchor is gone can never come back on screen: close its
+    // content rather than keep it alive, and persisted, forever.
+    const closeOrphans = () => {
+      const orphans = panesRef.current.filter(
+        (pane) => pane.anchor !== null && !source.exists(pane.anchor),
+      );
+      if (orphans.length === 0) return;
+      const focusedId = space.getFocusedViewId();
+      for (const pane of orphans)
+        for (const tab of pane.tabs) {
+          const id = tab.adapter.descriptor.viewId;
+          if (id === focusedId)
+            space.focus('main-canvas', { awaitRegistration: true });
+          owners.current.delete(id);
+          subscriptions.current.get(id)?.();
+          subscriptions.current.delete(id);
+          tab.close();
+        }
+      if (
+        orphans.some(
+          (pane) => pane.id === layoutOwner.getSnapshot().maximizedPaneId,
+        )
+      )
+        layoutOwner.restore();
+      panesRef.current = panesRef.current.filter(
+        (pane) => !orphans.includes(pane),
+      );
+      setPanesState(panesRef.current);
+      getPersistenceOwner().request();
+    };
+    closeOrphans();
+    let previous = source.get();
+    const release = source.subscribe(() => {
+      closeOrphans();
+      const here = source.get();
+      if (here === previous) return;
+      previous = here;
+      const focusedId = space.getFocusedViewId();
+      const owner = panesRef.current.find((pane) =>
+        pane.tabs.some((tab) => tab.adapter.descriptor.viewId === focusedId),
+      );
+      if (owner && !isAnchoredAt(owner, here))
+        space.focus('main-canvas', { awaitRegistration: true });
+      // A maximize is a state of the split it was made in; carried to
+      // another page it would hide that page's own split on the way back.
+      layoutOwner.restore();
+    });
+    return () => {
+      release();
+      if (anchorSourceRef.current !== source) return;
+      anchorSourceRef.current = null;
+      setAnchorSource(null);
+    };
+  };
+  const publishWorkArea = useCallback(
+    (area: WorkArea) =>
+      setWorkArea((previous) =>
+        previous.x === area.x &&
+        previous.y === area.y &&
+        previous.width === area.width &&
+        previous.height === area.height
+          ? previous
+          : area,
+      ),
+    [],
+  );
+  useMountEffect(() => {
+    const owner = getPersistenceOwner();
+    const generation = ++lifetime.current;
+    for (const content of owners.current.values()) observeContent(content);
+    const maximizeId = layoutOwner.getSnapshot().maximizedPaneId;
+    const maximized = panesRef.current.find(
+      (pane) => pane.id === maximizeId && !pane.hidden,
+    );
+    if (maximizeId === 'main') mainFocus();
+    else {
+      if (maximizeId && !maximized) layoutOwner.restore();
+      if (maximized?.activeViewId)
+        space.focus(maximized.activeViewId, { awaitRegistration: true });
+    }
+    const releaseLayout = layoutOwner.subscribe(checkpoint);
+    window.addEventListener('pagehide', owner.flush);
+    return () => {
+      owner.flush();
+      releaseLayout();
+      window.removeEventListener('pagehide', owner.flush);
+      for (const release of subscriptions.current.values()) release();
+      subscriptions.current.clear();
+      // React may replay a mount cleanup. Terminal request close belongs to the actual lifetime.
+      queueMicrotask(() => {
+        if (lifetime.current !== generation) return;
+        owner.dispose();
+        for (const content of owners.current.values()) content.close();
+        owners.current.clear();
+      });
+    };
+  });
+  const sidePane = panes.find((pane) => pane.id === 'side');
+  const sidePaneVisible =
+    !!sidePane && !sidePane.hidden && isAnchoredAt(sidePane, anchor);
+  const sidePaneShown = sidePaneVisible && layout.maximizedPaneId !== 'main';
+  const side =
+    sidePane && sidePaneShown
+      ? (sidePane.tabs.find(
+          (tab) => tab.adapter.descriptor.viewId === sidePane.activeViewId,
+        ) ?? null)
+      : null;
+  const maximize = (paneId = 'side') => {
+    const pane = panes.find((value) => value.id === paneId);
+    if (
+      !pane ||
+      pane.hidden ||
+      !isAnchoredAt(pane, anchor) ||
+      !pane.activeViewId
+    )
+      return;
+    layoutOwner.maximize(paneId);
+    space.focus(pane.activeViewId, { awaitRegistration: true });
+  };
+  return {
+    persistenceEnabled: storage !== null,
+    checkpoint,
+    getMainViewState: (key: string) => mainViews.current.get(key),
+    saveMainViewState: (key: string, viewState: unknown) => {
+      mainViews.current.set(key, viewState);
+      checkpoint();
+    },
+    resourceBudgets,
+    maximize,
+    restore: layoutOwner.restore,
+    side,
+    sidePane,
+    sidePaneVisible,
+    sidePaneShown,
+    anchor,
+    registerAnchor,
+    layout,
+    layoutOwner,
+    panes,
+    outlets,
+    open,
+    openTools,
+    activateMain,
+    select,
+    close,
+    hide,
+    show,
+    focus: space.focus,
+    space,
+    workArea,
+    publishWorkArea,
+    publishOutlet,
+  };
+}
+const Context = createContext<ReturnType<typeof useOwnedEditorSpace> | null>(
+  null,
+);
+
+/** Compose above Main navigation; standalone editors may supply their own command space. */
+export function EditorSpaceProvider({
+  space: supplied,
+  children,
+  persistence,
+}: {
+  persistence?: EditorSpacePersistence;
+  space?: ReturnType<typeof createEditorSpace>;
+  children: ReactNode;
+}) {
+  const [owned] = useState(createEditorSpace);
+  const value = useOwnedEditorSpace(supplied ?? owned, persistence);
+  return (
+    <Context value={value}>
+      {children}
+      {value.panes.flatMap((pane) =>
+        pane.tabs.map((tab) => (
+          <ContentContext
+            key={tab.adapter.descriptor.viewId}
+            value={{
+              active:
+                !pane.hidden &&
+                isAnchoredAt(pane, value.anchor) &&
+                (value.layout.maximizedPaneId === null ||
+                  value.layout.maximizedPaneId === pane.id) &&
+                pane.activeViewId === tab.adapter.descriptor.viewId,
+              outlet: value.outlets.get(pane.id) ?? null,
+            }}
+          >
+            {tab.render}
+          </ContentContext>
+        )),
+      )}
+    </Context>
+  );
+}
+export function useEditorSpace() {
+  return use(Context);
+}

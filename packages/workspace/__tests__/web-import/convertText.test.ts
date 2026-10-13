@@ -16,7 +16,12 @@ function textNode(
     opacity: 1,
     fills: [],
     cornerRadius: 0,
-    text: { fontSize: 16, fontFamily: 'Inter', color: { r: 0, g: 0, b: 0, a: 1 }, ...text },
+    text: {
+      fontSize: 16,
+      fontFamily: 'Inter',
+      color: { r: 0, g: 0, b: 0, a: 1 },
+      ...text,
+    },
   };
 }
 
@@ -32,6 +37,14 @@ function readDoc(node: WebTextNode) {
 }
 
 describe('convertText', () => {
+  it('preserves translucent text colors', () => {
+    expect(
+      readDoc(
+        textNode({ characters: 'alpha', color: { r: 1, g: 0, b: 0, a: 0.25 } }),
+      ).marks.color,
+    ).toBe('#ff000040');
+  });
+
   it('emits lineHeight / letterSpacing / textDecoration / textCase marks + paragraph align', () => {
     const { textAlign, marks } = readDoc(
       textNode({
@@ -53,7 +66,12 @@ describe('convertText', () => {
   });
 
   it('passes through a percent line-height', () => {
-    const { marks } = readDoc(textNode({ characters: 'x', lineHeight: { unit: 'percent', value: 150 } }));
+    const { marks } = readDoc(
+      textNode({
+        characters: 'x',
+        lineHeight: { unit: 'percent', value: 150 },
+      }),
+    );
     expect(marks.lineHeight).toEqual({ unit: 'percent', value: 150 });
   });
 
@@ -67,8 +85,13 @@ describe('convertText', () => {
   });
 
   it('emits the captured fontWeight + italic faithfully', () => {
-    expect(readDoc(textNode({ characters: 'Light', fontWeight: 300 })).marks.fontWeight).toBe(300);
-    const { marks } = readDoc(textNode({ characters: 'Bold', fontWeight: 700, fontStyle: 'italic' }));
+    expect(
+      readDoc(textNode({ characters: 'Light', fontWeight: 300 })).marks
+        .fontWeight,
+    ).toBe(300);
+    const { marks } = readDoc(
+      textNode({ characters: 'Bold', fontWeight: 700, fontStyle: 'italic' }),
+    );
     expect(marks.fontWeight).toBe(700);
     expect(marks.fontStyle).toBe('italic');
   });
@@ -80,18 +103,24 @@ describe('convertText', () => {
   });
 
   it('does not emit a textDecoration/textCase mark for the "none" value', () => {
-    const { marks } = readDoc(textNode({ characters: 'x', textDecoration: 'none', textCase: 'none' }));
+    const { marks } = readDoc(
+      textNode({ characters: 'x', textDecoration: 'none', textCase: 'none' }),
+    );
     expect(marks.textDecoration).toBeUndefined();
     expect(marks.textCase).toBeUndefined();
   });
 
   it('canonicalizes captured fontSize before marks and layout consume it', () => {
-    expect(readDoc(textNode({ characters: 'small', fontSize: 0 })).marks.fontSize).toBe(1);
     expect(
-      readDoc(textNode({ characters: 'large', fontSize: 200_000 })).marks.fontSize,
+      readDoc(textNode({ characters: 'small', fontSize: 0 })).marks.fontSize,
+    ).toBe(1);
+    expect(
+      readDoc(textNode({ characters: 'large', fontSize: 200_000 })).marks
+        .fontSize,
     ).toBe(100_000);
     expect(
-      readDoc(textNode({ characters: 'invalid', fontSize: Number.NaN })).marks.fontSize,
+      readDoc(textNode({ characters: 'invalid', fontSize: Number.NaN })).marks
+        .fontSize,
     ).toBe(16);
   });
 });
@@ -99,26 +128,117 @@ describe('convertText', () => {
 describe('convertText autoResize (font-substitution sizing)', () => {
   it('single line aligned left → auto-width (self-sizes to the substituted font)', () => {
     // fontSize 16, lineHeight 20px, box 20px tall ⇒ one line; left-aligned.
-    const c = convertText(textNode({ characters: 'Label', fontSize: 16, lineHeight: { unit: 'px', value: 20 } }, { height: 20 }));
+    const c = convertText(
+      textNode(
+        {
+          characters: 'Label',
+          fontSize: 16,
+          lineHeight: { unit: 'px', value: 20 },
+        },
+        { height: 20 },
+      ),
+    );
     expect(c.autoResize).toBe('auto-width');
   });
 
   it('single line but centered → auto-height (keep the box so alignment stays put)', () => {
     const c = convertText(
-      textNode({ characters: 'Label', fontSize: 16, lineHeight: { unit: 'px', value: 20 }, textAlign: 'center' }, { height: 20 }),
+      textNode(
+        {
+          characters: 'Label',
+          fontSize: 16,
+          lineHeight: { unit: 'px', value: 20 },
+          textAlign: 'center',
+        },
+        { height: 20 },
+      ),
     );
     expect(c.autoResize).toBe('auto-height');
   });
 
   it('multi-line aligned left → auto-height (keep the captured column width)', () => {
     // box 80px tall at a 20px line box ⇒ ~4 lines.
-    const c = convertText(textNode({ characters: 'A paragraph', fontSize: 16, lineHeight: { unit: 'px', value: 20 } }, { height: 80 }));
+    const c = convertText(
+      textNode(
+        {
+          characters: 'A paragraph',
+          fontSize: 16,
+          lineHeight: { unit: 'px', value: 20 },
+        },
+        { height: 80 },
+      ),
+    );
     expect(c.autoResize).toBe('auto-height');
   });
 
   it('uses the ~1.25 default line box when no line-height is captured', () => {
     // fontSize 40 ⇒ ≈50px line box; a 48px-tall box is still one line → auto-width.
-    const c = convertText(textNode({ characters: 'Heading', fontSize: 40 }, { height: 48 }));
+    const c = convertText(
+      textNode({ characters: 'Heading', fontSize: 40 }, { height: 48 }),
+    );
     expect(c.autoResize).toBe('auto-width');
   });
 });
+
+it('preserves mixed typography and explicit breaks within one reflowing paragraph', () => {
+  const node = textNode({ characters: 'Normal bold\nred' });
+  const style = node.text;
+  node.text.runs = [
+    { ...style, characters: 'Normal ', fontFamily: 'Captured normal' },
+    {
+      ...style,
+      characters: 'bold',
+      fontFamily: 'Captured bold',
+      fontWeight: 700,
+    },
+    { ...style, characters: '\nred', color: { r: 1, g: 0, b: 0, a: 1 } },
+  ];
+  expect(textFragmentToPmJson(convertText(node).doc)).toMatchObject({
+    content: [
+      {
+        content: [
+          {
+            text: 'Normal ',
+            marks: expect.arrayContaining([
+              expect.objectContaining({
+                type: 'fontFamily',
+                attrs: { value: 'Captured normal', tokenRef: null },
+              }),
+            ]),
+          },
+          {
+            text: 'bold',
+            marks: expect.arrayContaining([
+              expect.objectContaining({
+                type: 'fontWeight',
+                attrs: { value: 700, tokenRef: null },
+              }),
+            ]),
+          },
+          {
+            text: '\nred',
+            marks: expect.arrayContaining([
+              expect.objectContaining({
+                type: 'color',
+                attrs: { value: '#ff0000', tokenRef: null },
+              }),
+            ]),
+          },
+        ],
+      },
+    ],
+  });
+});
+
+it.each(['balance', 'pretty'] as const)(
+  'preserves authored %s text wrapping in the editable paragraph',
+  (wrapStrategy) => {
+    const node = textNode({
+      characters: 'Less repetition. More imagination.',
+      wrapStrategy,
+    });
+    expect(textFragmentToPmJson(convertText(node).doc)).toMatchObject({
+      content: [{ attrs: { textWrapStrategy: wrapStrategy } }],
+    });
+  },
+);

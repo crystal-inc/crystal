@@ -1,4 +1,4 @@
-import type { WorkspaceOperationContext } from '@/features/editor/core/workspace/workspaceOperationContext';
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import type {
   OperationResult,
   SetInstancePropertyInput,
@@ -12,9 +12,9 @@ import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdit
 
 export async function setInstanceProperty(
   input: SetInstancePropertyInput,
-  context?: WorkspaceOperationContext,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
@@ -22,7 +22,7 @@ export async function setInstanceProperty(
     };
   }
   try {
-    const graph = requireGraph();
+    const graph = context?.graph ?? requireGraph();
     const instance = graph.getNode(input.instanceId);
     if (!instance || !hasComponent(instance, 'instance')) {
       return {
@@ -38,7 +38,15 @@ export async function setInstanceProperty(
       page.id,
       input,
     );
-    await commitEditIntents('Set component property', [intent], graph, context);
+    await commitEditIntents(
+      'Set component property',
+      [intent],
+      graph,
+      doc,
+      context?.captureSelection,
+      false,
+      context,
+    );
     return { ok: true };
   } catch (error) {
     return {

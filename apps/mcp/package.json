@@ -1,0 +1,21 @@
+{
+  "name": "@crystal/mcp",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env.local --import tsx src/server.ts",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "@repo/shared": "workspace:*",
+    "@repo/api-contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "^24.12.0",
+    "tsx": "catalog:",
+    "typescript": "catalog:typescript-5"
+  }
+}

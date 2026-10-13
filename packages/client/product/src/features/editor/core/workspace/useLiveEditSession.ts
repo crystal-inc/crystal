@@ -1,3 +1,5 @@
+import { useOptionalCanvasPropertyEditBinding } from './CanvasPropertyEditScope';
+import { useOptionalCanvasSession } from './CanvasSessionContext';
 import { SceneLiveEditSession } from '@repo/renderer';
 import type { EditIntent } from '@repo/engine/operations';
 import { useCallback, useMemo, useRef } from 'react';
@@ -153,7 +155,7 @@ export function cancelCurrentLiveEditSession(
 export function useLiveEditSession(): LiveEditSessionBinding {
   const presence = useWorkspacePresence();
   const doc = useOptionalWorkspaceDoc() ?? getCurrentDoc();
-  return scopedBinding(presence, doc);
+  return useOptionalCanvasPropertyEditBinding() ?? scopedBinding(presence, doc);
 }
 
 export function useOwnedLiveEditSession(): OwnedLiveEditSessionBinding {
@@ -220,17 +222,25 @@ export function useOwnedLiveEditSession(): OwnedLiveEditSessionBinding {
   );
 }
 
-export function useOwnedCanvasBackgroundLiveEditSession(): OwnedCanvasBackgroundLiveEditSessionBinding {
-  const presence = useWorkspacePresence();
+export function useOwnedCanvasBackgroundLiveEditSession(
+  commitTo?: (background: CanvasBackgroundState) => void,
+): OwnedCanvasBackgroundLiveEditSessionBinding {
+  const canvas = useOptionalCanvasSession();
   const current = useRef<CanvasBackgroundLiveEditSession | null>(null);
+  // A drag commits where it began: the target is captured when it starts.
   const beginCanvasEdit = useCallback(() => {
     current.current?.cancel();
     current.current = new CanvasBackgroundLiveEditSession({
-      presence,
-      preferences: useCanvasPreferencesStore.getState(),
+      presence: canvas?.presence ?? getCurrentPresence(),
+      preferences: {
+        setBackground: (background) =>
+          (commitTo ?? useCanvasPreferencesStore.getState().setBackground)(
+            background,
+          ),
+      },
     });
     current.current.begin();
-  }, [presence]);
+  }, [canvas, commitTo]);
   const previewCanvasEdit = useCallback((background: CanvasBackgroundState) => {
     current.current?.preview(background);
   }, []);

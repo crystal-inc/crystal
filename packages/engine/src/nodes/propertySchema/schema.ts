@@ -190,6 +190,7 @@ export const NODE_PROPERTY_SCHEMA = {
     sizing: property(['layout-child']),
     participation: property(['layout-child']),
     bounds: property(['layout-child']),
+    wrapBasis: property(['layout-child']),
   }),
   constraints: fields<ConstraintsComponent>({
     create: createDefaultConstraints,

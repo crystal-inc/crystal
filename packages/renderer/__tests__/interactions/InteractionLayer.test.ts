@@ -1359,14 +1359,16 @@ describe('InteractionLayer', () => {
     Object.assign(ctx.state, { setCursor: vi.fn() });
 
     const handler = new EyedropperHandler(() => null);
-    const escaped = vi.spyOn(handler, 'onEscape');
-    const cancelledMethod = vi.spyOn(handler, 'cancel');
     const cancelled = vi.fn();
     const layer = createLayer();
     layer.register(handler);
     layer.initAll(ctx as never);
     layer.setMode('eyedropper');
     handler.activate(vi.fn(), cancelled);
+    expect(cancelled).not.toHaveBeenCalled();
+    // Observe the Escape dispatch after activation has reset its prior session.
+    const escaped = vi.spyOn(handler, 'onEscape');
+    const cancelledMethod = vi.spyOn(handler, 'cancel');
 
     document.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),

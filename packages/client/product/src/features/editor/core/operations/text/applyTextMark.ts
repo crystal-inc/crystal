@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import type {
   ApplyTextMarkInput,
   OperationResult,
@@ -5,10 +6,7 @@ import type {
 import { applyMarkToYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import {
-  executeOperationAction,
-  type WorkspaceOperationContext,
-} from '@/features/editor/core/workspace/workspaceOperationContext';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { editLabelFor } from '@/features/editor/core/constants/editLabels';
 import { captureEditedTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 
@@ -17,9 +15,12 @@ import { captureEditedTextCreationProperties } from '@/features/editor/core/text
  * Use `applyTextMark` (without underscore) from external callers.
  * Exported for sibling ops to compose without re-entering an atomic.
  */
-export function _applyTextMark(input: ApplyTextMarkInput): OperationResult {
+export function _applyTextMark(
+  input: ApplyTextMarkInput,
+  context?: WorkspaceSceneContext,
+): OperationResult {
   try {
-    const graph = requireGraph();
+    const graph = context?.graph ?? requireGraph();
     if (input.nodeIds.length === 0) return { ok: true };
     const options = { tokenRef: input.tokenRef, range: input.range };
     for (const id of input.nodeIds) {
@@ -53,9 +54,9 @@ export function _applyTextMark(input: ApplyTextMarkInput): OperationResult {
  */
 export async function applyTextMark(
   input: ApplyTextMarkInput,
-  context?: WorkspaceOperationContext,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc)
     return {
       ok: false,
@@ -64,13 +65,14 @@ export async function applyTextMark(
   const result = await executeOperationAction(
     doc,
     editLabelFor(input.markName),
-    () => _applyTextMark(input),
+    () => _applyTextMark(input, context),
     context,
   );
   if (result.ok) {
     captureEditedTextCreationProperties(
       input.nodeIds,
       input.range === undefined ? 'canvas' : 'active-editor',
+      context,
     );
   }
   return result;

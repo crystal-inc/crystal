@@ -6,6 +6,7 @@ import {
   findUniqueByAccessibleName,
   waitForUniqueByAccessibleName,
 } from "../core/accessibility/element.ts";
+import { observedValue, waitUntilValue } from '../core/wait.ts';
 import { requireNativeRuntimeCommand } from "../../services/nativeRuntime/runtimeCommands.ts";
 import type {
   Point,
@@ -55,6 +56,88 @@ const TOOL_SELECTIONS = {
 } satisfies Record<CreationTool, ToolSelection>;
 
 const EDITOR_TOOLBAR_NAME = "Editor tools";
+
+/** Read the selected creation tool from the observable toolbar, without changing it. */
+export async function isCreationToolSelected(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<boolean> {
+  if (accessibilityAdapterKey(target, automationProfile) !== "web-aria")
+    return false;
+  const labels = Object.values(TOOL_SELECTIONS).flatMap((selection) =>
+    "control" in selection
+      ? [selection.control]
+      : [selection.menu, selection.item],
+  );
+  return browser.execute((creationLabels: readonly string[]) => {
+    const toolbar = document.querySelector('[aria-label="Editor tools"]');
+    if (toolbar === null) throw new Error("Editor toolbar is not mounted");
+    return Array.from(
+      toolbar.querySelectorAll('button[aria-pressed="true"]'),
+    ).some((button) =>
+      creationLabels.includes(
+        button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
+      ),
+    );
+  }, labels);
+}
+
+/**
+ * Observe completed, non-sticky shape creation after it returns to Move.
+ * Held/sticky gestures and inline text editing need their own completion signals.
+ */
+export async function waitForCompletedCreation(viewId: string): Promise<void> {
+  await waitUntilValue(
+    async () =>
+      observedValue(
+        await browser.execute(
+          (viewId: string, toolbarName: string) => {
+            const toolbars = document.querySelectorAll<HTMLElement>(
+              `[role="toolbar"][aria-label="${toolbarName}"]`,
+            );
+            const moves =
+              toolbars[0]?.querySelectorAll<HTMLButtonElement>(
+                'button[aria-label="Move"]',
+              ) ?? [];
+            const views = Array.from(
+              document.querySelectorAll<HTMLElement>('[data-canvas-view]'),
+            ).filter((view) => view.dataset.canvasView === viewId);
+            const mirrors =
+              views[0]?.querySelectorAll<HTMLElement>(
+                '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+              ) ?? [];
+            for (const [name, count] of [
+              ['Editor tools toolbar', toolbars.length],
+              ['Move tool', moves.length],
+              [`canvas view ${JSON.stringify(viewId)}`, views.length],
+              [`canvas mirror for ${JSON.stringify(viewId)}`, mirrors.length],
+            ] as const) {
+              if (count > 1)
+                throw new Error(`Expected one ${name}, found ${count}`);
+            }
+            return {
+              toolbarCount: toolbars.length,
+              moveCount: moves.length,
+              movePressed: moves[0]?.getAttribute('aria-pressed') ?? null,
+              viewCount: views.length,
+              mirrorCount: mirrors.length,
+              mirrorBusy: mirrors[0]?.getAttribute('aria-busy') ?? null,
+            };
+          },
+          viewId,
+          EDITOR_TOOLBAR_NAME,
+        ),
+      ),
+    (state) =>
+      state.toolbarCount === 1 &&
+      state.moveCount === 1 &&
+      state.movePressed === 'true' &&
+      state.viewCount === 1 &&
+      state.mirrorCount === 1 &&
+      (state.mirrorBusy === null || state.mirrorBusy === 'false'),
+    { description: `completed creation in canvas view ${JSON.stringify(viewId)}` },
+  );
+}
 
 export interface CreationActions {
   selectTool(tool: CreationTool): Promise<void>;

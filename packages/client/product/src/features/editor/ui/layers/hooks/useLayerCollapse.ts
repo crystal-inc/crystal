@@ -6,7 +6,7 @@ import {
   type SceneGraph,
   type SceneTargetKey,
 } from '@repo/engine/scene';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useCanvasSceneStore } from '@/features/editor/core/hooks/useCanvasState';
 
 /**
  * Every node id that is a parent of at least one other node. Collapsing all of
@@ -47,11 +47,11 @@ export function useLayerCollapse() {
   // documented alternative to a sync effect), guarded by `seededGraph` so it
   // runs exactly once per graph and never re-collapses after the user expands a
   // row.
-  const graph = useSceneStore((s) => s.graph);
+  const graph = useCanvasSceneStore((s) => s.graph);
   // Subscribe to structuralVersion (bumps on add/remove/reparent) purely to
   // drive the re-render that re-runs the seeding check below as nodes hydrate /
   // on page switch — the value itself is unused.
-  useSceneStore((s) => s.structuralVersion);
+  useCanvasSceneStore((s) => s.structuralVersion);
   const [seededGraph, setSeededGraph] = useState<SceneGraph | null>(null);
   if (graph && graph !== seededGraph) {
     const nodes = graph.getAllNodes();

@@ -32,6 +32,98 @@ function componentShortcutHarness() {
   };
 }
 
+function nudgeShortcutHarness() {
+  const interactionTasks = new InteractionTaskScope();
+  const nudgeSelection = vi.fn();
+  let keydown!: (event: KeyboardEvent) => void;
+  const context = {
+    interactionTasks,
+    keyboard: { onKeydown: (listener: typeof keydown) => {
+      keydown = listener;
+      return () => {};
+    } },
+    state: {
+      nudgeSelection,
+      getEditingState: () => ({ nodeId: null }),
+      getGraph: () => null,
+    },
+  } as unknown as SharedEngineContext;
+  const handler = new KeyboardHandler();
+  handler.init(context);
+  const press = (
+    init: KeyboardEventInit,
+    target?: EventTarget,
+    handledByControl = false,
+  ): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', { cancelable: true, ...init });
+    if (target) Object.defineProperty(event, 'target', { value: target });
+    if (handledByControl) event.preventDefault();
+    keydown(event);
+    return event;
+  };
+  return {
+    nudgeSelection,
+    press,
+    settle: () => interactionTasks.awaitCurrentTasks(),
+    destroy: () => handler.destroy(),
+  };
+}
+
+describe('arrow-key nudge shortcut', () => {
+  it('maps each arrow to its direction, Shift to the big nudge', async () => {
+    const t = nudgeShortcutHarness();
+    const plain = t.press({ key: 'ArrowLeft', code: 'ArrowLeft' });
+    t.press({ key: 'ArrowDown', code: 'ArrowDown', shiftKey: true });
+    await t.settle();
+
+    expect(plain.defaultPrevented).toBe(true);
+    expect(t.nudgeSelection.mock.calls).toEqual([
+      ['left', 'nudge'],
+      ['down', 'big-nudge'],
+    ]);
+    t.destroy();
+  });
+
+  it('leaves arrows alone with Cmd/Ctrl or Alt held', async () => {
+    const t = nudgeShortcutHarness();
+    t.press({ key: 'ArrowRight', code: 'ArrowRight', metaKey: true });
+    t.press({ key: 'ArrowRight', code: 'ArrowRight', ctrlKey: true });
+    t.press({ key: 'ArrowRight', code: 'ArrowRight', altKey: true });
+    await t.settle();
+
+    expect(t.nudgeSelection).not.toHaveBeenCalled();
+    t.destroy();
+  });
+
+  it('ignores arrows typed into an input or editable content', async () => {
+    const t = nudgeShortcutHarness();
+    const input = document.createElement('input');
+    const editable = document.createElement('div');
+    editable.contentEditable = 'true';
+    Object.defineProperty(editable, 'isContentEditable', { value: true });
+
+    const typed = t.press({ key: 'ArrowLeft', code: 'ArrowLeft' }, input);
+    t.press({ key: 'ArrowLeft', code: 'ArrowLeft' }, editable);
+    await t.settle();
+
+    expect(typed.defaultPrevented).toBe(false);
+    expect(t.nudgeSelection).not.toHaveBeenCalled();
+    t.destroy();
+  });
+
+  it('yields to a focused control that already handled the arrow', async () => {
+    const t = nudgeShortcutHarness();
+    t.press({ key: 'ArrowRight', code: 'ArrowRight' }, undefined, true);
+    await t.settle();
+    expect(t.nudgeSelection).not.toHaveBeenCalled();
+
+    t.press({ key: 'ArrowRight', code: 'ArrowRight' });
+    await t.settle();
+    expect(t.nudgeSelection).toHaveBeenCalledTimes(1);
+    t.destroy();
+  });
+});
+
 describe('canvas keyboard shortcuts', () => {
   it('waits for a released rotation to settle before creating a component', async () => {
     const t = componentShortcutHarness();

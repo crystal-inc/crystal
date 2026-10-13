@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type { OperationResult } from '@repo/workspace/operations';
 import {
   canonicalizeTextFontSize,
@@ -53,24 +54,32 @@ export async function applyMarkAtScope(
   markName: string,
   value: unknown,
   tokenRef?: string | null,
+  scene?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
   if (scope.kind === 'whole') {
-    return applyTextMark({ nodeIds, markName, value, tokenRef });
+    return applyTextMark({ nodeIds, markName, value, tokenRef }, scene);
   }
   const context = getActiveTextEditingContext();
   const activeContext =
-    context?.nodeId === scope.nodeId && !context.view.isDestroyed
+    context?.nodeId === scope.nodeId &&
+    !context.view.isDestroyed &&
+    (!scene ||
+      scene.graph.getNode(scope.nodeId)?.components.text?.doc ===
+        context.fragment)
       ? context
       : null;
   activeContext?.view.focus();
   if (scope.kind === 'range') {
-    return applyTextMark({
-      nodeIds: [scope.nodeId],
-      markName,
-      value,
-      tokenRef,
-      range: { from: scope.from, to: scope.to },
-    });
+    return applyTextMark(
+      {
+        nodeIds: [scope.nodeId],
+        markName,
+        value,
+        tokenRef,
+        range: { from: scope.from, to: scope.to },
+      },
+      scene,
+    );
   }
   // cursor mode — push the mark onto the active PM view's storedMarks so the
   // next-typed character inherits it. No fragment mutation; no undo entry.
@@ -86,26 +95,33 @@ export async function applyParagraphAttrAtScope(
   nodeIds: readonly NodeId[],
   attrName: string,
   value: unknown,
+  scene?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
   if (scope.kind === 'whole') {
-    return applyParagraphAttr({ nodeIds, attrName, value });
+    return applyParagraphAttr({ nodeIds, attrName, value }, scene);
   }
   if (scope.kind === 'range') {
-    return applyParagraphAttr({
+    return applyParagraphAttr(
+      {
+        nodeIds: [scope.nodeId],
+        attrName,
+        value,
+        range: { from: scope.from, to: scope.to },
+      },
+      scene,
+    );
+  }
+  const range = paragraphRangeForCursor(scope.nodeId, scope.pos, scene);
+  if (!range) return ok;
+  return applyParagraphAttr(
+    {
       nodeIds: [scope.nodeId],
       attrName,
       value,
-      range: { from: scope.from, to: scope.to },
-    });
-  }
-  const range = paragraphRangeForCursor(scope.nodeId, scope.pos);
-  if (!range) return ok;
-  return applyParagraphAttr({
-    nodeIds: [scope.nodeId],
-    attrName,
-    value,
-    range,
-  });
+      range,
+    },
+    scene,
+  );
 }
 
 /** Apply a list kind across the scope. */
@@ -113,44 +129,54 @@ export async function applyListKindAtScope(
   scope: TextEditScope,
   nodeIds: readonly NodeId[],
   kind: ListKind,
+  scene?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
   if (scope.kind === 'whole') {
-    return applyListKind({ nodeIds, kind });
+    return applyListKind({ nodeIds, kind }, scene);
   }
   if (scope.kind === 'range') {
-    return applyListKind({
-      nodeIds: [scope.nodeId],
-      kind,
-      range: { from: scope.from, to: scope.to },
-    });
+    return applyListKind(
+      {
+        nodeIds: [scope.nodeId],
+        kind,
+        range: { from: scope.from, to: scope.to },
+      },
+      scene,
+    );
   }
-  const range = paragraphRangeForCursor(scope.nodeId, scope.pos);
+  const range = paragraphRangeForCursor(scope.nodeId, scope.pos, scene);
   if (!range) return ok;
-  return applyListKind({ nodeIds: [scope.nodeId], kind, range });
+  return applyListKind({ nodeIds: [scope.nodeId], kind, range }, scene);
 }
 
 /** Apply the node-level vertical alignment and capture the edited text source. */
 export async function applyTextVerticalAlign(
   nodeIds: readonly NodeId[],
   value: 'top' | 'middle' | 'bottom',
+  scene?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = scene?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
-  const result = await runWorkspaceAction(doc, EDIT_LABEL.verticalAlign, () => {
-    const graph = requireGraph();
-    for (const nodeId of nodeIds) {
-      if (!graph.getNode(nodeId)?.components.text) continue;
-      graph.updateComponent(nodeId, 'text', { verticalAlign: value });
-    }
-    return ok;
-  });
+  const result = await runWorkspaceAction(
+    doc,
+    EDIT_LABEL.verticalAlign,
+    () => {
+      const graph = scene?.graph ?? requireGraph();
+      for (const nodeId of nodeIds) {
+        if (!graph.getNode(nodeId)?.components.text) continue;
+        graph.updateComponent(nodeId, 'text', { verticalAlign: value });
+      }
+      return ok;
+    },
+    scene?.captureSelection,
+  );
   if (result.ok) {
-    captureEditedTextCreationProperties(nodeIds, 'active-editor');
+    captureEditedTextCreationProperties(nodeIds, 'active-editor', scene);
   }
   return result;
 }
@@ -164,7 +190,12 @@ export async function applyTextVerticalAlign(
  * PM merges the new mark into the current mark set (replacing any same-type
  * mark via `addToSet`'s "one mark per type" semantics).
  */
-function setStoredMarkOnView(view: EditorView, markName: string, value: unknown, tokenRef: string | null): void {
+function setStoredMarkOnView(
+  view: EditorView,
+  markName: string,
+  value: unknown,
+  tokenRef: string | null,
+): void {
   const markType = textSchema.marks[markName];
   if (!markType) return;
   let canonicalValue = value;
@@ -174,7 +205,9 @@ function setStoredMarkOnView(view: EditorView, markName: string, value: unknown,
     canonicalValue = fontSize;
   }
   const current = view.state.storedMarks ?? view.state.selection.$from.marks();
-  const next = markType.create({ value: canonicalValue, tokenRef }).addToSet(current);
+  const next = markType
+    .create({ value: canonicalValue, tokenRef })
+    .addToSet(current);
   view.dispatch(view.state.tr.setStoredMarks(next));
 }
 
@@ -191,14 +224,19 @@ export class StoredMarkLiveEditSession {
   begin(): void {
     if (this.active) throw new Error('Stored-mark live edit is already active');
     const context = getActiveTextEditingContext();
-    if (!context) throw new Error('Stored-mark live edit requires an active text editor');
+    if (!context)
+      throw new Error('Stored-mark live edit requires an active text editor');
     context.view.focus();
     this.view = context.view;
     this.snapshot = context.view.state.storedMarks;
     this.active = true;
   }
 
-  preview(markName: string, value: unknown, tokenRef: string | null = null): void {
+  preview(
+    markName: string,
+    value: unknown,
+    tokenRef: string | null = null,
+  ): void {
     if (!this.active || !this.view) return;
     if (getActiveTextEditingContext()?.view !== this.view) {
       this.cancel();
@@ -235,9 +273,13 @@ export class StoredMarkLiveEditSession {
  * sync via y-prosemirror; the headless walk inside `findParagraphRangeAt`
  * matches what PM would resolve on the live view.
  */
-function paragraphRangeForCursor(nodeId: NodeId, pos: number): { from: number; to: number } | null {
+function paragraphRangeForCursor(
+  nodeId: NodeId,
+  pos: number,
+  scene?: WorkspaceSceneContext,
+): { from: number; to: number } | null {
   try {
-    const node = requireGraph().getNode(nodeId);
+    const node = (scene?.graph ?? requireGraph()).getNode(nodeId);
     const fragment = node?.components.text?.doc;
     if (!fragment) return null;
     return findParagraphRangeAt(fragment, pos);

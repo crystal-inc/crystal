@@ -1,0 +1,52 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserState {
+    pub url: Option<String>,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_title: Option<String>,
+    pub loading: bool,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
+    pub error: Option<String>,
+    pub error_url: Option<String>,
+    pub notice: Option<String>,
+    pub focused: bool,
+    pub profile_persistent: bool,
+}
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum BrowserEvent {
+    State { state: BrowserState },
+    OpenUrl { url: String },
+    FocusAddress,
+}
+#[derive(Clone, Copy, Deserialize)]
+pub struct BrowserRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    /// Rounds the guest's BOTTOM corners so it sits flush in the rounded pane
+    /// holding it. The top edge meets the product's own controls and stays
+    /// square. Absent from older callers, which keep a square guest.
+    #[serde(default, rename = "bottomCornerRadius")]
+    pub bottom_corner_radius: f64,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct BrowserHtmlDocument {
+    pub html: String,
+    pub title: String,
+}
+impl BrowserHtmlDocument {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.html.len() > 32 * 1024 * 1024 || self.title.len() > 32 * 1024 * 1024 {
+            Err("Frame preview exceeds its resource limit".to_owned())
+        } else {
+            Ok(())
+        }
+    }
+}

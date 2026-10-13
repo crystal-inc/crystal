@@ -32,7 +32,8 @@ import type {
   ProjectId,
 } from '@repo/workspace';
 
-vi.mock('@/features/editor/core/workspace/WorkspaceRealtimeProvider', () => ({
+vi.mock('@/features/editor/core/workspace/WorkspaceRealtimeProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/editor/core/workspace/WorkspaceRealtimeProvider')>()),
   WorkspaceRealtimeProvider: ({
     children,
     endpoint,

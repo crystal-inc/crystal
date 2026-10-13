@@ -185,6 +185,11 @@ The run's test account is created the way a person creates one: `POST
 collected from the stack's own Mailpit, then `POST /auth/password/confirm` with a token
 pulled from that mail and a freshly generated password. Nothing here is written to the
 repo — the account's email and password exist only in this run's processes.
+Provisioning also completes optional onboarding through the real account API,
+then signs that provisioning session out. This is account preparation, not a
+local bypass: completion stays on the server across scene resets and app
+restarts. Editor specs do not replay onboarding; every isolated run still gets
+its own account and database.
 
 The application page then signs **itself** in: `signInPage` drives the built page to call
 `fetch('/auth/password/sign-in', …)` and `fetch('/auth/session', …)` from the page's own
@@ -399,6 +404,13 @@ deterministic request through the native page runtime because XCTest accepts a
 wheel gesture against the WebKit accessibility group without moving the DOM
 scroll region. The pointer click remains real; only its visibility precondition
 is established through the page runtime.
+
+A text field can be fully covered by its idle value overlay while remaining
+keyboard-editable. On embedded macOS, focus-only activation then uses native
+Option-Tab (or Option-Shift-Tab) and observes the exact input after every key,
+with at most one tab-order cycle. It never types before focus is confirmed or
+uses a DOM focus write to bypass the interaction. Ordinary and modifier clicks
+still require a reachable pointer target.
 
 Prefer:
 

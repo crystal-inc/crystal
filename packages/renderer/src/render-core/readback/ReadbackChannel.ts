@@ -63,12 +63,19 @@ export interface ReadbackChannel {
    * EYEDROPPER PIXEL READ-BACK (9b.7). The RGBA of a single DEVICE pixel at
    * top-left screen-space `(x, y)` on the painted GL/Skia surface — the ONLY
    * renderer→TS pixel channel besides the text snapshots. The eyedropper reads
-   * color from this channel. Synchronous: a pointer-up reads it inline. `x` / `y` are DEVICE
+   * color from this channel. The in-process host answers synchronously. `x` / `y` are DEVICE
    * pixels (the caller multiplies CSS coords by `canvas.width / rect.width`,
    * matching what render-core painted). Returns `null` when the read is
    * out-of-bounds / fails / no module is attached.
    */
   samplePixel(x: number, y: number): RGBA | null;
+  /** A detached RGBA8888 device-pixel rectangle for magnified preview. */
+  sampleRegion?(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ): Uint8Array | null;
 }
 
 /** Wasm exports the read-back channel reaches (leading-underscore C ABI fns). */
@@ -452,6 +459,25 @@ export function createRenderCoreReadbackChannel(
       return Promise.resolve(width);
     },
 
+    sampleRegion(
+      x: number,
+      y: number,
+      width: number,
+      height: number,
+    ): Uint8Array | null {
+      if (width <= 0 || height <= 0) return null;
+      const ptr = mod._sample_pixels(
+        Math.floor(x),
+        Math.floor(y),
+        Math.floor(width),
+        Math.floor(height),
+      );
+      const len = mod._sample_pixels_len();
+      const expected = Math.floor(width) * Math.floor(height) * 4;
+      return ptr !== 0 && len === expected
+        ? mod.HEAPU8.slice(ptr, ptr + len)
+        : null;
+    },
     samplePixel(x: number, y: number): RGBA | null {
       const ptr = mod._sample_pixels(Math.round(x), Math.round(y), 1, 1);
       const len = mod._sample_pixels_len();

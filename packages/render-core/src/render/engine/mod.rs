@@ -68,6 +68,7 @@ mod input;
 mod paint_bounds;
 mod providers;
 mod raster;
+mod resource_budget;
 mod resource_needs;
 mod resource_occurrence;
 mod resource_text;
@@ -78,6 +79,10 @@ mod text_nodes;
 mod text_overrides;
 #[cfg(all(test, feature = "metal"))]
 mod text_read_tests_metal;
+#[cfg(all(test, feature = "metal"))]
+mod text_delta_layout_tests_metal;
+#[cfg(all(test, feature = "metal"))]
+mod tile_delta_projection_tests_metal;
 mod tile_space;
 mod tiles;
 /// The per-tile bleed budget, re-exported for the effect policy matrix that
@@ -91,6 +96,7 @@ mod frame;
 mod metrics;
 pub mod resources;
 mod staleness;
+mod scene_presentation;
 
 #[cfg(test)]
 mod instance_text_metal_tests;
@@ -168,8 +174,9 @@ const SETTLE_FRAMES: u32 = 2;
 /// INTERACTION FAST-MODE settle window (B1). How many consecutive motion-free
 /// `render()` frames clear fast-mode. Mirrors `SETTLE_FRAMES` (the zoom-settle
 /// window) — at ~60 Hz this is ~67 ms after the last pan/zoom/drag tick, long
-/// enough that a continuous gesture never drops out of fast-mode between ticks,
-/// short enough that the crisp full-fidelity re-bake lands promptly on release.
+/// enough that a continuous gesture never drops out of fast-mode between ticks.
+/// An explicit CLEAN ends the presence channel immediately; viewport and silent
+/// presence callers retain this inferred idle window.
 const FAST_MODE_IDLE_FRAMES: u32 = 4;
 
 /// Per-node laid-out text, keyed by the text node's id (B.1). Each entry is the
@@ -320,6 +327,7 @@ pub struct RenderState {
     /// The committed tile cache stays untouched, so a frame can never combine
     /// old and new positions from independently completed tiles.
     direct_modifier_paint: bool,
+    scene_presentation: scene_presentation::ScenePresentation,
     /// One-entry cache owned by this renderer: an ordered, viewport-pruned direct
     /// paint plan retained for one translation gesture. Valid only for its exact
     /// scene/grid/selection/viewport key. Scalar pointer updates reuse it; group
@@ -374,6 +382,9 @@ pub struct RenderState {
     /// budget GATE asserts `vram_report().resource_bytes ≤ budget.cap_bytes()`.
     effect_executor: Option<Box<dyn crate::render::effects::executor::EffectExecutor>>,
     budget: VramBudget,
+    reference_budget: VramBudget,
+    resource_owner_generation: u64,
+    resource_budget_revision: u64,
     /// MONOTONIC FRAME COUNTER (phase 8b.2): bumped once per `render()`. The LRU
     /// timestamp on every cache entry — an asset/instance referenced by a visible
     /// node this frame stamps its `last_used` to this value, so cross-pool
@@ -426,6 +437,11 @@ pub struct RenderState {
     /// clears it: a presence-latched frame engages fast-mode IMMEDIATELY (no
     /// magnitude / sustain gate), since a transform gesture is unambiguous intent.
     fast_presence_this_frame: bool,
+    /// CLEAN is an explicit terminal presence event for the next frame. Cleanup
+    /// reindexing can raise the ordinary presence latch before quality selection;
+    /// this flag prevents that work from restarting a gesture that already ended.
+    /// A subsequent successful modifier setter cancels the terminal event.
+    fast_presence_ended_this_frame: bool,
     /// INTERACTION FAST-MODE — VIEWPORT motion latch (B1, flicker fix). Set TRUE by
     /// `set_viewport` ONLY when the pan OR zoom delta this frame is SIGNIFICANT
     /// (`FAST_MODE_PAN_DEVICE_PX` / `FAST_MODE_ZOOM_RATIO`) — a tiny nudge (1px pan,
@@ -440,10 +456,12 @@ pub struct RenderState {
     /// fix). A single jittery frame of motion never reaches it, so brief
     /// interactions keep full fidelity. Reset to 0 on any motion-free frame.
     fast_viewport_motion_frames: u32,
-    /// Consecutive `render()` frames with NO motion latch. Reaches
-    /// `FAST_MODE_IDLE_FRAMES` → the gesture is considered settled and fast-mode
-    /// clears (the next full-fidelity bake lands). Reset to 0 on any latched motion.
-    fast_idle_frames: u32,
+    /// Presence inactivity keeps the inferred settle window for callers that
+    /// stop writing without CLEAN. CLEAN ends this channel immediately.
+    fast_presence_idle_frames: u32,
+    /// Viewport inactivity has its own settle window, so ending a node gesture
+    /// cannot end an independent sustained pan/zoom gesture.
+    fast_viewport_idle_frames: u32,
     /// EXPLICIT fast-mode override from the TS shell (`set_fast_mode`). `Some(true)`
     /// forces fast-mode on, `Some(false)` forces it off, `None` (the default) lets
     /// the internal motion detector decide. The shell uses this to drive fast-mode
@@ -610,6 +628,7 @@ impl RenderState {
             snapshot_pool: SnapshotPool::new(),
             compositor_translation: None,
             direct_modifier_paint: false,
+            scene_presentation: Default::default(),
             direct_paint_plan: None,
             modifier_tiles_live: false,
             modifier_group_changed: false,
@@ -623,6 +642,9 @@ impl RenderState {
             background: BackgroundSlot::default(),
             effect_executor: None,
             budget,
+            reference_budget: budget,
+            resource_owner_generation: 0,
+            resource_budget_revision: 0,
             frame_counter: 0,
             deferred_bake_ids: Vec::new(),
             deferred_text_ids: std::collections::HashSet::new(),
@@ -637,9 +659,11 @@ impl RenderState {
             // INTERACTION FAST-MODE (B1): start at rest (no motion, fully idle), so
             // the first frame bakes at full fidelity. No explicit shell override.
             fast_presence_this_frame: false,
+            fast_presence_ended_this_frame: false,
             fast_viewport_motion_this_frame: false,
             fast_viewport_motion_frames: 0,
-            fast_idle_frames: FAST_MODE_IDLE_FRAMES,
+            fast_presence_idle_frames: FAST_MODE_IDLE_FRAMES,
+            fast_viewport_idle_frames: FAST_MODE_IDLE_FRAMES,
             fast_mode_override: None,
             was_interacting: false,
             last_interacting_for_test: false,
@@ -778,8 +802,9 @@ impl RenderState {
     #[cfg_attr(not(feature = "metal"), allow(dead_code))]
     pub(crate) fn set_effect_executor(
         &mut self,
-        executor: Box<dyn crate::render::effects::executor::EffectExecutor>,
+        mut executor: Box<dyn crate::render::effects::executor::EffectExecutor>,
     ) {
+        executor.set_budget(self.budget);
         self.effect_executor = Some(executor);
     }
     #[cfg_attr(not(feature = "metal"), allow(dead_code))]
@@ -795,3 +820,6 @@ impl RenderState {
             .map_or(0, |executor| executor.transient_bytes())
     }
 }
+
+#[cfg(all(test,feature="metal",target_os="macos"))]
+mod retained_resource_tests_metal;

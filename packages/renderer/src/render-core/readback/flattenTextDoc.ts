@@ -221,16 +221,12 @@ function assertBoundedDocument(
       ) {
         limit.onExceeded({
           kind: 'encoded-bytes',
-          observedMinimumBytes:
-            bytes + TEXT_SPAN_RECORD_SIZE + child.length,
+          observedMinimumBytes: bytes + TEXT_SPAN_RECORD_SIZE + child.length,
         });
       }
       for (const delta of child.toDelta()) {
         addAttributeWork(delta.attributes);
-        if (
-          frame.paragraphSpans === null ||
-          typeof delta.insert !== 'string'
-        ) {
+        if (frame.paragraphSpans === null || typeof delta.insert !== 'string') {
           continue;
         }
         frame.paragraphSpans += 1;
@@ -315,12 +311,16 @@ function resolveLetterSpacing(value: unknown): {
 }
 
 /** Resolve a text run's marks to a full per-span value set + the font tuple. */
-function resolveMarks(marks: PmNode['marks']): ResolvedMarks {
+function resolveMarks(
+  marks: PmNode['marks'],
+  colorOverride?: number,
+): ResolvedMarks {
   let family = DEFAULT_FONT_FAMILY;
   let weight = DEFAULT_FONT_WEIGHT;
   let italic = DEFAULT_FONT_STYLE === ('italic' as string);
   let fontSize = 16;
   let color = 0x000000ff;
+  let colorOpacity = 1;
   let lineHeight: { value: number; unit: FlatTextSpan['lineHeightUnit'] } = {
     value: 0,
     unit: 'auto',
@@ -356,6 +356,10 @@ function resolveMarks(marks: PmNode['marks']): ResolvedMarks {
         break;
       case 'color':
         color = packColor(value, color);
+        break;
+      case 'colorOpacity':
+        if (typeof value === 'number' && Number.isFinite(value))
+          colorOpacity = Math.max(0, Math.min(1, value));
         break;
       case 'lineHeight':
         lineHeight = resolveLineHeight(value);
@@ -397,7 +401,10 @@ function resolveMarks(marks: PmNode['marks']): ResolvedMarks {
     span: {
       fontSize,
       fontWeight: weight,
-      color,
+      color:
+        (((colorOverride ?? color) & 0xffffff00) |
+          Math.round(((colorOverride ?? color) & 0xff) * colorOpacity)) >>>
+        0,
       letterSpacing: letterSpacing.value,
       letterSpacingUnit: letterSpacing.unit,
       lineHeight: lineHeight.value,
@@ -483,6 +490,7 @@ export function flattenTextDoc(
   internFont: (family: string, weight: number, italic: boolean) => number,
   emptyParagraphStyle?: FlatTextEmptyParagraphStyle,
   buildLimit?: FlatTextDocBuildLimit,
+  colorOverride?: number,
 ): FlatTextDoc {
   if (buildLimit) {
     assertBoundedDocument(
@@ -515,7 +523,7 @@ export function flattenTextDoc(
       for (const inline of node.content ?? []) {
         if (inline.type === 'text') {
           const text = inline.text ?? '';
-          const resolved = resolveMarks(inline.marks);
+          const resolved = resolveMarks(inline.marks, colorOverride);
           spans.push({
             ...resolved.span,
             fontFamily: resolved.family,
@@ -547,6 +555,11 @@ export function flattenTextDoc(
           align === 'center' || align === 'right' || align === 'justify'
             ? (align as FlatTextParagraph['textAlign'])
             : 'left',
+        textWrapStrategy:
+          attrs.textWrapStrategy === 'balance' ||
+          attrs.textWrapStrategy === 'pretty'
+            ? attrs.textWrapStrategy
+            : 'wrap',
         listStyle: listStyleOf(listItem, list),
         paragraphSpacing:
           typeof attrs.paragraphSpacing === 'number'
@@ -593,18 +606,14 @@ export function flattenTextNode(
   const text = node.components.text;
   if (text === undefined) return undefined;
 
-  const flat = flattenTextDoc(text, internFont);
   const fill = node.components.fills?.fills.find(
     (candidate) => candidate.visible && candidate.paint.type === 'solid',
   );
-  if (fill?.paint.type !== 'solid') return flat;
+  if (fill?.paint.type !== 'solid') return flattenTextDoc(text, internFont);
 
   const color = packRgbaStraight({
     ...fill.paint.color,
     a: fill.paint.color.a * fill.opacity,
   });
-  for (const paragraph of flat.paragraphs) {
-    for (const span of paragraph.spans) span.color = color;
-  }
-  return flat;
+  return flattenTextDoc(text, internFont, undefined, undefined, color);
 }

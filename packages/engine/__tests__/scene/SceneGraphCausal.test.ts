@@ -11,8 +11,7 @@ describe('SceneGraph causal batches', () => {
     const graph = new SceneGraph(doc, nodes, origin);
     const node = createTestNode('rect');
     graph.addNode(node);
-    graph.getRecentChangedNodeIds();
-    graph.getRecentTouchedComponents();
+    graph.getRecentNodeChanges();
     const causal = vi.fn();
     const ordinary = vi.fn();
     graph.subscribeAll(causal, { causal: true });
@@ -31,10 +30,9 @@ describe('SceneGraph causal batches', () => {
       ],
     });
     expect(ordinary.mock.calls[0]?.[1]).toEqual({ transformOnly: true });
-    expect(graph.getRecentTouchedComponents().get(node.id)).toEqual(
-      new Set(['transform']),
-    );
-    expect(graph.getRecentChangedNodeIds().has(node.id)).toBe(true);
+    const changes = graph.getRecentNodeChanges();
+    expect(changes.get(node.id)?.touched).toEqual(new Set(['transform']));
+    expect(changes.has(node.id)).toBe(true);
   });
   it('reports received transactions with exact opaque origins and stable retained facts', () => {
     const a = new Y.Doc();

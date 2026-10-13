@@ -7,14 +7,11 @@ import {
   applyMarkAtScope,
   StoredMarkLiveEditSession,
 } from '@/features/editor/core/text/applyTextEdit';
-import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { useOptionalWorkspaceDoc } from './WorkspaceDocContext';
-import { useWorkspacePresence } from './collaboration/useWorkspacePresence';
-import {
-  getCurrentLocalScene,
-  subscribeCurrentLocalScene,
-} from '@/features/editor/core/engine/currentLocalScene';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useWorkspaceDoc } from './WorkspaceDocContext';
+import { useWorkspaceSceneContext } from '../hooks/useWorkspaceSceneContext';
+import { useCanvasRuntime } from '../hooks/useCanvasRuntime';
+import { useCanvasPageStore, useCanvasPorts } from '../hooks/useCanvasState';
+import { subscribeCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
 import {
   TextStyleLiveEditSession,
@@ -100,9 +97,11 @@ function intent(
 export function useTextMarkNumberEditBinding(
   options: TextMarkNumberEditOptions,
 ): NumberEditBinding {
-  const document = useOptionalWorkspaceDoc() ?? getCurrentDoc();
-  const presence = useWorkspacePresence();
-  const activePageId = useActivePageStore((state) => state.activePageId);
+  const doc = useWorkspaceDoc();
+  const scene = useWorkspaceSceneContext();
+  const runtime = useCanvasRuntime();
+  const ports = useCanvasPorts();
+  const activePageId = useCanvasPageStore((state) => state.activePageId);
   const activeRef = useRef<ActiveEdit | null>(null);
 
   const cancel = useCallback(() => {
@@ -116,6 +115,13 @@ export function useTextMarkNumberEditBinding(
     const current = options;
     const key = editKey(current, activePageId);
     if (current.scope.kind === 'cursor') {
+      const context = getActiveTextEditingContext();
+      if (
+        context?.nodeId !== current.scope.nodeId ||
+        scene?.graph.getNode(current.scope.nodeId)?.components.text?.doc !==
+          context.fragment
+      )
+        return;
       const session = new StoredMarkLiveEditSession();
       session.begin();
       activeRef.current = { kind: 'cursor', key, session, options: current };
@@ -123,26 +129,29 @@ export function useTextMarkNumberEditBinding(
     }
     if (current.scope.kind === 'range') {
       const context = getActiveTextEditingContext();
-      if (context?.nodeId === current.scope.nodeId) context.view.focus();
+      if (
+        context?.nodeId === current.scope.nodeId &&
+        scene?.graph.getNode(current.scope.nodeId)?.components.text?.doc ===
+          context.fragment
+      )
+        context.view.focus();
     }
-    const doc = document;
-    const localScene = getCurrentLocalScene(presence);
-    const pageId = doc
-      ?.getPages()
-      .find((page) => localScene?.isBasedOn(page.sceneGraph))?.id;
-    if (!doc || !pageId || !localScene)
+    const localScene = runtime.getLocalScene();
+    if (!doc || !activePageId || !localScene)
       throw new Error(
         'Text style live edit requires an active workspace scene',
       );
     const session = new TextStyleLiveEditSession({
       doc,
-      pageId,
+      pageId: activePageId,
       localScene,
-      presence,
+      presence: runtime.session?.presence,
+      captureSelection: scene?.captureSelection,
+      topLevel: true,
     });
     session.begin();
     activeRef.current = { kind: 'document', key, session, options: current };
-  }, [activePageId, cancel, options, document, presence]);
+  }, [activePageId, cancel, options, doc, runtime, scene]);
 
   const write = useCallback(
     (value: number) => {
@@ -161,6 +170,7 @@ export function useTextMarkNumberEditBinding(
             current.markName,
             value,
             current.tokenRef,
+            scene,
           );
           return;
         }
@@ -186,7 +196,7 @@ export function useTextMarkNumberEditBinding(
         active.session.preview(intent(active.options, value));
       }
     },
-    [activePageId, begin, cancel, options],
+    [activePageId, begin, cancel, options, scene],
   );
 
   const end = useCallback(() => {
@@ -208,12 +218,17 @@ export function useTextMarkNumberEditBinding(
   }, [activePageId, options]);
 
   useMountEffect(() => {
-    const unsubscribeScene = subscribeCurrentLocalScene(cancel, presence);
-    const unsubscribePage = useActivePageStore.subscribe((state, previous) => {
+    const unsubscribeScene = runtime.session
+      ? runtime.session.subscribeRenderer(cancel)
+      : subscribeCurrentLocalScene(cancel);
+    const unsubscribeInvalidation =
+      runtime.session?.presence.subscribeLocalEditInvalidation?.(cancel);
+    const unsubscribePage = ports.page.subscribe((state, previous) => {
       if (state.activePageId !== previous.activePageId) cancel();
     });
     return () => {
       unsubscribeScene();
+      unsubscribeInvalidation?.();
       unsubscribePage();
       cancel();
     };

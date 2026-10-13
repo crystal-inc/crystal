@@ -5,7 +5,6 @@ import {
 import { getWorkspaceCollaboration } from './collaboration/documentPresence';
 import {
   inspectRawWorkspaceUpdateProtection,
-  type UndoStackItem,
   type WorkspaceDoc,
 } from '@repo/workspace';
 import {
@@ -39,11 +38,6 @@ import {
   isAgentOrigin,
   releaseAgentOrigins,
 } from './agentOrigins';
-import {
-  agentStepLabel,
-  DEFAULT_AGENT_STEP_LABEL,
-  whenAgentStepLabelPublished,
-} from './agentStepLabels';
 import { rememberPreApplySelection } from './useUndo';
 import type {
   AppliedWorkspaceAuthorityV1,
@@ -1007,47 +1001,28 @@ export function createWorkspaceRealtimeClient(
     }
   };
 
-  /** Unsubscribes of agent entries still waiting for their step label; released on dispose. */
-  const pendingStepLabels = new Set<() => void>();
-
   /**
-   * Applies one canonical row. A row a design run wrote for THIS user lands under the run's
+   * Applies one canonical row. A row an agent wrote for THIS user lands under its run's
    * tracked origin, as its own labelled undo entry; everything else stays remote.
    */
   const applyCanonicalUpdate = (
     update: Uint8Array,
     author: RealtimeAuthor | undefined,
-    serverSeq: number,
   ): void => {
     const me = options.currentUserId?.() ?? null;
     if (author?.kind !== 'agent' || me === null || author.onBehalfOf !== me) {
       Y.applyUpdate(options.document.ydoc, update, REMOTE_WORKSPACE_ORIGIN);
       return;
     }
-    const label = agentStepLabel(documentId, serverSeq);
-    const origin = agentOriginFor(options.document, author.runId, label);
-    rememberPreApplySelection();
+    // The unified agent event log does not publish canonical-row step labels.
+    // Default labels are immediate; no listener retains old Undo stack items.
+    const origin = agentOriginFor(options.document, author.runId, 'Agent');
+    rememberPreApplySelection(options.document);
     // Close the capture window on both sides: within it Y.UndoManager merges any tracked
     // writes, which would fold a step into the user's own edit or the next step.
     options.document.undo.stopCapturing();
-    const topBefore = options.document.undo.peekUndoEntry();
     Y.applyUpdate(options.document.ydoc, update, origin);
     options.document.undo.stopCapturing();
-    const entry = options.document.undo.peekUndoEntry();
-    if (label === DEFAULT_AGENT_STEP_LABEL && entry && entry !== topBefore)
-      relabelWhenNamed(entry, serverSeq);
-  };
-
-  /**
-   * The row usually lands before the run's event stream names its step, so its entry was
-   * written with the default label; give it the step's label once that is published.
-   */
-  const relabelWhenNamed = (entry: UndoStackItem, serverSeq: number): void => {
-    const stop = whenAgentStepLabelPublished(documentId, serverSeq, (named) => {
-      pendingStepLabels.delete(stop);
-      options.document.undo.relabel(entry, named);
-    });
-    pendingStepLabels.add(stop);
   };
 
   const applyAuthoritativeUpdate = (
@@ -1065,7 +1040,7 @@ export function createWorkspaceRealtimeClient(
     if (advanceStateHash(head.stateHash, update) !== frame.stateHash) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
-    applyCanonicalUpdate(update, author, frame.serverSeq);
+    applyCanonicalUpdate(update, author);
     seenUpdates.set(frame.updateId, {
       serverSequence: frame.serverSeq,
       updateHash: hashUpdate(update),
@@ -1150,7 +1125,7 @@ export function createWorkspaceRealtimeClient(
     ) {
       throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
     }
-    applyCanonicalUpdate(row.update, row.author, row.serverSeq);
+    applyCanonicalUpdate(row.update, row.author);
     if (row.updateId !== null) {
       seenUpdates.set(row.updateId, {
         serverSequence: row.serverSeq,
@@ -2290,8 +2265,6 @@ export function createWorkspaceRealtimeClient(
       cancelReconnect?.();
       cancelReconnect = null;
       detachDocument();
-      for (const stop of pendingStepLabels) stop();
-      pendingStepLabels.clear();
       releaseAgentOrigins(options.document);
       const active = socket;
       socket = null;

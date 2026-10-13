@@ -200,14 +200,17 @@ describe('mutation boundary architecture invariant', () => {
       /import\s*(type\s*)?\{[^}]*\btransact\b[^}]*\}\s*from\s*['"](@repo\/engine\/scene|@repo\/engine\/tokens|\.\.?(\/[^'"]*)?\/(crdt\/)?transact)['"]/.test(
         code,
       );
-    const found = violators((e) => importsRawTransact(e.code), [
-      'packages/engine/src/scene/',
-      'packages/engine/src/tokens/',
-      'packages/engine/src/crdt/',
-      'packages/engine/src/index.ts',
-      'packages/workspace/src/doc/',
-      'packages/workspace/src/index.ts',
-    ]);
+    const found = violators(
+      (e) => importsRawTransact(e.code),
+      [
+        'packages/engine/src/scene/',
+        'packages/engine/src/tokens/',
+        'packages/engine/src/crdt/',
+        'packages/engine/src/index.ts',
+        'packages/workspace/src/doc/',
+        'packages/workspace/src/index.ts',
+      ],
+    );
     expect(found).toEqual([]);
   });
 
@@ -249,19 +252,21 @@ describe('mutation boundary architecture invariant', () => {
     expect(found).toEqual([]);
   });
 
-  it('opens the binary-resource atomic only through its mechanism and draft acceptance', () => {
+  it('opens binary-resource atomics through their mechanism and stages only through sanctioned atomic owners', () => {
     const wrapperCallers = violators(
       (e) => /\batomicWithBinaryResources\s*\(/.test(e.code),
-      [
-        'packages/workspace/src/atomic/atomicWithBinaryResources.ts',
-      ],
+      ['packages/workspace/src/atomic/atomicWithBinaryResources.ts'],
     );
     expect(wrapperCallers).toEqual([]);
 
+    // Clipboard paste stages its new resources inside
+    // the WorkspaceActionRunner atomic they already run under; staging refuses
+    // writes outside an active atomic, so rollback stays with the current owner.
     const stagingCallers = violators(
       (e) => /\.stageBinaryResourcesForAtomic\s*\(/.test(e.code),
       [
         'packages/workspace/src/atomic/atomicWithBinaryResources.ts',
+        'packages/client/product/src/features/editor/core/clipboard/createWorkspaceClipboardTransfer.ts',
       ],
     );
     expect(stagingCallers).toEqual([]);

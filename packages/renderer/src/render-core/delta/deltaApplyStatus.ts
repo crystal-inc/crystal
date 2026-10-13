@@ -37,6 +37,8 @@ export const DELTA_ERROR_CODE = {
   PARENT_CYCLE: -8,
   /** A RADIAL record or its kind/section combination was invalid. */
   INVALID_GEOMETRY: -10,
+  /** POSITION referenced no live receiver node; requires a bulk recovery. */
+  MISSING_POSITION_NODE: -11,
 } as const;
 
 /**
@@ -58,6 +60,7 @@ const CODE_NAMES: Readonly<Record<number, string>> = {
   [DELTA_ERROR_CODE.BODY_LEN_MISMATCH]: 'BodyLenMismatch',
   [DELTA_ERROR_CODE.PARENT_CYCLE]: 'ParentCycle',
   [DELTA_ERROR_CODE.INVALID_GEOMETRY]: 'InvalidGeometry',
+  [DELTA_ERROR_CODE.MISSING_POSITION_NODE]: 'MissingPositionNode',
   [DELTA_APPLY_UNINITIALIZED]: 'Uninitialized',
 };
 

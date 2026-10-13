@@ -38,12 +38,11 @@ const CLEAR_CURSOR = { cursorPos: 0, selectionStart: null, selectionEnd: null };
  * race itself no longer triggers — but the pin remains as defence against
  * future subscribers that might re-introduce the same shape.
  *
- * Held in module scope (mirrors `getCurrentDoc()`'s singleton pattern)
- * rather than published on `EditingStoreState` — consumers of the store
+ * Held by each store instance rather than published on
+ * `EditingStoreState` — consumers of the store
  * care about `nodeId` / cursor / selection, not internal cleanup
  * bookkeeping.
  */
-let pendingCleanup: { nodeId: string; graph: SceneGraph; doc: WorkspaceDoc } | null = null;
 
 interface PendingTextCreationProperties {
   readonly nodeId: string;
@@ -127,7 +126,11 @@ interface EditingStoreState {
    * producing a tracked Yjs transaction.
    */
   exitEditingSilently: () => void;
-  updateCursor: (pos: number, selStart: number | null, selEnd: number | null) => void;
+  updateCursor: (
+    pos: number,
+    selStart: number | null,
+    selEnd: number | null,
+  ) => void;
   /** Promote a passive Yjs-restored session after a genuine local edit. */
   claimEditingOwnership: (nodeId: string) => void;
   /**
@@ -143,30 +146,62 @@ interface EditingStoreState {
   _setNodeIdFromYjs: (nodeId: string | null) => void;
 }
 
-export const useEditingStore = create<EditingStoreState>((set, get) => ({
-  nodeId: null,
-  cursorPos: 0,
-  selectionStart: null,
-  selectionEnd: null,
-  lastEntrySource: null,
-  pendingTextCreationProperties: null,
-  pendingTextEntrySelection: null,
+export function createEditingStore(
+  context: {
+    getGraph(): SceneGraph | null;
+    getDocument(): WorkspaceDoc | null;
+    captureProperties(): void;
+    captureSelection(): ReturnType<typeof captureSelectionSnapshot>;
+  } = {
+    getGraph: () => useSceneStore.getState().graph,
+    getDocument: getCurrentDoc,
+    captureProperties: captureActiveTextCreationProperties,
+    captureSelection: captureSelectionSnapshot,
+  },
+) {
+  let entryGeneration = 0;
+  let pendingCleanup: {
+    nodeId: string;
+    generation: number;
+    graph: SceneGraph;
+    doc: WorkspaceDoc;
+  } | null = null;
+  return create<EditingStoreState>((set, get) => ({
+    nodeId: null,
+    cursorPos: 0,
+    selectionStart: null,
+    selectionEnd: null,
+    lastEntrySource: null,
+    pendingTextCreationProperties: null,
+    pendingTextEntrySelection: null,
 
-  enterEditing: (nodeId, initialTextCreationProperties, entrySelection) => {
-    const graph = useSceneStore.getState().graph;
-    const doc = getCurrentDoc();
-    const pendingTextCreationProperties = initialTextCreationProperties
-      ? { nodeId, value: initialTextCreationProperties }
-      : null;
-    const pendingTextEntrySelection = entrySelection
-      ? { nodeId, value: entrySelection }
-      : null;
-    // Bootstrap / disconnected edge case — no doc means no atomic-tracked
-    // edit history available. Fall back to a plain Zustand flip so the
-    // canvas can still enter editing; the missing undo coverage is the
-    // cost of editing pre-bootstrap.
-    if (!doc || !graph) {
-      pendingCleanup = null;
+    enterEditing: (nodeId, initialTextCreationProperties, entrySelection) => {
+      const graph = context.getGraph();
+      const doc = context.getDocument();
+      const generation = ++entryGeneration;
+      const pendingTextCreationProperties = initialTextCreationProperties
+        ? { nodeId, value: initialTextCreationProperties }
+        : null;
+      const pendingTextEntrySelection = entrySelection
+        ? { nodeId, value: entrySelection }
+        : null;
+      // Bootstrap / disconnected edge case — no doc means no atomic-tracked
+      // edit history available. Fall back to a plain Zustand flip so the
+      // canvas can still enter editing; the missing undo coverage is the
+      // cost of editing pre-bootstrap.
+      if (!doc || !graph) {
+        pendingCleanup = null;
+        set({
+          nodeId,
+          lastEntrySource: 'user',
+          pendingTextCreationProperties,
+          pendingTextEntrySelection,
+          ...CLEAR_CURSOR,
+        });
+        return;
+      }
+
+      pendingCleanup = { nodeId, graph, doc, generation };
       set({
         nodeId,
         lastEntrySource: 'user',
@@ -174,150 +209,75 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
         pendingTextEntrySelection,
         ...CLEAR_CURSOR,
       });
-      return;
-    }
 
-    pendingCleanup = { nodeId, graph, doc };
-    set({
-      nodeId,
-      lastEntrySource: 'user',
-      pendingTextCreationProperties,
-      pendingTextEntrySelection,
-      ...CLEAR_CURSOR,
-    });
-
-    // Plain workspace action — the global selection sidecar's POST-write
-    // snapshot is correct here (see contract above). No pre-state override
-    // needed.
-    //
-    // Known race (rare, observable but not incorrect): if `exitEditing`
-    // fires SYNCHRONOUSLY after this enter — within the same JS task —
-    // the exit's Zustand flip lands while this enter's action is still
-    // queued behind the runner. Order ends up: enter Zustand sync (N) →
-    // exit Zustand sync (null) → enter action resolves (yjs N) → bridge
-    // sets Zustand N → PM briefly remounts → exit action resolves (yjs
-    // null) → bridge sets Zustand null → PM unmounts. A one-frame
-    // mount/unmount cycle. Practically requires a sub-100ms enter-exit
-    // dance — humans don't usually trigger this, but synthetic test
-    // sequences can.
-    runWorkspaceAction(doc, 'Enter editing', () => {
-      doc.setLocalEditingNodeId(nodeId);
-    }).catch((error: unknown) => {
-      console.error('[editing] enterEditing atomic failed', error);
-    });
-  },
-
-  consumeTextCreationProperties: (nodeId) => {
-    const pending = get().pendingTextCreationProperties;
-    if (!pending || pending.nodeId !== nodeId) return undefined;
-    set({ pendingTextCreationProperties: null });
-    return pending.value;
-  },
-
-  consumeTextEntrySelection: (nodeId) => {
-    const pending = get().pendingTextEntrySelection;
-    if (!pending || pending.nodeId !== nodeId) return undefined;
-    set({ pendingTextEntrySelection: null });
-    return pending.value;
-  },
-
-  exitEditing: () => {
-    // Sample while the PM view, cursor/range, and original page graph are
-    // still available. Exit is only a lifecycle boundary; resolution remains
-    // owned by the same central capture service as every live edit.
-    captureActiveTextCreationProperties();
-    const ctx = pendingCleanup;
-    pendingCleanup = null;
-
-    const doc = getCurrentDoc();
-    // No active editing session OR no doc — just clear local state.
-    if (!ctx || !doc) {
-      set({
-        nodeId: null,
-        lastEntrySource: null,
-        pendingTextCreationProperties: null,
-        pendingTextEntrySelection: null,
-        ...CLEAR_CURSOR,
-      });
-      return;
-    }
-
-    // Capture editing-on-T as the pre-state — the caller (SelectionHandler)
-    // typically updates selection AFTER calling exitEditing (clicking
-    // outside changes `selectedIds`). Without the override, undo would
-    // restore the post-click selection, not the editing-target. With it,
-    // cmd+z lands selection back on T (the conventional undo behaviour
-    // for delete-empty-text).
-    const preState = captureSelectionSnapshot();
-
-    // Sync-flip so the PM EditorView React effect unmounts and the
-    // y-prosemirror observer detaches before we mutate the fragment in
-    // the microtask atomic below. Without this gap, the observer would
-    // briefly see a half-removed fragment.
-    set({
-      nodeId: null,
-      lastEntrySource: null,
-      pendingTextCreationProperties: null,
-      pendingTextEntrySelection: null,
-      ...CLEAR_CURSOR,
-    });
-
-    queueMicrotask(() => {
-      atomicWithPreSelectionSnapshot(doc, 'Exit editing', preState, () => {
-        doc.setLocalEditingNodeId(null);
-        maybeCleanupNode(ctx.graph, ctx.nodeId);
+      // Plain workspace action — the global selection sidecar's POST-write
+      // snapshot is correct here (see contract above). No pre-state override
+      // needed.
+      //
+      // Known race (rare, observable but not incorrect): if `exitEditing`
+      // fires SYNCHRONOUSLY after this enter — within the same JS task —
+      // the exit's Zustand flip lands while this enter's action is still
+      // queued behind the runner. Order ends up: enter Zustand sync (N) →
+      // exit Zustand sync (null) → enter action resolves (yjs N) → bridge
+      // sets Zustand N → PM briefly remounts → exit action resolves (yjs
+      // null) → bridge sets Zustand null → PM unmounts. A one-frame
+      // mount/unmount cycle. Practically requires a sub-100ms enter-exit
+      // dance — humans don't usually trigger this, but synthetic test
+      // sequences can.
+      runWorkspaceAction(doc, 'Enter editing', () => {
+        doc.setLocalEditingNodeId(nodeId);
       }).catch((error: unknown) => {
-        console.error('[editing] exitEditing atomic failed', error);
+        console.error('[editing] enterEditing atomic failed', error);
       });
-    });
-  },
+    },
 
-  exitEditingSilently: () => {
-    // A Yjs entry is a passively restored editing shell (for example,
-    // undoing a prior user exit), not a new user choice. Live local edits
-    // already flow through the central capture service, so only a user-owned
-    // session needs the lifecycle-boundary safety capture.
-    if (get().lastEntrySource === 'user') {
-      captureActiveTextCreationProperties();
-    }
-    pendingCleanup = null;
-    const doc = getCurrentDoc();
-    doc?.setLocalEditingNodeIdSilently(null);
-    set({
-      nodeId: null,
-      lastEntrySource: null,
-      pendingTextCreationProperties: null,
-      pendingTextEntrySelection: null,
-      ...CLEAR_CURSOR,
-    });
-  },
+    consumeTextCreationProperties: (nodeId) => {
+      const pending = get().pendingTextCreationProperties;
+      if (!pending || pending.nodeId !== nodeId) return undefined;
+      set({ pendingTextCreationProperties: null });
+      return pending.value;
+    },
 
-  updateCursor: (cursorPos, selectionStart, selectionEnd) =>
-    set({
-      cursorPos,
-      selectionStart,
-      selectionEnd,
-    }),
+    consumeTextEntrySelection: (nodeId) => {
+      const pending = get().pendingTextEntrySelection;
+      if (!pending || pending.nodeId !== nodeId) return undefined;
+      set({ pendingTextEntrySelection: null });
+      return pending.value;
+    },
 
-  claimEditingOwnership: (nodeId) => {
-    const state = get();
-    if (state.nodeId !== nodeId || state.lastEntrySource !== 'yjs') return;
-    set({ lastEntrySource: 'user' });
-  },
-
-  _setNodeIdFromYjs: (nodeId) => {
-    // Short-circuit when state is already consistent — avoids spurious
-    // Zustand notifications when our own atomic write reflects back through
-    // the Y observer (we already sync-flipped before the atomic).
-    if (get().nodeId === nodeId) return;
-    // Keep `pendingCleanup` in sync with the yjs slot. Without this, an
-    // undo that re-restores editing (Cmd+Z reverts "Exit editing" → Yjs
-    // editingSessions goes back to N) would leave `pendingCleanup` null
-    // — and the next `exitEditing` would hit the early-return and skip
-    // the cleanup atomic entirely, leaving Yjs editingSessions stale at N
-    // forever.
-    if (nodeId === null) {
+    exitEditing: () => {
+      // Sample while the PM view, cursor/range, and original page graph are
+      // still available. Exit is only a lifecycle boundary; resolution remains
+      // owned by the same central capture service as every live edit.
+      context.captureProperties();
+      const ctx = pendingCleanup;
       pendingCleanup = null;
+
+      const doc = context.getDocument();
+      // No active editing session OR no doc — just clear local state.
+      if (!ctx || !doc) {
+        set({
+          nodeId: null,
+          lastEntrySource: null,
+          pendingTextCreationProperties: null,
+          pendingTextEntrySelection: null,
+          ...CLEAR_CURSOR,
+        });
+        return;
+      }
+
+      // Capture editing-on-T as the pre-state — the caller (SelectionHandler)
+      // typically updates selection AFTER calling exitEditing (clicking
+      // outside changes `selectedIds`). Without the override, undo would
+      // restore the post-click selection, not the editing-target. With it,
+      // cmd+z lands selection back on T (the conventional undo behaviour
+      // for delete-empty-text).
+      const preState = context.captureSelection();
+
+      // Sync-flip so the PM EditorView React effect unmounts and the
+      // y-prosemirror observer detaches before we mutate the fragment in
+      // the microtask atomic below. Without this gap, the observer would
+      // briefly see a half-removed fragment.
       set({
         nodeId: null,
         lastEntrySource: null,
@@ -325,17 +285,94 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
         pendingTextEntrySelection: null,
         ...CLEAR_CURSOR,
       });
-    } else {
-      const graph = useSceneStore.getState().graph;
-      const doc = getCurrentDoc();
-      pendingCleanup = graph && doc ? { nodeId, graph, doc } : null;
+
+      queueMicrotask(() => {
+        atomicWithPreSelectionSnapshot(doc, 'Exit editing', preState, () => {
+          // A later session may already own the canonical editing slot.
+          // Retiring this view must never clear or delete its replacement.
+          if (entryGeneration !== ctx.generation && get().nodeId === ctx.nodeId)
+            return;
+          if (doc.getLocalEditingNodeId() === ctx.nodeId)
+            doc.setLocalEditingNodeId(null);
+          maybeCleanupNode(ctx.graph, ctx.nodeId);
+        }).catch((error: unknown) => {
+          console.error('[editing] exitEditing atomic failed', error);
+        });
+      });
+    },
+
+    exitEditingSilently: () => {
+      // A Yjs entry is a passively restored editing shell (for example,
+      // undoing a prior user exit), not a new user choice. Live local edits
+      // already flow through the central capture service, so only a user-owned
+      // session needs the lifecycle-boundary safety capture.
+      if (get().lastEntrySource === 'user') {
+        context.captureProperties();
+      }
+      const nodeId = get().nodeId;
+      pendingCleanup = null;
+      const doc = context.getDocument();
+      if (nodeId && doc?.getLocalEditingNodeId() === nodeId)
+        doc.setLocalEditingNodeIdSilently(null);
       set({
-        nodeId,
-        lastEntrySource: 'yjs',
+        nodeId: null,
+        lastEntrySource: null,
         pendingTextCreationProperties: null,
         pendingTextEntrySelection: null,
         ...CLEAR_CURSOR,
       });
-    }
-  },
-}));
+    },
+
+    updateCursor: (cursorPos, selectionStart, selectionEnd) =>
+      set({
+        cursorPos,
+        selectionStart,
+        selectionEnd,
+      }),
+
+    claimEditingOwnership: (nodeId) => {
+      const state = get();
+      if (state.nodeId !== nodeId || state.lastEntrySource !== 'yjs') return;
+      set({ lastEntrySource: 'user' });
+    },
+
+    _setNodeIdFromYjs: (nodeId) => {
+      // Short-circuit when state is already consistent — avoids spurious
+      // Zustand notifications when our own atomic write reflects back through
+      // the Y observer (we already sync-flipped before the atomic).
+      if (get().nodeId === nodeId) return;
+      // Keep `pendingCleanup` in sync with the yjs slot. Without this, an
+      // undo that re-restores editing (Cmd+Z reverts "Exit editing" → Yjs
+      // editingSessions goes back to N) would leave `pendingCleanup` null
+      // — and the next `exitEditing` would hit the early-return and skip
+      // the cleanup atomic entirely, leaving Yjs editingSessions stale at N
+      // forever.
+      if (nodeId === null) {
+        pendingCleanup = null;
+        set({
+          nodeId: null,
+          lastEntrySource: null,
+          pendingTextCreationProperties: null,
+          pendingTextEntrySelection: null,
+          ...CLEAR_CURSOR,
+        });
+      } else {
+        const graph = context.getGraph();
+        const doc = context.getDocument();
+        pendingCleanup =
+          graph && doc
+            ? { nodeId, graph, doc, generation: entryGeneration }
+            : null;
+        set({
+          nodeId,
+          lastEntrySource: 'yjs',
+          pendingTextCreationProperties: null,
+          pendingTextEntrySelection: null,
+          ...CLEAR_CURSOR,
+        });
+      }
+    },
+  }));
+}
+
+export const useEditingStore = createEditingStore();

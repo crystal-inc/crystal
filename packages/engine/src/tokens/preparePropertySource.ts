@@ -398,7 +398,11 @@ function prepareAtomic(
       return failure(propertyTarget, 'incompatible-target-shape', shapeError);
     }
     materialized =
-      input.bindingTarget.kind === 'effect'
+      input.bindingTarget.kind === 'effect' ||
+      input.bindingTarget.kind === 'text' ||
+      ((input.bindingTarget.kind === 'fill' ||
+        input.bindingTarget.kind === 'stroke') &&
+        input.bindingTarget.stopId !== undefined)
         ? literal.rgba
         : { type: 'solid', color: literal.rgba };
   } else if (resolvedKind === 'boolean' && literal.type === 'boolean') {
@@ -1172,6 +1176,13 @@ function validateColorTargetShape(
       items?.find(({ referenceId }) => referenceId === key) ??
       items?.[target.itemIndex ?? -1];
     if (!item) return `Color target '${key}' does not exist`;
+    if (target.stopId !== undefined) {
+      return item.paint.type !== 'solid' &&
+        item.paint.type !== 'image' &&
+        item.paint.stops.some((stop) => stop.id === target.stopId)
+        ? null
+        : `Gradient stop '${target.stopId}' does not exist`;
+    }
     if (item.paint.type !== 'solid') {
       return `Color cannot replace '${item.paint.type}' paint`;
     }
@@ -1269,6 +1280,12 @@ function materializedIntent(
     throw new Error(
       'Composite sources materialize through their prepared legs',
     );
+  }
+  if (
+    (target.kind === 'fill' || target.kind === 'stroke') &&
+    target.stopId !== undefined
+  ) {
+    return setPropertyIntent(input, value);
   }
   if (target.kind === 'fill') {
     return updateCollection(input, target.fillKey, target.itemIndex, 'fills', {

@@ -1124,3 +1124,73 @@ fn text_layout_version_ignores_world_placement_and_compositing_changes() {
         "a changed text input still invalidates"
     );
 }
+
+#[test]
+fn position_equality_witness_follows_dense_storage_and_owner_lifecycle() {
+    let mut pool = ShapesPool::new();
+    let check = |pool: &ShapesPool| {
+        assert_eq!(pool.position_reflexive.len(), pool.shapes.len());
+        for (idx, shape) in pool.shapes.iter().enumerate() {
+            assert_eq!(
+                pool.position_reflexive[idx],
+                shape.eq(shape),
+                "id {}",
+                shape.id
+            );
+            assert_eq!(pool.id_to_idx.get(&shape.id), Some(&idx));
+        }
+    };
+    for id in 1..=40 {
+        pool.upsert(Shape {
+            id,
+            opacity: if id % 3 == 0 { f32::NAN } else { 1.0 },
+            ..Default::default()
+        });
+    }
+    check(&pool);
+    let pin = pool.pin();
+    for step in 0..300 {
+        let id = 1 + (step * 17) % 40;
+        if step % 9 == 0 {
+            pool.upsert(Shape {
+                id,
+                opacity: if step % 18 == 0 { f32::NAN } else { 1.0 },
+                ..Default::default()
+            });
+        }
+        let x = match step % 7 {
+            0 => f32::NAN,
+            1 => f32::INFINITY,
+            2 => -0.0,
+            _ => step as f32,
+        };
+        pool.update_position(id, x, step as f32 * 1.5);
+        check(&pool);
+        if step % 11 == 0 {
+            pool.remove(id);
+            check(&pool);
+            pool.upsert(Shape {
+                id,
+                ..Default::default()
+            });
+            check(&pool);
+        }
+    }
+    drop(pin);
+    let old_x = pool.get(1).unwrap().x.to_bits();
+    let retained = pool.pin();
+    pool.clear();
+    check(&pool);
+    assert_eq!(pool.position_reflexive.capacity(), 0);
+    assert_eq!(pool.pinned(&retained).get(1).unwrap().x.to_bits(), old_x);
+    pool.upsert(Shape {
+        id: 1,
+        ..Default::default()
+    });
+    assert_eq!(pool.update_position(1, 7.0, 9.0), Some(true));
+    check(&pool);
+    assert_eq!(pool.pinned(&retained).get(1).unwrap().x.to_bits(), old_x);
+    drop(retained);
+    pool.collect_version_history();
+    assert_eq!(pool.history_entry_count_for_test(), 0);
+}

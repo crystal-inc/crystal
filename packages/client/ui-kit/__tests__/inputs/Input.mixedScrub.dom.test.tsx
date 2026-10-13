@@ -39,8 +39,12 @@ function scrubBy(label: HTMLElement, movementX: number) {
 
 describe('<Input mixed> scrub', () => {
   beforeEach(() => {
-    HTMLElement.prototype.requestPointerLock = vi.fn();
-    Document.prototype.exitPointerLock = vi.fn();
+    HTMLElement.prototype.requestPointerLock = vi.fn(async function (this: HTMLElement) {
+      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: this });
+    });
+    Document.prototype.exitPointerLock = vi.fn(() => {
+      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: null });
+    });
   });
   afterEach(cleanup);
 

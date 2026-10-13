@@ -259,18 +259,18 @@ describe('Observer / reactivity invariants (I-R*)', () => {
     expect(graph.getStructuralVersion()).toBeGreaterThan(afterMove);
   });
 
-  it('I-R3: getRecentChangedNodeIds survives the observer batch (pending accumulator)', () => {
+  it('I-R3: getRecentNodeChanges survives the observer batch (pending accumulator)', () => {
     // THE REGRESSION BUG. A consumer like DirtyTracker polls on the next rAF
     // tick — AFTER the observer's `finally` clears `changedNodeIds`. The
     // pending accumulator must still carry the mutation ids.
     const { graph } = freshGraph();
     graph.addNode(makeRect('a'));
     graph.addNode(makeRect('b'));
-    const seen = new Set(graph.getRecentChangedNodeIds());
+    const seen = new Set(graph.getRecentNodeChanges().keys());
     expect(seen.has('a')).toBe(true);
     expect(seen.has('b')).toBe(true);
     // Drain semantics: second read is empty.
-    const second = graph.getRecentChangedNodeIds();
+    const second = graph.getRecentNodeChanges();
     expect(second.size).toBe(0);
   });
 
@@ -281,7 +281,7 @@ describe('Observer / reactivity invariants (I-R*)', () => {
     // mutations happen.
     graph.addNode(makeRect('b'));
     graph.updateComponent('a', 'transform', { x: 1 });
-    const seen = new Set(graph.getRecentChangedNodeIds());
+    const seen = new Set(graph.getRecentNodeChanges().keys());
     expect(seen.has('a')).toBe(true);
     expect(seen.has('b')).toBe(true);
   });
@@ -468,7 +468,9 @@ describe('Property: undo() restores pre-mutation state (roundtrip)', () => {
 
       graph.updateComponent(node.id, 'transform', { [field]: value });
       undo.stopCapturing();
-      expect(graph.getNode(node.id)?.components.transform).toMatchObject(changed);
+      expect(graph.getNode(node.id)?.components.transform).toMatchObject(
+        changed,
+      );
 
       undo.undo();
       expect(graph.getNode(node.id)?.components.transform).toMatchObject({
@@ -477,7 +479,9 @@ describe('Property: undo() restores pre-mutation state (roundtrip)', () => {
       });
 
       undo.redo();
-      expect(graph.getNode(node.id)?.components.transform).toMatchObject(changed);
+      expect(graph.getNode(node.id)?.components.transform).toMatchObject(
+        changed,
+      );
       undo.destroy();
     },
   );
@@ -498,10 +502,16 @@ describe('Property: undo() restores pre-mutation state (roundtrip)', () => {
         )
         .map(([t, p]) => new MoveCommand(t, p)),
       fc
-        .tuple(fc.integer({ min: 0, max: 10 }), fc.integer({ min: 0, max: 1_000_000 }))
+        .tuple(
+          fc.integer({ min: 0, max: 10 }),
+          fc.integer({ min: 0, max: 1_000_000 }),
+        )
         .map(([p, s]) => new ReorderCommand(p, s)),
       fc
-        .tuple(fc.integer({ min: 0, max: 20 }), fc.integer({ min: -1000, max: 1000 }))
+        .tuple(
+          fc.integer({ min: 0, max: 20 }),
+          fc.integer({ min: -1000, max: 1000 }),
+        )
         .map(([t, x]) => new UpdateTransformCommand(t, x)),
     );
 
@@ -566,17 +576,17 @@ describe('Property: undo() restores pre-mutation state (roundtrip)', () => {
 // ---------------------------------------------------------------------------
 
 describe('Regression tests', () => {
-  it('regression: getRecentChangedNodeIds survives observer clear (pending accumulator)', () => {
+  it('regression: getRecentNodeChanges survives observer clear (pending accumulator)', () => {
     // Bug: observer's `finally` cleared `changedNodeIds` before DirtyTracker
     // (running on next rAF tick) could read it — the renderer never saw new
-    // nodes. Fix was to introduce `pendingChangedNodeIds` that survives the
+    // nodes. The pending journal survives the
     // finally clear.
     const { graph } = freshGraph();
     graph.addNode(makeRect('a'));
     // Simulate the rAF-tick delay: the renderer polls AFTER the synchronous
-    // observer fan-out has finished. `getRecentChangedNodeIds` must still
+    // observer fan-out has finished. `getRecentNodeChanges` must still
     // have the id.
-    const dirty = graph.getRecentChangedNodeIds();
+    const dirty = graph.getRecentNodeChanges();
     expect(dirty.has('a')).toBe(true);
   });
 

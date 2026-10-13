@@ -2,8 +2,11 @@ import {
   isWorkspaceEditable,
   getWorkspaceEditAuthority,
 } from '../workspace/workspaceEditAuthority';
-import type { CanvasStateProvider, PresenceProvider } from '@repo/renderer';
 import type { WorkspaceDoc } from '@repo/workspace';
+import type { PresenceProvider } from '@repo/renderer';
+import { getCurrentLocalScene } from './currentLocalScene';
+import { registerCanonicalSelectionProvider } from '@repo/renderer/core/CanonicalSelectionSpatialFold';
+import type { CanvasStateProvider } from '@repo/renderer';
 import type { ComponentIndexReader } from '@repo/engine/scene';
 import type { NodeComponents } from '@repo/engine/nodes';
 import type { ToolId } from '@/features/editor/core/types/tools';
@@ -13,23 +16,23 @@ import {
   devTraceId,
   devTraceObjectId,
 } from '@repo/shared';
-import {
-  useSceneStore,
-  requireGraph as requireCurrentGraph,
-} from '@/features/editor/core/stores/scene';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { resolveWorkSurfaceColor } from '@/shared/work-surface';
-import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
 import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
+import { nudgeFromSelection } from '@/features/editor/core/operations/interactive/nudgeFromSelection';
 import { createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { getCurrentDoc } from './currentDoc';
-import { getCurrentLocalScene } from './currentLocalScene';
+import { effectivePageCanvasBackground } from '../pages/pageCanvasBackground';
+import {
+  mainCanvasViewState,
+  ownCanvasViewState,
+  type CanvasStateBinding,
+} from './canvasStateBinding';
+import { createCreationPropertyCaptureContext } from '../creation-property-memory/currentCreationPropertyContext';
+
 import { canCommitAutomaticGeometry } from './automaticGeometryPolicy';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
 import {
@@ -39,9 +42,13 @@ import {
 import { findScenePage } from './scenePage';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
-import { createCurrentCreationPropertyCapture } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
+import {
+  captureCreationProperties,
+  createCurrentCreationPropertyCapture,
+} from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 import { getClientHost } from '@/platform';
+import { captureSelectionSnapshot } from '../workspace/captureSelection';
 
 import { cssToRgb24, cssToRgba32 } from '@repo/paint';
 
@@ -110,32 +117,12 @@ const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
  * as the canvas accessibility mirror can subscribe without a type assertion.
  */
 export type AppCanvasStateProvider = Omit<CanvasStateProvider, 'getGraph'> & {
-  getGraph(): ReturnType<typeof requireCurrentGraph>;
+  getGraph(): ReturnType<typeof requireGraph>;
 };
 
-/** Resolve property/layout writes from the scene registered to this view. */
-export function createViewStateProvider(
-  document: WorkspaceDoc | null,
-  presence: PresenceProvider,
-): AppCanvasStateProvider {
-  return createStateProvider({
-    document,
-    getGraph: () => {
-      const localScene = getCurrentLocalScene(presence);
-      const page = document
-        ?.getPages()
-        .find((page) => localScene?.isBasedOn(page.sceneGraph));
-      if (!page)
-        throw new Error('Property edit requires its captured workspace scene');
-      return page.sceneGraph;
-    },
-  });
-}
-
-function requireActiveWorkspaceScene(
-  graph: ReturnType<typeof requireCurrentGraph>,
-  doc: WorkspaceDoc | null,
-) {
+function requireActiveWorkspaceScene() {
+  const graph = requireGraph();
+  const doc = getCurrentDoc();
   if (!doc) {
     throw new Error('Cannot commit without an active workspace document');
   }
@@ -148,73 +135,131 @@ function requireActiveWorkspaceScene(
   return { doc, graph, page };
 }
 
-export function createStateProvider(options?: {
-  readonly document: WorkspaceDoc | null;
-  readonly getGraph?: () => ReturnType<typeof requireCurrentGraph>;
-}): AppCanvasStateProvider {
-  const readDoc = () => (options ? options.document : getCurrentDoc());
-  // Captured scene address for a mounted document view; another foreground
-  // document cannot redirect this provider's reads or deferred writes.
-  let capturedGraph =
-    options?.document
-      ?.getPages()
-      .find((page) => page.sceneGraph === useSceneStore.getState().graph)
-      ?.sceneGraph ?? options?.document?.getPages()[0]?.sceneGraph;
-  const requireGraph = () => {
-    if (options?.getGraph) {
-      const graph = options.getGraph();
-      if (options.document && !findScenePage(options.document, graph)) {
-        throw new Error(
-          'Scene does not belong to the captured workspace document',
-        );
-      }
-      return graph;
-    }
-    if (options?.document) {
-      const current = useSceneStore.getState().graph;
-      if (current && findScenePage(options.document, current))
-        capturedGraph = current;
-      if (!capturedGraph || !findScenePage(options.document, capturedGraph)) {
-        throw new Error('Captured workspace scene is no longer available');
-      }
-      return capturedGraph;
-    }
-    return requireCurrentGraph();
+export function createStateProvider(
+  owner?:
+    | CanvasStateBinding
+    | {
+        readonly document: WorkspaceDoc | null;
+        readonly getGraph?: () => ReturnType<typeof requireGraph>;
+      },
+  options: { readonly acceptsCommands?: () => boolean } = {},
+): AppCanvasStateProvider {
+  const binding: CanvasStateBinding | undefined =
+    owner && 'state' in owner
+      ? owner
+      : owner?.document
+        ? (() => {
+            const document = owner.document!;
+            let graph = owner.getGraph
+              ? undefined
+              : (mainCanvasViewState.scene.getState().graph ??
+                document.getPages()[0]?.sceneGraph);
+            const getGraph = () => {
+              if (owner.getGraph) graph = owner.getGraph();
+              else {
+                const current = mainCanvasViewState.scene.getState().graph;
+                if (current && findScenePage(document, current))
+                  graph = current;
+              }
+              if (!graph || !findScenePage(document, graph))
+                throw new Error(
+                  'Captured workspace scene is no longer available',
+                );
+              return graph;
+            };
+            return {
+              document,
+              state: mainCanvasViewState,
+              signal: new AbortController().signal,
+              getGraph,
+              getPage: () => findScenePage(document, getGraph())!,
+              isCurrent: () =>
+                getCurrentDoc() === document &&
+                mainCanvasViewState.scene.getState().graph === getGraph(),
+            };
+          })()
+        : undefined;
+  const state = binding?.state ?? mainCanvasViewState;
+  const getDocument = () =>
+    binding?.document ??
+    (owner && !('state' in owner) ? owner.document : getCurrentDoc());
+  const getGraph = () =>
+    binding
+      ? binding.getGraph()
+      : owner && !('state' in owner) && owner.getGraph
+        ? owner.getGraph()
+        : requireGraph();
+  const ownsView = () => !binding || binding.isCurrent();
+  const updateView = (action: () => void): void => {
+    if (ownsView()) action();
   };
-  const assertCurrentEditorScene = () => {
-    if (
-      options &&
-      (getCurrentDoc() !== readDoc() ||
-        useSceneStore.getState().graph !== requireGraph())
-    ) {
+  /** This canvas's page, or `undefined` while there is none to read. */
+  const currentPage = () => {
+    if (binding) return binding.signal.aborted ? undefined : binding.getPage();
+    const doc = getCurrentDoc();
+    const graph = state.scene.getState().graph;
+    return doc && graph ? findScenePage(doc, graph) : undefined;
+  };
+  const captureScene = () => {
+    if (!binding) {
+      if (owner && !('state' in owner) && !owner.document)
+        throw new Error('Cannot commit without an active workspace document');
+      return requireActiveWorkspaceScene();
+    }
+    binding.signal.throwIfAborted();
+    const page = binding.getPage();
+    return { doc: binding.document, page, graph: page.sceneGraph };
+  };
+  const assertLegacyEditorScene = () => {
+    if (owner && !('state' in owner) && binding && !binding.isCurrent())
       throw new Error(
         'Legacy editor operation does not own the captured workspace scene',
       );
-    }
   };
+  const captureHistorySelection = () =>
+    captureSelectionSnapshot(state.selection.getState());
   const providerId = devTraceId('state-provider');
   devTrace('state-provider.created', () => ({ providerId }));
-  return {
-    isEditable: () => isWorkspaceEditable(readDoc()),
+  const provider: AppCanvasStateProvider = {
+    isEditable: () => isWorkspaceEditable(getDocument()),
+    acceptsCommands: options.acceptsCommands,
+    captureOperationState: () => {
+      if (!binding) return provider;
+      if (!binding.isCurrent()) return null;
+      const page = binding.getPage();
+      const ownsPage = () => binding.isCurrent() && binding.getPage() === page;
+      return createStateProvider({
+        ...binding,
+        getGraph: () => page.sceneGraph,
+        getPage: () => page,
+        isCurrent: ownsPage,
+        state: {
+          ...ownCanvasViewState(state, ownsPage),
+          viewport: state.viewport,
+          viewportSize: state.viewportSize,
+        },
+      });
+    },
+
     // Scene reads
     getScene: () => {
-      const graph = requireGraph();
+      const graph = getGraph();
       return { nodes: graph.getAllNodes(), rootIds: graph.getRootIds() };
     },
-    getGraph: () => requireGraph(),
+    getGraph: () => getGraph(),
     canCommitDerivedGeometry: () => {
-      const doc = readDoc();
+      const doc = getDocument();
       return (
         isWorkspaceEditable(doc) &&
         (doc === null || canCommitAutomaticGeometry(doc.id))
       );
     },
     canProjectDerivedGeometry: () => {
-      const doc = readDoc();
+      const doc = getDocument();
       return doc !== null && canCommitAutomaticGeometry(doc.id);
     },
     getGeometryPublicationPermit: (source) => {
-      const doc = readDoc();
+      const doc = getDocument();
       if (!doc || !isWorkspaceEditable(doc)) return null;
       const sourcePermit = doc.captureAuthoredGeometrySource(source);
       if (!sourcePermit) return null;
@@ -227,14 +272,14 @@ export function createStateProvider(options?: {
         isWorkspaceEditable(doc) &&
         canCommitAutomaticGeometry(doc.id);
     },
-    getComponentIndex: () => readDoc()?.componentIndex ?? EMPTY_COMPONENT_INDEX,
+    getComponentIndex: () =>
+      getDocument()?.componentIndex ?? EMPTY_COMPONENT_INDEX,
 
     // Selection reads
     getSelection: () => {
-      const s = useSelectionStore.getState();
+      const s = state.selection.getState();
       return {
         targets: s.selection.targets,
-        primaryKey: s.selection.primaryKey,
         hoveredTarget: s.hoveredTarget,
         dropTargetFrameId: s.dropTargetFrameId,
       };
@@ -242,7 +287,7 @@ export function createStateProvider(options?: {
 
     // Other reads
     getViewport: () => {
-      const { x, y, scale } = useViewportStore.getState();
+      const { x, y, scale } = state.viewport.getState();
       return { x, y, scale };
     },
 
@@ -255,11 +300,23 @@ export function createStateProvider(options?: {
       };
     },
     getCreationProperties,
-    createCreationPropertyCapture: createCurrentCreationPropertyCapture,
+    createCreationPropertyCapture: () => {
+      if (!binding) return createCurrentCreationPropertyCapture();
+      const target = captureScene();
+      const context = createCreationPropertyCaptureContext(
+        target.doc,
+        target.page,
+        target.graph,
+      );
+      return (targets) => captureCreationProperties(targets, context);
+    },
 
     getTheme: () => {
       const { theme } = useAppThemeStore.getState();
-      const canvasBg = useCanvasPreferencesStore.getState().background;
+      const canvasBg = effectivePageCanvasBackground(
+        currentPage(),
+        useCanvasPreferencesStore.getState().background,
+      );
       const cacheKey = `${theme}|${canvasBg.pattern}|${canvasBg.color}`;
       if (cachedTheme.current === cacheKey && cachedThemeResult.current)
         return cachedThemeResult.current;
@@ -291,37 +348,37 @@ export function createStateProvider(options?: {
       return cachedThemeResult.current;
     },
 
-    getEditingPathId: () => useSelectionStore.getState().editingPathId,
+    getEditingPathId: () => state.selection.getState().editingPathId,
 
     getLocks: () => ({
       isEscapeLocked: (nodeId, frameId) =>
-        useFrameLockStore.getState().isEscapeLocked(nodeId, frameId),
+        state.locks.getState().isEscapeLocked(nodeId, frameId),
       isEnterLocked: (nodeId, frameId) =>
-        useFrameLockStore.getState().isEnterLocked(nodeId, frameId),
+        state.locks.getState().isEnterLocked(nodeId, frameId),
     }),
 
     // Page reads — sourced from the live doc + the per-user active-page store.
     getPages: () => {
-      const doc = readDoc();
+      const doc = getDocument();
       if (!doc) return [];
       return doc.getPages().map((p) => ({ id: p.id, name: p.name }));
     },
     getActivePageId: () => {
-      const selected = useActivePageStore.getState().activePageId;
-      const doc = readDoc();
+      const selected = state.page.getState().activePageId;
+      const doc = getDocument();
       if (!doc) return selected ?? '';
-      return findScenePage(doc, requireGraph())?.id ?? selected ?? '';
+      return findScenePage(doc, getGraph())?.id ?? selected ?? '';
     },
 
     // Scene mutations
     addNode: (node, parentId, index) =>
-      requireGraph().addNode(node, parentId, index),
-    removeNode: (id) => requireGraph().removeNode(id),
+      getGraph().addNode(node, parentId ?? undefined, index),
+    removeNode: (id) => getGraph().removeNode(id),
     moveNode: (id, newParentId, index) =>
-      requireGraph().moveNode(id, newParentId, index),
+      getGraph().moveNode(id, newParentId, index),
     reorderChildren: (parentId, newOrder) =>
-      requireGraph().reorderChildren(parentId, newOrder),
-    updateNode: (id, partial) => requireGraph().updateNode(id, partial),
+      getGraph().reorderChildren(parentId, newOrder),
+    updateNode: (id, partial) => getGraph().updateNode(id, partial),
     // Written explicitly generic rather than letting `CanvasStateProvider` type it
     // contextually: contextual typing instantiates `K` at its constraint, so `partial`
     // widens to a union over every component and stops correlating with `key`.
@@ -329,41 +386,46 @@ export function createStateProvider(options?: {
       id: string,
       key: K,
       partial: Partial<NonNullable<NodeComponents[K]>>,
-    ) => requireGraph().updateComponent(id, key, partial),
+    ) => getGraph().updateComponent(id, key, partial),
     updateCollectionItem: (nodeId, collection, index, partial) =>
-      requireGraph().updateCollectionItem(nodeId, collection, index, partial),
+      getGraph().updateCollectionItem(nodeId, collection, index, partial),
     insertCollectionItem: (nodeId, collection, item, index) =>
-      requireGraph().insertCollectionItem(nodeId, collection, item, index),
+      getGraph().insertCollectionItem(nodeId, collection, item, index),
     removeCollectionItem: (nodeId, collection, index) =>
-      requireGraph().removeCollectionItem(nodeId, collection, index),
+      getGraph().removeCollectionItem(nodeId, collection, index),
 
     // Labeled interaction commit. The callback receives the scene capability
     // owned by the active workspace action, so the full edit becomes one undo
     // entry carrying `label`.
     commit: async (label, fn) => {
-      const { doc, graph, page } = requireActiveWorkspaceScene(
-        requireGraph(),
-        readDoc(),
-      );
+      const { doc, graph, page } = captureScene();
       devTrace('state-provider.commit.requested', () => ({
         providerId,
         label,
         doc: devTraceObjectId(doc, 'doc'),
         graph: devTraceObjectId(graph, 'graph'),
-        activePageId: useActivePageStore.getState().activePageId,
+        activePageId: state.page.getState().activePageId,
       }));
       try {
-        await runWorkspaceAction(doc, label, (mutation) => {
-          const mutationScene = mutation.scene(page.id);
-          devTrace('state-provider.commit.callback', () => ({
-            providerId,
-            label,
-            pageId: page.id,
-            graph: devTraceObjectId(graph, 'graph'),
-            mutationScene: devTraceObjectId(mutationScene, 'graph-capability'),
-          }));
-          return fn(mutationScene, mutation);
-        });
+        await runWorkspaceAction(
+          doc,
+          label,
+          (mutation) => {
+            const mutationScene = mutation.scene(page.id);
+            devTrace('state-provider.commit.callback', () => ({
+              providerId,
+              label,
+              pageId: page.id,
+              graph: devTraceObjectId(graph, 'graph'),
+              mutationScene: devTraceObjectId(
+                mutationScene,
+                'graph-capability',
+              ),
+            }));
+            return fn(mutationScene, mutation);
+          },
+          captureHistorySelection,
+        );
         devTrace('state-provider.commit.resolved', () => ({
           providerId,
           label,
@@ -381,48 +443,80 @@ export function createStateProvider(options?: {
     },
 
     commitWithHistoryReceipt: async (label, fn) => {
-      const { doc, page } = requireActiveWorkspaceScene(
-        requireGraph(),
-        readDoc(),
-      );
+      const { doc, page } = captureScene();
       const { receipt } = await runWorkspaceActionWithReceipt(
         doc,
         label,
         (mutation) => fn(mutation.scene(page.id), mutation),
+        captureHistorySelection,
       );
       return receipt;
     },
 
-    commitEditIntents: (label, intents) =>
-      commitEditIntents(label, intents, requireGraph(), undefined, readDoc()),
+    commitEditIntents: (label, intents) => {
+      const { doc, graph } = captureScene();
+      return commitEditIntents(
+        label,
+        intents,
+        graph,
+        doc,
+        captureHistorySelection,
+      );
+    },
 
     // Ephemeral document writes used by operations that deliberately opt into
     // the document's non-undoable live channel.
     commitEphemeral: (fn) => {
-      const doc = readDoc();
+      const doc = getDocument();
       if (doc) doc.ephemeralLive(fn);
       else fn();
     },
 
     // Selection mutations
-    select: (targets, preferredPrimaryKey) =>
-      useSelectionStore.getState().setSelection(targets, preferredPrimaryKey),
-    deselect: (target) => useSelectionStore.getState().deselect(target),
-    toggleSelect: (target) => useSelectionStore.getState().toggleSelect(target),
-    clearSelection: () => useSelectionStore.getState().clearSelection(),
-    setHovered: (target) => useSelectionStore.getState().setHovered(target),
+    beginSelectionInteraction: () => {
+      if (!ownsView())
+        return Object.assign(() => {}, { isCurrent: () => false });
+      const finish = state.selection.getState().beginSelectionInteraction();
+      return Object.assign(
+        (committed: boolean) => finish(committed && ownsView()),
+        {
+          isCurrent: () => ownsView() && (finish.isCurrent?.() ?? true),
+        },
+      );
+    },
+    select: (targets, presentation) =>
+      updateView(() =>
+        state.selection.getState().setSelection(targets, presentation),
+      ),
+    deselect: (target, presentation) =>
+      updateView(() =>
+        state.selection.getState().deselect(target, presentation),
+      ),
+    toggleSelect: (target, presentation) =>
+      updateView(() =>
+        state.selection.getState().toggleSelect(target, presentation),
+      ),
+    clearSelection: (presentation) =>
+      updateView(() => state.selection.getState().clearSelection(presentation)),
+    setHovered: (target) =>
+      updateView(() => state.selection.getState().setHovered(target)),
+
     setDropTargetFrame: (id) =>
-      useSelectionStore.getState().setDropTargetFrame(id),
+      updateView(() => state.selection.getState().setDropTargetFrame(id)),
 
     // Other mutations
-    setViewport: (v) => useViewportStore.getState().setViewport(v),
+    setViewport: (v) =>
+      updateView(() => state.viewport.getState().setViewport(v)),
     // `CanvasStateProvider` types a tool as an opaque `string` on purpose — the
     // renderer must not know this app's tool union. Narrowing back to `ToolId` here
     // is the app re-asserting what it alone knows: every id the renderer echoes
     // came from this store in the first place.
-    setActiveTool: (tool) => useToolStore.getState().setTool(tool as ToolId),
+    setActiveTool: (tool) =>
+      updateView(() => useToolStore.getState().setTool(tool as ToolId)),
     setActiveSubTool: (tool, subTool) =>
-      useToolStore.getState().setSubTool(tool as ToolId, subTool),
+      updateView(() =>
+        useToolStore.getState().setSubTool(tool as ToolId, subTool),
+      ),
     setCursor: (cursor) => {
       const renderer = getClientHost().renderer;
       if (renderer.kind === 'native' && cursor) {
@@ -430,18 +524,23 @@ export function createStateProvider(options?: {
       }
     },
     setLock: (nodeId, frameId, kind) =>
-      useFrameLockStore.getState().setLock(nodeId, frameId, kind),
-    clearLock: (nodeId) => useFrameLockStore.getState().clearLock(nodeId),
-    tryReleaseLock: (nodeId) => tryReleaseFrameLock(nodeId),
-    setEditingPathId: (id) => useSelectionStore.getState().setEditingPathId(id),
+      updateView(() => state.locks.getState().setLock(nodeId, frameId, kind)),
+    clearLock: (nodeId) =>
+      updateView(() => state.locks.getState().clearLock(nodeId)),
+    tryReleaseLock: (nodeId) =>
+      updateView(() =>
+        tryReleaseFrameLock(nodeId, state.locks.getState(), getGraph()),
+      ),
+    setEditingPathId: (id) =>
+      updateView(() => state.selection.getState().setEditingPathId(id)),
 
     // Page mutations
     setActivePage: (pageId: string) =>
-      useActivePageStore.getState().setActivePageId(pageId),
+      updateView(() => state.page.getState().setActivePageId(pageId)),
 
     // Editing
     getEditingState: () => {
-      const s = useEditingStore.getState();
+      const s = state.editing.getState();
       return {
         nodeId: s.nodeId,
         cursorPos: s.cursorPos,
@@ -450,45 +549,83 @@ export function createStateProvider(options?: {
       };
     },
     enterEditing: (nodeId, initialTextCreationProperties, entrySelection) =>
-      isWorkspaceEditable(readDoc()) &&
-      useEditingStore
-        .getState()
-        .enterEditing(nodeId, initialTextCreationProperties, entrySelection),
-    exitEditing: () => useEditingStore.getState().exitEditing(),
+      updateView(
+        () =>
+          isWorkspaceEditable(getDocument()) &&
+          state.editing
+            .getState()
+            .enterEditing(
+              nodeId,
+              initialTextCreationProperties,
+              entrySelection,
+            ),
+      ),
+    exitEditing: () => updateView(() => state.editing.getState().exitEditing()),
     updateEditingCursor: (
       pos: number,
       selStart: number | null,
       selEnd: number | null,
-    ) => useEditingStore.getState().updateCursor(pos, selStart, selEnd),
+    ) =>
+      updateView(() =>
+        state.editing.getState().updateCursor(pos, selStart, selEnd),
+      ),
 
     // Component operations
     createComponentFromSelection: () => {
-      assertCurrentEditorScene();
-      return createComponentFromSelection();
+      assertLegacyEditorScene();
+      return createComponentFromSelection(
+        captureScene(),
+        state.selection.getState().selection,
+        (targets) =>
+          updateView(() => state.selection.getState().setSelection(targets)),
+      );
     },
-    createInstance: (componentSetId, position, variantId) => {
-      assertCurrentEditorScene();
-      const result = createInstanceSync({
-        componentSetId,
-        position,
-        variantId,
-      });
+    createInstance: (componentSetId, position, variantId, reservedName) => {
+      assertLegacyEditorScene();
+      const result = createInstanceSync(
+        {
+          componentSetId,
+          position,
+          variantId,
+        },
+        {
+          graph: getGraph(),
+          selection: {
+            setSelection: (targets) =>
+              updateView(() =>
+                state.selection.getState().setSelection(targets),
+              ),
+          },
+        },
+        reservedName,
+      );
       return result.ok ? result.data!.instanceId : null;
     },
-    removeComponent: (nodeId, key) =>
-      requireGraph().removeComponent(nodeId, key),
+    removeComponent: (nodeId, key) => getGraph().removeComponent(nodeId, key),
 
     // Tokens
     getTokenStore: () => {
-      const doc = readDoc();
+      const doc = getDocument();
       return doc?.tokenStore ?? null;
     },
 
     // Auto-layout
     toggleAutoLayoutOnSelection: () => {
-      assertCurrentEditorScene();
-      return toggleAutoLayoutFromSelection();
+      assertLegacyEditorScene();
+      return toggleAutoLayoutFromSelection(
+        captureScene(),
+        state.selection.getState(),
+        binding?.signal,
+        ownsView,
+      );
     },
+    nudgeSelection: (direction, step) =>
+      nudgeFromSelection(
+        direction,
+        step,
+        captureScene(),
+        state.selection.getState().selection,
+      ),
 
     // Observation — re-run whenever any contributing store mutates.
     //
@@ -504,27 +641,60 @@ export function createStateProvider(options?: {
       // the canvas children. Renderer listeners require a live graph, so
       // teardown store writes must not wake them during that window.
       const notify = () => {
-        if (options?.document || useSceneStore.getState().graph !== null)
+        if (!binding?.signal.aborted && state.scene.getState().graph !== null)
           listener();
       };
-      const doc = readDoc();
-      const detachAuthority = doc
-        ? getWorkspaceEditAuthority(doc)?.subscribe(notify)
+      const authority = getDocument()
+        ? getWorkspaceEditAuthority(getDocument()!)
         : undefined;
       const unsubs = [
-        ...(options?.document ? [requireGraph().subscribeAll(notify)] : []),
-        ...(detachAuthority ? [detachAuthority] : []),
-        useSceneStore.subscribe(notify),
-        useSelectionStore.subscribe(notify),
-        useViewportStore.subscribe(notify),
+        ...(authority ? [authority.subscribe(notify)] : []),
+        state.scene.subscribe(notify),
+        state.selection.subscribe((state, previous) => {
+          // Layers-only completion is not a canvas selection/hover mutation.
+          if (
+            state.selection !== previous.selection ||
+            state.hoveredTarget !== previous.hoveredTarget ||
+            state.dropTargetFrameId !== previous.dropTargetFrameId ||
+            state.editingPathId !== previous.editingPathId
+          )
+            notify();
+        }),
+        state.viewport.subscribe(notify),
+
         useToolStore.subscribe(notify),
         useAppThemeStore.subscribe(notify),
-        useFrameLockStore.subscribe(notify),
-        useActivePageStore.subscribe(notify),
-        useEditingStore.subscribe(notify),
+        state.locks.subscribe(notify),
+        state.page.subscribe(notify),
+        state.editing.subscribe(notify),
         useCanvasPreferencesStore.subscribe(notify),
+        // A page's own background is document state; a change to it (or an
+        // undo of one, or a collaborator's) arrives as a page-list change.
+        ...(getDocument() ? [getDocument()!.subscribePages(notify)] : []),
       ];
       return () => unsubs.forEach((u) => u());
     },
   };
+  registerCanonicalSelectionProvider(provider);
+
+  return provider;
+}
+
+/** Legacy non-session edits still capture their document and exact registered scene. */
+export function createViewStateProvider(
+  document: WorkspaceDoc | null,
+  presence: PresenceProvider,
+): AppCanvasStateProvider {
+  return createStateProvider({
+    document,
+    getGraph: () => {
+      const scene = getCurrentLocalScene(presence);
+      const page = document
+        ?.getPages()
+        .find((page) => scene?.isBasedOn(page.sceneGraph));
+      if (!page)
+        throw new Error('Property edit requires its captured workspace scene');
+      return page.sceneGraph;
+    },
+  });
 }

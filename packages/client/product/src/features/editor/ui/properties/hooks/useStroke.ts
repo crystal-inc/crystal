@@ -10,7 +10,7 @@ import { useMemo } from 'react';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/useInstanceCollections';
-import { isMixed, reduceToMixed } from '@/features/editor/core/utils/mixed';
+import { commonOrMixed, isMixed } from '@/features/editor/core/utils/mixed';
 import { BLACK, equalStroke, type Paint, type Stroke } from '@repo/paint';
 import {
   sceneTargetKey,
@@ -38,28 +38,20 @@ const sameStrokeList = (a: readonly Stroke[], b: readonly Stroke[]): boolean =>
  */
 export function useStroke(targets: readonly ResolvedSceneTarget[]) {
   const edit = useEditSelection(targets);
-  const { nodes, itemsByTarget, itemIdsByTarget } = useInstanceCollections(
-    targets,
-    'strokes',
-  );
-  const collapseItemIds = useMemo(
-    () =>
-      new Map(
-        targets.map(({ target }) => [sceneTargetKey(target), generateId()]),
-      ),
-    [targets],
-  );
-
+  const {
+    nodes,
+    itemsByTarget,
+    itemId: getItemId,
+    collapseId,
+  } = useInstanceCollections(targets, 'strokes');
   const strokesOrMixed = useMemo(
     () =>
-      reduceToMixed<readonly Stroke[]>(
-        targets.map(
-          ({ target }) =>
-            itemsByTarget.get(sceneTargetKey(target)) ?? EMPTY_STROKES,
-        ),
-        EMPTY_STROKES,
+      commonOrMixed(
+        targets,
+        ({ target }) =>
+          itemsByTarget.get(sceneTargetKey(target)) ?? EMPTY_STROKES,
         sameStrokeList,
-      ),
+      ) ?? EMPTY_STROKES,
     [itemsByTarget, targets],
   );
   const mixed = isMixed(strokesOrMixed);
@@ -73,7 +65,7 @@ export function useStroke(targets: readonly ResolvedSceneTarget[]) {
 
   const writeUpdate = (label: string, index: number, patch: Partial<Stroke>) =>
     edit(label, ({ target }) => {
-      const itemId = itemIdsByTarget.get(sceneTargetKey(target))?.[index];
+      const itemId = getItemId(sceneTargetKey(target), index);
       return itemId === undefined
         ? undefined
         : {
@@ -88,13 +80,13 @@ export function useStroke(targets: readonly ResolvedSceneTarget[]) {
 
   // Seed the collapsed stroke's geometry from the first existing stroke across
   // the selection, so collapsing a mixed selection swaps only paint + opacity.
-  const seedStroke = useMemo(
-    () =>
-      targets
-        .map(({ target }) => itemsByTarget.get(sceneTargetKey(target))?.[0])
-        .find((stroke) => stroke !== undefined),
-    [itemsByTarget, targets],
-  );
+  const seedStroke = useMemo(() => {
+    for (const { target } of targets) {
+      const stroke = itemsByTarget.get(sceneTargetKey(target))?.[0];
+      if (stroke !== undefined) return stroke;
+    }
+    return undefined;
+  }, [itemsByTarget, targets]);
 
   const newStroke: Stroke = {
     paint: { type: 'solid', color: { ...BLACK } },
@@ -121,7 +113,7 @@ export function useStroke(targets: readonly ResolvedSceneTarget[]) {
       })),
     removeStroke: (index: number) =>
       edit('Remove stroke', ({ target }) => {
-        const itemId = itemIdsByTarget.get(sceneTargetKey(target))?.[index];
+        const itemId = getItemId(sceneTargetKey(target), index);
         return itemId === undefined
           ? undefined
           : {
@@ -157,7 +149,7 @@ export function useStroke(targets: readonly ResolvedSceneTarget[]) {
         const key = sceneTargetKey(target);
         const inherited = itemsByTarget.get(key);
         const current = inherited?.[index];
-        const itemId = itemIdsByTarget.get(key)?.[index];
+        const itemId = getItemId(key, index);
         if (!inherited || !current || itemId === undefined) return undefined;
         const weight =
           current.weight.kind === 'per-side'
@@ -193,7 +185,7 @@ export function useStroke(targets: readonly ResolvedSceneTarget[]) {
         collection: 'strokes',
         items: [
           {
-            referenceId: collapseItemIds.get(sceneTargetKey(target))!,
+            referenceId: collapseId(sceneTargetKey(target)),
             paint,
             opacity,
             weight: seedStroke?.weight ?? uniformValue(1),

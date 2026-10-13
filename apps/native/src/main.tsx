@@ -7,7 +7,10 @@ import '@repo/product/styles.css';
 import { setIdGenerator } from '@repo/shared';
 import { nanoid } from 'nanoid';
 import { receiveNativeInvitations } from './host/invitationDeepLink';
-import { createNativeHost, replaceNativeNavigation } from './host/createNativeHost';
+import {
+  createNativeHost,
+  replaceNativeNavigation,
+} from './host/createNativeHost';
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { invoke } from '@tauri-apps/api/core';
@@ -32,9 +35,10 @@ async function startNativeApp(): Promise<void> {
   const platform = await invoke<string>('host_platform');
   const host = createNativeHost({
     providerSignInPorts,
+    enableBrowser: platform === 'macos',
+    enableColorSampling: platform === 'macos',
     enableLocalAi:
-      platform === 'macos' &&
-      import.meta.env.VITE_NATIVE_LOCAL_AI !== 'false',
+      platform === 'macos' && import.meta.env.VITE_NATIVE_LOCAL_AI !== 'false',
   });
   const cleanupHost = installClientHost(host);
   const invitationReceiver = receiveNativeInvitations({

@@ -1,5 +1,14 @@
+export {
+  normalizeBrowserUrl,
+  type BrowserHost,
+  type BrowserHtmlDocument,
+  type BrowserSession,
+  type BrowserState,
+  type BrowserViewRect,
+} from './BrowserHost';
 export type {
   ClientHost,
+  ColorSamplerHost,
   FilePickerFilter,
   FileHost,
   LocalFileDragEvent,

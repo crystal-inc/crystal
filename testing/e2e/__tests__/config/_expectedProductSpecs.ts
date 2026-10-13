@@ -116,6 +116,7 @@ export const TEAMS_SPECS = [
   'specs/teams/transfer-and-revoke.e2e.ts',
   'specs/teams/trash-recovery.e2e.ts',
 ] as const;
+export const WEB_PRODUCT_SPECS = ORDINARY_PRODUCT_SPECS;
 
 export const ALL_PRODUCT_SPECS = [
   ...TEAMS_SPECS,

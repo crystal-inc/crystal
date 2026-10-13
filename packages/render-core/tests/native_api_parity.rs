@@ -33,6 +33,10 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "init_gl",
     "reinit_gl",
     "render",
+    // Group modifiers travel in the atomic FrameCommit modifier payload rather
+    // than separate Msg variants (native_api/frame_commit.rs).
+    "set_modifier_group",
+    "update_modifier_group",
     "selection_rects_len",
     "text_layout_snapshot_len",
     // The canonical text-metrics record is a FIXED-size buffer whose length the
@@ -221,6 +225,12 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
         }
         if variant == "ReadPresentationState" {
             continue; // native drawable presentation receipt; wasm renders in-process
+        }
+        if variant == "SetResourceActive" {
+            continue; // native render-loop lifecycle; wasm is driven in-process by its caller
+        }
+        if variant == "SetMemoryExperimentBudget" || variant == "ReadMemoryExperimentEvidence" {
+            continue; // feature-gated native experiment controls; no production wasm API
         }
         if variant == "WaitUntilFull" {
             // Native-only explicit-drive control: the wasm host renders inside

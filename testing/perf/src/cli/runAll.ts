@@ -1,5 +1,5 @@
 import { runScenario } from '../metrics/collect';
-import type { PerfResult } from '../metrics/result';
+import type { PerfResult, DragReleaseTiming } from '../metrics/result';
 import { SCENE_MANIFEST } from '../scene/sceneManifest';
 import { listScriptIds, loadScriptFile } from '../script/scriptCatalog';
 import type { Script } from '../script/types';
@@ -40,6 +40,7 @@ export interface RunAllOptions {
 export interface RunAllResult {
   results: PerfResult[];
   timing?: TimingResult[];
+  releaseTiming?: DragReleaseTiming[];
 }
 
 interface ResolvedTarget {
@@ -55,7 +56,9 @@ function resolveScripts(scriptIds: string[] | undefined): Script[] {
 function validateSceneIds(sceneIds: string[]): void {
   for (const scene of sceneIds) {
     if (!(scene in SCENE_MANIFEST)) {
-      throw new Error(`unknown scene id "${scene}" — known: ${Object.keys(SCENE_MANIFEST).join(', ')}`);
+      throw new Error(
+        `unknown scene id "${scene}" — known: ${Object.keys(SCENE_MANIFEST).join(', ')}`,
+      );
     }
   }
 }
@@ -88,6 +91,7 @@ export async function runAll(opts: RunAllOptions = {}): Promise<RunAllResult> {
 
   const results: PerfResult[] = [];
   const timing: TimingResult[] = [];
+  const releaseTiming: DragReleaseTiming[] = [];
 
   for (let i = 0; i < targets.length; i += 1) {
     const { script, scene } = targets[i]!;
@@ -97,14 +101,31 @@ export async function runAll(opts: RunAllOptions = {}): Promise<RunAllResult> {
     let last: PerfResult[] = [];
     for (let r = 0; r < iterations; r += 1) {
       const start = performance.now();
-      last = await runScenario({ scene, script });
+      last = await runScenario({
+        scene,
+        script,
+        onReleaseTiming:
+          wantsTiming
+            ? (sample) => releaseTiming.push(sample)
+            : undefined,
+      });
       totalMs += performance.now() - start;
     }
     results.push(...last);
     if (wantsTiming) {
-      timing.push({ script: script.id, scene, iterations, totalMs, meanMs: totalMs / iterations });
+      timing.push({
+        script: script.id,
+        scene,
+        iterations,
+        totalMs,
+        meanMs: totalMs / iterations,
+      });
     }
   }
 
-  return wantsTiming ? { results, timing } : { results };
+  return {
+    results,
+    ...(wantsTiming ? { timing } : {}),
+    ...(releaseTiming.length ? { releaseTiming } : {}),
+  };
 }

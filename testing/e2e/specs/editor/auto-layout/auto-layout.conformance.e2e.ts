@@ -58,11 +58,11 @@ import {
   prepareTokensLibrary,
   saveTokenForm,
   selectNode,
-  showTokenSet,
   unbindToken,
   UNBOUND,
   waitForTokenBinding,
 } from '../tokens/_tokensTestKit.ts';
+import { addToComponentThroughInspector } from '../components/instance-property-overrides/_instancePropertyOverridesTestKit.ts';
 
 const flow = (id: AutoLayoutFlow['id']): AutoLayoutFlow => {
   const found = AUTO_LAYOUT_FLOWS.find((candidate) => candidate.id === id);
@@ -135,15 +135,14 @@ async function waitForExactBounds(
   );
 }
 
-async function scrollPanel(
+async function scrollInspector(
   harness: Harness,
-  accessibleName: 'Inspector' | 'Layer tree',
   deltaY: number,
 ): Promise<void> {
   const panel = await waitForUniqueByAccessibleName(
     harness.target,
     harness.automationProfile,
-    accessibleName,
+    'Inspector',
   );
   await harness.input.wheel(
     await accessibleElementBounds(
@@ -535,13 +534,13 @@ describe('Auto Layout current-contract product conformance', () => {
     await selectPath(harness, [
       'AL Nested Outer',
       'AL Nested Inner Copy',
-      'AL Nested A',
+      'AL Nested A 1',
     ]);
     await harness.editor.renameSelectedLayer('AL Nested Copy A');
     await selectPath(harness, [
       'AL Nested Outer',
       'AL Nested Inner Copy',
-      'AL Nested B',
+      'AL Nested B 1',
     ]);
     await harness.editor.renameSelectedLayer('AL Nested Copy B');
     await selectPath(harness, ['AL Nested Outer', 'AL Nested Inner Copy']);
@@ -1727,15 +1726,17 @@ describe('Auto Layout current-contract product conformance', () => {
       expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 80 });
     });
     await selectPath(harness, ['AL Vertical']);
+    // Hug measures the fixed siblings (60), excluding the Fill child's previous
+    // allocation (80), so repeated layout cannot feed allocation back into size.
     await (await harness.editor.property('Width sizing')).chooseOption('Hug');
     await selectPath(harness, ['AL Vertical', 'AL V A']);
     await (await harness.editor.property('Width sizing')).waitForValue('fill');
-    expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 80 });
+    expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 60 });
     await evidence('FIG-OBS-038', async () => {
       await (
         await harness.editor.property('Width sizing')
       ).waitForValue('fill');
-      expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 80 });
+      expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 60 });
     });
     for (const name of ['AL V B', 'AL V C']) {
       await selectPath(harness, ['AL Vertical', name]);
@@ -1758,7 +1759,7 @@ describe('Auto Layout current-contract product conformance', () => {
       ).waitForValue('fixed');
     });
     await evidence('AL-E2E-SIZE-005', async () => {
-      expect(await exactBounds(harness, 'AL V C')).toMatchObject({ width: 80 });
+      expect(await exactBounds(harness, 'AL V C')).toMatchObject({ width: 60 });
       await (
         await harness.editor.property('Width sizing')
       ).waitForValue('fixed');
@@ -2102,7 +2103,6 @@ describe('Auto Layout current-contract product conformance', () => {
     const wrappedBeforeOpacity = await exactBounds(harness, 'AL Wrapped');
     const bBeforeOpacity = await exactBounds(harness, 'AL W B');
     await selectPath(harness, ['AL Wrapped', 'AL W B']);
-    await (await harness.editor.property('Appearance')).click();
     await (await harness.editor.property('Opacity')).setNumber(0);
     expect(await exactBounds(harness, 'AL Wrapped')).toEqual(
       wrappedBeforeOpacity,
@@ -2919,7 +2919,7 @@ describe('Auto Layout current-contract product conformance', () => {
 
     await selectPath(harness, ['AL Text Parent', 'AL Text Auto Height']);
     await (await harness.editor.property('Show advanced text options')).click();
-    await scrollPanel(harness, 'Inspector', 700);
+    await scrollInspector(harness, 700);
     await (
       await harness.editor.property('Truncate text: Truncate with ellipsis')
     ).click();
@@ -2953,7 +2953,7 @@ describe('Auto Layout current-contract product conformance', () => {
     await selectPath(harness, ['AL Text Parent', 'AL Text Fixed']);
     const fixedBefore = await exactBounds(harness, 'AL Text Fixed');
     await (await harness.editor.property('Show advanced text options')).click();
-    await scrollPanel(harness, 'Inspector', 700);
+    await scrollInspector(harness, 700);
     await (await harness.editor.property('Text resize')).waitForValue('fixed');
     await (
       await harness.editor.property('Truncate text: Truncate with ellipsis')
@@ -2980,7 +2980,7 @@ describe('Auto Layout current-contract product conformance', () => {
     // All three layout owners settle from the same public ownership change.
     await selectPath(harness, ['AL Text Parent', 'AL Text Auto Height']);
     await (await harness.editor.property('Show advanced text options')).click();
-    await scrollPanel(harness, 'Inspector', 700);
+    await scrollInspector(harness, 700);
     await (
       await harness.editor.property('Truncate text: No truncation')
     ).click();
@@ -3347,9 +3347,9 @@ describe('Auto Layout current-contract product conformance', () => {
     ]);
     await (await harness.editor.property('Width sizing')).waitForValue('hug');
     await selectPath(harness, ['AL Ordinary Parent', 'AL Component Child']);
-    await (await harness.editor.property('+ Boolean property')).click();
+    await addToComponentThroughInspector(harness, 'Boolean property');
     await (
-      await harness.editor.property('Property name')
+      await harness.editor.property('Property 1 name')
     ).setValue('Show label');
     await waitForUniqueByAccessibleName(
       harness.target,
@@ -3416,7 +3416,7 @@ describe('Auto Layout current-contract product conformance', () => {
     await selectPath(harness, [
       'AL Ordinary Parent',
       'AL Instance Child',
-      'AL Component Nested',
+      'AL Component Nested 1',
     ]);
     await harness.editor.renameSelectedLayer('AL Detached Nested');
     await (await harness.editor.property('Gap')).waitForValue('31');
@@ -3501,7 +3501,7 @@ describe('Auto Layout current-contract product conformance', () => {
     ] as const) {
       await authorToken(harness, token);
     }
-    await showTokenSet(harness, TOKENS_LIBRARY_SETS.core.name);
+
     await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
     await applyTokenFromMenu(harness, 'spacing.lg', ['Gap']);
     await waitForTokenBinding(harness, 'Gap', 'spacing.lg');
@@ -3743,7 +3743,6 @@ describe('Auto Layout current-contract product conformance', () => {
     await waitForTokenBinding(harness, 'Gap', UNBOUND);
     await (await harness.editor.property('Gap')).waitForValue('11');
     await openTokensPanel(harness);
-    await showTokenSet(harness, TOKENS_LIBRARY_SETS.core.name);
 
     // Variant replacement must preserve instance-local scalar overrides rather
     // than re-inheriting the alternate main's values. Structural layout modes
@@ -3779,7 +3778,6 @@ describe('Auto Layout current-contract product conformance', () => {
     ).chooseOption(TOKENS_FIXTURE.componentVariant);
     await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
 
-    await showTokenSet(harness, 'Layout constraints normal');
     await selectNode(harness, [
       TOKENS_FIXTURE.autoFrame,
       TOKENS_FIXTURE.autoItemA,
@@ -3797,7 +3795,6 @@ describe('Auto Layout current-contract product conformance', () => {
       await conflictStrokes.item(1).control('position')
     ).chooseOption('Inside');
     await applyTokenFromMenu(harness, 'layout.stroke', ['Stroke Width']);
-    await showTokenSet(harness, TOKENS_LIBRARY_SETS.core.name);
 
     await authorTokenTheme(harness, {
       group: 'Layout mode',
@@ -3909,7 +3906,7 @@ describe('Auto Layout current-contract product conformance', () => {
       );
     });
     await openTokensPanel(harness);
-    await showTokenSet(harness, TOKENS_LIBRARY_SETS.core.name);
+
     await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
     await (await harness.editor.property('Per-side padding')).click();
 

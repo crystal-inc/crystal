@@ -102,6 +102,12 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useInspectorVisible: () => inspectorVisibility.current,
   useInspectorContent: () => inspectorContent.current,
   usePages: () => ({ pages: [], activePageId: null }),
+  // No page is open, so the canvas shows the reader's default background.
+  usePageCanvasBackground: () => ({
+    background: { pattern: 'plain', color: '#ffffff' },
+    own: false,
+    setBackground: vi.fn(),
+  }),
   useSceneRootIds: () => [],
   useSelectedIds: () => [],
   useSelectionActions: () => ({ setSelection: vi.fn() }),
@@ -392,9 +398,8 @@ describe('primary editor AppShell composition', () => {
     expect(pagesRail?.classList.contains('min-w-0')).toBe(true);
     expect(pagesViewport?.classList.contains('max-w-[50vw]')).toBe(true);
     expect(trailing?.classList.contains('gap-1.5')).toBe(true);
-    expect(trailing?.classList.contains('mr-3')).toBe(true);
+    expect(trailing?.classList.contains('mx-3')).toBe(true);
     expect(trailing?.classList.contains('pt-[6px]')).toBe(false);
-    expect((trailing as HTMLElement | null)?.style.width).toBe('264px');
   });
 
   it('returns a failed workspace load to the dashboard', async () => {
@@ -456,7 +461,10 @@ describe('primary editor AppShell composition', () => {
     ).toHaveLength(1);
     expect(frame).not.toBeNull();
     expect(surface).not.toBeNull();
-    expect(canvasLayer.parentElement).toBe(shell);
+    const canvasPane = screen.getByRole('region', { name: 'Main canvas pane' });
+    expect(canvasLayer.dataset.canvasSurface).toBe('window');
+    expect(canvasLayer.parentElement).toBe(canvasPane);
+    expect(canvasPane.parentElement).toBe(shell);
     expect(main.contains(canvas)).toBe(false);
     expect(content.contains(canvas)).toBe(false);
     expect(frame?.contains(canvas)).toBe(false);

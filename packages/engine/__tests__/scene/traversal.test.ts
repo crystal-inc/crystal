@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { hitTest, nodeHitDistance } from '../../src/scene/traversal';
 import { createNode } from '../../src/nodes/factory';
@@ -279,6 +279,30 @@ describe('hitTest — candidateIds filtering', () => {
     expect(
       hitTest(g, { x: 50, y: 50 }, 0, undefined, new Set([back.id, front.id])),
     ).toBe(front.id);
+  });
+
+  it('visits only candidate ancestor branches while preserving front-to-back order', () => {
+    const g = createStandaloneSceneGraph();
+    for (let i = 0; i < 150; i++) {
+      g.addNode({
+        ...createNode('rect', {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        }),
+        id: `rect-${i}`,
+      });
+    }
+    const getNode = vi.spyOn(g, 'getNode');
+    expect(
+      hitTest(
+        g,
+        { x: 50, y: 50 },
+        0,
+        undefined,
+        new Set(['rect-20', 'rect-90']),
+      ),
+    ).toBe('rect-90');
+    expect(getNode.mock.calls.length).toBeLessThan(12);
+    getNode.mockRestore();
   });
 
   it('empty candidate set → no node passes the bounds check → null', () => {

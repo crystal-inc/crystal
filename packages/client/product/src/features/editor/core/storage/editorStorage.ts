@@ -14,6 +14,8 @@
 
 /** Registry of editor storage keys — no magic strings at call sites. */
 export const EDITOR_STORAGE_KEYS = {
+  /** Versioned cards, view UI and pane layout, qualified by signed-in owner. */
+  editorSpace: 'editorSpace',
   canvasAccessibility: 'canvasAccessibility',
   chatRecovery: 'chatRecovery',
   designApprovalMode: 'designApprovalMode',
@@ -41,6 +43,12 @@ export const EDITOR_STORAGE_KEYS = {
   customFramePresets: 'customFramePresets',
   /** Collapsed page groups, keyed by workspace id then group id. */
   pageGroupCollapse: 'pageGroupCollapse',
+  /**
+   * The pages this reader has OPEN as tabs, keyed by workspace id. A reader's
+   * working set, not the document's: closing a tab hides the page from this
+   * reader's strip and nobody else's.
+   */
+  openPageTabs: 'openPageTabs',
   /**
    * Heights the reader dragged the canvas column's modules to, keyed by
    * workspace id then module.

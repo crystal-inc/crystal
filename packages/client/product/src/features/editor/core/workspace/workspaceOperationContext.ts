@@ -1,3 +1,6 @@
+import type { WorkspaceSceneContext } from './workspaceSceneContext';
+import { requireGraph } from '../stores/scene';
+import { findScenePage } from '../engine/scenePage';
 import type {
   WorkspaceActionOrigin,
   WorkspaceDoc,
@@ -9,7 +12,7 @@ import { assertWorkspaceCanEdit } from './workspaceEditAuthority';
 import { runWorkspaceAction } from './workspaceActions';
 
 /** Only the real acquired surface runner mints this explicit, expiring operation context. */
-export interface WorkspaceOperationContext {
+export interface WorkspaceOperationContext extends WorkspaceSceneContext {
   readonly document: WorkspaceDoc;
   readonly origin: WorkspaceActionOrigin;
   run<T>(
@@ -60,6 +63,12 @@ export function createWorkspaceOperationContext(
     signal: AbortSignal;
   }>,
 ) {
+  const graph = requireGraph();
+  const page = findScenePage(input.document, graph);
+  if (!page)
+    throw new Error(
+      'Workspace operation context does not own the active scene',
+    );
   const owner: Owner = {
     active: true,
     document: input.document,
@@ -69,6 +78,9 @@ export function createWorkspaceOperationContext(
   };
   const context: WorkspaceOperationContext = Object.freeze({
     document: input.document,
+    doc: input.document,
+    page,
+    graph,
     origin: input.origin,
     async run<T>(
       document: WorkspaceDoc,
@@ -109,13 +121,14 @@ export function executeOperationAction<T>(
   document: WorkspaceDoc,
   label: string,
   action: (mutation: WorkspaceMutationContext) => T | Promise<T>,
-  context?: WorkspaceOperationContext,
+  context?: WorkspaceSceneContext,
 ): Promise<T> {
-  if (context) {
-    owned(context);
-    return context.run(document, label, action);
+  if (context && 'run' in context) {
+    const operation = context as WorkspaceOperationContext;
+    owned(operation);
+    return operation.run(document, label, action);
   }
-  return runWorkspaceAction(document, label, action);
+  return runWorkspaceAction(document, label, action, context?.captureSelection);
 }
 /** A caught or false inner outcome still marks the original batch failed and forces its atomic rollback. */
 export async function invokeWorkspaceOperation<T extends OperationResult>(

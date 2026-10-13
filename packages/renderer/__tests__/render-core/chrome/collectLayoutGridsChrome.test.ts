@@ -30,12 +30,30 @@ function makeFrame(
   grids?: LayoutGrid[],
 ): BaseNode {
   const components: Record<string, unknown> = {
-    transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0, ...transform },
-    appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+    transform: {
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 100,
+      rotation: 0,
+      ...transform,
+    },
+    appearance: {
+      opacity: 1,
+      visible: true,
+      locked: false,
+      blendMode: 'normal',
+    },
     children: { clipContent: true },
   };
   if (grids !== undefined) components.layoutGrids = { grids };
-  return { id, type: 'frame', name: id, parentId: null, components } as unknown as BaseNode;
+  return {
+    id,
+    type: 'frame',
+    name: id,
+    parentId: null,
+    components,
+  } as unknown as BaseNode;
 }
 
 function makeGraph(nodes: Record<string, BaseNode>): SceneGraphLike {
@@ -127,18 +145,260 @@ describe('collectLayoutGridsChrome', () => {
     expect(bands).toContainEqual({ x: 0, y: 0, w: 50, h: 50, color: RED_U32 });
     expect(bands).toContainEqual({ x: 50, y: 0, w: 50, h: 50, color: RED_U32 });
     expect(bands).toContainEqual({ x: 0, y: 50, w: 50, h: 30, color: RED_U32 });
-    expect(bands).toContainEqual({ x: 50, y: 50, w: 50, h: 30, color: RED_U32 });
+    expect(bands).toContainEqual({
+      x: 50,
+      y: 50,
+      w: 50,
+      h: 30,
+      color: RED_U32,
+    });
   });
 
   it('walks EVERY frame-with-grids, not just one (reference-tool parity)', () => {
     const graph = makeGraph({
-      a: makeFrame('a', { x: 0, y: 0, width: 200, height: 100 }, [grid({ count: 1, size: 40 })]),
-      b: makeFrame('b', { x: 300, y: 0, width: 200, height: 100 }, [grid({ count: 1, size: 40 })]),
+      a: makeFrame('a', { x: 0, y: 0, width: 200, height: 100 }, [
+        grid({ count: 1, size: 40 }),
+      ]),
+      b: makeFrame('b', { x: 300, y: 0, width: 200, height: 100 }, [
+        grid({ count: 1, size: 40 }),
+      ]),
       plain: makeFrame('plain', { x: 0, y: 300 }), // no grid
     });
     const bands = collectLayoutGridsChrome({ ...baseInputs(), graph });
     // One band from each grid-bearing frame; the plain frame contributes none.
     expect(bands).toHaveLength(2);
     expect(bands.map((b) => b.x).sort((m, n) => m - n)).toEqual([0, 300]);
+  });
+});
+
+describe('collectLayoutGridsChrome — source summary', () => {
+  it.each([
+    { name: 'no definitions', definitions: undefined },
+    { name: 'empty definitions', definitions: [] },
+    { name: 'hidden grid', definitions: [grid({ visible: false })] },
+    {
+      name: 'collapsed grid',
+      definitions: [grid({ pattern: 'grid', size: 8 })],
+    },
+    { name: 'zero-count grid', definitions: [grid({ count: 0 })] },
+    {
+      name: 'zero-size grid',
+      definitions: [grid({ pattern: 'grid', size: 0 })],
+    },
+  ])(
+    'distinguishes source presence from output for $name',
+    ({ name, definitions }) => {
+      const graph = makeGraph({ a: makeFrame('a', { width: 0 }, definitions) });
+      expect(
+        collectLayoutGridsChrome(
+          { ...baseInputs(), graph },
+          {
+            includeSourceSummary: true,
+          },
+        ),
+      ).toEqual({
+        bands: [],
+        hasGeometrySensitiveSources: name === 'collapsed grid',
+      });
+    },
+  );
+
+  it('keeps band order and custom grid getter reads identical to the array API', () => {
+    function fixture() {
+      const reads: string[] = [];
+      const hidden = grid({ visible: false });
+      Object.defineProperty(hidden, 'visible', {
+        get() {
+          reads.push('hidden.visible');
+          return false;
+        },
+      });
+      const visible = grid({ count: 2 });
+      Object.defineProperties(visible, {
+        visible: {
+          get() {
+            reads.push('visible.visible');
+            return true;
+          },
+        },
+        color: {
+          get() {
+            reads.push('visible.color');
+            return RED;
+          },
+        },
+      });
+      const graph = makeGraph({
+        a: makeFrame('a', { x: 5, y: 6 }, [hidden, visible]),
+        b: makeFrame('b', { x: 300 }, [grid({ count: 1 })]),
+      });
+      return { inputs: { ...baseInputs(), graph }, reads };
+    }
+    const arrayFixture = fixture();
+    const array = collectLayoutGridsChrome(arrayFixture.inputs);
+    const summaryFixture = fixture();
+    const summary = collectLayoutGridsChrome(summaryFixture.inputs, {
+      includeSourceSummary: true,
+    });
+    expect(summary).toEqual({
+      bands: array,
+      hasGeometrySensitiveSources: true,
+    });
+    expect(summary.bands.map((band) => band.x)).toEqual([5, 65, 300]);
+    expect(summaryFixture.reads).toEqual(arrayFixture.reads);
+    expect(summaryFixture.reads).toEqual([
+      'hidden.visible',
+      'visible.visible',
+      'visible.color',
+    ]);
+  });
+
+  it('preserves the single visibility getter error in both APIs', () => {
+    for (const includeSourceSummary of [false, true]) {
+      const failure = new Error('visibility failure');
+      let reads = 0;
+      const definition = grid({});
+      Object.defineProperty(definition, 'visible', {
+        get() {
+          reads += 1;
+          throw failure;
+        },
+      });
+      const inputs = {
+        ...baseInputs(),
+        graph: makeGraph({ a: makeFrame('a', {}, [definition]) }),
+      };
+      expect(() =>
+        includeSourceSummary
+          ? collectLayoutGridsChrome(inputs, { includeSourceSummary: true })
+          : collectLayoutGridsChrome(inputs),
+      ).toThrow(failure);
+      expect(reads).toBe(1);
+    }
+  });
+});
+
+describe('collectLayoutGridsChrome — source metadata receipt parity', () => {
+  function metadataFixture(
+    pattern: LayoutGrid['pattern'],
+    failureField?: string,
+  ) {
+    const receipt: string[] = [];
+    const values = grid({ pattern, size: 8, count: 2 });
+    const definition = grid({});
+    const failure = new Error('metadata failure');
+    for (const field of Object.keys(values) as (keyof LayoutGrid)[]) {
+      Object.defineProperty(definition, field, {
+        get() {
+          receipt.push(field);
+          if (field === failureField) throw failure;
+          return values[field];
+        },
+      });
+    }
+    return {
+      inputs: {
+        ...baseInputs(),
+        graph: makeGraph({ a: makeFrame('a', { width: 0 }, [definition]) }),
+      },
+      receipt,
+      failure,
+    };
+  }
+
+  it.each(['columns', 'rows', 'grid'] as const)(
+    'preserves every existing %s metadata read and its order',
+    (pattern) => {
+      const ordinary = metadataFixture(pattern);
+      const expected = collectLayoutGridsChrome(ordinary.inputs);
+      const summarized = metadataFixture(pattern);
+      const actual = collectLayoutGridsChrome(summarized.inputs, {
+        includeSourceSummary: true,
+      });
+      expect(actual.bands).toEqual(expected);
+      expect(actual.hasGeometrySensitiveSources).toBe(true);
+      expect(summarized.receipt).toEqual(ordinary.receipt);
+      if (pattern === 'grid') {
+        expect(
+          summarized.receipt.filter((field) => field === 'size'),
+        ).toHaveLength(2);
+      }
+    },
+  );
+
+  it.each([
+    { pattern: 'columns' as const, field: 'count' },
+    { pattern: 'columns' as const, field: 'size' },
+    { pattern: 'grid' as const, field: 'size' },
+  ])(
+    'preserves $pattern metadata errors at $field with the same receipt',
+    ({ pattern, field }) => {
+      const ordinary = metadataFixture(pattern, field);
+      expect(() => collectLayoutGridsChrome(ordinary.inputs)).toThrow(
+        ordinary.failure,
+      );
+      const summarized = metadataFixture(pattern, field);
+      expect(() =>
+        collectLayoutGridsChrome(summarized.inputs, {
+          includeSourceSummary: true,
+        }),
+      ).toThrow(summarized.failure);
+      expect(summarized.receipt).toEqual(ordinary.receipt);
+    },
+  );
+});
+
+describe('collectLayoutGridsChrome — source capability compatibility edges', () => {
+  it('keeps stretch grids renderable when their configured fixed size is zero', () => {
+    const graph = makeGraph({
+      a: makeFrame('a', { width: 0 }, [
+        grid({ pattern: 'columns', alignment: 'stretch', count: 1, size: 0 }),
+      ]),
+    });
+    const summary = collectLayoutGridsChrome(
+      { ...baseInputs(), graph },
+      {
+        includeSourceSummary: true,
+      },
+    );
+    expect(summary.hasGeometrySensitiveSources).toBe(true);
+    expect(summary.bands).toHaveLength(1);
+  });
+
+  it('preserves a cell grid error on its second existing size read', () => {
+    function fixture() {
+      const receipt: string[] = [];
+      const definition = grid({ pattern: 'grid', size: 8 });
+      let sizeReads = 0;
+      const failure = new Error('second size read failure');
+      Object.defineProperty(definition, 'size', {
+        get() {
+          receipt.push('size');
+          sizeReads += 1;
+          if (sizeReads === 2) throw failure;
+          return 8;
+        },
+      });
+      return {
+        inputs: {
+          ...baseInputs(),
+          graph: makeGraph({ a: makeFrame('a', { width: 0 }, [definition]) }),
+        },
+        receipt,
+        failure,
+      };
+    }
+    const ordinary = fixture();
+    expect(() => collectLayoutGridsChrome(ordinary.inputs)).toThrow(
+      ordinary.failure,
+    );
+    const summarized = fixture();
+    expect(() =>
+      collectLayoutGridsChrome(summarized.inputs, {
+        includeSourceSummary: true,
+      }),
+    ).toThrow(summarized.failure);
+    expect(summarized.receipt).toEqual(ordinary.receipt);
+    expect(summarized.receipt).toEqual(['size', 'size']);
   });
 });

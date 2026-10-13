@@ -1,4 +1,4 @@
-import { uniformValue } from '@repo/shared';
+import { generateId, uniformValue } from '@repo/shared';
 import type { WebImportLayerNode } from '@repo/api-contracts';
 import { solidFill, type Fill, type Stroke } from '@repo/paint';
 
@@ -7,15 +7,43 @@ type WebStroke = NonNullable<WebImportLayerNode['strokes']>[number];
 
 /**
  * Convert captured fills to engine `Fill[]`. Only solid fills are supported
- * here — an `image`-type fill (CSS background-image) is handled separately via
- * the engine image component, so it is dropped from the fill list. The captured
- * color is already normalized RGBA, so it maps straight into `solidFill`.
+ * here together with editable gradients and content-addressed image paints.
+ * The resolver stages image bytes at the import boundary; unresolved fills are omitted.
  */
-export function convertFills(fills: readonly WebFill[]): Fill[] {
+export function convertFills(
+  fills: readonly WebFill[],
+  resolveImageHash?: (assetId: string) => string | null,
+): Fill[] {
   const result: Fill[] = [];
   for (const f of fills) {
-    if (f.type !== 'solid') continue;
-    result.push(solidFill(f.color));
+    if (f.type === 'solid') {
+      result.push(solidFill(f.color));
+    } else if (f.type === 'image') {
+      const imageHash = resolveImageHash?.(f.assetId);
+      if (imageHash)
+        result.push({
+          paint: {
+            type: 'image',
+            imageHash,
+            scaleMode: f.scaleMode ?? 'fill',
+            ...(f.cropTransform ? { cropTransform: f.cropTransform } : {}),
+          },
+          opacity: 1,
+          visible: true,
+        });
+    } else {
+      const stops = f.stops.map((s) => ({ ...s, id: generateId() }));
+      const paint =
+        f.type === 'linear-gradient'
+          ? {
+              type: f.type,
+              stops,
+              angle: f.angle,
+              ...(f.transform ? { transform: f.transform } : {}),
+            }
+          : { type: f.type, stops, center: f.center, radius: f.radius };
+      result.push({ paint, opacity: 1, visible: true });
+    }
   }
   return result;
 }

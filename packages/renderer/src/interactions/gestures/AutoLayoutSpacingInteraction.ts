@@ -17,7 +17,10 @@ import {
   type AutoLayoutCanvasState,
 } from '../../render-core/chrome/autoLayoutCanvasState';
 import { resizeCursorValue } from '../cursors';
-import { LayoutLiveEditSession } from '../../systems/SceneGeometryProjection';
+import {
+  LayoutLiveEditSession,
+  SceneGeometryProjection,
+} from '../../systems/SceneGeometryProjection';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { AutoLayoutValueInput } from './AutoLayoutValueInput';
 
@@ -209,6 +212,9 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
       localScene: this.context.localScene,
       presence: this.context.presence,
       previewMode: 'replace',
+      projection: new SceneGeometryProjection({
+        getTextLayoutMetrics: this.context.getTextLayoutMetricsProvider,
+      }),
     });
     session.begin();
     this.gesture = {
@@ -325,12 +331,11 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
       await this.commit();
       return;
     }
-    if (!('side' in gesture.hit.handle)) {
-      this.cancel();
-      return;
-    }
+    // A click without a drag types the value, for a gap knob as for padding.
+    // An Auto gap has no number to type (and never starts a gesture).
+    const value = gesture.hit.handle.value;
     const surface = this.context.interactionSurface;
-    if (!surface) {
+    if (!surface || value === 'Auto') {
       this.cancel();
       return;
     }
@@ -352,7 +357,13 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
           canvasRect.top -
           surfaceRect.top,
       },
-      value: gesture.hit.handle.value,
+      value,
+      ariaLabel:
+        'side' in gesture.hit.handle
+          ? 'Auto layout padding'
+          : gesture.hit.handle.axis === 'main'
+            ? 'Auto layout gap'
+            : 'Auto layout row gap',
       preview: (value) => this.preview(value, gesture.modifiers),
       commit: (value) => this.commitInput(value),
       cancel: () => this.cancel(),

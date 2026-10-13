@@ -7,13 +7,14 @@
  */
 
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
-import type { LocalScene } from '@repo/engine/scene';
+import type { LocalScene, SceneGraph } from '@repo/engine/scene';
 import type { PresenceProvider } from '@repo/renderer';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { getCurrentPresence } from './presenceProvider';
 
 interface ViewScene {
   current: LocalScene | null;
+  generation: number;
   readonly listeners: Set<() => void>;
 }
 // Registry is owned by the exact document/view provider and releases with it.
@@ -21,7 +22,7 @@ const views = new WeakMap<PresenceProvider, ViewScene>();
 function viewScene(presence: PresenceProvider): ViewScene {
   let view = views.get(presence);
   if (!view) {
-    view = { current: null, listeners: new Set() };
+    view = { current: null, generation: 0, listeners: new Set() };
     views.set(presence, view);
   }
   return view;
@@ -38,6 +39,7 @@ export function setCurrentLocalScene(
   presence: PresenceProvider = getCurrentPresence(),
 ): void {
   const view = viewScene(presence);
+  view.generation++;
   if (view.current === localScene) return;
   view.current = localScene;
   for (const listener of [...view.listeners]) listener();
@@ -62,34 +64,51 @@ export function getCurrentEffectiveNode(nodeId: NodeId): BaseNode | undefined {
  * the canonical invalidation seam for DOM overlays that consume LocalScene;
  * callers do not combine graph and overlay subscriptions independently.
  */
-export function subscribeEffectiveSceneNode(
+export interface EffectiveSceneNodeSource {
+  getLocalScene(): LocalScene | null;
+  getGraph(): SceneGraph | null;
+  subscribeLocalScene(listener: () => void): () => void;
+  subscribeGraph(listener: () => void): () => void;
+}
+
+/** Explicit views share the effective projection without publishing over Main. */
+export function getEffectiveSceneNodeFrom(
+  source: EffectiveSceneNodeSource,
   nodeId: NodeId,
+): BaseNode | undefined {
+  return (
+    source.getLocalScene()?.getEffectiveNode(nodeId) ??
+    source.getGraph()?.getNode(nodeId)
+  );
+}
+
+/** One invalidation mechanism reconnects both contributing sources on owner rebind. */
+export function subscribeEffectiveSceneNodesFrom(
+  source: EffectiveSceneNodeSource,
+  nodeIds: Iterable<NodeId>,
   listener: () => void,
 ): () => void {
-  const presence = getCurrentPresence();
+  const ids = new Set(nodeIds);
+  if (ids.size === 0) return () => {};
   let unsubscribeScene: (() => void) | undefined;
   let unsubscribeGraph: (() => void) | undefined;
-  const bindScene = (): void => {
+  const bindScene = () => {
     unsubscribeScene?.();
-    unsubscribeScene = getCurrentLocalScene(presence)?.subscribe((change) => {
-      if (change.affectedIds.includes(nodeId)) listener();
+    unsubscribeScene = source.getLocalScene()?.subscribe((change) => {
+      if (change.affectedIds.some((id) => ids.has(id))) listener();
     });
   };
-  const bindGraph = (): void => {
+  const bindGraph = () => {
     unsubscribeGraph?.();
-    unsubscribeGraph = useSceneStore
-      .getState()
-      .graph?.subscribeNode(nodeId, listener);
+    unsubscribeGraph = source.getGraph()?.subscribeNodes(ids, listener);
   };
-  const unsubscribeCurrent = subscribeCurrentLocalScene(() => {
+  const rebind = () => {
     bindScene();
-    listener();
-  }, presence);
-  const unsubscribeGraphStore = useSceneStore.subscribe((state, previous) => {
-    if (state.graph === previous.graph) return;
     bindGraph();
     listener();
-  });
+  };
+  const unsubscribeCurrent = source.subscribeLocalScene(rebind);
+  const unsubscribeGraphStore = source.subscribeGraph(rebind);
   bindScene();
   bindGraph();
   return () => {
@@ -97,5 +116,57 @@ export function subscribeEffectiveSceneNode(
     unsubscribeGraphStore();
     unsubscribeScene?.();
     unsubscribeGraph?.();
+  };
+}
+
+export function subscribeEffectiveSceneNodeFrom(
+  source: EffectiveSceneNodeSource,
+  nodeId: NodeId,
+  listener: () => void,
+): () => void {
+  return subscribeEffectiveSceneNodesFrom(source, [nodeId], listener);
+}
+
+const mainEffectiveSource: EffectiveSceneNodeSource = {
+  getLocalScene: getCurrentLocalScene,
+  getGraph: () => useSceneStore.getState().graph,
+  subscribeLocalScene: subscribeCurrentLocalScene,
+  subscribeGraph: (changed) =>
+    useSceneStore.subscribe((state, previous) => {
+      if (state.graph !== previous.graph) changed();
+    }),
+};
+
+export function subscribeEffectiveSceneNodes(
+  nodeIds: Iterable<NodeId>,
+  listener: () => void,
+): () => void {
+  return subscribeEffectiveSceneNodesFrom(
+    mainEffectiveSource,
+    nodeIds,
+    listener,
+  );
+}
+
+export function subscribeEffectiveSceneNode(
+  nodeId: NodeId,
+  listener: () => void,
+): () => void {
+  return subscribeEffectiveSceneNodes([nodeId], listener);
+}
+
+/** Same-value republishes still have distinct owners during replacement/StrictMode. */
+export function publishCurrentLocalScene(
+  localScene: LocalScene | null,
+  presence: PresenceProvider = getCurrentPresence(),
+): () => void {
+  const view = viewScene(presence);
+  const generation = view.generation + 1;
+  setCurrentLocalScene(localScene, presence);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (view.generation === generation) setCurrentLocalScene(null, presence);
   };
 }

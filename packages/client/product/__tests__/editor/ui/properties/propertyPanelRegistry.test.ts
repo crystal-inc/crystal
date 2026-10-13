@@ -64,12 +64,28 @@ describe('propertyPanelRegistry', () => {
     expect(reads).toBe(afterSections);
   });
 
+  it('drops cached decisions on disposal and reads the immutable selection without retaining new results', () => {
+    const selection = createPropertyPanelSelection([
+      ordinary(createTestNode('rect')),
+    ]);
+    const width = selection.property(PROPERTY_TARGET.transform.width);
+    const sections = selection.sections;
+    selection.dispose();
+    selection.dispose();
+    expect(selection.disposed).toBe(true);
+    const after = selection.property(PROPERTY_TARGET.transform.width);
+    expect(after).toEqual(width);
+    expect(after).not.toBe(width);
+    expect(selection.property(PROPERTY_TARGET.transform.width)).not.toBe(after);
+    expect(selection.sections).toEqual(sections);
+    expect(selection.sections).not.toBe(sections);
+  });
+
   it('keeps Product metadata limited to a stable render order', () => {
     expect(PROPERTY_PANEL_SECTIONS.map(({ id }) => id)).toEqual([
       'transform',
       'layoutGrid',
       'radialShape',
-      'layoutChild',
       'fill',
       'stroke',
       'cornerRadius',

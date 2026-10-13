@@ -33,24 +33,29 @@ interface FrameLockState {
   isEnterLocked: (nodeId: string, frameId: string) => boolean;
 }
 
-export const useFrameLockStore = create<FrameLockState>((set, get) => ({
-  locks: new Map(),
+export const createFrameLockStore = () =>
+  create<FrameLockState>((set, get) => ({
+    locks: new Map(),
 
-  setLock: (nodeId, frameId, kind) =>
-    set((s) => ({ locks: new Map(s.locks).set(nodeId, { frameId, kind }) })),
+    setLock: (nodeId, frameId, kind) =>
+      set((s) => ({ locks: new Map(s.locks).set(nodeId, { frameId, kind }) })),
 
-  clearLock: (nodeId) =>
-    set((s) => {
-      const next = new Map(s.locks);
-      next.delete(nodeId);
-      return { locks: next };
-    }),
+    clearLock: (nodeId) =>
+      set((s) => {
+        const next = new Map(s.locks);
+        next.delete(nodeId);
+        return { locks: next };
+      }),
 
-  isLocked: (nodeId, frameId, kind) => {
-    const lock = get().locks.get(nodeId);
-    return lock?.kind === kind && lock.frameId === frameId;
-  },
+    isLocked: (nodeId, frameId, kind) => {
+      const lock = get().locks.get(nodeId);
+      return lock?.kind === kind && lock.frameId === frameId;
+    },
 
-  isEscapeLocked: (nodeId, frameId) => get().isLocked(nodeId, frameId, 'escape'),
-  isEnterLocked:  (nodeId, frameId) => get().isLocked(nodeId, frameId, 'enter'),
-}));
+    isEscapeLocked: (nodeId, frameId) =>
+      get().isLocked(nodeId, frameId, 'escape'),
+    isEnterLocked: (nodeId, frameId) =>
+      get().isLocked(nodeId, frameId, 'enter'),
+  }));
+
+export const useFrameLockStore = createFrameLockStore();

@@ -1,5 +1,11 @@
 import { releaseWorkspaceCollaboration } from './collaboration/documentPresence';
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  createContext,
+  use,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import {
   WorkspaceDoc,
   workspaceDbName,
@@ -30,6 +36,7 @@ import {
 import { WorkspacePermissionStatus } from './WorkspacePermissionStatus';
 import { WorkspaceAccessDeniedError } from './hydrateFromAuthority';
 import { workspaceHeadRegistry } from './workspaceHeadRegistry';
+import { awaitWorkspaceActionsIdle } from './workspaceActions';
 import { useDocumentSync } from './documentSync/DocumentSyncProvider';
 import {
   hydrateFromAuthority,
@@ -63,6 +70,11 @@ export type WorkspaceAccessReadResult =
 export interface WorkspaceRealtimeProviderProps {
   /** Frozen hosted acquisition identity. Positive legacy selection keeps the default cache. */
   readonly cacheKey?: string;
+  /** Captured origin lifetime transfers to the canonical resource's last borrower. */
+  readonly releaseOrigin?: () => void;
+  readonly resolveDocumentConfiguration?: (
+    documentId: string,
+  ) => Omit<WorkspaceRealtimeProviderProps, 'documentId' | 'children'>;
   /** Hosted acquisition must supply the current resource read. Local runtimes omit this callback. */
   readonly readAccess?: () => Promise<WorkspaceAccessReadResult>;
   readonly subscribeAccessChanges?: (refresh: () => void) => () => void;
@@ -86,13 +98,22 @@ export interface WorkspaceRealtimeProviderProps {
   readonly currentUserId?: WorkspaceRealtimeClientOptions['currentUserId'];
 }
 
+type ResourceSnapshot = Readonly<{
+  hydrated: boolean;
+  permissionError: string | null;
+  failure: { error: Error; retry: (() => void) | null } | null;
+}>;
 type OpenResource = Readonly<{
   document: WorkspaceDoc;
   head: WorkspaceHeadController;
   client: WorkspaceRealtimeClient;
   connection: WorkspaceConnectionActions;
-  /** Retracts this document's head from the application-lifetime registry. */
-  unpublishHead: () => void;
+  authority: ReturnType<typeof createWorkspaceEditAuthority>;
+  fetchDocument: WorkspaceRealtimeProviderProps['fetchDocument'];
+  connect(): void;
+  getSnapshot(): ResourceSnapshot;
+  subscribe(listener: () => void): () => void;
+  dispose(): Promise<void>;
 }>;
 
 type AwaitingAuthority = Readonly<{
@@ -129,461 +150,642 @@ function AwaitingAuthorityFallback({
 }
 
 interface DocumentLifecycle {
-  open(
-    documentId: string,
-    factory: () => Promise<OpenResource>,
-  ): Promise<OpenResource>;
-  drain(documentId: string, opening: Promise<OpenResource>): Promise<void>;
+  open(id: string, factory: () => Promise<OpenResource>): Promise<OpenResource>;
+  drain(id: string, opening: Promise<OpenResource>): Promise<void>;
 }
-
-// A route can unmount the entire provider while its pooled document is still retiring.
-// Share only the retirement barrier; permission and document instances remain acquisition-owned.
+// Retirement belongs to the exact account/session/link cache, even after a route unmount.
 const retiringDocuments = new Map<string, Promise<void>>();
 function createDocumentLifecycle(): DocumentLifecycle {
+  const owners = new Map<
+    string,
+    {
+      opening: Promise<OpenResource>;
+      borrowers: number;
+      unsubscribe?: () => void;
+    }
+  >();
   let barrier = Promise.resolve();
-  return Object.freeze({
-    open(documentId: string, factory: () => Promise<OpenResource>) {
-      return Promise.all([barrier, retiringDocuments.get(documentId)]).then(
+  const retireOwner = (
+    id: string,
+    opening: Promise<OpenResource>,
+  ): Promise<void> => {
+    const owner = owners.get(id);
+    if (!owner || owner.opening !== opening) return Promise.resolve();
+    owners.delete(id);
+    owner.unsubscribe?.();
+    const dispose = async () => {
+      try {
+        await (await opening).dispose();
+      } catch {
+        /* Rejected acquisitions own no resource. */
+      }
+    };
+    barrier = barrier.then(dispose, dispose).catch(() => undefined);
+    const retirement = barrier;
+    retiringDocuments.set(id, retirement);
+    void retirement.then(() => {
+      if (retiringDocuments.get(id) === retirement)
+        retiringDocuments.delete(id);
+    });
+    return retirement;
+  };
+  return {
+    open(id, factory) {
+      const existing = owners.get(id);
+      if (existing) {
+        existing.borrowers++;
+        return existing.opening;
+      }
+      const opening = Promise.all([barrier, retiringDocuments.get(id)]).then(
         factory,
       );
-    },
-    drain(documentId: string, opening: Promise<OpenResource>) {
-      const dispose = async (): Promise<void> => {
-        let resource: OpenResource;
-        try {
-          resource = await opening;
-        } catch {
-          return;
-        }
-        try {
-          resource.unpublishHead();
-          await resource.client.dispose();
-        } finally {
-          releaseWorkspaceCollaboration(resource.document);
-          await resource.document.destroy();
-        }
-      };
-      barrier = barrier.then(dispose, dispose).catch(() => undefined);
-      const retirement = barrier;
-      retiringDocuments.set(documentId, retirement);
-      void retirement.then(() => {
-        if (retiringDocuments.get(documentId) === retirement)
-          retiringDocuments.delete(documentId);
+      const owner: {
+        opening: Promise<OpenResource>;
+        borrowers: number;
+        unsubscribe?: () => void;
+      } = { opening, borrowers: 1 };
+      owners.set(id, owner);
+      void opening
+        .then((resource) => {
+          if (owners.get(id) !== owner) return;
+          const check = () => {
+            if (resource.authority.getSnapshot().status === 'revoked')
+              void retireOwner(id, opening);
+          };
+          owner.unsubscribe = resource.subscribe(check);
+          check();
+          if (owners.get(id) === owner) resource.connect();
+        })
+        .catch(() => undefined);
+      void opening.catch(() => {
+        if (owners.get(id)?.opening === opening) owners.delete(id);
       });
-      return barrier;
+      return opening;
     },
-  });
+    drain(id, opening) {
+      const owner = owners.get(id);
+      if (!owner || owner.opening !== opening) return Promise.resolve();
+      if (--owner.borrowers > 0) return Promise.resolve();
+      return retireOwner(id, opening);
+    },
+  };
 }
 
-function WorkspaceRealtimeDocumentProvider({
-  lifecycle,
-  documentId,
-  roomId,
-  endpoint,
-  webSocketProtocols,
+type Configuration = Omit<
+  WorkspaceRealtimeProviderProps,
+  'documentId' | 'children'
+>;
+const RealtimeContext = createContext<{
+  lifecycle: DocumentLifecycle;
+  configuration: Configuration;
+} | null>(null);
+const ResourceTransportContext = createContext<{
+  document: WorkspaceDoc;
+  fetch: WorkspaceRealtimeProviderProps['fetchDocument'];
+} | null>(null);
+/** Captured document origin for services attached to this acquired canvas. */
+export function useWorkspaceResourceTransport(document: WorkspaceDoc) {
+  const origin = use(ResourceTransportContext);
+  return origin?.document === document ? origin.fetch : undefined;
+}
+export function WorkspaceRealtimeScope({
+  configuration,
   children,
-  fallback = null,
-  failed,
-  offline,
-  openDocument = WorkspaceDoc.open,
-  createClient = createWorkspaceRealtimeClient,
-  retryOpening,
-  onError,
-  reauthorizeWebSocketProtocols,
-  fetchDocument,
-  currentUserId,
-  readAccess,
-  cacheKey,
-  subscribeAccessChanges,
-}: WorkspaceRealtimeProviderProps & {
-  readonly lifecycle: DocumentLifecycle;
-  readonly retryOpening: () => void;
+}: {
+  configuration: Configuration;
+  children: ReactNode;
 }) {
-  const [resource, setResource] = useState<OpenResource | null>(null);
-  const [awaiting, setAwaiting] = useState<AwaitingAuthority | null>(null);
-  const [failure, setFailure] = useState<Readonly<{
-    error: Error;
-    retryable: boolean;
-  }> | null>(null);
-  const sync = useDocumentSync();
-  const [authority] = useState(() =>
-    createWorkspaceEditAuthority(
-      readAccess
-        ? undefined
-        : {
-            capabilities: { canView: true, canEdit: true },
-            authorizationVersion: 'local-runtime',
-          },
-    ),
+  const [lifecycle] = useState(createDocumentLifecycle);
+  return (
+    <RealtimeContext value={{ lifecycle, configuration }}>
+      {children}
+    </RealtimeContext>
   );
-  const [permissionError, setPermissionError] = useState<string | null>(null);
+}
+export function useWorkspaceRealtimeConfiguration() {
+  return use(RealtimeContext)?.configuration ?? null;
+}
 
-  useMountEffect(() => {
-    let cancelled = false;
-    let detachSync: (() => void) | undefined;
-    let detachAuthority: (() => void) | undefined;
-    let detachChanges: (() => void) | undefined;
-    let detachHead: (() => void) | undefined;
-    let retired = false;
-    let refreshEpoch = 0;
-    let generationReady = !readAccess;
-    let legacyRealtime = false;
-    let poolKey = workspaceDbName(documentId, cacheKey);
-    let legacyViewVerified = false;
-    let viewExposed = false;
-    let openedResource: OpenResource | undefined;
-    let acquiredDocument: WorkspaceDoc | undefined;
-    let guardBound = false;
-    const bindDocument = () => {
-      if (!acquiredDocument || guardBound) return;
-      bindWorkspaceEditAuthority(acquiredDocument, authority);
-      guardBound = true;
-    };
-    const exposeHydrated = () => {
-      if (
-        !openedResource ||
-        cancelled ||
-        retired ||
-        (legacyRealtime && !legacyViewVerified)
-      )
-        return;
-      const opened = openedResource;
-      void opened.document.whenHydrated().then(
-        () => {
-          if (
-            !cancelled &&
-            !retired &&
-            (!legacyRealtime || legacyViewVerified)
-          ) {
-            bindDocument();
-            viewExposed = true;
-            setResource(opened);
-          }
+/** Authority and connection callbacks live with the pooled resource, never with its first React borrower. */
+async function openResource(
+  props: WorkspaceRealtimeProviderProps,
+  sync: ReturnType<typeof useDocumentSync>,
+  initialAccess: WorkspaceAccessReadResult | undefined,
+): Promise<OpenResource> {
+  const { documentId, readAccess, cacheKey, subscribeAccessChanges, onError } =
+    props;
+  let legacyRealtime = initialAccess !== undefined && 'kind' in initialAccess;
+  let currentAccess: WorkspaceAccess | undefined =
+    initialAccess && !('kind' in initialAccess) ? initialAccess : undefined;
+  let generationReady = !readAccess;
+  let legacyViewVerified = false;
+  let retired = false;
+  let disposed = false;
+  let guardBound = false;
+  let refreshEpoch = 0;
+  let snapshot: ResourceSnapshot = {
+    hydrated: false,
+    permissionError: null,
+    failure: null,
+  };
+  const listeners = new Set<() => void>();
+  const publish = (patch: Partial<ResourceSnapshot>) => {
+    snapshot = { ...snapshot, ...patch };
+    for (const listener of [...listeners]) listener();
+  };
+  const authority = createWorkspaceEditAuthority(
+    readAccess
+      ? undefined
+      : {
+          capabilities: { canView: true, canEdit: true },
+          authorizationVersion: 'local-runtime',
         },
-        () => undefined,
-      );
-    };
-    let currentAccess: WorkspaceAccess | undefined;
-    const publishAccess = () => {
-      if (!currentAccess || cancelled || retired) return;
-      authority.update({
-        ...currentAccess,
-        capabilities: {
-          canView: currentAccess.capabilities.canView,
-          canEdit: currentAccess.capabilities.canEdit && generationReady,
-        },
-      });
-      setPermissionError(
+  );
+  const document = await (props.openDocument ?? WorkspaceDoc.open)({
+    workspaceId: documentId,
+    ...(legacyRealtime || cacheKey === undefined ? {} : { cacheKey }),
+    onFreshDocument: sync ? awaitAuthority : undefined,
+  }).catch((error: unknown) => {
+    props.releaseOrigin?.();
+    throw error;
+  });
+  let unpublishHead: (() => void) | undefined;
+  let detachAuthority: (() => void) | undefined;
+  let detachChanges: (() => void) | undefined;
+  let detachHead: (() => void) | undefined;
+  let detachSync = () => {};
+  let client: WorkspaceRealtimeClient | undefined;
+  let clientDisposal: Promise<void> | undefined;
+  const stopClient = () =>
+    (clientDisposal ??= client?.dispose() ?? Promise.resolve());
+  const detachResourceObservers = () => {
+    const stopAuthority = detachAuthority;
+    const stopChanges = detachChanges;
+    const stopHead = detachHead;
+    const stopSync = detachSync;
+    detachAuthority = undefined;
+    detachChanges = undefined;
+    detachHead = undefined;
+    detachSync = () => {};
+    stopAuthority?.();
+    stopChanges?.();
+    stopHead?.();
+    stopSync();
+  };
+  const bindDocument = () => {
+    if (guardBound) return;
+    bindWorkspaceEditAuthority(document, authority);
+    guardBound = true;
+  };
+  const publishAccess = () => {
+    if (!currentAccess || retired || disposed) return;
+    authority.update({
+      ...currentAccess,
+      capabilities: {
+        canView: currentAccess.capabilities.canView,
+        canEdit: currentAccess.capabilities.canEdit && generationReady,
+      },
+    });
+    publish({
+      permissionError:
         currentAccess.capabilities.canEdit && !generationReady
           ? 'Connecting to verify this file. Editing will be available when sync is ready.'
           : null,
-      );
-    };
-    const retire = (sessionEnded = false, classifyViewLoss = true) => {
-      if (cancelled || retired) return;
-      const establishedViewLost =
-        classifyViewLoss &&
-        viewExposed &&
-        !!readAccess &&
-        generationReady &&
-        currentAccess?.capabilities.canView === true;
-      retired = true;
-      ++refreshEpoch;
+    });
+  };
+  const exposeHydrated = () => {
+    if (disposed || retired || (legacyRealtime && !legacyViewVerified)) return;
+    void document.whenHydrated().then(
+      () => {
+        if (!disposed && !retired && (!legacyRealtime || legacyViewVerified)) {
+          bindDocument();
+          publish({ hydrated: true });
+        }
+      },
+      () => undefined,
+    );
+  };
+  const retire = (sessionEnded = false, classifyViewLoss = true) => {
+    if (disposed || retired) return;
+    const establishedViewLost =
+      classifyViewLoss &&
+      snapshot.hydrated &&
+      !!readAccess &&
+      generationReady &&
+      currentAccess?.capabilities.canView === true;
+    retired = true;
+    ++refreshEpoch;
+    authority.update({
+      capabilities: { canView: false, canEdit: false },
+      authorizationVersion: authority.getSnapshot().authorizationVersion,
+    });
+    bindDocument();
+    detachResourceObservers();
+    void stopClient().catch((error: unknown) => onError?.(error));
+    publish({
+      hydrated: false,
+      failure: sessionEnded
+        ? null
+        : {
+            error: establishedViewLost
+              ? new WorkspaceViewRevokedError()
+              : new WorkspaceAccessDeniedError(),
+            retry: null,
+          },
+    });
+  };
+  const refreshAccess = async (reason?: 'reconnect') => {
+    if (disposed || retired || !readAccess) return;
+    const epoch = ++refreshEpoch;
+    const keepOfflineEdit =
+      reason === 'reconnect' &&
+      generationReady &&
+      authority.getSnapshot().status === 'edit';
+    if (!keepOfflineEdit)
       authority.update({
-        capabilities: { canView: false, canEdit: false },
+        capabilities: { canView: true, canEdit: false },
         authorizationVersion: authority.getSnapshot().authorizationVersion,
       });
-      bindDocument();
-      setResource(null);
-      setAwaiting(null);
-      detachAuthority?.();
-      detachSync?.();
-      detachChanges?.();
-      detachHead?.();
-      detachChanges = undefined;
-      detachHead = undefined;
-      if (!sessionEnded)
-        setFailure({
-          error: establishedViewLost
-            ? new WorkspaceViewRevokedError()
-            : new WorkspaceAccessDeniedError(),
-          retryable: true,
-        });
-      if (opening) void lifecycle.drain(poolKey, opening);
-    };
-    const refreshAccess = async (reason?: 'reconnect') => {
-      if (cancelled || retired || !readAccess) return;
-      const epoch = ++refreshEpoch;
-      const keepOfflineEdit =
-        reason === 'reconnect' &&
-        generationReady &&
-        authority.getSnapshot().status === 'edit';
-      if (!keepOfflineEdit)
-        authority.update({
-          capabilities: { canView: true, canEdit: false },
-          authorizationVersion: authority.getSnapshot().authorizationVersion,
-        });
-      try {
-        const access = await readAccess();
-        if (cancelled || retired || epoch !== refreshEpoch) return;
-        if ('kind' in access) {
-          legacyRealtime = true;
-          return;
-        }
-        legacyRealtime = false;
-        if (!access.capabilities.canView) {
-          retire();
-          return;
-        }
-        currentAccess = access;
-        publishAccess();
-      } catch (error) {
-        if (cancelled || retired || epoch !== refreshEpoch) return;
-        const status =
-          error && typeof error === 'object' && 'status' in error
-            ? error.status
-            : null;
-        if (status === 401 || status === 403 || status === 404) {
-          retire(false, status !== 401);
-          return;
-        }
-        setPermissionError(
-          keepOfflineEdit
-            ? 'Offline changes cannot sync until access is checked.'
-            : 'Access could not be checked. Editing is paused.',
-        );
-        throw error;
+    try {
+      const access = await readAccess();
+      if (disposed || retired || epoch !== refreshEpoch) return;
+      if ('kind' in access) {
+        legacyRealtime = true;
+        return;
       }
+      legacyRealtime = false;
+      if (!access.capabilities.canView) {
+        retire();
+        return;
+      }
+      currentAccess = access;
+      publishAccess();
+    } catch (error) {
+      if (disposed || retired || epoch !== refreshEpoch) return;
+      const status =
+        error && typeof error === 'object' && 'status' in error
+          ? error.status
+          : null;
+      if (status === 401 || status === 403 || status === 404) {
+        retire(false, status !== 401);
+        return;
+      }
+      publish({
+        permissionError: keepOfflineEdit
+          ? 'Offline changes cannot sync until access is checked.'
+          : 'Access could not be checked. Editing is paused.',
+      });
+      throw error;
+    }
+  };
+  try {
+    const head = createWorkspaceHeadController(documentId);
+    unpublishHead = workspaceHeadRegistry.publish(documentId, head.store);
+    if (!document.isAwaitingAuthority()) bindDocument();
+    publishAccess();
+    client = (props.createClient ?? createWorkspaceRealtimeClient)({
+      document,
+      roomId: props.roomId,
+      endpoint: props.endpoint,
+      webSocketProtocols: props.webSocketProtocols,
+      head,
+      reauthorizeWebSocketProtocols: props.reauthorizeWebSocketProtocols,
+      fetch: props.fetchDocument,
+      currentUserId: props.currentUserId,
+      refreshAccess,
+      onRoomAccess: (access) => {
+        if (!legacyRealtime || disposed || retired) return;
+        legacyViewVerified = true;
+        currentAccess = {
+          authorizationVersion: '',
+          capabilities: {
+            canView: true,
+            canEdit: access === 'owner' || access === 'editor',
+          },
+        };
+        publishAccess();
+        exposeHydrated();
+      },
+      freezeRealtimeUpdate: sync?.freezeRealtimeUpdate
+        ? (input) => sync.freezeRealtimeUpdate!(document, input)
+        : undefined,
+      acknowledgeRealtimeUpdate: sync?.acknowledgeRealtimeUpdate
+        ? (input, receipt) =>
+            sync.acknowledgeRealtimeUpdate!(document, input, receipt)
+        : undefined,
+      enqueueLargeUpdate: sync?.enqueueDocumentUpdate
+        ? (input) => sync.enqueueDocumentUpdate!(document, input)
+        : sync?.enqueueLargeUpdate,
+      waitForPendingUpdates: sync
+        ? (signal) => sync.waitForPendingUpdates(documentId, signal, document)
+        : undefined,
+    });
+    const ownedClient = client;
+    const connection = {
+      retry: () => {
+        void ownedClient
+          .retryConnection()
+          .catch((error: unknown) => onError?.(error));
+      },
     };
     const fail = (error: unknown) => {
-      if (cancelled) return;
-      setFailure({
-        error:
-          error instanceof Error
-            ? error
-            : new Error('Could not open this workspace.'),
-        retryable: !(error instanceof WorkspaceProtocolRetiredError),
+      if (disposed || retired) return;
+      const resolved =
+        error instanceof Error
+          ? error
+          : new Error('Could not open workspace.', { cause: error });
+      publish({
+        failure: {
+          error: resolved,
+          retry:
+            resolved instanceof WorkspaceProtocolRetiredError
+              ? null
+              : retryAuthority,
+        },
       });
       onError?.(error);
     };
-    const opening = (async () => {
-      await refreshAccess();
-      if (cancelled || retired) throw new WorkspaceAccessDeniedError();
-      const selectedCacheKey = legacyRealtime ? undefined : cacheKey;
-      poolKey = workspaceDbName(documentId, selectedCacheKey);
-      return lifecycle.open(poolKey, async () => {
-        if (cancelled || retired) throw new WorkspaceAccessDeniedError();
-        // Only the sync runtime can report a missing document and seed it, so
-        // without one a fresh document keeps its local seed.
-        const document = await openDocument({
-          workspaceId: documentId,
-          ...(selectedCacheKey === undefined
-            ? {}
-            : { cacheKey: selectedCacheKey }),
-          onFreshDocument: sync ? awaitAuthority : undefined,
-        });
-        let unpublishHead: (() => void) | undefined;
-        try {
-          const head = createWorkspaceHeadController(documentId);
-          // Publish before the socket starts: anything composed at application
-          // lifetime reads the head through the registry, and must observe the
-          // real store from the first authoritative frame onwards.
-          unpublishHead = workspaceHeadRegistry.publish(documentId, head.store);
-          acquiredDocument = document;
-          // An uninitialized document has no interactive runtime. Its server-confirmed
-          // seed/hydration must complete before binding the local mutation guard.
-          if (!document.isAwaitingAuthority() || cancelled || retired)
-            bindDocument();
-          const client = createClient({
-            refreshAccess,
-            onRoomAccess: (access) => {
-              if (!legacyRealtime || cancelled || retired) return;
-              legacyViewVerified = true;
-              currentAccess = {
-                authorizationVersion: '',
-                capabilities: {
-                  canView: true,
-                  canEdit: access === 'owner' || access === 'editor',
-                },
-              };
-              publishAccess();
-              exposeHydrated();
-            },
-            document,
-            roomId,
-            endpoint,
-            webSocketProtocols,
-            head,
-            reauthorizeWebSocketProtocols,
-            fetch: fetchDocument,
-            currentUserId,
-            freezeRealtimeUpdate: sync?.freezeRealtimeUpdate
-              ? (input) => sync.freezeRealtimeUpdate!(document, input)
-              : undefined,
-            acknowledgeRealtimeUpdate: sync?.acknowledgeRealtimeUpdate
-              ? (input, receipt) =>
-                  sync.acknowledgeRealtimeUpdate!(document, input, receipt)
-              : undefined,
-            enqueueLargeUpdate: sync?.enqueueDocumentUpdate
-              ? (input) => sync.enqueueDocumentUpdate!(document, input)
-              : sync?.enqueueLargeUpdate,
-            waitForPendingUpdates: sync
-              ? (signal) =>
-                  sync.waitForPendingUpdates(documentId, signal, document)
-              : undefined,
-          });
-          const connection = {
-            retry: () => {
-              void client.retryConnection().catch((error: unknown) => {
-                onError?.(error);
-              });
-            },
-          };
-          return Object.freeze({
-            document,
-            head,
-            client,
-            connection,
-            unpublishHead,
-          });
-        } catch (error) {
-          unpublishHead?.();
-          await document.destroy();
-          throw error;
-        }
-      });
-    })();
-
-    void opening
-      .then((opened) => {
-        if (cancelled || retired) return;
-        openedResource = opened;
-        detachHead = opened.head.store.subscribe(() => {
-          const snapshot = opened.head.store.getSnapshot();
-          if (snapshot.connectivity === 'revoked') {
-            retire(snapshot.syncFailure === 'session-ended');
-            return;
-          }
-          if (!generationReady && snapshot.generation !== null) {
-            generationReady = true;
-            publishAccess();
-          }
-        });
-        detachChanges = subscribeAccessChanges?.(() => {
-          void refreshAccess().catch(onError ?? (() => undefined));
-        });
-        if (opened.document.isAwaitingAuthority())
-          setAwaiting({
-            head: opened.head.store,
-            retry: opened.connection.retry,
-          });
-        detachAuthority = hydrateFromAuthority(
-          opened.document,
-          opened.head.store,
-          fail,
-        );
-        exposeHydrated();
-        let connecting = false;
-        const connect = () => {
-          if (cancelled || connecting) return;
-          connecting = true;
-          void opened.client.start().catch((error: unknown) => {
-            connecting = false;
-            if (!cancelled) onError?.(error);
-          });
-        };
-        if (sync) detachSync = sync.ensureConnected(opened.document, connect);
-        else connect();
-      })
-      .catch(fail);
-
-    return () => {
-      cancelled = true;
-      ++refreshEpoch;
-      authority.update({
-        capabilities: { canView: false, canEdit: false },
-        authorizationVersion: authority.getSnapshot().authorizationVersion,
-      });
-      bindDocument();
+    const observeAuthority = () => {
       detachAuthority?.();
-      detachSync?.();
-      detachChanges?.();
-      detachHead?.();
-      if (!retired) void lifecycle.drain(poolKey, opening);
+      detachAuthority = hydrateFromAuthority(document, head.store, fail);
     };
-  });
+    const retryAuthority = () => {
+      if (disposed || retired) return;
+      publish({ failure: null });
+      if (!document.isAwaitingAuthority()) {
+        exposeHydrated();
+        return;
+      }
+      connection.retry();
+      observeAuthority();
+    };
+    detachHead = head.store.subscribe(() => {
+      const state = head.store.getSnapshot();
+      if (state.connectivity === 'revoked') {
+        retire(state.syncFailure === 'session-ended');
+        return;
+      }
+      if (!generationReady && state.generation !== null) {
+        generationReady = true;
+        publishAccess();
+      }
+    });
+    detachChanges = subscribeAccessChanges?.(() => {
+      void refreshAccess().catch(onError ?? (() => {}));
+    });
+    observeAuthority();
+    exposeHydrated();
+    let connecting = false;
+    const connect = () => {
+      if (disposed || retired || connecting) return;
+      connecting = true;
+      void ownedClient.start().catch((error: unknown) => {
+        connecting = false;
+        if (!disposed) onError?.(error);
+      });
+    };
+    let connectionAttached = false;
+    return {
+      document,
+      head,
+      client: ownedClient,
+      connection,
+      authority,
+      fetchDocument: props.fetchDocument,
+      connect() {
+        if (disposed || retired || connectionAttached) return;
+        connectionAttached = true;
+        if (sync) detachSync = sync.ensureConnected(document, connect);
+        else connect();
+      },
+      getSnapshot: () => snapshot,
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      async dispose() {
+        if (disposed) return;
+        disposed = true;
+        ++refreshEpoch;
+        authority.update({
+          capabilities: { canView: false, canEdit: false },
+          authorizationVersion: authority.getSnapshot().authorizationVersion,
+        });
+        bindDocument();
+        detachResourceObservers();
+        try {
+          await awaitWorkspaceActionsIdle(document);
+          unpublishHead?.();
+          await stopClient();
+        } finally {
+          releaseWorkspaceCollaboration(document);
+          await document.destroy();
+          props.releaseOrigin?.();
+          listeners.clear();
+        }
+      },
+    };
+  } catch (error) {
+    detachResourceObservers();
+    unpublishHead?.();
+    await stopClient();
+    releaseWorkspaceCollaboration(document);
+    await document.destroy();
+    props.releaseOrigin?.();
+    throw error;
+  }
+}
 
-  if (failure) {
-    if (failed)
-      return (
-        <>
-          {failed(failure.error, failure.retryable ? retryOpening : null)}
-          <WorkspacePermissionStatus
-            authority={authority}
-            permissionError={permissionError}
-            documentId={documentId}
-          />
-        </>
-      );
+function ResourceView({
+  resource,
+  documentId,
+  failed,
+  fallback,
+  offline,
+  children,
+  retryOpening,
+}: WorkspaceRealtimeProviderProps & {
+  resource: OpenResource;
+  retryOpening(): void;
+}) {
+  const snapshot = useSyncExternalStore(
+    resource.subscribe,
+    resource.getSnapshot,
+    resource.getSnapshot,
+  );
+  const status = (
+    <WorkspacePermissionStatus
+      authority={resource.authority}
+      permissionError={snapshot.permissionError}
+      documentId={documentId}
+    />
+  );
+  if (snapshot.failure) {
+    const { error } = snapshot.failure;
+    const retry =
+      error instanceof WorkspaceAccessDeniedError
+        ? retryOpening
+        : snapshot.failure.retry;
     return (
-      <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
-        <p role='alert'>{failure.error.message}</p>
-        <WorkspacePermissionStatus
-          authority={authority}
-          permissionError={permissionError}
-          documentId={documentId}
-        />
-        {failure.retryable ? (
-          <button type='button' onClick={retryOpening}>
-            Retry connection
-          </button>
-        ) : null}
-      </main>
+      <>
+        {failed ? (
+          failed(error, retry)
+        ) : (
+          <main>
+            <p role='alert'>{error.message}</p>
+            {retry ? <button onClick={retry}>Retry connection</button> : null}
+          </main>
+        )}
+        {status}
+      </>
     );
   }
-  if (!resource)
-    return awaiting ? (
+  if (!snapshot.hydrated)
+    return (
       <AwaitingAuthorityFallback
-        awaiting={awaiting}
-        fallback={fallback}
+        awaiting={{
+          head: resource.head.store,
+          retry: resource.connection.retry,
+        }}
+        fallback={fallback ?? null}
         offline={offline}
       />
-    ) : (
-      fallback
     );
   return (
     <WorkspaceDocProvider value={resource.document}>
       <WorkspaceHeadProvider value={resource.head.store}>
         <WorkspaceConnectionProvider value={resource.connection}>
-          <WorkspacePermissionStatus
-            authority={authority}
-            permissionError={permissionError}
-            documentId={documentId}
-          />
-          {children}
+          <ResourceTransportContext
+            value={{
+              document: resource.document,
+              fetch: resource.fetchDocument,
+            }}
+          >
+            {status}
+            {children}
+          </ResourceTransportContext>
         </WorkspaceConnectionProvider>
       </WorkspaceHeadProvider>
     </WorkspaceDocProvider>
   );
 }
 
-/**
- * One route-owned provider per open document. The keyed inner boundary lets a
- * document switch use mount-only acquisition while the stable lifecycle waits
- * for the prior socket/listeners/document to drain before opening the next IDB
- * document.
- */
+function WorkspaceRealtimeDocumentProvider({
+  lifecycle,
+  retryOpening,
+  ...props
+}: WorkspaceRealtimeProviderProps & {
+  lifecycle: DocumentLifecycle;
+  retryOpening(): void;
+}) {
+  const sync = useDocumentSync();
+  const [resource, setResource] = useState<OpenResource | null>(null);
+  const [failure, setFailure] = useState<Error | null>(null);
+  useMountEffect(() => {
+    let cancelled = false;
+    let opening: Promise<OpenResource> | undefined;
+    let key: string | undefined;
+    let originTransferred = false;
+    let drained = false;
+    let acquiredProps = props;
+    const drain = () => {
+      if (!drained && key && opening) {
+        drained = true;
+        void lifecycle.drain(key, opening);
+      }
+    };
+    void (async () => {
+      try {
+        acquiredProps = {
+          ...props,
+          ...props.resolveDocumentConfiguration?.(props.documentId),
+          children: props.children,
+        };
+        const access = await acquiredProps
+          .readAccess?.()
+          .catch((error: unknown) => {
+            const status =
+              error && typeof error === 'object' && 'status' in error
+                ? error.status
+                : null;
+            if (status === 401 || status === 403 || status === 404)
+              throw new WorkspaceAccessDeniedError();
+            throw error;
+          });
+        if (cancelled) {
+          acquiredProps.releaseOrigin?.();
+          return;
+        }
+        if (access && !('kind' in access) && !access.capabilities.canView)
+          throw new WorkspaceAccessDeniedError();
+        // Canonical connection ownership retains the origin identity even when cap1 keeps its historical IDB cache.
+        key = workspaceDbName(props.documentId, acquiredProps.cacheKey);
+        opening = lifecycle.open(key, () => {
+          originTransferred = true;
+          return openResource(acquiredProps, sync, access);
+        });
+        const opened = await opening;
+        if (
+          !originTransferred &&
+          acquiredProps.fetchDocument !== opened.fetchDocument
+        )
+          acquiredProps.releaseOrigin?.();
+        if (cancelled) drain();
+        else setResource(opened);
+      } catch (error) {
+        if (!originTransferred) acquiredProps.releaseOrigin?.();
+        if (!cancelled) {
+          setFailure(
+            error instanceof Error
+              ? error
+              : new Error('Could not open workspace.', { cause: error }),
+          );
+          props.onError?.(error);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      drain();
+    };
+  });
+  if (failure) {
+    const retry =
+      failure instanceof WorkspaceProtocolRetiredError ? null : retryOpening;
+    return props.failed ? (
+      props.failed(failure, retry)
+    ) : (
+      <main>
+        <p role='alert'>{failure.message}</p>
+        {retry ? <button onClick={retry}>Retry connection</button> : null}
+      </main>
+    );
+  }
+  return resource ? (
+    <ResourceView resource={resource} {...props} retryOpening={retryOpening} />
+  ) : (
+    (props.fallback ?? null)
+  );
+}
+
+/** Main and side views borrow one canonical resource under the same captured acquisition identity. */
 export function WorkspaceRealtimeProvider(
   props: WorkspaceRealtimeProviderProps,
 ) {
-  const [lifecycle] = useState(createDocumentLifecycle);
+  const inherited = use(RealtimeContext);
+  const [ownedLifecycle] = useState(createDocumentLifecycle);
+  const lifecycle = inherited?.lifecycle ?? ownedLifecycle;
   const [attempt, setAttempt] = useState(0);
   return (
-    <WorkspaceRealtimeDocumentProvider
-      key={JSON.stringify([props.documentId, attempt])}
-      {...props}
-      lifecycle={lifecycle}
-      retryOpening={() => setAttempt((value) => value + 1)}
-    />
+    <RealtimeContext value={{ lifecycle, configuration: props }}>
+      <WorkspaceRealtimeDocumentProvider
+        key={JSON.stringify([props.documentId, props.cacheKey, attempt])}
+        {...props}
+        lifecycle={lifecycle}
+        retryOpening={() => setAttempt((value) => value + 1)}
+      />
+    </RealtimeContext>
   );
 }

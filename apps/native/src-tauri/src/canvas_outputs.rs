@@ -1,0 +1,470 @@
+//! Visible output ownership. Every renderer borrows one independently addressed
+//! RenderHost/layer. Canonical documents remain entirely in the product layer.
+use crate::AppState;
+use render_core::native_api::ExportTicket;
+use render_core::native_api::RenderHost;
+use render_core::platform::metal::SendLayer;
+use render_core::render::Viewport;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use tauri::Manager;
+
+// Zero is reserved for the application-owned main output. This generation is
+// shared by all side outputs and is never reused after close/recreate.
+static NEXT_OUTPUT_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) struct CanvasOutput {
+    pub generation: u64,
+    pub activity: crate::canvas_activity::CanvasActivity,
+    pub host: Arc<RenderHost>,
+    pub layer: SendLayer,
+    pub export_tickets: Arc<Mutex<HashMap<u32, ExportTicket>>>,
+}
+
+pub(crate) fn output_id<'a>(request: &'a tauri::ipc::Request<'_>) -> Result<&'a str, String> {
+    match request.headers().get("x-crystal-output") {
+        None => Ok("main-canvas"),
+        Some(value) => value
+            .to_str()
+            .ok()
+            .filter(|id| {
+                !id.is_empty()
+                    && id.len() <= 128
+                    && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+            .ok_or_else(|| "invalid canvas output identity".to_owned()),
+    }
+}
+
+pub(crate) fn host(state: &AppState, id: &str) -> Result<Arc<RenderHost>, String> {
+    if id == "main-canvas" {
+        return state
+            .host
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .ok_or_else(|| "host dead".to_owned());
+    }
+    state
+        .canvas_outputs
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(id)
+        .map(|output| Arc::clone(&output.host))
+        .ok_or_else(|| "canvas output is closed".to_owned())
+}
+
+pub(crate) fn export_tickets(
+    state: &AppState,
+    id: &str,
+) -> Result<Arc<Mutex<HashMap<u32, ExportTicket>>>, String> {
+    if id == "main-canvas" {
+        return Ok(Arc::clone(&state.export_tickets));
+    }
+    state
+        .canvas_outputs
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(id)
+        .map(|output| Arc::clone(&output.export_tickets))
+        .ok_or_else(|| "canvas output is closed".to_owned())
+}
+
+#[tauri::command]
+pub async fn create_canvas_output(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    if id == "main-canvas"
+        || id.is_empty()
+        || id.len() > 128
+        || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return Err("invalid new canvas output identity".to_owned());
+    }
+    let handle = app.clone();
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        let result = (|| {
+            let state = handle.state::<AppState>();
+            let mut outputs = state
+                .canvas_outputs
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if outputs.contains_key(&id) {
+                return Err("canvas output already exists".to_owned());
+            }
+            let generation = NEXT_OUTPUT_GENERATION
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |generation| {
+                    generation.checked_add(1)
+                })
+                .map_err(|_| "canvas output generation exhausted".to_owned())?;
+            let window = handle
+                .get_webview_window("main")
+                .ok_or_else(|| "main window unavailable".to_owned())?;
+            let (render, layer) =
+                crate::platform::apple::layer::install_canvas_layer(&window, (1.0, 1.0));
+            let spawned = crate::platform::apple::host::spawn_render_host(
+                render,
+                (1.0, 1.0),
+                Viewport {
+                    scale: 1.0,
+                    dpr: window.scale_factor().unwrap_or(1.0) as f32,
+                    surface_w: 1.0,
+                    surface_h: 1.0,
+                    ..Default::default()
+                },
+                #[cfg(debug_assertions)]
+                None,
+            );
+            match spawned {
+                Ok(host) => {
+                    outputs.insert(
+                        id,
+                        CanvasOutput {
+                            generation,
+                            activity: crate::canvas_activity::CanvasActivity::default(),
+                            host: Arc::new(host),
+                            layer,
+                            export_tickets: Arc::new(Mutex::new(HashMap::new())),
+                        },
+                    );
+                    Ok(())
+                }
+                Err(error) => {
+                    unsafe { layer.as_raw_unchecked() }.removeFromSuperlayer();
+                    Err(format!("canvas output init failed: {error:?}"))
+                }
+            }
+        })();
+        let _ = tx.send(result);
+    })
+    .map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(|e| e.to_string())?)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum CanvasContentAnchor {
+    #[default]
+    Left,
+    Right,
+}
+
+#[derive(serde::Deserialize)]
+struct CanvasClipRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasOutputRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    dpr: f64,
+    viewport_height: f64,
+    viewport_width: f64,
+    #[serde(default)]
+    content_anchor: CanvasContentAnchor,
+    clip: Option<CanvasClipRect>,
+}
+
+#[tauri::command]
+pub async fn set_canvas_output_rect(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+    rect: CanvasOutputRect,
+) -> Result<(), String> {
+    if ![
+        rect.x,
+        rect.y,
+        rect.width,
+        rect.height,
+        rect.dpr,
+        rect.viewport_height,
+        rect.viewport_width,
+    ]
+    .iter()
+    .all(|n| n.is_finite())
+        || rect.width <= 0.0
+        || rect.height <= 0.0
+        || rect.dpr <= 0.0
+    {
+        return Err("invalid canvas output geometry".to_owned());
+    }
+    if rect.clip.as_ref().is_some_and(|clip| {
+        ![clip.x, clip.y, clip.width, clip.height]
+            .iter()
+            .all(|n| n.is_finite())
+            || clip.width < 0.0
+            || clip.height < 0.0
+    }) {
+        return Err("invalid canvas output clipping".to_owned());
+    }
+    let id = output_id(&request)?.to_owned();
+    let handle = app.clone();
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        let state = handle.state::<AppState>();
+        let Some(window) = handle.get_webview_window("main") else {
+            let _ = tx.send(Err("main window unavailable".to_owned()));
+            return;
+        };
+        let Some(webview) = *state
+            .native_webview
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+        else {
+            let _ = tx.send(Err("native webview unavailable".to_owned()));
+            return;
+        };
+        let main = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
+        let outputs = state
+            .canvas_outputs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let layer = if id == "main-canvas" {
+            main.as_ref()
+        } else {
+            outputs.get(&id).map(|o| &o.layer)
+        };
+        let result = layer
+            .ok_or_else(|| "canvas output is closed".to_owned())
+            .map(|layer| {
+                // Main-role retained handle; closure is on the native main thread.
+                let css = objc2_core_foundation::CGRect::new(
+                    objc2_core_foundation::CGPoint::new(rect.x, rect.y),
+                    objc2_core_foundation::CGSize::new(rect.width, rect.height),
+                );
+                let frame =
+                    crate::platform::apple::layer::canvas_native_frame(&window, webview, css);
+                let clip_frame = rect.clip.as_ref().map(|clip| {
+                    let clip_css = objc2_core_foundation::CGRect::new(
+                        objc2_core_foundation::CGPoint::new(clip.x, clip.y),
+                        objc2_core_foundation::CGSize::new(clip.width, clip.height),
+                    );
+                    let clip_native = crate::platform::apple::layer::canvas_native_frame(
+                        &window, webview, clip_css,
+                    );
+                    // Mask geometry is layer-local; both rectangles underwent
+                    // the same AppKit / UIKit coordinate conversion.
+                    objc2_core_foundation::CGRect::new(
+                        objc2_core_foundation::CGPoint::new(
+                            clip_native.origin.x - frame.origin.x,
+                            clip_native.origin.y - frame.origin.y,
+                        ),
+                        clip_native.size,
+                    )
+                });
+                let full_window = rect.x == 0.0
+                    && rect.y == 0.0
+                    && (rect.height - rect.viewport_height).abs() < 0.5
+                    && (rect.width - rect.viewport_width).abs() < 0.5
+                    && id == "main-canvas";
+                crate::platform::apple::layer::set_canvas_output_rect(
+                    unsafe { layer.as_raw_unchecked() },
+                    frame,
+                    rect.dpr,
+                    full_window,
+                    matches!(rect.content_anchor, CanvasContentAnchor::Right),
+                    clip_frame,
+                );
+            });
+        let _ = tx.send(result);
+    })
+    .map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(|e| e.to_string())?)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn close_canvas_output(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    if id == "main-canvas" {
+        return Err("main output belongs to the application".to_owned());
+    }
+    let output = app
+        .state::<AppState>()
+        .canvas_outputs
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&id);
+    if let Some(output) = output {
+        output.host.shutdown();
+        app.run_on_main_thread(move || {
+            unsafe { output.layer.as_raw_unchecked() }.removeFromSuperlayer()
+        })
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Actual layer geometry for native diagnostics. Reads the retained main-role
+/// handle on the main thread; DOM/IPC acknowledgements are not geometry proof.
+#[tauri::command]
+pub async fn read_canvas_output_geometry(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let id = output_id(&request)?.to_owned();
+    let handle = app.clone();
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        let state = handle.state::<AppState>();
+        let Some(window) = handle.get_webview_window("main") else { let _ = tx.send(Err("main window unavailable".to_owned())); return; };
+        let Some(webview) = *state.native_webview.lock().unwrap_or_else(|e| e.into_inner()) else { let _ = tx.send(Err("native webview unavailable".to_owned())); return; };
+        let main = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
+        let outputs = state.canvas_outputs.lock().unwrap_or_else(|e| e.into_inner());
+        let layer = if id == "main-canvas" { main.as_ref() } else { outputs.get(&id).map(|o| &o.layer) };
+        let result = layer.ok_or_else(|| "canvas output is closed".to_owned()).map(|layer| {
+            let layer = unsafe { layer.as_raw_unchecked() };
+            let frame = layer.frame();
+            let drawable = layer.drawableSize();
+            let css = crate::platform::apple::layer::canvas_css_frame(&window, webview, frame);
+            let (in_window, window_size) = crate::platform::apple::layer::canvas_window_frame(&window, frame);
+            serde_json::json!({ "outputId": id, "x": frame.origin.x, "nativeY": frame.origin.y, "cssX": css.origin.x, "cssY": css.origin.y, "width": frame.size.width, "height": frame.size.height, "dpr": layer.contentsScale(), "deviceWidth": drawable.width, "deviceHeight": drawable.height, "windowX": in_window.origin.x, "windowTopY": in_window.origin.y, "windowWidth": window_size.width, "windowHeight": window_size.height, "masksToBounds": layer.masksToBounds(), "hidden": layer.isHidden(), "liveAdditionalOutputs": outputs.len() })
+        });
+        let _ = tx.send(result);
+    }).map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(|e| e.to_string())?)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Only release-derived E2E can request actual own-window compositor evidence.
+#[tauri::command]
+pub async fn capture_canvas_window(app: tauri::AppHandle) -> Result<tauri::ipc::Response, String> {
+    #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
+    {
+        let handle = app.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let result = handle
+                .get_webview_window("main")
+                .ok_or_else(|| "main window unavailable".to_owned())
+                .and_then(|window| {
+                    crate::platform::macos::own_window_capture::capture(&window, tx.clone())
+                });
+            if let Err(error) = result {
+                let _ = tx.send(Err(error));
+            }
+        })
+        .map_err(|e| e.to_string())?;
+        return tauri::async_runtime::spawn_blocking(move || {
+            rx.recv_timeout(std::time::Duration::from_secs(15))
+                .map_err(|e| e.to_string())?
+                .map(tauri::ipc::Response::new)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(all(target_os = "macos", feature = "e2e-runtime")))]
+    {
+        let _ = app;
+        Err("own-window compositor observation is only available in macOS E2E".to_owned())
+    }
+}
+
+fn budget_json(
+    snapshot: render_core::resource_budget::ResourceBudgetSnapshot,
+) -> Result<serde_json::Value, String> {
+    let instance = snapshot
+        .host_instance
+        .ok_or_else(|| "native resource host identity unavailable".to_owned())?;
+    Ok(serde_json::json!({
+        "hostInstance": format!("{}:{}", instance, snapshot.owner_generation),
+        "revision": snapshot.revision,
+        "referenceTargetBytes": snapshot.reference_bytes,
+        "representableMinimumBytes": render_core::resource_budget::MINIMUM_CAP_BYTES,
+        "configuredTargetBytes": snapshot.cap_bytes,
+        "cacheLimitBytes": snapshot.cache_limit_bytes,
+        "tilePoolBytes": snapshot.tile_pool_bytes,
+        "cpuDecodedLimitBytes": snapshot.cpu_decoded_limit_bytes,
+        "retainedTextLimitBytes": snapshot.retained_text_limit_bytes,
+        "contextBudgetedBytes": snapshot.context_budgeted_bytes,
+        "contextPurgeableBytes": snapshot.context_purgeable_bytes,
+        "externalEffectBytes": snapshot.external_effect_bytes,
+        "cpuEncodedBytesEstimate": snapshot.cpu_encoded_bytes_estimate,
+        "cpuRgbaBytesEstimate": snapshot.cpu_rgba_bytes_estimate,
+        "deviceResidentBytes": null, "pinnedBytes": null, "inFlightBytes": null,
+        "reclaimedBytes": null, "gpuCompleted": null,
+        "auxiliaryDomains": [
+            { "domain": "measurement-cpu", "sharing": "independent", "observedBytes": null },
+            { "domain": "document-cpu", "sharing": "independent", "observedBytes": null },
+            { "domain": "clipboard-cpu", "sharing": "independent", "observedBytes": null },
+            { "domain": "native-drawable-gpu", "sharing": "independent", "observedBytes": null },
+            { "domain": "export-pinned-gpu", "sharing": "context-subset", "observedBytes": null }
+        ]
+    }))
+}
+#[tauri::command]
+pub async fn claim_canvas_resource_budget(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+    owner_generation: u64,
+) -> Result<serde_json::Value, String> {
+    let render = host(&app.state::<AppState>(), output_id(&request)?)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let snapshot = render
+            .claim_resource_budget(owner_generation)
+            .map_err(|e| format!("{e:?}"))?;
+        budget_json(snapshot)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn set_canvas_resource_budget(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+    owner_generation: u64,
+    revision: u64,
+    target_bytes: usize,
+) -> Result<serde_json::Value, String> {
+    let render = host(&app.state::<AppState>(), output_id(&request)?)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let snapshot = render
+            .set_resource_budget(owner_generation, revision, target_bytes)
+            .map_err(|e| format!("{e:?}"))?;
+        budget_json(snapshot)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn read_canvas_resource_budget(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+    owner_generation: u64,
+) -> Result<serde_json::Value, String> {
+    let render = host(&app.state::<AppState>(), output_id(&request)?)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let snapshot = render
+            .read_resource_budget(owner_generation)
+            .map_err(|e| format!("{e:?}"))?;
+        budget_json(snapshot)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn discard_canvas_derived_resources(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+    owner_generation: u64,
+) -> Result<serde_json::Value, String> {
+    let render = host(&app.state::<AppState>(), output_id(&request)?)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let snapshot = render
+            .discard_derived_resources(owner_generation)
+            .map_err(|e| format!("{e:?}"))?;
+        budget_json(snapshot)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

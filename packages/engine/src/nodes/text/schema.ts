@@ -10,6 +10,7 @@ import {
   DEFAULT_FONT_WEIGHT,
   DEFAULT_FONT_STYLE,
 } from './fontDefaults';
+import { paragraphLayoutCss } from './paragraphLayoutCss';
 import { DEFAULT_TEXT_CREATION_PROPERTIES } from './textCreationProperties';
 
 /**
@@ -32,6 +33,8 @@ function paragraphStyle(node: PMNode): string | null {
   if (align && align !== 'left') parts.push(`text-align:${align}`);
   if (indent !== 0) parts.push(`text-indent:${indent}px`);
   if (spacing !== 0) parts.push(`margin-bottom:${spacing}px`);
+  const layout = paragraphLayoutCss(align, node.attrs.textWrapStrategy);
+  if (layout) parts.push(layout.replace(/;$/, ''));
   return parts.join(';');
 }
 
@@ -43,6 +46,7 @@ const baseNodes: Record<string, NodeSpec> = {
     attrs: {
       // 'left' | 'center' | 'right' | 'justify' — input validation lives in user-input layers.
       textAlign: { default: 'left' },
+      textWrapStrategy: { default: 'wrap' },
       // px gap below this paragraph.
       paragraphSpacing: { default: 0 },
       // px first-line indent. Only meaningful when textAlign is 'left' (or in
@@ -245,6 +249,7 @@ const marks = {
     toDOM: styledSpan('fontStyle'),
   },
   color: { attrs: markAttrs('#000000'), toDOM: SPAN_TODOM },
+  colorOpacity: { attrs: markAttrs(1), toDOM: SPAN_TODOM },
   lineHeight: {
     attrs: markAttrs(DEFAULT_LINE_HEIGHT),
     toDOM: styledSpan('lineHeight'),

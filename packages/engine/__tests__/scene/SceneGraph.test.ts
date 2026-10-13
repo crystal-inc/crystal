@@ -22,6 +22,7 @@ import {
   CONSTRAINTS_HORIZONTAL,
   CONSTRAINTS_PRESENT,
   CORNER_RADIUS,
+  INSTANCE_OVERRIDES_PROPERTIES,
   SYS_ID,
   SYS_INDEX,
   SYS_NAME,
@@ -82,6 +83,74 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
 }
 
 describe('SceneGraph MVP', () => {
+  it('reads live authored instance names without rebuilding node components or changing raw metadata', () => {
+    const { ydoc, yNodes, graph } = freshGraph();
+    const instance = {
+      ...createNode('frame', {
+        instance: { componentSetId: 'set', variantId: 'variant' },
+        instanceOverrides: {
+          properties: [
+            {
+              layerPath: [],
+              property: { kind: 'node-field', field: 'name' },
+              value: { kind: 'value', value: 'Hero 9' },
+            },
+          ],
+        },
+      }),
+      name: 'Card 2',
+    };
+    graph.addNode(instance);
+    graph.addNode({ ...createNode('rect'), name: 'Ordinary 7' });
+    graph.addNode({
+      ...createNode('frame', {
+        instanceOverrides: {
+          properties: [
+            {
+              layerPath: [],
+              property: { kind: 'node-field', field: 'name' },
+              value: { kind: 'value', value: 'Not an instance' },
+            },
+          ],
+        },
+      }),
+      name: 'Bare 4',
+    });
+    for (const method of ['getNode', 'getNodeLive', 'getAllNodes'] as const) {
+      vi.spyOn(graph, method).mockImplementation(() => {
+        throw new Error('Name iteration must not rebuild nodes');
+      });
+    }
+    expect([...graph.getNodeNames()]).toEqual([
+      'Hero 9',
+      'Ordinary 7',
+      'Bare 4',
+    ]);
+    ydoc.transact(() => {
+      yNodes.get(instance.id)!.set(INSTANCE_OVERRIDES_PROPERTIES, [
+        {
+          layerPath: [],
+          property: { kind: 'node-field', field: 'name' },
+          value: { kind: 'value', value: 'Hero 12' },
+        },
+      ]);
+      expect([...graph.getNodeNames()]).toEqual([
+        'Hero 12',
+        'Ordinary 7',
+        'Bare 4',
+      ]);
+      expect(yNodes.get(instance.id)!.get(SYS_NAME)).toBe('Card 2');
+    });
+    ydoc.transact(() => {
+      yNodes.get(instance.id)!.delete(INSTANCE_OVERRIDES_PROPERTIES);
+      expect([...graph.getNodeNames()]).toEqual([
+        'Card 2',
+        'Ordinary 7',
+        'Bare 4',
+      ]);
+    });
+  });
+
   describe('addNode / getNode', () => {
     it('stores and retrieves a node via shadow', () => {
       const { graph } = freshGraph();
@@ -446,7 +515,7 @@ describe('SceneGraph MVP', () => {
     });
   });
 
-  describe('getRecentChangedNodeIds', () => {
+  describe('getRecentNodeChanges', () => {
     it('subscribeAll callback receives the batch-local dirty ids', () => {
       const { graph } = freshGraph();
       let dirtyAtCallback: ReadonlySet<string> | undefined;
@@ -458,14 +527,14 @@ describe('SceneGraph MVP', () => {
     });
 
     it('ids survive the observer fan-out so a polling consumer can read them', () => {
-      // The renderer's DirtyTracker polls getRecentChangedNodeIds() on the
+      // The renderer's DirtyTracker polls getRecentNodeChanges() on the
       // next rAF tick — AFTER the observer has fired. The set must still
       // carry the ids added during the batch; otherwise the renderer never
       // notices a new node and no shape is created.
       const { graph } = freshGraph();
       graph.addNode(makeRect('a'));
       graph.addNode(makeRect('b'));
-      const seen = new Set(graph.getRecentChangedNodeIds());
+      const seen = new Set(graph.getRecentNodeChanges().keys());
       expect(seen.has('a')).toBe(true);
       expect(seen.has('b')).toBe(true);
     });
@@ -1186,6 +1255,32 @@ describe('SceneGraph MVP', () => {
         yNodes.set('r', fresh);
       });
       expect(calls).toEqual(['remove:r', 'add:r']);
+    });
+
+    it('publishes every removal before additions in a mixed recreation batch', () => {
+      const { graph } = freshGraph();
+      for (const id of ['a', 'b', 'removed']) graph.addNode(makeRect(id));
+      const calls: string[] = [];
+      graph.setHooks({
+        onNodeAdded: (node) => calls.push(`add:${node.id}`),
+        onNodeRemoved: (id) => calls.push(`remove:${id}`),
+      });
+      graph.batchUpdate(() => {
+        graph.removeNode('a');
+        graph.addNode(makeRect('a'));
+        graph.removeNode('b');
+        graph.addNode(makeRect('b'));
+        graph.removeNode('removed');
+        graph.addNode(makeRect('new'));
+      });
+      expect(calls).toEqual([
+        'remove:a',
+        'remove:b',
+        'remove:removed',
+        'add:a',
+        'add:b',
+        'add:new',
+      ]);
     });
 
     it('rebuilds node fully when remove+add happen in one transaction', () => {

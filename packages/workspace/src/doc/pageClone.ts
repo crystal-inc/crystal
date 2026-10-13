@@ -18,7 +18,11 @@ import {
   SYS_PARENT_ID,
   SYS_VERSION,
 } from '@repo/engine/scene';
-import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
+import {
+  PAGE_CANVAS_BACKGROUND,
+  PAGE_EMPTY_CANVAS_INTRO_PENDING,
+} from './pageKeys';
+import { parsePageCanvasBackground } from './pageCanvasBackground';
 
 export interface ClonePageIntoParams {
   yPages: Y.Map<Y.Map<unknown>>;
@@ -63,6 +67,11 @@ export function clonePageInto(params: ClonePageIntoParams): void {
   yPage.set(SYS_PARENT_ID, groupId);
   yPage.set(SYS_VERSION, 1);
   yPage.set(NODES, newYNodes);
+  // A copy looks like its source, background included.
+  const background = parsePageCanvasBackground(
+    source.get(PAGE_CANVAS_BACKGROUND),
+  );
+  if (background) yPage.set(PAGE_CANVAS_BACKGROUND, { ...background });
   // Attach to the doc first so subsequent nested sets have a live parent.
   yPages.set(newPageId, yPage);
 
@@ -121,7 +130,7 @@ export function clonePageInto(params: ClonePageIntoParams): void {
 }
 
 /**
- * Deep-clone a Y.Map, recreating any nested Y.Map / Y.Array / Y.Text values.
+ * Deep-clone a Y.Map, recreating nested map, array, text and XML values.
  * Plain JSON values are copied via structured-clone (JSON round-trip is used
  * as a safe universal fallback since Y stored values are always JSON-shaped).
  *
@@ -146,6 +155,11 @@ export function cloneYValue(value: unknown): unknown {
     for (const item of value as Y.Array<unknown>) items.push(cloneYValue(item));
     if (items.length) out.push(items);
     return out;
+  }
+  if (value instanceof Y.XmlFragment || value instanceof Y.XmlText) {
+    // Yjs preserves element attributes and formatted XML text in a detached
+    // clone, ready to attach under the copied node. XmlText is also a Y.Text.
+    return value.clone();
   }
   if (value instanceof Y.Text) {
     return new Y.Text(value.toString());

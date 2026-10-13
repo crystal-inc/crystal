@@ -12,6 +12,7 @@
  * `atomic(label, fn)` which carries a structured `LocalOrigin`.
  */
 
+import type { PageCanvasBackground } from './pageCanvasBackground';
 import * as Y from 'yjs';
 import { ySyncPluginKey } from 'y-prosemirror';
 import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
@@ -873,6 +874,17 @@ export class WorkspaceDoc {
   }
 
   /**
+   * Gives a page its own canvas background, or clears it (`null`) so the page
+   * is drawn with the reader's default. Document state: undoable and shared.
+   */
+  setPageCanvasBackground(
+    id: string,
+    background: PageCanvasBackground | null,
+  ): void {
+    this._pages.setPageCanvasBackground(id, background);
+  }
+
+  /**
    * Reassign fractional `SYS_INDEX` values for each page in the given order.
    * Pages not present in `newOrder` keep their existing index. Mirrors
    * `SceneGraph.reorderChildren`.
@@ -1581,6 +1593,12 @@ export class WorkspaceDoc {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs's UndoManager scope API requires AbstractType<any> event variance.
     const scope: Y.AbstractType<any>[] = [
+      // The page registry itself — pages and groups added, removed, renamed,
+      // reordered or restyled — is document state like any other, so it
+      // undoes like any other. Its nested `nodes` maps are covered by this
+      // too; listing them below as well is harmless.
+      this.yPages,
+      this.yPageGroups,
       ...this._pages.yNodesList(),
       this.ySets,
       this.yTokenThemes,

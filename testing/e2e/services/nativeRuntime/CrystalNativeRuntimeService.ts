@@ -756,6 +756,17 @@ export class CrystalNativeRuntimeService implements Services.ServiceInstance {
       async (): Promise<NativeRuntimeIdentity> =>
         await invokeRuntimeIdentity(invoker),
     );
+    browser.addCommand('crystalActivateMainWindow', async (): Promise<void> => {
+      const envelope = parseNativeRuntimeInvokeEnvelope(
+        await invoker.invoke('plugin:crystal-e2e-runtime|activate_main_window'),
+      );
+      if (envelope.kind === NATIVE_RUNTIME_INVOKE_REJECTED)
+        throw envelope.reason;
+      if (envelope.value !== null)
+        throw new Error(
+          'Native window activation returned an invalid acknowledgement',
+        );
+    });
     browser.addCommand(
       'crystalReloadMainWebview',
       async (): Promise<NativeRuntimeAck> => {

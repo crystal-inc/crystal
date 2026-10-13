@@ -216,7 +216,7 @@ describe('Fill row layout', () => {
     const hex = screen.getByText('#D9D9D9');
     expect(hex.classList.contains('text-right')).toBe(true);
     expect(hex.classList.contains('text-left')).toBe(false);
-    expect(hex.classList.contains('text-label')).toBe(true);
+    expect(hex.classList.contains('text-control')).toBe(true);
     expect(hex.classList.contains('tracking-wide')).toBe(true);
     expect(hex.classList.contains('font-mono')).toBe(false);
   });
@@ -224,7 +224,9 @@ describe('Fill row layout', () => {
   it('makes the colour value itself the binding control, adding no width', async () => {
     await setupPlainFill();
 
-    const control = screen.getByRole('button', { name: 'Token binding: Fill 1 color' });
+    const control = screen.getByRole('button', {
+      name: 'Token binding: Fill 1 color',
+    });
     expect(control.getAttribute('value')).toBe('unbound');
     expect(control.textContent).toBe('#D9D9D9');
     expect(control.classList.contains('w-0')).toBe(false);
@@ -237,7 +239,7 @@ describe('Fill row layout', () => {
     expect(visibility.querySelector('svg')?.getAttribute('width')).toBe('13');
   });
 
-  it('renders color and opacity on separate input surfaces', async () => {
+  it('renders color and opacity as two surfaces side by side, with no rule between', async () => {
     await setupPlainFill();
 
     const color = screen.getByText(/#d9d9d9/i);
@@ -247,23 +249,36 @@ describe('Fill row layout', () => {
 
     expect(colorSurface).toBeTruthy();
     expect(opacitySurface).toBeTruthy();
-    expect(colorSurface).not.toBe(opacitySurface);
+    expect(opacitySurface).not.toBe(colorSurface);
+    expect(
+      opacitySurface && colorSurface?.parentElement?.contains(opacitySurface),
+    ).toBe(true);
+    expect(
+      colorSurface?.parentElement?.querySelector('[aria-hidden="true"].w-px'),
+    ).toBeNull();
   });
 
-  it('separates opacity with a divider and left-aligns its value', async () => {
-    await setupPlainFill();
+  it('binds opacity from the colour picker rather than from the row', async () => {
+    const s = await setupPlainFill();
 
-    const opacity = screen.getByLabelText('Fill 1 opacity');
-    const opacitySurface = opacity.closest('[style*="--panel-input-bg"]');
-    // The column is the surface's nearest divided ancestor; the field's token
-    // menu wrapper sits between them.
-    const opacityColumn = opacitySurface?.closest('.border-l');
+    expect(
+      screen.queryByRole('button', { name: 'Token binding: Fill 1 opacity' }),
+    ).toBeNull();
 
-    expect(opacityColumn?.classList.contains('border-l')).toBe(true);
-    expect(opacityColumn?.classList.contains('pl-2')).toBe(true);
-    expect(opacitySurface?.classList.contains('[&_input]:text-left')).toBe(
-      true,
-    );
+    await openColorPicker(s);
+    const picker = screen.getByRole('dialog', { name: 'Color picker' });
+    const bind = within(picker).getByRole('button', {
+      name: 'Token binding: Fill 1 opacity',
+    });
+    expect(bind.getAttribute('value')).toBe('unbound');
+
+    await s.user.click(bind);
+    const reopened = await screen.findByRole('dialog', {
+      name: 'Color picker',
+    });
+    expect(
+      within(reopened).getByRole('button', { name: 'Opacity tokens' }),
+    ).toBeTruthy();
   });
 });
 
@@ -291,8 +306,6 @@ describe('Fill row opacity integration', () => {
     expect(picker.style.borderRadius).toBe('12px');
     expect(readFillPaint(s).color.a).toBe(0.5);
     expect(readFillOpacity(s)).toBe(0.8);
-
-    setCurrentLocalScene(new LocalScene(s.doc.getPages()[0]!.sceneGraph));
 
     const slider = screen.getByRole('slider', {
       name: 'Opacity',
@@ -373,8 +386,6 @@ describe('color picker — structured color modifier (bound + plain)', () => {
   it('routes Document Colors through the canonical bound-color detach path', async () => {
     const s = await setupBoundFill();
     expect(readFillEntry(s)?.source).toBe(`{${TOKEN_PATH}}`);
-    setCurrentLocalScene(new LocalScene(s.doc.getPages()[0]!.sceneGraph));
-
     await openColorPicker(s);
     await s.user.click(screen.getByRole('button', { name: 'Use #00FF00' }));
 

@@ -334,7 +334,6 @@ describe('effective instance-root geometry', () => {
         getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
         getSelection: () => ({
           targets: new Map(),
-          primaryKey: null,
           hoveredTarget: null,
           dropTargetFrameId: null,
         }),
