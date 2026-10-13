@@ -49,6 +49,7 @@ fn text_data(paragraphs: usize) -> TextData {
         paragraph_spacing: 0.0,
         paragraph_indent: 0.0,
         list_level: 0,
+        wrap_strategy: Default::default(),
         spans: vec![TextSpan {
             font_id: 0,
             font_alias: "inter-400-normal".to_string(),

@@ -1,7 +1,14 @@
+export interface BrowserHtmlDocument {
+  readonly html: string;
+  readonly title: string;
+}
+
 /** Observed engine state, including provisional URLs. Entry text belongs to the product. */
 export interface BrowserState {
   readonly url: string | null;
   readonly title: string;
+  /** Present for an app-generated document with no navigable web address. */
+  readonly previewTitle?: string;
   readonly loading: boolean;
   readonly canGoBack: boolean;
   readonly canGoForward: boolean;
@@ -19,6 +26,12 @@ export interface BrowserViewRect {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  /**
+   * Rounds the guest's BOTTOM corners so it sits flush in the rounded pane
+   * holding it; the top edge meets the browser controls and stays square. A
+   * native guest draws above the DOM, so nothing in the page can clip it.
+   */
+  readonly bottomCornerRadius?: number;
 }
 
 export interface BrowserSession {
@@ -47,6 +60,8 @@ export interface BrowserHost {
     /** Unique identity for this session lifetime, not a reusable tab identity. */
     readonly id: string;
     readonly initialUrl?: string | null;
+    /** Mutually exclusive with initialUrl. Rendered in the isolated guest without app IPC. */
+    readonly initialHtml?: BrowserHtmlDocument;
     readonly onOpenUrl?: (url: string) => void;
     /** Native address shortcut received while the guest has keyboard focus. */
     readonly onFocusAddress?: () => void;

@@ -555,6 +555,11 @@ export function flattenTextDoc(
           align === 'center' || align === 'right' || align === 'justify'
             ? (align as FlatTextParagraph['textAlign'])
             : 'left',
+        textWrapStrategy:
+          attrs.textWrapStrategy === 'balance' ||
+          attrs.textWrapStrategy === 'pretty'
+            ? attrs.textWrapStrategy
+            : 'wrap',
         listStyle: listStyleOf(listItem, list),
         paragraphSpacing:
           typeof attrs.paragraphSpacing === 'number'

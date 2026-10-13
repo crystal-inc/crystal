@@ -77,9 +77,31 @@ describe('native browser session', () => {
     await session.updateView({ x: 0, y: 50, width: NaN, height: 300 }, true);
     expect(session.getSnapshot().error).toBe('Invalid browser view bounds.');
     await session.updateView({ x: 0, y: 50, width: -1, height: 300 }, true);
+    await session.updateView(
+      { x: 0, y: 50, width: 400, height: 300, bottomCornerRadius: -12 },
+      true,
+    );
+    await session.updateView(
+      { x: 0, y: 50, width: 400, height: 300, bottomCornerRadius: Infinity },
+      true,
+    );
     expect(native.invoke.mock.calls.map(([name]) => name)).toEqual([
       'browser_create',
     ]);
+  });
+  it('carries the pane rounding to the native guest', async () => {
+    const native = transport();
+    const session = native.host.create({ id: 'rounded' });
+    await session.readiness;
+    await session.updateView(
+      { x: 0, y: 50, width: 400, height: 300, bottomCornerRadius: 12 },
+      true,
+    );
+    expect(native.invoke).toHaveBeenCalledWith('browser_update_view', {
+      id: 'rounded',
+      rect: { x: 0, y: 50, width: 400, height: 300, bottomCornerRadius: 12 },
+      visible: true,
+    });
   });
   it('hands valid popup addresses and the address shortcut to its owner while rejecting invalid native events', async () => {
     const native = transport();
@@ -254,4 +276,53 @@ describe('native browser session', () => {
     expect(session.getSnapshot()).toBe(snapshot);
     expect(changed).toHaveBeenCalledOnce();
   });
+});
+
+it('loads a local frame document in an isolated embedded guest without a URL or external browser', async () => {
+  const native = transport();
+  const document = {
+    title: 'Frame preview',
+    html: '<!doctype html><title>Frame preview</title>',
+  };
+  const session = native.host.create({
+    id: 'frame-preview',
+    initialHtml: document,
+  });
+  await session.readiness;
+  expect(native.invoke).toHaveBeenCalledWith(
+    'browser_create',
+    expect.objectContaining({
+      id: 'frame-preview',
+      initialUrl: null,
+      initialHtml: document,
+    }),
+  );
+  native.send({
+    type: 'state',
+    state: { ...committed, url: null, previewTitle: 'Frame preview' },
+  });
+  expect(session.getSnapshot()).toMatchObject({
+    url: null,
+    previewTitle: 'Frame preview',
+    error: null,
+  });
+  await session.reload();
+  expect(native.invoke).toHaveBeenLastCalledWith('browser_reload', {
+    id: 'frame-preview',
+  });
+  await session.close();
+  expect(native.invoke).toHaveBeenLastCalledWith('browser_close', {
+    id: 'frame-preview',
+  });
+});
+
+it('rejects ambiguous browser initialization before creating a native guest', async () => {
+  const native = transport();
+  const session = native.host.create({
+    id: 'ambiguous',
+    initialUrl: 'https://example.com',
+    initialHtml: { html: '<title>Frame</title>', title: 'Frame' },
+  });
+  await expect(session.readiness).rejects.toThrow('either');
+  expect(native.invoke).not.toHaveBeenCalled();
 });

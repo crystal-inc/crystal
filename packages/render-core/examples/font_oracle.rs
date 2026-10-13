@@ -29,6 +29,7 @@ fn probe_text(alias: &str) -> TextData {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: vec![TextSpan {
                 font_id: 0,
                 font_alias: alias.to_string(),

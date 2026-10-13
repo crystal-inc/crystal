@@ -18,6 +18,7 @@ import { createComponentFromSelection } from '@/features/editor/core/operations/
 import { nudgeFromSelection } from '@/features/editor/core/operations/interactive/nudgeFromSelection';
 import { createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { getCurrentDoc } from './currentDoc';
+import { effectivePageCanvasBackground } from '../pages/pageCanvasBackground';
 import {
   mainCanvasViewState,
   ownCanvasViewState,
@@ -138,6 +139,13 @@ export function createStateProvider(
   const updateView = (action: () => void): void => {
     if (ownsView()) action();
   };
+  /** This canvas's page, or `undefined` while there is none to read. */
+  const currentPage = () => {
+    if (binding) return binding.signal.aborted ? undefined : binding.getPage();
+    const doc = getCurrentDoc();
+    const graph = state.scene.getState().graph;
+    return doc && graph ? findScenePage(doc, graph) : undefined;
+  };
   const captureScene = () => {
     if (!binding) return requireActiveWorkspaceScene();
     binding.signal.throwIfAborted();
@@ -219,7 +227,10 @@ export function createStateProvider(
 
     getTheme: () => {
       const { theme } = useAppThemeStore.getState();
-      const canvasBg = useCanvasPreferencesStore.getState().background;
+      const canvasBg = effectivePageCanvasBackground(
+        currentPage(),
+        useCanvasPreferencesStore.getState().background,
+      );
       const cacheKey = `${theme}|${canvasBg.pattern}|${canvasBg.color}`;
       if (cachedTheme.current === cacheKey && cachedThemeResult.current)
         return cachedThemeResult.current;
@@ -554,6 +565,9 @@ export function createStateProvider(
         state.page.subscribe(notify),
         state.editing.subscribe(notify),
         useCanvasPreferencesStore.subscribe(notify),
+        // A page's own background is document state; a change to it (or an
+        // undo of one, or a collaborator's) arrives as a page-list change.
+        ...(getDocument() ? [getDocument()!.subscribePages(notify)] : []),
       ];
       return () => unsubs.forEach((u) => u());
     },

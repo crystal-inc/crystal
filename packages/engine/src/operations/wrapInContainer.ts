@@ -151,14 +151,21 @@ export function wrapInContainer(
 
   graph.batchUpdate(() => {
     assignNumberedNodeNames(graph, [wrapper], nameBase);
-    graph.addNode(wrapper, parentId, slot);
+    graph.addNode(wrapper, parentId, slot, {
+      preserveFractionalTransform: true,
+    });
     for (const node of nodes) {
       const local = localPositions.get(node!.id)!;
       graph.moveNode(node!.id, wrapper.id);
-      graph.updateComponent(node!.id, 'transform', {
-        x: local.x - localBounds.x,
-        y: local.y - localBounds.y,
-      });
+      graph.updateComponent(
+        node!.id,
+        'transform',
+        {
+          x: local.x - localBounds.x,
+          y: local.y - localBounds.y,
+        },
+        { preserveFractionalTransform: true },
+      );
     }
     for (const oldParentId of oldParentIds) {
       pruneEmptyAncestors(graph, oldParentId);

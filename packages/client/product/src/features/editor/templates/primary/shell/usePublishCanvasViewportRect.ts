@@ -1,4 +1,5 @@
-import { splitEditorWidth } from '@/features/editor/core/editor-space/splitEditorWidth';
+import { workSurfacePanes } from '@/features/editor/core/editor-space/workSurfacePanes';
+import { WORK_SURFACE_PANE_INSET } from '@/shared/app-shell/metrics';
 import { useCallback, type RefCallback } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
@@ -29,16 +30,29 @@ export function usePublishCanvasViewportRect(
         const { x, y, width, height } = surface.getBoundingClientRect();
         publishWorkArea?.({ x, y, width, height });
         const layout = layoutOwner?.getSnapshot();
-        const sideWidth = split ? splitEditorWidth(width, layout).side : 0;
-        const mainWidth = width - sideWidth;
         const maximized = split && layout?.maximizedPaneId === 'side';
+        // Main is always a pane NESTED in the work area, inset on every side;
+        // the camera centres and fits in that pane, not in the whole area. A
+        // side pane maximized over it leaves Main nothing visible.
+        const panes = workSurfacePanes(
+          width,
+          height,
+          layout,
+          !split ? 'none' : maximized ? 'maximized' : 'split',
+          WORK_SURFACE_PANE_INSET,
+        );
+        const pane = panes.mainVisible
+          ? panes.main
+          : { left: 0, top: 0, width: 0, height };
+        const mainX = x + pane.left;
+        const mainY = y + pane.top;
         useCanvasViewportSizeStore.getState().setVisible(
-          { x, y, width: mainWidth, height },
+          { x: mainX, y: mainY, width: pane.width, height: pane.height },
           {
-            x: maximized ? x : x - dockedLeadingInset,
-            y,
-            width: maximized ? 0 : mainWidth + dockedLeadingInset,
-            height,
+            x: maximized ? x : mainX - dockedLeadingInset,
+            y: mainY,
+            width: maximized ? 0 : pane.width + dockedLeadingInset,
+            height: pane.height,
           },
         );
       };

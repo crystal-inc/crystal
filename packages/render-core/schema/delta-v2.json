@@ -241,7 +241,7 @@
       { "name": "paragraphSpacing", "type": "f32" },
       { "name": "paragraphIndent", "type": "f32" },
       { "name": "listLevel", "type": "u16" },
-      { "name": "_pad", "type": "u16" }
+      { "name": "flags", "type": "u16" }
     ],
     "spanRecord": [
       { "name": "fontId", "type": "u32" },

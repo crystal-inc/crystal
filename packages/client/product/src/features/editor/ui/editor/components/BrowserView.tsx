@@ -21,6 +21,7 @@ import {
   useEditorSpace,
 } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from '@/features/editor/templates/primary/topBarStyles';
+import { WORK_SURFACE_CORNER_RADIUS } from '@/shared/app-shell/metrics';
 import { useBrowserSurface } from './useBrowserSurface';
 
 /** Mounted by the tab owner, even while its outlet is hidden or another tab is active. */
@@ -122,7 +123,9 @@ function BrowserControls({
   return (
     <section
       aria-label='Browser'
-      className='absolute inset-0 flex min-h-0 flex-col bg-app-shell'
+      // Its own rounded container, the pane's shape, whichever pane holds it.
+      className='absolute inset-0 flex min-h-0 flex-col overflow-hidden bg-[var(--app-surface-bg)]'
+      style={{ borderRadius: WORK_SURFACE_CORNER_RADIUS }}
       onFocusCapture={focus}
     >
       <form
@@ -203,7 +206,7 @@ function BrowserControls({
             spellCheck={false}
             aria-label='Search or enter a URL'
             placeholder='Search or enter a URL'
-            value={entry ?? state.url ?? ''}
+            value={entry ?? state.url ?? state.previewTitle ?? ''}
             onChange={(event) => setEntry(event.target.value)}
             onFocus={(event) => event.currentTarget.select()}
             onKeyDown={(event) => {
@@ -251,7 +254,16 @@ function BrowserControls({
           {state.notice}
         </p>
       ) : null}
-      <div ref={surface} className='relative min-h-0 flex-1'>
+      {/* The native page fills this box and copies its bottom rounding —
+          see `useBrowserSurface`. */}
+      <div
+        ref={surface}
+        className='relative min-h-0 flex-1'
+        style={{
+          borderBottomLeftRadius: WORK_SURFACE_CORNER_RADIUS,
+          borderBottomRightRadius: WORK_SURFACE_CORNER_RADIUS,
+        }}
+      >
         {state.error ? (
           <div
             role='alert'
@@ -270,7 +282,7 @@ function BrowserControls({
               <RotateCw size={16} />
             </button>
           </div>
-        ) : !state.url ? (
+        ) : !state.url && state.previewTitle === undefined ? (
           <div className='flex h-full items-center justify-center p-5 text-label text-foreground-secondary'>
             Search or enter a URL.
           </div>

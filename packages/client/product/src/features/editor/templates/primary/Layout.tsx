@@ -62,6 +62,12 @@ import { TopBarPlay } from './TopBarPlay';
 import { TopBarTools } from './TopBarTools';
 import { TopBarSideTabs } from './TopBarSideTabs';
 import { useEditorTitlebarLayout } from './shell/useEditorTitlebarLayout';
+import {
+  WORK_SURFACE_TRAY_RADIUS,
+  WORK_SURFACE_PANE_INSET,
+} from '@/shared/app-shell/metrics';
+import { useWorkSurfaceLayout } from '@/features/editor/core/workspace/useWorkSurfacePanes';
+import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame/paneTray';
 import { useCanvasChromeRightInset } from '@/features/editor/core/hooks/useCanvasChromeRightInset';
 import { TopBarResources } from './TopBarResources';
 import { TopBarSyncStatus } from './TopBarSyncStatus';
@@ -70,9 +76,6 @@ import { TitlebarSurface } from './TitlebarSurface';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
 import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
-import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
-import { useTheme } from '@/features/editor/core/hooks/useTheme';
-import { resolveWorkSurfaceColor } from '@/shared/work-surface';
 import {
   PageTabConnectedWorkSurfaceFrame,
   PageTabWorkSurfaceBridge,
@@ -109,6 +112,13 @@ const EDITOR_CHROME_SURFACE_STYLE = {
 } satisfies CSSProperties;
 
 const EMPTY_AGENT_MODELS = [] as const;
+
+const UNMEASURED_PANE_INSETS = {
+  top: WORK_SURFACE_PANE_INSET,
+  right: WORK_SURFACE_PANE_INSET,
+  bottom: WORK_SURFACE_PANE_INSET,
+  left: WORK_SURFACE_PANE_INSET,
+};
 const EMPTY_AGENT_DIAGNOSTICS = [] as const;
 
 interface EditorWorkSurfaceStyle extends CSSProperties {
@@ -228,8 +238,6 @@ function PrimaryEditorBody({
   const availableModels = modelDiscovery?.models ?? EMPTY_AGENT_MODELS;
   const agentAvailabilityDiagnostics =
     modelDiscovery?.diagnostics ?? EMPTY_AGENT_DIAGNOSTICS;
-  const { background } = useCanvasPreferences();
-  const { theme } = useTheme();
   const rootIds = useSceneRootIds();
   const inspectorPanel = useAppShellRightOverlayPanelController({
     persistence: editorPanelPersistence({
@@ -237,8 +245,25 @@ function PrimaryEditorBody({
       collapsedKey: EDITOR_STORAGE_KEYS.inspectorCollapsed,
     }),
   });
-  const canvasChromeRightInset = useCanvasChromeRightInset();
+  const canvasChromeRightInset = useCanvasChromeRightInset(
+    WORK_SURFACE_PANE_INSET,
+  );
   const titlebarLayout = useEditorTitlebarLayout();
+  // Everything floating over the canvases lays itself out in their box — the
+  // pane(s) nested in the frame — rather than in the whole frame: the one box
+  // both the frame's content and the right-hand overlay column below read.
+  // Until the work area is measured, the panes' uniform inset stands in.
+  const surfaceLayout = useWorkSurfaceLayout(WORK_SURFACE_PANE_INSET);
+  const canvasChrome = surfaceLayout?.chrome ?? UNMEASURED_PANE_INSETS;
+  // The empty-page mark is Main's CANVAS, not shared chrome: it centres in
+  // Main's own pane even where the chrome spans both canvases.
+  const mainPane = surfaceLayout?.main ?? UNMEASURED_PANE_INSETS;
+  const mainCanvasBox: CSSProperties = {
+    top: mainPane.top - canvasChrome.top,
+    left: mainPane.left - canvasChrome.left,
+    right: mainPane.right - canvasChrome.right,
+    bottom: mainPane.bottom - canvasChrome.bottom,
+  };
   const inspectorContent = useInspectorContent();
   const inspectorDisclosure = useCanvasInspectorDisclosure({
     content: inspectorContent,
@@ -324,7 +349,12 @@ function PrimaryEditorBody({
           >
             <Editor.Content>
               <PageTabWorkSurfaceBridge
-                canvasColor={resolveWorkSurfaceColor(background.color, theme)}
+                // The frame holds the canvases as nested panes, so its corners
+                // grow by the inset and its curve and the panes' share a centre.
+                frameCornerRadius={WORK_SURFACE_TRAY_RADIUS}
+                // The connected tab merges into the panes' TRAY, never into a
+                // canvas, so it takes the tray's colour.
+                canvasColor={PANE_TRAY_FILL}
               >
                 <div className='flex flex-col flex-1 min-w-0'>
                   <AppShell.TopBar
@@ -339,6 +369,10 @@ function PrimaryEditorBody({
                             ? 0
                             : workSpacePanel.state.size
                         }
+                        // No canvas lies under the tab — the panes are inset
+                        // below it — so the tab is filled with the tray it
+                        // opens into.
+                        silhouetteFill={PANE_TRAY_FILL}
                       />
                     }
                   >
@@ -412,33 +446,15 @@ function PrimaryEditorBody({
                         <TopBarSyncStatus />
                         <div
                           className='pointer-events-auto mx-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'
-                          style={{
-                            minWidth: titlebarLayout.split
-                              ? undefined
-                              : PROPERTIES_PANEL_DEFAULT_WIDTH,
-                          }}
+                          style={{ minWidth: PROPERTIES_PANEL_DEFAULT_WIDTH }}
                         >
                           <TopBarResources />
                           <TopBarModeSwitch />
                           <TopBarPlay />
                           <AccountMenu compact />
-                          {titlebarLayout.split ? null : <TopBarTools />}
+                          <TopBarTools />
                         </div>
                       </div>
-                      {titlebarLayout.split ? (
-                        <div
-                          className='pointer-events-auto relative flex h-full min-w-0 shrink-0 items-center justify-end border-l border-foreground/15 pl-3 pr-3'
-                          style={{ width: titlebarLayout.sideWidth }}
-                          aria-label='Side view titlebar'
-                        >
-                          <div className='h-full min-w-0 flex-1'>
-                            <TopBarSideTabs />
-                          </div>
-                          <div className='ml-2 shrink-0'>
-                            <TopBarTools separated={false} />
-                          </div>
-                        </div>
-                      ) : null}
                     </div>
                   </AppShell.TopBar>
                   {/* The work row. The space and the canvas frame are flex
@@ -485,12 +501,20 @@ function PrimaryEditorBody({
                       </AppShell.WorkSpace>
                     </Panel.Provider>
                     <PageTabConnectedWorkSurfaceFrame
+                      contentInset={canvasChrome}
                       leftInset={WORK_SURFACE_GUTTER}
                       shadow='inset'
                       style={EDITOR_WORK_SURFACE_STYLE}
                       surfaceRef={canvasViewportRef}
                     >
-                      {showEmptyCanvasIntro ? <EmptyCanvasIntro /> : null}
+                      {showEmptyCanvasIntro ? (
+                        <div
+                          className='pointer-events-none absolute'
+                          style={mainCanvasBox}
+                        >
+                          <EmptyCanvasIntro />
+                        </div>
+                      ) : null}
                       <SidebarHomeView />
                       {/* A rail spanning the whole surface, ignoring the
                             pointer so the canvas under it stays live; the
@@ -557,7 +581,13 @@ function PrimaryEditorBody({
 
           <div
             className='pointer-events-none absolute inset-y-0 left-0'
-            style={{ right: canvasChromeRightInset }}
+            style={{
+              right: canvasChromeRightInset,
+              // Split, the column also starts and ends with the panes, so the
+              // inspector and its controls keep their margins from them.
+              top: canvasChrome?.top ?? 0,
+              bottom: canvasChrome?.bottom ?? 0,
+            }}
           >
             <Panel.Provider
               {...inspectorPanel}

@@ -321,6 +321,99 @@ describe('current Flex geometry tracer', () => {
     expect(hitTest(graph, strokePoint)).toBeNull();
   });
 
+  it.each([
+    { nativeFlex: true, participation: 'flow' as const, x: 29.5, y: 23.25 },
+    { nativeFlex: true, participation: 'absolute' as const, x: 30, y: 23 },
+    { nativeFlex: false, participation: 'flow' as const, x: 30, y: 23 },
+  ])(
+    'keeps intrinsic text position under the existing Flex precision policy ($nativeFlex, $participation)',
+    ({ nativeFlex, participation, x, y }) => {
+      const graph = createStandaloneSceneGraph();
+      const frame = createTestNode('frame', {
+        transform: { x: 0, y: 0, width: 320, height: 100, rotation: 0 },
+        children: {
+          clipContent: false,
+          ...(nativeFlex
+            ? {
+                flexLayout: {
+                  mode: 'flex' as const,
+                  direction: 'horizontal' as const,
+                  sizing: {
+                    horizontal: 'fixed' as const,
+                    vertical: 'fixed' as const,
+                  },
+                  alignment: {
+                    horizontal: 'start' as const,
+                    vertical: 'start' as const,
+                  },
+                  distribution: { mode: 'packed' as const, gap: 0 },
+                  wrap: false,
+                  counterAxis: { mode: 'auto' as const },
+                  stacking: 'last-on-top' as const,
+                  padding: { top: 23.25, right: 0, bottom: 0, left: 29.5 },
+                  strokesIncludedInLayout: false,
+                },
+              }
+            : {}),
+        },
+      });
+      const text = createTestNode('text', {
+        layoutChild: {
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          participation,
+          bounds: { horizontal: {}, vertical: {} },
+        },
+      });
+      graph.addNode(frame);
+      graph.addNode(text, frame.id);
+      graph.updateComponent(
+        text.id,
+        'transform',
+        {
+          x: 29.5,
+          y: 23.25,
+          width: 10,
+          height: 10,
+        },
+        { preserveFractionalTransform: true },
+      );
+      const request = {
+        environment,
+        textLayoutMetrics: {
+          internFont: () => 1,
+          measureText: (measurement: { revision: number }) => ({
+            revision: measurement.revision,
+            logicalSize: { width: 25.25, height: 26.25 },
+            firstLine: { blockSize: 26.25, baselineFromTop: 20 },
+          }),
+        },
+        allowedNodeIds: [frame.id, text.id],
+        maxPasses: 8,
+      };
+
+      const result = projectSceneGeometry(graph, request);
+      expect(result.diagnostics).toEqual([]);
+      for (const patch of result.patches)
+        graph.updateComponent(
+          patch.nodeId,
+          'transform',
+          patch.transform,
+          patch.preserveFractionalTransform
+            ? { preserveFractionalTransform: true }
+            : undefined,
+        );
+
+      expect(graph.getNode(text.id)?.components.transform).toEqual({
+        x,
+        y,
+        width: nativeFlex && participation === 'flow' ? 25.25 : 26,
+        height: nativeFlex && participation === 'flow' ? 26.25 : 27,
+        rotation: 0,
+      });
+      expect(projectSceneGeometry(graph, request).patches).toEqual([]);
+    },
+  );
+
   it('preserves fractional transforms only for patches marked by current Flex', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createTestNode('frame', {

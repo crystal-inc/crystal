@@ -103,6 +103,7 @@ fn payload(text: &str, alias: &str, line_height: (f32, LineHeightUnit), spacing:
                 paragraph_spacing: 0.0,
                 paragraph_indent: 0.0,
                 list_level: 0,
+                wrap_strategy: Default::default(),
                 spans: vec![span(line, alias, line_height, spacing)],
             })
             .collect(),
