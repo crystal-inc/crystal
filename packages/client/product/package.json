@@ -10,6 +10,7 @@
     "./createLocalProductServices": "./src/createLocalProductServices.ts",
     "./editor-engine": "./src/features/editor/core/engine/index.ts",
     "./platform": "./src/platform/index.ts",
+    "./env": "./src/env.ts",
     "./styles.css": "./src/styles/index.css",
     "./testing": "./src/testing.ts"
   },

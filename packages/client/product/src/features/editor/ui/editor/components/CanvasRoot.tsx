@@ -62,7 +62,9 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
 
   return (
     <CanvasContext value={value}>
-      <McpWorkspaceAttachment document={session.document} />
+      {session.main ? (
+        <McpWorkspaceAttachment document={session.document} />
+      ) : null}
       {E2EBridge && session.main ? (
         <Suspense fallback={null}>
           <E2EBridge />

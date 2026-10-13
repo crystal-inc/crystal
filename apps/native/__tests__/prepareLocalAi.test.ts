@@ -8,7 +8,7 @@ import {
   refreshLocalAiManifest,
 } from '../scripts/build/localAi';
 
-it('copies only executor assets and a validated portable Node, with hashes', async () => {
+it('packages executor and MCP with one validated portable Node and hashes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'crystal-local-ai-test-'));
   const artifactDirectory = join(root, 'source');
   const destination = join(root, 'bundle');
@@ -21,8 +21,16 @@ it('copies only executor assets and a validated portable Node, with hashes', asy
   await writeFile(join(artifactDirectory, 'metafile.json'), '{}');
   const nodeBinary = join(root, 'node');
   await writeFile(nodeBinary, 'portable-node');
+  const mcpArtifact = join(root, 'mcp.mjs');
+  await writeFile(mcpArtifact, 'process.stdout.write("mcp ready")');
   const manifest = await prepareLocalAi(
-    { artifactDirectory, nodeBinary, targetArch: 'arm64', destination },
+    {
+      artifactDirectory,
+      mcpArtifact,
+      nodeBinary,
+      targetArch: 'arm64',
+      destination,
+    },
     {
       inspectNode: async () => ({
         version: 'v22.1.0',
@@ -34,6 +42,14 @@ it('copies only executor assets and a validated portable Node, with hashes', asy
   expect(manifest.protocolVersion).toBe(1);
   expect(manifest.targetArch).toBe('arm64');
   expect(manifest.assets['executor.mjs']).toMatch(/^sha256:[a-f0-9]{64}$/u);
+  expect(manifest.assets['mcp.mjs']).toBe(
+    `sha256:${createHash('sha256')
+      .update(await readFile(mcpArtifact))
+      .digest('hex')}`,
+  );
+  expect(await readFile(join(destination, 'mcp.mjs'), 'utf8')).toBe(
+    await readFile(mcpArtifact, 'utf8'),
+  );
   expect(await readFile(join(destination, 'bin', 'node'), 'utf8')).toBe(
     'portable-node',
   );

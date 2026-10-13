@@ -83,6 +83,7 @@ async function hashFiles(root: string): Promise<Record<string, string>> {
 export async function prepareLocalAi(
   input: Readonly<{
     artifactDirectory: string;
+    mcpArtifact?: string;
     nodeBinary: string;
     targetArch: 'arm64' | 'x64';
     destination: string;
@@ -107,6 +108,8 @@ export async function prepareLocalAi(
     !(await stat(join(input.artifactDirectory, 'assets'))).isDirectory()
   )
     throw new Error('LOCAL_AI_ARTIFACT_INCOMPLETE');
+  if (input.mcpArtifact && !(await stat(input.mcpArtifact)).isFile())
+    throw new Error('MCP_ARTIFACT_INCOMPLETE');
   const destination = resolve(input.destination);
   await rm(destination, { recursive: true, force: true });
   await mkdir(join(destination, 'bin'), { recursive: true });
@@ -120,6 +123,8 @@ export async function prepareLocalAi(
     { recursive: true },
   );
   await cp(input.nodeBinary, join(destination, 'bin', 'node'));
+  if (input.mcpArtifact)
+    await cp(input.mcpArtifact, join(destination, 'mcp.mjs'));
   await chmod(join(destination, 'bin', 'node'), 0o755);
   const assets = await hashFiles(destination);
   const manifest: LocalAiArtifactManifest = {
@@ -176,6 +181,7 @@ if (process.argv[1] && resolve(process.argv[1]) === scriptPath) {
   );
   prepareLocalAi({
     artifactDirectory,
+    mcpArtifact: join(repoRoot, 'apps', 'mcp', 'dist', 'mcp.mjs'),
     destination,
     nodeBinary: process.env.CRYSTAL_LOCAL_AI_NODE_BINARY ?? process.execPath,
     targetArch: process.arch === 'arm64' ? 'arm64' : 'x64',
