@@ -25,6 +25,7 @@
     "precheck-types": "bash ../../scripts/ensure-links.sh"
   },
   "dependencies": {
+    "@repo/api-contracts": "workspace:^",
     "@repo/engine": "workspace:*",
     "@repo/product": "workspace:*",
     "@repo/render-core": "workspace:*",
