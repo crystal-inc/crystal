@@ -44,6 +44,16 @@ function browserPreviewEnvPlugin(): Plugin {
 }
 
 export default defineConfig({
+  define: {
+    'import.meta.env.VITE_MCP_WEB_ORIGIN':
+      JSON.stringify(
+        process.env.VITE_MCP_WEB_ORIGIN ??
+          (!process.env.VITE_API_URL ||
+          process.env.VITE_API_URL.startsWith('http://localhost:')
+            ? devStack.webOrigin
+            : undefined),
+      ) ?? 'undefined',
+  },
   server: {
     ...nativeDevServer,
     // FSEvents misses edits in macOS worktrees; Node's event watcher also

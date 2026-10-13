@@ -10,6 +10,30 @@ import { createNativeHost } from './host/createNativeHost';
 import { invoke } from '@tauri-apps/api/core';
 import { nativeProductComposition } from './productComposition';
 import { subscribeAppUpdateNotice } from './host/appUpdateNotice';
+import { env } from '@repo/product/env';
+
+async function startLocalMcp(): Promise<{ relayOrigin: string } | undefined> {
+  try {
+    const result = await invoke<{
+      origin: string;
+      clients: { client: string; status: string }[];
+    }>('local_mcp_start', {
+      apiOrigin: env.VITE_API_URL,
+      hostOrigin: window.location.origin,
+      webOrigin: import.meta.env.VITE_MCP_WEB_ORIGIN,
+    });
+    for (const client of result.clients) {
+      if (client.status === 'failed' || client.status === 'conflict')
+        console.warn(
+          `[crystal-native] MCP configuration ${client.status}: ${client.client}`,
+        );
+    }
+    return { relayOrigin: result.origin };
+  } catch (error: unknown) {
+    console.warn('[crystal-native] Local MCP unavailable', error);
+    return undefined;
+  }
+}
 
 setIdGenerator(() => nanoid());
 
@@ -19,13 +43,15 @@ async function startNativeApp(): Promise<void> {
   }
 
   const platform = await invoke<string>('host_platform');
+  const enableLocalAi =
+    platform === 'macos' && import.meta.env.VITE_NATIVE_LOCAL_AI !== 'false';
+  const mcp = enableLocalAi ? await startLocalMcp() : undefined;
   const cleanupHost = installClientHost(
     createNativeHost({
       enableBrowser: platform === 'macos',
       enableColorSampling: platform === 'macos',
-      enableLocalAi:
-        platform === 'macos' &&
-        import.meta.env.VITE_NATIVE_LOCAL_AI !== 'false',
+      enableLocalAi,
+      mcp,
     }),
   );
   import.meta.hot?.dispose(cleanupHost);

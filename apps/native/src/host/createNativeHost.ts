@@ -205,6 +205,7 @@ interface CreateNativeHostOptions {
   /** Selected from the authoritative Rust host_platform value at startup. */
   readonly enableBrowser?: boolean;
   readonly enableLocalAi?: boolean;
+  readonly mcp?: ClientHost['mcp'];
   readonly enableColorSampling?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
   /** Where the document was served from; the webview's own location unless a test says otherwise. */
@@ -236,6 +237,7 @@ export function createNativeHost(
       )
     : undefined;
   return {
+    ...(options.mcp ? { mcp: options.mcp } : {}),
     ...(options.enableBrowser
       ? {
           browser: createNativeBrowserHost(
