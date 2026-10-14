@@ -1,0 +1,115 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fitBoundsToViewport } from '@repo/engine/geometry';
+import { WebImportLayerTreeSchema } from '@repo/api-contracts';
+import { createNode } from '@repo/engine/nodes';
+import { nodeSceneTargets } from '@repo/engine/scene';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
+import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
+import {
+  INSERT_FROM_BROWSER_LABEL,
+  insertCapturedLayers,
+} from '@/features/editor/core/operations/insertCapturedLayers';
+
+const TREE = {
+  root: {
+    kind: 'frame',
+    name: 'Web page',
+    rect: { x: 40, y: 70, width: 120, height: 40 },
+    opacity: 1,
+    fills: [],
+    cornerRadius: 0,
+    children: [],
+  },
+  assets: [],
+};
+
+const cleanups: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+async function openCanvasSession() {
+  const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+  const page = doc.getPages()[0]!;
+  const owned = createPageCanvasSession(
+    doc,
+    page,
+    {
+      viewId: 'detail',
+      paneId: 'side',
+      resource: { kind: 'canvas', key: doc.id },
+    },
+    () => true,
+  );
+  cleanups.push(
+    () => doc.destroy(),
+    () => owned.close(),
+  );
+  return { session: owned.session, doc, graph: page.sceneGraph };
+}
+
+const captureIrFixture = () =>
+  convertWebLayersToSourceIR(WebImportLayerTreeSchema.parse(TREE));
+
+describe('insertCapturedLayers', () => {
+  it('inserts right of existing content as one undo step, selected and zoomed', async () => {
+    const { session, doc, graph } = await openCanvasSession();
+    await session.state.commit('seed', (scene) =>
+      scene.addNode(
+        createNode('rect', {
+          transform: { x: 0, y: 0, width: 50, height: 50 },
+        }),
+      ),
+    );
+    const ports = session.binding.state;
+    ports.viewportSize.getState().setSize(1000, 800);
+    const visible = { x: 0, y: 0, width: 1000, height: 800 };
+    ports.viewportSize.getState().setVisible(visible, visible);
+    // The real animateTo drives requestAnimationFrame; capture the target it is handed.
+    const animateTo = vi
+      .spyOn(ports.viewport.getState(), 'animateTo')
+      .mockImplementation(() => {});
+    const ir = await captureIrFixture();
+
+    const roots = await insertCapturedLayers(session, ir);
+
+    expect(roots).toHaveLength(1);
+    const root = graph.getNode(roots[0]!)!;
+    expect(root.parentId).toBeNull();
+    expect(root.components.transform).toMatchObject({
+      x: 150,
+      y: 0,
+      width: 120,
+      height: 40,
+    });
+    expect([
+      ...session.binding.state.selection.getState().selection.targets.values(),
+    ]).toEqual(nodeSceneTargets(roots));
+    expect(animateTo).toHaveBeenCalledWith(
+      fitBoundsToViewport(
+        { x: 150, y: 0, width: 120, height: 40 },
+        { width: 1000, height: 800 },
+      ),
+    );
+    expect(doc.undo.peekUndoLabel()).toBe(INSERT_FROM_BROWSER_LABEL);
+    expect(INSERT_FROM_BROWSER_LABEL).toBe('Insert from browser');
+    doc.undo.undo();
+    expect(graph.getNode(roots[0]!)).toBeUndefined();
+  });
+
+  it('writes nothing when the IR is invalid', async () => {
+    const { session, doc, graph } = await openCanvasSession();
+    const before = graph.getRootIds().length;
+    const label = doc.undo.peekUndoLabel();
+    await expect(
+      insertCapturedLayers(session, {
+        pages: [],
+        assets: new Map(),
+        warnings: [],
+      }),
+    ).rejects.toThrow();
+    expect(graph.getRootIds().length).toBe(before);
+    expect(doc.undo.peekUndoLabel()).toBe(label);
+  });
+});
