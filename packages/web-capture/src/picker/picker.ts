@@ -1,7 +1,7 @@
 import { CAPTURE_IGNORE_ATTRIBUTE } from '../dom-snapshot';
 import { PICK_SELECTION_KEY, type PickerMessage } from '../bridge/protocol';
 import { describeElement } from './describe';
-import { createOverlay, type Overlay } from './overlay';
+import { createOverlay, type Overlay, type OverlayAction } from './overlay';
 
 export interface Picker {
   setPicking(on: boolean): void;
@@ -16,6 +16,11 @@ export interface Picker {
    */
   suspendOverlay(): boolean;
   resumeOverlay(): void;
+  /**
+   * A capture is running: the action pill shows a spinner and refuses Insert/Copy.
+   * Nestable; the returned release is idempotent.
+   */
+  markBusy(): () => void;
 }
 
 const SWALLOWED_EVENTS = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick', 'dblclick'];
@@ -23,8 +28,10 @@ const SWALLOWED_EVENTS = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'a
 /**
  * In-page element picker: hover outline, click to select, ArrowUp/ArrowDown to walk to the
  * parent / back down, Escape to clear then exit. The selection is published under
- * `PICK_SELECTION_KEY` so a capture can root itself there. Turning picking off keeps the
- * selection (so Insert/Copy still work); only its outline goes away.
+ * `PICK_SELECTION_KEY` so a capture can root itself there. The selection's outline and its
+ * action pill (Insert · Copy · ✕) stay until the selection is cleared; turning picking off
+ * removes only the hover outline. The overlay exists while picking or while something is
+ * selected.
  */
 export function createPicker(post: (message: PickerMessage) => void): Picker {
   const slot = globalThis as unknown as Record<string, unknown>;
@@ -32,14 +39,32 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
   let overlay: Overlay | null = null;
   let selected: Element | null = null;
   let suspended = 0;
+  let busy = 0;
   const trail: Element[] = []; // children visited by ArrowUp, for ArrowDown
 
+  const onAction = (action: OverlayAction) => {
+    if (action === 'clear') select(null);
+    else if (selected && busy === 0) post({ type: 'action', action });
+  };
+  /** Create or drop the overlay to match what it has to show. */
+  const sync = () => {
+    const needed = picking || selected !== null;
+    if (needed && !overlay) {
+      overlay = createOverlay(onAction);
+      overlay.setHidden(suspended > 0);
+      overlay.setBusy(busy > 0);
+    } else if (!needed && overlay) {
+      overlay.destroy();
+      overlay = null;
+    }
+    overlay?.show('selected', selected);
+  };
   const select = (el: Element | null, keepTrail = false) => {
     selected = el;
     if (el) slot[PICK_SELECTION_KEY] = el;
     else delete slot[PICK_SELECTION_KEY];
     if (!keepTrail) trail.length = 0;
-    overlay?.show('selected', el);
+    sync();
     post({ type: 'selection', selection: el ? describeElement(el) : null });
   };
   const target = (event: Event): Element | null => {
@@ -84,9 +109,6 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
       if (on === picking) return;
       picking = on;
       if (on) {
-        overlay = createOverlay();
-        overlay.setHidden(suspended > 0);
-        overlay.show('selected', selected);
         addEventListener('pointermove', onMove, true);
         addEventListener('click', onClick, true);
         for (const type of SWALLOWED_EVENTS) addEventListener(type, swallow, true);
@@ -96,9 +118,9 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
         removeEventListener('click', onClick, true);
         for (const type of SWALLOWED_EVENTS) removeEventListener(type, swallow, true);
         removeEventListener('keydown', onKey, true);
-        overlay?.destroy();
-        overlay = null;
+        overlay?.show('hover', null);
       }
+      sync();
       post({ type: 'picking', on });
     },
     clearSelection() {
@@ -116,6 +138,17 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
     resumeOverlay() {
       suspended = Math.max(0, suspended - 1);
       if (suspended === 0) overlay?.setHidden(false);
+    },
+    markBusy() {
+      busy += 1;
+      overlay?.setBusy(true);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        busy -= 1;
+        if (busy === 0) overlay?.setBusy(false);
+      };
     },
   };
   return api;

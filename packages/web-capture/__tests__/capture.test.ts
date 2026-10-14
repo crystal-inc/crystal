@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCapture } from '../src/bridge/capture';
 import type { CaptureResponse } from '../src/bridge/protocol';
 import type { extractPageLayers } from '../src/extract-page-layers';
@@ -42,6 +42,30 @@ describe('capture', () => {
     expect(response).toEqual({ ok: false, error: 'failed', message: 'boom' });
     expect(visibilityDuring).toBe('hidden');
     expect(overlayHost().style.visibility).toBe('');
+  });
+
+  it('marks the picker busy for exactly as long as a capture runs', async () => {
+    setup(async () => ({}) as never);
+    const markBusy = vi.spyOn(picker!, 'markBusy');
+    let busyDuring = 0;
+    let released = 0;
+    markBusy.mockImplementation(() => {
+      busyDuring += 1;
+      return () => {
+        released += 1;
+      };
+    });
+    const capture = createCapture({
+      picker: picker!,
+      request: async () => null,
+      extract: async () => {
+        expect(busyDuring).toBe(1);
+        expect(released).toBe(0);
+        throw new Error('boom');
+      },
+    });
+    await capture('page');
+    expect(released).toBe(1);
   });
 
   it('captures without an overlay when picking is off', async () => {
