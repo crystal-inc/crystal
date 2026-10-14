@@ -1,4 +1,6 @@
 import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
+import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useSceneSelection } from '@/features/editor/core/hooks/useSelection';
 import { useRef, useState } from 'react';
 import { Component } from '@repo/ui-kit/icons';
@@ -140,6 +142,8 @@ function ComponentToggle({
   const graph = useSceneGraph();
   const submit = useWorkspaceCommand();
   const sceneSelection = useSceneSelection();
+  const ports = useCanvasPorts();
+  const canvas = useOptionalCanvasSession();
   const instances =
     isComponent && graph
       ? (componentInstanceCount(doc, graph, nodeId) ?? 0)
@@ -162,7 +166,17 @@ function ComponentToggle({
         void (isComponent
           ? submit((context) => removeComponent({ nodeId }, context))
           : submit((context) =>
-              createComponentFromSelection(context, sceneSelection),
+              createComponentFromSelection(
+                context,
+                sceneSelection,
+                (targets) => {
+                  if (
+                    (!canvas || canvas.binding.isCurrent()) &&
+                    ports.scene.getState().graph === (context?.graph ?? graph)
+                  )
+                    ports.selection.getState().setSelection(targets);
+                },
+              ),
             ))
       }
     />

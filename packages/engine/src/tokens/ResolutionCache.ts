@@ -42,7 +42,13 @@ import {
 } from './preview/TokenPreviewStore';
 import { deriveActiveTokenThemeSetStatuses } from './tokenThemeStatus';
 
+export type TokenPreviewSelection =
+  | { readonly kind: 'canonical' }
+  | { readonly kind: 'owner'; readonly owner: TokenPreviewOwner };
+
 export interface TokenResolutionSnapshotOptions {
+  /** Explicit selections are computed without retaining gesture owners in caches. */
+  readonly previewSelection?: TokenPreviewSelection;
   readonly themeOverrides?: Readonly<Record<string, string>>;
   readonly excludePreviewOwner?: TokenPreviewOwner;
   readonly tokenThemeProjection?: {
@@ -162,6 +168,10 @@ export class ResolutionCache {
   getResolutionSnapshot(
     options: TokenResolutionSnapshotOptions = {},
   ): TokenResolutionSnapshot {
+    if (options.previewSelection && options.excludePreviewOwner)
+      throw new Error(
+        'previewSelection and excludePreviewOwner are mutually exclusive',
+      );
     const scope =
       options.themeOverrides || options.tokenThemeProjection
         ? 'scoped'
@@ -183,6 +193,34 @@ export class ResolutionCache {
     const effectiveModes = normalizedModeKey(
       Object.fromEntries(effectiveModeMap),
     );
+    if (options.previewSelection) {
+      const values = this.getContextForEffectiveModes(
+        effectiveModeMap,
+        (id) =>
+          options.tokenThemeProjection?.modes.get(id) ??
+          this.source.getMode(id),
+        (id) =>
+          options.tokenThemeProjection?.collections.get(id) ??
+          this.source.getCollection(id),
+        undefined,
+        options.tokenThemeProjection?.additionalSetIds ?? [],
+        options.previewSelection,
+      );
+      return Object.freeze({
+        ...values,
+        revision: Object.freeze({
+          storeVersion: this.source.getStoreVersion(),
+          projectionRevision:
+            options.previewSelection.kind === 'canonical'
+              ? 0
+              : this.previewStore.getOwnerContextRevision(
+                  options.previewSelection.owner,
+                ),
+          scope,
+          effectiveModes,
+        }),
+      });
+    }
     const projectionRevision = this.previewStore.getContextRevision(
       options.excludePreviewOwner,
     );
@@ -287,6 +325,7 @@ export class ResolutionCache {
     getGroup: (groupId: string) => TokenThemeGroup | undefined,
     excludePreviewOwner?: TokenPreviewOwner,
     additionalSetIds: readonly string[] = [],
+    previewSelection?: TokenPreviewSelection,
   ) {
     const setIds = [...this.source.setIds(), ...additionalSetIds];
     const effectiveStatuses = deriveActiveTokenThemeSetStatuses(
@@ -300,6 +339,7 @@ export class ResolutionCache {
         effectiveStatuses?.get(setId) ?? this.source.getTokenSetStatus(setId),
       excludePreviewOwner,
       additionalSetIds,
+      previewSelection,
     );
   }
 
@@ -422,6 +462,7 @@ export class ResolutionCache {
     statusForSet: (setId: string) => TokenSetStatus,
     excludePreviewOwner?: TokenPreviewOwner,
     additionalSetIds: readonly string[] = [],
+    previewSelection?: TokenPreviewSelection,
   ): {
     flatContext: ReadonlyMap<string, Token>;
     enabledPaths: ReadonlySet<string>;
@@ -439,6 +480,7 @@ export class ResolutionCache {
       for (const [path, tokens] of this.getEffectiveTokensByPath(
         set,
         excludePreviewOwner,
+        previewSelection,
       )) {
         if (tokens.length !== 1) {
           context = context.without(path);
@@ -475,14 +517,17 @@ export class ResolutionCache {
   private getEffectiveTokensByPath(
     set: ResolutionSetState,
     excludePreviewOwner?: TokenPreviewOwner,
+    previewSelection?: TokenPreviewSelection,
   ): Map<string, MaterializedToken[]> {
     const paths = new Map<string, MaterializedToken[]>();
     for (const canonical of set.tokens.values()) {
       if (this.source.getTokenLocation(canonical.id).kind !== 'Found') continue;
-      const token = this.previewStore.getEffective(
-        canonical,
-        excludePreviewOwner,
-      );
+      const token =
+        previewSelection?.kind === 'canonical'
+          ? canonical
+          : previewSelection?.kind === 'owner'
+            ? this.previewStore.getForOwner(canonical, previewSelection.owner)
+            : this.previewStore.getEffective(canonical, excludePreviewOwner);
       if (token.setId !== set.id) continue;
       const bucket = paths.get(token.path);
       if (bucket) bucket.push(token);

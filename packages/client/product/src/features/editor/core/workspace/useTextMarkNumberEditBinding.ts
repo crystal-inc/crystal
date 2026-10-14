@@ -145,6 +145,7 @@ export function useTextMarkNumberEditBinding(
       doc,
       pageId: activePageId,
       localScene,
+      presence: runtime.session?.presence,
       captureSelection: scene?.captureSelection,
       topLevel: true,
     });
@@ -220,11 +221,14 @@ export function useTextMarkNumberEditBinding(
     const unsubscribeScene = runtime.session
       ? runtime.session.subscribeRenderer(cancel)
       : subscribeCurrentLocalScene(cancel);
+    const unsubscribeInvalidation =
+      runtime.session?.presence.subscribeLocalEditInvalidation?.(cancel);
     const unsubscribePage = ports.page.subscribe((state, previous) => {
       if (state.activePageId !== previous.activePageId) cancel();
     });
     return () => {
       unsubscribeScene();
+      unsubscribeInvalidation?.();
       unsubscribePage();
       cancel();
     };

@@ -18,6 +18,7 @@ export function createCanvasLayoutEditSession({
   return new LayoutLiveEditSession({
     state,
     localScene,
+    presence: session?.presence,
     ...(session
       ? {
           projection: new SceneGeometryProjection({

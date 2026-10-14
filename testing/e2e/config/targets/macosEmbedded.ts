@@ -1,3 +1,9 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import {
+  teamsBrowserServices,
+  assertTeamsBrowserServer,
+} from '../teamsBrowserServer.ts';
 import {
   configureTarget,
   MACOS_TARGET,
@@ -61,7 +67,9 @@ const capabilities = {
 } satisfies TauriEmbeddedCapabilities;
 const initializeWorker = baseConfig.before;
 if (typeof initializeWorker !== 'function') {
-  throw new Error('The shared WDIO config must initialize each worker with one before hook');
+  throw new Error(
+    'The shared WDIO config must initialize each worker with one before hook',
+  );
 }
 const nativeAccount = nativeAccountLifecycle();
 const nativeSession = nativeSessionWorkerHooks(target);
@@ -77,6 +85,7 @@ export const config: WebdriverIO.Config = {
   // the shared 10s failure budget.
   mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS, retries: 0 },
   services: [
+    ...teamsBrowserServices(baseConfig.specs ?? []),
     [
       'tauri',
       {
@@ -94,18 +103,25 @@ export const config: WebdriverIO.Config = {
   capabilities: [capabilities],
   async onPrepare(launcherConfig): Promise<void> {
     assertPackagedNativeBundle();
+    await assertTeamsBrowserServer(launcherConfig.specs ?? []);
     await terminateExactExecutableProcessSet(NATIVE_E2E_OWNED_EXECUTABLE_PATHS);
     await nativeAccount.prepare(launcherConfig.specs ?? []);
   },
   async onComplete(): Promise<void> {
     try {
-      await terminateExactExecutableProcessSet(NATIVE_E2E_OWNED_EXECUTABLE_PATHS);
+      await terminateExactExecutableProcessSet(
+        NATIVE_E2E_OWNED_EXECUTABLE_PATHS,
+      );
     } finally {
       await nativeAccount.complete();
     }
   },
   async before(capabilities, specs, browser): Promise<void> {
     await initializeWorker(capabilities, specs, browser);
+    await promisify(execFile)('/usr/bin/open', [
+      '-a',
+      NATIVE_E2E_APP_BUNDLE_PATH,
+    ]);
     nativeSession.rememberSpecs(specs);
   },
   async beforeSuite(): Promise<void> {

@@ -13,6 +13,7 @@ import type { EditIntent } from '@repo/engine/operations';
 import type {
   ComponentIndexReader,
   SceneGraphLike,
+  SceneGraphTransactionSource,
   SceneGraphsByPage,
   CollectionKey,
   CollectionItem,
@@ -79,6 +80,8 @@ export interface SelectionInteractionCompletion {
 }
 
 export interface CanvasStateProvider {
+  /** Current host permission; read-only navigation and remote updates remain available. */
+  isEditable(): boolean;
   /** Editor command ownership; pointer events remain local to the canvas. */
   acceptsCommands?(): boolean;
   /** Capture a document/page operation owner before async input. Null rejects new input from a retired view. */
@@ -204,6 +207,12 @@ export interface CanvasStateProvider {
 
   /** Gate background geometry persistence without disabling explicit user edits. */
   canCommitDerivedGeometry?(): boolean;
+  /** Projection readiness is independent of document edit permission. */
+  canProjectDerivedGeometry?(): boolean;
+  /** Capture exact local authorship now; retain only this revocable permission. */
+  getGeometryPublicationPermit?(
+    source: SceneGraphTransactionSource,
+  ): (() => boolean) | null;
 
   // Selection mutations
   /** Host-owned completion of one accepted selection gesture, not a document write. */

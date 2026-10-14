@@ -1,5 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { it as propertyTest } from '@fast-check/vitest';
 import { CATALOG_SCHEMA_VERSION } from '../../../src/catalog';
 import {
   CatalogCodecError,
@@ -39,11 +40,14 @@ const teamIdArbitrary = idText.map(asTeamId);
 const projectIdArbitrary = idText.map(asProjectId);
 const workspaceIdArbitrary = idText.map(asWorkspaceId);
 
-const locationArbitrary: fc.Arbitrary<WorkspaceLocation> = fc.record({
-  kind: fc.constant('project' as const),
-  teamId: teamIdArbitrary,
-  projectId: projectIdArbitrary,
-});
+const locationArbitrary: fc.Arbitrary<WorkspaceLocation> = fc.oneof(
+  fc.record({
+    kind: fc.constant('project' as const),
+    teamId: teamIdArbitrary,
+    projectId: projectIdArbitrary,
+  }),
+  fc.record({ kind: fc.constant('draft' as const), userId: userIdArbitrary }),
+);
 
 const teamArbitrary: fc.Arbitrary<Team> = fc.record({
   id: teamIdArbitrary,
@@ -429,3 +433,16 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
     ).toThrow('locationKind must be project');
   });
 });
+
+propertyTest.prop([fc.string({ minLength: 1, maxLength: 40 })])(
+  'draft location round-trips and cannot claim a team',
+  (userId) => {
+    const draft = { kind: 'draft' as const, userId: asUserId(userId) };
+    const persisted = encodeWorkspaceLocation(draft);
+    expect(decodeWorkspaceLocation(persisted)).toEqual(draft);
+    expect(persisted).not.toHaveProperty('teamId');
+    expect(() =>
+      decodeWorkspaceLocation({ ...persisted, teamId: 'foreign' }),
+    ).toThrow(CatalogCodecError);
+  },
+);

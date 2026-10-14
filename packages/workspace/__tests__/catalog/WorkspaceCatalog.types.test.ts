@@ -3,6 +3,12 @@ import type { WorkspaceCatalog as CatalogSubpathPort } from '@repo/workspace/cat
 // @ts-expect-error Persisted wire records are intentionally not root exports.
 import type { PersistedTeam } from '@repo/workspace';
 import type {
+  DraftWorkspaceLocation,
+  DraftWorkspaceQuery,
+  SharedWorkspaceQuery,
+  FavoriteWorkspaceQuery,
+  Team,
+  TeamSummary,
   CreateProjectInput,
   CreateWorkspaceInput,
   LocalIdentity,
@@ -53,20 +59,35 @@ describe('WorkspaceCatalog domain types', () => {
     void [invalidUser, invalidTeam, invalidProject, invalidWorkspace];
   });
 
-  it('places every workspace in a project', () => {
-    const readLocation = (location: WorkspaceLocation) => {
-      expectTypeOf(location.kind).toEqualTypeOf<'project'>();
-      expectTypeOf(location.projectId).toEqualTypeOf<ProjectId>();
-      expectTypeOf<HasKey<typeof location, 'ownerId'>>().toEqualTypeOf<false>();
-    };
-
-    expectTypeOf(readLocation).parameter(0).toEqualTypeOf<WorkspaceLocation>();
-    expectTypeOf<WorkspaceLocation>().toEqualTypeOf<ProjectWorkspaceLocation>();
+  it('places workspaces in a project or personal Drafts without a fake team', () => {
+    expectTypeOf<WorkspaceLocation>().toEqualTypeOf<
+      DraftWorkspaceLocation | ProjectWorkspaceLocation
+    >();
+    expectTypeOf<
+      HasKey<DraftWorkspaceLocation, 'teamId'>
+    >().toEqualTypeOf<false>();
+    expectTypeOf<DraftWorkspaceLocation['userId']>().toEqualTypeOf<UserId>();
+    expectTypeOf<
+      ReturnType<WorkspaceCatalog['getCurrentTeam']>
+    >().toEqualTypeOf<Promise<Team | TeamSummary | null>>();
+    expectTypeOf<ReturnType<WorkspaceCatalog['listTeams']>>().toEqualTypeOf<
+      Promise<readonly TeamSummary[]>
+    >();
+    expectTypeOf<
+      Parameters<WorkspaceCatalog['setCurrentTeam']>
+    >().toEqualTypeOf<[id: TeamId | null]>();
+    expectTypeOf<ReturnType<WorkspaceCatalog['getWorkspace']>>().toEqualTypeOf<
+      Promise<WorkspaceSummary | null>
+    >();
   });
 
   it('defines explicit Recent and Project query variants', () => {
     expectTypeOf<WorkspaceQuery>().toEqualTypeOf<
-      RecentWorkspaceQuery | ProjectWorkspaceQuery
+      | RecentWorkspaceQuery
+      | ProjectWorkspaceQuery
+      | DraftWorkspaceQuery
+      | SharedWorkspaceQuery
+      | FavoriteWorkspaceQuery
     >();
 
     const readQuery = (query: WorkspaceQuery) => {
@@ -123,9 +144,9 @@ describe('WorkspaceCatalog domain types', () => {
     expectTypeOf<CreateWorkspaceInput>()
       .toHaveProperty('at')
       .toEqualTypeOf<number>();
-    expectTypeOf<HasKey<CreateWorkspaceInput, 'thumbnail'>>().toEqualTypeOf<
-      false
-    >();
+    expectTypeOf<
+      HasKey<CreateWorkspaceInput, 'thumbnail'>
+    >().toEqualTypeOf<false>();
   });
 
   it('requires deterministic actor and timestamp metadata for rename and move', () => {
@@ -144,18 +165,18 @@ describe('WorkspaceCatalog domain types', () => {
   });
 
   it('defines the complete async port', () => {
-    expectTypeOf<WorkspaceCatalog['previews']>().toEqualTypeOf<
-      WorkspacePreviewRepository
-    >();
+    expectTypeOf<
+      WorkspaceCatalog['previews']
+    >().toEqualTypeOf<WorkspacePreviewRepository>();
     expectTypeOf<
       ReturnType<WorkspaceCatalog['getLocalIdentity']>
     >().toEqualTypeOf<Promise<LocalIdentity>>();
     expectTypeOf<
       ReturnType<WorkspaceCatalog['createWorkspace']>
     >().toEqualTypeOf<Promise<Workspace>>();
-    expectTypeOf<Parameters<WorkspaceCatalog['renameWorkspace']>>().toEqualTypeOf<
-      [input: RenameWorkspaceInput]
-    >();
+    expectTypeOf<
+      Parameters<WorkspaceCatalog['renameWorkspace']>
+    >().toEqualTypeOf<[input: RenameWorkspaceInput]>();
     expectTypeOf<Parameters<WorkspaceCatalog['moveWorkspace']>>().toEqualTypeOf<
       [input: MoveWorkspaceInput]
     >();

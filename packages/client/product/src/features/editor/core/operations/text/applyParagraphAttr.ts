@@ -6,7 +6,7 @@ import type {
 import { applyParagraphAttrToYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { editLabelFor } from '@/features/editor/core/constants/editLabels';
 import { captureEditedTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 
@@ -66,11 +66,11 @@ export async function applyParagraphAttr(
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  const result = await runWorkspaceAction(
+  const result = await executeOperationAction(
     doc,
     editLabelFor(input.attrName),
     () => _applyParagraphAttr(input, context),
-    context?.captureSelection,
+    context,
   );
   if (result.ok) {
     captureEditedTextCreationProperties(

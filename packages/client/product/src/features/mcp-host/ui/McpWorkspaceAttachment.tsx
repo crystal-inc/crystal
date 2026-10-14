@@ -1,3 +1,4 @@
+import { useWorkspaceResourceTransport } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { useMountEffect } from '@repo/shared/react';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
@@ -9,8 +10,7 @@ import {
 import { env } from '@/env';
 import { useAuthServices } from '@/features/auth/core/authServices';
 import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
-import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
-import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
+import { useMcpEditorContext } from '@/features/editor/core/hooks/useMcpEditorContext';
 import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { startHostSession } from '../application/startHostSession';
 import { getClientHost } from '@/platform';
@@ -38,11 +38,12 @@ function ConnectedWorkspace({
   relayOrigin: string;
 }) {
   const { session } = useAuthServices();
+  const originFetch = useWorkspaceResourceTransport(document);
   const sync = useDocumentSync();
-  const { page, selection } = useCanvasSession().binding.state;
+  const readEditorContext = useMcpEditorContext(document);
   useMountEffect(() => {
     if (session.getSnapshot().status !== 'authenticated') return;
-    const authorized = createAuthorizedFetch(session);
+    const authorized = originFetch ?? createAuthorizedFetch(session);
     const request = async (
       input: Record<string, unknown>,
       signal?: AbortSignal,
@@ -55,15 +56,7 @@ function ConnectedWorkspace({
           method: 'POST',
           signal,
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            ...input,
-            editorContext: {
-              pageId: page.getState().activePageId || null,
-              selectedIds: [
-                ...sceneSelectionNodeIds(selection.getState().selection),
-              ].slice(0, 256),
-            },
-          }),
+          body: JSON.stringify({ ...input, editorContext: readEditorContext() }),
         },
       );
       const body: unknown = await response.json();

@@ -38,6 +38,8 @@ export async function _renameSelection(
       graph,
       context?.doc,
       context?.captureSelection,
+      false,
+      context,
     );
     return { ok: true };
   } catch (e) {

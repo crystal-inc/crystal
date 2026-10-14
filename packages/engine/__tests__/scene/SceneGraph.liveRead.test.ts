@@ -31,6 +31,7 @@ describe('SceneGraph reads inside a transaction', () => {
   it('reuses unchanged components while reading every preceding write', () => {
     const { doc, nodes, graph } = fixture();
     try {
+      graph.addNode({ ...createNode('frame'), id: 'parent' });
       const before = graph.getNode('rect')!;
       doc.transact(() => {
         expect(graph.getNode('rect')).toBe(before);

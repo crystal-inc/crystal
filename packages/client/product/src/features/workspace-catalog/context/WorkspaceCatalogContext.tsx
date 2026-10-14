@@ -1,3 +1,4 @@
+import type { HostedCatalogRuntime } from '../hostedCatalogApi';
 import type { LocalIdentity, WorkspaceCatalog } from '@repo/workspace';
 import type {
   ProductMutationOptions,
@@ -10,6 +11,7 @@ import {
 
 export interface WorkspaceCatalogContextValue {
   catalog: WorkspaceCatalog;
+  hosted?: HostedCatalogRuntime;
   identity: LocalIdentity;
   queryOptions: ProductQueryOptions;
   mutationOptions: ProductMutationOptions;

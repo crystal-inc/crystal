@@ -33,12 +33,31 @@ import {
   specEntriesNeedE2EAccount,
   type PreparedE2EAccount,
 } from '../e2eAccount.ts';
+import {
+  specEntriesUseTeams,
+  specEntriesUseDocumentTransportFault,
+} from '../suites.ts';
 import { signInPage } from '../../harness/core/lifecycle/signIn.ts';
 import { FILE_OUTPUT_DIR } from '../../harness/core/files.ts';
 import {
   provisionTestAccount,
   startAuthStack,
 } from '../../services/authStack/index.ts';
+
+/** An explicit test fixture mode is immutable for the lifetime of its owned stack. */
+export function resolveTeamsLocalOidc(
+  env: Readonly<Record<string, string | undefined>>,
+  selectedTeams: boolean,
+): boolean | Readonly<{ coop: 'same-origin' | 'same-origin-allow-popups' }> {
+  if (!selectedTeams) return false;
+  const coop = env.CRYSTAL_E2E_LOCAL_OIDC_COOP;
+  if (coop === undefined) return true;
+  if (coop !== 'same-origin' && coop !== 'same-origin-allow-popups')
+    throw new Error(
+      'CRYSTAL_E2E_LOCAL_OIDC_COOP must be same-origin or same-origin-allow-popups',
+    );
+  return { coop };
+}
 
 const target = configureTarget(WEB_TARGET);
 const automationProfile = configureAutomationProfile(
@@ -104,7 +123,11 @@ const capabilities = {
     // it never had this transform. Without the flag the two targets read the
     // same paint as different colours, and a spec asserting one constant on
     // both could only ever be right on one of them.
-    args: ['--window-size=1200,800', '--force-color-profile=srgb'],
+    args: [
+      '--window-size=1200,800',
+      '--force-color-profile=srgb',
+      ...(process.env.CRYSTAL_E2E_HEADLESS === '1' ? ['--headless=new'] : []),
+    ],
     // A product export is a browser download. Landing it in the harness's
     // export OUTPUT directory, without a save prompt, is what lets a file spec
     // assert the file appeared through `listExportedFiles()`. A LOCAL browser
@@ -120,7 +143,9 @@ export const session = composeSessionConfig({ remote, capabilities });
 
 const initializeWorker = baseConfig.before;
 if (typeof initializeWorker !== 'function') {
-  throw new Error('The shared WDIO config must initialize each worker with one before hook');
+  throw new Error(
+    'The shared WDIO config must initialize each worker with one before hook',
+  );
 }
 // Held by the launcher between onPrepare and onComplete; null when the run needed no account.
 let e2eAccount: PreparedE2EAccount | null = null;
@@ -142,6 +167,14 @@ export const config: WebdriverIO.Config = {
         env: process.env,
         start: () =>
           startAuthStack({
+            teams: specEntriesUseTeams(launcherConfig.specs ?? []),
+            documentTransportFault: specEntriesUseDocumentTransportFault(
+              launcherConfig.specs ?? [],
+            ),
+            localOidc: resolveTeamsLocalOidc(
+              process.env,
+              specEntriesUseTeams(launcherConfig.specs ?? []),
+            ),
             // The server's stdout is one JSON line per request for the whole run; a failed
             // start already reports its tail, so the console keeps lifecycle and stderr only.
             log: (line) => {

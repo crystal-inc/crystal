@@ -131,7 +131,7 @@ describe('CP-E — instance-swap component property', () => {
     await user.click(
       await screen.findByRole('combobox', { name: 'Icon default' }),
     );
-    await user.click(await screen.findByRole('option', { name: 'Alpha' }));
+    await user.click(await screen.findByRole('option', { name: 'Alpha 1' }));
 
     await waitFor(() => {
       expect(
@@ -177,7 +177,7 @@ describe('CP-E — instance-swap component property', () => {
       />,
     );
     await user.click(await screen.findByRole('combobox', { name: 'Icon' }));
-    await user.click(await screen.findByRole('option', { name: 'Beta' }));
+    await user.click(await screen.findByRole('option', { name: 'Beta 1' }));
 
     await waitFor(() => {
       expect(

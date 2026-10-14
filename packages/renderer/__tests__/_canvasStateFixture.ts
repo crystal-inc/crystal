@@ -9,6 +9,7 @@ export function canvasStateFixture(
   overrides: Partial<CanvasStateProvider> = {},
 ): CanvasStateProvider {
   return {
+    isEditable: () => true,
     getScene: () => ({ nodes: new Map(), rootIds: [] }),
     getGraph: () => createNodeChangesGraph() as any,
     getComponentIndex: () => emptyComponentIndex,

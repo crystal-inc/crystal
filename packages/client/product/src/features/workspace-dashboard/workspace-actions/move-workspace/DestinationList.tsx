@@ -75,7 +75,7 @@ export function DestinationList({
           role='alert'
           className='mt-2 text-section-label text-foreground-muted'
         >
-          Couldn&apos;t move workspace. Try again.
+          Couldn&apos;t move file. Try again.
         </p>
       ) : null}
     </fieldset>

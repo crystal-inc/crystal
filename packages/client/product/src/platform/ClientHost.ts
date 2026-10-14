@@ -130,6 +130,9 @@ export interface NavigationHost {
    * path is the whole address.
    */
   currentQuery(): string;
+  currentHash(): string;
+  /** Replace the current entry, including removal of mailed credentials before network starts. */
+  replace(path: string): void;
   push(path: string): void;
   /** Step one entry back in the host's history stack. */
   back(): void;
@@ -437,6 +440,8 @@ export interface ColorSamplerHost {
 }
 
 export interface ClientHost {
+  /** Public web product origin for portable sharing URLs; null means unavailable. */
+  publicApplicationOrigin?(): string | null;
   /** Present only when the shell supports isolated embedded browser sessions. */
   browser?: BrowserHost;
   navigation: NavigationHost;

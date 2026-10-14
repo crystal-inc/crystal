@@ -119,6 +119,7 @@ function stateOver(
   const subscribers = new Set<() => void>();
   const components = createTestComponentIndex(graph);
   const reads: Partial<CanvasStateProvider> = {
+    isEditable: () => true,
     getScene: () => ({
       nodes: graph.getAllNodes(),
       rootIds: graph.getRootIds(),
@@ -326,7 +327,11 @@ describe('RenderCoreCanvasEngine — instance text past one wire batch', () => {
         side.graph.getNode('frame')!.components.children!.flexLayout!.padding
           .left,
       ).toBe(20);
-      expect(main.graph.getNode('label')!.components.transform.width).toBe(180);
+      expect(
+        main.context.localScene.getEffectiveNode('label')!.components.transform
+          .width,
+      ).toBe(180);
+      expect(main.graph.getNode('label')!.components.transform.width).toBe(20);
     } finally {
       interaction.destroy();
       side.engine.destroy();
@@ -341,8 +346,16 @@ describe('RenderCoreCanvasEngine — instance text past one wire batch', () => {
     const interaction = new TransformInteraction(side.context);
     try {
       runUntilIdle();
-      expect(side.graph.getNode('label')!.components.transform.width).toBe(120);
-      expect(main.graph.getNode('label')!.components.transform.width).toBe(180);
+      expect(
+        side.context.localScene.getEffectiveNode('label')!.components.transform
+          .width,
+      ).toBe(120);
+      expect(side.graph.getNode('label')!.components.transform.width).toBe(20);
+      expect(
+        main.context.localScene.getEffectiveNode('label')!.components.transform
+          .width,
+      ).toBe(180);
+      expect(main.graph.getNode('label')!.components.transform.width).toBe(20);
       interaction.onPointerDown(
         transformPointer('pointerdown', 240, 20),
         { x: 240, y: 20 },
@@ -361,9 +374,22 @@ describe('RenderCoreCanvasEngine — instance text past one wire batch', () => {
       await interaction.onPointerUp(transformPointer('pointerup', 140, 20));
       side.engine.markDirty();
       runUntilIdle();
-      expect(side.graph.getNode('label')!.components.transform.width).toBe(120);
-      expect(side.graph.getNode('rect')!.components.transform.y).toBe(20);
-      expect(main.graph.getNode('label')!.components.transform.width).toBe(180);
+      expect(
+        side.context.localScene.getEffectiveNode('label')!.components.transform
+          .width,
+      ).toBe(120);
+      expect(side.graph.getNode('label')!.components.transform.width).toBe(20);
+      expect(side.graph.getNode('frame')!.components.transform.width).toBe(140);
+      expect(
+        side.context.localScene.getEffectiveNode('rect')!.components.transform
+          .y,
+      ).toBe(20);
+      expect(side.graph.getNode('rect')!.components.transform.y).toBe(0);
+      expect(
+        main.context.localScene.getEffectiveNode('label')!.components.transform
+          .width,
+      ).toBe(180);
+      expect(main.graph.getNode('label')!.components.transform.width).toBe(20);
     } finally {
       interaction.destroy();
       side.engine.destroy();
@@ -407,15 +433,19 @@ describe('RenderCoreCanvasEngine — instance text past one wire batch', () => {
             .transform.width,
         ).toBe(expectedWidth);
         expect(side.graph.getNode('label')!.components.transform.width).toBe(
-          expectedWidth,
+          20,
         );
         await session.commit('Edit padding');
         expect(side.context.localScene.isEmpty()).toBe(true);
         expect(side.graph.getNode('label')!.components.transform.width).toBe(
           expectedWidth,
         );
+        expect(
+          main.context.localScene.getEffectiveNode('label')!.components
+            .transform.width,
+        ).toBe(180);
         expect(main.graph.getNode('label')!.components.transform.width).toBe(
-          180,
+          20,
         );
       } finally {
         session.cancel();

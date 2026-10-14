@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import ts from 'typescript';
 
 const source = readFileSync(join(process.cwd(), 'src/main.tsx'), 'utf8');
 const productCompositionSource = readFileSync(
@@ -11,18 +12,29 @@ const renderHostSource = readFileSync(
   join(process.cwd(), 'src/host/tauriRenderCoreHost.ts'),
   'utf8',
 );
-const nativeLibSource = readFileSync(join(process.cwd(), 'src-tauri/src/lib.rs'), 'utf8');
+const nativeLibSource = readFileSync(
+  join(process.cwd(), 'src-tauri/src/lib.rs'),
+  'utf8',
+);
 const toolbarGlassSource = existsSync(
   join(process.cwd(), 'src-tauri/src/platform/macos/toolbar_glass.rs'),
 )
-  ? readFileSync(join(process.cwd(), 'src-tauri/src/platform/macos/toolbar_glass.rs'), 'utf8')
+  ? readFileSync(
+      join(process.cwd(), 'src-tauri/src/platform/macos/toolbar_glass.rs'),
+      'utf8',
+    )
   : '';
 const tsconfig = JSON.parse(
   readFileSync(join(process.cwd(), 'tsconfig.json'), 'utf8'),
 ) as { references: Array<{ path: string }> };
 const appTsconfig = JSON.parse(
   readFileSync(join(process.cwd(), 'tsconfig.app.json'), 'utf8'),
-) as { compilerOptions: { moduleSuffixes?: string[]; paths?: Record<string, string[]> } };
+) as {
+  compilerOptions: {
+    moduleSuffixes?: string[];
+    paths?: Record<string, string[]>;
+  };
+};
 const nodeTsconfig = JSON.parse(
   readFileSync(join(process.cwd(), 'tsconfig.node.json'), 'utf8'),
 ) as {
@@ -75,15 +87,52 @@ describe('native composition root', () => {
 
   it('imports the product and installs the native host before rendering', () => {
     expect(source).toContain("from '@repo/product/ProductApp'");
-    const installHost = /installClientHost\(\s*createNativeHost\(/.exec(source);
-    expect(installHost).not.toBeNull();
-    expect(installHost!.index).toBeLessThan(source.indexOf('createRoot('));
+    const module = ts.createSourceFile(
+      'main.tsx',
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX,
+    );
+    const calls: ts.CallExpression[] = [];
+    const bindings = new Map<string, ts.Expression>();
+    const visit = (node: ts.Node) => {
+      if (ts.isCallExpression(node)) calls.push(node);
+      if (
+        ts.isVariableDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        node.initializer
+      )
+        bindings.set(node.name.text, node.initializer);
+      ts.forEachChild(node, visit);
+    };
+    visit(module);
+    const namedCalls = (name: string) =>
+      calls.filter(
+        (call) =>
+          ts.isIdentifier(call.expression) && call.expression.text === name,
+      );
+    const installs = namedCalls('installClientHost');
+    const roots = namedCalls('createRoot');
+    expect(installs).toHaveLength(1);
+    expect(roots).toHaveLength(1);
+    const argument = installs[0]!.arguments[0]!;
+    const host = ts.isIdentifier(argument)
+      ? bindings.get(argument.text)
+      : argument;
+    expect(
+      host && ts.isCallExpression(host) && host.expression.getText(module),
+    ).toBe('createNativeHost');
+    expect(host!.pos).toBeLessThan(installs[0]!.end);
+    expect(installs[0]!.end).toBeLessThan(roots[0]!.pos);
     expect(source).toContain('composition={nativeProductComposition}');
     expect(source).not.toContain('@native-target');
   });
 
   it('owns a typed product composition even before Tauri-only screens exist', () => {
-    expect(productCompositionSource).toContain("import type { ProductComposition }");
+    expect(productCompositionSource).toContain(
+      'import type { ProductComposition }',
+    );
     expect(productCompositionSource).toContain('satisfies ProductComposition');
     expect(productCompositionSource).toMatch(/screens:\s*\{\s*\}/);
   });
@@ -94,7 +143,9 @@ describe('native composition root', () => {
       { path: './tsconfig.node.json' },
     ]);
     expect(appTsconfig.compilerOptions.moduleSuffixes).toEqual(['.tauri', '']);
-    expect(appTsconfig.compilerOptions.paths).not.toHaveProperty('@native-target');
+    expect(appTsconfig.compilerOptions.paths).not.toHaveProperty(
+      '@native-target',
+    );
     expect(nodeTsconfig.compilerOptions.tsBuildInfoFile).toBe(
       './node_modules/.tmp/tsconfig.node.tsbuildinfo',
     );
@@ -108,7 +159,9 @@ describe('native composition root', () => {
 
   it('does not maintain JavaScript target identity files', () => {
     for (const os of ['android', 'ios', 'linux', 'macos', 'windows']) {
-      expect(existsSync(join(process.cwd(), `src/target.${os}.ts`))).toBe(false);
+      expect(existsSync(join(process.cwd(), `src/target.${os}.ts`))).toBe(
+        false,
+      );
     }
   });
 
@@ -120,7 +173,9 @@ describe('native composition root', () => {
     '%s ensures the render-core WASM artifact before Vite starts',
     (script) => {
       expect(packageJson.scripts[`pre${script}`]).toBe('pnpm prepare:wasm');
-      expect(packageJson.scripts['prepare:wasm']).toContain('@repo/render-core ensure:wasm');
+      expect(packageJson.scripts['prepare:wasm']).toContain(
+        '@repo/render-core ensure:wasm',
+      );
     },
   );
 
@@ -193,7 +248,9 @@ describe('native composition root', () => {
   });
 
   it('uses the same frontend config for macOS and iOS commands', () => {
-    expect(packageJson.scripts['dev:macos']).toBe(packageJson.scripts['dev:ios']);
+    expect(packageJson.scripts['dev:macos']).toBe(
+      packageJson.scripts['dev:ios'],
+    );
     expect(packageJson.scripts['dev:macos']).toBe('vite');
     expect(packageJson.scripts['build:frontend']).toBe(
       packageJson.scripts['build:ios'],

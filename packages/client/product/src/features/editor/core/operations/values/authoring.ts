@@ -28,7 +28,10 @@ import {
   propagateValueSources,
 } from '@repo/workspace';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 
 // ── createTokenSet ──────────────────────────────────────────────────────
@@ -42,18 +45,33 @@ async function _createTokenSet(
     if (!result.ok) return mutationFailure('create-set-failed', result);
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: { code: 'create-set-failed', message: e instanceof Error ? e.message : String(e) } };
+    return {
+      ok: false,
+      error: {
+        code: 'create-set-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
   }
 }
 
 /** Adds a token set to the store. */
-export async function createTokenSet(input: CreateTokenSetInput): Promise<TokenAuthoringResult> {
+export async function createTokenSet(
+  input: CreateTokenSetInput,
+  context?: WorkspaceOperationContext,
+): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Create token set', (mutation) =>
-    _createTokenSet(mutation.tokens(), input),
+  return executeOperationAction(
+    doc,
+    'Create token set',
+    (mutation) => _createTokenSet(mutation.tokens(), input),
+    context,
   );
 }
 
@@ -73,29 +91,46 @@ async function _setToken(
     if (!result.ok) return mutationFailure('set-token-failed', result);
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: { code: 'set-token-failed', message: e instanceof Error ? e.message : String(e) } };
+    return {
+      ok: false,
+      error: {
+        code: 'set-token-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
   }
 }
 
 /** Writes a token at `path` inside `setId` (creates or replaces). */
-export async function setToken(input: SetTokenInput): Promise<TokenAuthoringResult> {
+export async function setToken(
+  input: SetTokenInput,
+  context?: WorkspaceOperationContext,
+): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Set token', async (mutation) => {
-    const oldPath = doc.tokenStore.getToken(input.tokenId)?.path;
-    const result = await _setToken(mutation.tokens(), input);
-    if (result.ok) {
-      propagateValueSources(
-        doc,
-        mutation,
-        new Set(oldPath ? [oldPath, input.path] : [input.path]),
-        TOKEN_GEOMETRY_PROPAGATION,
-      );
-    }
-    return result;
-  });
+  return executeOperationAction(
+    doc,
+    'Set token',
+    async (mutation) => {
+      const oldPath = doc.tokenStore.getToken(input.tokenId)?.path;
+      const result = await _setToken(mutation.tokens(), input);
+      if (result.ok) {
+        propagateValueSources(
+          doc,
+          mutation,
+          new Set(oldPath ? [oldPath, input.path] : [input.path]),
+          TOKEN_GEOMETRY_PROPAGATION,
+        );
+      }
+      return result;
+    },
+    context,
+  );
 }
 
 // ── removeToken ─────────────────────────────────────────────────────────
@@ -118,29 +153,46 @@ async function _removeToken(
     }
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: { code: 'remove-token-failed', message: e instanceof Error ? e.message : String(e) } };
+    return {
+      ok: false,
+      error: {
+        code: 'remove-token-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
   }
 }
 
 /** Removes the token at `path` inside `setId`. */
-export async function removeToken(input: RemoveTokenInput): Promise<TokenAuthoringResult> {
+export async function removeToken(
+  input: RemoveTokenInput,
+  context?: WorkspaceOperationContext,
+): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Remove token', async (mutation) => {
-    const path = doc.tokenStore.getToken(input.tokenId)?.path;
-    const result = await _removeToken(mutation.tokens(), input);
-    if (result.ok && path) {
-      propagateValueSources(
-        doc,
-        mutation,
-        new Set([path]),
-        TOKEN_GEOMETRY_PROPAGATION,
-      );
-    }
-    return result;
-  });
+  return executeOperationAction(
+    doc,
+    'Remove token',
+    async (mutation) => {
+      const path = doc.tokenStore.getToken(input.tokenId)?.path;
+      const result = await _removeToken(mutation.tokens(), input);
+      if (result.ok && path) {
+        propagateValueSources(
+          doc,
+          mutation,
+          new Set([path]),
+          TOKEN_GEOMETRY_PROPAGATION,
+        );
+      }
+      return result;
+    },
+    context,
+  );
 }
 
 // ── renameToken ─────────────────────────────────────────────────────────
@@ -157,13 +209,21 @@ async function _renameToken(
     );
     if (!result.ok) {
       return mutationFailure(
-        result.reason === 'TokenNameConflict' ? 'rename-conflict' : 'rename-token-failed',
+        result.reason === 'TokenNameConflict'
+          ? 'rename-conflict'
+          : 'rename-token-failed',
         result,
       );
     }
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: { code: 'rename-token-failed', message: e instanceof Error ? e.message : String(e) } };
+    return {
+      ok: false,
+      error: {
+        code: 'rename-token-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
   }
 }
 
@@ -174,13 +234,22 @@ async function _renameToken(
  * tokens' refs + node bindings) is NOT performed here — that's the separate
  * `renameTokenWithConsumers` operation.
  */
-export async function renameToken(input: RenameTokenInput): Promise<TokenAuthoringResult> {
+export async function renameToken(
+  input: RenameTokenInput,
+  context?: WorkspaceOperationContext,
+): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Rename token', (mutation) =>
-    _renameToken(mutation.tokens(), input),
+  return executeOperationAction(
+    doc,
+    'Rename token',
+    (mutation) => _renameToken(mutation.tokens(), input),
+    context,
   );
 }
 
@@ -215,8 +284,14 @@ type TokenMutationResult =
   | TokenThemeGroupRecordCreateResult
   | TokenThemeRecordCreateResult;
 
-type TokenMutationFailure = Extract<TokenMutationResult, { readonly ok: false }>;
-type TokenLookupFailure = Exclude<TokenRemoveResult, { readonly kind: 'Found' }>;
+type TokenMutationFailure = Extract<
+  TokenMutationResult,
+  { readonly ok: false }
+>;
+type TokenLookupFailure = Exclude<
+  TokenRemoveResult,
+  { readonly kind: 'Found' }
+>;
 
 export type TokenAuthoringResult =
   | { readonly ok: true }
@@ -274,18 +349,33 @@ async function _createThemeGroup(
     if (!result.ok) return mutationFailure('create-collection-failed', result);
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: { code: 'create-collection-failed', message: e instanceof Error ? e.message : String(e) } };
+    return {
+      ok: false,
+      error: {
+        code: 'create-collection-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
   }
 }
 
 /** Adds a token collection to the store. */
-export async function createTokenThemeGroup(input: CreateTokenThemeGroupInput): Promise<TokenAuthoringResult> {
+export async function createTokenThemeGroup(
+  input: CreateTokenThemeGroupInput,
+  context?: WorkspaceOperationContext,
+): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Create collection', (mutation) =>
-    _createThemeGroup(mutation.tokens(), input),
+  return executeOperationAction(
+    doc,
+    'Create collection',
+    (mutation) => _createThemeGroup(mutation.tokens(), input),
+    context,
   );
 }
 
@@ -300,18 +390,33 @@ async function _addTheme(
     if (!result.ok) return mutationFailure('add-mode-failed', result);
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: { code: 'add-mode-failed', message: e instanceof Error ? e.message : String(e) } };
+    return {
+      ok: false,
+      error: {
+        code: 'add-mode-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
   }
 }
 
 /** Adds a token mode to the store. */
-export async function addTokenTheme(input: AddTokenThemeInput): Promise<TokenAuthoringResult> {
+export async function addTokenTheme(
+  input: AddTokenThemeInput,
+  context?: WorkspaceOperationContext,
+): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Add mode', (mutation) =>
-    _addTheme(mutation.tokens(), input),
+  return executeOperationAction(
+    doc,
+    'Add mode',
+    (mutation) => _addTheme(mutation.tokens(), input),
+    context,
   );
 }
 
@@ -325,30 +430,47 @@ async function _setActiveTheme(
     store.setActiveTokenTheme(input.themeGroupId, input.themeId);
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: { code: 'set-active-mode-failed', message: e instanceof Error ? e.message : String(e) } };
+    return {
+      ok: false,
+      error: {
+        code: 'set-active-mode-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
   }
 }
 
 /** Sets the active mode for a collection (shared theme context). */
-export async function setActiveTokenTheme(input: SetActiveTokenThemeInput): Promise<TokenAuthoringResult> {
+export async function setActiveTokenTheme(
+  input: SetActiveTokenThemeInput,
+  context?: WorkspaceOperationContext,
+): Promise<TokenAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Set active mode', async (mutation) => {
-    const before = captureValueSourceResolutions(
-      doc,
-      TOKEN_GEOMETRY_PROPAGATION,
-    );
-    const result = await _setActiveTheme(mutation.tokens(), input);
-    if (result.ok) {
-      propagateChangedValueSources(
+  return executeOperationAction(
+    doc,
+    'Set active mode',
+    async (mutation) => {
+      const before = captureValueSourceResolutions(
         doc,
-        mutation,
-        before,
         TOKEN_GEOMETRY_PROPAGATION,
       );
-    }
-    return result;
-  });
+      const result = await _setActiveTheme(mutation.tokens(), input);
+      if (result.ok) {
+        propagateChangedValueSources(
+          doc,
+          mutation,
+          before,
+          TOKEN_GEOMETRY_PROPAGATION,
+        );
+      }
+      return result;
+    },
+    context,
+  );
 }

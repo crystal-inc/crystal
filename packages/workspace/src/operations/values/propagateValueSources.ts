@@ -20,7 +20,21 @@
 
 import { resolveSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
 import type { ValueSource } from '@repo/engine/nodes';
-import { compositePropertySourceTargetForBinding, compositePropertySourceTargetForToken, findReferences, isPropertySourceTarget, preparePropertySource, type PropertySourceResult, resolveAndWriteSource, asPureReference, type TokenPreviewOwner, type TokenResolutionSnapshot, type TokenStore, type TokenValue } from '@repo/engine/tokens';
+import {
+  compositePropertySourceTargetForBinding,
+  compositePropertySourceTargetForToken,
+  findReferences,
+  isPropertySourceTarget,
+  preparePropertySource,
+  type PropertySourceResult,
+  resolveAndWriteSource,
+  asPureReference,
+  type TokenPreviewOwner,
+  type TokenPreviewSelection,
+  type TokenResolutionSnapshot,
+  type TokenStore,
+  type TokenValue,
+} from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import {
   consumerAddressKey,
@@ -35,6 +49,7 @@ import {
 
 export interface ValueSourcePropagationOptions {
   readonly excludePreviewOwner?: TokenPreviewOwner;
+  readonly previewSelection?: TokenPreviewSelection;
   /** Product-layer capability for settling the existing geometry projection in the same action. */
   readonly onConsumersResolved?: (
     pageId: string,
@@ -65,7 +80,7 @@ export function propagateValueSources(
   // canonical missing-source error and retain their last materialized value.
   const affectedPaths = new Set([
     ...changedPaths,
-    ...tokenStore.getAffectedTokenPaths(changedPaths),
+    ...tokenStore.getAffectedTokenPaths(changedPaths, options),
   ]);
   const propertySourceResults: PropertySourceResult[] = [];
 
@@ -90,14 +105,14 @@ export function propagateValueSources(
     graph.batchUpdate(() => {
       for (const address of consumers.values()) {
         const results = resolveAndWriteConsumer(
-            doc,
-            mutation,
-            tokenStore,
-            graph,
-            address,
-            preparedComposites,
-            options,
-          );
+          doc,
+          mutation,
+          tokenStore,
+          graph,
+          address,
+          preparedComposites,
+          options,
+        );
         propertySourceResults.push(...results);
         if (results.some(({ ok }) => ok)) resolvedConsumers.push(address);
       }
@@ -135,14 +150,14 @@ export function propagateAllValueSources(
     graph.batchUpdate(() => {
       for (const address of consumers) {
         const results = resolveAndWriteConsumer(
-            doc,
-            mutation,
-            tokenStore,
-            graph,
-            address,
-            preparedComposites,
-            options,
-          );
+          doc,
+          mutation,
+          tokenStore,
+          graph,
+          address,
+          preparedComposites,
+          options,
+        );
         propertySourceResults.push(...results);
         if (results.some(({ ok }) => ok)) resolvedConsumers.push(address);
       }
@@ -252,7 +267,8 @@ function consumerResolutionFingerprint(
       token?.value ?? null,
     ]);
     if (!token) return;
-    for (const reference of referencesInTokenValue(token.value)) visit(reference);
+    for (const reference of referencesInTokenValue(token.value))
+      visit(reference);
   };
   for (const reference of findReferences(source.source)) visit(reference);
   if (source.modifier) {
@@ -332,10 +348,7 @@ export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
       authoredSource: source.source,
       tokenSnapshot: {
         values: new Map(
-          [...snapshot.flatContext].map(([path, token]) => [
-            path,
-            token.value,
-          ]),
+          [...snapshot.flatContext].map(([path, token]) => [path, token.value]),
         ),
         enabledPaths: snapshot.enabledPaths,
       },
@@ -389,14 +402,13 @@ function resolveAndWriteConsumer(
   const baseFontSize = store.getBaseFontSize();
   const target = address.bindingTarget;
   const pureRef = asPureReference(entry.source);
-  const referencedType =
-    pureRef === null ? undefined : context.get(pureRef)?.type;
+  const propertyTarget = propertySourceTargetForConsumer(
+    address,
+    entry,
+    snapshot,
+  );
   const compositeTarget =
-    referencedType === undefined
-      ? entry.subField === undefined
-        ? null
-        : compositePropertySourceTargetForBinding(target)
-      : compositePropertySourceTargetForToken(referencedType);
+    propertyTarget?.kind === 'composite' ? propertyTarget : null;
   if (entry.subField !== undefined && compositeTarget !== null) {
     const compositeKey = JSON.stringify([
       pageId,
@@ -419,12 +431,12 @@ function resolveAndWriteConsumer(
     }
     return propertySourceResults;
   }
-  if (isPropertySourceTarget(target) && entry.subField === undefined) {
+  if (propertyTarget && compositeTarget === null) {
     propertySourceResults.push(
       setPropertySource(doc, mutation, {
         pageId,
         sceneTarget: address.sceneTarget,
-        bindingTarget: target,
+        bindingTarget: propertyTarget!,
         authoredSource: entry.source,
         tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
         ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
@@ -472,4 +484,26 @@ function updateCompositeDiagnostics(
     if (result.ok) doc.propertySourceDiagnostics.resolve(address);
     else doc.propertySourceDiagnostics.record(address, candidate, result.error);
   }
+}
+
+/** Same Property/composite admission for durable propagation and ephemeral plans. */
+export function propertySourceTargetForConsumer(
+  address: ConsumerAddress,
+  source: ValueSource,
+  snapshot: TokenResolutionSnapshot,
+) {
+  const pureRef = asPureReference(source.source);
+  const referencedType =
+    pureRef === null ? undefined : snapshot.flatContext.get(pureRef)?.type;
+  const composite =
+    referencedType === undefined
+      ? source.subField === undefined
+        ? null
+        : compositePropertySourceTargetForBinding(address.bindingTarget)
+      : compositePropertySourceTargetForToken(referencedType);
+  if (source.subField !== undefined && composite !== null) return composite;
+  return source.subField === undefined &&
+    isPropertySourceTarget(address.bindingTarget)
+    ? address.bindingTarget
+    : null;
 }

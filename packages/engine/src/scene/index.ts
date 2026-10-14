@@ -1,3 +1,7 @@
+export type {
+  SceneGraphTransactionSource,
+  SceneGraphWriteFact,
+} from './observerBatch';
 export type { RecentNodeChange } from './RecentChanges';
 export {
   SceneGraph,
@@ -6,11 +10,14 @@ export {
   type StructureListener,
   type AllListener,
   type SceneGraphBatchInfo,
+  type SceneGraphCausalBatchInfo,
+  type CausalAllListener,
 } from './SceneGraph';
 export {
   COLLECTION_KEYS,
   type AddNodeOptions,
   type SceneGraphLike,
+  type SceneGraphCausalSubscription,
   type SceneGraphsByPage,
   type CollectionKey,
   type CollectionItem,
@@ -53,6 +60,10 @@ export {
 } from './resolvedInstanceTree';
 export {
   transact,
+  installLocalMutationGuard,
+  assertLocalMutationAllowed,
+  runLocalMutationRollback,
+  LocalMutationDeniedError,
   type LocalOrigin,
   type LocalOriginKind,
 } from '../crdt/transact';
@@ -142,6 +153,9 @@ export type {
   LocalSceneChangeKind,
   LocalSceneComponentPatch,
   LocalSceneSize,
+  LocalSceneOwnerOptions,
+  LocalSceneOwnerRole,
+  LocalSceneReadOptions,
   LocalSceneView,
   OverlayOwner,
   OwnedLocalScene,

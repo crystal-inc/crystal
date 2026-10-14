@@ -30,6 +30,8 @@ import {
   nativeViewportCalls,
   nativeWork,
   setupProductCanvasHarness,
+  showSideLayers,
+  showMainLayers,
   persistedProduct,
   type ProductCanvasHostFactory,
 } from '../../../../packages/client/product/__tests__/editor/core/workspace/_productCanvasHarness';
@@ -44,104 +46,107 @@ const createHost: ProductCanvasHostFactory = ({
   setResourceTarget,
 }) => {
   let canvasActivation = 0;
-  return {
-    ...createTauriRenderCoreHost({
-      textMeasurement: inertTextMeasurement(),
-      invoke: async (command, args) => {
-        nativeBoundary.push({
-          owner: nativeWork.indexOf(work),
-          command,
-          args,
-        });
-        if (
-          fixture.useProductionResourceBudget &&
-          [
-            'claim_canvas_resource_budget',
-            'read_canvas_resource_budget',
-            'set_canvas_resource_budget',
-            'discard_canvas_derived_resources',
-          ].includes(command)
-        ) {
-          if (command === 'set_canvas_resource_budget') {
-            const intent = args as {
-              revision: number;
-              targetBytes: number;
-            };
-            setResourceTarget(intent.revision, intent.targetBytes);
-            work.budgets.push(intent.targetBytes);
-            if (fixture.pendingQuotaReply) {
-              const pending = fixture.pendingQuotaReply;
-              fixture.pendingQuotaReply = null;
-              pending.entered(nativeWork.indexOf(work));
-              await pending.reply;
-            }
-          }
-          if (command === 'discard_canvas_derived_resources') work.discards++;
-          return resourceSnapshot();
-        }
-        if (command === 'resize_surface') {
-          const dimensions = args as { width: number; height: number };
-          work.sizes.push([dimensions.width, dimensions.height]);
-        } else if (command === 'set_canvas_output_rect') {
-          const { rect } = args as {
-            rect: (typeof work.rects)[number];
+  const host = createTauriRenderCoreHost({
+    textMeasurement: inertTextMeasurement(),
+    invoke: async (command, args) => {
+      nativeBoundary.push({
+        owner: nativeWork.indexOf(work),
+        command,
+        args,
+      });
+      if (
+        fixture.useProductionResourceBudget &&
+        [
+          'claim_canvas_resource_budget',
+          'read_canvas_resource_budget',
+          'set_canvas_resource_budget',
+          'discard_canvas_derived_resources',
+        ].includes(command)
+      ) {
+        if (command === 'set_canvas_resource_budget') {
+          const intent = args as {
+            revision: number;
+            targetBytes: number;
           };
-          if (rect.width <= 0 || rect.height <= 0)
-            throw new Error('invalid canvas output geometry');
-          work.rects.push(rect);
-        } else if (command === 'set_canvas_active') {
-          const active = (args as { active: boolean }).active;
-          work.active.push(active);
-          return active
-            ? nativeWork.indexOf(work) === 0
-              ? String(++canvasActivation)
-              : `${nativeWork.indexOf(work)}:${++canvasActivation}`
-            : null;
-        } else if (command === 'frame_commit') {
-          const bytes = args as Uint8Array;
-          const data = new DataView(
-            bytes.buffer,
-            bytes.byteOffset,
-            bytes.byteLength,
-          );
-          let offset = 12;
-          for (let index = 0; index < data.getUint16(6, true); index++) {
-            const tag = data.getUint8(offset);
-            const length = data.getUint32(offset + 4, true);
-            const body = bytes.subarray(offset + 8, offset + 8 + length);
-            const value = new DataView(
-              body.buffer,
-              body.byteOffset,
-              body.byteLength,
-            );
-            if (tag === FRAME_RECORD.APPLY_DELTAS) {
-              work.deltas++;
-              applyDeltaV2ToPool(scene, body.slice().buffer);
-            } else if (tag === FRAME_RECORD.SET_VIEWPORT)
-              viewports.push([
-                value.getFloat32(0, true),
-                value.getFloat32(4, true),
-                value.getFloat32(8, true),
-                value.getFloat32(12, true),
-                value.getFloat32(16, true),
-                value.getFloat32(20, true),
-              ]);
-            else if (tag === FRAME_RECORD.SET_CHROME)
-              work.selection = value.getUint16(0, true);
-            offset += 8 + length;
+          setResourceTarget(intent.revision, intent.targetBytes);
+          work.budgets.push(intent.targetBytes);
+          if (fixture.pendingQuotaReply) {
+            const pending = fixture.pendingQuotaReply;
+            fixture.pendingQuotaReply = null;
+            pending.entered(nativeWork.indexOf(work));
+            await pending.reply;
           }
-          work.renders++;
-          if (nativeWork.indexOf(work) === 1 && fixture.pendingSideFrame) {
-            const pending = fixture.pendingSideFrame;
-            fixture.pendingSideFrame = null;
-            pending.entered();
-            return pending.reply;
-          }
-          return 0;
         }
-        return undefined;
-      },
-    }),
+        if (command === 'discard_canvas_derived_resources') work.discards++;
+        return resourceSnapshot();
+      }
+      if (command === 'resize_surface') {
+        const dimensions = args as { width: number; height: number };
+        work.sizes.push([dimensions.width, dimensions.height]);
+      } else if (command === 'set_canvas_output_rect') {
+        const { rect } = args as {
+          rect: (typeof work.rects)[number];
+        };
+        if (rect.width <= 0 || rect.height <= 0)
+          throw new Error('invalid canvas output geometry');
+        work.rects.push(rect);
+      } else if (command === 'set_canvas_active') {
+        const active = (args as { active: boolean }).active;
+        work.active.push(active);
+        return active
+          ? nativeWork.indexOf(work) === 0
+            ? String(++canvasActivation)
+            : `${nativeWork.indexOf(work)}:${++canvasActivation}`
+          : null;
+      } else if (command === 'frame_commit') {
+        const bytes = args as Uint8Array;
+        const data = new DataView(
+          bytes.buffer,
+          bytes.byteOffset,
+          bytes.byteLength,
+        );
+        let offset = 12;
+        for (let index = 0; index < data.getUint16(6, true); index++) {
+          const tag = data.getUint8(offset);
+          const length = data.getUint32(offset + 4, true);
+          const body = bytes.subarray(offset + 8, offset + 8 + length);
+          const value = new DataView(
+            body.buffer,
+            body.byteOffset,
+            body.byteLength,
+          );
+          if (tag === FRAME_RECORD.APPLY_DELTAS) {
+            work.deltas++;
+            applyDeltaV2ToPool(scene, body.slice().buffer);
+          } else if (tag === FRAME_RECORD.SET_VIEWPORT)
+            viewports.push([
+              value.getFloat32(0, true),
+              value.getFloat32(4, true),
+              value.getFloat32(8, true),
+              value.getFloat32(12, true),
+              value.getFloat32(16, true),
+              value.getFloat32(20, true),
+            ]);
+          else if (tag === FRAME_RECORD.SET_CHROME)
+            work.selection = value.getUint16(0, true);
+          offset += 8 + length;
+        }
+        work.renders++;
+        if (nativeWork.indexOf(work) === 1 && fixture.pendingSideFrame) {
+          const pending = fixture.pendingSideFrame;
+          fixture.pendingSideFrame = null;
+          pending.entered();
+          return pending.reply;
+        }
+        return 0;
+      }
+      return undefined;
+    },
+  });
+  const { resourceBudget, ...transport } = host;
+  return {
+    ...transport,
+    ...(fixture.useProductionResourceBudget ? { resourceBudget } : {}),
     whenReady: fixture.prepareNativeHost,
   } satisfies NativeRenderCoreHost;
 };
@@ -179,7 +184,7 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
   await user.keyboard('{ArrowLeft}');
   const partition = separator.getAttribute('aria-valuenow');
   reconcile();
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await showSideLayers(user);
   await user.click(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',
@@ -287,7 +292,7 @@ it('restores before a preceding quota reply and preserves admission, geometry an
   await waitFor(() =>
     expect(nativeWork.some((work) => work.budgets.length > 0)).toBe(true),
   );
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await showSideLayers(user);
   await user.click(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',
@@ -361,13 +366,26 @@ it('restores before a preceding quota reply and preserves admission, geometry an
   ).toBe(restoredPartition);
   reconcile();
   await spaces[0]!.resourceBudgets.whenIdle();
-  // Main can retain its original admitted target throughout a clipped resize.
-  // Verify current admission, rather than require an unnecessary quota write.
+  // Reference-envelope mode cannot borrow another owner's reservation. Main's
+  // weighted demand exceeds its original 512 MiB while both panes are visible;
+  // its valid original admission remains usable and expansion stays deferred.
   const mainAdmission = spaces[0]!.resourceBudgets
     .read()
     .owners.find((owner) => owner.identity.id === 'main-canvas');
   expect(mainAdmission?.appliedBytes).toBeGreaterThan(1024 * 1024);
-  expect(mainAdmission?.expansionDeferred).toBe(false);
+  expect(spaces[0]!.resourceBudgets.read().policy.mode).toBe(
+    'reference-envelope',
+  );
+  expect(mainAdmission?.failure).toBeNull();
+  expect(mainAdmission?.appliedBytes).toBe(512 * 1024 * 1024);
+  expect(mainAdmission?.observation?.configuredTargetBytes).toBe(
+    mainAdmission?.appliedBytes,
+  );
+  expect(mainAdmission?.reservationBytes).toBe(mainAdmission?.appliedBytes);
+  expect(mainAdmission!.targetBytes).toBeGreaterThan(
+    mainAdmission!.reservationBytes,
+  );
+  expect(mainAdmission?.expansionDeferred).toBe(true);
   expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
   expect(nativeWork).toHaveLength(2);
   const returnedCamera = nativeViewportCalls[1]!.at(-1)!;
@@ -490,7 +508,16 @@ it('reconciles rapid split resize through the real native transport while a came
   );
   reconcile();
   const canvases = [...document.querySelectorAll('canvas')];
-  await user.click(canvases[1]!);
+  await showSideLayers(user);
+  const sideBox = canvases[1]!.getBoundingClientRect();
+  await user.pointer({
+    keys: '[MouseLeft]',
+    target: canvases[1]!,
+    coords: {
+      clientX: sideBox.left + sideBox.width / 2,
+      clientY: sideBox.top + sideBox.height / 2,
+    },
+  });
   let enter = () => {};
   let release = (_value: number) => {};
   const entered = new Promise<void>((resolve) => {
@@ -533,16 +560,25 @@ it('reconciles rapid split resize through the real native transport while a came
   await user.pointer({ keys: '[/MouseLeft]', target: separator });
   reconcile();
   expect(nativeWork[1]!.sizes).toHaveLength(surfaceStart);
+  const finalSideBox = canvases[1]!.getBoundingClientRect();
+  const mainOpening = canvases[0]!.closest<HTMLElement>(
+    '[data-canvas-opening]',
+  );
+  expect(mainOpening).not.toBeNull();
+  const finalMainBox = mainOpening!.getBoundingClientRect();
   release(0);
   await waitFor(() =>
     expect(nativeWork[1]!.rects.at(-1)).toMatchObject({
-      x: 562,
-      width: 350,
-      height: 600,
+      x: finalSideBox.left,
+      y: finalSideBox.top,
+      width: finalSideBox.width,
+      height: finalSideBox.height,
       dpr: 2,
     }),
   );
-  expect(nativeWork[1]!.sizes.slice(surfaceStart)).toEqual([[700, 1200]]);
+  expect(nativeWork[1]!.sizes.slice(surfaceStart)).toEqual([
+    [finalSideBox.width * 2, finalSideBox.height * 2],
+  ]);
   expect(nativeWork[1]!.rects.slice(rectStart)).toHaveLength(1);
   // The actual encoded camera and delivered native rect must cancel the pane's
   // origin movement, even when intermediate geometry is coalesced behind a frame.
@@ -560,7 +596,12 @@ it('reconciles rapid split resize through the real native transport while a came
     y: 0,
     width: window.innerWidth,
     height: window.innerHeight,
-    clip: { x: 0, y: 0, width: 562, height: window.innerHeight },
+    clip: {
+      x: finalMainBox.left,
+      y: finalMainBox.top,
+      width: finalMainBox.width,
+      height: finalMainBox.height,
+    },
   });
   expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
     100, 100,
@@ -639,6 +680,7 @@ it('keeps copied canonical content through persistent hidden-source discard, the
   await waitFor(() => expect(target.sceneGraph.getRootIds()).toHaveLength(0));
   await user.click(screen.getByRole('button', { name: 'Restore split' }));
   reconcile();
+  await showMainLayers(user);
   await user.click(
     within(screen.getByRole('tree', { name: 'Main layers' })).getByRole(
       'treeitem',

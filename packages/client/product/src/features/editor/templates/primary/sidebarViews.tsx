@@ -1,5 +1,6 @@
 import { type ComponentType } from 'react';
-import { File } from '@repo/ui-kit/icons';
+import { File, Puzzle } from '@repo/ui-kit/icons';
+import { PluginsView } from '@/features/plugin-host/ui/PluginsView';
 import { SidebarHomeView } from './SidebarHomeView';
 
 /** File view — chats and layers share the persistent workspace sidebar. */
@@ -14,6 +15,7 @@ function FileView() {
  */
 export const SIDEBAR_VIEWS = [
   { key: 'file', label: 'File', Icon: File, View: FileView },
+  { key: 'plugins', label: 'Plugins', Icon: Puzzle, View: PluginsView },
 ] as const satisfies ReadonlyArray<{
   key: string;
   label: string;
@@ -49,9 +51,10 @@ export const PANEL_NAV_VIEWS = viewsInOrder(PANEL_NAV_VIEW_ORDER);
  *  from `SIDEBAR_VIEWS` — these arrays only decide presence and order, so the
  *  surfaces can't drift apart.
  *
- *  Empty for now: the panel's own nav carries every shipped view. The chip
- *  cluster stays wired so a future window-level view is one key here. */
-const TOP_BAR_VIEW_ORDER = [] as const satisfies readonly SidebarView[];
+ *  Plugins opens its existing installation and sandbox controls from one chip. */
+const TOP_BAR_VIEW_ORDER = [
+  'plugins',
+] as const satisfies readonly SidebarView[];
 
 export const TOP_BAR_VIEWS = viewsInOrder(TOP_BAR_VIEW_ORDER);
 

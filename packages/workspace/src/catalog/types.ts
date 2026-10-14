@@ -1,3 +1,10 @@
+import type {
+  AccessLevel,
+  AvatarReference,
+  ResourceCapabilities,
+  TeamRole,
+} from '@repo/api-contracts';
+
 type BrandedString<Name extends string> = string & {
   readonly __brand: Name;
 };
@@ -29,6 +36,27 @@ export interface Team {
   updatedAt: number;
 }
 
+export type TeamSummary = Omit<Team, 'createdBy'> & {
+  description: string | null;
+  avatar: AvatarReference | null;
+} & (
+    | {
+        authority: 'local';
+        createdBy: UserId;
+        role: null;
+        contentAccess: null;
+        capabilities: null;
+      }
+    | {
+        authority: 'hosted';
+        createdBy: UserId | null;
+        role: TeamRole;
+        contentAccess: AccessLevel;
+        capabilities: ResourceCapabilities;
+        revision: number;
+      }
+  );
+
 export interface Project {
   id: ProjectId;
   teamId: TeamId;
@@ -47,12 +75,15 @@ export interface ProjectWorkspaceLocation {
   projectId: ProjectId;
 }
 
-/**
- * Every workspace lives in a project. There is no unlocated workspace, so this
- * is a union of one — kept as a named alias because the location is a concept
- * the catalog speaks, and a second placement would land here.
- */
-export type WorkspaceLocation = ProjectWorkspaceLocation;
+export interface DraftWorkspaceLocation {
+  kind: 'draft';
+  userId: UserId;
+}
+
+/** Drafts are personal resources outside the team hierarchy. */
+export type WorkspaceLocation =
+  | DraftWorkspaceLocation
+  | ProjectWorkspaceLocation;
 
 export interface Workspace {
   id: WorkspaceId;
@@ -85,7 +116,7 @@ export interface WorkspaceSummary extends Workspace {
 
 export interface RecentWorkspaceQuery {
   kind: 'recent';
-  teamId: TeamId;
+  teamId: TeamId | null;
   userId: UserId;
 }
 
@@ -95,7 +126,27 @@ export interface ProjectWorkspaceQuery {
   projectId: ProjectId;
 }
 
-export type WorkspaceQuery = RecentWorkspaceQuery | ProjectWorkspaceQuery;
+export interface DraftWorkspaceQuery {
+  kind: 'drafts';
+  userId: UserId;
+}
+
+export interface SharedWorkspaceQuery {
+  kind: 'shared-with-me';
+  userId: UserId;
+}
+
+export interface FavoriteWorkspaceQuery {
+  kind: 'favorites';
+  userId: UserId;
+}
+
+export type WorkspaceQuery =
+  | RecentWorkspaceQuery
+  | ProjectWorkspaceQuery
+  | DraftWorkspaceQuery
+  | SharedWorkspaceQuery
+  | FavoriteWorkspaceQuery;
 
 export interface CreateProjectInput {
   id: ProjectId;

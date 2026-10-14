@@ -8,7 +8,7 @@ import { createActivePageStore } from '../stores/activePage';
 import { createEditingStore } from '../stores/editing';
 import { createCanvasViewportSizeStore } from '../stores/canvasViewportSize';
 import { createRendererStatusStore } from '../stores/rendererStatus';
-import { createLocalPresenceProvider } from '../engine/presenceProvider';
+import { getDocumentPresence } from '../engine/presenceProvider';
 import { captureSelectionSnapshot } from './captureSelection';
 import { createCreationPropertyCaptureContext } from '../creation-property-memory/currentCreationPropertyContext';
 import { captureCreationProperties } from '../creation-property-memory/captureCurrentCreationProperties';
@@ -91,7 +91,7 @@ export function createPageCanvasSession(
     acceptsCommands,
     isResourceCurrent: () =>
       lifetimeSignal?.aborted !== true && document.getPage(page.id) === page,
-    presence: createLocalPresenceProvider(),
+    presence: getDocumentPresence(document, descriptor.viewId),
     state: {
       scene,
       selection,

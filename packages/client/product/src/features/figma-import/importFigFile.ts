@@ -10,7 +10,11 @@
 
 import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
 import { finalizeSourceImport } from '@repo/workspace/operations';
-import { registerImportedWorkspace } from '@/features/workspace-catalog';
+import {
+  registerImportedWorkspace,
+  type RegisterImportedWorkspaceOptions,
+  type CommittedWorkspace,
+} from '@/features/workspace-catalog';
 import { parseFigFile } from './parseFigFile';
 import { buildTree } from './buildTree';
 import { buildComponentLibrary } from './convertNode';
@@ -25,12 +29,13 @@ import type { ImportWarning } from './importWarnings';
 // workspace open.
 
 export interface FigmaImportResult {
+  committed?: CommittedWorkspace;
   /** The new workspace to navigate to. */
   workspaceId: string;
   /** Client-side fidelity losses recorded during conversion (unsupported layer
    *  types, blend modes, effects, emoji paints, substituted fonts, …). Empty when
    *  the import was clean. Collection import controls surface these in an amber
-   *  summary and gate navigation behind an explicit "Open workspace" click. */
+   *  summary and gate navigation behind an explicit "Open file" click. */
   warnings: ImportWarning[];
   /** Release the warm import handoff when the caller abandons this workspace.
    *  Navigation transfers ownership to the editor, so callers must not dispose
@@ -39,6 +44,9 @@ export interface FigmaImportResult {
 }
 
 export interface ImportFigFileOptions {
+  beforeRegister?: () => void | Promise<void>;
+  hosted?: RegisterImportedWorkspaceOptions['hosted'];
+  assertCurrent?: () => void;
   catalog: WorkspaceCatalog;
   /** The project the import lands in — every workspace belongs to one. */
   location: WorkspaceLocation;
@@ -50,7 +58,11 @@ export async function importFigFile(
   file: File,
   options: ImportFigFileOptions,
 ): Promise<FigmaImportResult> {
+  options.assertCurrent?.();
+  options.hosted?.runtime.scope.assertActive();
   const { nodeChanges, blobs, zipImages } = await parseFigFile(file);
+  options.assertCurrent?.();
+  options.hosted?.runtime.scope.assertActive();
   const tree = buildTree(nodeChanges);
 
   // tree root is DOCUMENT, children are CANVAS (pages)
@@ -81,7 +93,12 @@ export async function importFigFile(
   // off-document, stages every asset once, and inserts all pages as ONE atomic
   // (it maps IR pages to doc pages positionally, allocating surplus outside the
   // atomic so the page-registry observer can see them before the insert).
-  const { workspaceId, dispose } = await registerImportedWorkspace({
+  options.assertCurrent?.();
+  options.hosted?.runtime.scope.assertActive();
+  await options.beforeRegister?.();
+  options.assertCurrent?.();
+  options.hosted?.runtime.scope.assertActive();
+  const { workspaceId, dispose, committed } = await registerImportedWorkspace({
     ...options,
     workspaceName,
     populate: async (doc) => {
@@ -91,5 +108,5 @@ export async function importFigFile(
 
   // The `.fig` importer's `ImportWarning` is already the unified IR shape; copy
   // into a mutable array to match the (mutable) public result type.
-  return { workspaceId, warnings: [...ir.warnings], dispose };
+  return { workspaceId, warnings: [...ir.warnings], dispose, committed };
 }

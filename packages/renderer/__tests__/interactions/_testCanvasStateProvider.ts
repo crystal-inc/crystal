@@ -30,6 +30,7 @@ export function testCanvasStateProvider(
   pageId = 'page-1',
 ): CanvasStateProvider {
   return {
+    isEditable: () => true,
     getActivePageId: () => pageId,
     getComponentIndex: () => createTestComponentIndex(graph, pageId),
     commitEditIntents: async (_label: string, intents: readonly EditIntent[]) =>

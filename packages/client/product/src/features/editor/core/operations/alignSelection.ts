@@ -10,7 +10,7 @@ import {
 } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 const ANCHOR_LABELS: Record<AlignAxis, Record<AlignAnchor, string>> = {
   horizontal: {
@@ -71,10 +71,10 @@ export async function alignSelection(
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  return runWorkspaceAction(
+  return executeOperationAction(
     doc,
     ANCHOR_LABELS[input.axis][input.anchor],
     () => _alignSelection(input, context),
-    context?.captureSelection,
+    context,
   );
 }

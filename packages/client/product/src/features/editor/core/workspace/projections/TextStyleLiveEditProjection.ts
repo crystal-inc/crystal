@@ -16,7 +16,13 @@ import type {
   SceneGraphLike,
 } from '@repo/engine/scene';
 import { bindingTargetKey, type BindingTarget } from '@repo/engine/tokens';
-import { LiveEditSession, type LiveEditProjection } from '@repo/renderer';
+import {
+  LiveEditSession,
+  createAuthoredLocalScenePublisher,
+  type LiveEditProjection,
+  type PresenceProvider,
+} from '@repo/renderer';
+import { generateId } from '@repo/shared';
 import type {
   SceneGraph,
   WorkspaceDoc,
@@ -71,9 +77,15 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
   private readonly owner: OverlayOwner;
   private readonly localScene: LocalSceneView;
   private readonly ownedScene: OwnedLocalScene;
+  private readonly publisher:
+    | ReturnType<typeof createAuthoredLocalScenePublisher>
+    | undefined;
   private relativeRange: TextRelativeRange | undefined;
   private activeIntent: TextStyleLiveEditIntent | undefined;
   private unsubscribeGraph: (() => void) | undefined;
+  private unsubscribeInvalidation: (() => void) | undefined;
+  private readonly presence: PresenceProvider | undefined;
+  private readonly invalidate: () => void;
   private applyingCommit = false;
   private invalidated = false;
   private projectedNodeIds = new Set<string>();
@@ -83,6 +95,9 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
     readonly pageId: string;
     readonly owner: OverlayOwner;
     readonly localScene: LocalSceneView;
+    readonly presence?: PresenceProvider;
+    readonly gestureId?: string;
+    readonly invalidate: () => void;
   }) {
     const page = options.doc.getPage(options.pageId);
     if (!page) throw new Error(`Workspace page not found: ${options.pageId}`);
@@ -91,7 +106,16 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
     this.graph = page.sceneGraph;
     this.owner = options.owner;
     this.localScene = options.localScene;
-    this.ownedScene = options.localScene.forOwner(options.owner);
+    this.presence = options.presence;
+    this.invalidate = options.invalidate;
+    this.publisher = options.presence
+      ? createAuthoredLocalScenePublisher(
+          options.presence,
+          options.gestureId ?? generateId(),
+        )
+      : undefined;
+    const scene = options.localScene.forOwner(options.owner);
+    this.ownedScene = this.publisher?.wrap(scene) ?? scene;
   }
 
   capture(): undefined {
@@ -103,6 +127,8 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
     this.activeIntent = undefined;
     this.invalidated = false;
     this.projectedNodeIds.clear();
+    this.unsubscribeInvalidation =
+      this.presence?.subscribeLocalEditInvalidation?.(this.invalidate);
     this.unsubscribeGraph = this.graph.subscribeAll((dirtyIds) => {
       if (this.applyingCommit || !this.activeIntent) return;
       if (
@@ -196,12 +222,15 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
   }
 
   release(): void {
+    this.unsubscribeInvalidation?.();
+    this.unsubscribeInvalidation = undefined;
     this.unsubscribeGraph?.();
     this.unsubscribeGraph = undefined;
     this.activeIntent = undefined;
     this.relativeRange = undefined;
     this.projectedNodeIds.clear();
-    this.localScene.releaseOwner(this.owner);
+    this.ownedScene.clear();
+    this.publisher?.clear();
   }
 
   private captureRange(intent: TextStyleLiveEditIntent): void {
@@ -344,6 +373,7 @@ function freezeIntent(
 
 /** Text-mark specialization of the shared one-shot live-edit lifecycle. */
 export class TextStyleLiveEditSession {
+  private committing = false;
   private readonly session: LiveEditSession<
     TextStyleLiveEditIntent,
     undefined,
@@ -357,28 +387,41 @@ export class TextStyleLiveEditSession {
     readonly pageId: string;
     readonly localScene: LocalSceneView;
     readonly owner?: OverlayOwner;
+    readonly presence?: PresenceProvider;
+    readonly gestureId?: string;
     readonly captureSelection?: () => SelectionSnapshot;
     readonly topLevel?: boolean;
   }) {
     const owner = options.owner ?? Symbol('text-style-live-edit');
+    const gestureId = options.gestureId ?? generateId();
     const page = options.doc.getPage(options.pageId);
     if (!page) throw new Error(`Workspace page not found: ${options.pageId}`);
     const projection = new TextStyleLiveEditProjection({
       ...options,
       owner,
+      gestureId,
+      invalidate: () => {
+        if (!this.committing) this.session.cancel();
+      },
     });
     this.session = new LiveEditSession({
       owner,
       projection,
       readLatest: () => page.sceneGraph,
       getCommitIdentity: () => options.doc.getPage(options.pageId)?.sceneGraph,
-      runAction: (label, action) =>
-        (options.topLevel ? submitWorkspaceAction : runWorkspaceAction)(
-          options.doc,
-          label,
-          action,
-          options.captureSelection,
-        ),
+      runAction: async (label, action) => {
+        const end = options.presence?.beginAuthoredCommit?.(gestureId);
+        try {
+          await (options.topLevel ? submitWorkspaceAction : runWorkspaceAction)(
+            options.doc,
+            label,
+            action,
+            options.captureSelection,
+          );
+        } finally {
+          end?.();
+        }
+      },
     });
   }
 
@@ -391,7 +434,15 @@ export class TextStyleLiveEditSession {
   }
 
   commit(label: string): Promise<void> {
-    return this.session.commit(label);
+    this.committing = true;
+    try {
+      return this.session.commit(label).finally(() => {
+        this.committing = false;
+      });
+    } catch (error) {
+      this.committing = false;
+      throw error;
+    }
   }
 
   cancel(): void {

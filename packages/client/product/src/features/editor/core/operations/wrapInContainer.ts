@@ -1,3 +1,5 @@
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import type {
   WrapInContainerInput,
   OperationResult,
@@ -6,7 +8,6 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import type { NodeId } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import {
   wrapInContainer as engineWrapInContainer,
   maybeAbsorbAfterPlace,
@@ -61,8 +62,9 @@ export async function _wrapInContainer(
  */
 export async function wrapInContainer(
   input: WrapInContainerInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ containerId: NodeId }>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
@@ -72,7 +74,7 @@ export async function wrapInContainer(
   if (input.nodeIds.length === 0) return _wrapInContainer(input);
   let graph: SceneGraphLike;
   try {
-    graph = requireGraph();
+    graph = context?.graph ?? requireGraph();
   } catch (e) {
     return {
       ok: false,
@@ -82,7 +84,10 @@ export async function wrapInContainer(
       },
     };
   }
-  return runWorkspaceAction(doc, 'Wrap in container', () =>
-    _wrapInContainer(input, graph),
+  return executeOperationAction(
+    doc,
+    'Wrap in container',
+    () => _wrapInContainer(input, graph),
+    context,
   );
 }

@@ -17,7 +17,7 @@ export function CurrentTeamProject({
 
   if (projects.isPending) {
     return (
-      <CollectionPage.Frame aria-label='Project workspace collection'>
+      <CollectionPage.Frame aria-label='Project file collection'>
         <CollectionPage.Toolbar aria-label='Project actions' />
         <CollectionPage.Content>
           <CollectionLoading name='Project' />
@@ -28,7 +28,7 @@ export function CurrentTeamProject({
 
   if (projects.isError) {
     return (
-      <CollectionPage.Frame aria-label='Project workspace collection'>
+      <CollectionPage.Frame aria-label='Project file collection'>
         <CollectionPage.Toolbar aria-label='Project actions' />
         <CollectionPage.Content>
           <CollectionError

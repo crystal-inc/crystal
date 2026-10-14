@@ -44,6 +44,8 @@ export async function setInstanceProperty(
       graph,
       doc,
       context?.captureSelection,
+      false,
+      context,
     );
     return { ok: true };
   } catch (error) {

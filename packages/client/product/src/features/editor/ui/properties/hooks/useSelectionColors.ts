@@ -18,12 +18,16 @@ import {
 import { useTokenEditor } from '@/features/tokens/panel/editor/useTokenEditor';
 import { colorTokenValue } from '@/features/editor/core/values/binding';
 import { remainingSelectionColors } from '@/features/editor/core/operations/selection-colors/remainingSelectionColors';
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
+import { useWorkspacePresence } from '@/features/editor/core/workspace/collaboration/useWorkspacePresence';
 import { offersSelectionColors } from '@/features/editor/core/operations/selection-colors/offersSelectionColors';
 
 /** Derived color rows; the active edit owns a snapshot of their exact slots. */
 export function useSelectionColors() {
   const doc = useWorkspaceDoc();
-  const { targets, graph } = useSelectedScene();
+  const canvas = useOptionalCanvasSession();
+  const presence = useWorkspacePresence();
+  const { targets, addresses, graph } = useSelectedScene('except-position');
   const pageId = useScenePageId();
   const session = useRef<SelectionColorEditSession | null>(null);
   const tokenEditor = useTokenEditor();
@@ -34,10 +38,10 @@ export function useSelectionColors() {
             pageId,
             graph,
             components: doc.componentIndex,
-            targets: targets.map(({ target }) => target),
+            targets: addresses,
           })
         : [],
-    [doc, graph, pageId, targets],
+    [doc, graph, pageId, addresses],
   );
   useMountEffect(() => () => session.current?.cancel());
   const report = (error: unknown) =>
@@ -53,7 +57,9 @@ export function useSelectionColors() {
       doc,
       pageId,
       entry,
-      localScene: getCurrentLocalScene(),
+      localScene: canvas
+        ? canvas.getLocalScene()
+        : getCurrentLocalScene(presence),
     });
   };
   return {

@@ -6,7 +6,7 @@ import type {
 import { distributeNodes } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 const LABELS = {
   horizontal: 'Distribute horizontal',
@@ -53,10 +53,10 @@ export async function distributeSelection(
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  return runWorkspaceAction(
+  return executeOperationAction(
     doc,
     LABELS[input.axis],
     () => _distributeSelection(input, context),
-    context?.captureSelection,
+    context,
   );
 }

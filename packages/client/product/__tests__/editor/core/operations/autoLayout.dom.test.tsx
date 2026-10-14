@@ -272,7 +272,7 @@ describe('autoLayout (canonical)', () => {
         ?.flexLayout,
     ).toMatchObject({
       direction: 'horizontal',
-      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      sizing: { horizontal: 'fixed', vertical: 'hug' },
       distribution: { mode: 'packed', gap: 50 },
       padding: { top: 110, right: 40, bottom: 110, left: 10 },
     });
@@ -529,13 +529,22 @@ describe('autoLayout (canonical)', () => {
     expect(wrapper.components.children?.flexLayout).toBeDefined();
     expect(wrapper.components.children?.flexLayout).toMatchObject({
       direction: 'horizontal',
-      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      sizing: { horizontal: 'fixed', vertical: 'hug' },
       padding: { top: 0, right: 0, bottom: 0, left: 0 },
     });
     expect(wrapper.components.transform).toMatchObject({
       width: 50,
       height: 50,
     });
+    expect(
+      page.sceneGraph.getNode(r.data!.nodeId)?.components.layoutChild,
+    ).toMatchObject({
+      sizing: { horizontal: 'fill', vertical: 'fixed' },
+      participation: 'flow',
+    });
+    expect(
+      page.sceneGraph.getNode(r.data!.nodeId)?.components.transform,
+    ).toMatchObject({ x: 0, y: 0, width: 50, height: 50 });
   });
 
   it('toggleAutoLayout no-ops on empty / unknown nodeIds', async () => {

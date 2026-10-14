@@ -57,6 +57,7 @@ function setup(commit?: CanvasStateProvider['commit']) {
   const localScene = new LocalScene(graph);
   const presence = new FakePresence();
   const state = {
+    isEditable: () => true,
     getGraph: () => graph,
     commit:
       commit ??
@@ -540,6 +541,64 @@ describe('NodeLiveEditSession', () => {
     expect(graph.getNode('rect')?.components.transform).toEqual(original);
     expect(state.commit).not.toHaveBeenCalled();
   });
+});
+
+it('drops the gesture preview and never commits when edit is revoked before pointer release', async () => {
+  const { graph, localScene, presence, state } = setup();
+  const session = new NodeLiveEditSession({
+    state,
+    presence,
+    localScene: localScene.forOwner(Symbol('revoked')),
+  });
+  session.begin(['rect']);
+  session.preview({
+    kind: 'node',
+    id: 'rect',
+    patch: {
+      transform: { ...graph.getNode('rect')!.components.transform, x: 70 },
+    },
+  });
+  state.isEditable = () => false;
+  await expect(
+    session.commit('Denied drag', (scene) =>
+      scene.updateComponent('rect', 'transform', { x: 70 }),
+    ),
+  ).rejects.toThrow();
+  expect(state.commit).not.toHaveBeenCalled();
+  expect(graph.getNode('rect')?.components.transform.x).toBe(0);
+  expect(localScene.isOverridden('rect')).toBe(false);
+});
+
+it('scopes only the actual authored commit and ends its scope before releasing preview', async () => {
+  const f = setup();
+  const events: string[] = [];
+  const presence: PresenceProvider = f.presence;
+  presence.beginAuthoredCommit = (id) => {
+    events.push(`begin:${id}`);
+    return () => {
+      expect(presence.getLocalPresence()?.gestureId).toBe('causal');
+      events.push('end');
+    };
+  };
+  const session = new NodeLiveEditSession({
+    presence,
+    state: f.state,
+    localScene: f.localScene.forOwner('causal'),
+    overlay: 'presence',
+    gestureId: 'causal',
+  });
+  session.begin(['rect']);
+  session.preview({
+    kind: 'node',
+    id: 'rect',
+    patch: {
+      transform: { ...f.graph.getNode('rect')!.components.transform, x: 20 },
+    },
+  });
+  expect(events).toEqual([]);
+  await session.commit('Move', () => events.push('apply'));
+  expect(events).toEqual(['begin:causal', 'apply', 'end']);
+  expect(presence.getLocalPresence()).toBeNull();
 });
 
 describe('complete presence preview frames', () => {

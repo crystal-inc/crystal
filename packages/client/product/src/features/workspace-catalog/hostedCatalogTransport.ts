@@ -1,5 +1,6 @@
 import { decodeHostedCatalogBootstrap } from '@repo/workspace/catalog';
 import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
+import type { SendRequest } from '@/features/auth/authorizedFetch';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 
 function toBase64(bytes: Uint8Array): string {
@@ -23,8 +24,11 @@ export function createHostedCatalogTransport(input: {
   baseUrl: string;
   session: BrowserAuthSession;
   userId: string;
+  fetch?: (url: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  assertActive?: () => void;
 }) {
   const assertAccount = () => {
+    input.assertActive?.();
     const snapshot = input.session.getSnapshot();
     if (
       snapshot.status !== 'authenticated' ||
@@ -32,9 +36,11 @@ export function createHostedCatalogTransport(input: {
     )
       throw new Error('The hosted catalog account changed.');
   };
-  const fetch = createAuthorizedFetch(input.session, {
-    beforeSend: assertAccount,
-  });
+  const fetch =
+    input.fetch ??
+    createAuthorizedFetch(input.session, {
+      beforeSend: assertAccount,
+    });
   async function request(path: string, init?: RequestInit): Promise<object> {
     assertAccount();
     const response = await fetch(new URL(path, input.baseUrl), init);
@@ -42,6 +48,7 @@ export function createHostedCatalogTransport(input: {
     if (!response.ok)
       throw new Error(`Hosted catalog request failed (${response.status})`);
     const body: unknown = await response.json();
+    assertAccount();
     if (!body || typeof body !== 'object')
       throw new Error('Invalid hosted catalog response');
     return body;
@@ -68,3 +75,116 @@ export function createHostedCatalogTransport(input: {
       }),
   };
 }
+
+/** A permanently retired endpoint/account/session lifetime, shared by RPC and assets. */
+export function createHostedCatalogScope(input: {
+  baseUrl: string;
+  session: BrowserAuthSession;
+  signal?: AbortSignal;
+  fetch?: SendRequest;
+}) {
+  const snapshot = input.session.getSnapshot();
+  if (snapshot.status !== 'authenticated')
+    throw new Error('Sign in before opening the hosted catalog.');
+  const { userId, sessionId } = snapshot.principal;
+  const endpoint = new URL(input.baseUrl).href;
+  const controller = new AbortController();
+  const urls = new Set<string>();
+  const retire = () => {
+    controller.abort();
+    for (const url of urls) URL.revokeObjectURL(url);
+    urls.clear();
+  };
+  const assertActive = () => {
+    const current = input.session.getSnapshot();
+    if (
+      controller.signal.aborted ||
+      input.signal?.aborted ||
+      current.status !== 'authenticated' ||
+      current.principal.userId !== userId ||
+      current.principal.sessionId !== sessionId
+    ) {
+      retire();
+      throw new Error('The hosted catalog session changed.');
+    }
+  };
+  const unsubscribe = input.session.subscribe(() => {
+    try {
+      assertActive();
+    } catch {
+      /* Permanent retirement. */
+    }
+  });
+  input.signal?.addEventListener('abort', retire, { once: true });
+  const guard = async <T>(run: () => Promise<T>) => {
+    assertActive();
+    const result = await run();
+    assertActive();
+    return result;
+  };
+  const session = {
+    ...input.session,
+    getRequestAuthorization: () =>
+      guard(() => input.session.getRequestAuthorization()),
+    reauthorize: (rejected: Parameters<BrowserAuthSession['reauthorize']>[0]) =>
+      guard(() => input.session.reauthorize(rejected)),
+    invalidate: () => {
+      assertActive();
+      input.session.invalidate();
+    },
+    requireRealtimeProtocols: () =>
+      guard(() => input.session.requireRealtimeProtocols()),
+    reauthorizeRealtimeProtocols: (rejected: readonly string[]) =>
+      guard(() => input.session.reauthorizeRealtimeProtocols(rejected)),
+  };
+  const authorized = createAuthorizedFetch(session, {
+    beforeSend: assertActive,
+    fetch: input.fetch,
+  });
+  const fetch = async (url: RequestInfo | URL, init?: RequestInit) => {
+    assertActive();
+    const request = new Request(url, init);
+    if (new URL(request.url).origin !== new URL(endpoint).origin)
+      throw new Error('Hosted credentials cannot leave the server origin.');
+    return guard(() =>
+      authorized(
+        new Request(request, {
+          signal: AbortSignal.any([controller.signal, request.signal]),
+        }),
+      ),
+    );
+  };
+  return {
+    endpoint,
+    userId,
+    sessionId,
+    key: JSON.stringify([endpoint, userId, sessionId, crypto.randomUUID()]),
+    signal: controller.signal,
+    session,
+    assertActive,
+    fetch,
+    async assetUrl(url: string) {
+      assertActive();
+      const target = new URL(url, endpoint);
+      if (target.protocol !== 'https:' && target.protocol !== 'http:')
+        throw new Error('Invalid public asset URL.');
+      // External public avatars keep their URL and never receive server credentials.
+      if (target.origin !== new URL(endpoint).origin) return target.href;
+      const response = await fetch(target);
+      assertActive();
+      if (!response.ok)
+        throw new Error(`Hosted asset request failed (${response.status})`);
+      const blob = await response.blob();
+      assertActive();
+      const objectUrl = URL.createObjectURL(blob);
+      urls.add(objectUrl);
+      return objectUrl;
+    },
+    destroy() {
+      retire();
+      unsubscribe();
+      input.signal?.removeEventListener('abort', retire);
+    },
+  };
+}
+export type HostedCatalogScope = ReturnType<typeof createHostedCatalogScope>;

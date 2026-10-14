@@ -1,104 +1,61 @@
-import { Button } from '@repo/ui-kit/buttons/Button';
-import { Plus } from '@repo/ui-kit/icons';
-import type { ProjectId, TeamId } from '@repo/workspace';
 import {
-  useCreateWorkspaceMutation,
   useCurrentTeam,
-  useProjects,
+  useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
-import { useNavigation } from '@/navigation/RouterProvider';
+import { useState } from 'react';
 import type { DashboardRoute } from '@/navigation/routes';
-import { APP_CORNER_RADIUS } from '@/shared/app-shell';
+import {
+  NewFileButton,
+  PersonalFileButton,
+} from '../projects/CreateFileButton';
+import { TeamFileDialog } from './TeamFileDialog';
 
-/**
- * Titlebar action: create a workspace and open it in the editor.
- *
- * Every workspace lives in a project, so the button has to name one. On a
- * project screen that is THE project being looked at; on the dashboard, which
- * names none, it is the team's first visible project — the same place the
- * catalog seeds a fresh account's default project. While the target is still
- * loading the button renders disabled rather than vanishing, so the titlebar
- * doesn't reflow around an action that is about to exist.
- */
+/** Creation always names its location: personal Drafts, the open project, or an explicit project choice in a team. */
 export function NewWorkspaceButton({ route }: { route: DashboardRoute }) {
-  const currentTeam = useCurrentTeam();
-  const teamId = currentTeam.data?.id;
-
-  if (!teamId) return <NewWorkspaceLabel disabled />;
-  return <NewWorkspaceInTeam teamId={teamId} route={route} />;
+  const current = useCurrentTeam();
+  const { identity, hosted } = useWorkspaceCatalog();
+  if (route.screen === 'dashboard' && current.isPending)
+    return <NewFileButton disabled />;
+  if (route.screen === 'dashboard' && current.isError)
+    return <NewFileButton disabled />;
+  if (route.screen === 'dashboard' && current.data)
+    return (
+      <TeamFileButton
+        key={JSON.stringify([hosted?.scope.key, current.data.id])}
+        teamId={current.data.id}
+      />
+    );
+  if (route.screen === 'dashboard' || route.screen === 'drafts')
+    return (
+      <div
+        className='flex items-center gap-2'
+        aria-label='Create a personal file in Drafts'
+      >
+        <span className='text-caption text-foreground-muted'>Drafts</span>
+        <PersonalFileButton userId={identity.userId} />
+      </div>
+    );
+  if (route.screen === 'team')
+    return (
+      <TeamFileButton
+        key={JSON.stringify([hosted?.scope.key, route.teamId])}
+        teamId={route.teamId}
+      />
+    );
+  return null;
 }
-
-function NewWorkspaceInTeam({
+function TeamFileButton({
   teamId,
-  route,
 }: {
-  teamId: TeamId;
-  route: DashboardRoute;
+  teamId: import('@repo/workspace').TeamId;
 }) {
-  const projects = useProjects(teamId);
-  const projectId =
-    route.screen === 'project'
-      ? route.projectId
-      : projects.data?.find(
-          (project) =>
-            project.teamId === teamId && project.trashedAt === null,
-        )?.id;
-
-  if (!projectId) return <NewWorkspaceLabel disabled />;
-  return <CreateWorkspaceInProject teamId={teamId} projectId={projectId} />;
-}
-
-function CreateWorkspaceInProject({
-  teamId,
-  projectId,
-}: {
-  teamId: TeamId;
-  projectId: ProjectId;
-}) {
-  const { navigate } = useNavigation();
-  const createMutation = useCreateWorkspaceMutation({
-    kind: 'project',
-    teamId,
-    projectId,
-  });
-
+  const [open, setOpen] = useState(false);
   return (
-    <NewWorkspaceLabel
-      disabled={createMutation.isPending}
-      onClick={() =>
-        createMutation.mutate(undefined, {
-          onSuccess: (workspace) =>
-            navigate({ screen: 'editor', workspaceId: workspace.id }),
-        })
-      }
-    />
-  );
-}
-
-function NewWorkspaceLabel({
-  disabled,
-  onClick,
-}: {
-  disabled?: boolean;
-  onClick?: () => void;
-}) {
-  return (
-    <Button
-      variant='primary'
-      // Override the primary variant's muted foreground fill in dark mode.
-      className='dark:!bg-white dark:hover:!bg-white'
-      // The corner is stated as a STYLE, not a class. `Button` hardcodes
-      // `rounded-md` — the editor's panel metric, not this bar's — and ui-kit's
-      // `cn` is plain clsx with no tailwind-merge, so a `rounded-[12px]` class
-      // would not replace it: both would land in the attribute and the winner
-      // would be whichever Tailwind happened to emit last. A style declaration
-      // beats every class, so this is the one spelling that actually decides.
-      style={{ borderRadius: APP_CORNER_RADIUS }}
-      icon={<Plus aria-hidden='true' size={15} />}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      New workspace
-    </Button>
+    <>
+      <NewFileButton onClick={() => setOpen(true)} />
+      {open ? (
+        <TeamFileDialog teamId={teamId} onClose={() => setOpen(false)} />
+      ) : null}
+    </>
   );
 }

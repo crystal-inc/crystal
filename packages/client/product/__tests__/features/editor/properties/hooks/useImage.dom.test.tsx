@@ -1,4 +1,7 @@
-import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
+import {
+  registerLiveTestScene,
+  useResolvedNodeTargets,
+} from '@test/_sceneTargetTestUtils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
@@ -8,11 +11,15 @@ import { LocalScene } from '@repo/engine/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useImage } from '@/features/editor/ui/properties/hooks/useImage';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createTestNode } from '@repo/engine/testing';
+
+const liveSceneReleases: Array<() => void> = [];
+afterEach(() => {
+  for (const release of liveSceneReleases.splice(0)) release();
+});
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
@@ -24,6 +31,8 @@ async function setup(): Promise<{
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
+  const scene = registerLiveTestScene(doc);
+  liveSceneReleases.push(scene.release);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );
@@ -32,10 +41,6 @@ async function setup(): Promise<{
 
 // The scrub test drives the module-level live-edit controller; reset the
 // engine singletons after each so no gesture / doc / overlay leaks into the next.
-afterEach(() => {
-  setCurrentDoc(null);
-  setCurrentLocalScene(null);
-});
 
 describe('useImage', () => {
   it('returns single image src for 1-id selection', async () => {
@@ -141,7 +146,7 @@ describe('useImage', () => {
     });
     const localScene = new LocalScene(page.sceneGraph);
     setCurrentDoc(doc);
-    setCurrentLocalScene(localScene);
+    liveSceneReleases.push(registerLiveTestScene(doc, localScene).release);
 
     const { result } = renderHook(
       () => ({

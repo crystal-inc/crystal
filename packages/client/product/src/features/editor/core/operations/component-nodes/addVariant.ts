@@ -7,7 +7,7 @@ import {
   requireGraph,
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 
@@ -101,10 +101,10 @@ export async function addVariant(
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
-  return runWorkspaceAction(
+  return executeOperationAction(
     doc,
     'Add variant',
     () => _addVariant(input, context),
-    context?.captureSelection,
+    context,
   );
 }

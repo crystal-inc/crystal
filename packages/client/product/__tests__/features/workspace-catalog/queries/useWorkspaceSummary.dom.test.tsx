@@ -1,3 +1,4 @@
+import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, renderHook, waitFor } from '@testing-library/react';
@@ -12,7 +13,6 @@ import {
   WorkspaceCatalogContext,
   type WorkspaceCatalogContextValue,
   useWorkspaceSummary,
-  workspaceCatalogQueryKeys,
 } from '@/features/workspace-catalog';
 import {
   createFakeWorkspaceCatalog,
@@ -98,11 +98,11 @@ afterEach(() => {
 });
 
 describe('useWorkspaceSummary', () => {
-  it('uses a Team, identity, and workspace-discriminated key in the real query cache', async () => {
+  it('uses identity and workspace metadata independently of selected Team', async () => {
     const fake = createFakeWorkspaceCatalog();
     const workspaceId = 'workspace-1' as WorkspaceId;
     const summary = workspaceSummary(workspaceId);
-    vi.mocked(fake.catalog.listWorkspaces).mockResolvedValue([summary]);
+    vi.mocked(fake.catalog.getWorkspace).mockResolvedValue(summary);
     const harness = catalogHarness(contextValue(fake.catalog));
     const { result } = renderHook(() => useWorkspaceSummary(workspaceId), {
       wrapper: harness.wrapper,
@@ -120,7 +120,7 @@ describe('useWorkspaceSummary', () => {
     ).toBeDefined();
   });
 
-  it('discriminates workspace metadata keys by Team, identity, and workspace id', () => {
+  it('discriminates workspace metadata by identity and resource, never selected Team', () => {
     const workspaceId = 'workspace-1' as WorkspaceId;
     const otherTeamId = 'other-team' as TeamId;
     const otherUserId = 'other-user' as UserId;
@@ -131,7 +131,7 @@ describe('useWorkspaceSummary', () => {
         fakeUserId,
         workspaceId,
       ),
-    ).not.toEqual(
+    ).toEqual(
       workspaceCatalogQueryKeys.workspaceSummary(
         otherTeamId,
         fakeUserId,
@@ -174,22 +174,20 @@ describe('useWorkspaceSummary', () => {
     expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
   });
 
-  it('finds a known workspace in the current user Recent collection', async () => {
+  it('resolves a workspace directly without a visit or Team preference', async () => {
     const fake = createFakeWorkspaceCatalog();
     const workspaceId = 'workspace-1' as WorkspaceId;
     const summary = workspaceSummary(workspaceId);
-    vi.mocked(fake.catalog.listWorkspaces).mockResolvedValue([summary]);
+    vi.mocked(fake.catalog.getWorkspace).mockResolvedValue(summary);
     const harness = catalogHarness(contextValue(fake.catalog));
     const { result } = renderHook(() => useWorkspaceSummary(workspaceId), {
       wrapper: harness.wrapper,
     });
 
     await waitFor(() => expect(result.current.data).toEqual(summary));
-    expect(fake.catalog.listWorkspaces).toHaveBeenCalledWith({
-      kind: 'recent',
-      teamId: fakeTeamId,
-      userId: fakeUserId,
-    });
+    expect(fake.catalog.getWorkspace).toHaveBeenCalledWith(workspaceId);
+    expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
+    expect(fake.catalog.getCurrentTeam).not.toHaveBeenCalled();
   });
 
   it('returns null without creating metadata for an unknown workspace id', async () => {
@@ -205,11 +203,11 @@ describe('useWorkspaceSummary', () => {
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   });
 
-  it('surfaces a current-Team lookup failure through the summary query', async () => {
+  it('surfaces a direct metadata lookup failure through the summary query', async () => {
     const fake = createFakeWorkspaceCatalog();
     const workspaceId = 'workspace-1' as WorkspaceId;
-    const error = new Error('Unable to read the current Team');
-    vi.mocked(fake.catalog.getCurrentTeam).mockRejectedValue(error);
+    const error = new Error('Unable to read workspace metadata');
+    vi.mocked(fake.catalog.getWorkspace).mockRejectedValue(error);
     const harness = catalogHarness(contextValue(fake.catalog));
     const { result } = renderHook(() => useWorkspaceSummary(workspaceId), {
       wrapper: harness.wrapper,

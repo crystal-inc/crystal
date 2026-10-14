@@ -34,7 +34,7 @@ import {
 } from '@repo/renderer';
 import { createRenderCoreEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
-import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { getCurrentPresence } from '@/features/editor/core/engine/presenceProvider';
 import { publishCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import {
   publishOwnedCanvasEngine,
@@ -166,7 +166,7 @@ export function useCanvasEngine(
     // Production state/presence — the SAME instances the backend receives, so
     // committing gestures (drag/resize/create/…) route through `doc.atomic`.
     const provider = session?.state ?? createStateProvider();
-    const presence = session?.presence ?? presenceProvider;
+    const presence = session?.presence ?? getCurrentPresence();
     const ownsMain = () =>
       main &&
       (!session ||
@@ -247,9 +247,7 @@ export function useCanvasEngine(
       // `useLiveEditSession` scrub previews) can mirror onto the SAME overlay the
       // renderer merges. Cleared on teardown below.
       const localScene = live.getLocalScene();
-      const releaseLocalScene = ownsMain()
-        ? publishCurrentLocalScene(localScene)
-        : () => {};
+      const releaseLocalScene = publishCurrentLocalScene(localScene, presence);
       const offLocalScene = localScene?.subscribe(() => live.markDirty());
 
       return () => {

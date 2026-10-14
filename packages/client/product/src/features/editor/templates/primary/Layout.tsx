@@ -71,6 +71,7 @@ import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame
 import { useCanvasChromeRightInset } from '@/features/editor/core/hooks/useCanvasChromeRightInset';
 import { TopBarResources } from './TopBarResources';
 import { TopBarSyncStatus } from './TopBarSyncStatus';
+import { Collaborators } from '@/features/editor/core/workspace/collaboration/Collaborators';
 import { TopBarWorkspace } from './TopBarWorkspace';
 import { TitlebarSurface } from './TitlebarSurface';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
@@ -443,6 +444,10 @@ function PrimaryEditorBody({
                             </div>
                           ) : null}
                         </div>
+                        {/* Outside the fixed trailing column, which its own
+                          children already fill: while shown, the status takes
+                          its width from the page strip instead. */}
+                        <Collaborators />
                         <TopBarSyncStatus />
                         <div
                           className='pointer-events-auto mx-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'

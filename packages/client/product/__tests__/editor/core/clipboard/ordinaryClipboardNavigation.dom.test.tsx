@@ -1830,9 +1830,14 @@ function renderWorkspacePair(main: WorkspaceDoc, side: WorkspaceDoc) {
       lastOpenedAt: 1,
     }),
   );
+  catalog.getWorkspace = async (id) => entries.find((entry) => entry.id === id) ?? null;
   catalog.listWorkspaces = async (query) =>
     query.kind === 'project'
-      ? entries.filter((entry) => entry.location.projectId === query.projectId)
+      ? entries.filter(
+          (entry) =>
+            entry.location.kind === 'project' &&
+            entry.location.projectId === query.projectId,
+        )
       : entries;
   const opened: string[] = [];
   const connections: string[] = [];

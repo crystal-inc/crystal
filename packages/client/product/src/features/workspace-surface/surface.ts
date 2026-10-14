@@ -8,6 +8,7 @@ import {
   type WorkspaceDoc,
 } from '@repo/workspace';
 import type { PresenceProvider } from '@repo/renderer';
+import { createWorkspaceOperationContext } from '@/features/editor/core/workspace/workspaceOperationContext';
 import * as actions from '@/features/editor/core/operations';
 import { createWorkspaceEvents } from './events';
 import { createWorkspaceReads } from './reads';
@@ -38,7 +39,27 @@ export function createWorkspaceSurface(
     label: string,
     fn: (a: WorkspaceActions) => Promise<T>,
   ): Promise<T> {
-    const result = await actionRunner.run(label, () => fn(actions));
+    const result = await actionRunner.run(
+      label,
+      async (mutation, actionScope) => {
+        const binding = createWorkspaceOperationContext({
+          document: doc,
+          mutation,
+          origin: actionScope.origin,
+          signal: workspaceSignal,
+        });
+        try {
+          binding.assertSucceeded();
+          const value = await fn(
+            actions.createBoundWorkspaceActions(binding.context),
+          );
+          binding.assertSucceeded();
+          return value;
+        } finally {
+          binding.close();
+        }
+      },
+    );
     if (result.ok) return result.value;
     throw new AtomicError(label, result.error.cause, result.error.rolledBack);
   }

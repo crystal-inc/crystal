@@ -45,6 +45,8 @@ async function setup() {
         },
       }),
   });
+  // Unmount the temporary seeder before publishing the standalone field source.
+  cleanup();
   setCurrentDoc(doc);
   const page = doc.getPages()[0]!;
   attachSceneGraph(page.sceneGraph);
@@ -53,7 +55,6 @@ async function setup() {
     transform: { x: 0, y: 0, width: 100, height: 70, rotation: 0 },
   });
   page.sceneGraph.addNode(rect);
-  cleanup();
   return { doc, page, rect };
 }
 
@@ -248,11 +249,12 @@ describe('PropertyInput — Token binding from the field', () => {
     renderWidth(doc, rect.id);
     const label = screen.getByText('W');
 
-    fireEvent.pointerDown(label);
+    fireEvent.pointerDown(label, { pointerId: 1, button: 0, clientX: 0 });
     act(() => {
-      window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
-      window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
-      window.dispatchEvent(new MouseEvent('mouseup'));
+      // The host has not granted pointer lock; native WebViews use ordinary cursor positions.
+      fireEvent.pointerMove(window, { pointerId: 1, buttons: 1, clientX: 3 });
+      fireEvent.pointerMove(window, { pointerId: 1, buttons: 1, clientX: 6 });
+      fireEvent.pointerUp(window, { pointerId: 1, button: 0, clientX: 6 });
     });
 
     await waitFor(() => expect(width(doc, rect.id)).toBe(106));

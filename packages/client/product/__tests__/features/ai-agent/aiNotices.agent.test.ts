@@ -1,9 +1,14 @@
+import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { ORPCError } from '@orpc/client';
-import { AGENT_SESSION_NOTICE_CODES, AGENT_TURN_FAILURE_CODES } from '@repo/api-contracts';
+import {
+  AGENT_SESSION_NOTICE_CODES,
+  AGENT_TURN_FAILURE_CODES,
+} from '@repo/api-contracts';
 import { describe, expect, it } from 'vitest';
 import {
   agentChildCardLabel,
   agentFailureMessage,
+  GENERIC_DELIVERY_FAILURE,
   agentReviewLintLine,
   agentReviewScoreLine,
   agentSessionNotice,
@@ -19,65 +24,208 @@ import {
 describe('agent copy', () => {
   it('counts nouns in English', () => {
     const forms = ['layer', 'layers'] as const;
-    expect([1, 2, 4, 5, 12, 14, 22, 25].map((n) => countWithNoun(n, forms))).toEqual([
-      '1 layer', '2 layers', '4 layers', '5 layers', '12 layers', '14 layers', '22 layers', '25 layers',
+    expect(
+      [1, 2, 4, 5, 12, 14, 22, 25].map((n) => countWithNoun(n, forms)),
+    ).toEqual([
+      '1 layer',
+      '2 layers',
+      '4 layers',
+      '5 layers',
+      '12 layers',
+      '14 layers',
+      '22 layers',
+      '25 layers',
     ]);
   });
 
   it('labels tool cards from structured facts', () => {
-    expect(agentToolCardLabel({ name: 'read', subject: null, count: 0, status: 'completed' })).toBe('Reading page');
-    expect(agentToolCardLabel({ name: 'edit', subject: 'Hero', count: 12, status: 'completed' })).toBe('Editing: Hero · 12 layers');
-    expect(agentToolCardLabel({ name: 'edit', subject: null, count: 2, status: 'running' })).toBe('Editing');
-    expect(agentToolCardLabel({ name: 'look', subject: null, count: 0, status: 'completed' })).toBe('Preview');
-    expect(agentToolCardLabel({ name: 'guide', subject: 'layout', count: 0, status: 'completed' })).toBe('Guidance: layout');
-    expect(agentToolCardLabel({ name: 'place_icon', subject: 'arrow-right', count: 1, status: 'completed' })).toBe('Icon: arrow-right');
+    expect(
+      agentToolCardLabel({
+        name: 'read',
+        subject: null,
+        count: 0,
+        status: 'completed',
+      }),
+    ).toBe('Reading page');
+    expect(
+      agentToolCardLabel({
+        name: 'edit',
+        subject: 'Hero',
+        count: 12,
+        status: 'completed',
+      }),
+    ).toBe('Editing: Hero · 12 layers');
+    expect(
+      agentToolCardLabel({
+        name: 'edit',
+        subject: null,
+        count: 2,
+        status: 'running',
+      }),
+    ).toBe('Editing');
+    expect(
+      agentToolCardLabel({
+        name: 'look',
+        subject: null,
+        count: 0,
+        status: 'completed',
+      }),
+    ).toBe('Preview');
+    expect(
+      agentToolCardLabel({
+        name: 'guide',
+        subject: 'layout',
+        count: 0,
+        status: 'completed',
+      }),
+    ).toBe('Guidance: layout');
+    expect(
+      agentToolCardLabel({
+        name: 'place_icon',
+        subject: 'arrow-right',
+        count: 1,
+        status: 'completed',
+      }),
+    ).toBe('Icon: arrow-right');
   });
 
   it('details lint and failure without raw codes', () => {
     expect(agentToolCardDetail({ status: 'completed', lint: null })).toBeNull();
-    expect(agentToolCardDetail({ status: 'completed', lint: { errorCount: 0, warningCount: 0 } })).toBe('Check: no issues');
-    expect(agentToolCardDetail({ status: 'completed', lint: { errorCount: 2, warningCount: 1 } })).toBe('Check: 2 errors · 1 warning');
-    expect(agentToolCardDetail({ status: 'failed', lint: null })).toBe('Failed.');
+    expect(
+      agentToolCardDetail({
+        status: 'completed',
+        lint: { errorCount: 0, warningCount: 0 },
+      }),
+    ).toBe('Check: no issues');
+    expect(
+      agentToolCardDetail({
+        status: 'completed',
+        lint: { errorCount: 2, warningCount: 1 },
+      }),
+    ).toBe('Check: 2 errors · 1 warning');
+    expect(agentToolCardDetail({ status: 'failed', lint: null })).toBe(
+      'Failed.',
+    );
   });
 
   it('words every failure and notice code', () => {
     for (const code of AGENT_TURN_FAILURE_CODES) {
       const notice = agentTurnFailureNotice(code);
-      expect(notice).toMatchObject({ id: `agent-turn:${code}`, severity: 'error', action: 'retry-turn' });
+      expect(notice).toMatchObject({
+        id: `agent-turn:${code}`,
+        severity: 'error',
+        action: 'retry-turn',
+      });
       expect(notice.message).not.toContain(code);
       expect(notice.message.length).toBeGreaterThan(10);
     }
     for (const code of AGENT_SESSION_NOTICE_CODES) {
       const notice = agentSessionNotice(code, 'warning', `k-${code}`);
-      expect(notice).toMatchObject({ id: `agent-notice:k-${code}`, severity: 'warning' });
+      expect(notice).toMatchObject({
+        id: `agent-notice:k-${code}`,
+        severity: 'warning',
+      });
       expect(notice.message).not.toContain(code);
     }
   });
 
   it('words the review, children and undo outcomes', () => {
-    expect(agentReviewLintLine({ errorCount: 0, warningCount: 0 })).toBe('Lint: no errors');
-    expect(agentReviewLintLine({ errorCount: 1, warningCount: 3 })).toBe('Lint: 1 error · 3 warnings');
+    expect(agentReviewLintLine({ errorCount: 0, warningCount: 0 })).toBe(
+      'Lint: no errors',
+    );
+    expect(agentReviewLintLine({ errorCount: 1, warningCount: 3 })).toBe(
+      'Lint: 1 error · 3 warnings',
+    );
     expect(agentReviewScoreLine(6.5)).toBe('Design score: 6.5/10');
     expect(agentChildCardLabel(0)).toBe('Subagent 1');
     expect(agentUndoNotice({ undone: 3, remaining: 0 })).toBeNull();
-    expect(agentUndoNotice({ undone: 1, remaining: 2 })).toMatchObject({ severity: 'info' });
-    expect(agentUndoNotice({ undone: 0, remaining: 0 })).toMatchObject({ severity: 'info' });
+    expect(agentUndoNotice({ undone: 1, remaining: 2 })).toMatchObject({
+      severity: 'info',
+    });
+    expect(agentUndoNotice({ undone: 0, remaining: 0 })).toMatchObject({
+      severity: 'info',
+    });
   });
 
   it('uses durable server Undo statuses without referring to a local tab', () => {
-    expect(agentServerUndoNotice({ result: 'partial', reverted: 2, skipped: 1 })).toMatchObject({ id: 'agent-undo:partial', severity: 'warning' });
-    expect(agentServerUndoNotice({ result: 'conflict', reverted: 0, skipped: 1 })).toMatchObject({ id: 'agent-undo:conflict', severity: 'warning' });
-    expect(agentServerUndoNotice({ result: 'already-undone', reverted: 2, skipped: 0 })).toMatchObject({ id: 'agent-undo:already-undone', severity: 'info' });
-    expect(agentServerUndoNotice({ result: 'no-writes', reverted: 0, skipped: 0 })).toMatchObject({ id: 'agent-undo:no-writes', severity: 'info' });
+    expect(
+      agentServerUndoNotice({ result: 'partial', reverted: 2, skipped: 1 }),
+    ).toMatchObject({ id: 'agent-undo:partial', severity: 'warning' });
+    expect(
+      agentServerUndoNotice({ result: 'conflict', reverted: 0, skipped: 1 }),
+    ).toMatchObject({ id: 'agent-undo:conflict', severity: 'warning' });
+    expect(
+      agentServerUndoNotice({
+        result: 'already-undone',
+        reverted: 2,
+        skipped: 0,
+      }),
+    ).toMatchObject({ id: 'agent-undo:already-undone', severity: 'info' });
+    expect(
+      agentServerUndoNotice({ result: 'no-writes', reverted: 0, skipped: 0 }),
+    ).toMatchObject({ id: 'agent-undo:no-writes', severity: 'info' });
     expect(AGENT_UNDO_FAILED_NOTICE.message).toContain('Try again');
   });
 
   it('words the agent transport codes', () => {
-    expect(agentFailureMessage(new ORPCError('AGENT_TURN_ACTIVE', { status: 409 }))).toBe('The previous response is still in progress.');
-    expect(agentFailureMessage(new ORPCError('AGENT_NOT_FOUND', { status: 404 }))).toBe('This conversation no longer exists.');
-    expect(agentFailureMessage(new ORPCError('AGENT_ACCESS_DENIED', { status: 403 }))).toBe('You cannot ask the agent to work on this document.');
-    expect(agentFailureMessage(new ORPCError('AGENT_MODEL_UNAVAILABLE', { status: 409 }))).toBe('This AI model is currently unavailable.');
-    expect(agentFailureMessage(new ORPCError('AGENT_INPUT_INVALID', { status: 400 }))).toBe('This message cannot be sent because it is empty or too long.');
-    expect(agentFailureMessage(new Error('DOCUMENT_SYNC_PENDING'))).toBe('This document is still syncing. Please try again.');
+    expect(
+      agentFailureMessage(new ORPCError('AGENT_TURN_ACTIVE', { status: 409 })),
+    ).toBe('The previous response is still in progress.');
+    expect(
+      agentFailureMessage(new ORPCError('AGENT_NOT_FOUND', { status: 404 })),
+    ).toBe('This conversation no longer exists.');
+    expect(
+      agentFailureMessage(
+        new ORPCError('AGENT_ACCESS_DENIED', { status: 403 }),
+      ),
+    ).toBe('You cannot ask the agent to work on this document.');
+    expect(
+      agentFailureMessage(
+        new ORPCError('AGENT_MODEL_UNAVAILABLE', { status: 409 }),
+      ),
+    ).toBe('This AI model is currently unavailable.');
+    expect(
+      agentFailureMessage(
+        new ORPCError('AGENT_INPUT_INVALID', { status: 400 }),
+      ),
+    ).toBe('This message cannot be sent because it is empty or too long.');
+    expect(agentFailureMessage(new Error('DOCUMENT_SYNC_PENDING'))).toBe(
+      'This document is still syncing. Please try again.',
+    );
   });
+});
+
+it('R172 typed local edit denial gets fixed actionable copy without raw details or implied renewed access', () => {
+  const error = new WorkspaceEditDeniedError();
+  error.message = 'private name/session/link fixture detail';
+  expect(agentFailureMessage(error, GENERIC_DELIVERY_FAILURE)).toBe(
+    'You need edit access to ask the agent to work on this workspace.',
+  );
+});
+it('R172 unknown forged edit code/message, authentication and cancellation remain sanitized', () => {
+  const forged = Object.assign(
+    new Error('private name/session/link fixture detail'),
+    { code: 'WORKSPACE_EDIT_DENIED' },
+  );
+  expect(agentFailureMessage(forged, GENERIC_DELIVERY_FAILURE)).toBe(
+    GENERIC_DELIVERY_FAILURE,
+  );
+  expect(
+    agentFailureMessage(
+      new Error('This workspace is currently read only.'),
+      GENERIC_DELIVERY_FAILURE,
+    ),
+  ).toBe(GENERIC_DELIVERY_FAILURE);
+  expect(
+    agentFailureMessage(
+      new ORPCError('UNAUTHORIZED'),
+      GENERIC_DELIVERY_FAILURE,
+    ),
+  ).not.toContain('edit access');
+  expect(
+    agentFailureMessage(
+      new DOMException('raw private cancellation', 'AbortError'),
+      GENERIC_DELIVERY_FAILURE,
+    ),
+  ).toBe('Sending was cancelled.');
 });

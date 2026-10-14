@@ -1,3 +1,4 @@
+import { LocalMutationDeniedError } from '@repo/engine/scene';
 /**
  * Thin wrapper over `Y.UndoManager`. Responsibilities:
  *
@@ -297,11 +298,15 @@ export class Undo {
   }
 
   undo(): void {
-    void this.undoAsync();
+    void this.undoAsync().catch((error) => {
+      if (!(error instanceof LocalMutationDeniedError)) throw error;
+    });
   }
 
   redo(): void {
-    void this.redoAsync();
+    void this.redoAsync().catch((error) => {
+      if (!(error instanceof LocalMutationDeniedError)) throw error;
+    });
   }
 
   /** Awaitable form for callers that need to observe queue contention. */

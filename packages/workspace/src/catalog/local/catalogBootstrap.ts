@@ -49,11 +49,25 @@ interface CatalogBootstrap {
 export function createBootstrap(
   generateId: () => string,
   at: number,
-  ids?: { userId: string; teamId: string; projectId: string; workspaceId: string },
+  ids?: {
+    userId: string;
+    teamId: string;
+    projectId: string;
+    workspaceId: string;
+  },
 ): CatalogBootstrap {
-  const userId = requireGeneratedId(ids?.userId ?? generateId(), 'User') as UserId;
-  const teamId = requireGeneratedId(ids?.teamId ?? generateId(), 'Team') as TeamId;
-  const projectId = requireGeneratedId(ids?.projectId ?? generateId(), 'Project') as ProjectId;
+  const userId = requireGeneratedId(
+    ids?.userId ?? generateId(),
+    'User',
+  ) as UserId;
+  const teamId = requireGeneratedId(
+    ids?.teamId ?? generateId(),
+    'Team',
+  ) as TeamId;
+  const projectId = requireGeneratedId(
+    ids?.projectId ?? generateId(),
+    'Project',
+  ) as ProjectId;
   const workspaceId = requireGeneratedId(
     ids?.workspaceId ?? generateId(),
     'Workspace',
@@ -110,7 +124,8 @@ export function applyBootstrap(
 ): void {
   ydoc.transact(() => {
     roots.identity.set(IDENTITY_USER_ID, bootstrap.userId);
-    roots.identity.set(IDENTITY_CURRENT_TEAM_ID, bootstrap.team.id);
+    if (!roots.identity.has(IDENTITY_CURRENT_TEAM_ID))
+      roots.identity.set(IDENTITY_CURRENT_TEAM_ID, bootstrap.team.id);
     if (!roots.teams.has(bootstrap.team.id)) {
       roots.teams.set(
         bootstrap.team.id,
@@ -186,8 +201,9 @@ export function readIdentity(identity: Y.Map<unknown>): LocalIdentity {
   return { userId: value as UserId };
 }
 
-export function readCurrentTeamId(identity: Y.Map<unknown>): TeamId {
+export function readCurrentTeamId(identity: Y.Map<unknown>): TeamId | null {
   const value = identity.get(IDENTITY_CURRENT_TEAM_ID);
+  if (value === null) return null;
   if (typeof value !== 'string' || value.length === 0) {
     throw new Error('Local workspace catalog current Team is missing');
   }

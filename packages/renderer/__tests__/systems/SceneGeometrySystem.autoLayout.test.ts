@@ -1,3 +1,4 @@
+import { geometryTestScene } from './_geometryTestScene';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
   createStandaloneSceneGraph,
@@ -33,6 +34,7 @@ function makeContext(
   // Minimal SharedEngineContext stub — only what SceneGeometrySystem touches.
   // Use the graph itself as the source of truth, and route updates back through it.
   return {
+    localScene: geometryTestScene(g),
     state: {
       getGraph: () => g,
       ...(options.resolveComponents
@@ -147,7 +149,8 @@ describe('SceneGeometrySystem dependency graph lifecycle', () => {
     const system = new SceneGeometrySystem();
     system.init(makeContext(g));
     system.update(emptyDirty());
-    const before = g.getNode(child.id)!.components.transform.width;
+    const before = geometryTestScene(g).getEffectiveNode(child.id)!.components
+      .transform.width;
 
     g.updateComponent(frame.id, 'transform', { width: 300 });
     const resized = emptyDirty();
@@ -155,7 +158,10 @@ describe('SceneGeometrySystem dependency graph lifecycle', () => {
     resized.nodeTouches.set(frame.id, new Set(['transform']));
     system.update(resized);
 
-    expect(g.getNode(child.id)!.components.transform.width).toBeGreaterThan(before);
+    expect(
+      geometryTestScene(g).getEffectiveNode(child.id)!.components.transform
+        .width,
+    ).toBeGreaterThan(before);
     system.destroy();
   });
 });
@@ -182,7 +188,7 @@ describe('SceneGeometrySystem — slice children', () => {
     system.init(makeContext(g));
     system.update(emptyDirty());
 
-    const sliceAfter = g.getNode(slice.id);
+    const sliceAfter = geometryTestScene(g).getEffectiveNode(slice.id);
     expect(sliceAfter?.components.transform.x).toBe(123);
     expect(sliceAfter?.components.transform.y).toBe(456);
   });
@@ -313,8 +319,13 @@ describe('SceneGeometrySystem — same-frame convergence (§14.9)', () => {
     system.init(makeContext(g, { resolveComponents: true }));
     system.update(emptyDirty());
 
-    expect(g.getNode(fill.id)?.components.transform.width).toBe(46);
-    expect(g.getNode(instance.id)?.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(g).getEffectiveNode(fill.id)?.components.transform
+        .width,
+    ).toBe(46);
+    expect(
+      geometryTestScene(g).getEffectiveNode(instance.id)?.components.transform,
+    ).toMatchObject({
       x: 56,
       width: 44,
     });
@@ -424,10 +435,12 @@ describe('SceneGeometrySystem — same-frame convergence (§14.9)', () => {
     // Second frame on the settled graph: version gate may or may not skip, but
     // either way no transform should change and nothing new should be re-fed
     // for an already-settled position.
-    const settled = g.getNode(child.id)?.components.transform;
+    const settled = geometryTestScene(g).getEffectiveNode(child.id)?.components
+      .transform;
     const dirty2 = emptyDirty();
     system.update(dirty2);
-    const after = g.getNode(child.id)?.components.transform;
+    const after = geometryTestScene(g).getEffectiveNode(child.id)?.components
+      .transform;
 
     expect(after?.x).toBe(settled?.x);
     expect(after?.y).toBe(settled?.y);
@@ -476,23 +489,38 @@ describe('SceneGeometryProjection — wrapped alignment integration', () => {
     expect(first.diagnostics).toEqual([]);
     writeGeometryPlan(graph, first.patches);
 
-    expect(graph.getNode(firstTall.id)?.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(graph).getEffectiveNode(firstTall.id)?.components
+        .transform,
+    ).toMatchObject({
       x: 10,
       y: 10,
     });
-    expect(graph.getNode(firstShort.id)?.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(graph).getEffectiveNode(firstShort.id)?.components
+        .transform,
+    ).toMatchObject({
       x: 80,
       y: 30,
     });
-    expect(graph.getNode(secondTall.id)?.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(graph).getEffectiveNode(secondTall.id)?.components
+        .transform,
+    ).toMatchObject({
       x: 10,
       y: 60,
     });
-    expect(graph.getNode(secondPinned.id)?.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(graph).getEffectiveNode(secondPinned.id)?.components
+        .transform,
+    ).toMatchObject({
       x: 90,
       y: 80,
     });
-    expect(graph.getNode(frame.id)?.components.transform.height).toBe(100);
+    expect(
+      geometryTestScene(graph).getEffectiveNode(frame.id)?.components.transform
+        .height,
+    ).toBe(100);
 
     const second = projection.project(graphGeometryRead(graph));
     expect(second.diagnostics).toEqual([]);
@@ -593,9 +621,16 @@ describe('SceneGeometrySystem — baseline cross-align', () => {
 
     // Current Flex uses an 80%-height synthetic baseline for non-text items:
     // maxBaseline = max(text 20, rect 40) = 40.
-    expect(g.getNode(text.id)?.components.transform.y).toBe(20);
-    expect(g.getNode(rect.id)?.components.transform.y).toBe(0);
-    expect(g.getNode(text.id)!.components.transform.y + 20).toBe(40);
+    expect(
+      geometryTestScene(g).getEffectiveNode(text.id)?.components.transform.y,
+    ).toBe(20);
+    expect(
+      geometryTestScene(g).getEffectiveNode(rect.id)?.components.transform.y,
+    ).toBe(0);
+    expect(
+      geometryTestScene(g).getEffectiveNode(text.id)!.components.transform.y +
+        20,
+    ).toBe(40);
   });
 
   it('FOUT uses a synthetic baseline, then re-aligns after the font lands and cache drop', () => {
@@ -629,7 +664,9 @@ describe('SceneGeometrySystem — baseline cross-align', () => {
 
     // With no measured line, current Flex uses its 80%-height synthetic
     // baseline: rect 40 - text 24 = y 16.
-    expect(g.getNode(text.id)?.components.transform.y).toBe(16);
+    expect(
+      geometryTestScene(g).getEffectiveNode(text.id)?.components.transform.y,
+    ).toBe(16);
 
     // Pass 2: the font lands. In production `fontPushChannel.onFontPushed`
     // drops the measurement cache at render-core's single font-registration
@@ -644,7 +681,9 @@ describe('SceneGeometrySystem — baseline cross-align', () => {
     });
 
     // The measured 20px baseline replaces the 16px synthetic one.
-    expect(g.getNode(text.id)?.components.transform.y).toBe(20);
+    expect(
+      geometryTestScene(g).getEffectiveNode(text.id)?.components.transform.y,
+    ).toBe(20);
   });
 
   it('uses only the Flex synthetic baseline when no canonical metrics authority is installed', () => {
@@ -687,7 +726,9 @@ describe('SceneGeometrySystem — baseline cross-align', () => {
     system.init(makeContext(g));
     system.update(emptyDirty());
 
-    expect(g.getNode(text.id)?.components.transform.y).toBe(16);
+    expect(
+      geometryTestScene(g).getEffectiveNode(text.id)?.components.transform.y,
+    ).toBe(16);
   });
 });
 
@@ -728,10 +769,17 @@ describe('SceneGeometryProjection — current Flex distribution', () => {
     writeGeometryPlan(graph, plan.patches);
 
     expect(plan.diagnostics).toEqual([]);
-    expect(graph.getNode(first.id)?.components.transform.x).toBe(20);
-    expect(graph.getNode(second.id)?.components.transform.x).toBe(70);
     expect(
-      graph.getNode(frame.id)?.components.children?.flexLayout?.distribution,
+      geometryTestScene(graph).getEffectiveNode(first.id)?.components.transform
+        .x,
+    ).toBe(20);
+    expect(
+      geometryTestScene(graph).getEffectiveNode(second.id)?.components.transform
+        .x,
+    ).toBe(70);
+    expect(
+      geometryTestScene(graph).getEffectiveNode(frame.id)?.components.children
+        ?.flexLayout?.distribution,
     ).toEqual({ mode: 'around', gap: -25 });
   });
 
@@ -777,12 +825,14 @@ describe('SceneGeometryProjection — current Flex distribution', () => {
       writeGeometryPlan(graph, plan.patches);
 
       expect(plan.diagnostics).toEqual([]);
-      expect(graph.getNode(first.id)?.components.transform.x).toBe(
-        expectedX[0],
-      );
-      expect(graph.getNode(second.id)?.components.transform.x).toBe(
-        expectedX[1],
-      );
+      expect(
+        geometryTestScene(graph).getEffectiveNode(first.id)?.components
+          .transform.x,
+      ).toBe(expectedX[0]);
+      expect(
+        geometryTestScene(graph).getEffectiveNode(second.id)?.components
+          .transform.x,
+      ).toBe(expectedX[1]);
     },
   );
 });

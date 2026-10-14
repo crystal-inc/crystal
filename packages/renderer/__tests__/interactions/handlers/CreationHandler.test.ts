@@ -126,6 +126,7 @@ function makeHarness(options: HarnessOptions = {}) {
   );
 
   const state = {
+    isEditable: () => true,
     getActiveTool: () => active,
     getTheme: () => ({ theme: 'light', selectionColor: 0x0d99ffff }),
     getViewport: () => viewport,

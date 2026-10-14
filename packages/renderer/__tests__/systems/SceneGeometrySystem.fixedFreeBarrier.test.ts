@@ -381,7 +381,10 @@ describe('fixed FREE parent barrier full-output oracle', () => {
         getterReads = 0;
         const expected = full(b);
         expect(expected.patches.size).toBeGreaterThan(0);
-        expect(a.graph.getNode('c')?.components.transform.width).toBe(172);
+        expect(a.local.getEffectiveNode('c')?.components.transform.width).toBe(
+          172,
+        );
+        expect(a.graph.getNode('c')?.components.transform.width).toBe(70);
         expect(a.system.getDiagnostics()).toEqual(expected.diagnostics);
         compare(a, b);
         expect(a.system.takeFrameStats().passes).toBeGreaterThan(0);

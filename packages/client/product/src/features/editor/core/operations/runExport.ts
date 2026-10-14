@@ -1,3 +1,4 @@
+import { effectiveSceneGraph } from '@repo/renderer';
 import type { CanvasSession } from '../workspace/canvasSession';
 import type { OperationResult } from '@repo/workspace/operations';
 import type { ExportSetting } from '@repo/engine/nodes';
@@ -14,6 +15,7 @@ import { createTextGeometryProvider } from '@/features/editor/core/operations/te
 import { svgExportSceneContext } from '@/features/editor/core/operations/svgExportSceneContext';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportPolicy';
+import { effectiveExportReader } from './effectiveExportReader';
 import { saveFile } from '@/platform/saveFile';
 import { exportFilename } from './exportFilename';
 
@@ -116,7 +118,11 @@ async function runExportUnsafe(
   canvas?: CanvasSession,
 ): Promise<OperationResult<ExportPayload>> {
   const { nodeId, setting } = input;
-  const graph = canvas?.binding.getGraph() ?? requireGraph();
+  const doc = canvas?.document ?? getCurrentDoc();
+  const canonicalGraph = canvas?.binding.getGraph() ?? requireGraph();
+  const graph = canvas?.getLocalScene()
+    ? effectiveSceneGraph(canonicalGraph, canvas.getLocalScene()!)
+    : effectiveExportReader(doc, canonicalGraph);
   const node = graph.getNode(nodeId);
   if (!node) {
     return {
@@ -133,7 +139,7 @@ async function runExportUnsafe(
         canvas ? canvas.getTextLayoutSource() : undefined,
       ),
       contentsOnly: setting.contentsOnly ?? true,
-      scene: svgExportSceneContext(canvas?.document ?? getCurrentDoc(), graph),
+      scene: svgExportSceneContext(doc, canonicalGraph),
     });
     if (!result.ok) {
       const mapped = mapExportError('svg', result.error);

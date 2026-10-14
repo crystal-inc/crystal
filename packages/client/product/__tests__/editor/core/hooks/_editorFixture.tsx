@@ -22,7 +22,7 @@ import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import {
   clearLocalPresence,
-  presenceProvider,
+  getCurrentPresence,
 } from '@/features/editor/core/engine/presenceProvider';
 
 /** Real editor composition shared by inspector tests; individual cases retain
@@ -89,7 +89,7 @@ export function createNodePresenceSession(
   kind: 'drag' | 'resize' | 'local-transform' = 'drag',
 ) {
   return new NodeLiveEditSession({
-    presence: presenceProvider,
+    presence: getCurrentPresence(),
     state: createStateProvider(),
     localScene: local.forOwner(Symbol('test')),
     overlay: 'presence',
@@ -124,7 +124,7 @@ export function createEditorPresenceSession() {
     state: createStateProvider(),
     preview: {
       kind: 'presence',
-      presence: presenceProvider,
+      presence: getCurrentPresence(),
       gestureKind: 'drag',
     },
   });

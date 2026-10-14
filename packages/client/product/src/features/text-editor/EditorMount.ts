@@ -1,3 +1,10 @@
+import { getDocumentPresence } from '@/features/editor/core/engine/presenceProvider';
+import type { PresenceProvider } from '@repo/renderer';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import {
+  getWorkspaceEditAuthority,
+  isWorkspaceEditable,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 import {
   AllSelection,
   EditorState,
@@ -8,8 +15,12 @@ import {
 import { Fragment, Slice, type Mark } from 'prosemirror-model';
 import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
-import { ySyncPlugin, ySyncPluginKey } from 'y-prosemirror';
-import type * as Y from 'yjs';
+import {
+  ySyncPlugin,
+  ySyncPluginKey,
+  getRelativeSelection,
+} from 'y-prosemirror';
+import * as Y from 'yjs';
 import {
   textSchema,
   type TextCreationProperties,
@@ -52,6 +63,7 @@ export interface MountTextEditorOptions {
    * every render — keeping geometry in sync with the canvas.
    */
   nodeId: string;
+  presence?: PresenceProvider;
   canvasContext?: {
     getEffectiveNode: typeof getCurrentEffectiveNode;
     subscribeNode: typeof subscribeEffectiveSceneNode;
@@ -396,7 +408,17 @@ export function mountTextEditor(
 
   const state = EditorState.create({ schema: textSchema, plugins });
 
+  const workspaceDocument = getCurrentDoc();
+  const documentPresence = workspaceDocument
+    ? getDocumentPresence(workspaceDocument)
+    : null;
+  const collaborationPresence =
+    options.presence ??
+    (workspaceDocument ? getDocumentPresence(workspaceDocument) : null);
+  const canEdit = () =>
+    workspaceDocument === null || isWorkspaceEditable(workspaceDocument);
   const view: EditorView = new EditorView(hostElement, {
+    editable: canEdit,
     state,
     handlePaste(view, event) {
       const text = plainTextFromPaste(event);
@@ -423,6 +445,7 @@ export function mountTextEditor(
     // (ySyncPlugin _forceRerender dispatches a transaction from inside
     // `new EditorView(...)`).
     dispatchTransaction(this: EditorView, tr: Transaction) {
+      if (tr.docChanged && !isPassiveYjsTransaction(tr) && !canEdit()) return;
       const marks = uniformSelectedMarks(this.state);
       const horizontalAlignment = uniformSelectedHorizontalAlignment(
         this.state,
@@ -466,6 +489,25 @@ export function mountTextEditor(
       (
         options.canvasContext?.editing ?? useEditingStore.getState()
       ).updateCursor(from, from === to ? null : from, from === to ? null : to);
+      if (!options.presence && documentPresence) {
+        // Reuse the live CRDT mapping rather than rebuilding text per pointer tick.
+        const sync:
+          | { binding?: Parameters<typeof getRelativeSelection>[0] }
+          | undefined = ySyncPluginKey.getState(next);
+        if (sync?.binding) {
+          const range = getRelativeSelection(sync.binding, next);
+          documentPresence.publishRelativeTextSelection({
+            nodeId,
+            anchor: Y.relativePositionToJSON(range.anchor),
+            head: Y.relativePositionToJSON(range.head),
+          });
+        }
+      } else
+        collaborationPresence?.publishLocalTextSelection?.({
+          nodeId,
+          from,
+          to,
+        });
       notifyActiveTextEditingContextChanged();
       if (shouldClaimTextEditingOwnershipForTransaction(tr)) {
         (
@@ -599,9 +641,16 @@ export function mountTextEditor(
     );
   }
 
+  const releaseAuthority = workspaceDocument
+    ? getWorkspaceEditAuthority(workspaceDocument)?.subscribe(() => {
+        view.setProps({ editable: canEdit });
+      })
+    : undefined;
   return {
     view,
     destroy: () => {
+      releaseAuthority?.();
+      collaborationPresence?.publishLocalTextSelection?.(null);
       view.destroy();
     },
   };

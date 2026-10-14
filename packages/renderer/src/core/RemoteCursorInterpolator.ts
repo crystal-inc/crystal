@@ -25,11 +25,10 @@
  * `RenderScheduler` token. The path stays dormant until remote presences are
  * available.
  *
- * Input source: a `Map<userId, RemoteCursorTarget>` handed to `setTargets` on each
- * remote presence tick. `PresenceProvider.getRemotePresences()` does NOT yet carry
- * a plain cursor position / user color+name (its `GesturePresence` is gesture-
- * overlay-focused), so the cursor-position channel is a GAP filled by a SIMULATED
- * source in tests today; a real multiplayer transport feeds it as future work.
+ * Input source: page-filtered collaborator snapshots in ChromeProducer. The
+ * producer supplies the target-receipt clock so sleeping time is excluded when
+ * a settled cursor begins a new glide.
+
  */
 
 /** A remote user's target cursor state, as it arrives from a presence tick. */
@@ -85,7 +84,11 @@ export class RemoteCursorInterpolator {
    * position instead of gliding in from the origin; a user absent from `targets` is
    * dropped.
    */
-  setTargets(targets: ReadonlyMap<string, RemoteCursorTarget>): void {
+  setTargets(
+    targets: ReadonlyMap<string, RemoteCursorTarget>,
+    nowMs?: number,
+  ): void {
+    const wasAnimating = this.isAnimating();
     // Drop users no longer present.
     for (const id of this.users.keys()) {
       if (!targets.has(id)) this.users.delete(id);
@@ -117,6 +120,10 @@ export class RemoteCursorInterpolator {
         }
       }
     }
+    // Time asleep belongs to no interpolation. A fresh moving target starts
+    // its clock at receipt instead of spending the whole idle gap in one step.
+    if (!wasAnimating && this.isAnimating() && nowMs !== undefined)
+      this.lastTickMs = nowMs;
   }
 
   /**
@@ -126,7 +133,8 @@ export class RemoteCursorInterpolator {
    * current state without easing.
    */
   tick(nowMs: number): Map<string, EasedCursor> {
-    const dt = this.lastTickMs === null ? 0 : Math.max(0, nowMs - this.lastTickMs);
+    const dt =
+      this.lastTickMs === null ? 0 : Math.max(0, nowMs - this.lastTickMs);
     this.lastTickMs = nowMs;
     // Frame-rate-independent smoothing factor. dt 0 → 0 (no movement this frame).
     const factor = dt > 0 ? 1 - Math.exp(-dt / TAU_MS) : 0;
@@ -146,7 +154,12 @@ export class RemoteCursorInterpolator {
           s.settled = true;
         }
       }
-      out.set(id, { x: s.currentX, y: s.currentY, color: s.color, name: s.name });
+      out.set(id, {
+        x: s.currentX,
+        y: s.currentY,
+        color: s.color,
+        name: s.name,
+      });
     }
     return out;
   }

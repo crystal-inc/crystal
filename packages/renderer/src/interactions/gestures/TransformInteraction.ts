@@ -602,17 +602,18 @@ export class TransformInteraction implements CanvasInteraction {
     const hoveredId = hoveredNodeId(selection);
     if (selectedIds.size === 0)
       return { hit: null, geometry: EMPTY_HIT_GEOMETRY };
+    const graph = effectiveSceneGraph(
+      this.context.state.getGraph(),
+      this.context.localScene,
+    );
     const projection = projectSelectedTargets(selection, {
       pageId: this.context.state.getActivePageId(),
-      graph: effectiveSceneGraph(
-        this.context.state.getGraph(),
-        this.context.localScene,
-      ),
+      graph,
       components: this.context.state.getComponentIndex(),
     });
     const geometry = buildSelectionHitGeometry({
       selectedIds,
-      graph: this.context.state.getGraph(),
+      graph,
       presence: this.context.presence,
       worldTransformCache: this.context.worldTransformCache,
       viewport: this.context.state.getViewport(),
@@ -777,7 +778,12 @@ export class TransformInteraction implements CanvasInteraction {
     const { hit, geometry } = this.hitTestSelectionHandles(screenX, screenY);
     if (!hit) return false;
 
-    const graph = this.context.state.getGraph();
+    // This gesture publishes through presence, outside LocalScene. Reading the
+    // effective scene therefore includes private layout but excludes our preview.
+    const graph = effectiveSceneGraph(
+      this.context.state.getGraph(),
+      this.context.localScene,
+    );
     const sizingHandleClickKey =
       hit.type === 'handle' && selectedIds.size === 1
         ? `${[...selectedIds][0]!}:${hit.position}`
@@ -818,7 +824,10 @@ export class TransformInteraction implements CanvasInteraction {
       this.sharedRotationSession ?? new SelectionRotationSession();
     const ownsRotationSession = this.sharedRotationSession === undefined;
     if (ownsRotationSession) {
-      rotationSession.observeSelection(graph, selectedIds);
+      rotationSession.observeSelection(
+        this.context.state.getGraph(),
+        selectedIds,
+      );
     }
     let rotationPlacements: readonly RotationScopePlacement[] = [];
     let rotationAnchorIndex = -1;
@@ -1033,7 +1042,12 @@ export class TransformInteraction implements CanvasInteraction {
       y: worldPoint.y - startWorldCursor.y,
     };
 
-    const graph = this.context.state.getGraph();
+    // This gesture publishes through presence, outside LocalScene. Reading the
+    // effective scene therefore includes private layout but excludes our preview.
+    const graph = effectiveSceneGraph(
+      this.context.state.getGraph(),
+      this.context.localScene,
+    );
     let updates: Map<string, Partial<TransformComponent>>;
     let snapFeedback: SnapLine[] = [];
 
@@ -1311,17 +1325,25 @@ export class TransformInteraction implements CanvasInteraction {
             ? normalizeTransformForWrite(node.type, rawPartial)
             : rawPartial;
 
-      const offset = getParentWorldOffset(graph, node.parentId);
+      const canonicalGraph = this.context.state.getGraph();
+      const canonicalNode = canonicalGraph.getNode(id) ?? node;
+      const offset = getParentWorldOffset(
+        canonicalGraph,
+        canonicalNode.parentId,
+      );
 
       // Base: committed LOCAL fields, with x/y lifted only into their reversible
       // transport slots and rotation lifted into its world-delta slot.
       const committed = node.components.transform;
-      const world = this.context.worldTransformCache.get(graph, id);
+      const world = this.context.worldTransformCache.get(canonicalGraph, id);
       const transform: TransformComponent = {
         ...committed,
         x: committed.x + offset.x,
         y: committed.y + offset.y,
-        rotation: world.rotation,
+        rotation:
+          world.rotation -
+          canonicalNode.components.transform.rotation +
+          committed.rotation,
       };
       if (partial.x !== undefined) transform.x = partial.x + offset.x;
       if (partial.y !== undefined) transform.y = partial.y + offset.y;
@@ -1333,7 +1355,9 @@ export class TransformInteraction implements CanvasInteraction {
         // delta as transport metadata for the preview; it is not a second affine
         // composition formula (`getWorldTransform` composes the real matrices).
         transform.rotation =
-          world.rotation - committed.rotation + partial.rotation;
+          world.rotation -
+          canonicalNode.components.transform.rotation +
+          partial.rotation;
       }
       // A stretched selection turns a member sitting at an angle into a
       // parallelogram and a drag past the anchor mirrors it. Both are fields of
@@ -1435,6 +1459,7 @@ export class TransformInteraction implements CanvasInteraction {
       this.context.state,
       source,
       previousSizes,
+      graph,
     );
   }
 
@@ -1478,14 +1503,18 @@ export class TransformInteraction implements CanvasInteraction {
     let rotationCommitReceipt: RotationCommitReceipt | null = null;
     try {
       const committedGraph = this.context.state.getGraph();
+      const baselineGraph = effectiveSceneGraph(
+        committedGraph,
+        this.context.localScene,
+      );
       const completedSizingHandleClick =
         mode === 'resize' &&
         sizingHandleClickKey !== null &&
-        !selectedSizeChangesGraph(committedGraph, selectedIds, lastUpdates);
+        !selectedSizeChangesGraph(baselineGraph, selectedIds, lastUpdates);
       const shouldCaptureCreationProperties =
         mode !== 'rotate' &&
         creationPropertyCapture !== null &&
-        selectedSizeChangesGraph(committedGraph, selectedIds, lastUpdates);
+        selectedSizeChangesGraph(baselineGraph, selectedIds, lastUpdates);
 
       // The explicit finalize writes TWO sets, in this order: `lastUpdates`
       // (the transformed nodes)
@@ -1542,9 +1571,20 @@ export class TransformInteraction implements CanvasInteraction {
                 ? [bindingTargetKey({ kind: 'transform', field })]
                 : [],
             );
+            // Geometry compares against the rendered box; durable sizing and
+            // binding metadata still comes from the canonical authored node.
+            const baselineNode = baselineGraph.getNode(id);
             const writes = gestureOwnershipWrites(
               graph,
-              node,
+              {
+                ...node,
+                components: {
+                  ...node.components,
+                  transform:
+                    baselineNode?.components.transform ??
+                    node.components.transform,
+                },
+              },
               localPartial,
               mode,
               fillExtents,

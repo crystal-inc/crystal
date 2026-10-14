@@ -5,8 +5,14 @@ export const workspacePreviewQueryKeys = {
   all: ['workspace-preview'] as const,
   workspace: (workspaceId: WorkspaceId) =>
     ['workspace-preview', 'detail', workspaceId] as const,
-  detail: (workspaceId: WorkspaceId, theme: Theme) =>
-    ['workspace-preview', 'detail', workspaceId, theme] as const,
-  consumer: (workspaceId: WorkspaceId, theme: Theme) =>
-    JSON.stringify([workspaceId, theme]),
+  detail: (workspaceId: WorkspaceId, theme: Theme, scope?: string) =>
+    [
+      'workspace-preview',
+      'detail',
+      workspaceId,
+      theme,
+      ...(scope ? [scope] : []),
+    ] as const,
+  consumer: (workspaceId: WorkspaceId, theme: Theme, scope?: string) =>
+    JSON.stringify([workspaceId, theme, ...(scope ? [scope] : [])]),
 };

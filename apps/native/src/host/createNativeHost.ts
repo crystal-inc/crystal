@@ -1,3 +1,4 @@
+import { publicApplicationOrigin } from './publicApplicationOrigin';
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -26,7 +27,10 @@ import {
   decodeTraceProducerId,
 } from '@repo/renderer/render-core/trace';
 import { createNativeProfileRecordingHost } from './profileRecording';
-import { createProviderSignIn } from './providerSignIn';
+import {
+  createProviderSignIn,
+  type ProviderSignInPorts,
+} from './providerSignIn';
 import { createNativeLocalAiHost } from './localAiHost';
 import { createNativeBrowserHost } from './browserHost';
 import { createNativeColorSampler } from './colorSampler';
@@ -40,6 +44,8 @@ function createWebviewNavigation(): NavigationHost {
   return {
     currentPath: () => window.location.pathname,
     currentQuery: () => window.location.search,
+    currentHash: () => window.location.hash,
+    replace: (path) => window.history.replaceState(null, '', path),
     push(path) {
       window.history.pushState(null, '', path);
     },
@@ -54,6 +60,15 @@ function createWebviewNavigation(): NavigationHost {
       return () => window.removeEventListener('popstate', listener);
     },
   };
+}
+
+/** An OS delivery is external to RouterProvider.navigate and must notify its subscribers. */
+export function replaceNativeNavigation(
+  navigation: NavigationHost,
+  path: string,
+): void {
+  navigation.replace(path);
+  window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
 function createToolbarGlassHost(): ToolbarGlassHost {
@@ -182,6 +197,7 @@ const CREDENTIALS_PLUGIN = 'plugin:crystal-credentials';
  */
 function createSessionCarrier(
   documentLocation: Pick<Location, 'protocol'>,
+  providerPorts?: ProviderSignInPorts,
 ): SessionCarrier {
   if (documentLocation.protocol !== 'tauri:') return { kind: 'cookie' };
   return {
@@ -194,10 +210,12 @@ function createSessionCarrier(
       invoke<void>(`${CREDENTIALS_PLUGIN}|clear_refresh_token`),
     // The provider's pages run in the system browser, not in this webview, and come back through
     // the `crystal-auth://` scheme registered with the bundle.
-    openProviderSignIn: createProviderSignIn({
-      openUrl: (url) => openUrl(url),
-      onOpenUrl,
-    }),
+    openProviderSignIn: createProviderSignIn(
+      providerPorts ?? {
+        openUrl: (url) => openUrl(url),
+        onOpenUrl,
+      },
+    ),
   };
 }
 
@@ -205,6 +223,7 @@ interface CreateNativeHostOptions {
   /** Selected from the authoritative Rust host_platform value at startup. */
   readonly enableBrowser?: boolean;
   readonly enableLocalAi?: boolean;
+  readonly providerSignInPorts?: ProviderSignInPorts;
   readonly mcp?: ClientHost['mcp'];
   readonly enableColorSampling?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
@@ -248,6 +267,8 @@ export function createNativeHost(
         }
       : {}),
     navigation: createWebviewNavigation(),
+    publicApplicationOrigin: () =>
+      publicApplicationOrigin(import.meta.env.VITE_PUBLIC_APP_URL),
     files: {
       pickFiles,
       exposesLocalFileReferences: true,
@@ -361,6 +382,7 @@ export function createNativeHost(
       options.detachedRenderer ?? createDetachedRenderCoreHostNative(),
     sessionCarrier: createSessionCarrier(
       options.documentLocation ?? window.location,
+      options.providerSignInPorts,
     ),
     ...(options.enableColorSampling
       ? {

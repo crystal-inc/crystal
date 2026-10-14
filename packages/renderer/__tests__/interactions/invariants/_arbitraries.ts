@@ -144,6 +144,7 @@ export function setupGesture(
 
   let commits = 0;
   const state = {
+    isEditable: () => true,
     commit: async (
       _label: string,
       fn: (scene: SceneGraph) => void,

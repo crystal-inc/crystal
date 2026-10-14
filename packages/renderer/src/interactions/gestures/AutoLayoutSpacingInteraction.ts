@@ -210,6 +210,7 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
     const session = new LayoutLiveEditSession({
       state: this.context.state,
       localScene: this.context.localScene,
+      presence: this.context.presence,
       previewMode: 'replace',
       projection: new SceneGeometryProjection({
         getTextLayoutMetrics: this.context.getTextLayoutMetricsProvider,

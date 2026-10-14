@@ -1,9 +1,10 @@
 import { generateId as defaultGenerateId } from '@repo/shared';
-import type { ProjectId, WorkspaceCatalog } from '@repo/workspace';
+import type { ProjectId, TeamId, WorkspaceCatalog } from '@repo/workspace';
 
 export interface CreateProjectOptions {
   catalog: WorkspaceCatalog;
   name: string;
+  teamId?: TeamId;
   generateId?: () => string;
   now?: () => number;
 }
@@ -11,6 +12,7 @@ export interface CreateProjectOptions {
 export async function createProject({
   catalog,
   name,
+  teamId,
   generateId = defaultGenerateId,
   now = Date.now,
 }: CreateProjectOptions): Promise<ProjectId> {
@@ -21,11 +23,14 @@ export async function createProject({
 
   const [identity, team] = await Promise.all([
     catalog.getLocalIdentity(),
-    catalog.getCurrentTeam(),
+    teamId === undefined ? catalog.getCurrentTeam() : Promise.resolve(null),
   ]);
+  const targetTeamId = teamId ?? team?.id;
+  if (!targetTeamId)
+    throw new Error('Select a team before creating a project.');
   const created = await catalog.createProject({
     id: generateId() as ProjectId,
-    teamId: team.id,
+    teamId: targetTeamId,
     name: trimmedName,
     actorId: identity.userId,
     at: now(),

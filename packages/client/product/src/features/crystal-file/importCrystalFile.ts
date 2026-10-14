@@ -7,9 +7,14 @@ import {
   restoreAssets,
   unpack,
 } from '@repo/crystal-format';
-import type { ImportWarning } from '@repo/engine/import';
-import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
-import { registerImportedWorkspace } from '@/features/workspace-catalog';
+import { type ImportWarning } from '@repo/engine/import';
+import { type WorkspaceCatalog, type WorkspaceLocation } from '@repo/workspace';
+import {
+  type CommittedWorkspace,
+  type RegisterImportedWorkspaceOptions,
+  registerImportedWorkspace,
+} from '@/features/workspace-catalog';
+
 import {
   applyRejectionWarnings,
   countRoundedGeometry,
@@ -20,6 +25,7 @@ import {
 
 export interface CrystalImportResult {
   readonly workspaceId: string;
+  readonly committed?: CommittedWorkspace;
   readonly warnings: readonly ImportWarning[];
   readonly dispose: () => void;
 }
@@ -29,6 +35,9 @@ export interface ImportCrystalFileOptions {
   readonly location: WorkspaceLocation;
   readonly generateId?: () => string;
   readonly now?: () => number;
+  readonly hosted?: RegisterImportedWorkspaceOptions['hosted'];
+  readonly assertCurrent?: RegisterImportedWorkspaceOptions['assertCurrent'];
+  readonly beforeRegister?: () => Promise<void>;
 }
 
 export function crystalWorkspaceName(fileName: string): string {
@@ -44,31 +53,57 @@ export async function importCrystalFile(
   file: File,
   options: ImportCrystalFileOptions,
 ): Promise<CrystalImportResult> {
+  options.assertCurrent?.();
+  options.hosted?.runtime.scope.assertActive();
   // Refused before it is read: `unpack` would reject it anyway, after the whole file sat in memory.
   if (file.size > MAX_CONTAINER_BYTES) {
-    throw new CrystalImportError('container', `Not a valid .crystal file: larger than ${MAX_CONTAINER_BYTES} bytes`);
+    throw new CrystalImportError(
+      'container',
+      `Not a valid .crystal file: larger than ${MAX_CONTAINER_BYTES} bytes`,
+    );
   }
-  const unpacked = unpack(new Uint8Array(await file.arrayBuffer()));
-  if (!unpacked.ok) throw new CrystalImportError('container', `Not a valid .crystal file: ${unpacked.error}`);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  options.assertCurrent?.();
+  const unpacked = unpack(bytes);
+  if (!unpacked.ok)
+    throw new CrystalImportError(
+      'container',
+      `Not a valid .crystal file: ${unpacked.error}`,
+    );
+  options.assertCurrent?.();
+  options.hosted?.runtime.scope.assertActive();
   const parsed = parse(unpacked.bundle.text, { mode: 'strict' });
-  if (!parsed.ok) throw new CrystalImportError('parse', parseErrorMessage(parsed.diagnostics), parsed.diagnostics);
+  if (!parsed.ok)
+    throw new CrystalImportError(
+      'parse',
+      parseErrorMessage(parsed.diagnostics),
+      parsed.diagnostics,
+    );
   // A workspace with no page is one the editor cannot open.
-  if (parsed.doc.pages.length === 0) throw new CrystalImportError('parse', 'design.crystal has no pages');
+  if (parsed.doc.pages.length === 0)
+    throw new CrystalImportError('parse', 'design.crystal has no pages');
 
   const warnings: ImportWarning[] = [];
   const rounded = roundedGeometryWarning(countRoundedGeometry(parsed.doc));
   if (rounded) warnings.push(rounded);
-  const { workspaceId, dispose } = await registerImportedWorkspace({
+  await options.beforeRegister?.();
+  options.assertCurrent?.();
+  options.hosted?.runtime.scope.assertActive();
+  const { workspaceId, dispose, committed } = await registerImportedWorkspace({
     ...options,
     workspaceName: crystalWorkspaceName(file.name),
     populate: async (doc) => {
       restoreAssets(doc, unpacked.bundle);
-      const result = await applyPatch(doc, diff(fromWorkspace(doc), parsed.doc), {
-        label: 'Import .crystal',
-        authority: { kind: 'user' },
-      });
+      const result = await applyPatch(
+        doc,
+        diff(fromWorkspace(doc), parsed.doc),
+        {
+          label: 'Import .crystal',
+          authority: { kind: 'user' },
+        },
+      );
       warnings.push(...applyRejectionWarnings(result.rejected));
     },
   });
-  return { workspaceId, warnings, dispose };
+  return { workspaceId, warnings, dispose, committed };
 }

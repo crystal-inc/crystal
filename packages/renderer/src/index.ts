@@ -22,6 +22,12 @@ export type {
 } from './core/EnginePlugin';
 export type {
   PresenceProvider,
+  RemoteCollaborator,
+  RemoteTextSelection,
+  LocalViewState,
+  AuthoredScenePreview,
+  AuthoredSceneFrame,
+  AuthoredDocumentPreview,
   GesturePresence,
   GestureKind,
   NodeComponentOverride,
@@ -342,6 +348,9 @@ export type {
   AutoLayoutSizingPreviewPort,
 } from './systems/autoLayoutSizingPreview';
 
+export { createAuthoredLocalScenePublisher } from './core/AuthoredLocalScenePublisher';
+
+export { createAuthoredDocumentPublisher } from './core/AuthoredDocumentPublisher';
 export { installCanvasDensityWatcher } from './render-core/canvasDensityWatcher';
 
 export * from './render-core/resource-budget/SharedResourceBudget';

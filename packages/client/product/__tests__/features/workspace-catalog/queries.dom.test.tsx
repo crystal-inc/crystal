@@ -1,3 +1,10 @@
+import { RouterProvider } from '@/navigation/RouterProvider';
+import { useInvitationLanding } from '@/features/sharing/queries/useInvitationLanding';
+import {
+  WorkspaceCatalogContext,
+  type WorkspaceCatalogContextValue,
+} from '@/features/workspace-catalog';
+import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
 import { type ReactNode } from 'react';
 import {
   QueryClient,
@@ -29,7 +36,6 @@ import {
   useProjects,
   useRenameWorkspaceMutation,
   useWorkspaceCollection,
-  workspaceCatalogQueryKeys,
 } from '@/features/workspace-catalog';
 
 const userId = 'user-1' as UserId;
@@ -78,6 +84,9 @@ function createFakeCatalog() {
   const unsubscribe = vi.fn();
   const catalog: WorkspaceCatalog = {
     previews: {} as WorkspaceCatalog['previews'],
+    listTeams: vi.fn(async () => []),
+    setCurrentTeam: vi.fn(async () => undefined),
+    getWorkspace: vi.fn(async () => null),
     getLocalIdentity: vi.fn(async () => identity),
     getCurrentTeam: vi.fn(async () => team),
     listProjects: vi.fn(async (): Promise<readonly Project[]> => [project]),
@@ -379,7 +388,7 @@ describe('workspace catalog hooks', () => {
               })
             }
           >
-            Rename workspace
+            Rename file
           </button>
         </>
       );
@@ -390,7 +399,7 @@ describe('workspace catalog hooks', () => {
 
     await userEvent
       .setup()
-      .click(screen.getByRole('button', { name: 'Rename workspace' }));
+      .click(screen.getByRole('button', { name: 'Rename file' }));
 
     expect(await screen.findByText('Workspace renamed')).not.toBeNull();
     expect(fake.catalog.renameWorkspace).toHaveBeenCalledOnce();
@@ -433,7 +442,7 @@ describe('workspace catalog hooks', () => {
               })
             }
           >
-            Rename workspace
+            Rename file
           </button>
         </>
       );
@@ -443,7 +452,7 @@ describe('workspace catalog hooks', () => {
     expect(await screen.findByText('Default/Website/Homepage')).not.toBeNull();
     await userEvent
       .setup()
-      .click(screen.getByRole('button', { name: 'Rename workspace' }));
+      .click(screen.getByRole('button', { name: 'Rename file' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain(
       'rename failed',
@@ -453,4 +462,42 @@ describe('workspace catalog hooks', () => {
     expect(fake.catalog.listProjects).toHaveBeenCalledOnce();
     expect(fake.catalog.listWorkspaces).toHaveBeenCalledOnce();
   });
+});
+
+it('invitation inspection retains its original single catalog prefix and never caches the invitation credential', () => {
+  const client = new QueryClient();
+  queryClients.add(client);
+  const value: WorkspaceCatalogContextValue = {
+    catalog: createFakeCatalog().catalog,
+    identity,
+    queryOptions: {
+      networkMode: 'always',
+      staleTime: Infinity,
+      refetchOnWindowFocus: false,
+      retry: false,
+    },
+    mutationOptions: { networkMode: 'always', retry: false },
+  };
+  function Inspection() {
+    useInvitationLanding('uncached-private-invitation');
+    return null;
+  }
+  render(
+    <RouterProvider>
+      <QueryClientProvider client={client}>
+        <WorkspaceCatalogContext value={{ status: 'ready', value }}>
+          <Inspection />
+        </WorkspaceCatalogContext>
+      </QueryClientProvider>
+    </RouterProvider>,
+  );
+  expect(client.getQueryCache().getAll()).toHaveLength(1);
+  const key = client.getQueryCache().getAll()[0]!.queryKey;
+  expect(key).toEqual([
+    ...workspaceCatalogQueryKeys.all,
+    'invitation-landing',
+    undefined,
+    expect.any(String),
+  ]);
+  expect(key).not.toContain('uncached-private-invitation');
 });

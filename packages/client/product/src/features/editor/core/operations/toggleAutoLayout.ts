@@ -9,7 +9,7 @@ import { hasComponent } from '@repo/engine/nodes';
 import { filterToTopLevel, type SceneGraph } from '@repo/engine/scene';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { _applyAutoLayout } from './applyAutoLayout';
 import { _removeAutoLayout } from './removeAutoLayout';
 
@@ -116,8 +116,11 @@ export async function toggleAutoLayout(
   }
   try {
     const graph = context?.graph ?? requireGraph();
-    return await runWorkspaceAction(doc, 'Toggle auto-layout', () =>
-      _toggleAutoLayout(input, graph, context?.geometryProjection),
+    return await executeOperationAction(
+      doc,
+      'Toggle auto-layout',
+      () => _toggleAutoLayout(input, graph, context?.geometryProjection),
+      context,
     );
   } catch (e) {
     return {

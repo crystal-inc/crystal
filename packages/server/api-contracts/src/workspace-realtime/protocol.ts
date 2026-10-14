@@ -16,6 +16,8 @@ export type WorkspaceSessionCarrier = 'cookie' | 'bearer';
 type CarrierSubprotocols = Readonly<{
   /** Offered first; the credential (CSRF proof or bearer token) rides in the second slot. */
   current: string;
+  /** Older document-only peers remain admitted while collaboration is introduced. */
+  supported: readonly string[];
   /** Retired names still complete the upgrade and are then closed with the mapped code. */
   retired: ReadonlyMap<string, number>;
 }>;
@@ -28,13 +30,15 @@ export const WORKSPACE_SUBPROTOCOLS: Readonly<
   Record<WorkspaceSessionCarrier, CarrierSubprotocols>
 > = {
   cookie: {
-    current: 'crystal-workspace-v2',
+    current: 'crystal-workspace-v3',
+    supported: ['crystal-workspace-v2'],
     retired: new Map([
       ['crystal-workspace-v1', WORKSPACE_REALTIME_CLOSE_CODE.forbidden],
     ]),
   },
   bearer: {
-    current: 'crystal-workspace-bearer-v2',
+    current: 'crystal-workspace-bearer-v3',
+    supported: ['crystal-workspace-bearer-v2'],
     retired: new Map([
       ['crystal-workspace-bearer-v1', WORKSPACE_REALTIME_CLOSE_CODE.forbidden],
     ]),
@@ -47,6 +51,6 @@ export function workspaceSubprotocolCloseCode(
   protocol: string,
 ): number | null | undefined {
   const protocols = WORKSPACE_SUBPROTOCOLS[carrier];
-  if (protocol === protocols.current) return null;
+  if (protocol === protocols.current || protocols.supported.includes(protocol)) return null;
   return protocols.retired.get(protocol);
 }
