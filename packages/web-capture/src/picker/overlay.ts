@@ -24,7 +24,10 @@ const MARGIN = 4;
 /**
  * Outlines, the size label and the action pill live in a closed shadow root on a
  * capture-ignored host, fixed over the viewport. Only the pill takes pointer
- * input, and only from trusted events; nothing it receives reaches the page.
+ * input, and only from trusted events. A press stops propagating at the pill, so
+ * the page's target and bubbling listeners never see it; a page listener in the
+ * capture phase on `window`/`document` still observes the click retargeted to
+ * the host (it cannot see inside the closed root, nor forge a trusted press).
  */
 export function createOverlay(onAction: (action: OverlayAction) => void): Overlay {
   const host = document.createElement('div');
@@ -61,7 +64,7 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
     button('✕', 'clear', 'Clear selection'),
   ];
   pill.append(spinner, ...actions);
-  // The page must never see a press on the pill, trusted or not.
+  // Stop a press at the pill: the page's bubbling listeners never see it.
   for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'auxclick'])
     pill.addEventListener(type, (event) => event.stopPropagation());
 
@@ -88,9 +91,12 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
     }
     const vw = document.documentElement.clientWidth || innerWidth;
     const vh = document.documentElement.clientHeight || innerHeight;
+    const onScreen = (r: DOMRect) =>
+      r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw;
     const focus = tracked.hover ?? tracked.selected;
-    if (focus?.isConnected) {
-      const r = focus.getBoundingClientRect();
+    const focusRect = focus?.isConnected ? focus.getBoundingClientRect() : null;
+    if (focus && focusRect && onScreen(focusRect)) {
+      const r = focusRect;
       label.textContent = `${focus.tagName.toLowerCase()} · ${Math.round(r.width)}×${Math.round(r.height)}`;
       label.style.display = 'block';
       const own = label.getBoundingClientRect();
@@ -104,8 +110,11 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
       });
     } else label.style.display = 'none';
     const selected = tracked.selected;
-    if (selected?.isConnected) {
-      const r = selected.getBoundingClientRect();
+    const selectedRect = selected?.isConnected ? selected.getBoundingClientRect() : null;
+    // Scrolled entirely out of view: hide rather than pin to the edge, where it
+    // would act on something the user cannot see.
+    if (selectedRect && onScreen(selectedRect)) {
+      const r = selectedRect;
       pill.style.display = 'flex';
       const { width, height } = pill.getBoundingClientRect();
       const below = r.bottom + GAP;
@@ -140,6 +149,8 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
         action.style.opacity = next ? '0.45' : '';
         if (next) action.style.backgroundColor = 'transparent';
       }
+      // The spinner changes the pill's width; keep it right-aligned.
+      place();
     },
     destroy() {
       removeEventListener('scroll', place, true);

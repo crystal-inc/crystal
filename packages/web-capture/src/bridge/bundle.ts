@@ -42,6 +42,7 @@ new MutationObserver(() => picker.revalidate()).observe(document, {
 const api: WebCaptureApi = {
   setPicking: (on) => picker.setPicking(on),
   clearSelection: () => picker.clearSelection(),
+  setBusy: (on) => picker.setBusy(on),
   capture: createCapture({ picker, request }),
 };
 

@@ -42,6 +42,8 @@ export type CaptureResponse =
 export interface WebCaptureApi {
   setPicking(on: boolean): void;
   clearSelection(): void;
+  /** The editor is busy with a capture: the pill shows a spinner and posts nothing. */
+  setBusy(on: boolean): void;
   /** JSON.stringify(CaptureResponse) */
   capture(target: CaptureTarget): Promise<string>;
 }

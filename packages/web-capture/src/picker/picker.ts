@@ -21,6 +21,11 @@ export interface Picker {
    * Nestable; the returned release is idempotent.
    */
   markBusy(): () => void;
+  /**
+   * The editor's own busy state, for the whole operation (capture plus insert
+   * or copy on the editor side). Same effect as {@link markBusy}; idempotent.
+   */
+  setBusy(on: boolean): void;
 }
 
 const SWALLOWED_EVENTS = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick', 'dblclick'];
@@ -40,6 +45,7 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
   let selected: Element | null = null;
   let suspended = 0;
   let busy = 0;
+  let releaseHostBusy: (() => void) | null = null;
   const trail: Element[] = []; // children visited by ArrowUp, for ArrowDown
 
   const onAction = (action: OverlayAction) => {
@@ -138,6 +144,13 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
     resumeOverlay() {
       suspended = Math.max(0, suspended - 1);
       if (suspended === 0) overlay?.setHidden(false);
+    },
+    setBusy(on) {
+      if (on && !releaseHostBusy) releaseHostBusy = api.markBusy();
+      else if (!on && releaseHostBusy) {
+        releaseHostBusy();
+        releaseHostBusy = null;
+      }
     },
     markBusy() {
       busy += 1;
