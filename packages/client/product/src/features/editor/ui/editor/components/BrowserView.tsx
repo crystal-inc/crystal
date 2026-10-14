@@ -34,7 +34,7 @@ import {
 import { WORK_SURFACE_CORNER_RADIUS } from '@/shared/app-shell/metrics';
 import { BrowserPickerBar } from './BrowserPickerBar';
 import { BrowserStartScreen } from './BrowserStartScreen';
-import { useBrowserCaptureActions } from './useBrowserCaptureActions';
+import { useBrowserCaptureActions } from '@/features/editor/core/hooks/useBrowserCaptureActions';
 import { useBrowserSurface } from './useBrowserSurface';
 
 /** Mounted by the tab owner, even while its outlet is hidden or another tab is active. */
