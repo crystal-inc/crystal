@@ -15,6 +15,7 @@ export type BrowserCaptureBusy = CaptureTarget | 'copy' | null;
 
 const NO_CANVAS = 'Open a canvas beside the browser to insert.';
 const FAILED = 'Could not capture from the browser.';
+const STILL_WORKING = 'Still working on the previous capture…';
 
 const unloadedImages = (count: number) =>
   `${count} image${count === 1 ? ' was' : 's were'} not loaded`;
@@ -47,6 +48,9 @@ export function useBrowserCaptureActions(
   ) => {
     running.current = true;
     setBusy(kind);
+    // The pill stays busy for the whole operation, not just the in-page
+    // capture: the insert or copy that follows it runs here, in the editor.
+    void session.setPickerBusy?.(true);
     try {
       await work();
     } catch (error) {
@@ -54,6 +58,7 @@ export function useBrowserCaptureActions(
     } finally {
       running.current = false;
       setBusy(null);
+      void session.setPickerBusy?.(false);
     }
   };
 
@@ -98,7 +103,10 @@ export function useBrowserCaptureActions(
    */
   const listenToPicker = () =>
     session.onAction?.((action: BrowserPickerAction) => {
-      void (action === 'insert' ? insert('selection') : copy());
+      // The host refuses presses while busy; one that slipped through says so
+      // rather than vanishing.
+      if (running.current) notify(STILL_WORKING, {});
+      else void (action === 'insert' ? insert('selection') : copy());
     });
 
   return { busy, insert, listenToPicker };
