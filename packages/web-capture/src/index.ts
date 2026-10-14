@@ -18,7 +18,7 @@ export {
   type VisualRegionRequest,
 } from './capture-host';
 export { DEFAULT_CAPTURE_LIMITS, type CaptureLimits } from './capture-limits';
-export { withinMs } from './capture-deadline';
+export { raceAbort, withinMs } from './capture-deadline';
 export { fetchAssetInPage } from './in-page/fetch-asset';
 export { rasterizeSvgFillInPage } from './in-page/rasterize-svg-fill';
 export { releaseCaptureState } from './in-page/release-state';
