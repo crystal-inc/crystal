@@ -24,6 +24,9 @@ export function installEmbeddedBrowserFixture() {
       notice: null,
       focused: false,
       profilePersistent: false,
+      documentId: 0,
+      picking: false,
+      selection: null,
     };
     return {
       readiness: Promise.resolve(),

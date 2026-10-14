@@ -1,5 +1,7 @@
 export {
   normalizeBrowserUrl,
+  type BrowserCaptureError,
+  type BrowserCaptureResult,
   type BrowserHost,
   type BrowserHtmlDocument,
   type BrowserSession,
