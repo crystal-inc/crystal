@@ -71,6 +71,8 @@ const CAPTURE_MESSAGES = {
   'capture-failed': 'This page could not be captured.',
 } as const;
 
+const MAX_CAPTURE_MESSAGE = 512;
+
 const BUNDLE_CAPTURE_ERRORS: Readonly<Record<string, BrowserCaptureError>> = {
   'element-detached': 'element-detached',
   'no-selection': 'no-selection',
@@ -110,6 +112,7 @@ function captureResponse(value: unknown): BrowserCaptureResult {
     if (
       !response.layerTree ||
       typeof response.layerTree !== 'object' ||
+      Array.isArray(response.layerTree) ||
       !Array.isArray(response.warnings) ||
       !Number.isSafeInteger(response.unresolvedAssets) ||
       (response.unresolvedAssets as number) < 0
@@ -128,7 +131,12 @@ function captureResponse(value: unknown): BrowserCaptureResult {
       : undefined;
   if (!error || typeof response.message !== 'string')
     return captureFailure('capture-failed');
-  return { ok: false, error, message: response.message };
+  // The bundle's message runs in the guest page; keep only a bounded one.
+  const message =
+    response.message.length <= MAX_CAPTURE_MESSAGE
+      ? response.message
+      : CAPTURE_MESSAGES['capture-failed'];
+  return { ok: false, error, message };
 }
 
 function browserState(value: unknown): BrowserWireState {

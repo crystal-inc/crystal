@@ -485,6 +485,43 @@ describe('native browser picker and capture', () => {
     });
   });
 
+  it('rejects an array layer tree as a failed capture', async () => {
+    const native = transport();
+    const session = native.host.create({ id: 'array-tree' });
+    await session.readiness;
+    native.invoke.mockResolvedValueOnce(
+      JSON.stringify({
+        ok: true,
+        layerTree: [],
+        warnings: [],
+        unresolvedAssets: 0,
+      }) as never,
+    );
+    await expect(session.capture!('page', 1)).resolves.toEqual({
+      ok: false,
+      error: 'capture-failed',
+      message: 'This page could not be captured.',
+    });
+  });
+
+  it('replaces an oversized bundle failure message with the generic one', async () => {
+    const native = transport();
+    const session = native.host.create({ id: 'long-message' });
+    await session.readiness;
+    native.invoke.mockResolvedValueOnce(
+      JSON.stringify({
+        ok: false,
+        error: 'no-selection',
+        message: 'x'.repeat(513),
+      }) as never,
+    );
+    await expect(session.capture!('selection', 1)).resolves.toEqual({
+      ok: false,
+      error: 'no-selection',
+      message: 'This page could not be captured.',
+    });
+  });
+
   it('answers unavailable without crossing the boundary when no guest exists', async () => {
     const native = transport();
     const session = native.host.create({ id: 'closed' });
