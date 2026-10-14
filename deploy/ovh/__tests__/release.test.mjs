@@ -10,7 +10,54 @@ import {
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
+import { createRequire } from 'node:module';
 import { fixture, run } from './fixture.mjs';
+test('repeated controlled builds re-emit API with a real incremental TypeScript cache', (t) => {
+  const f = fixture(t);
+  f.file(
+    'apps/server/src/main/api.ts',
+    "export const buildIdentity = 'fresh-api';\n",
+  );
+  f.file(
+    'apps/server/tsconfig.build.json',
+    JSON.stringify({
+      compilerOptions: {
+        incremental: true,
+        rootDir: 'src',
+        outDir: 'dist',
+        target: 'ES2022',
+        module: 'ESNext',
+        types: [],
+      },
+      include: ['src/main/api.ts'],
+    }),
+  );
+  f.git(f.server, ['add', '.']);
+  f.git(f.server, ['commit', '-qm', 'incremental server fixture']);
+  const serverSha = f.git(f.server, ['rev-parse', 'HEAD']);
+  f.git(f.root, [
+    'update-index',
+    '--cacheinfo',
+    `160000,${serverSha},.private/crystal-server`,
+  ]);
+  f.git(f.root, ['commit', '-qm', 'pin incremental server fixture']);
+  const env = {
+    CRYSTAL_RELEASE_FIXTURE_TSC: createRequire(
+      new URL('../../../apps/server/package.json', import.meta.url),
+    ).resolve('typescript/lib/tsc.js'),
+  };
+  const first = f.build(env);
+  assert.equal(first.status, 0, first.stderr);
+  assert.ok(existsSync(join(f.root, 'apps/server/tsconfig.build.tsbuildinfo')));
+  const second = f.build(env);
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(
+    readFileSync(join(f.root, 'apps/server/dist/main/api.js'), 'utf8'),
+    /buildIdentity = 'fresh-api'/,
+  );
+  const packed = f.pack();
+  assert.equal(packed.status, 0, packed.stderr);
+});
 test('controlled fresh build replaces stale outputs and packages matching committed assets', (t) => {
   const f = fixture(t);
   f.file('apps/server/dist/main/api.js', 'stale');

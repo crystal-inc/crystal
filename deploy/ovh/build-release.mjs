@@ -14,6 +14,8 @@ try {
   rmSync(join(root, provenancePath), { force: true });
   // Remove ignored outputs; a failed build cannot retain a valid earlier manifest.
   rmSync(join(root, 'apps/server/dist'), { recursive: true, force: true });
+  // Incremental TypeScript stores this outside dist and can otherwise skip emit.
+  rmSync(join(root, 'apps/server/tsconfig.build.tsbuildinfo'), { force: true });
   for (const suffix of ['js', 'wasm'])
     rmSync(join(root, `packages/render-core/dist/render_core.${suffix}`), {
       force: true,

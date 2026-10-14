@@ -33,7 +33,10 @@ export function fixture(t) {
   git(server, ['init', '-q']);
   git(server, ['config', 'user.email', 'fixture@crystal.test']);
   git(server, ['config', 'user.name', 'Fixture']);
-  file('.private/crystal-server/.gitignore', 'apps/server/dist/\n');
+  file(
+    '.private/crystal-server/.gitignore',
+    'apps/server/dist/\n*.tsbuildinfo\n',
+  );
   for (const path of [
     'src/platform/persistence/migrations/066_event.sql',
     'src/platform/persistence/migrations/067_trash.sql',
@@ -87,7 +90,11 @@ if [ "$*" = "--filter @repo/render-core ensure:wasm" ]; then
  printf fresh-wasm > packages/render-core/dist/render_core.wasm
 elif [ "$*" = "server:build" ]; then
  mkdir -p apps/server/dist/main
- printf fresh-api > apps/server/dist/main/api.js
+ if [ -n "\${CRYSTAL_RELEASE_FIXTURE_TSC:-}" ]; then
+  node "$CRYSTAL_RELEASE_FIXTURE_TSC" --project apps/server/tsconfig.build.json
+ else
+  printf fresh-api > apps/server/dist/main/api.js
+ fi
  cp -R apps/server/src/assets apps/server/dist/assets
  mkdir -p apps/server/dist/platform/persistence
  cp -R apps/server/src/platform/persistence/migrations apps/server/dist/platform/persistence/migrations
@@ -104,8 +111,10 @@ fi
     server,
     file,
     git,
-    build: () =>
-      run(root, process.execPath, ['deploy/ovh/build-release.mjs'], { env }),
+    build: (extra = {}) =>
+      run(root, process.execPath, ['deploy/ovh/build-release.mjs'], {
+        env: { ...env, ...extra },
+      }),
     pack: (extra = {}) =>
       run(root, 'bash', ['deploy/ovh/package-release.sh', 'out'], {
         env: { ...env, ...extra },
