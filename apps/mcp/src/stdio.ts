@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { dirname } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -15,7 +15,38 @@ import {
 } from './localConfiguration.js';
 import { parseHostResult } from '@repo/api-contracts/mcp-host/relay';
 
-function openApplication(path: string): Promise<void> {
+async function openApplication(path: string): Promise<void> {
+  if (path.endsWith('.app')) {
+    const status = await new Promise<string>((resolve, reject) => {
+      execFile(
+        '/usr/bin/osascript',
+        [
+          '-l',
+          'JavaScript',
+          '-e',
+          `
+ObjC.import('AppKit');
+function run(paths) {
+  const target = ObjC.unwrap($.NSURL.fileURLWithPath(paths[0]).URLByResolvingSymlinksInPath.path);
+  const applications = $.NSWorkspace.sharedWorkspace.runningApplications;
+  for (let i = 0; i < applications.count; i++) {
+    const url = applications.objectAtIndex(i).bundleURL;
+    if (!url.isNil() && ObjC.unwrap(url.URLByResolvingSymlinksInPath.path) === target) return 'running';
+  }
+  return 'closed';
+}`,
+          path,
+        ],
+        (error, stdout) =>
+          error
+            ? reject(new Error('MCP_APPLICATION_OPEN_FAILED'))
+            : resolve(stdout.trim()),
+      );
+    });
+    // A missing editor connection does not mean its application is closed.
+    if (status === 'running') return;
+    if (status !== 'closed') throw new Error('MCP_APPLICATION_OPEN_FAILED');
+  }
   return new Promise((resolve, reject) => {
     const child = path.endsWith('.app')
       ? spawn('/usr/bin/open', ['-a', path], { stdio: 'ignore' })
