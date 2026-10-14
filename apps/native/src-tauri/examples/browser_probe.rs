@@ -6,6 +6,9 @@ mod types;
 #[cfg(target_os = "macos")]
 use types::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement};
 #[cfg(target_os = "macos")]
+#[path = "../src/browser/asset_fetch.rs"]
+mod asset_fetch;
+#[cfg(target_os = "macos")]
 #[path = "../src/browser/capture.rs"]
 mod capture;
 #[cfg(target_os = "macos")]
@@ -45,6 +48,57 @@ fn main() {
             Ok(())
         })
     };
+    // A second origin for capture assets: same host (so the guest's cookie
+    // applies), another port (so the page itself cannot read it without CORS).
+    let assets = TcpListener::bind("127.0.0.1:0").unwrap();
+    let asset_address = assets.local_addr().unwrap();
+    let asset_origin = format!("http://{asset_address}");
+    let asset_requests = Arc::new(Mutex::new(Vec::<String>::new()));
+    const GIF: &str = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    {
+        let asset_requests = asset_requests.clone();
+        std::thread::spawn(move || {
+            for request in assets.incoming() {
+                let mut socket = request.unwrap();
+                let asset_requests = asset_requests.clone();
+                std::thread::spawn(move || {
+                    use base64::Engine;
+                    let mut bytes = [0u8; 4096];
+                    let count = socket.read(&mut bytes).unwrap_or(0);
+                    let request = String::from_utf8_lossy(&bytes[..count]).into_owned();
+                    asset_requests.lock().unwrap().push(request.clone());
+                    let lower = request.to_ascii_lowercase();
+                    let signed_in = lower
+                        .lines()
+                        .any(|line| line.starts_with("cookie:") && line.contains("session=1"));
+                    let gif = base64::engine::general_purpose::STANDARD
+                        .decode(GIF)
+                        .unwrap();
+                    let (head, body): (String, Vec<u8>) = if request.starts_with("GET /login ") {
+                        ("200 OK\r\nSet-Cookie: session=1; Path=/; HttpOnly\r\nContent-Type: text/html".into(), b"<title>Signed in</title>".to_vec())
+                    } else if request.starts_with("GET /slow.gif ") {
+                        std::thread::sleep(Duration::from_secs(2));
+                        ("200 OK\r\nContent-Type: image/gif".into(), gif)
+                    } else if request.starts_with("GET /cross.gif ") && signed_in {
+                        ("200 OK\r\nContent-Type: image/gif".into(), gif)
+                    } else {
+                        (
+                            "403 Forbidden\r\nContent-Type: text/plain".into(),
+                            b"no session".to_vec(),
+                        )
+                    };
+                    let mut response = format!(
+                        "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .into_bytes();
+                    response.extend_from_slice(&body);
+                    let _ = socket.write_all(&response);
+                });
+            }
+        });
+    }
+    let page_asset_origin = asset_origin.clone();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
@@ -59,6 +113,18 @@ fn main() {
                     "Location: tauri://localhost/\r\n",
                     "blocked redirect",
                 )
+            } else if request.starts_with("GET /capture ")
+                || request.starts_with("GET /slow-capture ")
+            {
+                let asset = if request.starts_with("GET /capture ") {
+                    "cross.gif"
+                } else {
+                    "slow.gif"
+                };
+                let page = format!("<!doctype html><title>Capture probe</title><style>body{{margin:0}}canvas{{display:block}}</style><canvas id='c' width='60' height='40'></canvas><h1>Probe</h1><img src='{page_asset_origin}/{asset}' width='20' height='20'><script>const x=document.getElementById('c').getContext('2d');x.fillStyle='rgb(255,0,0)';x.fillRect(0,0,60,20);x.fillStyle='rgb(0,0,255)';x.fillRect(0,20,60,20)</script>");
+                let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len());
+                let _ = socket.write_all(response.as_bytes());
+                continue;
             } else if request.starts_with("GET /download ") {
                 (
                     "200 OK",
@@ -182,6 +248,7 @@ fn main() {
         main.clone(),
         "com.crystal.design.browser-probe",
         vec![],
+        asset_fetch::AssetPolicy::default(),
         "html-preview".into(),
         None,
         channel(html_events.clone()),
@@ -287,6 +354,8 @@ fn main() {
         main.clone(),
         "com.crystal.design.browser-probe",
         vec![],
+        // The asset origin is the probe's own loopback fixture; nothing else non-public.
+        asset_fetch::AssetPolicy::exempting(vec![asset_address]),
         "probe".into(),
         Some(base.clone()),
         channel(events.clone()),
@@ -421,6 +490,141 @@ fn main() {
         })
     });
     println!("PASS navigation commits a new document id and resets picking");
+    // Capture: the bundle's own JSON comes back; an image the page cannot read
+    // (cross-origin, no CORS) is fetched natively with the guest's cookie, and a
+    // canvas is snapshotted from the visible viewport.
+    let capture_now = |document_id: u64| {
+        let result = std::rc::Rc::new(std::cell::RefCell::new(None::<Result<String, String>>));
+        let output = result.clone();
+        native::start_capture("probe", "page", document_id, move |value| {
+            *output.borrow_mut() = Some(value);
+        })
+        .map(|()| result)
+    };
+    let await_capture =
+        |result: std::rc::Rc<std::cell::RefCell<Option<Result<String, String>>>>| {
+            pump(&|| result.borrow().is_some());
+            let value = result.borrow_mut().take().unwrap();
+            value
+        };
+    native::navigate("probe", &format!("{asset_origin}/login")).unwrap();
+    pump(&|| {
+        state_has(&events, "title", "Signed in".into())
+            && state_has(&events, "loading", false.into())
+    });
+    native::navigate("probe", &format!("{base}/capture")).unwrap();
+    pump(&|| {
+        state_has(&events, "title", "Capture probe".into())
+            && state_has(&events, "loading", false.into())
+    });
+    let doc = last_state(&events).unwrap()["documentId"].as_u64().unwrap();
+    assert_eq!(
+        native::start_capture("probe", "frame", doc, |_| {}).unwrap_err(),
+        "invalid-target"
+    );
+    assert_eq!(
+        capture_now(doc + 7).err().as_deref(),
+        Some("stale-document")
+    );
+    asset_requests.lock().unwrap().clear();
+    let json = await_capture(capture_now(doc).unwrap()).unwrap();
+    let response: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(response["ok"], true, "{json:.400}");
+    assert!(json.contains("Probe"));
+    assert_eq!(response["unresolvedAssets"], 0, "{json:.400}");
+    let data_urls: Vec<String> = response["layerTree"]["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|asset| asset["dataUrl"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        data_urls.len(),
+        2,
+        "one fetched image and one canvas snapshot"
+    );
+    assert!(
+        data_urls.contains(&format!("data:image/gif;base64,{GIF}")),
+        "cookie-backed cross-origin image fetched natively"
+    );
+    let native_fetch = asset_requests
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|request| {
+            let lower = request.to_ascii_lowercase();
+            request.starts_with("GET /cross.gif ") && lower.contains("\r\naccept: image/*\r\n")
+        })
+        .cloned()
+        .expect("the native fetch reached the asset origin");
+    let lower = native_fetch.to_ascii_lowercase();
+    assert!(
+        lower.contains("\r\ncookie: session=1\r\n"),
+        "{native_fetch}"
+    );
+    assert!(
+        lower.contains("safari/605.1.15"),
+        "the guest's user agent: {native_fetch}"
+    );
+    let png = data_urls
+        .iter()
+        .find(|url| url.starts_with("data:image/png;base64,"))
+        .expect("canvas snapshot");
+    eval(&guest, &format!("(()=>{{const i=new Image();i.onload=()=>{{const c=document.createElement('canvas');c.width=i.width;c.height=i.height;const x=c.getContext('2d');x.drawImage(i,0,0);const t=x.getImageData(i.width>>1,2,1,1).data,b=x.getImageData(i.width>>1,i.height-3,1,1).data;document.title='px:'+[t[0],t[2],b[0],b[2],i.width,i.height].join(',')}};i.src={}}})()", serde_json::Value::String(png.clone())));
+    pump(&|| {
+        last_state(&events).is_some_and(|state| {
+            state["title"]
+                .as_str()
+                .is_some_and(|title| title.starts_with("px:"))
+        })
+    });
+    let pixels: Vec<u32> = last_state(&events).unwrap()["title"].as_str().unwrap()[3..]
+        .split(',')
+        .map(|value| value.parse().unwrap())
+        .collect();
+    assert!(
+        pixels[0] > 200 && pixels[1] < 60,
+        "snapshot top is the red half: {pixels:?}"
+    );
+    assert!(
+        pixels[2] < 60 && pixels[3] > 200,
+        "snapshot bottom is the blue half: {pixels:?}"
+    );
+    assert!(
+        pixels[4] >= 60 && pixels[5] >= 40,
+        "snapshot covers the canvas: {pixels:?}"
+    );
+    println!(
+        "PASS capture JSON; cookie-backed image fetched natively; canvas snapshot {}x{} upright",
+        pixels[4], pixels[5]
+    );
+    native::navigate("probe", &format!("{base}/slow-capture")).unwrap();
+    pump(&|| {
+        state_has(&events, "title", "Capture probe".into())
+            && state_has(&events, "loading", false.into())
+    });
+    let doc = last_state(&events).unwrap()["documentId"].as_u64().unwrap();
+    let pending = capture_now(doc).unwrap();
+    let settle = Instant::now() + Duration::from_millis(400);
+    pump(&|| Instant::now() > settle);
+    assert!(
+        pending.borrow().is_none(),
+        "the slow asset holds the capture open"
+    );
+    native::navigate("probe", &base).unwrap();
+    assert_eq!(await_capture(pending).unwrap_err(), "stale-document");
+    pump(&|| {
+        state_has(&events, "title", "Probe page".into())
+            && state_has(&events, "loading", false.into())
+    });
+    // A later capture on the new document still works: no capture state leaked.
+    let doc = last_state(&events).unwrap()["documentId"].as_u64().unwrap();
+    let json = await_capture(capture_now(doc).unwrap()).unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&json).unwrap()["ok"],
+        true
+    );
+    println!("PASS stale document refused before and after a capture");
     eval(
         &guest,
         "history.pushState({},'', '/spa#hash');document.title='SPA title'",
@@ -669,6 +873,7 @@ fn main() {
             main.clone(),
             "com.crystal.design.browser-probe",
             vec![],
+            asset_fetch::AssetPolicy::default(),
             "fixture".into(),
             Some(url.clone()),
             channel(fixture_events.clone()),

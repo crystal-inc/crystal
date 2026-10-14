@@ -2,13 +2,17 @@
 //! content world, and a reply-capable message handler reachable ONLY from that
 //! world. Page scripts share the DOM with the bundle but never its globals, and
 //! `window.webkit.messageHandlers` in the page world stays empty.
+use base64::Engine;
 use objc2::{
     define_class, msg_send,
     rc::Retained,
     runtime::{AnyObject, NSObject, ProtocolObject},
     DefinedClass, MainThreadMarker, MainThreadOnly,
 };
-use objc2_foundation::{NSArray, NSDictionary, NSNull, NSNumber, NSObjectProtocol, NSString};
+use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
+use objc2_foundation::{
+    NSArray, NSDictionary, NSError, NSNull, NSNumber, NSObjectProtocol, NSString,
+};
 use objc2_web_kit::{
     WKContentWorld, WKScriptMessage, WKScriptMessageHandlerWithReply, WKUserContentController,
     WKUserScript, WKUserScriptInjectionTime,
@@ -85,6 +89,84 @@ pub(super) fn reply_null(reply: &Reply) {
     reply.call((std::ptr::null_mut(), std::ptr::null_mut()));
 }
 
+/// A reply kept past the message callback, for a request answered later.
+/// Answered at most once; dropping it unanswered answers null, so the page's
+/// promise always settles.
+pub(super) struct PendingReply(Option<block2::RcBlock<dyn Fn(*mut AnyObject, *mut NSString)>>);
+impl PendingReply {
+    pub(super) fn new(reply: &Reply) -> Self {
+        Self(Some(reply.copy()))
+    }
+    pub(super) fn answer(mut self, value: Option<&str>) {
+        let Some(reply) = self.0.take() else { return };
+        match value {
+            Some(value) => {
+                let value = NSString::from_str(value);
+                reply.call((
+                    Retained::as_ptr(&value) as *mut AnyObject,
+                    std::ptr::null_mut(),
+                ));
+            }
+            None => reply.call((std::ptr::null_mut(), std::ptr::null_mut())),
+        }
+    }
+}
+impl Drop for PendingReply {
+    fn drop(&mut self) {
+        if let Some(reply) = self.0.take() {
+            reply.call((std::ptr::null_mut(), std::ptr::null_mut()));
+        }
+    }
+}
+
+/// What a capture covers, as the bundle names it (`CaptureTarget`).
+pub(super) fn capture_target(target: &str) -> Result<&'static str, String> {
+    match target {
+        "page" => Ok("page"),
+        "selection" => Ok("selection"),
+        _ => Err("invalid-target".into()),
+    }
+}
+
+/// The function body run in the capture world; `target` arrives as an argument,
+/// never spliced into source.
+pub(super) const CAPTURE_SCRIPT: &str =
+    "return await globalThis.__crystalWebCapture.capture(target)";
+
+pub(super) fn capture_arguments(target: &str) -> Retained<NSDictionary<NSString, AnyObject>> {
+    let value = NSString::from_str(target);
+    let value: &AnyObject = &value;
+    NSDictionary::from_slices(&[&*NSString::from_str("target")], &[value])
+}
+
+/// The bundle's `CaptureResponse` JSON, verbatim, from a script completion.
+/// The length is checked before the string is copied out of WebKit.
+pub(super) fn capture_json(value: *mut AnyObject, error: *mut NSError) -> Result<String, String> {
+    if !error.is_null() {
+        return Err("capture-failed".into());
+    }
+    let text = unsafe { value.as_ref() }
+        .and_then(|value| value.downcast_ref::<NSString>())
+        .ok_or("capture-failed")?;
+    if !within_capture_limits(text.len()) {
+        return Err("capture-too-large".into());
+    }
+    Ok(text.to_string())
+}
+
+/// A web view snapshot as a PNG `data:` URL.
+pub(super) fn png_data_url(image: &NSImage) -> Option<String> {
+    let tiff = image.TIFFRepresentation()?;
+    let bitmap = NSBitmapImageRep::imageRepWithData(&tiff)?;
+    let png = unsafe {
+        bitmap.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
+    }?;
+    Some(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(png.to_vec())
+    ))
+}
+
 pub(super) fn world(mtm: MainThreadMarker) -> Retained<WKContentWorld> {
     unsafe { WKContentWorld::worldWithName(&NSString::from_str(WORLD), mtm) }
 }
@@ -123,6 +205,44 @@ pub(super) fn uninstall(mtm: MainThreadMarker, controller: &WKUserContentControl
             &world(mtm),
         );
     }
+}
+
+/// A capture's JSON reply larger than this is refused rather than handed to
+/// the trusted document.
+pub(super) const MAX_CAPTURE_BYTES: usize = 32 * 1024 * 1024;
+pub(super) fn within_capture_limits(len: usize) -> bool {
+    len <= MAX_CAPTURE_BYTES
+}
+
+/// The `Cookie` header the guest profile would send to `url`: domain match
+/// (host-only cookies exact, `.domain` cookies also on subdomains), RFC 6265
+/// path match on segment boundaries, and secure cookies over https only. A
+/// cookie is `(domain, path, name, value, secure)`, in the store's order.
+pub(super) fn cookie_header(
+    cookies: &[(String, String, String, String, bool)],
+    url: &tauri::Url,
+) -> Option<String> {
+    let host = url.host_str()?.to_ascii_lowercase();
+    let secure = url.scheme() == "https";
+    let path = url.path();
+    let pairs: Vec<String> = cookies
+        .iter()
+        .filter(|(domain, cookie_path, _, _, only_secure)| {
+            let domain = domain.to_ascii_lowercase();
+            let bare = domain.trim_start_matches('.');
+            let domain_ok = host == bare
+                || (domain.starts_with('.')
+                    && host
+                        .strip_suffix(bare)
+                        .is_some_and(|rest| rest.ends_with('.')));
+            let path_ok = path == cookie_path
+                || (path.starts_with(cookie_path.as_str())
+                    && (cookie_path.ends_with('/') || path[cookie_path.len()..].starts_with('/')));
+            domain_ok && path_ok && (!*only_secure || secure)
+        })
+        .map(|(_, _, name, value, _)| format!("{name}={value}"))
+        .collect();
+    (!pairs.is_empty()).then(|| pairs.join("; "))
 }
 
 /// Copies a script message body (the Foundation image of a JS value) into JSON,
@@ -175,4 +295,55 @@ fn to_json(value: &AnyObject, depth: usize, budget: &mut usize) -> Option<serde_
         return Some(Value::Object(object));
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn c(d: &str, p: &str, n: &str, v: &str, s: bool) -> (String, String, String, String, bool) {
+        (d.into(), p.into(), n.into(), v.into(), s)
+    }
+    #[test]
+    fn cookie_header_matches_domain_path_and_secure() {
+        let jar = vec![
+            c(".example.com", "/", "a", "1", false),
+            c("example.com", "/app", "b", "2", false),
+            c("other.com", "/", "x", "9", false),
+            c(".example.com", "/", "s", "3", true),
+        ];
+        let http = tauri::Url::parse("http://img.example.com/app/logo.png").unwrap();
+        assert_eq!(cookie_header(&jar, &http).as_deref(), Some("a=1"));
+        let https = tauri::Url::parse("https://example.com/app/x.png").unwrap();
+        assert_eq!(
+            cookie_header(&jar, &https).as_deref(),
+            Some("a=1; b=2; s=3")
+        );
+    }
+    #[test]
+    fn cookie_paths_match_on_segment_boundaries() {
+        let jar = vec![
+            c("example.com", "/app", "b", "2", false),
+            c("example.com", "/app/", "d", "4", false),
+        ];
+        let sibling = tauri::Url::parse("http://example.com/application/x.png").unwrap();
+        assert_eq!(cookie_header(&jar, &sibling), None);
+        let exact = tauri::Url::parse("http://example.com/app").unwrap();
+        assert_eq!(cookie_header(&jar, &exact).as_deref(), Some("b=2"));
+    }
+    #[test]
+    fn host_only_cookies_skip_subdomains_and_lookalikes() {
+        let jar = vec![
+            c("example.com", "/", "h", "1", false),
+            c(".example.com", "/", "d", "2", false),
+        ];
+        let sub = tauri::Url::parse("http://img.example.com/x.png").unwrap();
+        assert_eq!(cookie_header(&jar, &sub).as_deref(), Some("d=2"));
+        let lookalike = tauri::Url::parse("http://badexample.com/x.png").unwrap();
+        assert_eq!(cookie_header(&jar, &lookalike), None);
+    }
+    #[test]
+    fn capture_size_cap_is_32_mib() {
+        assert!(within_capture_limits(32 * 1024 * 1024));
+        assert!(!within_capture_limits(32 * 1024 * 1024 + 1));
+    }
 }

@@ -4,6 +4,8 @@ use tauri::ipc::Channel;
 pub use types::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement};
 
 #[cfg(target_os = "macos")]
+mod asset_fetch;
+#[cfg(target_os = "macos")]
 mod capture;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -163,6 +165,57 @@ pub async fn browser_clear_selection(webview: tauri::Webview, id: String) -> Res
     {
         let _ = id;
         Err("Embedded browsing is available on macOS".into())
+    }
+}
+
+/// A capture that has not answered by then is reported as `capture-timeout`;
+/// its late completion still releases the guest's capture state.
+#[cfg(target_os = "macos")]
+const CAPTURE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Captures the guest's page or picked element as the bundle's `CaptureResponse`
+/// JSON, verbatim. `document_id` is the document the caller saw; a navigation
+/// since then answers `stale-document` instead of capturing another page.
+#[tauri::command]
+pub async fn browser_capture(
+    webview: tauri::Webview,
+    id: String,
+    target: String,
+    document_id: u64,
+) -> Result<String, String> {
+    trusted_caller(&webview)?;
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        return capture(webview.app_handle(), id, target, document_id).await;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (id, target, document_id);
+        Err("Embedded browsing is available on macOS".into())
+    }
+}
+
+/// Starts the capture on the main thread and awaits its answer off it: the
+/// main thread never blocks on WebKit.
+#[cfg(target_os = "macos")]
+async fn capture(
+    app: &tauri::AppHandle,
+    id: String,
+    target: String,
+    document_id: u64,
+) -> Result<String, String> {
+    let (send, receive) = tokio::sync::oneshot::channel();
+    on_main(app, move || {
+        macos::start_capture(&id, &target, document_id, move |result| {
+            let _ = send.send(result);
+        })
+    })
+    .await?;
+    match tokio::time::timeout(CAPTURE_TIMEOUT, receive).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(_)) => Err("capture-failed".into()),
+        Err(_) => Err("capture-timeout".into()),
     }
 }
 
