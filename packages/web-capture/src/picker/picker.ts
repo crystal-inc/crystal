@@ -10,8 +10,9 @@ export interface Picker {
   selected(): Element | null;
   /**
    * Hide the picker's outlines while a capture snapshots the live viewport, so they are not
-   * baked into its rasters. Nestable; a no-op when picking is off. Returns whether an overlay
-   * is on screen (and so whether the caller must wait for the hide to paint).
+   * baked into its rasters. Nestable. Suspensions are counted even while picking is off, so
+   * an overlay created mid-capture (picking turned on during it) starts hidden. Returns
+   * whether an overlay is on screen (and so whether the caller must wait for the hide to paint).
    */
   suspendOverlay(): boolean;
   resumeOverlay(): void;

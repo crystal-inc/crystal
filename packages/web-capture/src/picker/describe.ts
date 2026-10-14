@@ -1,8 +1,14 @@
 import type { PickedElement } from '../bridge/protocol';
 
+/** Page-authored strings are bounded before they leave the page. */
+const MAX_NAME = 80;
+const MAX_TAG = 32;
+const MAX_PATH = 512;
+
 /** What the native toolbar shows for a picked element. */
 export function describeElement(el: Element): PickedElement {
   const r = el.getBoundingClientRect();
+  const tag = el.tagName.toLowerCase().slice(0, MAX_TAG);
   const label =
     el.getAttribute('aria-label') ||
     // innerText (rendered text) where the engine has it; textContent otherwise.
@@ -11,11 +17,11 @@ export function describeElement(el: Element): PickedElement {
       .replace(/\s+/g, ' ')
       .slice(0, 40) ||
     el.id ||
-    el.tagName.toLowerCase();
+    tag;
   return {
-    name: label,
-    tag: el.tagName.toLowerCase(),
-    path: pathOf(el),
+    name: label.slice(0, MAX_NAME),
+    tag,
+    path: pathOf(el).slice(0, MAX_PATH),
     rect: { x: r.x, y: r.y, width: r.width, height: r.height },
   };
 }

@@ -32,10 +32,12 @@ function documentId(value: unknown): number {
   return value as number;
 }
 
+/** The page writes these strings, so a long one is clipped, never fatal. */
 function pickedText(value: unknown): string {
-  if (typeof value !== 'string' || value.length > MAX_PICKED_TEXT)
-    throw invalidEvent();
-  return value;
+  if (typeof value !== 'string') throw invalidEvent();
+  return value.length > MAX_PICKED_TEXT
+    ? value.slice(0, MAX_PICKED_TEXT)
+    : value;
 }
 
 function pickedElement(value: unknown): PickedElement | null {

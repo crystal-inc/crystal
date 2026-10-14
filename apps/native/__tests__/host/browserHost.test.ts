@@ -367,13 +367,26 @@ describe('native browser picker and capture', () => {
     expect(session.getSnapshot().error).toBeNull();
   });
 
-  it.each([
-    { type: 'selection', documentId: 1, selection: { ...PICKED, name: 7 } },
-    {
+  it('clips an oversize picked string instead of failing the session', async () => {
+    const native = transport();
+    const session = native.host.create({ id: 'long' });
+    await session.readiness;
+    native.send({ type: 'state', state: { ...committed, documentId: 1 } });
+    native.send({
       type: 'selection',
       documentId: 1,
-      selection: { ...PICKED, path: 'x'.repeat(513) },
-    },
+      selection: { ...PICKED, name: 'n'.repeat(600), path: 'x'.repeat(513) },
+    });
+    expect(session.getSnapshot().error).toBeNull();
+    expect(session.getSnapshot().selection).toEqual({
+      ...PICKED,
+      name: 'n'.repeat(512),
+      path: 'x'.repeat(512),
+    });
+  });
+
+  it.each([
+    { type: 'selection', documentId: 1, selection: { ...PICKED, name: 7 } },
     {
       type: 'selection',
       documentId: 1,
