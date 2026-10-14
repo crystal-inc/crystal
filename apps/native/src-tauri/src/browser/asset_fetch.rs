@@ -57,7 +57,10 @@ pub(super) fn target_allowed(url: &tauri::Url, policy: &AssetPolicy) -> bool {
 
 /// Globally routable unicast only: no loopback, private, shared (CGNAT),
 /// link-local, unspecified, multicast, broadcast or reserved space, including
-/// IPv4 addresses smuggled inside IPv6 (mapped, compatible, NAT64).
+/// IPv4 addresses smuggled inside IPv6 (mapped, compatible, NAT64). The
+/// tunnelling prefixes 6to4 (`2002::/16`) and Teredo (`2001::/32`) are NOT
+/// unwrapped: their embedded IPv4 address is not checked, so such an address
+/// counts as public whatever IPv4 it carries.
 pub(super) fn is_public_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => public_v4(ip),
