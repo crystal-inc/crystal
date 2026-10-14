@@ -21,6 +21,8 @@ export interface PageLayerExtractionV1 {
   readonly layerTree: WebImportLayerTree;
   readonly warnings: CaptureWarning[];
   readonly nodeCount: number;
+  /** Image layers and image fills left without pixels after every fallback. */
+  readonly missingImages: number;
 }
 
 export interface ExtractPageLayersDeps {
@@ -108,7 +110,19 @@ export async function extractPageLayers(
       assets.push({ id: handle, dataUrl: src });
       return handle;
     };
-    const resolveAsset = async (url: string): Promise<string | null> => {
+    let missingImages = 0;
+    const unavailableWarned = new Set<string>(); // call-local; once per source URL
+    const warnImageUnavailable = (url: string): void => {
+      if (unavailableWarned.has(url)) return;
+      unavailableWarned.add(url);
+      warn(
+        'EXTRACTOR_PARTIAL',
+        'Image asset unavailable; its layer is preserved without pixels',
+        url.slice(0, 80),
+      );
+    };
+    /** The asset handle for `url`, from the page or a native fetch; no warning. */
+    const loadAsset = async (url: string): Promise<string | null> => {
       if (byUrl.has(url)) return byUrl.get(url) ?? null;
       let src: string | null = null;
       if (url.startsWith('data:')) src = url;
@@ -122,12 +136,11 @@ export async function extractPageLayers(
           ).catch(() => null));
       const id = src ? keepAsset(url, src) : null;
       byUrl.set(url, id);
-      if (!id)
-        warn(
-          'EXTRACTOR_PARTIAL',
-          'Image asset unavailable; its layer is preserved without pixels',
-          url.slice(0, 80),
-        );
+      return id;
+    };
+    const resolveAsset = async (url: string): Promise<string | null> => {
+      const id = await loadAsset(url);
+      if (!id) warnImageUnavailable(url);
       return id;
     };
     const root: Extract<WebImportLayerNode, { kind: 'frame' }> = {
@@ -294,9 +307,33 @@ export async function extractPageLayers(
       } else if (layer.kind === 'svg')
         node = { ...base, kind: 'svg', svg: layer.svg ?? '' };
       else if (layer.kind === 'image') {
-        const assetId = layer.src
-          ? ((await resolveAsset(layer.src)) ?? `missing:${index}`)
-          : `missing:${index}`;
+        let asset = layer.src ? await loadAsset(layer.src) : null;
+        // An image the page cannot read and native cannot fetch is still on
+        // screen: a host that can crop it from the viewport keeps its pixels.
+        if (
+          !asset &&
+          host.cropFailedImages &&
+          assetBytes < limits.maxTotalAssetBytes
+        ) {
+          try {
+            const src = await host.captureVisualRegion({
+              stateKey,
+              index,
+              layer,
+              backgroundOnly: false,
+              extent: root.rect,
+              timeoutMs: limits.maxEvaluateMs,
+            });
+            if (src) asset = keepAsset(layer.name, src);
+          } catch (error) {
+            deps.log?.('capture: image crop fallback failed', { err: error });
+          }
+        }
+        if (!asset) {
+          missingImages += 1;
+          if (layer.src) warnImageUnavailable(layer.src);
+        }
+        const assetId = asset ?? `missing:${index}`;
         node = {
           ...base,
           kind: 'image',
@@ -368,6 +405,7 @@ export async function extractPageLayers(
             }
             fill.assetId = rasterizedSvg.get(key) ?? `missing:${index}`;
           }
+          if (fill.assetId.startsWith('missing:')) missingImages += 1;
           const background = paints.imageLayers.find(
             (image) => image.fill === fill,
           );
@@ -461,7 +499,12 @@ export async function extractPageLayers(
             v.z < 0 ? 0 : v.z > 0 ? 3 : v.positioned ? 2 : 1;
           return category(x) - category(y) || x.z - y.z || x.index - y.index;
         });
-    return { layerTree: { root, assets }, warnings, nodeCount: outputNodes };
+    return {
+      layerTree: { root, assets },
+      warnings,
+      nodeCount: outputNodes,
+      missingImages,
+    };
   } finally {
     await step('release DOM capture', host.release(stateKey)).catch(
       () => undefined,
@@ -513,7 +556,7 @@ function appendBorders(node: WebImportLayerNode, layer: DomLayer): number {
 
 /**
  * Only PNG, JPEG, GIF and RIFF (WebP) payloads are handed to `host.imageSize`; anything else
- * (an SVG in particular) is never decoded for its dimensions. Reads the first 16 decoded bytes.
+ * (an SVG in particular) is never decoded for its dimensions. Reads the first 18 decoded bytes.
  */
 function isSafeRasterDataUrl(dataUrl: string): boolean {
   const comma = dataUrl.indexOf(',');

@@ -22,6 +22,9 @@ export function createWebViewHost(
   let n = 0;
   return {
     newStateKey: () => `__crystalCapture_${Date.now()}_${n++}`,
+    // A region is a native snapshot of what is already painted, so cropping an
+    // image native could not fetch costs no page isolation.
+    cropFailedImages: true,
     snapshot: async (options) => captureDomSnapshot(options),
     release: async (key) => releaseCaptureState(key),
     fetchAsset: async (url, limits) =>
