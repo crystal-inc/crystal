@@ -1,7 +1,7 @@
 //! Main-thread-owned WKWebView guests. No IPC or app schemes; the only injected
 //! script is the capture bridge, confined to its own content world (`capture.rs`).
 use super::asset_fetch::{self, AssetPolicy};
-use super::capture::{self, CaptureHandler, PendingReply, Reply};
+use super::capture::{self, CaptureHandler, PendingReply, Reply, StoredCookie};
 use super::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement};
 use objc2::{
     define_class, msg_send,
@@ -27,6 +27,7 @@ use std::{
     collections::HashMap,
     ffi::c_void,
     ptr::NonNull,
+    time::Duration,
 };
 use tauri::{ipc::Channel, Manager};
 
@@ -59,8 +60,7 @@ struct DelegateState {
     next_capture: Cell<u64>,
     /// Retained here so it lives exactly as long as this guest.
     handler: RefCell<Option<Retained<CaptureHandler>>>,
-    /// Where a capture's native image fetch may go (`asset_fetch.rs`).
-    asset_policy: AssetPolicy,
+    capture_config: CaptureConfig,
     /// The guest's own `navigator.userAgent`, read at the first capture and sent
     /// with native image fetches so servers answer as they do the page.
     user_agent: RefCell<Option<String>>,
@@ -306,10 +306,19 @@ impl BrowserDelegate {
         }
     }
     fn host_reply(&self, reply: &Reply) -> HostReply {
+        // The page that asked; a frame preview (about:blank) is an opaque origin.
+        let page_origin = self
+            .view()
+            .and_then(|view| unsafe { view.URL() })
+            .and_then(|url| url.absoluteString())
+            .and_then(|url| url::Url::parse(&url.to_string()).ok())
+            .map(|url| url.origin())
+            .unwrap_or_else(url::Origin::new_opaque);
         HostReply {
             reply: PendingReply::new(reply),
             delegate: objc2::rc::Weak::new(self),
             document_id: self.ivars().document_id.get(),
+            page_origin,
         }
     }
     /// A PNG of a fully visible viewport rect, in CSS px. The bundle only asks
@@ -368,12 +377,13 @@ impl BrowserDelegate {
         let ivars = self.ivars();
         let url = url
             .and_then(|url| tauri::Url::parse(url).ok())
-            .filter(|url| asset_fetch::target_allowed(url, &ivars.asset_policy));
+            .filter(|url| asset_fetch::target_allowed(url, &ivars.capture_config.assets));
         let (Some(url), Some(view)) = (url, self.view()) else {
             return reply.answer(None);
         };
         let store = unsafe { view.configuration().websiteDataStore().httpCookieStore() };
-        let policy = ivars.asset_policy.clone();
+        let policy = ivars.capture_config.assets.clone();
+        let page_origin = reply.page_origin.clone();
         let user_agent = ivars.user_agent.borrow().clone();
         let pending = RefCell::new(Some(reply));
         let with_cookies = block2::RcBlock::new(move |cookies: NonNull<NSArray<NSHTTPCookie>>| {
@@ -382,17 +392,21 @@ impl BrowserDelegate {
             };
             let jar: Vec<_> = unsafe { cookies.as_ref() }
                 .iter()
-                .map(|cookie| {
-                    (
-                        cookie.domain().to_string(),
-                        cookie.path().to_string(),
-                        cookie.name().to_string(),
-                        cookie.value().to_string(),
-                        cookie.isSecure(),
-                    )
+                .map(|cookie| StoredCookie {
+                    domain: cookie.domain().to_string(),
+                    path: cookie.path().to_string(),
+                    name: cookie.name().to_string(),
+                    value: cookie.value().to_string(),
+                    secure: cookie.isSecure(),
+                    same_site: capture::same_site_policy(
+                        cookie
+                            .sameSitePolicy()
+                            .map(|policy| policy.to_string())
+                            .as_deref(),
+                    ),
                 })
                 .collect();
-            let cookie = capture::cookie_header(&jar, &url);
+            let cookie = capture::cookie_header(&jar, &url, &page_origin);
             let mtm = MainThreadMarker::new().expect("cookie store completes on the main thread");
             // The reply is main-thread-only; it travels through the fetch bound to it.
             let reply = dispatch2::MainThreadBound::new(reply, mtm);
@@ -425,6 +439,25 @@ impl BrowserDelegate {
         self.emit();
     }
 }
+/// How one guest captures. The application always uses the default; only a
+/// native test harness passes another, through the crate-private
+/// `create_on_view`. Nothing the trusted document or a page can reach changes it.
+#[derive(Clone)]
+pub(super) struct CaptureConfig {
+    /// Where a capture's native image fetch may go (`asset_fetch.rs`).
+    pub(super) assets: AssetPolicy,
+    /// A capture that has not answered by then answers `capture-timeout` and
+    /// stops being served bytes or pixels.
+    pub(super) timeout: Duration,
+}
+impl Default for CaptureConfig {
+    fn default() -> Self {
+        Self {
+            assets: AssetPolicy::default(),
+            timeout: Duration::from_secs(15),
+        }
+    }
+}
 struct PendingCapture {
     document_id: u64,
     done: Box<dyn FnOnce(Result<String, String>)>,
@@ -436,6 +469,8 @@ struct HostReply {
     reply: PendingReply,
     delegate: objc2::rc::Weak<BrowserDelegate>,
     document_id: u64,
+    /// Lax/Strict cookies go only to assets on this origin (`cookie_header`).
+    page_origin: url::Origin,
 }
 impl HostReply {
     fn answer(self, value: Option<String>) {
@@ -585,7 +620,7 @@ pub fn create(
         main_view,
         &app.config().identifier,
         denied_origins,
-        AssetPolicy::default(),
+        CaptureConfig::default(),
         id.clone(),
         initial_url,
         channel,
@@ -605,7 +640,7 @@ pub(super) fn create_on_view(
     main_view: Retained<WKWebView>,
     identifier: &str,
     denied_origins: Vec<url::Origin>,
-    asset_policy: AssetPolicy,
+    capture_config: CaptureConfig,
     id: String,
     initial_url: Option<String>,
     channel: Channel<BrowserEvent>,
@@ -661,7 +696,7 @@ pub(super) fn create_on_view(
         captures: RefCell::new(HashMap::new()),
         next_capture: Cell::new(0),
         handler: RefCell::new(None),
-        asset_policy,
+        capture_config,
         user_agent: RefCell::new(None),
     });
     let delegate: Retained<BrowserDelegate> = unsafe { msg_send![super(delegate), init] };
@@ -847,8 +882,9 @@ pub(super) fn clear_selection(id: &str) -> Result<(), String> {
 /// `document_id` is not the current document, a closed session). Otherwise
 /// `done` is called exactly once, on the main thread, with the bundle's
 /// `CaptureResponse` JSON or an error: `stale-document` as soon as another
-/// document commits, `capture-too-large` above the cap, `capture-failed`, or
-/// the closed-session error. Bytes and pixels the bundle asks for while it
+/// document commits, `capture-timeout` once the guest's capture timeout
+/// passes, `capture-too-large` above the cap, `capture-failed`, or the
+/// closed-session error. Bytes and pixels the bundle asks for while it
 /// runs are served only to the document a capture is running in.
 pub(super) fn start_capture(
     id: &str,
@@ -887,6 +923,8 @@ pub(super) fn start_capture(
                     );
             }
         }
+        let deadline = dispatch2::DispatchTime::try_from(ivars.capture_config.timeout)
+            .map_err(|()| "capture-failed".to_string())?;
         let token = ivars.next_capture.get();
         ivars.next_capture.set(token + 1);
         ivars.captures.borrow_mut().insert(
@@ -896,6 +934,16 @@ pub(super) fn start_capture(
                 done: Box::new(done),
             },
         );
+        // The deadline belongs to the capture, not to whoever awaits it: once it
+        // passes, the capture is over for the native side too.
+        let expiring =
+            dispatch2::MainThreadBound::new(objc2::rc::Weak::from_retained(&guest.delegate), mtm);
+        let _ = dispatch2::DispatchQueue::main().after(deadline, move || {
+            let mtm = MainThreadMarker::new().expect("main queue runs on the main thread");
+            if let Some(delegate) = expiring.into_inner(mtm).load() {
+                delegate.finish_capture(token, Err("capture-timeout".to_string()));
+            }
+        });
         let delegate = objc2::rc::Weak::from_retained(&guest.delegate);
         let completed = block2::RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
             // A closed guest or a committed navigation has already answered.
@@ -921,6 +969,16 @@ pub(super) fn start_capture(
                 );
         }
         Ok(())
+    })
+}
+/// Whether the guest is serving bytes and pixels to a capture of its current
+/// document. Observed only by the native probe.
+#[allow(dead_code)]
+pub(super) fn capturing(id: &str) -> Result<bool, String> {
+    SESSIONS.with(|sessions| {
+        let sessions = sessions.borrow();
+        let guest = sessions.get(id).ok_or("Browser session is closed")?;
+        Ok(guest.delegate.capturing())
     })
 }
 fn run_in_capture_world(id: &str, script: &str) -> Result<(), String> {
