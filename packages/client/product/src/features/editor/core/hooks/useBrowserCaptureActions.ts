@@ -1,14 +1,14 @@
 import { useRef, useState } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import type { CaptureTarget } from '@repo/web-capture/bridge/protocol';
-import type { BrowserSession } from '@/platform/BrowserHost';
+import type {
+  BrowserPickerAction,
+  BrowserSession,
+} from '@/platform/BrowserHost';
 import { captureFromBrowser } from '@/features/editor/core/browser/captureFromBrowser';
 import { browserCaptureTarget } from '@/features/editor/core/browser/browserCaptureTarget';
 import { insertCapturedLayers } from '@/features/editor/core/operations/insertCapturedLayers';
-import {
-  beginClipboardCopy,
-  copyCapturedLayers,
-} from '@/features/editor/core/clipboard/importedClipboardSnapshot';
+import { copyCapturedLayers } from '@/features/editor/core/clipboard/importedClipboardSnapshot';
 import type { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 
 export type BrowserCaptureBusy = CaptureTarget | 'copy' | null;
@@ -20,8 +20,10 @@ const unloadedImages = (count: number) =>
   `${count} image${count === 1 ? ' was' : 's were'} not loaded`;
 
 /**
- * Insert or copy what the built-in browser shows. One capture runs at a time;
- * every outcome, including an unexpected rejection, ends in a toast.
+ * Insert or copy what the built-in browser shows. The toolbar inserts the whole
+ * page; the picker's pill inside the page asks for the picked element through
+ * `session.onAction`. One capture runs at a time; every outcome, including an
+ * unexpected rejection, ends in a toast.
  */
 export function useBrowserCaptureActions(
   session: BrowserSession,
@@ -73,27 +75,31 @@ export function useBrowserCaptureActions(
     });
   };
 
+  /**
+   * Publish the picked element on the canvas clipboard. Native has already
+   * emptied the system pasteboard for the pill press that asks for this, so an
+   * older external copy cannot shadow the next ⌘V.
+   */
   const copy = (): Promise<void> => {
     if (running.current) return Promise.resolve();
-    // Must start inside the click, before any await: the platform checks user
-    // activation when the clipboard write is requested.
-    const cleared = beginClipboardCopy().then(
-      () => true,
-      () => false,
-    );
     return run('copy', async () => {
       const out = await capture('selection');
       if (!out) return;
       copyCapturedLayers(out.ir);
-      const message = `Copied “${out.name}” — paste with ⌘V`;
-      notify(
-        (await cleared)
-          ? message
-          : `${message} (couldn't clear the system clipboard; an older copy may paste instead)`,
-        {},
-      );
+      notify(`Copied “${out.name}” — paste with ⌘V`, {});
     });
   };
 
-  return { busy, insert, copy };
+  /**
+   * Ref callback for the browser's root element: listens to the picker pill for
+   * as long as that element is mounted. A new callback every render makes React
+   * swap the subscription, so a press always acts on the editor as it is now —
+   * without an effect, and without writing a ref during render.
+   */
+  const listenToPicker = () =>
+    session.onAction?.((action: BrowserPickerAction) => {
+      void (action === 'insert' ? insert('selection') : copy());
+    });
+
+  return { busy, insert, listenToPicker };
 }

@@ -32,7 +32,6 @@ import {
   TOP_BAR_TEXT_BUTTON_CLASS_NAME,
 } from '@/features/editor/templates/primary/topBarStyles';
 import { WORK_SURFACE_CORNER_RADIUS } from '@/shared/app-shell/metrics';
-import { BrowserPickerBar } from './BrowserPickerBar';
 import { BrowserStartScreen } from './BrowserStartScreen';
 import { useBrowserCaptureActions } from '@/features/editor/core/hooks/useBrowserCaptureActions';
 import { useBrowserSurface } from './useBrowserSurface';
@@ -90,7 +89,10 @@ function BrowserControls({
   const [actionError, setActionError] = useState<string | null>(null);
   const address = useRef<HTMLInputElement>(null);
   const surface = useBrowserSurface(session);
-  const actions = useBrowserCaptureActions(session, editor);
+  const { busy, insert, listenToPicker } = useBrowserCaptureActions(
+    session,
+    editor,
+  );
   const canPick = !!state.url && !!session.setPicking;
   const canCapture = !!state.url && !!session.capture;
   const focus = () => editor?.focus(request.descriptor.viewId);
@@ -143,6 +145,7 @@ function BrowserControls({
   };
   return (
     <section
+      ref={listenToPicker}
       aria-label='Browser'
       // Its own rounded container, the pane's shape, whichever pane holds it.
       className='absolute inset-0 flex min-h-0 flex-col overflow-hidden bg-[var(--app-surface-bg)]'
@@ -248,11 +251,11 @@ function BrowserControls({
           type='button'
           aria-label='Insert page'
           title='Insert page'
-          disabled={!canCapture || actions.busy !== null}
-          onClick={() => void actions.insert('page')}
+          disabled={!canCapture || busy !== null}
+          onClick={() => void insert('page')}
           className={BROWSER_BUTTON_CLASS_NAME}
         >
-          {actions.busy === 'page' ? (
+          {busy === 'page' ? (
             <Loader2
               size={15}
               className='animate-spin motion-reduce:animate-none'
@@ -272,17 +275,6 @@ function BrowserControls({
           <ExternalLink size={15} />
         </button>
       </form>
-      {state.selection ? (
-        <BrowserPickerBar
-          selection={state.selection}
-          busy={actions.busy !== null}
-          onInsert={() => void actions.insert('selection')}
-          onCopy={() => void actions.copy()}
-          {...(session.clearSelection
-            ? { onClear: () => void session.clearSelection?.() }
-            : {})}
-        />
-      ) : null}
       {actionError ? (
         <BrowserBanner role='alert' tone='error'>
           {actionError}
