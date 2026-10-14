@@ -4,7 +4,9 @@
 #[path = "../src/browser/types.rs"]
 mod types;
 #[cfg(target_os = "macos")]
-use types::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement};
+use types::{
+    BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement, PickerAction,
+};
 #[cfg(target_os = "macos")]
 #[path = "../src/browser/asset_fetch.rs"]
 mod asset_fetch;
@@ -457,6 +459,82 @@ fn main() {
     pump(&|| selections(&events).len() == 2);
     assert!(selections(&events)[1]["selection"].is_null());
     println!("PASS isolated capture world: picker selection reaches native with its document id");
+    // The picker pill's actions: only the capture world can post them, and a
+    // Copy empties the system pasteboard before the editor hears of it. The
+    // pill sits in a closed shadow root no probe can click, so this posts the
+    // exact message the pill posts, from the world the pill runs in.
+    {
+        use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+        let actions = |events: &Arc<Mutex<Vec<serde_json::Value>>>| {
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|event| event["type"] == "action")
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let post_in_capture_world = |action: &str| unsafe {
+            guest.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                &NSString::from_str(&format!(
+                    "window.webkit.messageHandlers.crystalCapture.postMessage({{type:'action',action:'{action}'}})"
+                )),
+                None,
+                &capture::world(mtm),
+                None,
+            );
+        };
+        // The page world has no handler; trying to post from it must reach nobody.
+        eval(
+            &guest,
+            "try { window.webkit?.messageHandlers?.crystalCapture?.postMessage({type:'action',action:'copy'}) } catch {}",
+        );
+        let pasteboard = NSPasteboard::generalPasteboard();
+        let kept = unsafe { pasteboard.stringForType(NSPasteboardTypeString) };
+        pasteboard.clearContents();
+        assert!(unsafe {
+            pasteboard.setString_forType(
+                &NSString::from_str("probe: older external copy"),
+                NSPasteboardTypeString,
+            )
+        });
+        post_in_capture_world("insert");
+        pump(&|| actions(&events).len() == 1);
+        assert_eq!(
+            actions(&events)[0],
+            serde_json::json!({"type": "action", "documentId": first_document, "action": "insert"})
+        );
+        assert!(
+            unsafe { pasteboard.stringForType(NSPasteboardTypeString) }.is_some(),
+            "insert leaves the pasteboard alone"
+        );
+        post_in_capture_world("copy");
+        pump(&|| actions(&events).len() == 2);
+        assert_eq!(
+            actions(&events)[1],
+            serde_json::json!({"type": "action", "documentId": first_document, "action": "copy"})
+        );
+        assert!(
+            unsafe { pasteboard.stringForType(NSPasteboardTypeString) }.is_none(),
+            "copy empties the system pasteboard"
+        );
+        // A malformed action is refused; nothing more crosses.
+        post_in_capture_world("clear");
+        let settle = Instant::now() + Duration::from_millis(200);
+        pump(&|| Instant::now() > settle);
+        assert_eq!(
+            actions(&events).len(),
+            2,
+            "the page world and `clear` post nothing"
+        );
+        pasteboard.clearContents();
+        if let Some(kept) = kept {
+            unsafe { pasteboard.setString_forType(&kept, NSPasteboardTypeString) };
+        }
+    }
+    println!(
+        "PASS picker actions cross only from the capture world, and copy clears the pasteboard"
+    );
     native::navigate("probe", &format!("{base}/second")).unwrap();
     pump(&|| {
         last_state(&events).is_some_and(|state| {

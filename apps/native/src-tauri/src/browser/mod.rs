@@ -1,7 +1,9 @@
 //! Trusted editor control plane. Guests are plain WebKit views with no Tauri runtime.
 mod types;
 use tauri::ipc::Channel;
-pub use types::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement};
+pub use types::{
+    BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement, PickerAction,
+};
 
 #[cfg(target_os = "macos")]
 mod asset_fetch;

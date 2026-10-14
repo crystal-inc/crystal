@@ -43,6 +43,7 @@ Selecting, inserting and copying page content goes through the capture bridge (`
 - The reply-capable `crystalCapture` message handler is registered only in that world and only answers the main frame. `window.webkit.messageHandlers` in the page world stays empty.
 - The bundle's host requests (canvas snapshots and native asset fetches) are honoured only while a capture runs. A navigation that commits a new document fails any capture of the old one with `stale-document`.
 - Native asset fetches send the guest's cookies only where the page's own origin and `SameSite` policy allow, and refuse non-public addresses.
+- The picker draws its own Insert · Copy · ✕ pill beside the selection, inside the bundle's closed shadow root. Insert and Copy cross as an `action` message (trusted clicks only) and reach the editor as the `action` browser event; on Copy native first empties the system pasteboard, because the press happened in the guest and the editor document has no user activation to do it.
 
 `browser/webCapture.js` is generated, not edited: `pnpm --filter @repo/web-capture build:bundle` rebuilds it from `packages/web-capture/src/bridge/`, and that package's bundle-freshness test fails when the committed file no longer matches the sources. `cargo run --example browser_probe` exercises the bridge against a real `WKWebView`.
 

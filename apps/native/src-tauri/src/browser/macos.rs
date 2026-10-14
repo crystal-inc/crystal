@@ -2,7 +2,9 @@
 //! script is the capture bridge, confined to its own content world (`capture.rs`).
 use super::asset_fetch::{self, AssetPolicy};
 use super::capture::{self, CaptureHandler, PendingReply, Reply, StoredCookie};
-use super::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement};
+use super::{
+    BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement, PickerAction,
+};
 use objc2::{
     define_class, msg_send,
     rc::Retained,
@@ -10,7 +12,7 @@ use objc2::{
     sel, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
 use objc2_app_kit::{
-    NSEvent, NSEventModifierFlags, NSMenu, NSView, NSWindowDidBecomeKeyNotification,
+    NSEvent, NSEventModifierFlags, NSMenu, NSPasteboard, NSView, NSWindowDidBecomeKeyNotification,
     NSWindowDidResignKeyNotification, NSWindowDidUpdateNotification,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
@@ -260,6 +262,20 @@ impl BrowserDelegate {
                     let _ = ivars.channel.send(BrowserEvent::Selection {
                         document_id: ivars.document_id.get(),
                         selection,
+                    });
+                }
+            }
+            Some("action") => {
+                if let Some(action) = body.and_then(capture::picker_action) {
+                    if action == PickerAction::Copy {
+                        // The press happened in the guest, so the editor document
+                        // has no user activation to clear the clipboard with; an
+                        // older external copy must not shadow the canvas paste.
+                        clear_system_pasteboard();
+                    }
+                    let _ = ivars.channel.send(BrowserEvent::Action {
+                        document_id: ivars.document_id.get(),
+                        action,
                     });
                 }
             }
@@ -1014,6 +1030,11 @@ pub(super) fn capturing(id: &str) -> Result<bool, String> {
         let guest = sessions.get(id).ok_or("Browser session is closed")?;
         Ok(guest.delegate.capturing())
     })
+}
+/// Empties the macOS general pasteboard. Called on the main thread, from the
+/// capture message handler.
+fn clear_system_pasteboard() {
+    NSPasteboard::generalPasteboard().clearContents();
 }
 fn run_in_capture_world(id: &str, script: &str) -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or("Browser control requires the main thread")?;
