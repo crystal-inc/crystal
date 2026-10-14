@@ -156,6 +156,24 @@ pub async fn browser_set_picking(
     }
 }
 #[tauri::command]
+pub async fn browser_set_picker_busy(
+    webview: tauri::Webview,
+    id: String,
+    busy: bool,
+) -> Result<(), String> {
+    trusted_caller(&webview)?;
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        return on_main(webview.app_handle(), move || macos::set_picker_busy(&id, busy)).await;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (id, busy);
+        Err("Embedded browsing is available on macOS".into())
+    }
+}
+#[tauri::command]
 pub async fn browser_clear_selection(webview: tauri::Webview, id: String) -> Result<(), String> {
     trusted_caller(&webview)?;
     #[cfg(target_os = "macos")]
