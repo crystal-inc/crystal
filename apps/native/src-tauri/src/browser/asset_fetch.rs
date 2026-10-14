@@ -133,19 +133,15 @@ impl Resolve for PublicResolver {
     }
 }
 
-/// Fetches one image as a `data:` URL, or `None` for anything refused or failed.
-pub(super) async fn fetch_image(
-    url: tauri::Url,
-    cookie: Option<String>,
-    user_agent: Option<String>,
-    policy: AssetPolicy,
-) -> Option<String> {
-    if !target_allowed(&url, &policy) {
-        return None;
-    }
+/// The client one asset fetch uses. TLS is configured exactly as the
+/// application's other reqwest clients (`local_ai::provider_tools`): reqwest
+/// is built with `rustls-no-provider`, so the process-wide ring provider is
+/// installed first, and certificates verify against the platform trust store
+/// through reqwest's `rustls-platform-verifier`.
+fn asset_client(policy: &AssetPolicy) -> reqwest::Result<reqwest::Client> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let redirects = policy.clone();
-    let client = reqwest::Client::builder()
+    reqwest::Client::builder()
         // A proxy would resolve the name itself, past the address check.
         .no_proxy()
         .dns_resolver(Arc::new(PublicResolver))
@@ -161,7 +157,19 @@ pub(super) async fn fetch_image(
         .connect_timeout(TIMEOUT)
         .timeout(TIMEOUT)
         .build()
-        .ok()?;
+}
+
+/// Fetches one image as a `data:` URL, or `None` for anything refused or failed.
+pub(super) async fn fetch_image(
+    url: tauri::Url,
+    cookie: Option<String>,
+    user_agent: Option<String>,
+    policy: AssetPolicy,
+) -> Option<String> {
+    if !target_allowed(&url, &policy) {
+        return None;
+    }
+    let client = asset_client(&policy).ok()?;
     let mut request = client.get(url).header(reqwest::header::ACCEPT, "image/*");
     if let Some(cookie) = cookie {
         request = request.header(reqwest::header::COOKIE, cookie);
@@ -286,6 +294,15 @@ mod tests {
             &policy
         ));
         assert!(!target_allowed(&url("http://10.0.0.1:4321/a.png"), &policy));
+    }
+
+    #[test]
+    fn the_asset_client_builds_with_the_applications_tls_configuration() {
+        // `rustls-no-provider` has no built-in crypto provider: building an
+        // https-capable client fails unless one is installed, which is what
+        // `asset_client` does the same way the application's other clients do.
+        assert!(asset_client(&AssetPolicy::default()).is_ok());
+        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
     }
 
     #[test]

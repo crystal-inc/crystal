@@ -168,11 +168,6 @@ pub async fn browser_clear_selection(webview: tauri::Webview, id: String) -> Res
     }
 }
 
-/// A capture that has not answered by then is reported as `capture-timeout`;
-/// its late completion still releases the guest's capture state.
-#[cfg(target_os = "macos")]
-const CAPTURE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
-
 /// Captures the guest's page or picked element as the bundle's `CaptureResponse`
 /// JSON, verbatim. `document_id` is the document the caller saw; a navigation
 /// since then answers `stale-document` instead of capturing another page.
@@ -197,7 +192,8 @@ pub async fn browser_capture(
 }
 
 /// Starts the capture on the main thread and awaits its answer off it: the
-/// main thread never blocks on WebKit.
+/// main thread never blocks on WebKit. The capture answers by itself, at the
+/// latest with `capture-timeout` (`macos::CaptureConfig`).
 #[cfg(target_os = "macos")]
 async fn capture(
     app: &tauri::AppHandle,
@@ -212,11 +208,9 @@ async fn capture(
         })
     })
     .await?;
-    match tokio::time::timeout(CAPTURE_TIMEOUT, receive).await {
-        Ok(Ok(result)) => result,
-        Ok(Err(_)) => Err("capture-failed".into()),
-        Err(_) => Err("capture-timeout".into()),
-    }
+    receive
+        .await
+        .unwrap_or_else(|_| Err("capture-failed".into()))
 }
 
 pub fn shutdown(app: &tauri::AppHandle) {
