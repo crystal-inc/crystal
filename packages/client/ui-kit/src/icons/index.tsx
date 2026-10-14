@@ -43,7 +43,6 @@ import {
   Flip as IconoirFlip,
   Folder as IconoirFolder,
   FrameAltEmpty as IconoirFrameAltEmpty,
-  Globe as IconoirGlobe,
   Group as IconoirGroup,
   HalfMoon as IconoirHalfMoon,
   HomeSimpleDoor as IconoirHomeSimpleDoor,
@@ -51,7 +50,9 @@ import {
   KeyCommand as IconoirKeyCommand,
   LayoutLeft as IconoirLayoutLeft,
   Link as IconoirLink,
+  Language as IconoirLanguage,
   List as IconoirList,
+  Lock as IconoirLock,
   LogOut as IconoirLogOut,
   MediaImage as IconoirMediaImage,
   Message as IconoirMessage,
@@ -61,6 +62,7 @@ import {
   NavArrowLeft as IconoirNavArrowLeft,
   NavArrowRight as IconoirNavArrowRight,
   NumberedListLeft as IconoirNumberedListLeft,
+  OpenNewWindow as IconoirOpenNewWindow,
   Page as IconoirPage,
   Palette as IconoirPalette,
   Pentagon as IconoirPentagon,
@@ -232,11 +234,12 @@ export const FlipVertical2 = createIcon(IconoirFlip, 'FlipVertical2', {
   transform: 'rotate(90deg)',
 });
 export const Frame = createIcon(IconoirFrameAltEmpty, 'Frame');
-export const Globe = createIcon(IconoirGlobe, 'Globe');
+export const Globe = createIcon(IconoirLanguage, 'Globe');
 export const Grid3X3 = createIcon(IconoirDotsGrid3x3, 'Grid3X3');
 export const GripVertical = createIcon(IconoirDrag, 'GripVertical');
 export const Group = createIcon(IconoirGroup, 'Group');
 export const Hand = createIcon(IconoirDragHandGesture, 'Hand');
+export const ExternalLink = createIcon(IconoirOpenNewWindow, 'ExternalLink');
 export const Home = createIcon(IconoirHomeSimpleDoor, 'Home');
 export const Info = createIcon(IconoirInfoCircle, 'Info');
 export const ImageIcon = createIcon(IconoirMediaImage, 'ImageIcon');
@@ -244,6 +247,7 @@ export const LayoutGrid = createIcon(IconoirViewGrid, 'LayoutGrid');
 export const Link = createIcon(IconoirLink, 'Link');
 export const List = createIcon(IconoirList, 'List');
 export const ListOrdered = createIcon(IconoirNumberedListLeft, 'ListOrdered');
+export const Lock = createIcon(IconoirLock, 'Lock');
 export const Loader2 = createIcon(IconoirRefreshDouble, 'Loader2');
 export const Maximize2 = createIcon(IconoirExpand, 'Maximize2');
 export const MessageCircle = createIcon(IconoirChatBubble, 'MessageCircle');
