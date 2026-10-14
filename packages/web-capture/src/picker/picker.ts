@@ -8,6 +8,13 @@ export interface Picker {
   clearSelection(): void;
   revalidate(): void;
   selected(): Element | null;
+  /**
+   * Hide the picker's outlines while a capture snapshots the live viewport, so they are not
+   * baked into its rasters. Nestable; a no-op when picking is off. Returns whether an overlay
+   * is on screen (and so whether the caller must wait for the hide to paint).
+   */
+  suspendOverlay(): boolean;
+  resumeOverlay(): void;
 }
 
 const SWALLOWED_EVENTS = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick', 'dblclick'];
@@ -23,6 +30,7 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
   let picking = false;
   let overlay: Overlay | null = null;
   let selected: Element | null = null;
+  let suspended = 0;
   const trail: Element[] = []; // children visited by ArrowUp, for ArrowDown
 
   const select = (el: Element | null, keepTrail = false) => {
@@ -76,6 +84,7 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
       picking = on;
       if (on) {
         overlay = createOverlay();
+        overlay.setHidden(suspended > 0);
         overlay.show('selected', selected);
         addEventListener('pointermove', onMove, true);
         addEventListener('click', onClick, true);
@@ -98,6 +107,15 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
       if (selected && !selected.isConnected) select(null);
     },
     selected: () => selected,
+    suspendOverlay() {
+      suspended += 1;
+      overlay?.setHidden(true);
+      return overlay !== null;
+    },
+    resumeOverlay() {
+      suspended = Math.max(0, suspended - 1);
+      if (suspended === 0) overlay?.setHidden(false);
+    },
   };
   return api;
 }

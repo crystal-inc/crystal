@@ -2,6 +2,8 @@ import { CAPTURE_IGNORE_ATTRIBUTE } from '../dom-snapshot';
 
 export interface Overlay {
   show(kind: 'hover' | 'selected', el: Element | null): void;
+  /** Hide or show every outline at once without forgetting what is tracked. */
+  setHidden(hidden: boolean): void;
   destroy(): void;
 }
 
@@ -57,6 +59,9 @@ export function createOverlay(): Overlay {
     show(kind, el) {
       tracked[kind] = el;
       place();
+    },
+    setHidden(hidden) {
+      host.style.visibility = hidden ? 'hidden' : '';
     },
     destroy() {
       removeEventListener('scroll', place, true);
