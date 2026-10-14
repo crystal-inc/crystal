@@ -121,10 +121,14 @@ define_class!(
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
         fn started(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>) { *self.ivars().error.borrow_mut() = None; *self.ivars().error_url.borrow_mut() = None; *self.ivars().notice.borrow_mut() = None; self.emit(); }
         #[unsafe(method(webView:didCommitNavigation:))]
-        fn committed(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>) {
+        fn committed(&self, view: &WKWebView, _navigation: Option<&WKNavigation>) {
             let ivars = self.ivars();
             ivars.document_id.set(ivars.document_id.get() + 1);
             ivars.picking.set(false);
+            // A fresh document has no bridge yet, but one restored from the page
+            // cache still runs whatever picker it was left with: stop it so the
+            // document agrees with the state reported for it.
+            evaluate_in_capture_world(view, SET_PICKING_OFF, self.mtm());
             self.emit();
         }
         #[unsafe(method(webView:didFinishNavigation:))]
@@ -649,10 +653,11 @@ pub(super) fn set_picking(id: &str, on: bool) -> Result<(), String> {
         if on {
             "globalThis.__crystalWebCapture?.setPicking(true)"
         } else {
-            "globalThis.__crystalWebCapture?.setPicking(false)"
+            SET_PICKING_OFF
         },
     )
 }
+const SET_PICKING_OFF: &str = "globalThis.__crystalWebCapture?.setPicking(false)";
 /// Drops the picked element in the guest's current document.
 pub(super) fn clear_selection(id: &str) -> Result<(), String> {
     run_in_capture_world(id, "globalThis.__crystalWebCapture?.clearSelection()")
@@ -662,18 +667,19 @@ fn run_in_capture_world(id: &str, script: &str) -> Result<(), String> {
     SESSIONS.with(|sessions| {
         let sessions = sessions.borrow();
         let guest = sessions.get(id).ok_or("Browser session is closed")?;
-        unsafe {
-            guest
-                .view
-                .evaluateJavaScript_inFrame_inContentWorld_completionHandler(
-                    &NSString::from_str(script),
-                    None,
-                    &capture::world(mtm),
-                    None,
-                );
-        }
+        evaluate_in_capture_world(&guest.view, script, mtm);
         Ok(())
     })
+}
+fn evaluate_in_capture_world(view: &WKWebView, script: &str, mtm: MainThreadMarker) {
+    unsafe {
+        view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+            &NSString::from_str(script),
+            None,
+            &capture::world(mtm),
+            None,
+        );
+    }
 }
 pub fn shutdown() {
     SESSIONS.with(|sessions| sessions.borrow_mut().clear());
