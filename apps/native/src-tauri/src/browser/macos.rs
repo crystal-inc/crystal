@@ -1,5 +1,7 @@
-//! Main-thread-owned WKWebView guests. No IPC, app schemes, or injected scripts.
-use super::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState};
+//! Main-thread-owned WKWebView guests. No IPC or app schemes; the only injected
+//! script is the capture bridge, confined to its own content world (`capture.rs`).
+use super::capture::{self, CaptureHandler, Reply};
+use super::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement};
 use objc2::{
     define_class, msg_send,
     rc::Retained,
@@ -45,6 +47,14 @@ struct DelegateState {
     last: RefCell<Option<BrowserState>>,
     denied_origins: Vec<url::Origin>,
     closed: Cell<bool>,
+    /// Bumped on every committed main-frame navigation; see `BrowserState`.
+    document_id: Cell<u64>,
+    /// Reported by the capture world; a new document starts not picking.
+    picking: Cell<bool>,
+    /// Captures in flight. Only they may ask the native side for pixels or bytes.
+    capture_active: Cell<u32>,
+    /// Retained here so it lives exactly as long as this guest.
+    handler: RefCell<Option<Retained<CaptureHandler>>>,
 }
 
 define_class!(
@@ -110,6 +120,13 @@ define_class!(
         fn became_response_download(&self, _view: &WKWebView, _response: &WKNavigationResponse, download: &WKDownload) { self.deny("Downloads are unavailable in this browser."); unsafe { download.cancel(None); } }
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
         fn started(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>) { *self.ivars().error.borrow_mut() = None; *self.ivars().error_url.borrow_mut() = None; *self.ivars().notice.borrow_mut() = None; self.emit(); }
+        #[unsafe(method(webView:didCommitNavigation:))]
+        fn committed(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            let ivars = self.ivars();
+            ivars.document_id.set(ivars.document_id.get() + 1);
+            ivars.picking.set(false);
+            self.emit();
+        }
         #[unsafe(method(webView:didFinishNavigation:))]
         fn finished(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>) { self.emit(); }
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
@@ -195,12 +212,46 @@ impl BrowserDelegate {
                 notice: self.ivars().notice.borrow().clone(),
                 focused: is_focused(view),
                 profile_persistent: self.ivars().persistent,
+                document_id: self.ivars().document_id.get(),
+                picking: self.ivars().picking.get(),
             }
         };
         if self.ivars().last.borrow().as_ref() != Some(&state) {
             *self.ivars().last.borrow_mut() = Some(state.clone());
             let _ = self.ivars().channel.send(BrowserEvent::State { state });
         }
+    }
+    /// A message from the capture world. Every path replies exactly once: the
+    /// page's `postMessage` promise stays pending until it does.
+    fn on_capture_message(&self, message: &WKScriptMessage, reply: &Reply) {
+        let ivars = self.ivars();
+        let body = unsafe { message.body() };
+        let body = capture::body_to_json(&body);
+        let body = body.as_ref().filter(|_| !ivars.closed.get());
+        match body.and_then(|body| body["type"].as_str()) {
+            Some("picking") => {
+                if let Some(on) = body.and_then(|body| body["on"].as_bool()) {
+                    ivars.picking.set(on);
+                    self.emit();
+                }
+            }
+            Some("selection") => {
+                let selection = body.and_then(|body| {
+                    serde_json::from_value::<Option<PickedElement>>(body["selection"].clone()).ok()
+                });
+                if let Some(selection) = selection {
+                    let _ = ivars.channel.send(BrowserEvent::Selection {
+                        document_id: ivars.document_id.get(),
+                        selection,
+                    });
+                }
+            }
+            // Pixels and bytes are served only while a capture runs; the replies
+            // themselves belong to the capture command.
+            Some("snapshot" | "fetch") if ivars.capture_active.get() > 0 => {}
+            _ => {}
+        }
+        capture::reply_null(reply);
     }
     fn deny(&self, notice: &str) {
         *self.ivars().notice.borrow_mut() = Some(notice.into());
@@ -291,11 +342,14 @@ struct Guest {
 }
 impl Drop for Guest {
     fn drop(&mut self) {
-        let _mtm = MainThreadMarker::new().expect("guest destruction must run on the main thread");
+        let mtm = MainThreadMarker::new().expect("guest destruction must run on the main thread");
         self.view.ivars().set(std::ptr::null());
         self.delegate.ivars().closed.set(true);
         self.delegate.ivars().view.set(std::ptr::null());
         self.delegate.ivars().main_view.set(std::ptr::null());
+        if let Some(handler) = self.delegate.ivars().handler.borrow_mut().take() {
+            handler.detach();
+        }
         if is_focused(&self.view) {
             if let Some(window) = self.view.window() {
                 window.makeFirstResponder(Some(&self.main_view));
@@ -307,6 +361,7 @@ impl Drop for Guest {
                     .removeObserver_forKeyPath(&self.delegate, &NSString::from_str(key));
             }
             NSNotificationCenter::defaultCenter().removeObserver(&self.delegate);
+            capture::uninstall(mtm, &self.view.configuration().userContentController());
             self.view.setNavigationDelegate(None);
             self.view.setUIDelegate(None);
             self.view.stopLoading();
@@ -396,6 +451,10 @@ pub(super) fn create_on_view(
         // compatibility token; keep it stable across resize to retain page state.
         config.setApplicationNameForUserAgent(Some(&NSString::from_str("Safari/605.1.15")));
     }
+    // The web view copies its configuration at init, so the bridge goes in first.
+    let handler = CaptureHandler::new(mtm);
+    let controller = unsafe { config.userContentController() };
+    capture::install(mtm, &controller, &handler);
     let view = mtm
         .alloc::<BrowserView>()
         .set_ivars(Cell::new(std::ptr::null()));
@@ -416,8 +475,18 @@ pub(super) fn create_on_view(
         last: RefCell::new(None),
         denied_origins,
         closed: Cell::new(false),
+        document_id: Cell::new(0),
+        picking: Cell::new(false),
+        capture_active: Cell::new(0),
+        handler: RefCell::new(None),
     });
     let delegate: Retained<BrowserDelegate> = unsafe { msg_send![super(delegate), init] };
+    let weak = objc2::rc::Weak::from_retained(&delegate);
+    handler.attach(move |message, reply| match weak.load() {
+        Some(delegate) => delegate.on_capture_message(message, reply),
+        None => capture::reply_null(reply),
+    });
+    *delegate.ivars().handler.borrow_mut() = Some(handler);
     view.ivars().set(Retained::as_ptr(&delegate));
     unsafe {
         view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
@@ -570,6 +639,39 @@ pub fn action(id: &str, action: &str) -> Result<(), String> {
             }
         }
         guest.delegate.emit();
+        Ok(())
+    })
+}
+/// Starts or stops the element picker in the guest's current document.
+pub(super) fn set_picking(id: &str, on: bool) -> Result<(), String> {
+    run_in_capture_world(
+        id,
+        if on {
+            "globalThis.__crystalWebCapture?.setPicking(true)"
+        } else {
+            "globalThis.__crystalWebCapture?.setPicking(false)"
+        },
+    )
+}
+/// Drops the picked element in the guest's current document.
+pub(super) fn clear_selection(id: &str) -> Result<(), String> {
+    run_in_capture_world(id, "globalThis.__crystalWebCapture?.clearSelection()")
+}
+fn run_in_capture_world(id: &str, script: &str) -> Result<(), String> {
+    let mtm = MainThreadMarker::new().ok_or("Browser control requires the main thread")?;
+    SESSIONS.with(|sessions| {
+        let sessions = sessions.borrow();
+        let guest = sessions.get(id).ok_or("Browser session is closed")?;
+        unsafe {
+            guest
+                .view
+                .evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                    &NSString::from_str(script),
+                    None,
+                    &capture::world(mtm),
+                    None,
+                );
+        }
         Ok(())
     })
 }

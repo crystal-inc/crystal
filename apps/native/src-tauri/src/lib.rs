@@ -571,6 +571,8 @@ pub fn run() {
             browser::browser_stop,
             browser::browser_focus,
             browser::browser_close,
+            browser::browser_set_picking,
+            browser::browser_clear_selection,
             commands::app_update_ready,
             commands::app_update_restart,
             commands::frame_commit,

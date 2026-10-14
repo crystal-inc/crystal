@@ -1,8 +1,10 @@
 //! Trusted editor control plane. Guests are plain WebKit views with no Tauri runtime.
 mod types;
 use tauri::ipc::Channel;
-pub use types::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState};
+pub use types::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement};
 
+#[cfg(target_os = "macos")]
+mod capture;
 #[cfg(target_os = "macos")]
 mod macos;
 
@@ -127,6 +129,42 @@ browser_action!(browser_reload, "reload");
 browser_action!(browser_stop, "stop");
 browser_action!(browser_focus, "focus");
 browser_action!(browser_close, "close");
+
+/// Starts or stops the element picker inside the guest's capture world. The
+/// guest reports the resulting `picking` state itself, so a document that has
+/// not loaded the bridge yet simply stays not-picking.
+#[tauri::command]
+pub async fn browser_set_picking(
+    webview: tauri::Webview,
+    id: String,
+    on: bool,
+) -> Result<(), String> {
+    trusted_caller(&webview)?;
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        return on_main(webview.app_handle(), move || macos::set_picking(&id, on)).await;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (id, on);
+        Err("Embedded browsing is available on macOS".into())
+    }
+}
+#[tauri::command]
+pub async fn browser_clear_selection(webview: tauri::Webview, id: String) -> Result<(), String> {
+    trusted_caller(&webview)?;
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        return on_main(webview.app_handle(), move || macos::clear_selection(&id)).await;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = id;
+        Err("Embedded browsing is available on macOS".into())
+    }
+}
 
 pub fn shutdown(app: &tauri::AppHandle) {
     #[cfg(target_os = "macos")]
