@@ -828,6 +828,19 @@ fn main() {
             .and_then(|view| view.downcast::<NSView>().ok())
             .is_some_and(|view| view.isDescendantOf(&main)));
         println!("PASS Cmd+L native main responder and trusted DOM address focus");
+        // With the page holding keyboard focus the editor never sees ⇧⌘C, so
+        // the guest toggles the picker itself, both ways.
+        native::action("probe", "focus").unwrap();
+        pump(&|| state_has(&events, "focused", true.into()));
+        let shift_cmd_c = || NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            NSEventType::KeyDown, CGPoint::new(0.,0.), NSEventModifierFlags::Command | NSEventModifierFlags::Shift, 0., window.windowNumber(), None,
+            &NSString::from_str("C"), &NSString::from_str("C"), false, 8).unwrap();
+        let picking_before = last_state(&events).unwrap()["picking"] == true;
+        assert!(guest.performKeyEquivalent(&shift_cmd_c()));
+        pump(&|| last_state(&events).is_some_and(|state| (state["picking"] == true) != picking_before));
+        assert!(guest.performKeyEquivalent(&shift_cmd_c()));
+        pump(&|| last_state(&events).is_some_and(|state| (state["picking"] == true) == picking_before));
+        println!("PASS Shift+Cmd+C toggles the picker while the page holds focus");
     } else {
         println!("UNAVAILABLE current AppKit activation: native focus/Cmd+L qualification pending; no GUI automation attempted");
     }
