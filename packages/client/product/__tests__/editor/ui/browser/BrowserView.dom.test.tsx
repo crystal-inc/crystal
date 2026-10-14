@@ -95,6 +95,7 @@ function fakeSession(overrides: Partial<BrowserState>) {
     setPicking: vi.fn(async () => {}),
     clearSelection: vi.fn(async () => {}),
     capture: vi.fn(),
+    setPickerBusy: vi.fn(async (_busy: boolean) => {}),
     onAction: (listener: (action: BrowserPickerAction) => void) => {
       actionListeners.add(listener);
       return () => {
@@ -190,6 +191,68 @@ it('inserts the selection when the page pill asks, and reports unloaded images',
   );
   expect(capture).toHaveBeenCalledWith(session, 'selection');
   expect(insert).toHaveBeenCalledWith(CANVAS, IR);
+});
+
+it('keeps the pill busy for the whole insert, from capture through the editor insert', async () => {
+  const order: string[] = [];
+  capture.mockImplementation(async () => {
+    order.push('capture');
+    return { ok: true, ir: IR, name: 'Get started', warnings: [], unresolvedAssets: 0 };
+  });
+  insert.mockImplementation(async () => {
+    order.push('insert');
+    return [];
+  });
+  target.mockReturnValue(CANVAS);
+  const { session, press } = await renderBrowser({
+    url: 'https://ex.com',
+    selection: PICKED,
+  });
+  session.setPickerBusy.mockImplementation(async (busy: boolean) => {
+    order.push(`busy:${busy}`);
+  });
+  await press('insert');
+  await waitFor(() => expect(order).toContain('busy:false'));
+  expect(order).toEqual(['busy:true', 'capture', 'insert', 'busy:false']);
+});
+
+it('says it is still working when a pill press arrives during a capture', async () => {
+  let finish!: () => void;
+  capture.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = () =>
+          resolve({ ok: true, ir: IR, name: 'Get started', warnings: [], unresolvedAssets: 0 });
+      }),
+  );
+  target.mockReturnValue(CANVAS);
+  const { session, press } = await renderBrowser({
+    url: 'https://ex.com',
+    selection: PICKED,
+  });
+  await press('insert');
+  await press('copy');
+  expect(toast).toHaveBeenCalledWith('Still working on the previous capture…', {});
+  expect(capture).toHaveBeenCalledTimes(1);
+  finish();
+  await waitFor(() => expect(session.setPickerBusy).toHaveBeenLastCalledWith(false));
+  expect(copy).not.toHaveBeenCalled();
+});
+
+it('marks the pill busy around a pill copy and the toolbar Insert page too', async () => {
+  capture.mockResolvedValue({ ok: true, ir: IR, name: 'Example', warnings: [], unresolvedAssets: 0 });
+  target.mockReturnValue(CANVAS);
+  const { session, press, user } = await renderBrowser({
+    url: 'https://ex.com',
+    selection: PICKED,
+  });
+  await press('copy');
+  await waitFor(() => expect(copy).toHaveBeenCalled());
+  await waitFor(() => expect(session.setPickerBusy.mock.calls).toEqual([[true], [false]]));
+  await user.click(screen.getByRole('button', { name: 'Insert page' }));
+  await waitFor(() =>
+    expect(session.setPickerBusy.mock.calls).toEqual([[true], [false], [true], [false]]),
+  );
 });
 
 it('stops listening to the pill once the browser is gone', async () => {
