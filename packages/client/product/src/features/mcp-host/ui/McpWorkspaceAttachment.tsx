@@ -13,17 +13,30 @@ import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
 import { useMcpEditorContext } from '@/features/editor/core/hooks/useMcpEditorContext';
 import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { startHostSession } from '../application/startHostSession';
+import { getClientHost } from '@/platform';
 
 export function McpWorkspaceAttachment({
   document,
 }: {
   document: WorkspaceDoc;
 }) {
-  return env.VITE_MCP_RELAY_ORIGIN ? (
-    <ConnectedWorkspace key={document.id} document={document} />
+  const relayOrigin =
+    getClientHost().mcp?.relayOrigin ?? env.VITE_MCP_RELAY_ORIGIN;
+  return relayOrigin ? (
+    <ConnectedWorkspace
+      key={document.id + relayOrigin}
+      document={document}
+      relayOrigin={relayOrigin}
+    />
   ) : null;
 }
-function ConnectedWorkspace({ document }: { document: WorkspaceDoc }) {
+function ConnectedWorkspace({
+  document,
+  relayOrigin,
+}: {
+  document: WorkspaceDoc;
+  relayOrigin: string;
+}) {
   const { session } = useAuthServices();
   const originFetch = useWorkspaceResourceTransport(document);
   const sync = useDocumentSync();
@@ -43,7 +56,7 @@ function ConnectedWorkspace({ document }: { document: WorkspaceDoc }) {
           method: 'POST',
           signal,
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(input),
+          body: JSON.stringify({ ...input, editorContext: readEditorContext() }),
         },
       );
       const body: unknown = await response.json();
@@ -61,7 +74,7 @@ function ConnectedWorkspace({ document }: { document: WorkspaceDoc }) {
       return parseHostResult(body);
     };
     return startHostSession({
-      relayOrigin: env.VITE_MCP_RELAY_ORIGIN!,
+      relayOrigin,
       apiOrigin: env.VITE_API_URL,
       session,
       execution: {
@@ -72,7 +85,6 @@ function ConnectedWorkspace({ document }: { document: WorkspaceDoc }) {
                 action: name === '__describe' ? 'describe' : 'call',
                 connectionId: context.connectionId,
                 documentId: document.id,
-                editorContext: readEditorContext(),
                 ...(name === '__describe'
                   ? {}
                   : { name, args, callId: crypto.randomUUID() }),
@@ -92,7 +104,6 @@ function ConnectedWorkspace({ document }: { document: WorkspaceDoc }) {
             action: 'release',
             connectionId,
             documentId: document.id,
-            editorContext: readEditorContext(),
           });
         },
       },

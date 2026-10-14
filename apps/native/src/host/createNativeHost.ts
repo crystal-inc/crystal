@@ -224,6 +224,7 @@ interface CreateNativeHostOptions {
   readonly enableBrowser?: boolean;
   readonly enableLocalAi?: boolean;
   readonly providerSignInPorts?: ProviderSignInPorts;
+  readonly mcp?: ClientHost['mcp'];
   readonly enableColorSampling?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
   /** Where the document was served from; the webview's own location unless a test says otherwise. */
@@ -255,6 +256,7 @@ export function createNativeHost(
       )
     : undefined;
   return {
+    ...(options.mcp ? { mcp: options.mcp } : {}),
     ...(options.enableBrowser
       ? {
           browser: createNativeBrowserHost(

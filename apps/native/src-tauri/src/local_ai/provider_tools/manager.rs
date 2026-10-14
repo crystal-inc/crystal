@@ -3,6 +3,7 @@ use super::{
     admission, catalog, download, notify_auth_ready, registry, releases, retention, storage,
     update, Artifact, Installation, Listener, Progress, Provider,
 };
+use semver::Version;
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
@@ -40,6 +41,7 @@ pub struct ProviderTools {
     cache: PathBuf,
     admission: Arc<admission::Admission>,
     pub(super) tools: HashMap<Provider, Arc<Installation>>,
+    minimum_versions: HashMap<Provider, String>,
     upcoming: Arc<Mutex<Upcoming>>,
     startup_checked: Arc<AtomicBool>,
 }
@@ -49,6 +51,10 @@ impl ProviderTools {
         let owner = Self {
             upcoming: Arc::new(Mutex::new(Upcoming::default())),
             startup_checked: Arc::new(AtomicBool::new(false)),
+            minimum_versions: registry::PROVIDERS
+                .iter()
+                .map(|policy| (policy.provider, policy.minimum_version.to_owned()))
+                .collect(),
             tools: registry::PROVIDERS
                 .iter()
                 .map(|policy| catalog::current(policy.provider))
@@ -190,7 +196,18 @@ impl ProviderTools {
     }
     pub fn executable_for_helper(&self, provider: Provider) -> PathBuf {
         let tool = self.active(provider);
+        if !self.meets_minimum(&tool.artifact).unwrap_or(false) {
+            return tool.installation();
+        }
         super::executable_for_helper(&tool.artifact, &tool.executable())
+    }
+    fn meets_minimum(&self, artifact: &Artifact) -> Result<bool, String> {
+        let Some(minimum) = self.minimum_versions.get(&artifact.provider) else {
+            return Ok(true);
+        };
+        let minimum = Version::parse(minimum).map_err(|_| "PROVIDER_INVALID_MINIMUM_VERSION")?;
+        let version = Version::parse(&artifact.version).map_err(|_| "PROVIDER_INVALID_RELEASE")?;
+        Ok(!version.cmp_precedence(&minimum).is_lt())
     }
     fn active(&self, provider: Provider) -> Arc<Installation> {
         self.upcoming
@@ -213,11 +230,14 @@ impl ProviderTools {
     pub async fn prepare(&self, provider: Provider, listener: Listener) -> Result<PathBuf, String> {
         let active = self.active(provider);
         // A working copy never waits for its optional background replacement.
-        let tool = if active.executable().is_file() {
+        let tool = if self.meets_minimum(&active.artifact)? && active.executable().is_file() {
             active
         } else {
             self.target(provider)
         };
+        if !self.meets_minimum(&tool.artifact)? {
+            return Err("PROVIDER_VERSION_BELOW_MINIMUM".into());
+        }
         self.admission.select(
             tool.artifact.identity(),
             &self.data,
@@ -232,6 +252,9 @@ impl ProviderTools {
         listener: Listener,
         background: bool,
     ) -> Result<PathBuf, String> {
+        if !self.meets_minimum(&tool.artifact)? {
+            return Err("PROVIDER_VERSION_BELOW_MINIMUM".into());
+        }
         let progress = listener.clone();
         let executable = tool
             .prepare_request(
@@ -485,6 +508,7 @@ impl ProviderTools {
         let owner = Self {
             upcoming: Arc::new(Mutex::new(Upcoming::default())),
             startup_checked: Arc::new(AtomicBool::new(false)),
+            minimum_versions: HashMap::new(),
             data: root.join("data"),
             cache: root.join("cache"),
             admission: admission.clone(),
@@ -502,5 +526,11 @@ impl ProviderTools {
         owner.restore_current();
         owner.cleanup_current();
         owner
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_test_minimum_version(mut self, provider: Provider, version: &str) -> Self {
+        self.minimum_versions.insert(provider, version.to_owned());
+        self
     }
 }
