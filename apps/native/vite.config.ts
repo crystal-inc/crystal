@@ -107,6 +107,7 @@ export default defineConfig({
         },
       },
       '/rpc': { target: devStack.apiOrigin },
+      '/mcp': { target: devStack.apiOrigin },
       '/realtime': { target: devStack.apiOrigin, ws: true },
     },
   },
