@@ -341,4 +341,6 @@ fn notify_auth_ready(app: &tauri::AppHandle) {
 #[cfg(test)]
 mod package_tests;
 #[cfg(test)]
+mod minimum_version_tests;
+#[cfg(test)]
 mod tests;

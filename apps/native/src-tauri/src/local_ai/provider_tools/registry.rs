@@ -11,8 +11,12 @@ type ResolveRelease = for<'a> fn(
     &'a mut dyn MetadataSource,
 ) -> BoxFuture<'a, Result<Option<Artifact>, String>>;
 
+const CODEX_MINIMUM_VERSION: &str = "0.161.0";
+const CLAUDE_MINIMUM_VERSION: &str = "2.1.289";
+
 pub(super) struct Policy {
     pub provider: Provider,
+    pub minimum_version: &'static str,
     pub id: &'static str,
     pub binary_environment: &'static str,
     pub team: &'static str,
@@ -25,6 +29,7 @@ pub(super) struct Policy {
 pub(super) static PROVIDERS: &[Policy] = &[
     Policy {
         provider: Provider::Codex,
+        minimum_version: CODEX_MINIMUM_VERSION,
         id: "codex",
         binary_environment: "CODEX_BINARY",
         team: codex::policy::TEAM,
@@ -35,6 +40,7 @@ pub(super) static PROVIDERS: &[Policy] = &[
     },
     Policy {
         provider: Provider::Claude,
+        minimum_version: CLAUDE_MINIMUM_VERSION,
         id: "claude",
         binary_environment: "CLAUDE_BINARY",
         team: claude::policy::TEAM,

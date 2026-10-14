@@ -110,6 +110,7 @@ describe('test-only embedded WebDriver', () => {
                 // The E2E list REPLACES the app's, so window dragging's grant is restated.
                 'core:window:allow-start-dragging',
                 'dialog:default',
+                'deep-link:allow-get-current',
                 'fs:allow-read-file',
                 'fs:allow-write-file',
                 // The E2E list REPLACES the app's, so provider sign-in's opener grant is restated.
@@ -121,6 +122,7 @@ describe('test-only embedded WebDriver', () => {
                 'wdio-webdriver:default',
                 'crystal-e2e-runtime:allow-runtime-identity',
                 'crystal-e2e-runtime:allow-capabilities',
+                'crystal-e2e-runtime:allow-activate-main-window',
                 'crystal-e2e-runtime:allow-perform',
                 'crystal-e2e-runtime:allow-begin-held',
                 'crystal-e2e-runtime:allow-release-all',
@@ -139,6 +141,7 @@ describe('test-only embedded WebDriver', () => {
                 'core:window:allow-start-dragging',
                 'crystal-e2e-runtime:allow-runtime-identity',
                 'crystal-e2e-runtime:allow-capabilities',
+                'crystal-e2e-runtime:allow-activate-main-window',
                 'crystal-e2e-runtime:allow-perform',
                 'crystal-e2e-runtime:allow-begin-held',
                 'crystal-e2e-runtime:allow-release-all',

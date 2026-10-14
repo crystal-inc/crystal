@@ -454,6 +454,8 @@ export interface ClientHost {
   colorSampler?: ColorSamplerHost;
   /** Only the macOS app has a bundled local AI executor. */
   localAi?: LocalAiHost;
+  /** Local MCP started and owned by the desktop shell. */
+  mcp?: { readonly relayOrigin: string };
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;
   /** Present only when the shell can persist development profile recordings. */

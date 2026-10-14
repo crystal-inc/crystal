@@ -319,6 +319,11 @@ export async function runNativeLifecycle(
   const prepareLocalAi = async (): Promise<void> => {
     await deps.run({
       command: 'pnpm',
+      args: ['--filter', '@crystal/mcp', 'build'],
+      cwd: repoRoot,
+    });
+    await deps.run({
+      command: 'pnpm',
       args: [
         '--dir',
         join(repoRoot, '.private', 'crystal-server', 'apps', 'server'),

@@ -24,8 +24,10 @@ export async function createMcpServer(
   runtime: DesignMcpRuntime,
   connectionId: string,
   signal: AbortSignal,
+  initialCatalog?: { tools: Tool[]; instructions: string },
 ): Promise<Server> {
-  const initial = await runtime.describe({ connectionId, signal });
+  const initial =
+    initialCatalog ?? (await runtime.describe({ connectionId, signal }));
   const mcp = new Server(
     { name: 'Crystal', version: '0.1.0' },
     { instructions: initial.instructions, capabilities: { tools: {} } },

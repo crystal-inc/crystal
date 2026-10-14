@@ -916,7 +916,15 @@ it.each(cases)(
         { width: 800, height: 800 },
         { width: 400, height: 800 },
       ]);
-      expect(final.map((value) => value.camera)).toEqual([
+      // Side rebases its local camera when the pane origin moves. Compare
+      // the scene's screen position, which stays fixed across that rebase.
+      expect(
+        final.map((value) => {
+          const { rect } = value.rect as { rect: { x: number; y: number } };
+          const [x, y, scale, ...size] = value.camera!;
+          return [rect.x + x! * scale!, rect.y + y! * scale!, scale, ...size];
+        }),
+      ).toEqual([
         [0, 0, 1, 800, 800, 1],
         [100, 0, 1, 400, 800, 1],
       ]);
@@ -930,6 +938,8 @@ it.each(cases)(
             dpr: 1,
             viewportWidth: 1200,
             viewportHeight: 800,
+            contentAnchor: 'right',
+            clip: undefined,
           },
         })),
       );
