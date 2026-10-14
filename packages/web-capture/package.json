@@ -16,7 +16,6 @@
   },
   "dependencies": {
     "@repo/api-contracts": "workspace:*",
-    "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*"
   },
   "devDependencies": {
