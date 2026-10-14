@@ -587,6 +587,20 @@ describe('native browser picker and capture', () => {
     expect(session.getSnapshot().error).toBe('Invalid native browser event.');
   });
 
+  it('keeps a failed picker-busy call out of the browser error state', async () => {
+    const invoke = vi.fn(async (command: string) => {
+      if (command === 'browser_set_picker_busy') throw 'Browser session is closed';
+      return undefined;
+    });
+    const native = transport(invoke);
+    const session = native.host.create({ id: 'busy' });
+    await session.readiness;
+    native.send({ type: 'state', state: committed });
+    await expect(session.setPickerBusy!(true)).resolves.toBeUndefined();
+    expect(session.getSnapshot().error).toBeNull();
+    expect(invoke).toHaveBeenLastCalledWith('browser_set_picker_busy', { id: 'busy', busy: true });
+  });
+
   it('toggles picking and clears the selection through native commands', async () => {
     const native = transport();
     const session = native.host.create({ id: 's1' });
