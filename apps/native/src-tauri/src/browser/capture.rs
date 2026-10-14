@@ -135,6 +135,19 @@ pub(super) fn picker_action(body: &serde_json::Value) -> Option<PickerAction> {
     }
 }
 
+/// A pill action native acts on: none while the editor reports the picker
+/// busy, so a press that slips through cannot clear the pasteboard and then
+/// be dropped by the editor.
+pub(super) fn admitted_picker_action(
+    body: &serde_json::Value,
+    picker_busy: bool,
+) -> Option<PickerAction> {
+    if picker_busy {
+        return None;
+    }
+    picker_action(body)
+}
+
 /// What a capture covers, as the bundle names it (`CaptureTarget`).
 pub(super) fn capture_target(target: &str) -> Result<&'static str, String> {
     match target {
@@ -482,6 +495,15 @@ mod tests {
         ] {
             assert_eq!(picker_action(&body), None, "{body}");
         }
+    }
+    #[test]
+    fn no_picker_action_is_admitted_while_the_picker_is_busy() {
+        let copy = serde_json::json!({"type": "action", "action": "copy"});
+        assert_eq!(admitted_picker_action(&copy, true), None);
+        assert_eq!(
+            admitted_picker_action(&copy, false),
+            Some(PickerAction::Copy)
+        );
     }
     #[test]
     fn an_action_event_crosses_as_kebab_tagged_json() {

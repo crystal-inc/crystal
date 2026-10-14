@@ -56,6 +56,9 @@ struct DelegateState {
     document_id: Cell<u64>,
     /// Reported by the capture world; a new document starts not picking.
     picking: Cell<bool>,
+    /// The editor is still working on a capture of this document: pill
+    /// actions are refused (and Copy leaves the pasteboard alone) until it ends.
+    picker_busy: Cell<bool>,
     /// Captures in flight, by token. Only a capture of the CURRENT document may
     /// ask the native side for pixels or bytes.
     captures: RefCell<HashMap<u64, PendingCapture>>,
@@ -136,6 +139,7 @@ define_class!(
             let ivars = self.ivars();
             ivars.document_id.set(ivars.document_id.get() + 1);
             ivars.picking.set(false);
+            ivars.picker_busy.set(false);
             // A document left for the page cache keeps its script suspended, so
             // its capture would never answer: it is stale now, not at timeout.
             let current = ivars.document_id.get();
@@ -266,7 +270,10 @@ impl BrowserDelegate {
                 }
             }
             Some("action") => {
-                if let Some(action) = body.and_then(capture::picker_action) {
+                let busy = ivars.picker_busy.get();
+                if let Some(action) =
+                    body.and_then(|body| capture::admitted_picker_action(body, busy))
+                {
                     if action == PickerAction::Copy {
                         // The press happened in the guest, so the editor document
                         // has no user activation to clear the clipboard with; an
@@ -742,6 +749,7 @@ pub(super) fn create_on_view(
         closed: Cell::new(false),
         document_id: Cell::new(0),
         picking: Cell::new(false),
+        picker_busy: Cell::new(false),
         captures: RefCell::new(HashMap::new()),
         next_capture: Cell::new(0),
         handler: RefCell::new(None),
@@ -923,6 +931,27 @@ pub(super) fn set_picking(id: &str, on: bool) -> Result<(), String> {
 }
 const SET_PICKING_ON: &str = "globalThis.__crystalWebCapture?.setPicking(true)";
 const SET_PICKING_OFF: &str = "globalThis.__crystalWebCapture?.setPicking(false)";
+/// Marks the editor busy with a capture of the guest's current document: the
+/// pill shows a spinner and refuses Insert/Copy, and native ignores any pill
+/// action that still arrives. Reset when a new document commits.
+pub(super) fn set_picker_busy(id: &str, busy: bool) -> Result<(), String> {
+    SESSIONS.with(|sessions| {
+        let sessions = sessions.borrow();
+        let guest = sessions.get(id).ok_or("Browser session is closed")?;
+        guest.delegate.ivars().picker_busy.set(busy);
+        Ok::<(), String>(())
+    })?;
+    run_in_capture_world(
+        id,
+        if busy {
+            SET_PICKER_BUSY_ON
+        } else {
+            SET_PICKER_BUSY_OFF
+        },
+    )
+}
+const SET_PICKER_BUSY_ON: &str = "globalThis.__crystalWebCapture?.setBusy(true)";
+const SET_PICKER_BUSY_OFF: &str = "globalThis.__crystalWebCapture?.setBusy(false)";
 /// Drops the picked element in the guest's current document.
 pub(super) fn clear_selection(id: &str) -> Result<(), String> {
     run_in_capture_world(id, "globalThis.__crystalWebCapture?.clearSelection()")

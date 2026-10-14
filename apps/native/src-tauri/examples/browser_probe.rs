@@ -490,7 +490,20 @@ fn main() {
             "try { window.webkit?.messageHandlers?.crystalCapture?.postMessage({type:'action',action:'copy'}) } catch {}",
         );
         let pasteboard = NSPasteboard::generalPasteboard();
-        let kept = unsafe { pasteboard.stringForType(NSPasteboardTypeString) };
+        // This writes the developer's real pasteboard. Only a plain-text string
+        // is put back afterwards — other types on it (images, files, rich text)
+        // are lost — and the guard restores it even if an assertion panics.
+        struct RestorePasteboard(Option<Retained<NSString>>);
+        impl Drop for RestorePasteboard {
+            fn drop(&mut self) {
+                let pasteboard = NSPasteboard::generalPasteboard();
+                pasteboard.clearContents();
+                if let Some(kept) = &self.0 {
+                    unsafe { pasteboard.setString_forType(kept, NSPasteboardTypeString) };
+                }
+            }
+        }
+        let _restore = RestorePasteboard(unsafe { pasteboard.stringForType(NSPasteboardTypeString) });
         pasteboard.clearContents();
         assert!(unsafe {
             pasteboard.setString_forType(
@@ -527,10 +540,26 @@ fn main() {
             2,
             "the page world and `clear` post nothing"
         );
-        pasteboard.clearContents();
-        if let Some(kept) = kept {
-            unsafe { pasteboard.setString_forType(&kept, NSPasteboardTypeString) };
-        }
+        // While the editor reports a capture running, a Copy that still reaches
+        // native neither crosses nor touches the pasteboard.
+        assert!(unsafe {
+            pasteboard.setString_forType(
+                &NSString::from_str("probe: older external copy"),
+                NSPasteboardTypeString,
+            )
+        });
+        native::set_picker_busy("probe", true).unwrap();
+        post_in_capture_world("copy");
+        let settle = Instant::now() + Duration::from_millis(200);
+        pump(&|| Instant::now() > settle);
+        assert_eq!(actions(&events).len(), 2, "no action crosses while busy");
+        assert!(
+            unsafe { pasteboard.stringForType(NSPasteboardTypeString) }.is_some(),
+            "a busy copy leaves the pasteboard alone"
+        );
+        native::set_picker_busy("probe", false).unwrap();
+        post_in_capture_world("copy");
+        pump(&|| actions(&events).len() == 3);
     }
     println!(
         "PASS picker actions cross only from the capture world, and copy clears the pasteboard"
