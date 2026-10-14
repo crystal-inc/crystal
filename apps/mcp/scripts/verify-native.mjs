@@ -111,6 +111,37 @@ try {
 `,
   );
   await chmod(opener, 0o700);
+  // Exercise the packaged macOS launch boundary without opening a real app.
+  const openApplicationShim = join(home, 'open-application-shim.mjs');
+  await writeFile(
+    openApplicationShim,
+    `import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import { appendFileSync, existsSync } from 'node:fs';
+const spawn = childProcess.spawn;
+const execFile = childProcess.execFile;
+const launchEditor = 'import { spawn } from "node:child_process"; const child = spawn(' +
+  JSON.stringify(${JSON.stringify(opener)}) +
+  ', [], { stdio: "ignore", detached: true }); child.once("spawn", () => child.unref()); child.once("error", () => { process.exitCode = 1; });';
+childProcess.spawn = (command, args, options) => {
+  if (command !== '/usr/bin/open') return spawn(command, args, options);
+  appendFileSync(${JSON.stringify(join(home, 'application-open-args'))}, JSON.stringify(args) + '\\n');
+  // The system opener exits after launching; it does not wait for Crystal to quit.
+  return spawn(process.execPath, ['--input-type=module', '-e', launchEditor], options);
+};
+childProcess.execFile = (command, args, callback) => {
+  if (command !== '/usr/bin/osascript') return execFile(command, args, callback);
+  if (args.at(-1) !== ${JSON.stringify(opener + '.app')})
+    return execFile(process.execPath, ['-e', 'process.exit(1)'], callback);
+  const running = existsSync(${JSON.stringify(join(home, 'application-running'))});
+  // An existing editor reconnects in the background, without a system open request.
+  return execFile(process.execPath, ['--input-type=module', '-e',
+    (running ? launchEditor : '') + '; process.stdout.write(' + JSON.stringify(running ? 'running' : 'closed') + ');'
+  ], callback);
+};
+syncBuiltinESMExports();
+`,
+  );
   async function start(
     statuses = ['configured', 'configured', 'configured'],
     input = {},
@@ -148,7 +179,7 @@ try {
         hostOrigin,
         dataDirectory: join(home, 'app-data'),
         port: 0,
-        applicationPath: opener,
+        applicationPath: opener + '.app',
         webOrigin: 'http://localhost:5173',
         ...input,
       }) + '\n',
@@ -313,6 +344,8 @@ try {
   const stdio = new StdioClientTransport({
     command: process.execPath,
     args: [
+      '--import',
+      openApplicationShim,
       executable,
       '--stdio',
       '--connection',
@@ -352,6 +385,13 @@ try {
     nodeIds: ['stdio-example'],
   });
   assert.ok(Number(await readFile(join(home, 'opened-editor'), 'utf8')) > 0);
+  assert.deepEqual(
+    JSON.parse(
+      (await readFile(join(home, 'application-open-args'), 'utf8')).trim(),
+    ),
+    ['-a', opener + '.app'],
+    'a closed Crystal application still opens normally',
+  );
   const configuredAgain = await start(
     ['configured', 'configured', 'configured'],
     { port: Number(new URL(origin).port) },
@@ -364,10 +404,45 @@ try {
   await stdioClient.close();
   stdioClient = undefined;
   await assert.rejects(fetch(origin + '/health'));
+  await rm(join(home, 'app-data/catalog.json'));
+  await writeFile(join(home, 'application-running'), 'running');
+  const runningAppTransport = new StdioClientTransport({
+    command: process.execPath,
+    args: [
+      '--import',
+      openApplicationShim,
+      executable,
+      '--stdio',
+      '--connection',
+      join(home, 'app-data/connection.json'),
+    ],
+    env: { HOME: home, PATH: process.env.PATH },
+    stderr: 'pipe',
+  });
+  stdioClient = new Client({ name: 'running-app-io-check', version: '1' });
+  await stdioClient.connect(runningAppTransport);
+  const resumed = await stdioClient.callTool(
+    { name: 'read', arguments: { reconnect: true } },
+    undefined,
+    { timeout: 15_000 },
+  );
+  assert.equal(resumed.content[0].text, 'document data');
+  assert.equal(
+    (await readFile(join(home, 'application-open-args'), 'utf8'))
+      .trim()
+      .split('\n').length,
+    1,
+    'reconnecting to a running Crystal must not reopen or activate its window',
+  );
+  await stdioClient.close();
+  stdioClient = undefined;
+  await rm(join(home, 'application-running'));
   await rm(join(home, 'opened-editor'), { force: true });
   const webTransport = new StdioClientTransport({
     command: process.execPath,
     args: [
+      '--import',
+      openApplicationShim,
       executable,
       '--stdio',
       '--connection',
@@ -444,6 +519,8 @@ try {
   const secondTransport = new StdioClientTransport({
     command: process.execPath,
     args: [
+      '--import',
+      openApplicationShim,
       executable,
       '--stdio',
       '--connection',
@@ -481,10 +558,12 @@ try {
   await stdioClient.close();
   stdioClient = undefined;
   await assert.rejects(fetch(origin + '/health'));
-  const nativeOwned = await start();
+  const nativeOwned = await start(undefined, { applicationPath: opener });
   const handoverTransport = new StdioClientTransport({
     command: process.execPath,
     args: [
+      '--import',
+      openApplicationShim,
       executable,
       '--stdio',
       '--connection',
@@ -557,7 +636,7 @@ try {
   await writeFile(join(home, 'app-data/client-token'), 'invalid token');
   await assert.rejects(start(), /MCP exited 1/);
   console.log(
-    'PASS: packaged startup, stdio configuration, cached discovery, on-demand editor launch, live catalog refresh, web host, multiple clients, relay ownership/handover, text/image input-output, restart, shutdown, authorization and configuration failures',
+    'PASS: packaged startup, stdio configuration, cached discovery, on-demand editor launch, running application reconnection without activation, live catalog refresh, web host, multiple clients, relay ownership/handover, text/image input-output, restart, shutdown, authorization and configuration failures',
   );
 } finally {
   webAbort?.abort();
