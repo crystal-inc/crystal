@@ -6,7 +6,10 @@ import { removeNodesPreservingComponentInstances } from '@repo/workspace/operati
 import { AtomicError } from '@repo/workspace';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 
 /**
@@ -17,6 +20,7 @@ import { findScenePage } from '@/features/editor/core/engine/scenePage';
  */
 export async function removeNode(
   input: RemoveNodeInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) {
@@ -39,11 +43,15 @@ export async function removeNode(
       };
     }
 
-    await runWorkspaceAction(doc, 'Delete', (mutation) =>
-      removeNodesPreservingComponentInstances(doc, mutation, {
-        pageId: page.id,
-        nodeIds: input.nodeIds,
-      }),
+    await executeOperationAction(
+      doc,
+      'Delete',
+      (mutation) =>
+        removeNodesPreservingComponentInstances(doc, mutation, {
+          pageId: page.id,
+          nodeIds: input.nodeIds,
+        }),
+      context,
     );
     return { ok: true };
   } catch (cause) {

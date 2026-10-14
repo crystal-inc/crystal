@@ -14,8 +14,14 @@ import {
 export interface MaterializeWorkspaceOptions {
   catalog: WorkspaceCatalog;
   workspaceName: string;
+  /** Hosted creation has already committed; materialize only its returned ID. */
+  registeredWorkspace?: Workspace;
+  cacheKey?: string;
+  prepare?: (doc: WorkspaceDoc) => Promise<() => void>;
   location: WorkspaceLocation;
   populate: (doc: WorkspaceDoc) => Promise<void>;
+  /** Original initiating attempt, independent of resource edit authority. */
+  assertCurrent?: () => void;
   generateId?: () => string;
   now?: () => number;
 }
@@ -28,18 +34,25 @@ export interface MaterializedWorkspace {
 
 /**
  * Creates the local document, populates it, and only then registers it in the
- * catalog, so every new workspace opens from a persisted document.
+ * catalog, so every new workspace opens from a persisted document. An explicitly
+ * pre-registered hosted workspace skips registration and uses its returned ID.
  */
 export async function materializeWorkspace({
   catalog,
   workspaceName,
+  registeredWorkspace,
+  cacheKey,
+  prepare,
   location,
   populate,
+  assertCurrent,
   generateId = defaultGenerateId,
   now = Date.now,
 }: MaterializeWorkspaceOptions): Promise<MaterializedWorkspace> {
+  assertCurrent?.();
   const identity = await catalog.getLocalIdentity();
-  const workspaceId = generateId() as WorkspaceId;
+  assertCurrent?.();
+  const workspaceId = registeredWorkspace?.id ?? (generateId() as WorkspaceId);
   const at = now();
   let workspace: Workspace | undefined;
 
@@ -47,17 +60,35 @@ export async function materializeWorkspace({
     {
       workspaceId,
       workspaceName,
+      cacheKey,
+      prepare: assertCurrent
+        ? async (doc) => {
+            assertCurrent();
+            return (await prepare?.(doc)) ?? (() => {});
+          }
+        : prepare,
       register: async () => {
-        workspace = await catalog.createWorkspace({
-          id: workspaceId,
-          name: workspaceName,
-          location,
-          actorId: identity.userId,
-          at,
-        });
+        // This is the local write admission boundary, after all setup awaits.
+        assertCurrent?.();
+        workspace =
+          registeredWorkspace ??
+          (await catalog.createWorkspace({
+            id: workspaceId,
+            name: workspaceName,
+            location,
+            actorId: identity.userId,
+            at,
+          }));
       },
     },
-    populate,
+    assertCurrent
+      ? async (doc) => {
+          // The neutral owner has retained prepare's cleanup before this check.
+          assertCurrent();
+          await populate(doc);
+          assertCurrent();
+        }
+      : populate,
   );
   if (!workspace) {
     handoff.dispose();

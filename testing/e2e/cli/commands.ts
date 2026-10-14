@@ -14,8 +14,9 @@ import {
   assertPackagedNativeBundle,
   type NativeE2EArtifactValidationOptions,
 } from '../config/nativeE2EArtifact.ts';
-import { resolveE2EApiServer } from '../config/apiServer.ts';
 import { resolveRunId } from '../config/executionProfile.ts';
+import { resolveWebE2EServer } from '../config/webServer.ts';
+import { resolveE2EApiServer } from '../config/apiServer.ts';
 import { createTargetExecutionPlan } from '../config/executionPlan.ts';
 import {
   isSpecProfileEligible,
@@ -36,6 +37,7 @@ export interface ChildCommand {
 }
 
 export interface E2ECommandPlan {
+  readonly prerequisiteBuilds?: readonly ChildCommand[];
   readonly build?: ChildCommand;
   readonly runners: readonly ChildCommand[];
 }
@@ -174,6 +176,10 @@ export function compileE2EOrchestrationPlan(
           env: {
             WDIO_USE_NATIVE_FETCH: '1',
             CRYSTAL_E2E_RUN_ID: runId,
+            ...(options.target === 'macos' &&
+            plannedSpecs.some((spec) => spec.startsWith('specs/teams/'))
+              ? { CRYSTAL_E2E_TEAMS_BROWSER: 'true' }
+              : {}),
             [WDIO_SPEC_PLAN_ENV]: serializeWdioSpecPlan({
               target,
               automationProfile: profile,
@@ -204,6 +210,15 @@ export function compileE2EOrchestrationPlan(
         // the same server directly and carries the session as a bearer token.
         env: {
           VITE_API_URL: resolveE2EApiServer(env).origin,
+          ...(plannedSpecs.some((spec) => spec.startsWith('specs/teams/'))
+            ? {
+                VITE_HOSTED_WORKSPACE_CATALOG: 'true',
+                VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+                ...(options.target === 'macos'
+                  ? { VITE_PUBLIC_APP_URL: resolveWebE2EServer(env).baseUrl }
+                  : {}),
+              }
+            : {}),
           ...(options.target === 'web' &&
           plannedSpecs.includes('specs/editor/agent/agent-turn.e2e.ts')
             ? { VITE_LOCAL_DOCUMENT_CONNECTION: 'true' }
@@ -214,6 +229,25 @@ export function compileE2EOrchestrationPlan(
 
   return {
     ...(build === undefined ? {} : { build }),
+    ...(options.build &&
+    options.target === 'macos' &&
+    plannedSpecs.some((spec) => spec.startsWith('specs/teams/'))
+      ? {
+          prerequisiteBuilds: [
+            {
+              label: 'Build paired Teams browser artifact',
+              executable: execPath,
+              args: [requireNpmExecPath(env), 'run', 'e2e:build:web'],
+              cwd: repoRoot,
+              env: {
+                VITE_API_URL: resolveE2EApiServer(env).origin,
+                VITE_HOSTED_WORKSPACE_CATALOG: 'true',
+                VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+              },
+            },
+          ],
+        }
+      : {}),
     runners,
     profiles,
   };
@@ -223,9 +257,13 @@ export function compileE2ECommandPlan(
   options: E2ECliOptions,
   runtime: CommandPlanRuntime = {},
 ): E2ECommandPlan {
-  const { build, runners } = compileE2EOrchestrationPlan(options, runtime);
+  const { build, runners, prerequisiteBuilds } = compileE2EOrchestrationPlan(
+    options,
+    runtime,
+  );
   return {
     ...(build === undefined ? {} : { build }),
+    ...(prerequisiteBuilds ? { prerequisiteBuilds } : {}),
     runners,
   };
 }

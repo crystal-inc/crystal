@@ -10,6 +10,8 @@ function fakeHost(): ClientHost {
     navigation: {
       currentPath: () => '/',
       currentQuery: () => '',
+      currentHash: () => '',
+      replace: (_path: string) => {},
       push: () => {},
       back: () => {},
       forward: () => {},

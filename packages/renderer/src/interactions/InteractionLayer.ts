@@ -150,6 +150,7 @@ export class InteractionLayer extends EngineLayer {
   private activePageId: string | null = null;
   private activeGraph: unknown = null;
   private context: SharedEngineContext | null = null;
+  private activeEditable = false;
   private unsubscribeState: (() => void) | null = null;
   private unsubscribeKeyboard: (() => void) | null = null;
   private escapeTaskPending = false;
@@ -354,6 +355,9 @@ export class InteractionLayer extends EngineLayer {
       for (const plugin of this.plugins) {
         const handler = plugin as InputHandler;
         if (
+          (this.context?.state.isEditable() ||
+            handler.name === 'selection' ||
+            handler.name === 'navigation') &&
           handler.isActiveInMode(this.mode) &&
           handler.canHandle(event, canvas)
         ) {
@@ -618,6 +622,7 @@ export class InteractionLayer extends EngineLayer {
     const state = this.context?.state;
     this.activePageId = state?.getActivePageId() ?? null;
     this.activeGraph = state?.getGraph() ?? null;
+    this.activeEditable = state?.isEditable() ?? false;
   }
 
   private reconcileContext(): void {
@@ -643,6 +648,10 @@ export class InteractionLayer extends EngineLayer {
       this.cancelPendingLatencyReservations(context.canvas);
     }
     if (!handler) return;
+    if (this.activeEditable && !state.isEditable()) {
+      this.cancelActive('context-changed');
+      return;
+    }
     if (pageId !== this.activePageId || graph !== this.activeGraph) {
       devTrace('interaction.context-changed', () => ({
         handler: handler.name,

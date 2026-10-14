@@ -14,6 +14,7 @@ function createMockContext() {
   return {
     state: {
       getActiveTool: vi.fn(() => ({ activeTool: 'pen', activeSubTool: 'pen' } satisfies ActiveTool)),
+      isEditable: () => true,
       getViewport: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
       getScene: vi.fn(() => ({ nodes: new Map(), rootIds: [] })),
       getGraph: vi.fn(() => graph),

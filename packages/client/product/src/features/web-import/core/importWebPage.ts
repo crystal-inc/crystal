@@ -15,9 +15,17 @@ import { finalizeSourceImport } from '@repo/workspace/operations';
 import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
 import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
 import { renderWebLayers } from '@/features/web-import/api/captureClient';
-import { registerImportedWorkspace } from '@/features/workspace-catalog';
+import {
+  registerImportedWorkspace,
+  type RegisterImportedWorkspaceOptions,
+  type CommittedWorkspace,
+  createHostedCatalogApi,
+} from '@/features/workspace-catalog';
 
 export interface ImportWebPageDeps {
+  beforeRegister?: () => void | Promise<void>;
+  hosted?: RegisterImportedWorkspaceOptions['hosted'];
+  assertCurrent?: () => void;
   catalog: WorkspaceCatalog;
   /** The project the import lands in — every workspace belongs to one. */
   location: WorkspaceLocation;
@@ -28,6 +36,7 @@ export interface ImportWebPageDeps {
 }
 
 export interface ImportWebPageResult {
+  committed?: CommittedWorkspace;
   /** The new workspace to navigate to. Its doc is held WARM until the editor
    *  opens it (see `createImportedWorkspace` — the handoff is deterministic). */
   workspaceId: string;
@@ -64,10 +73,28 @@ export async function importWebPage(
   url: string,
   deps: ImportWebPageDeps,
 ): Promise<ImportWebPageResult> {
-  const render = deps.render ?? renderWebLayers;
+  deps.assertCurrent?.();
+  deps.hosted?.runtime.scope.assertActive();
+  const render =
+    deps.render ??
+    (deps.hosted
+      ? (url: string) => {
+          deps.hosted!.runtime.scope.assertActive();
+          return createHostedCatalogApi(
+            deps.hosted!.runtime.scope,
+            deps.hosted!.origin,
+          ).capture.renderWebLayers(
+            { url, viewport: { width: 1440, fullHeight: true } },
+            { signal: deps.hosted!.runtime.scope.signal },
+          );
+        }
+      : renderWebLayers);
   const target = normalizeImportUrl(url);
 
   const result = await render(target);
+  deps.assertCurrent?.();
+  deps.hosted?.runtime.scope.assertActive();
+  deps.hosted?.runtime.scope.assertActive();
   // Lower the captured tree into the shared source-IR: content-addressed image
   // assets + a validated, parents-first node graph + unified warnings.
   const ir = await convertWebLayersToSourceIR(result.layerTree, {
@@ -82,7 +109,14 @@ export async function importWebPage(
   // (validate → stage assets → insert nodes). The shared helper owns the
   // new-workspace lifecycle (canonical id + pooled open + catalog registration + warm
   // handoff to the editor's open).
-  const { workspaceId, dispose } = await registerImportedWorkspace({
+  deps.assertCurrent?.();
+  deps.hosted?.runtime.scope.assertActive();
+  await deps.beforeRegister?.();
+  deps.assertCurrent?.();
+  deps.hosted?.runtime.scope.assertActive();
+  const { workspaceId, dispose, committed } = await registerImportedWorkspace({
+    hosted: deps.hosted,
+    assertCurrent: deps.assertCurrent,
     catalog: deps.catalog,
     location: deps.location,
     generateId: deps.generateId,
@@ -100,5 +134,5 @@ export async function importWebPage(
     ...ir.warnings.map((w) => w.reason),
   ];
 
-  return { workspaceId, warnings, dispose };
+  return { workspaceId, warnings, dispose, committed };
 }

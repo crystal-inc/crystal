@@ -1,3 +1,17 @@
+import {
+  collectRemoteTextChrome,
+  remoteOutlineEdges,
+} from './collectRemoteTextChrome';
+import {
+  subscribeTextLayoutSnapshots,
+  resolveLayoutSnapshotFromSource,
+} from '../readback/activeTextLayoutSource';
+import { RemoteCursorInterpolator } from '../../core/RemoteCursorInterpolator';
+import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
+import {
+  createEffectiveTransformFrame,
+  getEffectiveWorldCorners,
+} from '../../core/effectiveTransform';
 import { completeChromeCleanup } from './completeChromeCleanup';
 import { connectCanonicalSelectionFold } from '../../core/CanonicalSelectionSpatialFold';
 import { SelectionChromePreparation } from './SelectionChromePreparation';
@@ -194,6 +208,14 @@ function createSelectionWorldSummaryReader(
 }
 
 export class ChromeProducer {
+  private readonly pendingRemoteTextLayouts = new Set<string>();
+  private readonly disposeTextLayoutListener: () => void;
+  private readonly remoteCursors = new RemoteCursorInterpolator();
+
+  isAnimating(): boolean {
+    return this.remoteCursors.isAnimating();
+  }
+
   private readonly contourCache = new HoverContourCache();
   private readonly selectionPreparation: SelectionChromePreparation;
   private readonly cacheScope = createCacheScope();
@@ -257,6 +279,15 @@ export class ChromeProducer {
     measure?: (text: string, fontSize: number) => LabelMeasure,
   ) {
     this.context = context;
+    this.disposeTextLayoutListener = subscribeTextLayoutSnapshots(() => {
+      for (const id of this.pendingRemoteTextLayouts) {
+        if (resolveLayoutSnapshotFromSource(id)) {
+          this.pendingRemoteTextLayouts.clear();
+          context.requestRender();
+          break;
+        }
+      }
+    });
     this.selectionPreparation = new SelectionChromePreparation(
       context,
       this.contourCache,
@@ -618,7 +649,78 @@ export class ChromeProducer {
       ],
     });
 
+    const collaborators = (
+      presence.getRemoteCollaborators?.(ctx.state.getActivePageId()) ?? []
+    ).filter((peer) => peer.pageId === ctx.state.getActivePageId());
+    this.remoteCursors.setTargets(
+      new Map(
+        collaborators.flatMap((peer) =>
+          peer.cursor
+            ? [
+                [
+                  peer.id,
+                  { ...peer.cursor, color: peer.color, name: peer.name },
+                ] as const,
+              ]
+            : [],
+        ),
+      ),
+      performance.now(),
+    );
+    const remoteCursors = [
+      ...this.remoteCursors.tick(performance.now()).values(),
+    ];
+    this.pendingRemoteTextLayouts.clear();
+    const remoteFrame = createEffectiveTransformFrame(
+      presence.getLocalPresence(),
+    );
+    const remoteSelections = collaborators.flatMap((peer) =>
+      peer.selectedNodeIds.flatMap((id) => {
+        const box = effectiveWorldBox(
+          resolvedGraph,
+          wtc,
+          presence,
+          id,
+          remoteFrame,
+        );
+        if (!box) return [];
+        if (Math.abs(box.skew ?? 0) > 1e-7) {
+          const corners = getEffectiveWorldCorners(
+            resolvedGraph,
+            wtc,
+            presence,
+            id,
+            remoteFrame,
+          );
+          return corners ? remoteOutlineEdges(corners, peer.color) : [];
+        }
+        return [
+          {
+            x: box.x,
+            y: box.y,
+            w: box.width,
+            h: box.height,
+            rotation: (box.rotation * Math.PI) / 180,
+            color: peer.color,
+          },
+        ];
+      }),
+    );
+    for (const peer of collaborators) {
+      const text = collectRemoteTextChrome(
+        resolvedGraph,
+        wtc,
+        peer,
+        remoteFrame,
+      );
+      remoteSelections.push(...text.outlines);
+      if (text.pendingNodeId)
+        this.pendingRemoteTextLayouts.add(text.pendingNodeId);
+    }
+
     return buildChromeState({
+      remoteCursors,
+      remoteSelections,
       autoLayoutMarks: autoLayout.marks,
       autoLayoutLabels: autoLayout.labels,
       selection,
@@ -727,6 +829,9 @@ export class ChromeProducer {
     this.disconnectCanonicalFold = null;
     this.disposeFontListener = null;
     completeChromeCleanup([
+      () => this.disposeTextLayoutListener(),
+      () => this.pendingRemoteTextLayouts.clear(),
+      () => this.remoteCursors.clear(),
       () => disconnectFold?.(),
       () => {
         if (this.context.readSelectionWorldSummary === this.readWorldSummary)

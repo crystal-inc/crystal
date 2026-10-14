@@ -78,6 +78,7 @@ function makeCtx(
     worldTransformCache: new WorldTransformCache(),
     presence: {
       getLocalPresence: () => lastPresence,
+      getRemotePresences: () => new Map(),
       setLocalPresence: (p: Presence | null) => {
         lastPresence = p;
       },
@@ -502,7 +503,9 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
     seedFrame(commitGraph);
     addChild(commitGraph, 'c', 'f', child, scaleBoth);
     const system = new SceneGeometrySystem();
+    const localScene = new LocalScene(commitGraph);
     system.init({
+      localScene,
       state: {
         getGraph: () => commitGraph,
         getEditingState: () => ({ nodeId: null }),
@@ -514,7 +517,8 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
     commitGraph.updateComponent('f', 'transform', { width: 150 });
     system.update(emptyDirty()); // reflow the child off the new box
 
-    const committed = commitGraph.getNode('c')!.components.transform;
+    const committed = localScene.getEffectiveNode('c')!.components.transform;
+    expect(commitGraph.getNode('c')!.components.transform.width).toBe(15);
 
     // The whole point: preview == commit, no ≤0.5px snap on release. Frame at
     // world (0,0) → the WORLD override equals the committed LOCAL transform.
@@ -525,8 +529,16 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
 });
 
 /** Cmd on Apple, Ctrl elsewhere: set both so the test is platform-independent. */
-function primaryPtr(type: string, screenX: number, screenY: number): PointerEvent {
-  return { ...ptr(type, screenX, screenY), metaKey: true, ctrlKey: true } as PointerEvent;
+function primaryPtr(
+  type: string,
+  screenX: number,
+  screenY: number,
+): PointerEvent {
+  return {
+    ...ptr(type, screenX, screenY),
+    metaKey: true,
+    ctrlKey: true,
+  } as PointerEvent;
 }
 
 describe('TransformInteraction — the primary modifier ignores constraints (Figma Cmd-resize)', () => {
@@ -547,7 +559,11 @@ describe('TransformInteraction — the primary modifier ignores constraints (Fig
 
     const t = new TransformInteraction(ctx);
     t.onPointerDown(ptr('pointerdown', 100, 50), { x: 100, y: 50 }, RECT);
-    t.onPointerMove(primaryPtr('pointermove', 200, 50), { x: 200, y: 50 }, RECT);
+    t.onPointerMove(
+      primaryPtr('pointermove', 200, 50),
+      { x: 200, y: 50 },
+      RECT,
+    );
     await t.onPointerUp(primaryPtr('pointerup', 200, 50));
 
     expect(commit).toHaveBeenCalledTimes(1);
@@ -573,7 +589,11 @@ describe('TransformInteraction — the primary modifier ignores constraints (Fig
     resizeFrameWide(t);
     expect(getPresence()!.overrides.get('a')!.transform!.x).toBe(160);
 
-    t.onPointerMove(primaryPtr('pointermove', 200, 50), { x: 200, y: 50 }, RECT);
+    t.onPointerMove(
+      primaryPtr('pointermove', 200, 50),
+      { x: 200, y: 50 },
+      RECT,
+    );
     expect(getPresence()!.overrides.get('f')!.transform!.width).toBe(200);
     expect(getPresence()!.overrides.get('a')!.transform!.x).toBe(60);
   });

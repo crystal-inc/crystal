@@ -10,7 +10,7 @@ import {
   requireGraph,
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
 
@@ -79,10 +79,10 @@ export async function setComponentPropertyRef(
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  return runWorkspaceAction(
+  return executeOperationAction(
     doc,
     'Apply component property',
     () => _setComponentPropertyRef(input, context),
-    context?.captureSelection,
+    context,
   );
 }

@@ -3,7 +3,10 @@ import { decodeSvg } from './_decodeSvg';
 
 vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
-vi.mock('@repo/renderer/shapes/text/layout', () => ({
+vi.mock('@repo/renderer/shapes/text/layout', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@repo/renderer/shapes/text/layout')
+  >()),
   layoutTextDoc: () => ({ lines: [] }),
 }));
 vi.mock('@repo/renderer/shapes/text/caretPosition', () => ({

@@ -1,3 +1,12 @@
+import * as Y from 'yjs';
+import {
+  runLocalMutationRollback,
+  SYS_NAME,
+  SYS_INDEX,
+  SYS_PARENT_ID,
+} from '@repo/engine/scene';
+import { bindWorkspaceRoots } from '../doc/workspaceRoots';
+import { GROUP_COLOR } from '../doc/WorkspacePageGroups';
 import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import type { LocalOrigin } from '@repo/engine/scene';
 import { NetworkUpdateBuffer } from './NetworkUpdateBuffer';
@@ -40,6 +49,27 @@ export class AtomicContext {
   private readonly networkBuffer: NetworkUpdateBuffer;
   private redoScope: AtomicRedoScope | null = null;
   private unsubscribeStackItem: (() => void) | null = null;
+  private readonly createdRegistryItems = new Map<
+    Y.Item,
+    ReadonlySet<Y.Item>
+  >();
+  private readonly remoteDependencies = new Map<Y.Item, ReadonlySet<Y.Item>>();
+  private readonly metadataCleanup: Array<() => void> = [];
+  private readonly metadataJournal = new Map<
+    Y.Map<unknown>,
+    Map<
+      string,
+      {
+        present: boolean;
+        value: unknown;
+        item: Y.Item | null | undefined;
+        deleted: boolean;
+        parent: Y.Map<Y.Map<unknown>>;
+        id: string;
+      }
+    >
+  >();
+  private releaseGeometryOrigin: (() => void) | null = null;
   private readonly beforeRollback: (() => void) | null;
 
   constructor(
@@ -76,6 +106,93 @@ export class AtomicContext {
     let listenerAttached = false;
     let networkOpened = false;
     try {
+      this.releaseGeometryOrigin = this.doc.registerAuthoredGeometryOrigin(
+        this.localOrigin,
+      );
+      const roots = bindWorkspaceRoots(this.doc.ydoc);
+      const observeRegistryOwnership = (transaction: Y.Transaction) => {
+        if (transaction.local) {
+          if (
+            transaction.origin !== this.doc &&
+            transaction.origin !== this.localOrigin
+          )
+            return;
+          const changed: ReadonlyMap<
+            unknown,
+            ReadonlySet<string | null>
+          > = transaction.changed;
+          for (const registry of [roots.pages, roots.pageGroups]) {
+            for (const key of changed.get(registry) ?? []) {
+              if (key === null) continue;
+              const item = registry.get(key)?._item;
+              if (
+                item &&
+                item.id.client === this.doc.ydoc.clientID &&
+                item.id.clock >=
+                  (transaction.beforeState.get(item.id.client) ?? 0)
+              )
+                this.createdRegistryItems.set(
+                  item,
+                  new Set([item, ...registry.get(key)!._map.values()]),
+                );
+            }
+          }
+          return;
+        }
+        // A rejected local deletion is compensated below; it must not erase
+        // the scaffold needed to restore remote content. Actual remote deletion
+        // of the supporting item (or its structural ancestor) removes support.
+        for (const support of this.remoteDependencies.keys()) {
+          let item: Y.Item | null = support;
+          while (item) {
+            if (Y.isDeleted(transaction.deleteSet, item.id)) {
+              this.remoteDependencies.delete(support);
+              break;
+            }
+            item =
+              item.parent instanceof Y.AbstractType ? item.parent._item : null;
+          }
+        }
+        const isRemoteSurvivor = (item: Y.Item | null | undefined) =>
+          item !== null &&
+          item !== undefined &&
+          !item.deleted &&
+          item.id.client !== this.doc.ydoc.clientID;
+        for (const [type, keys] of transaction.changed) {
+          const supports: Y.Item[] = [];
+          for (const key of keys) {
+            const item = key === null ? undefined : type._map.get(key);
+            if (item && isRemoteSurvivor(item)) supports.push(item);
+          }
+          if (keys.has(null)) {
+            for (
+              let sequence = type._start;
+              sequence;
+              sequence = sequence.right
+            )
+              if (isRemoteSurvivor(sequence)) supports.push(sequence);
+          }
+          if (!supports.length) continue;
+          let item = type._item;
+          const ancestors: Y.Item[] = [];
+          while (item) {
+            ancestors.push(item);
+            const scaffold = this.createdRegistryItems.get(item);
+            if (scaffold) {
+              const dependencies = new Set([...ancestors, ...scaffold]);
+              for (const support of supports)
+                this.remoteDependencies.set(support, dependencies);
+            }
+            item =
+              item.parent instanceof Y.AbstractType ? item.parent._item : null;
+          }
+        }
+      };
+      this.doc.ydoc.on('afterTransaction', observeRegistryOwnership);
+      this.metadataCleanup.push(() =>
+        this.doc.ydoc.off('afterTransaction', observeRegistryOwnership),
+      );
+      this.observeMetadata();
       this.doc.undo.stopCapturing();
       this.redoScope = this.doc.undo.beginAtomicRedoScope();
       this.doc.undo.addTrackedOrigin(this.localOrigin);
@@ -110,6 +227,9 @@ export class AtomicContext {
         label: this.label,
         error: e,
       }));
+      this.releaseGeometryOrigin?.();
+      this.releaseGeometryOrigin = null;
+      this.releaseMetadata();
       // Unwind in reverse order of mutation.
       if (networkOpened) this.networkBuffer.discard();
       if (listenerAttached && this.unsubscribeStackItem) {
@@ -145,6 +265,8 @@ export class AtomicContext {
         firstError ??= e;
       }
     };
+    step(() => this.releaseGeometryOrigin?.());
+    this.releaseGeometryOrigin = null;
     step(() => this.releaseListener());
     step(() => this.doc.undo.removeTrackedOrigin(this.localOrigin));
     // Boundary AFTER the atomic too, not just before. Y.UndoManager
@@ -165,6 +287,7 @@ export class AtomicContext {
     // action sidecars, and discard both forward and inverse Yjs updates
     // without leaking a partial action to collaborators.
     this.networkBuffer.commit();
+    this.releaseMetadata();
     devTrace('atomic-context.commit.end', () => ({
       contextId: this.debugId,
       label: this.label,
@@ -173,6 +296,12 @@ export class AtomicContext {
   }
 
   rollback(reconcileUntrackedMetadata?: () => void): void {
+    runLocalMutationRollback(this.doc.ydoc, () =>
+      this.rollbackWithin(reconcileUntrackedMetadata),
+    );
+  }
+
+  private rollbackWithin(reconcileUntrackedMetadata?: () => void): void {
     devTrace('atomic-context.rollback.begin', () => ({
       contextId: this.debugId,
       label: this.label,
@@ -192,15 +321,29 @@ export class AtomicContext {
       }
     };
     if (this.beforeRollback) step(this.beforeRollback);
+    // The document Undo owns registry structure and node edits together. One
+    // compensation pass preserves their causal order; a second registry Undo
+    // would replay those same entries again and erase remote scaffolds.
     step(() => {
-      while (this.doc.undo.undoStackLength > this.baselineUndoStackLen) {
-        this.doc.undo.undoImmediately();
+      const manager = this.doc.undo.manager;
+      const previousDeleteFilter = manager.deleteFilter;
+      manager.deleteFilter = (item) =>
+        previousDeleteFilter(item) &&
+        ![...this.remoteDependencies.values()].some((dependencies) =>
+          dependencies.has(item),
+        );
+      try {
+        while (this.doc.undo.undoStackLength > this.baselineUndoStackLen) {
+          this.doc.undo.undoImmediately();
+        }
+      } finally {
+        manager.deleteFilter = previousDeleteFilter;
       }
     });
-    // Reconcile metadata that deliberately lives outside the UndoManager only
-    // after tracked writes are back at the baseline, but before their buffered
-    // network updates are discarded. `step` guarantees cleanup continues if a
-    // reconciler fails.
+    // Reconcile exact metadata baselines for surviving scaffolds after tracked
+    // writes are back at the baseline, before buffered updates are discarded.
+    // `step` guarantees cleanup continues if a reconciler fails.
+    step(() => this.restoreMetadata());
     if (reconcileUntrackedMetadata) step(reconcileUntrackedMetadata);
     step(() => {
       if (!this.redoScope) return;
@@ -208,6 +351,9 @@ export class AtomicContext {
       this.redoScope = null;
     });
     step(() => this.networkBuffer.discard());
+    step(() => this.releaseMetadata());
+    step(() => this.releaseGeometryOrigin?.());
+    this.releaseGeometryOrigin = null;
     step(() => this.releaseListener());
     step(() => this.doc.undo.removeTrackedOrigin(this.localOrigin));
     // Mirror `commit()`'s post-step boundary: the undo-loop above pops the
@@ -226,6 +372,134 @@ export class AtomicContext {
       label: this.label,
       undoStackLength: this.doc.undo.undoStackLength,
     }));
+  }
+
+  private observeMetadata(): void {
+    const roots = bindWorkspaceRoots(this.doc.ydoc);
+    const observed = new WeakSet<Y.Map<unknown>>();
+    for (const parent of [roots.pages, roots.pageGroups]) {
+      const observeMap = (map: Y.Map<unknown>, id: string) => {
+        if (observed.has(map)) return;
+        observed.add(map);
+        const observer = (
+          event: Y.YMapEvent<unknown>,
+          transaction: Y.Transaction,
+        ) => {
+          if (!transaction.local) {
+            // A subsequent local write must undo back to this remote winner,
+            // rather than to the value that preceded the whole async action.
+            for (const key of event.changes.keys.keys()) {
+              this.metadataJournal.get(map)?.delete(key);
+              // A tombstoned remote scalar only needs its scaffold while the
+              // journal can restore it. This remote change cancels that path;
+              // the live winner is tracked by observeRegistryOwnership below.
+              for (const support of this.remoteDependencies.keys())
+                if (
+                  support.deleted &&
+                  support.parent === map &&
+                  support.parentSub === key
+                )
+                  this.remoteDependencies.delete(support);
+            }
+            return;
+          }
+          if (
+            transaction.origin !== this.doc &&
+            transaction.origin !== this.localOrigin
+          )
+            return;
+          for (const [key, change] of event.changes.keys) {
+            if (
+              ![SYS_NAME, SYS_INDEX, SYS_PARENT_ID, GROUP_COLOR].includes(key)
+            )
+              continue;
+            let entries = this.metadataJournal.get(map);
+            if (!entries) {
+              entries = new Map();
+              this.metadataJournal.set(map, entries);
+            }
+            const item = map._map.get(key);
+            const previous = entries.get(key);
+            entries.set(key, {
+              present: previous?.present ?? change.action !== 'add',
+              value: previous ? previous.value : change.oldValue,
+              item,
+              deleted: item?.deleted ?? true,
+              parent,
+              id,
+            });
+          }
+        };
+        // Deep observers on pages corrupt nested SceneGraph event paths.
+        map.observe(observer);
+        this.metadataCleanup.push(() => map.unobserve(observer));
+      };
+      parent.forEach(observeMap);
+      const observeNewMaps = (event: Y.YMapEvent<Y.Map<unknown>>) => {
+        for (const key of event.keysChanged) {
+          const map = parent.get(key);
+          if (map) observeMap(map, key);
+        }
+      };
+      parent.observe(observeNewMaps);
+      this.metadataCleanup.push(() => parent.unobserve(observeNewMaps));
+    }
+  }
+
+  private restoreMetadata(): void {
+    // Stop recording the compensation, but retain the journal through every
+    // potentially failing commit step so attachAtomic can still roll back.
+    for (const dispose of this.metadataCleanup.splice(0)) dispose();
+    this.doc.ydoc.transact(() => {
+      const restoredItem = (original: Y.Item | null | undefined) => {
+        let item = original;
+        while (item?.redone) item = Y.getItem(this.doc.ydoc.store, item.redone);
+        return item;
+      };
+      for (const [map, entries] of this.metadataJournal) {
+        for (const [key, previous] of entries) {
+          const live = previous.parent.get(previous.id);
+          if (!live || (live !== map && live._item !== restoredItem(map._item)))
+            continue;
+          const item = live._map.get(key);
+          // Registry creation and a later scalar rename now share the document
+          // Undo. If remote content pins that newly created scaffold, Undo can
+          // remove its current authored scalar without redoing the initial
+          // scalar (both belong to this same action). Restore only that exact
+          // compensated cell's known baseline; remote winners still differ by
+          // identity or have retired the metadata journal entry above.
+          const scaffold = map._item;
+          const preservedScaffold =
+            scaffold !== null &&
+            this.createdRegistryItems.has(scaffold) &&
+            [...this.remoteDependencies.values()].some((dependencies) =>
+              dependencies.has(scaffold),
+            );
+          const compensatedDeletion =
+            preservedScaffold &&
+            previous.present &&
+            !previous.deleted &&
+            item?.deleted === true;
+          // Identity, not value equality: a remote write of the same scalar
+          // belongs to its remote author and must survive this rollback.
+          if (
+            item !== restoredItem(previous.item) ||
+            ((item?.deleted ?? true) !== previous.deleted &&
+              !compensatedDeletion)
+          )
+            continue;
+          if (previous.present) live.set(key, previous.value);
+          else live.delete(key);
+        }
+      }
+    }, this.localOrigin);
+  }
+
+  private releaseMetadata(): void {
+    for (const dispose of this.metadataCleanup.splice(0)) dispose();
+    this.metadataJournal.clear();
+    this.createdRegistryItems.clear();
+    this.remoteDependencies.clear();
   }
 
   private releaseListener(): void {

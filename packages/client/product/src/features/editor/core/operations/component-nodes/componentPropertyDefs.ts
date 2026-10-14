@@ -17,7 +17,7 @@ import {
   requireGraph,
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
 
@@ -94,11 +94,11 @@ export async function addComponentProperty(
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  return runWorkspaceAction(
+  return executeOperationAction(
     doc,
     'Add component property',
     () => _addComponentProperty(input, context),
-    context?.captureSelection,
+    context,
   );
 }
 
@@ -159,11 +159,11 @@ export async function editComponentProperty(
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  return runWorkspaceAction(
+  return executeOperationAction(
     doc,
     'Edit component property',
     () => _editComponentProperty(input, context),
-    context?.captureSelection,
+    context,
   );
 }
 
@@ -274,10 +274,10 @@ export async function deleteComponentProperty(
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  return runWorkspaceAction(
+  return executeOperationAction(
     doc,
     'Delete component property',
     () => _deleteComponentProperty(input, context),
-    context?.captureSelection,
+    context,
   );
 }

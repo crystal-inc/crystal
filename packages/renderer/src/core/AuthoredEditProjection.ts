@@ -45,6 +45,7 @@ function setActiveAuthoredEditProjection(
   const store = storeFor(presence);
   if (store.snapshot === snapshot) return;
   store.snapshot = snapshot;
+  presence.publishLocalAuthoredEdit?.(snapshot);
   for (const listener of [...store.listeners]) listener();
 }
 

@@ -79,18 +79,29 @@ A cold doc gets a default `Page 1` and zero Token Sets. The first Token authored
 
 Barrel exports from `./src/index.ts`:
 
-| Export                                                                                                   | Purpose                                                                                   |
-| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `WorkspaceDoc`, `WorkspaceDocOptions`, `workspaceDbName(id)`, `WorkspacePage`                            | document composition                                                                      |
-| `ValueSourceIndex`, `ConsumerAddress`, `PropertySourceDiagnostics`, `ComponentRegistry`                  | cross-page source ownership, runtime diagnostics, and component indexes                   |
-| `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)`, `atomicWithBinaryResources(...)`                  | labeled undo plus rollback-safe binary resource writes                                 |
-| `Persistence`                                                                                            | IndexedDB persistence                                                                     |
-| `createLocalWorkspaceCatalog`, `WorkspaceCatalog`                                                        | product workspace metadata and visits                                                     |
-| `createWorkspaceFromNativeSnapshot`, `identityKeyedTokenSet`, `resourceShapeFromSet`                     | native snapshot hydration and Token Set resource mapping                                  |
-| `createToken`, `setPropertySource`, `propagateValueSources`, `propagateAllValueSources`                  | lazy first-Token creation, atomic Property-source apply/detach, and indexed re-evaluation |
-| `inspectRawWorkspaceUpdateProtection`                                                            | checks raw updates before document persistence                                            |
+| Export                                                                                  | Purpose                                                                                   |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `WorkspaceDoc`, `WorkspaceDocOptions`, `workspaceDbName(id)`, `WorkspacePage`           | document composition                                                                      |
+| `ValueSourceIndex`, `ConsumerAddress`, `PropertySourceDiagnostics`, `ComponentRegistry` | cross-page source ownership, runtime diagnostics, and component indexes                   |
+| `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)`, `atomicWithBinaryResources(...)` | labeled undo plus rollback-safe binary resource writes                                    |
+| `Persistence`                                                                           | IndexedDB persistence                                                                     |
+| `createLocalWorkspaceCatalog`, `WorkspaceCatalog`                                       | product workspace metadata and visits                                                     |
+| `createWorkspaceFromNativeSnapshot`, `identityKeyedTokenSet`, `resourceShapeFromSet`    | native snapshot hydration and Token Set resource mapping                                  |
+| `createToken`, `setPropertySource`, `propagateValueSources`, `propagateAllValueSources` | lazy first-Token creation, atomic Property-source apply/detach, and indexed re-evaluation |
+| `inspectRawWorkspaceUpdateProtection`                                                   | checks raw updates before document persistence                                            |
 
 `SceneGraph`, `TokenStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/tokens` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
+
+## Document-wide value previews
+
+`planValueSourcePreviews` evaluates indexed consumers using an explicit
+canonical/owner token selection and the same Property-source/composite admission
+and edit intents used for commits. It returns sparse page-addressed component
+patches from call-local copy-on-write graphs, including occurrence mode context
+and stable composite item identities. It creates no Yjs writes or Undo entries
+and requires no active renderer. Product-owned geometry can enrich those patches
+with its available metrics before publication; missing text metrics preserve the
+previous box.
 
 ## Testing subpath
 
@@ -216,6 +227,19 @@ Contract:
 - Data-driven, not order-dependent. Whether the global subscriber's listener fires before or after this helper's, the final stack-item meta is consistent because callers stamp explicit opt-out flags (e.g. `SKIP_GLOBAL_SELECTION_KEY`) instead of racing to write the same key last.
 
 Apps/web's `atomicWithPreSelectionSnapshot` is a thin specialization of this — bakes in the SKIP flag + selection-snapshot key so callers only pass the snapshot itself.
+
+Geometry source recognition belongs to the owning `WorkspaceDoc`: a local
+transaction must carry that exact Doc, its UndoManager, `ySyncPluginKey`, or an
+actually registered authored action/AtomicContext origin. Origin labels and
+`kind`, `host` or `ownerId` shapes grant no authority. Atomic origins register
+when opened and retire on close or rollback. Successful close prevents future
+source capture while an already captured derived-source permit can survive
+until Doc/authority revocation or completion of its output quantity. This does
+not change intentional canonical authored save, `.crystal` or clipboard data.
+A permit identifies an authored source, not every value obtained by resolving
+an instance tree. Renderer instance-root allocation inputs remain unproved
+across overrides, variants and source pages until their contributors have an
+exact publication proof; effective geometry still resolves normally.
 
 ## Cross-page indexes
 

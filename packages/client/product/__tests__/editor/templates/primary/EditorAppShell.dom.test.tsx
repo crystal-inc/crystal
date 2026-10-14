@@ -461,7 +461,10 @@ describe('primary editor AppShell composition', () => {
     ).toHaveLength(1);
     expect(frame).not.toBeNull();
     expect(surface).not.toBeNull();
-    expect(canvasLayer.parentElement).toBe(shell);
+    const canvasPane = screen.getByRole('region', { name: 'Main canvas pane' });
+    expect(canvasLayer.dataset.canvasSurface).toBe('window');
+    expect(canvasLayer.parentElement).toBe(canvasPane);
+    expect(canvasPane.parentElement).toBe(shell);
     expect(main.contains(canvas)).toBe(false);
     expect(content.contains(canvas)).toBe(false);
     expect(frame?.contains(canvas)).toBe(false);

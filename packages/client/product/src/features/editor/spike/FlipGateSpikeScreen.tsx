@@ -209,6 +209,7 @@ export function FlipGateSpikeScreen() {
     window.__FLIP_GATE__ = global;
 
     const provider: CanvasStateProvider = {
+      isEditable: () => true,
       getScene: () => ({
         nodes: activeGraph?.getAllNodes() ?? new Map(),
         rootIds: activeGraph?.getRootIds() ?? [],

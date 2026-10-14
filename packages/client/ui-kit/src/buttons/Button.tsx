@@ -1,4 +1,9 @@
-import { type ButtonHTMLAttributes, type ReactNode, type JSX } from 'react';
+import {
+  type ButtonHTMLAttributes,
+  type ReactNode,
+  type JSX,
+  type Ref,
+} from 'react';
 import { cn } from '../utils/cn';
 
 type ButtonVariant =
@@ -8,7 +13,11 @@ type ButtonVariant =
   | 'ghost'
   | 'menuGhost';
 
-interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
+interface ButtonProps extends Omit<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  'children'
+> {
+  ref?: Ref<HTMLButtonElement>;
   /** Visual treatment. `primary` = filled accent, `ghost` = text-only with a
    *  hover surface, `default` = subtle filled panel button. */
   variant?: ButtonVariant;
@@ -25,8 +34,7 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   // Same weight, different promise — reserved for actions that destroy.
   destructive: 'bg-red-500 text-white hover:bg-red-600',
   ghost: 'text-foreground-muted hover:bg-surface-hover hover:text-foreground',
-  menuGhost:
-    'text-app-menu hover:bg-surface-hover hover:text-foreground',
+  menuGhost: 'text-app-menu hover:bg-surface-hover hover:text-foreground',
   default: 'bg-[var(--panel-input-bg)] text-foreground hover:bg-surface-hover',
 };
 

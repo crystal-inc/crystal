@@ -1,8 +1,14 @@
-import type { SetTextContentInput, OperationResult } from '@repo/workspace/operations';
+import type {
+  SetTextContentInput,
+  OperationResult,
+} from '@repo/workspace/operations';
 import { setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 
 /**
  * Internal logic for setTextContent — pure work, no atomic boundary.
@@ -16,7 +22,10 @@ export function _setTextContent(input: SetTextContentInput): OperationResult {
     if (!node?.components.text) {
       return {
         ok: false,
-        error: { code: 'set-text-failed', message: `Node ${input.nodeId} is not a text node` },
+        error: {
+          code: 'set-text-failed',
+          message: `Node ${input.nodeId} is not a text node`,
+        },
       };
     }
     setPlainTextOnYFragment(node.components.text.doc, input.text);
@@ -24,7 +33,10 @@ export function _setTextContent(input: SetTextContentInput): OperationResult {
   } catch (e) {
     return {
       ok: false,
-      error: { code: 'set-text-failed', message: e instanceof Error ? e.message : String(e) },
+      error: {
+        code: 'set-text-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
     };
   }
 }
@@ -36,8 +48,20 @@ export function _setTextContent(input: SetTextContentInput): OperationResult {
  * Marks, lists, and paragraph attrs are dropped — formatting edits go through
  * their own ops. Fails when the node is missing or has no `text` component.
  */
-export async function setTextContent(input: SetTextContentInput): Promise<OperationResult> {
+export async function setTextContent(
+  input: SetTextContentInput,
+  context?: WorkspaceOperationContext,
+): Promise<OperationResult> {
   const doc = getCurrentDoc();
-  if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return runWorkspaceAction(doc, 'Set text', () => _setTextContent(input));
+  if (!doc)
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
+  return executeOperationAction(
+    doc,
+    'Set text',
+    () => _setTextContent(input),
+    context,
+  );
 }

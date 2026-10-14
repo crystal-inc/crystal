@@ -13,7 +13,7 @@ import {
 } from '@repo/renderer';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 /**
  * Internal logic for removeAutoLayout — pure work, no atomic boundary.
@@ -97,11 +97,11 @@ export async function removeAutoLayout(
   }
   try {
     const graph = context?.graph ?? requireGraph();
-    return await runWorkspaceAction(
+    return await executeOperationAction(
       doc,
       'Remove auto-layout',
       () => _removeAutoLayout(input, graph, context?.geometryProjection),
-      context?.captureSelection,
+      context,
     );
   } catch (e) {
     return {

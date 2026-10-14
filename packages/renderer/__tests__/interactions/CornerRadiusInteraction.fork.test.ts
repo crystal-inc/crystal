@@ -53,6 +53,7 @@ function setup({ flipHorizontal = false, rotation = 0 } = {}) {
   const commits: { label: string; intents: readonly EditIntent[] }[] = [];
 
   const state = {
+    isEditable: () => true,
     getGraph: () => graph,
     getActivePageId: () => 'page',
     getComponentIndex: () => ({
@@ -304,6 +305,7 @@ describe('CornerRadiusInteraction on an instance layer', () => {
     const localScene = new LocalScene(graph);
     const commits: EditIntent[][] = [];
     const state = {
+      isEditable: () => true,
       getGraph: () => graph,
       getActivePageId: () => 'page',
       getComponentIndex: () => components,

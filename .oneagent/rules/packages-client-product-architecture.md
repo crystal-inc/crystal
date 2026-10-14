@@ -29,20 +29,57 @@ apps/web · apps/native  — composition roots: install a ClientHost, render Pro
                     └── @repo/engine      — pure TypeScript domain model (zero deps)
 ```
 
+## Realtime collaboration ownership
+
+`workspace/collaboration` owns typed ephemeral room state for the exact acquired
+`WorkspaceDoc`; its view adapters isolate page, pointer, selection and live-edit
+sessions. The authenticated document socket negotiates v3 collaboration while
+v2 retains its document-only protocol. Cursor frames are coalesced; immutable
+document updates continue through the existing durable queue.
+
+Explicit authored preview producers publish sparse scene patches. Private
+LocalScene owners and canvas preferences remain local. A gesture can span
+multiple queued updates; its terminal receipt identifies the final accepted
+update. Pending gestures retain their original page when a new gesture starts,
+and receiving views hold their final preview until their applied canonical head
+covers the verified receipt. Text presence carries Yjs-relative endpoints.
+
+A document-wide authored token preview publishes one bounded, page-addressed
+scene envelope under one gesture/receipt identity. It evaluates canonical token
+state plus its own draft and resolves indexed consumers across pages through
+Workspace's `planValueSourcePreviews`; private draft owners never enter this
+projection. A page-specific renderer decodes only its addressed scene. Invalid
+new poses do not erase admitted queued previews. Document/view disposal,
+disconnection, page changes and loss of edit authority cancel active drafts;
+already queued terminal envelopes keep their exact receipt correlation.
+
+Catalog `changed` events describe metadata and thumbnails; they advance the
+subscription cursor without pausing edit authority. Access changes, removal,
+resync and feed reconnection still refresh authority across workspace ancestors.
+The realtime socket continues its own fresh permission checks.
+
+Document sync retains the first preparation error until its exact source is
+ready. A retained foreign-source seed releases only its prerequisite; the new
+source must probe independently. The outbox freezes immutable bytes and reserves
+queue order before hashing. WebKit Blob-storage rejection retries once with the
+existing byte-array format under the same operation identity. Reservation lanes
+are transient, shared by the actual database factory/name, and exclude hashing
+and network work. Quota and unrelated database errors remain failures.
+
 ## Public surface
 
 Consumers import through explicit subpaths — there is no root barrel.
 
-| Import | What |
-| --- | --- |
-| `@repo/product/ProductApp` | the whole application, rendered by a host |
-| `@repo/product/composition` | service composition for the running app |
-| `@repo/product/createLocalProductServices` | the local (browser/native) service set |
-| `@repo/product/platform` | `ClientHost` contract + registry |
-| `@repo/product/editor-engine` | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the local `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
-| `@repo/product/bench` | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens |
-| `@repo/product/testing` | `__resetForMeasurement` — puts the editor's module-level singletons back |
-| `@repo/product/styles.css` | the product stylesheet |
+| Import                                     | What                                                                                                                                                                                                                    |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@repo/product/ProductApp`                 | the whole application, rendered by a host                                                                                                                                                                               |
+| `@repo/product/composition`                | service composition for the running app                                                                                                                                                                                 |
+| `@repo/product/createLocalProductServices` | the local (browser/native) service set                                                                                                                                                                                  |
+| `@repo/product/platform`                   | `ClientHost` contract + registry                                                                                                                                                                                        |
+| `@repo/product/editor-engine`              | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the view-scoped `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
+| `@repo/product/bench`                      | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens                                                                                          |
+| `@repo/product/testing`                    | `__resetForMeasurement` — puts the editor's module-level singletons back                                                                                                                                                |
+| `@repo/product/styles.css`                 | the product stylesheet                                                                                                                                                                                                  |
 
 `editor-engine` is published for the headless `@repo/perf` harness, which boots
 the real editor to count work. A harness supplying its own state provider or
@@ -234,6 +271,29 @@ history. The query client sits above it so identity changes clear shared cache.
 session hooks and account controls. `features/profile` edits the signed-in
 account through `apiContract.profile`.
 
+Selected editor consumers use `useEffectiveSceneRevision` through
+`useSelectedScene`: invalidation follows selected targets, instance roots and
+canonical ancestors in the exact bound view, so unrelated private changes do
+not refresh the selection. Active authored appearance keeps canonical semantics
+and canonical transform-transport decoding, while untouched geometry fields
+retain their effective values. Ghost selection keeps its effective projection.
+
+The canvas host captures geometry source permits against the exact Doc and its
+authority snapshot. Write permission and geometry suspension stay separate from
+projection readiness, allowing view-only geometry to settle privately. Revocation,
+rebind and disposal retire outstanding authority. Deferred fixed-text baseline
+measurements preserve that authority until a real answer is available; resource
+wakes and unproved resolved-instance inputs remain private even beside a new
+owned sibling edit. These renderer rules require no broader host permit.
+
+`effectiveExportReader(doc, capturedCanonicalGraph)` resolves only that Doc's
+main presence and a registered scene based on the captured graph. `runExport`
+and plugin exports use it for SVG/text geometry and bounds, with canonical
+identity retained in SVG `sceneContext`; raster preflight uses effective bounds
+and pixel serialization already reads the effective scene. Missing canvases or
+mismatched Doc/page bindings fall back to canonical. `.crystal`, save and internal
+clipboard transport remain canonical.
+
 ## File exchange
 
 `features/crystal-file` moves a design in and out as a `.crystal` file. Every
@@ -317,3 +377,35 @@ DOM tests are `*.dom.test.tsx` and run under jsdom through `renderWithDoc`,
 which opens a real in-memory `WorkspaceDoc`. Prefer integration-style tests that
 drive a whole feature the way a user does over isolated component tests — see
 the repo's testing conventions.
+
+### Teams and authenticated sharing
+
+The shared product owns independent Teams, membership/settings/avatar, private projects,
+Personal Drafts/Shared with me, authenticated project/file Share, invitations/access requests,
+notifications/activity and resource transfer/trash recovery. Administrative owner/admin/member
+roles are separate from content view/edit rights: Team owners and admins automatically view
+private Team content. Edit requires resource ownership or an explicit content grant;
+Team administration grants no Personal Drafts access.
+Organizations and collaborative presence/cursors are outside this feature.
+
+The catalog owns resource query namespaces, cache invalidation and current resource link proof.
+Feature query and mutation hooks own their data callbacks; rendered UI consumes those hooks.
+Raw catalog query keys stay private to the catalog.
+
+Catalog mutations also own import attempts: original scope/capture, retry, held completion and
+committed-child recovery are shared across format adapters. Temporary refetch pauses new
+creation and acceptance without retiring a still-owned result or losing its receipt. Format
+conversion, pickers and warning presentation remain with their feature.
+
+Hosted catalogs use server capabilities1/2 and current resource records. Direct links and file
+rights do not depend on the selected Team. Acquisitions retire on account/session changes;
+current foreground access never adopts older pending updates. The editor preserves original
+operation bytes, IDs, account/session/link origin, within-source FIFO and receipt identity while
+retaining the concurrent Yjs foundation. Transfer preserves file identity/history; recovery is
+30 days from original deletion and does not renew independently revoked rights.
+
+Web/native apps remain composition roots. A native shared link requires an explicitly configured
+public application origin paired to its backend; missing/invalid configuration makes copying
+unavailable. See the [Teams release checklist](../../../docs/audits/2026-10-07-teams-release-checklist.md)
+for exact evidence layers and deferred host acceptance. Local unit/DOM/backend checks do not
+establish browser/native runtime or production release readiness.

@@ -1,3 +1,4 @@
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type {
   ApplyAutoLayoutInput,
@@ -22,7 +23,6 @@ import {
 import { convertNodeType } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import {
   materializeSceneGeometry,
   type SceneGeometryProjection,
@@ -187,11 +187,11 @@ export async function applyAutoLayout(
   }
   try {
     const graph = context?.graph ?? requireGraph();
-    return await runWorkspaceAction(
+    return await executeOperationAction(
       doc,
       'Apply auto-layout',
       () => _applyAutoLayout(input, graph, context?.geometryProjection),
-      context?.captureSelection,
+      context,
     );
   } catch (e) {
     return {

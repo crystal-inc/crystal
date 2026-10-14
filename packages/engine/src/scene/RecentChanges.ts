@@ -40,6 +40,11 @@ export class RecentChanges {
     for (const reader of this.readers) reader.recordChanged(id, fullUpdate);
   }
 
+  /** Hierarchy projection can invalidate a row without a direct node event. */
+  recordFullChange(id: string): void {
+    this.recordChanged(id, true);
+  }
+
   recordTouchedChange(
     id: string,
     prefixes: ReadonlySet<keyof NodeComponents> | undefined,

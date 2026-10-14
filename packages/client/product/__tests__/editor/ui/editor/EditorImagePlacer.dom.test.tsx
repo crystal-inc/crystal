@@ -120,6 +120,7 @@ function attachEscapeCoordinator(): InteractionLayer {
     },
     interactionTasks: {
       canStart: () => true,
+      cancelPresentation: () => false,
       track: <T,>(task: Promise<T>) => task,
     },
   } as never);

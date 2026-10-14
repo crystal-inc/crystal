@@ -1,3 +1,4 @@
+import { LocalMutationDeniedError } from '@repo/engine/scene';
 import {
   measureDevWork,
   devTrace,
@@ -121,6 +122,14 @@ class NodeLiveEditProjection implements LiveEditProjection<
       projectionId: this.debugId,
       hasFinalize: finalize !== undefined,
     }));
+  }
+
+  beginAuthoredCommit(): (() => void) | undefined {
+    return this.presence.beginAuthoredCommit?.(this.gestureId);
+  }
+
+  getCommitGestureId(): string {
+    return this.gestureId;
   }
 
   capture(): undefined {
@@ -319,6 +328,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
 /** Node-domain specialization of the generic LiveEditSession lifecycle. */
 export class NodeLiveEditSession {
   private readonly debugId = devTraceId('node-live-edit');
+  private readonly isEditable: () => boolean;
   private readonly projection: NodeLiveEditProjection;
   private readonly session: LiveEditSession<
     NodeLiveEditInput,
@@ -339,13 +349,23 @@ export class NodeLiveEditSession {
     readonly publishAuthoredEdit?: boolean;
     readonly owner?: OverlayOwner;
   }) {
+    this.isEditable = () => options.state.isEditable();
     this.projection = new NodeLiveEditProjection(options);
     this.session = new LiveEditSession({
       owner: options.owner ?? Symbol('node-live-edit'),
       projection: this.projection,
       readLatest: () => options.state.getGraph(),
       getCommitIdentity: () => options.state.getGraph(),
-      runAction: (label, action) => options.state.commit(label, action),
+      runAction: async (label, action) => {
+        const end = options.presence.beginAuthoredCommit?.(
+          this.projection.getCommitGestureId(),
+        );
+        try {
+          await options.state.commit(label, action);
+        } finally {
+          end?.();
+        }
+      },
     });
     devTrace('node-live-edit.created', () => ({
       sessionId: this.debugId,
@@ -355,7 +375,18 @@ export class NodeLiveEditSession {
     }));
   }
 
+  /** Scope direct authored amendments that deliberately bypass a second history action. */
+  runAuthoredCommit<T>(action: () => T): T {
+    const end = this.projection.beginAuthoredCommit();
+    try {
+      return action();
+    } finally {
+      end?.();
+    }
+  }
+
   begin(nodeIds?: readonly string[]): void {
+    if (!this.isEditable()) return;
     devTrace('node-live-edit.begin', () => ({
       sessionId: this.debugId,
       nodeIds,
@@ -365,6 +396,10 @@ export class NodeLiveEditSession {
   }
 
   preview(intent: NodeLiveEditIntent): void {
+    if (!this.isEditable()) {
+      this.cancel();
+      return;
+    }
     devTrace('node-live-edit.preview', () => ({
       sessionId: this.debugId,
       nodeId: intent.id,
@@ -374,10 +409,20 @@ export class NodeLiveEditSession {
   }
 
   previewPresenceFrame(frame: NodePresenceFrame): void {
+    if (!this.isEditable()) {
+      this.cancel();
+      return;
+    }
     this.session.preview({ kind: 'presence-frame', frame });
   }
 
   commit(label: string, finalize: NodeLiveEditFinalize): Promise<void> {
+    if (!this.isEditable()) {
+      this.cancel();
+      return Promise.reject(
+        new LocalMutationDeniedError('This workspace is read only.'),
+      );
+    }
     devTrace('node-live-edit.commit', () => ({
       sessionId: this.debugId,
       label,

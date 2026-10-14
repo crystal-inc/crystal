@@ -30,6 +30,9 @@ import {
   type RpcTerminal,
 } from '@crystal/plugin-runtime';
 import { PluginRpcDispatchError } from './rpcDispatcher';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { assertWorkspaceCanEdit } from '@/features/editor/core/workspace/workspaceEditAuthority';
+import { LocalMutationDeniedError } from '@repo/engine/scene';
 
 export interface CreatePluginRpcBridgeOptions {
   readonly sessionId: string;
@@ -56,14 +59,20 @@ export interface PluginRpcBridge {
 }
 
 function targetOrigin(params: JsonValue): string | undefined {
-  if (typeof params !== 'object' || params === null || !('origin' in params)) return undefined;
+  if (typeof params !== 'object' || params === null || !('origin' in params))
+    return undefined;
   return typeof params.origin === 'string' ? params.origin : undefined;
 }
 
-export function createPluginRpcBridge(options: CreatePluginRpcBridgeOptions): PluginRpcBridge {
+export function createPluginRpcBridge(
+  options: CreatePluginRpcBridgeOptions,
+): PluginRpcBridge {
   const ledger = new RequestLedger(options.sessionId);
+  const document = getCurrentDoc();
 
-  const sendTerminal = async (result: ReturnType<RequestLedger['complete']>): Promise<PluginRpcBridgeResult> => {
+  const sendTerminal = async (
+    result: ReturnType<RequestLedger['complete']>,
+  ): Promise<PluginRpcBridgeResult> => {
     if (!result.ok) return result;
     const encoded = encodeRpcEnvelope(result.envelope);
     if (!encoded.ok) return encoded;
@@ -98,24 +107,34 @@ export function createPluginRpcBridge(options: CreatePluginRpcBridgeOptions): Pl
         declaredPermissions: options.artifact.manifest.permissions,
         grantedPermissions: options.grantedPermissions,
         targetOrigin: targetOrigin(envelope.params),
-        declaredNetworkOrigins: options.artifact.manifest.network?.allowedOrigins,
+        declaredNetworkOrigins:
+          options.artifact.manifest.network?.allowedOrigins,
         grantedNetworkOrigins: options.grantedNetworkOrigins,
       });
       if (!authorized.ok) {
-        const terminal: RpcTerminal = { status: 'error', error: { kind: 'PermissionDenied' } };
+        const terminal: RpcTerminal = {
+          status: 'error',
+          error: { kind: 'PermissionDenied' },
+        };
         return sendTerminal(ledger.complete(envelope.requestId, terminal));
       }
       try {
+        if (envelope.method === 'workspace.applyOperations' && document)
+          assertWorkspaceCanEdit(document);
         const value = await options.dispatch(envelope.method, envelope.params);
-        return sendTerminal(ledger.complete(envelope.requestId, { status: 'success', value }));
+        return sendTerminal(
+          ledger.complete(envelope.requestId, { status: 'success', value }),
+        );
       } catch (error) {
         return sendTerminal(
           ledger.complete(envelope.requestId, {
             status: 'error',
             error:
-              error instanceof PluginRpcDispatchError
-                ? { kind: error.kind, message: error.message }
-                : { kind: 'HostFailure' },
+              error instanceof LocalMutationDeniedError
+                ? { kind: 'PermissionDenied' }
+                : error instanceof PluginRpcDispatchError
+                  ? { kind: error.kind, message: error.message }
+                  : { kind: 'HostFailure' },
           }),
         );
       }
@@ -170,7 +189,8 @@ function devWarn(message: string, detail?: unknown): void {
   // A dropped SOURCE-MATCHING message is a genuine anomaly worth surfacing in dev;
   // stripped from production builds via Vite's static build-kind gate.
   if (import.meta.env.PROD) return;
-  if (detail !== undefined) console.warn(`[plugin-host bridge] ${message}`, detail);
+  if (detail !== undefined)
+    console.warn(`[plugin-host bridge] ${message}`, detail);
   else console.warn(`[plugin-host bridge] ${message}`);
 }
 
@@ -193,7 +213,9 @@ function estimatePayloadBytes(payload: unknown): number {
  * receives plugin payloads; it is used once only to transfer a fresh port to the
  * nonce-bound outer iframe bootstrap.
  */
-export function createPluginBridge(options: CreatePluginBridgeOptions = {}): PluginBridge {
+export function createPluginBridge(
+  options: CreatePluginBridgeOptions = {},
+): PluginBridge {
   const createChannel = options.createChannel ?? defaultMessageChannel;
   const now = options.now ?? (() => performance.now());
   const callbacks = new Set<(payload: unknown) => void>();
@@ -226,12 +248,16 @@ export function createPluginBridge(options: CreatePluginBridgeOptions = {}): Plu
       return;
     }
     if (data === undefined) {
-      devWarn('dropped a malformed message (undefined data) from the plugin iframe');
+      devWarn(
+        'dropped a malformed message (undefined data) from the plugin iframe',
+      );
       return;
     }
     const size = estimatePayloadBytes(data);
     if (size > MAX_PLUGIN_MESSAGE_BYTES) {
-      devWarn(`dropped an oversized message (${size} > ${MAX_PLUGIN_MESSAGE_BYTES} bytes) from the plugin iframe`);
+      devWarn(
+        `dropped an oversized message (${size} > ${MAX_PLUGIN_MESSAGE_BYTES} bytes) from the plugin iframe`,
+      );
       return;
     }
     const timestamp = now();
@@ -241,7 +267,9 @@ export function createPluginBridge(options: CreatePluginBridgeOptions = {}): Plu
     }
     rateWindowMessages += 1;
     if (rateWindowMessages > MAX_PLUGIN_MESSAGES_PER_SECOND) {
-      devWarn('closed a plugin UI channel after its message rate exceeded the session policy');
+      devWarn(
+        'closed a plugin UI channel after its message rate exceeded the session policy',
+      );
       closePort();
       return;
     }
@@ -261,7 +289,9 @@ export function createPluginBridge(options: CreatePluginBridgeOptions = {}): Plu
       closePort();
       if (win === null) return;
       if (!nonce || !/^[A-Za-z0-9_-]{1,128}$/.test(nonce)) {
-        devWarn('refused to register a plugin UI without a valid session nonce');
+        devWarn(
+          'refused to register a plugin UI without a valid session nonce',
+        );
         return;
       }
       const channel = createChannel();
@@ -272,13 +302,17 @@ export function createPluginBridge(options: CreatePluginBridgeOptions = {}): Plu
       channel.port1.onmessage = (event) => receive(event.data);
       channel.port1.onmessageerror = () => closePort();
       channel.port1.start();
-      win.postMessage({ kind: 'crystal-plugin-ui-handshake', nonce }, '*', [channel.port2]);
+      win.postMessage({ kind: 'crystal-plugin-ui-handshake', nonce }, '*', [
+        channel.port2,
+      ]);
     },
     postToUI(payload) {
       if (!ready || !activePort) return;
       const size = estimatePayloadBytes(payload);
       if (size > MAX_PLUGIN_MESSAGE_BYTES) {
-        devWarn(`refused an oversized host message (${size} > ${MAX_PLUGIN_MESSAGE_BYTES} bytes)`);
+        devWarn(
+          `refused an oversized host message (${size} > ${MAX_PLUGIN_MESSAGE_BYTES} bytes)`,
+        );
         return;
       }
       try {

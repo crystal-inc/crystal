@@ -1,3 +1,7 @@
+import type {
+  PresenceProvider,
+  AuthoredScenePreview,
+} from '../../src/core/PresenceProvider';
 import { describe, expect, it, vi } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
 import {
@@ -539,4 +543,51 @@ describe('LayoutLiveEditSession', () => {
     ).toBe(8);
     expect(graph.getNode(second.id)!.components.transform.x).toBe(18);
   });
+});
+
+it('publishes one complete authored layout frame without private owner fields and scopes its commit', async () => {
+  const f = setup();
+  const frames: (AuthoredScenePreview | null)[] = [];
+  const events: string[] = [];
+  const presence: PresenceProvider = {
+    getLocalPresence: () => null,
+    setLocalPresence: () => {},
+    getRemotePresences: () => new Map(),
+    subscribe: () => () => {},
+    setLocalKey: () => {},
+    setSharedKey: () => {},
+    getKeyedPresences: () => new Map(),
+    subscribeKeyed: () => () => {},
+    publishLocalScenePreview: (frame) => frames.push(frame),
+    beginAuthoredCommit: (id) => {
+      events.push(id);
+      return () => {
+        expect(frames.at(-1)).not.toBeNull();
+        events.push('end');
+      };
+    },
+  };
+  f.localScene.forOwner('private-plugin').overrideNode(f.first.id, {
+    transform: { width: 777 },
+    appearance: { opacity: 0.3 },
+  });
+  const edit = new LayoutLiveEditSession({
+    state: f.state,
+    localScene: f.localScene,
+    presence,
+    previewId: 'layout-preview',
+  });
+  edit.begin();
+  edit.preview([setLayoutGap(f.frame.id, 20)]);
+  expect(frames).toHaveLength(1);
+  expect(
+    frames[0]!.overrides.get(f.frame.id)?.children?.flexLayout?.distribution
+      .gap,
+  ).toBe(20);
+  expect(frames[0]!.overrides.get(f.second.id)?.transform?.x).toBe(30);
+  expect(frames[0]!.overrides.get(f.first.id)?.appearance).toBeUndefined();
+  expect(f.graph.getNode(f.second.id)!.components.transform.x).toBe(18);
+  await edit.commit('Gap');
+  expect(events).toEqual(['layout-preview', 'end']);
+  expect(frames.at(-1)).toBeNull();
 });

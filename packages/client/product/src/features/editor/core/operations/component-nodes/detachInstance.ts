@@ -8,7 +8,7 @@ import {
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import type { SceneGraphLike } from '@repo/engine/scene';
 
@@ -82,7 +82,7 @@ async function runDetach(
   }
 
   try {
-    await runWorkspaceAction(
+    await executeOperationAction(
       doc,
       label,
       (mutation) => {
@@ -102,7 +102,7 @@ async function runDetach(
           }
         });
       },
-      context?.captureSelection,
+      context,
     );
     return { ok: true };
   } catch (error) {

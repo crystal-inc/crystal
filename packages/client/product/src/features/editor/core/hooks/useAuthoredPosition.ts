@@ -13,7 +13,7 @@ import {
   subscribeActiveAuthoredEditProjection,
   type AuthoredPositionReadout,
 } from '@repo/renderer';
-import { presenceProvider } from '../engine/presenceProvider';
+import { useWorkspacePresence } from '../workspace/collaboration/useWorkspacePresence';
 import { useSceneGraph } from './useSelectedScene';
 import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
 import {
@@ -39,11 +39,19 @@ export function useAuthoredPosition(
 ): Position {
   const committedGraph = useSceneGraph();
   const session = useOptionalCanvasSession();
-  const presenceSource = session?.presence ?? presenceProvider;
-  const getLocalScene = session ? session.getLocalScene : getCurrentLocalScene;
-  const subscribeLocalScene = session
-    ? session.subscribeRenderer
-    : subscribeCurrentLocalScene;
+  const presenceSource = useWorkspacePresence();
+  const { getLocalScene, subscribeLocalScene } = useMemo(
+    () => ({
+      getLocalScene: session
+        ? session.getLocalScene
+        : () => getCurrentLocalScene(presenceSource),
+      subscribeLocalScene: session
+        ? session.subscribeRenderer
+        : (listener: () => void) =>
+            subscribeCurrentLocalScene(listener, presenceSource),
+    }),
+    [session, presenceSource],
+  );
   const reader = useMemo(() => {
     const create = () => {
       const scope = createCacheScope();
@@ -52,6 +60,7 @@ export function useAuthoredPosition(
       const cached = scope.slot<{
         presence: ReturnType<typeof getActiveAuthoredEditProjection>;
         version: number;
+        overlayRevision: number;
         owner: ReturnType<typeof getLocalScene>;
         compatible: boolean;
         complete: boolean;
@@ -62,9 +71,21 @@ export function useAuthoredPosition(
         owner: ReturnType<typeof getLocalScene>;
         nodes: readonly ResolvedSceneTarget['node'][];
       } | null>(null);
-      return { scope, world, cached, compiledNodes, subscribers: 0 };
+      return {
+        scope,
+        world,
+        cached,
+        compiledNodes,
+        overlayRevision: 0,
+        subscribers: 0,
+      };
     };
     let owned = create();
+    const selectedIds = new Set(
+      targets.flatMap(({ target, node }) =>
+        target.kind === 'node' ? [target.nodeId] : [target.instanceId, node.id],
+      ),
+    );
     const convert = (value: AuthoredPositionReadout): Position => ({
       x: value.x === 'mixed' ? MIXED : value.x,
       y: value.y === 'mixed' ? MIXED : value.y,
@@ -91,6 +112,7 @@ export function useAuthoredPosition(
         if (
           cached.current?.presence === presence &&
           cached.current.version === version &&
+          cached.current.overlayRevision === owned.overlayRevision &&
           cached.current.owner === owner &&
           cached.current.compatible === compatible &&
           cached.current.complete === complete
@@ -131,7 +153,9 @@ export function useAuthoredPosition(
               source === 'canonical' &&
               resolved.target.kind === 'node' &&
               !resolved.node.components.instance
-                ? graph?.getNode(resolved.target.nodeId)
+                ? ((compatible
+                    ? owner?.getEffectiveNode(resolved.target.nodeId)
+                    : undefined) ?? graph?.getNode(resolved.target.nodeId))
                 : resolved.node;
             if (!current) continue;
             const node =
@@ -173,6 +197,7 @@ export function useAuthoredPosition(
           cached.current = {
             presence,
             version,
+            overlayRevision: owned.overlayRevision,
             owner,
             compatible,
             complete,
@@ -230,6 +255,9 @@ export function useAuthoredPosition(
               lease.compiledNodes.current = null;
               lease.cached.current = null;
               lease.world.clear();
+              notifyCurrent();
+            } else if (change.affectedIds.some((id) => selectedIds.has(id))) {
+              lease.overlayRevision++;
               notifyCurrent();
             }
           });

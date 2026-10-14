@@ -202,6 +202,8 @@ export class CornerRadiusInteraction implements CanvasInteraction {
             }
           : {
               kind: 'local-scene',
+              presence: this.context.presence,
+              publishAuthoredEdit: true,
               scene: this.context.localScene.forOwner(
                 Symbol('instance-corner-radius'),
               ),

@@ -125,11 +125,19 @@ function createStatefulCatalog(options: {
   const matching = (query: WorkspaceQuery) =>
     workspaces
       .filter((item) => {
-        if (item.trashedAt !== null || item.location.teamId !== query.teamId) {
+        if (
+          item.trashedAt !== null ||
+          item.location.kind !== 'project' ||
+          !('teamId' in query) ||
+          item.location.teamId !== query.teamId
+        ) {
           return false;
         }
         if (query.kind === 'recent') return item.lastOpenedAt !== null;
-        return item.location.projectId === query.projectId;
+        return (
+          query.kind === 'project' &&
+          item.location.projectId === query.projectId
+        );
       })
       .map((item) => ({ ...item, location: { ...item.location } }));
 
@@ -147,6 +155,9 @@ function createStatefulCatalog(options: {
       failGeneration: async () => null,
       subscribe: vi.fn(() => () => undefined),
     },
+    listTeams: vi.fn(async () => []),
+    setCurrentTeam: vi.fn(async () => undefined),
+    getWorkspace: vi.fn(async () => null),
     getLocalIdentity: vi.fn(async () => ({ userId: fakeUserId })),
     getCurrentTeam: vi.fn(async () => ({
       id: fakeTeamId,
@@ -306,7 +317,7 @@ describe('workspace collection actions', () => {
     const cardLink = await screen.findByRole(
       'link',
       {
-        name: 'Open Launch brief, Project workspace',
+        name: 'Open Launch brief, Project file',
       },
       { timeout: 5_000 },
     );
@@ -352,7 +363,7 @@ describe('workspace collection actions', () => {
     });
     await user.keyboard('{Enter}');
     const renameDialog = await screen.findByRole('dialog', {
-      name: 'Rename workspace',
+      name: 'Rename file',
     });
     await user.click(
       within(renameDialog).getByRole('button', { name: 'Cancel' }),
@@ -439,7 +450,7 @@ describe('workspace collection actions', () => {
     await openOverflow('First workspace');
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
     const input = await screen.findByRole<HTMLInputElement>('textbox', {
-      name: 'Workspace name',
+      name: 'File name',
     });
     expect(input.value).toBe('First workspace');
     expect(input.selectionStart).toBe(0);
@@ -449,9 +460,7 @@ describe('workspace collection actions', () => {
     await user.type(input, '   ');
     await user.click(screen.getByRole('button', { name: 'Rename' }));
     const validationAlert = await screen.findByRole('alert');
-    expect(validationAlert.textContent).toContain(
-      'Workspace name is required.',
-    );
+    expect(validationAlert.textContent).toContain('File name is required.');
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(input.getAttribute('aria-describedby')).toBe(validationAlert.id);
     expect(state.catalog.renameWorkspace).not.toHaveBeenCalled();
@@ -477,13 +486,11 @@ describe('workspace collection actions', () => {
     await waitFor(() =>
       expect(
         screen.getAllByRole('link', {
-          name: 'Open Existing name, Project workspace',
+          name: 'Open Existing name, Project file',
         }),
       ).toHaveLength(2),
     );
-    expect(
-      screen.queryByRole('dialog', { name: 'Rename workspace' }),
-    ).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Rename file' })).toBeNull();
     expect(window.location.pathname).toBe('/projects/launch-project');
   });
 
@@ -612,7 +619,7 @@ describe('workspace collection actions', () => {
     await openOverflow('Original name');
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
     const input = await screen.findByRole('textbox', {
-      name: 'Workspace name',
+      name: 'File name',
     });
     await user.clear(input);
     await user.type(input, 'Changed name');
@@ -620,7 +627,7 @@ describe('workspace collection actions', () => {
 
     const mutationAlert = await screen.findByRole('alert');
     expect(mutationAlert.textContent).toContain(
-      "Couldn't rename workspace. Try again.",
+      "Couldn't rename file. Try again.",
     );
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(input.getAttribute('aria-describedby')).toBe(mutationAlert.id);
@@ -645,13 +652,13 @@ describe('workspace collection actions', () => {
     await openOverflow('Slow rename');
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
     const input = await screen.findByRole('textbox', {
-      name: 'Workspace name',
+      name: 'File name',
     });
     await user.clear(input);
     await user.type(input, 'Settled name');
     await user.click(screen.getByRole('button', { name: 'Rename' }));
 
-    const dialog = screen.getByRole('dialog', { name: 'Rename workspace' });
+    const dialog = screen.getByRole('dialog', { name: 'Rename file' });
     expect(
       (
         within(dialog).getByRole('button', {
@@ -660,15 +667,11 @@ describe('workspace collection actions', () => {
       ).disabled,
     ).toBe(true);
     fireEvent.keyDown(dialog, { key: 'Escape' });
-    expect(
-      screen.getByRole('dialog', { name: 'Rename workspace' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Rename file' })).toBeTruthy();
 
     pending.resolve();
     await waitFor(() =>
-      expect(
-        screen.queryByRole('dialog', { name: 'Rename workspace' }),
-      ).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'Rename file' })).toBeNull(),
     );
   });
 
@@ -694,7 +697,7 @@ describe('workspace collection actions', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Move' }));
 
-    const dialog = screen.getByRole('dialog', { name: 'Move workspace' });
+    const dialog = screen.getByRole('dialog', { name: 'Move file' });
     expect(
       (
         within(dialog).getByRole('button', {
@@ -703,13 +706,11 @@ describe('workspace collection actions', () => {
       ).disabled,
     ).toBe(true);
     fireEvent.keyDown(dialog, { key: 'Escape' });
-    expect(screen.getByRole('dialog', { name: 'Move workspace' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Move file' })).toBeTruthy();
 
     pending.resolve();
     await waitFor(() =>
-      expect(
-        screen.queryByRole('dialog', { name: 'Move workspace' }),
-      ).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'Move file' })).toBeNull(),
     );
   });
 
@@ -729,7 +730,7 @@ describe('workspace collection actions', () => {
     await openOverflow('Launch brief');
     await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
     const dialog = await screen.findByRole('dialog', {
-      name: 'Move workspace',
+      name: 'Move file',
     });
     expect(
       within(dialog).getByRole('radio', { name: 'Archive, Project' }),
@@ -759,11 +760,11 @@ describe('workspace collection actions', () => {
       ),
     );
     expect(
-      await screen.findByRole('heading', { name: 'No workspaces yet' }),
+      await screen.findByRole('heading', { name: 'No files yet' }),
     ).toBeTruthy();
     expect(
       screen.queryByRole('link', {
-        name: 'Open Launch brief, Project workspace',
+        name: 'Open Launch brief, Project file',
       }),
     ).toBeNull();
   });
@@ -786,7 +787,7 @@ describe('workspace collection actions', () => {
     await openOverflow('Only here');
     await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
     const dialog = await screen.findByRole('dialog', {
-      name: 'Move workspace',
+      name: 'Move file',
     });
     expect(within(dialog).queryByRole('radio')).toBeNull();
     expect(
@@ -824,7 +825,7 @@ describe('workspace collection actions', () => {
     await openOverflow('Ambiguous workspace');
     await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
     const dialog = await screen.findByRole('dialog', {
-      name: 'Move workspace',
+      name: 'Move file',
     });
 
     expect(within(dialog).getByText('Project · shared-a')).toBeTruthy();
@@ -876,13 +877,11 @@ describe('workspace collection actions', () => {
     await user.click(screen.getByRole('button', { name: 'Move' }));
 
     await waitFor(() =>
-      expect(
-        screen.queryByRole('dialog', { name: 'Move workspace' }),
-      ).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'Move file' })).toBeNull(),
     );
     expect(
       await screen.findByRole('link', {
-        name: 'Open Visited draft, Project workspace',
+        name: 'Open Visited draft, Project file',
       }),
     ).toBeTruthy();
     expect(window.location.pathname).toBe('/');
@@ -905,7 +904,7 @@ describe('workspace collection actions', () => {
     await openOverflow('Throwaway');
     await user.click(screen.getByRole('menuitem', { name: 'Move to trash' }));
     const confirmation = await screen.findByRole('dialog', {
-      name: 'Move workspace to trash?',
+      name: 'Move file to trash?',
     });
     expect(state.catalog.trashWorkspace).not.toHaveBeenCalled();
     await user.click(
@@ -920,7 +919,7 @@ describe('workspace collection actions', () => {
       ),
     );
     expect(
-      await screen.findByRole('heading', { name: 'No workspaces yet' }),
+      await screen.findByRole('heading', { name: 'No files yet' }),
     ).toBeTruthy();
     expect(deleteDatabase).not.toHaveBeenCalled();
     expect(state.catalog.destroy).not.toHaveBeenCalled();
@@ -931,7 +930,7 @@ describe('workspace collection actions', () => {
     const user = userEvent.setup();
     const state = createStatefulCatalog({
       workspaces: [
-        workspace('project-workspace', 'Project workspace', {
+        workspace('project-workspace', 'Project file', {
           kind: 'project',
           teamId: fakeTeamId,
           projectId: launchId,
@@ -945,13 +944,13 @@ describe('workspace collection actions', () => {
     });
     renderRoute('/', state.catalog);
 
-    await openOverflow('Project workspace');
+    await openOverflow('Project file');
     await user.click(screen.getByRole('menuitem', { name: 'Show in project' }));
 
     expect(window.location.pathname).toBe('/projects/launch-project');
     expect(
       await screen.findByRole('region', {
-        name: 'Launch workspace collection',
+        name: 'Launch file collection',
       }),
     ).toBeTruthy();
   });

@@ -101,9 +101,25 @@ export const ORDINARY_PRODUCT_SPECS = [
   ...AGENT_SPECS,
 ].toSorted();
 
+export const TEAMS_SPECS = [
+  'specs/teams/guest-file-access.e2e.ts',
+  'specs/teams/live-collaboration.e2e.ts',
+  'specs/teams/live-collaboration-tools.e2e.ts',
+  'specs/teams/live-collaboration-text.e2e.ts',
+  'specs/teams/live-collaboration-tokens.e2e.ts',
+  'specs/teams/live-collaboration-native.e2e.ts',
+  'specs/teams/membership-journey.e2e.ts',
+  'specs/teams/native-links.e2e.ts',
+  'specs/teams/pending-origins.e2e.ts',
+  'specs/teams/private-projects.e2e.ts',
+  'specs/teams/provider-login.e2e.ts',
+  'specs/teams/transfer-and-revoke.e2e.ts',
+  'specs/teams/trash-recovery.e2e.ts',
+] as const;
 export const WEB_PRODUCT_SPECS = ORDINARY_PRODUCT_SPECS;
 
 export const ALL_PRODUCT_SPECS = [
+  ...TEAMS_SPECS,
   ...ORDINARY_PRODUCT_SPECS,
   ...NATIVE_GATES,
   ...RENDERER_SPECS,

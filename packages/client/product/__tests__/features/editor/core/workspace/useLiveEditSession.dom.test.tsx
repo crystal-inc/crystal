@@ -19,6 +19,7 @@
  * Asserts against the real graph, undo stack, and LocalScene overlay.
  */
 import { describe, it, expect } from 'vitest';
+import * as Y from 'yjs';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -30,6 +31,13 @@ import { WorkspaceDocProvider } from '@/features/editor/core/workspace/Workspace
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { getDocumentPresence } from '@/features/editor/core/engine/presenceProvider';
+import {
+  bindWorkspaceEditAuthority,
+  createWorkspaceEditAuthority,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
+import { WorkspaceViewProvider } from '@/features/editor/core/workspace/collaboration/useWorkspacePresence';
+import { getWorkspaceCollaboration } from '@/features/editor/core/workspace/collaboration/documentPresence';
 import {
   useLiveEditSession,
   useOwnedLiveEditSession,
@@ -85,6 +93,265 @@ const previewOpacity = (value: number): EditIntent => ({
 });
 
 describe('useLiveEditSession', () => {
+  it('keeps simultaneous property previews and commits scoped to each document', async () => {
+    const left = await setup();
+    const right = await setup();
+    const leftHook = renderHook(() => useLiveEditSession(), {
+      wrapper: left.wrapper,
+    });
+    const rightHook = renderHook(() => useLiveEditSession(), {
+      wrapper: right.wrapper,
+    });
+    act(() => {
+      leftHook.result.current.begin();
+      leftHook.result.current.preview([previewOpacity(0.3)]);
+      rightHook.result.current.begin();
+      rightHook.result.current.preview([previewOpacity(0.6)]);
+    });
+    expect(
+      left.localScene.getEffectiveNode('a')?.components.appearance.opacity,
+    ).toBe(0.3);
+    expect(
+      right.localScene.getEffectiveNode('a')?.components.appearance.opacity,
+    ).toBe(0.6);
+    await act(async () => leftHook.result.current.commit('Left opacity'));
+    expect(opacity(left.doc)).toBe(0.3);
+    expect(opacity(right.doc)).toBe(1);
+    await act(async () => rightHook.result.current.commit('Right opacity'));
+    expect(opacity(right.doc)).toBe(0.6);
+    leftHook.unmount();
+    rightHook.unmount();
+    setCurrentDoc(null);
+    await left.doc.destroy();
+    await right.doc.destroy();
+  });
+
+  it('publishes only authored property edits and keeps two views independent', async () => {
+    const { doc, localScene } = await setup();
+    const main = getDocumentPresence(doc);
+    const secondary = getDocumentPresence(doc, 'secondary');
+    const secondaryScene = new LocalScene(graphOf(doc));
+    setCurrentLocalScene(secondaryScene, secondary);
+    const pageId = doc.getPages()[0]!.id;
+    for (const presence of [main, secondary]) {
+      presence.publishLocalViewState({
+        pageId,
+        cursor: null,
+        selectedNodeIds: [],
+      });
+    }
+    const wrapperFor = (viewId: string) =>
+      function WorkspaceViewWrapper({ children }: { children: ReactNode }) {
+        return (
+          <WorkspaceDocProvider value={doc}>
+            <WorkspaceViewProvider viewId={viewId}>
+              {children}
+            </WorkspaceViewProvider>
+          </WorkspaceDocProvider>
+        );
+      };
+    const first = renderHook(() => useOwnedLiveEditSession(), {
+      wrapper: wrapperFor('main'),
+    });
+    const second = renderHook(() => useOwnedLiveEditSession(), {
+      wrapper: wrapperFor('secondary'),
+    });
+    const privateOwner = localScene.forOwner(Symbol('private-plugin'));
+    privateOwner.overrideNode('a', { transform: { x: 900 } });
+    act(() => {
+      first.result.current.begin();
+      first.result.current.preview([previewOpacity(0.3)]);
+      second.result.current.begin();
+      second.result.current.preview([previewOpacity(0.6)]);
+    });
+    const views = getWorkspaceCollaboration(doc).getLocalState().views;
+    const firstGesture = views.find((view) => view.viewId === 'main')?.gesture;
+    const secondGesture = views.find(
+      (view) => view.viewId === 'secondary',
+    )?.gesture;
+    expect(firstGesture?.id).toBeDefined();
+    expect(secondGesture?.id).not.toBe(firstGesture?.id);
+    expect(firstGesture?.overrides['a']).toMatchObject({
+      appearance: { opacity: 0.3 },
+    });
+    expect(firstGesture?.overrides['a']).not.toHaveProperty('transform');
+    act(() => setCurrentLocalScene(null, secondary));
+    expect(secondaryScene.isEmpty()).toBe(true);
+    expect(localScene.isOverridden('a')).toBe(true);
+    expect(
+      getWorkspaceCollaboration(doc)
+        .getLocalState()
+        .views.find((view) => view.viewId === 'secondary')?.gesture,
+    ).toBeUndefined();
+    first.unmount();
+    second.unmount();
+    privateOwner.clear();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
+  it('immediately releases only its captured inspector preview when edit authority becomes view-only', async () => {
+    const { doc, localScene, wrapper } = await setup();
+    const presence = getDocumentPresence(doc);
+    presence.publishLocalViewState({
+      pageId: doc.getPages()[0]!.id,
+      cursor: null,
+      selectedNodeIds: ['a'],
+    });
+    const authority = createWorkspaceEditAuthority({
+      capabilities: { canView: true, canEdit: true },
+      authorizationVersion: 'editable',
+    });
+    bindWorkspaceEditAuthority(doc, authority);
+    const privateOwner = localScene.forOwner(Symbol('private-plugin'));
+    privateOwner.overrideNode('a', { transform: { x: 900 } });
+    const before = Y.encodeStateAsUpdate(doc.ydoc);
+    const beforeUndo = doc.undo.undoStackLength;
+    const hook = renderHook(() => useOwnedLiveEditSession(), { wrapper });
+    try {
+      act(() => {
+        hook.result.current.begin();
+        hook.result.current.preview([previewOpacity(0.3)]);
+      });
+      expect(
+        localScene.getEffectiveNode('a')?.components.appearance.opacity,
+      ).toBe(0.3);
+      expect(
+        getWorkspaceCollaboration(doc).getLocalState().views[0]?.gesture,
+      ).toBeDefined();
+      act(() =>
+        authority.update({
+          capabilities: { canView: true, canEdit: false },
+          authorizationVersion: 'view-only',
+        }),
+      );
+      // No additional pointer/input event or component unmount is needed.
+      expect(
+        localScene.getEffectiveNode('a')?.components.appearance.opacity,
+      ).toBe(1);
+      expect(localScene.getEffectiveNode('a')?.components.transform.x).toBe(
+        900,
+      );
+      expect(localScene.isEmpty()).toBe(false);
+      expect(
+        getWorkspaceCollaboration(doc).getLocalState().views[0]?.gesture,
+      ).toBeUndefined();
+      expect(Y.encodeStateAsUpdate(doc.ydoc)).toEqual(before);
+      expect(doc.undo.undoStackLength).toBe(beforeUndo);
+      await act(async () => hook.result.current.commit('Retired opacity'));
+      expect(Y.encodeStateAsUpdate(doc.ydoc)).toEqual(before);
+      expect(doc.undo.undoStackLength).toBe(beforeUndo);
+    } finally {
+      hook.unmount();
+      privateOwner.clear();
+      setCurrentLocalScene(null, presence);
+      setCurrentDoc(null);
+      await doc.destroy();
+    }
+  });
+
+  it.each(['view', 'authority'] as const)(
+    'preserves frozen property settlement and private ownership when queued %s invalidation arrives',
+    async (reason) => {
+      const { doc, localScene, wrapper } = await setup();
+      const presence = getDocumentPresence(doc);
+      presence.publishLocalViewState({
+        pageId: doc.getPages()[0]!.id,
+        cursor: null,
+        selectedNodeIds: ['a'],
+      });
+      const authority = createWorkspaceEditAuthority({
+        capabilities: { canView: true, canEdit: true },
+        authorizationVersion: 'editable',
+      });
+      bindWorkspaceEditAuthority(doc, authority);
+      const privateOwner = localScene.forOwner(Symbol('private-plugin'));
+      privateOwner.overrideNode('a', { transform: { x: 900 } });
+      let unblock!: () => void;
+      let started!: () => void;
+      const blocker = new Promise<void>((resolve) => {
+        unblock = resolve;
+      });
+      const entered = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      // Queue both top-level operations before the first callback enters. Calling
+      // a second logical action from inside an active action is deliberately rejected.
+      const ahead = doc.atomic('Earlier action', async () => {
+        started();
+        await blocker;
+      });
+      const before = Y.encodeStateAsUpdate(doc.ydoc);
+      const beforeUndo = doc.undo.undoStackLength;
+      const hook = renderHook(() => useOwnedLiveEditSession(), { wrapper });
+      let committing: Promise<void> | undefined;
+      try {
+        act(() => {
+          hook.result.current.begin();
+          hook.result.current.preview([previewOpacity(0.3)]);
+        });
+        act(() => {
+          committing = hook.result.current.commit('Frozen opacity');
+        });
+        await act(async () => {
+          await entered;
+        });
+        act(() => {
+          if (reason === 'authority')
+            authority.update({
+              capabilities: { canView: true, canEdit: false },
+              authorizationVersion: 'view-only',
+            });
+          else presence.cancelLocalEdits();
+        });
+        expect(
+          localScene.getEffectiveNode('a')?.components.appearance.opacity,
+        ).toBe(0.3);
+        expect(localScene.getEffectiveNode('a')?.components.transform.x).toBe(
+          900,
+        );
+        expect(Y.encodeStateAsUpdate(doc.ydoc)).toEqual(before);
+        expect(doc.undo.undoStackLength).toBe(beforeUndo);
+        unblock();
+        await act(async () => {
+          const results = await Promise.allSettled([ahead, committing!]);
+          if (reason === 'authority') {
+            const result = results[1]!;
+            expect(result.status).toBe('rejected');
+            if (result.status !== 'rejected')
+              throw new Error('A denied queued commit unexpectedly succeeded');
+            expect(String(result.reason)).toContain('read only');
+          } else {
+            expect(results.map((result) => result.status)).toEqual([
+              'fulfilled',
+              'fulfilled',
+            ]);
+          }
+        });
+        expect(opacity(doc)).toBe(reason === 'authority' ? 1 : 0.3);
+        expect(doc.undo.undoStackLength).toBe(
+          beforeUndo + (reason === 'authority' ? 0 : 1),
+        );
+        if (reason === 'authority')
+          expect(Y.encodeStateAsUpdate(doc.ydoc)).toEqual(before);
+        expect(localScene.getEffectiveNode('a')?.components.transform.x).toBe(
+          900,
+        );
+        expect(localScene.isEmpty()).toBe(false);
+        privateOwner.clear();
+        expect(localScene.isEmpty()).toBe(true);
+      } finally {
+        unblock();
+        await Promise.allSettled([ahead, ...(committing ? [committing] : [])]);
+        hook.unmount();
+        privateOwner.clear();
+        setCurrentLocalScene(null, presence);
+        setCurrentDoc(null);
+        await doc.destroy();
+      }
+    },
+  );
+
   it('previews on the overlay leaving the committed graph pristine, then commits ONE entry', async () => {
     const { doc, localScene, wrapper } = await setup();
     const graph = graphOf(doc);

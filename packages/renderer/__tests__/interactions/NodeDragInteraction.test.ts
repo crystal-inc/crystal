@@ -72,6 +72,7 @@ function makeProvider(
       nodes: graph.getAllNodes(),
       rootIds: graph.getRootIds(),
     }),
+    isEditable: () => true,
     getGraph: () => graph,
     getSelection: () => nodeSelection(selectedIds),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),

@@ -6,7 +6,7 @@ import type {
 import { applyListKindToYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { editLabelFor } from '@/features/editor/core/constants/editLabels';
 
 export function _applyListKind(
@@ -45,10 +45,10 @@ export async function applyListKind(
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  return runWorkspaceAction(
+  return executeOperationAction(
     doc,
     editLabelFor('listStyle'),
     () => _applyListKind(input, context),
-    context?.captureSelection,
+    context,
   );
 }

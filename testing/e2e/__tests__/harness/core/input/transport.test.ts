@@ -8,6 +8,7 @@ import {
 } from '../../../../harness/core/input/actionTrace.ts';
 import {
   createInputProgramTransport,
+  beginInputProgram,
   performInputProgram,
 } from '../../../../harness/core/input/transport/transport.ts';
 import {
@@ -1386,6 +1387,7 @@ test('embedded macOS sends one encoded pointer program and leaves timing and cle
 });
 
 test('embedded macOS begins one held pointer program and releases it exactly once', async () => {
+  clearActionTrace();
   const program = beginDragGesture(
     viewportPoint(10, 20),
     viewportPoint(80, 90),
@@ -1408,7 +1410,7 @@ test('embedded macOS begins one held pointer program and releases it exactly onc
             pressedModifiers: [],
             pressedKeys: [],
           },
-          nativeDispatchLog: [],
+          nativeDispatchLog: ['held native coordinates verified'],
         } satisfies NativePerformSuccess;
       },
       async crystalReleaseNativePointer() {
@@ -1419,8 +1421,18 @@ test('embedded macOS begins one held pointer program and releases it exactly onc
 
   const beginHeld = transport.beginHeld;
   assert.ok(beginHeld);
-  const held = await beginHeld(program);
+  const held = await beginInputProgram(transport, program);
   assert.deepEqual(calls, [['begin', encodeNativeHeldPointerProgram(program)]]);
+
+  const trace = readActionTrace();
+  assert.equal(trace.length, 1);
+  assert.equal(trace[0]?.outcome, 'succeeded');
+  assert.deepEqual(
+    trace[0] && 'nativeDispatchLog' in trace[0]
+      ? trace[0].nativeDispatchLog
+      : undefined,
+    ['held native coordinates verified'],
+  );
 
   await Promise.all([held.release(), held.release()]);
   assert.deepEqual(calls, [

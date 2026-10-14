@@ -1,3 +1,4 @@
+import { useEffectiveSize } from '@/features/editor/core/hooks/useEffectiveSize';
 import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
 import { commonOrMixed } from '@/features/editor/core/utils/mixed';
 import { useLiveSceneTargets } from '../../../core/hooks/useLiveSceneTargets';
@@ -115,6 +116,7 @@ export function useTransform(
   { lockAspectRatio = false }: UseTransformOptions = {},
 ) {
   const ports = useCanvasPorts();
+  const size = useEffectiveSize(targets);
   const { getLocalScene, session, capturePropertyEditState } =
     useCanvasRuntime();
   const { write } = useLiveEditSession();
@@ -386,8 +388,8 @@ export function useTransform(
   };
 
   return {
-    width: read((n) => n.components.transform.width),
-    height: read((n) => n.components.transform.height),
+    width: size.width,
+    height: size.height,
     rotation,
     flipHorizontal: read((n) => n.components.transform.flipHorizontal ?? false),
     isLineOrArrow,

@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 # Package a built checkout into the release tarball crystal-deploy installs on
 # the OVH host. Run from a checkout whose private submodule is initialized and
-# whose server and render-core WASM artifacts are already built (see README.md,
+# whose artifacts were built by build-release.mjs (see README.md,
 # "Budowa artefaktów"); .github/workflows/deploy-ovh.yml runs exactly this.
 #
 # Usage: bash deploy/ovh/package-release.sh <output-dir>
 # Env:   RELEASE_REF      the ref the release was requested as (informational)
 #        RELEASE_RUN_URL  the workflow run that built it (informational)
-#        ALLOW_SUBMODULE_DRIFT=1  package the submodule's checked-out HEAD even
-#                         when it differs from the recorded pointer (local tests)
 #
 # Writes <output-dir>/<commit-sha>.tar.gz and prints its path on stdout.
 #
@@ -33,23 +31,8 @@ cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 server_repo=.private/crystal-server
 sha=$(git rev-parse HEAD)
 server_sha=$(git -C "$server_repo" rev-parse HEAD)
-pinned_server_sha=$(git rev-parse "HEAD:$server_repo")
-if [ "$server_sha" != "$pinned_server_sha" ] && [ "${ALLOW_SUBMODULE_DRIFT:-0}" != 1 ]; then
-  echo "✗ $server_repo is at $server_sha but $sha pins $pinned_server_sha" >&2
-  exit 1
-fi
-
-required=(
-  apps/server/dist/main/api.js
-  packages/render-core/dist/render_core.js
-  packages/render-core/dist/render_core.wasm
-)
-for path in "${required[@]}"; do
-  if [ ! -s "$path" ]; then
-    echo "✗ build output missing: $path" >&2
-    exit 1
-  fi
-done
+# No dirty-source or gitlink override exists for a production archive.
+node deploy/ovh/release-provenance.mjs checkout "$PWD" >&2
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
@@ -64,12 +47,13 @@ if tar --version 2>/dev/null | grep -q bsdtar; then
   tar_flags+=(--no-mac-metadata --no-xattrs)
 fi
 
-git archive --format=tar HEAD | tar -xf - -C "$tree"
+git archive --format=tar "$sha" | tar -xf - -C "$tree"
 rm -rf "$tree/apps/server" "$tree/.private"
 mkdir -p "$tree/apps/server"
-git -C "$server_repo" archive --format=tar "HEAD:apps/server" | tar -xf - -C "$tree/apps/server"
+git -C "$server_repo" archive --format=tar "$server_sha:apps/server" | tar -xf - -C "$tree/apps/server"
 
 cp -R apps/server/dist "$tree/apps/server/dist"
+cp packages/render-core/dist/release-provenance.json "$tree/RELEASE_PROVENANCE.json"
 # The server loads exactly these two at runtime, through the package's
 # "./dist/*" export (frontier-layout's render-core text metrics).
 mkdir -p "$tree/packages/render-core/dist"
@@ -79,10 +63,13 @@ cp packages/render-core/dist/render_core.js packages/render-core/dist/render_cor
 {
   printf 'sha=%s\n' "$sha"
   printf 'server_sha=%s\n' "$server_sha"
+  printf 'installer_contract=2\n'
   printf 'ref=%s\n' "${RELEASE_REF:-}"
   printf 'built_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   printf 'run_url=%s\n' "${RELEASE_RUN_URL:-}"
 } >"$tree/RELEASE"
+
+node "$tree/deploy/ovh/release-provenance.mjs" archive "$tree" >&2
 
 mkdir -p "$out_dir"
 tarball=$(cd "$out_dir" && pwd)/$sha.tar.gz

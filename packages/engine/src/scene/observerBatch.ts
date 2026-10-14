@@ -16,6 +16,89 @@ import {
   componentPrefixOf,
 } from './keys';
 
+/** Copied synchronous provenance; consumers classify origin before retaining causes. */
+export interface SceneGraphTransactionSource {
+  readonly local: boolean;
+  readonly origin: unknown;
+}
+
+export type SceneGraphWriteFact =
+  | {
+      readonly kind: 'map';
+      readonly nodeId: string;
+      readonly path: readonly (string | number)[];
+      readonly keys: readonly {
+        readonly key: string;
+        readonly action: 'add' | 'update' | 'delete';
+      }[];
+    }
+  | {
+      readonly kind: 'node';
+      readonly nodeId: string;
+      readonly action: 'add' | 'update' | 'delete';
+    }
+  | {
+      readonly kind: 'sequence';
+      readonly nodeId: string;
+      readonly path: readonly (string | number)[];
+      readonly inserted: number;
+      readonly deleted: number;
+      readonly formatKeys: readonly string[];
+    };
+
+/** Snapshot before shadow rebuilding, hooks or subscriber dispatch. Never copy content. */
+export function copyWriteFacts(
+  events: readonly Y.YEvent<Y.AbstractType<unknown>>[],
+  yNodes: Y.Map<Y.Map<unknown>>,
+): readonly SceneGraphWriteFact[] {
+  const facts: SceneGraphWriteFact[] = [];
+  for (const event of events) {
+    if (event.target === yNodes) {
+      for (const [nodeId, change] of event.changes.keys)
+        facts.push({ kind: 'node', nodeId, action: change.action });
+      continue;
+    }
+    const nodeId = String(event.path[0]);
+    const path = event.path.slice(1);
+    const keys = [...event.changes.keys].map(([key, change]) => ({
+      key,
+      action: change.action,
+    }));
+    if (keys.length) facts.push({ kind: 'map', nodeId, path, keys });
+    let inserted = 0;
+    let deleted = 0;
+    const formatKeys = new Set<string>();
+    const delta =
+      event instanceof Y.YTextEvent ? event.delta : event.changes.delta;
+    for (const part of delta) {
+      if (part.insert !== undefined)
+        inserted +=
+          typeof part.insert === 'string' || Array.isArray(part.insert)
+            ? part.insert.length
+            : 1;
+      deleted += part.delete ?? 0;
+      // Only effective retained formatting changes are inputs; cleanup-only
+      // events have no delta attributes, and null attributes include removals.
+      if (
+        (part.retain || part.insert !== undefined) &&
+        'attributes' in part &&
+        part.attributes
+      )
+        for (const key of Object.keys(part.attributes)) formatKeys.add(key);
+    }
+    if (inserted || deleted || formatKeys.size)
+      facts.push({
+        kind: 'sequence',
+        nodeId,
+        path,
+        inserted,
+        deleted,
+        formatKeys: [...formatKeys],
+      });
+  }
+  return facts;
+}
+
 export type NodeOp = 'added' | 'removed' | 'recreated' | 'touched';
 
 interface ObserverNodeChange {

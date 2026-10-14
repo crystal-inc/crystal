@@ -1,4 +1,10 @@
-import { useRef, type ReactNode, type JSX, type CSSProperties } from 'react';
+import {
+  useRef,
+  type ReactNode,
+  type JSX,
+  type CSSProperties,
+  type MutableRefObject,
+} from 'react';
 import { cn } from '../utils/cn';
 import { PANEL_SURFACE_STYLE } from './panelSurface';
 import {
@@ -32,6 +38,8 @@ interface DialogProps {
    *  dialog with no name is announced as just "dialog". */
   ariaLabel?: string;
   children: ReactNode;
+  /** Optional acquired trigger; the existing focus manager owns restoration and retirement. */
+  returnFocus?: MutableRefObject<HTMLElement | null>;
 }
 
 const DRAG_HANDLE = '[data-dialog-header]';
@@ -52,6 +60,7 @@ export function Dialog({
   style,
   ariaLabel,
   children,
+  returnFocus,
 }: DialogProps): JSX.Element | null {
   const { setFloating, context, getFloatingProps } = useOverlay({
     open,
@@ -88,7 +97,11 @@ export function Dialog({
           DRAGGABLE variant is a movable panel, NOT modal — `modal` would
           aria-hide sibling portals, including a ContextMenu opened from a row
           inside it. `modal={false}` keeps focus management without inerting. */}
-      <FloatingFocusManager context={context} modal={!isAnchored}>
+      <FloatingFocusManager
+        context={context}
+        modal={!isAnchored}
+        returnFocus={returnFocus}
+      >
         {isAnchored ? (
           <DraggableContent
             anchor={anchor}
@@ -113,10 +126,7 @@ export function Dialog({
                 onClose();
             }}
           >
-            <Surface
-              className={className}
-              style={style}
-            >
+            <Surface className={className} style={style}>
               {children}
             </Surface>
           </div>

@@ -21,6 +21,11 @@ export {
 } from '@repo/engine/scene';
 
 export type {
+  DraftWorkspaceLocation,
+  DraftWorkspaceQuery,
+  SharedWorkspaceQuery,
+  FavoriteWorkspaceQuery,
+  TeamSummary,
   CreateProjectInput,
   CreateWorkspaceInput,
   LocalIdentity,
@@ -189,3 +194,8 @@ export {
 export * from './operations/tokenThemes';
 export * from './operations/tokenSets';
 export * from './operations/tokens';
+
+export {
+  planValueSourcePreviews,
+  type ValueSourcePreviewOptions,
+} from './operations/values/planValueSourcePreviews';

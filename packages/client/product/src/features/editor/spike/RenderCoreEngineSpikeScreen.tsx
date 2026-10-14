@@ -98,6 +98,7 @@ export function RenderCoreEngineSpikeScreen() {
 
     /** A CanvasStateProvider over the doc's active page (throwaway, spike-scope). */
     const provider: CanvasStateProvider = {
+      isEditable: () => true,
       getScene: () => ({
         nodes: activeGraph?.getAllNodes() ?? new Map(),
         rootIds: activeGraph?.getRootIds() ?? [],

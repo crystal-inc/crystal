@@ -74,6 +74,7 @@ export async function provisionTestAccount(
     { token, password },
     E2E_NATIVE_APP_ORIGIN,
   );
+  stack.localOidc?.setConfirmedEmail(email);
   const session: unknown = await confirmation.json();
   if (
     session === null ||

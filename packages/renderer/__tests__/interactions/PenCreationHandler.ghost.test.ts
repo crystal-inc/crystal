@@ -15,6 +15,7 @@ function makeHarness() {
   let keydown: ((event: KeyboardEvent) => void) | undefined;
   const state = {
     getActiveTool: vi.fn(() => ({ activeTool: 'pen', activeSubTool: 'pen' } satisfies ActiveTool)),
+    isEditable: () => true,
     getViewport: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
     getGraph: vi.fn(() => graph),
     commit,

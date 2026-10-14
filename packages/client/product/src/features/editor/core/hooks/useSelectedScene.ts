@@ -16,9 +16,14 @@ import { getCurrentLocalScene } from '@/features/editor/core/engine/currentLocal
 import { resolveScenePageId } from '@/features/editor/core/engine/scenePage';
 import {
   useAuthoredEditProjection,
+  useActiveAuthoredEditProjection,
   type AuthoredProjectionDependency,
 } from './useAuthoredEditProjection';
-import { useOverlayOnlySceneNodes } from './useEffectiveScene';
+import {
+  useEffectiveSceneRevision,
+  useOverlayOnlySceneNodes,
+} from './useEffectiveScene';
+import { useWorkspacePresence } from '../workspace/collaboration/useWorkspacePresence';
 import { useSceneSelection } from './useSelection';
 
 /** Active scene graph behind the editor's domain-hook boundary. */
@@ -61,37 +66,107 @@ export function useResolvedSceneTargets(
     : undefined;
   const nodeIds = useMemo(
     () =>
-      targets.flatMap((target) =>
-        target.kind === 'node' ? [target.nodeId] : [],
+      targets.map((target) =>
+        target.kind === 'node' ? target.nodeId : target.instanceId,
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- targetKey is the stable proxy for the targets array
     [targetKey],
   );
+  const observedIds = useMemo(
+    () => [
+      ...new Set(
+        nodeIds.flatMap((id) => [
+          id,
+          ...(committedGraph?.getAncestors(id).map((node) => node.id) ?? []),
+        ]),
+      ),
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- canonical revision invalidates mutable ancestor dependencies
+    [nodeIds, committedGraph, version],
+  );
+  const presence = useWorkspacePresence();
   const overlayOnlyNodes = useOverlayOnlySceneNodes(nodeIds);
+  const effectiveRevision = useEffectiveSceneRevision(
+    dependency === 'all' ? observedIds : [],
+    presence,
+    committedGraph,
+  );
   const graph = useMemo<SceneGraphLike | null>(() => {
     if (!committedGraph) return null;
+    if (dependency === 'except-position' && overlayOnlyNodes.length === 0)
+      return committedGraph;
     const localScene = session
       ? session.getLocalScene()
-      : getCurrentLocalScene();
-    if (!localScene || overlayOnlyNodes.length === 0) return committedGraph;
+      : getCurrentLocalScene(presence);
+    if (!localScene?.isBasedOn(committedGraph)) return committedGraph;
     return effectiveSceneGraph(committedGraph, localScene);
-  }, [committedGraph, overlayOnlyNodes, session]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- effective revision invalidates mutable LocalScene projection reads
+  }, [
+    committedGraph,
+    effectiveRevision,
+    session,
+    presence,
+    dependency,
+    overlayOnlyNodes,
+  ]);
+  const authoredGraph = nodeIds.some((id) => !committedGraph?.getNode(id))
+    ? graph
+    : committedGraph;
+  const authoredEdit = useActiveAuthoredEditProjection(
+    undefined,
+    dependency === 'all',
+  );
+  const targetGraph = authoredEdit ? authoredGraph : graph;
   const canonicalTargets = useMemo(() => {
-    if (!graph) return [];
-    return resolveSceneTargets({
+    if (!targetGraph) return [];
+    const resolved = resolveSceneTargets({
       pageId: resolvedPageId ?? '',
-      graph,
+      graph: targetGraph,
       components: doc.componentIndex,
       targets: targets.filter(
         (target) => target.kind !== 'instance-layer' || resolvedPageId,
       ),
     });
+    if (!authoredEdit || !graph || graph === targetGraph) return resolved;
+    const effectiveTargets = new Map(
+      resolveSceneTargets({
+        pageId: resolvedPageId ?? '',
+        graph,
+        components: doc.componentIndex,
+        targets: targets.filter(
+          (target) => target.kind !== 'instance-layer' || resolvedPageId,
+        ),
+      }).map((target) => [sceneTargetKey(target.target), target]),
+    );
+    return resolved.map((target) => {
+      const effective = effectiveTargets.get(sceneTargetKey(target.target));
+      if (!effective) return target;
+      return {
+        ...target,
+        worldAffine: effective.worldAffine,
+        node: {
+          ...target.node,
+          components: {
+            ...target.node.components,
+            transform: effective.node.components.transform,
+          },
+        },
+      };
+    });
     // `version` refreshes effective source/override nodes while target identity
     // stays stable; `targetKey` avoids depending on transient Map identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, graph, resolvedPageId, targetKey, version]);
-  const resolvedTargets = useAuthoredEditProjection(
+  }, [
+    doc,
     graph,
+    targetGraph,
+    authoredEdit,
+    resolvedPageId,
+    targetKey,
+    version,
+  ]);
+  const resolvedTargets = useAuthoredEditProjection(
+    authoredGraph,
     canonicalTargets,
     dependency,
   );

@@ -1,3 +1,4 @@
+import { geometryTestScene } from './_geometryTestScene';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createNode,
@@ -418,7 +419,7 @@ describe('SceneGeometryProjection pipeline', () => {
 });
 
 describe('SceneGeometrySystem ownership', () => {
-  it('applies every derived patch in one ephemeral write and re-feeds changed ids', () => {
+  it('applies startup derived patches privately and re-feeds changed ids', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
@@ -449,13 +450,16 @@ describe('SceneGeometrySystem ownership', () => {
         graph.updateComponent(id, key, patch),
     } as unknown as CanvasStateProvider;
     const system = new SceneGeometrySystem();
-    system.init({ state } as never);
+    system.init({ state, localScene: geometryTestScene(graph) } as never);
     const dirty = emptyDirty([frame.id]);
 
     system.update(dirty);
 
-    expect(commitEphemeral).toHaveBeenCalledTimes(1);
-    expect(graph.getNode(second.id)?.components.transform.x).toBe(30);
+    expect(commitEphemeral).not.toHaveBeenCalled();
+    expect(
+      geometryTestScene(graph).getEffectiveNode(second.id)?.components.transform
+        .x,
+    ).toBe(30);
     expect(dirty.nodes.has(second.id)).toBe(true);
   });
 

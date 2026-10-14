@@ -12,7 +12,7 @@
 # A deploy reads /var/lib/crystal-deploy/incoming/<sha>.tar.gz, unpacks it into
 # /opt/crystal/releases/<sha>, installs the server's dependencies and Chromium,
 # checks the configuration, takes a backup, switches /opt/crystal/current,
-# restarts the API and waits for its /health to answer.
+# restarts the API and verifies /health/deployment readiness and rollout mode.
 # A failed health check switches the CODE back to the release that was active
 # before. Database migrations the new release ran are NOT undone.
 set -Eeuo pipefail
@@ -30,7 +30,7 @@ readonly BACKUP_ENV=/etc/crystal/backup.env
 readonly SERVICE_USER=crystal
 readonly SERVICE_HOME=/var/lib/crystal
 readonly LOCK_FILE=/run/lock/crystal-deploy.lock
-readonly API_HEALTH_URL=http://127.0.0.1:3001/health
+readonly API_HEALTH_URL=http://127.0.0.1:3001/health/deployment
 readonly HEALTH_TIMEOUT_SECONDS=${CRYSTAL_DEPLOY_HEALTH_TIMEOUT:-120}
 readonly KEEP_RECENT_RELEASES=3
 readonly README_HINT='deploy/ovh/README.md'
@@ -49,6 +49,12 @@ usage: crystal-deploy <40-hex commit sha> [--skip-backup]
        crystal-deploy --rollback
 USAGE
 }
+
+# Queryable without root, locks or services; CI must check before uploading.
+if [ "$#" -eq 1 ] && [ "$1" = --contract-version ]; then
+  printf '2\n'
+  exit 0
+fi
 
 # ---------------------------------------------------------------- arguments
 
@@ -151,20 +157,32 @@ activate() {
   systemctl restart crystal-api || warn "systemctl restart crystal-api failed"
 }
 
-# Waits until the API answers /health.
+# A release succeeds only with actual readiness and the explicit configured mode.
 healthy() {
-  local deadline
+  local deadline validator
+  validator=$CURRENT/deploy/ovh/deployment-health.mjs
+  [ -f "$validator" ] || { warn "legacy code restored; deployment readiness remains unverified"; return 1; }
   deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
-  log "health check: $API_HEALTH_URL (up to ${HEALTH_TIMEOUT_SECONDS}s)"
+  log "deployment readiness: $API_HEALTH_URL (up to ${HEALTH_TIMEOUT_SECONDS}s)"
   while [ "$SECONDS" -lt "$deadline" ]; do
-    if curl -fsS -o /dev/null --max-time 5 "$API_HEALTH_URL" 2>/dev/null; then
-      log "API healthy"
+    if curl -fsS --max-time 5 "$API_HEALTH_URL" 2>/dev/null |
+      node "$validator" "$API_ENV" 2>/dev/null; then
+      log "API write-ready with configured Teams mode"
       return 0
     fi
     sleep 2
   done
-  warn "API did not answer $API_HEALTH_URL"
+  warn "API deployment readiness and configured Teams mode were not confirmed"
   return 1
+}
+
+verify_release_contract() {
+  local directory=$1
+  [ -s "$directory/RELEASE_PROVENANCE.json" ] &&
+    [ -s "$directory/deploy/ovh/deployment-health.mjs" ] ||
+    die "release lacks deployment contract 2; use a reviewed compatible release"
+  node "$directory/deploy/ovh/release-provenance.mjs" archive "$directory" ||
+    die "release provenance or installer contract is invalid"
 }
 
 print_api_log() {
@@ -251,6 +269,8 @@ if [ "$mode" = rollback ]; then
   [ -s "$RELEASES/$target/apps/server/dist/main/api.js" ] ||
     die "previous release $RELEASES/$target is missing or incomplete"
   log "rolling back from ${active:-<none>} to $target"
+  verify_release_contract "$RELEASES/$target"
+  node "$RELEASES/$target/deploy/ovh/check-config.mjs" "$COMPOSE_ENV" "$API_ENV"
   install_browser "$target"
   activate "$target"
   record_previous "$active"
@@ -307,6 +327,11 @@ for path in apps/server/package.json apps/server/dist/main/api.js \
   deploy/ovh/compose.yaml deploy/ovh/garage-init.sh pnpm-lock.yaml; do
   [ -s "$partial/$path" ] || die "tarball is missing $path"
 done
+verify_release_contract "$partial"
+# A contract query rejects old hosts in CI; exact comparison also catches an
+# out-of-date contract-2 helper before installing dependencies, backup or switch.
+cmp -s "$partial/deploy/ovh/crystal-deploy.sh" "${BASH_SOURCE[0]}" ||
+  die "installed crystal-deploy differs from this release; review and reinstall the shipped helper before deploying"
 # Only a verified archive replaces a directory of the same name — which may
 # be the recorded previous release that --rollback would return to.
 if [ -e "$release_dir" ]; then
@@ -344,7 +369,7 @@ touch "$release_dir"
 # (workspace packages, native modules, the tsconfig "@/" paths tsx resolves)
 # without reading any configuration or opening a connection.
 log "checking the server's module graph loads"
-as_service "$release_dir/apps/server" node --import tsx -e 'await import("./dist/main/compose.js")' ||
+as_service "$release_dir/apps/server" node --import tsx -e 'await import("./dist/main/compose.js"); await import("./scripts/migrate-resource-catalog.ts")' ||
   die "the server's module graph does not load from $release_dir"
 
 # e. Configuration.
@@ -391,7 +416,12 @@ if ! healthy; then
   if healthy; then
     log "switched back to $active, which is healthy"
   else
-    warn "switched back to $active, but it is NOT healthy either — the host needs manual attention"
+    if [ ! -f "$CURRENT/deploy/ovh/deployment-health.mjs" ] &&
+      curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:3001/health 2>/dev/null; then
+      warn "legacy code liveness restored; Teams readiness is unverified and the new deploy remains FAILED"
+    else
+      warn "switched back to $active, but deployment readiness is unverified — the host needs manual attention"
+    fi
   fi
   migration_warning
   die "deploy of $sha FAILED its health check; the host runs $active again"

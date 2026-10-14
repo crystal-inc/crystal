@@ -13,6 +13,49 @@ const of = (node: ReturnType<typeof createNode> | undefined) =>
   node && { parentId: node.parentId, transform: node.components.transform };
 
 describe('authoritative node placement', () => {
+  it.each([20, 80])(
+    'keeps node and placement reads bounded during a %i-node transform transaction',
+    (count) => {
+      const doc = new Y.Doc();
+      const nodes = doc.getMap<Y.Map<unknown>>('nodes');
+      const graph = new SceneGraph(doc, nodes, Symbol('bulk-read'));
+      const ids = Array.from({ length: count }, (_, index) => `node-${index}`);
+      try {
+        graph.batchUpdate(() => {
+          for (const id of ids) graph.addNode({ ...createNode('rect'), id });
+        });
+        doc.transact(() => {
+          for (const [index, id] of ids.entries())
+            nodes.get(id)!.set('transform:x', index + 1);
+          const changed = doc._transaction!.changed;
+          const iterate = changed[Symbol.iterator].bind(changed);
+          let scannedRows = 0;
+          const scan = vi
+            .spyOn(changed, Symbol.iterator)
+            .mockImplementation(function* () {
+              for (const row of iterate()) {
+                scannedRows++;
+                yield row;
+              }
+              return undefined;
+            });
+          try {
+            for (const [index, id] of ids.entries()) {
+              expect(graph.getNode(id)!.components.transform.x).toBe(index + 1);
+              expect(readNodePlacement(graph, id)!.transform.x).toBe(index + 1);
+            }
+            expect(scannedRows).toBeLessThanOrEqual(count);
+          } finally {
+            scan.mockRestore();
+          }
+        });
+      } finally {
+        graph.destroy();
+        doc.destroy();
+      }
+    },
+  );
+
   it.each(['beforeObserverCalls', 'shallow'] as const)(
     'reads authoritative geometry during reentrant %s callbacks',
     (boundary) => {

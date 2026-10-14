@@ -12,6 +12,7 @@ type HostOptions = Parameters<
 const mocks = vi.hoisted(() => ({
   connect: vi.fn<(options: HostOptions) => () => void>(() => () => {}),
   pageId: 'first-page',
+  readGraph: (): import('@repo/engine/scene').SceneGraphLike | null => null,
   selectedIds: ['first-node'],
   waitForReady: vi.fn(async (_id: string) => {}),
 }));
@@ -42,9 +43,10 @@ vi.mock(
   }),
 );
 vi.mock('@/features/editor/core/workspace/CanvasSessionContext', () => ({
-  useCanvasSession: () => ({
+  useOptionalCanvasSession: () => ({
     binding: {
       state: {
+        scene: { getState: () => ({ graph: mocks.readGraph() }) },
         page: { getState: () => ({ activePageId: mocks.pageId }) },
         selection: {
           getState: () => ({
@@ -72,6 +74,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   mocks.waitForReady.mockImplementation(async () => {});
   mocks.pageId = 'first-page';
+  mocks.readGraph = () => null;
   mocks.selectedIds = ['first-node'];
 });
 
@@ -86,6 +89,9 @@ async function attach() {
     clientId: 1,
   });
   releases.push(() => doc.destroy());
+  for (const id of ['first-page', 'second-page', 'last-page'])
+    doc.addPage(id, { id });
+  mocks.readGraph = () => doc.getPage(mocks.pageId)?.sceneGraph ?? null;
   const requests: unknown[] = [];
   vi.stubGlobal('crypto', webcrypto);
   vi.stubGlobal(

@@ -307,8 +307,6 @@ describe('Fill row opacity integration', () => {
     expect(readFillPaint(s).color.a).toBe(0.5);
     expect(readFillOpacity(s)).toBe(0.8);
 
-    setCurrentLocalScene(new LocalScene(s.doc.getPages()[0]!.sceneGraph));
-
     const slider = screen.getByRole('slider', {
       name: 'Opacity',
     }) as HTMLDivElement & {
@@ -388,8 +386,6 @@ describe('color picker — structured color modifier (bound + plain)', () => {
   it('routes Document Colors through the canonical bound-color detach path', async () => {
     const s = await setupBoundFill();
     expect(readFillEntry(s)?.source).toBe(`{${TOKEN_PATH}}`);
-    setCurrentLocalScene(new LocalScene(s.doc.getPages()[0]!.sceneGraph));
-
     await openColorPicker(s);
     await s.user.click(screen.getByRole('button', { name: 'Use #00FF00' }));
 

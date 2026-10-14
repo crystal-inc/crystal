@@ -22,6 +22,8 @@ export type EffectiveTransformPatches = ReadonlyMap<
 
 export interface ResolvedInstanceGeometryGraph extends SceneGraphLike {
   /** First instance whose occurrence projection exceeded the shared budget. */
+  /** Resolution reads overrides, variants and possibly another page without exact source permits. */
+  readonly hasUnprovedGeometryInput: (nodeId: string) => boolean;
   readonly rejectedInstanceId: () => string | undefined;
 }
 
@@ -158,5 +160,16 @@ export function resolvedInstanceGeometryGraph(input: {
   });
   return Object.assign(graph, {
     rejectedInstanceId: () => rejectedInstanceId,
+    hasUnprovedGeometryInput: (id: string) =>
+      Boolean(input.graph.getNode(id)?.components.instance),
   });
+}
+
+/** Explicit adapter metadata; equality to a canonical box does not prove provenance. */
+export function hasUnprovedInstanceGeometry(
+  graph: SceneGraphLike,
+  id: string,
+): boolean {
+  const resolved = graph as Partial<ResolvedInstanceGeometryGraph>;
+  return resolved.hasUnprovedGeometryInput?.(id) ?? false;
 }

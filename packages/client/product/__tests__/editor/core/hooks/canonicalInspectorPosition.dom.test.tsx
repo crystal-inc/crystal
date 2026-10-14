@@ -358,6 +358,7 @@ it('undo redo and back-to-back committed/cancelled gestures keep live positions'
       ]);
     });
     expect(probe!.position.x).toBe(25);
+    expect(probe!.live()[0]!.node.components.transform.x).toBe(25);
     await act(async () => {
       await session.commit('Move');
     });

@@ -1,10 +1,11 @@
-import type { BaseNode, NodeComponents } from "@repo/engine/nodes";
+import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type {
   LocalSceneView,
+  LocalSceneComponentPatch,
   OverlayOwner,
   SceneGraphLike,
-} from "@repo/engine/scene";
-import type { NodeComponentOverride } from "../../core/PresenceProvider";
+} from '@repo/engine/scene';
+import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import {
   type GeometryReadView,
   isCurrentFlexFractionalTransform,
@@ -13,10 +14,10 @@ import {
 } from './types';
 
 function mergeComponents(
-  components: BaseNode["components"],
-  patch: NodeComponentOverride,
-): BaseNode["components"] {
-  const result: BaseNode["components"] & Record<string, unknown> = {
+  components: BaseNode['components'],
+  patch: LocalSceneComponentPatch,
+): BaseNode['components'] {
+  const result: BaseNode['components'] & Record<string, unknown> = {
     ...components,
   };
   for (const [key, value] of Object.entries(patch)) {
@@ -24,8 +25,8 @@ function mergeComponents(
     result[key] =
       previous &&
       value &&
-      typeof previous === "object" &&
-      typeof value === "object"
+      typeof previous === 'object' &&
+      typeof value === 'object'
         ? { ...(previous as object), ...(value as object) }
         : value;
   }
@@ -34,7 +35,7 @@ function mergeComponents(
 
 export function patchedGeometryRead(
   base: GeometryReadView,
-  patches: SceneGeometryPlan,
+  patches: ReadonlyMap<string, LocalSceneComponentPatch>,
 ): GeometryReadView {
   return {
     getNode(id) {
@@ -86,8 +87,8 @@ function mergeComponentPatch(
     merged[key] =
       current &&
       value &&
-      typeof current === "object" &&
-      typeof value === "object"
+      typeof current === 'object' &&
+      typeof value === 'object'
         ? { ...(current as object), ...(value as object) }
         : value;
   }
@@ -115,7 +116,7 @@ export function mergeGeometryPlans(
 /** Geometry plans carry graph-local component values, never presence/world transforms. */
 export function writeGeometryPlan(
   graph: SceneGraphLike,
-  plan: SceneGeometryPlan,
+  plan: ReadonlyMap<string, LocalSceneComponentPatch>,
 ): void {
   for (const [id, patch] of plan) {
     if (!graph.getNode(id)) continue;
@@ -136,7 +137,7 @@ export function writeGeometryPlan(
 
 export function geometryValueEqual(left: unknown, right: unknown): boolean {
   if (left === right) return true;
-  if (!left || !right || typeof left !== "object" || typeof right !== "object")
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object')
     return false;
   const leftRecord = left as Record<string, unknown>;
   const rightRecord = right as Record<string, unknown>;
@@ -244,15 +245,14 @@ export function geometryDepth(read: GeometryReadView, id: string): number {
 export function orderedGeometryIds(
   read: GeometryReadView,
   affectedIds: ReadonlySet<string>,
-  direction: "top-down" | "bottom-up",
+  direction: 'top-down' | 'bottom-up',
   compareIds: (left: string, right: string) => number = (left, right) =>
     left.localeCompare(right),
 ): string[] {
   return [...affectedIds].sort((left, right) => {
     const byDepth = geometryDepth(read, left) - geometryDepth(read, right);
     return (
-      (direction === "top-down" ? byDepth : -byDepth) ||
-      compareIds(left, right)
+      (direction === 'top-down' ? byDepth : -byDepth) || compareIds(left, right)
     );
   });
 }

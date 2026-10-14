@@ -21,6 +21,13 @@ export interface LocalSceneSize {
 }
 
 export type OverlayOwner = string | symbol;
+export type LocalSceneOwnerRole = 'normal' | 'derived-background';
+export interface LocalSceneOwnerOptions {
+  readonly role: LocalSceneOwnerRole;
+}
+export interface LocalSceneReadOptions {
+  readonly normalOnly: true;
+}
 
 export type LocalSceneChangeKind =
   | 'add-ghost'
@@ -50,6 +57,8 @@ export interface OwnedLocalScene {
   addGhost(ghost: BaseNode, parentId: NodeId | null, index?: string): void;
   remove(id: NodeId): void;
   overrideNode(id: NodeId, patch: LocalSceneComponentPatch): void;
+  /** Replace the complete sparse canonical-node patch; empty releases it. */
+  replaceOverride(id: NodeId, patch: LocalSceneComponentPatch): void;
   releaseOverride(id: NodeId): void;
   reparent(id: NodeId, parentId: NodeId | null, index?: string): void;
   releaseReparent(id: NodeId): void;
@@ -60,7 +69,10 @@ export interface OwnedLocalScene {
 }
 
 export interface LocalSceneView {
-  forOwner(owner: OverlayOwner): OwnedLocalScene;
+  forOwner(
+    owner: OverlayOwner,
+    options?: LocalSceneOwnerOptions,
+  ): OwnedLocalScene;
   releaseOwner(owner: OverlayOwner): void;
   /** Stream the effective committed nodes and preview ghosts, once per ID. */
   getEffectiveNodes(): IterableIterator<BaseNode>;
@@ -68,11 +80,13 @@ export interface LocalSceneView {
   getEffectiveNodeExcluding(
     id: NodeId,
     owner: OverlayOwner,
+    options?: LocalSceneReadOptions,
   ): BaseNode | undefined;
   getEffectiveParent(id: NodeId): NodeId | null | undefined;
   getEffectiveParentExcluding(
     id: NodeId,
     owner: OverlayOwner,
+    options?: LocalSceneReadOptions,
   ): NodeId | null | undefined;
   getEffectiveChildEntries(
     parentId: NodeId | null,

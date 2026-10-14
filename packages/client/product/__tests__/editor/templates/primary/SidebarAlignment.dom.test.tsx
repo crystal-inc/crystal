@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProductData } from '../../../_test-utils';
 import { WorkSpaceHarness } from './_workSpaceHarness';
@@ -8,10 +8,12 @@ import {
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
 import { LEFT_PANEL_CONTENT_INSET } from '@/shared/app-shell';
-
-vi.mock('@/features/editor/templates/primary/PrimaryNavContext', () => ({
-  usePrimaryNav: () => ({ view: 'file', setView: vi.fn() }),
-}));
+import { useState } from 'react';
+import { PrimaryNavContext } from '@/features/editor/templates/primary/PrimaryNavContext';
+import {
+  sidebarTabId,
+  type SidebarView,
+} from '@/features/editor/templates/primary/sidebarViews';
 
 afterEach(() => {
   cleanup();
@@ -20,7 +22,16 @@ afterEach(() => {
 });
 
 function SidebarHarness() {
-  return <WorkSpaceHarness><Sidebar /></WorkSpaceHarness>;
+  const [view, setView] = useState<SidebarView>('file');
+  return (
+    <PrimaryNavContext value={{ view, setView }}>
+      <button onClick={() => setView('plugins')}>Select Plugins view</button>
+      <button onClick={() => setView('file')}>Select File view</button>
+      <WorkSpaceHarness>
+        <Sidebar />
+      </WorkSpaceHarness>
+    </PrimaryNavContext>
+  );
 }
 
 function renderSidebar() {
@@ -32,6 +43,30 @@ function renderSidebar() {
 }
 
 describe('editor sidebar leading alignment', () => {
+  // This covers the registered Sidebar consumer. The maintained host journey
+  // separately proves that the real PrimaryLayout mounts it after chip selection.
+  it('mounts the existing Plugins controls and returns to the default File view', async () => {
+    await renderSidebar();
+    expect(screen.getByRole('button', { name: 'New task' })).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Install local plugin' }),
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Select Plugins view' }),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Install local plugin' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(
+      sidebarTabId('plugins'),
+    );
+    expect(screen.queryByRole('button', { name: 'New task' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Select File view' }));
+    expect(screen.getByRole('button', { name: 'New task' })).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Install local plugin' }),
+    ).toBeNull();
+  });
   it('applies the traffic-light inset to the panel content', async () => {
     await renderSidebar();
 

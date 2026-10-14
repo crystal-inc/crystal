@@ -14,10 +14,15 @@ import {
   resolveConstraints,
   type ConstraintChildInput,
 } from '@repo/engine/layout';
+import { transformAffine } from '@repo/engine/geometry';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import { TextLayoutMetricsError } from '../../text-metrics/types';
 import type { FlatTextEmptyParagraphStyle } from '../../render-core/readback/flattenTextDoc';
-import { measureTextIntrinsic, textBoxFromMetrics } from './textIntrinsicSize';
+import {
+  measureTextIntrinsic,
+  textBoxFromMetrics,
+  textMetricsResourceVersion,
+} from './textIntrinsicSize';
 import { resolveAutoLayoutBaselineOffset } from '../autoLayoutBaseline';
 import {
   geometryDepth,
@@ -31,6 +36,8 @@ import type {
   GeometryReadView,
   GeometryStage,
   SceneGeometryPlan,
+  GeometryOutputScope,
+  GeometryTransformField,
 } from './types';
 import {
   isCurrentFlexFractionalTransform,
@@ -41,6 +48,16 @@ import {
   type GeometryProjectionEnvironment,
 } from '../../geometry-projection/environment';
 import type { TextMeasurementAdmission } from '../../text-metrics/types';
+
+function reportFields(
+  report: GeometryStageContext['reportOutput'],
+  nodeId: string,
+  fields: readonly GeometryTransformField[],
+  inputs: GeometryOutputScope['inputs'],
+): void {
+  if (!report) return;
+  for (const field of fields) report({ nodeId, field, inputs });
+}
 
 function setDesiredTransform(
   plan: Map<string, NodeComponentOverride>,
@@ -132,7 +149,14 @@ const textIntrinsicStage: GeometryStage = {
       textLayoutMetrics,
     } = context;
     const plan = new Map<string, NodeComponentOverride>();
-    if (!textLayoutMetrics) return plan;
+    if (!textLayoutMetrics) {
+      if (context.deferOutput)
+        for (const id of affectedIds) {
+          const node = read.getNode(id);
+          if (node && hasComponent(node, 'text')) context.deferOutput(id);
+        }
+      return plan;
+    }
     for (const id of orderedGeometryIds(
       read,
       affectedIds,
@@ -169,6 +193,7 @@ const textIntrinsicStage: GeometryStage = {
         // written from it would be wrong in a way nothing downstream could
         // attribute, and a thrown frame is cheaper to find than that.
         if (error instanceof TextLayoutMetricsError) {
+          context.deferOutput?.(id);
           // Past the aggregate pass ceiling every remaining node is deferred
           // by the ledger without being flattened, so walking on stays O(1)
           // per node. The admitted prefix may still commit; every deferred
@@ -189,6 +214,38 @@ const textIntrinsicStage: GeometryStage = {
         transform,
         preserveFractional,
       );
+      if (context.reportOutput) {
+        const mode = node.components.text.autoResize;
+        const truncationInputs =
+          node.components.text.textTruncation === 'ending'
+            ? [{ nodeId: id, quantity: 'allocated-block' } as const]
+            : [];
+        if (mode !== 'auto-height')
+          context.reportOutput({
+            nodeId: id,
+            field: 'width',
+            value: width,
+            resourceVersion: textMetricsResourceVersion(textLayoutMetrics),
+            inputs: [
+              { nodeId: id, quantity: 'intrinsic-inline' },
+              ...truncationInputs,
+            ],
+          });
+        context.reportOutput({
+          nodeId: id,
+          field: 'height',
+          value: height,
+          resourceVersion: textMetricsResourceVersion(textLayoutMetrics),
+          inputs: [
+            { nodeId: id, quantity: 'intrinsic-block' },
+            { nodeId: id, quantity: 'baseline' },
+            ...truncationInputs,
+            ...(mode === 'auto-height'
+              ? [{ nodeId: id, quantity: 'allocated-inline' } as const]
+              : []),
+          ],
+        });
+      }
       if (width !== transform.width || height !== transform.height) {
         // Flex already owns fractional positions. An intrinsic-only extent
         // change must keep that precision even when layout needs no further patch.
@@ -211,6 +268,9 @@ export function projectAutoLayout(
   textLayoutMetrics: GeometryStageContext['textLayoutMetrics'] = null,
   activeTextCreationProperties?: GeometryStageContext['activeTextCreationProperties'],
   textMeasurementAdmission?: TextMeasurementAdmission,
+  reportOutput?: GeometryStageContext['reportOutput'],
+  deferOutput?: GeometryStageContext['deferOutput'],
+  baselineResource?: GeometryStageContext['baselineResource'],
 ): SceneGeometryPlan {
   const plan = new Map<string, NodeComponentOverride>();
   const effective = patchedGeometryRead(read, plan);
@@ -247,8 +307,10 @@ export function projectAutoLayout(
             // Same deferral the sizing stage records, taken here before the
             // baseline oracle is asked: the row is laid out with what was
             // admitted, and a later pass owes the rest.
-            if (hasComponent(child, 'text'))
+            if (hasComponent(child, 'text')) {
               textMeasurementAdmission.defer(child.id);
+              deferOutput?.(child.id);
+            }
             continue;
           }
           const activeProperties =
@@ -264,7 +326,10 @@ export function projectAutoLayout(
               : undefined,
             textMeasurementAdmission,
           );
-          baselineOffsets.set(child.id, baseline);
+          if (baseline.status === 'unavailable') deferOutput?.(child.id);
+          else if (baseline.status === 'available')
+            baselineResource?.(child.id, baseline.resourceVersion);
+          baselineOffsets.set(child.id, baseline.offset);
         }
       }
       const authored = createRuntimeFlexState(
@@ -300,6 +365,80 @@ export function projectAutoLayout(
         }
         const canonical = canonicalResult.state;
         const resolution = resolveFlexLayout(canonical);
+        if (reportOutput) {
+          const flow = children.filter(isCurrentFlexFlowChild);
+          const reservationInputs = (axis: 'inline' | 'block') =>
+            flow.flatMap((child) => {
+              const transform = child.components.transform;
+              const affine = transformAffine(transform);
+              // The engine has an exact identity-reservation fast path for
+              // straight axes. Otherwise the AABB consumes the cross dimension
+              // wherever its corresponding affine coefficient is nonzero.
+              const straight =
+                transform.rotation % 180 === 0 && !transform.skew;
+              const coupled =
+                !straight &&
+                (axis === 'inline' ? affine.c !== 0 : affine.b !== 0);
+              const other = axis === 'inline' ? 'block' : 'inline';
+              return [
+                { nodeId: child.id, quantity: `allocated-${axis}` } as const,
+                { nodeId: child.id, quantity: `intrinsic-${axis}` } as const,
+                { nodeId: child.id, quantity: `reservation-${axis}` } as const,
+                ...(coupled
+                  ? [
+                      {
+                        nodeId: child.id,
+                        quantity: `allocated-${other}`,
+                      } as const,
+                    ]
+                  : []),
+              ];
+            });
+          const flowInputs = {
+            inline: reservationInputs('inline'),
+            block: reservationInputs('block'),
+          };
+          for (const [axis, dimension, position] of [
+            ['inline', 'width', 'x'],
+            ['block', 'height', 'y'],
+          ] as const) {
+            // Wrapped line membership is chosen from main-axis reservations.
+            // Every cross-axis extent/placement therefore also consumes them.
+            // Runtime Fill/automatic distribution may resolve authored Hug to
+            // Fixed, so use the same canonical state as the layout solver.
+            const wrapsAcrossInline =
+              axis === 'block' &&
+              canonical.container.wrap &&
+              canonical.container.direction === 'horizontal' &&
+              canonical.container.sizing.horizontal === 'fixed';
+            const inputs: GeometryOutputScope['inputs'] = [
+              ...(wrapsAcrossInline
+                ? [
+                    { nodeId: frameId, quantity: 'allocated-inline' } as const,
+                    ...flowInputs.inline,
+                  ]
+                : []),
+              { nodeId: frameId, quantity: `allocated-${axis}` },
+              { nodeId: frameId, quantity: `intrinsic-${axis}` },
+              { nodeId: frameId, quantity: `reservation-${axis}` },
+              ...(wantsBaseline
+                ? flow.map((child) => ({
+                    nodeId: child.id,
+                    quantity: 'baseline' as const,
+                  }))
+                : []),
+              ...flowInputs[axis],
+            ];
+            const physical = axis === 'inline' ? 'horizontal' : 'vertical';
+            if (flexLayout.sizing[physical] === 'hug')
+              reportFields(reportOutput, frameId, [dimension], inputs);
+            for (const child of flow) {
+              reportFields(reportOutput, child.id, [position], inputs);
+              if (child.components.layoutChild?.sizing[physical] === 'fill')
+                reportFields(reportOutput, child.id, [dimension], inputs);
+            }
+          }
+        }
         if (resolution.diagnostics.length > 0) {
           throw new GeometryInvalidInputError(
             resolution.diagnostics.map(({ code, path }) => ({
@@ -357,6 +496,9 @@ const autoLayoutStage: GeometryStage = {
       context.textLayoutMetrics,
       activeTextCreationProperties,
       context.textMeasurementAdmission,
+      context.reportOutput,
+      context.deferOutput,
+      context.baselineResource,
     );
   },
 };
@@ -402,6 +544,22 @@ const groupResizeStage: GeometryStage = {
           const baseChild = baseRead.getNode(childId);
           if (!baseChild) continue;
           const childTransform = baseChild.components.transform;
+          if (context.reportOutput)
+            for (const [axis, dimension, position] of [
+              ['inline', 'width', 'x'],
+              ['block', 'height', 'y'],
+            ] as const) {
+              reportFields(
+                context.reportOutput,
+                childId,
+                [dimension, position],
+                [
+                  { nodeId: id, quantity: `allocated-${axis}` },
+                  { nodeId: childId, quantity: `allocated-${axis}` },
+                  { nodeId: childId, quantity: `position-${axis}` },
+                ],
+              );
+            }
           setDesiredTransform(plan, childId, {
             ...childTransform,
             x: childTransform.x * scaleX,
@@ -440,7 +598,11 @@ const constraintsStage: GeometryStage = {
         (base && { width: base.width, height: base.height });
       if (
         !previous ||
-        (previous.width === current.width && previous.height === current.height)
+        (previous.width === current.width &&
+          previous.height === current.height &&
+          !baseRead
+            .getChildIds(id)
+            .some((childId) => context.constraintBaselines?.has(childId)))
       )
         continue;
       const children: ConstraintChildInput[] = [];
@@ -464,17 +626,54 @@ const constraintsStage: GeometryStage = {
           constraints: getNodeConstraints(child),
         });
       }
-      for (const [childId, patch] of resolveConstraints(
-        previous,
-        current,
-        children,
-      )) {
-        const child = read.getNode(childId);
-        if (child)
-          setDesiredTransform(plan, childId, {
-            ...child.components.transform,
-            ...patch,
-          });
+      if (context.reportOutput)
+        for (const child of children) {
+          for (const [axis, dimension, position] of [
+            ['inline', 'width', 'x'],
+            ['block', 'height', 'y'],
+          ] as const) {
+            const constraint =
+              child.constraints[axis === 'inline' ? 'horizontal' : 'vertical'];
+            const fields: GeometryTransformField[] =
+              constraint === 'scale'
+                ? [dimension, position]
+                : constraint === 'stretch'
+                  ? [dimension]
+                  : constraint === 'min'
+                    ? []
+                    : [position];
+            reportFields(context.reportOutput, child.id, fields, [
+              { nodeId: id, quantity: `allocated-${axis}` },
+              { nodeId: child.id, quantity: `allocated-${axis}` },
+              { nodeId: child.id, quantity: `position-${axis}` },
+            ]);
+          }
+        }
+      for (const input of children) {
+        const baselines = context.constraintBaselines?.get(input.id);
+        const old = {
+          width: baselines?.width?.parentExtent ?? previous.width,
+          height: baselines?.height?.parentExtent ?? previous.height,
+        };
+        const source = {
+          ...input,
+          transform: {
+            x: baselines?.width?.position ?? input.transform.x,
+            width: baselines?.width?.extent ?? input.transform.width,
+            y: baselines?.height?.position ?? input.transform.y,
+            height: baselines?.height?.extent ?? input.transform.height,
+          },
+        };
+        for (const [childId, patch] of resolveConstraints(old, current, [
+          source,
+        ])) {
+          const child = read.getNode(childId);
+          if (child)
+            setDesiredTransform(plan, childId, {
+              ...child.components.transform,
+              ...patch,
+            });
+        }
       }
     }
     return plan;
@@ -501,6 +700,54 @@ const autoFitStage: GeometryStage = {
       });
       const projection = projectAutoFitContainer(node, children);
       if (!projection) continue;
+      if (context.reportOutput) {
+        const axes = [
+          ['inline', 'width', 'x'],
+          ['block', 'height', 'y'],
+        ] as const;
+        const boundsInputs = axes.map(([axis]) => [
+          { nodeId: id, quantity: `allocated-${axis}` } as const,
+          ...children.flatMap((child) => {
+            const affine = transformAffine(child.components.transform);
+            const other = axis === 'inline' ? 'block' : 'inline';
+            const coupled = axis === 'inline' ? affine.c !== 0 : affine.b !== 0;
+            return [
+              { nodeId: child.id, quantity: `allocated-${axis}` } as const,
+              { nodeId: child.id, quantity: `position-${axis}` } as const,
+              { nodeId: child.id, quantity: `reservation-${axis}` } as const,
+              ...(coupled
+                ? [
+                    {
+                      nodeId: child.id,
+                      quantity: `allocated-${other}`,
+                    } as const,
+                  ]
+                : []),
+            ];
+          }),
+        ]);
+        const affine = transformAffine(node.components.transform);
+        for (const [index, [axis, dimension, position]] of axes.entries()) {
+          const inputs = boundsInputs[index]!;
+          // Child corner bounds use affine dimensions. Wrapper placement maps
+          // their new centre through its OLD affine, coupling both bounds and
+          // old extents only where the corresponding matrix coefficient does.
+          const coupled = axis === 'inline' ? affine.c !== 0 : affine.b !== 0;
+          reportFields(context.reportOutput, id, [dimension], inputs);
+          reportFields(
+            context.reportOutput,
+            id,
+            [position],
+            [
+              ...inputs,
+              { nodeId: id, quantity: `position-${axis}` },
+              ...(coupled ? boundsInputs[1 - index]! : []),
+            ],
+          );
+          for (const child of children)
+            reportFields(context.reportOutput, child.id, [position], inputs);
+        }
+      }
       const { x: offsetX, y: offsetY } = projection.childOffset;
       const transform = node.components.transform;
       const { width, height } = projection.transform;

@@ -247,20 +247,28 @@ describe('Tokens panel — List', () => {
   });
 
   it('closing the panel with an edit open keeps the valid edit', async () => {
-    const { user, doc, unmount } = await renderTokensPanel({ setup: seed });
+    const { user, doc, rerender } = await renderTokensPanel({ setup: seed });
     await user.click(screen.getByRole('button', { name: /^md/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
     const value = within(dialog).getByLabelText('Value');
     await user.clear(value);
     await user.type(value, '24');
 
-    unmount();
+    const undoBefore = doc.undo.undoStackLength;
+    // Close only the panel: the captured workspace/view stays mounted.
+    rerender(<div />);
     await waitFor(() =>
       expect(getTestToken(doc.tokenStore, 'core', 'space.md')?.value).toEqual({
         type: 'spacing',
         source: '24',
       }),
     );
+    expect(doc.undo.undoStackLength - undoBefore).toBe(1);
+    await act(async () => doc.undo.undoAsync());
+    expect(getTestToken(doc.tokenStore, 'core', 'space.md')?.value).toEqual({
+      type: 'spacing',
+      source: '16',
+    });
   });
 
   it('discards an invalid edit when another pill is opened', async () => {

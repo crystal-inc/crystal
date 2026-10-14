@@ -2,7 +2,11 @@ import { expect } from 'vitest';
 import * as Y from 'yjs';
 import { createNode, type NodeType } from '@repo/engine/nodes';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
-import { SceneGraph, LocalScene } from '@repo/engine/scene';
+import {
+  SceneGraph,
+  LocalScene,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import { SpatialIndex, WorldTransformCache } from '@repo/engine/geometry';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import { KeyboardEmitter } from '../../../src/core/KeyboardEmitter';
@@ -13,10 +17,7 @@ import {
   SceneGeometryProjection,
   SceneGeometrySystem,
 } from '../../../src/systems/SceneGeometryProjection';
-import {
-  graphGeometryRead,
-  writeGeometryPlan,
-} from '../../../src/systems/sceneGeometry/readPlan';
+import { graphGeometryRead } from '../../../src/systems/sceneGeometry/readPlan';
 import type {
   GesturePresence,
   PresenceProvider,
@@ -29,6 +30,7 @@ import {
 import type { GeometryStage } from '../../../src/systems/sceneGeometry/types';
 import { DEFAULT_GEOMETRY_STAGES } from '../../../src/systems/sceneGeometry/defaultStages';
 import { drainNodeChanges } from '../../_nodeChanges';
+import { effectiveSceneGraph } from '../../../src/rendering/helpers/effectiveSceneGraph';
 
 export function drain(graph: SceneGraph): DirtyFlags {
   const changes = drainNodeChanges(graph);
@@ -59,7 +61,7 @@ export function allDirty(): DirtyFlags {
     presence: false,
   };
 }
-function sizes(graph: SceneGraph) {
+function sizes(graph: SceneGraphLike) {
   return new Map(
     [...graph.getAllNodes()]
       .filter(([, n]) => n.components.children !== undefined)
@@ -82,7 +84,7 @@ function canonicalValue(value: unknown): unknown {
     );
   return value;
 }
-function plain(graph: SceneGraph) {
+function plain(graph: SceneGraphLike) {
   return [...graph.getAllNodes()].map(([id, n]) => ({
     id,
     parent: n.parentId,
@@ -203,6 +205,7 @@ export function fixtureState(
 ): CanvasStateProvider {
   const selection = nodeSelection();
   return {
+    isEditable: () => true,
     getScene: () => ({
       nodes: graph.getAllNodes(),
       rootIds: graph.getRootIds(),
@@ -235,6 +238,7 @@ export function fixtureState(
       isEnterLocked: () => false,
     }),
     canCommitDerivedGeometry: allowed,
+    canProjectDerivedGeometry: allowed,
     commitEphemeral: (fn) => graph.batchUpdate(fn),
     addNode: unexpectedTestCall,
     removeNode: unexpectedTestCall,
@@ -352,7 +356,7 @@ export function fixture(seed: Uint8Array, stages?: readonly GeometryStage[]) {
     system.takeFrameStats();
     drain(graph);
   }
-  const prior = sizes(graph);
+  const prior = sizes(effectiveSceneGraph(graph, local));
   return {
     doc,
     graph,
@@ -473,15 +477,20 @@ export function assertProjectionAuthority(
       expect(owner.graph.getNode(id)!.parentId).toBeNull();
       expect(system.getDiagnostics()).toEqual([]);
     }
+    const canonicalWidth = owner.graph.getNode(id)!.components.transform.width;
     owner.graph.updateComponent(id, 'transform', { x });
     const dirty = drain(owner.graph);
     if (scope === 'root' && kind === 'custom-stage')
       expect(dirty.transformPositionOnly?.get(id)).toBe(true);
     system.update(dirty);
-    if (kind === 'custom-stage')
-      expect(owner.graph.getNode(id)!.components.transform.width).toBe(
+    if (kind === 'custom-stage') {
+      expect(owner.local.getEffectiveNode(id)!.components.transform.width).toBe(
         Math.abs(x) + 100,
       );
+      expect(owner.graph.getNode(id)!.components.transform.width).toBe(
+        canonicalWidth,
+      );
+    }
     if (override) expect(calls).toBeGreaterThan(0);
     if (kind === 'default') {
       expect(owner.graph.getNode(id)!.components.transform).toMatchObject({
@@ -499,17 +508,35 @@ export function assertProjectionAuthority(
 export function full(owner: ReturnType<typeof fixture>) {
   const result = new SceneGeometryProjection({
     textLayoutMetrics: null,
-  }).project(graphGeometryRead(owner.graph), {
+  }).project(graphGeometryRead(effectiveSceneGraph(owner.graph, owner.local)), {
     previousContainerSizes: owner.prior,
   });
-  owner.graph.batchUpdate(() => writeGeometryPlan(owner.graph, result.patches));
+  // The full oracle projects received/initial data privately too. Compare its
+  // effective result and keep byte-level proof that neither path authored it.
+  const overlay = owner.local.forOwner('full-reference', {
+    role: 'derived-background',
+  });
+  overlay.batch(() => {
+    for (const [id, patch] of result.patches) {
+      const canonical = owner.graph.getNode(id)!;
+      const transform = Object.fromEntries(
+        Object.entries(patch.transform ?? {}).filter(
+          ([field, value]) =>
+            value !== Reflect.get(canonical.components.transform, field),
+        ),
+      );
+      overlay.overrideNode(id, { transform });
+    }
+  });
   return result;
 }
 export function compare(
   a: ReturnType<typeof fixture>,
   b: ReturnType<typeof fixture>,
 ) {
-  expect(plain(a.graph)).toEqual(plain(b.graph));
+  expect(plain(effectiveSceneGraph(a.graph, a.local))).toEqual(
+    plain(effectiveSceneGraph(b.graph, b.local)),
+  );
   expect(Y.encodeStateAsUpdate(a.doc)).toEqual(Y.encodeStateAsUpdate(b.doc));
   expect(Y.encodeSnapshot(Y.snapshot(a.doc))).toEqual(
     Y.encodeSnapshot(Y.snapshot(b.doc)),

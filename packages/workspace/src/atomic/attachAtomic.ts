@@ -1,8 +1,11 @@
+import {
+  assertLocalMutationAllowed,
+  type LocalOrigin,
+} from '@repo/engine/scene';
 import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import { ActionQueue } from './ActionQueue';
 import { AtomicContext } from './AtomicContext';
 import { AtomicError } from './AtomicError';
-import type { LocalOrigin } from '@repo/engine/scene';
 import {
   measureDevWork,
   devTrace,
@@ -70,7 +73,10 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     queue: devTraceObjectId(queue, 'queue'),
   }));
   doc.undo.setHistoryActionScheduler((action) =>
-    queue.runSyncOrEnqueue(action),
+    queue.runSyncOrEnqueue(() => {
+      assertLocalMutationAllowed(doc.ydoc);
+      action();
+    }),
   );
 
   async function runAtomic<T>(
@@ -85,6 +91,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
       doc: devTraceObjectId(doc, 'doc'),
       actionId: origin && 'actionId' in origin ? origin.actionId : null,
     }));
+    assertLocalMutationAllowed(doc.ydoc);
     const ctx = new AtomicContext(
       label,
       doc,
@@ -120,6 +127,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
         measureDevWork('atomic.body-sync', fn, () => ({ runtimeId, label })),
       );
       devTrace('atomic.run.body-resolved', () => ({ runtimeId, label }));
+      assertLocalMutationAllowed(doc.ydoc);
       measureDevWork(
         'atomic.commit',
         () => ctx.commit(),
@@ -170,6 +178,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
       // Reentrant inner call — bypass queue, run fn directly so its writes
       // flow into the outer atomic. Promise.resolve wraps sync results so
       // the signature stays Promise<T>.
+      assertLocalMutationAllowed(doc.ydoc);
       return Promise.resolve(fn());
     }
     devTrace('atomic.queued', () => ({ runtimeId, label }));
@@ -199,6 +208,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
   let warnedEphemeralOverlap = false;
 
   async function runEphemeral<T>(fn: () => T | Promise<T>): Promise<T> {
+    assertLocalMutationAllowed(doc.ydoc);
     if (ephemeralDepth === 0) {
       // NON-FATAL hazard, surfaced in EVERY env: `atomic` writes route through the
       // SAME WorkspaceDoc origin that ephemeral removes from trackedOrigins, so an

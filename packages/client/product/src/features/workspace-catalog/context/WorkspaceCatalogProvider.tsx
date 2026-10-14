@@ -66,7 +66,7 @@ async function acquireWorkspaceCatalog(
   invalidateCatalogQueries: () => Promise<void>,
   signal: AbortSignal,
 ): Promise<Acquired<WorkspaceCatalogContextValue>> {
-  const catalog = await service.createWorkspaceCatalog();
+  const catalog = await service.createWorkspaceCatalog(signal);
   const destroy = destroyOnce(catalog);
 
   try {
@@ -80,6 +80,7 @@ async function acquireWorkspaceCatalog(
     return {
       value: {
         catalog,
+        hosted: service.getHostedRuntime?.(catalog),
         identity,
         queryOptions: service.queryOptions,
         mutationOptions: service.mutationOptions,
