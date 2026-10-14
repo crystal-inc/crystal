@@ -38,7 +38,7 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
     selected: box('solid', WASH),
   };
   const label = document.createElement('div');
-  label.style.cssText = `position:absolute;display:none;font:500 11px/16px ${FONT};color:#fff;background-color:${INK};padding:2px 6px;border-radius:6px;white-space:nowrap`;
+  label.style.cssText = `position:absolute;display:none;font:500 11px/16px ${FONT};color:#fff;background-color:${INK};padding:2px 6px;border-radius:6px;box-shadow:0 0 0 1px rgba(255,255,255,.14);white-space:nowrap`;
 
   let busy = false;
   const pill = document.createElement('div');
