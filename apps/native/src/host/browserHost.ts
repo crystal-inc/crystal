@@ -345,7 +345,20 @@ export function createNativeBrowserHost(
         },
         setPicking: (on) => command('browser_set_picking', { on }),
         clearSelection: () => command('browser_clear_selection'),
-        setPickerBusy: (busy) => command('browser_set_picker_busy', { busy }),
+        // A background hint, not a user command: a failure must not read as a
+        // page error. Native drops stale pill presses on its own anyway.
+        setPickerBusy: (busy) => {
+          pending = pending.then(async () => {
+            if (closed || !created) return;
+            try {
+              await invoke('browser_set_picker_busy', { id, busy });
+            } catch (cause) {
+              if (import.meta.env.DEV)
+                console.warn('Could not mark the picker busy.', cause);
+            }
+          });
+          return pending;
+        },
         onAction(listener) {
           actionListeners.add(listener);
           return () => {
