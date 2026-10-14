@@ -1,4 +1,3 @@
-import { useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
@@ -10,7 +9,8 @@ import {
 import { env } from '@/env';
 import { useAuthServices } from '@/features/auth/core/authServices';
 import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
-import { usePages, useSelectedIds } from '@/features/editor/core/hooks';
+import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { startHostSession } from '../application/startHostSession';
 import { getClientHost } from '@/platform';
@@ -39,16 +39,7 @@ function ConnectedWorkspace({
 }) {
   const { session } = useAuthServices();
   const sync = useDocumentSync();
-  const { activePageId } = usePages();
-  const selectedIds = useSelectedIds();
-  const focus = useRef({
-    pageId: activePageId || null,
-    selectedIds: [...selectedIds],
-  });
-  focus.current = {
-    pageId: activePageId || null,
-    selectedIds: [...selectedIds].slice(0, 256),
-  };
+  const { page, selection } = useCanvasSession().binding.state;
   useMountEffect(() => {
     if (session.getSnapshot().status !== 'authenticated') return;
     const authorized = createAuthorizedFetch(session);
@@ -64,7 +55,15 @@ function ConnectedWorkspace({
           method: 'POST',
           signal,
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(input),
+          body: JSON.stringify({
+            ...input,
+            editorContext: {
+              pageId: page.getState().activePageId || null,
+              selectedIds: [
+                ...sceneSelectionNodeIds(selection.getState().selection),
+              ].slice(0, 256),
+            },
+          }),
         },
       );
       const body: unknown = await response.json();
@@ -93,7 +92,6 @@ function ConnectedWorkspace({
                 action: name === '__describe' ? 'describe' : 'call',
                 connectionId: context.connectionId,
                 documentId: document.id,
-                editorContext: focus.current,
                 ...(name === '__describe'
                   ? {}
                   : { name, args, callId: crypto.randomUUID() }),
@@ -113,7 +111,6 @@ function ConnectedWorkspace({
             action: 'release',
             connectionId,
             documentId: document.id,
-            editorContext: focus.current,
           });
         },
       },
