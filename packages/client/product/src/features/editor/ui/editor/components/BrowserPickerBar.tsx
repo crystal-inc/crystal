@@ -1,5 +1,5 @@
 import type { PickedElement } from '@repo/web-capture/bridge/protocol';
-import { Copy, Plus } from '@repo/ui-kit/icons';
+import { Copy, Plus, X } from '@repo/ui-kit/icons';
 import { TOP_BAR_TEXT_BUTTON_CLASS_NAME } from '@/features/editor/templates/primary/topBarStyles';
 
 const BUTTON_CLASS_NAME = `${TOP_BAR_TEXT_BUTTON_CLASS_NAME} disabled:pointer-events-none disabled:opacity-35`;
@@ -13,11 +13,14 @@ export function BrowserPickerBar({
   busy,
   onInsert,
   onCopy,
+  onClear,
 }: {
   selection: PickedElement;
   busy: boolean;
   onInsert: () => void;
   onCopy: () => void;
+  /** Drop the picked element; absent when the session cannot. */
+  onClear?: () => void;
 }) {
   return (
     <div
@@ -48,6 +51,17 @@ export function BrowserPickerBar({
         <Copy size={14} aria-hidden='true' className='mr-1.5' />
         Copy
       </button>
+      {onClear ? (
+        <button
+          type='button'
+          aria-label='Clear selection'
+          title='Clear selection'
+          onClick={onClear}
+          className={BUTTON_CLASS_NAME}
+        >
+          <X size={14} aria-hidden='true' />
+        </button>
+      ) : null}
     </div>
   );
 }
