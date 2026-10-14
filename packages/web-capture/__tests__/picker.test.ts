@@ -67,6 +67,18 @@ describe('picker', () => {
     expect(host!.shadowRoot).toBeNull(); // closed
   });
 
+  it('bounds every page-authored field of a picked element', () => {
+    const { picker, button, messages } = setup();
+    button.setAttribute('aria-label', 'x'.repeat(2000));
+    picker.setPicking(true);
+    click(button);
+    const last = messages.at(-1);
+    if (last?.type !== 'selection' || !last.selection) throw new Error('expected a selection');
+    expect(last.selection.name).toBe('x'.repeat(80));
+    expect(last.selection.tag.length).toBeLessThanOrEqual(32);
+    expect(last.selection.path.length).toBeLessThanOrEqual(512);
+  });
+
   it('reports a detached selection as gone', () => {
     const { picker, span, messages } = setup();
     picker.setPicking(true);
