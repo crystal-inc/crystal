@@ -46,6 +46,7 @@ import {
   Group as IconoirGroup,
   HalfMoon as IconoirHalfMoon,
   HomeSimpleDoor as IconoirHomeSimpleDoor,
+  Import as IconoirImport,
   Intersect as IconoirIntersect,
   KeyCommand as IconoirKeyCommand,
   LayoutLeft as IconoirLayoutLeft,
@@ -79,6 +80,7 @@ import {
   Ruler as IconoirRuler,
   Scissor as IconoirScissor,
   Search as IconoirSearch,
+  SelectWindow as IconoirSelectWindow,
   SelectPoint3d as IconoirSelectPoint3d,
   Settings as IconoirSettings,
   ShieldXmark as IconoirShieldXmark,
@@ -242,6 +244,7 @@ export const Hand = createIcon(IconoirDragHandGesture, 'Hand');
 export const ExternalLink = createIcon(IconoirOpenNewWindow, 'ExternalLink');
 export const Home = createIcon(IconoirHomeSimpleDoor, 'Home');
 export const Info = createIcon(IconoirInfoCircle, 'Info');
+export const InsertPage = createIcon(IconoirImport, 'InsertPage');
 export const ImageIcon = createIcon(IconoirMediaImage, 'ImageIcon');
 export const LayoutGrid = createIcon(IconoirViewGrid, 'LayoutGrid');
 export const Link = createIcon(IconoirLink, 'Link');
@@ -284,6 +287,7 @@ export const Pen = createIcon(IconoirDesignNib, 'Pen');
 export const PenTool = createIcon(IconoirDesignNib, 'PenTool');
 export const Pencil = createIcon(IconoirEditPencil, 'Pencil');
 export const Pentagon = createIcon(IconoirPentagon, 'Pentagon');
+export const PickElement = createIcon(IconoirSelectWindow, 'PickElement');
 export const Pin = createIcon(IconoirPin, 'Pin');
 export const Pipette = createIcon(IconoirColorPicker, 'Pipette');
 export const Play = createIcon(IconoirPlay, 'Play');
