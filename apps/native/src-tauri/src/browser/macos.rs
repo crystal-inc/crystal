@@ -516,6 +516,28 @@ fn allowed_url(value: &str, denied: &[url::Origin]) -> bool {
             && !denied.contains(&url.origin())
     })
 }
+/// A ⌘ key equivalent the guest answers itself while it holds keyboard focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GuestShortcut {
+    FocusAddress,
+    Reload,
+    Back,
+    Forward,
+    TogglePicking,
+}
+/// Maps the key a ⌘ press produced (`charactersIgnoringModifiers`, which keeps
+/// Shift's case) to the guest's own shortcut. ⇧⌘C toggles the element picker,
+/// the same binding the editor uses while it holds focus.
+fn guest_shortcut(key: &str, shift: bool) -> Option<GuestShortcut> {
+    match key.to_ascii_lowercase().as_str() {
+        "l" => Some(GuestShortcut::FocusAddress),
+        "r" => Some(GuestShortcut::Reload),
+        "[" => Some(GuestShortcut::Back),
+        "]" => Some(GuestShortcut::Forward),
+        "c" if shift => Some(GuestShortcut::TogglePicking),
+        _ => None,
+    }
+}
 // Native shortcuts stay with the actual first-responder surface. No guest JS
 // bridge is needed to focus the address control in the trusted document.
 define_class!(
@@ -531,13 +553,24 @@ define_class!(
             let flags = event.modifierFlags();
             if is_focused(self) && flags.contains(NSEventModifierFlags::Command) && !flags.intersects(NSEventModifierFlags::Control | NSEventModifierFlags::Option) {
                 let key = event.charactersIgnoringModifiers().map(|key| key.to_string()).unwrap_or_default();
-                unsafe { match key.to_ascii_lowercase().as_str() {
-                    "l" => { if let Some(delegate) = self.ivars().get().as_ref() { delegate.focus_address(); } return objc2::runtime::Bool::YES; },
-                    "r" => { if let Some(delegate) = self.ivars().get().as_ref() { reload_view(self, delegate); } return objc2::runtime::Bool::YES; },
-                    "[" => { self.goBack(); return objc2::runtime::Bool::YES; },
-                    "]" => { self.goForward(); return objc2::runtime::Bool::YES; },
-                    _ => (),
-                } }
+                if let Some(shortcut) = guest_shortcut(&key, flags.contains(NSEventModifierFlags::Shift)) {
+                    unsafe { match shortcut {
+                        GuestShortcut::FocusAddress => { if let Some(delegate) = self.ivars().get().as_ref() { delegate.focus_address(); } },
+                        GuestShortcut::Reload => { if let Some(delegate) = self.ivars().get().as_ref() { reload_view(self, delegate); } },
+                        GuestShortcut::Back => { self.goBack(); },
+                        GuestShortcut::Forward => { self.goForward(); },
+                        // The page holds keyboard focus after a pick, so the
+                        // editor's own shortcut never sees this key: toggle the
+                        // picker here, from the state the capture world reported.
+                        GuestShortcut::TogglePicking => {
+                            if let Some(delegate) = self.ivars().get().as_ref() {
+                                let script = if delegate.ivars().picking.get() { SET_PICKING_OFF } else { SET_PICKING_ON };
+                                evaluate_in_capture_world(self, script, self.mtm());
+                            }
+                        },
+                    } }
+                    return objc2::runtime::Bool::YES;
+                }
             }
             unsafe { msg_send![super(self), performKeyEquivalent: event] }
         }
@@ -866,12 +899,13 @@ pub(super) fn set_picking(id: &str, on: bool) -> Result<(), String> {
     run_in_capture_world(
         id,
         if on {
-            "globalThis.__crystalWebCapture?.setPicking(true)"
+            SET_PICKING_ON
         } else {
             SET_PICKING_OFF
         },
     )
 }
+const SET_PICKING_ON: &str = "globalThis.__crystalWebCapture?.setPicking(true)";
 const SET_PICKING_OFF: &str = "globalThis.__crystalWebCapture?.setPicking(false)";
 /// Drops the picked element in the guest's current document.
 pub(super) fn clear_selection(id: &str) -> Result<(), String> {
@@ -1046,4 +1080,29 @@ pub(super) fn load_html(id: &str, document: BrowserHtmlDocument) -> Result<(), S
         guest.delegate.emit();
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{guest_shortcut, GuestShortcut};
+
+    #[test]
+    fn shift_command_c_toggles_picking_whatever_its_case() {
+        assert_eq!(guest_shortcut("C", true), Some(GuestShortcut::TogglePicking));
+        assert_eq!(guest_shortcut("c", true), Some(GuestShortcut::TogglePicking));
+    }
+
+    #[test]
+    fn command_c_without_shift_stays_copy() {
+        assert_eq!(guest_shortcut("c", false), None);
+    }
+
+    #[test]
+    fn navigation_shortcuts_are_unchanged() {
+        assert_eq!(guest_shortcut("l", false), Some(GuestShortcut::FocusAddress));
+        assert_eq!(guest_shortcut("r", false), Some(GuestShortcut::Reload));
+        assert_eq!(guest_shortcut("[", false), Some(GuestShortcut::Back));
+        assert_eq!(guest_shortcut("]", false), Some(GuestShortcut::Forward));
+        assert_eq!(guest_shortcut("x", true), None);
+    }
 }
