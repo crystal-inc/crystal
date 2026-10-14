@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BrowserState } from '@repo/product/platform';
 import { createNativeBrowserHost } from '../../src/host/browserHost';
 
-const committed: BrowserState = {
+/** The native wire state; the adapter owns `selection` itself. */
+const committed: Omit<BrowserState, 'selection'> = {
   url: 'http://localhost:5173/editor',
   title: 'Local app',
   loading: false,
@@ -13,6 +14,15 @@ const committed: BrowserState = {
   notice: null,
   focused: true,
   profilePersistent: false,
+  documentId: 1,
+  picking: false,
+};
+
+const PICKED = {
+  name: 'Go',
+  tag: 'button',
+  path: 'main > button',
+  rect: { x: 1, y: 2, width: 3, height: 4 },
 };
 
 function transport(
@@ -271,7 +281,7 @@ describe('native browser session', () => {
     session.subscribe(changed);
     native.send({ type: 'state', state: committed });
     const snapshot = session.getSnapshot();
-    expect(snapshot).toEqual(committed);
+    expect(snapshot).toEqual({ ...committed, selection: null });
     native.send({ type: 'state', state: { ...committed } });
     expect(session.getSnapshot()).toBe(snapshot);
     expect(changed).toHaveBeenCalledOnce();
@@ -325,4 +335,182 @@ it('rejects ambiguous browser initialization before creating a native guest', as
   });
   await expect(session.readiness).rejects.toThrow('either');
   expect(native.invoke).not.toHaveBeenCalled();
+});
+
+describe('native browser picker and capture', () => {
+  it('publishes picker selection for the current document only', async () => {
+    const native = transport();
+    const session = native.host.create({ id: 's1' });
+    await session.readiness;
+    native.send({
+      type: 'state',
+      state: { ...committed, documentId: 3, picking: true },
+    });
+    native.send({ type: 'selection', documentId: 2, selection: PICKED });
+    expect(session.getSnapshot().selection).toBeNull();
+    native.send({ type: 'selection', documentId: 3, selection: PICKED });
+    expect(session.getSnapshot().selection).toEqual(PICKED);
+    expect(session.getSnapshot().picking).toBe(true);
+    native.send({
+      type: 'state',
+      state: { ...committed, documentId: 3, picking: false },
+    });
+    expect(session.getSnapshot().selection).toEqual(PICKED);
+    native.send({
+      type: 'state',
+      state: { ...committed, documentId: 4, picking: false },
+    });
+    expect(session.getSnapshot().selection).toBeNull();
+    native.send({ type: 'selection', documentId: 4, selection: PICKED });
+    native.send({ type: 'selection', documentId: 4, selection: null });
+    expect(session.getSnapshot().selection).toBeNull();
+    expect(session.getSnapshot().error).toBeNull();
+  });
+
+  it.each([
+    { type: 'selection', documentId: 1, selection: { ...PICKED, name: 7 } },
+    {
+      type: 'selection',
+      documentId: 1,
+      selection: { ...PICKED, path: 'x'.repeat(513) },
+    },
+    {
+      type: 'selection',
+      documentId: 1,
+      selection: { ...PICKED, rect: { ...PICKED.rect, width: Infinity } },
+    },
+    { type: 'selection', documentId: -1, selection: null },
+    { type: 'state', state: { ...committed, documentId: 1.5 } },
+    { type: 'state', state: { ...committed, picking: 'yes' } },
+  ])('rejects a malformed picker event: %j', async (event) => {
+    const native = transport();
+    const session = native.host.create({ id: 'bad' });
+    await session.readiness;
+    native.send({ type: 'state', state: committed });
+    native.send(event);
+    expect(session.getSnapshot().error).toBe('Invalid native browser event.');
+    expect(session.getSnapshot().selection).toBeNull();
+  });
+
+  it('captures through browser_capture and maps failures without throwing', async () => {
+    const native = transport();
+    const session = native.host.create({ id: 's1' });
+    await session.readiness;
+    native.invoke.mockResolvedValueOnce(
+      JSON.stringify({
+        ok: true,
+        layerTree: { root: {} },
+        warnings: [],
+        unresolvedAssets: 2,
+      }) as never,
+    );
+    await expect(session.capture!('selection', 3)).resolves.toEqual({
+      ok: true,
+      layerTree: { root: {} },
+      warnings: [],
+      unresolvedAssets: 2,
+    });
+    expect(native.invoke).toHaveBeenLastCalledWith('browser_capture', {
+      id: 's1',
+      target: 'selection',
+      documentId: 3,
+    });
+    native.invoke.mockRejectedValueOnce('stale-document');
+    await expect(session.capture!('page', 3)).resolves.toEqual({
+      ok: false,
+      error: 'stale-document',
+      message: 'The page changed before it could be captured.',
+    });
+    native.invoke.mockRejectedValueOnce('capture-timeout');
+    await expect(session.capture!('page', 3)).resolves.toMatchObject({
+      ok: false,
+      error: 'capture-timeout',
+    });
+    native.invoke.mockRejectedValueOnce('capture-too-large');
+    await expect(session.capture!('page', 3)).resolves.toMatchObject({
+      ok: false,
+      error: 'capture-too-large',
+    });
+    native.invoke.mockRejectedValueOnce('Browser session is closed');
+    await expect(session.capture!('page', 3)).resolves.toEqual({
+      ok: false,
+      error: 'capture-failed',
+      message: 'This page could not be captured.',
+    });
+    native.invoke.mockResolvedValueOnce('not json' as never);
+    await expect(session.capture!('page', 3)).resolves.toMatchObject({
+      ok: false,
+      error: 'capture-failed',
+    });
+    native.invoke.mockResolvedValueOnce(
+      JSON.stringify({ ok: true, layerTree: {}, warnings: [] }) as never,
+    );
+    await expect(session.capture!('page', 3)).resolves.toMatchObject({
+      ok: false,
+      error: 'capture-failed',
+    });
+    expect(session.getSnapshot().error).toBeNull();
+  });
+
+  it('keeps the bundle\'s own failure and message, mapping `failed` to capture-failed', async () => {
+    const native = transport();
+    const session = native.host.create({ id: 'bundle' });
+    await session.readiness;
+    native.invoke.mockResolvedValueOnce(
+      JSON.stringify({
+        ok: false,
+        error: 'element-detached',
+        message: 'The picked element is gone.',
+      }) as never,
+    );
+    await expect(session.capture!('selection', 1)).resolves.toEqual({
+      ok: false,
+      error: 'element-detached',
+      message: 'The picked element is gone.',
+    });
+    native.invoke.mockResolvedValueOnce(
+      JSON.stringify({ ok: false, error: 'failed', message: 'Boom.' }) as never,
+    );
+    await expect(session.capture!('page', 1)).resolves.toEqual({
+      ok: false,
+      error: 'capture-failed',
+      message: 'Boom.',
+    });
+    native.invoke.mockResolvedValueOnce(
+      JSON.stringify({ ok: false, error: 'mystery', message: 'x' }) as never,
+    );
+    await expect(session.capture!('page', 1)).resolves.toMatchObject({
+      ok: false,
+      error: 'capture-failed',
+    });
+  });
+
+  it('answers unavailable without crossing the boundary when no guest exists', async () => {
+    const native = transport();
+    const session = native.host.create({ id: 'closed' });
+    await session.readiness;
+    await session.close();
+    await expect(session.capture!('page', 1)).resolves.toMatchObject({
+      ok: false,
+      error: 'unavailable',
+    });
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      'browser_capture',
+      expect.anything(),
+    );
+  });
+
+  it('toggles picking and clears the selection through native commands', async () => {
+    const native = transport();
+    const session = native.host.create({ id: 's1' });
+    await session.setPicking!(true);
+    expect(native.invoke).toHaveBeenLastCalledWith('browser_set_picking', {
+      id: 's1',
+      on: true,
+    });
+    await session.clearSelection!();
+    expect(native.invoke).toHaveBeenLastCalledWith('browser_clear_selection', {
+      id: 's1',
+    });
+  });
 });

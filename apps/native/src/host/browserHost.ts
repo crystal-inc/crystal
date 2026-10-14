@@ -1,9 +1,15 @@
 import {
   normalizeBrowserUrl,
+  type BrowserCaptureError,
+  type BrowserCaptureResult,
   type BrowserHost,
   type BrowserState,
   type BrowserViewRect,
 } from '@repo/product/platform';
+import type {
+  CaptureTarget,
+  PickedElement,
+} from '@repo/web-capture/bridge/protocol';
 
 type NativeInvoke = (
   command: string,
@@ -15,7 +21,117 @@ function invalidEvent(): Error {
   return new Error('Invalid native browser event.');
 }
 
-function browserState(value: unknown): BrowserState {
+/** The state native reports; the adapter owns `selection` itself. */
+type BrowserWireState = Omit<BrowserState, 'selection'>;
+
+const MAX_PICKED_TEXT = 512;
+
+function documentId(value: unknown): number {
+  if (!Number.isSafeInteger(value) || (value as number) < 0)
+    throw invalidEvent();
+  return value as number;
+}
+
+function pickedText(value: unknown): string {
+  if (typeof value !== 'string' || value.length > MAX_PICKED_TEXT)
+    throw invalidEvent();
+  return value;
+}
+
+function pickedElement(value: unknown): PickedElement | null {
+  if (value === null) return null;
+  if (!value || typeof value !== 'object') throw invalidEvent();
+  const picked = value as Record<string, unknown>;
+  const rect = picked.rect as Record<string, unknown> | null | undefined;
+  if (!rect || typeof rect !== 'object') throw invalidEvent();
+  const { x, y, width, height } = rect;
+  if (
+    ![x, y, width, height].every(
+      (n) => typeof n === 'number' && Number.isFinite(n),
+    )
+  )
+    throw invalidEvent();
+  return {
+    name: pickedText(picked.name),
+    tag: pickedText(picked.tag),
+    path: pickedText(picked.path),
+    rect: {
+      x: x as number,
+      y: y as number,
+      width: width as number,
+      height: height as number,
+    },
+  };
+}
+
+const CAPTURE_MESSAGES = {
+  'stale-document': 'The page changed before it could be captured.',
+  'capture-timeout': 'The page took too long to capture.',
+  'capture-too-large': 'This page is too large to capture.',
+  'capture-failed': 'This page could not be captured.',
+} as const;
+
+const BUNDLE_CAPTURE_ERRORS: Readonly<Record<string, BrowserCaptureError>> = {
+  'element-detached': 'element-detached',
+  'no-selection': 'no-selection',
+  limit: 'limit',
+  failed: 'capture-failed',
+};
+
+function captureFailure(
+  error: keyof typeof CAPTURE_MESSAGES,
+): BrowserCaptureResult {
+  return { ok: false, error, message: CAPTURE_MESSAGES[error] };
+}
+
+/** Native rejections are plain strings; anything unrecognized is a failed capture. */
+function captureRejection(cause: unknown): BrowserCaptureResult {
+  return captureFailure(
+    cause === 'stale-document' ||
+      cause === 'capture-timeout' ||
+      cause === 'capture-too-large'
+      ? cause
+      : 'capture-failed',
+  );
+}
+
+/** The bundle's `CaptureResponse` JSON, relayed verbatim by native. */
+function captureResponse(value: unknown): BrowserCaptureResult {
+  let parsed: unknown;
+  try {
+    parsed = typeof value === 'string' ? JSON.parse(value) : undefined;
+  } catch {
+    return captureFailure('capture-failed');
+  }
+  if (!parsed || typeof parsed !== 'object')
+    return captureFailure('capture-failed');
+  const response = parsed as Record<string, unknown>;
+  if (response.ok === true) {
+    if (
+      !response.layerTree ||
+      typeof response.layerTree !== 'object' ||
+      !Array.isArray(response.warnings) ||
+      !Number.isSafeInteger(response.unresolvedAssets) ||
+      (response.unresolvedAssets as number) < 0
+    )
+      return captureFailure('capture-failed');
+    return {
+      ok: true,
+      layerTree: response.layerTree,
+      warnings: response.warnings,
+      unresolvedAssets: response.unresolvedAssets as number,
+    };
+  }
+  const error =
+    response.ok === false && typeof response.error === 'string'
+      ? BUNDLE_CAPTURE_ERRORS[response.error]
+      : undefined;
+  if (!error || typeof response.message !== 'string')
+    return captureFailure('capture-failed');
+  return { ok: false, error, message: response.message };
+}
+
+function browserState(value: unknown): BrowserWireState {
   if (!value || typeof value !== 'object') throw invalidEvent();
   const state = value as Record<string, unknown>;
   if (
@@ -31,7 +147,8 @@ function browserState(value: unknown): BrowserState {
     !(state.errorUrl === null || typeof state.errorUrl === 'string') ||
     !(state.notice === null || typeof state.notice === 'string') ||
     typeof state.focused !== 'boolean' ||
-    typeof state.profilePersistent !== 'boolean'
+    typeof state.profilePersistent !== 'boolean' ||
+    typeof state.picking !== 'boolean'
   )
     throw invalidEvent();
   return {
@@ -49,6 +166,8 @@ function browserState(value: unknown): BrowserState {
     notice: state.notice,
     focused: state.focused,
     profilePersistent: state.profilePersistent,
+    documentId: documentId(state.documentId),
+    picking: state.picking,
   };
 }
 
@@ -89,6 +208,9 @@ export function createNativeBrowserHost(
         notice: null,
         focused: false,
         profilePersistent: false,
+        documentId: 0,
+        picking: false,
+        selection: null,
       };
       const listeners = new Set<() => void>();
       let closed = false;
@@ -112,8 +234,19 @@ export function createNativeBrowserHost(
         try {
           if (!value || typeof value !== 'object') throw invalidEvent();
           const event = value as Record<string, unknown>;
-          if (event.type === 'state') publish(browserState(event.state));
-          else if (event.type === 'open-url' && typeof event.url === 'string')
+          if (event.type === 'state') {
+            const next = browserState(event.state);
+            publish({
+              ...next,
+              // A picked element belongs to the document it was picked in.
+              selection:
+                next.documentId === state.documentId ? state.selection : null,
+            });
+          } else if (event.type === 'selection') {
+            const id = documentId(event.documentId);
+            const selection = pickedElement(event.selection);
+            if (id === state.documentId) publish({ ...state, selection });
+          } else if (event.type === 'open-url' && typeof event.url === 'string')
             onOpenUrl?.(normalizeBrowserUrl(event.url));
           else if (event.type === 'focus-address') onFocusAddress?.();
           else throw invalidEvent();
@@ -186,6 +319,30 @@ export function createNativeBrowserHost(
             rect: browserBounds(bounds),
             visible,
           }));
+        },
+        setPicking: (on) => command('browser_set_picking', { on }),
+        clearSelection: () => command('browser_clear_selection'),
+        // Not queued through `command`: a capture answers its own failure
+        // instead of reporting it in the snapshot.
+        async capture(target: CaptureTarget, captureDocumentId: number) {
+          await readiness.catch(() => undefined);
+          if (closed || !created)
+            return {
+              ok: false,
+              error: 'unavailable',
+              message: 'The browser is not available.',
+            };
+          try {
+            return captureResponse(
+              await invoke('browser_capture', {
+                id,
+                target,
+                documentId: captureDocumentId,
+              }),
+            );
+          } catch (cause) {
+            return captureRejection(cause);
+          }
         },
         close() {
           if (closing) return closing;

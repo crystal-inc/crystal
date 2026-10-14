@@ -1,3 +1,8 @@
+import type {
+  CaptureTarget,
+  PickedElement,
+} from '@repo/web-capture/bridge/protocol';
+
 export interface BrowserHtmlDocument {
   readonly html: string;
   readonly title: string;
@@ -18,7 +23,37 @@ export interface BrowserState {
   readonly notice: string | null;
   readonly focused: boolean;
   readonly profilePersistent: boolean;
+  /** Changes whenever the guest commits a navigation to a new document. */
+  readonly documentId: number;
+  /** Whether the element picker is running in the current document. */
+  readonly picking: boolean;
+  /** The element picked in the current document; reset when `documentId` changes. */
+  readonly selection: PickedElement | null;
 }
+
+export type BrowserCaptureError =
+  | 'stale-document'
+  | 'capture-timeout'
+  | 'capture-too-large'
+  | 'capture-failed'
+  | 'element-detached'
+  | 'no-selection'
+  | 'limit'
+  | 'unavailable';
+
+export type BrowserCaptureResult =
+  | {
+      readonly ok: true;
+      readonly layerTree: unknown;
+      readonly warnings: readonly unknown[];
+      readonly unresolvedAssets: number;
+    }
+  | {
+      readonly ok: false;
+      readonly error: BrowserCaptureError;
+      /** User-facing explanation of the failure. */
+      readonly message: string;
+    };
 
 /** Content bounds in the main webview's CSS pixels, below browser controls. */
 export interface BrowserViewRect {
@@ -51,6 +86,17 @@ export interface BrowserSession {
   updateView(rect: BrowserViewRect, visible: boolean): Promise<void>;
   /** Terminal and idempotent, including while native creation is pending. */
   close(): Promise<void>;
+  /** Present when the host can pick elements; failures land in the snapshot. */
+  setPicking?(on: boolean): Promise<void>;
+  clearSelection?(): Promise<void>;
+  /**
+   * Captures the page or the picked element of document `documentId`. Never
+   * rejects: every failure, including transport errors, resolves `ok: false`.
+   */
+  capture?(
+    target: CaptureTarget,
+    documentId: number,
+  ): Promise<BrowserCaptureResult>;
 }
 
 export interface BrowserHost {
