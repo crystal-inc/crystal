@@ -107,7 +107,7 @@ async function pick(page: Page) {
 }
 
 describe('picker action pill (real pointer)', () => {
-  it('a real click on Insert or Copy posts the action; the page never sees it', async () => {
+  it('a real click on Insert or Copy posts the action; page bubbling listeners never see it', async () => {
     const { page, cdp } = await boot();
     await pick(page);
     expect((await messages(page)).at(-1)).toMatchObject({
@@ -154,6 +154,27 @@ describe('picker action pill (real pointer)', () => {
     await realClick(page, cdp, 'Clear selection');
     expect((await messages(page)).at(-1)).toEqual({ type: 'selection', selection: null });
     expect(await pillButton(cdp, 'Insert')).toBeNull();
+    await page.close();
+  });
+
+  it('posts nothing while the editor marks the picker busy, and resumes after', async () => {
+    const { page, cdp } = await boot();
+    await pick(page);
+    const setBusy = (on: boolean) =>
+      page.evaluate(
+        (value) =>
+          (window as unknown as { __crystalWebCapture: { setBusy(on: boolean): void } }).__crystalWebCapture.setBusy(value),
+        on,
+      );
+    await setBusy(true);
+    await realClick(page, cdp, 'Insert');
+    await realClick(page, cdp, 'Copy');
+    expect((await messages(page)).filter((m) => m.type === 'action')).toEqual([]);
+    await setBusy(false);
+    await realClick(page, cdp, 'Copy');
+    expect((await messages(page)).filter((m) => m.type === 'action')).toEqual([
+      { type: 'action', action: 'copy' },
+    ]);
     await page.close();
   });
 });

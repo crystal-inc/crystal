@@ -185,4 +185,35 @@ describe('picker overlay', () => {
     expect(button('Insert').disabled).toBe(false);
     expect((root().querySelector('[role="progressbar"]') as HTMLElement).style.display).toBe('none');
   });
+
+  it('hides the pill and label when the selection is scrolled out of view', () => {
+    const { picker, span } = setup({ x: 100, y: -400, width: 200, height: 50 });
+    picker.setPicking(true);
+    click(span);
+    const { pill, label, selected } = parts();
+    expect(pill.style.display).toBe('none');
+    expect(label.style.display).toBe('none');
+    expect(selected.style.display).toBe('block');
+    rects.set(span, { x: 100, y: 100, width: 200, height: 50 });
+    window.dispatchEvent(new Event('scroll'));
+    expect(pill.style.display).toBe('flex');
+  });
+
+  it('setBusy (the editor busy for the whole operation) shows the spinner and disables actions', () => {
+    const { picker, span } = setup();
+    picker.setPicking(true);
+    click(span);
+    const spinner = () => root().querySelector('[role="progressbar"]') as HTMLElement;
+    picker.setBusy(true);
+    picker.setBusy(true);
+    expect(spinner().style.display).not.toBe('none');
+    expect(button('Insert').disabled).toBe(true);
+    expect(button('Copy').disabled).toBe(true);
+    // A capture's own busy mark nests inside the editor's.
+    picker.markBusy()();
+    expect(button('Insert').disabled).toBe(true);
+    picker.setBusy(false);
+    expect(spinner().style.display).toBe('none');
+    expect(button('Copy').disabled).toBe(false);
+  });
 });
