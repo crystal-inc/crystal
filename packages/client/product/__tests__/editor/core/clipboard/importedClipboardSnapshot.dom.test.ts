@@ -12,7 +12,10 @@ import { SAMPLE_ASSET_DATA_URL } from '@repo/workspace/web-import/testing';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { createWorkspaceClipboardTransfer } from '@/features/editor/core/clipboard/createWorkspaceClipboardTransfer';
-import { copyCapturedLayers } from '@/features/editor/core/clipboard/importedClipboardSnapshot';
+import {
+  beginClipboardCopy,
+  copyCapturedLayers,
+} from '@/features/editor/core/clipboard/importedClipboardSnapshot';
 
 /** A second, distinct payload so the background and the photo are two assets. */
 const BACKGROUND_DATA_URL = 'data:image/png;base64,AAECAwQFBgc=';
@@ -61,6 +64,7 @@ afterEach(async () => {
   for (const doc of documents.splice(0)) await doc.destroy();
   setInternalClipboard([]);
   Reflect.deleteProperty(navigator, 'clipboard');
+  vi.restoreAllMocks();
 });
 
 async function editorFor(workspaceId: string) {
@@ -104,7 +108,7 @@ it('pastes a copied browser capture with every image it references', async () =>
   const failures = vi.spyOn(console, 'error');
   const target = await editorFor('browser-copy-target');
 
-  await copyCapturedLayers(ir);
+  copyCapturedLayers(ir);
   await pasteFromKeyboard(target.interactionTasks);
 
   expect(failures).not.toHaveBeenCalled();
@@ -121,7 +125,6 @@ it('pastes a copied browser capture with every image it references', async () =>
   const [photo] = target.graph.getChildren(rootId!);
   expect(photo?.name).toBe('Photo');
   expect(target.doc.getImage(photo!.components.image!.src)).toBeTruthy();
-  failures.mockRestore();
 });
 
 it('pastes the same capture into two workspaces as independent copies', async () => {
@@ -129,7 +132,7 @@ it('pastes the same capture into two workspaces as independent copies', async ()
   const first = await editorFor('browser-copy-first');
   const second = await editorFor('browser-copy-second');
 
-  await copyCapturedLayers(ir);
+  copyCapturedLayers(ir);
   await pasteFromKeyboard(first.interactionTasks);
   handlers.shift()!.destroy();
   await pasteFromKeyboard(second.interactionTasks);
@@ -144,10 +147,30 @@ it('pastes the same capture into two workspaces as independent copies', async ()
   expect(sourceIds.has(secondRoot!)).toBe(false);
 });
 
-it('clears the system clipboard so the next paste reaches the capture', async () => {
+it('publishes the capture without touching the system clipboard', async () => {
   const ir = await convertWebLayersToSourceIR(capturedCard);
+  const target = await editorFor('browser-copy-publish-only');
 
-  await copyCapturedLayers(ir);
+  copyCapturedLayers(ir);
+  await pasteFromKeyboard(target.interactionTasks);
 
+  expect(writeText).not.toHaveBeenCalled();
+  expect(target.graph.getRootIds()).toHaveLength(1);
+});
+
+it('clears the system clipboard synchronously when a copy begins', async () => {
+  const cleared = beginClipboardCopy();
+
+  // No await yet: the write must be requested inside the user's gesture.
+  expect(writeText).toHaveBeenCalledTimes(1);
   expect(writeText).toHaveBeenCalledWith('');
+  await expect(cleared).resolves.toBeUndefined();
+});
+
+it('rejects a copy begun where the system clipboard is unavailable', async () => {
+  Reflect.deleteProperty(navigator, 'clipboard');
+
+  await expect(beginClipboardCopy()).rejects.toThrow(
+    'The system clipboard is unavailable',
+  );
 });
