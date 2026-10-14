@@ -93,6 +93,21 @@ export function setInternalClipboard(ids: readonly string[]): void {
   internalClipboard = { items: [] };
 }
 
+/**
+ * Publish clipboard items that were not copied from this graph (e.g. a browser
+ * capture). Each subtree is validated before anything is published, so a
+ * malformed item keeps the prior buffer.
+ */
+export function publishInternalClipboard(
+  items: readonly InternalClipboardItem[],
+  transfer?: unknown,
+): void {
+  for (const item of items)
+    if (item.kind === 'subtree' && item.nodes[0]?.id !== item.rootId)
+      throw new Error('A clipboard subtree must start with its root node');
+  internalClipboard = { items, transfer };
+}
+
 export function captureInternalClipboard(
   graph: Pick<SceneGraphLike, 'getNode' | 'getParent' | 'getDescendants'>,
   ids: readonly string[],

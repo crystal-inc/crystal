@@ -341,6 +341,40 @@ class WorkspaceClipboardSnapshot {
   }
 }
 
+/**
+ * Source id of content that never lived in a workspace. Workspace ids carry no
+ * scheme, so this can never equal a paste target: the snapshot is always foreign.
+ */
+const FOREIGN_SOURCE = 'foreign:browser-capture';
+
+/**
+ * A copy that never lived in a workspace (a browser capture): it always pastes
+ * as foreign literals, staging its own image bytes and restoring its own fonts.
+ */
+export function createForeignClipboardSnapshot(
+  items: ClipboardItems,
+  resources: {
+    readonly images: readonly WorkspaceBinaryResourceBundle['images'][number][];
+    readonly fonts: readonly WorkspaceBinaryResourceBundle['fonts'][number][];
+  },
+): unknown {
+  return new WorkspaceClipboardSnapshot(
+    FOREIGN_SOURCE,
+    items,
+    items,
+    undefined,
+    {
+      images: [...resources.images],
+      fonts: resources.fonts.map((resource) => ({
+        resource,
+        options: { weight: resource.weight, italic: resource.italic },
+        unicodeRanges: undefined,
+      })),
+      missingImages: [],
+    },
+  );
+}
+
 function captureResources(doc: WorkspaceDoc, nodes: readonly BaseNode[]) {
   const imageIds = new Set<string>();
   const fontTuples = new Set<string>();
