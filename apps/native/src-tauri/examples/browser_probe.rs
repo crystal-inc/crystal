@@ -4,7 +4,10 @@
 #[path = "../src/browser/types.rs"]
 mod types;
 #[cfg(target_os = "macos")]
-use types::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState};
+use types::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement};
+#[cfg(target_os = "macos")]
+#[path = "../src/browser/capture.rs"]
+mod capture;
 #[cfg(target_os = "macos")]
 #[path = "../src/browser/macos.rs"]
 mod native;
@@ -63,7 +66,7 @@ fn main() {
                     "must not download",
                 )
             } else {
-                ("200 OK", "", "<!doctype html><title>Probe page</title><input id='field'><input id='file' type='file'><a id='popup' href='/popup' target='_blank'>popup</a><a id='download' href='/download' download>download</a><script>window.probeCounter=0;setInterval(()=>window.probeCounter++,100)</script>")
+                ("200 OK", "", "<!doctype html><title>Probe page</title><h1>Probe heading</h1><input id='field'><input id='file' type='file'><a id='popup' href='/popup' target='_blank'>popup</a><a id='download' href='/download' download>download</a><script>window.probeCounter=0;setInterval(()=>window.probeCounter++,100)</script>")
             };
             let response = format!("HTTP/1.1 {status}\r\nContent-Type: text/html\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             let _ = socket.write_all(response.as_bytes());
@@ -77,6 +80,24 @@ fn main() {
                 .last()
                 .is_some_and(|event| event["state"][key] == expected)
         };
+    let last_state = |events: &Arc<Mutex<Vec<serde_json::Value>>>| {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|event| event["type"] == "state")
+            .map(|event| event["state"].clone())
+    };
+    let selections = |events: &Arc<Mutex<Vec<serde_json::Value>>>| {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|event| event["type"] == "selection")
+            .cloned()
+            .collect::<Vec<_>>()
+    };
     let mtm = MainThreadMarker::new().unwrap();
     let application = NSApplication::sharedApplication(mtm);
     application.setActivationPolicy(NSApplicationActivationPolicy::Regular);
@@ -184,6 +205,7 @@ fn main() {
             y: 40.,
             width: 400.,
             height: 560.,
+            bottom_corner_radius: 0.,
         },
         true,
     )
@@ -277,6 +299,7 @@ fn main() {
             y: 40.,
             width: 400.,
             height: 560.,
+            bottom_corner_radius: 0.,
         },
         true,
     )
@@ -312,6 +335,64 @@ fn main() {
         Retained::as_ptr(&unsafe { main.configuration().websiteDataStore() })
     );
     println!("PASS guest profile and no app IPC");
+    // Capture bridge: the page world sees neither the bundle nor its handler.
+    assert_eq!(
+        read_js(&guest, "typeof window.__crystalWebCapture"),
+        "undefined"
+    );
+    assert_eq!(
+        read_js(
+            &guest,
+            "typeof window.webkit?.messageHandlers?.crystalCapture"
+        ),
+        "undefined"
+    );
+    let first_document = last_state(&events).unwrap()["documentId"].as_u64().unwrap();
+    assert!(first_document > 0);
+    assert_eq!(last_state(&events).unwrap()["picking"], false);
+    native::set_picking("probe", true).unwrap();
+    pump(&|| last_state(&events).is_some_and(|state| state["picking"] == true));
+    // A page-world click crosses into the picker's capture-world listeners.
+    eval(&guest, "document.querySelector('h1').click()");
+    pump(&|| !selections(&events).is_empty());
+    let picked = selections(&events);
+    assert_eq!(picked.len(), 1, "one injected bundle reports one selection");
+    assert_eq!(picked[0]["documentId"], first_document);
+    let element: PickedElement = serde_json::from_value(picked[0]["selection"].clone()).unwrap();
+    assert_eq!(element.tag, "h1");
+    assert!(element.rect.width > 0. && element.rect.height > 0.);
+    native::clear_selection("probe").unwrap();
+    pump(&|| selections(&events).len() == 2);
+    assert!(selections(&events)[1]["selection"].is_null());
+    println!("PASS isolated capture world: picker selection reaches native with its document id");
+    native::navigate("probe", &format!("{base}/second")).unwrap();
+    pump(&|| {
+        last_state(&events).is_some_and(|state| {
+            state["documentId"].as_u64() == Some(first_document + 1)
+                && state["picking"] == false
+                && state["loading"] == false
+        })
+    });
+    // The new document has its own, single bundle.
+    native::set_picking("probe", true).unwrap();
+    pump(&|| last_state(&events).is_some_and(|state| state["picking"] == true));
+    eval(&guest, "document.querySelector('h1').click()");
+    pump(&|| selections(&events).len() == 3);
+    let settle = Instant::now() + Duration::from_millis(200);
+    pump(&|| Instant::now() > settle);
+    assert_eq!(selections(&events).len(), 3);
+    assert_eq!(selections(&events)[2]["documentId"], first_document + 1);
+    native::set_picking("probe", false).unwrap();
+    pump(&|| last_state(&events).is_some_and(|state| state["picking"] == false));
+    native::navigate("probe", &base).unwrap();
+    pump(&|| {
+        last_state(&events).is_some_and(|state| {
+            state["documentId"].as_u64() == Some(first_document + 2)
+                && state["loading"] == false
+                && state["title"] == "Probe page"
+        })
+    });
+    println!("PASS navigation commits a new document id and resets picking");
     eval(
         &guest,
         "history.pushState({},'', '/spa#hash');document.title='SPA title'",
@@ -337,6 +418,7 @@ fn main() {
             y: 0.,
             width: 0.,
             height: 0.,
+            bottom_corner_radius: 0.,
         },
         false,
     )
@@ -352,6 +434,7 @@ fn main() {
             y: 40.,
             width: 800.,
             height: 560.,
+            bottom_corner_radius: 0.,
         },
         true,
     )
@@ -368,6 +451,7 @@ fn main() {
                 y: 40.,
                 width: 400. + (index % 23) as f64,
                 height: 560.,
+                bottom_corner_radius: 0.,
             },
             true,
         )
@@ -381,6 +465,7 @@ fn main() {
             y: 40.,
             width: 400.,
             height: 560.,
+            bottom_corner_radius: 0.,
         },
         true,
     )
@@ -485,14 +570,20 @@ fn main() {
         state_has(&events, "loading", false.into())
             && state_has(&events, "notice", serde_json::Value::Null)
     });
-    eval(&guest,"navigator.mediaDevices.getUserMedia({audio:true}).then(()=>document.title='UNEXPECTED grant',e=>document.title='media:'+e.name)");
-    pump(&|| state_has(&events, "title", "media:NotAllowedError".into()));
-    assert!(state_has(
-        &events,
-        "notice",
-        "Camera and microphone access are unavailable in this browser.".into()
-    ));
-    println!("PASS actual media permission denied by guest delegate");
+    // WebKit leaves `navigator.mediaDevices` undefined for a host process that
+    // declares no camera/microphone usage; the request cannot be made at all.
+    if read_js(&guest, "typeof navigator.mediaDevices") == "undefined" {
+        println!("UNAVAILABLE system WK media capture API on this host");
+    } else {
+        eval(&guest,"navigator.mediaDevices.getUserMedia({audio:true}).then(()=>document.title='UNEXPECTED grant',e=>document.title='media:'+e.name)");
+        pump(&|| state_has(&events, "title", "media:NotAllowedError".into()));
+        assert!(state_has(
+            &events,
+            "notice",
+            "Camera and microphone access are unavailable in this browser.".into()
+        ));
+        println!("PASS actual media permission denied by guest delegate");
+    }
     eval(&guest, "navigator.geolocation.getCurrentPosition(()=>document.title='UNEXPECTED location grant',e=>document.title='geo:'+e.code)");
     pump(&|| state_has(&events, "title", "geo:1".into()));
     assert!(state_has(
@@ -562,6 +653,7 @@ fn main() {
                 y: 0.,
                 width: 800.,
                 height: 600.,
+                bottom_corner_radius: 0.,
             },
             true,
         )

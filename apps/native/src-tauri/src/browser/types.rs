@@ -15,13 +15,45 @@ pub struct BrowserState {
     pub notice: Option<String>,
     pub focused: bool,
     pub profile_persistent: bool,
+    /// Bumped when the guest commits a navigation to a new document. A picked
+    /// element or capture is meaningful only for the document it came from.
+    pub document_id: u64,
+    /// Whether the element picker is running in the current document.
+    pub picking: bool,
+}
+/// An element's border box in the guest document's viewport, in CSS px.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+/// The element the user picked in the guest, as described by the capture world.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedElement {
+    pub name: String,
+    pub tag: String,
+    pub path: String,
+    pub rect: PickedRect,
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum BrowserEvent {
-    State { state: BrowserState },
-    OpenUrl { url: String },
+    State {
+        state: BrowserState,
+    },
+    OpenUrl {
+        url: String,
+    },
     FocusAddress,
+    Selection {
+        #[serde(rename = "documentId")]
+        document_id: u64,
+        selection: Option<PickedElement>,
+    },
 }
 #[derive(Clone, Copy, Deserialize)]
 pub struct BrowserRect {
