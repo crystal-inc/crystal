@@ -11,10 +11,17 @@ export interface PickedElement {
   rect: { x: number; y: number; width: number; height: number };
 }
 
-/** page → native (fire-and-forget) */
+/** What the picker's action pill asks the editor to do with the selection. */
+export type PickerAction = 'insert' | 'copy';
+
+/**
+ * page → native (fire-and-forget). Clearing from the pill stays in the page and is
+ * reported as `selection: null`; only Insert and Copy cross as an `action`.
+ */
 export type PickerMessage =
   | { type: 'selection'; selection: PickedElement | null }
-  | { type: 'picking'; on: boolean };
+  | { type: 'picking'; on: boolean }
+  | { type: 'action'; action: PickerAction };
 
 /** page → native (awaits a reply) during capture */
 export type HostRequest =

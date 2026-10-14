@@ -35,6 +35,7 @@ export function createCapture({ picker, request, extract = extractPageLayers }: 
     // Visual regions are pixel snapshots of the live viewport: the picker's outlines must be
     // gone from the screen (painted, not just styled) before the first one is taken.
     const overlayShown = picker.suspendOverlay();
+    const releaseBusy = picker.markBusy();
     try {
       if (overlayShown) {
         await nextFrame();
@@ -60,6 +61,7 @@ export function createCapture({ picker, request, extract = extractPageLayers }: 
         return respond({ ok: false, error: 'limit', message });
       return respond({ ok: false, error: 'failed', message });
     } finally {
+      releaseBusy();
       picker.resumeOverlay();
     }
   };
