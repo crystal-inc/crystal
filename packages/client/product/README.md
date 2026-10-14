@@ -64,6 +64,8 @@ interface ClientHost {
   localAi?: LocalAiHost; // macOS-only, bundled helper running user-installed provider CLIs
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;
+  /** Present only when the shell supports isolated embedded browser sessions. */
+  browser?: BrowserHost;
 }
 ```
 
