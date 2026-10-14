@@ -8,10 +8,11 @@ import {
   ExternalLink,
   Globe,
   Info,
+  InsertPage,
   Loader2,
   Lock,
+  PickElement,
   RotateCw,
-  Search,
   X,
 } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -31,6 +32,9 @@ import {
   TOP_BAR_TEXT_BUTTON_CLASS_NAME,
 } from '@/features/editor/templates/primary/topBarStyles';
 import { WORK_SURFACE_CORNER_RADIUS } from '@/shared/app-shell/metrics';
+import { BrowserPickerBar } from './BrowserPickerBar';
+import { BrowserStartScreen } from './BrowserStartScreen';
+import { useBrowserCaptureActions } from './useBrowserCaptureActions';
 import { useBrowserSurface } from './useBrowserSurface';
 
 /** Mounted by the tab owner, even while its outlet is hidden or another tab is active. */
@@ -86,6 +90,9 @@ function BrowserControls({
   const [actionError, setActionError] = useState<string | null>(null);
   const address = useRef<HTMLInputElement>(null);
   const surface = useBrowserSurface(session);
+  const actions = useBrowserCaptureActions(session, editor);
+  const canPick = !!state.url && !!session.setPicking;
+  const canCapture = !!state.url && !!session.capture;
   const focus = () => editor?.focus(request.descriptor.viewId);
   useMountEffect(() => {
     const releaseAddress = request.subscribeFocusAddress(() => {
@@ -103,6 +110,11 @@ function BrowserControls({
         event.stopPropagation();
         address.current?.focus();
         address.current?.select();
+      } else if (event.shiftKey && event.key.toLowerCase() === 'c') {
+        event.preventDefault();
+        event.stopPropagation();
+        const snapshot = session.getSnapshot();
+        if (snapshot.url) void session.setPicking?.(!snapshot.picking);
       } else if (event.key.toLowerCase() === 'r') {
         event.preventDefault();
         event.stopPropagation();
@@ -193,6 +205,20 @@ function BrowserControls({
           >
             {state.loading ? <X size={15} /> : <RotateCw size={14} />}
           </button>
+          <button
+            type='button'
+            aria-label='Select element'
+            aria-pressed={state.picking}
+            title='Select element (⇧⌘C)'
+            disabled={!canPick}
+            onClick={() => void session.setPicking?.(!state.picking)}
+            className={cn(
+              BROWSER_BUTTON_CLASS_NAME,
+              state.picking && 'bg-app-control-hover text-foreground',
+            )}
+          >
+            <PickElement size={15} />
+          </button>
         </div>
         <div className='group relative min-w-0 flex-1'>
           <AddressIcon loading={state.loading} url={state.url} />
@@ -220,6 +246,23 @@ function BrowserControls({
         </div>
         <button
           type='button'
+          aria-label='Insert page'
+          title='Insert page'
+          disabled={!canCapture || actions.busy !== null}
+          onClick={() => void actions.insert('page')}
+          className={BROWSER_BUTTON_CLASS_NAME}
+        >
+          {actions.busy === 'page' ? (
+            <Loader2
+              size={15}
+              className='animate-spin motion-reduce:animate-none'
+            />
+          ) : (
+            <InsertPage size={15} />
+          )}
+        </button>
+        <button
+          type='button'
           aria-label='Open in default browser'
           title='Open in browser'
           disabled={!externalUrl}
@@ -229,6 +272,14 @@ function BrowserControls({
           <ExternalLink size={15} />
         </button>
       </form>
+      {state.selection ? (
+        <BrowserPickerBar
+          selection={state.selection}
+          busy={actions.busy !== null}
+          onInsert={() => void actions.insert('selection')}
+          onCopy={() => void actions.copy()}
+        />
+      ) : null}
       {actionError ? (
         <BrowserBanner role='alert' tone='error'>
           {actionError}
@@ -272,23 +323,12 @@ function BrowserControls({
             </button>
           </BrowserPlaceholder>
         ) : !state.url && state.previewTitle === undefined ? (
-          <BrowserPlaceholder
-            icon={<Globe size={22} aria-hidden='true' />}
-            title='Search or enter a URL'
-            description='Pages open here, beside your canvas.'
-          >
-            <button
-              type='button'
-              onClick={() => {
-                address.current?.focus();
-                address.current?.select();
-              }}
-              className={TOP_BAR_TEXT_BUTTON_CLASS_NAME}
-            >
-              <Search size={14} aria-hidden='true' className='mr-1.5' />
-              Focus address bar
-            </button>
-          </BrowserPlaceholder>
+          <BrowserStartScreen
+            onFocusAddress={() => {
+              address.current?.focus();
+              address.current?.select();
+            }}
+          />
         ) : null}
       </div>
     </section>
