@@ -1,14 +1,20 @@
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import {
-  ArrowLeft,
-  ArrowRight,
+  AlertCircle,
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
   Globe,
-  Link,
+  Info,
   Loader2,
+  Lock,
   RotateCw,
+  Search,
   X,
 } from '@repo/ui-kit/icons';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { getClientHost } from '@/platform';
 import type { BrowserSession } from '@/platform/BrowserHost';
 import {
@@ -20,7 +26,10 @@ import {
   EditorContentPresentation,
   useEditorSpace,
 } from '@/features/editor/core/workspace/EditorSpaceContext';
-import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from '@/features/editor/templates/primary/topBarStyles';
+import {
+  TOP_BAR_ICON_BUTTON_CLASS_NAME,
+  TOP_BAR_TEXT_BUTTON_CLASS_NAME,
+} from '@/features/editor/templates/primary/topBarStyles';
 import { WORK_SURFACE_CORNER_RADIUS } from '@/shared/app-shell/metrics';
 import { useBrowserSurface } from './useBrowserSurface';
 
@@ -129,7 +138,7 @@ function BrowserControls({
       onFocusCapture={focus}
     >
       <form
-        className='flex shrink-0 items-center gap-1 border-b border-border px-2 py-2'
+        className='flex shrink-0 items-center gap-2 border-b border-border/60 px-2 py-1.5'
         onSubmit={(event) => {
           event.preventDefault();
           focus();
@@ -151,52 +160,42 @@ function BrowserControls({
           }
         }}
       >
-        <button
-          type='button'
-          aria-label='Go back'
-          title='Back'
-          disabled={!state.canGoBack}
-          onClick={() => void session.back()}
-          className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
-        >
-          <ArrowLeft size={15} />
-        </button>
-        <button
-          type='button'
-          aria-label='Go forward'
-          title='Forward'
-          disabled={!state.canGoForward}
-          onClick={() => void session.forward()}
-          className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
-        >
-          <ArrowRight size={15} />
-        </button>
-        <button
-          type='button'
-          aria-label={state.loading ? 'Stop loading' : 'Reload page'}
-          title={state.loading ? 'Stop' : 'Reload'}
-          onClick={() => {
-            setActionError(null);
-            void (state.loading ? session.stop() : session.reload());
-          }}
-          className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
-        >
-          {state.loading ? <X size={15} /> : <RotateCw size={15} />}
-        </button>
-        <div className='relative min-w-0 flex-1'>
-          {state.loading ? (
-            <Loader2
-              size={14}
-              aria-hidden='true'
-              className='pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 animate-spin text-foreground-secondary'
-            />
-          ) : (
-            <Globe
-              size={14}
-              aria-hidden='true'
-              className='pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-foreground-secondary'
-            />
-          )}
+        <div className='flex shrink-0 items-center gap-0.5'>
+          <button
+            type='button'
+            aria-label='Go back'
+            title='Back'
+            disabled={!state.canGoBack}
+            onClick={() => void session.back()}
+            className={BROWSER_BUTTON_CLASS_NAME}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <button
+            type='button'
+            aria-label='Go forward'
+            title='Forward'
+            disabled={!state.canGoForward}
+            onClick={() => void session.forward()}
+            className={BROWSER_BUTTON_CLASS_NAME}
+          >
+            <ChevronRight size={16} />
+          </button>
+          <button
+            type='button'
+            aria-label={state.loading ? 'Stop loading' : 'Reload page'}
+            title={state.loading ? 'Stop' : 'Reload'}
+            onClick={() => {
+              setActionError(null);
+              void (state.loading ? session.stop() : session.reload());
+            }}
+            className={BROWSER_BUTTON_CLASS_NAME}
+          >
+            {state.loading ? <X size={15} /> : <RotateCw size={14} />}
+          </button>
+        </div>
+        <div className='group relative min-w-0 flex-1'>
+          <AddressIcon loading={state.loading} url={state.url} />
           <input
             ref={address}
             type='text'
@@ -216,7 +215,7 @@ function BrowserControls({
                 void session.focus();
               }
             }}
-            className='h-[30px] w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] pl-8 pr-2 text-label text-foreground outline-none placeholder:text-foreground-secondary focus:border-foreground transition-colors'
+            className='h-[30px] w-full truncate rounded-full border border-transparent bg-[var(--panel-input-bg)] pl-8 pr-3 text-label text-foreground outline-none transition-[border-color,background-color,box-shadow] placeholder:text-foreground-secondary hover:bg-app-control-hover focus:border-foreground/20 focus:bg-[var(--app-surface-bg)] focus:shadow-[0_0_0_3px_rgb(0_0_0/0.05)]'
           />
         </div>
         <button
@@ -225,34 +224,23 @@ function BrowserControls({
           title='Open in browser'
           disabled={!externalUrl}
           onClick={() => void external()}
-          className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
+          className={BROWSER_BUTTON_CLASS_NAME}
         >
-          <Link size={15} />
+          <ExternalLink size={15} />
         </button>
       </form>
       {actionError ? (
-        <p
-          role='alert'
-          className='shrink-0 px-3 py-2 text-section-label text-foreground-secondary'
-        >
+        <BrowserBanner role='alert' tone='error'>
           {actionError}
-        </p>
+        </BrowserBanner>
       ) : null}
       {state.url && !state.profilePersistent ? (
-        <p
-          role='status'
-          className='shrink-0 px-3 py-2 text-section-label text-foreground-secondary'
-        >
+        <BrowserBanner role='status'>
           Browser data is kept for this session only.
-        </p>
+        </BrowserBanner>
       ) : null}
       {state.notice ? (
-        <p
-          role='status'
-          className='shrink-0 px-3 py-2 text-section-label text-foreground-secondary'
-        >
-          {state.notice}
-        </p>
+        <BrowserBanner role='status'>{state.notice}</BrowserBanner>
       ) : null}
       {/* The native page fills this box and copies its bottom rounding —
           see `useBrowserSurface`. */}
@@ -265,29 +253,124 @@ function BrowserControls({
         }}
       >
         {state.error ? (
-          <div
+          <BrowserPlaceholder
             role='alert'
-            className='flex h-full flex-col items-center justify-center gap-3 p-5 text-label text-foreground-secondary'
+            icon={<AlertTriangle size={22} aria-hidden='true' />}
+            title='This page couldn’t be loaded'
+            description={state.error}
           >
-            <p>{state.error}</p>
             <button
               type='button'
               onClick={() => {
                 setActionError(null);
                 void request.retry();
               }}
-              className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
-              aria-label='Retry page'
+              className={TOP_BAR_TEXT_BUTTON_CLASS_NAME}
             >
-              <RotateCw size={16} />
+              <RotateCw size={14} aria-hidden='true' className='mr-1.5' />
+              Try again
             </button>
-          </div>
+          </BrowserPlaceholder>
         ) : !state.url && state.previewTitle === undefined ? (
-          <div className='flex h-full items-center justify-center p-5 text-label text-foreground-secondary'>
-            Search or enter a URL.
-          </div>
+          <BrowserPlaceholder
+            icon={<Globe size={22} aria-hidden='true' />}
+            title='Search or enter a URL'
+            description='Pages open here, beside your canvas.'
+          >
+            <button
+              type='button'
+              onClick={() => {
+                address.current?.focus();
+                address.current?.select();
+              }}
+              className={TOP_BAR_TEXT_BUTTON_CLASS_NAME}
+            >
+              <Search size={14} aria-hidden='true' className='mr-1.5' />
+              Focus address bar
+            </button>
+          </BrowserPlaceholder>
         ) : null}
       </div>
     </section>
+  );
+}
+
+const BROWSER_BUTTON_CLASS_NAME = `${TOP_BAR_ICON_BUTTON_CLASS_NAME} disabled:pointer-events-none disabled:opacity-35`;
+
+function AddressIcon({
+  loading,
+  url,
+}: {
+  loading: boolean;
+  url: string | null | undefined;
+}) {
+  const className =
+    'pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary';
+  if (loading)
+    return (
+      <Loader2
+        size={14}
+        aria-hidden='true'
+        className={`${className} animate-spin motion-reduce:animate-none`}
+      />
+    );
+  const Icon = url?.startsWith('https://') ? Lock : Globe;
+  return <Icon size={14} aria-hidden='true' className={className} />;
+}
+
+function BrowserBanner({
+  role,
+  tone = 'info',
+  children,
+}: {
+  role: 'alert' | 'status';
+  tone?: 'info' | 'error';
+  children: ReactNode;
+}) {
+  return (
+    <p
+      role={role}
+      className={cn(
+        'flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-1.5 text-caption',
+        tone === 'error' ? 'text-foreground' : 'text-foreground-secondary',
+      )}
+    >
+      {tone === 'error' ? (
+        <AlertCircle size={13} aria-hidden='true' className='shrink-0' />
+      ) : (
+        <Info size={13} aria-hidden='true' className='shrink-0' />
+      )}
+      <span className='min-w-0 truncate'>{children}</span>
+    </p>
+  );
+}
+
+function BrowserPlaceholder({
+  role,
+  icon,
+  title,
+  description,
+  children,
+}: {
+  role?: 'alert';
+  icon: ReactNode;
+  title: string;
+  description: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      role={role}
+      className='flex h-full flex-col items-center justify-center gap-4 p-6 text-center'
+    >
+      <span className='flex size-12 items-center justify-center rounded-full bg-[var(--panel-input-bg)] text-foreground-secondary'>
+        {icon}
+      </span>
+      <div className='flex max-w-[280px] flex-col gap-1'>
+        <p className='text-title font-medium text-foreground'>{title}</p>
+        <p className='text-label text-foreground-secondary'>{description}</p>
+      </div>
+      {children}
+    </div>
   );
 }
