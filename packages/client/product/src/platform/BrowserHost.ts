@@ -100,6 +100,12 @@ export interface BrowserSession {
    */
   onAction?(listener: (action: BrowserPickerAction) => void): () => void;
   /**
+   * The editor is working on a capture (through the insert or copy that
+   * follows it): the pill shows a spinner and refuses Insert/Copy, and the
+   * host ignores a press that still arrives. Present with `onAction`.
+   */
+  setPickerBusy?(busy: boolean): Promise<void>;
+  /**
    * Captures the page or the picked element of document `documentId`. Never
    * rejects: every failure, including transport errors, resolves `ok: false`.
    */

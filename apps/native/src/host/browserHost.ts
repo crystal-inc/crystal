@@ -345,6 +345,7 @@ export function createNativeBrowserHost(
         },
         setPicking: (on) => command('browser_set_picking', { on }),
         clearSelection: () => command('browser_clear_selection'),
+        setPickerBusy: (busy) => command('browser_set_picker_busy', { busy }),
         onAction(listener) {
           actionListeners.add(listener);
           return () => {

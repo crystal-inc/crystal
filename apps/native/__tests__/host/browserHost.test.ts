@@ -599,5 +599,15 @@ describe('native browser picker and capture', () => {
     expect(native.invoke).toHaveBeenLastCalledWith('browser_clear_selection', {
       id: 's1',
     });
+    await session.setPickerBusy!(true);
+    expect(native.invoke).toHaveBeenLastCalledWith('browser_set_picker_busy', {
+      id: 's1',
+      busy: true,
+    });
+    await session.setPickerBusy!(false);
+    expect(native.invoke).toHaveBeenLastCalledWith('browser_set_picker_busy', {
+      id: 's1',
+      busy: false,
+    });
   });
 });
