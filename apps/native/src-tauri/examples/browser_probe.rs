@@ -382,12 +382,40 @@ fn main() {
     pump(&|| Instant::now() > settle);
     assert_eq!(selections(&events).len(), 3);
     assert_eq!(selections(&events)[2]["documentId"], first_document + 1);
-    native::set_picking("probe", false).unwrap();
-    pump(&|| last_state(&events).is_some_and(|state| state["picking"] == false));
+    // Leave this document picking and come back to it: a page-cached restore
+    // must not resurrect a picker native state reports as off.
+    eval(&guest, "window.probeCachedDocument = true");
     native::navigate("probe", &base).unwrap();
     pump(&|| {
         last_state(&events).is_some_and(|state| {
             state["documentId"].as_u64() == Some(first_document + 2)
+                && state["loading"] == false
+                && state["title"] == "Probe page"
+        })
+    });
+    native::action("probe", "back").unwrap();
+    pump(&|| {
+        last_state(&events).is_some_and(|state| {
+            state["documentId"].as_u64() == Some(first_document + 3)
+                && state["loading"] == false
+                && state["url"] == format!("{base}/second")
+        })
+    });
+    let restored = read_js(&guest, "window.probeCachedDocument === true") == true;
+    eval(&guest, "document.querySelector('h1').click()");
+    let settle = Instant::now() + Duration::from_millis(300);
+    pump(&|| Instant::now() > settle);
+    assert_eq!(last_state(&events).unwrap()["picking"], false);
+    assert_eq!(
+        selections(&events).len(),
+        3,
+        "a restored document's picker must be stopped"
+    );
+    println!("PASS back navigation leaves the picker off (page cache restore: {restored})");
+    native::navigate("probe", &base).unwrap();
+    pump(&|| {
+        last_state(&events).is_some_and(|state| {
+            state["documentId"].as_u64() == Some(first_document + 4)
                 && state["loading"] == false
                 && state["title"] == "Probe page"
         })
