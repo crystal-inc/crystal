@@ -28,6 +28,8 @@ impl ArtifactServer {
             while !stop.load(Ordering::Acquire) {
                 match listener.accept() {
                     Ok((mut socket, _)) => {
+                        // macOS inherits the listener's nonblocking mode on accepted sockets.
+                        socket.set_nonblocking(false).unwrap();
                         socket
                             .set_read_timeout(Some(Duration::from_secs(1)))
                             .unwrap();
