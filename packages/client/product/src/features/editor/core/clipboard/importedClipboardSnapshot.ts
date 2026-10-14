@@ -35,15 +35,29 @@ export function createImportedClipboardSnapshot(ir: SourceImportIR): {
 }
 
 /**
- * Copy = publish on the canvas clipboard, then empty the system clipboard so an
- * older external copy cannot shadow it: the next ⌘V takes the ordinary paste path.
- * The canvas clipboard is published synchronously; the promise settles with the
- * system clipboard write, and rejects when the platform refuses it.
+ * Start a Copy: empty the system clipboard so an older external copy cannot
+ * shadow the canvas clipboard on the next ⌘V. MUST be called synchronously
+ * inside the user's click handler, before awaiting the capture: the platform
+ * (WebKit included) checks user activation when the write is requested, not
+ * when it settles. Rejects when the platform refuses the write or has no
+ * clipboard API.
  */
-export async function copyCapturedLayers(ir: SourceImportIR): Promise<void> {
+export function beginClipboardCopy(): Promise<void> {
+  const clipboard = navigator.clipboard as Clipboard | undefined;
+  if (!clipboard)
+    return Promise.reject(new Error('The system clipboard is unavailable'));
+  return clipboard.writeText('');
+}
+
+/**
+ * Publish a capture on the canvas clipboard; the next ⌘V takes the ordinary
+ * paste path. Call after {@link beginClipboardCopy} was started in the same
+ * gesture. The caller transfers ownership of `ir`: its nodes are stored by
+ * reference, so it must not be mutated afterwards.
+ */
+export function copyCapturedLayers(ir: SourceImportIR): void {
   const { items, transfer } = createImportedClipboardSnapshot(ir);
   publishInternalClipboard(items, transfer);
-  await navigator.clipboard?.writeText('');
 }
 
 /** The root and its descendants, in the IR's parents-first order. */
