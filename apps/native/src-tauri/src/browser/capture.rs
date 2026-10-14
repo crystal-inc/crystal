@@ -2,6 +2,7 @@
 //! content world, and a reply-capable message handler reachable ONLY from that
 //! world. Page scripts share the DOM with the bundle but never its globals, and
 //! `window.webkit.messageHandlers` in the page world stays empty.
+use super::PickerAction;
 use base64::Engine;
 use objc2::{
     define_class, msg_send,
@@ -116,6 +117,21 @@ impl Drop for PendingReply {
         if let Some(reply) = self.0.take() {
             reply.call((std::ptr::null_mut(), std::ptr::null_mut()));
         }
+    }
+}
+
+/// The picker pill's request (`{ type: 'action', action }` in `protocol.ts`),
+/// accepted only in exactly that shape. Clearing never crosses: the bundle
+/// reports it as an ordinary `selection: null`.
+pub(super) fn picker_action(body: &serde_json::Value) -> Option<PickerAction> {
+    let body = body.as_object()?;
+    if body.len() != 2 || body.get("type")?.as_str()? != "action" {
+        return None;
+    }
+    match body.get("action")?.as_str()? {
+        "insert" => Some(PickerAction::Insert),
+        "copy" => Some(PickerAction::Copy),
+        _ => None,
     }
 }
 
@@ -332,6 +348,7 @@ fn to_json(value: &AnyObject, depth: usize, budget: &mut usize) -> Option<serde_
 
 #[cfg(test)]
 mod tests {
+    use super::super::BrowserEvent;
     use super::*;
     fn cookie(domain: &str, path: &str, name: &str, value: &str, secure: bool) -> StoredCookie {
         StoredCookie {
@@ -441,6 +458,41 @@ mod tests {
         assert_eq!(same_site_policy(Some("Strict")), SameSite::Strict);
         assert_eq!(same_site_policy(Some("none")), SameSite::None);
         assert_eq!(same_site_policy(Some("bogus")), SameSite::Lax);
+    }
+    #[test]
+    fn picker_actions_are_insert_or_copy_and_nothing_else() {
+        use serde_json::json;
+        assert_eq!(
+            picker_action(&json!({"type": "action", "action": "insert"})),
+            Some(PickerAction::Insert)
+        );
+        assert_eq!(
+            picker_action(&json!({"type": "action", "action": "copy"})),
+            Some(PickerAction::Copy)
+        );
+        for body in [
+            json!({"type": "action", "action": "clear"}),
+            json!({"type": "action", "action": "Insert"}),
+            json!({"type": "action", "action": 1}),
+            json!({"type": "action"}),
+            json!({"type": "action", "action": "copy", "extra": true}),
+            json!({"type": "selection", "action": "copy"}),
+            json!(["action", "copy"]),
+            json!(null),
+        ] {
+            assert_eq!(picker_action(&body), None, "{body}");
+        }
+    }
+    #[test]
+    fn an_action_event_crosses_as_kebab_tagged_json() {
+        let event = BrowserEvent::Action {
+            document_id: 7,
+            action: PickerAction::Copy,
+        };
+        assert_eq!(
+            serde_json::to_value(event).unwrap(),
+            serde_json::json!({"type": "action", "documentId": 7, "action": "copy"})
+        );
     }
     #[test]
     fn capture_size_cap_is_32_mib() {

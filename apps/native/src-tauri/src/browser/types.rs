@@ -39,6 +39,13 @@ pub struct PickedElement {
     pub path: String,
     pub rect: PickedRect,
 }
+/// What the picker's action pill asks the editor to do with the selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerAction {
+    Insert,
+    Copy,
+}
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum BrowserEvent {
@@ -53,6 +60,12 @@ pub enum BrowserEvent {
         #[serde(rename = "documentId")]
         document_id: u64,
         selection: Option<PickedElement>,
+    },
+    /// Insert or Copy pressed on the picker pill inside the guest page.
+    Action {
+        #[serde(rename = "documentId")]
+        document_id: u64,
+        action: PickerAction,
     },
 }
 #[derive(Clone, Copy, Deserialize)]
