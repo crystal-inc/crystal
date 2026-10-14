@@ -152,6 +152,15 @@ canvas-autocomplete   — the canvas ghost: a .crystal window around the selecti
 e2e-fixtures          — deterministic scenarios the E2E suite prepares
 ```
 
+**Browser capture** — select / insert / copy from the built-in browser
+(`features/editor/core/browser`). `captureFromBrowser` asks the host's
+`BrowserSession` to capture the picked element or the whole page against the
+document it was picked in, then normalizes the layer tree into the shared
+source-import IR. **Insert** places it to the right of the page's content as
+one undo step (`core/operations/insertCapturedLayers`); **Copy** publishes it
+to the canvas clipboard for an ordinary paste. Only the native host provides a
+capture-capable session today.
+
 ### Inside `features/editor`
 
 ```

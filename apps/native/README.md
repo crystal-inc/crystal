@@ -26,6 +26,19 @@ Workspace previews are the exception that proves where the rule stops. The owner
 
 The cost is a second renderer resident alongside Metal while previews are being baked. The fix for that is to bake the OPEN document through the `RenderHost` this application already drives — `Msg::ExportRegion` exists for exactly that — not to leave the application without previews.
 
+## Built-in browser
+
+On macOS the built-in browser is a guest `WKWebView` owned by `src-tauri/src/browser/`. It has its own profile and no app IPC; the editor drives it through Tauri commands.
+
+Selecting, inserting and copying page content goes through the capture bridge (`browser/capture.rs`):
+
+- The `@repo/web-capture` bundle is installed as a user script in one isolated content world, `crystal-capture`. Page scripts share the DOM with it but never its globals, so `window.__crystalWebCapture` is undefined in the page world.
+- The reply-capable `crystalCapture` message handler is registered only in that world and only answers the main frame. `window.webkit.messageHandlers` in the page world stays empty.
+- The bundle's host requests (canvas snapshots and native asset fetches) are honoured only while a capture runs. A navigation that commits a new document fails any capture of the old one with `stale-document`.
+- Native asset fetches send the guest's cookies only where the page's own origin and `SameSite` policy allow, and refuse non-public addresses.
+
+`browser/webCapture.js` is generated, not edited: `pnpm --filter @repo/web-capture build:bundle` rebuilds it from `packages/web-capture/src/bridge/`, and that package's bundle-freshness test fails when the committed file no longer matches the sources. `cargo run --example browser_probe` exercises the bridge against a real `WKWebView`.
+
 ## Resolver and native targets
 
 The Tauri resolver uses `.tauri` before the shared implementation for both macOS and iOS:
