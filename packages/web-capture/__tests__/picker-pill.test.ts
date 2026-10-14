@@ -25,8 +25,9 @@ const HTML = `<!doctype html><body style="margin:0">
   <section id="target" style="position:absolute;left:120px;top:80px;width:240px;height:120px;background:#eee">Card</section>
 </body>`;
 
-async function boot(): Promise<{ page: Page; cdp: CDPSession }> {
+async function boot({ fakeClock = false } = {}): Promise<{ page: Page; cdp: CDPSession }> {
   const page = await openPage(HTML);
+  if (fakeClock) await page.clock.install();
   await page.evaluate(() => {
     const w = window as unknown as Record<string, unknown>;
     w.__messages = [];
@@ -99,6 +100,15 @@ async function realClick(page: Page, cdp: CDPSession, name: string) {
   await page.mouse.click(x, y);
 }
 
+const setBusy = (page: Page, on: boolean) =>
+  page.evaluate(
+    (value) =>
+      (window as unknown as { __crystalWebCapture: { setBusy(on: boolean): void } }).__crystalWebCapture.setBusy(value),
+    on,
+  );
+const actionsOf = async (page: Page) =>
+  (await messages(page)).filter((m) => m.type === 'action');
+
 async function pick(page: Page) {
   await page.evaluate(() =>
     (window as unknown as { __crystalWebCapture: { setPicking(on: boolean): void } }).__crystalWebCapture.setPicking(true),
@@ -116,6 +126,9 @@ describe('picker action pill (real pointer)', () => {
     });
     const clicksBefore = await pageClicks(page);
     await realClick(page, cdp, 'Insert');
+    // What the editor does around the operation that press starts.
+    await setBusy(page, true);
+    await setBusy(page, false);
     await realClick(page, cdp, 'Copy');
     const actions = (await messages(page)).filter((m) => m.type === 'action');
     expect(actions).toEqual([
@@ -160,21 +173,44 @@ describe('picker action pill (real pointer)', () => {
   it('posts nothing while the editor marks the picker busy, and resumes after', async () => {
     const { page, cdp } = await boot();
     await pick(page);
-    const setBusy = (on: boolean) =>
-      page.evaluate(
-        (value) =>
-          (window as unknown as { __crystalWebCapture: { setBusy(on: boolean): void } }).__crystalWebCapture.setBusy(value),
-        on,
-      );
-    await setBusy(true);
+    await setBusy(page, true);
     await realClick(page, cdp, 'Insert');
     await realClick(page, cdp, 'Copy');
     expect((await messages(page)).filter((m) => m.type === 'action')).toEqual([]);
-    await setBusy(false);
+    await setBusy(page, false);
     await realClick(page, cdp, 'Copy');
     expect((await messages(page)).filter((m) => m.type === 'action')).toEqual([
       { type: 'action', action: 'copy' },
     ]);
+    await page.close();
+  });
+
+  // Trusted presses exist only in a real browser, so this runs here rather than
+  // in jsdom; Playwright's clock stands in for fake timers.
+  it('a posted action holds the pill until the editor answers, or for 3 s at most', async () => {
+    const { page, cdp } = await boot({ fakeClock: true });
+    await pick(page);
+    // Two rapid presses before the editor's setBusy(true) can arrive: one action.
+    await realClick(page, cdp, 'Copy');
+    await realClick(page, cdp, 'Insert');
+    expect(await actionsOf(page)).toEqual([{ type: 'action', action: 'copy' }]);
+    // The editor answers: busy for its operation, released on setBusy(false),
+    // however long that took.
+    await setBusy(page, true);
+    await page.clock.runFor(10_000);
+    await realClick(page, cdp, 'Insert');
+    expect(await actionsOf(page)).toHaveLength(1);
+    await setBusy(page, false);
+    await realClick(page, cdp, 'Insert');
+    expect((await actionsOf(page)).at(-1)).toEqual({ type: 'action', action: 'insert' });
+    // The editor never answers that one: the hold falls away after 3 s.
+    await page.clock.runFor(2_900);
+    await realClick(page, cdp, 'Copy');
+    expect(await actionsOf(page)).toHaveLength(2);
+    await page.clock.runFor(200);
+    await realClick(page, cdp, 'Copy');
+    expect((await actionsOf(page)).at(-1)).toEqual({ type: 'action', action: 'copy' });
+    expect(await actionsOf(page)).toHaveLength(3);
     await page.close();
   });
 });

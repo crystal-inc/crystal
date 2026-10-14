@@ -28,6 +28,9 @@ export interface Picker {
   setBusy(on: boolean): void;
 }
 
+/** How long a posted action holds the pill when the editor never answers. */
+export const SELF_HOLD_FALLBACK_MS = 3000;
+
 const SWALLOWED_EVENTS = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick', 'dblclick'];
 
 /**
@@ -48,9 +51,25 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
   let releaseHostBusy: (() => void) | null = null;
   const trail: Element[] = []; // children visited by ArrowUp, for ArrowDown
 
+  // Held from the moment an action is posted until the editor answers, so a
+  // second press in the gap (a double-click, Insert then Copy) posts nothing
+  // before the editor's setBusy(true) arrives over IPC.
+  let releaseSelfHold: (() => void) | null = null;
+  let selfHoldTimer: ReturnType<typeof setTimeout> | undefined;
+  const endSelfHold = () => {
+    clearTimeout(selfHoldTimer);
+    releaseSelfHold?.();
+    releaseSelfHold = null;
+  };
   const onAction = (action: OverlayAction) => {
     if (action === 'clear') select(null);
-    else if (selected && busy === 0) post({ type: 'action', action });
+    else if (selected && busy === 0) {
+      releaseSelfHold = api.markBusy();
+      // An action the editor dropped (no setBusy(true) follows) must not leave
+      // the pill stuck.
+      selfHoldTimer = setTimeout(endSelfHold, SELF_HOLD_FALLBACK_MS);
+      post({ type: 'action', action });
+    }
   };
   /** Create or drop the overlay to match what it has to show. */
   const sync = () => {
@@ -146,11 +165,15 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
       if (suspended === 0) overlay?.setHidden(false);
     },
     setBusy(on) {
-      if (on && !releaseHostBusy) releaseHostBusy = api.markBusy();
-      else if (!on && releaseHostBusy) {
-        releaseHostBusy();
-        releaseHostBusy = null;
+      if (on) {
+        // The editor took over: its own hold lasts until setBusy(false).
+        clearTimeout(selfHoldTimer);
+        releaseHostBusy ??= api.markBusy();
+        return;
       }
+      releaseHostBusy?.();
+      releaseHostBusy = null;
+      endSelfHold();
     },
     markBusy() {
       busy += 1;
