@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { SourceImportIR } from '@repo/engine/import';
 import type { PickedElement } from '@repo/web-capture/bridge/protocol';
 import type { BrowserSession, BrowserState } from '@/platform/BrowserHost';
@@ -146,6 +146,17 @@ it('shows the picked element in its own row', async () => {
   await renderBrowser({ url: 'https://ex.com', selection: PICKED });
   const bar = screen.getByRole('toolbar', { name: 'Selected element' });
   expect(bar.textContent).toContain('button · Get started');
+});
+
+it('clears the picked element from its row once picking is off', async () => {
+  const { user, session } = await renderBrowser({
+    url: 'https://ex.com',
+    picking: false,
+    selection: PICKED,
+  });
+  const bar = screen.getByRole('toolbar', { name: 'Selected element' });
+  await user.click(within(bar).getByRole('button', { name: 'Clear selection' }));
+  expect(session.clearSelection).toHaveBeenCalledTimes(1);
 });
 
 it('inserts the selection and reports unloaded images', async () => {

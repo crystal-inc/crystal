@@ -106,6 +106,17 @@ describe('captureFromBrowser', () => {
     });
   });
 
+  it.each([
+    ['stale-document', 'The page changed before it could be captured.'],
+    ['limit', 'capture exceeded 20000 layer nodes'],
+  ])('passes a %s failure through and keeps the selection', async (error, message) => {
+    const out = await captureFromBrowser(
+      session({ ok: false, error, message }),
+      'selection',
+    );
+    expect(out).toEqual({ ok: false, message, clearSelection: false });
+  });
+
   it('reports an unsupported host', async () => {
     const out = await captureFromBrowser(
       { getSnapshot: () => snapshot() } as never,

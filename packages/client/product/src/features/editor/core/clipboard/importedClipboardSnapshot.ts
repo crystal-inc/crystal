@@ -46,7 +46,13 @@ export function beginClipboardCopy(): Promise<void> {
   const clipboard = navigator.clipboard as Clipboard | undefined;
   if (!clipboard)
     return Promise.reject(new Error('The system clipboard is unavailable'));
-  return clipboard.writeText('');
+  // A synchronous throw would abort the click handler before the capture
+  // starts; every refusal is a rejection the caller handles in one place.
+  try {
+    return clipboard.writeText('');
+  } catch (error) {
+    return Promise.reject(error);
+  }
 }
 
 /**

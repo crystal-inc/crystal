@@ -174,3 +174,15 @@ it('rejects a copy begun where the system clipboard is unavailable', async () =>
     'The system clipboard is unavailable',
   );
 });
+
+it('turns a synchronously throwing clipboard write into a rejection', async () => {
+  writeText.mockImplementationOnce(() => {
+    throw new Error('NotAllowedError');
+  });
+
+  let cleared: Promise<void> | undefined;
+  expect(() => {
+    cleared = beginClipboardCopy();
+  }).not.toThrow();
+  await expect(cleared).rejects.toThrow('NotAllowedError');
+});

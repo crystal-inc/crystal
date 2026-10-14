@@ -278,6 +278,9 @@ function BrowserControls({
           busy={actions.busy !== null}
           onInsert={() => void actions.insert('selection')}
           onCopy={() => void actions.copy()}
+          {...(session.clearSelection
+            ? { onClear: () => void session.clearSelection?.() }
+            : {})}
         />
       ) : null}
       {actionError ? (
