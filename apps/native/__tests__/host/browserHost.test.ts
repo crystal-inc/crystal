@@ -550,6 +550,43 @@ describe('native browser picker and capture', () => {
     );
   });
 
+  it('hands pill actions of the current document to onAction listeners', async () => {
+    const native = transport();
+    const session = native.host.create({ id: 'acts' });
+    await session.readiness;
+    native.send({ type: 'state', state: { ...committed, documentId: 5 } });
+    const first = vi.fn();
+    const second = vi.fn();
+    const stopFirst = session.onAction!(first);
+    session.onAction!(second);
+    native.send({ type: 'action', documentId: 5, action: 'insert' });
+    native.send({ type: 'action', documentId: 4, action: 'copy' });
+    expect(first.mock.calls).toEqual([['insert']]);
+    expect(second.mock.calls).toEqual([['insert']]);
+    stopFirst();
+    native.send({ type: 'action', documentId: 5, action: 'copy' });
+    expect(first.mock.calls).toEqual([['insert']]);
+    expect(second.mock.calls).toEqual([['insert'], ['copy']]);
+    expect(session.getSnapshot().error).toBeNull();
+  });
+
+  it.each([
+    { type: 'action', documentId: 1, action: 'clear' },
+    { type: 'action', documentId: 1, action: 7 },
+    { type: 'action', documentId: 1.5, action: 'copy' },
+    { type: 'action', action: 'copy' },
+  ])('rejects a malformed action event: %j', async (event) => {
+    const native = transport();
+    const session = native.host.create({ id: 'bad-act' });
+    await session.readiness;
+    native.send({ type: 'state', state: committed });
+    const listener = vi.fn();
+    session.onAction!(listener);
+    native.send(event);
+    expect(listener).not.toHaveBeenCalled();
+    expect(session.getSnapshot().error).toBe('Invalid native browser event.');
+  });
+
   it('toggles picking and clears the selection through native commands', async () => {
     const native = transport();
     const session = native.host.create({ id: 's1' });

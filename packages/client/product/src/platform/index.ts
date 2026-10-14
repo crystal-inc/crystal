@@ -4,6 +4,7 @@ export {
   type BrowserCaptureResult,
   type BrowserHost,
   type BrowserHtmlDocument,
+  type BrowserPickerAction,
   type BrowserSession,
   type BrowserState,
   type BrowserViewRect,

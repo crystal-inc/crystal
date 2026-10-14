@@ -69,6 +69,9 @@ export interface BrowserViewRect {
   readonly bottomCornerRadius?: number;
 }
 
+/** What the picker's in-page action pill asks the editor to do with the selection. */
+export type BrowserPickerAction = 'insert' | 'copy';
+
 export interface BrowserSession {
   /** Rejects if native creation fails; the snapshot also reports the error. */
   readonly readiness: Promise<void>;
@@ -89,6 +92,13 @@ export interface BrowserSession {
   /** Present when the host can pick elements; failures land in the snapshot. */
   setPicking?(on: boolean): Promise<void>;
   clearSelection?(): Promise<void>;
+  /**
+   * Insert or Copy pressed on the picker's pill inside the page, for the
+   * current document only. Present when the host draws that pill. On Copy the
+   * host has already cleared the system clipboard: the press happened in the
+   * guest, so the editor document holds no user activation to do it with.
+   */
+  onAction?(listener: (action: BrowserPickerAction) => void): () => void;
   /**
    * Captures the page or the picked element of document `documentId`. Never
    * rejects: every failure, including transport errors, resolves `ok: false`.

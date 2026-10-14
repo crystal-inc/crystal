@@ -1,6 +1,7 @@
 import {
   normalizeBrowserUrl,
   type BrowserCaptureError,
+  type BrowserPickerAction,
   type BrowserCaptureResult,
   type BrowserHost,
   type BrowserState,
@@ -64,6 +65,11 @@ function pickedElement(value: unknown): PickedElement | null {
       height: height as number,
     },
   };
+}
+
+function pickerAction(value: unknown): BrowserPickerAction {
+  if (value !== 'insert' && value !== 'copy') throw invalidEvent();
+  return value;
 }
 
 const CAPTURE_MESSAGES = {
@@ -223,6 +229,7 @@ export function createNativeBrowserHost(
         selection: null,
       };
       const listeners = new Set<() => void>();
+      const actionListeners = new Set<(action: BrowserPickerAction) => void>();
       let closed = false;
       let created = false;
       let creationFailed = false;
@@ -256,6 +263,12 @@ export function createNativeBrowserHost(
             const id = documentId(event.documentId);
             const selection = pickedElement(event.selection);
             if (id === state.documentId) publish({ ...state, selection });
+          } else if (event.type === 'action') {
+            const id = documentId(event.documentId);
+            const action = pickerAction(event.action);
+            // A press in a document that has since been replaced acts on nothing.
+            if (id === state.documentId)
+              for (const listener of [...actionListeners]) listener(action);
           } else if (event.type === 'open-url' && typeof event.url === 'string')
             onOpenUrl?.(normalizeBrowserUrl(event.url));
           else if (event.type === 'focus-address') onFocusAddress?.();
@@ -332,6 +345,12 @@ export function createNativeBrowserHost(
         },
         setPicking: (on) => command('browser_set_picking', { on }),
         clearSelection: () => command('browser_clear_selection'),
+        onAction(listener) {
+          actionListeners.add(listener);
+          return () => {
+            actionListeners.delete(listener);
+          };
+        },
         // Not queued through `command`: a capture answers its own failure
         // instead of reporting it in the snapshot.
         async capture(target: CaptureTarget, captureDocumentId: number) {
@@ -358,6 +377,7 @@ export function createNativeBrowserHost(
           if (closing) return closing;
           closed = true;
           listeners.clear();
+          actionListeners.clear();
           closing = pending
             .then(async () => {
               if (created) await invoke('browser_close', { id });
