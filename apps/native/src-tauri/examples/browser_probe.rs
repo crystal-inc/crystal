@@ -553,8 +553,11 @@ fn main() {
         let settle = Instant::now() + Duration::from_millis(200);
         pump(&|| Instant::now() > settle);
         assert_eq!(actions(&events).len(), 2, "no action crosses while busy");
-        assert!(
-            unsafe { pasteboard.stringForType(NSPasteboardTypeString) }.is_some(),
+        assert_eq!(
+            unsafe { pasteboard.stringForType(NSPasteboardTypeString) }
+                .map(|text| text.to_string())
+                .as_deref(),
+            Some("probe: older external copy"),
             "a busy copy leaves the pasteboard alone"
         );
         native::set_picker_busy("probe", false).unwrap();
