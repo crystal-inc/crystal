@@ -31,12 +31,7 @@ export function createCapture({ picker, request, extract = extractPageLayers }: 
       return respond({ ok: false, error: 'element-detached', message: DETACHED_MESSAGE });
     const r = root?.getBoundingClientRect();
     const origin = r ? { x: r.x + scrollX, y: r.y + scrollY } : { x: 0, y: 0 };
-    let unresolvedAssets = 0;
-    const host = createWebViewHost(async (req) => {
-      const out = await request(req);
-      if (out === null && req.type === 'fetch') unresolvedAssets += 1;
-      return out;
-    }, origin);
+    const host = createWebViewHost(request, origin);
     // Visual regions are pixel snapshots of the live viewport: the picker's outlines must be
     // gone from the screen (painted, not just styled) before the first one is taken.
     const overlayShown = picker.suspendOverlay();
@@ -53,7 +48,9 @@ export function createCapture({ picker, request, extract = extractPageLayers }: 
         ok: true,
         layerTree: out.layerTree,
         warnings: out.warnings,
-        unresolvedAssets,
+        // Images still without pixels once the native fetch and the
+        // viewport crop have both had their chance.
+        unresolvedAssets: out.missingImages,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

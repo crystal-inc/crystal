@@ -14,6 +14,12 @@ export interface CaptureHost {
   readLoadedAsset?(url: string): Promise<string | null>;
   fetchAsset(url: string, limits: CaptureLimits): Promise<string | null>;
   captureVisualRegion(request: VisualRegionRequest): Promise<string | null>;
+  /**
+   * When an image cannot be read or fetched, crop its pixels from the visible
+   * viewport through `captureVisualRegion` instead of leaving it empty. Only a
+   * host whose region capture is a cheap snapshot of the live page sets it.
+   */
+  readonly cropFailedImages?: boolean;
   rasterizeSvgFill(
     dataUrl: string,
     edge: number,
