@@ -1,30 +1,42 @@
-import type { CaptureLimits } from './capture-limits';
-import type { DomLayer, DomSnapshot, DomSnapshotOptions } from './dom-snapshot';
+import type { DomLayer } from './dom-snapshot';
+import type {
+  NormalizedFont,
+  NormalizeFontRequest,
+} from './fonts/font-normalizer';
+
+/** The kinds of response a host can hand back from what the page already loaded. */
+export type LoadedAssetKind = 'Image' | 'Font' | 'Stylesheet';
+
+/** A stylesheet body the page loaded, with the URL its relative references resolve against. */
+export interface LoadedStyleSheet {
+  url: string;
+  text: string;
+}
 
 /**
- * Everything the layer-tree builder needs from a browser driver. Playwright (server) and a
- * WKWebView bridge (native) each implement it; `extractPageLayers` stays host-agnostic.
+ * Everything `capturePage` needs from a browser driver. Playwright (server) and a hidden
+ * WKWebView (native) each implement it; the capture step sequence stays host-agnostic.
+ * Launching, navigating and tearing the page down are the host's own business.
  */
 export interface CaptureHost {
   /** A fresh `globalThis` slot name for this capture's in-page state. */
   newStateKey(): string;
-  snapshot(options: DomSnapshotOptions): Promise<DomSnapshot>;
-  release(stateKey: string): Promise<void>;
-  /** Response bytes the browser already loaded (e.g. cross-origin images), as a data URL. */
-  readLoadedAsset?(url: string): Promise<string | null>;
-  fetchAsset(url: string, limits: CaptureLimits): Promise<string | null>;
-  captureVisualRegion(request: VisualRegionRequest): Promise<string | null>;
   /**
-   * When an image cannot be read or fetched, crop its pixels from the visible
-   * viewport through `captureVisualRegion` instead of leaving it empty. Only a
-   * host whose region capture is a cheap snapshot of the live page sets it.
+   * Run a self-contained (`fn.toString()`-serializable) closure in the page and await its
+   * JSON result. The closure may be async; it must not reference anything outside itself.
    */
-  readonly cropFailedImages?: boolean;
-  rasterizeSvgFill(
-    dataUrl: string,
-    edge: number,
-    timeoutMs: number,
-  ): Promise<string | null>;
+  evaluate<A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>>;
+  /** Pixels for one layer region, as a data URL; may scroll or isolate the driven page. */
+  captureVisualRegion(request: VisualRegionRequest): Promise<string | null>;
+  /** Response bytes the page already loaded (or the host can fetch for it), as a data URL. */
+  readLoadedAsset(url: string, kind: LoadedAssetKind): Promise<string | null>;
+  /** Stylesheet bodies the page loaded, including ones whose CSSOM is cross-origin protected. */
+  readStyleSheets(): Promise<readonly LoadedStyleSheet[]>;
+  /** Font bytes → renderer-ready TrueType/OpenType (see `createFontNormalizer`). */
+  normalizeFont(
+    bytes: Uint8Array,
+    request: NormalizeFontRequest,
+  ): Promise<NormalizedFont | null>;
   /** Pixel dimensions of a raster data URL, or null when it cannot be read within `maxPixels`. */
   imageSize(
     dataUrl: string,
@@ -50,11 +62,29 @@ export class CaptureLimitError extends Error {
   }
 }
 
-/** One bounded capture step outlived its deadline. */
+/** One bounded capture step, or the whole capture, outlived its deadline. */
 export class CaptureTimeoutError extends Error {
   readonly code = 'CaptureTimeout' as const;
   constructor(message: string) {
     super(message);
     this.name = 'CaptureTimeoutError';
+  }
+}
+
+/** The host failed in a way the capture cannot recover from (the page could not be driven). */
+export class CaptureFailedError extends Error {
+  readonly code = 'CaptureFailed' as const;
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'CaptureFailedError';
+  }
+}
+
+/** An element capture's `root.path` names no element on the loaded page. */
+export class CaptureRootNotFoundError extends Error {
+  readonly code = 'CaptureRootNotFound' as const;
+  constructor(message: string) {
+    super(message);
+    this.name = 'CaptureRootNotFoundError';
   }
 }

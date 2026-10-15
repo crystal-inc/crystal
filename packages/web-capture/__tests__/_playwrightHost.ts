@@ -1,22 +1,31 @@
 import type { Page } from 'playwright';
-import { captureDomSnapshot } from '../src/dom-snapshot';
-import { fetchAssetInPage } from '../src/in-page/fetch-asset';
-import { rasterizeSvgFillInPage } from '../src/in-page/rasterize-svg-fill';
-import { releaseCaptureState } from '../src/in-page/release-state';
-import type { CaptureHost } from '../src/capture-host';
+import { createFontNormalizer, type CaptureHost } from '../src';
+import { createNodeFontWasmLoaders } from '../src/fonts/node-font-loaders';
+import type { CaptureResources } from './_captureResources';
 import { evaluateClosure } from './_chromium';
 
-export function playwrightTestHost(page: Page): CaptureHost {
+let normalize: ReturnType<typeof createFontNormalizer> | null = null;
+
+/**
+ * The Playwright `CaptureHost` the package's tests drive: serialized closures (the server's
+ * `__name` shim), the CDP response reader when the page was opened with one, and the Node font
+ * normalizer. Visual regions are not captured; image sizes are a fixed 10×10.
+ */
+export function playwrightTestHost(
+  page: Page,
+  resources?: CaptureResources,
+  overrides: Partial<CaptureHost> = {},
+): CaptureHost {
   let n = 0;
   return {
     newStateKey: () => `__t${n++}`,
-    snapshot: (o) => evaluateClosure(page, captureDomSnapshot, o),
-    release: (k) => evaluateClosure(page, releaseCaptureState, k),
-    fetchAsset: (url, limits) =>
-      evaluateClosure(page, fetchAssetInPage, { url, cap: limits.maxSingleResourceBytes, timeout: limits.maxEvaluateMs }),
+    evaluate: (fn, arg) => evaluateClosure(page, fn, arg),
     captureVisualRegion: async () => null,
-    rasterizeSvgFill: (dataUrl, edge, timeoutMs) =>
-      evaluateClosure(page, rasterizeSvgFillInPage, { dataUrl, edge, timeoutMs }),
+    readLoadedAsset: async (url, kind) => (await resources?.readDataUrl(url, kind)) ?? null,
+    readStyleSheets: async () => (await resources?.readStyleSheets()) ?? [],
+    normalizeFont: (bytes, request) =>
+      (normalize ??= createFontNormalizer(createNodeFontWasmLoaders()))(bytes, request),
     imageSize: async () => ({ width: 10, height: 10 }),
+    ...overrides,
   };
 }

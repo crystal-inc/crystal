@@ -43,6 +43,9 @@ export function createCapture({ picker, request, extract = extractPageLayers }: 
       }
       const out = await extract(host, {
         limits: DEFAULT_CAPTURE_LIMITS,
+        // A region is a native snapshot of what is already painted, so cropping an
+        // image native could not fetch costs no page isolation.
+        cropFailedImages: true,
         ...(root ? { rootKey: PICK_SELECTION_KEY } : {}),
       });
       return respond({

@@ -8,7 +8,10 @@ import {
 } from '@repo/api-contracts';
 import { CaptureLimitError, type CaptureHost } from './capture-host';
 import { withinMs } from './capture-deadline';
-import type { DomLayer } from './dom-snapshot';
+import { captureDomSnapshot, type DomLayer } from './dom-snapshot';
+import { fetchAssetInPage } from './in-page/fetch-asset';
+import { rasterizeSvgFillInPage } from './in-page/rasterize-svg-fill';
+import { releaseCaptureState } from './in-page/release-state';
 import {
   parseBackground,
   parseBoxShadows,
@@ -30,6 +33,12 @@ export interface ExtractPageLayersDeps {
   readonly pageHeight?: number;
   /** `globalThis` key holding the element to capture; absent = the whole document body. */
   readonly rootKey?: string;
+  /**
+   * When an image cannot be read or fetched, crop its pixels through `captureVisualRegion`
+   * instead of leaving it empty. Only a host whose region capture is a cheap snapshot of the
+   * live page sets it.
+   */
+  readonly cropFailedImages?: boolean;
   readonly log?: (event: string, details: Record<string, unknown>) => void;
 }
 
@@ -54,7 +63,7 @@ export async function extractPageLayers(
   try {
     const snapshot = await step(
       'measure rendered DOM',
-      host.snapshot({
+      host.evaluate(captureDomSnapshot, {
         maxNodes: Math.max(0, limits.maxLayerNodes - 1),
         maxDepth: limits.maxLayerDepth,
         maxSnapshotBytes: limits.maxSnapshotBytes,
@@ -128,9 +137,13 @@ export async function extractPageLayers(
       if (url.startsWith('data:')) src = url;
       else if (assetBytes < limits.maxTotalAssetBytes)
         src =
-          (await host.readLoadedAsset?.(url)) ??
+          (await host.readLoadedAsset(url, 'Image')) ??
           (await withinMs(
-            host.fetchAsset(url, limits),
+            host.evaluate(fetchAssetInPage, {
+              url,
+              cap: limits.maxSingleResourceBytes,
+              timeout: limits.maxEvaluateMs,
+            }),
             limits.maxEvaluateMs,
             'inline image',
           ).catch(() => null));
@@ -312,7 +325,7 @@ export async function extractPageLayers(
         // screen: a host that can crop it from the viewport keeps its pixels.
         if (
           !asset &&
-          host.cropFailedImages &&
+          deps.cropFailedImages &&
           assetBytes < limits.maxTotalAssetBytes
         ) {
           try {
@@ -393,11 +406,11 @@ export async function extractPageLayers(
             const key = `${asset.id}:${Math.ceil(edge)}`;
             if (!rasterizedSvg.has(key)) {
               const png = await withinMs(
-                host.rasterizeSvgFill(
-                  asset.dataUrl,
-                  Math.max(1, Math.min(4096, Math.ceil(edge))),
-                  limits.maxEvaluateMs,
-                ),
+                host.evaluate(rasterizeSvgFillInPage, {
+                  dataUrl: asset.dataUrl,
+                  edge: Math.max(1, Math.min(4096, Math.ceil(edge))),
+                  timeoutMs: limits.maxEvaluateMs,
+                }),
                 limits.maxEvaluateMs,
                 'rasterize SVG background',
               ).catch(() => null);
@@ -506,7 +519,10 @@ export async function extractPageLayers(
       missingImages,
     };
   } finally {
-    await step('release DOM capture', host.release(stateKey)).catch(
+    await step(
+      'release DOM capture',
+      host.evaluate(releaseCaptureState, stateKey),
+    ).catch(
       () => undefined,
     );
   }

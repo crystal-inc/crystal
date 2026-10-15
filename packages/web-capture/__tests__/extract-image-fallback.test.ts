@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  captureDomSnapshot,
   DEFAULT_CAPTURE_LIMITS,
   extractPageLayers,
   type CaptureHost,
@@ -31,31 +32,31 @@ const imageLayer: DomLayer = {
   imageFit: 'fill',
 };
 
+/** A page whose one image no fetch can load; every other in-page closure answers nothing. */
 function fakeHost(options: {
   crop: string | null;
-  cropFailedImages?: boolean;
 }): { host: CaptureHost; regions: VisualRegionRequest[] } {
   const regions: VisualRegionRequest[] = [];
   const host: CaptureHost = {
     newStateKey: () => 'state',
-    snapshot: async () => ({
-      layers: [imageLayer],
-      width: 200,
-      height: 100,
-      background: 'rgb(255, 255, 255)',
-      truncated: false,
-    }),
-    release: async () => {},
-    fetchAsset: async () => null,
+    evaluate: async (fn) =>
+      (fn === (captureDomSnapshot as unknown)
+        ? {
+            layers: [imageLayer],
+            width: 200,
+            height: 100,
+            background: 'rgb(255, 255, 255)',
+            truncated: false,
+          }
+        : null) as never,
+    readLoadedAsset: async () => null,
+    readStyleSheets: async () => [],
+    normalizeFont: async () => null,
     captureVisualRegion: async (request) => {
       regions.push(request);
       return options.crop;
     },
-    rasterizeSvgFill: async () => null,
     imageSize: async () => null,
-    ...(options.cropFailedImages !== undefined
-      ? { cropFailedImages: options.cropFailedImages }
-      : {}),
   };
   return { host, regions };
 }
@@ -68,8 +69,8 @@ const imageNode = (out: Awaited<ReturnType<typeof extractPageLayers>>) => {
 
 describe('extractPageLayers image fallback', () => {
   it('crops a visible image from the viewport when its fetch fails', async () => {
-    const { host, regions } = fakeHost({ crop: CROP, cropFailedImages: true });
-    const out = await extractPageLayers(host, { limits: DEFAULT_CAPTURE_LIMITS });
+    const { host, regions } = fakeHost({ crop: CROP });
+    const out = await extractPageLayers(host, { limits: DEFAULT_CAPTURE_LIMITS, cropFailedImages: true });
     const node = imageNode(out);
     expect(out.layerTree.assets).toEqual([{ id: node.assetId, dataUrl: CROP }]);
     expect(regions).toHaveLength(1);
@@ -79,8 +80,8 @@ describe('extractPageLayers image fallback', () => {
   });
 
   it('counts an image that neither the fetch nor the crop could load', async () => {
-    const { host, regions } = fakeHost({ crop: null, cropFailedImages: true });
-    const out = await extractPageLayers(host, { limits: DEFAULT_CAPTURE_LIMITS });
+    const { host, regions } = fakeHost({ crop: null });
+    const out = await extractPageLayers(host, { limits: DEFAULT_CAPTURE_LIMITS, cropFailedImages: true });
     expect(imageNode(out).assetId).toBe('missing:0');
     expect(out.layerTree.assets).toEqual([]);
     expect(regions).toHaveLength(1);
