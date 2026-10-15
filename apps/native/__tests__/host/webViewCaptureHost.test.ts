@@ -20,14 +20,17 @@ function fakeInvoke(answer: (command: string, args: Record<string, unknown>) => 
 
 const noFonts = vi.fn(async () => null);
 
+/** A region whose layer sits at `rect` relative to a capture root at `origin`. */
 function region(
   rect: DomLayer['rect'],
+  origin = { x: 0, y: 0 },
   backgroundOnly = false,
 ): VisualRegionRequest {
   return {
     stateKey: '__s',
     index: 3,
     layer: { rect } as DomLayer,
+    documentRect: { ...rect, x: rect.x + origin.x, y: rect.y + origin.y },
     backgroundOnly,
     extent: { width: 800, height: 600 },
     timeoutMs: 1000,
@@ -114,62 +117,227 @@ describe('WebViewCaptureHost', () => {
     expect(invoke.mock.calls[2]![1]).toMatchObject({ kind: 'stylesheet' });
   });
 
-  it('fetches the stylesheets the page cannot read and decodes their text', async () => {
-    const css = '@font-face{font-family:X;src:url(x.woff2)}';
+  it('lists unreadable sheets at any @import depth and fetches each, following their own imports', async () => {
+    // The page's CSSOM: a readable sheet importing a cross-origin child (rules unreadable).
+    class FakeImportRule {
+      constructor(readonly styleSheet: unknown) {}
+    }
+    const protectedSheet = (href: string) => ({
+      href,
+      get cssRules(): never {
+        throw new DOMException('cross-origin', 'SecurityError');
+      },
+    });
+    const child = protectedSheet('https://fonts.test/child.css');
+    const readable = {
+      href: 'https://site.test/main.css',
+      cssRules: [new FakeImportRule(child), {}],
+    };
+    vi.stubGlobal('CSSImportRule', FakeImportRule);
+    vi.stubGlobal('document', {
+      styleSheets: [readable, protectedSheet('https://cdn.test/top.css')],
+    });
+    const bodies: Record<string, string> = {
+      'https://fonts.test/child.css':
+        '@import url("nested.css"); @font-face{font-family:A}',
+      'https://fonts.test/nested.css': '@font-face{font-family:B}',
+      'https://cdn.test/top.css': '@font-face{font-family:C}',
+    };
     const invoke = fakeInvoke((command, args) => {
       if (command === 'capture_session_evaluate')
-        return JSON.stringify([
-          'https://cdn.test/a.css',
-          'https://cdn.test/missing.css',
-        ]);
-      return args.url === 'https://cdn.test/a.css'
-        ? `data:text/css;base64,${Buffer.from(css).toString('base64')}`
+        return JSON.stringify(runAsNative(args));
+      const body = bodies[args.url as string];
+      return body
+        ? `data:text/css;base64,${Buffer.from(body).toString('base64')}`
         : '';
+    });
+    try {
+      const host = createWebViewCaptureHost(invoke, 's1', noFonts);
+      await expect(host.readStyleSheets()).resolves.toEqual([
+        { url: 'https://fonts.test/child.css', text: bodies['https://fonts.test/child.css'] },
+        { url: 'https://cdn.test/top.css', text: bodies['https://cdn.test/top.css'] },
+        { url: 'https://fonts.test/nested.css', text: bodies['https://fonts.test/nested.css'] },
+      ]);
+      expect(invoke).toHaveBeenCalledWith('capture_session_fetch', {
+        sessionId: 's1',
+        url: 'https://fonts.test/child.css',
+        kind: 'stylesheet',
+      });
+      expect(invoke).not.toHaveBeenCalledWith(
+        'capture_session_fetch',
+        expect.objectContaining({ url: 'https://site.test/main.css' }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('skips a malformed or over-budget sheet and keeps the rest', async () => {
+    const urls = [
+      'https://a.test/bad.css',
+      'https://a.test/huge.css',
+      'https://a.test/ok.css',
+    ];
+    const invoke = fakeInvoke((command, args) => {
+      if (command === 'capture_session_evaluate') return JSON.stringify(urls);
+      if (args.url === urls[0]) return 'data:text/css;base64,%%%not-base64';
+      if (args.url === urls[1])
+        return `data:text/css,${'a'.repeat(25_000_001)}`;
+      return 'data:text/css,b{}';
     });
     const host = createWebViewCaptureHost(invoke, 's1', noFonts);
     await expect(host.readStyleSheets()).resolves.toEqual([
-      { url: 'https://cdn.test/a.css', text: css },
+      { url: 'https://a.test/ok.css', text: 'b{}' },
     ]);
-    expect(invoke).toHaveBeenCalledWith('capture_session_fetch', {
-      sessionId: 's1',
-      url: 'https://cdn.test/a.css',
-      kind: 'stylesheet',
-    });
   });
 
-  it('snapshots a layer at its document position, offset by the capture root', async () => {
-    const invoke = fakeInvoke((command) =>
-      command === 'capture_session_evaluate'
-        ? JSON.stringify({ x: 40, y: 1200 })
-        : 'data:image/png;base64,QQ==',
-    );
-    const host = createWebViewCaptureHost(invoke, 's1', noFonts);
-    host.newStateKey();
+  /** A session whose viewport is `viewport` and whose snapshots answer `snapshot(rect)`. */
+  function regionSession(
+    viewport: { width: number; height: number },
+    snapshot: (rect: Record<string, number>) => string = () =>
+      'data:image/png;base64,QQ==',
+    onEvaluate: (source: string, arg: unknown) => void = () => {},
+  ) {
+    const evaluated: string[] = [];
+    const invoke = fakeInvoke((command, args) => {
+      if (command === 'capture_session_snapshot')
+        return snapshot(args.rect as Record<string, number>);
+      const source = args.source as string;
+      const arg = JSON.parse(args.argJson as string) as unknown;
+      onEvaluate(source, arg);
+      if (source.includes('innerWidth')) {
+        evaluated.push('viewport');
+        return JSON.stringify(viewport);
+      }
+      if (source.includes('Source element is unavailable')) {
+        evaluated.push(`isolate ${JSON.stringify(arg)}`);
+        return 'null';
+      }
+      evaluated.push(`restore ${JSON.stringify(arg)}`);
+      return 'null';
+    });
+    const composed: unknown[] = [];
+    const raster = {
+      size: vi.fn(async () => ({ width: 200, height: 100 })),
+      compose: vi.fn(async (width: number, height: number, tiles: unknown) => {
+        composed.push({ width, height, tiles });
+        return 'data:image/png;base64,Q09NUA==';
+      }),
+    };
+    const host = createWebViewCaptureHost(invoke, 's1', noFonts, raster);
+    const snapshots = () =>
+      invoke.mock.calls
+        .filter(([command]) => command === 'capture_session_snapshot')
+        .map(([, args]) => args!.rect);
+    return { host, invoke, evaluated, composed, raster, snapshots };
+  }
+
+  it('isolates the region by its element, snapshots its document rect and restores the page', async () => {
+    const session = regionSession({ width: 800, height: 600 });
     await expect(
-      host.captureVisualRegion(region({ x: 10, y: 20, width: 30, height: 40 })),
+      session.host.captureVisualRegion(
+        region({ x: 10, y: 20, width: 30, height: 40 }, { x: 50, y: 1220 }),
+      ),
     ).resolves.toBe('data:image/png;base64,QQ==');
-    expect(invoke).toHaveBeenLastCalledWith('capture_session_snapshot', {
-      sessionId: 's1',
-      rect: { x: 50, y: 1220, width: 30, height: 40 },
-    });
+    expect(session.snapshots()).toEqual([{ x: 60, y: 1240, width: 30, height: 40 }]);
+    expect(session.evaluated).toEqual([
+      'viewport',
+      'isolate {"stateKey":"__s","savedKey":"__s_styles","index":3,"backgroundOnly":false}',
+      'restore {"savedKey":"__s_styles"}',
+    ]);
+    expect(session.raster.compose).not.toHaveBeenCalled();
   });
 
-  it('answers null for an unavailable snapshot and for background-only regions', async () => {
-    const invoke = fakeInvoke((command) =>
-      command === 'capture_session_evaluate' ? '{"x":0,"y":0}' : '',
+  it('isolates a background-only region the same way, foreground hidden', async () => {
+    const session = regionSession({ width: 800, height: 600 });
+    await session.host.captureVisualRegion(
+      region({ x: 0, y: 0, width: 5, height: 5 }, undefined, true),
     );
-    const host = createWebViewCaptureHost(invoke, 's1', noFonts);
+    expect(session.evaluated[1]).toContain('"backgroundOnly":true');
+  });
+
+  it('tiles a region larger than the viewport and stitches the tiles at device scale', async () => {
+    const session = regionSession({ width: 100, height: 50 });
     await expect(
-      host.captureVisualRegion(region({ x: 0, y: 0, width: 5, height: 5 })),
+      session.host.captureVisualRegion(
+        region({ x: 0, y: 0, width: 150, height: 120 }, { x: 10, y: 0 }),
+      ),
+    ).resolves.toBe('data:image/png;base64,Q09NUA==');
+    expect(session.snapshots()).toEqual([
+      { x: 10, y: 0, width: 100, height: 50 },
+      { x: 110, y: 0, width: 50, height: 50 },
+      { x: 10, y: 50, width: 100, height: 50 },
+      { x: 110, y: 50, width: 50, height: 50 },
+      { x: 10, y: 100, width: 100, height: 20 },
+      { x: 110, y: 100, width: 50, height: 20 },
+    ]);
+    // The first tile decodes 200 px wide for 100 CSS px: two device pixels per CSS px.
+    expect(session.composed).toEqual([
+      {
+        width: 300,
+        height: 240,
+        tiles: [
+          { dataUrl: 'data:image/png;base64,QQ==', x: 0, y: 0 },
+          { dataUrl: 'data:image/png;base64,QQ==', x: 200, y: 0 },
+          { dataUrl: 'data:image/png;base64,QQ==', x: 0, y: 100 },
+          { dataUrl: 'data:image/png;base64,QQ==', x: 200, y: 100 },
+          { dataUrl: 'data:image/png;base64,QQ==', x: 0, y: 200 },
+          { dataUrl: 'data:image/png;base64,QQ==', x: 200, y: 200 },
+        ],
+      },
+    ]);
+  });
+
+  it('pads the part of a region before the document origin instead of stretching the rest', async () => {
+    const session = regionSession({ width: 800, height: 600 });
+    await session.host.captureVisualRegion(
+      region({ x: -4, y: 0, width: 104, height: 10 }),
+    );
+    expect(session.snapshots()).toEqual([{ x: 0, y: 0, width: 100, height: 10 }]);
+    expect(session.composed).toEqual([
+      {
+        width: 208,
+        height: 20,
+        tiles: [{ dataUrl: 'data:image/png;base64,QQ==', x: 8, y: 0 }],
+      },
+    ]);
+  });
+
+  it('answers null for a missing tile, a region outside the document or past the pixel budget, and always restores', async () => {
+    const missing = regionSession({ width: 100, height: 50 }, (rect) =>
+      rect.y === 50 ? '' : 'data:image/png;base64,QQ==',
+    );
+    await expect(
+      missing.host.captureVisualRegion(region({ x: 0, y: 0, width: 50, height: 100 })),
     ).resolves.toBeNull();
-    invoke.mockClear();
-    // The session cannot hide a region's foreground, so its pixels would double the text.
+    expect(missing.evaluated.at(-1)).toContain('restore');
+    expect(missing.raster.compose).not.toHaveBeenCalled();
+
+    const outside = regionSession({ width: 100, height: 50 });
     await expect(
-      host.captureVisualRegion(
-        region({ x: 0, y: 0, width: 5, height: 5 }, true),
+      outside.host.captureVisualRegion(region({ x: -40, y: 0, width: 40, height: 10 })),
+    ).resolves.toBeNull();
+    expect(outside.invoke).not.toHaveBeenCalled();
+
+    const huge = regionSession({ width: 100, height: 50 });
+    await expect(
+      huge.host.captureVisualRegion(
+        region({ x: 0, y: 0, width: 5_000, height: 5_000 }),
       ),
     ).resolves.toBeNull();
-    expect(invoke).not.toHaveBeenCalled();
+    expect(huge.snapshots()).toEqual([]);
+  });
+
+  it('restores the page even when isolation fails', async () => {
+    const session = regionSession({ width: 100, height: 50 }, undefined, (source) => {
+      if (source.includes('Source element is unavailable'))
+        throw 'evaluate-failed:Source element is unavailable';
+    });
+    await expect(
+      session.host.captureVisualRegion(region({ x: 0, y: 0, width: 5, height: 5 })),
+    ).rejects.toThrow('Source element is unavailable');
+    expect(session.evaluated.at(-1)).toContain('restore');
+    expect(session.snapshots()).toEqual([]);
   });
 
   it('issues distinct state keys and delegates font normalization', async () => {

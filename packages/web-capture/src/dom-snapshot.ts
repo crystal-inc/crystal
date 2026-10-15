@@ -52,6 +52,8 @@ export interface DomLayer {
 
 export interface DomSnapshot {
   layers: DomLayer[];
+  /** Document position of the capture root (`{0,0}` for a page); layer rects are relative to it. */
+  origin: { x: number; y: number };
   width: number;
   height: number;
   background: string;
@@ -1100,6 +1102,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       const color = getComputedStyle(captureRoot).backgroundColor;
       return {
         layers,
+        origin,
         width: box.width,
         height: Math.min(options.maxHeight, box.height),
         background: color === 'rgba(0, 0, 0, 0)' ? 'transparent' : color,
@@ -1108,6 +1111,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     }
     return {
       layers,
+      origin,
       width: innerWidth,
       height: Math.min(options.maxHeight, fullHeight),
       background: htmlColor === 'rgba(0, 0, 0, 0)' ? 'white' : htmlColor,

@@ -180,6 +180,12 @@ export async function extractPageLayers(
       clipsContent: true,
       children: [],
     };
+    const documentRect = ({ rect }: DomLayer) => ({
+      x: rect.x + snapshot.origin.x,
+      y: rect.y + snapshot.origin.y,
+      width: rect.width,
+      height: rect.height,
+    });
     const converted = new Map<number, WebImportLayerNode>();
     const skipped = new Set<number>();
     let outputNodes = 1;
@@ -261,6 +267,7 @@ export async function extractPageLayers(
               stateKey,
               index,
               layer,
+              documentRect: documentRect(layer),
               backgroundOnly: false,
               extent: root.rect,
               timeoutMs: limits.maxEvaluateMs,
@@ -337,6 +344,7 @@ export async function extractPageLayers(
               stateKey,
               index,
               layer,
+              documentRect: documentRect(layer),
               backgroundOnly: false,
               extent: root.rect,
               timeoutMs: limits.maxEvaluateMs,
@@ -379,6 +387,7 @@ export async function extractPageLayers(
               stateKey,
               index,
               layer,
+              documentRect: documentRect(layer),
               backgroundOnly: true,
               extent: root.rect,
               timeoutMs: limits.maxEvaluateMs,
