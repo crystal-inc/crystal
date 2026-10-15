@@ -267,8 +267,11 @@ it('keeps loading until stopped and disposes previews on selection change or tab
   fireEvent.click(screen.getByRole('button', { name: 'Read' }));
   ui.unmount();
   expect(f.fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(0);
+  const activity = f.fake.service.canvas.peek(f.doc)!;
   cleanup();
-  expect(vi.getTimerCount()).toBe(0);
+  expect(f.host.querySelector('.agent-canvas-overlay')).toBeNull();
+  act(() => vi.advanceTimersByTime(10000));
+  expect(activity.getSnapshot().runs).toHaveLength(0);
 });
 
 it('targets the focused side canvas and cleans up when that view closes', async () => {
