@@ -89,12 +89,23 @@ function BrowserControls({
   const [actionError, setActionError] = useState<string | null>(null);
   const address = useRef<HTMLInputElement>(null);
   const surface = useBrowserSurface(session);
+  const host = getClientHost().browser;
   const { busy, insert, listenToPicker } = useBrowserCaptureActions(
+    host ?? {},
     session,
     editor,
+    () => {
+      // The native page fills the surface box, so its size is the pane's.
+      const pane = surface.current?.getBoundingClientRect();
+      return {
+        width: pane?.width ?? 0,
+        height: pane?.height ?? 0,
+        pixelRatio: window.devicePixelRatio || 1,
+      };
+    },
   );
   const canPick = !!state.url && !!session.setPicking;
-  const canCapture = !!state.url && !!session.capture;
+  const canCapture = !!state.url && !!host?.capturePage;
   const focus = () => editor?.focus(request.descriptor.viewId);
   useMountEffect(() => {
     const releaseAddress = request.subscribeFocusAddress(() => {
