@@ -2,6 +2,7 @@
 //! content world, and a reply-capable message handler reachable ONLY from that
 //! world. Page scripts share the DOM with the bundle but never its globals, and
 //! `window.webkit.messageHandlers` in the page world stays empty.
+use super::asset_fetch::{self, AssetPolicy, FetchKind};
 use super::PickerAction;
 use base64::Engine;
 use objc2::{
@@ -12,13 +13,13 @@ use objc2::{
 };
 use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
 use objc2_foundation::{
-    NSArray, NSDictionary, NSError, NSNull, NSNumber, NSObjectProtocol, NSString,
+    NSArray, NSDictionary, NSError, NSHTTPCookie, NSNull, NSNumber, NSObjectProtocol, NSString,
 };
 use objc2_web_kit::{
-    WKContentWorld, WKScriptMessage, WKScriptMessageHandlerWithReply, WKUserContentController,
-    WKUserScript, WKUserScriptInjectionTime,
+    WKContentWorld, WKHTTPCookieStore, WKScriptMessage, WKScriptMessageHandlerWithReply,
+    WKUserContentController, WKUserScript, WKUserScriptInjectionTime,
 };
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, ptr::NonNull, rc::Rc};
 
 const BUNDLE: &str = include_str!("webCapture.js");
 /// The message-handler name the bundle posts to (`protocol.ts`).
@@ -305,6 +306,72 @@ pub(super) fn cookie_header(
         .map(|cookie| format!("{}={}", cookie.name, cookie.value))
         .collect();
     (!pairs.is_empty()).then(|| pairs.join("; "))
+}
+
+/// One native asset fetch made on behalf of a page in a guest profile.
+pub(super) struct ProfileFetch {
+    pub(super) url: tauri::Url,
+    pub(super) kind: FetchKind,
+    /// The page that asked; Lax/Strict cookies go only to assets on this origin.
+    pub(super) page_origin: url::Origin,
+    /// The guest's own `navigator.userAgent`, so servers answer as they do the page.
+    pub(super) user_agent: Option<String>,
+    pub(super) policy: AssetPolicy,
+}
+
+/// Fetches `request` with the cookies `store` would send for it (`cookie_header`)
+/// and calls `done` exactly once, on the main thread, with the asset's `data:`
+/// URL or `None`. `asset_fetch` owns which addresses are reachable; a refused
+/// target answers at once, before the cookie store is read.
+pub(super) fn fetch_with_profile_cookies(
+    store: &WKHTTPCookieStore,
+    request: ProfileFetch,
+    done: impl FnOnce(Option<String>) + 'static,
+) {
+    if !asset_fetch::target_allowed(&request.url, &request.policy) {
+        return done(None);
+    }
+    let pending = RefCell::new(Some((request, done)));
+    let with_cookies = block2::RcBlock::new(move |cookies: NonNull<NSArray<NSHTTPCookie>>| {
+        let Some((request, done)) = pending.borrow_mut().take() else {
+            return;
+        };
+        let jar: Vec<_> = unsafe { cookies.as_ref() }
+            .iter()
+            .map(|cookie| StoredCookie {
+                domain: cookie.domain().to_string(),
+                path: cookie.path().to_string(),
+                name: cookie.name().to_string(),
+                value: cookie.value().to_string(),
+                secure: cookie.isSecure(),
+                same_site: same_site_policy(
+                    cookie
+                        .sameSitePolicy()
+                        .map(|policy| policy.to_string())
+                        .as_deref(),
+                ),
+            })
+            .collect();
+        let cookie = cookie_header(&jar, &request.url, &request.page_origin);
+        let mtm = MainThreadMarker::new().expect("cookie store completes on the main thread");
+        // `done` is main-thread-only; it travels through the fetch bound to it.
+        let done = dispatch2::MainThreadBound::new(done, mtm);
+        let ProfileFetch {
+            url,
+            kind,
+            user_agent,
+            policy,
+            ..
+        } = request;
+        tauri::async_runtime::spawn(async move {
+            let asset = asset_fetch::fetch(url, kind, cookie, user_agent, policy).await;
+            dispatch2::DispatchQueue::main().exec_async(move || {
+                let mtm = MainThreadMarker::new().expect("main queue runs on the main thread");
+                (done.into_inner(mtm))(asset);
+            });
+        });
+    });
+    unsafe { store.getAllCookies(&with_cookies) };
 }
 
 /// Copies a script message body (the Foundation image of a JS value) into JSON,

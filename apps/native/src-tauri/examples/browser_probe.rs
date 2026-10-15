@@ -5,7 +5,8 @@
 mod types;
 #[cfg(target_os = "macos")]
 use types::{
-    BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement, PickerAction,
+    BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, DocumentRect, PickedElement,
+    PickerAction,
 };
 #[cfg(target_os = "macos")]
 #[path = "../src/browser/asset_fetch.rs"]
@@ -14,8 +15,13 @@ mod asset_fetch;
 #[path = "../src/browser/capture.rs"]
 mod capture;
 #[cfg(target_os = "macos")]
+#[path = "../src/browser/capture_session.rs"]
+mod capture_session;
+#[cfg(target_os = "macos")]
 #[path = "../src/browser/macos.rs"]
-mod native;
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as native;
 #[cfg(target_os = "macos")]
 struct AppState {
     native_webview: std::sync::Mutex<Option<usize>>,
@@ -104,6 +110,19 @@ fn main() {
                             "403 Forbidden\r\nContent-Type: text/plain".into(),
                             b"slow".to_vec(),
                         )
+                    } else if request.starts_with("GET /session-page ") {
+                        // A webfont, a cookie-gated image, a red block at the top
+                        // and a section the page reveals only once it is scrolled
+                        // into view (IntersectionObserver: rendering must run).
+                        ("200 OK\r\nContent-Type: text/html".into(), b"<!doctype html><title>Session page</title><style>@font-face{font-family:Probe;src:url(/probe.woff2) format('woff2')}body{margin:0;font-family:Probe}#block{width:200px;height:100px;background:rgb(255,0,0)}#lazy{margin-top:2600px;width:300px;height:100px;background:rgb(0,0,255)}</style><div id='block'></div><img src='/gated.gif' width='20' height='20'><section id='lazy'></section><script>window.pageSecret=1;new IntersectionObserver(e=>{if(e[0].isIntersecting){const l=document.getElementById('lazy');l.textContent='revealed';l.style.background='rgb(0,160,0)'}}).observe(document.getElementById('lazy'))</script>".to_vec())
+                    } else if request.starts_with("GET /probe.woff2 ") {
+                        ("200 OK\r\nContent-Type: font/woff2".into(), b"wOF2probe-font-bytes".to_vec())
+                    } else if request.starts_with("GET /probe.css ") {
+                        ("200 OK\r\nContent-Type: text/css; charset=utf-8".into(), b"body{color:red}".to_vec())
+                    } else if request.starts_with("GET /gated.gif ") && signed_in {
+                        ("200 OK\r\nContent-Type: image/gif".into(), gif)
+                    } else if request.starts_with("GET /missing ") {
+                        ("404 Not Found\r\nContent-Type: text/html".into(), b"<title>Missing</title>".to_vec())
                     } else if request.starts_with("GET /same.gif ") && signed_in && image_only {
                         ("200 OK\r\nContent-Type: image/gif".into(), gif)
                     } else {
@@ -807,6 +826,171 @@ fn main() {
     assert!(!native::capturing("capture-timeout").unwrap());
     native::action("capture-timeout", "close").unwrap();
     println!("PASS capture timeout answers and stops serving the abandoned capture ({elapsed:?})");
+    // Hidden capture sessions: an off-screen view on the SAME profile, so the
+    // login the visible browser made above carries over; closures run in the
+    // isolated capture world; the session closes on request, on idle, and
+    // refuses a third concurrent open.
+    {
+        use capture_session::{OpenRequest, SessionConfig};
+        type Answer = std::rc::Rc<std::cell::RefCell<Option<Result<String, String>>>>;
+        let call = |start: &dyn Fn(capture_session::Done) -> Result<(), String>| -> Result<String, String> {
+            let answer: Answer = Default::default();
+            let output = answer.clone();
+            start(Box::new(move |value| *output.borrow_mut() = Some(value)))?;
+            pump(&|| answer.borrow().is_some());
+            let value = answer.borrow_mut().take().unwrap();
+            value
+        };
+        let config = |idle: Duration| SessionConfig {
+            assets: asset_fetch::AssetPolicy::exempting(vec![asset_address]),
+            idle,
+            load_timeout: Duration::from_secs(10),
+        };
+        let open = |path: &str, idle: Duration| {
+            call(&|done| {
+                capture_session::open(
+                    "com.crystal.design.browser-probe",
+                    vec![],
+                    config(idle),
+                    OpenRequest {
+                        url: format!("{asset_origin}{path}"),
+                        width: 1440,
+                        height: 900,
+                        pixel_ratio: 2.,
+                    },
+                    done,
+                )
+            })
+        };
+        let evaluate = |id: &str, source: &str, arg: &str, timeout_ms: u32| {
+            call(&|done| capture_session::evaluate(id, source, arg.to_owned(), timeout_ms, done))
+        };
+        let key_before = application.keyWindow().map(|window| Retained::as_ptr(&window));
+        assert_eq!(
+            call(&|done| capture_session::open(
+                "com.crystal.design.browser-probe",
+                vec![],
+                config(Duration::from_secs(60)),
+                OpenRequest { url: "tauri://localhost/".into(), width: 1440, height: 900, pixel_ratio: 1. },
+                done,
+            ))
+            .unwrap_err(),
+            "invalid-url"
+        );
+        let id = open("/session-page", Duration::from_secs(60)).unwrap();
+        assert_eq!(capture_session::open_count(), 1);
+        assert_eq!(
+            application.keyWindow().map(|window| Retained::as_ptr(&window)),
+            key_before,
+            "a session never takes the key window"
+        );
+        assert_eq!(evaluate(&id, "(arg) => arg.a + 1", r#"{"a":41}"#, 2000).unwrap(), "42");
+        assert_eq!(evaluate(&id, "() => undefined", "null", 2000).unwrap(), "null");
+        let page: serde_json::Value = serde_json::from_str(&evaluate(
+            &id,
+            "async () => { await new Promise((resolve) => requestAnimationFrame(() => resolve())); return { visibility: document.visibilityState, dpr: devicePixelRatio, width: innerWidth, height: innerHeight, title: document.title, pageGlobal: typeof window.pageSecret, bundle: typeof globalThis.__crystalWebCapture, handlers: Object.keys(window.webkit?.messageHandlers ?? {}) }; }",
+            "null",
+            5000,
+        ).unwrap()).unwrap();
+        assert_eq!(page["visibility"], "visible", "{page}");
+        assert_eq!((page["width"].as_u64(), page["height"].as_u64()), (Some(1440), Some(900)), "{page}");
+        assert_eq!(page["title"], "Session page", "the page's DOM: {page}");
+        assert_eq!(page["pageGlobal"], "undefined", "page globals stay in the page world: {page}");
+        assert_eq!(page["bundle"], "undefined", "no bundle is injected: {page}");
+        assert_eq!(page["handlers"], serde_json::json!([]), "no message handler: {page}");
+        let dpr = page["dpr"].as_f64().unwrap();
+        println!("PASS hidden session opens 1440x900 on the shared profile; visible to WebKit (rAF runs); isolated world; devicePixelRatio {dpr} for a requested 2");
+        let revealed = evaluate(
+            &id,
+            "async () => { scrollTo(0, document.documentElement.scrollHeight); for (let i = 0; i < 60; i++) { if (document.getElementById('lazy').textContent === 'revealed') return true; await new Promise((resolve) => setTimeout(resolve, 50)); } return false; }",
+            "null",
+            5000,
+        )
+        .unwrap();
+        assert_eq!(revealed, "true", "the lazy section is revealed on scroll");
+        let failed = evaluate(&id, "() => { throw new Error('boom'); }", "null", 2000).unwrap_err();
+        assert!(failed.starts_with("evaluate-failed:") && failed.contains("boom"), "{failed}");
+        let started = Instant::now();
+        assert_eq!(evaluate(&id, "() => new Promise(() => {})", "null", 300).unwrap_err(), "evaluate-timeout");
+        assert!(started.elapsed() < Duration::from_millis(1500));
+        assert_eq!(evaluate(&id, "() => 1", "null", 0).unwrap_err(), "invalid-timeout");
+        println!("PASS evaluate answers JSON, a page exception, a timeout; lazy content revealed on scroll");
+        // Pixels: decode the PNG natively and read its size and colours.
+        let decode = |url: &str| {
+            use base64::Engine;
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(url.strip_prefix("data:image/png;base64,").expect("a PNG data URL"))
+                .unwrap();
+            let data = objc2_foundation::NSData::with_bytes(&bytes);
+            let bitmap = objc2_app_kit::NSBitmapImageRep::imageRepWithData(&data).unwrap();
+            let (width, height) = (bitmap.pixelsWide(), bitmap.pixelsHigh());
+            let pixel = |x: isize, y: isize| {
+                let color = bitmap.colorAtX_y(x, y).unwrap();
+                let rgb = |c: f64| (c * 255.).round() as u32;
+                (rgb(color.redComponent()), rgb(color.greenComponent()), rgb(color.blueComponent()))
+            };
+            (width, height, pixel(width / 2, height / 2))
+        };
+        let snapshot = |rect: DocumentRect| call(&|done| capture_session::snapshot(&id, rect, done));
+        let top = snapshot(DocumentRect { x: 0., y: 0., width: 200., height: 100. }).unwrap();
+        let (width, height, centre) = decode(&top);
+        assert!(centre.0 > 200 && centre.1 < 60 && centre.2 < 60, "the red block: {centre:?}");
+        assert_eq!((width, height), ((200. * dpr) as isize, (100. * dpr) as isize), "device pixels");
+        let lazy: DocumentRect = serde_json::from_str(&evaluate(
+            &id,
+            "() => { const r = document.getElementById('lazy').getBoundingClientRect(); return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height }; }",
+            "null",
+            2000,
+        ).unwrap()).unwrap();
+        let below = snapshot(lazy).unwrap();
+        let (_, _, centre) = decode(&below);
+        assert!(centre.1 > 120 && centre.0 < 60 && centre.2 < 60, "the revealed (green) section after scrolling to it: {centre:?}");
+        assert_eq!(snapshot(DocumentRect { x: 0., y: 0., width: 300., height: 2000. }).unwrap(), "", "taller than the viewport");
+        assert_eq!(snapshot(DocumentRect { x: 0., y: 0., width: 0., height: 10. }).unwrap(), "");
+        println!("PASS snapshot {width}x{height} device px of a document rect, scrolled into view; unavailable answers empty");
+        let fetch = |path: &str, kind| call(&|done| capture_session::fetch(&id, &format!("{asset_origin}{path}"), kind, done));
+        use asset_fetch::FetchKind;
+        asset_requests.lock().unwrap().clear();
+        let font = fetch("/probe.woff2", FetchKind::parse("font").unwrap()).unwrap();
+        assert!(font.starts_with("data:font/woff2;base64,"), "{font:.80}");
+        assert_eq!(fetch("/probe.woff2", FetchKind::Image).unwrap(), "", "a font is not an image");
+        assert_eq!(fetch("/gated.gif", FetchKind::Image).unwrap(), format!("data:image/gif;base64,{GIF}"));
+        let gated = asset_requests.lock().unwrap().iter().find(|r| r.starts_with("GET /gated.gif ")).unwrap().to_ascii_lowercase();
+        assert!(gated.contains("\r\ncookie: session=1\r\n"), "the visible browser's login: {gated}");
+        assert!(gated.contains("safari/605.1.15"), "the page's user agent: {gated}");
+        assert!(fetch("/probe.css", FetchKind::Stylesheet).unwrap().starts_with("data:text/css;base64,"));
+        assert_eq!(fetch("/missing", FetchKind::Stylesheet).unwrap(), "");
+        assert_eq!(call(&|done| capture_session::fetch(&id, "http://10.0.0.1/a.png", FetchKind::Image, done)).unwrap(), "");
+        println!("PASS fetch per kind with the shared profile's login cookie and the page's user agent");
+        assert_eq!(open("/missing", Duration::from_secs(60)).unwrap_err(), "navigation-failed:404");
+        let settle = Instant::now() + Duration::from_millis(100);
+        pump(&|| Instant::now() > settle);
+        assert_eq!(capture_session::open_count(), 1, "a failed open holds no slot");
+        let second = open("/session-page", Duration::from_secs(60)).unwrap();
+        assert_eq!(open("/session-page", Duration::from_secs(60)).unwrap_err(), "capture-session-limit");
+        capture_session::close(&second);
+        assert_eq!(capture_session::open_count(), 1);
+        println!("PASS a third concurrent session is refused; an HTTP error fails the open");
+        // A call in flight when its session closes answers at once.
+        let answer: Answer = Default::default();
+        let output = answer.clone();
+        capture_session::evaluate(&id, "() => new Promise(() => {})", "null".into(), 10_000, Box::new(move |value| *output.borrow_mut() = Some(value))).unwrap();
+        capture_session::close(&id);
+        assert_eq!(answer.borrow_mut().take().unwrap().unwrap_err(), "capture-session-closed");
+        assert_eq!(evaluate(&id, "() => 1", "null", 2000).unwrap_err(), "capture-session-closed");
+        capture_session::close(&id);
+        assert_eq!(evaluate("probe", "() => 1", "null", 2000).unwrap_err(), "capture-session-closed", "a browser guest is not a capture session");
+        assert_eq!(capture_session::open_count(), 0);
+        println!("PASS close is idempotent, answers calls in flight, and refuses non-session ids");
+        let idle = open("/session-page", Duration::from_millis(400)).unwrap();
+        assert_eq!(evaluate(&idle, "() => 7", "null", 2000).unwrap(), "7");
+        let started = Instant::now();
+        pump(&|| capture_session::open_count() == 0);
+        assert!(started.elapsed() >= Duration::from_millis(300), "{:?}", started.elapsed());
+        assert_eq!(evaluate(&idle, "() => 7", "null", 2000).unwrap_err(), "capture-session-closed");
+        println!("PASS an idle session closes itself after {:?}", started.elapsed());
+        capture_session::shutdown();
+    }
     eval(
         &guest,
         "history.pushState({},'', '/spa#hash');document.title='SPA title'",
