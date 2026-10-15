@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { CaptureLimitError } from '../../src/capture-host';
 import {
@@ -188,6 +191,24 @@ describe('font normalizer (node)', () => {
       { opsz: 32 },
       900_000,
     );
+  });
+
+  it('retries the wasm after a failed load instead of keeping the failure', async () => {
+    const real = await readFile(
+      join(dirname(createRequire(import.meta.url).resolve('harfbuzzjs')), 'harfbuzz-subset.wasm'),
+    );
+    const readSubsetWasm = vi
+      .fn<() => Promise<Uint8Array>>()
+      .mockRejectedValueOnce(new Error('EIO'))
+      .mockResolvedValue(real);
+    const flaky = createNodeFontWasmLoaders({ readSubsetWasm });
+    await expect(flaky.instanceAxes(ttf, { opsz: 32 }, BUDGET)).resolves.toBeNull();
+    const retried = await flaky.instanceAxes(ttf, { opsz: 32 }, BUDGET);
+    expect(retried?.byteLength).toBeGreaterThan(0);
+    expect(readSubsetWasm).toHaveBeenCalledTimes(2);
+    // Once loaded, the module is kept.
+    await flaky.instanceAxes(ttf, { opsz: 32 }, BUDGET);
+    expect(readSubsetWasm).toHaveBeenCalledTimes(2);
   });
 
   it('terminates an instancing worker on its deadline', async () => {

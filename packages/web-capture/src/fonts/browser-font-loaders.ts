@@ -1,6 +1,7 @@
 // Carries the ambient wawoff2 types into every consumer's program, not only this package's.
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference
 /// <reference path="./wawoff2.d.ts" />
+import decompress from 'wawoff2/decompress.js';
 import { CaptureLimitError } from '../capture-host';
 import { DEFAULT_CAPTURE_LIMITS } from '../capture-limits';
 import type { FontWasmLoaders } from './font-normalizer';
@@ -12,8 +13,11 @@ import {
 export interface BrowserFontWasmUrls {
   /** wawoff2 embeds its wasm, so it has no URL to supply. */
   wawoff2?: never;
-  /** Where the host serves harfbuzzjs's `harfbuzz-subset.wasm`, with or without a wasm MIME type. */
-  harfbuzzSubsetWasm: string;
+  /**
+   * harfbuzzjs's `harfbuzz-subset.wasm`: the URL the host serves it from (with or without a
+   * wasm MIME type), or its bytes — what a worker that must not fetch is handed.
+   */
+  harfbuzzSubsetWasm: string | BufferSource;
 }
 
 export interface BrowserFontWasmLoaderOptions {
@@ -29,9 +33,10 @@ const TIMED_OUT = Symbol('timed out');
  * refuses with a TypeError.
  */
 async function instantiateWasm(
-  url: string,
+  source: string | BufferSource,
 ): Promise<WebAssembly.WebAssemblyInstantiatedSource> {
-  const response = await fetch(url);
+  if (typeof source !== 'string') return WebAssembly.instantiate(source, {});
+  const response = await fetch(source);
   if (!response.ok) throw new Error(`wasm fetch failed: HTTP ${response.status}`);
   try {
     return await WebAssembly.instantiateStreaming(response.clone(), {});
@@ -42,8 +47,10 @@ async function instantiateWasm(
 }
 
 /**
- * The same wasm the Node loaders run, loaded with web APIs only: wawoff2 is imported lazily
- * and harfbuzz-subset is streamed from a URL.
+ * The same wasm the Node loaders run, loaded with web APIs only: wawoff2 (which embeds its
+ * wasm) is a static import, so a bundle carrying these loaders carries it too — a Blob worker
+ * has no base URL to load a split chunk from — and harfbuzz-subset is streamed from a URL or
+ * compiled from bytes.
  *
  * Instancing itself runs synchronously on the calling thread, so the deadline cannot preempt
  * it: the wasm load races a timer, and a result that arrives after the deadline is discarded.
@@ -72,10 +79,7 @@ export function createBrowserFontWasmLoaders(
       },
     ));
   return {
-    async decompressWoff2(bytes) {
-      const { default: decompress } = await import('wawoff2/decompress.js');
-      return decompress(bytes);
-    },
+    decompressWoff2: (bytes) => decompress(bytes),
     async instanceAxes(bytes, pins, maxBytes) {
       const deadline = performance.now() + timeoutMs;
       let timer: ReturnType<typeof setTimeout> | undefined;
