@@ -1,0 +1,109 @@
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { Worker } from 'node:worker_threads';
+import decompress from 'wawoff2/decompress.js';
+import { DEFAULT_CAPTURE_LIMITS } from '../capture-limits';
+import type { FontWasmLoaders } from './font-normalizer';
+import { instanceWithHarfbuzz } from './harfbuzz-instance';
+
+export interface NodeFontWasmLoaderOptions {
+  /** Wall-clock deadline for one instancing worker; it is terminated when it passes. */
+  instanceTimeoutMs?: number;
+  /** Largest instance the worker may copy out of wasm memory. */
+  maxInstanceBytes?: number;
+}
+
+let subsetModule: Promise<WebAssembly.Module> | undefined;
+function loadSubsetModule(): Promise<WebAssembly.Module> {
+  return (subsetModule ??= readFile(
+    resolve(
+      dirname(createRequire(import.meta.url).resolve('harfbuzzjs')),
+      'harfbuzz-subset.wasm',
+    ),
+  ).then((bytes) => WebAssembly.compile(bytes)));
+}
+
+// Font instancing is CPU work over untrusted bytes. A disposable worker enforces the deadline
+// even while WASM is synchronous, and never blocks the caller's event loop. `__name` neutralizes
+// the helper a keepNames transform may have woven into the serialized function.
+const workerCode = String.raw`
+const {parentPort,workerData}=require('node:worker_threads');
+const __name=(fn)=>fn;
+const instanceWithHarfbuzz=(${instanceWithHarfbuzz.toString()});
+try{
+  const hb=new WebAssembly.Instance(workerData.module).exports;
+  hb.__wasm_call_ctors?.();
+  const result=instanceWithHarfbuzz(hb,workerData.bytes,workerData.pins,workerData.maxBytes);
+  parentPort.postMessage({bytes:result},[result.buffer]);
+}catch(error){parentPort.postMessage({error:String(error)});}
+`;
+
+function runInstanceWorker(
+  module: WebAssembly.Module,
+  bytes: Uint8Array,
+  pins: Readonly<Record<string, number>>,
+  maxBytes: number,
+  timeoutMs: number,
+): Promise<Uint8Array> {
+  return new Promise<Uint8Array>((resolvePromise, reject) => {
+    const worker = new Worker(workerCode, {
+      eval: true,
+      workerData: { module, bytes, pins, maxBytes },
+      resourceLimits: {
+        maxOldGenerationSizeMb: 32,
+        maxYoungGenerationSizeMb: 8,
+      },
+    });
+    let settled = false;
+    const finish = (error?: Error, output?: Uint8Array) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      void worker.terminate();
+      if (error) reject(error);
+      else if (output) resolvePromise(output);
+      else reject(new Error('Font worker returned no bytes'));
+    };
+    const timer = setTimeout(
+      () => finish(new Error('Font instancing exceeded its deadline')),
+      Math.max(1, timeoutMs),
+    );
+    worker.once('message', (message: { error?: string; bytes?: Uint8Array }) =>
+      finish(
+        message.error ? new Error(message.error) : undefined,
+        message.bytes,
+      ),
+    );
+    worker.once('error', (error) => finish(error));
+    worker.once('exit', () =>
+      finish(new Error('Font instance worker exited before completion')),
+    );
+  });
+}
+
+/** WOFF2 decoding in-process, harfbuzz instancing in a resource-limited, deadline-bound worker. */
+export function createNodeFontWasmLoaders(
+  options: NodeFontWasmLoaderOptions = {},
+): FontWasmLoaders {
+  const timeoutMs =
+    options.instanceTimeoutMs ?? DEFAULT_CAPTURE_LIMITS.maxEvaluateMs;
+  const maxBytes =
+    options.maxInstanceBytes ?? DEFAULT_CAPTURE_LIMITS.maxSingleResourceBytes;
+  return {
+    decompressWoff2: (bytes) => decompress(bytes),
+    async instanceAxes(bytes, pins) {
+      try {
+        return await runInstanceWorker(
+          await loadSubsetModule(),
+          bytes,
+          pins,
+          maxBytes,
+          timeoutMs,
+        );
+      } catch {
+        return null;
+      }
+    },
+  };
+}

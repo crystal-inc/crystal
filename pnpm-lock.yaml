@@ -167,6 +167,9 @@ overrides:
   esbuild: 0.27.4
 
 patchedDependencies:
+  wawoff2@2.0.1:
+    hash: evfcp5w4efxfdgmcvdksfzeuta
+    path: patches/wawoff2@2.0.1.patch
   yjs@13.6.30:
     hash: y4j4pv4sbvvh42ahzttwzzv4au
     path: patches/yjs@13.6.30.patch
@@ -582,7 +585,7 @@ importers:
         version: 4.22.3
       wawoff2:
         specifier: 2.0.1
-        version: 2.0.1
+        version: 2.0.1(patch_hash=evfcp5w4efxfdgmcvdksfzeuta)
       y-protocols:
         specifier: 1.0.7
         version: 1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
@@ -1435,6 +1438,12 @@ importers:
       '@repo/paint':
         specifier: workspace:*
         version: link:../paint
+      harfbuzzjs:
+        specifier: ^1.2.0
+        version: 1.2.0
+      wawoff2:
+        specifier: 2.0.1
+        version: 2.0.1(patch_hash=evfcp5w4efxfdgmcvdksfzeuta)
     devDependencies:
       '@fast-check/vitest':
         specifier: catalog:testing
@@ -18675,7 +18684,7 @@ snapshots:
     dependencies:
       graceful-fs: 4.2.11
 
-  wawoff2@2.0.1:
+  wawoff2@2.0.1(patch_hash=evfcp5w4efxfdgmcvdksfzeuta):
     dependencies:
       argparse: 2.0.1
 
