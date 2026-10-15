@@ -12,6 +12,7 @@ import {
   readCatalog,
   readLocalConfiguration,
   writeCatalog,
+  writePrivateJson,
 } from './localConfiguration.js';
 import { parseHostResult } from '@repo/api-contracts/mcp-host/relay';
 
@@ -68,13 +69,19 @@ function run(paths) {
 }
 
 export async function startStdio(connectionPath: string): Promise<void> {
-  const config = await readLocalConfiguration(connectionPath);
+  let config = await readLocalConfiguration(connectionPath);
   const directory = dirname(connectionPath);
   const credential = await localClientCredential(directory);
   const saveCatalog = (
     catalog: Awaited<ReturnType<DesignMcpRuntime['describe']>>,
   ) => writeCatalog(directory, catalog);
   let relay = await ensureLocalRelay(config, credential, saveCatalog);
+  async function saveRelayOrigin() {
+    if (config.origin === relay.origin) return;
+    await writePrivateJson(connectionPath, { ...config, origin: relay.origin });
+    config.origin = relay.origin;
+  }
+  await saveRelayOrigin();
   const lifetime = new AbortController();
   // One live connection and one in-flight initialization belong to this stdio
   // session. They are released when stdin closes; no shared client state.
@@ -82,6 +89,29 @@ export async function startStdio(connectionPath: string): Promise<void> {
     | { client: Client; transport: StreamableHTTPClientTransport }
     | undefined;
   let opening: Promise<NonNullable<typeof connected>> | undefined;
+  let discovering: Promise<void> | undefined;
+  async function discoverRelay() {
+    if (relay.owned) return saveRelayOrigin();
+    if (!discovering) {
+      discovering = (async () => {
+        // Another helper can move after this stdio process was initialized.
+        // Authenticate current discovery before sending any bearer credential.
+        const latest = await readLocalConfiguration(connectionPath);
+        const next = await ensureLocalRelay(latest, credential, saveCatalog);
+        if (next.origin !== relay.origin) {
+          const current = connected;
+          connected = undefined;
+          await current?.client.close();
+        }
+        relay = next;
+        config = latest;
+        await saveRelayOrigin();
+      })().finally(() => {
+        discovering = undefined;
+      });
+    }
+    return discovering;
+  }
   async function connect(signal: AbortSignal) {
     if (connected) {
       const current = connected;
@@ -102,7 +132,7 @@ export async function startStdio(connectionPath: string): Promise<void> {
         version: '0.1.0',
       });
       const transport = new StreamableHTTPClientTransport(
-        new URL(config.origin + '/mcp'),
+        new URL(relay.origin + '/mcp'),
         {
           requestInit: { headers: { Authorization: 'Bearer ' + credential } },
         },
@@ -129,6 +159,7 @@ export async function startStdio(connectionPath: string): Promise<void> {
   }
   async function ready(signal: AbortSignal) {
     try {
+      await discoverRelay();
       return await connect(signal);
     } catch {
       signal.throwIfAborted();
@@ -147,8 +178,7 @@ export async function startStdio(connectionPath: string): Promise<void> {
       }
       await delay(250, undefined, { signal });
       try {
-        if (!relay.owned)
-          relay = await ensureLocalRelay(config, credential, saveCatalog);
+        await discoverRelay();
         return await connect(signal);
       } catch {
         signal.throwIfAborted();
@@ -162,6 +192,7 @@ export async function startStdio(connectionPath: string): Promise<void> {
     async describe(context) {
       const signal = AbortSignal.any([lifetime.signal, context.signal]);
       try {
+        await discoverRelay();
         const { client } = await connect(signal);
         const listed = await client.listTools(undefined, { signal });
         const catalog = {
@@ -221,6 +252,7 @@ export async function startStdio(connectionPath: string): Promise<void> {
     if (closing) return;
     closing = true;
     lifetime.abort();
+    await discovering?.catch(() => undefined);
     await opening?.catch(() => undefined);
     const current = connected;
     connected = undefined;

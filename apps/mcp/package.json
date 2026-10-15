@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node --import tsx scripts/build.ts",
     "dev": "node --env-file-if-exists=.env.local --import tsx src/server.ts",
-    "verify:io": "node scripts/verify-native.mjs",
+    "verify:io": "node --import tsx --test scripts/verify-relay.mjs && node scripts/verify-native.mjs",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {

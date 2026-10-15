@@ -13,6 +13,7 @@ import { ensureLocalRelay } from './ensureLocalRelay.js';
 import {
   writePrivateJson,
   writeCatalog,
+  readLocalConfiguration,
   type LocalConfiguration,
   type ToolCatalog,
 } from './localConfiguration.js';
@@ -34,6 +35,7 @@ async function start() {
   let port = Number(process.env.CRYSTAL_MCP_PORT ?? MCP_LOCAL_PORT);
   let configuration: LocalConfiguration | undefined;
   let connectionPath: string | undefined;
+  let previousOrigin: string | undefined;
   if (native) {
     const lines = createInterface({ input: process.stdin });
     const input: unknown = await new Promise<string>((resolve, reject) => {
@@ -73,6 +75,14 @@ async function start() {
     credential = await localClientCredential(input.dataDirectory);
     port = typeof input.port === 'number' ? input.port : MCP_LOCAL_PORT;
     connectionPath = join(input.dataDirectory, 'connection.json');
+    if (input.port === undefined) {
+      // This is a discovery hint, not authority; ensureLocalRelay authenticates
+      // the live relay and checks its backend and allowed editor origins.
+      const previous = await readLocalConfiguration(connectionPath).catch(
+        () => undefined,
+      );
+      previousOrigin = previous?.origin;
+    }
     configuration = {
       apiOrigin,
       hostOrigins,
@@ -87,7 +97,12 @@ async function start() {
   const saveCatalog = (catalog: ToolCatalog) =>
     writeCatalog(dirname(connectionPath!), catalog);
   const server = configuration
-    ? await ensureLocalRelay(configuration, credential!, saveCatalog)
+    ? await ensureLocalRelay(
+        configuration,
+        credential!,
+        saveCatalog,
+        previousOrigin,
+      )
     : await startLocalServer({
         apiOrigin,
         hostOrigins,

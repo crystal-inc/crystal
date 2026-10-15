@@ -12,9 +12,15 @@ same bundled Node executable. Clients launch `mcp.mjs --stdio --connection
 <connection.json>` as a local subprocess. Only MCP messages are written to
 stdout. No separate Node installation is required.
 
-The desktop or a stdio helper owns the loopback relay at
-`http://127.0.0.1:7318/mcp`. Other clients reuse the authenticated relay. A process
-closes only the relay it started. The main canvas must be open for reads/writes.
+The desktop or a stdio helper owns a loopback relay, starting at
+`http://127.0.0.1:23589/mcp`. An occupied port is reused only after authenticating
+this installation and checking its backend and allowed editor origins. Otherwise
+the helper tries successive ports. The selected address is saved in
+`connection.json` for stdio clients and returned to the desktop. Both start from
+the saved address on restart, even if the initial port is now free. Stdio clients
+refresh discovery and authenticate the relay before reconnecting.
+A process closes only the relay it started. The main canvas must be open for
+reads/writes.
 
 On startup, Crystal configures the `crystal` server for installed local clients:
 

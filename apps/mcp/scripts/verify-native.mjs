@@ -58,6 +58,8 @@ let poll;
 let stdioClient;
 let secondStdioClient;
 let webAbort;
+let foreignRelay;
+let restartBlocker;
 try {
   const executable = join(home, 'mcp.mjs');
   await copyFile(
@@ -625,10 +627,139 @@ syncBuiltinESMExports();
   const conflictExit = once(child, 'exit');
   child.stdin.end();
   assert.equal((await conflictExit)[0], 0);
-  await assert.rejects(
-    start([], { port: backend.address().port }),
-    /MCP exited 1/,
+  const fallback = await start(['conflict', 'failed', 'not-installed'], {
+    port: backend.address().port,
+  });
+  assert.equal(Number(new URL(fallback).port), backend.address().port + 1);
+  assert.equal(
+    JSON.parse(await readFile(join(home, 'app-data/connection.json'), 'utf8'))
+      .origin,
+    fallback,
   );
+  const fallbackExit = once(child, 'exit');
+  child.stdin.end();
+  await fallbackExit;
+
+  // The saved port can be taken by another application while Crystal is closed.
+  // Stdio must persist its new address before the editor is launched, and a
+  // native startup must find that helper instead of opening another relay.
+  const foreignRequests = [];
+  foreignRelay = createServer((request, response) => {
+    foreignRequests.push(request.headers);
+    response.end('another application');
+  });
+  foreignRelay.listen(Number(new URL(fallback).port), '127.0.0.1');
+  await once(foreignRelay, 'listening');
+  const fallbackTransport = new StdioClientTransport({
+    command: process.execPath,
+    args: [
+      '--import',
+      openApplicationShim,
+      executable,
+      '--stdio',
+      '--connection',
+      join(home, 'app-data/connection.json'),
+    ],
+    env: { HOME: home, PATH: process.env.PATH },
+    stderr: 'pipe',
+  });
+  stdioClient = new Client({ name: 'fallback-stdio-io-check', version: '1' });
+  await stdioClient.connect(fallbackTransport, { timeout: 10_000 });
+  const moved = JSON.parse(
+    await readFile(join(home, 'app-data/connection.json'), 'utf8'),
+  ).origin;
+  assert.equal(Number(new URL(moved).port), Number(new URL(fallback).port) + 1);
+  const reusedFallback = await start(['conflict', 'failed', 'not-installed'], {
+    port: undefined,
+  });
+  assert.equal(reusedFallback, moved);
+  const reusedExit = once(child, 'exit');
+  child.stdin.end();
+  await reusedExit;
+  assert.equal((await fetch(moved + '/health')).status, 200);
+  const movedResult = await stdioClient.callTool(
+    { name: 'read', arguments: { fallback: true } },
+    undefined,
+    { timeout: 15_000 },
+  );
+  assert.deepEqual(movedResult.structuredContent.received, { fallback: true });
+  assert.ok(foreignRequests.length > 0);
+  assert.ok(
+    foreignRequests.every((headers) => headers.authorization === undefined),
+  );
+  const idleTransport = new StdioClientTransport({
+    command: process.execPath,
+    args: [
+      '--import',
+      openApplicationShim,
+      executable,
+      '--stdio',
+      '--connection',
+      join(home, 'app-data/connection.json'),
+    ],
+    env: { HOME: home, PATH: process.env.PATH },
+    stderr: 'pipe',
+  });
+  secondStdioClient = new Client({
+    name: 'restart-stdio-io-check',
+    version: '1',
+  });
+  await secondStdioClient.connect(idleTransport);
+  await stdioClient.close();
+  stdioClient = undefined;
+  await assert.rejects(fetch(moved + '/health'));
+
+  // Keep a chat alive while its relay owner restarts and changes ports. Cover
+  // both a foreign listener remaining on the old port and that port becoming
+  // free before the next call; neither may receive credentials or a new relay.
+  for (const oldPort of ['occupied', 'free']) {
+    const beforeRestart = JSON.parse(
+      await readFile(join(home, 'app-data/connection.json'), 'utf8'),
+    ).origin;
+    const staleRequests = [];
+    restartBlocker = createServer((request, response) => {
+      staleRequests.push(request.headers);
+      response.end('another application');
+    });
+    restartBlocker.listen(Number(new URL(beforeRestart).port), '127.0.0.1');
+    await once(restartBlocker, 'listening');
+    const afterRestart = await start(['conflict', 'failed', 'not-installed'], {
+      port: undefined,
+    });
+    assert.equal(
+      Number(new URL(afterRestart).port),
+      Number(new URL(beforeRestart).port) + 1,
+    );
+    const closeBlocker = async () => {
+      restartBlocker.closeAllConnections();
+      await new Promise((resolve) => restartBlocker.close(resolve));
+      restartBlocker = undefined;
+    };
+    if (oldPort === 'free') await closeBlocker();
+    const resumedResult = await secondStdioClient.callTool(
+      { name: 'read', arguments: { restarted: oldPort } },
+      undefined,
+      { timeout: 15_000 },
+    );
+    assert.deepEqual(resumedResult.structuredContent.received, {
+      restarted: oldPort,
+    });
+    assert.equal(
+      JSON.parse(await readFile(join(home, 'app-data/connection.json'), 'utf8'))
+        .origin,
+      afterRestart,
+    );
+    assert.ok(
+      staleRequests.every((headers) => headers.authorization === undefined),
+    );
+    if (oldPort === 'occupied') await closeBlocker();
+    await assert.rejects(fetch(beforeRestart + '/health'));
+    const restartedExit = once(child, 'exit');
+    child.stdin.end();
+    await restartedExit;
+  }
+  await secondStdioClient.close();
+  secondStdioClient = undefined;
   await assert.rejects(
     start([], { apiOrigin: 'http://untrusted.example' }),
     /MCP exited 1/,
@@ -636,7 +767,7 @@ syncBuiltinESMExports();
   await writeFile(join(home, 'app-data/client-token'), 'invalid token');
   await assert.rejects(start(), /MCP exited 1/);
   console.log(
-    'PASS: packaged startup, stdio configuration, cached discovery, on-demand editor launch, running application reconnection without activation, live catalog refresh, web host, multiple clients, relay ownership/handover, text/image input-output, restart, shutdown, authorization and configuration failures',
+    'PASS: packaged startup, stdio configuration, cached discovery, on-demand editor launch, running application reconnection without activation, live catalog refresh, web host, multiple clients, relay ownership/handover, port fallback/discovery, text/image input-output, restart, shutdown, authorization and configuration failures',
   );
 } finally {
   webAbort?.abort();
@@ -647,6 +778,14 @@ syncBuiltinESMExports();
   } catch {}
   await client?.close();
   child?.kill('SIGKILL');
+  if (restartBlocker) {
+    restartBlocker.closeAllConnections();
+    await new Promise((resolve) => restartBlocker.close(resolve));
+  }
+  if (foreignRelay) {
+    foreignRelay.closeAllConnections();
+    await new Promise((resolve) => foreignRelay.close(resolve));
+  }
   backend.closeAllConnections();
   await new Promise((resolve) => backend.close(resolve));
   await rm(home, { recursive: true, force: true });
