@@ -5,9 +5,9 @@ export interface InsertedContent {
   readonly ancestorIds: readonly string[];
 }
 export const INSERTED_CONTENT_FADE_MS = 150;
-export const INSERTED_CONTENT_INTERVAL_MS = 500;
+export const INSERTED_CONTENT_INTERVAL_MS = 2000;
 export const INSERTED_CONTENT_STAGGER_THRESHOLD = 3;
-export const MAX_INSERTED_CONTENT_WAIT_MS = 5000;
+export const MAX_INSERTED_CONTENT_WAIT_MS = 10 * INSERTED_CONTENT_INTERVAL_MS;
 const MAX_INSERTED_ROOTS = 128;
 type GrowthBarrier = (ids: readonly string[]) => number;
 interface Reveal extends InsertedContent {
