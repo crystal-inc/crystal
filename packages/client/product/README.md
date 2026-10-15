@@ -156,12 +156,18 @@ e2e-fixtures          — deterministic scenarios the E2E suite prepares
 
 **Browser capture** — select / insert / copy from the built-in browser
 (`features/editor/core/browser`). `captureFromBrowser` asks the host's
-`BrowserSession` to capture the picked element or the whole page against the
-document it was picked in, then normalizes the layer tree into the shared
-source-import IR. **Insert** places it to the right of the page's content as
-one undo step (`core/operations/insertCapturedLayers`); **Copy** publishes it
-to the canvas clipboard for an ordinary paste. Only the native host provides a
-capture-capable session today.
+`capturePage` for a FRESH, hidden load of the browser's URL — never the visible
+page — and normalizes the layer tree into the shared source-import IR. **Insert
+page** loads the whole page at 1440 × 900 (`INSERT_PAGE_VIEWPORT`), whatever
+the pane's size, matching the dashboard's **Import from web**; an element
+capture loads at the pane's own size, so the element lays out as the user saw
+it, and finds it again by the picker's structural path. When the fresh load
+has no such element the capture fails with "This element isn't on a fresh load
+of the page." and the selection stays, since it is still on the live page.
+**Insert** places the result to the right of the page's content as one undo
+step (`core/operations/insertCapturedLayers`); **Copy** publishes it to the
+canvas clipboard for an ordinary paste. Only the native host provides
+`capturePage` today.
 
 ### Inside `features/editor`
 
