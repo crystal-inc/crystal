@@ -201,7 +201,7 @@ it('chooses the containing frame and uses the product read scan, then clears a f
       ?.getAttribute('data-operation'),
   ).toBe('read');
   expect(f.host.querySelector<HTMLElement>('[data-agent-loader]')?.hidden).toBe(
-    false,
+    true,
   );
   act(() => vi.advanceTimersByTime(3500));
   expect(f.fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(0);
@@ -332,8 +332,9 @@ it('anchors loading above the outermost frame while the scan targets a nested fr
   fireEvent.click(screen.getByRole('button', { name: 'Loading' }));
   const loader = f.host.querySelector<HTMLElement>('[data-agent-loader]')!;
   expect(loader.hidden).toBe(false);
-  expect(loader.style.left).toBe('202px');
-  expect(loader.style.top).toBe('4.5px');
+  expect(loader.style.transform).toBe(
+    'translate3d(202px, 4.5px, 0) rotate(0rad)',
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Read' }));
   expect(outline(f.host)?.getAttribute('points')).toBe(
     readAgentCanvasGeometry(f.view.session, nested.id)!
@@ -405,7 +406,7 @@ it.each(['Read', 'Look', 'Review', 'Create', 'Edit', 'Resize', 'Delete'])(
     expect(screen.getByRole('status', { name: 'Agent working' })).toBeTruthy();
     expect(
       f.host.querySelector<HTMLElement>('[data-agent-loader]')!.hidden,
-    ).toBe(false);
+    ).toBe(name === 'Read');
     expect(f.host.querySelector('g[data-agent-effect]')).not.toBeNull();
     expect(f.host.querySelectorAll('.agent-canvas-overlay')).toHaveLength(1);
     expect(JSON.stringify([...f.page.sceneGraph.getAllNodes()])).toBe(original);
@@ -423,7 +424,9 @@ it('stopping a preview does not clear a concurrent real agent run', async () => 
   f.renderPanel();
   const store = f.fake.service.canvas.peek(f.doc)!;
   act(() => {
-    store.notePending('real-session', 'real-turn', [f.frame.id], f.page.id);
+    store.notePending('real-session', 'real-turn', [f.frame.id], f.page.id, {
+      frameWork: true,
+    });
     store.ready('real-session');
   });
   await user.click(screen.getByRole('button', { name: 'Loading' }));
