@@ -1,3 +1,6 @@
+// Carries the ambient wawoff2 types into every consumer's program, not only this package's.
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference
+/// <reference path="./wawoff2.d.ts" />
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
