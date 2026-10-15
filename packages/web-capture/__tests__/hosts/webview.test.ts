@@ -3,18 +3,20 @@ import {
   CaptureTimeoutError,
   type DomLayer,
   type VisualRegionRequest,
-} from '@repo/web-capture';
+} from '../../src';
 import {
   CaptureTooLargeError,
   createWebViewCaptureHost,
-} from '../../src/host/webViewCaptureHost';
+} from '../../src/hosts/webview';
 
 type Invoke = (
   command: string,
   args?: Record<string, unknown>,
 ) => Promise<unknown>;
 
-function fakeInvoke(answer: (command: string, args: Record<string, unknown>) => unknown) {
+function fakeInvoke(
+  answer: (command: string, args: Record<string, unknown>) => unknown,
+) {
   return vi.fn<Invoke>(async (command, args = {}) => answer(command, args));
 }
 
@@ -154,9 +156,18 @@ describe('WebViewCaptureHost', () => {
     try {
       const host = createWebViewCaptureHost(invoke, 's1', noFonts);
       await expect(host.readStyleSheets()).resolves.toEqual([
-        { url: 'https://fonts.test/child.css', text: bodies['https://fonts.test/child.css'] },
-        { url: 'https://cdn.test/top.css', text: bodies['https://cdn.test/top.css'] },
-        { url: 'https://fonts.test/nested.css', text: bodies['https://fonts.test/nested.css'] },
+        {
+          url: 'https://fonts.test/child.css',
+          text: bodies['https://fonts.test/child.css'],
+        },
+        {
+          url: 'https://cdn.test/top.css',
+          text: bodies['https://cdn.test/top.css'],
+        },
+        {
+          url: 'https://fonts.test/nested.css',
+          text: bodies['https://fonts.test/nested.css'],
+        },
       ]);
       expect(invoke).toHaveBeenCalledWith('capture_session_fetch', {
         sessionId: 's1',
@@ -239,7 +250,9 @@ describe('WebViewCaptureHost', () => {
         region({ x: 10, y: 20, width: 30, height: 40 }, { x: 50, y: 1220 }),
       ),
     ).resolves.toBe('data:image/png;base64,QQ==');
-    expect(session.snapshots()).toEqual([{ x: 60, y: 1240, width: 30, height: 40 }]);
+    expect(session.snapshots()).toEqual([
+      { x: 60, y: 1240, width: 30, height: 40 },
+    ]);
     expect(session.evaluated).toEqual([
       'viewport',
       'isolate {"stateKey":"__s","savedKey":"__s_styles","index":3,"backgroundOnly":false}',
@@ -293,7 +306,9 @@ describe('WebViewCaptureHost', () => {
     await session.host.captureVisualRegion(
       region({ x: -4, y: 0, width: 104, height: 10 }),
     );
-    expect(session.snapshots()).toEqual([{ x: 0, y: 0, width: 100, height: 10 }]);
+    expect(session.snapshots()).toEqual([
+      { x: 0, y: 0, width: 100, height: 10 },
+    ]);
     expect(session.composed).toEqual([
       {
         width: 208,
@@ -308,14 +323,18 @@ describe('WebViewCaptureHost', () => {
       rect.y === 50 ? '' : 'data:image/png;base64,QQ==',
     );
     await expect(
-      missing.host.captureVisualRegion(region({ x: 0, y: 0, width: 50, height: 100 })),
+      missing.host.captureVisualRegion(
+        region({ x: 0, y: 0, width: 50, height: 100 }),
+      ),
     ).resolves.toBeNull();
     expect(missing.evaluated.at(-1)).toContain('restore');
     expect(missing.raster.compose).not.toHaveBeenCalled();
 
     const outside = regionSession({ width: 100, height: 50 });
     await expect(
-      outside.host.captureVisualRegion(region({ x: -40, y: 0, width: 40, height: 10 })),
+      outside.host.captureVisualRegion(
+        region({ x: -40, y: 0, width: 40, height: 10 }),
+      ),
     ).resolves.toBeNull();
     expect(outside.invoke).not.toHaveBeenCalled();
 
@@ -329,12 +348,18 @@ describe('WebViewCaptureHost', () => {
   });
 
   it('restores the page even when isolation fails', async () => {
-    const session = regionSession({ width: 100, height: 50 }, undefined, (source) => {
-      if (source.includes('Source element is unavailable'))
-        throw 'evaluate-failed:Source element is unavailable';
-    });
+    const session = regionSession(
+      { width: 100, height: 50 },
+      undefined,
+      (source) => {
+        if (source.includes('Source element is unavailable'))
+          throw 'evaluate-failed:Source element is unavailable';
+      },
+    );
     await expect(
-      session.host.captureVisualRegion(region({ x: 0, y: 0, width: 5, height: 5 })),
+      session.host.captureVisualRegion(
+        region({ x: 0, y: 0, width: 5, height: 5 }),
+      ),
     ).rejects.toThrow('Source element is unavailable');
     expect(session.evaluated.at(-1)).toContain('restore');
     expect(session.snapshots()).toEqual([]);

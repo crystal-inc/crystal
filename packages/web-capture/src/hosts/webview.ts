@@ -1,15 +1,18 @@
 import {
   CaptureTimeoutError,
-  DEFAULT_CAPTURE_LIMITS,
-  isolateVisualRegion,
-  restoreVisualRegion,
-  visualRegionClip,
   type CaptureHost,
   type LoadedAssetKind,
   type LoadedStyleSheet,
-} from '@repo/web-capture';
+} from '../capture-host';
+import { DEFAULT_CAPTURE_LIMITS } from '../capture-limits';
+import {
+  isolateVisualRegion,
+  restoreVisualRegion,
+  visualRegionClip,
+} from '../in-page/visual-region';
 
-type NativeInvoke = (
+/** The hidden capture session's command transport (Tauri `invoke` in the app). */
+export type NativeInvoke = (
   command: string,
   args?: Record<string, unknown>,
 ) => Promise<unknown>;
@@ -106,10 +109,11 @@ export const browserRegionRaster: RegionRaster = {
 };
 
 /**
- * `CaptureHost` over one hidden native capture session (`capture_session.rs`): closures run in
- * the session's isolated content world, regions are snapshotted from its viewport and assets
- * are fetched natively with the profile's cookies. Opening and closing the session is the
- * caller's business.
+ * `CaptureHost` over one hidden WebView capture session, reached through an injected command
+ * transport (`invoke`; Tauri's in `apps/native`, whose session is `capture_session.rs`):
+ * closures run in the session's isolated content world, regions are snapshotted from its
+ * viewport and assets are fetched natively with the profile's cookies. Opening and closing the
+ * session is the caller's business.
  */
 export function createWebViewCaptureHost(
   invoke: NativeInvoke,
@@ -133,7 +137,9 @@ export function createWebViewCaptureHost(
       });
     } catch (cause) {
       if (cause === 'evaluate-timeout')
-        throw new CaptureTimeoutError('a page evaluation exceeded its deadline');
+        throw new CaptureTimeoutError(
+          'a page evaluation exceeded its deadline',
+        );
       if (cause === 'capture-too-large') throw new CaptureTooLargeError();
       throw cause instanceof Error ? cause : new Error(String(cause));
     }
@@ -205,7 +211,10 @@ export function createWebViewCaptureHost(
           continue; // A malformed body is one missing sheet, not a failed capture.
         }
         // Like the server: a sheet past the budget is skipped, and smaller ones still fit.
-        if (total + bytes.byteLength > DEFAULT_CAPTURE_LIMITS.maxTotalAssetBytes)
+        if (
+          total + bytes.byteLength >
+          DEFAULT_CAPTURE_LIMITS.maxTotalAssetBytes
+        )
           continue;
         total += bytes.byteLength;
         sheets.push({ url, text });
@@ -253,7 +262,12 @@ export function createWebViewCaptureHost(
           index,
           backgroundOnly,
         });
-        const tiles: { dataUrl: string; x: number; y: number; width: number }[] = [];
+        const tiles: {
+          dataUrl: string;
+          x: number;
+          y: number;
+          width: number;
+        }[] = [];
         for (let y = clip.y; y < clip.y + clip.height; y += tileHeight)
           for (let x = clip.x; x < clip.x + clip.width; x += tileWidth) {
             const rect = {
@@ -268,7 +282,12 @@ export function createWebViewCaptureHost(
             });
             // A missing tile would leave a hole in the region: no pixels at all instead.
             if (typeof dataUrl !== 'string' || !dataUrl) return null;
-            tiles.push({ dataUrl, x: x - clip.x, y: y - clip.y, width: rect.width });
+            tiles.push({
+              dataUrl,
+              x: x - clip.x,
+              y: y - clip.y,
+              width: rect.width,
+            });
           }
         if (tiles.length === 1 && !padLeft && !padTop) return tiles[0]!.dataUrl;
         // Snapshots are in device pixels; the first tile says how many per CSS px.
@@ -287,7 +306,9 @@ export function createWebViewCaptureHost(
           })),
         );
       } finally {
-        await evaluate(restoreVisualRegion, { savedKey }).catch(() => undefined);
+        await evaluate(restoreVisualRegion, { savedKey }).catch(
+          () => undefined,
+        );
       }
     },
     normalizeFont,

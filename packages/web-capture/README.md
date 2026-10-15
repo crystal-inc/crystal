@@ -35,11 +35,13 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   runs:
   - the server (`apps/server`, Playwright Chromium, a CDP reader of the
     responses the page loaded) for **Import from web**;
-  - the native app's hidden capture session (`apps/native`
-    `webViewCaptureHost.ts`, an off-screen WKWebView on the browser's profile)
-    for **Insert** and **Copy** in the built-in browser.
+  - the native app's hidden capture session (an off-screen WKWebView on the
+    browser's profile) for **Insert** and **Copy** in the built-in browser,
+    through `createWebViewCaptureHost` (`./hosts/webview`). That host is
+    transport-agnostic: the app injects its Tauri `invoke` for the session's
+    commands, and a `RegionRaster` composes tiled regions.
   `__tests__/parity/server-vs-webview.test.ts` pins that the two agree: one
-  fixture through a server-style Chromium host and through the app's own
+  fixture through a server-style Chromium host and through
   `createWebViewCaptureHost` driving WebKit must give the same text runs,
   embedded families, asset count, root size and text boxes within 6 px.
 - In-page code (`captureDomSnapshot`, `src/in-page/*`, the closures in
