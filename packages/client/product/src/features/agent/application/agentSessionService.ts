@@ -23,6 +23,10 @@ import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
 import { orpcErrorCode } from '@/shared/api/orpcError';
 import { uploadAgentAttachments } from './uploadAgentAttachments';
 import {
+  createAgentCanvasActivityRegistry,
+  type AgentCanvasActivityRegistry,
+} from './agentCanvasActivityRegistry';
+import {
   createAgentTimelineRegistry,
   type AgentTimelineRegistry,
 } from './agentTimelineRegistry';
@@ -64,6 +68,7 @@ export interface AgentSessionService {
     input: Readonly<{ sessionId: string; assetRef: string }>,
   ): Promise<AgentLookImage>;
   readonly timelines: AgentTimelineRegistry;
+  readonly canvas: AgentCanvasActivityRegistry;
   dispose(): void;
 }
 
@@ -295,7 +300,7 @@ export function createAgentSessionService(
           for await (const event of events) {
             if (disposed || signal.aborted || request.signal?.aborted) return;
             // Recovered actions inherit this immutable reader, never a later URL/reader.
-            if (event.turnId)
+            if ('turnId' in event && event.turnId)
               rememberRecoveredTurn(sessionId, event.turnId, request, signal);
             yield event;
           }
@@ -306,6 +311,10 @@ export function createAgentSessionService(
     ...(deps.reconnectDelaysMs
       ? { reconnectDelaysMs: deps.reconnectDelaysMs }
       : {}),
+  });
+  const canvas = createAgentCanvasActivityRegistry({
+    timelines,
+    listSessions: (documentId) => listSessions(documentId),
   });
   const crystalOnly = async (
     diagnostic: AgentAvailabilityDiagnostic,
@@ -424,6 +433,13 @@ export function createAgentSessionService(
       if (!turnRequests.has(turnId)) turnRequests.set(turnId, request);
       successful = true;
       timelines.notePending(sessionId, { turnId, text });
+      canvas.notePending(
+        documentId,
+        sessionId,
+        turnId,
+        editorContext.selectedIds,
+        editorContext.pageId,
+      );
       return { turnId };
     } finally {
       if (!successful && !request.signal?.aborted)
@@ -433,6 +449,27 @@ export function createAgentSessionService(
         pendingSends.delete(sessionId);
       complete(successful);
     }
+  };
+
+  const listSessions = async (documentId: string) => {
+    const request = capture(documentId);
+    const sessions = (await request.api.agent.listSessions({ documentId }))
+      .sessions;
+    for (const session of sessions) {
+      if (!sessionRequests.has(session.sessionId))
+        sessionRequests.set(session.sessionId, request);
+      sessionLocations.set(session.sessionId, session.model.executionLocation);
+      if (session.model.executionLocation === 'device' && connectedDevice)
+        rebindWhenConnected(session.sessionId, connectedDevice);
+    }
+    if (
+      sessions.some(
+        (session) => session.model.executionLocation === 'device',
+      ) &&
+      !connectedDevice
+    )
+      void deps.connectDevice().catch(() => undefined);
+    return sessions;
   };
 
   return {
@@ -493,29 +530,7 @@ export function createAgentSessionService(
         return crystalOnly(LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC, request);
       }
     },
-    async listSessions(documentId) {
-      const request = capture(documentId);
-      const sessions = (await request.api.agent.listSessions({ documentId }))
-        .sessions;
-      for (const session of sessions) {
-        if (!sessionRequests.has(session.sessionId))
-          sessionRequests.set(session.sessionId, request);
-        sessionLocations.set(
-          session.sessionId,
-          session.model.executionLocation,
-        );
-        if (session.model.executionLocation === 'device' && connectedDevice)
-          rebindWhenConnected(session.sessionId, connectedDevice);
-      }
-      if (
-        sessions.some(
-          (session) => session.model.executionLocation === 'device',
-        ) &&
-        !connectedDevice
-      )
-        void deps.connectDevice().catch(() => undefined);
-      return sessions;
-    },
+    listSessions,
     createSession: (input) => createSession(input),
     sendMessage: (input) => sendMessage(input),
     cancelTurn: async (turnId) =>
@@ -553,6 +568,7 @@ export function createAgentSessionService(
       return image;
     },
     timelines,
+    canvas,
     dispose: () => {
       disposed = true;
       activeSignal?.removeEventListener('abort', clearCaptured);
@@ -560,6 +576,7 @@ export function createAgentSessionService(
       unsubscribeDevice?.();
       for (const timer of rebindTimers.values()) clearTimeout(timer);
       rebindTimers.clear();
+      canvas.dispose();
       timelines.dispose();
     },
   };

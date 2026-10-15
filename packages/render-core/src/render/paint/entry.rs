@@ -363,6 +363,7 @@ fn paint_region_root_slice_inner(
     canvas.scale((factor, factor));
 
     let pass = PaintPass {
+        scene_reveals: &[],
         pool,
         modifiers,
         // ADAPTIVE BLEED (P1): the cull rect covers the tile PLUS the bleed
@@ -521,7 +522,39 @@ pub(crate) fn paint_viewport<const CANONICAL: bool>(
         lod,
         fast_mode,
         plan,
+        &[],
         true,
+    );
+}
+
+/// Screen-only presentation. Canonical tiles and captures never enter this path.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_viewport_revealed(
+    canvas: &Canvas,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    viewport: &Viewport,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    text_layout: &dyn TextLayoutProvider,
+    lod: LodFlags,
+    fast_mode: bool,
+    plan: &ViewportPaintPlan,
+    scene_reveals: &[crate::scene::chrome_state::ChromeSceneReveal],
+) {
+    paint_viewport_impl::<false>(
+        canvas,
+        pool,
+        modifiers,
+        viewport,
+        images,
+        instances,
+        text_layout,
+        lod,
+        fast_mode,
+        plan,
+        scene_reveals,
+        false,
     );
 }
 
@@ -549,6 +582,7 @@ pub(crate) fn paint_viewport_oracle(
         lod,
         fast_mode,
         plan,
+        &[],
         false,
     );
 }
@@ -565,6 +599,7 @@ fn paint_viewport_impl<const CANONICAL: bool>(
     lod: LodFlags,
     fast_mode: bool,
     plan: &ViewportPaintPlan,
+    scene_reveals: &[crate::scene::chrome_state::ChromeSceneReveal],
     retained: bool,
 ) {
     let factor = viewport.factor();
@@ -584,6 +619,7 @@ fn paint_viewport_impl<const CANONICAL: bool>(
     });
     let draw_start = crate::metrics::now();
     let pass = PaintPass {
+        scene_reveals,
         pool,
         modifiers,
         tile_world: world,
@@ -608,7 +644,10 @@ fn paint_viewport_impl<const CANONICAL: bool>(
     canvas.save();
     canvas.translate((viewport.tx * factor, viewport.ty * factor));
     canvas.scale((factor, factor));
-    if retained && plan.retained.borrow_mut().paint(canvas, &pass, &plan.tree) {
+    if scene_reveals.is_empty()
+        && retained
+        && plan.retained.borrow_mut().paint(canvas, &pass, &plan.tree)
+    {
         canvas.restore();
         crate::metrics::with_metrics(|m| m.direct_draw_us = crate::metrics::elapsed_us(draw_start));
         return;
@@ -665,6 +704,7 @@ pub fn snapshot_variant(
 ) {
     canvas.clear(Color::TRANSPARENT);
     let pass = PaintPass {
+        scene_reveals: &[],
         pool,
         modifiers,
         // A snapshot has no tile cell — the variant's whole content is wanted,
@@ -948,6 +988,7 @@ fn try_paint_root_slice_scope(
     scope: super::walk::RootPaintScope,
 ) -> Result<Option<skia_safe::Paint>, PaintWalkError> {
     let pass = PaintPass {
+        scene_reveals: &[],
         pool,
         modifiers,
         // The whole subtree is wanted — no tile cell to cull against.

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { PageStripEntry } from '@repo/workspace';
 import { Check, ChevronDown, Copy, Plus, Trash2 } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
@@ -11,6 +11,7 @@ interface PagesMenuProps {
   /** Every page of the document, grouped as the strip groups them. */
   entries: readonly PageStripEntry[];
   activePageId: string | null;
+  workIndicator?: (pageId: string) => ReactNode;
   isOpen: (pageId: string) => boolean;
   onShow: (pageId: string) => void;
   onDuplicate: (pageId: string) => void;
@@ -32,6 +33,7 @@ const ROW_ACTION_CLASS_NAME =
 export function PagesMenu({
   entries,
   activePageId,
+  workIndicator,
   isOpen,
   onShow,
   onDuplicate,
@@ -155,6 +157,7 @@ export function PagesMenu({
                             ) : null}
                           </span>
                           <span className='truncate'>{page.name}</span>
+                          {workIndicator?.(page.id)}
                         </button>
                         <button
                           type='button'

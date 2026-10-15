@@ -18,6 +18,9 @@ import {
   PAGE_TAB_RADIUS_CLASS_NAME,
 } from './styles';
 
+const TRAILING_CONTROL_CLASS_NAME =
+  'absolute right-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center';
+
 /**
  * The page tab as the left half of a SPLIT tab: the page shares the tab with
  * the side pane's view, rendered by the caller into `side`.
@@ -32,6 +35,7 @@ export interface PageTabSplit {
 interface PageTabProps {
   id: string;
   name: string;
+  workIndicator?: ReactNode;
   active: boolean;
   workSurfaceCandidate: boolean;
   selected: boolean;
@@ -63,6 +67,7 @@ interface PageTabProps {
 export function PageTab({
   id,
   name,
+  workIndicator,
   active,
   workSurfaceCandidate,
   selected,
@@ -99,6 +104,16 @@ export function PageTab({
       onFinish={onEditComplete}
     />
   ) : null;
+  const workIndicatorSlot = workIndicator && !editing ? (
+    <span
+      className={cn(
+        TRAILING_CONTROL_CLASS_NAME,
+        'page-tab-work-indicator pointer-events-none',
+      )}
+    >
+      {workIndicator}
+    </span>
+  ) : null;
   const closeButton = closable ? (
     <button
       type='button'
@@ -109,6 +124,7 @@ export function PageTab({
         onClose();
       }}
       className={cn(
+        TRAILING_CONTROL_CLASS_NAME,
         // Centred on the WRAPPER, which is the one box both tab shapes
         // share a middle with: the connected tab runs 6..43 with 6px of
         // bottom padding and a plain one is 28px centred in the strip, so
@@ -117,8 +133,10 @@ export function PageTab({
         // stays because a keyboard user would otherwise tab onto a control
         // that is not on screen. In a split tab it answers to its own half's
         // hover, so pointing at the side view does not reveal it.
-        'absolute right-1.5 top-1/2 z-30 flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-foreground-secondary opacity-0 transition-[opacity,color,background-color] hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground focus-visible:opacity-100',
-        split ? 'group-hover/page:opacity-100' : 'group-hover:opacity-100',
+        'z-30 rounded-md text-foreground-secondary opacity-0 transition-[opacity,color,background-color] hover:bg-[var(--page-tab-active-bg)] hover:text-foreground focus-visible:opacity-100 focus-visible:bg-[color-mix(in_srgb,var(--page-tab-active-bg)_88%,transparent)]',
+        split
+          ? 'group-hover/page:opacity-100 group-hover/page:bg-[color-mix(in_srgb,var(--page-tab-active-bg)_88%,transparent)]'
+          : 'group-hover:opacity-100 group-hover:bg-[color-mix(in_srgb,var(--page-tab-active-bg)_88%,transparent)]',
         PAGE_STRIP_FOCUS_RING_CLASS_NAME,
       )}
     >
@@ -176,8 +194,8 @@ export function PageTab({
               // this half is the split's, and says so.
               aria-label={isPage ? undefined : `Split: ${name}`}
               className={cn(
-                'flex w-full min-w-0 items-center text-label font-[420] leading-[1.25] transition-[color,background-color]',
-                closable ? 'pl-4 pr-7' : 'px-4',
+                'flex w-full min-w-0 items-center text-left text-label font-[420] leading-[1.25] transition-[color,background-color]',
+                closable || workIndicator ? 'pl-4 pr-7' : 'px-4',
                 connected
                   ? PAGE_SPLIT_HALF_CONNECTED_CLASS_NAME
                   : [
@@ -190,9 +208,10 @@ export function PageTab({
                 PAGE_STRIP_FOCUS_RING_CLASS_NAME,
               )}
             >
-              <span className='truncate'>{name}</span>
+              <span className='min-w-0 flex-1 truncate'>{name}</span>
             </button>
           )}
+          {workIndicatorSlot}
           {closeButton}
         </span>
         <span
@@ -220,10 +239,10 @@ export function PageTab({
         <button
           {...tabButtonProps}
           className={cn(
-            'flex w-full min-w-0 items-center text-label font-[420] leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
+            'flex w-full min-w-0 items-center text-left text-label font-[420] leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
             // The label stops short of the close control rather than sliding
             // under it, so a long name ellipsises where the X begins.
-            closable ? 'pl-4 pr-7' : 'px-4',
+            closable || workIndicator ? 'pl-4 pr-7' : 'px-4',
             connected
               ? PAGE_TAB_CONNECTED_CENTER_CLASS_NAME
               : active
@@ -244,9 +263,10 @@ export function PageTab({
               ],
           )}
         >
-          <span className='truncate'>{name}</span>
+          <span className='min-w-0 flex-1 truncate'>{name}</span>
         </button>
       )}
+      {workIndicatorSlot}
       {closeButton}
       {insertAfter ? <PageStripInsertionIndicator side='after' /> : null}
     </span>

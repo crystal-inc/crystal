@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useMountEffect } from "@repo/shared/react";
 
-export type EditorDevtoolsTab = "performance" | "logs" | "autocomplete";
+export type EditorDevtoolsTab = "performance" | "logs" | "autocomplete" | "animations";
 
 export interface EditorDevtoolsState {
   open: boolean;

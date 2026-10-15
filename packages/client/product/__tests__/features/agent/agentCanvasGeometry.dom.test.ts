@@ -1,0 +1,356 @@
+import { expect, it } from 'vitest';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { createNode } from '@repo/engine/nodes';
+import { LocalScene } from '@repo/engine/scene';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import { captureScenePresentation } from '@/features/agent/ui/scene-presentation/captureScenePresentation';
+import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
+import {
+  captureAgentCanvasGeometry,
+  readAgentCanvasGeometry,
+} from '@/features/agent/ui/agentCanvasGeometry';
+
+it('uses actual affine scene geometry and retains old immutable local geometry after delete', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'animation-geometry',
+  });
+  const page = doc.getPages()[0]!;
+  const parent = createNode('frame', {
+    transform: { x: 0, y: 0, width: 200, height: 200, rotation: 90 },
+  });
+  page.sceneGraph.addNode(parent);
+  const child = createNode('rect', {
+    transform: { x: 100, y: 0, width: 10, height: 10 },
+  });
+  page.sceneGraph.addNode(child, parent.id);
+  const view = createPageCanvasSession(
+    doc,
+    page,
+    {
+      viewId: 'test',
+      paneId: 'main',
+      resource: { kind: 'canvas', key: 'test' },
+    },
+    () => true,
+  );
+  const corners = readAgentCanvasGeometry(view.session, child.id)!;
+  const expected = [
+    { x: 200, y: 100 },
+    { x: 200, y: 110 },
+    { x: 190, y: 110 },
+    { x: 190, y: 100 },
+  ];
+  expected.forEach((p, i) => {
+    expect(corners[i]!.x).toBeCloseTo(p.x);
+    expect(corners[i]!.y).toBeCloseTo(p.y);
+  });
+  const local = new LocalScene(page.sceneGraph);
+  const owner = local.forOwner(Symbol('layout'));
+  owner.overrideNode(child.id, { transform: { width: 30 } });
+  const detach = view.session.attachRenderer(
+    {
+      id: 'test',
+      beginReset: async () => {},
+      endReset: () => {},
+      resync: () => {},
+      settleApplied: async () => true,
+    },
+    local,
+  );
+  const actual = readAgentCanvasGeometry(view.session, child.id);
+  const before = captureAgentCanvasGeometry(view.session);
+  page.sceneGraph.updateComponent(parent.id, 'transform', { x: 200 });
+  page.sceneGraph.removeNode(child.id);
+  owner.clear();
+  expect(readAgentCanvasGeometry(view.session, child.id)).toBeNull();
+  expect(before(child.id)).toEqual(actual);
+  detach();
+  view.close();
+  await doc.destroy();
+});
+
+it('captures resolved cross-page variant geometry even after the source changes and the instance is removed', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'animation-instance',
+  });
+  const page = doc.getPages()[0]!;
+  const sources = doc.getPage(doc.addPage('Sources'))!;
+  const set = createNode('frame', {
+    componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+  });
+  sources.sceneGraph.addNode({ ...set, id: 'set' });
+  const variant = createNode('frame', {
+    transform: { width: 240, height: 90 },
+    componentVariant: { coordinates: {} },
+  });
+  sources.sceneGraph.addNode({ ...variant, id: 'variant' }, 'set');
+  const instance = createNode('frame', {
+    transform: { x: 500, y: 300, width: 100, height: 100 },
+    instance: { componentSetId: 'set', variantId: 'variant' },
+    instanceOverrides: { properties: [] },
+  });
+  page.sceneGraph.addNode({ ...instance, id: 'instance' });
+  const view = createPageCanvasSession(
+    doc,
+    page,
+    {
+      viewId: 'test',
+      paneId: 'main',
+      resource: { kind: 'canvas', key: 'test' },
+    },
+    () => true,
+  );
+  const live = readAgentCanvasGeometry(view.session, 'instance');
+  const captured = captureAgentCanvasGeometry(view.session);
+  expect(live).toEqual([
+    { x: 500, y: 300 },
+    { x: 740, y: 300 },
+    { x: 740, y: 390 },
+    { x: 500, y: 390 },
+  ]);
+  expect(captured('instance')).toEqual(live);
+  sources.sceneGraph.updateComponent('variant', 'transform', {
+    width: 400,
+    height: 140,
+  });
+  page.sceneGraph.removeNode('instance');
+  sources.sceneGraph.removeNode('set');
+  expect(captured('instance')).toEqual(live);
+  view.close();
+  await doc.destroy();
+});
+
+it('captures new frame backgrounds regardless of width and keeps root creation ordinary', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'animation-sections',
+  });
+  const page = doc.getPages()[0]!;
+  const parent = createNode('frame', {
+    transform: { width: 400, height: 800 },
+    children: {
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        padding: { top: 0, bottom: 0, left: 20, right: 20 },
+      },
+    },
+  });
+  page.sceneGraph.addNode(parent);
+  const existing = createNode('frame', {
+    transform: { width: 400, height: 100 },
+  });
+  page.sceneGraph.addNode(existing, parent.id);
+  const view = createPageCanvasSession(
+    doc,
+    page,
+    {
+      viewId: 'sections',
+      paneId: 'main',
+      resource: { kind: 'canvas', key: 'sections' },
+    },
+    () => true,
+  );
+  const classify = captureScenePresentation(view.session);
+  const section = createNode('frame', {
+    transform: { width: 360, height: 200 },
+  });
+  const narrow = createNode('frame', {
+    transform: { width: 120, height: 200 },
+  });
+  const top = createNode('frame', { transform: { width: 400, height: 200 } });
+  page.sceneGraph.addNode(section, parent.id);
+  page.sceneGraph.addNode(narrow, parent.id);
+  page.sceneGraph.addNode(top);
+  const batch = classify([section.id, narrow.id, existing.id, top.id]);
+  expect(batch.frames.map((frame) => frame.nodeId)).toEqual([
+    section.id,
+    narrow.id,
+  ]);
+  expect(
+    batch.frames.every(
+      (frame) => frame.fromHeight === 0 && frame.toHeight === 200,
+    ),
+  ).toBe(true);
+  expect(new Set(batch.inserted.map((item) => item.nodeId))).toEqual(
+    new Set([section.id, narrow.id, top.id]),
+  );
+  expect(classify([section.id, narrow.id, existing.id, top.id])).toEqual({
+    frames: [],
+    inserted: [],
+  });
+  view.close();
+  await doc.destroy();
+});
+
+it('captures a growing frame inside a canvas Section and retargets late layout without repeating insertions', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'growth-in-section' });
+  const page = doc.getPages()[0]!;
+  const graph = page.sceneGraph;
+  graph.addNode({ ...createNode('section'), id: 'canvas-section' });
+  graph.addNode(
+    {
+      ...createNode('frame', { transform: { width: 400, height: 200 } }),
+      id: 'landing',
+    },
+    'canvas-section',
+  );
+  graph.addNode(
+    {
+      ...createNode('frame', { transform: { width: 400, height: 200 } }),
+      id: 'hero',
+    },
+    'landing',
+  );
+  const view = createPageCanvasSession(
+    doc,
+    page,
+    {
+      viewId: 'late',
+      paneId: 'main',
+      resource: { kind: 'canvas', key: 'late' },
+    },
+    () => true,
+  );
+  const local = new LocalScene(graph);
+  const owner = local.forOwner(Symbol('layout'));
+  const detach = view.session.attachRenderer(
+    {
+      id: 'late',
+      beginReset: async () => {},
+      endReset() {},
+      resync() {},
+      settleApplied: async () => true,
+    },
+    local,
+  );
+  const read = captureScenePresentation(view.session);
+  graph.updateComponent('landing', 'transform', { height: 400 });
+  graph.addNode(
+    {
+      ...createNode('frame', {
+        transform: { y: 200, width: 400, height: 200 },
+      }),
+      id: 'next-section',
+    },
+    'landing',
+  );
+  graph.addNode({ ...createNode('rect'), id: 'new-content' }, 'next-section');
+  const first = read(['landing', 'next-section', 'new-content']);
+  expect(
+    first.frames.map((frame) => [
+      frame.nodeId,
+      frame.fromHeight,
+      frame.toHeight,
+    ]),
+  ).toEqual([
+    ['landing', 200, 400],
+    ['next-section', 0, 200],
+  ]);
+  expect(first.inserted.map((item) => item.nodeId)).toEqual(['new-content']);
+  expect(first.frames.some((frame) => frame.nodeId === 'hero')).toBe(false);
+  expect(read(['landing', 'next-section', 'new-content'])).toEqual({
+    frames: [],
+    inserted: [],
+  });
+  owner.overrideNode('landing', { transform: { height: 600 } });
+  const settled = read(['landing', 'next-section', 'new-content']);
+  expect(settled.frames.map((frame) => [frame.nodeId, frame.toHeight])).toEqual(
+    [['landing', 600]],
+  );
+  expect(settled.inserted).toEqual([]);
+  expect(graph.getNode('landing')!.components.transform.height).toBe(400);
+  owner.clear();
+  detach();
+  view.close();
+  await doc.destroy();
+});
+
+it('waits for a late height projection before consuming a new content insertion', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'growth-late-height',
+  });
+  const page = doc.getPages()[0]!;
+  const graph = page.sceneGraph;
+  graph.addNode({
+    ...createNode('frame', { transform: { width: 400, height: 200 } }),
+    id: 'landing',
+  });
+  const view = createPageCanvasSession(
+    doc,
+    page,
+    {
+      viewId: 'late-height',
+      paneId: 'main',
+      resource: { kind: 'canvas', key: 'late-height' },
+    },
+    () => true,
+  );
+  const local = new LocalScene(graph);
+  const owner = local.forOwner(Symbol('layout'));
+  const detach = view.session.attachRenderer(
+    {
+      id: 'late-height',
+      beginReset: async () => {},
+      endReset() {},
+      resync() {},
+      settleApplied: async () => true,
+    },
+    local,
+  );
+  const read = captureScenePresentation(view.session);
+  graph.addNode({ ...createNode('rect'), id: 'new-content' }, 'landing');
+  expect(read(['new-content'])).toEqual({ frames: [], inserted: [] });
+  owner.overrideNode('landing', { transform: { height: 400 } });
+  const batch = read(['new-content']);
+  expect(batch.frames.map((frame) => frame.nodeId)).toEqual(['landing']);
+  expect(batch.inserted.map((item) => item.nodeId)).toEqual(['new-content']);
+  owner.clear();
+  detach();
+  view.close();
+  await doc.destroy();
+});
+
+it('collects generic inserted subtrees in layer order even when the containing frame does not grow', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'generic-insert-blocks',
+  });
+  const page = doc.getPages()[0]!;
+  const graph = page.sceneGraph;
+  graph.addNode({
+    ...createNode('frame', { transform: { width: 600, height: 800 } }),
+    id: 'root',
+  });
+  graph.addNode({ ...createNode('rect'), id: 'existing' }, 'root');
+  const view = createPageCanvasSession(
+    doc,
+    page,
+    {
+      viewId: 'blocks',
+      paneId: 'main',
+      resource: { kind: 'canvas', key: 'blocks' },
+    },
+    () => true,
+  );
+  const read = captureScenePresentation(view.session);
+  graph.addNode({ ...createNode('group'), id: 'wrapper' }, 'root');
+  graph.addNode({ ...createNode('rect'), id: 'first' }, 'wrapper');
+  graph.addNode({ ...createNode('group'), id: 'second' }, 'wrapper');
+  graph.addNode({ ...createNode('rect'), id: 'inside-second' }, 'second');
+  graph.addNode({ ...createNode('ellipse'), id: 'third' }, 'wrapper');
+  const batch = read(['third', 'inside-second', 'second', 'first', 'wrapper']);
+  expect(batch.frames).toEqual([]);
+  expect(batch.inserted.map((item) => item.nodeId)).toEqual([
+    'first',
+    'second',
+    'third',
+  ]);
+  expect(
+    batch.inserted.some(
+      (item) => item.nodeId === 'existing' || item.nodeId === 'inside-second',
+    ),
+  ).toBe(false);
+  expect(
+    read(['third', 'inside-second', 'second', 'first', 'wrapper']).inserted,
+  ).toEqual([]);
+  view.close();
+  await doc.destroy();
+});

@@ -86,3 +86,38 @@ it('replaces only the reader stream, preserving subscribers and replaying from z
   stop();
   other.dispose();
 });
+
+it('keeps canvas observers on the replacement reader and releases them with the last borrower', async () => {
+  const signals: AbortSignal[] = [];
+  const registry = createAgentTimelineRegistry({
+    graceMs: 0,
+    open: () => async (_since, signal) => {
+      signals.push(signal);
+      return (async function* () {
+        yield { kind: 'caught-up' as const, seq: 0 };
+        await new Promise<void>((resolve) =>
+          signal.addEventListener('abort', () => resolve(), { once: true }),
+        );
+      })();
+    },
+  });
+  const observer = vi.fn();
+  const release = registry.observe('chat', observer);
+  try {
+    await vi.waitFor(() =>
+      expect(observer).toHaveBeenCalledWith({ kind: 'ready' }),
+    );
+    observer.mockClear();
+    registry.reset('chat');
+    await vi.waitFor(() =>
+      expect(observer).toHaveBeenCalledWith({ kind: 'ready' }),
+    );
+    expect(signals).toHaveLength(2);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
+    release();
+    await vi.waitFor(() => expect(signals[1]?.aborted).toBe(true));
+  } finally {
+    registry.dispose();
+  }
+});

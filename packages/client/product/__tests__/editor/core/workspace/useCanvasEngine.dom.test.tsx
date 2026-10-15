@@ -19,7 +19,9 @@ const getExportChannel = vi.fn<() => RasterExportChannel | null>(() => null);
 const getLocalScene = vi.fn<
   () => { subscribe(listener: () => void): () => void } | null
 >(() => null);
+const sceneReveal = { set: vi.fn() };
 const forkEngine = {
+  sceneReveal,
   init: forkInit,
   destroy: vi.fn(),
   markDirty: vi.fn(),
@@ -80,6 +82,7 @@ vi.mock('@/platform', () => ({
 }));
 
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
+import { getCurrentCanvasEngine } from '@/features/editor/core/engine/currentCanvasEngine';
 import { getCurrentPresence } from '@/features/editor/core/engine/presenceProvider';
 import { readEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
@@ -182,6 +185,32 @@ describe('useCanvasEngine — one render-core backend', () => {
       }),
     );
   });
+
+  it.each(['wasm', 'native'] as const)(
+    'exposes screen-only insertion presentation through the actual %s canvas engine port',
+    async (kind) => {
+      if (kind === 'native')
+        clientHost.get.mockReturnValue({
+          renderer: {
+            kind,
+            createHost: () => ({ setCanvasActive: vi.fn(), teardown: vi.fn() }),
+          },
+        });
+      const { result } = mountWithContainer();
+      await waitFor(() =>
+        expect(createRenderCoreEngine).toHaveBeenCalledOnce(),
+      );
+      const port = getCurrentCanvasEngine();
+      expect(port?.sceneReveal).toBe(sceneReveal);
+      port?.sceneReveal?.set([
+        { nodeId: 'new-section', clip: 0.5, opacity: 0 },
+      ]);
+      expect(sceneReveal.set).toHaveBeenCalledWith([
+        { nodeId: 'new-section', clip: 0.5, opacity: 0 },
+      ]);
+      result.unmount();
+    },
+  );
 
   it('mounts and detaches accessibility beside the renderer lifecycle', () => {
     const { result, div } = mountWithContainer();

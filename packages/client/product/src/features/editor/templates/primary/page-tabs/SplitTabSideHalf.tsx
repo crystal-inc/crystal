@@ -7,6 +7,7 @@ import {
 } from '@/features/editor/core/workspace/EditorSpaceContext';
 import {
   SideViewIcon,
+  SideViewAgentWorkIndicator,
   useSideViewPresentation,
 } from '../side-views/sideViewPresentation';
 import {
@@ -122,6 +123,7 @@ function SideHalf({
         {presentation.compact === 'icon' ? null : (
           <span className='truncate'>{title}</span>
         )}
+        <SideViewAgentWorkIndicator tab={tab} />
       </button>
       <button
         type='button'
