@@ -31,10 +31,11 @@ import { playwrightTestHost } from '../_playwrightHost';
  * The server and the app's hidden capture session run the SAME `capturePage`; only the host
  * differs. This pins that two hosts on two engines produce the same design from one page:
  * (a) Chromium driven like the server (CDP response reader), and
- * (b) WebKit driven through the app's own `createWebViewCaptureHost`, with its native commands
- *     (`capture_session_evaluate` / `_fetch` / `_snapshot`) answered by Playwright the way
- *     `capture_session.rs` answers them.
- * WebKit and Chromium lay text out a few px apart (≤ 5 px measured), hence the box tolerance.
+ * (b) WebKit driven through `createWebViewCaptureHost` (`src/hosts/webview.ts`, the host the
+ *     native app installs), with its session commands (`capture_session_evaluate` / `_fetch` /
+ *     `_snapshot`) answered by Playwright the way `capture_session.rs` answers them.
+ * With only declared font weights in play, WebKit and Chromium place every text box within
+ * 0.92 px of each other (measured); the tolerance leaves 1 px of headroom on that.
  */
 
 const FIXTURES = join(__dirname, '..', 'fixtures');
@@ -48,7 +49,7 @@ const TYPES: Record<string, string> = {
   '.ttf': 'font/ttf',
 };
 const VIEWPORT = { width: 800, height: 600, pixelRatio: 1, fullHeight: true };
-const BOX_TOLERANCE_PX = 6;
+const BOX_TOLERANCE_PX = 2;
 /** Half a point of the page's fractional layout, as native's `SNAPSHOT_SLACK`. */
 const SNAPSHOT_SLACK = 0.5;
 
@@ -312,6 +313,10 @@ describe('server and app capture parity', () => {
         ...(appByCharacters.get(text.characters) ?? []),
         text,
       ]);
+    for (const [characters, runs] of appByCharacters)
+      expect(runs.length, `runs of "${characters.slice(0, 24)}"`).toBe(
+        serverTexts.filter((t) => t.characters === characters).length,
+      );
     for (const expected of serverTexts) {
       const actual = appByCharacters.get(expected.characters)!.shift()!;
       for (const key of ['x', 'y', 'width', 'height'] as const)

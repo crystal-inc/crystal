@@ -68,6 +68,11 @@
         border-radius: 12px;
         padding: 24px;
       }
+      /* Only declared weights: a synthesized bold differs per engine. */
+      .card h3,
+      header strong {
+        font-weight: 500;
+      }
       /* A paint the extractor cannot express: its background is captured as pixels. */
       .swatch {
         width: 160px;
