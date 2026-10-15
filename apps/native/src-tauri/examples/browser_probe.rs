@@ -845,13 +845,14 @@ fn main() {
             assets: asset_fetch::AssetPolicy::exempting(vec![asset_address]),
             idle,
             load_timeout: Duration::from_secs(10),
+            call_timeout: Duration::from_secs(10),
         };
-        let open = |path: &str, idle: Duration| {
+        let open_with = |path: &str, config: SessionConfig| {
             call(&|done| {
                 capture_session::open(
                     "com.crystal.design.browser-probe",
                     vec![],
-                    config(idle),
+                    config.clone(),
                     OpenRequest {
                         url: format!("{asset_origin}{path}"),
                         width: 1440,
@@ -862,6 +863,7 @@ fn main() {
                 )
             })
         };
+        let open = |path: &str, idle: Duration| open_with(path, config(idle));
         let evaluate = |id: &str, source: &str, arg: &str, timeout_ms: u32| {
             call(&|done| capture_session::evaluate(id, source, arg.to_owned(), timeout_ms, done))
         };
@@ -899,7 +901,17 @@ fn main() {
         assert_eq!(page["bundle"], "undefined", "no bundle is injected: {page}");
         assert_eq!(page["handlers"], serde_json::json!([]), "no message handler: {page}");
         let dpr = page["dpr"].as_f64().unwrap();
+        assert_eq!(dpr, 2., "the requested pixel ratio, whatever the screen's: {page}");
         println!("PASS hidden session opens 1440x900 on the shared profile; visible to WebKit (rAF runs); isolated world; devicePixelRatio {dpr} for a requested 2");
+        // An invisible page cannot reach the user: no popup, permissions denied.
+        assert_eq!(evaluate(&id, "() => window.open('/session-page') === null", "null", 2000).unwrap(), "true");
+        assert_eq!(
+            evaluate(&id, "() => new Promise((resolve) => navigator.geolocation.getCurrentPosition(() => resolve('granted'), (error) => resolve('geo:' + error.code)))", "null", 5000).unwrap(),
+            "\"geo:1\""
+        );
+        let media = evaluate(&id, "async () => { if (!navigator.mediaDevices) return 'unavailable'; try { await navigator.mediaDevices.getUserMedia({ audio: true }); return 'granted'; } catch (error) { return error.name; } }", "null", 5000).unwrap();
+        assert_ne!(media, "\"granted\"");
+        println!("PASS hidden session denies popups, location and media ({media}) without a prompt");
         let revealed = evaluate(
             &id,
             "async () => { scrollTo(0, document.documentElement.scrollHeight); for (let i = 0; i < 60; i++) { if (document.getElementById('lazy').textContent === 'revealed') return true; await new Promise((resolve) => setTimeout(resolve, 50)); } return false; }",
@@ -963,9 +975,7 @@ fn main() {
         assert_eq!(call(&|done| capture_session::fetch(&id, "http://10.0.0.1/a.png", FetchKind::Image, done)).unwrap(), "");
         println!("PASS fetch per kind with the shared profile's login cookie and the page's user agent");
         assert_eq!(open("/missing", Duration::from_secs(60)).unwrap_err(), "navigation-failed:404");
-        let settle = Instant::now() + Duration::from_millis(100);
-        pump(&|| Instant::now() > settle);
-        assert_eq!(capture_session::open_count(), 1, "a failed open holds no slot");
+        assert_eq!(capture_session::open_count(), 1, "a failed open has released its slot when it answers");
         let second = open("/session-page", Duration::from_secs(60)).unwrap();
         assert_eq!(open("/session-page", Duration::from_secs(60)).unwrap_err(), "capture-session-limit");
         capture_session::close(&second);
@@ -982,6 +992,18 @@ fn main() {
         assert_eq!(evaluate("probe", "() => 1", "null", 2000).unwrap_err(), "capture-session-closed", "a browser guest is not a capture session");
         assert_eq!(capture_session::open_count(), 0);
         println!("PASS close is idempotent, answers calls in flight, and refuses non-session ids");
+        // No WebKit or network callback can hold a call (and the slot) forever.
+        let slow = open_with("/session-page", SessionConfig { call_timeout: Duration::from_millis(300), ..config(Duration::from_secs(60)) }).unwrap();
+        let started = Instant::now();
+        assert_eq!(call(&|done| capture_session::fetch(&slow, &format!("{asset_origin}/slow.gif"), FetchKind::Image, done)).unwrap(), "");
+        let elapsed = started.elapsed();
+        assert!(elapsed >= Duration::from_millis(250) && elapsed < Duration::from_millis(1500), "answered at the call deadline, not the 2 s asset: {elapsed:?}");
+        capture_session::close(&slow);
+        let instant = open_with("/session-page", SessionConfig { call_timeout: Duration::from_nanos(1), ..config(Duration::from_secs(60)) }).unwrap();
+        assert_eq!(call(&|done| capture_session::snapshot(&instant, DocumentRect { x: 0., y: 0., width: 200., height: 100. }, done)).unwrap(), "");
+        capture_session::close(&instant);
+        assert_eq!(capture_session::open_count(), 0);
+        println!("PASS snapshot and fetch answer unavailable at the call deadline ({elapsed:?})");
         let idle = open("/session-page", Duration::from_millis(400)).unwrap();
         assert_eq!(evaluate(&idle, "() => 7", "null", 2000).unwrap(), "7");
         let started = Instant::now();

@@ -15,7 +15,7 @@ use objc2::{
     define_class, msg_send,
     rc::{Retained, Weak},
     runtime::{AnyObject, NSObject, ProtocolObject},
-    sel, DefinedClass, MainThreadMarker, MainThreadOnly, Message,
+    sel, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message,
 };
 use objc2_app_kit::{
     NSBackingStoreType, NSColor, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
@@ -26,8 +26,10 @@ use objc2_foundation::{
     NSUUID,
 };
 use objc2_web_kit::{
-    WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
-    WKNavigationResponse, WKNavigationResponsePolicy, WKSnapshotConfiguration, WKWebView,
+    WKAudiovisualMediaTypes, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction,
+    WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
+    WKNavigationResponsePolicy, WKOpenPanelParameters, WKPermissionDecision, WKSecurityOrigin,
+    WKSnapshotConfiguration, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWindowFeatures,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -66,6 +68,10 @@ pub(super) struct SessionConfig {
     /// An `open` whose page has not finished loading by then answers
     /// `navigation-failed:timeout` and the session closes.
     pub(super) load_timeout: Duration,
+    /// A `snapshot` or `fetch` that has not answered by then answers `""`
+    /// (unavailable): no WebKit or network callback can hold a call — and so
+    /// the session's slot, which idle never reclaims mid-call — forever.
+    pub(super) call_timeout: Duration,
 }
 impl Default for SessionConfig {
     fn default() -> Self {
@@ -73,6 +79,7 @@ impl Default for SessionConfig {
             assets: AssetPolicy::default(),
             idle: Duration::from_secs(60),
             load_timeout: Duration::from_secs(30),
+            call_timeout: Duration::from_secs(15),
         }
     }
 }
@@ -197,6 +204,51 @@ define_class!(
             self.fail_open("navigation-failed:crashed".into());
         }
     }
+    // A page nobody can see must not reach the user: every permission it asks
+    // for is denied without a prompt, no file panel opens and no popup window
+    // is created — the same answers the visible guest gives (`macos.rs`).
+    unsafe impl WKUIDelegate for SessionDelegate {
+        #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
+        fn media(&self, _view: &WKWebView, _origin: &WKSecurityOrigin, _frame: &WKFrameInfo, _capture: WKMediaCaptureType, callback: &block2::Block<dyn Fn(WKPermissionDecision)>) {
+            callback.call((WKPermissionDecision::Deny,));
+        }
+        #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
+        fn upload(&self, _view: &WKWebView, _parameters: &WKOpenPanelParameters, _frame: &WKFrameInfo, callback: &block2::Block<dyn Fn(*const objc2_foundation::NSArray<NSURL>)>) {
+            callback.call((std::ptr::null(),));
+        }
+        #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
+        fn popup(&self, _view: &WKWebView, _configuration: &WKWebViewConfiguration, _action: &WKNavigationAction, _features: &WKWindowFeatures) -> Option<Retained<WKWebView>> {
+            None
+        }
+    }
+    // Older supported WebKit exposes these permission hooks only as SPI; as in
+    // the visible guest they only ever deny.
+    impl SessionDelegate {
+        #[unsafe(method(_webView:requestGeolocationPermissionForFrame:decisionHandler:))]
+        fn geolocation_legacy(&self, _view: &WKWebView, _frame: &WKFrameInfo, callback: &block2::Block<dyn Fn(objc2::runtime::Bool)>) {
+            callback.call((objc2::runtime::Bool::NO,));
+        }
+        #[unsafe(method(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:))]
+        fn geolocation(&self, _view: &WKWebView, _origin: &WKSecurityOrigin, _frame: &WKFrameInfo, callback: &block2::Block<dyn Fn(WKPermissionDecision)>) {
+            callback.call((WKPermissionDecision::Deny,));
+        }
+        #[unsafe(method(webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:))]
+        fn geolocation_public(&self, _view: &WKWebView, _origin: &WKSecurityOrigin, _frame: &WKFrameInfo, callback: &block2::Block<dyn Fn(WKPermissionDecision)>) {
+            callback.call((WKPermissionDecision::Deny,));
+        }
+        #[unsafe(method(_webView:requestNotificationPermissionForSecurityOrigin:decisionHandler:))]
+        fn notifications(&self, _view: &WKWebView, _origin: &WKSecurityOrigin, callback: &block2::Block<dyn Fn(objc2::runtime::Bool)>) {
+            callback.call((objc2::runtime::Bool::NO,));
+        }
+        #[unsafe(method(_webView:queryPermission:forOrigin:completionHandler:))]
+        fn permission(&self, _view: &WKWebView, _name: &NSString, _origin: &WKSecurityOrigin, callback: &block2::Block<dyn Fn(WKPermissionDecision)>) {
+            callback.call((WKPermissionDecision::Deny,));
+        }
+        #[unsafe(method(_webView:requestDisplayCapturePermissionForOrigin:initiatedByFrame:withSystemAudio:decisionHandler:))]
+        fn display_capture(&self, _view: &WKWebView, _origin: &WKSecurityOrigin, _frame: &WKFrameInfo, _audio: bool, callback: &block2::Block<dyn Fn(isize)>) {
+            callback.call((0,));
+        }
+    }
 );
 
 impl SessionDelegate {
@@ -250,8 +302,10 @@ impl SessionDelegate {
     fn fail_open(&self, error: String) {
         let opening = self.ivars().opening.borrow_mut().take();
         if let Some(done) = opening {
+            // The slot is free before anyone hears of the failure; the view is
+            // torn down only after the WebKit callback this may run in returns.
+            close_deferring_teardown(&self.ivars().id);
             done(Err(error));
-            close_later(&self.ivars().id);
         }
     }
     /// Registers one call in flight and returns its token.
@@ -297,17 +351,17 @@ impl SessionDelegate {
             }
         });
     }
-    /// Arms a deadline that answers `token` with `error` if nothing has by then.
-    fn expire(&self, token: u64, after: Duration, error: &'static str) {
+    /// Arms a deadline that answers `token` with `answer` if nothing has by then.
+    fn expire(&self, token: u64, after: Duration, answer: Result<String, String>) {
         let Ok(deadline) = dispatch2::DispatchTime::try_from(after) else {
-            return self.finish(token, Err(error.into()));
+            return self.finish(token, answer);
         };
         let delegate =
             dispatch2::MainThreadBound::new(Weak::from_retained(&self.retain()), self.mtm());
         let _ = dispatch2::DispatchQueue::main().after(deadline, move || {
             let mtm = MainThreadMarker::new().expect("main queue runs on the main thread");
             if let Some(delegate) = delegate.into_inner(mtm).load() {
-                delegate.finish(token, Err(error.into()));
+                delegate.finish(token, answer);
             }
         });
     }
@@ -335,6 +389,7 @@ impl Drop for CaptureSession {
         }
         unsafe {
             self.view.setNavigationDelegate(None);
+            self.view.setUIDelegate(None);
             self.view.stopLoading();
         }
         self.window.setContentView(None);
@@ -357,10 +412,11 @@ fn with_session<T>(
 
 /// Opens a session on the shared guest profile and loads `request.url` fresh.
 /// An `Err` means nothing opened (`invalid-url`, `invalid-viewport`,
-/// `capture-session-limit`). Otherwise `done` answers once: the session id when
-/// the page has loaded, or `navigation-failed:<status>` — an HTTP status of 400
-/// or more, `network`, `unsupported` (a download), `crashed` or `timeout` — in
-/// which case the session is already closed.
+/// `capture-session-limit`, or `capture-session-unsupported` when this WebKit
+/// cannot render an off-screen view). Otherwise `done` answers once: the
+/// session id when the page has loaded, or `navigation-failed:<status>` — an
+/// HTTP status of 400 or more, `network`, `unsupported` (a download), `crashed`
+/// or `timeout` — in which case the session's slot is already free.
 pub(super) fn open(
     identifier: &str,
     denied_origins: Vec<url::Origin>,
@@ -376,6 +432,16 @@ pub(super) fn open(
     if CAPTURE_SESSIONS.with(|sessions| sessions.borrow().len()) >= MAX_SESSIONS {
         return Err("capture-session-limit".into());
     }
+    let support = webkit_support();
+    if !support.occlusion_override {
+        return Err("capture-session-unsupported".into());
+    }
+    if !support.scale_override {
+        eprintln!(
+            "[crystal-native] capture session: this WebKit cannot override the device scale; the page keeps the screen's devicePixelRatio instead of {}",
+            request.pixel_ratio
+        );
+    }
     let url = NSURL::URLWithString(&NSString::from_str(&request.url)).ok_or("invalid-url")?;
     let id = NSUUID::UUID().UUIDString().to_string();
     let frame = CGRect::new(
@@ -384,6 +450,8 @@ pub(super) fn open(
     );
     let window = offscreen_window(mtm, frame.size);
     let config_web = macos::guest_configuration(identifier, mtm);
+    // Nothing plays sound or video from a page nobody can see.
+    unsafe { config_web.setMediaTypesRequiringUserActionForPlayback(WKAudiovisualMediaTypes::All) };
     let view = unsafe { WKWebView::initWithFrame_configuration(mtm.alloc(), frame, &config_web) };
     unsafe { view.setPageZoom(1.) };
     override_device_scale(&view, request.pixel_ratio);
@@ -402,7 +470,10 @@ pub(super) fn open(
         user_agent: RefCell::new(None),
     });
     let delegate: Retained<SessionDelegate> = unsafe { msg_send![super(delegate), init] };
-    unsafe { view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate))) };
+    unsafe {
+        view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        view.setUIDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    }
     present_offscreen(&window);
     if let Ok(deadline) = dispatch2::DispatchTime::try_from(load_timeout) {
         let loading = dispatch2::MainThreadBound::new(Weak::from_retained(&delegate), mtm);
@@ -444,7 +515,7 @@ pub(super) fn evaluate(
     with_session(id, |session| {
         let delegate = &session.delegate;
         let token = delegate.begin(done);
-        delegate.expire(token, timeout, "evaluate-timeout");
+        delegate.expire(token, timeout, Err("evaluate-timeout".into()));
         let weak = Weak::from_retained(delegate);
         let completed = block2::RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
             if let Some(delegate) = weak.load() {
@@ -471,8 +542,9 @@ pub(super) fn evaluate(
 
 /// A PNG `data:` URL of `rect` (document CSS px): the page is scrolled so the
 /// rect's origin is in view, then the rect is snapshotted from the viewport.
-/// `done` answers `""` when the rect cannot be shown whole in the viewport or
-/// the snapshot fails, or `capture-session-closed`.
+/// `done` answers `""` when the rect cannot be shown whole in the viewport, the
+/// snapshot fails or misses [`SessionConfig::call_timeout`], or
+/// `capture-session-closed`.
 pub(super) fn snapshot(id: &str, rect: DocumentRect, done: Done) -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or("Capture sessions require the main thread")?;
     with_session(id, |session| {
@@ -482,6 +554,11 @@ pub(super) fn snapshot(id: &str, rect: DocumentRect, done: Done) -> Result<(), S
             delegate.finish(token, Ok(String::new()));
             return Ok(());
         }
+        delegate.expire(
+            token,
+            delegate.ivars().config.call_timeout,
+            Ok(String::new()),
+        );
         let weak = Weak::from_retained(delegate);
         let scrolled = block2::RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
             let Some(delegate) = weak.load() else {
@@ -543,7 +620,8 @@ fn take_snapshot(delegate: &SessionDelegate, view: &WKWebView, rect: CGRect, tok
 
 /// Fetches `url` as `kind` natively, with the cookies the profile would send
 /// for the session's current page. `done` answers the `data:` URL, `""` for
-/// anything refused or failed, or `capture-session-closed`.
+/// anything refused, failed or past [`SessionConfig::call_timeout`], or
+/// `capture-session-closed`.
 pub(super) fn fetch(id: &str, url: &str, kind: FetchKind, done: Done) -> Result<(), String> {
     with_session(id, |session| {
         let delegate = &session.delegate;
@@ -552,6 +630,12 @@ pub(super) fn fetch(id: &str, url: &str, kind: FetchKind, done: Done) -> Result<
             delegate.finish(token, Ok(String::new()));
             return Ok(());
         };
+        // Bounds the cookie-store read as well as the network fetch.
+        delegate.expire(
+            token,
+            delegate.ivars().config.call_timeout,
+            Ok(String::new()),
+        );
         let page_origin = unsafe { session.view.URL() }
             .and_then(|url| url.absoluteString())
             .and_then(|url| url::Url::parse(&url.to_string()).ok())
@@ -588,11 +672,20 @@ pub(super) fn close(id: &str) {
     drop(closed);
 }
 
-/// Closes a session from inside one of its own WebKit callbacks, after the
-/// callback has returned.
-fn close_later(id: &str) {
-    let id = id.to_owned();
-    dispatch2::DispatchQueue::main().exec_async(move || close(&id));
+/// Closes a session from inside one of its own WebKit callbacks: its slot is
+/// released now, its view torn down after the callback has returned.
+fn close_deferring_teardown(id: &str) {
+    let Some(session) = CAPTURE_SESSIONS.with(|sessions| sessions.borrow_mut().remove(id)) else {
+        return;
+    };
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let session = dispatch2::MainThreadBound::new(session, mtm);
+    dispatch2::DispatchQueue::main().exec_async(move || {
+        let mtm = MainThreadMarker::new().expect("main queue runs on the main thread");
+        drop(session.into_inner(mtm));
+    });
 }
 
 /// Closes every session (application shutdown).
@@ -648,10 +741,25 @@ fn present_offscreen(window: &NSWindow) {
     window.setAlphaValue(0.);
     window.orderBack(None);
     if let Some(view) = window.contentView() {
-        let selector = sel!(_setWindowOcclusionDetectionEnabled:);
-        if view.respondsToSelector(selector) {
+        if view.respondsToSelector(sel!(_setWindowOcclusionDetectionEnabled:)) {
             let _: () = unsafe { msg_send![&*view, _setWindowOcclusionDetectionEnabled: false] };
         }
+    }
+}
+
+/// Which of the WebKit overrides a session relies on this system offers.
+struct WebKitSupport {
+    /// Without it an off-screen session cannot render: `open` refuses with
+    /// `capture-session-unsupported` rather than time out on every call.
+    occlusion_override: bool,
+    /// Without it the page keeps the screen's backing scale (warned, not fatal).
+    scale_override: bool,
+}
+fn webkit_support() -> WebKitSupport {
+    let class = WKWebView::class();
+    WebKitSupport {
+        occlusion_override: class.responds_to(sel!(_setWindowOcclusionDetectionEnabled:)),
+        scale_override: class.responds_to(sel!(_setOverrideDeviceScaleFactor:)),
     }
 }
 
@@ -766,6 +874,21 @@ mod tests {
             width,
             height,
         }
+    }
+
+    #[test]
+    fn every_call_kind_has_a_deadline_shorter_than_the_idle_clock() {
+        // Idle never reclaims a session mid-call, so each call kind must end
+        // on its own: open by `load_timeout`, evaluate by its bounded
+        // `timeoutMs`, snapshot and fetch by `call_timeout`.
+        let config = SessionConfig::default();
+        assert_eq!(config.idle, Duration::from_secs(60));
+        assert!(config.load_timeout < config.idle);
+        assert!(config.call_timeout < config.idle);
+        assert!(
+            config.call_timeout > Duration::from_secs(10),
+            "longer than one asset fetch's own network timeout"
+        );
     }
 
     #[test]
