@@ -37,6 +37,43 @@ const scope = (
 });
 
 describe('document agent canvas activity', () => {
+  it('keeps context reads from claiming or retargeting established frame work', () => {
+    const store = createAgentCanvasActivityStore();
+    store.notePending('s1', 't1', ['selected'], 'p1');
+    store.ready('s1');
+    store.receive('s1', event(1, { kind: 'turn.started', ordinal: 1 }), 'live');
+    store.receive(
+      's1',
+      event(2, {
+        ...scope('started'),
+        operation: 'read',
+        nodeIds: ['context'],
+      }),
+      'live',
+    );
+    expect(store.getSnapshot().runs[0]?.frameWork).not.toBe(true);
+    store.receive('s1', event(3, scope('started')), 'live');
+    expect(store.getSnapshot().runs[0]).toMatchObject({
+      frameWork: true,
+      frameIds: ['n1'],
+    });
+    store.receive(
+      's1',
+      event(4, {
+        ...scope('started'),
+        operation: 'read',
+        nodeIds: ['elsewhere'],
+      }),
+      'live',
+    );
+    expect(store.getSnapshot().runs[0]).toMatchObject({
+      frameWork: true,
+      frameIds: ['n1'],
+      frameTargets: [{ pageId: 'p1', nodeId: 'n1' }],
+    });
+    store.dispose();
+  });
+
   it('shows a committed effect only after the exact row has actually applied', () => {
     const store = createAgentCanvasActivityStore();
     store.ready('s1');
@@ -258,7 +295,9 @@ describe('document agent canvas activity', () => {
 it('keeps preview geometry separate from canonical receipt joins and real session cursors', () => {
   const store = createAgentCanvasActivityStore();
   store.ready('local-preview');
-  store.notePending('local-preview', 'preview', ['n1'], 'p1', 'first-task');
+  store.notePending('local-preview', 'preview', ['n1'], 'p1', {
+    taskSessionId: 'first-task',
+  });
   store.previewCommit({
     sessionId: 'local-preview',
     turnId: 'preview',

@@ -4,10 +4,12 @@ import type {
   AgentSessionEventPayload,
 } from '@repo/api-contracts';
 import { createAgentCanvasActivityStore } from '@/features/agent/application/agentCanvasActivity';
+import { createMcpCanvasActivityBridge } from '@/features/mcp-host/application/mcpCanvasActivity';
 import {
   mountAgentCanvasPresentation,
   type AgentCanvasPresentationSource,
 } from '@/features/agent/ui/agentCanvasPresentation';
+import type { ViewportState } from '@repo/engine/geometry';
 import type { CanvasQuad } from '@/features/agent/ui/agentCanvasGeometry';
 import type { WorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 
@@ -39,6 +41,8 @@ function fixture(
   document.body.append(root);
   let canonical: ((event: WorkspaceCanonicalActivity) => void) | undefined;
   let changed: (() => void) | undefined;
+  let viewportChanged: (() => void) | undefined;
+  let viewport: ViewportState = { x: 5, y: 6, scale: 2 };
   const source: AgentCanvasPresentationSource = {
     documentVisibility,
     store,
@@ -51,14 +55,19 @@ function fixture(
     getFrameIds: (ids) =>
       ids.filter((id) => id === 'frame' && geometry.has(id)),
     getPageId: () => 'p1',
-    getViewport: () => ({ x: 5, y: 6, scale: 2 }),
+    getViewport: () => viewport,
     subscribeGeometry: (l) => {
       changed = l;
       return () => {
         changed = undefined;
       };
     },
-    subscribeViewport: () => () => {},
+    subscribeViewport: (listener) => {
+      viewportChanged = listener;
+      return () => {
+        viewportChanged = undefined;
+      };
+    },
     subscribeCanonical: (l) => {
       canonical = l;
       return () => {
@@ -158,6 +167,10 @@ function fixture(
     applied,
     outline,
     changed: () => changed?.(),
+    moveCamera: (next: ViewportState) => {
+      viewport = next;
+      viewportChanged?.();
+    },
     dispose,
     canonical: (event: WorkspaceCanonicalActivity) => canonical?.(event),
   };
@@ -180,6 +193,139 @@ afterEach(() => {
 });
 
 describe('live canvas chrome', () => {
+  it('keeps MCP context reads scan-only even when the host supplies a selected frame', () => {
+    const f = fixture();
+    const bridge = createMcpCanvasActivityBridge(f.store);
+    cleanups.push(() => bridge.dispose());
+    const call = bridge.begin({
+      connectionId: 'mcp',
+      callId: 'read-context',
+      pageId: 'p1',
+      nodeIds: ['frame'],
+    });
+    const loader = f.root.querySelector<HTMLElement>('[data-agent-loader]')!;
+    expect(loader.hidden).toBe(true);
+    call.receive({
+      ...f.activity('started', 'read'),
+      activityId: 'read-context',
+    });
+    expect(f.outline()).not.toBeNull();
+    expect(loader.hidden).toBe(true);
+    expect(f.root.querySelector('[data-agent-working-frame]')).toBeNull();
+    call.receive({
+      ...f.activity('completed', 'read'),
+      activityId: 'read-context',
+    });
+    call.dispose();
+    expect(loader.hidden).toBe(true);
+  });
+
+  it('keeps page-only MCP work visible without claiming another page', () => {
+    const f = fixture();
+    const bridge = createMcpCanvasActivityBridge(f.store);
+    cleanups.push(() => bridge.dispose());
+    const call = bridge.begin({
+      connectionId: 'mcp',
+      callId: 'new-page',
+      pageId: 'p1',
+      nodeIds: [],
+    });
+    bridge.setWork('mcp', {
+      generation: 'work',
+      revision: 1,
+      pages: [{ pageId: 'p1', nodeIds: [] }],
+    });
+    const loader = f.root.querySelector<HTMLElement>('[data-agent-loader]')!;
+    expect(loader.hidden).toBe(false);
+    expect(f.root.querySelector('[data-agent-working-frame]')).not.toBeNull();
+    f.source.getPageId = () => 'p2';
+    f.changed();
+    expect(loader.hidden).toBe(true);
+    expect(f.root.querySelector('[data-agent-working-frame]')).toBeNull();
+    call.dispose();
+  });
+
+  it('does not assign frame loading while gathering context, but keeps read scanning', () => {
+    const f = fixture();
+    const loader = f.root.querySelector<HTMLElement>('[data-agent-loader]')!;
+    f.store.notePending('s1', 't1', ['frame'], 'p1');
+    f.emit({ kind: 'turn.started', ordinal: 1 });
+    expect(loader.hidden).toBe(true);
+    expect(f.root.querySelector('[data-agent-working-frame]')).toBeNull();
+    const read = {
+      ...f.activity('started', 'read'),
+      activityId: 'context-read',
+    };
+    f.emit(read);
+    expect(f.outline()).not.toBeNull();
+    expect(loader.hidden).toBe(true);
+    expect(f.root.querySelector('[data-agent-working-frame]')).toBeNull();
+    f.emit({ ...read, phase: 'completed' });
+    expect(loader.hidden).toBe(true);
+    f.emit({ kind: 'turn.completed' });
+    vi.advanceTimersByTime(300);
+    expect(f.outline()).not.toBeNull();
+    expect(loader.hidden).toBe(true);
+  });
+
+  it('does not move established loading to a different page during a context read', () => {
+    const f = fixture();
+    f.emit({ kind: 'turn.started', ordinal: 1 });
+    f.emit({ ...f.activity('started'), activityId: 'write' });
+    f.emit({ ...f.activity('completed'), activityId: 'write' });
+    f.applied();
+    f.emit(f.activity('committed'));
+    vi.advanceTimersByTime(1300);
+    expect(
+      f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
+    ).toBe(false);
+    f.emit({ ...f.activity('started', 'read'), pageId: 'p2' });
+    f.source.getPageId = () => 'p2';
+    f.changed();
+    expect(
+      f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
+    ).toBe(true);
+    expect(f.root.querySelector('[data-agent-working-frame]')).toBeNull();
+  });
+
+  it('projects repeated pan and zoom immediately without rereading or rewriting scene geometry', () => {
+    const f = fixture();
+    f.emit({ kind: 'turn.started', ordinal: 1 });
+    f.emit(f.activity('started', 'look'));
+    const readGeometry = vi.spyOn(f.source, 'getGeometry');
+    const readFrames = vi.spyOn(f.source, 'getFrameIds');
+    const observer = new MutationObserver(() => {});
+    observer.observe(f.root, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['points'],
+    });
+    const world = f.root.querySelector('svg > g')!;
+    for (let i = 0; i < 120; i++) {
+      const camera = { x: i * 3, y: -i * 2, scale: 0.5 + i / 40 };
+      f.moveCamera(camera);
+      expect(world.getAttribute('transform')).toBe(
+        `translate(${camera.x} ${camera.y}) scale(${camera.scale})`,
+      );
+    }
+    expect(
+      f.root.querySelector<HTMLElement>('[data-agent-loader]')?.style.transform,
+    ).toBe('translate3d(728.25px, -187.5px, 0) rotate(0rad)');
+    const writes = observer.takeRecords().length;
+    observer.disconnect();
+    expect(readGeometry.mock.calls.length).toBe(0);
+    expect(readFrames.mock.calls.length).toBe(0);
+    expect(writes).toBe(0);
+    // A real layout change still updates the persistent outline.
+    f.geometry.set('frame', box(200));
+    f.changed();
+    expect(
+      f.root
+        .querySelector('[data-agent-working-frame]')
+        ?.getAttribute('points'),
+    ).toBe('10,20 210,20 210,120 10,120');
+  });
+
   it('keeps persistent outlines of staggered new root frames hidden until their block appears', () => {
     const f = fixture();
     const ids = ['first-root', 'second-root', 'third-root'];
@@ -213,6 +359,7 @@ describe('live canvas chrome', () => {
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     try {
       const f = fixture(false, 'native-window');
+      f.store.notePending('s1', 't1', ['frame'], 'p1', { frameWork: true });
       f.emit({ kind: 'turn.started', ordinal: 1 });
       document.dispatchEvent(new Event('visibilitychange'));
       expect(f.root.hidden).toBe(false);
@@ -245,16 +392,18 @@ describe('live canvas chrome', () => {
     const loader = f.root.querySelector<HTMLElement>('[data-agent-loader]')!;
     expect(loader.hidden).toBe(true);
     f.emit({ kind: 'turn.started', ordinal: 1 });
+    expect(loader.hidden).toBe(true);
+    f.emit(f.activity('started', 'look'));
     expect(loader.hidden).toBe(false);
     expect(loader.children).toHaveLength(9);
-    expect(loader.style.left).toBe('214px');
-    expect(loader.style.top).toBe('27px');
-    f.emit(f.activity('started', 'read'));
+    expect(loader.style.transform).toBe(
+      'translate3d(214px, 27px, 0) rotate(0rad)',
+    );
     expect(f.outline()).not.toBeNull();
     f.emit({
       kind: 'tool.completed',
       toolCallId: 'call-1',
-      name: 'read',
+      name: 'look',
       subject: null,
       count: 0,
       changedIds: [],
@@ -266,27 +415,30 @@ describe('live canvas chrome', () => {
     vi.advanceTimersByTime(200);
     expect(f.outline()).toBeNull();
   });
-  it('keeps loading visible until a successful short MCP-style read finishes its scan', () => {
-    const f = fixture();
-    f.emit({ kind: 'turn.started', ordinal: 1 });
-    const activity = {
-      ...f.activity('started', 'read'),
-      activityId: 'quick-read',
-    };
-    f.emit(activity);
-    f.emit({ ...activity, phase: 'completed' });
-    f.emit({ kind: 'turn.completed' });
-    expect(
-      f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
-    ).toBe(false);
-    vi.advanceTimersByTime(304);
-    expect(f.outline()).not.toBeNull();
-    vi.advanceTimersByTime(800);
-    expect(f.outline()).toBeNull();
-    expect(
-      f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
-    ).toBe(true);
-  });
+  it.each(['look', 'review'] as const)(
+    'keeps loading visible until a short %s finishes its scan',
+    (operation) => {
+      const f = fixture();
+      f.emit({ kind: 'turn.started', ordinal: 1 });
+      const activity = {
+        ...f.activity('started', operation),
+        activityId: 'quick-read',
+      };
+      f.emit(activity);
+      f.emit({ ...activity, phase: 'completed' });
+      f.emit({ kind: 'turn.completed' });
+      expect(
+        f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
+      ).toBe(false);
+      vi.advanceTimersByTime(304);
+      expect(f.outline()).not.toBeNull();
+      vi.advanceTimersByTime(1200);
+      expect(f.outline()).toBeNull();
+      expect(
+        f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
+      ).toBe(true);
+    },
+  );
 
   it('keeps the loader visible when the assigned frame is clipped by the viewport edge', () => {
     const f = fixture();
@@ -299,10 +451,12 @@ describe('live canvas chrome', () => {
       { x: 10, y: 20 },
     ]);
     f.emit({ kind: 'turn.started', ordinal: 1 });
+    f.emit(f.activity('started'));
     const loader = f.root.querySelector<HTMLElement>('[data-agent-loader]')!;
     expect(loader.hidden).toBe(false);
-    expect(loader.style.left).toBe('181px');
-    expect(loader.style.top).toBe('8px');
+    expect(loader.style.transform).toBe(
+      'translate3d(181px, 8px, 0) rotate(0rad)',
+    );
   });
 
   it('presents distinct read and look motions without labels', () => {
@@ -403,10 +557,14 @@ describe('live canvas chrome', () => {
     );
   });
 
-  it('still shows running feedback on an empty canvas and after deleting the hinted frame', () => {
+  it('waits for canvas work before showing feedback on an empty canvas', () => {
     const f = fixture();
     f.geometry.clear();
     f.emit({ kind: 'turn.started', ordinal: 1 });
+    expect(
+      f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
+    ).toBe(true);
+    f.emit(f.activity('started'));
     expect(
       f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
     ).toBe(false);
@@ -466,15 +624,19 @@ describe('live canvas chrome', () => {
   });
   it('keeps the frame loader active across tool boundaries and after a nested item disappears', () => {
     const f = fixture();
-    f.store.notePending('s1', 't1', ['frame'], 'p1');
+    f.store.notePending('s1', 't1', ['frame'], 'p1', { frameWork: true });
     f.emit({ kind: 'turn.started', ordinal: 1 });
     const loader = f.root.querySelector<HTMLElement>('[data-agent-loader]')!;
     expect(loader.hidden).toBe(false);
-    expect(loader.style.left).toBe('214px');
+    expect(loader.style.transform).toBe(
+      'translate3d(214px, 27px, 0) rotate(0rad)',
+    );
     f.emit({ ...f.activity('started'), nodeIds: ['already-deleted-child'] });
     f.emit({ ...f.activity('completed'), nodeIds: ['already-deleted-child'] });
     expect(loader.hidden).toBe(false);
-    expect(loader.style.left).toBe('214px');
+    expect(loader.style.transform).toBe(
+      'translate3d(214px, 27px, 0) rotate(0rad)',
+    );
     f.emit({ kind: 'turn.completed' });
     expect(loader.hidden).toBe(true);
   });

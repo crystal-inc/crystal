@@ -161,6 +161,7 @@ export function mountAgentCanvasPresentation(
         : quad;
     effect.displayed = visible;
     const value = points(visible);
+    if (effect.polygon.getAttribute('points') === value) return;
     effect.polygon.setAttribute('points', value);
     effect.clip.setAttribute('points', value);
     effect.motion?.paint(visible);
@@ -171,10 +172,12 @@ export function mountAgentCanvasPresentation(
     effect.clip.parentElement?.remove();
     effects.delete(effect.key);
   };
+  let workingTop: ({ id: string } & ReturnType<typeof bounds>) | undefined;
+  let hasVisibleWork = false;
   let attachedPageId = source.getPageId();
   const rebindPage = () => {
     const pageId = source.getPageId();
-    if (pageId === attachedPageId) return;
+    if (pageId === attachedPageId) return false;
     attachedPageId = pageId;
     clearSceneMotion();
     pendingEffects.clear();
@@ -183,34 +186,42 @@ export function mountAgentCanvasPresentation(
     runFrames.clear();
     frameWork.replaceChildren();
     workingFrames.clear();
+    workingTop = undefined;
+    hasVisibleWork = false;
     if (raf !== null) cancelAnimationFrame(raf);
     raf = null;
+    return true;
   };
-  const updateViewport = () => {
-    rebindPage();
-    const vp = source.getViewport();
-    world.setAttribute(
-      'transform',
-      `translate(${vp.x} ${vp.y}) scale(${vp.scale})`,
-    );
+  // Scene reads belong to activity/layout changes and animation ticks, never pan/zoom.
+  const updateWorkingFrames = () => {
     const snapshot = source.store.getSnapshot();
     // A completed short call may still be presenting its first scan. Borrow
     // that exact effect lifetime; never extend the document's actual busy state.
     const settling = [...effects.values()].filter(
       (effect) =>
+        effect.operation !== 'read' &&
         effect.expires > performance.now() &&
         !snapshot.interrupted.some((key) => effect.key.startsWith(`${key}:`)),
     );
     const active = snapshot.runs.filter(
-      (r) => r.pageIds.length === 0 || r.pageIds.includes(source.getPageId()),
+      (r) =>
+        r.frameWork &&
+        (r.frameTargets?.length
+          ? r.frameTargets.some(
+              (target) => target.pageId === source.getPageId(),
+            )
+          : r.pageIds.length === 0 || r.pageIds.includes(source.getPageId())),
     );
     if (active.length === 0 && settling.length === 0) {
       runFrames.clear();
+      hasVisibleWork = false;
+      workingTop = undefined;
       loader.hidden = true;
       frameWork.replaceChildren();
       workingFrames.clear();
       return;
     }
+    hasVisibleWork = true;
     const owners = new Set([
       ...active.map((r) => r.key),
       ...settling.map((effect) => effect.owner),
@@ -270,14 +281,33 @@ export function mountAgentCanvasPresentation(
         frameWork.append(outline);
         workingFrames.set(frame.id, outline);
       }
-      outline.setAttribute('points', points(quad));
+      const value = points(quad);
+      if (outline.getAttribute('points') !== value)
+        outline.setAttribute('points', value);
       outline.style.visibility =
         sceneMotion.readyAt(frame.id, true, performance.now(), 'edit') >
         performance.now()
           ? 'hidden'
           : 'visible';
     }
-    const top = roots[0];
+    workingTop = roots[0];
+  };
+  const positionLoader = (x: number, y: number, angleRad = 0) => {
+    const transform = `translate3d(${x}px, ${y}px, 0) rotate(${angleRad}rad)`;
+    if (loader.style.transform !== transform)
+      loader.style.transform = transform;
+  };
+  const updateViewport = () => {
+    if (rebindPage()) updateWorkingFrames();
+    const vp = source.getViewport();
+    const transform = `translate(${vp.x} ${vp.y}) scale(${vp.scale})`;
+    if (world.getAttribute('transform') !== transform)
+      world.setAttribute('transform', transform);
+    if (!hasVisibleWork) {
+      loader.hidden = true;
+      return;
+    }
+    const top = workingTop;
     const label = top && source.getFrameLabel?.(top.id);
     if (source.getFrameLabel) {
       // The renderer owns eligibility, LOD, collision and rotation. No sticky
@@ -294,10 +324,7 @@ export function mountAgentCanvasPresentation(
         (root.clientHeight > 0 &&
           (b.y + b.height <= 0 || b.y >= root.clientHeight));
       const { origin, angleRad } = containerLabelAccessoryPlacement(label, 8);
-      loader.style.left = `${origin.x}px`;
-      loader.style.top = `${origin.y}px`;
-      loader.style.transformOrigin = '0 0';
-      loader.style.transform = `rotate(${angleRad}rad)`;
+      positionLoader(origin.x, origin.y, angleRad);
       loader.style.opacity = String(label.opacity);
     } else {
       // Standalone adapters without renderer label readback retain their
@@ -306,13 +333,23 @@ export function mountAgentCanvasPresentation(
       if (top) {
         const left = (top.x + top.width) * vp.scale + vp.x - 11;
         const y = top.y * vp.scale + vp.y - 19;
-        loader.style.left = `${root.clientWidth > 0 ? Math.max(8, Math.min(left, root.clientWidth - 19)) : left}px`;
-        loader.style.top = `${root.clientHeight > 0 ? Math.max(8, Math.min(y, root.clientHeight - 19)) : y}px`;
+        positionLoader(
+          root.clientWidth > 0
+            ? Math.max(8, Math.min(left, root.clientWidth - 19))
+            : left,
+          root.clientHeight > 0
+            ? Math.max(8, Math.min(y, root.clientHeight - 19))
+            : y,
+        );
       } else {
-        loader.style.left = `${Math.max(8, root.clientWidth - 19)}px`;
-        loader.style.top = '8px';
+        positionLoader(Math.max(8, root.clientWidth - 19), 8);
       }
     }
+  };
+  const updateChrome = () => {
+    rebindPage();
+    updateWorkingFrames();
+    updateViewport();
   };
   const tick = (now: number) => {
     raf = null;
@@ -382,7 +419,7 @@ export function mountAgentCanvasPresentation(
       }
       next ||= effect.moving || !effect.working;
     }
-    updateViewport();
+    updateChrome();
     if (next) raf = requestAnimationFrame(tick);
   };
   const wake = () => {
@@ -605,7 +642,7 @@ export function mountAgentCanvasPresentation(
           wake();
         }
       }
-      updateViewport();
+      updateChrome();
     } finally {
       updating = false;
     }
@@ -693,7 +730,7 @@ export function mountAgentCanvasPresentation(
         }
       }
       if (sceneMotion.frameIds().length) wake();
-      updateViewport();
+      updateChrome();
     }
   });
   const offStore = source.store.subscribe(update);

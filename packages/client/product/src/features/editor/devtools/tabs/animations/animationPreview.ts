@@ -109,7 +109,9 @@ export function createAnimationPreviewPlayer(
         return;
       }
       onStatus(ANIMATION_PREVIEW_LABELS[kind] + ' · ' + target.name);
-      store.notePending(sessionId, turnId, [frameId], pageId);
+      store.notePending(sessionId, turnId, [frameId], pageId, {
+        frameWork: kind === 'loading',
+      });
       store.ready(sessionId);
       emit({ kind: 'turn.started', ordinal: 1 });
       // Read-only lookup: associate the local run with the first visible task,
@@ -118,13 +120,9 @@ export function createAnimationPreviewPlayer(
         .listSessions(session.document.id)
         .then((sessions) => {
           if (!disposed && sessions[0])
-            store.notePending(
-              sessionId,
-              turnId,
-              [frameId],
-              pageId,
-              sessions[0].sessionId,
-            );
+            store.notePending(sessionId, turnId, [frameId], pageId, {
+              taskSessionId: sessions[0].sessionId,
+            });
         })
         .catch(() => {});
       if (kind === 'read' || kind === 'look' || kind === 'review') {
