@@ -71,6 +71,7 @@ const CASES: Array<{
 ];
 
 let server: Server;
+let flakyRequests = 0;
 let origin: string;
 
 async function bundleBrowserLoaders(): Promise<string> {
@@ -103,7 +104,14 @@ beforeAll(async () => {
     ),
   );
   server = createServer((request, response) => {
-    if (request.url === '/fonts.js') {
+    if (request.url?.startsWith('/flaky-harfbuzz.wasm')) {
+      // Fails the first fetch only: a transient outage the loader must recover from.
+      if (flakyRequests++ === 0) response.writeHead(503).end();
+      else
+        response
+          .writeHead(200, { 'content-type': 'application/wasm' })
+          .end(wasm);
+    } else if (request.url === '/fonts.js') {
       response
         .writeHead(200, { 'content-type': 'text/javascript' })
         .end(script);
@@ -213,6 +221,56 @@ describe.each<[string, BrowserType]>([
       }
     },
   );
+
+  type InstanceWire = { bytes: string | null } | { error: string };
+  const instanceAxes = (
+    bytes: Uint8Array,
+    pins: Record<string, number>,
+    maxBytes: number,
+    url: string,
+  ): Promise<InstanceWire> =>
+    page.evaluate(
+      ([base64, p, max, u]) =>
+        (
+          globalThis as unknown as {
+            __instanceAxes(
+              b: string,
+              p: Record<string, number>,
+              m: number,
+              u: string,
+            ): Promise<InstanceWire>;
+          }
+        ).__instanceAxes(base64, p, max, u),
+      [toBase64(bytes), pins, maxBytes, url] as const,
+    );
+
+  it("caps the copy-out at the caller's maxBytes", async () => {
+    const ttf = fontFixture(VARIABLE_TTF_URL);
+    const pins = { opsz: 32 };
+    const full = await instanceAxes(ttf, pins, BUDGET, '/harfbuzz-subset.wasm');
+    if (!('bytes' in full) || !full.bytes) throw new Error('instancing failed');
+    const size = Buffer.from(full.bytes, 'base64').byteLength;
+    await expect(
+      instanceAxes(ttf, pins, size, '/harfbuzz-subset.wasm'),
+    ).resolves.toEqual(full);
+    await expect(
+      instanceAxes(ttf, pins, size - 1, '/harfbuzz-subset.wasm'),
+    ).resolves.toEqual({
+      error: 'CaptureLimitError',
+    });
+  });
+
+  it('retries the wasm after a transient load failure', async () => {
+    const ttf = fontFixture(VARIABLE_TTF_URL);
+    const url = `/flaky-harfbuzz.wasm?${_name}`;
+    flakyRequests = 0;
+    await expect(instanceAxes(ttf, { opsz: 32 }, BUDGET, url)).resolves.toEqual(
+      { bytes: null },
+    );
+    const retried = await instanceAxes(ttf, { opsz: 32 }, BUDGET, url);
+    expect('bytes' in retried && retried.bytes).toBeTruthy();
+    expect(flakyRequests).toBe(2);
+  });
 
   it('resolves null when instancing misses its deadline', async () => {
     const ttf = fontFixture(VARIABLE_TTF_URL);

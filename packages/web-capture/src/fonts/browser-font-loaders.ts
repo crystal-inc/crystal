@@ -1,3 +1,4 @@
+import { CaptureLimitError } from '../capture-host';
 import { DEFAULT_CAPTURE_LIMITS } from '../capture-limits';
 import type { FontWasmLoaders } from './font-normalizer';
 import {
@@ -35,24 +36,29 @@ export function createBrowserFontWasmLoaders(
     1,
     options.instanceTimeoutMs ?? DEFAULT_CAPTURE_LIMITS.maxEvaluateMs,
   );
-  // Same copy-out cap as the Node worker's default; the normalizer applies the request's own.
-  const maxInstanceBytes = DEFAULT_CAPTURE_LIMITS.maxSingleResourceBytes;
   let harfbuzz: Promise<HarfbuzzSubsetExports> | undefined;
   const loadHarfbuzz = () =>
     (harfbuzz ??= WebAssembly.instantiateStreaming(
       fetch(urls.harfbuzzSubsetWasm),
       {},
-    ).then(({ instance }) => {
-      const exports = instance.exports as unknown as HarfbuzzSubsetExports;
-      exports.__wasm_call_ctors?.();
-      return exports;
-    }));
+    ).then(
+      ({ instance }) => {
+        const exports = instance.exports as unknown as HarfbuzzSubsetExports;
+        exports.__wasm_call_ctors?.();
+        return exports;
+      },
+      (error: unknown) => {
+        // A failed fetch/compile must not disable instancing for the loader's lifetime.
+        harfbuzz = undefined;
+        throw error;
+      },
+    ));
   return {
     async decompressWoff2(bytes) {
       const { default: decompress } = await import('wawoff2/decompress.js');
       return decompress(bytes);
     },
-    async instanceAxes(bytes, pins) {
+    async instanceAxes(bytes, pins, maxBytes) {
       const deadline = performance.now() + timeoutMs;
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
@@ -63,9 +69,13 @@ export function createBrowserFontWasmLoaders(
           }),
         ]);
         if (hb === TIMED_OUT) return null;
-        const result = instanceWithHarfbuzz(hb, bytes, pins, maxInstanceBytes);
-        return performance.now() > deadline ? null : result;
-      } catch {
+        const result = instanceWithHarfbuzz(hb, bytes, pins, maxBytes);
+        if (performance.now() > deadline) return null;
+        if (!result)
+          throw new CaptureLimitError('font instance exceeds the byte budget');
+        return result;
+      } catch (error) {
+        if (error instanceof CaptureLimitError) throw error;
         return null;
       } finally {
         clearTimeout(timer);

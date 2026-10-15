@@ -162,17 +162,32 @@ describe('font normalizer (node)', () => {
     );
   });
 
-  it('resolves null when the worker refuses to copy out an oversized instance', async () => {
-    const tight = createFontNormalizer(
-      createNodeFontWasmLoaders({ maxInstanceBytes: 1_000 }),
-    );
+  it("caps the worker's copy-out at the caller's maxBytes", async () => {
+    const pins = { opsz: 32 };
+    const instance = await loaders.instanceAxes(ttf, pins, BUDGET);
+    expect(instance).not.toBeNull();
     await expect(
-      tight(ttf, {
-        family: 'Inter',
-        variations: { opsz: 32 },
-        maxBytes: BUDGET,
-      }),
-    ).resolves.toBeNull();
+      loaders.instanceAxes(ttf, pins, instance!.byteLength),
+    ).resolves.toEqual(instance);
+    await expect(
+      loaders.instanceAxes(ttf, pins, instance!.byteLength - 1),
+    ).rejects.toBeInstanceOf(CaptureLimitError);
+  });
+
+  it('passes the request maxBytes to the loader as the instance cap', async () => {
+    const instanceAxes = vi.fn<FontWasmLoaders['instanceAxes']>(
+      async () => null,
+    );
+    await createFontNormalizer({ ...loaders, instanceAxes })(ttf, {
+      family: 'Inter',
+      variations: { opsz: 32 },
+      maxBytes: 900_000,
+    });
+    expect(instanceAxes).toHaveBeenCalledWith(
+      expect.any(Uint8Array),
+      { opsz: 32 },
+      900_000,
+    );
   });
 
   it('terminates an instancing worker on its deadline', async () => {

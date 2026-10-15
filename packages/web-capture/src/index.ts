@@ -22,3 +22,9 @@ export { raceAbort, withinMs } from './capture-deadline';
 export { fetchAssetInPage } from './in-page/fetch-asset';
 export { rasterizeSvgFillInPage } from './in-page/rasterize-svg-fill';
 export { releaseCaptureState } from './in-page/release-state';
+export {
+  createFontNormalizer,
+  type FontWasmLoaders,
+  type NormalizedFont,
+  type NormalizeFontRequest,
+} from './fonts/font-normalizer';
