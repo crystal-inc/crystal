@@ -1,3 +1,4 @@
+import type { SceneReveal, SceneRevealPort } from '../SceneReveal';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { DirtyFlags } from '../../types';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
@@ -9,6 +10,7 @@ import {
 } from '../channels/assetPushChannel';
 import { AssetRegistry } from '../channels/assetRegistry';
 import { createFontPushChannel } from '../channels/fontPushChannel';
+import type { ContainerLabelSource } from '../../rendering/helpers/containerLabelPresentation';
 import { ChromeProducer } from '../chrome/ChromeProducer';
 import { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import { applyDeltaWithRecovery } from '../delta/deltaApplyRecovery';
@@ -56,6 +58,24 @@ export class RenderCoreGraphBinding {
   private context: SharedEngineContext | null = null;
   private serializer: DeltaSerializerV2 | null = null;
   private chromeProducer: ChromeProducer | null = null;
+  private reveals: readonly SceneReveal[] = [];
+  readonly sceneReveal: SceneRevealPort = {
+    set: (reveals) => {
+      if (reveals.length === 0 && this.reveals.length === 0) return;
+      this.reveals = reveals.slice(0, 160);
+      this.host.markDirty();
+    },
+  };
+  private readonly labelListeners = new Set<() => void>();
+  readonly containerLabels: ContainerLabelSource = {
+    read: (id) => this.chromeProducer?.readContainerLabel(id) ?? null,
+    subscribe: (listener) => {
+      this.labelListeners.add(listener);
+      return () => {
+        this.labelListeners.delete(listener);
+      };
+    },
+  };
   private bridge: ReturnType<typeof createPresenceModifierBridge> | null = null;
   private needsBulk = true;
   private disposeFontPush: (() => void) | null = null;
@@ -213,6 +233,7 @@ export class RenderCoreGraphBinding {
 
   private bindGraph(graph: SceneGraph): void {
     this.sourceGeneration = {};
+    this.reveals = [];
     this.invalidatePositionBaseline();
     this.serializer?.dispose();
     this.bridge?.dispose();
@@ -325,7 +346,15 @@ export class RenderCoreGraphBinding {
   }
 
   serializeChrome(dirty?: DirtyFlags): Uint8Array | null {
-    return this.chromeProducer?.serialize(dirty) ?? null;
+    const reveals = this.reveals.flatMap((reveal) => {
+      const id = this.serializer?.internedId(reveal.nodeId);
+      return id === undefined
+        ? []
+        : [{ id, clip: reveal.clip, opacity: reveal.opacity }];
+    });
+    const chrome = this.chromeProducer?.serialize(dirty, reveals) ?? null;
+    for (const listener of this.labelListeners) listener();
+    return chrome;
   }
 
   applyPresence(presence: GesturePresence | null): void {
@@ -390,6 +419,7 @@ export class RenderCoreGraphBinding {
   }
 
   destroy(): void {
+    this.reveals = [];
     this.invalidatePositionBaseline();
     this.disposeFontPush?.();
     this.disposeFontPush = null;
@@ -409,6 +439,8 @@ export class RenderCoreGraphBinding {
     this.bridge = null;
     this.chromeProducer?.dispose();
     this.chromeProducer = null;
+    for (const listener of this.labelListeners) listener();
+    this.labelListeners.clear();
     this.graph = null;
     this.localScene = null;
     this.assetRegistry.dispose();

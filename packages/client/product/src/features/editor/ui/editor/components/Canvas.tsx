@@ -1,3 +1,4 @@
+import { AgentCanvasOverlay } from '@/features/agent/ui/AgentCanvasOverlay';
 import { EditorCanvasRoot } from './CanvasRoot';
 import { EditorDropOverlay } from '../canvas/EditorDropOverlay';
 import { EditorImagePlacer } from '../canvas/EditorImagePlacer';
@@ -13,6 +14,7 @@ export function EditorCanvas() {
           <EditorDropOverlay />
           <EditorImagePlacer />
           <TextEditorOverlay />
+          <AgentCanvasOverlay />
         </EditorCanvasRoot>
       </CanvasContextMenu.Trigger>
       <CanvasContextMenu.Content>

@@ -1,3 +1,4 @@
+import { PageAgentWorkIndicator } from '@/features/agent/ui/PageAgentWorkIndicator';
 import { useSyncExternalStore } from 'react';
 import { Frame, File, Globe, Loader2, PlusSquare } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -71,6 +72,27 @@ export function SideViewIcon({
       aria-hidden='true'
       size={13}
       className={cn('shrink-0', loading && 'animate-spin', className)}
+    />
+  );
+}
+
+/** The page indicator also follows foreign document canvases held in side views. */
+export function SideViewAgentWorkIndicator({
+  tab,
+}: {
+  tab: EditorPaneContent;
+}) {
+  const canvas = tab.adapter.canvasSession?.();
+  if (
+    !canvas ||
+    canvas.signal.aborted ||
+    !canvas.binding.state.scene.getState().graph
+  )
+    return null;
+  return (
+    <PageAgentWorkIndicator
+      document={canvas.document}
+      pageId={canvas.binding.getPage().id}
     />
   );
 }

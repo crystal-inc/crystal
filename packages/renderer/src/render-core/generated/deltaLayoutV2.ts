@@ -338,6 +338,12 @@ export const CHROME_AUTO_LAYOUT_MARK_STATES = {
   quiet: 0,
   emphasized: 1,
 } as const;
+export const CHROME_SCENE_REVEAL_RECORD_SIZE = 12;
+export const CHROME_SCENE_REVEAL_OFFSETS = {
+  id: 0,
+  clip: 4,
+  opacity: 8,
+} as const;
 export const CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE = 40;
 export const CHROME_AUTO_LAYOUT_MARK_OFFSETS = {
   x1: 0,
@@ -388,7 +394,7 @@ export const CHROME_HEADER_OFFSETS = {
   componentSetOutlineCount: 32,
   hoverVertexCount: 34,
   autoLayoutMarkCount: 36,
-  _pad2: 38,
+  sceneRevealCount: 38,
 } as const;
 
 export const CHROME_SELECTION_OFFSETS = {

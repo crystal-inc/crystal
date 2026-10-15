@@ -235,6 +235,7 @@ interface SchemaV2 {
     layoutGridRecord: Field[];
     componentSetOutlineRecord: Field[];
     autoLayoutMarkRecord: Field[];
+    sceneRevealRecord: Field[];
   };
   textLayout: {
     containerHeader: Field[];
@@ -301,6 +302,8 @@ const chromeComponentSetOutlineRecord = layout(
   schemaV2.chromeLayout.componentSetOutlineRecord,
 );
 
+const chromeSceneRevealRecord = layout(schemaV2.chromeLayout.sceneRevealRecord);
+const CHROME_SCENE_REVEAL_RECORD_SIZE = chromeSceneRevealRecord.size;
 const chromeAutoLayoutMarkRecord = layout(schemaV2.chromeLayout.autoLayoutMarkRecord);
 const CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE = chromeAutoLayoutMarkRecord.size;
 
@@ -429,6 +432,7 @@ function emitTsV2(): string {
     chromeComponentSetOutlineRecord,
   );
 
+  const chromeSceneRevealOffsets = chromeOffsetsBlock(chromeSceneRevealRecord);
   const chromeAutoLayoutMarkOffsets = chromeOffsetsBlock(chromeAutoLayoutMarkRecord);
 
   const chromeHeaderFlagConsts = tsFlagConsts(
@@ -634,6 +638,10 @@ ${tsDictEntries(schemaV2.chromeAutoLayoutMarkKind)}
 } as const;
 export const CHROME_AUTO_LAYOUT_MARK_STATES = {
 ${tsDictEntries(schemaV2.chromeAutoLayoutMarkState)}
+} as const;
+export const CHROME_SCENE_REVEAL_RECORD_SIZE = ${CHROME_SCENE_REVEAL_RECORD_SIZE};
+export const CHROME_SCENE_REVEAL_OFFSETS = {
+${chromeSceneRevealOffsets}
 } as const;
 export const CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE = ${CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE};
 export const CHROME_AUTO_LAYOUT_MARK_OFFSETS = {
@@ -867,6 +875,7 @@ function emitRustV2(): string {
     chromeComponentSetOutlineRecord,
   );
 
+  const chromeSceneRevealOffsetConsts = chromeOffsetConsts("SCENE_REVEAL", chromeSceneRevealRecord);
   const chromeAutoLayoutMarkOffsetConsts = chromeOffsetConsts("AUTO_LAYOUT_MARK", chromeAutoLayoutMarkRecord);
 
   const chromeHeaderFlagConsts = rustFlagConsts(
@@ -1008,6 +1017,8 @@ ${rustDictConsts("CHROME_LABEL_ALIGN", schemaV2.chromeLabelAlign, "u8")}
 // after the cursors carries no blob content and sits before that trailing blob.
 ${rustDictConsts("CHROME_AUTO_LAYOUT_MARK_KIND", schemaV2.chromeAutoLayoutMarkKind, "u8")}
 ${rustDictConsts("CHROME_AUTO_LAYOUT_MARK_STATE", schemaV2.chromeAutoLayoutMarkState, "u8")}
+pub const CHROME_SCENE_REVEAL_RECORD_SIZE: usize = ${CHROME_SCENE_REVEAL_RECORD_SIZE};
+${chromeSceneRevealOffsetConsts}
 pub const CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE: usize = ${CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE};
 ${chromeAutoLayoutMarkOffsetConsts}
 pub const CHROME_HEADER_SIZE: usize = ${CHROME_HEADER_SIZE};

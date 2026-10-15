@@ -69,6 +69,8 @@ import { isTypingInInput } from '@/shared/utils/keyboard';
  * The minimal engine surface the ancillary wiring depends on.
  */
 interface LiveEngine {
+  readonly sceneReveal: RenderCoreCanvasEngine['sceneReveal'];
+  readonly containerLabels?: RenderCoreCanvasEngine['containerLabels'];
   readonly interactions?: RenderCoreCanvasEngine['interactions'];
   getTextLayoutSource(): ReturnType<
     RenderCoreCanvasEngine['getTextLayoutSource']
@@ -327,6 +329,8 @@ export function useCanvasEngine(
       const port: CanvasEngineResetPort = {
         id: `canvas-engine-${nextCanvasEngineId++}`,
         autoLayoutPreview: live.autoLayoutPreview,
+        containerLabels: live.containerLabels,
+        sceneReveal: live.sceneReveal,
         eyedropper:
           live.interactions && glCanvas
             ? createCanvasEyedropperPort(live.interactions, glCanvas)
