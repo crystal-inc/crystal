@@ -10,13 +10,19 @@
  * not on this load. Only a six-part path may have been shortened by the picker and no longer
  * start at `<body>`; it is then matched anywhere under `<body>` — and accepted only when
  * exactly one element matches, because guessing between several would capture the wrong one.
+ *
+ * `tag` is the picked element's lower-cased tag name (as the picker reports it, at most 32
+ * characters). When given, an element of another tag is not the one the user picked — the page
+ * has drifted structurally since — so it is refused rather than captured.
  */
 export function resolveCaptureRoot({
   path,
   key,
+  tag,
 }: {
   path: string;
   key: string;
+  tag?: string;
 }): boolean {
   const body = document.body;
   if (!body) return false;
@@ -35,6 +41,8 @@ export function resolveCaptureRoot({
     }
   }
   if (!found) return false;
+  if (tag !== undefined && found.tagName.toLowerCase().slice(0, 32) !== tag)
+    return false;
   (globalThis as unknown as Record<string, unknown>)[key] = found;
   return true;
 }

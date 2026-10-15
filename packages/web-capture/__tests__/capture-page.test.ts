@@ -136,6 +136,18 @@ describe('capturePage', () => {
     expect(text).not.toContain('The third section');
   });
 
+  it('captures the root only while it is still an element of the picked tag', async () => {
+    const path = 'main > section:nth-of-type(2)';
+    const same = await open('webfont.html');
+    const r = await capturePage(same.host, { viewport: V, root: { path, tag: 'section' } });
+    expect(r.layerTree.root.rect).toMatchObject({ width: 320, height: 140 });
+    // The path still matches an element, but not the kind the user picked: the page drifted.
+    const drifted = await open('webfont.html');
+    await expect(
+      capturePage(drifted.host, { viewport: V, root: { path, tag: 'article' } }),
+    ).rejects.toBeInstanceOf(CaptureRootNotFoundError);
+  });
+
   it('throws CaptureRootNotFoundError for a missing path', async () => {
     const { host } = await open('webfont.html');
     await expect(capturePage(host, { viewport: V, root: { path: 'main > aside' } })).rejects.toBeInstanceOf(

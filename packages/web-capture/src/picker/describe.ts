@@ -1,10 +1,12 @@
-import type { PickedElement } from '../bridge/protocol';
+import {
+  fitPickedPath,
+  MAX_PICKED_PATH,
+  type PickedElement,
+} from '../bridge/protocol';
 
 /** Page-authored strings are bounded before they leave the page. */
 const MAX_NAME = 80;
 const MAX_TAG = 32;
-const MAX_PATH = 512;
-
 /** What the native toolbar shows for a picked element. */
 export function describeElement(el: Element): PickedElement {
   const r = el.getBoundingClientRect();
@@ -21,12 +23,12 @@ export function describeElement(el: Element): PickedElement {
   return {
     name: label.slice(0, MAX_NAME),
     tag,
-    path: pathOf(el).slice(0, MAX_PATH),
+    path: fitPickedPath(pathParts(el), MAX_PICKED_PATH),
     rect: { x: r.x, y: r.y, width: r.width, height: r.height },
   };
 }
 
-function pathOf(el: Element): string {
+function pathParts(el: Element): string[] {
   const parts: string[] = [];
   for (
     let node: Element | null = el;
@@ -41,5 +43,5 @@ function pathOf(el: Element): string {
       siblings.length > 1 ? `${tag}:nth-of-type(${siblings.indexOf(node) + 1})` : tag,
     );
   }
-  return parts.join(' > ');
+  return parts;
 }
