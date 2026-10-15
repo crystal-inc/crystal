@@ -48,6 +48,7 @@ export async function captureFromBrowser(
       ? pane
       : { ...INSERT_PAGE_VIEWPORT, pixelRatio: pane.pixelRatio },
     rootPath: selection?.path,
+    rootTag: selection?.tag,
   });
   // The selection stays even when a fresh load lacks the element: it is still
   // on the live page, so clearing it would discard what the user picked.

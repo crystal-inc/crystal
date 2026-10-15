@@ -14,8 +14,11 @@ export interface CapturePageOptions {
   };
   /** Overrides on `DEFAULT_CAPTURE_LIMITS`. */
   limits?: Partial<CaptureLimits>;
-  /** Capture one element, found by the picker's structural path, instead of the page. */
-  root?: { path: string };
+  /**
+   * Capture one element instead of the page: found by the picker's structural path, and — when
+   * `tag` is given — refused unless it is still an element of the tag the picker reported.
+   */
+  root?: { path: string; tag?: string };
   /** Cancels the capture; it rejects with `signal.reason`. */
   signal?: AbortSignal;
   /** Diagnostics for recovered failures (a visual fallback that failed, an unexpected error). */

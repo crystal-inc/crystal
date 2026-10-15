@@ -55,6 +55,11 @@ export interface BrowserCaptureRequest {
   };
   /** The picker's structural path; absent captures the whole page. */
   readonly rootPath?: string;
+  /**
+   * The picked element's tag, as the picker reported it. An element at `rootPath` of another
+   * tag means the page changed shape since the pick, and is refused rather than captured.
+   */
+  readonly rootTag?: string;
 }
 
 export type BrowserCaptureResult =

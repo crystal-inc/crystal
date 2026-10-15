@@ -87,6 +87,7 @@ describe('captureFromBrowser', () => {
       url: 'https://ex.com/p',
       viewport: { width: 1440, height: 900, pixelRatio: 2 },
       rootPath: undefined,
+      rootTag: undefined,
     });
     expect(INSERT_PAGE_VIEWPORT).toEqual({ width: 1440, height: 900 });
     expect(out).toMatchObject({ ok: true, name: 'Example' });
@@ -99,6 +100,7 @@ describe('captureFromBrowser', () => {
       url: 'https://ex.com/p',
       viewport: PANE,
       rootPath: 'main > button',
+      rootTag: 'button',
     });
     expect(out).toMatchObject({ ok: true, name: 'Get started' });
     if (out.ok)

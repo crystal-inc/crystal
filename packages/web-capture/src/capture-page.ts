@@ -104,6 +104,9 @@ export async function capturePage(
           host.evaluate(resolveCaptureRoot, {
             path: options.root.path,
             key: rootKey,
+            ...(options.root.tag !== undefined
+              ? { tag: options.root.tag }
+              : {}),
           }),
         );
         if (!found)
