@@ -2,12 +2,17 @@ import {
   createAgentTimelineStream,
   EMPTY_AGENT_TIMELINE_SNAPSHOT,
   type AgentPendingTurn,
+  type AgentStreamObservation,
   type AgentTimelineSnapshot,
   type AgentTimelineStream,
   type OpenAgentEvents,
 } from './agentTimelineStream';
 
 export interface AgentTimelineRegistry {
+  observe(
+    sessionId: string,
+    listener: (observation: AgentStreamObservation) => void,
+  ): () => void;
   subscribe(sessionId: string, listener: () => void): () => void;
   getSnapshot(sessionId: string): AgentTimelineSnapshot;
   notePending(sessionId: string, turn: AgentPendingTurn): void;
@@ -20,6 +25,10 @@ export interface AgentTimelineRegistry {
 interface Entry {
   stream: AgentTimelineStream;
   readonly listeners: Set<() => void>;
+  readonly observations: Set<{
+    listener: (observation: AgentStreamObservation) => void;
+    release(): void;
+  }>;
   release: ReturnType<typeof setTimeout> | null;
 }
 
@@ -65,6 +74,7 @@ export function createAgentTimelineRegistry(input: {
       const created: Entry = {
         stream: createStream(sessionId),
         listeners: new Set(),
+        observations: new Set(),
         release: null,
       };
       connect(created);
@@ -103,9 +113,26 @@ export function createAgentTimelineRegistry(input: {
         entry.stream.dispose();
         entry.stream = createStream(sessionId);
         connect(entry);
+        for (const observation of entry.observations) {
+          observation.release();
+          observation.release = entry.stream.observe(observation.listener);
+        }
         for (const listener of [...entry.listeners]) listener();
       }
       changedRevision();
+    },
+    observe(sessionId, listener) {
+      const entry = acquire(sessionId);
+      const hold = () => {};
+      entry.listeners.add(hold);
+      const observation = { listener, release: entry.stream.observe(listener) };
+      entry.observations.add(observation);
+      return () => {
+        observation.release();
+        entry.observations.delete(observation);
+        entry.listeners.delete(hold);
+        releaseLater(sessionId, entry);
+      };
     },
     subscribe(sessionId, listener) {
       const entry = acquire(sessionId);

@@ -184,6 +184,7 @@ describe('EditorDevtools', () => {
     const performanceTab = screen.getByRole('tab', { name: 'Performance' });
     const logsTab = screen.getByRole('tab', { name: 'Logs' });
     const autocompleteTab = screen.getByRole('tab', { name: 'Autocomplete' });
+    const animationsTab = screen.getByRole('tab', { name: 'Animations' });
     performanceTab.focus();
 
     fireEvent.keyDown(performanceTab, { key: 'ArrowRight' });
@@ -195,20 +196,24 @@ describe('EditorDevtools', () => {
     expect(document.activeElement).toBe(autocompleteTab);
 
     fireEvent.keyDown(autocompleteTab, { key: 'ArrowRight' });
+    expect(animationsTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(animationsTab);
+
+    fireEvent.keyDown(animationsTab, { key: 'ArrowRight' });
     expect(performanceTab.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(performanceTab);
 
     fireEvent.keyDown(performanceTab, { key: 'ArrowLeft' });
-    expect(autocompleteTab.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(autocompleteTab);
+    expect(animationsTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(animationsTab);
 
-    fireEvent.keyDown(autocompleteTab, { key: 'Home' });
+    fireEvent.keyDown(animationsTab, { key: 'Home' });
     expect(performanceTab.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(performanceTab);
 
     fireEvent.keyDown(performanceTab, { key: 'End' });
-    expect(autocompleteTab.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(autocompleteTab);
+    expect(animationsTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(animationsTab);
   });
 
   it('turns the autocomplete propagation measurement flag on and off from its tab', async () => {
@@ -225,6 +230,17 @@ describe('EditorDevtools', () => {
 
     await user.click(flag);
     expect(useCanvasPreferencesStore.getState().autocompletePropagation).toBe(true);
+  });
+
+  it('opens animation previews and explains how to choose a frame without a canvas', () => {
+    render(<EditorDevtools />);
+    openDevtools();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Animations' }));
+
+    expect(screen.getByRole('tabpanel', { name: 'Animations' }).hidden).toBe(false);
+    expect(screen.getByText('Select a frame or an element inside it on the canvas.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Read' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('moves the dialog when the header is dragged', () => {

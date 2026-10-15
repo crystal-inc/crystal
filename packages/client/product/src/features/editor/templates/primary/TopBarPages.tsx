@@ -1,3 +1,4 @@
+import { PageAgentWorkIndicator } from '@/features/agent/ui/PageAgentWorkIndicator';
 import { Fragment, useCallback, useState } from 'react';
 import { resolveSplitDropZone } from '@/features/editor/core/editor-space/splitDropZone';
 import { WORK_SURFACE_PANE_INSET } from '@/shared/app-shell/metrics';
@@ -242,6 +243,9 @@ export function TopBarPages() {
           id={`split:${page.id}`}
           isPage={false}
           name={page.name}
+          workIndicator={
+            <PageAgentWorkIndicator document={doc} pageId={page.id} />
+          }
           active={active}
           workSurfaceCandidate={active && !grouped}
           selected={false}
@@ -310,6 +314,9 @@ export function TopBarPages() {
           <PageTab
             id={page.id}
             name={page.name}
+            workIndicator={
+              <PageAgentWorkIndicator document={doc} pageId={page.id} />
+            }
             active={active}
             workSurfaceCandidate={active && !grouped}
             selected={isSelected(page.id)}
@@ -496,6 +503,9 @@ export function TopBarPages() {
       </button>
       <PagesMenu
         entries={allEntries}
+        workIndicator={(pageId) => (
+          <PageAgentWorkIndicator document={doc} pageId={pageId} />
+        )}
         activePageId={activePageId}
         isOpen={openTabs.isOpen}
         onShow={(pageId) => {

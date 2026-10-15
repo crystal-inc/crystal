@@ -5,13 +5,15 @@ import {
   encodeAuthorHeader,
   REALTIME_AUTHOR_HEADER,
 } from '@repo/api-contracts';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { createNode } from '@repo/engine/nodes';
+import { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   createWorkspaceRealtimeClient,
   type WorkspaceRealtimeSocket,
 } from '@/features/editor/core/workspace/workspaceRealtimeClient';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
+import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 import { peerRectUpdate } from './_agentUpdates';
 
 const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
@@ -212,6 +214,101 @@ describe('author-aware realtime apply', () => {
     expect(docB.getPages()[0]!.sceneGraph.getNode('agent-rect')).toBeDefined();
     expect(docB.undo.manager.undoStack.length).toBe(stackBefore);
     await b.client.dispose();
+  });
+
+  it('publishes canonical before/apply only once with exact verified receipt and isolates decorative failures', async () => {
+    const doc = await openDoc();
+    const { client, head, socket } = await connect(doc, 'user-1');
+    const seen: {
+      phase: string;
+      present: boolean;
+      generation: number;
+      serverSequence: number;
+      stateHash: string;
+    }[] = [];
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const offError = subscribeWorkspaceCanonicalActivity(doc, () => {
+      throw new Error('decorative failure');
+    });
+    const off = subscribeWorkspaceCanonicalActivity(doc, (activity) =>
+      seen.push({
+        ...activity,
+        present: !!doc.getPages()[0]!.sceneGraph.getNode('observed-rect'),
+      }),
+    );
+    const bytes = await peerRectUpdate(doc, 'observed-rect');
+    const frame = inlineHead(doc, bytes, AGENT_FOR_USER_1);
+    socket.message(frame);
+    socket.message(frame);
+    expect(
+      seen.map((s) => [
+        s.phase,
+        s.present,
+        s.generation,
+        s.serverSequence,
+        s.stateHash,
+      ]),
+    ).toEqual([
+      ['before', false, 3, 6, frame.stateHash],
+      ['applied', true, 3, 6, frame.stateHash],
+    ]);
+    expect(head.store.getSnapshot().serverSequence).toBe(6);
+    expect(doc.undo.manager.undoStack).toHaveLength(1);
+    off();
+    offError();
+    errors.mockRestore();
+    await client.dispose();
+  });
+
+  it('attributes actual dependent instances to an agent canonical variant write', async () => {
+    const doc = await openDoc('component-activity');
+    const graph = doc.getPages()[0]!.sceneGraph;
+    graph.addNode({
+      ...createNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'set',
+    });
+    graph.addNode(
+      {
+        ...createNode('frame', {
+          componentVariant: { coordinates: {} },
+          transform: { width: 100, height: 100 },
+        }),
+        id: 'variant',
+      },
+      'set',
+    );
+    graph.addNode({
+      ...createNode('frame', {
+        instance: { componentSetId: 'set', variantId: 'variant' },
+        instanceOverrides: { properties: [] },
+      }),
+      id: 'instance',
+    });
+    const { client, socket } = await connect(doc, 'user-1');
+    const peer = await WorkspaceDoc.createEphemeralFromSnapshot(
+      doc.captureSnapshot(),
+    );
+    const before = Y.encodeStateVector(peer.ydoc);
+    peer
+      .getPages()[0]!
+      .sceneGraph.updateComponent('variant', 'transform', {
+        width: 240,
+        height: 90,
+      });
+    const bytes = Y.encodeStateAsUpdate(peer.ydoc, before);
+    await peer.destroy();
+    const seen: string[][] = [];
+    const off = subscribeWorkspaceCanonicalActivity(doc, (e) => {
+      if (e.phase === 'applied') seen.push([...e.nodeIds]);
+    });
+    socket.message(inlineHead(doc, bytes, AGENT_FOR_USER_1));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain('variant');
+    expect(seen[0]).toContain('instance');
+    off();
+    await client.dispose();
   });
 
   it('keeps each own-agent row as a separate default-labeled undo entry', async () => {

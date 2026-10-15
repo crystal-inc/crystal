@@ -6,6 +6,7 @@ import type {
 } from '@repo/api-contracts';
 import { vi } from 'vitest';
 import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
+import { createAgentCanvasActivityRegistry } from '@/features/agent/application/agentCanvasActivityRegistry';
 import { createAgentTimelineRegistry } from '@/features/agent/application/agentTimelineRegistry';
 
 export const SCRIPTED_MODEL: AgentSessionModelOption = {
@@ -37,12 +38,17 @@ export function createFakeAgentSessionService(
     open: (sessionId) => async (sinceSeq, signal) =>
       (async function* () {
         let cursor = sinceSeq;
+        let caughtUp = false;
         while (!signal.aborted) {
           for (const event of (logs.get(sessionId) ?? []).filter(
             (candidate) => candidate.seq > cursor,
           )) {
             cursor = event.seq;
             yield event;
+          }
+          if (!caughtUp) {
+            caughtUp = true;
+            yield { kind: 'caught-up' as const, seq: cursor };
           }
           await new Promise<void>((resolve) => {
             const set = wakers.get(sessionId) ?? new Set<() => void>();
@@ -52,6 +58,11 @@ export function createFakeAgentSessionService(
           });
         }
       })(),
+  });
+  const canvas = createAgentCanvasActivityRegistry({
+    timelines,
+    listSessions: async (documentId) =>
+      sessions.filter((s) => s.documentId === documentId),
   });
   const service: AgentSessionService = {
     captureLaunch: () => ({
@@ -96,7 +107,11 @@ export function createFakeAgentSessionService(
       base64: 'iVBORw0KGgo=',
     })),
     timelines,
-    dispose: () => timelines.dispose(),
+    canvas,
+    dispose: () => {
+      canvas.dispose();
+      timelines.dispose();
+    },
   };
   const emitAtPath = (
     sessionId: string,

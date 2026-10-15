@@ -1,4 +1,7 @@
-import type { AgentSessionEvent } from '@repo/api-contracts';
+import type {
+  AgentSessionEvent,
+  AgentSessionStreamItem,
+} from '@repo/api-contracts';
 import { orpcErrorCode } from '@/shared/api/orpcError';
 import {
   EMPTY_AGENT_TIMELINE,
@@ -6,7 +9,11 @@ import {
   type AgentTimeline,
 } from '../domain/agentTimeline';
 
-export type AgentStreamConnection = 'connecting' | 'live' | 'reconnecting' | 'closed';
+export type AgentStreamConnection =
+  | 'connecting'
+  | 'live'
+  | 'reconnecting'
+  | 'closed';
 export interface AgentPendingTurn {
   readonly turnId: string;
   readonly text: string;
@@ -23,13 +30,34 @@ export const EMPTY_AGENT_TIMELINE_SNAPSHOT: AgentTimelineSnapshot = {
   connection: 'connecting',
   pending: [],
 };
-export const AGENT_STREAM_RECONNECT_DELAYS_MS: readonly number[] = [250, 500, 1_000, 2_000, 5_000];
+export const AGENT_STREAM_RECONNECT_DELAYS_MS: readonly number[] = [
+  250, 500, 1_000, 2_000, 5_000,
+];
 /** Answers that will not change by asking again: the session is gone or no longer ours. */
-const FINAL_CODES = new Set(['AGENT_NOT_FOUND', 'AGENT_ACCESS_DENIED', 'UNAUTHORIZED', 'FORBIDDEN', 'NOT_FOUND']);
+const FINAL_CODES = new Set([
+  'AGENT_NOT_FOUND',
+  'AGENT_ACCESS_DENIED',
+  'UNAUTHORIZED',
+  'FORBIDDEN',
+  'NOT_FOUND',
+]);
 
-export type OpenAgentEvents = (sinceSeq: number, signal: AbortSignal) => Promise<AsyncIterable<AgentSessionEvent>>;
+export type OpenAgentEvents = (
+  sinceSeq: number,
+  signal: AbortSignal,
+) => Promise<AsyncIterable<AgentSessionStreamItem>>;
+
+export type AgentStreamObservation =
+  | {
+      readonly kind: 'event';
+      readonly event: AgentSessionEvent;
+      readonly delivery: 'history' | 'live';
+    }
+  | { readonly kind: 'ready' }
+  | { readonly kind: 'disconnected' };
 
 export interface AgentTimelineStream {
+  observe(listener: (observation: AgentStreamObservation) => void): () => void;
   getSnapshot(): AgentTimelineSnapshot;
   subscribe(listener: () => void): () => void;
   notePending(turn: AgentPendingTurn): void;
@@ -49,7 +77,10 @@ function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 const delivered = (turn: AgentPendingTurn, timeline: AgentTimeline): boolean =>
-  timeline.turns.some((candidate) => candidate.turnId === turn.turnId && candidate.userText !== null);
+  timeline.turns.some(
+    (candidate) =>
+      candidate.turnId === turn.turnId && candidate.userText !== null,
+  );
 
 /**
  * One session's event log, followed live: opens `events(sinceSeq)`, folds what arrives, and on a
@@ -64,6 +95,68 @@ export function createAgentTimelineStream(input: {
 }): AgentTimelineStream {
   const controller = new AbortController();
   const listeners = new Set<() => void>();
+  const observers = new Set<(observation: AgentStreamObservation) => void>();
+  // Current lifecycle evidence for late document observers, never completed effects.
+  const current = new Map<string, AgentSessionEvent>();
+  const terminals = new Map<string, AgentSessionEvent>();
+  const latestCommits = new Map<string, AgentSessionEvent>();
+  let caughtUp = false;
+  const deliver = (
+    observer: (observation: AgentStreamObservation) => void,
+    observation: AgentStreamObservation,
+  ) => {
+    try {
+      observer(observation);
+    } catch (error) {
+      console.error('Agent activity observer failed', error);
+    }
+  };
+  const notify = (observation: AgentStreamObservation) => {
+    for (const observer of [...observers]) deliver(observer, observation);
+  };
+  const track = (event: AgentSessionEvent) => {
+    const p = event.payload;
+    const owner = `${event.turnId}:`;
+    if (p.kind === 'turn.started' || p.kind === 'turn.queued')
+      current.set(owner + 'run', event);
+    if (p.kind === 'agent.spawned')
+      current.set(`${p.childTurnId}:spawn`, event);
+    if (p.kind === 'canvas.activity') {
+      current.set(owner + 'context', event);
+      if (p.phase === 'committed') latestCommits.set(owner, event);
+      if (p.phase === 'started') current.set(owner + p.activityId, event);
+      else current.delete(owner + p.activityId);
+    }
+    if (p.kind === 'tool.failed' || p.kind === 'tool.completed') {
+      current.delete(owner + p.toolCallId);
+      const context = current.get(owner + 'context')?.payload;
+      if (
+        context?.kind === 'canvas.activity' &&
+        context.phase === 'started' &&
+        context.activityId === p.toolCallId
+      )
+        current.delete(owner + 'context');
+    }
+    if (
+      p.kind === 'turn.completed' ||
+      p.kind === 'turn.failed' ||
+      p.kind === 'turn.cancelled'
+    ) {
+      terminals.set(owner, event);
+      for (const key of current.keys())
+        if (key.startsWith(owner)) current.delete(key);
+    }
+    if (p.kind === 'agent.completed') {
+      terminals.set(`${p.childTurnId}:`, event);
+      for (const key of current.keys())
+        if (key.startsWith(`${p.childTurnId}:`)) current.delete(key);
+    }
+    while (terminals.size > 128)
+      terminals.delete(terminals.keys().next().value!);
+    while (latestCommits.size > 128)
+      latestCommits.delete(latestCommits.keys().next().value!);
+    while (current.size > 128) current.delete(current.keys().next().value!);
+  };
   const delays = input.reconnectDelaysMs ?? AGENT_STREAM_RECONNECT_DELAYS_MS;
   const sleep = input.sleep ?? sleepUnlessAborted;
   let snapshot = EMPTY_AGENT_TIMELINE_SNAPSHOT;
@@ -74,41 +167,79 @@ export function createAgentTimelineStream(input: {
     for (const listener of [...listeners]) listener();
   };
   const setConnection = (connection: AgentStreamConnection): void => {
-    if (snapshot.connection !== connection) publish({ ...snapshot, connection });
+    if (snapshot.connection !== connection)
+      publish({ ...snapshot, connection });
   };
   const apply = (event: AgentSessionEvent): void => {
+    if (event.seq <= snapshot.timeline.lastSeq) return;
+    track(event);
+    notify({ kind: 'event', event, delivery: caughtUp ? 'live' : 'history' });
     const timeline = foldAgentEvent(snapshot.timeline, event);
     if (timeline === snapshot.timeline) return;
-    publish({ timeline, connection: 'live', pending: snapshot.pending.filter((turn) => !delivered(turn, timeline)) });
+    publish({
+      timeline,
+      connection: 'live',
+      pending: snapshot.pending.filter((turn) => !delivered(turn, timeline)),
+    });
   };
 
   void (async () => {
     let failures = 0;
     while (!controller.signal.aborted) {
       try {
-        const events = await input.open(snapshot.timeline.lastSeq, controller.signal);
+        caughtUp = false;
+        const events = await input.open(
+          snapshot.timeline.lastSeq,
+          controller.signal,
+        );
         setConnection('live');
         for await (const event of events) {
           failures = 0;
-          apply(event);
+          if ('kind' in event) {
+            caughtUp = true;
+            notify({ kind: 'ready' });
+          } else apply(event);
         }
       } catch (error) {
         if (controller.signal.aborted) return;
         const code = orpcErrorCode(error);
         if (code !== undefined && FINAL_CODES.has(code)) {
+          notify({ kind: 'disconnected' });
           setConnection('closed');
           return;
         }
       }
       if (controller.signal.aborted) return;
+      caughtUp = false;
+      notify({ kind: 'disconnected' });
       setConnection('reconnecting');
-      await sleep(delays[Math.min(failures, delays.length - 1)] ?? 5_000, controller.signal);
+      await sleep(
+        delays[Math.min(failures, delays.length - 1)] ?? 5_000,
+        controller.signal,
+      );
       failures += 1;
     }
   })();
 
   return {
     getSnapshot: () => snapshot,
+    observe(listener) {
+      observers.add(listener);
+      for (const event of [
+        ...new Map(
+          [
+            ...current.values(),
+            ...terminals.values(),
+            ...latestCommits.values(),
+          ].map((e) => [e.seq, e]),
+        ).values(),
+      ].sort((a, b) => a.seq - b.seq))
+        deliver(listener, { kind: 'event', event, delivery: 'history' });
+      if (caughtUp) deliver(listener, { kind: 'ready' });
+      return () => {
+        observers.delete(listener);
+      };
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => {
@@ -116,12 +247,22 @@ export function createAgentTimelineStream(input: {
       };
     },
     notePending(turn) {
-      if (snapshot.pending.some((candidate) => candidate.turnId === turn.turnId) || delivered(turn, snapshot.timeline)) return;
+      if (
+        snapshot.pending.some(
+          (candidate) => candidate.turnId === turn.turnId,
+        ) ||
+        delivered(turn, snapshot.timeline)
+      )
+        return;
       publish({ ...snapshot, pending: [...snapshot.pending, turn] });
     },
     dispose() {
       controller.abort();
       listeners.clear();
+      observers.clear();
+      current.clear();
+      terminals.clear();
+      latestCommits.clear();
     },
   };
 }

@@ -181,6 +181,12 @@ const SETTLE_MAX_FRAMES = 240;
  * the WebGL surface.
  */
 export class RenderCoreCanvasEngine {
+  get sceneReveal() {
+    return this.graphBinding.sceneReveal;
+  }
+  get containerLabels() {
+    return this.graphBinding.containerLabels;
+  }
   private context: SharedEngineContext | null = null;
   private dirtyTracker: DirtyTracker | null = null;
   private readonly plugins = new Map<string, EnginePlugin>();

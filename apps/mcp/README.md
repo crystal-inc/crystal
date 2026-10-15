@@ -61,3 +61,28 @@ does not open a UI or access real user documents or configuration.
 automatically. Hosted development with `VITE_NATIVE_LOCAL_AI=false` omits the
 bundled Node runtime and local MCP. The standalone developer entry point keeps
 the existing `CRYSTAL_MCP_*` environment settings.
+
+
+## Working indicators
+
+Relevant document tools start session-owned canvas/page working indicators.
+They stay active between calls, including reasoning and work in other services.
+As a presentation fallback, indicators hide after 40 seconds without a new Crystal
+MCP tool call from the same connection. Every tool call resets that connection's
+clock; response chunks do not. Expiry does not cancel calls, close the MCP session,
+or affect the internal Crystal agent. New calls can show indicators again.
+After inspecting the final results, external agents must call
+`complete_node_work` with `{}` to finish all their work in the document, or
+supply `pageId` and/or `nodeIds` to finish selected work. An empty page can be
+finished with `pageId`. The operation changes presentation only; it does not
+edit the design. The internal Crystal agent uses its own automatic turn lifecycle
+and is not offered this tool.
+
+Each HTTP MCP initialization has a separate hidden owner. Each stdio process
+owns its own downstream HTTP MCP session. Explicit completion and actual session
+termination release only that owner's claims; inactivity is not completion.
+Clients that pool unrelated chats into one MCP session share that owner, just as
+with the Paper-style session model; the server cannot infer separate chats from
+identical session traffic. The main agent should finish shared subagent work only
+after its subagents are done. Reload an existing MCP connection to receive the
+updated initialization instructions and tool catalog.
