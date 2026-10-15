@@ -1,22 +1,25 @@
 // The capture's font normalizer, off the main thread (see `fontNormalizerClient.ts`).
 //
-// The wasm URL is a Vite asset: `vite.config.ts` aliases `@harfbuzzjs-dist` to the harfbuzzjs
-// build `@repo/web-capture` resolves, so both hosts instance fonts with the same binary. The
-// app serves it from its own scheme (`tauri://` in a release build); the browser loaders fall
-// back to compiling the fetched bytes when that response is not served as application/wasm.
-import harfbuzzSubsetWasm from '@harfbuzzjs-dist/harfbuzz-subset.wasm?url';
+// This worker fetches nothing and imports nothing at run time: it is built as a Blob worker
+// (`fontNormalizerHost.ts`), which has no base URL to load a split chunk or a relative asset
+// from, so wawoff2 is bundled into it and harfbuzz-subset's wasm arrives as bytes in `init`.
 import { CaptureLimitError, createFontNormalizer } from '@repo/web-capture';
 import { createBrowserFontWasmLoaders } from '@repo/web-capture/fonts/browser';
 import type { FontWorkerReply, FontWorkerRequest } from './fontNormalizerClient';
 
-const normalize = createFontNormalizer(
-  createBrowserFontWasmLoaders({ harfbuzzSubsetWasm }),
-);
+let normalize: ReturnType<typeof createFontNormalizer> | null = null;
 
 self.onmessage = async ({ data }: MessageEvent<FontWorkerRequest>) => {
+  if (data.type === 'init') {
+    normalize = createFontNormalizer(
+      createBrowserFontWasmLoaders({ harfbuzzSubsetWasm: data.wasm }),
+    );
+    return;
+  }
   let reply: FontWorkerReply;
   let transfer: Transferable[] = [];
   try {
+    if (!normalize) throw new Error('the font worker has no wasm yet');
     const font = await normalize(data.bytes, data.request);
     // A result may view a larger buffer (wasm output); send exactly its bytes.
     const bytes = font?.bytes.slice();

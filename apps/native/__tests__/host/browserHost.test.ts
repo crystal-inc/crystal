@@ -5,6 +5,7 @@ import {
   CaptureRootNotFoundError,
   CaptureTimeoutError,
   capturePage,
+  DEFAULT_CAPTURE_LIMITS,
 } from '@repo/web-capture';
 import { createNativeBrowserHost } from '../../src/host/browserHost';
 import { CaptureTooLargeError } from '@repo/web-capture/hosts/webview';
@@ -379,7 +380,7 @@ describe('native browser picker', () => {
     expect(session.getSnapshot().error).toBeNull();
   });
 
-  it('clips an oversize picked string instead of failing the session', async () => {
+  it('bounds an oversize picked string instead of failing the session', async () => {
     const native = transport();
     const session = native.host.create({ id: 'long' });
     await session.readiness;
@@ -387,14 +388,26 @@ describe('native browser picker', () => {
     native.send({
       type: 'selection',
       documentId: 1,
-      selection: { ...PICKED, name: 'n'.repeat(600), path: 'x'.repeat(513) },
+      selection: {
+        ...PICKED,
+        name: 'n'.repeat(600),
+        path: `${'x'.repeat(300)} > div:nth-of-type(3) > ${'y'.repeat(300)}`,
+      },
     });
     expect(session.getSnapshot().error).toBeNull();
+    // A path loses whole leading parts, never part of one.
     expect(session.getSnapshot().selection).toEqual({
       ...PICKED,
       name: 'n'.repeat(512),
-      path: 'x'.repeat(512),
+      path: `div:nth-of-type(3) > ${'y'.repeat(300)}`,
     });
+    native.send({
+      type: 'selection',
+      documentId: 1,
+      selection: { ...PICKED, path: 'z'.repeat(513) },
+    });
+    // Nothing fits: a selector that matches nothing, never '' (the whole page).
+    expect(session.getSnapshot().selection?.path).toBe(':not(*)');
   });
 
   it.each([
@@ -534,7 +547,11 @@ describe('native page capture', () => {
       metrics: {},
     } as never);
     await expect(
-      native.host.capturePage!({ ...REQUEST, rootPath: 'main > button' }),
+      native.host.capturePage!({
+        ...REQUEST,
+        rootPath: 'main > button',
+        rootTag: 'button',
+      }),
     ).resolves.toEqual({
       ok: true,
       layerTree,
@@ -548,7 +565,8 @@ describe('native page capture', () => {
     });
     expect(capture).toHaveBeenCalledWith(expect.any(Object), {
       viewport: { width: 1440, height: 900, pixelRatio: 2, fullHeight: true },
-      root: { path: 'main > button' },
+      limits: DEFAULT_CAPTURE_LIMITS,
+      root: { path: 'main > button', tag: 'button' },
     });
     expect(native.closed()).toEqual(['s1']);
   });
@@ -631,6 +649,7 @@ describe('native page capture', () => {
     ['capture-session-limit', 'busy'],
     ['capture-session-unsupported', 'unavailable'],
     ['navigation-failed:404', 'capture-failed'],
+    ['navigation-failed:timeout', 'capture-timeout'],
   ])('maps a refused open (%s) to %s without closing anything', async (cause, error) => {
     const native = captureTransport(() => Promise.reject(cause));
     await expect(native.host.capturePage!(REQUEST)).resolves.toMatchObject({

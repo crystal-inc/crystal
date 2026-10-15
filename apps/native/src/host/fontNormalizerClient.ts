@@ -6,12 +6,18 @@ import {
   type NormalizeFontRequest,
 } from '@repo/web-capture';
 
-/** Main thread → worker: one font to normalize. `bytes` is transferred. */
-export interface FontWorkerRequest {
-  readonly id: number;
-  readonly bytes: Uint8Array;
-  readonly request: NormalizeFontRequest;
-}
+/**
+ * Main thread → worker. `init` hands over harfbuzz-subset's wasm once per worker (the worker
+ * never fetches); each `normalize` is one font. Both buffers are transferred.
+ */
+export type FontWorkerRequest =
+  | { readonly type: 'init'; readonly wasm: ArrayBuffer }
+  | {
+      readonly type: 'normalize';
+      readonly id: number;
+      readonly bytes: Uint8Array;
+      readonly request: NormalizeFontRequest;
+    };
 
 /** Worker → main thread. `limit` marks a `CaptureLimitError`; any other failure is "no font". */
 export type FontWorkerReply =
@@ -49,14 +55,21 @@ interface Pending {
  * timer can preempt on the thread running it; off the main thread the editor stays responsive,
  * and a call that outlives its deadline is ended by terminating the worker. The worker is
  * created on the first font and terminated after `idleMs` without one.
+ *
+ * `loadWasm` fetches harfbuzz-subset's bytes on the main thread — from the document's own
+ * origin — once per worker, which receives them before its first font; a failed load answers
+ * that worker's fonts `null` and the next font starts over with a fresh worker.
  */
 export function createWorkerFontNormalizer(
   createWorker: () => FontWorkerLike,
+  loadWasm: () => Promise<ArrayBuffer>,
   options: WorkerFontNormalizerOptions = {},
 ): CaptureHost['normalizeFont'] {
   const timeoutMs = options.timeoutMs ?? DEFAULT_CAPTURE_LIMITS.maxEvaluateMs;
   const idleMs = options.idleMs ?? IDLE_MS;
   let worker: FontWorkerLike | null = null;
+  /** Settles `true` once the current worker has its wasm, `false` when it never will. */
+  let ready: Promise<boolean> = Promise.resolve(false);
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let nextId = 0;
   const pending = new Map<number, Pending>();
@@ -98,6 +111,17 @@ export function createWorkerFontNormalizer(
       if (created === worker) retire();
     };
     worker = created;
+    ready = (async () => {
+      try {
+        const wasm = await loadWasm();
+        if (created !== worker) return false;
+        created.postMessage({ type: 'init', wasm }, { transfer: [wasm] });
+        return true;
+      } catch {
+        if (created === worker) retire();
+        return false;
+      }
+    })();
     return created;
   };
 
@@ -115,17 +139,21 @@ export function createWorkerFontNormalizer(
     return new Promise<NormalizedFont | null>((resolve, reject) => {
       const timer = setTimeout(retire, timeoutMs);
       pending.set(id, { resolve, reject, timer });
-      try {
-        target.postMessage(
-          { id, bytes: copy, request },
-          { transfer: [copy.buffer] },
-        );
-      } catch {
-        pending.delete(id);
-        clearTimeout(timer);
-        resolve(null);
-        settleIdle();
-      }
+      void ready.then((loaded) => {
+        // Retiring (the deadline, a failed load, a crash) has already answered this request.
+        if (!loaded || target !== worker || !pending.has(id)) return;
+        try {
+          target.postMessage(
+            { type: 'normalize', id, bytes: copy, request },
+            { transfer: [copy.buffer] },
+          );
+        } catch {
+          pending.delete(id);
+          clearTimeout(timer);
+          resolve(null);
+          settleIdle();
+        }
+      });
     });
   };
 }

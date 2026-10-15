@@ -76,6 +76,7 @@
     "fake-indexeddb": "^6.0.0",
     "fast-check": "catalog:testing",
     "jsdom": "catalog:testing",
+    "playwright": "1.60.0",
     "tailwindcss": "catalog:tailwind-4",
     "typescript": "catalog:typescript-5",
     "vite": "catalog:vite-8",
