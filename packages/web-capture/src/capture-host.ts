@@ -28,7 +28,11 @@ export interface CaptureHost {
   evaluate<A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>>;
   /** Pixels for one layer region, as a data URL; may scroll or isolate the driven page. */
   captureVisualRegion(request: VisualRegionRequest): Promise<string | null>;
-  /** Response bytes the page already loaded (or the host can fetch for it), as a data URL. */
+  /**
+   * Response bytes the page already loaded (or the host can fetch for it), as a data URL.
+   * Resolves `null` when unavailable — never rejects — and bounds its own work. Callers still
+   * guard it with `maxEvaluateMs`, so a host that breaks the contract costs one missing asset.
+   */
   readLoadedAsset(url: string, kind: LoadedAssetKind): Promise<string | null>;
   /** Stylesheet bodies the page loaded, including ones whose CSSOM is cross-origin protected. */
   readStyleSheets(): Promise<readonly LoadedStyleSheet[]>;

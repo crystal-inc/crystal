@@ -1,0 +1,15 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      body { margin: 0; font-family: sans-serif; }
+      span { display: inline-block; width: 120px; height: 30px; }
+    </style>
+  </head>
+  <body>
+    <!-- The only `div > p` sits under <main>, not directly under <body>. -->
+    <main><div><p>Paragraph under main</p></div></main>
+    <!-- Seven levels deep: the picker's path keeps only the last six parts. -->
+    <article><div><div><div><div><div><span>Deep one</span></div></div></div></div></div></article>
+  </body>
+</html>

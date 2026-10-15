@@ -143,6 +143,55 @@ describe('capturePage', () => {
     );
   });
 
+  it('throws for a complete short path whose element moved, even when it matches elsewhere', async () => {
+    const { host } = await open('root-paths.html');
+    // A path of fewer than six parts starts at <body>; `div > p` exists only under <main>.
+    await expect(capturePage(host, { viewport: V, root: { path: 'div > p' } })).rejects.toBeInstanceOf(
+      CaptureRootNotFoundError,
+    );
+  });
+
+  it('resolves a shortened six-part path only when exactly one element matches it', async () => {
+    const deep = 'div > div > div > div > div > span';
+    const unique = await open('root-paths.html');
+    const r = await capturePage(unique.host, { viewport: V, root: { path: deep } });
+    expect(textRuns(r.layerTree).map((t) => t.characters)).toEqual(['Deep one']);
+    expect(r.warnings.some((w) => w.code === 'PAGE_TRUNCATED')).toBe(false);
+
+    const ambiguous = await open('root-paths.html');
+    await ambiguous.page.evaluate(() => {
+      const article = document.querySelector('article')!;
+      article.after(article.cloneNode(true));
+    });
+    await expect(capturePage(ambiguous.host, { viewport: V, root: { path: deep } })).rejects.toBeInstanceOf(
+      CaptureRootNotFoundError,
+    );
+  });
+
+  it('never touches the page when the signal is already aborted', async () => {
+    const { host } = await open('webfont.html');
+    let calls = 0;
+    const counted: CaptureHost = {
+      ...host,
+      evaluate: (fn, arg) => {
+        calls += 1;
+        return host.evaluate(fn, arg);
+      },
+    };
+    const reason = new Error('cancelled');
+    await expect(capturePage(counted, { viewport: V, signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+    expect(calls).toBe(0);
+  });
+
+  it('degrades a host whose readLoadedAsset rejects to a missing font with a warning', async () => {
+    const { host } = await open('webfont.html', {
+      readLoadedAsset: () => Promise.reject(new Error('host broke its contract')),
+    });
+    const r = await capturePage(host, { viewport: V });
+    expect(r.layerTree.fonts).toBeUndefined();
+    expect(r.warnings.some((w) => w.code === 'EXTRACTOR_PARTIAL' && w.path?.[0] === 'Satoshi')).toBe(true);
+  });
+
   it('gives up preparing a page that never settles and still captures with a warning', async () => {
     const { host } = await open('never-settles.html');
     const r = await capturePage(host, { viewport: V, limits: { maxCaptureMs: 15_000, maxEvaluateMs: 3_000 } });

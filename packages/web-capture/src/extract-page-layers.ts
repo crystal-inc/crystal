@@ -137,7 +137,11 @@ export async function extractPageLayers(
       if (url.startsWith('data:')) src = url;
       else if (assetBytes < limits.maxTotalAssetBytes)
         src =
-          (await host.readLoadedAsset(url, 'Image')) ??
+          (await withinMs(
+            host.readLoadedAsset(url, 'Image'),
+            limits.maxEvaluateMs,
+            'read loaded image',
+          ).catch(() => null)) ??
           (await withinMs(
             host.evaluate(fetchAssetInPage, {
               url,
