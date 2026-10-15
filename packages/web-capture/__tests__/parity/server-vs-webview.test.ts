@@ -227,7 +227,7 @@ async function captureLikeApp(): Promise<CaptureResult> {
         captureSessionInvoke(page),
         'parity',
         normalizeFont,
-        nodeRaster,
+        { raster: nodeRaster },
       ),
       // The app reads image sizes with createImageBitmap, which Node lacks; the Chromium test
       // host answers the same fixed size, and the size is not what this test compares.

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CaptureTimeoutError,
+  DEFAULT_CAPTURE_LIMITS,
   type DomLayer,
   type VisualRegionRequest,
 } from '../../src';
@@ -21,6 +22,17 @@ function fakeInvoke(
 }
 
 const noFonts = vi.fn(async () => null);
+
+/** A PNG signature and IHDR chunk declaring `width × height`, and nothing else. */
+function pngHeader(width: number, height: number): string {
+  const bytes = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes, 0);
+  bytes.writeUInt32BE(13, 8);
+  bytes.write('IHDR', 12, 'ascii');
+  bytes.writeUInt32BE(width, 16);
+  bytes.writeUInt32BE(height, 20);
+  return `data:image/png;base64,${bytes.toString('base64')}`;
+}
 
 /** A region whose layer sits at `rect` relative to a capture root at `origin`. */
 function region(
@@ -95,28 +107,80 @@ describe('WebViewCaptureHost', () => {
     );
   });
 
-  it('reads loaded assets with the lower-case native kind and never rejects', async () => {
-    const invoke = vi.fn<Invoke>();
+  it('reads a loaded asset in the page first and makes no native fetch when it has it', async () => {
+    const invoke = fakeInvoke((command, args) => {
+      if (command !== 'capture_session_evaluate') throw new Error(command);
+      expect(args.source).toContain('readAsDataURL');
+      expect(JSON.parse(args.argJson as string)).toEqual({
+        url: 'https://a.test/x.png',
+        cap: 5_000_000,
+        timeout: 5_000,
+      });
+      return JSON.stringify('data:image/png;base64,AA==');
+    });
     const host = createWebViewCaptureHost(invoke, 's1', noFonts);
-    invoke.mockResolvedValueOnce('data:image/png;base64,AA==');
     await expect(
       host.readLoadedAsset('https://a.test/x.png', 'Image'),
     ).resolves.toBe('data:image/png;base64,AA==');
-    expect(invoke).toHaveBeenLastCalledWith('capture_session_fetch', {
-      sessionId: 's1',
-      url: 'https://a.test/x.png',
-      kind: 'image',
-    });
-    invoke.mockResolvedValueOnce('');
+    expect(invoke).toHaveBeenCalledOnce();
+  });
+
+  it('falls back to the native fetch, with the lower-case kind, when the page has nothing usable', async () => {
+    // The page answers null (no CORS), the wrong kind of body, or fails outright; native
+    // answers an asset, nothing, or a closed session — and the port never rejects.
+    const page: (() => unknown)[] = [
+      () => 'null',
+      () => JSON.stringify('data:text/html;base64,AA=='),
+      () => {
+        throw 'evaluate-failed:boom';
+      },
+    ];
+    const native: (() => unknown)[] = [
+      () => 'data:image/png;base64,AA==',
+      () => '',
+      () => {
+        throw 'capture-session-closed';
+      },
+    ];
+    const invoke = vi.fn<Invoke>(async (command) =>
+      (command === 'capture_session_evaluate' ? page : native).shift()!(),
+    );
+    const host = createWebViewCaptureHost(invoke, 's1', noFonts);
+    await expect(
+      host.readLoadedAsset('https://a.test/x.png', 'Image'),
+    ).resolves.toBe('data:image/png;base64,AA==');
     await expect(
       host.readLoadedAsset('https://a.test/f.woff2', 'Font'),
     ).resolves.toBeNull();
-    expect(invoke.mock.calls[1]![1]).toMatchObject({ kind: 'font' });
-    invoke.mockRejectedValueOnce('capture-session-closed');
     await expect(
       host.readLoadedAsset('https://a.test/s.css', 'Stylesheet'),
     ).resolves.toBeNull();
-    expect(invoke.mock.calls[2]![1]).toMatchObject({ kind: 'stylesheet' });
+    expect(
+      invoke.mock.calls.filter(([command]) => command === 'capture_session_fetch'),
+    ).toEqual([
+      ['capture_session_fetch', { sessionId: 's1', url: 'https://a.test/x.png', kind: 'image' }],
+      ['capture_session_fetch', { sessionId: 's1', url: 'https://a.test/f.woff2', kind: 'font' }],
+      ['capture_session_fetch', { sessionId: 's1', url: 'https://a.test/s.css', kind: 'stylesheet' }],
+    ]);
+    expect(invoke.mock.calls.map(([command]) => command)).toEqual([
+      'capture_session_evaluate',
+      'capture_session_fetch',
+      'capture_session_evaluate',
+      'capture_session_fetch',
+      'capture_session_evaluate',
+      'capture_session_fetch',
+    ]);
+  });
+
+  it('bounds the page read with the capture limits it was given', async () => {
+    const invoke = fakeInvoke(() => 'null');
+    const limits = { ...DEFAULT_CAPTURE_LIMITS, maxSingleResourceBytes: 7, maxEvaluateMs: 40 };
+    const host = createWebViewCaptureHost(invoke, 's1', noFonts, { limits });
+    await host.readLoadedAsset('https://a.test/x.png', 'Image');
+    expect(JSON.parse(invoke.mock.calls[0]![1]!.argJson as string)).toMatchObject({
+      cap: 7,
+      timeout: 20,
+    });
   });
 
   it('lists unreadable sheets at any @import depth and fetches each, following their own imports', async () => {
@@ -146,8 +210,11 @@ describe('WebViewCaptureHost', () => {
       'https://cdn.test/top.css': '@font-face{font-family:C}',
     };
     const invoke = fakeInvoke((command, args) => {
+      // The page's own read of a protected sheet fails (no CORS); native fetches it.
       if (command === 'capture_session_evaluate')
-        return JSON.stringify(runAsNative(args));
+        return (args.source as string).includes('readAsDataURL')
+          ? 'null'
+          : JSON.stringify(runAsNative(args));
       const body = bodies[args.url as string];
       return body
         ? `data:text/css;base64,${Buffer.from(body).toString('base64')}`
@@ -216,7 +283,7 @@ describe('WebViewCaptureHost', () => {
       const source = args.source as string;
       const arg = JSON.parse(args.argJson as string) as unknown;
       onEvaluate(source, arg);
-      if (source.includes('innerWidth')) {
+      if (source.includes('clientWidth')) {
         evaluated.push('viewport');
         return JSON.stringify(viewport);
       }
@@ -235,7 +302,7 @@ describe('WebViewCaptureHost', () => {
         return 'data:image/png;base64,Q09NUA==';
       }),
     };
-    const host = createWebViewCaptureHost(invoke, 's1', noFonts, raster);
+    const host = createWebViewCaptureHost(invoke, 's1', noFonts, { raster });
     const snapshots = () =>
       invoke.mock.calls
         .filter(([command]) => command === 'capture_session_snapshot')
@@ -363,6 +430,29 @@ describe('WebViewCaptureHost', () => {
     ).rejects.toThrow('Source element is unavailable');
     expect(session.evaluated.at(-1)).toContain('restore');
     expect(session.snapshots()).toEqual([]);
+  });
+
+  it('refuses an image whose header declares more pixels than the budget without decoding it', async () => {
+    const decode = vi.fn(async () => ({ width: 3, height: 2, close() {} }));
+    vi.stubGlobal('createImageBitmap', decode);
+    try {
+      const host = createWebViewCaptureHost(vi.fn<Invoke>(), 's1', noFonts);
+      // A 33-byte PNG header claiming 100 000 × 100 000 pixels.
+      const huge = pngHeader(100_000, 100_000);
+      await expect(host.imageSize(huge, 1_000_000)).resolves.toBeNull();
+      await expect(
+        host.imageSize('data:image/png;base64,bm90IGFuIGltYWdl', 1_000_000),
+      ).resolves.toBeNull();
+      expect(decode).not.toHaveBeenCalled();
+      // Within the budget it is decoded, and the decoded size is the answer.
+      await expect(host.imageSize(pngHeader(3, 2), 1_000_000)).resolves.toEqual({
+        width: 3,
+        height: 2,
+      });
+      expect(decode).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('issues distinct state keys and delegates font normalization', async () => {
