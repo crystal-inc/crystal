@@ -9,7 +9,10 @@ use base64::Engine;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 
@@ -189,7 +192,15 @@ impl Resolve for PublicResolver {
     }
 }
 
-/// The client one asset fetch uses. TLS is configured exactly as the
+/// How many asset clients this process has built. Observed by tests and the
+/// native probe: a capture session builds one, however many assets it fetches.
+static CLIENTS_BUILT: AtomicUsize = AtomicUsize::new(0);
+#[allow(dead_code)]
+pub(super) fn clients_built() -> usize {
+    CLIENTS_BUILT.load(Ordering::Relaxed)
+}
+
+/// The client asset fetches use. TLS is configured exactly as the
 /// application's other reqwest clients (`local_ai::provider_tools`): reqwest
 /// is built with `rustls-no-provider`, so the process-wide ring provider is
 /// installed first, and certificates verify against the platform trust store
@@ -197,7 +208,7 @@ impl Resolve for PublicResolver {
 fn asset_client(policy: &AssetPolicy) -> reqwest::Result<reqwest::Client> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let redirects = policy.clone();
-    reqwest::Client::builder()
+    let client = reqwest::Client::builder()
         // A proxy would resolve the name itself, past the address check.
         .no_proxy()
         .dns_resolver(Arc::new(PublicResolver))
@@ -212,24 +223,48 @@ fn asset_client(policy: &AssetPolicy) -> reqwest::Result<reqwest::Client> {
         }))
         .connect_timeout(TIMEOUT)
         .timeout(TIMEOUT)
-        .build()
+        .build()?;
+    CLIENTS_BUILT.fetch_add(1, Ordering::Relaxed);
+    Ok(client)
 }
 
-/// Fetches one asset of `kind` as a `data:` URL, or `None` for anything
-/// refused or failed.
+/// One capture session's asset client: built once when the session opens and
+/// shared by every fetch it makes, so they reuse its DNS resolver, TLS setup
+/// and pooled connections instead of paying for a new client each. Cloning
+/// shares it. The address policy travels with it: the same rule gates every
+/// request URL and every redirect hop the client follows.
+#[derive(Clone)]
+pub(super) struct AssetClient {
+    client: reqwest::Client,
+    policy: AssetPolicy,
+}
+impl AssetClient {
+    pub(super) fn new(policy: AssetPolicy) -> reqwest::Result<Self> {
+        Ok(Self {
+            client: asset_client(&policy)?,
+            policy,
+        })
+    }
+    pub(super) fn policy(&self) -> &AssetPolicy {
+        &self.policy
+    }
+}
+
+/// Fetches one asset of `kind` through `client` as a `data:` URL, or `None` for
+/// anything refused or failed.
 pub(super) async fn fetch(
     url: tauri::Url,
     kind: FetchKind,
     cookie: Option<String>,
     user_agent: Option<String>,
-    policy: AssetPolicy,
+    client: &AssetClient,
 ) -> Option<String> {
-    if !target_allowed(&url, &policy) {
+    if !target_allowed(&url, &client.policy) {
         return None;
     }
     let max_bytes = kind.max_bytes();
-    let client = asset_client(&policy).ok()?;
     let mut request = client
+        .client
         .get(url)
         .header(reqwest::header::ACCEPT, kind.accept());
     if let Some(cookie) = cookie {
@@ -362,8 +397,55 @@ mod tests {
         // `rustls-no-provider` has no built-in crypto provider: building an
         // https-capable client fails unless one is installed, which is what
         // `asset_client` does the same way the application's other clients do.
-        assert!(asset_client(&AssetPolicy::default()).is_ok());
+        assert!(AssetClient::new(AssetPolicy::default()).is_ok());
         assert!(rustls::crypto::CryptoProvider::get_default().is_some());
+    }
+
+    /// Serves `count` HTTP requests on loopback with a 1-byte GIF body.
+    fn serve(count: usize) -> SocketAddr {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(count) {
+                let mut stream = stream.unwrap();
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: image/gif\r\nContent-Length: 1\r\nConnection: close\r\n\r\nG",
+                );
+            }
+        });
+        address
+    }
+
+    #[test]
+    fn one_client_serves_every_fetch_of_a_session() {
+        let address = serve(3);
+        let client = AssetClient::new(AssetPolicy::exempting(vec![address])).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        // Other tests build clients concurrently, so count only on this
+        // thread's own calls: none of the fetches may build one.
+        let before = clients_built();
+        for path in ["a.gif", "b.gif", "c.gif"] {
+            let url = tauri::Url::parse(&format!("http://{address}/{path}")).unwrap();
+            let asset = runtime.block_on(fetch(url, FetchKind::Image, None, None, &client));
+            assert_eq!(asset.as_deref(), Some("data:image/gif;base64,Rw=="));
+        }
+        let built_meanwhile = clients_built() - before;
+        assert!(
+            built_meanwhile <= 1,
+            "fetches must reuse the session's client, but {built_meanwhile} were built"
+        );
+        // The policy still gates every request through the shared client.
+        let refused = tauri::Url::parse("http://127.0.0.1:1/a.gif").unwrap();
+        assert_eq!(
+            runtime.block_on(fetch(refused, FetchKind::Image, None, None, &client)),
+            None
+        );
     }
 
     #[test]
