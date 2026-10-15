@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import type { CaptureTarget } from '@repo/web-capture/bridge/protocol';
 import type {
+  BrowserHost,
   BrowserPickerAction,
   BrowserSession,
 } from '@/platform/BrowserHost';
@@ -17,25 +18,38 @@ const NO_CANVAS = 'Open a canvas beside the browser to insert.';
 const FAILED = 'Could not capture from the browser.';
 const STILL_WORKING = 'Still working on the previous capture…';
 
-const unloadedImages = (count: number) =>
-  `${count} image${count === 1 ? ' was' : 's were'} not loaded`;
+/** The browser pane's size in CSS px and the display's density, read at capture time. */
+export type BrowserPaneViewport = {
+  width: number;
+  height: number;
+  pixelRatio: number;
+};
 
 /**
- * Insert or copy what the built-in browser shows. The toolbar inserts the whole
- * page; the picker's pill inside the page asks for the picked element through
- * `session.onAction`. One capture runs at a time; every outcome, including an
- * unexpected rejection, ends in a toast.
+ * Insert or copy what the built-in browser shows, through the host's hidden
+ * capture of a fresh load. The toolbar inserts the whole page; the picker's
+ * pill inside the page asks for the picked element through `session.onAction`,
+ * which is captured at the pane's size so it lays out as the user saw it. One
+ * capture runs at a time; every outcome, including an unexpected rejection,
+ * ends in a toast.
  */
 export function useBrowserCaptureActions(
+  host: Pick<BrowserHost, 'capturePage'>,
   session: BrowserSession,
   editor: ReturnType<typeof useEditorSpace>,
+  readPane: () => BrowserPaneViewport,
 ) {
   const [busy, setBusy] = useState<BrowserCaptureBusy>(null);
   // The state value lags a re-render; the ref guards a second click in the same tick.
   const running = useRef(false);
 
   const capture = async (target: CaptureTarget) => {
-    const out = await captureFromBrowser(session, target);
+    const out = await captureFromBrowser(
+      host,
+      session.getSnapshot(),
+      target,
+      readPane(),
+    );
     if (out.ok) return out;
     if (out.clearSelection) void session.clearSelection?.();
     notify(out.message, { error: true });
@@ -73,10 +87,7 @@ export function useBrowserCaptureActions(
       const out = await capture(target);
       if (!out) return;
       await insertCapturedLayers(canvas, out.ir);
-      const unloaded = out.unresolvedAssets
-        ? ` · ${unloadedImages(out.unresolvedAssets)}`
-        : '';
-      notify(`Inserted “${out.name}”${unloaded}`, {});
+      notify(`Inserted “${out.name}”`, {});
     });
   };
 

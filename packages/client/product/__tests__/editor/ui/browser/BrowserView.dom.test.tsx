@@ -3,10 +3,12 @@ import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type { SourceImportIR } from '@repo/engine/import';
 import type { PickedElement } from '@repo/web-capture/bridge/protocol';
 import type {
+  BrowserHost,
   BrowserPickerAction,
   BrowserSession,
   BrowserState,
 } from '@/platform/BrowserHost';
+import { getClientHost } from '@/platform';
 import type { BrowserContentRequest } from '@/features/editor/core/browser/browserContent';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
@@ -55,12 +57,36 @@ const PICKED: PickedElement = {
   rect: { x: 0, y: 0, width: 120, height: 40 },
 };
 
+/** The browser pane the native page fills, as the surface element measures it. */
+const PANE = { width: 812, height: 640, pixelRatio: 2 };
+const browserHost = {
+  openExternal: vi.fn(async () => {}),
+  create: vi.fn(),
+  capturePage: vi.fn(),
+} satisfies BrowserHost;
+const pageCaptureArgs = (target: 'page' | 'selection') => [
+  browserHost,
+  expect.objectContaining({ url: 'https://ex.com' }),
+  target,
+  PANE,
+];
+
 beforeEach(() => {
   vi.clearAllMocks();
   begin.mockResolvedValue(undefined);
   insert.mockResolvedValue([]);
+  Object.assign(getClientHost(), { browser: browserHost });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(0, 0, PANE.width, PANE.height),
+  );
+  vi.stubGlobal('devicePixelRatio', PANE.pixelRatio);
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  delete getClientHost().browser;
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 function fakeSession(overrides: Partial<BrowserState>) {
   const state: BrowserState = {
@@ -94,7 +120,6 @@ function fakeSession(overrides: Partial<BrowserState>) {
     close: vi.fn(async () => {}),
     setPicking: vi.fn(async () => {}),
     clearSelection: vi.fn(async () => {}),
-    capture: vi.fn(),
     setPickerBusy: vi.fn(async (_busy: boolean) => {}),
     onAction: (listener: (action: BrowserPickerAction) => void) => {
       actionListeners.add(listener);
@@ -161,7 +186,9 @@ it('toggles select mode from the toolbar', async () => {
 
 it('has no picked-element row; the actions live in the page', async () => {
   await renderBrowser({ url: 'https://ex.com', selection: PICKED });
-  expect(screen.queryByRole('toolbar', { name: 'Selected element' })).toBeNull();
+  expect(
+    screen.queryByRole('toolbar', { name: 'Selected element' }),
+  ).toBeNull();
   expect(screen.queryByRole('button', { name: 'Insert' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
@@ -169,27 +196,24 @@ it('has no picked-element row; the actions live in the page', async () => {
   screen.getByRole('button', { name: 'Select element' });
 });
 
-it('inserts the selection when the page pill asks, and reports unloaded images', async () => {
+it('inserts the selection at the pane size when the page pill asks', async () => {
   capture.mockResolvedValue({
     ok: true,
     ir: IR,
     name: 'Get started',
     warnings: [],
-    unresolvedAssets: 2,
   });
   target.mockReturnValue(CANVAS);
-  const { session, press } = await renderBrowser({
+  const { press } = await renderBrowser({
     url: 'https://ex.com',
     selection: PICKED,
   });
   await press('insert');
   await waitFor(() =>
-    expect(toast).toHaveBeenCalledWith(
-      'Inserted “Get started” · 2 images were not loaded',
-      expect.anything(),
-    ),
+    expect(toast).toHaveBeenCalledWith('Inserted “Get started”', {}),
   );
-  expect(capture).toHaveBeenCalledWith(session, 'selection');
+  expect(capture).toHaveBeenCalledWith(...pageCaptureArgs('selection'));
+  expect(capture.mock.calls[0]![1].selection).toEqual(PICKED);
   expect(insert).toHaveBeenCalledWith(CANVAS, IR);
 });
 
@@ -197,7 +221,7 @@ it('keeps the pill busy for the whole insert, from capture through the editor in
   const order: string[] = [];
   capture.mockImplementation(async () => {
     order.push('capture');
-    return { ok: true, ir: IR, name: 'Get started', warnings: [], unresolvedAssets: 0 };
+    return { ok: true, ir: IR, name: 'Get started', warnings: [] };
   });
   insert.mockImplementation(async () => {
     order.push('insert');
@@ -222,7 +246,7 @@ it('says it is still working when a pill press arrives during a capture', async 
     () =>
       new Promise((resolve) => {
         finish = () =>
-          resolve({ ok: true, ir: IR, name: 'Get started', warnings: [], unresolvedAssets: 0 });
+          resolve({ ok: true, ir: IR, name: 'Get started', warnings: [] });
       }),
   );
   target.mockReturnValue(CANVAS);
@@ -232,15 +256,25 @@ it('says it is still working when a pill press arrives during a capture', async 
   });
   await press('insert');
   await press('copy');
-  expect(toast).toHaveBeenCalledWith('Still working on the previous capture…', {});
+  expect(toast).toHaveBeenCalledWith(
+    'Still working on the previous capture…',
+    {},
+  );
   expect(capture).toHaveBeenCalledTimes(1);
   finish();
-  await waitFor(() => expect(session.setPickerBusy).toHaveBeenLastCalledWith(false));
+  await waitFor(() =>
+    expect(session.setPickerBusy).toHaveBeenLastCalledWith(false),
+  );
   expect(copy).not.toHaveBeenCalled();
 });
 
 it('marks the pill busy around a pill copy and the toolbar Insert page too', async () => {
-  capture.mockResolvedValue({ ok: true, ir: IR, name: 'Example', warnings: [], unresolvedAssets: 0 });
+  capture.mockResolvedValue({
+    ok: true,
+    ir: IR,
+    name: 'Example',
+    warnings: [],
+  });
   target.mockReturnValue(CANVAS);
   const { session, press, user } = await renderBrowser({
     url: 'https://ex.com',
@@ -248,10 +282,17 @@ it('marks the pill busy around a pill copy and the toolbar Insert page too', asy
   });
   await press('copy');
   await waitFor(() => expect(copy).toHaveBeenCalled());
-  await waitFor(() => expect(session.setPickerBusy.mock.calls).toEqual([[true], [false]]));
+  await waitFor(() =>
+    expect(session.setPickerBusy.mock.calls).toEqual([[true], [false]]),
+  );
   await user.click(screen.getByRole('button', { name: 'Insert page' }));
   await waitFor(() =>
-    expect(session.setPickerBusy.mock.calls).toEqual([[true], [false], [true], [false]]),
+    expect(session.setPickerBusy.mock.calls).toEqual([
+      [true],
+      [false],
+      [true],
+      [false],
+    ]),
   );
 });
 
@@ -271,18 +312,25 @@ it('inserts the whole page from the toolbar', async () => {
     ir: IR,
     name: 'Example',
     warnings: [],
-    unresolvedAssets: 1,
   });
   target.mockReturnValue(CANVAS);
-  const { user, session } = await renderBrowser({ url: 'https://ex.com' });
+  const { user } = await renderBrowser({ url: 'https://ex.com' });
   await user.click(screen.getByRole('button', { name: 'Insert page' }));
   await waitFor(() =>
-    expect(toast).toHaveBeenCalledWith(
-      'Inserted “Example” · 1 image was not loaded',
-      expect.anything(),
-    ),
+    expect(toast).toHaveBeenCalledWith('Inserted “Example”', {}),
   );
-  expect(capture).toHaveBeenCalledWith(session, 'page');
+  // The pane's size goes along; captureFromBrowser swaps in the insert
+  // viewport for a whole page and keeps the pane's density.
+  expect(capture).toHaveBeenCalledWith(...pageCaptureArgs('page'));
+});
+
+it('cannot insert a page on a host without hidden capture', async () => {
+  delete getClientHost().browser;
+  await renderBrowser({ url: 'https://ex.com' });
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Insert page' })
+      .disabled,
+  ).toBe(true);
 });
 
 it('copies the selection when the page pill asks, without touching the web clipboard', async () => {
@@ -291,9 +339,8 @@ it('copies the selection when the page pill asks, without touching the web clipb
     ir: IR,
     name: 'Get started',
     warnings: [],
-    unresolvedAssets: 0,
   });
-  const { press, session } = await renderBrowser({
+  const { press } = await renderBrowser({
     url: 'https://ex.com',
     selection: PICKED,
   });
@@ -306,7 +353,7 @@ it('copies the selection when the page pill asks, without touching the web clipb
   );
   // Native already emptied the system pasteboard for this press.
   expect(begin).not.toHaveBeenCalled();
-  expect(capture).toHaveBeenCalledWith(session, 'selection');
+  expect(capture).toHaveBeenCalledWith(...pageCaptureArgs('selection'));
   expect(copy).toHaveBeenCalledWith(IR);
 });
 
@@ -332,6 +379,28 @@ it('clears a detached selection and explains why', async () => {
   expect(insert).not.toHaveBeenCalled();
 });
 
+it('keeps the selection when the element is not on a fresh load', async () => {
+  capture.mockResolvedValue({
+    ok: false,
+    message: "This element isn't on a fresh load of the page.",
+    clearSelection: false,
+  });
+  target.mockReturnValue(CANVAS);
+  const { press, session } = await renderBrowser({
+    url: 'https://ex.com',
+    selection: PICKED,
+  });
+  await press('insert');
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith(
+      "This element isn't on a fresh load of the page.",
+      { error: true },
+    ),
+  );
+  expect(session.clearSelection).not.toHaveBeenCalled();
+  expect(insert).not.toHaveBeenCalled();
+});
+
 it('reports a capture that throws', async () => {
   capture.mockRejectedValue(new Error('Too many fonts on this page.'));
   target.mockReturnValue(CANVAS);
@@ -351,7 +420,6 @@ it('refuses to insert without a canvas', async () => {
     ir: IR,
     name: 'Example',
     warnings: [],
-    unresolvedAssets: 0,
   });
   target.mockReturnValue(null);
   const { user } = await renderBrowser({ url: 'https://ex.com' });

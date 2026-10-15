@@ -2,7 +2,7 @@ import { WebImportLayerTreeSchema } from '@repo/api-contracts';
 import { validateSourceIR, type SourceImportIR } from '@repo/engine/import';
 import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
 import type { CaptureTarget } from '@repo/web-capture/bridge/protocol';
-import type { BrowserSession, BrowserState } from '@/platform/BrowserHost';
+import type { BrowserHost, BrowserState } from '@/platform/BrowserHost';
 import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
 
 export type BrowserCaptureOutcome =
@@ -11,29 +11,49 @@ export type BrowserCaptureOutcome =
       ir: SourceImportIR;
       name: string;
       warnings: readonly string[];
-      unresolvedAssets: number;
     }
   | { ok: false; message: string; clearSelection: boolean };
 
+/** The viewport a whole page is loaded at for Insert page, whatever the pane's size. */
+export const INSERT_PAGE_VIEWPORT = { width: 1440, height: 900 } as const;
+
+type CaptureState = Pick<BrowserState, 'url' | 'title' | 'selection'>;
+
 const FAILED = 'This page could not be captured.';
 const UNAVAILABLE = 'Capturing is not available in this browser.';
+const NO_PAGE = 'Open a page first.';
+const NO_SELECTION = 'Select an element first.';
 const FALLBACK_NAME = 'Web page';
 
-/** Capture what the user sees, then normalize it into the shared source-import IR. */
+/**
+ * Capture a fresh, hidden load of the browser's page — the whole page at
+ * `INSERT_PAGE_VIEWPORT`, or the picked element at the pane's own size, so the
+ * element lays out as the user saw it — then normalize it into the shared
+ * source-import IR. The visible session is never touched.
+ */
 export async function captureFromBrowser(
-  session: Pick<BrowserSession, 'capture' | 'getSnapshot'>,
+  host: Pick<BrowserHost, 'capturePage'>,
+  state: CaptureState,
   target: CaptureTarget,
+  pane: { width: number; height: number; pixelRatio: number },
 ): Promise<BrowserCaptureOutcome> {
-  if (!session.capture)
+  if (!host.capturePage)
     return { ok: false, message: UNAVAILABLE, clearSelection: false };
-  const state = session.getSnapshot();
-  const result = await session.capture(target, state.documentId);
+  if (!state.url) return { ok: false, message: NO_PAGE, clearSelection: false };
+  const selection = target === 'selection' ? state.selection : null;
+  if (target === 'selection' && !selection)
+    return { ok: false, message: NO_SELECTION, clearSelection: false };
+  const result = await host.capturePage({
+    url: state.url,
+    viewport: selection
+      ? pane
+      : { ...INSERT_PAGE_VIEWPORT, pixelRatio: pane.pixelRatio },
+    rootPath: selection?.path,
+  });
+  // The selection stays even when a fresh load lacks the element: it is still
+  // on the live page, so clearing it would discard what the user picked.
   if (!result.ok)
-    return {
-      ok: false,
-      message: result.message,
-      clearSelection: result.error === 'element-detached',
-    };
+    return { ok: false, message: result.message, clearSelection: false };
   const tree = WebImportLayerTreeSchema.safeParse(result.layerTree);
   if (!tree.success)
     return { ok: false, message: FAILED, clearSelection: false };
@@ -49,12 +69,11 @@ export async function captureFromBrowser(
     ir,
     name,
     warnings: ir.warnings.map((warning) => warning.reason),
-    unresolvedAssets: result.unresolvedAssets,
   };
 }
 
 /** The picked element's name for a selection; the page title, else its host, for a page. */
-function captureName(state: BrowserState, target: CaptureTarget): string {
+function captureName(state: CaptureState, target: CaptureTarget): string {
   if (target === 'selection' && state.selection) return state.selection.name;
   if (state.title) return state.title;
   if (!state.url) return FALLBACK_NAME;
