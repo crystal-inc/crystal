@@ -12,7 +12,7 @@ import {
 export interface BrowserFontWasmUrls {
   /** wawoff2 embeds its wasm, so it has no URL to supply. */
   wawoff2?: never;
-  /** Where the host serves harfbuzzjs's `harfbuzz-subset.wasm`. */
+  /** Where the host serves harfbuzzjs's `harfbuzz-subset.wasm`, with or without a wasm MIME type. */
   harfbuzzSubsetWasm: string;
 }
 
@@ -22,6 +22,24 @@ export interface BrowserFontWasmLoaderOptions {
 }
 
 const TIMED_OUT = Symbol('timed out');
+
+/**
+ * Streams the module when the response is labelled `application/wasm`, and otherwise compiles
+ * the fetched bytes: an app's own asset scheme may not label wasm, which `instantiateStreaming`
+ * refuses with a TypeError.
+ */
+async function instantiateWasm(
+  url: string,
+): Promise<WebAssembly.WebAssemblyInstantiatedSource> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`wasm fetch failed: HTTP ${response.status}`);
+  try {
+    return await WebAssembly.instantiateStreaming(response.clone(), {});
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return WebAssembly.instantiate(await response.arrayBuffer(), {});
+  }
+}
 
 /**
  * The same wasm the Node loaders run, loaded with web APIs only: wawoff2 is imported lazily
@@ -41,10 +59,7 @@ export function createBrowserFontWasmLoaders(
   );
   let harfbuzz: Promise<HarfbuzzSubsetExports> | undefined;
   const loadHarfbuzz = () =>
-    (harfbuzz ??= WebAssembly.instantiateStreaming(
-      fetch(urls.harfbuzzSubsetWasm),
-      {},
-    ).then(
+    (harfbuzz ??= instantiateWasm(urls.harfbuzzSubsetWasm).then(
       ({ instance }) => {
         const exports = instance.exports as unknown as HarfbuzzSubsetExports;
         exports.__wasm_call_ctors?.();

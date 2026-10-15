@@ -115,6 +115,11 @@ beforeAll(async () => {
       response
         .writeHead(200, { 'content-type': 'text/javascript' })
         .end(script);
+    } else if (request.url === '/octet-stream-harfbuzz.wasm') {
+      // A host scheme that does not label wasm (the native app's own asset protocol may not).
+      response
+        .writeHead(200, { 'content-type': 'application/octet-stream' })
+        .end(wasm);
     } else if (request.url === '/harfbuzz-subset.wasm') {
       response.writeHead(200, { 'content-type': 'application/wasm' }).end(wasm);
     } else {
@@ -270,6 +275,20 @@ describe.each<[string, BrowserType]>([
     const retried = await instanceAxes(ttf, { opsz: 32 }, BUDGET, url);
     expect('bytes' in retried && retried.bytes).toBeTruthy();
     expect(flakyRequests).toBe(2);
+  });
+
+  it('compiles the wasm when it is not served as application/wasm', async () => {
+    const ttf = fontFixture(VARIABLE_TTF_URL);
+    const expected = await instanceAxes(
+      ttf,
+      { opsz: 32 },
+      BUDGET,
+      '/harfbuzz-subset.wasm',
+    );
+    await expect(
+      instanceAxes(ttf, { opsz: 32 }, BUDGET, '/octet-stream-harfbuzz.wasm'),
+    ).resolves.toEqual(expected);
+    expect('bytes' in expected && expected.bytes).toBeTruthy();
   });
 
   it('resolves null when instancing misses its deadline', async () => {

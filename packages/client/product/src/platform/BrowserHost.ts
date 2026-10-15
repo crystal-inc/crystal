@@ -38,22 +38,48 @@ export type BrowserCaptureError =
   | 'capture-failed'
   | 'element-detached'
   | 'no-selection'
+  | 'root-not-found'
   | 'limit'
-  | 'unavailable';
+  | 'unavailable'
+  | 'busy';
+
+type BrowserCaptureFailure = {
+  readonly ok: false;
+  readonly error: BrowserCaptureError;
+  /** User-facing explanation of the failure. */
+  readonly message: string;
+};
+
+/** A fresh load of `url`, captured whole or down to the element at `rootPath`. */
+export interface BrowserCaptureRequest {
+  readonly url: string;
+  /** The viewport the page is loaded at, in CSS px; the capture covers its full height. */
+  readonly viewport: {
+    readonly width: number;
+    readonly height: number;
+    readonly pixelRatio: number;
+  };
+  /** The picker's structural path; absent captures the whole page. */
+  readonly rootPath?: string;
+}
 
 export type BrowserCaptureResult =
   | {
       readonly ok: true;
       readonly layerTree: unknown;
       readonly warnings: readonly unknown[];
+    }
+  | BrowserCaptureFailure;
+
+/** The in-page capture's result; goes with `BrowserSession.capture`. */
+export type BrowserSessionCaptureResult =
+  | {
+      readonly ok: true;
+      readonly layerTree: unknown;
+      readonly warnings: readonly unknown[];
       readonly unresolvedAssets: number;
     }
-  | {
-      readonly ok: false;
-      readonly error: BrowserCaptureError;
-      /** User-facing explanation of the failure. */
-      readonly message: string;
-    };
+  | BrowserCaptureFailure;
 
 /** Content bounds in the main webview's CSS pixels, below browser controls. */
 export interface BrowserViewRect {
@@ -112,7 +138,7 @@ export interface BrowserSession {
   capture?(
     target: CaptureTarget,
     documentId: number,
-  ): Promise<BrowserCaptureResult>;
+  ): Promise<BrowserSessionCaptureResult>;
 }
 
 export interface BrowserHost {
@@ -128,6 +154,12 @@ export interface BrowserHost {
     /** Native address shortcut received while the guest has keyboard focus. */
     readonly onFocusAddress?: () => void;
   }): BrowserSession;
+  /**
+   * Captures a fresh, hidden load of a page — never the visible session. Present when the host
+   * can. Never rejects: every failure resolves `ok: false`, and `busy` when the host is
+   * already running as many captures as it allows.
+   */
+  capturePage?(request: BrowserCaptureRequest): Promise<BrowserCaptureResult>;
 }
 
 /** The shared address policy; native also independently enforces its trust boundary. */
