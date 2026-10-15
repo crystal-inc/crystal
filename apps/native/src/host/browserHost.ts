@@ -16,8 +16,12 @@ import {
   DEFAULT_CAPTURE_LIMITS,
   type CaptureHost,
 } from '@repo/web-capture';
-import type { PickedElement } from '@repo/web-capture/bridge/protocol';
-import { createWorkerFontNormalizer } from './fontNormalizerClient';
+import {
+  fitPickedPath,
+  MAX_PICKED_PATH,
+  type PickedElement,
+} from '@repo/web-capture/bridge/protocol';
+import { createAppFontNormalizer } from './fontNormalizerHost';
 import {
   CaptureTooLargeError,
   createWebViewCaptureHost,
@@ -52,6 +56,17 @@ function pickedText(value: unknown): string {
     : value;
 }
 
+/**
+ * A structural path is a selector: clipped mid-part, `div:nth-of-type(3)` would become `div`
+ * and name another element, so a long one loses whole leading parts instead.
+ */
+function pickedPath(value: unknown): string {
+  if (typeof value !== 'string') throw invalidEvent();
+  return value.length > MAX_PICKED_PATH
+    ? fitPickedPath(value.split(' > '), MAX_PICKED_PATH)
+    : value;
+}
+
 function pickedElement(value: unknown): PickedElement | null {
   if (value === null) return null;
   if (!value || typeof value !== 'object') throw invalidEvent();
@@ -68,7 +83,7 @@ function pickedElement(value: unknown): PickedElement | null {
   return {
     name: pickedText(picked.name),
     tag: pickedText(picked.tag),
-    path: pickedText(picked.path),
+    path: pickedPath(picked.path),
     rect: {
       x: x as number,
       y: y as number,
@@ -107,6 +122,8 @@ const OPEN_FAILURES: Readonly<Record<string, keyof typeof CAPTURE_MESSAGES>> = {
   'capture-session-limit': 'busy',
   'capture-session-unsupported': 'unavailable',
   'invalid-viewport': 'limit',
+  // The page did not finish loading within the session's load deadline.
+  'navigation-failed:timeout': 'capture-timeout',
 };
 
 function hasCause(error: unknown, type: abstract new (...args: never[]) => Error) {
@@ -187,11 +204,8 @@ export interface NativeBrowserHostOptions {
   readonly normalizeFont?: CaptureHost['normalizeFont'];
 }
 
-function createFontWorker() {
-  return new Worker(new URL('./fontNormalizer.worker.ts', import.meta.url), {
-    type: 'module',
-  });
-}
+/** The limits every browser capture runs under, for the pipeline and its host alike. */
+const CAPTURE_LIMITS = DEFAULT_CAPTURE_LIMITS;
 
 /** Browser IPC stays in the composition root; native owns the untrusted guest. */
 export function createNativeBrowserHost(
@@ -202,8 +216,7 @@ export function createNativeBrowserHost(
   },
   options: NativeBrowserHostOptions = {},
 ): BrowserHost {
-  const normalizeFont =
-    options.normalizeFont ?? createWorkerFontNormalizer(createFontWorker);
+  const normalizeFont = options.normalizeFont ?? createAppFontNormalizer();
   let activeCaptures = 0;
   return {
     async openExternal(url) {
@@ -224,7 +237,7 @@ export function createNativeBrowserHost(
           viewport.width,
           viewport.height,
           viewport.pixelRatio,
-          DEFAULT_CAPTURE_LIMITS,
+          CAPTURE_LIMITS,
         );
       } catch (error) {
         return error instanceof CaptureLimitError
@@ -246,10 +259,22 @@ export function createNativeBrowserHost(
         if (typeof sessionId !== 'string') return captureFailure('capture-failed');
         try {
           const { layerTree, warnings } = await capturePage(
-            createWebViewCaptureHost(invoke, sessionId, normalizeFont),
+            createWebViewCaptureHost(invoke, sessionId, normalizeFont, {
+              limits: CAPTURE_LIMITS,
+            }),
             {
               viewport: { ...viewport, fullHeight: true },
-              ...(request.rootPath ? { root: { path: request.rootPath } } : {}),
+              limits: CAPTURE_LIMITS,
+              ...(request.rootPath
+                ? {
+                    root: {
+                      path: request.rootPath,
+                      ...(request.rootTag !== undefined
+                        ? { tag: request.rootTag }
+                        : {}),
+                    },
+                  }
+                : {}),
             },
           );
           return { ok: true, layerTree, warnings };

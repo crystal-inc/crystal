@@ -23,8 +23,8 @@ export { nativeDevServer };
 const nativeDevAuthority = `${nativeDevServer.host}:${nativeDevServer.port}`;
 const workspaceRoot = resolve(__dirname, '../..');
 // The harfbuzzjs build `@repo/web-capture` instances fonts with (its Node loaders read the same
-// `harfbuzz-subset.wasm`). harfbuzzjs exports no subpath for the wasm, so the font worker
-// imports it through this directory alias.
+// `harfbuzz-subset.wasm`). harfbuzzjs exports no subpath for the wasm, so the font normalizer
+// host imports it through this directory alias.
 const harfbuzzjsDist = dirname(
   createRequire(
     resolve(workspaceRoot, 'packages/web-capture/package.json'),
@@ -135,7 +135,8 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
   ],
-  // The font worker lazy-loads wawoff2, and code-splitting needs ES module workers.
+  // Module workers (the plugin runtime's). The capture font worker is inlined as a single Blob
+  // bundle, so it must not split: it imports wawoff2 statically.
   worker: { format: 'es' },
   optimizeDeps: {
     include: ['kiwi-schema', 'pako', 'jszip'],
