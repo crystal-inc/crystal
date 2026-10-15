@@ -20,9 +20,35 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   Launching, navigating, screenshots and network policy stay with the host.
   `assertCapturePixelBudget` is exported so a host can refuse an over-budget
   viewport before it launches a browser.
-- Everything that needs a browser driver goes through the `CaptureHost` port:
-  `evaluate` (run a self-contained closure in the page), visual regions, loaded
-  assets and stylesheets, font normalization and image size.
+- Everything that needs a browser driver goes through the `CaptureHost` port
+  (`src/capture-host.ts`), whose contracts every host keeps:
+  - `evaluate(fn, arg)` runs a self-contained closure in the page and awaits its
+    JSON result.
+  - `readLoadedAsset(url, kind)` answers response bytes as a data URL, or `null`
+    when unavailable. It NEVER rejects and bounds its own work; the pipeline
+    still guards it with `maxEvaluateMs`, so a host that breaks the contract
+    costs one missing asset, not the capture.
+  - `readStyleSheets()` answers `{ url, text }` bodies — including sheets whose
+    CSSOM is cross-origin protected — with `url` the base their relative
+    references resolve against.
+  - `normalizeFont(bytes, request)` turns font bytes into renderer-ready
+    TrueType/OpenType (both hosts wrap `createFontNormalizer`).
+  - `captureVisualRegion(request)` returns pixels for one region. The host
+    isolates it with the shared `isolateVisualRegion` closure, grabs pixels in
+    the `visualRegionClip` frame, and always runs `restoreVisualRegion` after —
+    so the page looks the same before and after a region.
+  - `newStateKey()` and `imageSize(dataUrl, maxPixels)` complete it.
+- Two hosts implement the port, and `capturePage` is the only pipeline either
+  runs:
+  - the server (`apps/server`, Playwright Chromium, a CDP reader of the
+    responses the page loaded) for **Import from web**;
+  - the native app's hidden capture session (`apps/native`
+    `webViewCaptureHost.ts`, an off-screen WKWebView on the browser's profile)
+    for **Insert** and **Copy** in the built-in browser.
+  `__tests__/parity/server-vs-webview.test.ts` pins that the two agree: one
+  fixture through a server-style Chromium host and through the app's own
+  `createWebViewCaptureHost` driving WebKit must give the same text runs,
+  embedded families, asset count, root size and text boxes within 6 px.
 - In-page code (`captureDomSnapshot`, `src/in-page/*`, the closures in
   `src/pipeline/*`) is SELF-CONTAINED: hosts serialize it with `fn.toString()`;
   never add runtime imports inside it. `rootKey` names a `globalThis` slot holding
@@ -30,9 +56,11 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   `data-crystal-capture-ignore` are never captured.
 - `createFontNormalizer(loaders)` turns loaded font bytes into renderer-ready
   TrueType/OpenType; `./fonts/node` and `./fonts/browser` load its wasm.
-- `src/bridge/` is the WKWebView picker (no capture runs in the visible page),
-  bundled to one IIFE (`pnpm --filter @repo/web-capture build:bundle`)
-  that `apps/native` embeds.
+- `src/bridge/` is the WKWebView picker ONLY — selection, its overlay and the
+  Insert · Copy pill. No capture runs in the visible page. It is bundled to one
+  IIFE (`pnpm --filter @repo/web-capture build:bundle`) that `apps/native`
+  embeds.
 
 Tests: `pnpm --filter @repo/web-capture test` (real Chromium via Playwright for
-capture, served fixtures under `__tests__/fixtures/pages`, jsdom for the picker).
+capture, WebKit for the parity test, served fixtures under
+`__tests__/fixtures/pages`, jsdom for the picker).
