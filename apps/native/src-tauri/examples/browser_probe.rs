@@ -1064,7 +1064,7 @@ fn main() {
             main.clone(),
             "com.crystal.design.browser-probe",
             vec![],
-                "fixture".into(),
+            "fixture".into(),
             Some(url.clone()),
             channel(fixture_events.clone()),
         )
