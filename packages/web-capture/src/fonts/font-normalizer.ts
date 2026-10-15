@@ -1,0 +1,108 @@
+import { CaptureLimitError } from '../capture-host';
+import {
+  MAX_PINNED_AXES,
+  instancedFamilyName,
+  isWoff2,
+  planAxisPins,
+  readVariationAxes,
+  validateSfnt,
+  woff2DecodedSize,
+  type SfntFormat,
+} from './sfnt';
+
+/**
+ * The two wasm operations font normalization needs. Node and the browser load the same wasm
+ * differently (`./fonts/node`, `./fonts/browser`); the bytes they produce are identical.
+ * Both resolve `null` or reject on failure — the normalizer treats either as "no font".
+ */
+export interface FontWasmLoaders {
+  decompressWoff2(bytes: Uint8Array): Promise<Uint8Array>;
+  /** harfbuzz-subset instance: pin the given axes, keep all glyphs and `wght`. */
+  instanceAxes(
+    bytes: Uint8Array,
+    pins: Readonly<Record<string, number>>,
+  ): Promise<Uint8Array | null>;
+}
+
+export interface NormalizeFontRequest {
+  family: string;
+  /** The variation coordinates the page rendered the text with (`font-variation-settings`, `opsz`). */
+  variations: Readonly<Record<string, number>>;
+  /** Byte budget for the source, the decoded font and any instance. */
+  maxBytes: number;
+}
+
+export interface NormalizedFont {
+  bytes: Uint8Array;
+  format: SfntFormat;
+  /** The input family, renamed `Family [axis value; …]` when axes were pinned. */
+  family: string;
+}
+
+/**
+ * Turns the bytes a page actually loaded for a font into a renderer-ready TrueType/OpenType
+ * face: WOFF2 decoded (its advertised size checked before decoding), the table directory
+ * validated, and every rendered variation axis except `wght` pinned into the outlines.
+ *
+ * A font over `maxBytes` — compressed, advertised, decoded or instanced — throws
+ * `CaptureLimitError`, so a capture can tell a blown budget from a bad font. Malformed,
+ * unsupported or un-instanceable input resolves `null`.
+ */
+export function createFontNormalizer(
+  loaders: FontWasmLoaders,
+): (
+  bytes: Uint8Array,
+  request: NormalizeFontRequest,
+) => Promise<NormalizedFont | null> {
+  return async (source, request) => {
+    const { maxBytes } = request;
+    if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0)
+      throw new Error('Invalid source font byte budget');
+    if (source.byteLength > maxBytes)
+      throw new CaptureLimitError(
+        'source font exceeds the compressed byte budget',
+      );
+    let bytes: Uint8Array = source.slice();
+    let format: SfntFormat;
+    let pins: Record<string, number>;
+    try {
+      if (isWoff2(bytes)) {
+        if (woff2DecodedSize(bytes) > maxBytes)
+          throw new CaptureLimitError(
+            'source font exceeds the decoded byte budget',
+          );
+        bytes = await loaders.decompressWoff2(bytes);
+        if (bytes.byteLength > maxBytes)
+          throw new CaptureLimitError(
+            'source font exceeds the decoded byte budget',
+          );
+      }
+      format = validateSfnt(bytes);
+      pins = planAxisPins(readVariationAxes(bytes), request.variations);
+    } catch (error) {
+      if (error instanceof CaptureLimitError) throw error;
+      return null;
+    }
+    const pinCount = Object.keys(pins).length;
+    if (pinCount === 0) return { bytes, format, family: request.family };
+    if (pinCount > MAX_PINNED_AXES) return null;
+    let instanced: Uint8Array | null;
+    try {
+      instanced = await loaders.instanceAxes(bytes, pins);
+    } catch {
+      return null;
+    }
+    if (!instanced) return null;
+    if (instanced.byteLength > maxBytes)
+      throw new CaptureLimitError('font instance exceeds the byte budget');
+    try {
+      return {
+        bytes: instanced,
+        format: validateSfnt(instanced),
+        family: instancedFamilyName(request.family, pins),
+      };
+    } catch {
+      return null;
+    }
+  };
+}

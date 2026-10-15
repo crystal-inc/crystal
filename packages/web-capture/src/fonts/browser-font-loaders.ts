@@ -1,0 +1,75 @@
+import { DEFAULT_CAPTURE_LIMITS } from '../capture-limits';
+import type { FontWasmLoaders } from './font-normalizer';
+import {
+  instanceWithHarfbuzz,
+  type HarfbuzzSubsetExports,
+} from './harfbuzz-instance';
+
+export interface BrowserFontWasmUrls {
+  /** wawoff2 embeds its wasm, so it has no URL to supply. */
+  wawoff2?: never;
+  /** Where the host serves harfbuzzjs's `harfbuzz-subset.wasm`. */
+  harfbuzzSubsetWasm: string;
+}
+
+export interface BrowserFontWasmLoaderOptions {
+  /** Deadline for one instancing call, wasm loading included; past it the call resolves `null`. */
+  instanceTimeoutMs?: number;
+}
+
+const TIMED_OUT = Symbol('timed out');
+
+/**
+ * The same wasm the Node loaders run, loaded with web APIs only: wawoff2 is imported lazily
+ * and harfbuzz-subset is streamed from a URL.
+ *
+ * Instancing itself runs synchronously on the calling thread, so the deadline cannot preempt
+ * it: the wasm load races a timer, and a result that arrives after the deadline is discarded.
+ * Either way a late call resolves `null`, as the Node worker's does.
+ */
+export function createBrowserFontWasmLoaders(
+  urls: BrowserFontWasmUrls,
+  options: BrowserFontWasmLoaderOptions = {},
+): FontWasmLoaders {
+  const timeoutMs = Math.max(
+    1,
+    options.instanceTimeoutMs ?? DEFAULT_CAPTURE_LIMITS.maxEvaluateMs,
+  );
+  // Same copy-out cap as the Node worker's default; the normalizer applies the request's own.
+  const maxInstanceBytes = DEFAULT_CAPTURE_LIMITS.maxSingleResourceBytes;
+  let harfbuzz: Promise<HarfbuzzSubsetExports> | undefined;
+  const loadHarfbuzz = () =>
+    (harfbuzz ??= WebAssembly.instantiateStreaming(
+      fetch(urls.harfbuzzSubsetWasm),
+      {},
+    ).then(({ instance }) => {
+      const exports = instance.exports as unknown as HarfbuzzSubsetExports;
+      exports.__wasm_call_ctors?.();
+      return exports;
+    }));
+  return {
+    async decompressWoff2(bytes) {
+      const { default: decompress } = await import('wawoff2/decompress.js');
+      return decompress(bytes);
+    },
+    async instanceAxes(bytes, pins) {
+      const deadline = performance.now() + timeoutMs;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const hb = await Promise.race([
+          loadHarfbuzz(),
+          new Promise<typeof TIMED_OUT>((resolve) => {
+            timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
+          }),
+        ]);
+        if (hb === TIMED_OUT) return null;
+        const result = instanceWithHarfbuzz(hb, bytes, pins, maxInstanceBytes);
+        return performance.now() > deadline ? null : result;
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
