@@ -192,6 +192,28 @@ describe('capturePage', () => {
     expect(r.warnings.some((w) => w.code === 'EXTRACTOR_PARTIAL' && w.path?.[0] === 'Satoshi')).toBe(true);
   });
 
+  it('degrades the fonts step on its own timeout instead of failing the capture', async () => {
+    const maxEvaluateMs = 1_500;
+    const { host } = await open('webfont.html', {
+      readLoadedAsset: (_url, kind) => (kind === 'Font' ? new Promise<never>(() => {}) : Promise.resolve(null)),
+    });
+    let fontsStepStarted = 0;
+    const timed: CaptureHost = {
+      ...host,
+      readStyleSheets: () => {
+        fontsStepStarted = Date.now();
+        return host.readStyleSheets();
+      },
+    };
+    const r = await capturePage(timed, { viewport: V, limits: { maxEvaluateMs } });
+    expect(Date.now() - fontsStepStarted).toBeLessThan(maxEvaluateMs + 1_000);
+    expect(r.layerTree.fonts).toBeUndefined();
+    expect(textRuns(r.layerTree).every((t) => t.fontFamily.includes('Satoshi'))).toBe(true);
+    expect(
+      r.warnings.some((w) => w.code === 'EXTRACTOR_PARTIAL' && w.message.includes('Source font capture')),
+    ).toBe(true);
+  });
+
   it('gives up preparing a page that never settles and still captures with a warning', async () => {
     const { host } = await open('never-settles.html');
     const r = await capturePage(host, { viewport: V, limits: { maxCaptureMs: 15_000, maxEvaluateMs: 3_000 } });

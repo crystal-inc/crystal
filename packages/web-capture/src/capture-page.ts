@@ -121,12 +121,25 @@ export async function capturePage(
       if (viewport.fullHeight && !rootKey)
         extraction = await captureEditableScrollStates(host, extraction, deps);
       const { layerTree, warnings: normalizeWarnings } = extraction;
+      // Embedding the page's fonts improves fidelity but is not the capture: when it outlives its
+      // step, the tree keeps its CSS families and the capture says so.
       const sourceFonts = await step(
         'capture exact source fonts',
         captureSourceFonts(host, layerTree, limits),
-      );
-      if (sourceFonts.fonts.length) layerTree.fonts = sourceFonts.fonts;
-      normalizeWarnings.push(...sourceFonts.warnings);
+      ).catch((error: unknown) => {
+        if (!(error instanceof CaptureTimeoutError)) throw error;
+        return null;
+      });
+      if (sourceFonts) {
+        sourceFonts.apply();
+        normalizeWarnings.push(...sourceFonts.warnings);
+      } else
+        normalizeWarnings.push({
+          code: 'EXTRACTOR_PARTIAL',
+          severity: 'warning',
+          message:
+            'Source font capture exceeded its time budget; editable text keeps its CSS font families',
+        });
       return {
         layerTree,
         warnings: [...captureWarnings, ...normalizeWarnings],

@@ -11,7 +11,11 @@ import type { NormalizedFont } from './font-normalizer';
 import { readVariationAxes, type VariationAxis } from './sfnt';
 import { collectSourceFontFaces } from './source-font-faces';
 
-/** Publish real, renderer-ready font bytes for the typography used by editable source nodes. */
+/**
+ * Real, renderer-ready font bytes for the typography used by editable source nodes. The tree is
+ * NOT touched here: `apply()` rewrites the text nodes' families and weights to the published
+ * faces, so a caller that gave up on this work (a timeout) leaves its tree exactly as captured.
+ */
 export async function captureSourceFonts(
   host: CaptureHost,
   tree: WebImportLayerTree,
@@ -72,6 +76,11 @@ export async function captureSourceFonts(
   const sources = new Map<string, Uint8Array | null>();
   const normalized = new Map<string, NormalizedFont | null>();
   const fonts: WebImportFontAsset[] = [];
+  const rewrites: {
+    node: Extract<WebImportLayerNode, { kind: 'text' }>;
+    fontFamily: string;
+    fontWeight: number;
+  }[] = [];
   const warnings: CaptureWarning[] = [];
   const published = new Set<string>();
   let decodedBytes = 0;
@@ -179,10 +188,8 @@ export async function captureSourceFonts(
                   : usage.weight,
               );
         const capturedFamily = chosen.family;
-        for (const node of usage.nodes) {
-          node.text.fontFamily = capturedFamily;
-          node.text.fontWeight = weight;
-        }
+        for (const node of usage.nodes)
+          rewrites.push({ node, fontFamily: capturedFamily, fontWeight: weight });
         const key = `${capturedFamily.toLowerCase()}:${weight}:${usage.italic}`;
         if (!published.has(key)) {
           const mime = chosen.format === 'otf' ? 'font/otf' : 'font/ttf';
@@ -211,7 +218,17 @@ export async function captureSourceFonts(
         });
     }
   }
-  return { fonts, warnings };
+  return {
+    fonts,
+    warnings,
+    apply: (): void => {
+      for (const { node, fontFamily, fontWeight } of rewrites) {
+        node.text.fontFamily = fontFamily;
+        node.text.fontWeight = fontWeight;
+      }
+      if (fonts.length) tree.fonts = fonts;
+    },
+  };
 }
 
 /** The `fvar` axes of a normalized face; a face whose axes cannot be read has none. */
