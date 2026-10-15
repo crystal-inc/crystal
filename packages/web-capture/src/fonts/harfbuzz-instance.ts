@@ -35,13 +35,16 @@ export interface HarfbuzzSubsetExports {
  *
  * SELF-CONTAINED on purpose — the Node loader serializes it with `toString()` into an eval'd
  * worker, so it must reference nothing outside its own parameters.
+ *
+ * Returns `null` when the instance is larger than `maxBytes` (it is never copied out); any
+ * other failure throws.
  */
 export function instanceWithHarfbuzz(
   hb: HarfbuzzSubsetExports,
   bytes: Uint8Array,
   pins: Readonly<Record<string, number>>,
   maxBytes: number,
-): Uint8Array {
+): Uint8Array | null {
   let blob = 0;
   let face = 0;
   let input = 0;
@@ -70,8 +73,8 @@ export function instanceWithHarfbuzz(
     if (!output) throw new Error('Font instancing failed');
     resultBlob = hb.hb_face_reference_blob(output);
     const length = hb.hb_blob_get_length(resultBlob);
-    if (!length || length > maxBytes)
-      throw new Error('Font instance exceeded the byte budget');
+    if (!length) throw new Error('Font instancing produced no bytes');
+    if (length > maxBytes) return null;
     const start = hb.hb_blob_get_data(resultBlob, 0);
     return new Uint8Array(hb.memory.buffer, start, length).slice();
   } finally {

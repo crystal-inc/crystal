@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import decompress from 'wawoff2/decompress.js';
+import { CaptureLimitError } from '../capture-host';
 import { DEFAULT_CAPTURE_LIMITS } from '../capture-limits';
 import type { FontWasmLoaders } from './font-normalizer';
 import { instanceWithHarfbuzz } from './harfbuzz-instance';
@@ -10,8 +11,6 @@ import { instanceWithHarfbuzz } from './harfbuzz-instance';
 export interface NodeFontWasmLoaderOptions {
   /** Wall-clock deadline for one instancing worker; it is terminated when it passes. */
   instanceTimeoutMs?: number;
-  /** Largest instance the worker may copy out of wasm memory. */
-  maxInstanceBytes?: number;
 }
 
 let subsetModule: Promise<WebAssembly.Module> | undefined;
@@ -26,7 +25,10 @@ function loadSubsetModule(): Promise<WebAssembly.Module> {
 
 // Font instancing is CPU work over untrusted bytes. A disposable worker enforces the deadline
 // even while WASM is synchronous, and never blocks the caller's event loop. `__name` neutralizes
-// the helper a keepNames transform may have woven into the serialized function.
+// the helper a keepNames transform may have woven into the serialized function. Coverage
+// instrumentation (istanbul/v8 source rewriting) would break it the same way: the counters it
+// injects reference module scope the eval'd worker does not have, so exclude this module and
+// `harfbuzz-instance.ts` from any coverage transform.
 const workerCode = String.raw`
 const {parentPort,workerData}=require('node:worker_threads');
 const __name=(fn)=>fn;
@@ -35,7 +37,8 @@ try{
   const hb=new WebAssembly.Instance(workerData.module).exports;
   hb.__wasm_call_ctors?.();
   const result=instanceWithHarfbuzz(hb,workerData.bytes,workerData.pins,workerData.maxBytes);
-  parentPort.postMessage({bytes:result},[result.buffer]);
+  if(result)parentPort.postMessage({bytes:result},[result.buffer]);
+  else parentPort.postMessage({overBudget:true});
 }catch(error){parentPort.postMessage({error:String(error)});}
 `;
 
@@ -69,11 +72,17 @@ function runInstanceWorker(
       () => finish(new Error('Font instancing exceeded its deadline')),
       Math.max(1, timeoutMs),
     );
-    worker.once('message', (message: { error?: string; bytes?: Uint8Array }) =>
-      finish(
-        message.error ? new Error(message.error) : undefined,
-        message.bytes,
-      ),
+    worker.once(
+      'message',
+      (message: { error?: string; bytes?: Uint8Array; overBudget?: boolean }) =>
+        finish(
+          message.overBudget
+            ? new CaptureLimitError('font instance exceeds the byte budget')
+            : message.error
+              ? new Error(message.error)
+              : undefined,
+          message.bytes,
+        ),
     );
     worker.once('error', (error) => finish(error));
     worker.once('exit', () =>
@@ -82,17 +91,19 @@ function runInstanceWorker(
   });
 }
 
-/** WOFF2 decoding in-process, harfbuzz instancing in a resource-limited, deadline-bound worker. */
+/**
+ * WOFF2 decoding in-process, harfbuzz instancing in a resource-limited, deadline-bound worker.
+ * An instance larger than the caller's `maxBytes` rejects with `CaptureLimitError`; any other
+ * instancing failure (including the deadline) resolves `null`.
+ */
 export function createNodeFontWasmLoaders(
   options: NodeFontWasmLoaderOptions = {},
 ): FontWasmLoaders {
   const timeoutMs =
     options.instanceTimeoutMs ?? DEFAULT_CAPTURE_LIMITS.maxEvaluateMs;
-  const maxBytes =
-    options.maxInstanceBytes ?? DEFAULT_CAPTURE_LIMITS.maxSingleResourceBytes;
   return {
     decompressWoff2: (bytes) => decompress(bytes),
-    async instanceAxes(bytes, pins) {
+    async instanceAxes(bytes, pins, maxBytes) {
       try {
         return await runInstanceWorker(
           await loadSubsetModule(),
@@ -101,7 +112,8 @@ export function createNodeFontWasmLoaders(
           maxBytes,
           timeoutMs,
         );
-      } catch {
+      } catch (error) {
+        if (error instanceof CaptureLimitError) throw error;
         return null;
       }
     },

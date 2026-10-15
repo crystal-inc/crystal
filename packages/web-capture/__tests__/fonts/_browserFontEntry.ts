@@ -22,7 +22,36 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(text);
 }
 
+const loadersByUrl = new Map<
+  string,
+  ReturnType<typeof createBrowserFontWasmLoaders>
+>();
+
 Object.assign(globalThis, {
+  /** Calls one long-lived loader per wasm URL directly, so retry behaviour is observable. */
+  async __instanceAxes(
+    base64: string,
+    pins: Record<string, number>,
+    maxBytes: number,
+    harfbuzzSubsetWasm: string,
+  ) {
+    let loaders = loadersByUrl.get(harfbuzzSubsetWasm);
+    if (!loaders) {
+      loaders = createBrowserFontWasmLoaders({ harfbuzzSubsetWasm });
+      loadersByUrl.set(harfbuzzSubsetWasm, loaders);
+    }
+    try {
+      const out = await loaders.instanceAxes(
+        fromBase64(base64),
+        pins,
+        maxBytes,
+      );
+      return { bytes: out && toBase64(out) };
+    } catch (error) {
+      return { error: error instanceof Error ? error.name : String(error) };
+    }
+  },
+
   /** Fresh loaders when options are given, so a deadline test does not share a warm wasm. */
   async __normalizeFont(
     base64: string,

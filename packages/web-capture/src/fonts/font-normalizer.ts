@@ -13,14 +13,19 @@ import {
 /**
  * The two wasm operations font normalization needs. Node and the browser load the same wasm
  * differently (`./fonts/node`, `./fonts/browser`); the bytes they produce are identical.
- * Both resolve `null` or reject on failure — the normalizer treats either as "no font".
+ * Both resolve `null` or reject on failure — the normalizer treats either as "no font" —
+ * except that an instance larger than `maxBytes` rejects with `CaptureLimitError`.
  */
 export interface FontWasmLoaders {
   decompressWoff2(bytes: Uint8Array): Promise<Uint8Array>;
-  /** harfbuzz-subset instance: pin the given axes, keep all glyphs and `wght`. */
+  /**
+   * harfbuzz-subset instance: pin the given axes, keep all glyphs and `wght`. The result is
+   * never copied out of wasm memory when it exceeds `maxBytes`.
+   */
   instanceAxes(
     bytes: Uint8Array,
     pins: Readonly<Record<string, number>>,
+    maxBytes: number,
   ): Promise<Uint8Array | null>;
 }
 
@@ -88,8 +93,9 @@ export function createFontNormalizer(
     if (pinCount > MAX_PINNED_AXES) return null;
     let instanced: Uint8Array | null;
     try {
-      instanced = await loaders.instanceAxes(bytes, pins);
-    } catch {
+      instanced = await loaders.instanceAxes(bytes, pins, maxBytes);
+    } catch (error) {
+      if (error instanceof CaptureLimitError) throw error;
       return null;
     }
     if (!instanced) return null;
