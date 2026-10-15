@@ -4,7 +4,7 @@
 //! `window.webkit.messageHandlers` in the page world stays empty. The content
 //! world is shared with the hidden capture sessions (`capture_session.rs`),
 //! which also reuse the profile-cookie fetch and PNG encoding below.
-use super::asset_fetch::{self, AssetPolicy, FetchKind};
+use super::asset_fetch::{self, AssetClient, FetchKind};
 use super::PickerAction;
 use base64::Engine;
 use objc2::{
@@ -253,7 +253,8 @@ pub(super) struct ProfileFetch {
     pub(super) page_origin: url::Origin,
     /// The guest's own `navigator.userAgent`, so servers answer as they do the page.
     pub(super) user_agent: Option<String>,
-    pub(super) policy: AssetPolicy,
+    /// The session's client, which also carries where fetches may go.
+    pub(super) client: AssetClient,
 }
 
 /// Fetches `request` with the cookies `store` would send for it (`cookie_header`)
@@ -265,7 +266,7 @@ pub(super) fn fetch_with_profile_cookies(
     request: ProfileFetch,
     done: impl FnOnce(Option<String>) + 'static,
 ) {
-    if !asset_fetch::target_allowed(&request.url, &request.policy) {
+    if !asset_fetch::target_allowed(&request.url, request.client.policy()) {
         return done(None);
     }
     let pending = RefCell::new(Some((request, done)));
@@ -297,11 +298,11 @@ pub(super) fn fetch_with_profile_cookies(
             url,
             kind,
             user_agent,
-            policy,
+            client,
             ..
         } = request;
         tauri::async_runtime::spawn(async move {
-            let asset = asset_fetch::fetch(url, kind, cookie, user_agent, policy).await;
+            let asset = asset_fetch::fetch(url, kind, cookie, user_agent, &client).await;
             dispatch2::DispatchQueue::main().exec_async(move || {
                 let mtm = MainThreadMarker::new().expect("main queue runs on the main thread");
                 (done.into_inner(mtm))(asset);

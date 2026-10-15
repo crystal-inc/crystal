@@ -669,6 +669,7 @@ fn main() {
             .unwrap_err(),
             "invalid-url"
         );
+        let clients_before = asset_fetch::clients_built();
         let id = open("/session-page", Duration::from_secs(60)).unwrap();
         assert_eq!(capture_session::open_count(), 1);
         assert_eq!(
@@ -680,12 +681,21 @@ fn main() {
         assert_eq!(evaluate(&id, "() => undefined", "null", 2000).unwrap(), "null");
         let page: serde_json::Value = serde_json::from_str(&evaluate(
             &id,
-            "async () => { await new Promise((resolve) => requestAnimationFrame(() => resolve())); return { visibility: document.visibilityState, dpr: devicePixelRatio, width: innerWidth, height: innerHeight, title: document.title, pageGlobal: typeof window.pageSecret, bundle: typeof globalThis.__crystalWebCapture, handlers: Object.keys(window.webkit?.messageHandlers ?? {}) }; }",
+            "async () => { await new Promise((resolve) => requestAnimationFrame(() => resolve())); return { visibility: document.visibilityState, dpr: devicePixelRatio, width: innerWidth, height: innerHeight, layoutWidth: document.documentElement.clientWidth, scrollbars: getComputedStyle(document.documentElement).scrollbarWidth, title: document.title, pageGlobal: typeof window.pageSecret, bundle: typeof globalThis.__crystalWebCapture, handlers: Object.keys(window.webkit?.messageHandlers ?? {}) }; }",
             "null",
             5000,
         ).unwrap()).unwrap();
         assert_eq!(page["visibility"], "visible", "{page}");
         assert_eq!((page["width"].as_u64(), page["height"].as_u64()), (Some(1440), Some(900)), "{page}");
+        // The page scrolls (its lazy section is far below), yet lays out the full width: a
+        // classic scrollbar would take ~15 px of it.
+        assert_eq!(page["layoutWidth"], page["width"], "layout width is the viewport width: {page}");
+        assert_eq!(page["scrollbars"], "none", "{page}");
+        assert_eq!(
+            read_js(&guest, "getComputedStyle(document.documentElement).scrollbarWidth"),
+            "auto",
+            "the session's scrollbar style stays out of the visible browser"
+        );
         assert_eq!(page["title"], "Session page", "the page's DOM: {page}");
         assert_eq!(page["pageGlobal"], "undefined", "page globals stay in the page world: {page}");
         assert_eq!(page["bundle"], "undefined", "no bundle is injected: {page}");
@@ -763,7 +773,12 @@ fn main() {
         assert!(fetch("/probe.css", FetchKind::Stylesheet).unwrap().starts_with("data:text/css;base64,"));
         assert_eq!(fetch("/missing", FetchKind::Stylesheet).unwrap(), "");
         assert_eq!(call(&|done| capture_session::fetch(&id, "http://10.0.0.1/a.png", FetchKind::Image, done)).unwrap(), "");
-        println!("PASS fetch per kind with the shared profile's login cookie and the page's user agent");
+        assert_eq!(
+            asset_fetch::clients_built() - clients_before,
+            1,
+            "the session built one asset client at open and reused it for every fetch"
+        );
+        println!("PASS fetch per kind with the shared profile's login cookie and the page's user agent, through one client");
         assert_eq!(open("/missing", Duration::from_secs(60)).unwrap_err(), "navigation-failed:404");
         assert_eq!(capture_session::open_count(), 1, "a failed open has released its slot when it answers");
         let second = open("/session-page", Duration::from_secs(60)).unwrap();

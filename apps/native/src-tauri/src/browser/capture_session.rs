@@ -4,10 +4,11 @@
 //! runs closures the trusted document sends in the isolated `crystal-capture`
 //! content world (page CSP does not govern it, and page scripts never see its
 //! globals), snapshots document regions and fetches assets with the profile's
-//! cookies. Nothing is injected ahead of time: no user script, no message
-//! handler. A session is never shown, holds one of [`MAX_SESSIONS`] slots, and
-//! closes itself after [`SessionConfig::idle`] without a call.
-use super::asset_fetch::{AssetPolicy, FetchKind};
+//! cookies. The only thing injected ahead of time is [`HIDE_SCROLLBARS`], a
+//! style with no script behind it, and no message handler is registered. A
+//! session is never shown, holds one of [`MAX_SESSIONS`] slots, and closes
+//! itself after [`SessionConfig::idle`] without a call.
+use super::asset_fetch::{AssetClient, AssetPolicy, FetchKind};
 use super::capture::{self, ProfileFetch};
 use super::macos;
 use super::DocumentRect;
@@ -29,7 +30,8 @@ use objc2_web_kit::{
     WKAudiovisualMediaTypes, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction,
     WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
     WKNavigationResponsePolicy, WKOpenPanelParameters, WKPermissionDecision, WKSecurityOrigin,
-    WKSnapshotConfiguration, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWindowFeatures,
+    WKSnapshotConfiguration, WKUIDelegate, WKUserScript, WKUserScriptInjectionTime, WKWebView,
+    WKWebViewConfiguration, WKWindowFeatures,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -51,6 +53,18 @@ const MAX_EVALUATE_MS: u32 = 120_000;
 /// Half a point absorbs the page's fractional layout when a snapshot rect is
 /// checked against the viewport (as in the visible guest's snapshot).
 const SNAPSHOT_SLACK: f64 = 0.5;
+
+/// Injected at document start, in the capture world, into every session page
+/// (and only there: each session has its own content controller). A classic
+/// scrollbar — System Settings' "Always", or a mouse attached — would take
+/// ~15 px of the layout, so the page would lay out narrower than the viewport
+/// the server's headless Chromium captures at. Hidden, layout width is the
+/// viewport width; the page can still be scrolled.
+const HIDE_SCROLLBARS: &str = r#"(() => {
+  const style = document.createElement('style');
+  style.textContent = 'html{scrollbar-width:none!important}::-webkit-scrollbar{width:0!important;height:0!important;display:none!important}';
+  (document.head || document.documentElement).append(style);
+})();"#;
 
 /// Answers one session call, exactly once, on the main thread.
 pub(super) type Done = Box<dyn FnOnce(Result<String, String>)>;
@@ -115,6 +129,8 @@ struct SessionState {
     /// The page's own `navigator.userAgent`, sent with native fetches so
     /// servers answer as they do the page.
     user_agent: RefCell<Option<String>>,
+    /// Built once at open and shared by every native fetch of the session.
+    assets: AssetClient,
 }
 
 define_class!(
@@ -443,6 +459,8 @@ pub(super) fn open(
         );
     }
     let url = NSURL::URLWithString(&NSString::from_str(&request.url)).ok_or("invalid-url")?;
+    let assets =
+        AssetClient::new(config.assets.clone()).map_err(|_| "asset-client-unavailable")?;
     let id = NSUUID::UUID().UUIDString().to_string();
     let frame = CGRect::new(
         CGPoint::new(0., 0.),
@@ -450,6 +468,16 @@ pub(super) fn open(
     );
     let window = offscreen_window(mtm, frame.size);
     let config_web = macos::guest_configuration(identifier, mtm);
+    unsafe {
+        let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
+            mtm.alloc(),
+            &NSString::from_str(HIDE_SCROLLBARS),
+            WKUserScriptInjectionTime::AtDocumentStart,
+            true,
+            &capture::world(mtm),
+        );
+        config_web.userContentController().addUserScript(&script);
+    }
     // Nothing plays sound or video from a page nobody can see.
     unsafe { config_web.setMediaTypesRequiringUserActionForPlayback(WKAudiovisualMediaTypes::All) };
     let view = unsafe { WKWebView::initWithFrame_configuration(mtm.alloc(), frame, &config_web) };
@@ -468,6 +496,7 @@ pub(super) fn open(
         next_token: Cell::new(0),
         activity: Cell::new(0),
         user_agent: RefCell::new(None),
+        assets,
     });
     let delegate: Retained<SessionDelegate> = unsafe { msg_send![super(delegate), init] };
     unsafe {
@@ -653,7 +682,7 @@ pub(super) fn fetch(id: &str, url: &str, kind: FetchKind, done: Done) -> Result<
             kind,
             page_origin,
             user_agent: delegate.ivars().user_agent.borrow().clone(),
-            policy: delegate.ivars().config.assets.clone(),
+            client: delegate.ivars().assets.clone(),
         };
         let weak = Weak::from_retained(delegate);
         capture::fetch_with_profile_cookies(&store, request, move |asset| {
