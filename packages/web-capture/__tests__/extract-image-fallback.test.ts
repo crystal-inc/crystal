@@ -71,32 +71,7 @@ const imageNode = (out: Awaited<ReturnType<typeof extractPageLayers>>) => {
 };
 
 describe('extractPageLayers image fallback', () => {
-  it('crops a visible image from the viewport when its fetch fails', async () => {
-    const { host, regions } = fakeHost({ crop: CROP });
-    const out = await extractPageLayers(host, { limits: DEFAULT_CAPTURE_LIMITS, cropFailedImages: true });
-    const node = imageNode(out);
-    expect(out.layerTree.assets).toEqual([{ id: node.assetId, dataUrl: CROP }]);
-    expect(regions).toHaveLength(1);
-    expect(regions[0]).toMatchObject({
-      backgroundOnly: false,
-      layer: imageLayer,
-      documentRect: { x: 15, y: 27, width: 30, height: 40 },
-    });
-    expect(out.missingImages).toBe(0);
-    expect(out.warnings).toEqual([]);
-  });
-
-  it('counts an image that neither the fetch nor the crop could load', async () => {
-    const { host, regions } = fakeHost({ crop: null });
-    const out = await extractPageLayers(host, { limits: DEFAULT_CAPTURE_LIMITS, cropFailedImages: true });
-    expect(imageNode(out).assetId).toBe('missing:0');
-    expect(out.layerTree.assets).toEqual([]);
-    expect(regions).toHaveLength(1);
-    expect(out.missingImages).toBe(1);
-    expect(out.warnings.map((w) => w.code)).toEqual(['EXTRACTOR_PARTIAL']);
-  });
-
-  it('never crops for a host that does not opt in', async () => {
+  it('leaves an image no fetch could load without pixels, and never crops it', async () => {
     const { host, regions } = fakeHost({ crop: CROP });
     const out = await extractPageLayers(host, { limits: DEFAULT_CAPTURE_LIMITS });
     expect(imageNode(out).assetId).toBe('missing:0');

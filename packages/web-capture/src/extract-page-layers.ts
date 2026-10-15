@@ -33,12 +33,6 @@ export interface ExtractPageLayersDeps {
   readonly pageHeight?: number;
   /** `globalThis` key holding the element to capture; absent = the whole document body. */
   readonly rootKey?: string;
-  /**
-   * When an image cannot be read or fetched, crop its pixels through `captureVisualRegion`
-   * instead of leaving it empty. Only a host whose region capture is a cheap snapshot of the
-   * live page sets it.
-   */
-  readonly cropFailedImages?: boolean;
   readonly log?: (event: string, details: Record<string, unknown>) => void;
 }
 
@@ -331,29 +325,7 @@ export async function extractPageLayers(
       } else if (layer.kind === 'svg')
         node = { ...base, kind: 'svg', svg: layer.svg ?? '' };
       else if (layer.kind === 'image') {
-        let asset = layer.src ? await loadAsset(layer.src) : null;
-        // An image the page cannot read and native cannot fetch is still on
-        // screen: a host that can crop it from the viewport keeps its pixels.
-        if (
-          !asset &&
-          deps.cropFailedImages &&
-          assetBytes < limits.maxTotalAssetBytes
-        ) {
-          try {
-            const src = await host.captureVisualRegion({
-              stateKey,
-              index,
-              layer,
-              documentRect: documentRect(layer),
-              backgroundOnly: false,
-              extent: root.rect,
-              timeoutMs: limits.maxEvaluateMs,
-            });
-            if (src) asset = keepAsset(layer.name, src);
-          } catch (error) {
-            deps.log?.('capture: image crop fallback failed', { err: error });
-          }
-        }
+        const asset = layer.src ? await loadAsset(layer.src) : null;
         if (!asset) {
           missingImages += 1;
           if (layer.src) warnImageUnavailable(layer.src);
