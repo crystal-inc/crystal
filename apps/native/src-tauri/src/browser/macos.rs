@@ -1,7 +1,7 @@
 //! Main-thread-owned WKWebView guests. No IPC or app schemes; the only injected
 //! script is the capture bridge, confined to its own content world (`capture.rs`).
 use super::asset_fetch::{self, AssetPolicy};
-use super::capture::{self, CaptureHandler, PendingReply, Reply, StoredCookie};
+use super::capture::{self, CaptureHandler, PendingReply, Reply};
 use super::{
     BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement, PickerAction,
 };
@@ -17,7 +17,7 @@ use objc2_app_kit::{
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{
-    NSArray, NSDictionary, NSError, NSHTTPCookie, NSKeyValueObservingOptions, NSNotification,
+    NSDictionary, NSError, NSKeyValueObservingOptions, NSNotification,
     NSNotificationCenter, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSString,
     NSURLRequest, NSURL, NSUUID,
 };
@@ -28,7 +28,6 @@ use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     ffi::c_void,
-    ptr::NonNull,
     time::Duration,
 };
 use tauri::{ipc::Channel, Manager};
@@ -398,51 +397,19 @@ impl BrowserDelegate {
     /// profile's cookies. `asset_fetch` owns which addresses are reachable.
     fn serve_fetch(&self, url: Option<&str>, reply: HostReply) {
         let ivars = self.ivars();
-        let url = url
-            .and_then(|url| tauri::Url::parse(url).ok())
-            .filter(|url| asset_fetch::target_allowed(url, &ivars.capture_config.assets));
-        let (Some(url), Some(view)) = (url, self.view()) else {
+        let (Some(url), Some(view)) = (url.and_then(|url| tauri::Url::parse(url).ok()), self.view())
+        else {
             return reply.answer(None);
         };
         let store = unsafe { view.configuration().websiteDataStore().httpCookieStore() };
-        let policy = ivars.capture_config.assets.clone();
-        let page_origin = reply.page_origin.clone();
-        let user_agent = ivars.user_agent.borrow().clone();
-        let pending = RefCell::new(Some(reply));
-        let with_cookies = block2::RcBlock::new(move |cookies: NonNull<NSArray<NSHTTPCookie>>| {
-            let Some(reply) = pending.borrow_mut().take() else {
-                return;
-            };
-            let jar: Vec<_> = unsafe { cookies.as_ref() }
-                .iter()
-                .map(|cookie| StoredCookie {
-                    domain: cookie.domain().to_string(),
-                    path: cookie.path().to_string(),
-                    name: cookie.name().to_string(),
-                    value: cookie.value().to_string(),
-                    secure: cookie.isSecure(),
-                    same_site: capture::same_site_policy(
-                        cookie
-                            .sameSitePolicy()
-                            .map(|policy| policy.to_string())
-                            .as_deref(),
-                    ),
-                })
-                .collect();
-            let cookie = capture::cookie_header(&jar, &url, &page_origin);
-            let mtm = MainThreadMarker::new().expect("cookie store completes on the main thread");
-            // The reply is main-thread-only; it travels through the fetch bound to it.
-            let reply = dispatch2::MainThreadBound::new(reply, mtm);
-            let (url, policy, user_agent) = (url.clone(), policy.clone(), user_agent.clone());
-            tauri::async_runtime::spawn(async move {
-                let image = asset_fetch::fetch_image(url, cookie, user_agent, policy).await;
-                dispatch2::DispatchQueue::main().exec_async(move || {
-                    let mtm = MainThreadMarker::new().expect("main queue runs on the main thread");
-                    reply.into_inner(mtm).answer(image);
-                });
-            });
-        });
-        unsafe { store.getAllCookies(&with_cookies) };
+        let request = capture::ProfileFetch {
+            url,
+            kind: asset_fetch::FetchKind::Image,
+            page_origin: reply.page_origin.clone(),
+            user_agent: ivars.user_agent.borrow().clone(),
+            policy: ivars.capture_config.assets.clone(),
+        };
+        capture::fetch_with_profile_cookies(&store, request, move |asset| reply.answer(asset));
     }
     fn deny(&self, notice: &str) {
         *self.ivars().notice.borrow_mut() = Some(notice.into());
@@ -521,7 +488,7 @@ fn is_focused(view: &WKWebView) -> bool {
         .and_then(|responder| responder.downcast::<NSView>().ok())
         .is_some_and(|responder| responder.isDescendantOf(view))
 }
-fn allowed_url(value: &str, denied: &[url::Origin]) -> bool {
+pub(super) fn allowed_url(value: &str, denied: &[url::Origin]) -> bool {
     let full_scheme = value
         .get(..7)
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"))
@@ -652,6 +619,33 @@ fn profile(identifier: &str) -> Retained<WKWebsiteDataStore> {
         }).clone()
     })
 }
+/// Origins no guest may navigate to: the trusted document's own dev server.
+pub(super) fn denied_origins(app: &tauri::AppHandle) -> Vec<url::Origin> {
+    app.config()
+        .build
+        .dev_url
+        .as_ref()
+        .map(|url| url.origin())
+        .into_iter()
+        .collect()
+}
+/// A configuration on the shared guest profile, as every guest web view
+/// starts — the visible browser and the hidden capture sessions alike, so a
+/// page answers both the same way and both carry the same login.
+pub(super) fn guest_configuration(
+    identifier: &str,
+    mtm: MainThreadMarker,
+) -> Retained<WKWebViewConfiguration> {
+    let config = unsafe { WKWebViewConfiguration::new(mtm) };
+    unsafe {
+        config.setWebsiteDataStore(&profile(identifier));
+        // WK's macOS UA omits Safari, so sites can serve a legacy, fixed-width
+        // layout. Preserve the system WebKit UA and append its frozen Safari
+        // compatibility token; keep it stable across resize to retain page state.
+        config.setApplicationNameForUserAgent(Some(&NSString::from_str("Safari/605.1.15")));
+    }
+    config
+}
 pub fn create(
     app: &tauri::AppHandle,
     id: String,
@@ -668,14 +662,10 @@ pub fn create(
     // The trusted runtime retains main. Clone a strong reference on its main thread.
     let main_view =
         unsafe { Retained::retain(main as *mut WKWebView) }.ok_or("Main webview is unavailable")?;
-    let mut denied_origins = Vec::new();
-    if let Some(url) = app.config().build.dev_url.as_ref() {
-        denied_origins.push(url.origin());
-    }
     create_on_view(
         main_view,
         &app.config().identifier,
-        denied_origins,
+        denied_origins(app),
         CaptureConfig::default(),
         id.clone(),
         initial_url,
@@ -714,15 +704,8 @@ pub(super) fn create_on_view(
             return Err("Enter a full HTTP or HTTPS web address".into());
         }
     }
-    let config = unsafe { WKWebViewConfiguration::new(mtm) };
-    let profile = profile(identifier);
-    unsafe {
-        config.setWebsiteDataStore(&profile);
-        // WK's macOS UA omits Safari, so sites can serve a legacy, fixed-width
-        // layout. Preserve the system WebKit UA and append its frozen Safari
-        // compatibility token; keep it stable across resize to retain page state.
-        config.setApplicationNameForUserAgent(Some(&NSString::from_str("Safari/605.1.15")));
-    }
+    let config = guest_configuration(identifier, mtm);
+    let profile = unsafe { config.websiteDataStore() };
     // The web view copies its configuration at init, so the bridge goes in first.
     let handler = CaptureHandler::new(mtm);
     let controller = unsafe { config.userContentController() };

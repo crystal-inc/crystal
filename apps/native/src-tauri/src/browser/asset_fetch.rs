@@ -1,9 +1,10 @@
-//! The native image fetch a capture falls back to when the page itself could not
+//! The native asset fetch a capture falls back to when the page itself could not
 //! read an asset (no CORS). It carries the guest profile's cookies, so it is a
 //! request the PAGE chose and Crystal makes: page CSS can name any URL. Only
 //! public http(s) hosts are reachable — checked on the URL, again on every
 //! address DNS returns (the connection only ever uses those), and again on every
-//! redirect hop — and only `image/*` bodies under the byte cap come back.
+//! redirect hop — and only bodies of the requested [`FetchKind`] under its byte
+//! cap come back.
 use base64::Engine;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use std::{
@@ -12,8 +13,69 @@ use std::{
     time::Duration,
 };
 
-/// One fetched asset, raw bytes (the page applies the same budget, `capture-limits.ts`).
-pub(super) const MAX_ASSET_BYTES: usize = 5_000_000;
+/// What a fetch is for. Each kind accepts only its own media types and has its
+/// own byte cap (the page applies the same budgets, `capture-limits.ts`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FetchKind {
+    Image,
+    Font,
+    Stylesheet,
+}
+impl FetchKind {
+    /// The lower-case wire name a caller sends (`"image" | "font" | "stylesheet"`).
+    pub(super) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "image" => Some(Self::Image),
+            "font" => Some(Self::Font),
+            "stylesheet" => Some(Self::Stylesheet),
+            _ => None,
+        }
+    }
+    /// Raw body bytes one fetch of this kind may return.
+    pub(super) fn max_bytes(self) -> usize {
+        match self {
+            Self::Image | Self::Font => 5_000_000,
+            Self::Stylesheet => 2_000_000,
+        }
+    }
+    pub(super) fn accept(self) -> &'static str {
+        match self {
+            Self::Image => "image/*",
+            Self::Font => "font/*, application/font-woff2, application/font-woff, application/x-font-ttf, application/x-font-otf, application/vnd.ms-fontobject, application/octet-stream;q=0.5",
+            Self::Stylesheet => "text/css",
+        }
+    }
+    /// The `type/subtype` of a Content-Type this kind accepts, lowercased, or
+    /// `None`. Only token characters survive, so it is safe inside a `data:` URL.
+    pub(super) fn media_type(self, content_type: &str) -> Option<String> {
+        let essence = media_essence(content_type)?;
+        let accepted = match self {
+            Self::Image => essence.starts_with("image/"),
+            Self::Font => {
+                essence.starts_with("font/")
+                    || matches!(
+                        essence.as_str(),
+                        "application/font-woff"
+                            | "application/font-woff2"
+                            | "application/x-font-ttf"
+                            | "application/x-font-otf"
+                            | "application/vnd.ms-fontobject"
+                            | "application/octet-stream"
+                    )
+            }
+            Self::Stylesheet => essence == "text/css",
+        };
+        accepted.then_some(essence)
+    }
+}
+/// A Content-Type's lowercased `type/subtype`, both halves non-empty tokens.
+fn media_essence(content_type: &str) -> Option<String> {
+    let essence = content_type.split(';').next()?.trim().to_ascii_lowercase();
+    let (kind, subtype) = essence.split_once('/')?;
+    let token = |c: char| c.is_ascii_alphanumeric() || "!#$&-^_.+".contains(c);
+    let valid = |part: &str| !part.is_empty() && part.chars().all(token);
+    (valid(kind) && valid(subtype)).then_some(essence)
+}
 const TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_REDIRECTS: usize = 5;
 
@@ -102,15 +164,6 @@ fn public_v4(ip: Ipv4Addr) -> bool {
         || (a == 100 && (64..128).contains(&b)))
 }
 
-/// The `type/subtype` of an `image/*` Content-Type, lowercased, or `None`.
-/// Only token characters survive, so the value is safe inside a `data:` URL.
-pub(super) fn image_media_type(content_type: &str) -> Option<String> {
-    let essence = content_type.split(';').next()?.trim().to_ascii_lowercase();
-    let subtype = essence.strip_prefix("image/")?;
-    let token = |c: char| c.is_ascii_alphanumeric() || "!#$&-^_.+".contains(c);
-    (!subtype.is_empty() && subtype.chars().all(token)).then_some(essence)
-}
-
 /// Resolves names the system way, then keeps only public addresses: a name
 /// that points at the local network is refused even when the URL looked fine.
 struct PublicResolver;
@@ -162,9 +215,11 @@ fn asset_client(policy: &AssetPolicy) -> reqwest::Result<reqwest::Client> {
         .build()
 }
 
-/// Fetches one image as a `data:` URL, or `None` for anything refused or failed.
-pub(super) async fn fetch_image(
+/// Fetches one asset of `kind` as a `data:` URL, or `None` for anything
+/// refused or failed.
+pub(super) async fn fetch(
     url: tauri::Url,
+    kind: FetchKind,
     cookie: Option<String>,
     user_agent: Option<String>,
     policy: AssetPolicy,
@@ -172,8 +227,11 @@ pub(super) async fn fetch_image(
     if !target_allowed(&url, &policy) {
         return None;
     }
+    let max_bytes = kind.max_bytes();
     let client = asset_client(&policy).ok()?;
-    let mut request = client.get(url).header(reqwest::header::ACCEPT, "image/*");
+    let mut request = client
+        .get(url)
+        .header(reqwest::header::ACCEPT, kind.accept());
     if let Some(cookie) = cookie {
         request = request.header(reqwest::header::COOKIE, cookie);
     }
@@ -184,11 +242,11 @@ pub(super) async fn fetch_image(
     if !response.status().is_success()
         || response
             .content_length()
-            .is_some_and(|len| len > MAX_ASSET_BYTES as u64)
+            .is_some_and(|len| len > max_bytes as u64)
     {
         return None;
     }
-    let media_type = image_media_type(
+    let media_type = kind.media_type(
         response
             .headers()
             .get(reqwest::header::CONTENT_TYPE)?
@@ -197,7 +255,7 @@ pub(super) async fn fetch_image(
     )?;
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.ok()? {
-        if body.len() + chunk.len() > MAX_ASSET_BYTES {
+        if body.len() + chunk.len() > max_bytes {
             return None;
         }
         body.extend_from_slice(&chunk);
@@ -309,16 +367,97 @@ mod tests {
     }
 
     #[test]
+    fn each_kind_parses_from_its_wire_name_only() {
+        assert_eq!(FetchKind::parse("image"), Some(FetchKind::Image));
+        assert_eq!(FetchKind::parse("font"), Some(FetchKind::Font));
+        assert_eq!(FetchKind::parse("stylesheet"), Some(FetchKind::Stylesheet));
+        for refused in ["Image", "Font", "css", "", "document"] {
+            assert_eq!(FetchKind::parse(refused), None, "{refused}");
+        }
+    }
+
+    #[test]
+    fn font_bodies_are_accepted_only_for_fonts() {
+        for accepted in [
+            "font/woff2",
+            "Font/TTF; charset=binary",
+            "application/font-woff",
+            "application/font-woff2",
+            "application/x-font-ttf",
+            "application/x-font-otf",
+            "application/vnd.ms-fontobject",
+            "application/octet-stream",
+        ] {
+            let essence = accepted
+                .split(';')
+                .next()
+                .unwrap()
+                .trim()
+                .to_ascii_lowercase();
+            assert_eq!(
+                FetchKind::Font.media_type(accepted).as_deref(),
+                Some(essence.as_str()),
+                "{accepted}"
+            );
+            assert_eq!(FetchKind::Image.media_type(accepted), None, "{accepted}");
+            assert_eq!(
+                FetchKind::Stylesheet.media_type(accepted),
+                None,
+                "{accepted}"
+            );
+        }
+        for refused in [
+            "image/png",
+            "text/css",
+            "text/html",
+            "font/",
+            "application/json",
+        ] {
+            assert_eq!(FetchKind::Font.media_type(refused), None, "{refused}");
+        }
+    }
+
+    #[test]
+    fn stylesheets_are_text_css_only() {
+        assert_eq!(
+            FetchKind::Stylesheet
+                .media_type("text/css; charset=utf-8")
+                .as_deref(),
+            Some("text/css")
+        );
+        for refused in [
+            "text/plain",
+            "text/html",
+            "image/png",
+            "font/woff2",
+            "application/octet-stream",
+        ] {
+            assert_eq!(FetchKind::Stylesheet.media_type(refused), None, "{refused}");
+        }
+        assert_eq!(FetchKind::Image.media_type("text/css"), None);
+        assert_eq!(FetchKind::Font.media_type("text/css"), None);
+        assert_eq!(
+            FetchKind::Image.media_type("image/png").as_deref(),
+            Some("image/png")
+        );
+    }
+
+    #[test]
+    fn each_kind_has_its_own_byte_cap_and_accept_header() {
+        assert_eq!(FetchKind::Image.max_bytes(), 5_000_000);
+        assert_eq!(FetchKind::Font.max_bytes(), 5_000_000);
+        assert_eq!(FetchKind::Stylesheet.max_bytes(), 2_000_000);
+        assert_eq!(FetchKind::Image.accept(), "image/*");
+        assert_eq!(FetchKind::Stylesheet.accept(), "text/css");
+        assert!(FetchKind::Font.accept().contains("font/*"));
+    }
+
+    #[test]
     fn image_content_types_only() {
-        assert_eq!(image_media_type("image/png").as_deref(), Some("image/png"));
-        assert_eq!(
-            image_media_type("Image/GIF; charset=x").as_deref(),
-            Some("image/gif")
-        );
-        assert_eq!(
-            image_media_type("image/svg+xml").as_deref(),
-            Some("image/svg+xml")
-        );
+        let image = |value: &str| FetchKind::Image.media_type(value);
+        assert_eq!(image("image/png").as_deref(), Some("image/png"));
+        assert_eq!(image("Image/GIF; charset=x").as_deref(), Some("image/gif"));
+        assert_eq!(image("image/svg+xml").as_deref(), Some("image/svg+xml"));
         for refused in [
             "text/html",
             "application/octet-stream",
@@ -327,7 +466,7 @@ mod tests {
             "imagepng",
             "",
         ] {
-            assert_eq!(image_media_type(refused), None, "{refused}");
+            assert_eq!(image(refused), None, "{refused}");
         }
     }
 }
