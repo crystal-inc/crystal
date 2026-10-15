@@ -30,6 +30,7 @@ import type { DirtyFlags } from '../../types';
 import { ALL_SENTINEL } from '../../core/DirtyTracker';
 import type {
   FlatChromeState,
+  FlatSceneReveal,
   FlatChromeLabel,
   FlatChromeRect,
 } from './encodeChrome';
@@ -51,7 +52,7 @@ import { collectComponentSetOutlinesChrome } from './collectComponentSetOutlines
 import { collectPathEditChrome } from './collectPathEditChrome';
 import { collectPenCreationChrome } from './collectPenCreationChrome';
 import {
-  collectContainerLabelsChrome,
+  containerLabelChrome,
   laidOutContainerLabels,
   createCanvasLabelMeasurer,
   type CollectContainerLabelsChromeInputs,
@@ -61,7 +62,16 @@ import {
   labelHitDistance,
   type LabelHitInfo,
 } from '../../interactions/helpers/chromeHitTest';
-import type { LabelMeasure } from '../../rendering/helpers/containerLabelLayout';
+import type {
+  LabelMeasure,
+  LaidOutContainerLabel,
+} from '../../rendering/helpers/containerLabelLayout';
+import {
+  boxLabelBounds,
+  projectBoxLabelPlacement,
+} from '../../rendering/helpers/boxLabelPlacement';
+import type { ContainerLabelPresentation } from '../../rendering/helpers/containerLabelPresentation';
+import { CONTAINER_LABEL_HOVER_ALPHA } from '../../config';
 import type { MarqueeState } from '../../interactions/gestures/MarqueeInteraction';
 import type { PenPreviewState } from './penChromeTypes';
 import { COMPONENT_SELECTION_COLOR } from '../../config';
@@ -247,6 +257,11 @@ export class ChromeProducer {
    * full `getAllNodes()` walk + per-label `measureText`.
    */
   private cachedLabels: readonly FlatChromeLabel[] | null = null;
+  // Owner: this producer; one latest layout, invalidated with cachedLabels on
+  // label-relevant inputs and cleared with its cache scope on disposal.
+  private readonly laidOutLabels = this.cacheScope.slot<
+    readonly LaidOutContainerLabel[]
+  >([]);
   private readonly labelPreparation: ContainerLabelPreparation;
   private cachedLabelSource: ReturnType<
     ContainerLabelPreparation['read']
@@ -301,6 +316,7 @@ export class ChromeProducer {
     this.labelPreparation = new ContainerLabelPreparation(context);
     this.cacheScope.own(() => {
       this.cachedLabels = null;
+      this.laidOutLabels.current = [];
       this.cachedLabelSource = null;
       this.lastScale = Number.NaN;
       this.cachedGrids = null;
@@ -621,13 +637,14 @@ export class ChromeProducer {
         nodeChangeTouches(dirty, LABEL_RELEVANT_KEYS);
     }
     if (rebuildLabels) {
-      this.cachedLabels =
+      this.laidOutLabels.current =
         labelSource === null
           ? []
-          : collectContainerLabelsChrome(
+          : laidOutContainerLabels(
               this.labelInputs(labelSource.graph),
               labelSource.labels,
             );
+      this.cachedLabels = this.laidOutLabels.current.map(containerLabelChrome);
       this.cachedLabelSource = labelSource;
       this.lastScale = viewport.scale;
     }
@@ -800,6 +817,29 @@ export class ChromeProducer {
     return quads;
   }
 
+  readContainerLabel(nodeId: string): ContainerLabelPresentation | null {
+    if (this.disposed || !this.context.lodFlags.showContainerLabels)
+      return null;
+    const label = this.laidOutLabels.current.find(
+      (item) => item.nodeId === nodeId,
+    );
+    if (!label) return null;
+    const quad = label.bounds.quad;
+    const placement = projectBoxLabelPlacement(
+      label.placement,
+      this.context.state.getViewport(),
+    );
+    return {
+      placement,
+      bounds: boxLabelBounds(placement, {
+        width: Math.hypot(quad[1].x - quad[0].x, quad[1].y - quad[0].y),
+        height: Math.hypot(quad[3].x - quad[0].x, quad[3].y - quad[0].y),
+      }),
+      opacity:
+        label.hovered && !label.selected ? CONTAINER_LABEL_HOVER_ALPHA : 1,
+    };
+  }
+
   hitTestLabel(screenX: number, screenY: number): string | null {
     return pickLabelAt(screenX, screenY, this.labelHitQuads());
   }
@@ -812,8 +852,14 @@ export class ChromeProducer {
   }
 
   /** Build + encode the per-frame chrome buffer for `core.setChrome(bytes)`. */
-  serialize(dirty?: DirtyFlags): Uint8Array {
-    return serializeChrome(this.build(dirty), this.encodeText);
+  serialize(
+    dirty?: DirtyFlags,
+    sceneReveals: readonly FlatSceneReveal[] = [],
+  ): Uint8Array {
+    return serializeChrome(
+      { ...this.build(dirty), sceneReveals },
+      this.encodeText,
+    );
   }
 
   /**

@@ -1,12 +1,13 @@
 import { useRef, type KeyboardEvent } from 'react';
 import type { EditorDevtoolsTab } from '../useEditorDevtools';
 
-const TABS: readonly EditorDevtoolsTab[] = ['performance', 'logs', 'autocomplete'];
+const TABS: readonly EditorDevtoolsTab[] = ['performance', 'logs', 'autocomplete', 'animations'];
 
 const TAB_LABELS: Record<EditorDevtoolsTab, string> = {
   performance: 'Performance',
   logs: 'Logs',
   autocomplete: 'Autocomplete',
+  animations: 'Animations',
 };
 
 export const editorDevtoolsTabId = (tab: EditorDevtoolsTab) => `editor-devtools-tab-${tab}`;

@@ -1,6 +1,8 @@
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useCallback, useState } from 'react';
 import { ChatAdd, SelectPoint3d } from '@repo/ui-kit/icons';
+import { TaskAgentWorkIndicator } from '@/features/agent/ui/TaskAgentWorkIndicator';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import {
@@ -269,28 +271,6 @@ const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
 const ACTION_CONTROL_CLASS =
   'flex shrink-0 items-center justify-center rounded-[12px] bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:ring-offset-2';
 
-function AiFlowTaskStatus({
-  running,
-}: Readonly<{
-  running: boolean;
-}>) {
-  if (!running) return null;
-
-  return (
-    <span
-      aria-hidden='true'
-      data-ai-flow-task-status
-      className='ml-auto flex shrink-0 items-center'
-    >
-      <span
-        aria-hidden='true'
-        data-ai-flow-task-loading
-        className='block h-[13px] w-[13px] shrink-0 animate-spin rounded-full border-[1.5px] border-current border-r-transparent text-foreground-subtle motion-reduce:animate-none'
-      />
-    </span>
-  );
-}
-
 /**
  * Default left-panel view: workspace actions, the task list, and the layer
  * tree. Tasks belong to the shared workspace model, so this remains in step
@@ -310,6 +290,7 @@ export function SidebarHomeView() {
 
 function SidebarHomeViewContent() {
   const workSpace = useWorkSpace();
+  const document = useWorkspaceDoc();
   const tasksWidth = useAppShellLeftPanelController({
     defaultSize: PROPERTIES_PANEL_DEFAULT_WIDTH,
     persistence: editorPanelPersistence({
@@ -637,7 +618,7 @@ function SidebarHomeViewContent() {
                       onClick={() => workSpace.selectSession(session.id)}
                     >
                       <span className='truncate'>{session.title}</span>
-                      <AiFlowTaskStatus running={session.running} />
+                      <TaskAgentWorkIndicator document={document} sessionId={session.id} running={session.running} />
                     </AppShell.Menu.Button>
                   ))}
                 </div>

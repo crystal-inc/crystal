@@ -541,7 +541,11 @@ function ProductRuntime({ composition }: ProductAppProps) {
       </ApiProvider>
       {/* One route-independent profiler shell. It sits outside the product
           boundary so opening the profiler never records the tool itself. */}
-      {import.meta.env.DEV ? <EditorDevtools /> : null}
+      {import.meta.env.DEV ? (
+        <AgentSessionProvider service={composition.services.agent}>
+          <EditorDevtools />
+        </AgentSessionProvider>
+      ) : null}
     </RouterProvider>
   );
 }

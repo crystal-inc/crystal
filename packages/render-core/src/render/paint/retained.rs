@@ -681,6 +681,7 @@ mod tests {
         modifiers: &'a crate::scene::modifiers::Modifiers,
     ) -> PaintPass<'a> {
         PaintPass {
+            scene_reveals: &[],
             pool,
             modifiers,
             tile_world: skia_safe::Rect::from_xywh(0.0, 0.0, 192.0, 192.0),
