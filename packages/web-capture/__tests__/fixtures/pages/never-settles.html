@@ -1,0 +1,16 @@
+<!doctype html>
+<html>
+  <head>
+    <style>body { margin: 0; }</style>
+  </head>
+  <body>
+    <p id="ticker">0</p>
+    <script>
+      // The DOM never stops changing, so the page never reaches visual stability.
+      let n = 0;
+      setInterval(() => {
+        document.getElementById('ticker').textContent = String(++n);
+      }, 20);
+    </script>
+  </body>
+</html>

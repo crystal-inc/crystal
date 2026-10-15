@@ -12,11 +12,21 @@ export {
   type PageLayerExtractionV1,
 } from './extract-page-layers';
 export {
+  CaptureFailedError,
   CaptureLimitError,
+  CaptureRootNotFoundError,
   CaptureTimeoutError,
   type CaptureHost,
+  type LoadedAssetKind,
+  type LoadedStyleSheet,
   type VisualRegionRequest,
 } from './capture-host';
+export { capturePage } from './capture-page';
+export type {
+  CaptureMetrics,
+  CapturePageOptions,
+  CaptureResult,
+} from './capture-options';
 export { DEFAULT_CAPTURE_LIMITS, type CaptureLimits } from './capture-limits';
 export { raceAbort, withinMs } from './capture-deadline';
 export { fetchAssetInPage } from './in-page/fetch-asset';

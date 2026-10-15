@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@repo/api-contracts": "workspace:*",
+    "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "harfbuzzjs": "^1.2.0",
     "wawoff2": "2.0.1"

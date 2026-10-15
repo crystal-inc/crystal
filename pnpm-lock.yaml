@@ -1435,6 +1435,9 @@ importers:
       '@repo/api-contracts':
         specifier: workspace:*
         version: link:../server/api-contracts
+      '@repo/engine':
+        specifier: workspace:*
+        version: link:../engine
       '@repo/paint':
         specifier: workspace:*
         version: link:../paint
