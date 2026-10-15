@@ -1,12 +1,16 @@
+import { generateId, createCacheScope } from '@repo/shared';
+import type { PresenceProvider } from '../core/PresenceProvider';
+import { createAuthoredLocalScenePublisher } from '../core/AuthoredLocalScenePublisher';
 import {
   changedTransformCyclePath,
   createGeometryPlanCycleDetector,
 } from './sceneGeometry/planCycles';
 import {
   getParentingConfig,
+  normalizeTransformForWrite,
+  type BaseNode,
   isAutoFittingContainer,
   type NodeComponents,
-  type BaseNode,
 } from '@repo/engine/nodes';
 import {
   EditIntentRejectedError,
@@ -16,16 +20,18 @@ import {
   type PreparedContainerWrap,
   type PreparedWrapTransform,
 } from '@repo/engine/operations';
-import type {
-  ComponentIndexReader,
-  LocalScene,
-  OverlayOwner,
-  OwnedLocalScene,
-  SceneGraphLike,
+import {
+  SceneGraph,
+  type ComponentIndexReader,
+  type LocalScene,
+  type LocalSceneComponentPatch,
+  type OverlayOwner,
+  type OwnedLocalScene,
+  type SceneGraphLike,
+  type SceneGraphCausalSubscription,
+  type SceneGraphWriteFact,
 } from '@repo/engine/scene';
-import { SceneGraph } from '@repo/engine/scene';
-import type { CanvasStateProvider } from '../types';
-import type { DirtyFlags } from '../types';
+import type { CanvasStateProvider, DirtyFlags } from '../types';
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import { ALL_SENTINEL } from '../core/DirtyTracker';
 import type { EngineSystem } from './SystemLayer';
@@ -36,6 +42,7 @@ import {
 import { committedConstraintSizeToken } from '../interactions/constraintCommitCoordinator';
 import {
   resolvedInstanceGeometryGraph,
+  hasUnprovedInstanceGeometry,
   type ResolvedInstanceGeometryGraph,
 } from '../rendering/helpers/effectiveSceneGraph';
 import { projectPlannedEditIntents } from '../interactions/projectPlannedEditIntents';
@@ -69,7 +76,6 @@ import {
   geometryPlansEqual,
   geometryValueEqual,
   graphGeometryRead,
-  localGeometryRead,
   mergeDesiredGeometry,
   mergeGeometryPlans,
   patchedGeometryRead,
@@ -81,6 +87,8 @@ import type { NodeComponentOverride } from '../core/PresenceProvider';
 import {
   ZERO_GEOMETRY_FRAME_STATS,
   isCurrentFlexFractionalTransform,
+  markCurrentFlexFractionalTransform,
+  type GeometryTransformField,
 } from './sceneGeometry/types';
 import {
   GEOMETRY_QUANTITIES,
@@ -118,7 +126,12 @@ import {
   type TextMeasurementAdmission,
 } from '../text-metrics/types';
 import { getActiveTextLayoutMetricsProvider } from '../text-metrics/activeTextLayoutMetricsProvider';
-import { createCacheScope } from '@repo/shared';
+import { PendingConstraintBaselines } from './sceneGeometry/constraintBaselines';
+import {
+  GeometryInputLedger,
+  GeometryOutputCollector,
+  outputKey,
+} from './sceneGeometry/causalGeometry';
 
 export { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
 export {
@@ -685,9 +698,11 @@ export class SceneGeometryProjection {
           };
         }
         executedTaskCount += worklist?.length ?? 0;
+        options.outputTracking?.beginStage();
         const beforeStage = patches;
         const start = stageMs ? performance.now() : 0;
         let desired: SceneGeometryPlan;
+        const reported = options.outputTracking ? new Set<string>() : undefined;
         try {
           const project = stage.project;
           // Providers can replace exported stage methods during this call.
@@ -697,6 +712,17 @@ export class SceneGeometryProjection {
             project === CANONICAL_DEFAULT_STAGE_METHODS[stageIndex]?.project;
           desired = Reflect.apply(project, stage, [
             {
+              ...(options.outputTracking
+                ? {
+                    baselineResource: (id, version) =>
+                      options.outputTracking!.baselineResource(id, version),
+                    deferOutput: (id) => options.outputTracking!.defer(id),
+                    reportOutput: (scope) => {
+                      reported!.add(outputKey(scope.nodeId, scope.field));
+                      options.outputTracking!.report(scope);
+                    },
+                  }
+                : {}),
               baseRead: read,
               read: ownsTransformPlan
                 ? ownedTransformGeometryRead(read, patches)
@@ -706,6 +732,7 @@ export class SceneGeometryProjection {
                 ? {}
                 : { getDefaultStageCandidates }),
               previousContainerSizes,
+              constraintBaselines: options.constraintBaselines,
               environment: this.environment,
               textLayoutMetrics,
               activeTextCreationProperties:
@@ -788,6 +815,20 @@ export class SceneGeometryProjection {
             ],
             stageDurations: collectStageDurations(stageMs),
           };
+        }
+        if (options.outputTracking) {
+          for (const [id, patch] of desired) {
+            const before = patchedGeometryRead(read, patches).getNode(id)
+              ?.components.transform;
+            for (const field of ['x', 'y', 'width', 'height'] as const) {
+              if (
+                patch.transform?.[field] !== undefined &&
+                patch.transform[field] !== before?.[field] &&
+                !reported!.has(outputKey(id, field))
+              )
+                options.outputTracking.unknown(id, field);
+            }
+          }
         }
         patches = ownsTransformPlan
           ? mergeCanonicalTransformPlans(read, patches, desired)
@@ -962,17 +1003,19 @@ function sceneGeometryReadGraph(
 }
 
 /**
- * What {@link SceneGeometrySystem} writes once `sourcePatches` commit, so a
- * gesture can preview exactly it; `null` when it would write nothing.
+ * Geometry that settles once `sourcePatches` commit (privately or canonically),
+ * so a gesture can preview it over its rendered baseline. This read-only plan
+ * grants no publication authority; `null` means no derived geometry.
  */
 export function projectCommitGeometry(
   projection: SceneGeometryProjection,
   state: CanvasStateProvider,
   sourcePatches: SceneGeometryPlan,
   previousContainerSizes: ReadonlyMap<string, GeometrySize>,
+  baselineGraph: SceneGraphLike = state.getGraph(),
 ): SceneGeometryPlan | null {
   if (sourcePatches.size === 0) return null;
-  const readGraph = sceneGeometryReadGraph(state, state.getGraph());
+  const readGraph = sceneGeometryReadGraph(state, baselineGraph);
   const read = patchedGeometryRead(graphGeometryRead(readGraph), sourcePatches);
   const editingNodeId = state.getEditingState().nodeId;
   const result = projection.project(read, {
@@ -999,6 +1042,21 @@ export function projectCommitGeometry(
  */
 export const SCENE_GEOMETRY_SYSTEM_NAME = 'sceneGeometry';
 
+/** Only finite sizing modes are retained, never nodes or observer events. */
+function privateSizingModes(node: BaseNode) {
+  const layout = node.components.children?.flexLayout?.sizing;
+  const item = node.components.layoutChild?.sizing;
+  return {
+    width: {
+      hug: layout?.horizontal === 'hug',
+      fill: item?.horizontal === 'fill',
+    },
+    height: {
+      hug: layout?.vertical === 'hug',
+      fill: item?.vertical === 'fill',
+    },
+  };
+}
 const CANONICAL_PROJECTION_PROJECT = Object.getOwnPropertyDescriptor(
   SceneGeometryProjection.prototype,
   'project',
@@ -1010,9 +1068,24 @@ export class SceneGeometrySystem implements EngineSystem {
   private context!: SharedEngineContext;
   private readonly projection: SceneGeometryProjection;
   private graph: SceneGraphLike | null = null;
+  private readonly inputLedger = new GeometryInputLedger();
+  private readonly pendingConstraints = new PendingConstraintBaselines();
+  private causalUnsubscribe: (() => void) | null = null;
+  private localUnsubscribe: (() => void) | null = null;
+  private readonly backgroundOwner = Symbol('derived-geometry-background');
+  private background: OwnedLocalScene | null = null;
+  /** Sparse pending effective outputs, bounded by live canonical node fields. */
+  private privatePatches = new Map<string, LocalSceneComponentPatch>();
+  private publishing = false;
   private version = -1;
   private geometryDeferred = false;
   private readonly cacheScope = createCacheScope();
+  /** System-owned evidence for private-axis sizing transitions; refreshed on
+   * causal writes/settlement, bounded by private nodes, cleared on rebind/destroy. */
+  private readonly privateSizing = this.cacheScope.map<
+    string,
+    ReturnType<typeof privateSizingModes>
+  >();
   /** Owner: this system, capacity1 scalar epoch. Certifies a successful zero-patch
    * default sync of an instance/Flex/auto-fit/auto-text-free native scene. Valid only
    * while its complete native non-position epoch is unchanged. Rebind/full retry
@@ -1075,13 +1148,25 @@ export class SceneGeometrySystem implements EngineSystem {
 
   init(context: SharedEngineContext): void {
     this.context = context;
+    this.localUnsubscribe =
+      context.localScene?.subscribe((change) => {
+        if (
+          change.owner === null &&
+          (change.kind === 'release' || change.kind === 'rebind')
+        ) {
+          this.background = null;
+          this.privatePatches.clear();
+          this.privateSizing.clear();
+          this.geometryDeferred = true;
+        }
+      }) ?? null;
     this.rebind(context.state.getGraph());
   }
 
   update(dirty?: DirtyFlags): void {
     const graph = this.context.state.getGraph();
     if (graph !== this.graph) this.rebind(graph);
-    if (this.context.state.canCommitDerivedGeometry?.() === false) {
+    if (this.context.state.canProjectDerivedGeometry?.() === false) {
       this.fixedFreeTranslationEpoch.current = null;
       // Remote checkpoints already contain canonical geometry. Remember their
       // current sizes so resuming does not replay a stale parent resize.
@@ -1237,11 +1322,16 @@ export class SceneGeometrySystem implements EngineSystem {
           : dependencies;
     }
     const editingNodeId = this.context.state.getEditingState().nodeId;
+    const outputs = new GeometryOutputCollector(this.inputLedger, graph, (id) =>
+      hasUnprovedInstanceGeometry(readGraph, id),
+    );
     const result = this.projection.project(
       graphGeometryRead(readGraph),
       {
         ...(invalidations === undefined ? {} : { invalidations }),
         previousContainerSizes: previousSizes,
+        outputTracking: outputs,
+        constraintBaselines: this.pendingConstraints.read(),
         measureStages: this.measureStages,
         ...(editingNodeId
           ? {
@@ -1286,11 +1376,14 @@ export class SceneGeometrySystem implements EngineSystem {
       stages: result.stageDurations,
     };
 
-    if (result.patches.size > 0 && isWritableGeometry(result)) {
-      this.context.state.commitEphemeral(() =>
-        writeGeometryPlan(graph, result.patches),
+    if (isWritableGeometry(result)) {
+      this.applyOutputs(graph, result, outputs, dirty);
+      this.pendingConstraints.capture(
+        graph,
+        patchedGeometryRead(graphGeometryRead(readGraph), this.privatePatches),
+        this.privatePatches,
+        previousSizes,
       );
-      this.refeed(dirty, result.patches);
     }
     const census = { simple: true };
     this.previousContainerSizes = this.captureContainerSizes(
@@ -1315,6 +1408,190 @@ export class SceneGeometrySystem implements EngineSystem {
     ) {
       this.fixedFreeTranslationEpoch.current = nativeAfter.nonPositionVersion;
     }
+  }
+
+  /** An explicit canonical replacement wins over the prior private result.
+   * This grants no derived publication permission, including on receiving peers. */
+  private retireReplacedPrivateFields(
+    graph: SceneGraphLike,
+    facts: readonly SceneGraphWriteFact[],
+  ): void {
+    const touched = new Map<string, Set<string>>();
+    for (const fact of facts) {
+      if (fact.kind !== 'map' || fact.path.length !== 0) continue;
+      const keys = touched.get(fact.nodeId) ?? new Set<string>();
+      for (const { key } of fact.keys) keys.add(key);
+      touched.set(fact.nodeId, keys);
+    }
+    this.background?.batch(() => {
+      for (const [id, keys] of touched) {
+        const patch = this.privatePatches.get(id);
+        const node = graph.getNode(id);
+        if (!patch?.transform || !node) continue;
+        const previousSizing = this.privateSizing.get(id);
+        const sizing = privateSizingModes(node);
+        const transform = { ...patch.transform };
+        for (const field of Object.keys(
+          transform,
+        ) as (keyof typeof transform)[]) {
+          const axis = field === 'width' ? 'horizontal' : 'vertical';
+          const fixedTransition =
+            (field === 'width' || field === 'height') &&
+            ((keys.has('children:flexLayout') &&
+              previousSizing?.[field].hug &&
+              node.components.children?.flexLayout?.sizing[axis] === 'fixed') ||
+              (keys.has('layoutChild') &&
+                previousSizing?.[field].fill &&
+                node.components.layoutChild?.sizing[axis] === 'fixed'));
+          if (keys.has(`transform:${field}`) || fixedTransition)
+            delete transform[field];
+        }
+        const next = Object.keys(transform).length ? { transform } : {};
+        if (!geometryValueEqual(patch, next)) {
+          if (Object.keys(transform).length) this.privatePatches.set(id, next);
+          else this.privatePatches.delete(id);
+          this.background!.replaceOverride(id, next);
+        }
+        if (this.privatePatches.has(id)) this.privateSizing.set(id, sizing);
+        else this.privateSizing.delete(id);
+      }
+    });
+  }
+
+  private applyOutputs(
+    graph: SceneGraphLike,
+    result: GeometryProjectionResult,
+    outputs: GeometryOutputCollector,
+    dirty: DirtyFlags | undefined,
+  ): void {
+    const publish = new Map<string, LocalSceneComponentPatch>();
+    const next = new Map(this.privatePatches);
+    // Retire canonical catch-up field by field, even outside this worklist.
+    for (const [id, patch] of next) {
+      const canonical = graph.getNode(id);
+      if (!canonical) {
+        next.delete(id);
+        continue;
+      }
+      const transform = { ...patch.transform };
+      for (const field of Object.keys(
+        transform,
+      ) as (keyof typeof transform)[]) {
+        if (
+          geometryValueEqual(
+            transform[field],
+            canonical.components.transform[field],
+          )
+        ) {
+          delete transform[field];
+          if (
+            field === 'x' ||
+            field === 'y' ||
+            field === 'width' ||
+            field === 'height'
+          )
+            this.inputLedger.acknowledge(id, field);
+        }
+      }
+      if (Object.keys(transform).length) next.set(id, { transform });
+      else next.delete(id);
+    }
+    // An evaluated zero-diff field also supersedes the previous private value.
+    for (const key of outputs.evaluatedFields()) {
+      const [id, field] = key.split('\0') as [string, GeometryTransformField];
+      const previous = next.get(id);
+      if (!previous?.transform) continue;
+      const transform = { ...previous.transform };
+      delete transform[field];
+      if (Object.keys(transform).length) next.set(id, { transform });
+      else next.delete(id);
+    }
+    for (const [id, patch] of result.patches) {
+      const node = graph.getNode(id);
+      const canonical = node?.components.transform;
+      if (!node || !canonical) continue;
+      const desiredTransform =
+        patch.transform &&
+        (isCurrentFlexFractionalTransform(patch)
+          ? patch.transform
+          : normalizeTransformForWrite(node.type, patch.transform));
+      const owned: NonNullable<LocalSceneComponentPatch['transform']> = {};
+      const privateTransform = { ...next.get(id)?.transform };
+      for (const [field, value] of Object.entries(desiredTransform ?? {})) {
+        if (
+          geometryValueEqual(value, canonical[field as keyof typeof canonical])
+        )
+          continue;
+        if (
+          ['x', 'y', 'width', 'height'].includes(field) &&
+          outputs.canPublish(id, field as GeometryTransformField)
+        ) {
+          Object.assign(owned, { [field]: value });
+          delete privateTransform[field as keyof typeof privateTransform];
+        } else Object.assign(privateTransform, { [field]: value });
+      }
+      if (Object.keys(owned).length) {
+        const ownedPatch = { transform: owned };
+        publish.set(
+          id,
+          isCurrentFlexFractionalTransform(patch)
+            ? markCurrentFlexFractionalTransform(ownedPatch)
+            : ownedPatch,
+        );
+      }
+      if (Object.keys(privateTransform).length)
+        next.set(id, { transform: privateTransform });
+      else next.delete(id);
+    }
+    if (publish.size) {
+      this.publishing = true;
+      try {
+        this.context.state.commitEphemeral(() =>
+          writeGeometryPlan(graph, publish),
+        );
+      } finally {
+        this.publishing = false;
+      }
+      this.refeed(dirty, publish);
+    }
+    const changed = new Map<string, LocalSceneComponentPatch>();
+    this.background ??=
+      this.context.localScene?.forOwner(this.backgroundOwner, {
+        role: 'derived-background',
+      }) ?? null;
+    this.background?.batch(() => {
+      for (const id of new Set([
+        ...this.privatePatches.keys(),
+        ...next.keys(),
+      ])) {
+        const patch = next.get(id) ?? {};
+        if (geometryValueEqual(this.privatePatches.get(id) ?? {}, patch))
+          continue;
+        this.background!.replaceOverride(id, patch);
+        changed.set(id, patch);
+      }
+    });
+    this.privatePatches = next;
+    this.privateSizing.clear();
+    for (const id of next.keys()) {
+      const node = graph.getNode(id);
+      if (node) this.privateSizing.set(id, privateSizingModes(node));
+    }
+    this.frameStats = {
+      ...this.frameStats,
+      patches: new Set([...publish.keys(), ...changed.keys()]).size,
+    };
+    this.refeed(dirty, changed);
+    outputs.settle(
+      new Set(
+        [...next].flatMap(([id, patch]) =>
+          Object.keys(patch.transform ?? {}).map((field) =>
+            outputKey(id, field),
+          ),
+        ),
+      ),
+      this.deferredTextIds,
+    );
   }
 
   getDiagnostics(): readonly GeometryProjectionDiagnostic[] {
@@ -1384,6 +1661,16 @@ export class SceneGeometrySystem implements EngineSystem {
   }
 
   destroy(): void {
+    this.localUnsubscribe?.();
+    this.localUnsubscribe = null;
+    this.causalUnsubscribe?.();
+    this.causalUnsubscribe = null;
+    this.inputLedger.dispose();
+    this.pendingConstraints.clear();
+    this.context.localScene?.releaseOwner(this.backgroundOwner);
+    this.background = null;
+    this.privatePatches.clear();
+    this.privateSizing.clear();
     this.graph = null;
     this.cacheScope.dispose();
     this.diagnostics = [];
@@ -1394,6 +1681,37 @@ export class SceneGeometrySystem implements EngineSystem {
   }
 
   private rebind(graph: SceneGraphLike): void {
+    this.causalUnsubscribe?.();
+    this.inputLedger.clear();
+    this.pendingConstraints.clear();
+    this.context.localScene?.releaseOwner(this.backgroundOwner);
+    this.privatePatches.clear();
+    this.privateSizing.clear();
+    this.background =
+      this.context.localScene?.forOwner(this.backgroundOwner, {
+        role: 'derived-background',
+      }) ?? null;
+    const causal = graph as SceneGraphLike &
+      Partial<SceneGraphCausalSubscription>;
+    this.inputLedger.bind(graph);
+    this.causalUnsubscribe =
+      causal.subscribeAll?.(
+        (_ids, info) => {
+          if (this.publishing || !info?.facts || !info.source) return;
+          const permit =
+            this.context.state.getGeometryPublicationPermit?.(info.source) ??
+            null;
+          this.retireReplacedPrivateFields(graph, info.facts);
+          this.inputLedger.record(graph, info.facts, permit);
+          this.pendingConstraints.receive(
+            graph,
+            info.facts,
+            permit !== null,
+            this.previousContainerSizes,
+          );
+        },
+        { causal: true },
+      ) ?? null;
     this.fixedFreeTranslationEpoch.current = null;
     this.graph = graph;
     this.deferredTextIds = new Set();
@@ -1527,7 +1845,7 @@ export class SceneGeometrySystem implements EngineSystem {
 
   private refeed(
     dirty: DirtyFlags | undefined,
-    patches: SceneGeometryPlan,
+    patches: ReadonlyMap<string, LocalSceneComponentPatch>,
   ): void {
     if (!dirty || dirty.nodes.has(ALL_SENTINEL)) return;
     for (const [id, patch] of patches) {
@@ -1582,16 +1900,22 @@ class LayoutLiveEditProjection implements LiveEditProjection<
   private sourceIds = new Set<string>();
   private derivedIds = new Set<string>();
 
+  private readonly authoredScene?: ReturnType<
+    typeof createAuthoredLocalScenePublisher
+  >;
+
   constructor(
     localScene: LocalScene,
     readLatest: () => LayoutEditRead,
     previewMode: 'merge' | 'replace',
     geometry: SceneGeometryProjection,
+    authoredScene?: ReturnType<typeof createAuthoredLocalScenePublisher>,
   ) {
     this.geometry = geometry;
     this.localScene = localScene;
     this.readLatest = readLatest;
     this.previewMode = previewMode;
+    this.authoredScene = authoredScene;
   }
 
   capture(): undefined {
@@ -1600,8 +1924,10 @@ class LayoutLiveEditProjection implements LiveEditProjection<
 
   begin(owner: OverlayOwner): void {
     this.sourceOwner = owner;
-    this.source = this.localScene.forOwner(owner);
-    this.derived = this.localScene.forOwner(this.geometryOwner);
+    const source = this.localScene.forOwner(owner);
+    const derived = this.localScene.forOwner(this.geometryOwner);
+    this.source = this.authoredScene?.wrap(source) ?? source;
+    this.derived = this.authoredScene?.wrap(derived) ?? derived;
   }
 
   preview(_owner: OverlayOwner, intents: readonly LayoutEditIntent[]): void {
@@ -1639,13 +1965,25 @@ class LayoutLiveEditProjection implements LiveEditProjection<
       }
       return false;
     }
-    this.applyPreview(this.source, this.sourceIds, source.patches);
-    const derived = this.geometry.project(
-      localGeometryRead(this.localScene, this.geometryOwner),
-      { invalidatedIds: source.affectedNodeIds },
-    );
-    if (derived.diagnostics.length > 0) return false;
-    this.applyPreview(this.derived, this.derivedIds, derived.patches);
+    let valid = true;
+    this.source.batch(() => {
+      this.applyPreview(this.source!, this.sourceIds, source.patches);
+      const derived = this.geometry.project(
+        // Authored geometry depends on canonical data plus this edit's source.
+        // Private AI/plugin owners must not influence the exported derived frame.
+        patchedGeometryRead(
+          graphGeometryRead(this.readLatest().graph),
+          source.patches,
+        ),
+        { invalidatedIds: source.affectedNodeIds },
+      );
+      if (derived.diagnostics.length > 0) {
+        valid = false;
+        return;
+      }
+      this.applyPreview(this.derived!, this.derivedIds, derived.patches);
+    });
+    if (!valid) return false;
     return true;
   }
 
@@ -1752,6 +2090,8 @@ export class LayoutLiveEditSession {
 
   constructor(options: {
     readonly state: CanvasStateProvider;
+    readonly presence?: PresenceProvider;
+    readonly previewId?: string;
     readonly localScene: LocalScene;
     /** Preview and commit share the same view-bound geometry authority. */
     readonly projection?: SceneGeometryProjection;
@@ -1760,6 +2100,10 @@ export class LayoutLiveEditSession {
     readonly previewMode?: 'merge' | 'replace';
   }) {
     this.state = options.state;
+    const previewId = options.previewId ?? generateId();
+    const authoredScene = options.presence
+      ? createAuthoredLocalScenePublisher(options.presence, previewId)
+      : undefined;
     const readLatest = (): LayoutEditRead => ({
       pageId: options.state.getActivePageId(),
       graph: options.state.getGraph(),
@@ -1770,13 +2114,21 @@ export class LayoutLiveEditSession {
       readLatest,
       options.previewMode ?? 'merge',
       options.projection ?? new SceneGeometryProjection(),
+      authoredScene,
     );
     this.session = new LiveEditSession({
       owner: options.owner ?? Symbol('layout-live-edit'),
       projection: this.projection,
       readLatest,
       getCommitIdentity: () => options.state.getGraph(),
-      runAction: (label, action) => options.state.commit(label, action),
+      runAction: async (label, action) => {
+        const end = options.presence?.beginAuthoredCommit?.(previewId);
+        try {
+          await options.state.commit(label, action);
+        } finally {
+          end?.();
+        }
+      },
     });
   }
 

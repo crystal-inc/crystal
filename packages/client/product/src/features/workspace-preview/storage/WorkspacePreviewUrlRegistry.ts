@@ -20,6 +20,7 @@ interface ObjectUrlEntry {
 export class WorkspacePreviewUrlRegistry {
   private readonly createObjectUrl: (blob: Blob) => string;
   private readonly revokeObjectUrl: (url: string) => void;
+  private destroyed = false;
   private readonly entries = new Map<ThumbnailReference, ObjectUrlEntry>();
   private readonly consumerReferences = new Map<string, ThumbnailReference>();
 
@@ -33,6 +34,7 @@ export class WorkspacePreviewUrlRegistry {
     asset: WorkspacePreviewAsset | null,
     consumer: string,
   ): string | null {
+    if (this.destroyed) return null;
     const current = this.consumerReferences.get(consumer);
     if (current === reference) {
       // A remote reference IS the URL; a local one is only ever usable through
@@ -78,6 +80,7 @@ export class WorkspacePreviewUrlRegistry {
   }
 
   destroy(): void {
+    this.destroyed = true;
     for (const entry of this.entries.values()) this.revokeObjectUrl(entry.url);
     this.entries.clear();
     this.consumerReferences.clear();

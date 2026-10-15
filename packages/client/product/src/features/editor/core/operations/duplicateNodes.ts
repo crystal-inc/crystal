@@ -3,14 +3,21 @@ import type {
   OperationResult,
 } from '@repo/workspace/operations';
 import {
+  insertionPointsAfter,
   prepareDuplicateForest,
   type DuplicateForestFailure,
+  type DuplicateForestPlacement,
+  type DuplicateRootPlacement,
+  type PreparedDuplicateForest,
 } from '@repo/engine/operations';
-import { nodeSceneTargets } from '@repo/engine/scene';
+import { nodeSceneTargets, type SceneGraphLike } from '@repo/engine/scene';
 import { materializeSceneGeometry } from '@repo/renderer';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
 export interface DuplicateNodesData {
@@ -55,12 +62,36 @@ function duplicateFailureMessage(error: DuplicateForestFailure): string {
 }
 
 /**
+ * Each copy directly after the node it duplicates — one step above it in
+ * z-order and, in an auto layout parent, the next item in the flow — as Figma's
+ * ⌘D does. Only the INDEX is chosen: the parent is the copy's default one
+ * (the original's own, already accepted), and the position is left as cloned.
+ */
+function placeCopiesAfterOriginals(
+  graph: SceneGraphLike,
+  forest: PreparedDuplicateForest,
+): DuplicateForestPlacement {
+  const points = insertionPointsAfter(
+    graph,
+    forest.roots.map((root) => root.anchorId),
+  );
+  const placement = new Map<string, DuplicateRootPlacement>();
+  forest.roots.forEach((root, i) => {
+    const point = points[i];
+    if (point) placement.set(root.resultId, point);
+  });
+  return placement;
+}
+
+/**
  * Canonical duplicateNodes: prepare outside the action, materialize inside it as
  * one `Duplicate` undo step. Every failure, thrown or typed, resolves to
- * `{ ok: false }`; no placement is passed, so copies land under their source's parent.
+ * `{ ok: false }`. Each copy lands right after its original in the original's
+ * parent (see `placeCopiesAfterOriginals`).
  */
 export async function duplicateNodes(
   input: DuplicateNodesInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult<DuplicateNodesData>> {
   const doc = getCurrentDoc();
   if (!doc) {
@@ -73,12 +104,16 @@ export async function duplicateNodes(
   try {
     const prepared = prepareDuplicateForest(requireGraph(), input.nodeIds);
     if (!prepared.ok) return duplicateFailure(prepared.error);
-    return await runWorkspaceAction(
+    return await executeOperationAction(
       doc,
       'Duplicate',
       (): OperationResult<DuplicateNodesData> => {
         const graph = requireGraph();
-        const materialized = prepared.prepared.materialize(graph, new Map());
+        // Planned inside the action, against the order the write will see.
+        const materialized = prepared.prepared.materialize(
+          graph,
+          placeCopiesAfterOriginals(graph, prepared.prepared),
+        );
         if (!materialized.ok) return duplicateFailure(materialized.error);
         // A duplicate inserted into current Flex changes the owning island.
         // Persist its one validated fixpoint in the same atomic action.
@@ -88,6 +123,7 @@ export async function duplicateNodes(
           .setSelection(nodeSceneTargets(materialized.rootIds));
         return { ok: true, data: { rootIds: [...materialized.rootIds] } };
       },
+      context,
     );
   } catch (e) {
     return {

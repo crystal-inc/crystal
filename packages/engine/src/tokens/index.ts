@@ -146,6 +146,7 @@ export {
   type TokenRecordChange,
   type TokenResolutionSnapshot,
   type TokenResolutionSnapshotOptions,
+  type TokenPreviewSelection,
   type TokenStoreChange,
 } from './TokenStore';
 export {

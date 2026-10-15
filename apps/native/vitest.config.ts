@@ -12,10 +12,12 @@ const resolution = {
 };
 
 export default defineConfig({
+  envDir: false,
   resolve: resolution,
   test: {
     projects: [
       {
+        envDir: false,
         define: {
           __NATIVE_PLATFORM_PROBE__: JSON.stringify('tauri'),
         },
@@ -27,6 +29,7 @@ export default defineConfig({
         },
       },
       {
+        envDir: false,
         resolve: resolution,
         test: {
           name: 'dom',

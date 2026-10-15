@@ -22,6 +22,12 @@ export type {
 } from './core/EnginePlugin';
 export type {
   PresenceProvider,
+  RemoteCollaborator,
+  RemoteTextSelection,
+  LocalViewState,
+  AuthoredScenePreview,
+  AuthoredSceneFrame,
+  AuthoredDocumentPreview,
   GesturePresence,
   GestureKind,
   NodeComponentOverride,
@@ -255,7 +261,11 @@ export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
 export { setInternalClipboard } from './shortcuts/actions';
 export { SelectionHandler } from './interactions/handlers/SelectionHandler';
 export { KeyboardHandler } from './shortcuts/KeyboardHandler';
-export { EyedropperHandler } from './interactions/EyedropperHandler';
+export {
+  EyedropperHandler,
+  type EyedropperSession,
+  type EyedropperSample,
+} from './interactions/EyedropperHandler';
 export { PenCreationHandler } from './interactions/handlers/PenCreationHandler';
 export { PencilCreationHandler } from './interactions/handlers/PencilCreationHandler';
 
@@ -339,6 +349,10 @@ export type {
   AutoLayoutSizingPreviewPort,
 } from './systems/autoLayoutSizingPreview';
 
+export { createAuthoredLocalScenePublisher } from './core/AuthoredLocalScenePublisher';
+
+export { createAuthoredDocumentPublisher } from './core/AuthoredDocumentPublisher';
 export { installCanvasDensityWatcher } from './render-core/canvasDensityWatcher';
 
 export * from './render-core/resource-budget/SharedResourceBudget';
+export { projectPlannedEditIntents } from './interactions/projectPlannedEditIntents';

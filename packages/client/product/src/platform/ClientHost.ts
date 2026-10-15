@@ -8,6 +8,7 @@ import type {
   TraceClockId,
   TraceProbeId,
 } from '@repo/renderer/render-core/trace';
+import type { RGBA } from '@repo/paint';
 import type {
   AgentModelDiscovery,
   ManagedProvider,
@@ -129,6 +130,9 @@ export interface NavigationHost {
    * path is the whole address.
    */
   currentQuery(): string;
+  currentHash(): string;
+  /** Replace the current entry, including removal of mailed credentials before network starts. */
+  replace(path: string): void;
   push(path: string): void;
   /** Step one entry back in the host's history stack. */
   back(): void;
@@ -426,7 +430,18 @@ export type SessionCarrier =
       ): Promise<Readonly<{ code: string }> | null>;
     }>;
 
+export interface ColorSamplerHost {
+  /**
+   * Samples an onscreen color in sRGB (components 0..1). User cancellation or
+   * abort returns null. Aborting discards the result; a system interface with
+   * no dismiss API may remain open until the user selects a color or cancels.
+   */
+  sample(signal?: AbortSignal): Promise<RGBA | null>;
+}
+
 export interface ClientHost {
+  /** Public web product origin for portable sharing URLs; null means unavailable. */
+  publicApplicationOrigin?(): string | null;
   /** Present only when the shell supports isolated embedded browser sessions. */
   browser?: BrowserHost;
   navigation: NavigationHost;
@@ -435,8 +450,12 @@ export interface ClientHost {
   detachedRenderer: SceneRasterizerHostFactoryV1;
   configureViewport(document: Document): () => void;
   sessionCarrier: SessionCarrier;
+  /** Present when the host can sample colors outside the application. */
+  colorSampler?: ColorSamplerHost;
   /** Only the macOS app has a bundled local AI executor. */
   localAi?: LocalAiHost;
+  /** Local MCP started and owned by the desktop shell. */
+  mcp?: { readonly relayOrigin: string };
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;
   /** Present only when the shell can persist development profile recordings. */

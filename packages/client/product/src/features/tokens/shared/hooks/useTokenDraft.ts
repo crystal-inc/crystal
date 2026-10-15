@@ -15,6 +15,7 @@ import {
   useTokenById,
 } from '@/features/editor/core/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useWorkspacePresence } from '@/features/editor/core/workspace/collaboration/useWorkspacePresence';
 import {
   getCurrentLocalScene,
   subscribeCurrentLocalScene,
@@ -144,6 +145,7 @@ export function useTokenDraft(
   init: DraftInit,
 ): TokenDraft {
   const doc = useWorkspaceDoc();
+  const presence = useWorkspacePresence();
   const { setToken } = useTokenActions();
 
   // All state is seeded from `init` at mount; re-targeting is a remount
@@ -289,7 +291,10 @@ export function useTokenDraft(
     const unsubscribePage = useActivePageStore.subscribe(() =>
       cancelLiveEdit(),
     );
-    const unsubscribeScene = subscribeCurrentLocalScene(cancelLiveEdit);
+    const unsubscribeScene = subscribeCurrentLocalScene(
+      cancelLiveEdit,
+      presence,
+    );
     return () => {
       unsubscribePage();
       unsubscribeScene();
@@ -310,10 +315,13 @@ export function useTokenDraft(
       return;
     let session = liveEditRef.current;
     if (!session) {
-      const localScene = getCurrentLocalScene();
-      const pageId = useActivePageStore.getState().activePageId;
+      const localScene = getCurrentLocalScene(presence);
+      const pageId = doc
+        .getPages()
+        .find((page) => localScene?.isBasedOn(page.sceneGraph))?.id;
       session = new TokenLiveEditSession({
         doc,
+        presence,
         ...(localScene && pageId ? { localScene, pageId } : {}),
       });
       session.begin();
@@ -333,7 +341,15 @@ export function useTokenDraft(
       changes,
       updateConsumers: draft.updateConsumers,
     });
-  }, [doc, editPath, editSetId, editTokenId, isEditMode, resolutionError]);
+  }, [
+    doc,
+    presence,
+    editPath,
+    editSetId,
+    editTokenId,
+    isEditMode,
+    resolutionError,
+  ]);
 
   const setDraftName = useCallback(
     (nextName: string) => {

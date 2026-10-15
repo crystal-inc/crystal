@@ -11,7 +11,7 @@ import {
   requireGraph,
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 /**
  * Internal logic for createPresetFrame — pure work, no atomic boundary.
@@ -69,10 +69,10 @@ export async function createPresetFrame(
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
-  return runWorkspaceAction(
+  return executeOperationAction(
     doc,
     'Create frame',
     () => _createPresetFrame(input, context),
-    context?.captureSelection,
+    context,
   );
 }

@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { createNode, type NodeType } from '@repo/engine/nodes';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { LocalScene } from '@repo/engine/scene';
 import { DeltaSerializerV2 } from '../../src/render-core/delta/DeltaSerializerV2';
 import {
   DecodedPoolV2,
@@ -20,10 +19,18 @@ import {
   withGeometryPair,
 } from './invariants/_fixedFreeGeometryFixture';
 
+import { geometryTestScene } from './_geometryTestScene';
+import { effectiveSceneGraph } from '../../src/rendering/helpers/effectiveSceneGraph';
+import {
+  graphGeometryRead,
+  writeGeometryPlan,
+} from '../../src/systems/sceneGeometry/readPlan';
+
 type Graph = ReturnType<typeof createStandaloneSceneGraph>;
 
 function context(graph: Graph) {
   return {
+    localScene: geometryTestScene(graph),
     state: {
       getGraph: () => graph,
       getEditingState: () => ({ nodeId: null }),
@@ -62,6 +69,12 @@ function seed(type: NodeType, flex = false, rotated = true) {
     child.id = 'child';
     graph.addNode(child, nested.id);
   }
+  // These cases begin with a settled authored scene. Seed its canonical
+  // geometry explicitly; initial/resource-only system repairs now stay private.
+  const initial = new SceneGeometryProjection({
+    textLayoutMetrics: null,
+  }).project(graphGeometryRead(graph));
+  graph.batchUpdate(() => writeGeometryPlan(graph, initial.patches));
   const system = new SceneGeometrySystem();
   system.init(context(graph));
   system.update();
@@ -78,11 +91,9 @@ function seed(type: NodeType, flex = false, rotated = true) {
 }
 
 function geometry(graph: Graph) {
-  return [...graph.getAllNodes()].map(([id, node]) => [
-    id,
-    node.parentId,
-    node.components.transform,
-  ]);
+  return [
+    ...effectiveSceneGraph(graph, geometryTestScene(graph)).getAllNodes(),
+  ].map(([id, node]) => [id, node.parentId, node.components.transform]);
 }
 
 describe('SceneGeometrySystem semantic invalidation', () => {
@@ -98,7 +109,10 @@ describe('SceneGeometrySystem semantic invalidation', () => {
     'does no scene scan or fixpoint for a settled %s root translation',
     (type) => {
       const { graph, system } = seed(type);
-      const childrenBefore = graph
+      const childrenBefore = effectiveSceneGraph(
+        graph,
+        geometryTestScene(graph),
+      )
         .getDescendants('root')
         .map((node) => node.components.transform);
       graph.updateComponent('root', 'transform', { x: 250, y: -130 });
@@ -113,7 +127,9 @@ describe('SceneGeometrySystem semantic invalidation', () => {
           y: -130,
         });
         expect(
-          graph.getDescendants('root').map((node) => node.components.transform),
+          effectiveSceneGraph(graph, geometryTestScene(graph))
+            .getDescendants('root')
+            .map((node) => node.components.transform),
         ).toEqual(childrenBefore);
         system.update();
         expect(system.takeFrameStats().passes).toBe(0);
@@ -174,7 +190,7 @@ describe('SceneGeometrySystem semantic invalidation', () => {
 
   it('revokes root XY precision when derived geometry resizes an auto-fitting group', () => {
     const { graph, system } = seed('group', false, false);
-    const local = new LocalScene(graph);
+    const local = geometryTestScene(graph);
     const baseline = new DeltaSerializerV2(graph, local);
     const candidate = new DeltaSerializerV2(graph, local);
     const fullPool = new DecodedPoolV2();
@@ -182,7 +198,8 @@ describe('SceneGeometrySystem semantic invalidation', () => {
     try {
       applyDeltaV2ToPool(fullPool, baseline.serializeBulk());
       applyDeltaV2ToPool(precisePool, candidate.serializeBulk());
-      const before = graph.getNode('root')!.components.transform.width;
+      const before = local.getEffectiveNode('root')!.components.transform.width;
+      const canonicalBefore = graph.getNode('root')!.components.transform.width;
       graph.batchUpdate(() => {
         graph.updateComponent('root', 'transform', { x: 250, y: -130 });
         graph.updateComponent('nested', 'transform', {
@@ -192,8 +209,11 @@ describe('SceneGeometrySystem semantic invalidation', () => {
       const dirty = drain(graph);
       expect(dirty.transformPositionOnly?.get('root')).toBe(true);
       system.update(dirty);
-      expect(graph.getNode('root')!.components.transform.width).not.toBe(
-        before,
+      expect(
+        local.getEffectiveNode('root')!.components.transform.width,
+      ).not.toBe(before);
+      expect(graph.getNode('root')!.components.transform.width).toBe(
+        canonicalBefore,
       );
       expect(dirty.transformPositionOnly?.get('root')).toBe(false);
       applyDeltaV2ToPool(fullPool, baseline.serializeIncremental(dirty.nodes));

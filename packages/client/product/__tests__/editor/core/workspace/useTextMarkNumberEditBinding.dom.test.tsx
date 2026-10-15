@@ -55,8 +55,12 @@ describe('useTextMarkNumberEditBinding', () => {
   it('routes a typography scrub through LocalScene and commits one latest semantic edit', async () => {
     const requestPointerLock = HTMLElement.prototype.requestPointerLock;
     const exitPointerLock = document.exitPointerLock;
-    HTMLElement.prototype.requestPointerLock = vi.fn();
-    document.exitPointerLock = vi.fn();
+    HTMLElement.prototype.requestPointerLock = vi.fn(async function (this: HTMLElement) {
+      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: this });
+    });
+    document.exitPointerLock = vi.fn(() => {
+      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: null });
+    });
     let localScene: LocalScene;
     let nodeId = '';
     let originalFragment: ReturnType<typeof buildTextDocFragment>;

@@ -102,6 +102,12 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useInspectorVisible: () => inspectorVisibility.current,
   useInspectorContent: () => inspectorContent.current,
   usePages: () => ({ pages: [], activePageId: null }),
+  // No page is open, so the canvas shows the reader's default background.
+  usePageCanvasBackground: () => ({
+    background: { pattern: 'plain', color: '#ffffff' },
+    own: false,
+    setBackground: vi.fn(),
+  }),
   useSceneRootIds: () => [],
   useSelectedIds: () => [],
   useSelectionActions: () => ({ setSelection: vi.fn() }),
@@ -455,7 +461,10 @@ describe('primary editor AppShell composition', () => {
     ).toHaveLength(1);
     expect(frame).not.toBeNull();
     expect(surface).not.toBeNull();
-    expect(canvasLayer.parentElement).toBe(shell);
+    const canvasPane = screen.getByRole('region', { name: 'Main canvas pane' });
+    expect(canvasLayer.dataset.canvasSurface).toBe('window');
+    expect(canvasLayer.parentElement).toBe(canvasPane);
+    expect(canvasPane.parentElement).toBe(shell);
     expect(main.contains(canvas)).toBe(false);
     expect(content.contains(canvas)).toBe(false);
     expect(frame?.contains(canvas)).toBe(false);

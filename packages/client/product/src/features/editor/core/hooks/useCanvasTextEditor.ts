@@ -1,3 +1,5 @@
+import { isWorkspaceEditable } from '../workspace/workspaceEditAuthority';
+import { getCurrentPresence } from '../engine/presenceProvider';
 import { getCurrentDoc } from '../engine/currentDoc';
 import { withCanvasHistoryOwner } from '../workspace/useUndo';
 import { captureActiveTextCreationProperties } from '../text-creation-properties/captureCurrentTextCreationProperties';
@@ -35,12 +37,18 @@ export function useCanvasTextNode(nodeId: string) {
 export function useCanvasTextEditingActions() {
   const { session, ports } = useTextEditingOwner();
   return {
+    document: session?.document ?? getCurrentDoc(),
+    presence: session?.presence ?? getCurrentPresence(),
     history() {
       const doc = session?.document ?? getCurrentDoc();
       const capture =
         session?.captureTextProperties ?? captureActiveTextCreationProperties;
       const runHistory = (action: () => Promise<void>) => {
-        if (session && !session.binding.isCurrent()) return;
+        if (
+          !isWorkspaceEditable(doc) ||
+          (session && !session.binding.isCurrent())
+        )
+          return;
         // Enqueue immediately, preserving PM's ordering with a later text exit.
         // undoAsync/redoAsync settle the canonical document queue; the captured
         // binding retains selection ownership even after another canvas clicks.

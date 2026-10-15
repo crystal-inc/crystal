@@ -6,13 +6,14 @@ import type {
 import type { SceneGraph } from '@repo/engine/scene';
 import type { NodeId } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
+import { autoLayoutPaintOrder } from '@repo/engine/layout';
 import {
   materializeSceneGeometry,
   type SceneGeometryProjection,
 } from '@repo/renderer';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 /**
  * Internal logic for removeAutoLayout — pure work, no atomic boundary.
@@ -53,6 +54,12 @@ export async function _removeAutoLayout(
       materializeSceneGeometry(graph, [id], projection);
     }
 
+    // Without Flex the structural list becomes the painter list. Materialize
+    // its current effective order before dropping first-on-top compensation.
+    graph.reorderChildren(
+      id,
+      autoLayoutPaintOrder(node, graph.getChildIds(id)),
+    );
     for (const childId of graph.getChildIds(id)) {
       const child = graph.getNode(childId);
       if (child?.components.layoutChild) {
@@ -90,11 +97,11 @@ export async function removeAutoLayout(
   }
   try {
     const graph = context?.graph ?? requireGraph();
-    return await runWorkspaceAction(
+    return await executeOperationAction(
       doc,
       'Remove auto-layout',
       () => _removeAutoLayout(input, graph, context?.geometryProjection),
-      context?.captureSelection,
+      context,
     );
   } catch (e) {
     return {

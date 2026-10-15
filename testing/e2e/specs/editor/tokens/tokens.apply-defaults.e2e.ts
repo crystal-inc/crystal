@@ -119,6 +119,7 @@ const STROKE_1_COLOR = 'Stroke 1 color';
 const STROKE_1_WIDTH = 'Stroke 1 width';
 const STROKE_2_WIDTH = 'Stroke 2 width';
 const STROKE_1_OPACITY = 'Stroke 1 opacity';
+const STROKE_2_OPACITY = 'Stroke 2 opacity';
 const EFFECT_1_COLOR = 'Effect 1 color';
 const EFFECT_1_RADIUS = 'Effect 1 radius';
 const EFFECT_1_SPREAD = 'Effect 1 spread';
@@ -145,7 +146,6 @@ const TEXT_DECORATION = 'Text decoration';
 // have called it all along.
 const NODE_OPACITY_BINDING_FIELD = 'Opacity';
 
-const APPEARANCE_SECTION = 'Appearance';
 const SHOW_ADVANCED_TEXT = 'Show advanced text options';
 const HIDE_ADVANCED_TEXT = 'Hide advanced text options';
 
@@ -411,21 +411,23 @@ describe('editor tokens — a left click applies the default property', () => {
       await applyToken(harness, STROKE_WIDTH);
 
       await expectBoundTo(harness, STROKE_1_WIDTH, STROKE_WIDTH);
-      await expectBoundTo(harness, STROKE_2_WIDTH, STROKE_WIDTH);
       await waitForPropertyValue(
         harness,
         STROKE_1_WIDTH,
-        libraryNumberText(STROKE_WIDTH),
-      );
-      await waitForPropertyValue(
-        harness,
-        STROKE_2_WIDTH,
         libraryNumberText(STROKE_WIDTH),
       );
       await expectStillUnbound(
         harness,
         STROKE_1_OPACITY,
         'a stroke width is not a stroke opacity',
+      );
+      // One stroke's settings show at a time: choose the second to read them.
+      await (await harness.editor.property(STROKE_2_OPACITY)).click();
+      await expectBoundTo(harness, STROKE_2_WIDTH, STROKE_WIDTH);
+      await waitForPropertyValue(
+        harness,
+        STROKE_2_WIDTH,
+        libraryNumberText(STROKE_WIDTH),
       );
     });
   });
@@ -460,8 +462,7 @@ describe('editor tokens — a left click applies the default property', () => {
   it('TOK-DEF-006 — an opacity Token dims the whole layer, not one of its fills', async () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      // Appearance is a collapsed section; a designer opens it to see opacity.
-      await (await harness.editor.property(APPEARANCE_SECTION)).click();
+      // Opacity sits in Appearance, which is open by default.
 
       await applyToken(harness, OPACITY);
 

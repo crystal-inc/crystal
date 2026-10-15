@@ -2,18 +2,26 @@ import type { ImportWarning } from '@repo/engine/import';
 import type { GeometryProjectionEnvironment } from '@repo/renderer/geometry-projection';
 import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
 import { finalizeSourceImport } from '@repo/workspace/operations';
-import { registerImportedWorkspace } from '@/features/workspace-catalog';
+import {
+  registerImportedWorkspace,
+  type RegisterImportedWorkspaceOptions,
+  type CommittedWorkspace,
+} from '@/features/workspace-catalog';
 import { convertPenpotFileToSourceIR } from './convertToSourceIR';
 import { createPenpotImportGeometryEnvironment } from './createGeometryEnvironment';
 import { parsePenpotFile } from './parsePenpotFile';
 
 export interface PenpotImportResult {
+  committed?: CommittedWorkspace;
   readonly workspaceId: string;
   readonly warnings: readonly ImportWarning[];
   readonly dispose: () => void;
 }
 
 export interface ImportPenpotFileOptions {
+  beforeRegister?: () => void | Promise<void>;
+  hosted?: RegisterImportedWorkspaceOptions['hosted'];
+  assertCurrent?: () => void;
   readonly catalog: WorkspaceCatalog;
   readonly location: WorkspaceLocation;
   readonly environment?: GeometryProjectionEnvironment;
@@ -25,7 +33,11 @@ export async function importPenpotFile(
   file: File,
   options: ImportPenpotFileOptions,
 ): Promise<PenpotImportResult> {
+  options.assertCurrent?.();
+  options.hosted?.runtime.scope.assertActive();
   const parsed = await parsePenpotFile(file);
+  options.assertCurrent?.();
+  options.hosted?.runtime.scope.assertActive();
   const ir = convertPenpotFileToSourceIR(
     parsed,
     options.environment ?? createPenpotImportGeometryEnvironment(),
@@ -35,12 +47,17 @@ export async function importPenpotFile(
     parsed.files.length === 1
       ? parsed.files[0]!.name || archiveName
       : archiveName;
-  const { workspaceId, dispose } = await registerImportedWorkspace({
+  options.assertCurrent?.();
+  options.hosted?.runtime.scope.assertActive();
+  await options.beforeRegister?.();
+  options.assertCurrent?.();
+  options.hosted?.runtime.scope.assertActive();
+  const { workspaceId, dispose, committed } = await registerImportedWorkspace({
     ...options,
     workspaceName,
     populate: async (doc) => {
       await finalizeSourceImport(doc, ir, { label: 'Import Penpot file' });
     },
   });
-  return { workspaceId, warnings: [...ir.warnings], dispose };
+  return { workspaceId, warnings: [...ir.warnings], dispose, committed };
 }

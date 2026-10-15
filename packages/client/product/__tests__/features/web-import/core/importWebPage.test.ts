@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { hostedCreatedWorkspaceFixture } from '../../workspace-catalog/_hostedCreatedWorkspace';
+import { signedInProductAuth } from '../../auth/_testProductRuntime';
+import { describe, expect, it, vi } from 'vitest';
 import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
 import { WorkspaceDoc } from '@repo/workspace';
 import {
@@ -194,4 +196,62 @@ describe('importWebPage', () => {
     );
     result.dispose();
   });
+});
+
+it('registers web import through its original hosted parent and preserves the committed child', async () => {
+  const fake = createFakeWorkspaceCatalog();
+  const fixture = hostedCreatedWorkspaceFixture(
+    signedInProductAuth().session,
+    importLocation,
+  );
+  const id = 'hosted-web-' + crypto.randomUUID();
+  fixture.expectCreate(id);
+  try {
+    const result = await importWebPage('https://example.com', {
+      catalog: fake.catalog,
+      location: importLocation,
+      hosted: {
+        runtime: fixture.runtime,
+        origin: fixture.runtime.links.capture({
+          kind: 'project',
+          id: fakeProjectId,
+        }),
+      },
+      generateId: () => id,
+      render: async () => captureResult(sampleTree),
+    });
+    expect(result.workspaceId).toBe(id);
+    expect(result.committed?.origin).toMatchObject({
+      endpoint: fixture.runtime.scope.endpoint,
+      accountId: fixture.runtime.scope.userId,
+      sessionId: fixture.runtime.scope.sessionId,
+      resource: { kind: 'workspace', id },
+    });
+    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+    result.dispose();
+  } finally {
+    fixture.destroy();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('checks original pre-register admission after web render/conversion without starting metadata or a local producer', async () => {
+  const fake = createFakeWorkspaceCatalog();
+  const pause = new Error('Paused before metadata');
+  const render = vi.fn(async () => captureResult(sampleTree));
+  const beforeRegister = vi.fn(async () => {
+    throw pause;
+  });
+  await expect(
+    importWebPage('https://example.com', {
+      catalog: fake.catalog,
+      location: importLocation,
+      render,
+      beforeRegister,
+    }),
+  ).rejects.toBe(pause);
+  expect(render).toHaveBeenCalledOnce();
+  expect(beforeRegister).toHaveBeenCalledOnce();
+  expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  expect(fake.catalog.getLocalIdentity).not.toHaveBeenCalled();
 });

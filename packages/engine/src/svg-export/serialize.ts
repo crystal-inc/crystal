@@ -134,7 +134,7 @@ export function serializeNodeToSvg(
     provider: options.text
       ? memoizedTextGeometryProvider(options.text)
       : undefined,
-    nextId: createIdGen(),
+    nextId: createIdGen(options.idPrefix),
     addDegradation(code, detail, kind = 'omitted') {
       nodeDegradations.push({ degradation: degradation(code, detail), kind });
     },

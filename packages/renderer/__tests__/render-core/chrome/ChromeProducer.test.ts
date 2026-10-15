@@ -103,6 +103,7 @@ import {
   resolveBoxLabelPlacement,
 } from '../../../src/rendering/helpers/boxLabelPlacement';
 import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
+import { uniformValue } from '@repo/shared';
 
 interface Plugins {
   autoLayoutPointer?: AutoLayoutPointer | null;
@@ -215,6 +216,81 @@ function makeContext(
     lodFlags: opts.lodFlags ?? { ...FULL_DETAIL },
   };
 }
+
+describe('ChromeProducer — live corner-radius handles', () => {
+  it.each(['cancel', 'commit'] as const)(
+    'follows LocalScene transform and radius previews through revisions and %s',
+    (ending) => {
+      const graph = createStandaloneSceneGraph();
+      const rect = createTestNode('rect', {
+        transform: { x: 10, y: 20, width: 120, height: 80, rotation: 0 },
+        cornerRadius: { cornerRadius: uniformValue(8) },
+      });
+      graph.addNode(rect);
+      const context = makeContext(
+        {},
+        { graph, selectedIds: new Set([rect.id]) },
+      );
+      const producer = new ChromeProducer(context);
+      const owner = context.localScene.forOwner('property-scrub');
+      try {
+        const initial = producer.build().cornerHandles[0];
+        expect(initial).toMatchObject({
+          x: 10,
+          y: 20,
+          w: 120,
+          h: 80,
+          radii: [8, 8, 8, 8],
+        });
+        const version = graph.getVersion();
+        for (const x of [60, 75]) {
+          owner.overrideNode(rect.id, {
+            transform: { x, y: 50, width: 180, height: 140, rotation: 0 },
+            cornerRadius: { cornerRadius: uniformValue(32) },
+          });
+          const preview = producer.build();
+          expect(preview.selection[0]?.bbox).toMatchObject({
+            x,
+            y: 50,
+            w: 180,
+            h: 140,
+          });
+          expect(preview.cornerHandles[0]).toMatchObject({
+            x,
+            y: 50,
+            w: 180,
+            h: 140,
+            radii: [32, 32, 32, 32],
+          });
+          expect(graph.getNode(rect.id)?.components).toMatchObject(
+            rect.components,
+          );
+          expect(graph.getVersion()).toBe(version);
+        }
+        const lastPreview = producer.build().cornerHandles[0];
+        if (ending === 'commit') {
+          graph.updateComponent(rect.id, 'transform', {
+            x: 75,
+            y: 50,
+            width: 180,
+            height: 140,
+            rotation: 0,
+          });
+          graph.updateComponent(rect.id, 'cornerRadius', {
+            cornerRadius: uniformValue(32),
+          });
+        }
+        owner.clear();
+        expect(producer.build().cornerHandles[0]).toEqual(
+          ending === 'commit' ? lastPreview : initial,
+        );
+      } finally {
+        owner.clear();
+        producer.dispose();
+      }
+    },
+  );
+});
 
 describe('ChromeProducer — path edit projection', () => {
   it('draws the projected anchor while a vertex drag previews an uncommitted path', () => {
@@ -2966,6 +3042,142 @@ describe('ChromeProducer — contextual Auto Layout', () => {
     pointer = null;
     expect(producer.build().autoLayoutMarks).toEqual([]);
   });
+});
+
+describe('ChromeProducer — remote collaboration', () => {
+  it('filters by active page, emits selection geometry, and settles cursor animation', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = {
+      ...createTestNode('rect', {
+        transform: { x: 20, y: 30, width: 50, height: 40, rotation: 30 },
+      }),
+      id: 'remote-node',
+    };
+    graph.addNode(node);
+    const ctx = makeContext({}, { graph });
+    let cursor = { x: 100, y: 200 };
+    let pageId = 'page';
+    ctx.presence.getRemoteCollaborators = () => [
+      {
+        id: 'view',
+        connectionId: 'connection',
+        viewId: 'view',
+        userId: 'user',
+        name: 'Remote',
+        color: 0xff00ffff,
+        pageId,
+        cursor,
+        selectedNodeIds: ['remote-node'],
+      },
+    ];
+    let time = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => time);
+    const producer = new ChromeProducer(ctx);
+    expect(producer.build().cursors).toEqual([
+      { ...cursor, color: 0xff00ffff, name: 'Remote' },
+    ]);
+    expect(producer.build().remoteSelections[0]!.rotation).toBeCloseTo(
+      Math.PI / 6,
+    );
+    cursor = { x: 300, y: 400 };
+    time = 16;
+    expect(producer.build().cursors[0]!.x).toBe(100);
+    expect(producer.isAnimating()).toBe(true);
+    time = 32;
+    expect(producer.build().cursors[0]!.x).toBeGreaterThan(100);
+    time = 2000;
+    expect(producer.build().cursors[0]!.x).toBe(300);
+    expect(producer.isAnimating()).toBe(false);
+    pageId = 'another';
+    expect(producer.build().cursors).toEqual([]);
+    expect(producer.build().remoteSelections).toEqual([]);
+    producer.dispose();
+    clock.mockRestore();
+  });
+});
+
+it('wakes once when a remote text layout becomes available and releases the listener', async () => {
+  const { setActiveTextLayoutSource, notifyTextLayoutSnapshotGeneration } =
+    await import('../../../src/render-core/readback/activeTextLayoutSource');
+  setActiveTextLayoutSource(null);
+  const graph = createStandaloneSceneGraph();
+  const node = createTestNode('text');
+  graph.addNode(node);
+  const ctx = makeContext({}, { graph });
+  const wake = vi.fn();
+  ctx.requestRender = wake;
+  ctx.presence.getRemoteCollaborators = () => [
+    {
+      id: 'view',
+      connectionId: 'connection',
+      viewId: 'view',
+      userId: 'user',
+      name: 'Peer',
+      color: 0x112233ff,
+      pageId: 'page',
+      cursor: null,
+      selectedNodeIds: [],
+      textSelection: { nodeId: node.id, from: 1, to: 1 },
+    },
+  ];
+  const producer = new ChromeProducer(ctx);
+  expect(producer.build().remoteSelections).toEqual([]);
+  setActiveTextLayoutSource({
+    getLayoutSnapshot: () => ({
+      lines: [],
+      truncated: false,
+      writingMode: 'horizontal-tb',
+      inlineSize: 0,
+      blockSize: 19,
+    }),
+  });
+  expect(wake).toHaveBeenCalledTimes(1);
+  expect(producer.build().remoteSelections).toHaveLength(1);
+  notifyTextLayoutSnapshotGeneration();
+  expect(wake).toHaveBeenCalledTimes(1);
+  producer.dispose();
+  notifyTextLayoutSnapshotGeneration();
+  expect(wake).toHaveBeenCalledTimes(1);
+  setActiveTextLayoutSource(null);
+});
+
+it('renders a sheared remote selection as four exact affine edges', () => {
+  const graph = createStandaloneSceneGraph();
+  const node = createTestNode('rect', {
+    transform: { x: 20, y: 40, width: 100, height: 80, rotation: 30, skew: 25 },
+  });
+  graph.addNode(node);
+  const ctx = makeContext({}, { graph });
+  ctx.presence.getRemoteCollaborators = () => [
+    {
+      id: 'view',
+      connectionId: 'connection',
+      viewId: 'view',
+      userId: 'user',
+      name: 'Peer',
+      color: 0x112233ff,
+      pageId: 'page',
+      cursor: null,
+      selectedNodeIds: [node.id],
+    },
+  ];
+  const producer = new ChromeProducer(ctx);
+  const edges = producer.build().remoteSelections;
+  expect(edges).toHaveLength(4);
+  const corners = getNodeWorldCorners(graph, node.id)!;
+  edges.forEach((edge, index) => {
+    const centerX = edge.x + edge.w / 2;
+    expect(centerX - (Math.cos(edge.rotation) * edge.w) / 2).toBeCloseTo(
+      corners[index]!.x,
+      8,
+    );
+    expect(edge.y - (Math.sin(edge.rotation) * edge.w) / 2).toBeCloseTo(
+      corners[index]!.y,
+      8,
+    );
+    expect(edge.color).toBe(0x112233ff);
+  });
+  producer.dispose();
 });
 
 describe('ChromeProducer — unchanged selection preparation', () => {

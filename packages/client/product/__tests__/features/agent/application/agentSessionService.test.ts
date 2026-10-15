@@ -1,56 +1,160 @@
+import {
+  agentFailureMessage,
+  GENERIC_DELIVERY_FAILURE,
+} from '@/features/ai-agent/domain/aiNotices';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import {
+  createWorkspaceEditAuthority,
+  bindWorkspaceEditAuthority,
+  WorkspaceEditDeniedError,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { ORPCError } from '@orpc/client';
-import type { AgentSessionModelOption, AgentSessionSummary } from '@repo/api-contracts';
+import type {
+  AgentSessionModelOption,
+  AgentSessionSummary,
+} from '@repo/api-contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AiDeviceConnection } from '@/features/ai-agent/aiExecutionService';
 import { createAgentSessionService } from '@/features/agent/application/agentSessionService';
 import { startAgentChat } from '@/features/agent/application/startAgentChat';
 import type { ApiClient } from '@/shared/api/client';
 
-const crystal: AgentSessionModelOption = { id: 'crystal:e2e:scripted', displayName: 'E2E scripted model', executionLocation: 'crystal', availability: 'available', vision: false };
-const device: AgentSessionModelOption = { id: 'device:codex:x', displayName: 'Codex', executionLocation: 'device', availability: 'available', vision: false };
-const summary: AgentSessionSummary = { sessionId: 's1', documentId: 'd1', model: { id: crystal.id, executionLocation: 'crystal' }, title: null, lastTurn: null, createdAt: '2026-10-01T10:00:00.000Z' };
-const connected: AiDeviceConnection = { kind: 'connected', deviceId: 'mac', connectionId: 'c1' };
+const crystal: AgentSessionModelOption = {
+  id: 'crystal:e2e:scripted',
+  displayName: 'E2E scripted model',
+  executionLocation: 'crystal',
+  availability: 'available',
+  vision: false,
+};
+const device: AgentSessionModelOption = {
+  id: 'device:codex:x',
+  displayName: 'Codex',
+  executionLocation: 'device',
+  availability: 'available',
+  vision: false,
+};
+const summary: AgentSessionSummary = {
+  sessionId: 's1',
+  documentId: 'd1',
+  model: { id: crystal.id, executionLocation: 'crystal' },
+  title: null,
+  lastTurn: null,
+  createdAt: '2026-10-01T10:00:00.000Z',
+};
+const connected: AiDeviceConnection = {
+  kind: 'connected',
+  deviceId: 'mac',
+  connectionId: 'c1',
+};
 const editorContext = { pageId: 'p1', selectedIds: ['n1'] };
 
-function setup(connection: AiDeviceConnection = connected, discoverDeviceModels?: () => Promise<readonly []>) {
+function setup(
+  connection: AiDeviceConnection = connected,
+  discoverDeviceModels?: () => Promise<readonly []>,
+) {
   const agent = {
-    listModels: vi.fn(async (input: { device?: { deviceId: string; connectionId: string } }) => ({ models: input.device ? [device, crystal] : [crystal] })),
+    listModels: vi.fn(
+      async (input: {
+        device?: { deviceId: string; connectionId: string };
+      }) => ({ models: input.device ? [device, crystal] : [crystal] }),
+    ),
     listSessions: vi.fn(async () => ({ sessions: [summary] })),
     rebindSession: vi.fn(async () => ({ connected: true })),
     createSession: vi.fn(async () => summary),
     sendMessage: vi.fn(async () => ({ turnId: 't1' })),
     cancelTurn: vi.fn(async () => ({ result: 'requested' as const })),
     listUndoableTurns: vi.fn(async () => ({ turnIds: ['t1'] })),
-    undoTurn: vi.fn(async () => ({ result: 'partial' as const, reverted: 1, skipped: 2 })),
-    readLookImage: vi.fn(async () => ({ mediaType: 'image/png' as const, base64: 'x' })),
-    attachUrl: vi.fn(async () => ({ attachmentId: 'att-1', kind: 'url' as const, name: 'stripe.com/pricing', mediaType: null, byteLength: 0, url: 'https://stripe.com/pricing', width: null, height: null })),
+    undoTurn: vi.fn(async () => ({
+      result: 'partial' as const,
+      reverted: 1,
+      skipped: 2,
+    })),
+    readLookImage: vi.fn(async () => ({
+      mediaType: 'image/png' as const,
+      base64: 'x',
+    })),
+    attachUrl: vi.fn(async () => ({
+      attachmentId: 'att-1',
+      kind: 'url' as const,
+      name: 'stripe.com/pricing',
+      mediaType: null,
+      byteLength: 0,
+      url: 'https://stripe.com/pricing',
+      width: null,
+      height: null,
+    })),
     events: vi.fn(),
   };
-  const service = createAgentSessionService({ api: { agent } as unknown as Pick<ApiClient, 'agent'>, connectDevice: async () => connection, ...(discoverDeviceModels ? { discoverDeviceModels } : {}), uploadBaseUrl: 'https://api.crystal.design', getAuthorization: async () => ({ credential: 'c', credentials: 'include', headers: {} }) });
+  const service = createAgentSessionService({
+    api: { agent } as unknown as Pick<ApiClient, 'agent'>,
+    connectDevice: async () => connection,
+    ...(discoverDeviceModels ? { discoverDeviceModels } : {}),
+    uploadBaseUrl: 'https://api.crystal.design',
+    getAuthorization: async () => ({
+      credential: 'c',
+      credentials: 'include',
+      headers: {},
+    }),
+  });
   return { agent, service };
 }
 
 describe('agent session service', () => {
   it('attaches links before sending the message', async () => {
     const { agent, service } = setup();
-    await service.sendMessage({ documentId: 'd1', sessionId: 's1', text: 'Like this', editorContext, attachments: [{ id: 'x', name: 'stripe.com/pricing', kind: 'link', url: 'https://stripe.com/pricing' }] });
-    expect(agent.attachUrl).toHaveBeenCalledWith({ sessionId: 's1', url: 'https://stripe.com/pricing' });
-    expect(agent.sendMessage).toHaveBeenCalledWith({ sessionId: 's1', text: 'Like this', attachmentIds: ['att-1'], editorContext });
+    await service.sendMessage({
+      documentId: 'd1',
+      sessionId: 's1',
+      text: 'Like this',
+      editorContext,
+      attachments: [
+        {
+          id: 'x',
+          name: 'stripe.com/pricing',
+          kind: 'link',
+          url: 'https://stripe.com/pricing',
+        },
+      ],
+    });
+    expect(agent.attachUrl).toHaveBeenCalledWith({
+      sessionId: 's1',
+      url: 'https://stripe.com/pricing',
+    });
+    expect(agent.sendMessage).toHaveBeenCalledWith({
+      sessionId: 's1',
+      text: 'Like this',
+      attachmentIds: ['att-1'],
+      editorContext,
+    });
     service.dispose();
   });
   it('lists device models through the live connection', async () => {
     const discoverDeviceModels = vi.fn(async () => [] as const);
     const { agent, service } = setup(connected, discoverDeviceModels);
-    await expect(service.listModels()).resolves.toEqual({ models: [device, crystal], diagnostics: [] });
+    await expect(service.listModels()).resolves.toEqual({
+      models: [device, crystal],
+      diagnostics: [],
+    });
     expect(discoverDeviceModels).toHaveBeenCalledOnce();
-    expect(discoverDeviceModels.mock.invocationCallOrder[0]).toBeLessThan(agent.listModels.mock.invocationCallOrder[0]!);
-    expect(agent.listModels).toHaveBeenCalledWith({ device: { deviceId: 'mac', connectionId: 'c1' } });
+    expect(discoverDeviceModels.mock.invocationCallOrder[0]).toBeLessThan(
+      agent.listModels.mock.invocationCallOrder[0]!,
+    );
+    expect(agent.listModels).toHaveBeenCalledWith({
+      device: { deviceId: 'mac', connectionId: 'c1' },
+    });
   });
 
   it('says why device models are missing', async () => {
-    const diagnostic = { code: 'agent.device-required' as const, message: 'Local AI requires the macOS app.' };
+    const diagnostic = {
+      code: 'agent.device-required' as const,
+      message: 'Local AI requires the macOS app.',
+    };
     const { service } = setup({ kind: 'unavailable', diagnostic });
-    await expect(service.listModels()).resolves.toEqual({ models: [crystal], diagnostics: [diagnostic] });
+    await expect(service.listModels()).resolves.toEqual({
+      models: [crystal],
+      diagnostics: [diagnostic],
+    });
   });
 
   it('falls back to Crystal models when the device went away while listing', async () => {
@@ -60,7 +164,9 @@ describe('agent session service', () => {
     });
     const catalog = await service.listModels();
     expect(catalog.models).toEqual([crystal]);
-    expect(catalog.diagnostics.map((item) => item.code)).toEqual(['agent.device-disconnected']);
+    expect(catalog.diagnostics.map((item) => item.code)).toEqual([
+      'agent.device-disconnected',
+    ]);
   });
 
   it('pins a device session to the live connection and a Crystal session to its id', async () => {
@@ -68,26 +174,71 @@ describe('agent session service', () => {
     await service.createSession({ documentId: 'd1', model: device });
     await service.createSession({ documentId: 'd1', model: crystal });
     expect(agent.createSession.mock.calls).toEqual([
-      [{ documentId: 'd1', model: { kind: 'device', offeringId: 'device:codex:x', device: { deviceId: 'mac', connectionId: 'c1' } } }],
-      [{ documentId: 'd1', model: { kind: 'crystal', modelId: 'crystal:e2e:scripted' } }],
+      [
+        {
+          documentId: 'd1',
+          model: {
+            kind: 'device',
+            offeringId: 'device:codex:x',
+            device: { deviceId: 'mac', connectionId: 'c1' },
+          },
+        },
+      ],
+      [
+        {
+          documentId: 'd1',
+          model: { kind: 'crystal', modelId: 'crystal:e2e:scripted' },
+        },
+      ],
     ]);
-    const offline = setup({ kind: 'unavailable', diagnostic: { code: 'agent.device-disconnected', message: 'x' } });
-    await expect(offline.service.createSession({ documentId: 'd1', model: device })).rejects.toThrow('LOCAL_AI_DEVICE_DISCONNECTED');
+    const offline = setup({
+      kind: 'unavailable',
+      diagnostic: { code: 'agent.device-disconnected', message: 'x' },
+    });
+    await expect(
+      offline.service.createSession({ documentId: 'd1', model: device }),
+    ).rejects.toThrow('LOCAL_AI_DEVICE_DISCONNECTED');
   });
 
   it('rebinds an existing device conversation before its next message', async () => {
     const { agent, service } = setup();
-    agent.listSessions.mockResolvedValueOnce({ sessions: [{ ...summary, model: { id: device.id, executionLocation: 'device' as const } }] });
-    await service.sendMessage({ documentId: 'd1', sessionId: 's1', text: 'Continue', editorContext });
-    expect(agent.rebindSession).toHaveBeenCalledWith({ sessionId: 's1', device: { deviceId: 'mac', connectionId: 'c1' } });
-    expect(agent.rebindSession.mock.invocationCallOrder[0]).toBeLessThan(agent.sendMessage.mock.invocationCallOrder[0]!);
+    agent.listSessions.mockResolvedValueOnce({
+      sessions: [
+        {
+          ...summary,
+          model: { id: device.id, executionLocation: 'device' as const },
+        },
+      ],
+    });
+    await service.sendMessage({
+      documentId: 'd1',
+      sessionId: 's1',
+      text: 'Continue',
+      editorContext,
+    });
+    expect(agent.rebindSession).toHaveBeenCalledWith({
+      sessionId: 's1',
+      device: { deviceId: 'mac', connectionId: 'c1' },
+    });
+    expect(agent.rebindSession.mock.invocationCallOrder[0]).toBeLessThan(
+      agent.sendMessage.mock.invocationCallOrder[0]!,
+    );
     service.dispose();
   });
 
   it('rebinds a running device conversation after reconnection without sending another turn', async () => {
-    let connectedListener!: (device: Extract<AiDeviceConnection, { kind: 'connected' }>) => void;
+    let connectedListener!: (
+      device: Extract<AiDeviceConnection, { kind: 'connected' }>,
+    ) => void;
     const agent = {
-      listSessions: vi.fn(async () => ({ sessions: [{ ...summary, model: { id: device.id, executionLocation: 'device' as const } }] })),
+      listSessions: vi.fn(async () => ({
+        sessions: [
+          {
+            ...summary,
+            model: { id: device.id, executionLocation: 'device' as const },
+          },
+        ],
+      })),
       rebindSession: vi.fn(async () => ({ connected: true })),
       sendMessage: vi.fn(),
       events: vi.fn(),
@@ -95,22 +246,48 @@ describe('agent session service', () => {
     const service = createAgentSessionService({
       api: { agent } as unknown as Pick<ApiClient, 'agent'>,
       connectDevice: async () => connected,
-      subscribeDeviceConnected: (listener) => { connectedListener = listener; return () => undefined; },
+      subscribeDeviceConnected: (listener) => {
+        connectedListener = listener;
+        return () => undefined;
+      },
       uploadBaseUrl: 'https://api.crystal.design',
-      getAuthorization: async () => ({ credential: 'c', credentials: 'include', headers: {} }),
+      getAuthorization: async () => ({
+        credential: 'c',
+        credentials: 'include',
+        headers: {},
+      }),
     });
     await service.listSessions('d1');
-    connectedListener({ kind: 'connected', deviceId: 'mac', connectionId: 'c2' });
-    await vi.waitFor(() => expect(agent.rebindSession).toHaveBeenCalledWith({ sessionId: 's1', device: { deviceId: 'mac', connectionId: 'c2' } }));
+    connectedListener({
+      kind: 'connected',
+      deviceId: 'mac',
+      connectionId: 'c2',
+    });
+    await vi.waitFor(() =>
+      expect(agent.rebindSession).toHaveBeenCalledWith({
+        sessionId: 's1',
+        device: { deviceId: 'mac', connectionId: 'c2' },
+      }),
+    );
     expect(agent.sendMessage).not.toHaveBeenCalled();
     service.dispose();
   });
 
   it('retries a temporary rebind failure on the new connection', async () => {
-    let connectedListener!: (device: Extract<AiDeviceConnection, { kind: 'connected' }>) => void;
+    let connectedListener!: (
+      device: Extract<AiDeviceConnection, { kind: 'connected' }>,
+    ) => void;
     const agent = {
-      listSessions: vi.fn(async () => ({ sessions: [{ ...summary, model: { id: device.id, executionLocation: 'device' as const } }] })),
-      rebindSession: vi.fn()
+      listSessions: vi.fn(async () => ({
+        sessions: [
+          {
+            ...summary,
+            model: { id: device.id, executionLocation: 'device' as const },
+          },
+        ],
+      })),
+      rebindSession: vi
+        .fn()
         .mockRejectedValueOnce(new Error('network unavailable'))
         .mockResolvedValue({ connected: true }),
       events: vi.fn(),
@@ -118,31 +295,247 @@ describe('agent session service', () => {
     const service = createAgentSessionService({
       api: { agent } as unknown as Pick<ApiClient, 'agent'>,
       connectDevice: async () => connected,
-      subscribeDeviceConnected: (listener) => { connectedListener = listener; return () => undefined; },
+      subscribeDeviceConnected: (listener) => {
+        connectedListener = listener;
+        return () => undefined;
+      },
       rebindRetryDelayMs: 1,
       uploadBaseUrl: 'https://api.crystal.design',
-      getAuthorization: async () => ({ credential: 'c', credentials: 'include', headers: {} }),
+      getAuthorization: async () => ({
+        credential: 'c',
+        credentials: 'include',
+        headers: {},
+      }),
     });
     await service.listSessions('d1');
-    connectedListener({ kind: 'connected', deviceId: 'mac', connectionId: 'c2' });
-    await vi.waitFor(() => expect(agent.rebindSession).toHaveBeenCalledTimes(2));
+    connectedListener({
+      kind: 'connected',
+      deviceId: 'mac',
+      connectionId: 'c2',
+    });
+    await vi.waitFor(() =>
+      expect(agent.rebindSession).toHaveBeenCalledTimes(2),
+    );
     service.dispose();
   });
 
   it('starts a chat as one operation and shows its message while it is queued', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'd1' });
+    setCurrentDoc(doc);
     const { agent, service } = setup();
-    await expect(startAgentChat(service, { documentId: 'd1', model: crystal, text: 'Make a hero', editorContext })).resolves.toEqual({ sessionId: 's1', turnId: 't1' });
-    expect(agent.sendMessage).toHaveBeenCalledWith({ sessionId: 's1', text: 'Make a hero', attachmentIds: [], editorContext });
-    expect(service.timelines.getSnapshot('s1').pending).toEqual([{ turnId: 't1', text: 'Make a hero' }]);
+    await expect(
+      startAgentChat(service, {
+        documentId: 'd1',
+        model: crystal,
+        text: 'Make a hero',
+        editorContext,
+      }),
+    ).resolves.toEqual({ sessionId: 's1', turnId: 't1' });
+    expect(agent.sendMessage).toHaveBeenCalledWith({
+      sessionId: 's1',
+      text: 'Make a hero',
+      attachmentIds: [],
+      editorContext,
+    });
+    expect(service.timelines.getSnapshot('s1').pending).toEqual([
+      { turnId: 't1', text: 'Make a hero' },
+    ]);
     service.dispose();
+    setCurrentDoc(null);
+    await doc.destroy();
   });
 
   it('forwards durable Undo eligibility and returns the server result', async () => {
     const { agent, service } = setup();
     await expect(service.listUndoableTurns('s1')).resolves.toEqual(['t1']);
-    await expect(service.undoTurn('t1')).resolves.toEqual({ result: 'partial', reverted: 1, skipped: 2 });
+    await expect(service.undoTurn('t1')).resolves.toEqual({
+      result: 'partial',
+      reverted: 1,
+      skipped: 2,
+    });
     expect(agent.listUndoableTurns).toHaveBeenCalledWith({ sessionId: 's1' });
     expect(agent.undoTurn).toHaveBeenCalledWith({ turnId: 't1' });
     service.dispose();
   });
+});
+
+it('viewer agent launch and direct send never start a server turn', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'd1' });
+  const authority = createWorkspaceEditAuthority({
+    capabilities: { canView: true, canEdit: false },
+    authorizationVersion: 'live',
+  });
+  bindWorkspaceEditAuthority(doc, authority);
+  setCurrentDoc(doc);
+  const { service, agent } = setup();
+  try {
+    await expect(
+      startAgentChat(service, {
+        documentId: 'd1',
+        model: crystal,
+        text: 'Denied',
+        editorContext,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      service.sendMessage({
+        documentId: 'd1',
+        sessionId: 's1',
+        text: 'Denied',
+        editorContext,
+      }),
+    ).rejects.toThrow();
+    expect(agent.createSession).not.toHaveBeenCalled();
+    expect(agent.sendMessage).not.toHaveBeenCalled();
+  } finally {
+    service.dispose();
+    setCurrentDoc(null);
+    await doc.destroy();
+  }
+});
+
+it.each(['replacement', 'closed'] as const)(
+  'does not continue an original launch after delayed creation and %s acquisition',
+  async (next) => {
+    const original = await WorkspaceTesting.open({ workspaceId: 'd1' });
+    const authority = createWorkspaceEditAuthority({
+      capabilities: { canView: true, canEdit: true },
+      authorizationVersion: 'original-link',
+    });
+    const retire = bindWorkspaceEditAuthority(original, authority);
+    setCurrentDoc(original);
+    const { service, agent } = setup();
+    let complete!: (value: AgentSessionSummary) => void;
+    agent.createSession.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
+    const pending = startAgentChat(service, {
+      documentId: 'd1',
+      model: crystal,
+      text: 'Queued original',
+      editorContext,
+      attachments: [
+        {
+          id: 'link',
+          name: 'attachment',
+          kind: 'link',
+          url: 'https://original.example/',
+        },
+      ],
+    });
+    const outcome = pending.then(
+      () => 'accepted',
+      () => 'denied',
+    );
+    retire();
+    const replacement =
+      next === 'replacement'
+        ? await WorkspaceTesting.open({ workspaceId: 'd1' })
+        : null;
+    if (replacement)
+      bindWorkspaceEditAuthority(
+        replacement,
+        createWorkspaceEditAuthority({
+          capabilities: { canView: true, canEdit: true },
+          authorizationVersion: 'replacement-link',
+        }),
+      );
+    setCurrentDoc(replacement);
+    try {
+      complete(summary);
+      expect(await outcome).toBe('denied');
+      expect(agent.attachUrl).not.toHaveBeenCalled();
+      expect(agent.sendMessage).not.toHaveBeenCalled();
+      if (replacement) {
+        await startAgentChat(service, {
+          documentId: 'd1',
+          model: crystal,
+          text: 'Explicit fresh launch',
+          editorContext,
+        });
+        expect(agent.sendMessage).toHaveBeenCalledOnce();
+      }
+    } finally {
+      setCurrentDoc(null);
+      service.dispose();
+      await original.destroy();
+      await replacement?.destroy();
+    }
+  },
+);
+
+it('refuses a new launch without an acquired foreground document before any server mutation', async () => {
+  setCurrentDoc(null);
+  const { service, agent } = setup();
+  try {
+    await expect(
+      startAgentChat(service, {
+        documentId: 'd1',
+        model: crystal,
+        text: 'No acquisition',
+        editorContext,
+      }),
+    ).rejects.toThrow();
+    expect(agent.createSession).not.toHaveBeenCalled();
+    expect(agent.sendMessage).not.toHaveBeenCalled();
+  } finally {
+    service.dispose();
+  }
+});
+
+it('R172 real bound View document rejects launch and direct create/send with a fixed edit-access notice and no RPC', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'd1' });
+  const retire = bindWorkspaceEditAuthority(
+    doc,
+    createWorkspaceEditAuthority({
+      capabilities: { canView: true, canEdit: false },
+      authorizationVersion: 'actual-view',
+    }),
+  );
+  setCurrentDoc(doc);
+  const { service, agent } = setup();
+  const original = doc.captureSnapshot().update;
+  try {
+    const errors: unknown[] = [];
+    for (const attempt of [
+      () =>
+        startAgentChat(service, {
+          documentId: 'd1',
+          model: crystal,
+          text: 'Add a card',
+          editorContext,
+        }),
+      () => service.createSession({ documentId: 'd1', model: crystal }),
+      () =>
+        service.sendMessage({
+          documentId: 'd1',
+          sessionId: 's1',
+          text: 'Add a card',
+          editorContext,
+        }),
+    ]) {
+      const error = await attempt().then(
+        () => undefined,
+        (failure) => failure,
+      );
+      expect(error).toBeInstanceOf(WorkspaceEditDeniedError);
+      expect(error.code).toBe('WORKSPACE_EDIT_DENIED');
+      expect(agent.createSession).not.toHaveBeenCalled();
+      expect(agent.sendMessage).not.toHaveBeenCalled();
+      expect(doc.captureSnapshot().update).toEqual(original);
+      errors.push(error);
+    }
+    for (const error of errors)
+      expect(agentFailureMessage(error, GENERIC_DELIVERY_FAILURE)).toBe(
+        'You need edit access to ask the agent to work on this workspace.',
+      );
+  } finally {
+    retire();
+    service.dispose();
+    setCurrentDoc(null);
+    await doc.destroy();
+  }
 });

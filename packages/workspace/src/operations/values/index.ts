@@ -32,3 +32,8 @@ export {
   toPropertySourceTokenSnapshot,
   type NodeAwareResolutionOptions,
 } from './effectiveTokenSnapshot';
+
+export {
+  planValueSourcePreviews,
+  type ValueSourcePreviewOptions,
+} from './planValueSourcePreviews';

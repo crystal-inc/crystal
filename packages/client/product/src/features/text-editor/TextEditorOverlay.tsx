@@ -4,7 +4,11 @@ import {
   useCanvasTextEditorState,
   useCanvasTextNode,
 } from '@/features/editor/core/hooks/useCanvasTextEditor';
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
+import {
+  getWorkspaceEditAuthority,
+  isWorkspaceEditable,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 import type { SceneGraph } from '@repo/engine/scene';
 import { useMountEffect } from '@repo/shared/react';
 import { getWorldTransform } from '@repo/engine/geometry';
@@ -144,6 +148,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
 
     mount({
       nodeId,
+      presence: actions.presence,
       ...(canvasContext ? { canvasContext } : {}),
       hostElement: host,
       fragment,
@@ -228,6 +233,15 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
  */
 function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
   const actions = useCanvasTextEditingActions();
+  const doc = actions.document;
+  const editable = useSyncExternalStore(
+    (listener) =>
+      doc
+        ? (getWorkspaceEditAuthority(doc)?.subscribe(listener) ??
+          (() => undefined))
+        : () => undefined,
+    () => isWorkspaceEditable(doc),
+  );
   const node = useCanvasTextNode(nodeId);
 
   // Track when the catcher was first rendered so we can ignore pointer events
@@ -240,7 +254,7 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
 
   // Only mount for text nodes — other edit states (path editing, etc.) must
   // not trigger the PM overlay.
-  if (!node?.components.text) return null;
+  if (!node?.components.text || !editable) return null;
 
   return (
     <>

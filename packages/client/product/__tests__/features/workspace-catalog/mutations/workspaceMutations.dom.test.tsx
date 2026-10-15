@@ -1,3 +1,10 @@
+import {
+  CommittedWorkspaceError,
+  createHostedCatalogScope,
+  createHostedCatalogApi,
+  createResourceLinkContext,
+} from '@/features/workspace-catalog';
+import { signedInProductAuth } from '../../auth/_testProductRuntime';
 import type { ReactNode } from 'react';
 import {
   QueryClient,
@@ -72,7 +79,11 @@ function contextValue(
 function expectLatestMutationPolicy(queryClient: QueryClient) {
   const mutation = queryClient.getMutationCache().getAll().at(-1);
   expect(mutation?.options.networkMode).toBe('always');
-  expect(mutation?.options.retry).toBe(false);
+  const retry = mutation?.options.retry;
+  if (typeof retry === 'function') {
+    expect(retry(0, new Error('ordinary failure'))).toBe(false);
+    expect(retry(5, new Error('ordinary failure'))).toBe(false);
+  } else expect(retry).toBe(false);
 }
 
 afterEach(() => {
@@ -271,4 +282,55 @@ describe('workspace catalog mutation hooks', () => {
     expect(fake.catalog.renameWorkspace).toHaveBeenCalledOnce();
     expectLatestMutationPolicy(harness.queryClient);
   });
+});
+
+it('never retries a committed workspace setup failure under an otherwise retrying mutation policy', async () => {
+  const fake = createFakeWorkspaceCatalog();
+  const scope = createHostedCatalogScope({
+    baseUrl: 'https://api.test',
+    session: signedInProductAuth().session,
+  });
+  const runtime = {
+    scope,
+    api: createHostedCatalogApi(scope),
+    links: createResourceLinkContext({ scope }),
+    version: 2 as const,
+  };
+  const error = new CommittedWorkspaceError(
+    {
+      runtime,
+      origin: runtime.links.capture({
+        kind: 'workspace',
+        id: 'already-created',
+      }),
+      phase: 'materialization',
+    },
+    new Error('setup failed'),
+  );
+  vi.mocked(fake.catalog.createWorkspace).mockRejectedValue(error);
+  const value = contextValue(fake.catalog);
+  value.mutationOptions = { networkMode: 'always', retry: 3 };
+  const harness = catalogHarness(value);
+  const { result } = renderHook(
+    () =>
+      useCreateWorkspaceMutation({
+        kind: 'project',
+        teamId: fakeTeamId,
+        projectId: fakeProjectId,
+      }),
+    { wrapper: harness.wrapper },
+  );
+  await act(async () => {
+    await expect(result.current.mutateAsync()).rejects.toBe(error);
+  });
+  expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce();
+  const retry = harness.queryClient.getMutationCache().getAll().at(-1)
+    ?.options.retry;
+  expect(typeof retry).toBe('function');
+  if (typeof retry === 'function') {
+    expect(retry(0, error)).toBe(false);
+    expect(retry(0, new Error('ordinary failure'))).toBe(true);
+    expect(retry(3, new Error('ordinary failure'))).toBe(false);
+  }
+  scope.destroy();
 });

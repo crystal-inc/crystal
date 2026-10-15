@@ -142,9 +142,10 @@ async function renderPanel(options: PanelOptions = {}) {
   });
 }
 
-/** Appearance is collapsed by default — the control is inside it. */
+/** The control is inside Appearance — opened only if it was closed. */
 async function openAppearance(user: User): Promise<void> {
-  await user.click(screen.getByRole('button', { name: 'Appearance' }));
+  const toggle = screen.getByRole('button', { name: 'Appearance' });
+  if (toggle.getAttribute('aria-expanded') !== 'true') await user.click(toggle);
 }
 
 const themeControl = (): HTMLElement =>
@@ -162,7 +163,8 @@ const summary = (): string => themeControl().textContent ?? '';
  */
 async function pickTheme(user: User, name: string): Promise<void> {
   const control = themeControl();
-  if (control.getAttribute('aria-expanded') !== 'true') await user.click(control);
+  if (control.getAttribute('aria-expanded') !== 'true')
+    await user.click(control);
   await user.click(await screen.findByRole('option', { name }));
 }
 
@@ -253,7 +255,9 @@ describe('Token Theme override — what a pick writes', () => {
     );
     // And the control says so: two ticks, not one replaced by the other.
     expect(
-      screen.getByRole('option', { name: 'Light' }).getAttribute('aria-selected'),
+      screen
+        .getByRole('option', { name: 'Light' })
+        .getAttribute('aria-selected'),
     ).toBe('true');
     expect(
       screen
@@ -264,7 +268,10 @@ describe('Token Theme override — what a pick writes', () => {
 
   it('replaces within a Group rather than adding to it', async () => {
     const { user, doc } = await renderPanel({
-      overrides: { 'group-scheme': 'theme-light', 'group-density': 'theme-compact' },
+      overrides: {
+        'group-scheme': 'theme-light',
+        'group-density': 'theme-compact',
+      },
     });
 
     await openAppearance(user);
@@ -279,7 +286,9 @@ describe('Token Theme override — what a pick writes', () => {
       }),
     );
     expect(
-      screen.getByRole('option', { name: 'Light' }).getAttribute('aria-selected'),
+      screen
+        .getByRole('option', { name: 'Light' })
+        .getAttribute('aria-selected'),
     ).toBe('false');
   });
 
@@ -295,13 +304,18 @@ describe('Token Theme override — what a pick writes', () => {
     // record — "inherited" is the absence of an override, not a stored blank.
     await waitFor(() => expect(overridesOf(doc)).toBeUndefined());
     expect(
-      screen.getByRole('option', { name: 'Light' }).getAttribute('aria-selected'),
+      screen
+        .getByRole('option', { name: 'Light' })
+        .getAttribute('aria-selected'),
     ).toBe('false');
   });
 
   it('leaves the other Group’s override behind when one of two is cleared', async () => {
     const { user, doc } = await renderPanel({
-      overrides: { 'group-scheme': 'theme-light', 'group-density': 'theme-compact' },
+      overrides: {
+        'group-scheme': 'theme-light',
+        'group-density': 'theme-compact',
+      },
     });
 
     await openAppearance(user);
@@ -327,7 +341,10 @@ describe('Token Theme override — what the summary says', () => {
 
   it('counts several overrides', async () => {
     const { user } = await renderPanel({
-      overrides: { 'group-scheme': 'theme-light', 'group-density': 'theme-compact' },
+      overrides: {
+        'group-scheme': 'theme-light',
+        'group-density': 'theme-compact',
+      },
     });
 
     await openAppearance(user);
@@ -392,7 +409,9 @@ describe('Token Theme override — one control, Groups inside its menu', () => {
 
     // It is a FIELD carried inside Appearance — a heading and a disclosure over
     // one control spend a whole category saying the control's name twice.
-    expect(screen.queryByRole('button', { name: 'Theme Overrides' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Theme Overrides' }),
+    ).toBeNull();
 
     // And ONE control rather than a row per Group: two seeded Groups still draw
     // one line, and neither Group's name is printed beside it.
@@ -524,15 +543,18 @@ describe('Token Theme override — stale references', () => {
    * test above rather than in here, where a regression would masquerade as the
    * known defect.
    */
-  it.fails('prints no header for a Group whose Token Themes are all gone', async () => {
-    const { user } = await renderPanel({ seed: seedOneEmptyGroup });
+  it.fails(
+    'prints no header for a Group whose Token Themes are all gone',
+    async () => {
+      const { user } = await renderPanel({ seed: seedOneEmptyGroup });
 
-    await openAppearance(user);
-    await user.click(themeControl());
-    await screen.findByText('Density');
+      await openAppearance(user);
+      await user.click(themeControl());
+      await screen.findByText('Density');
 
-    expect(screen.queryByText('Scheme')).toBeNull();
-  });
+      expect(screen.queryByText('Scheme')).toBeNull();
+    },
+  );
 
   it('will not open onto an empty menu', async () => {
     const { user } = await renderPanel({

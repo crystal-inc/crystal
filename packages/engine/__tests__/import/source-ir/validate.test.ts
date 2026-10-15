@@ -3,6 +3,7 @@ import { createNode } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { Fill } from '@repo/paint';
 import {
+  SOURCE_IMPORT_LIMITS,
   validateSourceIR,
   type ImportWarning,
   type SourceImportIR,
@@ -301,8 +302,9 @@ describe('validateSourceIR — parenting legality', () => {
 
 describe('validateSourceIR — resource limits', () => {
   it('accepts a page whose layers all sit at the top level', () => {
-    const nodes = Array.from({ length: 10_000 }, (_, index) =>
-      node(`top-${index}`, 'rect', null),
+    const nodes = Array.from(
+      { length: SOURCE_IMPORT_LIMITS.maxNodesPerPage },
+      (_, index) => node(`top-${index}`, 'rect', null),
     );
 
     expect(validateSourceIR(ir({ pages: [page({ nodes })] }))).toEqual({
@@ -311,8 +313,9 @@ describe('validateSourceIR — resource limits', () => {
   });
 
   it('continues collecting the full problem list after a page exceeds its node budget', () => {
-    const nodes = Array.from({ length: 10_001 }, (_, index) =>
-      node(`oversized-${index}`, 'rect', null),
+    const nodes = Array.from(
+      { length: SOURCE_IMPORT_LIMITS.maxNodesPerPage + 1 },
+      (_, index) => node(`oversized-${index}`, 'rect', null),
     );
     const result = validateSourceIR(
       ir({
@@ -336,8 +339,8 @@ describe('validateSourceIR — resource limits', () => {
           kind: 'resource-limit',
           pageIndex: 0,
           resource: 'nodes',
-          actual: 10_001,
-          limit: 10_000,
+          actual: SOURCE_IMPORT_LIMITS.maxNodesPerPage + 1,
+          limit: SOURCE_IMPORT_LIMITS.maxNodesPerPage,
         },
       ]);
     }
@@ -385,4 +388,68 @@ describe('ImportWarning shape', () => {
     expect(skipped && 'nodeId' in skipped).toBe(false);
     expect(attached?.nodeId).toBe('n-42');
   });
+});
+
+it.each([
+  {
+    id: '',
+    family: 'Source',
+    weight: 400,
+    italic: false,
+    bytes: new Uint8Array([1]),
+  },
+  {
+    id: 'font',
+    family: '',
+    weight: 400,
+    italic: false,
+    bytes: new Uint8Array([1]),
+  },
+  {
+    id: 'font',
+    family: 'Source',
+    weight: Infinity,
+    italic: false,
+    bytes: new Uint8Array([1]),
+  },
+  {
+    id: 'font',
+    family: 'Source',
+    weight: 400,
+    italic: false,
+    bytes: new Uint8Array(),
+  },
+  {
+    id: 'font',
+    family: 'Source',
+    weight: 400,
+    italic: false,
+    bytes: new Uint8Array(5_000_001),
+  },
+])('rejects invalid exact font resources before import mutation', (font) => {
+  const result = validateSourceIR({
+    pages: [],
+    assets: new Map(),
+    warnings: [],
+    fonts: [font],
+  });
+  expect(result.ok).toBe(false);
+  if (!result.ok) expect(result.problems[0]!.kind).toBe('malformed-source-ir');
+});
+
+it('rejects ambiguous duplicated exact font resource identities', () => {
+  const font = {
+    id: 'font',
+    family: 'Source',
+    weight: 400,
+    italic: false,
+    bytes: new Uint8Array([1]),
+  };
+  const result = validateSourceIR({
+    pages: [],
+    assets: new Map(),
+    warnings: [],
+    fonts: [font, font],
+  });
+  expect(result.ok).toBe(false);
 });

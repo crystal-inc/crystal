@@ -1,5 +1,8 @@
-import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
-import { describe, expect, it } from 'vitest';
+import {
+  registerLiveTestScene,
+  useResolvedNodeTargets,
+} from '@test/_sceneTargetTestUtils';
+import { afterEach, describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -11,6 +14,11 @@ import { useArrowheads } from '@/features/editor/ui/properties/hooks/useArrowhea
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createTestNode } from '@repo/engine/testing';
 
+const liveSceneReleases: Array<() => void> = [];
+afterEach(() => {
+  for (const release of liveSceneReleases.splice(0)) release();
+});
+
 async function setup(): Promise<{
   doc: WorkspaceDoc;
   wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
@@ -21,6 +29,8 @@ async function setup(): Promise<{
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
+  const scene = registerLiveTestScene(doc);
+  liveSceneReleases.push(scene.release);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );

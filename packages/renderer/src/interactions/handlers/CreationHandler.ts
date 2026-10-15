@@ -666,36 +666,38 @@ export class CreationHandler extends BaseInputHandler {
       const receipt = await task;
       let reparentPrepared = false;
       let reversibleSiblingReparent: ReversibleSiblingReparent | null = null;
-      receipt.amend({
-        apply: () => {
-          if (!graph.getNode(nodeId)) return;
-          graph.updateComponent(nodeId, 'transform', patch.transform);
-          if (patch.points) {
-            graph.updateComponent(nodeId, 'points', patch.points);
-          }
-          if (!reparentPrepared) {
-            const prepared = lifecycle.containedSiblingCaptureActivation
-              ? prepareContainedSiblingCapture(
-                  graph,
-                  nodeId,
-                  lifecycle.containedSiblingCaptureActivation,
-                )
-              : prepareSiblingAbsorption(graph, nodeId);
-            reversibleSiblingReparent = prepared
-              ? prepareReversibleSiblingReparent(graph, prepared)
-              : null;
-            reparentPrepared = true;
-          }
-          if (reversibleSiblingReparent) {
-            applyReversibleSiblingReparent(graph, reversibleSiblingReparent);
-          }
-        },
-        revert: () => {
-          if (reversibleSiblingReparent) {
-            revertReversibleSiblingReparent(graph, reversibleSiblingReparent);
-          }
-        },
-      });
+      gesture.runAuthoredCommit(() =>
+        receipt.amend({
+          apply: () => {
+            if (!graph.getNode(nodeId)) return;
+            graph.updateComponent(nodeId, 'transform', patch.transform);
+            if (patch.points) {
+              graph.updateComponent(nodeId, 'points', patch.points);
+            }
+            if (!reparentPrepared) {
+              const prepared = lifecycle.containedSiblingCaptureActivation
+                ? prepareContainedSiblingCapture(
+                    graph,
+                    nodeId,
+                    lifecycle.containedSiblingCaptureActivation,
+                  )
+                : prepareSiblingAbsorption(graph, nodeId);
+              reversibleSiblingReparent = prepared
+                ? prepareReversibleSiblingReparent(graph, prepared)
+                : null;
+              reparentPrepared = true;
+            }
+            if (reversibleSiblingReparent) {
+              applyReversibleSiblingReparent(graph, reversibleSiblingReparent);
+            }
+          },
+          revert: () => {
+            if (reversibleSiblingReparent) {
+              revertReversibleSiblingReparent(graph, reversibleSiblingReparent);
+            }
+          },
+        }),
+      );
       // Selection captured the threshold geometry; the settled size is the
       // one the user drew.
       if (graph.getNode(nodeId)) {

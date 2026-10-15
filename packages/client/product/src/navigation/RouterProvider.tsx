@@ -1,10 +1,26 @@
-import { createContext, useState, useCallback, use, type ReactNode } from 'react';
+import {
+  createContext,
+  useState,
+  useRef,
+  useCallback,
+  use,
+  type ReactNode,
+} from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { getClientHost } from '@/platform';
-import { parseRoute, routeToPath, type Route } from './routes';
+import { isAuthRoute, parseRoute, routeToPath, type Route } from './routes';
+
+/** A captured navigation can also guard selection work before its completion. */
+export type NavigationIntent = ((route: Route) => void) & {
+  isCurrent(): boolean;
+};
 
 interface RouterContextValue {
   route: Route;
+  pendingTarget: Route | null;
+  resumeAfterSignIn(): void;
+  /** Claim a user intent; completion navigates only while that exact intent is current. */
+  captureNavigation(): NavigationIntent;
   navigate(route: Route): void;
   /** Step back through the HOST's history stack (browser or webview). The
    *  `popstate` subscription below feeds the resulting route back into state. */
@@ -17,29 +33,100 @@ const RouterContext = createContext<RouterContextValue | null>(null);
 
 export function RouterProvider({ children }: { children: ReactNode }) {
   const navigation = getClientHost().navigation;
-  const [route, setRoute] = useState<Route>(() =>
-    parseRoute(navigation.currentPath(), navigation.currentQuery()),
-  );
-
+  const revision = useRef(0);
+  const alive = useRef(false);
+  // This runs before any child renders/effects (including auth bootstrap). Fragments
+  // survive reload but are never sent as HTTP request targets or Referer credentials.
+  const readRoute = () => {
+    const route = parseRoute(
+      navigation.currentPath(),
+      navigation.currentQuery(),
+      navigation.currentHash(),
+    );
+    if (
+      route.screen === 'invitation' &&
+      new URLSearchParams(navigation.currentQuery()).has('token')
+    ) {
+      navigation.replace(routeToPath(route));
+    }
+    return route;
+  };
+  const [state, setState] = useState<{
+    route: Route;
+    pendingTarget: Route | null;
+  }>(() => ({ route: readRoute(), pendingTarget: null }));
+  const { route, pendingTarget } = state;
   const navigate = useCallback(
     (next: Route) => {
+      revision.current += 1;
       navigation.push(routeToPath(next));
-      setRoute(next);
+      setState((previous) => ({
+        route: next,
+        pendingTarget: isAuthRoute(next)
+          ? (previous.pendingTarget ??
+            (isAuthRoute(previous.route) ? null : previous.route))
+          : null,
+      }));
     },
     [navigation],
   );
+  const resumeAfterSignIn = () => {
+    if (!pendingTarget) return;
+    revision.current += 1;
+    navigation.replace(routeToPath(pendingTarget));
+    setState({ route: pendingTarget, pendingTarget: null });
+  };
 
-  const back = useCallback(() => navigation.back(), [navigation]);
-  const forward = useCallback(() => navigation.forward(), [navigation]);
+  const captureNavigation = useCallback(() => {
+    const intent = ++revision.current;
+    const isCurrent = () => alive.current && revision.current === intent;
+    return Object.assign(
+      (next: Route) => {
+        if (isCurrent()) navigate(next);
+      },
+      { isCurrent },
+    );
+  }, [navigate]);
+  const back = useCallback(() => {
+    revision.current += 1;
+    navigation.back();
+  }, [navigation]);
+  const forward = useCallback(() => {
+    revision.current += 1;
+    navigation.forward();
+  }, [navigation]);
 
-  useMountEffect(() =>
-    navigation.subscribe(() =>
-      setRoute(parseRoute(navigation.currentPath(), navigation.currentQuery())),
-    ),
-  );
+  useMountEffect(() => {
+    alive.current = true;
+    const unsubscribe = navigation.subscribe(() => {
+      revision.current += 1;
+      setState((previous) => {
+        const next = readRoute();
+        return {
+          route: next,
+          pendingTarget: isAuthRoute(next) ? previous.pendingTarget : null,
+        };
+      });
+    });
+    return () => {
+      alive.current = false;
+      revision.current += 1;
+      unsubscribe();
+    };
+  });
 
   return (
-    <RouterContext value={{ route, navigate, back, forward }}>
+    <RouterContext
+      value={{
+        route,
+        pendingTarget,
+        resumeAfterSignIn,
+        captureNavigation,
+        navigate,
+        back,
+        forward,
+      }}
+    >
       {children}
     </RouterContext>
   );

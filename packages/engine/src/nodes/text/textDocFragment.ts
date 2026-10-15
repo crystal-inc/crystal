@@ -32,13 +32,26 @@ export interface TextAbsoluteRange {
  * site. The target fragment must already be attached to a `Y.Doc` (y-prosemirror
  * needs the doc to materialize content into the fragment).
  */
-export function hydrateTextFragment(target: Y.XmlFragment, docJson: TextDocJson): void {
+export function hydrateTextFragment(
+  target: Y.XmlFragment,
+  docJson: TextDocJson,
+): void {
   prosemirrorJSONToYXmlFragment(textSchema, docJson, target);
 }
 
 /** Read a `Y.XmlFragment`'s content back out as PM-JSON. */
 export function textFragmentToPmJson(fragment: Y.XmlFragment): TextDocJson {
-  return yXmlFragmentToProsemirrorJSON(fragment);
+  const json = yXmlFragmentToProsemirrorJSON(fragment);
+  // Absence is the normal wrapping policy. Keep legacy/default document bytes
+  // stable while preserving explicitly authored balance/pretty paragraphs.
+  const pending = [json];
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (node.type === 'paragraph' && node.attrs?.textWrapStrategy === 'wrap')
+      delete node.attrs.textWrapStrategy;
+    for (const child of node.content ?? []) pending.push(child);
+  }
+  return json;
 }
 
 /**
@@ -47,7 +60,9 @@ export function textFragmentToPmJson(fragment: Y.XmlFragment): TextDocJson {
  * need a detached, ready-to-attach text doc; `SceneGraph.addNode` round-trips it
  * into the workspace `Y.Doc` when the node lands.
  */
-export function createStandaloneTextFragment(docJson: TextDocJson): Y.XmlFragment {
+export function createStandaloneTextFragment(
+  docJson: TextDocJson,
+): Y.XmlFragment {
   const doc = new Y.Doc();
   const fragment = doc.get('text-doc', Y.XmlFragment);
   hydrateTextFragment(fragment, docJson);
@@ -67,7 +82,10 @@ export function cloneTextDocFragment(source: Y.XmlFragment): Y.XmlFragment {
 }
 
 /** Capture a PM range as Yjs-relative endpoints that survive concurrent edits. */
-export function captureTextRelativeRange(fragment: Y.XmlFragment, range: TextAbsoluteRange): TextRelativeRange {
+export function captureTextRelativeRange(
+  fragment: Y.XmlFragment,
+  range: TextAbsoluteRange,
+): TextRelativeRange {
   const { doc, mapping } = initProseMirrorDoc(fragment, textSchema);
   const from = Math.max(0, Math.min(range.from, doc.content.size));
   const to = Math.max(from, Math.min(range.to, doc.content.size));
@@ -78,12 +96,25 @@ export function captureTextRelativeRange(fragment: Y.XmlFragment, range: TextAbs
 }
 
 /** Resolve previously captured relative endpoints against the latest fragment. */
-export function resolveTextRelativeRange(fragment: Y.XmlFragment, range: TextRelativeRange): TextAbsoluteRange | null {
+export function resolveTextRelativeRange(
+  fragment: Y.XmlFragment,
+  range: TextRelativeRange,
+): TextAbsoluteRange | null {
   const doc = fragment.doc;
   if (!doc) return null;
   const { mapping } = initProseMirrorDoc(fragment, textSchema);
-  const from = relativePositionToAbsolutePosition(doc, fragment, range.from, mapping);
-  const to = relativePositionToAbsolutePosition(doc, fragment, range.to, mapping);
+  const from = relativePositionToAbsolutePosition(
+    doc,
+    fragment,
+    range.from,
+    mapping,
+  );
+  const to = relativePositionToAbsolutePosition(
+    doc,
+    fragment,
+    range.to,
+    mapping,
+  );
   if (from === null || to === null) return null;
   return Object.freeze({ from: Math.min(from, to), to: Math.max(from, to) });
 }

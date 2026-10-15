@@ -1,3 +1,7 @@
+import {
+  bindWorkspaceEditAuthority,
+  createWorkspaceEditAuthority,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 /**
  * dispatchTransaction must push the PM selection into useEditingStore so the
  * rest of the editor UI (caret renderer, scrub label, etc.) reflects the
@@ -9,11 +13,15 @@
  *    null. When it's a range, both numbers are populated.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { cleanup, waitFor } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment, ySyncPluginKey } from 'y-prosemirror';
 import { AllSelection, EditorState, TextSelection } from 'prosemirror-state';
 import { renderWithDoc } from '../_test-utils';
+import { registerLiveTestScene } from '../_sceneTargetTestUtils';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import {
   DEFAULT_TEXT_CREATION_PROPERTIES,
   textSchema,
@@ -316,29 +324,57 @@ describe('EditorMount — initial selection', () => {
   });
 
   it('preserves the Text-tool screen-point caret across StrictMode effect replay', async () => {
-    const { doc } = await renderWithDoc(<TextEditorOverlay />, {
-      reactStrictMode: true,
+    // The canvas/document lifetime surrounds StrictMode's editor replay;
+    // replay must not tear down the owner before the Text tool enters editing.
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `strict-text-${crypto.randomUUID()}`,
     });
+    setCurrentDoc(doc);
     const nodeId = await seedTextNode(doc, 'hello');
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
-      left: 0,
-      top: 0,
-      width: 200,
-      height: 50,
-      right: 200,
-      bottom: 50,
-      x: 0,
-      y: 0,
-      toJSON: () => ({}),
+    const scene = registerLiveTestScene(doc);
+    const editors: NonNullable<
+      ReturnType<typeof useTextEditMode.getState>['mountedEditor']
+    >[] = [];
+    const unsubscribe = useTextEditMode.subscribe((state, previous) => {
+      if (state.mountedEditor && state.mountedEditor !== previous.mountedEditor)
+        editors.push(state.mountedEditor);
     });
-    useEditingStore
-      .getState()
-      .enterEditing(nodeId, undefined, { kind: 'screen-point', x: 190, y: 5 });
-    await findProseMirror();
-
-    const view = useTextEditMode.getState().mountedEditor!.view;
-    expect(view.state.selection.empty).toBe(true);
-    expect(view.state.selection.from).toBe(6);
+    const view = render(
+      <WorkspaceDocProvider value={doc}>
+        <TextEditorOverlay />
+      </WorkspaceDocProvider>,
+      { reactStrictMode: true },
+    );
+    try {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 200,
+        height: 50,
+        right: 200,
+        bottom: 50,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      useEditingStore.getState().enterEditing(nodeId, undefined, {
+        kind: 'screen-point',
+        x: 190,
+        y: 5,
+      });
+      await findProseMirror();
+      const active = useTextEditMode.getState().mountedEditor!.view;
+      expect(editors).toHaveLength(2);
+      expect(editors[0]!.view.isDestroyed).toBe(true);
+      expect(editors[1]!.view).toBe(active);
+      expect(active.state.selection.empty).toBe(true);
+      expect(active.state.selection.from).toBe(6);
+    } finally {
+      view.unmount();
+      unsubscribe();
+      scene.release();
+      await doc.destroy();
+    }
   });
 
   it('empty doc on mount → collapsed selection (no AllSelection over nothing)', async () => {
@@ -949,4 +985,29 @@ describe('EditorMount — engine-driven arrow navigation', () => {
     expect(anchor).toBe(7); // anchor preserved
     expect(head).toBe(1); // head at line start
   });
+});
+
+it('refuses a retained ProseMirror local text transaction immediately when authority changes to View', async () => {
+  const { doc } = await renderWithDoc(<TextEditorOverlay />);
+  const nodeId = await seedTextNode(doc, 'Original');
+  const authority = createWorkspaceEditAuthority({
+    capabilities: { canView: true, canEdit: true },
+    authorizationVersion: 'edit',
+  });
+  bindWorkspaceEditAuthority(doc, authority);
+  useEditingStore.getState().enterEditing(nodeId);
+  await findProseMirror();
+  const view = useTextEditMode.getState().mountedEditor!.view;
+  const before = doc.getRevision();
+  await act(async () => {
+    authority.update({
+      capabilities: { canView: true, canEdit: false },
+      authorizationVersion: 'view',
+    });
+    expect(view.editable).toBe(false);
+    view.dispatch(view.state.tr.insertText('Denied', 1));
+    expect(view.state.doc.textContent).toBe('Original');
+  });
+  expect(doc.getRevision()).toBe(before);
+  expect(document.querySelector('.ProseMirror')).toBeNull();
 });

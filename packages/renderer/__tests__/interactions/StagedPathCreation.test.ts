@@ -3,7 +3,7 @@ import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { StagedPathCreation } from '../../src/interactions/StagedPathCreation';
-import type { CanvasStateProvider } from '../../src/types';
+import { testCanvasStateProvider } from './_testCanvasStateProvider';
 
 function harness() {
   const graph = createStandaloneSceneGraph();
@@ -12,7 +12,7 @@ function harness() {
     async (_label: string, action: (scene: typeof graph) => void) =>
       action(graph),
   );
-  const state = { commit } as unknown as CanvasStateProvider;
+  const state = testCanvasStateProvider(graph, { commit });
   const staged = new StagedPathCreation({ localScene, state });
   return { graph, localScene, commit, staged };
 }

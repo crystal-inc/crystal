@@ -12,6 +12,8 @@ import type {
   ChildrenListener,
   StructureListener,
   AllListener,
+  CausalAllListener,
+  SceneGraphCausalBatchInfo,
 } from './SceneGraph';
 import type { ObserverBatch } from './observerBatch';
 import { getOrCreateSet } from '../utils/collection';
@@ -47,9 +49,24 @@ export class SubscriptionHub {
     return () => this.structureListeners.delete(cb);
   }
 
-  subscribeAll(cb: AllListener): () => void {
-    this.allListeners.add(cb);
-    return () => this.allListeners.delete(cb);
+  private readonly causalListeners = new Set<CausalAllListener>();
+
+  hasCausalListeners(): boolean {
+    return this.causalListeners.size > 0;
+  }
+
+  subscribeAll(
+    cb: AllListener | CausalAllListener,
+    options?: { readonly causal: true },
+  ): () => void {
+    if (options?.causal) {
+      const listener = cb as CausalAllListener;
+      this.causalListeners.add(listener);
+      return () => this.causalListeners.delete(listener);
+    }
+    const listener = cb as AllListener;
+    this.allListeners.add(listener);
+    return () => this.allListeners.delete(listener);
   }
 
   /** One snapshot invalidation for a set of nodes in a completed graph batch. */
@@ -71,6 +88,7 @@ export class SubscriptionHub {
     getNode: (id: string) => BaseNode | undefined,
     getChildIds: (parentId: string | null) => readonly string[],
     hasStructural = true,
+    causal?: Pick<SceneGraphCausalBatchInfo, 'source' | 'facts'>,
   ): void {
     for (const id of dirty) {
       const subs = this.nodeListeners.get(id);
@@ -118,6 +136,16 @@ export class SubscriptionHub {
       }
     }
 
+    if (causal) {
+      const info: SceneGraphCausalBatchInfo = {
+        transformOnly: batch.transformOnly,
+        ...causal,
+      };
+      for (const listener of [...this.causalListeners])
+        safeCall('[SceneGraph] causal subscriber failed', () =>
+          listener(dirty, info),
+        );
+    }
     if (this.allListeners.size === 0) return;
     const info = { transformOnly: batch.transformOnly };
     for (const listener of [...this.allListeners]) {
@@ -132,6 +160,7 @@ export class SubscriptionHub {
     this.childrenListeners.clear();
     this.structureListeners.clear();
     this.allListeners.clear();
+    this.causalListeners.clear();
     this.nodeGroupListeners.clear();
   }
 }

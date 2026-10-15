@@ -9,6 +9,7 @@ export function canvasStateFixture(
   overrides: Partial<CanvasStateProvider> = {},
 ): CanvasStateProvider {
   return {
+    isEditable: () => true,
     getScene: () => ({ nodes: new Map(), rootIds: [] }),
     getGraph: () => createNodeChangesGraph() as any,
     getComponentIndex: () => emptyComponentIndex,
@@ -43,6 +44,7 @@ export function canvasStateFixture(
     insertCollectionItem: vi.fn(),
     removeCollectionItem: vi.fn(),
     toggleAutoLayoutOnSelection: vi.fn(),
+    nudgeSelection: vi.fn(),
     commit: async () => undefined,
     commitWithHistoryReceipt: async () => ({ amend: () => {} }),
     commitEditIntents: async () => undefined,

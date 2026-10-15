@@ -453,8 +453,8 @@ it('resolves from the copied source workspace after ordinary navigation closes i
   const targetGraph = target.getPages()[0]!.sceneGraph;
   const pasted = targetGraph.getNode(targetGraph.getRootIds()[0]!)!;
   expect(pasted.components.transform).toMatchObject({
-    x: 30,
-    y: 40,
+    x: 10,
+    y: 20,
     width: 120,
     height: 80,
   });
@@ -677,8 +677,8 @@ it('preserves authored bindings when the user navigates to another Page of the s
     'transform:width': { source: '{width}' },
   });
   expect(pasted.components.transform).toMatchObject({
-    x: 30,
-    y: 40,
+    x: 10,
+    y: 20,
     width: 60,
     height: 80,
   });
@@ -1373,7 +1373,7 @@ it('copies a foreign instance as an editable local component after the source cl
   const local = graph.getNode(graph.getRootIds()[0]!)!;
   expect(local.components.instance).toBeUndefined();
   expect(local.components.componentSet).toBeDefined();
-  expect(local.components.transform).toMatchObject({ x: 120, y: 170 });
+  expect(local.components.transform).toMatchObject({ x: 100, y: 150 });
   const localVariant = graph.getNode(
     local.components.componentSet!.defaultVariantId,
   )!;
@@ -1830,9 +1830,14 @@ function renderWorkspacePair(main: WorkspaceDoc, side: WorkspaceDoc) {
       lastOpenedAt: 1,
     }),
   );
+  catalog.getWorkspace = async (id) => entries.find((entry) => entry.id === id) ?? null;
   catalog.listWorkspaces = async (query) =>
     query.kind === 'project'
-      ? entries.filter((entry) => entry.location.projectId === query.projectId)
+      ? entries.filter(
+          (entry) =>
+            entry.location.kind === 'project' &&
+            entry.location.projectId === query.projectId,
+        )
       : entries;
   const opened: string[] = [];
   const connections: string[] = [];
@@ -2051,8 +2056,8 @@ it('copies a side workspace instance into the clicked main canvas after its real
   expect(local.components.componentSet).toBeDefined();
   expect(local.components.instance).toBeUndefined();
   expect(local.components.transform).toMatchObject({
-    x: 40,
-    y: 50,
+    x: 20,
+    y: 30,
     width: 120,
     height: 80,
   });
@@ -2237,7 +2242,7 @@ it('pastes a selected foreign instance at the shared placement without adopting 
     (node) => node.components.componentSet,
   )!;
   expect(local.parentId).toBeNull();
-  expect(local.components.transform).toMatchObject({ x: 40, y: 50 });
+  expect(local.components.transform).toMatchObject({ x: 20, y: 30 });
   expect(graph.getChildren(colliding.id)).toEqual([]);
   await user.keyboard('{Control>}z{/Control}');
   await waitFor(() => expect(graph.getRootIds()).toEqual([colliding.id]));
@@ -2400,8 +2405,8 @@ it('preserves current rotated and skewed occurrence corners through canonical lo
     const affine = nodeWorldAffine(graph, copied.id);
     for (const field of ['a', 'b', 'c', 'd'] as const)
       expect(affine[field]).toBeCloseTo(sourceLayer.worldAffine[field], 8);
-    expect(affine.tx).toBeCloseTo(sourceLayer.worldAffine.tx + 20, 5);
-    expect(affine.ty).toBeCloseTo(sourceLayer.worldAffine.ty + 20, 5);
+    expect(affine.tx).toBeCloseTo(sourceLayer.worldAffine.tx, 5);
+    expect(affine.ty).toBeCloseTo(sourceLayer.worldAffine.ty, 5);
   }
   const { width, height } = localChild.components.transform;
   const localCorners = [
@@ -2427,14 +2432,14 @@ it('preserves current rotated and skewed occurrence corners through canonical lo
   const clipAffine = nodeWorldAffine(graph, localClip.id);
   for (const field of ['a', 'b', 'c', 'd'] as const)
     expect(clipAffine[field]).toBeCloseTo(sourceClip.worldAffine[field], 8);
-  expect(clipAffine.tx).toBeCloseTo(sourceClip.worldAffine.tx + 20, 5);
-  expect(clipAffine.ty).toBeCloseTo(sourceClip.worldAffine.ty + 20, 5);
+  expect(clipAffine.tx).toBeCloseTo(sourceClip.worldAffine.tx, 5);
+  expect(clipAffine.ty).toBeCloseTo(sourceClip.worldAffine.ty, 5);
   const localAffine = nodeWorldAffine(graph, localChild.id);
   for (const field of ['a', 'b', 'c', 'd'] as const)
     expect(localAffine[field]).toBeCloseTo(sourceLayer.worldAffine[field], 8);
   for (const [index, point] of localCorners.entries()) {
-    expect(point.x).toBeCloseTo(sourceCorners[index]!.x + 20, 5);
-    expect(point.y).toBeCloseTo(sourceCorners[index]!.y + 20, 5);
+    expect(point.x).toBeCloseTo(sourceCorners[index]!.x, 5);
+    expect(point.y).toBeCloseTo(sourceCorners[index]!.y, 5);
   }
 });
 
@@ -2701,10 +2706,10 @@ it('preserves projected Hug clip bounds separately from the retained variant chi
     expect(childWorld[field]).toBeCloseTo(layer.worldAffine[field], 8);
     expect(clipWorld[field]).toBeCloseTo(clip.worldAffine[field], 8);
   }
-  expect(childWorld.tx).toBeCloseTo(layer.worldAffine.tx + 20, 5);
-  expect(childWorld.ty).toBeCloseTo(layer.worldAffine.ty + 20, 5);
-  expect(clipWorld.tx).toBeCloseTo(clip.worldAffine.tx + 20, 5);
-  expect(clipWorld.ty).toBeCloseTo(clip.worldAffine.ty + 20, 5);
+  expect(childWorld.tx).toBeCloseTo(layer.worldAffine.tx, 5);
+  expect(childWorld.ty).toBeCloseTo(layer.worldAffine.ty, 5);
+  expect(clipWorld.tx).toBeCloseTo(clip.worldAffine.tx, 5);
+  expect(clipWorld.ty).toBeCloseTo(clip.worldAffine.ty, 5);
   expect(localClip.components.transform.width).toBeCloseTo(
     clip.node.components.transform.width,
     12,

@@ -89,7 +89,9 @@ export function WorkspaceConnectionProvider({
   value: WorkspaceConnectionActions;
   children: ReactNode;
 }) {
-  return <WorkspaceConnectionCtx value={value}>{children}</WorkspaceConnectionCtx>;
+  return (
+    <WorkspaceConnectionCtx value={value}>{children}</WorkspaceConnectionCtx>
+  );
 }
 
 export function useOptionalWorkspaceConnection(): WorkspaceConnectionActions | null {

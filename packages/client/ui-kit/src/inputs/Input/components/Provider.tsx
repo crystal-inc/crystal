@@ -59,15 +59,23 @@ export function Provider({
 }: ProviderProps) {
   const [editing, setEditing] = useState(false);
 
-  const clamp = useCallback(
+  const constrain = useCallback(
     (v: number) => {
       let result = v;
       if (min !== undefined) result = Math.max(min, result);
       if (max !== undefined) result = Math.min(max, result);
-      return Number(result.toFixed(precision));
+      return result;
     },
-    [min, max, precision],
+    [min, max],
   );
+  const clamp = useCallback(
+    (v: number) => Number(constrain(v).toFixed(precision)),
+    [constrain, precision],
+  );
+  const handleScrubStart = useCallback(() => {
+    setEditing(false);
+    onScrubStart?.();
+  }, [onScrubStart]);
 
   const {
     scrubbing,
@@ -76,9 +84,10 @@ export function Provider({
   } = useScrub({
     value,
     onChange,
-    clamp,
+    clamp: constrain,
     step,
-    onScrubStart,
+    precision,
+    onScrubStart: handleScrubStart,
     onScrubEnd,
     onScrubCancel,
   });

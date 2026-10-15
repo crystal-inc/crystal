@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { useCurrentTeam } from '@/features/workspace-catalog';
-import { CollectionError } from '../workspace-collection/CollectionError';
+import { teamDisplayName } from '@/features/teams/ui/teamLabels';
 import { CollectionLoading } from '../workspace-collection/CollectionLoading';
-import { DashboardSection } from './components/DashboardSection';
+import { CollectionError } from '../workspace-collection/CollectionError';
 import { RecentSection } from './components/RecentSection';
 
 /**
@@ -12,32 +12,31 @@ import { RecentSection } from './components/RecentSection';
  * is one click away from anywhere instead of only from here.
  */
 export function DashboardPage() {
-  const currentTeam = useCurrentTeam();
-
-  if (currentTeam.isPending) {
+  const current = useCurrentTeam();
+  if (current.isPending)
     return (
       <DashboardFrame>
-        <DashboardSection title='Recents'>
-          <CollectionLoading name='Recents' />
-        </DashboardSection>
+        <CollectionLoading name='Recents' />
       </DashboardFrame>
     );
-  }
-
-  if (currentTeam.isError || !currentTeam.data) {
+  if (current.isError)
     return (
       <DashboardFrame>
         <CollectionError
-          title='the dashboard'
-          onRetry={() => void currentTeam.refetch()}
+          title='Recents'
+          onRetry={() => void current.refetch()}
         />
       </DashboardFrame>
     );
-  }
-
   return (
     <DashboardFrame>
-      <RecentSection teamId={currentTeam.data.id} />
+      <p
+        aria-label='Recent files location'
+        className='text-caption text-foreground-muted'
+      >
+        {current.data ? teamDisplayName(current.data) : 'Personal Drafts'}
+      </p>
+      <RecentSection teamId={current.data?.id ?? null} />
     </DashboardFrame>
   );
 }

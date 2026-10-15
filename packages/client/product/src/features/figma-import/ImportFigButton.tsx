@@ -1,117 +1,99 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { useMountEffect } from '@repo/shared/react';
+import type { ReactNode } from 'react';
+import type { WorkspaceLocation } from '@repo/workspace';
+import {
+  CommittedWorkspaceRecovery,
+  type ResourceOrigin,
+} from '@/features/workspace-catalog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { FileUp } from '@repo/ui-kit/icons';
-import type { WorkspaceLocation } from '@repo/workspace';
 import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import { notifyFailure } from '@/shared/notifyFailure';
-import type { FigmaImportResult } from './importFigFile';
 import { useImportFigFileMutation } from './mutations/useImportFigFileMutation';
-
-interface ImportFigButtonProps {
-  onImported: (workspaceId: string) => void;
+interface Props {
+  onImported(id: string): void;
   location: WorkspaceLocation;
+  origin?: ResourceOrigin;
+  disabled?: boolean;
   children?: ReactNode;
 }
-
 export function ImportFigButton({
   onImported,
   location,
+  origin,
+  disabled = false,
   children = 'Import .fig',
-}: ImportFigButtonProps) {
-  const [pending, setPending] = useState<FigmaImportResult | null>(null);
-  const pendingRef = useRef<FigmaImportResult | null>(null);
-  const mountedRef = useRef(true);
-  const importGenerationRef = useRef(0);
-
-  const importMutation = useImportFigFileMutation(location);
-
-  useMountEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      importGenerationRef.current += 1;
-      const abandoned = pendingRef.current;
-      pendingRef.current = null;
-      abandoned?.dispose();
-    };
-  });
-
-  const discardPendingImport = () => {
-    const abandoned = pendingRef.current;
-    pendingRef.current = null;
-    setPending(null);
-    abandoned?.dispose();
-  };
-
-  const openPendingImport = () => {
-    const selected = pendingRef.current;
-    if (!selected) return;
-    pendingRef.current = null;
-    setPending(null);
-    onImported(selected.workspaceId);
-  };
-
-  const handleImport = async () => {
-    let importGeneration: number | null = null;
+}: Props) {
+  const {
+    begin,
+    run,
+    failed,
+    pending,
+    incomplete,
+    busy,
+    isPending,
+    accept,
+    discardPending,
+    another,
+    triggerRef,
+  } = useImportFigFileMutation(
+    location,
+    origin,
+    onImported,
+    disabled,
+    (error) => {
+      console.error('.fig import error:', error);
+      notifyFailure(error, 'Import failed');
+    },
+  );
+  const pick = async () => {
+    const attempt = begin();
+    if (!attempt) return;
     try {
       const files = await pickFilesWithFeedback({
         selection: 'single',
         filters: [{ label: 'Figma', extensions: ['fig'] }],
       });
-      if (!files) return;
-      const file = await files[0].toFile();
-      importGeneration = ++importGenerationRef.current;
-      discardPendingImport();
-      importMutation.reset();
-      const result = await importMutation.mutateAsync(file);
-      if (
-        !mountedRef.current ||
-        importGeneration !== importGenerationRef.current
-      ) {
-        result.dispose();
+      attempt.assertOwned();
+      if (!files) {
+        discardPending();
         return;
       }
-      if (result.warnings.length > 0) {
-        pendingRef.current = result;
-        setPending(result);
-      } else {
-        onImported(result.workspaceId);
-      }
+      const file = await files[0].toFile();
+      attempt.assertOwned();
+      await run(attempt, file);
     } catch (error) {
-      if (
-        mountedRef.current &&
-        (importGeneration === null ||
-          importGeneration === importGenerationRef.current)
-      ) {
-        console.error('.fig import error:', error);
-        notifyFailure(error, 'Import failed');
-      }
+      failed(attempt, error);
     }
   };
-
   return (
     <>
       <Button
         icon={<FileUp aria-hidden='true' size={15} />}
-        onClick={() => void handleImport()}
-        disabled={importMutation.isPending}
+        ref={triggerRef}
+        disabled={disabled || busy || !!incomplete}
+        onClick={() => void pick()}
       >
-        {importMutation.isPending ? 'Importing…' : children}
+        {isPending ? 'Importing…' : children}
       </Button>
-
+      {incomplete ? (
+        <CommittedWorkspaceRecovery
+          error={incomplete}
+          anotherLabel='Import another file'
+          onAnother={another}
+        />
+      ) : null}
       {pending ? (
         <div className='flex flex-col gap-2'>
           <ImportWarningsSummary
-            warnings={pending.warnings.map((warning) => warning.reason)}
+            warnings={pending.warnings.map((w) => w.reason)}
           />
           <div className='flex items-center justify-end gap-2'>
-            <Button variant='ghost' onClick={discardPendingImport}>
+            <Button variant='ghost' onClick={discardPending}>
               Dismiss
             </Button>
-            <Button variant='primary' onClick={openPendingImport}>
-              Open workspace
+            <Button variant='primary' disabled={disabled} onClick={accept}>
+              Open file
             </Button>
           </div>
         </div>

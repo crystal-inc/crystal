@@ -1,3 +1,4 @@
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import type {
   InsertNodeAtPointInput,
   OperationResult,
@@ -12,7 +13,6 @@ import {
 import { insertAtWorldPoint } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import {
   materializeSceneGeometry,
   type SceneGeometryProjection,
@@ -91,11 +91,11 @@ export async function insertNodeAtPoint(
     };
   }
   try {
-    return await runWorkspaceAction(
+    return await executeOperationAction(
       doc,
       'Insert node',
       () => _insertNodeAtPoint(input, context, projection, namePolicy),
-      context?.captureSelection,
+      context,
     );
   } catch (e) {
     return {

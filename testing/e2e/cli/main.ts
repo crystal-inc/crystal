@@ -1,26 +1,26 @@
-import { pathToFileURL } from "node:url";
+import { pathToFileURL } from 'node:url';
 
 import {
   compileE2EOrchestrationPlan,
   requireE2EArtifact,
   type E2EOrchestrationPlan,
-} from "./commands.ts";
-import { renderE2EHelp } from "./definition.ts";
+} from './commands.ts';
+import { renderE2EHelp } from './definition.ts';
 import {
   parseE2ECliOptions,
   type E2ECliOptions,
   type SuiteSelector,
-} from "./options.ts";
+} from './options.ts';
 import {
   selectSuitesInteractively,
   SuitePromptCancelledError,
-} from "./suitePrompt.ts";
+} from './suitePrompt.ts';
 import {
   createProcessExecutor,
   runE2EProcessPlan,
   type ProcessExecutor,
   type SignalSource,
-} from "./processRunner.ts";
+} from './processRunner.ts';
 
 interface TextWriter {
   write(text: string): unknown;
@@ -35,6 +35,7 @@ export interface MainRuntime {
   readonly executor?: ProcessExecutor;
   readonly signalSource?: SignalSource;
   readonly requireArtifact?: typeof requireE2EArtifact;
+  readonly requirePairedArtifact?: () => string;
   readonly stdout?: TextWriter;
   readonly stderr?: TextWriter;
   readonly processState?: ProcessState;
@@ -51,23 +52,24 @@ function printSummary(
 ): void {
   stdout.write(
     [
-      "E2E profile summary:",
+      'E2E profile summary:',
       ...result.profiles.map(
         ({ profileId, status }) => `- ${profileId}: ${status}`,
       ),
-      "",
-    ].join("\n"),
+      '',
+    ].join('\n'),
   );
 }
 
 export async function runMain(
-  target: E2ECliOptions["target"],
+  target: E2ECliOptions['target'],
   argv: readonly string[],
   {
     compilePlan = compileE2EOrchestrationPlan,
     executor = createProcessExecutor(),
     signalSource = process,
     requireArtifact = requireE2EArtifact,
+    requirePairedArtifact = () => requireE2EArtifact('web'),
     stdout = process.stdout,
     stderr = process.stderr,
     processState = process,
@@ -75,7 +77,7 @@ export async function runMain(
   }: MainRuntime = {},
 ): Promise<number> {
   try {
-    if (argv.includes("--help") || argv.includes("-h")) {
+    if (argv.includes('--help') || argv.includes('-h')) {
       stdout.write(renderE2EHelp(target));
       processState.exitCode = 0;
       return 0;
@@ -89,6 +91,13 @@ export async function runMain(
       signalSource,
       afterBuild: () => {
         requireArtifact(options.target);
+        if (
+          options.target === 'macos' &&
+          plan.runners.some(
+            (runner) => runner.env?.CRYSTAL_E2E_TEAMS_BROWSER === 'true',
+          )
+        )
+          requirePairedArtifact();
       },
     });
     printSummary(result, stdout);
@@ -112,14 +121,14 @@ function isExecutableEntrypoint(): boolean {
 
 if (isExecutableEntrypoint()) {
   const target = process.argv[2];
-  if (target !== "web" && target !== "macos") {
+  if (target !== 'web' && target !== 'macos') {
     process.stderr.write(
       [
         `Unknown E2E target ${JSON.stringify(target)}`,
-        "",
-        "Usage: tsx cli/main.ts <web|macos> [options]",
-        "",
-      ].join("\n"),
+        '',
+        'Usage: tsx cli/main.ts <web|macos> [options]',
+        '',
+      ].join('\n'),
     );
     process.exitCode = 1;
   } else {

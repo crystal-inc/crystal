@@ -33,6 +33,9 @@ function makeDefaultEffect(type: Effect['type']): Effect {
   }
 }
 
+const isShadow = (type: Effect['type']) =>
+  type === 'dropShadow' || type === 'innerShadow';
+
 /**
  * Reactive effect bindings for a selection. See `useFill` for the
  * single/multi-id behavior. Every item and structural change uses a semantic
@@ -77,6 +80,27 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
               itemId,
               itemIndex: index,
             };
+      }),
+    /** Switch an effect's kind. Within a family (shadow ↔ shadow, blur ↔
+     *  blur) its parameters carry over; across families it takes the new
+     *  kind's defaults, keeping whether it is shown. */
+    changeEffectType: (index: number, type: Effect['type']) =>
+      edit(EDIT_LABEL.effect, ({ target }) => {
+        const itemId = getItemId(sceneTargetKey(target), index);
+        const current = itemsByTarget.get(sceneTargetKey(target))?.[index];
+        if (itemId === undefined || current === undefined) return undefined;
+        const changes: Partial<Effect> =
+          isShadow(current.type) === isShadow(type)
+            ? { type }
+            : { ...makeDefaultEffect(type), visible: current.visible };
+        return {
+          kind: 'update-collection-item',
+          target,
+          collection: 'effects',
+          itemId,
+          itemIndex: index,
+          changes,
+        };
       }),
     updateEffect: (index: number, patch: Partial<Effect>) =>
       edit(EDIT_LABEL.effect, ({ target }) => {

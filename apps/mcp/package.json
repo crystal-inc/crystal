@@ -1,0 +1,25 @@
+{
+  "name": "@crystal/mcp",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "node --import tsx scripts/build.ts",
+    "dev": "node --env-file-if-exists=.env.local --import tsx src/server.ts",
+    "verify:io": "node scripts/verify-native.mjs",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "@repo/shared": "workspace:*",
+    "@repo/api-contracts": "workspace:*",
+    "smol-toml": "1.7.1"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "^24.12.0",
+    "esbuild": "0.27.4",
+    "tsx": "catalog:",
+    "typescript": "catalog:typescript-5"
+  }
+}

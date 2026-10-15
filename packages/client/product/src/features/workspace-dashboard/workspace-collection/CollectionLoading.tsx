@@ -9,7 +9,7 @@ interface CollectionLoadingProps {
 
 export function CollectionLoading({
   name,
-  label = `Loading ${name} workspaces`,
+  label = `Loading ${name} files`,
 }: CollectionLoadingProps) {
   const theme = useAppThemeStore((state) => state.theme);
   return (

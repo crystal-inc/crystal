@@ -25,17 +25,25 @@ import {
   subscribeCurrentLocalScene,
 } from '@/features/editor/core/engine/currentLocalScene';
 import { resolveScenePageId } from '@/features/editor/core/engine/scenePage';
-import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { useWorkspacePresence } from '../workspace/collaboration/useWorkspacePresence';
 
 export function useLiveSceneTargets(targets: readonly ResolvedSceneTarget[]) {
   const doc = useWorkspaceDoc();
   const session = useOptionalCanvasSession();
   const ports = useCanvasPorts();
-  const presenceSource = session?.presence ?? presenceProvider;
-  const getLocalScene = session ? session.getLocalScene : getCurrentLocalScene;
-  const subscribeLocalScene = session
-    ? session.subscribeRenderer
-    : subscribeCurrentLocalScene;
+  const presenceSource = useWorkspacePresence();
+  const { getLocalScene, subscribeLocalScene } = useMemo(
+    () => ({
+      getLocalScene: session
+        ? session.getLocalScene
+        : () => getCurrentLocalScene(presenceSource),
+      subscribeLocalScene: session
+        ? session.subscribeRenderer
+        : (listener: () => void) =>
+            subscribeCurrentLocalScene(listener, presenceSource),
+    }),
+    [session, presenceSource],
+  );
   const graph = useSceneGraph();
   const activePageId = useCanvasPageStore((s) => s.activePageId);
   const localScene = useSyncExternalStore(

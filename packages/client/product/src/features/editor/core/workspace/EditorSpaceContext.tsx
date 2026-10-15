@@ -33,7 +33,38 @@ export interface EditorPane {
   readonly tabs: readonly EditorPaneContent[];
   readonly activeViewId: string | null;
   readonly hidden: boolean;
+  /**
+   * The place this pane belongs to — today, the Main page it was opened
+   * beside — or `null` for a pane that belongs everywhere. A pane is only on
+   * screen while the space's current anchor matches; leaving its page leaves
+   * it behind, and returning brings it back. Opaque here: the container
+   * compares keys and never interprets them.
+   */
+  readonly anchor: string | null;
 }
+
+/** Where the space currently is, as an opaque key panes are anchored to. */
+export interface EditorSpaceAnchorSource {
+  get(): string | null;
+  /** Fires when the current anchor changes or an anchor stops existing. */
+  subscribe(listener: () => void): () => void;
+  /**
+   * Whether the place an anchor names still exists. A pane anchored to a
+   * place that is gone — its page was deleted — can never be shown again,
+   * so the space closes it. Anchors this source does not recognise exist.
+   */
+  exists(anchor: string): boolean;
+}
+const NO_ANCHOR = () => null;
+
+/** Whether a pane belongs where the space currently is. */
+export function isAnchoredAt(
+  pane: Pick<EditorPane, 'anchor'>,
+  anchor: string | null,
+): boolean {
+  return pane.anchor === null || pane.anchor === anchor;
+}
+const noAnchorSubscribe = () => () => {};
 export interface WorkArea {
   readonly x: number;
   readonly y: number;
@@ -106,6 +137,7 @@ function useOwnedEditorSpace(
           ? [
               {
                 ...pane,
+                anchor: pane.anchor ?? null,
                 tabs,
                 activeViewId:
                   picker?.adapter.descriptor.viewId ??
@@ -178,6 +210,15 @@ function useOwnedEditorSpace(
     new Map(),
   );
   const [workArea, setWorkArea] = useState(EMPTY_AREA);
+  const [anchorSource, setAnchorSource] =
+    useState<EditorSpaceAnchorSource | null>(null);
+  const anchorSourceRef = useRef<EditorSpaceAnchorSource | null>(null);
+  const anchor = useSyncExternalStore(
+    anchorSource?.subscribe ?? noAnchorSubscribe,
+    anchorSource?.get ?? NO_ANCHOR,
+  );
+  // Read in event handlers, where the subscribed value may be a render behind.
+  const currentAnchor = () => anchorSourceRef.current?.get() ?? null;
   const mainFocus = () =>
     space.focus('main-canvas', { awaitRegistration: true });
   const open = (content: EditorPaneContent) => {
@@ -218,6 +259,9 @@ function useOwnedEditorSpace(
           : [...(pane?.tabs ?? []), content],
         activeViewId: viewId,
         hidden: false,
+        // Opening content beside Main anchors the pane HERE: a split belongs
+        // to the page it was made on, even if it was made on another before.
+        anchor: currentAnchor(),
       };
       return pane
         ? previous.map((value) => (value.id === paneId ? next : value))
@@ -308,7 +352,9 @@ function useOwnedEditorSpace(
   const show = (paneId = 'side') =>
     setPanes((previous) =>
       previous.map((pane) =>
-        pane.id === paneId ? { ...pane, hidden: false } : pane,
+        pane.id === paneId
+          ? { ...pane, hidden: false, anchor: currentAnchor() }
+          : pane,
       ),
     );
   const publishOutlet = useCallback(
@@ -322,6 +368,69 @@ function useOwnedEditorSpace(
       }),
     [],
   );
+  /**
+   * The editor below says where the space is (Main's page) by registering a
+   * source once; the space reads it as an external store. Leaving a pane's
+   * anchor takes the keyboard back to Main, since the pane it was in is no
+   * longer on screen.
+   */
+  const registerAnchor = (source: EditorSpaceAnchorSource) => {
+    anchorSourceRef.current = source;
+    setAnchorSource(source);
+    // A pane whose anchor is gone can never come back on screen: close its
+    // content rather than keep it alive, and persisted, forever.
+    const closeOrphans = () => {
+      const orphans = panesRef.current.filter(
+        (pane) => pane.anchor !== null && !source.exists(pane.anchor),
+      );
+      if (orphans.length === 0) return;
+      const focusedId = space.getFocusedViewId();
+      for (const pane of orphans)
+        for (const tab of pane.tabs) {
+          const id = tab.adapter.descriptor.viewId;
+          if (id === focusedId)
+            space.focus('main-canvas', { awaitRegistration: true });
+          owners.current.delete(id);
+          subscriptions.current.get(id)?.();
+          subscriptions.current.delete(id);
+          tab.close();
+        }
+      if (
+        orphans.some(
+          (pane) => pane.id === layoutOwner.getSnapshot().maximizedPaneId,
+        )
+      )
+        layoutOwner.restore();
+      panesRef.current = panesRef.current.filter(
+        (pane) => !orphans.includes(pane),
+      );
+      setPanesState(panesRef.current);
+      getPersistenceOwner().request();
+    };
+    closeOrphans();
+    let previous = source.get();
+    const release = source.subscribe(() => {
+      closeOrphans();
+      const here = source.get();
+      if (here === previous) return;
+      previous = here;
+      const focusedId = space.getFocusedViewId();
+      const owner = panesRef.current.find((pane) =>
+        pane.tabs.some((tab) => tab.adapter.descriptor.viewId === focusedId),
+      );
+      if (owner && !isAnchoredAt(owner, here))
+        space.focus('main-canvas', { awaitRegistration: true });
+      // A maximize is a state of the split it was made in; carried to
+      // another page it would hide that page's own split on the way back.
+      layoutOwner.restore();
+    });
+    return () => {
+      release();
+      if (anchorSourceRef.current !== source) return;
+      anchorSourceRef.current = null;
+      setAnchorSource(null);
+    };
+  };
   const publishWorkArea = useCallback(
     (area: WorkArea) =>
       setWorkArea((previous) =>
@@ -366,7 +475,8 @@ function useOwnedEditorSpace(
     };
   });
   const sidePane = panes.find((pane) => pane.id === 'side');
-  const sidePaneVisible = !!sidePane && !sidePane.hidden;
+  const sidePaneVisible =
+    !!sidePane && !sidePane.hidden && isAnchoredAt(sidePane, anchor);
   const sidePaneShown = sidePaneVisible && layout.maximizedPaneId !== 'main';
   const side =
     sidePane && sidePaneShown
@@ -376,7 +486,13 @@ function useOwnedEditorSpace(
       : null;
   const maximize = (paneId = 'side') => {
     const pane = panes.find((value) => value.id === paneId);
-    if (!pane || pane.hidden || !pane.activeViewId) return;
+    if (
+      !pane ||
+      pane.hidden ||
+      !isAnchoredAt(pane, anchor) ||
+      !pane.activeViewId
+    )
+      return;
     layoutOwner.maximize(paneId);
     space.focus(pane.activeViewId, { awaitRegistration: true });
   };
@@ -395,6 +511,8 @@ function useOwnedEditorSpace(
     sidePane,
     sidePaneVisible,
     sidePaneShown,
+    anchor,
+    registerAnchor,
     layout,
     layoutOwner,
     panes,
@@ -439,6 +557,7 @@ export function EditorSpaceProvider({
             value={{
               active:
                 !pane.hidden &&
+                isAnchoredAt(pane, value.anchor) &&
                 (value.layout.maximizedPaneId === null ||
                   value.layout.maximizedPaneId === pane.id) &&
                 pane.activeViewId === tab.adapter.descriptor.viewId,

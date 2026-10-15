@@ -15,7 +15,14 @@ import {
   SYS_PARENT_ID,
   transact,
 } from '@repo/engine/scene';
-import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
+import {
+  PAGE_CANVAS_BACKGROUND,
+  PAGE_EMPTY_CANVAS_INTRO_PENDING,
+} from './pageKeys';
+import {
+  parsePageCanvasBackground,
+  type PageCanvasBackground,
+} from './pageCanvasBackground';
 
 export const EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN = Symbol(
   'empty-canvas-intro-reconcile',
@@ -75,6 +82,11 @@ export class WorkspacePage {
   /** Owning page-group id, or `null` for a root-level page. */
   get groupId(): string | null {
     return (this.yPage.get(SYS_PARENT_ID) as string | undefined) ?? null;
+  }
+
+  /** The page's own canvas background, or `null` to use the reader's default. */
+  get canvasBackground(): PageCanvasBackground | null {
+    return parsePageCanvasBackground(this.yPage.get(PAGE_CANVAS_BACKGROUND));
   }
 
   /** True only until this newly-created page receives its first node. */

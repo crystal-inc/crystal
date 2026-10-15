@@ -29,17 +29,26 @@ export function wrapInContainer(
   graph.batchUpdate(() => {
     assignNumberedNodeNames(graph, [wrapper], nameBase);
     if (graph.addNodeWithReparentedChildren) {
-      graph.addNodeWithReparentedChildren(wrapper, parentId, slot, nodeIds);
+      graph.addNodeWithReparentedChildren(wrapper, parentId, slot, nodeIds, {
+        preserveFractionalTransform: true,
+      });
     } else {
-      graph.addNode(wrapper, parentId, slot);
+      graph.addNode(wrapper, parentId, slot, {
+        preserveFractionalTransform: true,
+      });
       for (const node of nodes) graph.moveNode(node!.id, wrapper.id);
     }
     for (const node of nodes) {
       const local = localPositions.get(node!.id)!;
-      graph.updateComponent(node!.id, 'transform', {
-        x: local.x - localBounds.x,
-        y: local.y - localBounds.y,
-      });
+      graph.updateComponent(
+        node!.id,
+        'transform',
+        {
+          x: local.x - localBounds.x,
+          y: local.y - localBounds.y,
+        },
+        { preserveFractionalTransform: true },
+      );
     }
     for (const oldParentId of oldParentIds) {
       pruneEmptyAncestors(graph, oldParentId);
@@ -100,6 +109,7 @@ export function prepareWrapInContainer(
       transform: normalizeTransformForWrite(
         wrapper.type,
         wrapper.components.transform,
+        { preserveFractionalTransform: true },
       ),
     },
   };
@@ -108,10 +118,14 @@ export function prepareWrapInContainer(
   const projected = new Map<string, BaseNode>();
   for (const node of placement.nodes) {
     const local = placement.localPositions.get(node!.id)!;
-    const position = normalizeTransformForWrite(node!.type, {
-      x: local.x - placement.localBounds.x,
-      y: local.y - placement.localBounds.y,
-    });
+    const position = normalizeTransformForWrite(
+      node!.type,
+      {
+        x: local.x - placement.localBounds.x,
+        y: local.y - placement.localBounds.y,
+      },
+      { preserveFractionalTransform: true },
+    );
     projected.set(node!.id, {
       ...node!,
       parentId: containerId,
@@ -217,6 +231,7 @@ export function prepareWrapInContainer(
           transform: normalizeTransformForWrite(
             value.type,
             value.components.transform,
+            { preserveFractionalTransform: true },
           ),
         },
       };
@@ -269,13 +284,13 @@ export function prepareWrapInContainer(
               ...normalizeTransformForWrite(
                 value.type,
                 value.components.transform,
+                { preserveFractionalTransform: true },
               ),
               ...transforms.get(containerId)?.transform,
             },
           },
         };
-        const preserveContainer =
-          transforms.get(containerId)?.preserveFractionalTransform ?? false;
+        const preserveContainer = true;
         assertSource();
         graph.batchUpdate(
           () => {
@@ -296,8 +311,7 @@ export function prepareWrapInContainer(
                 {
                   authoredPosition: true,
                   reconcileTransform: true,
-                  preserveFractionalTransform:
-                    derived?.preserveFractionalTransform ?? false,
+                  preserveFractionalTransform: true,
                 },
               );
             }

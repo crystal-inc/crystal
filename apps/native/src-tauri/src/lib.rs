@@ -17,6 +17,8 @@ mod commands;
 mod detached_renderer;
 #[cfg(target_os = "macos")]
 mod local_ai;
+#[cfg(target_os = "macos")]
+mod local_mcp;
 #[cfg(debug_assertions)]
 pub mod native_profile_trace;
 mod platform;
@@ -420,6 +422,10 @@ pub fn run() {
                     app_data_dir.join("local-ai"),
                     provider_tools,
                 ));
+                app.manage(local_mcp::LocalMcpState::new(
+                    resource_dir.join("local-ai"),
+                    app_data_dir.join("mcp"),
+                ));
                 startup::start(app.handle());
             }
 
@@ -603,6 +609,8 @@ pub fn run() {
             commands::set_toolbar_glass_rects,
             commands::host_platform,
             #[cfg(target_os = "macos")]
+            platform::macos::color_sampler::sample_screen_color,
+            #[cfg(target_os = "macos")]
             platform::macos::cursor::restore_canvas_cursor,
             #[cfg(target_os = "macos")]
             platform::macos::cursor::set_canvas_cursor,
@@ -631,6 +639,8 @@ pub fn run() {
             local_ai::local_ai_status,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_dispose,
+            #[cfg(target_os = "macos")]
+            local_mcp::local_mcp_start,
             #[cfg(debug_assertions)]
             commands::profile_trace_start,
             #[cfg(debug_assertions)]
@@ -694,6 +704,8 @@ pub fn run() {
             // remains the backstop, but draining here guarantees the render thread
             // is joined before the event loop tears the process down.
             if let tauri::RunEvent::Exit = event {
+                #[cfg(target_os = "macos")]
+                app_handle.state::<local_mcp::LocalMcpState>().shutdown();
                 #[cfg(target_os = "macos")]
                 app_handle.state::<local_ai::provider_tools::ProviderTools>().shutdown();
                 #[cfg(target_os = "macos")]

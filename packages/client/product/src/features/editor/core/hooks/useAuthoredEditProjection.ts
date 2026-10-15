@@ -9,23 +9,26 @@ import {
   projectAuthoredEditNode,
   subscribeActiveAuthoredEditProjection,
 } from '@repo/renderer';
-import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
-import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { useWorkspacePresence } from '../workspace/collaboration/useWorkspacePresence';
 
 const getServerSnapshot = () => null;
 
 /** Subscribe to the current local authored-node gesture projection. */
 export function useActiveAuthoredEditProjection(
   override?: import('@repo/renderer').PresenceProvider,
+  enabled = true,
 ) {
-  const session = useOptionalCanvasSession();
-  const presence = override ?? session?.presence ?? presenceProvider;
+  const viewPresence = useWorkspacePresence();
+  const presence = override ?? viewPresence;
   return useSyncExternalStore(
     useCallback(
       (notify) => subscribeActiveAuthoredEditProjection(presence, notify),
       [presence],
     ),
-    useCallback(() => getActiveAuthoredEditProjection(presence), [presence]),
+    useCallback(
+      () => (enabled ? getActiveAuthoredEditProjection(presence) : null),
+      [presence, enabled],
+    ),
     getServerSnapshot,
   );
 }
@@ -34,8 +37,8 @@ export function useActiveAuthoredEditProjection(
 export function useIsAuthoredCreationActive(
   presence?: import('@repo/renderer').PresenceProvider,
 ): boolean {
-  const session = useOptionalCanvasSession();
-  const owner = presence ?? session?.presence ?? presenceProvider;
+  const viewPresence = useWorkspacePresence();
+  const owner = presence ?? viewPresence;
   return useSyncExternalStore(
     useCallback(
       (notify) => subscribeActiveAuthoredEditProjection(owner, notify),
@@ -57,8 +60,7 @@ export function useAuthoredEditProjection(
   canonicalTargets: readonly ResolvedSceneTarget[],
   dependency: AuthoredProjectionDependency = 'all',
 ): readonly ResolvedSceneTarget[] {
-  const session = useOptionalCanvasSession();
-  const owner = session?.presence ?? presenceProvider;
+  const owner = useWorkspacePresence();
   const getSnapshot = useCallback(
     () => getActiveAuthoredEditProjection(owner),
     [owner],
@@ -128,13 +130,41 @@ export function useAuthoredEditProjection(
           const frame = createEffectiveTransformFrame(presence);
           return canonicalTargets.map((resolved) => {
             if (resolved.target.kind !== 'node') return resolved;
-            const node = projectAuthoredEditNode(
+            let node = projectAuthoredEditNode(
               graph,
               world,
               resolved.node,
               presence,
               frame,
             );
+            const patch = presence.overrides.get(resolved.node.id)?.transform;
+            if (patch) {
+              const decoded = node.components.transform;
+              const transform = { ...resolved.node.components.transform };
+              if (presence.kind === 'drag') {
+                // World X/Y are coupled by the inverse parent affine. Either world
+                // coordinate can change both local coordinates; sizes remain inert.
+                transform.x = decoded.x;
+                transform.y = decoded.y;
+              } else {
+                // Local and hybrid box transports own only their supplied fields.
+                // The decoder above still reads canonical geometry and parent offsets.
+                for (const field of [
+                  'x',
+                  'y',
+                  'width',
+                  'height',
+                  'rotation',
+                ] as const) {
+                  if (patch[field] !== undefined)
+                    transform[field] = decoded[field];
+                }
+                if (patch.skew !== undefined) transform.skew = decoded.skew;
+                if (patch.flipHorizontal !== undefined)
+                  transform.flipHorizontal = decoded.flipHorizontal;
+              }
+              node = { ...node, components: { ...node.components, transform } };
+            }
             return node === resolved.node ? resolved : { ...resolved, node };
           });
         } finally {

@@ -1,3 +1,5 @@
+import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { TransferResourceDialog } from '../../resource-transfer/TransferResourceDialog';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { notify } from '@repo/ui-kit/feedback/notify';
@@ -15,12 +17,26 @@ interface MoveWorkspaceDialogProps {
   onClose: () => void;
 }
 
-export function MoveWorkspaceDialog({
+export function MoveWorkspaceDialog(props: MoveWorkspaceDialogProps) {
+  const { hosted } = useWorkspaceCatalog();
+  return hosted?.version === 2 ? (
+    <TransferResourceDialog
+      resource={{ kind: 'workspace', id: props.workspace.id }}
+      onClose={props.onClose}
+      onTransferred={props.onClose}
+    />
+  ) : (
+    <LocalMoveWorkspaceDialog {...props} />
+  );
+}
+function LocalMoveWorkspaceDialog({
   workspace,
   onClose,
 }: MoveWorkspaceDialogProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const projects = useProjects(workspace.location.teamId);
+  const projects = useProjects(
+    workspace.location.kind === 'project' ? workspace.location.teamId : null,
+  );
   const destinations = createMoveWorkspaceDestinations({
     projects: projects.data ?? [],
     workspace,
@@ -50,12 +66,12 @@ export function MoveWorkspaceDialog({
   return (
     <FormDialog.Root
       onClose={handleClose}
-      ariaLabel='Move workspace'
+      ariaLabel='Move file'
       closeOnOutsideClick={!moveMutation.isPending}
       onSubmit={handleSubmit}
     >
       <FormDialog.Header
-        title='Move workspace'
+        title='Move file'
         closeDisabled={moveMutation.isPending}
         onClose={handleClose}
       />

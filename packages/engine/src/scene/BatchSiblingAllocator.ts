@@ -9,7 +9,8 @@
 
 import * as Y from 'yjs';
 import { createCacheScope } from '@repo/shared';
-import { SYS_INDEX, SYS_PARENT_ID } from './keys';
+import { SYS_INDEX } from './keys';
+import type { BaseNode } from '../nodes/types';
 import { indexAfter, indexBetween } from '../crdt/FractionalIndex';
 import type { NodeIndex } from './NodeIndex';
 
@@ -107,6 +108,7 @@ export class BatchSiblingAllocator {
   private readonly yNodes: Y.Map<Y.Map<unknown>>;
   private readonly nodeIndex: NodeIndex;
   declare private readonly canReadPublishedIndex: () => boolean;
+  private readonly readLiveNodes: () => ReadonlyMap<string, BaseNode>;
 
   /** Depth counter for addNode/moveNode calls that entered while a Yjs
    *  transaction was already active (i.e. nested inside a `batchUpdate`,
@@ -137,11 +139,13 @@ export class BatchSiblingAllocator {
     yNodes: Y.Map<Y.Map<unknown>>,
     nodeIndex: NodeIndex,
     canReadPublishedIndex: () => boolean,
+    readLiveNodes: () => ReadonlyMap<string, BaseNode>,
   ) {
     this.canReadPublishedIndex = canReadPublishedIndex;
     this.ydoc = ydoc;
     this.yNodes = yNodes;
     this.nodeIndex = nodeIndex;
+    this.readLiveNodes = readLiveNodes;
     // The one owner scope clears every bucket's nested index before releasing
     // the parent map. No cache registrations accumulate per transaction.
     this.cacheScope.own(() => {
@@ -240,14 +244,14 @@ export class BatchSiblingAllocator {
     if (this.batchSiblingsTx.current !== this.ydoc._transaction) {
       this.cacheScope.clear();
       this.batchSiblingsTx.current = this.ydoc._transaction;
-      for (const [id, yNode] of this.yNodes) {
-        const parent = (yNode.get(SYS_PARENT_ID) as string | null) ?? null;
+      for (const [id, node] of this.readLiveNodes()) {
+        const parent = node.parentId;
         let siblings = this.batchSiblingsCache.get(parent);
         if (!siblings) {
           siblings = new SiblingBucket();
           this.batchSiblingsCache.set(parent, siblings);
         }
-        siblings.append(id, yNode.get(SYS_INDEX) as string);
+        siblings.append(id, this.yNodes.get(id)!.get(SYS_INDEX) as string);
       }
       for (const siblings of this.batchSiblingsCache.values()) siblings.sort();
     }

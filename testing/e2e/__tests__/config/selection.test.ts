@@ -16,9 +16,10 @@ import {
   FRAME_SPEC,
   NATIVE_GATES,
   ORDINARY_CREATION_SPECS,
-  WEB_PRODUCT_SPECS,
+  ORDINARY_PRODUCT_SPECS,
   RENDERER_SPECS,
   AUTH_SPECS,
+  TEAMS_SPECS,
 } from './_expectedProductSpecs.ts';
 
 test('components resolves the instance property override contracts', () => {
@@ -50,11 +51,20 @@ test('smoke resolves exactly the complete Frame creation contract', () => {
 test('editor resolves its product contracts and full also includes renderer parity and auth', () => {
   assert.deepEqual(
     resolveSpecSelection({ kind: 'suites', names: ['editor'] }, WEB_TARGET),
-    WEB_PRODUCT_SPECS,
+    ORDINARY_PRODUCT_SPECS,
   );
   assert.deepEqual(
     resolveSpecSelection({ kind: 'suites', names: ['full'] }, WEB_TARGET),
-    [...WEB_PRODUCT_SPECS, ...RENDERER_SPECS, ...AUTH_SPECS].toSorted(),
+    [
+      ...ORDINARY_PRODUCT_SPECS,
+      ...RENDERER_SPECS,
+      ...AUTH_SPECS,
+      ...TEAMS_SPECS.filter(
+        (spec) =>
+          spec !== 'specs/teams/native-links.e2e.ts' &&
+          spec !== 'specs/teams/live-collaboration-native.e2e.ts',
+      ),
+    ].toSorted(),
   );
 });
 
@@ -67,7 +77,16 @@ test('multi-suite selection unions overlapping suites exactly once', () => {
       },
       WEB_TARGET,
     ),
-    [...WEB_PRODUCT_SPECS, ...RENDERER_SPECS, ...AUTH_SPECS].toSorted(),
+    [
+      ...ORDINARY_PRODUCT_SPECS,
+      ...RENDERER_SPECS,
+      ...AUTH_SPECS,
+      ...TEAMS_SPECS.filter(
+        (spec) =>
+          spec !== 'specs/teams/native-links.e2e.ts' &&
+          spec !== 'specs/teams/live-collaboration-native.e2e.ts',
+      ),
+    ].toSorted(),
   );
 });
 
@@ -127,6 +146,7 @@ test('unknown suites list only current canonical names', () => {
         'tokens',
         'renderer',
         'auth',
+        'teams',
       ]);
       return true;
     },

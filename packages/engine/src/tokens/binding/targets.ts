@@ -6,6 +6,7 @@ import type {
 } from '../../nodes/propertySchema/types';
 import type { BindablePropertyTarget } from '../../nodes/propertySchema/schema';
 import type { PropertyTarget } from '../../nodes/propertySchema/types';
+import type { TextColorRange } from '../../nodes/text/textColorRange';
 
 type DirectPathField<Path> = Path extends readonly [infer Field]
   ? Field
@@ -81,12 +82,14 @@ export type BindingTarget =
       fillKey: string;
       field: FillBindingField;
       itemIndex?: number;
+      stopId?: string;
     }
   | {
       kind: 'stroke';
       strokeKey: string;
       field: StrokeBindingField;
       itemIndex?: number;
+      stopId?: string;
     }
   | {
       kind: 'effect';
@@ -98,7 +101,11 @@ export type BindingTarget =
       kind: 'cornerRadius';
       field: 'all' | 'topLeft' | 'topRight' | 'bottomRight' | 'bottomLeft';
     }
-  | { kind: 'text'; field: CanonicalTextField }
+  | {
+      kind: 'text';
+      field: Exclude<CanonicalTextField, 'color' | 'colorOpacity'>;
+    }
+  | { kind: 'text'; field: 'color' | 'colorOpacity'; range?: TextColorRange }
   | { kind: 'layout'; field: LayoutBindingField }
   | {
       kind: 'borderSide';
@@ -169,13 +176,29 @@ export function bindingTargetToPropertyTarget(
         path: ['visible'],
       };
     case 'fill':
+      if (target.field === 'paint' && target.stopId !== undefined)
+        return {
+          kind: 'collection-item-field',
+          component: 'fills',
+          itemId: target.fillKey,
+          field: 'paint',
+          stopId: target.stopId,
+        };
       return {
         kind: 'collection-item-field',
         component: 'fills',
         itemId: target.fillKey,
         field: target.field,
-      };
+      } as BindablePropertyTarget;
     case 'stroke':
+      if (target.field === 'paint' && target.stopId !== undefined)
+        return {
+          kind: 'collection-item-field',
+          component: 'strokes',
+          itemId: target.strokeKey,
+          field: 'paint',
+          stopId: target.stopId,
+        };
       return {
         kind: 'collection-item-field',
         component: 'strokes',
@@ -186,7 +209,7 @@ export function bindingTargetToPropertyTarget(
             : target.field === 'style'
               ? 'dashPattern'
               : target.field,
-      };
+      } as BindablePropertyTarget;
     case 'effect':
       if (target.field === 'offsetX' || target.field === 'offsetY') {
         return {
@@ -210,7 +233,14 @@ export function bindingTargetToPropertyTarget(
         path: ['cornerRadius'],
       };
     case 'text':
-      return { kind: 'text-field', field: target.field };
+      return {
+        kind: 'text-field',
+        field: target.field,
+        ...((target.field === 'color' || target.field === 'colorOpacity') &&
+        target.range !== undefined
+          ? { range: target.range }
+          : {}),
+      };
     case 'layout': {
       const path = (() => {
         switch (target.field) {
@@ -254,7 +284,14 @@ export function propertyTargetToBindingTarget(
 ): BindingTarget | null {
   if (target.kind === 'text-field') {
     return isBindableTextField(target.field)
-      ? { kind: 'text', field: target.field }
+      ? {
+          kind: 'text',
+          field: target.field,
+          ...((target.field === 'color' || target.field === 'colorOpacity') &&
+          target.range !== undefined
+            ? { range: target.range }
+            : {}),
+        }
       : null;
   }
   if (target.kind === 'collection-item-field') {
@@ -264,6 +301,7 @@ export function propertyTargetToBindingTarget(
             kind: 'fill',
             fillKey: target.itemId,
             field: target.field,
+            ...('stopId' in target ? { stopId: target.stopId } : {}),
           }
         : null;
     }
@@ -273,6 +311,7 @@ export function propertyTargetToBindingTarget(
           kind: 'stroke',
           strokeKey: target.itemId,
           field: target.field,
+          ...('stopId' in target ? { stopId: target.stopId } : {}),
         };
       }
       if (target.field === 'weight') {
@@ -380,20 +419,27 @@ export function bindingTargetKey(target: BindingTarget): string {
     case 'appearance-visibility':
       return 'appearance-visibility';
     case 'fill':
-      return `fill:${target.fillKey}:${target.field}`;
+      return `fill:${target.fillKey}:${target.stopId !== undefined ? `paint-stop:${JSON.stringify(target.stopId)}` : target.field}`;
     case 'stroke':
-      return `stroke:${target.strokeKey}:${target.field}`;
+      return `stroke:${target.strokeKey}:${target.stopId !== undefined ? `paint-stop:${JSON.stringify(target.stopId)}` : target.field}`;
     case 'effect':
       return `effect:${target.effectKey}:${target.field}`;
     case 'cornerRadius':
       return `cornerRadius:${target.field}`;
     case 'text':
-      return `text:${target.field}`;
+      return `text:${target.field}${(target.field === 'color' || target.field === 'colorOpacity') && target.range !== undefined ? `:${JSON.stringify(target.range)}` : ''}`;
     case 'layout':
       return `layout:${target.field}`;
     case 'borderSide':
       return `borderSide:${target.side}:${target.aspect}`;
   }
+}
+
+function parseStopIdentity(serialized: string): string {
+  const stopId: unknown = JSON.parse(serialized);
+  if (typeof stopId !== 'string' || stopId.length === 0)
+    throw new Error('Invalid gradient stop identity');
+  return stopId;
 }
 
 // --- Field validators for parseBindingTargetKey ---
@@ -577,7 +623,13 @@ export function parseBindingTargetKey(key: string): BindingTarget {
       target = {
         kind: 'fill',
         fillKey: parts[1],
-        field: validateField(parts[2], FILL_FIELDS, 'fill'),
+        field:
+          parts[2] === 'paint-stop'
+            ? 'paint'
+            : validateField(parts[2], FILL_FIELDS, 'fill'),
+        ...(parts[2] === 'paint-stop'
+          ? { stopId: parseStopIdentity(parts.slice(3).join(':')) }
+          : {}),
       };
       break;
     case 'stroke':
@@ -585,7 +637,13 @@ export function parseBindingTargetKey(key: string): BindingTarget {
       target = {
         kind: 'stroke',
         strokeKey: parts[1],
-        field: validateField(parts[2], STROKE_FIELDS, 'stroke'),
+        field:
+          parts[2] === 'paint-stop'
+            ? 'paint'
+            : validateField(parts[2], STROKE_FIELDS, 'stroke'),
+        ...(parts[2] === 'paint-stop'
+          ? { stopId: parseStopIdentity(parts.slice(3).join(':')) }
+          : {}),
       };
       break;
     case 'effect':
@@ -606,7 +664,23 @@ export function parseBindingTargetKey(key: string): BindingTarget {
       target = {
         kind: 'text',
         field: validateField(parts[1], TEXT_FIELDS, 'text'),
+        ...(parts.length > 2
+          ? { range: JSON.parse(parts.slice(2).join(':')) }
+          : {}),
       };
+      if (
+        'range' in target &&
+        target.range !== undefined &&
+        ((target.field !== 'color' && target.field !== 'colorOpacity') ||
+          !Number.isInteger(target.range.from) ||
+          !Number.isInteger(target.range.to) ||
+          target.range.from < 0 ||
+          target.range.to <= target.range.from ||
+          (target.range.anchor !== undefined &&
+            typeof target.range.anchor !== 'string'))
+      ) {
+        throw new Error(`Invalid text color range key: ${key}`);
+      }
       break;
     case 'layout':
       target = {

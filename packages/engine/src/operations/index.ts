@@ -50,6 +50,11 @@ export {
   type DuplicateRootPlacement,
 } from './duplicateNodes';
 export {
+  insertionPointAfter,
+  insertionPointsAfter,
+  type InsertionPoint,
+} from './insertionPointAfter';
+export {
   insertAtWorldPoint,
   type InsertAtWorldPointOptions,
 } from './insertAtWorldPoint';

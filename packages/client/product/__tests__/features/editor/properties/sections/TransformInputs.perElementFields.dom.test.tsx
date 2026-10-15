@@ -36,7 +36,9 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
+import type { ComponentProps } from 'react';
 import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
+import { SizeInputs } from '@/features/editor/ui/properties/sections/SizeInputs';
 import { renderWithDoc } from '../../../../_test-utils';
 import {
   PANEL_HEIGHT_PER_ELEMENT,
@@ -45,6 +47,16 @@ import {
   PANEL_X_PER_ELEMENT,
   PANEL_Y_PER_ELEMENT,
 } from './__goldens__/panelTransformFields';
+
+/** Position and size, which the panel now shows in two sections. */
+function TransformAndSize(props: ComponentProps<typeof TransformInputs>) {
+  return (
+    <>
+      <TransformInputs {...props} />
+      <SizeInputs {...props} />
+    </>
+  );
+}
 
 interface Member {
   readonly id: string;
@@ -82,7 +94,7 @@ async function renderSelection(
   rendered.rerender(
     <PropertyPanelSelectionHarness
       ids={order ?? members.map((m) => m.id)}
-      component={TransformInputs}
+      component={TransformAndSize}
     />,
   );
   return { doc: rendered.doc, user: rendered.user };
@@ -94,16 +106,29 @@ function transformOf(doc: WorkspaceDoc, id: string): TransformComponent {
   return node.components.transform;
 }
 
-function withPointerLockStubbed(fn: () => Promise<void>): Promise<void> {
+function withPointerLockStubbed(
+  fn: () => Promise<void>,
+  grantLock = true,
+): Promise<void> {
   const origRPL = (HTMLElement.prototype as { requestPointerLock?: () => void })
     .requestPointerLock;
   const origEPL = (Document.prototype as { exitPointerLock?: () => void })
     .exitPointerLock;
   (
     HTMLElement.prototype as { requestPointerLock?: () => void }
-  ).requestPointerLock = () => {};
+  ).requestPointerLock = function (this: HTMLElement) {
+    Object.defineProperty(document, 'pointerLockElement', {
+      configurable: true,
+      value: grantLock ? this : null,
+    });
+  };
   (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock =
-    () => {};
+    () => {
+      Object.defineProperty(document, 'pointerLockElement', {
+        configurable: true,
+        value: null,
+      });
+    };
   return fn().finally(() => {
     cleanup();
     (
@@ -414,6 +439,68 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
     cleanup();
   });
 
+  it('previews a held unlocked drag and commits only on release outside the input', async () => {
+    await withPointerLockStubbed(async () => {
+      const rendered = await renderWithDoc(<div />);
+      const graph = rendered.doc.getPages()[0]!.sceneGraph;
+      graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 10, y: 20, width: 100, height: 70, rotation: 0 },
+        }),
+        id: 'held-drag',
+      });
+      attachSceneGraph(graph);
+      const localScene = new LocalScene(graph);
+      setCurrentLocalScene(localScene);
+      rendered.doc.undo.stopCapturing();
+      const undoBefore = rendered.doc.undo.undoStackLength;
+      rendered.rerender(
+        <PropertyPanelSelectionHarness
+          ids={['held-drag']}
+          component={TransformAndSize}
+        />,
+      );
+
+      const input = screen.getByLabelText('W') as HTMLInputElement;
+      await rendered.user.pointer({
+        target: scrubLabelFor(input),
+        keys: '[MouseLeft>]',
+        coords: { clientX: 100 },
+      });
+      await rendered.user.pointer({
+        target: document.body,
+        coords: { clientX: 104 },
+      });
+      expect(input.value).toBe('104');
+      expect(
+        localScene.getEffectiveNode('held-drag')?.components.transform.width,
+      ).toBe(104);
+      expect(graph.getNode('held-drag')?.components.transform.width).toBe(100);
+      await rendered.user.pointer({
+        target: document.body,
+        coords: { clientX: 102 },
+      });
+      expect(input.value).toBe('102');
+      expect(
+        localScene.getEffectiveNode('held-drag')?.components.transform.width,
+      ).toBe(102);
+
+      await rendered.user.pointer('[/MouseLeft]');
+      await awaitWorkspaceActionsIdle(rendered.doc);
+      expect(graph.getNode('held-drag')?.components.transform.width).toBe(102);
+      expect(rendered.doc.undo.undoStackLength).toBe(undoBefore + 1);
+      await rendered.user.pointer({
+        target: document.body,
+        coords: { clientX: 120 },
+      });
+      expect(input.value).toBe('102');
+      expect(
+        localScene.getEffectiveNode('held-drag')?.components.transform.width,
+      ).toBe(102);
+      expect(rendered.doc.undo.undoStackLength).toBe(undoBefore + 1);
+    }, false);
+  });
+
   it.each([
     // A bindable field's label slot is its Token binding button, so its input
     // is named by the field (`Width`), not by the label glyph (`W`).
@@ -465,7 +552,7 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
         rendered.rerender(
           <PropertyPanelSelectionHarness
             ids={['affine-child']}
-            component={TransformInputs}
+            component={TransformAndSize}
           />,
         );
 
@@ -557,7 +644,7 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
       rendered.rerender(
         <PropertyPanelSelectionHarness
           ids={['affine-child']}
-          component={TransformInputs}
+          component={TransformAndSize}
         />,
       );
 

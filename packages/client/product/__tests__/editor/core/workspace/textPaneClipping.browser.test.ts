@@ -132,6 +132,8 @@ function installPublicHost() {
     navigation: {
       currentPath: () => '/',
       currentQuery: () => '',
+      currentHash: () => '',
+      replace() {},
       push() {},
       back() {},
       forward() {},

@@ -946,6 +946,20 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     host.teardown();
   });
 
+  it('sampleRegion reads a whole magnifier neighborhood in one ordered IPC call', async () => {
+    const pixels = new Uint8Array(3 * 3 * 4);
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(pixels);
+    const host = make(invoke);
+    expect(await host.sampleRegion!(3, 4, 3, 3)).toEqual(pixels);
+    expect(invoke).toHaveBeenCalledWith('sample_pixels', {
+      x: 3,
+      y: 4,
+      w: 3,
+      h: 3,
+    });
+    host.teardown();
+  });
+
   it('samplePixel parses the 4 sampled bytes to RGBA 0-1', async () => {
     const invoke = vi
       .fn<TauriInvoke>()

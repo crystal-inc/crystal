@@ -1,6 +1,60 @@
+export interface DocumentSyncOrigin {
+  readonly endpoint: string;
+  readonly sessionId: string;
+  readonly linkId?: string;
+}
+/** A complete immutable source is required before an independent lane can be selected. */
+export function hasCompleteDocumentSyncOrigin(
+  origin: DocumentSyncOrigin | undefined,
+): origin is DocumentSyncOrigin {
+  return (
+    origin !== undefined &&
+    typeof origin.endpoint === 'string' &&
+    origin.endpoint.length > 0 &&
+    typeof origin.sessionId === 'string' &&
+    origin.sessionId.length > 0 &&
+    (origin.linkId === undefined ||
+      (typeof origin.linkId === 'string' && origin.linkId.length > 0))
+  );
+}
+export function documentSyncSourceKey(
+  accountId: string,
+  workspaceId: string,
+  origin?: DocumentSyncOrigin,
+): string {
+  return JSON.stringify([
+    accountId,
+    workspaceId,
+    ...(hasCompleteDocumentSyncOrigin(origin)
+      ? [origin.endpoint, origin.sessionId, origin.linkId ?? null]
+      : []),
+  ]);
+}
+/** Retained bytes require explicit recovery; the runner never rebinds their authority. */
+export class DocumentOriginBlockedError extends Error {
+  readonly code = 'DOCUMENT_ORIGIN_BLOCKED';
+  readonly status = 409;
+  readonly workspaceId: string;
+  readonly reason:
+    | 'missing-origin'
+    | 'session-changed'
+    | 'endpoint-changed'
+    | 'catalog-unavailable';
+  constructor(
+    workspaceId: string,
+    reason: DocumentOriginBlockedError['reason'],
+  ) {
+    super(
+      'Pending document bytes need origin recovery; they remain saved locally.',
+    );
+    this.workspaceId = workspaceId;
+    this.reason = reason;
+  }
+}
 import { hashFrozenBlob } from './hashFrozenBlob';
 
 type BaseRecord = Readonly<{
+  origin?: DocumentSyncOrigin;
   accountId: string;
   workspaceId: string;
   operationId: string;
@@ -17,7 +71,10 @@ export type OutboxRecord = BaseRecord &
     | Readonly<{ kind: 'seed'; generation: null; updateId: null }>
     | Readonly<{ kind: 'update'; generation: number; updateId: string }>
   );
-export type SeedInput = Pick<BaseRecord, 'accountId' | 'workspaceId' | 'bytes'>;
+export type SeedInput = Pick<
+  BaseRecord,
+  'accountId' | 'workspaceId' | 'bytes' | 'origin'
+>;
 export type UpdateInput = SeedInput & { generation: number; updateId: string };
 
 // IndexedDB clones Blob handles without synchronously serializing the binary
@@ -52,6 +109,35 @@ async function materialize(record: StoredRecord): Promise<OutboxRecord> {
       ? new Uint8Array(await record.bytes.arrayBuffer())
       : record.bytes;
   return { ...record, bytes, sha256 };
+}
+
+// A transient reservation lane belongs to the actual database factory/name.
+// Sharing it across outbox instances prevents compatibility conversion from
+// letting a later local update reserve first. Hashing and network work remain
+// outside the lane; completed lanes leave no retained cache or document state.
+const reservations = new WeakMap<IDBFactory, Map<string, Promise<void>>>();
+function reserveInOrder<T>(
+  factory: IDBFactory,
+  name: string,
+  reserve: () => Promise<T>,
+): Promise<T> {
+  let lanes = reservations.get(factory);
+  if (!lanes) {
+    lanes = new Map();
+    reservations.set(factory, lanes);
+  }
+  const result = (lanes.get(name) ?? Promise.resolve()).then(reserve);
+  const settled = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  lanes.set(name, settled);
+  void settled.then(() => {
+    if (lanes.get(name) !== settled) return;
+    lanes.delete(name);
+    if (lanes.size === 0) reservations.delete(factory);
+  });
+  return result;
 }
 
 /** Route-independent storage: no open WorkspaceDoc or live CRDT is required. */
@@ -222,28 +308,44 @@ export class DocumentSyncOutbox {
     };
     // Reserve sequence and exact bytes atomically before any asynchronous digest.
     // A crash here leaves a complete recoverable operation, never an empty slot.
-    const stored = await this.transaction<StoredRecord>(
-      'readwrite',
-      (store, done) => {
+    const reserve = (candidate: StoredRecord) =>
+      this.transaction<StoredRecord>('readwrite', (store, done, fail) => {
         const request = store.index('identity').get(identity);
         request.onsuccess = () => {
-          const existing: StoredRecord | undefined = request.result;
-          if (existing) {
-            done(existing);
-          } else {
-            store.add({ ...record, identity });
-            store.transaction.objectStore('schedule').add({
-              operationId: record.operationId,
-              accountId: record.accountId,
-              workspaceId: record.workspaceId,
-              kind: record.kind,
-              legacy: false,
-            });
-            done(record);
+          try {
+            const existing: StoredRecord | undefined = request.result;
+            if (existing) {
+              done(existing);
+            } else {
+              store.add({ ...candidate, identity });
+              store.transaction.objectStore('schedule').add({
+                operationId: candidate.operationId,
+                accountId: candidate.accountId,
+                workspaceId: candidate.workspaceId,
+                kind: candidate.kind,
+                legacy: false,
+              });
+              done(candidate);
+            }
+          } catch (error) {
+            fail(error);
           }
         };
-      },
-    );
+      });
+    const stored = await reserveInOrder(this.indexedDB, this.name, async () => {
+      try {
+        return await reserve(record);
+      } catch (error) {
+        if (!isBlobStorageUnsupported(error)) throw error;
+        // Some WebKit origins cannot persist Blob/File data. Retry the aborted
+        // reservation once using the already supported byte-array representation,
+        // read from the immutable Blob rather than the caller's mutable input.
+        return reserve({
+          ...record,
+          bytes: new Uint8Array(await frozenBlob.arrayBuffer()),
+        });
+      }
+    });
     const complete = await this.complete(stored);
     if (
       input.kind === 'update' &&
@@ -319,6 +421,34 @@ export class DocumentSyncOutbox {
     );
   }
 
+  /** Read only the original stored source; Blob handles are cloned, never decoded or hashed. */
+  getMetadata(
+    operationId: string,
+  ): Promise<Pick<
+    OutboxRecord,
+    'operationId' | 'accountId' | 'workspaceId' | 'kind' | 'origin'
+  > | null> {
+    return this.transaction('readonly', (store, done) => {
+      const request = store.get(operationId);
+      request.onsuccess = () => {
+        const record: StoredRecord | undefined = request.result;
+        done(
+          record
+            ? {
+                operationId: record.operationId,
+                accountId: record.accountId,
+                workspaceId: record.workspaceId,
+                kind: record.kind,
+                ...(record.origin === undefined
+                  ? {}
+                  : { origin: record.origin }),
+              }
+            : null,
+        );
+      };
+    });
+  }
+
   /** Scheduling never reads or materializes the potentially 128 MiB payloads. */
   listEntries(accountId: string): Promise<OutboxEntry[]> {
     return this.transaction<OutboxEntry[]>('readonly', (store, done) => {
@@ -373,7 +503,7 @@ export class DocumentSyncOutbox {
     run: (
       store: IDBObjectStore,
       done: (value: T) => void,
-      fail: (error: Error) => void,
+      fail: (error: unknown) => void,
     ) => void,
   ): Promise<T> {
     const database = await this.database;
@@ -384,10 +514,21 @@ export class DocumentSyncOutbox {
       );
       let result: T;
       transaction.oncomplete = () => resolve(result);
-      transaction.onerror = () => reject(transaction.error);
+      let failure: unknown;
+      transaction.onerror = (event) => {
+        // Request errors bubble before transaction.error is necessarily set.
+        // Keep the original browser failure rather than rejecting with null.
+        failure ??=
+          event.target instanceof IDBRequest
+            ? event.target.error
+            : transaction.error;
+        reject(failure ?? new Error('Could not save the pending upload.'));
+      };
       transaction.onabort = () =>
         reject(
-          transaction.error ?? new Error('Could not save the pending upload.'),
+          failure ??
+            transaction.error ??
+            new Error('Could not save the pending upload.'),
         );
       run(
         transaction.objectStore('operations'),
@@ -409,5 +550,20 @@ function isLocalBlobReadFailure(error: unknown): boolean {
     typeof error === 'object' &&
     'name' in error &&
     error.name === 'NotFoundError'
+  );
+}
+
+function isBlobStorageUnsupported(error: unknown): boolean {
+  return (
+    error !== null &&
+    typeof error === 'object' &&
+    'name' in error &&
+    (error.name === 'DataCloneError' ||
+      (error.name === 'UnknownError' &&
+        'message' in error &&
+        typeof error.message === 'string' &&
+        error.message.includes(
+          'Error preparing Blob/File data to be stored in object store',
+        )))
   );
 }

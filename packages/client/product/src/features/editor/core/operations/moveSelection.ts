@@ -10,7 +10,7 @@ import {
 } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
 import {
   materializeSceneGeometry,
@@ -121,11 +121,11 @@ export async function moveSelection(
     };
   const label = input.nodeIds.length > 1 ? 'Move layers' : 'Move layer';
   try {
-    return await runWorkspaceAction(
+    return await executeOperationAction(
       doc,
       label,
       () => _moveSelection(input, context?.graph, context?.geometryProjection),
-      context?.captureSelection,
+      context,
     );
   } catch (e) {
     return {

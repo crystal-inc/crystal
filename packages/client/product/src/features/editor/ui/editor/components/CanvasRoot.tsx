@@ -1,5 +1,6 @@
+import { McpWorkspaceAttachment } from '@/features/mcp-host/ui/McpWorkspaceAttachment';
 import { lazy, Suspense, useRef, useMemo, type ReactNode } from 'react';
-import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
+import { usePageCanvasBackground } from '@/features/editor/core/hooks/usePageCanvasBackground';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
@@ -36,7 +37,7 @@ const CandidateRenderE2EBridge =
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { isDraggingImage, handlers } = useImageDragDetection();
-  const { background } = useCanvasPreferences();
+  const { background } = usePageCanvasBackground();
   const { theme } = useTheme();
   const paintsDomBackground = getClientHost().renderer.kind === 'wasm';
   // Inter is registered with both harfbuzzjs and `document.fonts` upstream in
@@ -61,6 +62,9 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
 
   return (
     <CanvasContext value={value}>
+      {session.main ? (
+        <McpWorkspaceAttachment document={session.document} />
+      ) : null}
       {E2EBridge && session.main ? (
         <Suspense fallback={null}>
           <E2EBridge />

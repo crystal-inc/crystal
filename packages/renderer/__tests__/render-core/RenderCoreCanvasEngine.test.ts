@@ -269,6 +269,7 @@ function makeStateProvider(initial: SceneGraph): {
     createInstance: vi.fn().mockReturnValue(null),
     removeComponent: vi.fn(),
     toggleAutoLayoutOnSelection: vi.fn(),
+    nudgeSelection: vi.fn(),
     subscribe: (cb: () => void) => {
       subs.add(cb);
       return () => subs.delete(cb);
@@ -468,6 +469,9 @@ describe('text editor presentation frames', () => {
       selectionEnd: null,
     };
     sp.provider.getEditingState = () => editing;
+    const authoredOrigin = {};
+    sp.provider.getGeometryPublicationPermit = (source) =>
+      source.local && source.origin === authoredOrigin ? () => true : null;
     const creationProperties = canvasStateFixture().getCreationProperties;
     sp.provider.getCreationProperties = (type) => {
       const properties = creationProperties(type);
@@ -486,8 +490,15 @@ describe('text editor presentation frames', () => {
       flushFrames(8);
       expect(metrics.requests).toHaveLength(1);
       const requestBefore = metrics.requests[0]!.document.slice();
-      const boxBefore = { ...graph.getNode(text.id)!.components.transform };
+      const local = engine.getLocalScene()!;
+      const boxBefore = {
+        ...local.getEffectiveNode(text.id)!.components.transform,
+      };
+      const canonicalBefore = {
+        ...graph.getNode(text.id)!.components.transform,
+      };
       expect(boxBefore.height).toBe(120);
+      expect(canonicalBefore.height).toBe(64);
       const fragment = graph.getNode(text.id)!.components.text!.doc;
       const documentBefore = fragment.toJSON();
       const versionBefore = graph.getVersion();
@@ -499,7 +510,12 @@ describe('text editor presentation frames', () => {
       sp.fire();
       flushFrames(8);
       expect(calls.some((call) => call.kind === 'render')).toBe(true);
-      expect(graph.getNode(text.id)!.components.transform).toEqual(boxBefore);
+      expect(local.getEffectiveNode(text.id)!.components.transform).toEqual(
+        boxBefore,
+      );
+      expect(graph.getNode(text.id)!.components.transform).toEqual(
+        canonicalBefore,
+      );
       expect(metrics.requests).toHaveLength(1);
       expect(project).not.toHaveBeenCalled();
       expect(calls.filter((call) => call.kind === 'applyDeltas')).toHaveLength(
@@ -509,7 +525,10 @@ describe('text editor presentation frames', () => {
       expect(graph.getVersion()).toBe(versionBefore);
       expect(sp.provider.getCreationProperties('text').fontSize).toBe(18);
 
-      setPlainTextOnYFragment(fragment, 'Authored edit');
+      fragment.doc!.transact(
+        () => setPlainTextOnYFragment(fragment, 'Authored edit'),
+        authoredOrigin,
+      );
       calls.length = 0;
       project.mockClear();
       engine.markDirty();

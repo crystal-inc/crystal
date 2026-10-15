@@ -25,7 +25,10 @@ import type {
 } from './componentIdentity';
 import type { ResolvedSceneTarget } from './resolveSceneTarget';
 import type { SceneGraphLike } from './SceneGraphLike';
-import { materializeInstancePropertyOverrides } from './instanceOverrideStorage';
+import {
+  materializeInstancePropertyOverrideList,
+  materializeInstancePropertyOverrides,
+} from './instanceOverrideStorage';
 import { materializePropertyOverrideOnNode } from '../nodes/propertySchema/accessors';
 import {
   canonicalizeFlexState,
@@ -365,15 +368,10 @@ function effectiveNode(
     if (!('kind' in layerPath)) {
       return materializeInstancePropertyOverrides(node, layerPath, overrides);
     }
-    let effective = node;
-    for (const override of layerPath.overrides?.direct ?? []) {
-      effective = materializePropertyOverrideOnNode(
-        effective,
-        override.property,
-        override.value,
-      );
-    }
-    return effective;
+    return materializeInstancePropertyOverrideList(
+      node,
+      layerPath.overrides?.direct ?? [],
+    );
   };
   const propertyEffective = materialize(visibilityResolved);
   const nested = instanceNode(propertyEffective);

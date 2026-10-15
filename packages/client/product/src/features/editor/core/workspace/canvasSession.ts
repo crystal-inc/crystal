@@ -26,7 +26,8 @@ import {
 } from '../engine/canvasStateBinding';
 import { findScenePage } from '../engine/scenePage';
 import { isCurrentDocScope } from '../engine/currentDoc';
-import { presenceProvider } from '../engine/presenceProvider';
+import { getDocumentPresence } from '../engine/presenceProvider';
+import { isWorkspaceEditable } from './workspaceEditAuthority';
 import { mainCanvasSession } from './currentMainCanvasSession';
 import type {
   createEditorSpace,
@@ -111,7 +112,7 @@ export function createCanvasSession(options: CanvasSessionOptions) {
   let rendererOwner: object | null = null;
   let disposeMountedRenderer: (() => void) | null = null;
   const runHistory = async (action: () => Promise<void>): Promise<void> => {
-    if (!isCurrent()) return;
+    if (!isCurrent() || !isWorkspaceEditable(options.document)) return;
     const target = engine;
     try {
       await awaitWorkspaceActionsIdle(options.document);
@@ -285,7 +286,7 @@ export function createMainCanvasSession(
     signal,
     acceptsCommands,
     state: mainCanvasViewState,
-    presence: presenceProvider,
+    presence: getDocumentPresence(document),
     main: true,
   });
 }

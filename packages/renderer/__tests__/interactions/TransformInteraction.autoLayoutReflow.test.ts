@@ -4,9 +4,14 @@
  * post-commit `SceneGeometrySystem` settles on after pointerup.
  */
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import * as Y from 'yjs';
+import { SceneGraph, type SceneTarget } from '@repo/engine/scene';
 import { LocalScene } from '@repo/engine/scene';
-import { createNode, type NodeComponents } from '@repo/engine/nodes';
+import {
+  componentFieldTarget,
+  createNode,
+  type NodeComponents,
+} from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import { DEFAULT_FLEX_LAYOUT, type FlexLayout } from '@repo/engine/layout';
 import type { DirtyFlags } from '../../src/types';
@@ -14,9 +19,23 @@ import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { nodeSelection } from '../_sceneSelection';
-import { testCanvasStateProvider } from './_testCanvasStateProvider';
+import {
+  applyEditIntentsToGraph,
+  testCanvasStateProvider,
+} from './_testCanvasStateProvider';
+import {
+  createSetPropertyIntent,
+  type EditIntent,
+} from '@repo/engine/operations';
 
-type Graph = ReturnType<typeof createStandaloneSceneGraph>;
+type Graph = SceneGraph;
+const fixtureDocs = new WeakMap<Graph, Y.Doc>();
+function createStandaloneSceneGraph(): Graph {
+  const doc = new Y.Doc();
+  const graph = new SceneGraph(doc, doc.getMap('nodes'), {});
+  fixtureDocs.set(graph, doc);
+  return graph;
+}
 
 interface Presence {
   kind: string;
@@ -29,8 +48,23 @@ interface Presence {
 
 function makeCtx(graph: Graph, selectedIds: Set<string>) {
   let lastPresence: Presence | null = null;
-  const commit = vi.fn(async (_label: string, fn: (scene: Graph) => void) =>
-    fn(graph),
+  const captureCreationProperties = vi.fn(
+    (_targets: readonly SceneTarget[]) => {},
+  );
+  const authoredOrigin = {};
+  let editable = true;
+  const commit = vi.fn(async (_label: string, fn: (scene: Graph) => void) => {
+    fixtureDocs.get(graph)!.transact(() => fn(graph), authoredOrigin);
+  });
+  const commitEditIntents = vi.fn(
+    async (_label: string, intents: readonly EditIntent[]) => {
+      fixtureDocs
+        .get(graph)!
+        .transact(
+          () => applyEditIntentsToGraph(graph, intents),
+          authoredOrigin,
+        );
+    },
   );
   const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
@@ -38,6 +72,13 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
     commit,
+    commitEditIntents,
+    createCreationPropertyCapture: () => captureCreationProperties,
+    getGeometryPublicationPermit: (source: {
+      local: boolean;
+      origin: unknown;
+    }) =>
+      source.local && source.origin === authoredOrigin ? () => editable : null,
     commitEphemeral: (fn: () => void) => fn(),
   });
   const ctx = {
@@ -47,6 +88,7 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
     worldTransformCache: new WorldTransformCache(),
     presence: {
       getLocalPresence: () => lastPresence,
+      getRemotePresences: () => new Map(),
       setLocalPresence: (p: Presence | null) => {
         lastPresence = p;
       },
@@ -56,7 +98,16 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
         ? { setGuides: vi.fn(), clearGuides: vi.fn() }
         : undefined,
   } as unknown as SharedEngineContext;
-  return { ctx, commit, getPresence: () => lastPresence };
+  return {
+    ctx,
+    commit,
+    commitEditIntents,
+    captureCreationProperties,
+    getPresence: () => lastPresence,
+    revoke: () => {
+      editable = false;
+    },
+  };
 }
 
 const RECT = { left: 0, top: 0 } as DOMRect;
@@ -136,8 +187,9 @@ function settle(graph: Graph, ctx: SharedEngineContext): SceneGeometrySystem {
   return system;
 }
 
-function local(graph: Graph, id: string) {
-  const { x, y, width, height } = graph.getNode(id)!.components.transform;
+function local(ctx: SharedEngineContext, id: string) {
+  const { x, y, width, height } =
+    ctx.localScene.getEffectiveNode(id)!.components.transform;
   return { x, y, width, height };
 }
 
@@ -152,7 +204,9 @@ function drag(
   from: { x: number; y: number },
   to: { x: number; y: number },
 ) {
-  t.onPointerDown(ptr('pointerdown', from.x, from.y), from, RECT);
+  expect(t.onPointerDown(ptr('pointerdown', from.x, from.y), from, RECT)).toBe(
+    true,
+  );
   t.onPointerMove(ptr('pointermove', to.x, to.y), to, RECT);
 }
 
@@ -167,7 +221,8 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
     for (const id of ['a', 'b', 'c']) addRect(graph, id, 'f');
     const { ctx, commit, getPresence } = makeCtx(graph, new Set(['f']));
     const system = settle(graph, ctx);
-    expect(local(graph, 'c')).toMatchObject({ x: 130, y: 10 });
+    expect(local(ctx, 'c')).toMatchObject({ x: 130, y: 10 });
+    expect(graph.getNode('c')!.components.transform.x).toBe(0);
 
     const t = new TransformInteraction(ctx);
     drag(t, { x: 200, y: 20 }, { x: 140, y: 20 });
@@ -177,7 +232,7 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
     expect(preview(getPresence, 'c')).toMatchObject({ x: 10, y: 40 });
     const previewed = ['f', 'a', 'b', 'c'].map((id) => [
       id,
-      preview(getPresence, id) ?? local(graph, id),
+      preview(getPresence, id) ?? local(ctx, id),
     ]);
 
     await t.onPointerUp(ptr('pointerup', 140, 20));
@@ -185,8 +240,114 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
     expect(commit).toHaveBeenCalledTimes(1);
     expect(getPresence()).toBeNull();
     for (const [id, box] of previewed) {
-      expect(local(graph, id as string)).toEqual(box);
+      expect(local(ctx, id as string)).toEqual(box);
     }
+  });
+
+  it('keeps an unrelated private layout out of the authored resize commit', async () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f', 200, {
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+    });
+    addRect(graph, 'a', 'f');
+    addFrame(graph, 'unrelated', 0, {});
+    addRect(graph, 'other', 'unrelated');
+    const before = graph.getNode('unrelated')!.components.transform;
+    const { ctx, getPresence } = makeCtx(graph, new Set(['f']));
+    const system = settle(graph, ctx);
+    expect(local(ctx, 'unrelated').width).toBe(70);
+    expect(graph.getNode('unrelated')!.components.transform).toEqual(before);
+    const t = new TransformInteraction(ctx);
+    drag(t, { x: 200, y: 20 }, { x: 240, y: 20 });
+    expect(preview(getPresence, 'unrelated')).toBeUndefined();
+    await t.onPointerUp(ptr('pointerup', 240, 20));
+    system.update(emptyDirty());
+    expect(local(ctx, 'f').width).toBe(240);
+    expect(local(ctx, 'unrelated').width).toBe(70);
+    expect(graph.getNode('unrelated')!.components.transform).toEqual(before);
+    expect(graph.getNode('other')!.components.transform.x).toBe(0);
+  });
+
+  it('classifies a resize from private Hug width to canonical width as a resize, not the first click of a double click', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1000);
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f', 200, {
+      sizing: { horizontal: 'hug', vertical: 'fixed' },
+    });
+    addRect(graph, 'a', 'f');
+    const { ctx, commit, captureCreationProperties, getPresence } = makeCtx(
+      graph,
+      new Set(['f']),
+    );
+    const system = settle(graph, ctx);
+    expect(local(ctx, 'f')).toMatchObject({ width: 70, height: 40 });
+    expect(graph.getNode('f')!.components.transform.width).toBe(200);
+    const t = new TransformInteraction(ctx);
+    drag(t, { x: 70, y: 20 }, { x: 200, y: 20 });
+    await t.onPointerUp(ptr('pointerup', 200, 20));
+    system.update(emptyDirty());
+    expect(
+      graph.getNode('f')!.components.children!.flexLayout!.sizing.horizontal,
+    ).toBe('fixed');
+    expect(captureCreationProperties).toHaveBeenCalledTimes(1);
+    expect(
+      t.onPointerDown(ptr('pointerdown', 200, 20), { x: 200, y: 20 }, RECT),
+    ).toBe(true);
+    expect(getPresence()?.kind).toBe('resize');
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(
+      graph.getNode('f')!.components.children!.flexLayout!.sizing.horizontal,
+    ).toBe('fixed');
+    await t.onPointerUp(ptr('pointercancel', 200, 20));
+    system.destroy();
+  });
+
+  it('still treats two completed side-handle clicks as Resize to Hug', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1000);
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f', 200, {
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+    });
+    addRect(graph, 'a', 'f');
+    const { ctx, commit, commitEditIntents, captureCreationProperties } =
+      makeCtx(graph, new Set(['f']));
+    const system = settle(graph, ctx);
+    const t = new TransformInteraction(ctx);
+    const point = { x: 200, y: 20 };
+    expect(t.onPointerDown(ptr('pointerdown', 200, 20), point, RECT)).toBe(
+      true,
+    );
+    await t.onPointerUp(ptr('pointerup', 200, 20));
+    expect(commit).not.toHaveBeenCalled();
+    expect(captureCreationProperties).not.toHaveBeenCalled();
+    expect(t.onPointerDown(ptr('pointerdown', 200, 20), point, RECT)).toBe(
+      true,
+    );
+    expect(commit).not.toHaveBeenCalled();
+    expect(commitEditIntents).toHaveBeenCalledExactlyOnceWith('Resize to Hug', [
+      createSetPropertyIntent(
+        { kind: 'node', nodeId: 'f' },
+        componentFieldTarget('children', [
+          'flexLayout',
+          'sizing',
+          'horizontal',
+        ] as const),
+        'hug',
+      ),
+      createSetPropertyIntent(
+        { kind: 'node', nodeId: 'f' },
+        componentFieldTarget('children', [
+          'flexLayout',
+          'distribution',
+          'mode',
+        ] as const),
+        'packed',
+      ),
+    ]);
+    expect(
+      graph.getNode('f')!.components.children!.flexLayout!.sizing.horizontal,
+    ).toBe('hug');
+    system.destroy();
   });
 
   it('fixes only the dragged axis, so a Hug height grows as children wrap', async () => {
@@ -199,7 +360,7 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
     for (const id of ['a', 'b', 'c']) addRect(graph, id, 'f');
     const { ctx, getPresence } = makeCtx(graph, new Set(['f']));
     const system = settle(graph, ctx);
-    expect(local(graph, 'f').height).toBe(40);
+    expect(local(ctx, 'f').height).toBe(40);
 
     const t = new TransformInteraction(ctx);
     drag(t, { x: 200, y: 20 }, { x: 140, y: 20 });
@@ -211,8 +372,8 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
     expect(graph.getNode('f')!.components.children!.flexLayout!.sizing).toEqual(
       { horizontal: 'fixed', vertical: 'hug' },
     );
-    expect(local(graph, 'f')).toMatchObject({ width: 140, height: 70 });
-    expect(local(graph, 'c')).toMatchObject({ x: 10, y: 40 });
+    expect(local(ctx, 'f')).toMatchObject({ width: 140, height: 70 });
+    expect(local(ctx, 'c')).toMatchObject({ x: 10, y: 40 });
   });
 
   it('keeps a Fill child Fill on the cross axis when only its main axis is dragged', async () => {
@@ -229,7 +390,7 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
     });
     const { ctx, getPresence } = makeCtx(graph, new Set(['a']));
     const system = settle(graph, ctx);
-    expect(local(graph, 'a')).toMatchObject({ width: 280, height: 80 });
+    expect(local(ctx, 'a')).toMatchObject({ width: 280, height: 80 });
 
     const t = new TransformInteraction(ctx);
     drag(t, { x: 290, y: 50 }, { x: 250, y: 50 });
@@ -241,7 +402,8 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
       horizontal: 'fixed',
       vertical: 'fill',
     });
-    expect(local(graph, 'a')).toMatchObject({ width: 240, height: 80 });
+    expect(local(ctx, 'a')).toMatchObject({ width: 240, height: 80 });
+    expect(graph.getNode('a')!.components.transform.width).toBe(240);
   });
 
   it('shifts a sibling mid-drag when a group inside Auto Layout is scaled', async () => {
@@ -260,8 +422,8 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
     addRect(graph, 'b', 'f');
     const { ctx, commit, getPresence } = makeCtx(graph, new Set(['g']));
     const system = settle(graph, ctx);
-    expect(local(graph, 'g')).toMatchObject({ x: 10, width: 50 });
-    expect(local(graph, 'b').x).toBe(70);
+    expect(local(ctx, 'g')).toMatchObject({ x: 10, width: 50 });
+    expect(local(ctx, 'b').x).toBe(70);
 
     const t = new TransformInteraction(ctx);
     drag(t, { x: 60, y: 20 }, { x: 80, y: 20 });
@@ -269,14 +431,14 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
     expect(preview(getPresence, 'b')).toMatchObject({ x: 90, y: 10 });
     const previewed = ['f', 'g', 'b'].map((id) => [
       id,
-      preview(getPresence, id) ?? local(graph, id),
+      preview(getPresence, id) ?? local(ctx, id),
     ]);
 
     await t.onPointerUp(ptr('pointerup', 80, 20));
     system.update(emptyDirty());
     expect(commit).toHaveBeenCalledTimes(1);
     for (const [id, box] of previewed) {
-      expect(local(graph, id as string)).toEqual(box);
+      expect(local(ctx, id as string)).toEqual(box);
     }
   });
 
@@ -288,7 +450,7 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
     addRect(graph, 'a', 'f');
     const { ctx, getPresence } = makeCtx(graph, new Set(['f']));
     const system = settle(graph, ctx);
-    expect(local(graph, 'f')).toMatchObject({ width: 70, height: 40 });
+    expect(local(ctx, 'f')).toMatchObject({ width: 70, height: 40 });
 
     const t = new TransformInteraction(ctx);
     drag(t, { x: 70, y: 20 }, { x: 170, y: 20 });
@@ -302,8 +464,9 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
     expect(
       graph.getNode('f')!.components.children!.flexLayout!.sizing.horizontal,
     ).toBe('fixed');
-    expect(local(graph, 'f').width).toBe(170);
-    expect(local(graph, 'a')).toMatchObject({ x: 60, y: 10 });
+    expect(local(ctx, 'f').width).toBe(170);
+    expect(graph.getNode('f')!.components.transform.width).toBe(170);
+    expect(local(ctx, 'a')).toMatchObject({ x: 60, y: 10 });
   });
 
   it('stretches a Fill child mid-drag', async () => {
@@ -319,7 +482,7 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
     });
     const { ctx, getPresence } = makeCtx(graph, new Set(['f']));
     const system = settle(graph, ctx);
-    expect(local(graph, 'a').width).toBe(180);
+    expect(local(ctx, 'a').width).toBe(180);
 
     const t = new TransformInteraction(ctx);
     drag(t, { x: 200, y: 20 }, { x: 300, y: 20 });
@@ -327,7 +490,7 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
 
     await t.onPointerUp(ptr('pointerup', 300, 20));
     system.update(emptyDirty());
-    expect(local(graph, 'a')).toMatchObject({ x: 10, width: 280 });
+    expect(local(ctx, 'a')).toMatchObject({ x: 10, width: 280 });
   });
 
   it('shifts a sibling and grows a Hug parent when a child is resized', async () => {
@@ -337,8 +500,8 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
     addRect(graph, 'b', 'f');
     const { ctx, commit, getPresence } = makeCtx(graph, new Set(['a']));
     const system = settle(graph, ctx);
-    expect(local(graph, 'b').x).toBe(70);
-    expect(local(graph, 'f').width).toBe(130);
+    expect(local(ctx, 'b').x).toBe(70);
+    expect(local(ctx, 'f').width).toBe(130);
 
     const t = new TransformInteraction(ctx);
     drag(t, { x: 60, y: 20 }, { x: 80, y: 20 });
@@ -353,8 +516,8 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
     await t.onPointerUp(ptr('pointerup', 80, 20));
     system.update(emptyDirty());
     expect(commit).toHaveBeenCalledTimes(1);
-    expect(local(graph, 'b')).toMatchObject({ x: 90, y: 10 });
-    expect(local(graph, 'f').width).toBe(150);
+    expect(local(ctx, 'b')).toMatchObject({ x: 90, y: 10 });
+    expect(local(ctx, 'f').width).toBe(150);
   });
 
   it('lifts a reflowed sibling into the parent-offset transport slot', async () => {
@@ -373,7 +536,7 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
 
     await t.onPointerUp(ptr('pointerup', 180, 70));
     system.update(emptyDirty());
-    expect(local(graph, 'b')).toMatchObject({ x: 90, y: 10 });
+    expect(local(ctx, 'b')).toMatchObject({ x: 90, y: 10 });
   });
 
   it('restores a sibling the reflow no longer moves once the drag returns', () => {
@@ -402,7 +565,7 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
     for (const id of ['a', 'b', 'c']) addRect(graph, id, 'f');
     const { ctx, commit, getPresence } = makeCtx(graph, new Set(['f']));
     settle(graph, ctx);
-    const before = ['f', 'a', 'b', 'c'].map((id) => local(graph, id));
+    const before = ['f', 'a', 'b', 'c'].map((id) => local(ctx, id));
 
     const t = new TransformInteraction(ctx);
     drag(t, { x: 200, y: 20 }, { x: 140, y: 20 });
@@ -411,6 +574,6 @@ describe('TransformInteraction — auto-layout reflows live during resize', () =
 
     expect(commit).not.toHaveBeenCalled();
     expect(getPresence()).toBeNull();
-    expect(['f', 'a', 'b', 'c'].map((id) => local(graph, id))).toEqual(before);
+    expect(['f', 'a', 'b', 'c'].map((id) => local(ctx, id))).toEqual(before);
   });
 });

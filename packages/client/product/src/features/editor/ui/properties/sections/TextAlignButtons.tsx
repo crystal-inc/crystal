@@ -1,22 +1,34 @@
-import { AlignLeft, AlignCenter, AlignRight } from '@repo/ui-kit/icons';
-import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import {
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  AlignStartHorizontal,
+  AlignCenterHorizontal,
+  AlignEndHorizontal,
+} from '@repo/ui-kit/icons';
+import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import type { TextFieldValue } from '../hooks/useText';
 import { MIXED } from '@/features/editor/core/utils/mixed';
+import { Properties } from '../index';
 
 type HAlign = 'left' | 'center' | 'right';
 type VAlign = 'top' | 'middle' | 'bottom';
 
-const TEXT_ALIGN: { value: HAlign; icon: typeof AlignLeft }[] = [
-  { value: 'left', icon: AlignLeft },
-  { value: 'center', icon: AlignCenter },
-  { value: 'right', icon: AlignRight },
+const TEXT_ALIGN: { value: HAlign; Icon: typeof AlignLeft }[] = [
+  { value: 'left', Icon: AlignLeft },
+  { value: 'center', Icon: AlignCenter },
+  { value: 'right', Icon: AlignRight },
 ];
 
-const VERTICAL_ALIGN: VAlign[] = ['top', 'middle', 'bottom'];
+const VERTICAL_ALIGN: { value: VAlign; Icon: typeof AlignLeft }[] = [
+  { value: 'top', Icon: AlignStartHorizontal },
+  { value: 'middle', Icon: AlignCenterHorizontal },
+  { value: 'bottom', Icon: AlignEndHorizontal },
+];
 
-/** Renders horizontal and vertical text alignment toggle buttons. Both
- *  alignments are `WithMixed` — multi-selection (or within-node MIXED) shows
- *  no active button. */
+/** Renders horizontal and vertical text alignment as two segmented controls,
+ *  side by side in the section's two equal columns. Both alignments are
+ *  `WithMixed` — multi-selection (or within-node MIXED) selects no segment. */
 export function TextAlignButtons({
   textAlign,
   verticalAlign,
@@ -29,55 +41,29 @@ export function TextAlignButtons({
   onVerticalAlignChange: (value: VAlign) => void;
 }) {
   return (
-    <div className='flex gap-2 pt-1'>
-      <div className='flex gap-0.5'>
-        {TEXT_ALIGN.map(({ value, icon }) => (
-          <IconButton
-            key={value}
-            icon={icon}
-            size={14}
-            ariaLabel={`Horizontal alignment: ${value}`}
-            ariaPressed={textAlign !== MIXED && textAlign === value}
-            value={
-              textAlign !== MIXED && textAlign === value
-                ? 'selected'
-                : 'not-selected'
-            }
-            onClick={() => onTextAlignChange(value)}
-            active={textAlign !== MIXED && textAlign === value}
-            className={`!w-7 !h-7 !rounded ${
-              textAlign !== MIXED && textAlign === value
-                ? ''
-                : '!text-foreground-muted hover:!text-foreground'
-            }`}
-          />
-        ))}
-      </div>
-      <div className='flex gap-0.5'>
-        {VERTICAL_ALIGN.map((value) => {
-          const isActive = verticalAlign !== MIXED && verticalAlign === value;
-          return (
-            <button
-              key={value}
-              type='button'
-              aria-label={`Vertical alignment: ${value}`}
-              aria-pressed={isActive}
-              value={isActive ? 'selected' : 'not-selected'}
-              onClick={() => onVerticalAlignChange(value)}
-              className={`h-7 px-1.5 flex items-center justify-center rounded text-caption cursor-pointer transition-colors ${
-                isActive
-                  ? 'bg-primary/10 text-primary'
-                  : 'text-foreground-muted hover:text-foreground'
-              }`}
-              style={
-                !isActive ? { background: 'var(--panel-input-bg)' } : undefined
-              }
-            >
-              {value.charAt(0).toUpperCase()}
-            </button>
-          );
-        })}
-      </div>
-    </div>
+    <Properties.Grid className='gap-1.5'>
+      <SegmentedControl<HAlign>
+        ariaLabel='Horizontal alignment'
+        value={textAlign === MIXED ? null : textAlign}
+        onChange={onTextAlignChange}
+        options={TEXT_ALIGN.map(({ value, Icon }) => ({
+          value,
+          title: `Align ${value}`,
+          ariaLabel: `Horizontal alignment: ${value}`,
+          content: <Icon size={14} />,
+        }))}
+      />
+      <SegmentedControl<VAlign>
+        ariaLabel='Vertical alignment'
+        value={verticalAlign === MIXED ? null : verticalAlign}
+        onChange={onVerticalAlignChange}
+        options={VERTICAL_ALIGN.map(({ value, Icon }) => ({
+          value,
+          title: `Align ${value}`,
+          ariaLabel: `Vertical alignment: ${value}`,
+          content: <Icon size={14} />,
+        }))}
+      />
+    </Properties.Grid>
   );
 }

@@ -1,3 +1,6 @@
+import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
+import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
+import { Button } from '@repo/ui-kit/buttons/Button';
 import { Fragment, useState } from 'react';
 import { useOpenWorkspaceBeside } from '@/features/editor/ui/editor/components/useOpenCanvasBeside';
 import {
@@ -83,6 +86,7 @@ export function TopBarWorkspace({
     >
       <EditorBackButton onClick={() => navigate({ screen: 'dashboard' })} />
       <WorkspaceName />
+      <WorkspaceShare />
     </div>
   );
 }
@@ -138,13 +142,13 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
           // "DraftsLanding redesign" for assistive tech — the label restores
           // the separator the aria-hidden slash only draws.
           aria-label={project ? `${project.name} / ${name}` : name}
-          title='Switch workspace'
+          title='Switch file'
           className={NAME_TRIGGER_CLASS_NAME}
           onClick={() => setOpen((wasOpen) => !wasOpen)}
         >
           {project ? (
             <>
-              <span className='shrink-0 font-[420] text-foreground-subtle'>
+              <span className='min-w-0 max-w-[50%] truncate font-[420] text-foreground-subtle'>
                 {projectCrumbLabel(project.name)}
               </span>
               <span
@@ -178,7 +182,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
         >
           <FloatingContainer
             role='menu'
-            aria-label='Switch workspace'
+            aria-label='Switch file'
             tone='inverted'
             className='w-[240px] p-1.5'
           >
@@ -214,7 +218,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
               }}
             >
               <Pencil aria-hidden='true' size={14} strokeWidth={1.75} />
-              Rename workspace
+              Rename file
             </button>
             <button
               type='button'
@@ -337,6 +341,25 @@ function ProjectWorkspaceOptions({
           </div>
         );
       })}
+    </>
+  );
+}
+
+function WorkspaceShare() {
+  const doc = useOptionalWorkspaceDoc();
+  const context = useOptionalWorkspaceCatalog();
+  const [open, setOpen] = useState(false);
+  if (!doc || context?.hosted?.version !== 2) return null;
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Share</Button>
+      {open ? (
+        <ShareDialog
+          key={`${context.hosted.scope.key}:${doc.id}`}
+          resource={{ kind: 'workspace', id: doc.id }}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
     </>
   );
 }

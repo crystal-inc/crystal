@@ -417,6 +417,7 @@ function setup() {
     graph,
     localScene: new LocalScene(graph),
     state: {
+      isEditable: () => true,
       getGraph: () => graph,
       getActivePageId: () => 'page',
       getComponentIndex: () => components,

@@ -181,6 +181,9 @@ export function canonicalizeFlexState(
         'participation',
       ),
       geometry: geometry(item.geometry, 'geometry'),
+      ...(item.wrapBasis === undefined
+        ? {}
+        : { wrapBasis: finite(item.wrapBasis, 'wrapBasis', true) }),
       bounds: canonicalItemBounds(
         canonicalAxisBounds(
           bound(item.bounds?.horizontal.min, 'bounds.horizontal.min'),
@@ -270,6 +273,9 @@ export function canonicalizeFlexState(
     'container.alignment.vertical',
   );
 
+  const wrapTrackSizing = authored.container.wrapTrackSizing;
+  if (wrapTrackSizing !== undefined && wrapTrackSizing !== 'equal')
+    diagnose({ code: 'invalid-value', path: 'container.wrapTrackSizing' });
   const state = {
     container: {
       mode: member(
@@ -319,6 +325,7 @@ export function canonicalizeFlexState(
         direction === 'horizontal'
           ? boolean(authored.container.wrap, 'container.wrap', false)
           : false,
+      ...(wrapTrackSizing === 'equal' ? { wrapTrackSizing } : {}),
       counterAxis: {
         mode: member(
           authored.container.counterAxis.mode,

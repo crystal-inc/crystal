@@ -25,6 +25,8 @@ export async function updateNode(
       context?.graph ?? requireGraph(),
       context?.doc,
       context?.captureSelection,
+      false,
+      context,
     );
     return { ok: true };
   } catch (error) {

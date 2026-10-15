@@ -1,24 +1,41 @@
+import { CommittedWorkspaceRecovery } from '@/features/workspace-catalog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { FileUp } from '@repo/ui-kit/icons';
 import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
-import type { CrystalImporter } from './useCrystalImport';
+import { type CrystalImporter } from './useCrystalImport';
 
 interface ImportCrystalButtonProps {
   /** The page's import flow, shared with its `.crystal` drop zone. */
   readonly importer: CrystalImporter;
+  readonly disabled?: boolean;
 }
 
-export function ImportCrystalButton({ importer }: ImportCrystalButtonProps) {
+export function ImportCrystalButton({
+  importer,
+  disabled = false,
+}: ImportCrystalButtonProps) {
   const { pending } = importer;
   return (
     <>
       <Button
         icon={<FileUp aria-hidden='true' size={15} />}
         onClick={() => void importer.pick()}
-        disabled={importer.isImporting}
+        disabled={disabled || importer.isImporting || !!importer.incomplete}
       >
         {importer.isImporting ? 'Importing…' : 'Import .crystal'}
       </Button>
+      {importer.isImporting ? (
+        <Button variant='ghost' onClick={importer.discard}>
+          Cancel import
+        </Button>
+      ) : null}
+      {importer.incomplete ? (
+        <CommittedWorkspaceRecovery
+          error={importer.incomplete}
+          anotherLabel='Import another file'
+          onAnother={importer.discard}
+        />
+      ) : null}
       {pending ? (
         <div className='flex flex-col gap-2'>
           <ImportWarningsSummary
@@ -28,8 +45,12 @@ export function ImportCrystalButton({ importer }: ImportCrystalButtonProps) {
             <Button variant='ghost' onClick={importer.discard}>
               Dismiss
             </Button>
-            <Button variant='primary' onClick={importer.open}>
-              Open workspace
+            <Button
+              variant='primary'
+              disabled={disabled}
+              onClick={importer.open}
+            >
+              Open file
             </Button>
           </div>
         </div>

@@ -27,6 +27,7 @@ import {
   measuredSplitGeometry,
   persistedProduct,
   openRestartPage,
+  showSideLayers,
   setupProductCanvasHarness,
 } from './_productCanvasHarness';
 
@@ -96,9 +97,9 @@ it('completes A/B shared chrome, text, transfer Undo, rapid resize, tabs/hide an
   await waitFor(() =>
     expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
   );
-  const sideCamera = nativeViewportCalls[1]!.at(-1)!.slice(0, 3);
+  let sideCamera = nativeViewportCalls[1]!.at(-1)!.slice(0, 3);
   expect(nativeViewportCalls[0]!.at(-1)!.slice(0, 3)).toEqual(mainCamera);
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await showSideLayers(user);
   await user.click(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',
@@ -171,22 +172,37 @@ it('completes A/B shared chrome, text, transfer Undo, rapid resize, tabs/hide an
       .getAttribute('aria-valuenow'),
   ).toBe(partition);
   expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
+  // Divider resizing re-centres the visible viewport. Persist the current
+  // camera at the checkpoint, after that real host geometry transition.
+  sideCamera = nativeViewportCalls[1]!.at(-1)!.slice(0, 3);
   await openRestartPage(user, 'Retained reference');
-  expect(
-    within(screen.getByRole('tablist', { name: 'Side views' })).getAllByRole(
-      'tab',
-    ),
-  ).toHaveLength(2);
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole('tablist', { name: 'Side views' })).getAllByRole(
+        'tab',
+      ),
+    ).toHaveLength(2),
+  );
   await user.click(
     within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
       name: 'Main navigation',
     }),
   );
-  expect(
-    within(screen.getByRole('tablist', { name: 'Side views' })).getAllByRole(
-      'tab',
-    ),
-  ).toHaveLength(2);
+  // Splits belong to their Main Page. Navigating away hides the pane, while
+  // returning through its split tab restores the retained cards together.
+  expect(screen.queryByRole('tablist', { name: 'Side views' })).toBeNull();
+  await user.click(
+    within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
+      name: `Split: ${main.name}`,
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole('tablist', { name: 'Side views' })).getAllByRole(
+        'tab',
+      ),
+    ).toHaveLength(2),
+  );
   await user.click(screen.getByRole('button', { name: 'Hide side panel' }));
   await waitFor(() =>
     expect(nativeWork.filter((w) => !w.closed)).toHaveLength(1),
@@ -194,6 +210,10 @@ it('completes A/B shared chrome, text, transfer Undo, rapid resize, tabs/hide an
   first.unmount();
   await a.destroy();
   await b.destroy();
+  await waitFor(() => {
+    expect(a.ydoc.isDestroyed).toBe(true);
+    expect(b.ydoc.isDestroyed).toBe(true);
+  });
   documents.splice(documents.indexOf(a), 1);
   documents.splice(documents.indexOf(b), 1);
   __resetForMeasurement();
@@ -220,7 +240,7 @@ it('completes A/B shared chrome, text, transfer Undo, rapid resize, tabs/hide an
       .transform.width,
   ).toBe(215);
   expect(restoredA.getPages()[0]!.sceneGraph.getNode(shape.id)).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: 'Show side layers' }));
+  await showSideLayers(user);
   await user.click(
     within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',
@@ -422,7 +442,8 @@ it('shares same-Page history and instance links, then materializes a foreign cop
   const local = graph.getNode(graph.getRootIds()[0]!)!;
   expect(local.components.instance).toBeUndefined();
   expect(local.components.componentSet).toBeDefined();
-  expect(local.components.transform).toMatchObject({ x: 120, y: 170 });
+  // Empty receiving Pages keep the copied world placement, without the variant-instance nudge.
+  expect(local.components.transform).toMatchObject({ x: 100, y: 150 });
   const picture = [...graph.getAllNodes().values()].find(
     (n) => n.name === 'Picture',
   )!;
@@ -445,8 +466,8 @@ it('shares same-Page history and instance links, then materializes a foreign cop
     const affine = nodeWorldAffine(graph, copiedLayer.id);
     for (const key of ['a', 'b', 'c', 'd'] as const)
       expect(affine[key]).toBeCloseTo(layer.worldAffine[key], 8);
-    expect(affine.tx).toBeCloseTo(layer.worldAffine.tx + 20, 5);
-    expect(affine.ty).toBeCloseTo(layer.worldAffine.ty + 20, 5);
+    expect(affine.tx).toBeCloseTo(layer.worldAffine.tx, 5);
+    expect(affine.ty).toBeCloseTo(layer.worldAffine.ty, 5);
   }
   expect(
     [...graph.getAllNodes().values()].some(

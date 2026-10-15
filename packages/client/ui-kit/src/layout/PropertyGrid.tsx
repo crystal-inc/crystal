@@ -24,7 +24,7 @@ export function PropertyGrid({
 
 interface PropertyStackProps {
   children: React.ReactNode;
-  gap?: '0' | '0.5' | '1' | '1.5' | '2';
+  gap?: '0' | '0.5' | '1' | '1.5' | '2' | '3';
   className?: string;
 }
 

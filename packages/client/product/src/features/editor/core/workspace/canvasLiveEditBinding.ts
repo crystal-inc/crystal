@@ -1,3 +1,4 @@
+import { generateId } from '@repo/shared';
 import type { SceneGraph } from '@repo/engine/scene';
 import { findScenePage } from '../engine/scenePage';
 import { captureSelectionSnapshot } from './captureSelection';
@@ -17,6 +18,7 @@ export function createCanvasLiveEditBinding(
   const page = findScenePage(canvas.document, graph);
   if (!page) throw new Error('Properties scene is not owned by its document');
   const state = {
+    isEditable: canvas.state.isEditable,
     getGraph: () => graph,
     getActivePageId: () => page.id,
     getComponentIndex: () => canvas.document.componentIndex,
@@ -52,6 +54,8 @@ export function createCanvasLiveEditBinding(
     owner = null;
     if (edit) await edit.commit(nextLabel ?? label);
   };
+  const unsubscribeInvalidation =
+    canvas.presence.subscribeLocalEditInvalidation?.(() => cancel());
   const binding: LiveEditSessionBinding & { dispose(): void } = {
     begin() {
       cancel();
@@ -61,7 +65,13 @@ export function createCanvasLiveEditBinding(
         current = new SceneLiveEditSession({
           state,
           preview: scene
-            ? { kind: 'local-scene', scene: scene.forOwner(owner) }
+            ? {
+                kind: 'local-scene',
+                scene: scene.forOwner(owner),
+                presence: canvas.presence,
+                publishAuthoredEdit: true,
+                gestureId: generateId(),
+              }
             : { kind: 'none' },
         });
         current.begin();
@@ -90,6 +100,7 @@ export function createCanvasLiveEditBinding(
     commit,
     cancel,
     dispose() {
+      unsubscribeInvalidation?.();
       cancel();
     },
     end(token) {

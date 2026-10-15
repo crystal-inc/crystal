@@ -144,11 +144,16 @@ describe('native lifecycle', () => {
       },
     });
 
-    expect(steps.slice(0, 4)).toEqual([
+    expect(steps.slice(0, 5)).toEqual([
       {
         command: 'pnpm',
         args: ['prepare:wasm'],
         cwd: '/workspace/crystal/apps/native',
+      },
+      {
+        command: 'pnpm',
+        args: ['--filter', '@crystal/mcp', 'build'],
+        cwd: '/workspace/crystal',
       },
       {
         command: 'pnpm',
@@ -427,6 +432,11 @@ describe('native lifecycle', () => {
       },
       {
         command: 'pnpm',
+        args: ['--filter', '@crystal/mcp', 'build'],
+        cwd: '/workspace/crystal',
+      },
+      {
+        command: 'pnpm',
         args: [
           '--dir',
           '/workspace/crystal/.private/crystal-server/apps/server',
@@ -538,11 +548,14 @@ describe('native lifecycle', () => {
         return Promise.resolve();
       },
     });
-    expect(steps[3]).toEqual({
+    expect(steps[4]).toEqual({
       command: 'pnpm',
       args: ['build:frontend'],
       cwd: '/workspace/crystal/apps/native',
-      env: { VITE_API_URL: 'http://localhost:3211' },
+      env: {
+        VITE_API_URL: 'http://localhost:3211',
+        VITE_PUBLIC_APP_URL: 'http://localhost:5373',
+      },
     });
   });
 
@@ -602,11 +615,16 @@ describe('native lifecycle', () => {
       'mkdir /tmp/crystal-e2e-app-bundles/898c3b4ab794',
       'copy /workspace/crystal/apps/native/src-tauri/target/release/bundle/macos/Crystal.app /tmp/crystal-e2e-app-bundles/898c3b4ab794/Crystal.app',
     ]);
-    expect(steps.slice(0, 6)).toEqual([
+    expect(steps.slice(0, 7)).toEqual([
       {
         command: 'pnpm',
         args: ['prepare:wasm'],
         cwd: '/workspace/crystal/apps/native',
+      },
+      {
+        command: 'pnpm',
+        args: ['--filter', '@crystal/mcp', 'build'],
+        cwd: '/workspace/crystal',
       },
       {
         command: 'pnpm',
@@ -647,8 +665,8 @@ describe('native lifecycle', () => {
         cwd: '/workspace/crystal/apps/native/src-tauri',
       },
     ]);
-    expect(steps[5]?.args).not.toContain('--debug');
-    expect(steps.slice(6).map(({ command }) => command)).toEqual([
+    expect(steps[6]?.args).not.toContain('--debug');
+    expect(steps.slice(7).map(({ command }) => command)).toEqual([
       '/usr/bin/xattr',
       'codesign',
       'codesign',

@@ -1,3 +1,4 @@
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type {
   ApplyAutoLayoutInput,
@@ -14,22 +15,17 @@ import {
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
+  autoLayoutPaintOrder,
   hasAutoLayout,
-  inferCurrentLayoutFromBounds,
-  sortByPrimaryAxis,
+  inferResponsiveAutoLayout,
   type FlexLayout,
 } from '@repo/engine/layout';
-import {
-  convertNodeType,
-  prepareWrapInContainer,
-} from '@repo/engine/operations';
+import { convertNodeType } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import {
   materializeSceneGeometry,
-  materializePreparedContainerWrap,
-  SceneGeometryProjection,
+  type SceneGeometryProjection,
 } from '@repo/renderer';
 import { _wrapInContainer } from './wrapInContainer';
 
@@ -92,22 +88,9 @@ export async function _applyAutoLayout(
         // Shift+A adds another layout level around an existing host.
         // Continue to the shared wrap branch below.
       } else {
-        const layoutChildIds = hasComponent(node, 'componentSet')
-          ? preserveOverlappingVariants(graph, onlyId)
-          : graph.getChildIds(onlyId);
-        const childBounds = layoutChildIds.map((childId) =>
-          getNodeWorldBounds(graph, childId),
-        );
-        writeLayout(
-          graph,
-          onlyId,
-          input.config,
-          inferCurrentLayoutFromBounds(
-            childBounds,
-            getNodeWorldBounds(graph, onlyId),
-            input.config?.direction,
-          ),
-        );
+        if (hasComponent(node, 'componentSet'))
+          preserveOverlappingVariants(graph, onlyId);
+        writeResponsiveTree(graph, onlyId, input.config);
         materializeSceneGeometry(graph, [onlyId], projection);
         return { ok: true, data: { frameIds: [onlyId] } };
       }
@@ -122,45 +105,10 @@ export async function _applyAutoLayout(
   });
   if (wrappable.length === 0) return { ok: true, data: { frameIds: [] } };
 
-  const { ids, layout } = sortAndInfer(
-    graph,
-    wrappable,
-    input.config?.direction,
-  );
-  const layoutProjection = projection ?? new SceneGeometryProjection();
-  const prepared = SceneGeometryProjection.hasCanonicalDefaultStages(
-    layoutProjection,
-  )
-    ? prepareWrapInContainer(graph, ids, 'frame')
-    : undefined;
-  if (prepared !== undefined) {
-    if (prepared === null) {
-      return {
-        ok: false,
-        error: { code: 'wrap-failed', message: 'no nodes to wrap' },
-      };
-    }
-    const container = prepared.container;
-    materializePreparedContainerWrap(
-      prepared,
-      {
-        ...container,
-        components: {
-          ...container.components,
-          children: {
-            ...container.components.children!,
-            flexLayout: layoutConfig(input.config, layout),
-          },
-        },
-      },
-      layoutProjection,
-    );
-    return { ok: true, data: { frameIds: [container.id] } };
-  }
-
+  const ids = inPaintOrder(graph, wrappable);
   const wrap = await _wrapInContainer({ nodeIds: ids, type: 'frame' }, graph);
   if (!wrap.ok) return { ok: false, error: wrap.error! };
-  writeLayout(graph, wrap.data!.containerId, input.config, layout);
+  writeResponsiveTree(graph, wrap.data!.containerId, input.config);
   materializeSceneGeometry(graph, [wrap.data!.containerId], projection);
   return { ok: true, data: { frameIds: [wrap.data!.containerId] } };
 }
@@ -239,11 +187,11 @@ export async function applyAutoLayout(
   }
   try {
     const graph = context?.graph ?? requireGraph();
-    return await runWorkspaceAction(
+    return await executeOperationAction(
       doc,
       'Apply auto-layout',
       () => _applyAutoLayout(input, graph, context?.geometryProjection),
-      context?.captureSelection,
+      context,
     );
   } catch (e) {
     return {
@@ -263,16 +211,7 @@ function writeLayout(
   overrides?: Partial<FlexLayout>,
   inferred: FlexLayout = DEFAULT_FLEX_LAYOUT,
 ): void {
-  graph.updateComponent(frameId, 'children', {
-    flexLayout: layoutConfig(overrides, inferred),
-  });
-}
-
-function layoutConfig(
-  overrides: Partial<FlexLayout> | undefined,
-  inferred: FlexLayout,
-): FlexLayout {
-  return {
+  const layout: FlexLayout = {
     ...inferred,
     ...overrides,
     sizing: overrides?.sizing ?? inferred.sizing,
@@ -281,25 +220,105 @@ function layoutConfig(
     counterAxis: overrides?.counterAxis ?? inferred.counterAxis,
     padding: overrides?.padding ?? inferred.padding,
   };
+  graph.updateComponent(frameId, 'children', {
+    flexLayout: layout,
+  });
 }
 
-/** Sort ids along the inferred primary axis and return the matching layout. */
-function sortAndInfer(
+/** Infer inner content before its parent, keeping the entire resize chain editable. */
+function writeResponsiveTree(
   graph: SceneGraphLike,
-  ids: NodeId[],
-  preferredDirection?: FlexLayout['direction'],
-) {
-  const bounds = ids.map((id) => getNodeWorldBounds(graph, id));
-  const boundsById = new Map(ids.map((id, index) => [id, bounds[index]!]));
-  const layout = inferCurrentLayoutFromBounds(
-    bounds,
-    undefined,
-    preferredDirection,
+  rootId: string,
+  overrides?: Partial<FlexLayout>,
+): void {
+  const pending = [rootId];
+  const hosts: string[] = [];
+  while (pending.length) {
+    const id = pending.pop()!;
+    const node = graph.getNode(id);
+    if (
+      !node ||
+      hasComponent(node, 'instance') ||
+      (id !== rootId &&
+        (hasComponent(node, 'componentVariant') ||
+          hasComponent(node, 'componentSet')))
+    )
+      continue;
+    if (getAutoLayoutConfig(node).hosts && !hasAutoLayout(node)) hosts.push(id);
+    for (const childId of graph.getChildIds(id)) pending.push(childId);
+  }
+  for (const id of hosts.reverse())
+    writeResponsiveLayout(graph, id, id === rootId ? overrides : undefined);
+}
+
+/** Infer only in the host's local axes, then install the validated proposal. */
+function writeResponsiveLayout(
+  graph: SceneGraphLike,
+  frameId: string,
+  overrides?: Partial<FlexLayout>,
+): void {
+  const frame = graph.getNode(frameId)!;
+  const children = graph.getChildIds(frameId).flatMap((id) => {
+    const node = graph.getNode(id);
+    return node ? [node] : [];
+  });
+  const proposal = inferResponsiveAutoLayout(
+    frame,
+    children,
+    overrides?.direction,
   );
-  const sorted = sortByPrimaryAxis(
-    ids,
-    (id) => boundsById.get(id)!,
-    layout.direction,
+  if (!proposal)
+    throw new Error('This layout cannot preserve the current geometry');
+  graph.reorderChildren(frameId, proposal.childOrder);
+  for (const [id, item] of proposal.items)
+    graph.updateComponent(id, 'layoutChild', item);
+  for (const [id, autoResize] of proposal.textResize)
+    graph.updateComponent(id, 'text', { autoResize });
+  writeLayout(graph, frameId, overrides, proposal.layout);
+}
+
+/** A wrapper must retain the original stacking, independent of selection order. */
+function inPaintOrder(graph: SceneGraphLike, ids: NodeId[]): NodeId[] {
+  const lineages = new Map(
+    ids.map((id) => [
+      id,
+      [
+        ...graph
+          .getAncestors(id)
+          .reverse()
+          .map((node) => node.id),
+        id,
+      ],
+    ]),
   );
-  return { ids: sorted as NodeId[], layout };
+  const indices = new Map<string | null, Map<string, number>>();
+  const index = (parentId: string | null, id: string) => {
+    let siblings = indices.get(parentId);
+    if (!siblings) {
+      siblings = new Map(
+        autoLayoutPaintOrder(
+          parentId ? graph.getNode(parentId) : undefined,
+          graph.getChildIds(parentId),
+        ).map((childId, position) => [childId, position]),
+      );
+      indices.set(parentId, siblings);
+    }
+    return siblings.get(id) ?? 0;
+  };
+  return [...ids].sort((a, b) => {
+    const left = lineages.get(a)!,
+      right = lineages.get(b)!;
+    for (
+      let depth = 0;
+      depth < Math.min(left.length, right.length);
+      depth += 1
+    ) {
+      if (left[depth] !== right[depth])
+        return (
+          index(left[depth - 1] ?? null, left[depth]!) -
+          index(right[depth - 1] ?? null, right[depth]!)
+        );
+    }
+    return left.length - right.length;
+  });
 }

@@ -11,6 +11,7 @@ import {
   affineBoxCenter,
   getRotatedCornersWorld,
   visualToStoredCorner,
+  WorldTransformCache,
   type Point,
 } from '@repo/engine/geometry';
 import { type CornerRadius } from '@repo/engine/nodes';
@@ -66,13 +67,23 @@ export class CornerRadiusInteraction implements CanvasInteraction {
   private cornerHandles() {
     const resolved = this.resolveSelectedTarget();
     if (resolved === null) return [];
+    // Match the drawn knobs during property previews. Presence gestures use
+    // committed transforms as their decoding base; LocalScene does not.
+    const useLocalGeometry =
+      this.context.presence.getLocalPresence() === null &&
+      !this.context.localScene.isEmpty();
+    const graph = this.context.state.getGraph();
     const handles =
       resolved.target.kind === 'node'
         ? buildCornerRadiusHitHandles({
             selectedIds: new Set([resolved.target.nodeId]),
-            graph: this.context.state.getGraph(),
+            graph: useLocalGeometry
+              ? effectiveSceneGraph(graph, this.context.localScene)
+              : graph,
             presence: this.context.presence,
-            worldTransformCache: this.context.worldTransformCache,
+            worldTransformCache: useLocalGeometry
+              ? new WorldTransformCache()
+              : this.context.worldTransformCache,
             viewport: this.context.state.getViewport(),
           })
         : buildResolvedCornerRadiusHitHandles(
@@ -191,6 +202,8 @@ export class CornerRadiusInteraction implements CanvasInteraction {
             }
           : {
               kind: 'local-scene',
+              presence: this.context.presence,
+              publishAuthoredEdit: true,
               scene: this.context.localScene.forOwner(
                 Symbol('instance-corner-radius'),
               ),

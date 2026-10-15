@@ -4,12 +4,16 @@ use sha2::{Digest, Sha256};
 use std::os::unix::fs::PermissionsExt;
 
 fn package(omit: Option<&str>) -> (Artifact, Vec<u8>) {
+    package_version("0.161.0", omit)
+}
+
+pub(super) fn package_version(version: &str, omit: Option<&str>) -> (Artifact, Vec<u8>) {
     let mut artifact = catalog::current(Provider::Codex);
     artifact.format = serde_json::from_str("\"codexPackage\"").unwrap();
-    artifact.version = "0.161.0".into();
+    artifact.version = version.into();
     artifact.architecture = "aarch64".into();
     artifact.executable_name = "codex".into();
-    let cli = b"#!/bin/sh\nprintf 'codex-cli 0.161.0\\n'\n";
+    let cli = format!("#!/bin/sh\nprintf 'codex-cli {version}\\n'\n").into_bytes();
     let metadata = serde_json::to_vec(&serde_json::json!({
         "layoutVersion":1,"version":artifact.version,"target":"aarch64-apple-darwin",
         "variant":"codex","entrypoint":"bin/codex","resourcesDir":"codex-resources","pathDir":"codex-path"
@@ -47,7 +51,7 @@ fn package(omit: Option<&str>) -> (Artifact, Vec<u8>) {
     let bytes = archive.into_inner().unwrap().finish().unwrap();
     artifact.download_bytes = bytes.len() as u64;
     artifact.download_sha256 = format!("{:x}", Sha256::digest(&bytes));
-    artifact.executable_sha256 = Some(format!("{:x}", Sha256::digest(cli)));
+    artifact.executable_sha256 = Some(format!("{:x}", Sha256::digest(&cli)));
     artifact.installed_bytes = Some(cli.len() as u64);
     (artifact, bytes)
 }

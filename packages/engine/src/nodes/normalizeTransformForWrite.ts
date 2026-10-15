@@ -11,10 +11,20 @@ import { wrapSignedDegrees } from '../geometry/affine';
  */
 export function normalizeTransformForWrite<
   T extends Partial<TransformComponent>,
->(type: NodeType, transform: T): T {
+>(
+  type: NodeType,
+  transform: T,
+  options?: { readonly preserveFractionalTransform?: boolean },
+): T {
   const normalized = shouldWriteExactTransformByType(type)
     ? { ...transform }
     : roundTransform(transform);
+  if (options?.preserveFractionalTransform) {
+    normalized.x = transform.x;
+    normalized.y = transform.y;
+    normalized.width = transform.width;
+    normalized.height = transform.height;
+  }
   if (normalized.rotation !== undefined) {
     if (!Number.isFinite(normalized.rotation)) {
       throw new Error('Transform rotation must be finite');

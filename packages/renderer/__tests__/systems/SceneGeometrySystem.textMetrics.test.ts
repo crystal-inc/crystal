@@ -1,3 +1,4 @@
+import { geometryTestScene } from './_geometryTestScene';
 /**
  * Scene Geometry sizes text from canonical current-payload metrics.
  *
@@ -88,7 +89,8 @@ function writeContent(
   nodeId: string,
   json: object,
 ): void {
-  const fragment = graph.getNode(nodeId)!.components.text!.doc;
+  const fragment =
+    geometryTestScene(graph).getEffectiveNode(nodeId)!.components.text!.doc;
   while (fragment.length > 0) fragment.delete(0);
   prosemirrorJSONToYXmlFragment(textSchema, json, fragment);
 }
@@ -202,7 +204,8 @@ function sizeAfter(
     graphGeometryRead(graph),
   );
   const planned = projected.patches.get(nodeId)?.transform;
-  const stored = graph.getNode(nodeId)!.components.transform;
+  const stored =
+    geometryTestScene(graph).getEffectiveNode(nodeId)!.components.transform;
   return {
     width: planned?.width ?? stored.width,
     height: planned?.height ?? stored.height,
@@ -308,10 +311,15 @@ describe('text intrinsic sizing — resize-mode policy', () => {
       }),
     );
     const system = new SceneGeometrySystem();
-    system.init({ state: makeContext(graph).state } as never);
+    system.init({
+      state: makeContext(graph).state,
+      localScene: geometryTestScene(graph),
+    } as never);
     system.update();
 
-    expect(graph.getNode(nodeId)!.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(graph).getEffectiveNode(nodeId)!.components.transform,
+    ).toMatchObject({
       width: 130,
       height: 122,
     });
@@ -363,7 +371,9 @@ describe('text intrinsic sizing — convergence', () => {
       height: 122,
     });
     writeGeometryPlan(graph, first.patches);
-    expect(graph.getNode(nodeId)!.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(graph).getEffectiveNode(nodeId)!.components.transform,
+    ).toMatchObject({
       width: 130,
       height: 122,
     });
@@ -396,11 +406,16 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
     install(stale);
 
     const system = new SceneGeometrySystem();
-    system.init({ state: makeContext(graph).state } as never);
+    system.init({
+      state: makeContext(graph).state,
+      localScene: geometryTestScene(graph),
+    } as never);
     expect(() => system.update()).toThrow(/revision/);
 
     // Nothing was committed: the box is untouched, not half-sized.
-    expect(graph.getNode(node.id)!.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(graph).getEffectiveNode(node.id)!.components.transform,
+    ).toMatchObject({
       width: 300,
       height: 80,
     });
@@ -425,10 +440,12 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
 
     const { state, commitEphemeralMock } = makeContext(graph);
     const system = new SceneGeometrySystem();
-    system.init({ state } as never);
+    system.init({ state, localScene: geometryTestScene(graph) } as never);
     expect(() => system.update()).not.toThrow();
 
-    expect(graph.getNode(nodeId)!.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(graph).getEffectiveNode(nodeId)!.components.transform,
+    ).toMatchObject({
       width: 300,
       height: 80,
     });
@@ -449,11 +466,13 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
 
     const { state, commitEphemeralMock } = makeContext(graph);
     const system = new SceneGeometrySystem();
-    system.init({ state } as never);
+    system.init({ state, localScene: geometryTestScene(graph) } as never);
     system.update();
 
     expect(provider.requests).toHaveLength(0);
-    expect(graph.getNode(nodeId)!.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(graph).getEffectiveNode(nodeId)!.components.transform,
+    ).toMatchObject({
       width: 300,
       height: 80,
     });
@@ -493,7 +512,10 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
     install(provider);
 
     const system = new SceneGeometrySystem();
-    system.init({ state: makeContext(graph).state } as never);
+    system.init({
+      state: makeContext(graph).state,
+      localScene: geometryTestScene(graph),
+    } as never);
     system.update();
 
     // Each request is 580 bytes (80 bytes of records + 500 bytes of text), so
@@ -501,7 +523,9 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
     // and the loop stops before flattening or mutating nodes nine and ten.
     expect(provider.requests).toHaveLength(7);
     const widths = nodeIds.map(
-      (id) => graph.getNode(id)!.components.transform.width,
+      (id) =>
+        geometryTestScene(graph).getEffectiveNode(id)!.components.transform
+          .width,
     );
     expect(widths.filter((width) => width === 130)).toHaveLength(7);
     expect(widths.filter((width) => width === 300)).toHaveLength(3);
@@ -513,7 +537,11 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
         firstRejectedBytes: 580,
         // The untouched tail is named, so the next frame projects exactly it.
         deferredIds: nodeIds
-          .filter((id) => graph.getNode(id)!.components.transform.width === 300)
+          .filter(
+            (id) =>
+              geometryTestScene(graph).getEffectiveNode(id)!.components
+                .transform.width === 300,
+          )
           .sort(),
       }),
     ]);
@@ -619,10 +647,12 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
     setActiveTextLayoutMetricsProvider(null);
     const { state, commitEphemeralMock } = makeContext(graph);
     const system = new SceneGeometrySystem();
-    system.init({ state } as never);
+    system.init({ state, localScene: geometryTestScene(graph) } as never);
     system.update();
 
-    expect(graph.getNode(node.id)!.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(graph).getEffectiveNode(node.id)!.components.transform,
+    ).toMatchObject({
       width: 300,
       height: 80,
     });
@@ -650,7 +680,8 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
     });
     clearTextIntrinsicMetricsCache(provider);
 
-    const component = graph.getNode(node.id)!.components.text!;
+    const component = geometryTestScene(graph).getEffectiveNode(node.id)!
+      .components.text!;
     const box = { width: 200, height: 40 };
     measureTextIntrinsic(provider, node.id, component, box);
     measureTextIntrinsic(provider, node.id, component, box);
@@ -670,14 +701,14 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
     measureTextIntrinsic(
       provider,
       node.id,
-      graph.getNode(node.id)!.components.text!,
+      geometryTestScene(graph).getEffectiveNode(node.id)!.components.text!,
       box,
     );
     writeContent(graph, node.id, paragraphJSON('Hello!'));
     measureTextIntrinsic(
       provider,
       node.id,
-      graph.getNode(node.id)!.components.text!,
+      geometryTestScene(graph).getEffectiveNode(node.id)!.components.text!,
       box,
     );
 
@@ -697,7 +728,8 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
     // auto-height WRAPS to the box, so a different width is a different layout.
     graph.updateComponent(node.id, 'text', { autoResize: 'auto-height' });
     clearTextIntrinsicMetricsCache(provider);
-    const wrapping = graph.getNode(node.id)!.components.text!;
+    const wrapping = geometryTestScene(graph).getEffectiveNode(node.id)!
+      .components.text!;
     measureTextIntrinsic(provider, node.id, wrapping, {
       width: 200,
       height: 40,
@@ -713,7 +745,8 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
     graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
     clearTextIntrinsicMetricsCache(provider);
     const requestsBeforeUnbounded = provider.requests.length;
-    const unbounded = graph.getNode(node.id)!.components.text!;
+    const unbounded = geometryTestScene(graph).getEffectiveNode(node.id)!
+      .components.text!;
     measureTextIntrinsic(provider, node.id, unbounded, {
       width: 200,
       height: 40,
@@ -740,7 +773,7 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
     measureTextIntrinsic(
       provider,
       node.id,
-      graph.getNode(node.id)!.components.text!,
+      geometryTestScene(graph).getEffectiveNode(node.id)!.components.text!,
       { width: 91.5, height: 33.25 },
     );
 
@@ -806,24 +839,29 @@ describe('text intrinsic sizing — first-frame lifecycle', () => {
     const { provider, requests } = byLength();
     install(provider);
     const system = new SceneGeometrySystem();
-    system.init({ state: makeContext(graph).state } as never);
+    system.init({
+      state: makeContext(graph).state,
+      localScene: geometryTestScene(graph),
+    } as never);
 
     writeContent(graph, nodeId, build());
     system.update();
 
     const answered = requests.at(-1)!;
-    expect(graph.getNode(nodeId)!.components.transform.width).toBe(
-      answered.document.byteLength,
-    );
+    expect(
+      geometryTestScene(graph).getEffectiveNode(nodeId)!.components.transform
+        .width,
+    ).toBe(answered.document.byteLength);
 
     // A second projection over the settled scene changes nothing and takes no
     // new measurement — the payload is the same, so the answer must be too.
     const before = requests.length;
     system.update();
     expect(requests.length).toBe(before);
-    expect(graph.getNode(nodeId)!.components.transform.width).toBe(
-      answered.document.byteLength,
-    );
+    expect(
+      geometryTestScene(graph).getEffectiveNode(nodeId)!.components.transform
+        .width,
+    ).toBe(answered.document.byteLength);
   });
 
   it('re-sizes across an edit, an undo and a redo', () => {
@@ -831,12 +869,16 @@ describe('text intrinsic sizing — first-frame lifecycle', () => {
     const { provider, requests } = byLength();
     install(provider);
     const system = new SceneGeometrySystem();
-    system.init({ state: makeContext(graph).state } as never);
+    system.init({
+      state: makeContext(graph).state,
+      localScene: geometryTestScene(graph),
+    } as never);
 
     const widthAfter = (json: object): number => {
       writeContent(graph, nodeId, json);
       system.update();
-      return graph.getNode(nodeId)!.components.transform.width;
+      return geometryTestScene(graph).getEffectiveNode(nodeId)!.components
+        .transform.width;
     };
 
     const short = widthAfter(paragraphJSON('A'));
@@ -878,10 +920,12 @@ describe('text intrinsic sizing — first-frame lifecycle', () => {
       },
     });
     const system = new SceneGeometrySystem();
-    system.init({ state } as never);
+    system.init({ state, localScene: geometryTestScene(graph) } as never);
     system.update();
 
-    expect(graph.getNode(nodeId)!.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(graph).getEffectiveNode(nodeId)!.components.transform,
+    ).toMatchObject({
       width: 0,
       height: 24,
     });
@@ -905,6 +949,7 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     const { state } = makeContext(graph);
     const system = new SceneGeometrySystem();
     system.init({
+      localScene: geometryTestScene(graph),
       state,
       dirtyTracker: {
         flush: () => {
@@ -988,7 +1033,8 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     // that confirms the last writes, not in one frame per node.
     expect(frames).toBeLessThanOrEqual(9);
     const unsized = ids.filter((id) => {
-      const { width, height } = graph.getNode(id)!.components.transform;
+      const { width, height } =
+        geometryTestScene(graph).getEffectiveNode(id)!.components.transform;
       return width !== 130 || height !== 122;
     });
     expect(unsized).toEqual([]);
@@ -1052,7 +1098,9 @@ describe('text intrinsic sizing — a large remote update settles across frames'
 
     expect(
       owed.filter(
-        (id) => graph.getNode(id)!.components.transform.width !== 130,
+        (id) =>
+          geometryTestScene(graph).getEffectiveNode(id)!.components.transform
+            .width !== 130,
       ),
     ).toEqual([]);
   });
@@ -1074,10 +1122,17 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     settle(frame);
 
     expect(
-      ids.filter((id) => graph.getNode(id)!.components.transform.width !== 130),
+      ids.filter(
+        (id) =>
+          geometryTestScene(graph).getEffectiveNode(id)!.components.transform
+            .width !== CANONICAL.logicalSize.width,
+      ),
     ).toEqual([]);
     // The oversized node keeps its box and stays reported, not owed.
-    expect(graph.getNode(huge!)!.components.transform.width).toBe(7);
+    expect(
+      geometryTestScene(graph).getEffectiveNode(huge!)!.components.transform
+        .width,
+    ).toBe(7);
     expect(system.getDiagnostics()).toEqual([
       expect.objectContaining({
         kind: 'text-measurement-limit',
@@ -1119,12 +1174,17 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     }
 
     expect(
-      ids.filter((id) => graph.getNode(id)!.components.transform.width !== 130),
+      ids.filter(
+        (id) =>
+          geometryTestScene(graph).getEffectiveNode(id)!.components.transform
+            .width !== CANONICAL.logicalSize.width,
+      ),
     ).toEqual([]);
-    const box = graph.getNode(stack.id)!.components.transform;
+    const box = geometryTestScene(graph).getEffectiveNode(stack.id)!.components
+      .transform;
     expect({ width: box.width, height: box.height }).toEqual({
-      width: 130,
-      height: 200 * 122,
+      width: CANONICAL.logicalSize.width,
+      height: 200 * CANONICAL.logicalSize.height,
     });
   });
 });

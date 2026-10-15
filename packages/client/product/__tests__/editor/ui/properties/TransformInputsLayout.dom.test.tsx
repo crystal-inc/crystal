@@ -9,7 +9,7 @@ import { TransformInputs } from '@/features/editor/ui/properties/sections/Transf
 afterEach(cleanup);
 
 describe('TransformInputs layout', () => {
-  it('combines position, size, rotation, and transform actions', async () => {
+  it('holds position, rotation and transform actions, without size or layout', async () => {
     await renderWithDoc(
       <PropertyPanelSelectionHarness
         ids={['node']}
@@ -35,19 +35,18 @@ describe('TransformInputs layout', () => {
       },
     );
 
-    for (const name of ['X', 'Y', 'Width', 'Height', 'Rotation']) {
+    for (const name of ['X', 'Y', 'Rotation']) {
       expect(screen.getByLabelText(name)).toBeTruthy();
     }
-    for (const name of [
-      'Rotate 90°',
-      'Flip horizontal',
-      'Flip vertical',
-      'No layout',
-      'Vertical layout',
-      'Horizontal layout',
-    ]) {
+    // Size and clipping belong to the Layout section.
+    expect(screen.queryByLabelText('Width')).toBeNull();
+    expect(screen.queryByLabelText('Height')).toBeNull();
+    for (const name of ['Rotate 90°', 'Flip horizontal', 'Flip vertical']) {
       expect(screen.getByRole('button', { name })).toBeTruthy();
     }
-    expect(screen.getByRole('checkbox', { name: 'Clip content' })).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Clip content' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Vertical layout' }),
+    ).toBeNull();
   });
 });

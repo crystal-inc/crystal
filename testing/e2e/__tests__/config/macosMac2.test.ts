@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { config } from '../../config/targets/macos.ts';
+import {
+  config,
+  resolveMac2AppiumCommand,
+} from '../../config/targets/macos.ts';
 import {
   MAC2_NATIVE_RUNTIME_PORT,
   mac2NativeRuntimeBaseUrl,
@@ -62,4 +65,19 @@ test('Mac2 composes Appium with one direct-eval native E2E runtime service', () 
     ),
     true,
   );
+});
+
+test('Mac2 preserves its PATH default and accepts only an explicit absolute Appium runtime override', () => {
+  assert.equal(resolveMac2AppiumCommand({}), 'appium');
+  assert.equal(
+    resolveMac2AppiumCommand({
+      CRYSTAL_E2E_APPIUM_COMMAND: '/tmp/task19-native-runtime/bin/appium',
+    }),
+    '/tmp/task19-native-runtime/bin/appium',
+  );
+  for (const value of ['', 'appium-custom', './bin/appium'])
+    assert.throws(
+      () => resolveMac2AppiumCommand({ CRYSTAL_E2E_APPIUM_COMMAND: value }),
+      /absolute/,
+    );
 });

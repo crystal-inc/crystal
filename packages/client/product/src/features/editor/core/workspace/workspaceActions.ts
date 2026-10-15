@@ -7,12 +7,18 @@ import {
   type WorkspaceMutationContext,
 } from '@repo/workspace';
 import { devTrace, devTraceObjectId } from '@repo/shared';
+import { assertWorkspaceCanEdit } from './workspaceEditAuthority';
 import { publishWorkspaceAction } from './workspaceActionEvents';
+import { getWorkspaceCollaboration } from './collaboration/documentPresence';
 import {
   SELECTION_KEY,
   SKIP_GLOBAL_SELECTION_KEY,
   type SelectionSnapshot,
 } from './selectionSnapshot';
+
+type AuthoredAssociation = ReturnType<
+  ReturnType<typeof getWorkspaceCollaboration>['currentCommitAssociation']
+>;
 
 const runners = new WeakMap<WorkspaceDoc, WorkspaceActionRunner>();
 const pendingActions = new WeakMap<WorkspaceDoc, Set<Promise<unknown>>>();
@@ -40,7 +46,9 @@ async function executeWorkspaceAction<T>(
   label: string,
   action: (mutation: WorkspaceMutationContext) => T | Promise<T>,
   captureSelection?: () => SelectionSnapshot,
+  capturedAssociation?: AuthoredAssociation,
 ): Promise<WorkspaceActionSuccess<T>> {
+  assertWorkspaceCanEdit(doc);
   const runner = runnerFor(doc);
   devTrace('workspace-actions.run.begin', () => ({
     label,
@@ -50,8 +58,18 @@ async function executeWorkspaceAction<T>(
   const pending = pendingActions.get(doc) ?? new Set<Promise<unknown>>();
   pendingActions.set(doc, pending);
   const eventId = {};
+  const collaboration = getWorkspaceCollaboration(doc);
+  const association =
+    capturedAssociation === undefined
+      ? collaboration.currentCommitAssociation()
+      : capturedAssociation;
+  let leaveAuthoredAction: (() => void) | undefined;
   let releaseSelection = () => {};
   const operation = runner.run(label, (mutation, scope) => {
+    leaveAuthoredAction = collaboration.enterAuthoredAction(
+      association,
+      scope.origin,
+    );
     if (captureSelection)
       releaseSelection = doc.undo.on('stack-item-added', (event) => {
         if (
@@ -67,13 +85,22 @@ async function executeWorkspaceAction<T>(
         event.stackItem.meta.set(SKIP_GLOBAL_SELECTION_KEY, true);
       });
     publishWorkspaceAction(doc, { id: eventId, label, phase: 'started' });
-    return action(mutation);
+    assertWorkspaceCanEdit(doc);
+    const value = action(mutation);
+    if (value instanceof Promise)
+      return value.then((result) => {
+        assertWorkspaceCanEdit(doc);
+        return result;
+      });
+    assertWorkspaceCanEdit(doc);
+    return value;
   });
   pending.add(operation);
   let result: Awaited<typeof operation>;
   try {
     result = await operation;
   } finally {
+    leaveAuthoredAction?.();
     releaseSelection();
     pending.delete(operation);
     if (pending.size === 0) pendingActions.delete(doc);
@@ -152,13 +179,19 @@ export function submitWorkspaceAction<T>(
   captureSelection?: () => SelectionSnapshot,
 ): Promise<T> {
   const selection = captureSelection?.();
-  return submitWorkspaceCommand(doc, () =>
-    runWorkspaceAction(
-      doc,
-      label,
-      action,
-      selection ? () => selection : undefined,
-    ),
+  const association = getWorkspaceCollaboration(doc).currentCommitAssociation();
+  return submitWorkspaceCommand(
+    doc,
+    async () =>
+      (
+        await executeWorkspaceAction(
+          doc,
+          label,
+          action,
+          selection ? () => selection : undefined,
+          association,
+        )
+      ).value,
   );
 }
 

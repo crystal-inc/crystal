@@ -4,7 +4,7 @@ export function CreateWorkspaceError() {
       role='alert'
       className='mt-3 shrink-0 rounded-[12px] bg-app-surface p-3 text-section-label text-foreground'
     >
-      Couldn&apos;t create workspace. Try again.
+      Couldn&apos;t create file. Try again.
     </p>
   );
 }

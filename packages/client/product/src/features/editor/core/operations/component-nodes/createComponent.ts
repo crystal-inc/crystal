@@ -1,3 +1,4 @@
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import type {
   CreateComponentInput,
   OperationResult,
@@ -6,7 +7,6 @@ import type { NodeId } from '@repo/engine/nodes';
 import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { getComponentSystemConfig, hasComponent } from '@repo/engine/nodes';
 import {
   type SceneGraph,
@@ -199,10 +199,10 @@ export async function createComponent(
       },
     };
   }
-  return runWorkspaceAction(
+  return executeOperationAction(
     doc,
     'Create component',
     () => _createComponent(input, graph),
-    context?.captureSelection,
+    context,
   );
 }

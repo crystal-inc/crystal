@@ -1,6 +1,7 @@
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type {
   LocalSceneView,
+  LocalSceneComponentPatch,
   OverlayOwner,
   SceneGraphLike,
 } from '@repo/engine/scene';
@@ -14,7 +15,7 @@ import {
 
 function mergeComponents(
   components: BaseNode['components'],
-  patch: NodeComponentOverride,
+  patch: LocalSceneComponentPatch,
 ): BaseNode['components'] {
   const result: BaseNode['components'] & Record<string, unknown> = {
     ...components,
@@ -34,7 +35,7 @@ function mergeComponents(
 
 export function patchedGeometryRead(
   base: GeometryReadView,
-  patches: SceneGeometryPlan,
+  patches: ReadonlyMap<string, LocalSceneComponentPatch>,
 ): GeometryReadView {
   return createPatchedGeometryRead(base, patches, mergeComponents);
 }
@@ -51,7 +52,7 @@ export function ownedTransformGeometryRead(
 
 function mergeTransformComponents(
   components: BaseNode['components'],
-  patch: NodeComponentOverride,
+  patch: LocalSceneComponentPatch,
 ): BaseNode['components'] {
   const result: BaseNode['components'] & Record<string, unknown> = {
     ...components,
@@ -71,7 +72,7 @@ function mergeTransformComponents(
 
 function createPatchedGeometryRead(
   base: GeometryReadView,
-  patches: SceneGeometryPlan,
+  patches: ReadonlyMap<string, LocalSceneComponentPatch>,
   merge: typeof mergeComponents,
 ): GeometryReadView {
   return {
@@ -153,7 +154,7 @@ export function mergeGeometryPlans(
 /** Geometry plans carry graph-local component values, never presence/world transforms. */
 export function writeGeometryPlan(
   graph: SceneGraphLike,
-  plan: SceneGeometryPlan,
+  plan: ReadonlyMap<string, LocalSceneComponentPatch>,
 ): void {
   graph.batchUpdate(() => {
     for (const [id, patch] of plan) {

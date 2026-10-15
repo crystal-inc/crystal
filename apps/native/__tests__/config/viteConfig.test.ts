@@ -104,6 +104,7 @@ describe('native Vite runtime dependency boundary', () => {
           target: stack.apiOrigin,
         });
         expect(dev.env.VITE_API_URL).toBe(stack.nativeOrigin);
+        expect(dev.env.VITE_PUBLIC_APP_URL).toBe(stack.webOrigin);
         expect(dev.define['import.meta.env.VITE_NATIVE_AUTH_SCHEME']).toBe(
           JSON.stringify(stack.nativeAuthScheme),
         );
@@ -204,15 +205,23 @@ describe('native Vite runtime dependency boundary', () => {
 
       for (const key of keys) delete process.env[key];
       process.env.VITE_API_URL = 'http://localhost:9999';
+      expect(
+        (await resolveEnv('serve', 'development')).VITE_PUBLIC_APP_URL,
+      ).toBeUndefined();
       expect(await resolveEnv('serve', 'development')).toMatchObject({
         VITE_API_URL: 'http://localhost:9999',
         VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
       });
 
+      process.env.VITE_PUBLIC_APP_URL = 'https://design.example.test';
+      expect(
+        (await resolveEnv('serve', 'development')).VITE_PUBLIC_APP_URL,
+      ).toBe('https://design.example.test');
       for (const key of keys) delete process.env[key];
       const build = await resolveEnv('build', 'production');
       expect(build.VITE_API_URL).toBeUndefined();
       expect(build.VITE_LOCAL_DOCUMENT_CONNECTION).toBeUndefined();
+      expect(build.VITE_PUBLIC_APP_URL).toBeUndefined();
     } finally {
       for (const [key, value] of saved) {
         if (value === undefined) delete process.env[key];

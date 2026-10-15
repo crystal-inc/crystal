@@ -1,6 +1,7 @@
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { createFakeAgentSessionService } from '../../../features/agent/_fakeAgentSessionService';
 import '../../../features/onboarding/_existingAccountRpc';
+import * as resourceOrigins from '@/features/editor/core/workspace/createEditorResourceOrigin';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import { useZoomKeyboard } from '@/features/editor/core/hooks/useZoomKeyboard';
 import {
@@ -73,8 +74,10 @@ import {
   fakeUserId,
 } from '../../../features/workspace-catalog/_fakeCatalog';
 
+const captureResourceOrigin = resourceOrigins.createEditorResourceOrigin;
 export const documents: WorkspaceDoc[] = [];
 const originalAdapter = axios.defaults.adapter;
+const originalElementBounds = HTMLElement.prototype.getBoundingClientRect;
 const originalElementFromPoint = Object.getOwnPropertyDescriptor(
   document,
   'elementFromPoint',
@@ -143,6 +146,28 @@ export function setupProductCanvasHarness(
   createHost?: ProductCanvasHostFactory,
 ) {
   beforeEach(() => {
+    // These persisted UI fixtures seed the historical local document cache.
+    // Mock only the external server capability/admission and socket boundary:
+    // the real pooled resource still waits for room access and a verified head.
+    vi.spyOn(resourceOrigins, 'createEditorResourceOrigin').mockImplementation(
+      (session, workspaceId, linkId) => ({
+        ...captureResourceOrigin(session, workspaceId, linkId),
+        readAccess: async () => ({ kind: 'legacy-realtime' as const }),
+        subscribeAccessChanges: () => () => {},
+        createClient: ((options) => ({
+          start: async () => {
+            options.onRoomAccess?.('editor');
+            options.head.publishApplied({
+              generation: 1,
+              serverSequence: 0,
+              stateHash: `sha256:${'a'.repeat(64)}`,
+            });
+          },
+          retryConnection: async () => {},
+          dispose: async () => {},
+        })) satisfies WorkspaceRealtimeProviderClientFactory,
+      }),
+    );
     editorStorage.remove(`${EDITOR_STORAGE_KEYS.editorSpace}:test-user`);
     __resetForMeasurement();
     fixture.useProductionResourceBudget = false;
@@ -298,6 +323,11 @@ export function setupProductCanvasHarness(
           } satisfies platform.NativeRenderCoreHost;
         },
       },
+    });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
+      return this.hasAttribute('data-canvas-view')
+        ? new DOMRect(0, 0, 800, 600)
+        : originalElementBounds.call(this);
     });
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
@@ -466,15 +496,7 @@ export function measuredSplitGeometry() {
       '[aria-label="Side canvas pane"], [aria-label="Main canvas pane"]',
     );
     if (!pane) return new DOMRect(0, 0, 800, 600);
-    if (pane.getAttribute('aria-label') === 'Main canvas pane') {
-      const width =
-        pane.style.right === '100%'
-          ? 0
-          : pane.style.right.startsWith('calc(')
-            ? Number(pane.style.right.match(/([\d.]+)px/)?.[1])
-            : window.innerWidth;
-      return new DOMRect(0, 0, width, window.innerHeight);
-    }
+    // Both panes are nested in the work area and placed by their own box.
     return new DOMRect(
       Number.parseFloat(pane.style.left),
       Number.parseFloat(pane.style.top),
@@ -697,9 +719,14 @@ export function renderWorkspacePair(
       lastOpenedAt: 1,
     }),
   );
+  catalog.getWorkspace = async (id) => entries.find((entry) => entry.id === id) ?? null;
   catalog.listWorkspaces = async (query) =>
     query.kind === 'project'
-      ? entries.filter((entry) => entry.location.projectId === query.projectId)
+      ? entries.filter(
+          (entry) =>
+            entry.location.kind === 'project' &&
+            entry.location.projectId === query.projectId,
+        )
       : entries;
   const opened: string[] = [];
   const connections: string[] = [];
@@ -769,8 +796,7 @@ export async function openWorkspaceMenu(
 
 export function persistedProduct(docs: readonly WorkspaceDoc[]) {
   const { catalog } = createFakeWorkspaceCatalog();
-  catalog.listWorkspaces = async () =>
-    docs.map((doc, index) => ({
+  const summaries: WorkspaceSummary[] = docs.map((doc, index) => ({
       id: doc.id as WorkspaceId,
       name: index === 0 ? 'Main document' : 'Side document',
       location: {
@@ -787,6 +813,8 @@ export function persistedProduct(docs: readonly WorkspaceDoc[]) {
       trashedAt: null,
       lastOpenedAt: 1,
     }));
+  catalog.getWorkspace = async (id) => summaries.find((entry) => entry.id === id) ?? null;
+  catalog.listWorkspaces = async () => summaries;
   catalog.listProjects = async () => [
     {
       id: fakeProjectId,
@@ -855,4 +883,22 @@ export async function openRestartPage(
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
+}
+
+/**
+ * The layers panel lists the FOCUSED canvas, so showing a canvas's layers is
+ * focusing it — here through its half of the split tab, the control a person
+ * would use without touching the canvas itself.
+ */
+export async function showSideLayers(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('tab', { name: /^Side view: / }));
+  return screen.findByRole('tree', { name: 'Side layers' });
+}
+
+export async function showMainLayers(user: ReturnType<typeof userEvent.setup>) {
+  const split = (
+    await screen.findByRole('tab', { name: /^Side view: / })
+  ).closest<HTMLElement>('[data-split-tab]')!;
+  await user.click(within(split).getAllByRole('tab')[0]!);
+  return screen.findByRole('tree', { name: 'Main layers' });
 }
