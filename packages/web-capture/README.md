@@ -43,7 +43,7 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   `__tests__/parity/server-vs-webview.test.ts` pins that the two agree: one
   fixture through a server-style Chromium host and through
   `createWebViewCaptureHost` driving WebKit must give the same text runs,
-  embedded families, asset count, root size and text boxes within 6 px.
+  embedded families, asset count, root size and text boxes within 2 px.
 - In-page code (`captureDomSnapshot`, `src/in-page/*`, the closures in
   `src/pipeline/*`) is SELF-CONTAINED: hosts serialize it with `fn.toString()`;
   never add runtime imports inside it. `rootKey` names a `globalThis` slot holding
