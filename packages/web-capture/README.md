@@ -7,8 +7,8 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
 - `capturePage(host, options)` is the ONE capture step sequence: pixel budget →
   start from the top → prepare (fonts, images, stability, a full-height pass for
   lazy content, animations settled) → resolve an element root (`root.path`, the
-  picker's structural path; unresolved → `CaptureRootNotFoundError`, never a body
-  capture) → `extractPageLayers` → unfold scroll states (full-height page
+  picker's structural path, plus `root.tag` when known; unresolved, or resolved to
+  an element of another tag → `CaptureRootNotFoundError`, never a body capture) → `extractPageLayers` → unfold scroll states (full-height page
   captures only) → embed source fonts. One `maxCaptureMs` deadline covers it all.
   Launching, navigating, screenshots and network policy stay with the host.
   `assertCapturePixelBudget` is exported so a host can refuse an over-budget
@@ -39,7 +39,10 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     browser's profile) for **Insert** and **Copy** in the built-in browser,
     through `createWebViewCaptureHost` (`./hosts/webview`). That host is
     transport-agnostic: the app injects its Tauri `invoke` for the session's
-    commands, and a `RegionRaster` composes tiled regions.
+    commands and the capture's `limits`, and a `RegionRaster` composes tiled
+    regions. It reads an asset with the page's own fetch first and asks
+    native only when that fails, and refuses an image whose header declares
+    more pixels than the budget before decoding it.
   `__tests__/parity/server-vs-webview.test.ts` pins that the two agree: one
   fixture through a server-style Chromium host and through
   `createWebViewCaptureHost` driving WebKit must give the same text runs,
