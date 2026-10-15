@@ -12,7 +12,7 @@ export type BrowserCaptureOutcome =
       name: string;
       warnings: readonly string[];
     }
-  | { ok: false; message: string; clearSelection: boolean };
+  | { ok: false; message: string };
 
 /** The viewport a whole page is loaded at for Insert page, whatever the pane's size. */
 export const INSERT_PAGE_VIEWPORT = { width: 1440, height: 900 } as const;
@@ -37,12 +37,11 @@ export async function captureFromBrowser(
   target: CaptureTarget,
   pane: { width: number; height: number; pixelRatio: number },
 ): Promise<BrowserCaptureOutcome> {
-  if (!host.capturePage)
-    return { ok: false, message: UNAVAILABLE, clearSelection: false };
-  if (!state.url) return { ok: false, message: NO_PAGE, clearSelection: false };
+  if (!host.capturePage) return { ok: false, message: UNAVAILABLE };
+  if (!state.url) return { ok: false, message: NO_PAGE };
   const selection = target === 'selection' ? state.selection : null;
   if (target === 'selection' && !selection)
-    return { ok: false, message: NO_SELECTION, clearSelection: false };
+    return { ok: false, message: NO_SELECTION };
   const result = await host.capturePage({
     url: state.url,
     viewport: selection
@@ -52,18 +51,15 @@ export async function captureFromBrowser(
   });
   // The selection stays even when a fresh load lacks the element: it is still
   // on the live page, so clearing it would discard what the user picked.
-  if (!result.ok)
-    return { ok: false, message: result.message, clearSelection: false };
+  if (!result.ok) return { ok: false, message: result.message };
   const tree = WebImportLayerTreeSchema.safeParse(result.layerTree);
-  if (!tree.success)
-    return { ok: false, message: FAILED, clearSelection: false };
+  if (!tree.success) return { ok: false, message: FAILED };
   const name = captureName(state, target);
   const converted = await convertWebLayersToSourceIR(tree.data, {
     resolveFontFamily: resolveAvailableFontFamily,
   });
   const ir = renameRoot(converted, name);
-  if (!validateSourceIR(ir).ok)
-    return { ok: false, message: FAILED, clearSelection: false };
+  if (!validateSourceIR(ir).ok) return { ok: false, message: FAILED };
   return {
     ok: true,
     ir,

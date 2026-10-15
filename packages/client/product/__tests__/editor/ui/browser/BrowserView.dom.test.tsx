@@ -357,33 +357,10 @@ it('copies the selection when the page pill asks, without touching the web clipb
   expect(copy).toHaveBeenCalledWith(IR);
 });
 
-it('clears a detached selection and explains why', async () => {
-  capture.mockResolvedValue({
-    ok: false,
-    message: 'The selected element is no longer on the page.',
-    clearSelection: true,
-  });
-  target.mockReturnValue(CANVAS);
-  const { press, session } = await renderBrowser({
-    url: 'https://ex.com',
-    selection: PICKED,
-  });
-  await press('insert');
-  await waitFor(() =>
-    expect(toast).toHaveBeenCalledWith(
-      'The selected element is no longer on the page.',
-      { error: true },
-    ),
-  );
-  expect(session.clearSelection).toHaveBeenCalled();
-  expect(insert).not.toHaveBeenCalled();
-});
-
 it('keeps the selection when the element is not on a fresh load', async () => {
   capture.mockResolvedValue({
     ok: false,
     message: "This element isn't on a fresh load of the page.",
-    clearSelection: false,
   });
   target.mockReturnValue(CANVAS);
   const { press, session } = await renderBrowser({

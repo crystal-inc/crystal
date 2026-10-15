@@ -51,7 +51,6 @@ export function useBrowserCaptureActions(
       readPane(),
     );
     if (out.ok) return out;
-    if (out.clearSelection) void session.clearSelection?.();
     notify(out.message, { error: true });
     return null;
   };

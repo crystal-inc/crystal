@@ -37,12 +37,11 @@ The cost is a second renderer resident alongside Metal while previews are being 
 
 On macOS the built-in browser is a guest `WKWebView` owned by `src-tauri/src/browser/`. It has its own profile and no app IPC; the editor drives it through Tauri commands.
 
-Selecting, inserting and copying page content goes through the capture bridge (`browser/capture.rs`):
+Selecting page content goes through the picker bridge (`browser/capture.rs`); Insert and Copy then capture a fresh, hidden load of the page in a capture session (`browser/capture_session.rs`), never the visible guest:
 
-- The `@repo/web-capture` bundle is installed as a user script in one isolated content world, `crystal-capture`. Page scripts share the DOM with it but never its globals, so `window.__crystalWebCapture` is undefined in the page world.
-- The reply-capable `crystalCapture` message handler is registered only in that world and only answers the main frame. `window.webkit.messageHandlers` in the page world stays empty.
-- The bundle's host requests (canvas snapshots and native asset fetches) are honoured only while a capture runs. A navigation that commits a new document fails any capture of the old one with `stale-document`.
-- Native asset fetches send the guest's cookies only where the page's own origin and `SameSite` policy allow, and refuse non-public addresses.
+- The `@repo/web-capture` picker bundle is installed as a user script in one isolated content world, `crystal-capture`. Page scripts share the DOM with it but never its globals, so `window.__crystalWebCapture` is undefined in the page world.
+- The `crystalCapture` message handler is registered only in that world and only answers the main frame. `window.webkit.messageHandlers` in the page world stays empty.
+- A capture session's native asset fetches send the guest's cookies only where the page's own origin and `SameSite` policy allow, and refuse non-public addresses.
 - The picker draws its own Insert · Copy · ✕ pill beside the selection, inside the bundle's closed shadow root. Insert and Copy cross as an `action` message (trusted clicks only) and reach the editor as the `action` browser event; on Copy native first empties the system pasteboard, because the press happened in the guest and the editor document has no user activation to do it. A press stops propagating at the pill, so page bubbling listeners never see it; a page capture-phase listener on `window`/`document` can still observe the click retargeted to the overlay host, but cannot reach inside it or forge a trusted press.
 - While the editor works on a capture (through the insert or copy that follows it), `browser_set_picker_busy` marks the pill busy: it shows a spinner and posts nothing, and native ignores — without touching the pasteboard — any action that still arrives. A new document resets it.
 

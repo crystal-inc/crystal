@@ -1,7 +1,4 @@
-import type {
-  CaptureTarget,
-  PickedElement,
-} from '@repo/web-capture/bridge/protocol';
+import type { PickedElement } from '@repo/web-capture/bridge/protocol';
 
 export interface BrowserHtmlDocument {
   readonly html: string;
@@ -32,12 +29,9 @@ export interface BrowserState {
 }
 
 export type BrowserCaptureError =
-  | 'stale-document'
   | 'capture-timeout'
   | 'capture-too-large'
   | 'capture-failed'
-  | 'element-detached'
-  | 'no-selection'
   | 'root-not-found'
   | 'limit'
   | 'unavailable'
@@ -68,16 +62,6 @@ export type BrowserCaptureResult =
       readonly ok: true;
       readonly layerTree: unknown;
       readonly warnings: readonly unknown[];
-    }
-  | BrowserCaptureFailure;
-
-/** The in-page capture's result; goes with `BrowserSession.capture`. */
-export type BrowserSessionCaptureResult =
-  | {
-      readonly ok: true;
-      readonly layerTree: unknown;
-      readonly warnings: readonly unknown[];
-      readonly unresolvedAssets: number;
     }
   | BrowserCaptureFailure;
 
@@ -131,14 +115,6 @@ export interface BrowserSession {
    * host ignores a press that still arrives. Present with `onAction`.
    */
   setPickerBusy?(busy: boolean): Promise<void>;
-  /**
-   * Captures the page or the picked element of document `documentId`. Never
-   * rejects: every failure, including transport errors, resolves `ok: false`.
-   */
-  capture?(
-    target: CaptureTarget,
-    documentId: number,
-  ): Promise<BrowserSessionCaptureResult>;
 }
 
 export interface BrowserHost {

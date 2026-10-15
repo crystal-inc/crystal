@@ -574,7 +574,6 @@ pub fn run() {
             browser::browser_set_picking,
             browser::browser_clear_selection,
             browser::browser_set_picker_busy,
-            browser::browser_capture,
             browser::capture_session_open,
             browser::capture_session_evaluate,
             browser::capture_session_snapshot,

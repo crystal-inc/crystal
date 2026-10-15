@@ -1,7 +1,6 @@
 //! Main-thread-owned WKWebView guests. No IPC or app schemes; the only injected
-//! script is the capture bridge, confined to its own content world (`capture.rs`).
-use super::asset_fetch::{self, AssetPolicy};
-use super::capture::{self, CaptureHandler, PendingReply, Reply};
+//! script is the picker bridge, confined to its own content world (`capture.rs`).
+use super::capture::{self, CaptureHandler, Reply};
 use super::{
     BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement, PickerAction,
 };
@@ -28,7 +27,6 @@ use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     ffi::c_void,
-    time::Duration,
 };
 use tauri::{ipc::Channel, Manager};
 
@@ -58,16 +56,8 @@ struct DelegateState {
     /// The editor is still working on a capture of this document: pill
     /// actions are refused (and Copy leaves the pasteboard alone) until it ends.
     picker_busy: Cell<bool>,
-    /// Captures in flight, by token. Only a capture of the CURRENT document may
-    /// ask the native side for pixels or bytes.
-    captures: RefCell<HashMap<u64, PendingCapture>>,
-    next_capture: Cell<u64>,
     /// Retained here so it lives exactly as long as this guest.
     handler: RefCell<Option<Retained<CaptureHandler>>>,
-    capture_config: CaptureConfig,
-    /// The guest's own `navigator.userAgent`, read at the first capture and sent
-    /// with native image fetches so servers answer as they do the page.
-    user_agent: RefCell<Option<String>>,
 }
 
 define_class!(
@@ -139,10 +129,6 @@ define_class!(
             ivars.document_id.set(ivars.document_id.get() + 1);
             ivars.picking.set(false);
             ivars.picker_busy.set(false);
-            // A document left for the page cache keeps its script suspended, so
-            // its capture would never answer: it is stale now, not at timeout.
-            let current = ivars.document_id.get();
-            self.fail_captures(|document_id| document_id != current, "stale-document");
             // A fresh document has no bridge yet, but one restored from the page
             // cache still runs whatever picker it was left with: stop it so the
             // document agrees with the state reported for it.
@@ -243,9 +229,9 @@ impl BrowserDelegate {
             let _ = self.ivars().channel.send(BrowserEvent::State { state });
         }
     }
-    /// A message from the capture world. Every path replies exactly once: the
-    /// page's `postMessage` promise stays pending until it does.
-    fn on_capture_message(&self, message: &WKScriptMessage, reply: &Reply) {
+    /// A message from the picker's content world. Every message is
+    /// fire-and-forget and answered with null at once.
+    fn on_picker_message(&self, message: &WKScriptMessage, reply: &Reply) {
         let ivars = self.ivars();
         let body = unsafe { message.body() };
         let body = capture::body_to_json(&body);
@@ -285,131 +271,9 @@ impl BrowserDelegate {
                     });
                 }
             }
-            // Pixels and bytes are served only while a capture runs. These two
-            // answer later, so the reply is handed over instead of answered here.
-            Some("snapshot") if self.capturing() => {
-                let rect = body.map(|body| body["rect"].clone()).unwrap_or_default();
-                return self.serve_snapshot(&rect, self.host_reply(reply));
-            }
-            Some("fetch") if self.capturing() => {
-                let url = body.and_then(|body| body["url"].as_str());
-                return self.serve_fetch(url, self.host_reply(reply));
-            }
             _ => {}
         }
         capture::reply_null(reply);
-    }
-    fn capturing(&self) -> bool {
-        let current = self.ivars().document_id.get();
-        self.ivars()
-            .captures
-            .borrow()
-            .values()
-            .any(|capture| capture.document_id == current)
-    }
-    /// Answers one capture, once; later answers for the same token are dropped.
-    fn finish_capture(&self, token: u64, result: Result<String, String>) {
-        let capture = self.ivars().captures.borrow_mut().remove(&token);
-        if let Some(capture) = capture {
-            (capture.done)(result);
-        }
-    }
-    fn fail_captures(&self, failed: impl Fn(u64) -> bool, error: &str) {
-        let tokens: Vec<u64> = self
-            .ivars()
-            .captures
-            .borrow()
-            .iter()
-            .filter(|(_, capture)| failed(capture.document_id))
-            .map(|(token, _)| *token)
-            .collect();
-        for token in tokens {
-            self.finish_capture(token, Err(error.to_string()));
-        }
-    }
-    fn host_reply(&self, reply: &Reply) -> HostReply {
-        // The page that asked; a frame preview (about:blank) is an opaque origin.
-        let page_origin = self
-            .view()
-            .and_then(|view| unsafe { view.URL() })
-            .and_then(|url| url.absoluteString())
-            .and_then(|url| url::Url::parse(&url.to_string()).ok())
-            .map(|url| url.origin())
-            .unwrap_or_else(url::Origin::new_opaque);
-        HostReply {
-            reply: PendingReply::new(reply),
-            delegate: objc2::rc::Weak::new(self),
-            document_id: self.ivars().document_id.get(),
-            page_origin,
-        }
-    }
-    /// A PNG of a fully visible viewport rect, in CSS px. The bundle only asks
-    /// for rects it measured inside the viewport; anything else is refused.
-    fn serve_snapshot(&self, rect: &serde_json::Value, reply: HostReply) {
-        let value = |key: &str| rect[key].as_f64().filter(|value| value.is_finite());
-        let (Some(x), Some(y), Some(width), Some(height), Some(view)) = (
-            value("x"),
-            value("y"),
-            value("width"),
-            value("height"),
-            self.view(),
-        ) else {
-            return reply.answer(None);
-        };
-        // CSS px are points at the default zoom; the page zoom scales both.
-        let zoom = unsafe { view.pageZoom() };
-        let bounds = view.bounds();
-        let rect = CGRect::new(
-            CGPoint::new(x * zoom, y * zoom),
-            CGSize::new(width * zoom, height * zoom),
-        );
-        // Half a point absorbs the page's fractional layout.
-        const SLACK: f64 = 0.5;
-        let visible = zoom.is_finite()
-            && zoom > 0.
-            && width > 0.
-            && height > 0.
-            && rect.origin.x >= -SLACK
-            && rect.origin.y >= -SLACK
-            && rect.origin.x + rect.size.width <= bounds.size.width + SLACK
-            && rect.origin.y + rect.size.height <= bounds.size.height + SLACK;
-        if !visible {
-            return reply.answer(None);
-        }
-        let config = unsafe { WKSnapshotConfiguration::new(self.mtm()) };
-        unsafe {
-            config.setRect(rect);
-            config.setAfterScreenUpdates(false);
-        }
-        let pending = RefCell::new(Some(reply));
-        let done = block2::RcBlock::new(
-            move |image: *mut objc2_app_kit::NSImage, error: *mut NSError| {
-                let Some(reply) = pending.borrow_mut().take() else {
-                    return;
-                };
-                let image = unsafe { image.as_ref() }.filter(|_| error.is_null());
-                reply.answer(image.and_then(capture::png_data_url));
-            },
-        );
-        unsafe { view.takeSnapshotWithConfiguration_completionHandler(Some(&config), &done) };
-    }
-    /// An image the page could not read itself, fetched natively with the guest
-    /// profile's cookies. `asset_fetch` owns which addresses are reachable.
-    fn serve_fetch(&self, url: Option<&str>, reply: HostReply) {
-        let ivars = self.ivars();
-        let (Some(url), Some(view)) = (url.and_then(|url| tauri::Url::parse(url).ok()), self.view())
-        else {
-            return reply.answer(None);
-        };
-        let store = unsafe { view.configuration().websiteDataStore().httpCookieStore() };
-        let request = capture::ProfileFetch {
-            url,
-            kind: asset_fetch::FetchKind::Image,
-            page_origin: reply.page_origin.clone(),
-            user_agent: ivars.user_agent.borrow().clone(),
-            policy: ivars.capture_config.assets.clone(),
-        };
-        capture::fetch_with_profile_cookies(&store, request, move |asset| reply.answer(asset));
     }
     fn deny(&self, notice: &str) {
         *self.ivars().notice.borrow_mut() = Some(notice.into());
@@ -427,50 +291,6 @@ impl BrowserDelegate {
                 .or_else(|| self.ivars().requested_url.borrow().clone());
         }
         self.emit();
-    }
-}
-/// How one guest captures. The application always uses the default; only a
-/// native test harness passes another, through the crate-private
-/// `create_on_view`. Nothing the trusted document or a page can reach changes it.
-#[derive(Clone)]
-pub(super) struct CaptureConfig {
-    /// Where a capture's native image fetch may go (`asset_fetch.rs`).
-    pub(super) assets: AssetPolicy,
-    /// A capture that has not answered by then answers `capture-timeout` and
-    /// stops being served bytes or pixels.
-    pub(super) timeout: Duration,
-}
-impl Default for CaptureConfig {
-    fn default() -> Self {
-        Self {
-            assets: AssetPolicy::default(),
-            timeout: Duration::from_secs(15),
-        }
-    }
-}
-struct PendingCapture {
-    document_id: u64,
-    done: Box<dyn FnOnce(Result<String, String>)>,
-}
-/// A bundle request answered after the message callback returned. It carries
-/// the document it was asked for and answers null unless the guest is still
-/// open on that document with a capture running.
-struct HostReply {
-    reply: PendingReply,
-    delegate: objc2::rc::Weak<BrowserDelegate>,
-    document_id: u64,
-    /// Lax/Strict cookies go only to assets on this origin (`cookie_header`).
-    page_origin: url::Origin,
-}
-impl HostReply {
-    fn answer(self, value: Option<String>) {
-        let current = self.delegate.load().is_some_and(|delegate| {
-            let ivars = delegate.ivars();
-            !ivars.closed.get()
-                && ivars.document_id.get() == self.document_id
-                && delegate.capturing()
-        });
-        self.reply.answer(value.filter(|_| current).as_deref());
     }
 }
 fn is_focused(view: &WKWebView) -> bool {
@@ -580,8 +400,6 @@ impl Drop for Guest {
         let mtm = MainThreadMarker::new().expect("guest destruction must run on the main thread");
         self.view.ivars().set(std::ptr::null());
         self.delegate.ivars().closed.set(true);
-        self.delegate
-            .fail_captures(|_| true, "Browser session is closed");
         self.delegate.ivars().view.set(std::ptr::null());
         self.delegate.ivars().main_view.set(std::ptr::null());
         if let Some(handler) = self.delegate.ivars().handler.borrow_mut().take() {
@@ -666,7 +484,6 @@ pub fn create(
         main_view,
         &app.config().identifier,
         denied_origins(app),
-        CaptureConfig::default(),
         id.clone(),
         initial_url,
         channel,
@@ -686,7 +503,6 @@ pub(super) fn create_on_view(
     main_view: Retained<WKWebView>,
     identifier: &str,
     denied_origins: Vec<url::Origin>,
-    capture_config: CaptureConfig,
     id: String,
     initial_url: Option<String>,
     channel: Channel<BrowserEvent>,
@@ -733,16 +549,12 @@ pub(super) fn create_on_view(
         document_id: Cell::new(0),
         picking: Cell::new(false),
         picker_busy: Cell::new(false),
-        captures: RefCell::new(HashMap::new()),
-        next_capture: Cell::new(0),
         handler: RefCell::new(None),
-        capture_config,
-        user_agent: RefCell::new(None),
     });
     let delegate: Retained<BrowserDelegate> = unsafe { msg_send![super(delegate), init] };
     let weak = objc2::rc::Weak::from_retained(&delegate);
     handler.attach(move |message, reply| match weak.load() {
-        Some(delegate) => delegate.on_capture_message(message, reply),
+        Some(delegate) => delegate.on_picker_message(message, reply),
         None => capture::reply_null(reply),
     });
     *delegate.ivars().handler.borrow_mut() = Some(handler);
@@ -939,112 +751,8 @@ const SET_PICKER_BUSY_OFF: &str = "globalThis.__crystalWebCapture?.setBusy(false
 pub(super) fn clear_selection(id: &str) -> Result<(), String> {
     run_in_capture_world(id, "globalThis.__crystalWebCapture?.clearSelection()")
 }
-/// Runs the bundle's `capture(target)` in the guest's current document. An
-/// `Err` means nothing started (`invalid-target`, `stale-document` when
-/// `document_id` is not the current document, a closed session). Otherwise
-/// `done` is called exactly once, on the main thread, with the bundle's
-/// `CaptureResponse` JSON or an error: `stale-document` as soon as another
-/// document commits, `capture-timeout` once the guest's capture timeout
-/// passes, `capture-too-large` above the cap, `capture-failed`, or the
-/// closed-session error. Bytes and pixels the bundle asks for while it
-/// runs are served only to the document a capture is running in.
-pub(super) fn start_capture(
-    id: &str,
-    target: &str,
-    document_id: u64,
-    done: impl FnOnce(Result<String, String>) + 'static,
-) -> Result<(), String> {
-    let mtm = MainThreadMarker::new().ok_or("Browser capture requires the main thread")?;
-    let target = capture::capture_target(target)?;
-    SESSIONS.with(|sessions| {
-        let sessions = sessions.borrow();
-        let guest = sessions.get(id).ok_or("Browser session is closed")?;
-        let ivars = guest.delegate.ivars();
-        if ivars.document_id.get() != document_id {
-            return Err("stale-document".to_string());
-        }
-        if ivars.user_agent.borrow().is_none() {
-            // Scripts in one view run in order, so this answers before any fetch below.
-            let delegate = objc2::rc::Weak::from_retained(&guest.delegate);
-            let read = block2::RcBlock::new(move |value: *mut AnyObject, _error: *mut NSError| {
-                let agent = unsafe { value.as_ref() }
-                    .and_then(|value| value.downcast_ref::<NSString>())
-                    .map(|value| value.to_string());
-                if let (Some(delegate), Some(agent)) = (delegate.load(), agent) {
-                    *delegate.ivars().user_agent.borrow_mut() = Some(agent);
-                }
-            });
-            unsafe {
-                guest
-                    .view
-                    .evaluateJavaScript_inFrame_inContentWorld_completionHandler(
-                        &NSString::from_str("navigator.userAgent"),
-                        None,
-                        &capture::world(mtm),
-                        Some(&read),
-                    );
-            }
-        }
-        let deadline = dispatch2::DispatchTime::try_from(ivars.capture_config.timeout)
-            .map_err(|()| "capture-failed".to_string())?;
-        let token = ivars.next_capture.get();
-        ivars.next_capture.set(token + 1);
-        ivars.captures.borrow_mut().insert(
-            token,
-            PendingCapture {
-                document_id,
-                done: Box::new(done),
-            },
-        );
-        // The deadline belongs to the capture, not to whoever awaits it: once it
-        // passes, the capture is over for the native side too.
-        let expiring =
-            dispatch2::MainThreadBound::new(objc2::rc::Weak::from_retained(&guest.delegate), mtm);
-        let _ = dispatch2::DispatchQueue::main().after(deadline, move || {
-            let mtm = MainThreadMarker::new().expect("main queue runs on the main thread");
-            if let Some(delegate) = expiring.into_inner(mtm).load() {
-                delegate.finish_capture(token, Err("capture-timeout".to_string()));
-            }
-        });
-        let delegate = objc2::rc::Weak::from_retained(&guest.delegate);
-        let completed = block2::RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
-            // A closed guest or a committed navigation has already answered.
-            let Some(delegate) = delegate.load() else {
-                return;
-            };
-            let result = if delegate.ivars().document_id.get() != document_id {
-                Err("stale-document".to_string())
-            } else {
-                capture::capture_json(value, error)
-            };
-            delegate.finish_capture(token, result);
-        });
-        unsafe {
-            guest
-                .view
-                .callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
-                    &NSString::from_str(capture::CAPTURE_SCRIPT),
-                    Some(&capture::capture_arguments(target)),
-                    None,
-                    &capture::world(mtm),
-                    Some(&completed),
-                );
-        }
-        Ok(())
-    })
-}
-/// Whether the guest is serving bytes and pixels to a capture of its current
-/// document. Observed only by the native probe.
-#[allow(dead_code)]
-pub(super) fn capturing(id: &str) -> Result<bool, String> {
-    SESSIONS.with(|sessions| {
-        let sessions = sessions.borrow();
-        let guest = sessions.get(id).ok_or("Browser session is closed")?;
-        Ok(guest.delegate.capturing())
-    })
-}
 /// Empties the macOS general pasteboard. Called on the main thread, from the
-/// capture message handler.
+/// picker message handler.
 fn clear_system_pasteboard() {
     NSPasteboard::generalPasteboard().clearContents();
 }

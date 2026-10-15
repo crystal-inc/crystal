@@ -5,8 +5,6 @@ export type OverlayAction = 'insert' | 'copy' | 'clear';
 
 export interface Overlay {
   show(kind: 'hover' | 'selected', el: Element | null): void;
-  /** Hide or show everything at once without forgetting what is tracked. */
-  setHidden(hidden: boolean): void;
   /** While a capture runs: a spinner in the pill, its buttons disabled. */
   setBusy(busy: boolean): void;
   destroy(): void;
@@ -137,9 +135,6 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
     show(kind, el) {
       tracked[kind] = el;
       place();
-    },
-    setHidden(hidden) {
-      host.style.visibility = hidden ? 'hidden' : '';
     },
     setBusy(next) {
       busy = next;

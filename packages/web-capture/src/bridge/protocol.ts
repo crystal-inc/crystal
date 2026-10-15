@@ -1,6 +1,5 @@
-/** Wire contract between the injected capture bundle (page) and the native browser host. */
+/** Wire contract between the injected picker bundle (page) and the native browser host. */
 export const BRIDGE_HANDLER = 'crystalCapture';
-export const PICK_SELECTION_KEY = '__crystalPickerSelection';
 
 export interface PickedElement {
   name: string;
@@ -23,20 +22,8 @@ export type PickerMessage =
   | { type: 'picking'; on: boolean }
   | { type: 'action'; action: PickerAction };
 
-/** page → native (awaits a reply) during capture */
-export type HostRequest =
-  | { type: 'snapshot'; rect: { x: number; y: number; width: number; height: number } }
-  | { type: 'fetch'; url: string };
-
+/** What the editor captures from the browser: the whole page or the picked element. */
 export type CaptureTarget = 'page' | 'selection';
-
-export type CaptureResponse =
-  | { ok: true; layerTree: unknown; warnings: unknown[]; unresolvedAssets: number }
-  | {
-      ok: false;
-      error: 'element-detached' | 'no-selection' | 'limit' | 'failed';
-      message: string;
-    };
 
 /** installed as globalThis.__crystalWebCapture inside the content world */
 export interface WebCaptureApi {
@@ -44,6 +31,4 @@ export interface WebCaptureApi {
   clearSelection(): void;
   /** The editor is busy with a capture: the pill shows a spinner and posts nothing. */
   setBusy(on: boolean): void;
-  /** JSON.stringify(CaptureResponse) */
-  capture(target: CaptureTarget): Promise<string>;
 }
