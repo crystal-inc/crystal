@@ -178,6 +178,7 @@ export function createMcpCanvasActivityBridge(
           turnId,
           page.nodeIds,
           page.pageId,
+          { frameWork: true },
         );
       }
       store?.ready(connection.source);
