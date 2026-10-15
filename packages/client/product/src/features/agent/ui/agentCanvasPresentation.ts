@@ -404,7 +404,7 @@ export function mountAgentCanvasPresentation(
       activity.operation,
     );
     if (!reduced() && at > performance.now()) {
-      if (pendingEffects.has(key) || pendingEffects.size < 32) {
+      if (pendingEffects.has(key) || pendingEffects.size < 128) {
         pendingEffects.set(key, { activity, id, from, to, removed, created });
         wake();
       }
@@ -419,7 +419,20 @@ export function mountAgentCanvasPresentation(
           )
         : undefined);
     if (existing) return existing;
-    if (effects.size >= 6) return null;
+    if (effects.size >= 6) {
+      // Newly revealed content takes priority over fading earlier edit feedback.
+      const earlier =
+        activity.operation === 'edit' && created
+          ? [...effects.values()].find(
+              (effect) =>
+                !effect.working &&
+                effect.operation === 'edit' &&
+                !effect.created,
+            )
+          : undefined;
+      if (!earlier) return null;
+      remove(earlier);
+    }
     const group = document.createElementNS(SVG, 'g');
     group.dataset.agentEffect = activity.operation;
     const clipPath = document.createElementNS(SVG, 'clipPath');
@@ -520,13 +533,8 @@ export function mountAgentCanvasPresentation(
               ? activity.nodeIds
               : [];
           for (const id of ids) {
-            if (
-              effects.size >= 6 &&
-              ![...effects.values()].some(
-                (e) => !e.receipt && e.id === id && e.operation === 'edit',
-              )
-            )
-              break;
+            // Visible chrome is capped in create(), but hidden reveal blocks
+            // still need to enqueue their outline for their own presentation time.
             for (const effect of [...effects.values()])
               if (
                 !effect.receipt &&

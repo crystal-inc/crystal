@@ -46,7 +46,7 @@ class Socket implements WorkspaceRealtimeSocket {
   }
 }
 
-it.each([1, 2, 3])(
+it.each([1, 2, 3, 8])(
   'existing hero → one canonical insert reveals %i content blocks after background growth',
   async (count) => {
     const doc = await WorkspaceTesting.open({
@@ -67,6 +67,17 @@ it.each([1, 2, 3])(
       },
       'landing',
     );
+    if (count === 8)
+      for (let index = 0; index < 6; index++)
+        page.sceneGraph.addNode(
+          {
+            ...createNode('rect', {
+              transform: { x: index * 16, y: 0, width: 12, height: 12 },
+            }),
+            id: `existing-${index}`,
+          },
+          'hero',
+        );
     const view = createPageCanvasSession(
       doc,
       page,
@@ -83,6 +94,11 @@ it.each([1, 2, 3])(
     const peerGraph = peer.getPages()[0]!.sceneGraph;
     const vector = Y.encodeStateVector(peer.ydoc);
     peer.ydoc.transact(() => {
+      if (count === 8)
+        for (let index = 0; index < 6; index++)
+          peerGraph.updateComponent(`existing-${index}`, 'transform', {
+            y: 12,
+          });
       peerGraph.updateComponent('landing', 'transform', { height: 560 });
       peerGraph.addNode(
         {
@@ -191,7 +207,23 @@ it.each([1, 2, 3])(
         subscribeWorkspaceCanonicalActivity(doc, listener),
     });
     const off = subscribeWorkspaceCanonicalActivity(doc, (event) => {
-      if (event.phase === 'applied') store.applied(event);
+      if (event.phase === 'applied') {
+        const editedFirst = (a: string, b: string) =>
+          Number(b.startsWith('existing-')) - Number(a.startsWith('existing-'));
+        store.applied(
+          count === 8
+            ? {
+                ...event,
+                nodeIds: [...event.nodeIds].sort(editedFirst),
+                targets:
+                  event.targets &&
+                  [...event.targets].sort((a, b) =>
+                    editedFirst(a.nodeId, b.nodeId),
+                  ),
+              }
+            : event,
+        );
+      }
     });
     const stateHash = `sha256:${sha256(`${initialHash}\0sha256:${sha256(bytes)}`)}`;
     try {
@@ -251,7 +283,15 @@ it.each([1, 2, 3])(
       const bottom = Number(sectionOutline!.split(' ')[2]!.split(',')[1]);
       expect(bottom).toBeGreaterThan(240);
       expect(bottom).toBeLessThan(560);
+      const hasOutline = (id: string) => {
+        const quad = readAgentCanvasGeometry(view.session, id)!;
+        const points = quad.map((point) => `${point.x},${point.y}`).join(' ');
+        return [
+          ...root.querySelectorAll('g[data-agent-effect="edit"] > polygon'),
+        ].some((polygon) => polygon.getAttribute('points') === points);
+      };
       vi.advanceTimersByTime(350);
+      expect(hasOutline('content')).toBe(true);
       if (count >= 3) {
         expect(paint.find((item) => item.nodeId === 'content')).toBeUndefined();
         expect(paint.find((item) => item.nodeId === 'content-1')!.opacity).toBe(
@@ -260,14 +300,19 @@ it.each([1, 2, 3])(
         expect(paint.find((item) => item.nodeId === 'content-2')!.opacity).toBe(
           0,
         );
-        vi.advanceTimersByTime(400);
+        vi.advanceTimersByTime(1900);
         expect(
           paint.find((item) => item.nodeId === 'content-1')!.opacity,
         ).toBeGreaterThan(0);
+        expect(hasOutline('content-1')).toBe(true);
         expect(paint.find((item) => item.nodeId === 'content-2')!.opacity).toBe(
           0,
         );
-        vi.advanceTimersByTime(600);
+        vi.advanceTimersByTime(2100);
+        for (let index = 2; index < count; index++) {
+          expect(hasOutline(contentIds[index]!)).toBe(true);
+          if (index < count - 1) vi.advanceTimersByTime(2000);
+        }
       }
       expect(paint).toEqual([]);
       expect(root.querySelectorAll('g[data-agent-effect="edit"]')).toHaveLength(
