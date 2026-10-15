@@ -14,17 +14,17 @@ import { instanceWithHarfbuzz } from './harfbuzz-instance';
 export interface NodeFontWasmLoaderOptions {
   /** Wall-clock deadline for one instancing worker; it is terminated when it passes. */
   instanceTimeoutMs?: number;
+  /** Reads `harfbuzz-subset.wasm`; defaults to the harfbuzzjs install. A test seam. */
+  readSubsetWasm?: () => Promise<Uint8Array>;
 }
 
-let subsetModule: Promise<WebAssembly.Module> | undefined;
-function loadSubsetModule(): Promise<WebAssembly.Module> {
-  return (subsetModule ??= readFile(
+const readHarfbuzzSubsetWasm = (): Promise<Uint8Array> =>
+  readFile(
     resolve(
       dirname(createRequire(import.meta.url).resolve('harfbuzzjs')),
       'harfbuzz-subset.wasm',
     ),
-  ).then((bytes) => WebAssembly.compile(bytes)));
-}
+  );
 
 // Font instancing is CPU work over untrusted bytes. A disposable worker enforces the deadline
 // even while WASM is synchronous, and never blocks the caller's event loop. `__name` neutralizes
@@ -104,6 +104,18 @@ export function createNodeFontWasmLoaders(
 ): FontWasmLoaders {
   const timeoutMs =
     options.instanceTimeoutMs ?? DEFAULT_CAPTURE_LIMITS.maxEvaluateMs;
+  const read = options.readSubsetWasm ?? readHarfbuzzSubsetWasm;
+  // Owned by these loaders: compiled once, immutable, and never stale (the wasm ships with the
+  // install). A failed read or compile is not kept, so the next call retries instead of
+  // instancing failing for the loaders' lifetime — as the browser loaders do.
+  let subsetModule: Promise<WebAssembly.Module> | undefined;
+  const loadSubsetModule = (): Promise<WebAssembly.Module> =>
+    (subsetModule ??= read()
+      .then((bytes) => WebAssembly.compile(bytes as BufferSource))
+      .catch((error: unknown) => {
+        subsetModule = undefined;
+        throw error;
+      }));
   return {
     decompressWoff2: (bytes) => decompress(bytes),
     async instanceAxes(bytes, pins, maxBytes) {
