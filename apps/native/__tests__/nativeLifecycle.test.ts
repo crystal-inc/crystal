@@ -48,19 +48,16 @@ describe('native lifecycle', () => {
     );
   });
 
-  it('registers the hosted server callback on a separate dev app', async () => {
+  it('bundles local MCP and AI with the hosted server callback', async () => {
     const steps: NativeProcessStep[] = [];
     const files: string[] = [];
     await runNativeLifecycle('dev', {
       repoRoot: '/workspace/crystal',
-      refreshLocalAiManifest: async () => {
-        throw new Error('Hosted dev has no local AI runtime');
-      },
+      refreshLocalAiManifest: async () => {},
       readFile: readNativeFile,
       env: {
         ...devStackEnv(devStack(0)),
         VITE_NATIVE_AUTH_SCHEME: 'crystal-auth',
-        VITE_NATIVE_LOCAL_AI: 'false',
       },
       worktreeLabel: () => 'hosted',
       waitForDevServer: async () => {},
@@ -74,11 +71,6 @@ describe('native lifecycle', () => {
       copy: () => {},
       rename: () => {},
       run: async (step) => {
-        if (
-          step.args.includes('build:local-ai') ||
-          step.args.includes('prepare:local-ai')
-        )
-          throw new Error('Hosted dev must not build the local AI helper');
         steps.push(step);
       },
     });
@@ -88,14 +80,23 @@ describe('native lifecycle', () => {
     expect(build).toBeDefined();
     expect(JSON.parse(build!.args.at(-1)!)).toMatchObject({
       identifier: 'com.crystal.design.dev.s0',
-      bundle: { resources: { 'resources/local-ai': null } },
       plugins: { 'deep-link': { desktop: { schemes: ['crystal-auth'] } } },
     });
+    expect(JSON.parse(build!.args.at(-1)!).bundle.resources).toBeUndefined();
+    expect(
+      steps.some(
+        (step) =>
+          step.args.includes('@crystal/mcp') && step.args.includes('build'),
+      ),
+    ).toBe(true);
+    expect(steps.some((step) => step.args.includes('build:local-ai'))).toBe(
+      true,
+    );
     expect(
       steps.some((step) =>
         step.args.some((arg) => arg.endsWith('/local-ai/bin/node')),
       ),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       files.some(
         (file) =>

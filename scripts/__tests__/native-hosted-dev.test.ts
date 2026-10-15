@@ -109,6 +109,7 @@ if (process.argv.includes('dev:macos')) {
           ...process.env,
           PATH: `${bin}:${process.env.PATH}`,
           MOCK_LOG: log,
+          VITE_NATIVE_LOCAL_AI: 'true',
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       },
@@ -156,7 +157,7 @@ if (process.argv.includes('dev:macos')) {
         ({ api, authScheme, localAi }) =>
           api === 'https://api.example.test' &&
           authScheme === 'crystal-auth' &&
-          localAi === 'false',
+          localAi === 'true',
       ),
     );
   } finally {
