@@ -1,16 +1,89 @@
 import type { CaptureWarning } from '@repo/api-contracts'
-import type { CaptureHost } from '../capture-host'
+import { CaptureTimeoutError, type CaptureHost } from '../capture-host'
 import type { CaptureLimits } from '../capture-limits'
 import { withinMs } from '../capture-deadline'
 
-/** Visual readiness is bounded independently of analytics/streaming network connections. */
+/** The share of `maxEvaluateMs` the in-page readiness wait may spend. */
+const READINESS_SHARE = 0.75
+/** The longest the in-page readiness wait runs, whatever the step allows. */
+const MAX_READINESS_MS = 8_000
+
+/**
+ * Visual readiness is bounded independently of analytics/streaming network connections.
+ *
+ * The in-page wait gets at most `READINESS_SHARE` of `maxEvaluateMs`, so the round trip around
+ * it — evaluation, serialization, a loaded machine — always has a quarter of the step's
+ * deadline to spare. Readiness improves fidelity but is not the capture: when the step still
+ * outlives its deadline, the page is captured as it stands with a warning naming the step.
+ */
 export async function preparePageForCapture(
   host: CaptureHost,
   fullHeight: boolean,
   limits: CaptureLimits,
 ): Promise<{ height: number; warnings: CaptureWarning[] }> {
-  const budgetMs = Math.min(8_000, Math.max(100, limits.maxEvaluateMs - 100))
-  const result = await withinMs(
+  const budgetMs = Math.min(
+    MAX_READINESS_MS,
+    Math.max(1, Math.floor(limits.maxEvaluateMs * READINESS_SHARE)),
+  )
+  let result: { height: number; ready: boolean }
+  try {
+    result = await prepare(host, fullHeight, limits, budgetMs)
+  } catch (error) {
+    if (!(error instanceof CaptureTimeoutError)) throw error
+    return {
+      height: await pageHeight(host, limits),
+      warnings: [
+        {
+          code: 'EXTRACTOR_PARTIAL',
+          severity: 'warning',
+          message:
+            'The "prepare visual capture" step exceeded its deadline; the page was captured as it stood, so some fonts, images or lazy content may be missing',
+        },
+      ],
+    }
+  }
+  const warnings: CaptureWarning[] = result.ready
+    ? []
+    : [
+        {
+          code: 'EXTRACTOR_PARTIAL',
+          severity: 'warning',
+          message:
+            'Visual readiness budget elapsed; some fonts, images or dynamic content may still be loading',
+        },
+      ]
+  return { height: result.height, warnings }
+}
+
+/** The document's height without waiting on anything; 0 when even that cannot be read in time. */
+async function pageHeight(host: CaptureHost, limits: CaptureLimits): Promise<number> {
+  try {
+    return await withinMs(
+      host.evaluate(
+        () =>
+          Math.max(
+            innerHeight,
+            document.documentElement.scrollHeight,
+            document.body?.scrollHeight ?? 0,
+          ),
+        undefined,
+      ),
+      limits.maxEvaluateMs,
+      'read page height',
+    )
+  } catch (error) {
+    if (error instanceof CaptureTimeoutError) return 0
+    throw error
+  }
+}
+
+function prepare(
+  host: CaptureHost,
+  fullHeight: boolean,
+  limits: CaptureLimits,
+  budgetMs: number,
+): Promise<{ height: number; ready: boolean }> {
+  return withinMs(
     host.evaluate(
       async ({ fullHeight, maxHeight, budgetMs }) => {
         const started = performance.now(),
@@ -139,15 +212,4 @@ export async function preparePageForCapture(
     limits.maxEvaluateMs,
     'prepare visual capture',
   )
-  const warnings: CaptureWarning[] = result.ready
-    ? []
-    : [
-        {
-          code: 'EXTRACTOR_PARTIAL',
-          severity: 'warning',
-          message:
-            'Visual readiness budget elapsed; some fonts, images or dynamic content may still be loading',
-        },
-      ]
-  return { height: result.height, warnings }
 }

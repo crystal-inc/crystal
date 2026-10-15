@@ -221,6 +221,24 @@ describe('capturePage', () => {
     expect(textRuns(r.layerTree).length).toBeGreaterThan(0);
   });
 
+  it('captures the page as it stands when the prepare step outlives its deadline', async () => {
+    const { host } = await open('webfont.html');
+    const hung: CaptureHost = {
+      ...host,
+      // The readiness closure is the one call that receives a `budgetMs`; it never answers.
+      evaluate: (fn, arg) =>
+        arg && typeof arg === 'object' && 'budgetMs' in arg
+          ? new Promise<never>(() => {})
+          : host.evaluate(fn, arg),
+    };
+    const r = await capturePage(hung, { viewport: V, limits: { maxEvaluateMs: 1_000 } });
+    expect(r.warnings.some((w) => w.code === 'EXTRACTOR_PARTIAL' && w.message.includes('"prepare visual capture"'))).toBe(
+      true,
+    );
+    expect(textRuns(r.layerTree).length).toBeGreaterThan(0);
+    expect(r.metrics.pageHeight).toBe(600);
+  });
+
   it('keeps the CSS family and warns when a font cannot be normalized', async () => {
     const { host } = await open('webfont.html', { normalizeFont: async () => null });
     const r = await capturePage(host, { viewport: V });
