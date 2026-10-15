@@ -273,6 +273,8 @@ pub struct ChromeAutoLayoutMark {
 /// (nothing to draw) — the cleared state when an empty/zero-len push arrives.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChromeState {
+    /// Ephemeral screen presentation, never applied to shape geometry or exports.
+    pub scene_reveals: Vec<ChromeSceneReveal>,
     pub selection: Vec<ChromeSelection>,
     pub snap_lines: Vec<SnapLine>,
     /// Marquee selection rectangle (axis-aligned, rotation 0). `None` = no marquee.
@@ -317,4 +319,12 @@ pub struct ChromeState {
     pub component_selection_color: u32,
     /// Active theme byte (`CHROME_THEME_LIGHT` / `CHROME_THEME_DARK`).
     pub theme: u8,
+}
+
+/// Screen-only local height and opacity for one subtree; canonical geometry is unchanged.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeSceneReveal {
+    pub id: u32,
+    pub clip: f32,
+    pub opacity: f32,
 }

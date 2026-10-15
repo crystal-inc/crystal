@@ -22,7 +22,8 @@ use crate::tiles::grid::{Tile, TileGrid, TILE_SIZE};
 use crate::tiles::pending::TileBatch;
 use crate::tiles::pool::TexturePool;
 use skia_safe::{
-    gpu, sampling_options::FilterMode, Color, Paint, PictureRecorder, Rect, SamplingOptions, Surface,
+    gpu, sampling_options::FilterMode, Color, Paint, PictureRecorder, Rect, SamplingOptions,
+    Surface,
 };
 
 const METATILE_UNITS_PER_SLICE: usize = 1_024;
@@ -787,7 +788,13 @@ pub(super) fn time_compose_passes(
         .get()
         .expect("render host must supply background before composition");
     paint_background(state.screen.canvas(), background, &vp);
-    if state.scene_presentation.is_pending() && state.modifiers.is_empty() && !canonical_tiles_ready
+    if !state.chrome.scene_reveals.is_empty() {
+        // Canonical tile caches keep the final scene. Wipes exist only on screen.
+        state.scene_presentation.clear();
+        let _ = paint_direct_scene(state, instance_images, instance_hashes, fast_mode, None);
+    } else if state.scene_presentation.is_pending()
+        && state.modifiers.is_empty()
+        && !canonical_tiles_ready
     {
         if !state.scene_presentation.has_picture() {
             // The final canonical scene is painted atomically once. The same
@@ -798,7 +805,8 @@ pub(super) fn time_compose_passes(
             } else {
                 // Over the command byte cap, draw through the same ordered
                 // painter without repeatedly allocating a rejected picture.
-                let _ = paint_direct_scene(state, instance_images, instance_hashes, fast_mode, None);
+                let _ =
+                    paint_direct_scene(state, instance_images, instance_hashes, fast_mode, None);
             }
             state.direct_paint_plan = None;
         } else {
@@ -1059,6 +1067,7 @@ fn paint_direct_scene(
         text_layout,
         text_override_layout,
         direct_paint_plan,
+        chrome,
         ..
     } = &mut *state;
     let target = output.unwrap_or_else(|| screen.canvas());
@@ -1083,7 +1092,21 @@ fn paint_direct_scene(
     if isolate_scene && !has_scratch {
         canvas.save_layer(&skia_safe::canvas::SaveLayerRec::default());
     }
-    if isolate_scene {
+    if !chrome.scene_reveals.is_empty() {
+        crate::render::paint::paint_viewport_revealed(
+            canvas,
+            pool,
+            modifiers,
+            &vp,
+            &images,
+            &instances,
+            &text,
+            lod,
+            fast_mode,
+            plan,
+            &chrome.scene_reveals,
+        );
+    } else if isolate_scene {
         crate::render::paint::paint_viewport::<true>(
             canvas, pool, modifiers, &vp, &images, &instances, &text, lod, fast_mode, plan,
         );
@@ -1691,5 +1714,7 @@ fn paint_filtered_batch(
 
 #[cfg(test)]
 impl DirectPaintPlan {
-    pub(super) fn retained_bytes_for_test(&self)->usize {self.paint.retained_bytes_for_test()}
+    pub(super) fn retained_bytes_for_test(&self) -> usize {
+        self.paint.retained_bytes_for_test()
+    }
 }

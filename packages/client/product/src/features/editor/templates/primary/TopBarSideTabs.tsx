@@ -13,6 +13,7 @@ import {
 import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
 import {
   SideViewIcon,
+  SideViewAgentWorkIndicator,
   useSideViewPresentation,
 } from './side-views/sideViewPresentation';
 
@@ -80,6 +81,7 @@ function SideTab({ tab }: { tab: EditorPaneContent }) {
       >
         <SideViewIcon presentation={presentation} />
         <span className='truncate'>{title}</span>
+        <SideViewAgentWorkIndicator tab={tab} />
       </button>
       <button
         type='button'

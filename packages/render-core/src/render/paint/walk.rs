@@ -234,9 +234,19 @@ pub(super) fn paint_subtree_scope(
     // with no candidate in the tile is never reached here.
     crate::metrics::bump_paint_walk_nodes();
 
-    let eff = pass.modifiers.effective_local(s);
-    let local = local_matrix(&eff);
+    let reveal = pass.scene_reveals.iter().find(|reveal| reveal.id == id);
+    if reveal.is_some_and(|reveal| reveal.opacity <= 0.) {
+        return Ok(None);
+    }
+    let canonical_eff = pass.modifiers.effective_local(s);
+    // Artificial growth affects only the painted body. Existing children keep
+    // canonical coordinates and clipping, including at zero painted height.
+    let local = local_matrix(&canonical_eff);
     let world_matrix = *parent_matrix * local;
+    let eff = crate::scene::modifiers::EffectiveLocal {
+        h: canonical_eff.h * reveal.map_or(1., |reveal| reveal.clip),
+        ..canonical_eff
+    };
 
     // ── C.4 GROUP COMPOSITION (D2 flatten-opacity + D4 pass-through) ──────────
     // A container (a node WITH children) composes its subtree as a UNIT under
@@ -285,7 +295,7 @@ pub(super) fn paint_subtree_scope(
         pass,
         s,
         effective_source,
-        eff,
+        canonical_eff,
         world_opacity,
         captures_source,
     );
@@ -324,6 +334,12 @@ pub(super) fn paint_subtree_scope(
     // CONCAT — never set_matrix — preserves it.
     canvas.save();
     canvas.concat(&local);
+    let opacity_layer = reveal.is_some_and(|reveal| reveal.opacity < 1.);
+    if opacity_layer {
+        let mut paint = Paint::default();
+        paint.set_alpha_f(reveal.unwrap().opacity);
+        canvas.save_layer(&skia_safe::canvas::SaveLayerRec::default().paint(&paint));
+    }
 
     // GROUP COMPOSITION LAYER (C.4 — D2/D4): pushed OUTSIDE the blur layer so a
     // group's opacity/blend applies to the FINAL (already-blurred) result. One
@@ -440,6 +456,9 @@ pub(super) fn paint_subtree_scope(
     // then the node's matrix/clip scope.
     let captured_group =
         node_scope.finish_layers(canvas, &s.kind, || Some(s), &eff, intersects, layers);
+    if opacity_layer {
+        canvas.restore();
+    }
     canvas.restore();
     active.leave(id);
     walk_error.map_or_else(|| Ok(captured_group), Err)
@@ -760,7 +779,7 @@ pub(super) fn paint_body(
                 // lookup key matches the bake key exactly. `props_hash == 0` is
                 // the zero-override shared-per-variant snapshot (common case).
                 let props_hash = pass.instances.props_hash(id);
-                if let Some(snapshot) = (pass.overrides.is_none())
+                if let Some(snapshot) = (pass.overrides.is_none() && pass.scene_reveals.is_empty())
                     .then(|| {
                         pass.instances
                             .resolved_instance_snapshot(variant, props_hash)

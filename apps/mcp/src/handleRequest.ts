@@ -1,5 +1,4 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import { setInterval, clearInterval } from 'node:timers';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -8,13 +7,10 @@ import type { DesignMcpRuntime } from './registerServer.js';
 import { createMcpServer } from './registerServer.js';
 
 const MAX_SESSIONS = 64;
-const IDLE_MS = 20 * 60_000;
 type Session = {
   readonly server: Server;
   readonly transport: StreamableHTTPServerTransport;
   readonly credentialHash: Buffer;
-  lastUsed: number;
-  activeRequests: number;
 };
 
 export function createMcpRequestHandler(
@@ -35,15 +31,8 @@ export function createMcpRequestHandler(
     sessions.delete(id);
     await session.server.close();
   }
-  const timer = setInterval<[]>(() => {
-    const now = Date.now();
-    for (const [id, session] of sessions) {
-      if (session.activeRequests === 0 && now - session.lastUsed >= IDLE_MS)
-        void closeSession(id, session).catch(() => undefined);
-    }
-  }, 60_000);
-  timer.unref();
-  scope.own(() => clearInterval(timer));
+  // Reasoning gaps are not session termination. Actual DELETE, close and shutdown
+  // release this session; the existing session-capacity bound remains in force.
   const handle = async (
     request: IncomingMessage,
     response: ServerResponse,
@@ -82,14 +71,7 @@ export function createMcpRequestHandler(
         response.writeHead(404).end();
         return;
       }
-      session.lastUsed = Date.now();
-      session.activeRequests++;
-      try {
-        await session.transport.handleRequest(request, response);
-      } finally {
-        session.activeRequests--;
-        session.lastUsed = Date.now();
-      }
+      await session.transport.handleRequest(request, response);
       return;
     }
     if (request.method !== 'POST') {
@@ -140,8 +122,6 @@ export function createMcpRequestHandler(
       server,
       transport,
       credentialHash: received,
-      lastUsed: Date.now(),
-      activeRequests: 1,
     };
     server.onclose = () => {
       if (!retracted) {
@@ -156,8 +136,6 @@ export function createMcpRequestHandler(
       await transport.handleRequest(request, response);
     } finally {
       opening--;
-      session.activeRequests--;
-      session.lastUsed = Date.now();
       if (!transport.sessionId || scope.disposed) await server.close();
     }
   };

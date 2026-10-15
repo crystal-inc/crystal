@@ -1,3 +1,4 @@
+import { createAgentCanvasActivityStore } from '@/features/agent/application/agentCanvasActivity';
 import { cleanup, render } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -11,12 +12,18 @@ type HostOptions = Parameters<
 
 const mocks = vi.hoisted(() => ({
   connect: vi.fn<(options: HostOptions) => () => void>(() => () => {}),
+  acquire: vi.fn(),
   pageId: 'first-page',
   readGraph: (): import('@repo/engine/scene').SceneGraphLike | null => null,
   selectedIds: ['first-node'],
   waitForReady: vi.fn(async (_id: string) => {}),
 }));
 
+vi.mock('@/features/agent/context/AgentSessionContext', () => ({
+  useOptionalAgentSessionService: () => ({
+    canvas: { acquire: mocks.acquire },
+  }),
+}));
 vi.mock('@/features/mcp-host/application/startHostSession', () => ({
   startHostSession: mocks.connect,
 }));
@@ -73,6 +80,7 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
   mocks.waitForReady.mockImplementation(async () => {});
+  mocks.acquire.mockReset();
   mocks.pageId = 'first-page';
   mocks.readGraph = () => null;
   mocks.selectedIds = ['first-node'];
@@ -124,6 +132,7 @@ it('sends the current canvas context after document readiness without a React re
   expect(requests).toEqual([
     expect.objectContaining({
       editorContext: { pageId: 'second-page', selectedIds: ['second-node'] },
+      activityStream: true,
     }),
   ]);
 });
@@ -143,4 +152,51 @@ it('limits the current selection and releases the connection with the latest con
       },
     }),
   ]);
+});
+
+it('keeps streamed MCP work after RPC completion and finishes only that external owner', async () => {
+  const store = createAgentCanvasActivityStore();
+  releases.push(() => store.dispose());
+  store.notePending('internal', 'turn', ['hero'], 'page');
+  store.ready('internal');
+  mocks.acquire.mockReturnValue({ store, release: () => undefined });
+  const { execution } = await attach();
+  const workResponse = (revision: number, active: boolean) =>
+    new Response(
+      JSON.stringify({
+        kind: 'work',
+        work: {
+          generation: 'session',
+          revision,
+          pages: active ? [{ pageId: 'page', nodeIds: ['hero'] }] : [],
+        },
+      }) +
+        '\n' +
+        JSON.stringify({
+          kind: 'result',
+          result: { content: [{ type: 'text', text: 'ok' }] },
+        }) +
+        '\n',
+      { headers: { 'content-type': 'application/x-ndjson' } },
+    );
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => workResponse(1, true)),
+  );
+  await execution.execute(
+    'read',
+    {},
+    { connectionId: 'external', signal: new AbortController().signal },
+  );
+  expect(store.getSnapshot().runs).toHaveLength(2);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => workResponse(2, false)),
+  );
+  await execution.execute(
+    'complete_node_work',
+    {},
+    { connectionId: 'external', signal: new AbortController().signal },
+  );
+  expect(store.getSnapshot().runs.map((run) => run.turnId)).toEqual(['turn']);
 });
