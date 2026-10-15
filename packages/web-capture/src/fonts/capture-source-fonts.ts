@@ -5,6 +5,7 @@ import type {
   WebImportLayerTree,
 } from '@repo/api-contracts';
 import { CaptureLimitError, type CaptureHost } from '../capture-host';
+import { withinMs } from '../capture-deadline';
 import type { CaptureLimits } from '../capture-limits';
 import type { NormalizedFont } from './font-normalizer';
 import { readVariationAxes, type VariationAxis } from './sfnt';
@@ -83,7 +84,11 @@ export async function captureSourceFonts(
     if (sources.has(url)) return sources.get(url) ?? null;
     const dataUrl = url.startsWith('data:')
       ? url
-      : await host.readLoadedAsset(url, 'Font');
+      : await withinMs(
+          host.readLoadedAsset(url, 'Font'),
+          limits.maxEvaluateMs,
+          'read loaded font',
+        ).catch(() => null);
     let bytes: Uint8Array | null = null;
     if (dataUrl) {
       if (

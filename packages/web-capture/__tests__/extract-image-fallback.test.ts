@@ -35,6 +35,7 @@ const imageLayer: DomLayer = {
 /** A page whose one image no fetch can load; every other in-page closure answers nothing. */
 function fakeHost(options: {
   crop: string | null;
+  readLoadedAsset?: CaptureHost['readLoadedAsset'];
 }): { host: CaptureHost; regions: VisualRegionRequest[] } {
   const regions: VisualRegionRequest[] = [];
   const host: CaptureHost = {
@@ -49,7 +50,7 @@ function fakeHost(options: {
             truncated: false,
           }
         : null) as never,
-    readLoadedAsset: async () => null,
+    readLoadedAsset: options.readLoadedAsset ?? (async () => null),
     readStyleSheets: async () => [],
     normalizeFont: async () => null,
     captureVisualRegion: async (request) => {
@@ -95,5 +96,18 @@ describe('extractPageLayers image fallback', () => {
     expect(imageNode(out).assetId).toBe('missing:0');
     expect(regions).toEqual([]);
     expect(out.missingImages).toBe(1);
+  });
+
+  it.each([
+    ['rejects', () => Promise.reject(new Error('host broke its contract'))],
+    ['never settles', () => new Promise<never>(() => {})],
+  ])('keeps capturing when the host readLoadedAsset %s', async (_, readLoadedAsset) => {
+    const { host } = fakeHost({ crop: null, readLoadedAsset });
+    const out = await extractPageLayers(host, {
+      limits: { ...DEFAULT_CAPTURE_LIMITS, maxEvaluateMs: 50 },
+    });
+    expect(imageNode(out).assetId).toBe('missing:0');
+    expect(out.missingImages).toBe(1);
+    expect(out.warnings.map((w) => w.code)).toEqual(['EXTRACTOR_PARTIAL']);
   });
 });

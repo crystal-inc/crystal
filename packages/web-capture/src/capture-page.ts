@@ -57,6 +57,12 @@ export async function capturePage(
   const onCallerAbort = (): void => deadline.abort(signal?.reason);
   signal?.addEventListener('abort', onCallerAbort, { once: true });
   if (signal?.aborted) onCallerAbort();
+  if (deadline.signal.aborted) {
+    // Cancelled before it began: no host call is issued.
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onCallerAbort);
+    throw deadline.signal.reason;
+  }
 
   const run = async (): Promise<CaptureResult> => {
     const step = <T>(label: string, work: Promise<T>) =>
@@ -77,7 +83,8 @@ export async function capturePage(
     );
     captureWarnings.push(...preparation.warnings);
     let pageHeight = viewport.height;
-    if (viewport.fullHeight) {
+    // An element's own box bounds its capture; only a page capture is clamped to a page height.
+    if (viewport.fullHeight && !options.root) {
       pageHeight = Math.max(viewport.height, preparation.height);
       if (pageHeight > limits.maxPageHeight) {
         captureWarnings.push({
