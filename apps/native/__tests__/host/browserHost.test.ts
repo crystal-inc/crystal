@@ -7,7 +7,7 @@ import {
   capturePage,
 } from '@repo/web-capture';
 import { createNativeBrowserHost } from '../../src/host/browserHost';
-import { CaptureTooLargeError } from '../../src/host/webViewCaptureHost';
+import { CaptureTooLargeError } from '@repo/web-capture/hosts/webview';
 
 vi.mock('@repo/web-capture', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@repo/web-capture')>()),

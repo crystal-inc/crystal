@@ -10,8 +10,9 @@ import type {
 } from '@repo/api-contracts';
 import {
   createWebViewCaptureHost,
+  type NativeInvoke,
   type RegionRaster,
-} from '../../../../apps/native/src/host/webViewCaptureHost';
+} from '../../src/hosts/webview';
 import {
   capturePage,
   createFontNormalizer,
@@ -50,8 +51,6 @@ const VIEWPORT = { width: 800, height: 600, pixelRatio: 1, fullHeight: true };
 const BOX_TOLERANCE_PX = 6;
 /** Half a point of the page's fractional layout, as native's `SNAPSHOT_SLACK`. */
 const SNAPSHOT_SLACK = 0.5;
-
-type NativeInvoke = Parameters<typeof createWebViewCaptureHost>[0];
 
 let server: Server;
 let origin = '';

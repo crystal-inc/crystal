@@ -21,7 +21,7 @@ import { createWorkerFontNormalizer } from './fontNormalizerClient';
 import {
   CaptureTooLargeError,
   createWebViewCaptureHost,
-} from './webViewCaptureHost';
+} from '@repo/web-capture/hosts/webview';
 
 type NativeInvoke = (
   command: string,
