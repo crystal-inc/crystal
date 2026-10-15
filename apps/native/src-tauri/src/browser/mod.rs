@@ -191,51 +191,6 @@ pub async fn browser_clear_selection(webview: tauri::Webview, id: String) -> Res
     }
 }
 
-/// Captures the guest's page or picked element as the bundle's `CaptureResponse`
-/// JSON, verbatim. `document_id` is the document the caller saw; a navigation
-/// since then answers `stale-document` instead of capturing another page.
-#[tauri::command]
-pub async fn browser_capture(
-    webview: tauri::Webview,
-    id: String,
-    target: String,
-    document_id: u64,
-) -> Result<String, String> {
-    trusted_caller(&webview)?;
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        return capture(webview.app_handle(), id, target, document_id).await;
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (id, target, document_id);
-        Err("Embedded browsing is available on macOS".into())
-    }
-}
-
-/// Starts the capture on the main thread and awaits its answer off it: the
-/// main thread never blocks on WebKit. The capture answers by itself, at the
-/// latest with `capture-timeout` (`macos::CaptureConfig`).
-#[cfg(target_os = "macos")]
-async fn capture(
-    app: &tauri::AppHandle,
-    id: String,
-    target: String,
-    document_id: u64,
-) -> Result<String, String> {
-    let (send, receive) = tokio::sync::oneshot::channel();
-    on_main(app, move || {
-        macos::start_capture(&id, &target, document_id, move |result| {
-            let _ = send.send(result);
-        })
-    })
-    .await?;
-    receive
-        .await
-        .unwrap_or_else(|_| Err("capture-failed".into()))
-}
-
 /// Opens a hidden capture session (`capture_session.rs`) on `url` at a
 /// `width`×`height` CSS px viewport and answers its id once the page loaded.
 #[tauri::command]

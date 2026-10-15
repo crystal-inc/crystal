@@ -1,10 +1,8 @@
 import {
   normalizeBrowserUrl,
-  type BrowserCaptureError,
   type BrowserCaptureRequest,
   type BrowserCaptureResult,
   type BrowserPickerAction,
-  type BrowserSessionCaptureResult,
   type BrowserHost,
   type BrowserState,
   type BrowserViewRect,
@@ -18,10 +16,7 @@ import {
   DEFAULT_CAPTURE_LIMITS,
   type CaptureHost,
 } from '@repo/web-capture';
-import type {
-  CaptureTarget,
-  PickedElement,
-} from '@repo/web-capture/bridge/protocol';
+import type { PickedElement } from '@repo/web-capture/bridge/protocol';
 import { createWorkerFontNormalizer } from './fontNormalizerClient';
 import {
   CaptureTooLargeError,
@@ -89,7 +84,6 @@ function pickerAction(value: unknown): BrowserPickerAction {
 }
 
 const CAPTURE_MESSAGES = {
-  'stale-document': 'The page changed before it could be captured.',
   'capture-timeout': 'The page took too long to capture.',
   'capture-too-large': 'This page is too large to capture.',
   'capture-failed': 'This page could not be captured.',
@@ -99,72 +93,10 @@ const CAPTURE_MESSAGES = {
   busy: 'Another capture is still running. Try again when it finishes.',
 } as const;
 
-const MAX_CAPTURE_MESSAGE = 512;
-
-const BUNDLE_CAPTURE_ERRORS: Readonly<Record<string, BrowserCaptureError>> = {
-  'element-detached': 'element-detached',
-  'no-selection': 'no-selection',
-  limit: 'limit',
-  failed: 'capture-failed',
-};
-
 function captureFailure(
   error: keyof typeof CAPTURE_MESSAGES,
 ): BrowserCaptureResult & { ok: false } {
   return { ok: false, error, message: CAPTURE_MESSAGES[error] };
-}
-
-/** Native rejections are plain strings; anything unrecognized is a failed capture. */
-function captureRejection(cause: unknown): BrowserSessionCaptureResult {
-  return captureFailure(
-    cause === 'stale-document' ||
-      cause === 'capture-timeout' ||
-      cause === 'capture-too-large'
-      ? cause
-      : 'capture-failed',
-  );
-}
-
-/** The bundle's `CaptureResponse` JSON, relayed verbatim by native. */
-function captureResponse(value: unknown): BrowserSessionCaptureResult {
-  let parsed: unknown;
-  try {
-    parsed = typeof value === 'string' ? JSON.parse(value) : undefined;
-  } catch {
-    return captureFailure('capture-failed');
-  }
-  if (!parsed || typeof parsed !== 'object')
-    return captureFailure('capture-failed');
-  const response = parsed as Record<string, unknown>;
-  if (response.ok === true) {
-    if (
-      !response.layerTree ||
-      typeof response.layerTree !== 'object' ||
-      Array.isArray(response.layerTree) ||
-      !Array.isArray(response.warnings) ||
-      !Number.isSafeInteger(response.unresolvedAssets) ||
-      (response.unresolvedAssets as number) < 0
-    )
-      return captureFailure('capture-failed');
-    return {
-      ok: true,
-      layerTree: response.layerTree,
-      warnings: response.warnings,
-      unresolvedAssets: response.unresolvedAssets as number,
-    };
-  }
-  const error =
-    response.ok === false && typeof response.error === 'string'
-      ? BUNDLE_CAPTURE_ERRORS[response.error]
-      : undefined;
-  if (!error || typeof response.message !== 'string')
-    return captureFailure('capture-failed');
-  // The bundle's message runs in the guest page; keep only a bounded one.
-  const message =
-    response.message.length <= MAX_CAPTURE_MESSAGE
-      ? response.message
-      : CAPTURE_MESSAGES['capture-failed'];
-  return { ok: false, error, message };
 }
 
 /** Hidden capture sessions native allows at once (`MAX_SESSIONS` in `capture_session.rs`). */
@@ -485,28 +417,6 @@ export function createNativeBrowserHost(
           return () => {
             actionListeners.delete(listener);
           };
-        },
-        // Not queued through `command`: a capture answers its own failure
-        // instead of reporting it in the snapshot.
-        async capture(target: CaptureTarget, captureDocumentId: number) {
-          await readiness.catch(() => undefined);
-          if (closed || !created)
-            return {
-              ok: false,
-              error: 'unavailable',
-              message: 'The browser is not available.',
-            };
-          try {
-            return captureResponse(
-              await invoke('browser_capture', {
-                id,
-                target,
-                documentId: captureDocumentId,
-              }),
-            );
-          } catch (cause) {
-            return captureRejection(cause);
-          }
         },
         close() {
           if (closing) return closing;

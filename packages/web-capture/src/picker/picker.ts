@@ -1,5 +1,5 @@
 import { CAPTURE_IGNORE_ATTRIBUTE } from '../dom-snapshot';
-import { PICK_SELECTION_KEY, type PickerMessage } from '../bridge/protocol';
+import type { PickerMessage } from '../bridge/protocol';
 import { describeElement } from './describe';
 import { createOverlay, type Overlay, type OverlayAction } from './overlay';
 
@@ -7,17 +7,8 @@ export interface Picker {
   setPicking(on: boolean): void;
   clearSelection(): void;
   revalidate(): void;
-  selected(): Element | null;
   /**
-   * Hide the picker's outlines while a capture snapshots the live viewport, so they are not
-   * baked into its rasters. Nestable. Suspensions are counted even while picking is off, so
-   * an overlay created mid-capture (picking turned on during it) starts hidden. Returns
-   * whether an overlay is on screen (and so whether the caller must wait for the hide to paint).
-   */
-  suspendOverlay(): boolean;
-  resumeOverlay(): void;
-  /**
-   * A capture is running: the action pill shows a spinner and refuses Insert/Copy.
+   * Hold the action pill busy: it shows a spinner and refuses Insert/Copy.
    * Nestable; the returned release is idempotent.
    */
   markBusy(): () => void;
@@ -35,18 +26,16 @@ const SWALLOWED_EVENTS = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'a
 
 /**
  * In-page element picker: hover outline, click to select, ArrowUp/ArrowDown to walk to the
- * parent / back down, Escape to clear then exit. The selection is published under
- * `PICK_SELECTION_KEY` so a capture can root itself there. The selection's outline and its
+ * parent / back down, Escape to clear then exit. The selection is reported to native as a
+ * description (name, tag, path, rect). The selection's outline and its
  * action pill (Insert · Copy · ✕) stay until the selection is cleared; turning picking off
  * removes only the hover outline. The overlay exists while picking or while something is
  * selected.
  */
 export function createPicker(post: (message: PickerMessage) => void): Picker {
-  const slot = globalThis as unknown as Record<string, unknown>;
   let picking = false;
   let overlay: Overlay | null = null;
   let selected: Element | null = null;
-  let suspended = 0;
   let busy = 0;
   let releaseHostBusy: (() => void) | null = null;
   const trail: Element[] = []; // children visited by ArrowUp, for ArrowDown
@@ -76,7 +65,6 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
     const needed = picking || selected !== null;
     if (needed && !overlay) {
       overlay = createOverlay(onAction);
-      overlay.setHidden(suspended > 0);
       overlay.setBusy(busy > 0);
     } else if (!needed && overlay) {
       overlay.destroy();
@@ -86,8 +74,6 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
   };
   const select = (el: Element | null, keepTrail = false) => {
     selected = el;
-    if (el) slot[PICK_SELECTION_KEY] = el;
-    else delete slot[PICK_SELECTION_KEY];
     if (!keepTrail) trail.length = 0;
     sync();
     post({ type: 'selection', selection: el ? describeElement(el) : null });
@@ -153,16 +139,6 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
     },
     revalidate() {
       if (selected && !selected.isConnected) select(null);
-    },
-    selected: () => selected,
-    suspendOverlay() {
-      suspended += 1;
-      overlay?.setHidden(true);
-      return overlay !== null;
-    },
-    resumeOverlay() {
-      suspended = Math.max(0, suspended - 1);
-      if (suspended === 0) overlay?.setHidden(false);
     },
     setBusy(on) {
       if (on) {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { createPicker, type Picker } from '../src/picker/picker';
-import { PICK_SELECTION_KEY, type PickerMessage } from '../src/bridge/protocol';
+import type { PickerMessage } from '../src/bridge/protocol';
 
 // Each picker installs capture-phase window listeners; a live one from an earlier test would
 // swallow this test's click before the new picker sees it.
@@ -19,7 +19,6 @@ const click = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubble
 const key = (k: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
 
 describe('picker', () => {
-  beforeEach(() => { delete (globalThis as Record<string, unknown>)[PICK_SELECTION_KEY]; });
   afterEach(() => { for (const picker of live.splice(0)) picker.setPicking(false); });
 
   it('ignores the page until picking is on', () => {
@@ -34,18 +33,17 @@ describe('picker', () => {
     const event = new MouseEvent('click', { bubbles: true, cancelable: true });
     span.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
-    expect((globalThis as Record<string, unknown>)[PICK_SELECTION_KEY]).toBe(span);
     expect(messages.at(-1)).toMatchObject({ type: 'selection', selection: { tag: 'span', path: expect.stringContaining('button > span') } });
   });
 
   it('walks to the parent with ArrowUp and back with ArrowDown', () => {
-    const { picker, span, button } = setup();
+    const { picker, span, messages } = setup();
     picker.setPicking(true);
     click(span);
     key('ArrowUp');
-    expect((globalThis as Record<string, unknown>)[PICK_SELECTION_KEY]).toBe(button);
+    expect(messages.at(-1)).toMatchObject({ type: 'selection', selection: { tag: 'button' } });
     key('ArrowDown');
-    expect((globalThis as Record<string, unknown>)[PICK_SELECTION_KEY]).toBe(span);
+    expect(messages.at(-1)).toMatchObject({ type: 'selection', selection: { tag: 'span' } });
   });
 
   it('Escape clears the selection first, then exits picking', () => {

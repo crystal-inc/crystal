@@ -1,7 +1,9 @@
-//! The capture bridge: the web-capture bundle as a user script in one isolated
-//! content world, and a reply-capable message handler reachable ONLY from that
+//! The picker bridge: the web-capture picker bundle as a user script in one
+//! isolated content world, and a message handler reachable ONLY from that
 //! world. Page scripts share the DOM with the bundle but never its globals, and
-//! `window.webkit.messageHandlers` in the page world stays empty.
+//! `window.webkit.messageHandlers` in the page world stays empty. The content
+//! world is shared with the hidden capture sessions (`capture_session.rs`),
+//! which also reuse the profile-cookie fetch and PNG encoding below.
 use super::asset_fetch::{self, AssetPolicy, FetchKind};
 use super::PickerAction;
 use base64::Engine;
@@ -13,7 +15,7 @@ use objc2::{
 };
 use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
 use objc2_foundation::{
-    NSArray, NSDictionary, NSError, NSHTTPCookie, NSNull, NSNumber, NSObjectProtocol, NSString,
+    NSArray, NSDictionary, NSHTTPCookie, NSNull, NSNumber, NSObjectProtocol, NSString,
 };
 use objc2_web_kit::{
     WKContentWorld, WKHTTPCookieStore, WKScriptMessage, WKScriptMessageHandlerWithReply,
@@ -91,36 +93,6 @@ pub(super) fn reply_null(reply: &Reply) {
     reply.call((std::ptr::null_mut(), std::ptr::null_mut()));
 }
 
-/// A reply kept past the message callback, for a request answered later.
-/// Answered at most once; dropping it unanswered answers null, so the page's
-/// promise always settles.
-pub(super) struct PendingReply(Option<block2::RcBlock<dyn Fn(*mut AnyObject, *mut NSString)>>);
-impl PendingReply {
-    pub(super) fn new(reply: &Reply) -> Self {
-        Self(Some(reply.copy()))
-    }
-    pub(super) fn answer(mut self, value: Option<&str>) {
-        let Some(reply) = self.0.take() else { return };
-        match value {
-            Some(value) => {
-                let value = NSString::from_str(value);
-                reply.call((
-                    Retained::as_ptr(&value) as *mut AnyObject,
-                    std::ptr::null_mut(),
-                ));
-            }
-            None => reply.call((std::ptr::null_mut(), std::ptr::null_mut())),
-        }
-    }
-}
-impl Drop for PendingReply {
-    fn drop(&mut self) {
-        if let Some(reply) = self.0.take() {
-            reply.call((std::ptr::null_mut(), std::ptr::null_mut()));
-        }
-    }
-}
-
 /// The picker pill's request (`{ type: 'action', action }` in `protocol.ts`),
 /// accepted only in exactly that shape. Clearing never crosses: the bundle
 /// reports it as an ordinary `selection: null`.
@@ -147,41 +119,6 @@ pub(super) fn admitted_picker_action(
         return None;
     }
     picker_action(body)
-}
-
-/// What a capture covers, as the bundle names it (`CaptureTarget`).
-pub(super) fn capture_target(target: &str) -> Result<&'static str, String> {
-    match target {
-        "page" => Ok("page"),
-        "selection" => Ok("selection"),
-        _ => Err("invalid-target".into()),
-    }
-}
-
-/// The function body run in the capture world; `target` arrives as an argument,
-/// never spliced into source.
-pub(super) const CAPTURE_SCRIPT: &str =
-    "return await globalThis.__crystalWebCapture.capture(target)";
-
-pub(super) fn capture_arguments(target: &str) -> Retained<NSDictionary<NSString, AnyObject>> {
-    let value = NSString::from_str(target);
-    let value: &AnyObject = &value;
-    NSDictionary::from_slices(&[&*NSString::from_str("target")], &[value])
-}
-
-/// The bundle's `CaptureResponse` JSON, verbatim, from a script completion.
-/// The length is checked before the string is copied out of WebKit.
-pub(super) fn capture_json(value: *mut AnyObject, error: *mut NSError) -> Result<String, String> {
-    if !error.is_null() {
-        return Err("capture-failed".into());
-    }
-    let text = unsafe { value.as_ref() }
-        .and_then(|value| value.downcast_ref::<NSString>())
-        .ok_or("capture-failed")?;
-    if !within_capture_limits(text.len()) {
-        return Err("capture-too-large".into());
-    }
-    Ok(text.to_string())
 }
 
 /// A web view snapshot as a PNG `data:` URL.
@@ -237,8 +174,8 @@ pub(super) fn uninstall(mtm: MainThreadMarker, controller: &WKUserContentControl
     }
 }
 
-/// A capture's JSON reply larger than this is refused rather than handed to
-/// the trusted document.
+/// A capture session's evaluate result larger than this is refused rather
+/// than handed to the trusted document.
 pub(super) const MAX_CAPTURE_BYTES: usize = 32 * 1024 * 1024;
 pub(super) fn within_capture_limits(len: usize) -> bool {
     len <= MAX_CAPTURE_BYTES

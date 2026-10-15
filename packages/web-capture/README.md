@@ -23,8 +23,8 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   `data-crystal-capture-ignore` are never captured.
 - `createFontNormalizer(loaders)` turns loaded font bytes into renderer-ready
   TrueType/OpenType; `./fonts/node` and `./fonts/browser` load its wasm.
-- `src/bridge/` is the WKWebView picker (and, until it is removed, the in-page
-  capture), bundled to one IIFE (`pnpm --filter @repo/web-capture build:bundle`)
+- `src/bridge/` is the WKWebView picker (no capture runs in the visible page),
+  bundled to one IIFE (`pnpm --filter @repo/web-capture build:bundle`)
   that `apps/native` embeds.
 
 Tests: `pnpm --filter @repo/web-capture test` (real Chromium via Playwright for

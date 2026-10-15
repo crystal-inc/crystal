@@ -140,7 +140,6 @@ describe('captureFromBrowser', () => {
     expect(out).toEqual({
       ok: false,
       message: 'This page could not be captured.',
-      clearSelection: false,
     });
   });
 
@@ -158,7 +157,6 @@ describe('captureFromBrowser', () => {
     expect(out).toEqual({
       ok: false,
       message: "This element isn't on a fresh load of the page.",
-      clearSelection: false,
     });
   });
 
@@ -175,7 +173,7 @@ describe('captureFromBrowser', () => {
         'selection',
         PANE,
       );
-      expect(out).toEqual({ ok: false, message, clearSelection: false });
+      expect(out).toEqual({ ok: false, message });
     },
   );
 
@@ -185,7 +183,6 @@ describe('captureFromBrowser', () => {
     expect(out).toEqual({
       ok: false,
       message: 'Open a page first.',
-      clearSelection: false,
     });
     expect(h.capturePage).not.toHaveBeenCalled();
   });
@@ -198,7 +195,7 @@ describe('captureFromBrowser', () => {
       'selection',
       PANE,
     );
-    expect(out).toMatchObject({ ok: false, clearSelection: false });
+    expect(out).toMatchObject({ ok: false });
     expect(h.capturePage).not.toHaveBeenCalled();
   });
 
@@ -207,7 +204,6 @@ describe('captureFromBrowser', () => {
     expect(out).toEqual({
       ok: false,
       message: 'Capturing is not available in this browser.',
-      clearSelection: false,
     });
   });
 });
