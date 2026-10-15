@@ -1,6 +1,9 @@
 import {
   CaptureTimeoutError,
   DEFAULT_CAPTURE_LIMITS,
+  isolateVisualRegion,
+  restoreVisualRegion,
+  visualRegionClip,
   type CaptureHost,
   type LoadedAssetKind,
   type LoadedStyleSheet,
@@ -44,17 +47,63 @@ function closureSource(fn: (arg: never) => unknown): string {
   return `((__name) => (${fn.toString()}))((target) => target)`;
 }
 
-/** UTF-8 text of a `data:` URL, or null when it is not one. */
-function dataUrlText(dataUrl: string): string | null {
+/** The bytes of a `data:` URL; throws when it is not a well-formed one. */
+function dataUrlBytes(dataUrl: string): Uint8Array {
   const comma = dataUrl.indexOf(',');
-  if (!dataUrl.startsWith('data:') || comma < 0) return null;
+  if (!dataUrl.startsWith('data:') || comma < 0)
+    throw new Error('not a data URL');
   const payload = dataUrl.slice(comma + 1);
   if (!/;base64$/i.test(dataUrl.slice(0, comma)))
-    return decodeURIComponent(payload);
-  const binary = atob(payload);
-  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-  return new TextDecoder().decode(bytes);
+    return new TextEncoder().encode(decodeURIComponent(payload));
+  return Uint8Array.from(atob(payload), (char) => char.charCodeAt(0));
 }
+
+/** Most stylesheet bodies one capture fetches, imports included. */
+const MAX_STYLESHEETS = 64;
+const IMPORT_URL = /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)["']?/gi;
+
+/** Rasters the host composes regions from; injected so it can be exercised without a browser. */
+export interface RegionRaster {
+  /** Pixel size of a PNG data URL. */
+  size(dataUrl: string): Promise<{ width: number; height: number }>;
+  /** Draws each tile at its pixel offset on a transparent canvas, as a PNG data URL. */
+  compose(
+    width: number,
+    height: number,
+    tiles: readonly { dataUrl: string; x: number; y: number }[],
+  ): Promise<string>;
+}
+
+async function blobToDataUrl(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return `data:${blob.type || 'image/png'};base64,${btoa(binary)}`;
+}
+
+/** `RegionRaster` on the web platform: ImageBitmap decoding and an OffscreenCanvas. */
+export const browserRegionRaster: RegionRaster = {
+  async size(dataUrl) {
+    const bitmap = await createImageBitmap(await (await fetch(dataUrl)).blob());
+    const size = { width: bitmap.width, height: bitmap.height };
+    bitmap.close();
+    return size;
+  },
+  async compose(width, height, tiles) {
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('2D canvas unavailable');
+    for (const tile of tiles) {
+      const bitmap = await createImageBitmap(
+        await (await fetch(tile.dataUrl)).blob(),
+      );
+      context.drawImage(bitmap, tile.x, tile.y);
+      bitmap.close();
+    }
+    return blobToDataUrl(await canvas.convertToBlob({ type: 'image/png' }));
+  },
+};
 
 /**
  * `CaptureHost` over one hidden native capture session (`capture_session.rs`): closures run in
@@ -66,10 +115,9 @@ export function createWebViewCaptureHost(
   invoke: NativeInvoke,
   sessionId: string,
   normalizeFont: CaptureHost['normalizeFont'],
+  raster: RegionRaster = browserRegionRaster,
 ): CaptureHost {
   let n = 0;
-  /** Every state key issued; the capture root, when there is one, is the slot holding an Element. */
-  const stateKeys: string[] = [];
 
   const evaluate = async <A, R>(
     fn: (arg: A) => R,
@@ -111,64 +159,136 @@ export function createWebViewCaptureHost(
   };
 
   return {
-    newStateKey() {
-      const key = `__crystalCapture_${Date.now().toString(36)}_${n++}`;
-      stateKeys.push(key);
-      return key;
-    },
+    newStateKey: () => `__crystalCapture_${Date.now().toString(36)}_${n++}`,
     evaluate,
     // Native fetch is bounded by the session's call timeout; this port never rejects.
     readLoadedAsset,
     async readStyleSheets() {
-      // The page reads every stylesheet whose CSSOM it may; only the cross-origin protected
-      // ones need their bodies fetched for it.
-      const hrefs = await evaluate(() => {
-        const protectedHrefs: string[] = [];
-        for (const sheet of Array.from(document.styleSheets)) {
-          if (!sheet.href) continue;
+      // The page reads every stylesheet whose CSSOM it may — imported ones too — so only the
+      // sheets whose rules it cannot read, at any import depth, need their bodies fetched.
+      const listed = await evaluate(() => {
+        const unreadable: string[] = [];
+        const seen = new Set<CSSStyleSheet>();
+        const visit = (sheet: CSSStyleSheet): void => {
+          if (seen.has(sheet)) return;
+          seen.add(sheet);
+          let rules: CSSRuleList;
           try {
-            void sheet.cssRules;
+            rules = sheet.cssRules;
           } catch {
-            protectedHrefs.push(sheet.href);
+            if (sheet.href) unreadable.push(sheet.href);
+            return;
           }
-        }
-        return [...new Set(protectedHrefs)];
+          for (const rule of Array.from(rules))
+            if (rule instanceof CSSImportRule && rule.styleSheet)
+              visit(rule.styleSheet);
+        };
+        for (const sheet of Array.from(document.styleSheets)) visit(sheet);
+        return [...new Set(unreadable)];
       }, undefined);
+      // A fetched body's own imports are invisible to the page (its rules are unreadable), so
+      // they are followed here; the page's collector parses each body without its imports.
+      const queue = [...listed];
+      const visited = new Set(queue);
       const sheets: LoadedStyleSheet[] = [];
       let total = 0;
-      for (const url of hrefs) {
+      for (let at = 0; at < queue.length && at < MAX_STYLESHEETS; at++) {
+        const url = queue[at]!;
         const dataUrl = await readLoadedAsset(url, 'Stylesheet');
-        const text = dataUrl ? dataUrlText(dataUrl) : null;
-        if (text === null) continue;
-        total += text.length;
-        if (total > DEFAULT_CAPTURE_LIMITS.maxTotalAssetBytes) break;
+        if (!dataUrl) continue;
+        let bytes: Uint8Array;
+        let text: string;
+        try {
+          bytes = dataUrlBytes(dataUrl);
+          text = new TextDecoder().decode(bytes);
+        } catch {
+          continue; // A malformed body is one missing sheet, not a failed capture.
+        }
+        // Like the server: a sheet past the budget is skipped, and smaller ones still fit.
+        if (total + bytes.byteLength > DEFAULT_CAPTURE_LIMITS.maxTotalAssetBytes)
+          continue;
+        total += bytes.byteLength;
         sheets.push({ url, text });
+        for (const [, href] of text.matchAll(IMPORT_URL)) {
+          try {
+            const imported = new URL(href!, url).href;
+            if (!visited.has(imported)) {
+              visited.add(imported);
+              queue.push(imported);
+            }
+          } catch {
+            // An unparsable import names nothing to fetch.
+          }
+        }
       }
       return sheets;
     },
-    async captureVisualRegion({ layer, backgroundOnly }) {
-      // A background-only region needs the element's foreground hidden; this session never
-      // restyles the page, so its pixels would draw the editable text a second time.
-      if (backgroundOnly) return null;
-      // Layer rects are relative to the capture root (the document for a page capture);
-      // native snapshots document CSS px.
-      const origin = await evaluate((keys: string[]) => {
-        const state = globalThis as unknown as Record<string, unknown>;
-        for (const key of keys) {
-          const root = state[key];
-          if (root instanceof Element && root.isConnected) {
-            const box = root.getBoundingClientRect();
-            return { x: box.x + scrollX, y: box.y + scrollY };
+    async captureVisualRegion({
+      stateKey,
+      index,
+      documentRect,
+      backgroundOnly,
+    }) {
+      const framed = visualRegionClip(documentRect);
+      if (!framed) return null;
+      const { clip, padLeft, padTop } = framed;
+      // Native snapshots only what fits in the viewport, so a larger region is tiled.
+      const viewport = await evaluate(
+        () => ({ width: innerWidth, height: innerHeight }),
+        undefined,
+      );
+      const tileWidth = Math.floor(viewport.width);
+      const tileHeight = Math.floor(viewport.height);
+      if (!(tileWidth > 0 && tileHeight > 0)) return null;
+      const budget = DEFAULT_CAPTURE_LIMITS.maxSnapshotBytes;
+      // Even at one device pixel per CSS px the region would not fit the pixel budget.
+      if ((clip.width + padLeft) * (clip.height + padTop) * 4 > budget)
+        return null;
+      const savedKey = `${stateKey}_styles`;
+      try {
+        // The session is never shown, so the page may be restyled to isolate the region.
+        await evaluate(isolateVisualRegion, {
+          stateKey,
+          savedKey,
+          index,
+          backgroundOnly,
+        });
+        const tiles: { dataUrl: string; x: number; y: number; width: number }[] = [];
+        for (let y = clip.y; y < clip.y + clip.height; y += tileHeight)
+          for (let x = clip.x; x < clip.x + clip.width; x += tileWidth) {
+            const rect = {
+              x,
+              y,
+              width: Math.min(tileWidth, clip.x + clip.width - x),
+              height: Math.min(tileHeight, clip.y + clip.height - y),
+            };
+            const dataUrl = await invoke('capture_session_snapshot', {
+              sessionId,
+              rect,
+            });
+            // A missing tile would leave a hole in the region: no pixels at all instead.
+            if (typeof dataUrl !== 'string' || !dataUrl) return null;
+            tiles.push({ dataUrl, x: x - clip.x, y: y - clip.y, width: rect.width });
           }
-        }
-        return { x: 0, y: 0 };
-      }, stateKeys);
-      const { x, y, width, height } = layer.rect;
-      const dataUrl = await invoke('capture_session_snapshot', {
-        sessionId,
-        rect: { x: origin.x + x, y: origin.y + y, width, height },
-      });
-      return typeof dataUrl === 'string' && dataUrl ? dataUrl : null;
+        if (tiles.length === 1 && !padLeft && !padTop) return tiles[0]!.dataUrl;
+        // Snapshots are in device pixels; the first tile says how many per CSS px.
+        const first = tiles[0]!;
+        const scale = (await raster.size(first.dataUrl)).width / first.width;
+        const width = Math.round((padLeft + clip.width) * scale);
+        const height = Math.round((padTop + clip.height) * scale);
+        if (!(scale > 0) || width * height * 4 > budget) return null;
+        return await raster.compose(
+          width,
+          height,
+          tiles.map((tile) => ({
+            dataUrl: tile.dataUrl,
+            x: Math.round((padLeft + tile.x) * scale),
+            y: Math.round((padTop + tile.y) * scale),
+          })),
+        );
+      } finally {
+        await evaluate(restoreVisualRegion, { savedKey }).catch(() => undefined);
+      }
     },
     normalizeFont,
     async imageSize(dataUrl, maxPixels) {

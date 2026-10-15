@@ -26,7 +26,11 @@ export interface CaptureHost {
    * JSON result. The closure may be async; it must not reference anything outside itself.
    */
   evaluate<A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>>;
-  /** Pixels for one layer region, as a data URL; may scroll or isolate the driven page. */
+  /**
+   * Pixels for one layer region, as a data URL; may scroll or isolate the driven page. Hosts
+   * isolate the region with `isolateVisualRegion` / `restoreVisualRegion` around their pixel
+   * grab and frame it with `visualRegionClip`.
+   */
   captureVisualRegion(request: VisualRegionRequest): Promise<string | null>;
   /**
    * Response bytes the page already loaded (or the host can fetch for it), as a data URL.
@@ -49,9 +53,15 @@ export interface CaptureHost {
 }
 
 export interface VisualRegionRequest {
+  /** The snapshot's element table (`globalThis[stateKey][index]` is the region's element). */
   stateKey: string;
   index: number;
   layer: DomLayer;
+  /**
+   * The layer's box in document CSS px. `layer.rect` is relative to the capture root; this is
+   * the one place the root's offset is added back, so hosts never reconstruct it.
+   */
+  documentRect: { x: number; y: number; width: number; height: number };
   backgroundOnly: boolean;
   extent: { width: number; height: number };
   timeoutMs: number;

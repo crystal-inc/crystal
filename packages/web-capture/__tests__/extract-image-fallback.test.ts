@@ -44,6 +44,8 @@ function fakeHost(options: {
       (fn === (captureDomSnapshot as unknown)
         ? {
             layers: [imageLayer],
+            // An element capture: layer rects are relative to a root at this document position.
+            origin: { x: 5, y: 7 },
             width: 200,
             height: 100,
             background: 'rgb(255, 255, 255)',
@@ -75,7 +77,11 @@ describe('extractPageLayers image fallback', () => {
     const node = imageNode(out);
     expect(out.layerTree.assets).toEqual([{ id: node.assetId, dataUrl: CROP }]);
     expect(regions).toHaveLength(1);
-    expect(regions[0]).toMatchObject({ backgroundOnly: false, layer: imageLayer });
+    expect(regions[0]).toMatchObject({
+      backgroundOnly: false,
+      layer: imageLayer,
+      documentRect: { x: 15, y: 27, width: 30, height: 40 },
+    });
     expect(out.missingImages).toBe(0);
     expect(out.warnings).toEqual([]);
   });

@@ -14,6 +14,8 @@ const region = (rect: DomLayer['rect']): VisualRegionRequest => ({
   stateKey: 'state',
   index: 0,
   layer: { rect } as DomLayer,
+  // The in-page host (removed with the in-page capture) still adds its own origin to layer.rect.
+  documentRect: rect,
   backgroundOnly: false,
   extent: { width: 1000, height: 1000 },
   timeoutMs: 1000,

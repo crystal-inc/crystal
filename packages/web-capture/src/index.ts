@@ -34,6 +34,13 @@ export { fetchAssetInPage } from './in-page/fetch-asset';
 export { rasterizeSvgFillInPage } from './in-page/rasterize-svg-fill';
 export { releaseCaptureState } from './in-page/release-state';
 export {
+  isolateVisualRegion,
+  restoreVisualRegion,
+  visualRegionClip,
+  type IsolateVisualRegionArgs,
+  type VisualRegionClip,
+} from './in-page/visual-region';
+export {
   createFontNormalizer,
   type FontWasmLoaders,
   type NormalizedFont,
