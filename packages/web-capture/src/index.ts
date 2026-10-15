@@ -28,6 +28,7 @@ export type {
   CaptureResult,
 } from './capture-options';
 export { DEFAULT_CAPTURE_LIMITS, type CaptureLimits } from './capture-limits';
+export { assertCapturePixelBudget } from './pipeline/pixel-budget';
 export { raceAbort, withinMs } from './capture-deadline';
 export { fetchAssetInPage } from './in-page/fetch-asset';
 export { rasterizeSvgFillInPage } from './in-page/rasterize-svg-fill';

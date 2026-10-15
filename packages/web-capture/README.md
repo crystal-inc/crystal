@@ -11,6 +11,8 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   capture) → `extractPageLayers` → unfold scroll states (full-height page
   captures only) → embed source fonts. One `maxCaptureMs` deadline covers it all.
   Launching, navigating, screenshots and network policy stay with the host.
+  `assertCapturePixelBudget` is exported so a host can refuse an over-budget
+  viewport before it launches a browser.
 - Everything that needs a browser driver goes through the `CaptureHost` port:
   `evaluate` (run a self-contained closure in the page), visual regions, loaded
   assets and stylesheets, font normalization and image size.
