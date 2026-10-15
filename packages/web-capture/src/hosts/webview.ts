@@ -4,7 +4,9 @@ import {
   type LoadedAssetKind,
   type LoadedStyleSheet,
 } from '../capture-host';
-import { DEFAULT_CAPTURE_LIMITS } from '../capture-limits';
+import { DEFAULT_CAPTURE_LIMITS, type CaptureLimits } from '../capture-limits';
+import { fetchAssetInPage } from '../in-page/fetch-asset';
+import { rasterHeaderSize } from '../raster-header-size';
 import {
   isolateVisualRegion,
   restoreVisualRegion,
@@ -30,10 +32,6 @@ export class CaptureTooLargeError extends Error {
  * step bounds itself well inside it; this only keeps a call from outliving the capture.
  */
 const NATIVE_EVALUATE_MS = 120_000;
-const EVALUATE_TIMEOUT_MS = Math.min(
-  DEFAULT_CAPTURE_LIMITS.maxCaptureMs,
-  NATIVE_EVALUATE_MS,
-);
 
 const NATIVE_KIND: Readonly<Record<LoadedAssetKind, string>> = {
   Image: 'image',
@@ -48,6 +46,24 @@ const NATIVE_KIND: Readonly<Record<LoadedAssetKind, string>> = {
  */
 function closureSource(fn: (arg: never) => unknown): string {
   return `((__name) => (${fn.toString()}))((target) => target)`;
+}
+
+/** Whether a fetched body's media type is one `kind` accepts (the native fetch's own rule). */
+function acceptsKind(dataUrl: string, kind: LoadedAssetKind): boolean {
+  const essence = /^data:([^;,]*)/i.exec(dataUrl)?.[1]?.trim().toLowerCase() ?? '';
+  if (kind === 'Image') return essence.startsWith('image/');
+  if (kind === 'Stylesheet') return essence === 'text/css';
+  return (
+    essence.startsWith('font/') ||
+    [
+      'application/font-woff',
+      'application/font-woff2',
+      'application/x-font-ttf',
+      'application/x-font-otf',
+      'application/vnd.ms-fontobject',
+      'application/octet-stream',
+    ].includes(essence)
+  );
 }
 
 /** The bytes of a `data:` URL; throws when it is not a well-formed one. */
@@ -108,20 +124,31 @@ export const browserRegionRaster: RegionRaster = {
   },
 };
 
+export interface WebViewCaptureHostOptions {
+  /** The limits the capture runs under; the same object passed to `capturePage`. */
+  limits?: CaptureLimits;
+  raster?: RegionRaster;
+}
+
 /**
  * `CaptureHost` over one hidden WebView capture session, reached through an injected command
  * transport (`invoke`; Tauri's in `apps/native`, whose session is `capture_session.rs`):
  * closures run in the session's isolated content world, regions are snapshotted from its
- * viewport and assets are fetched natively with the profile's cookies. Opening and closing the
- * session is the caller's business.
+ * viewport, and an asset is read in the page first (WebKit's cache, the page's credentials)
+ * and only then fetched natively with the profile's cookies. Opening and closing the session
+ * is the caller's business.
  */
 export function createWebViewCaptureHost(
   invoke: NativeInvoke,
   sessionId: string,
   normalizeFont: CaptureHost['normalizeFont'],
-  raster: RegionRaster = browserRegionRaster,
+  {
+    limits = DEFAULT_CAPTURE_LIMITS,
+    raster = browserRegionRaster,
+  }: WebViewCaptureHostOptions = {},
 ): CaptureHost {
   let n = 0;
+  const evaluateTimeoutMs = Math.min(limits.maxCaptureMs, NATIVE_EVALUATE_MS);
 
   const evaluate = async <A, R>(
     fn: (arg: A) => R,
@@ -133,7 +160,7 @@ export function createWebViewCaptureHost(
         sessionId,
         source: closureSource(fn),
         argJson: JSON.stringify(arg) ?? 'null',
-        timeoutMs: EVALUATE_TIMEOUT_MS,
+        timeoutMs: evaluateTimeoutMs,
       });
     } catch (cause) {
       if (cause === 'evaluate-timeout')
@@ -148,10 +175,35 @@ export function createWebViewCaptureHost(
     return JSON.parse(json) as Awaited<R>;
   };
 
+  /**
+   * The page's own fetch: a same-origin or CORS asset comes from WebKit's cache with the page's
+   * credentials and costs no IPC. It gets half the step's budget so a stalled one still leaves
+   * the native fetch room inside the caller's `maxEvaluateMs` guard.
+   */
+  const readInPage = async (
+    url: string,
+    kind: LoadedAssetKind,
+  ): Promise<string | null> => {
+    try {
+      const dataUrl = await evaluate(fetchAssetInPage, {
+        url,
+        cap: limits.maxSingleResourceBytes,
+        timeout: Math.max(1, Math.floor(limits.maxEvaluateMs / 2)),
+      });
+      return typeof dataUrl === 'string' && acceptsKind(dataUrl, kind)
+        ? dataUrl
+        : null;
+    } catch {
+      return null;
+    }
+  };
+
   const readLoadedAsset = async (
     url: string,
     kind: LoadedAssetKind,
   ): Promise<string | null> => {
+    const inPage = await readInPage(url, kind);
+    if (inPage) return inPage;
     try {
       const dataUrl = await invoke('capture_session_fetch', {
         sessionId,
@@ -167,7 +219,8 @@ export function createWebViewCaptureHost(
   return {
     newStateKey: () => `__crystalCapture_${Date.now().toString(36)}_${n++}`,
     evaluate,
-    // Native fetch is bounded by the session's call timeout; this port never rejects.
+    // Both reads are bounded (the page fetch by its timeout, native by the session's call
+    // timeout) and swallow their failures; this port never rejects.
     readLoadedAsset,
     async readStyleSheets() {
       // The page reads every stylesheet whose CSSOM it may — imported ones too — so only the
@@ -213,7 +266,7 @@ export function createWebViewCaptureHost(
         // Like the server: a sheet past the budget is skipped, and smaller ones still fit.
         if (
           total + bytes.byteLength >
-          DEFAULT_CAPTURE_LIMITS.maxTotalAssetBytes
+          limits.maxTotalAssetBytes
         )
           continue;
         total += bytes.byteLength;
@@ -241,15 +294,19 @@ export function createWebViewCaptureHost(
       const framed = visualRegionClip(documentRect);
       if (!framed) return null;
       const { clip, padLeft, padTop } = framed;
-      // Native snapshots only what fits in the viewport, so a larger region is tiled.
+      // Native snapshots only what fits in the viewport, so a larger region is tiled — in the
+      // layout viewport, which a classic scrollbar would leave narrower than the window.
       const viewport = await evaluate(
-        () => ({ width: innerWidth, height: innerHeight }),
+        () => ({
+          width: document.documentElement.clientWidth,
+          height: document.documentElement.clientHeight,
+        }),
         undefined,
       );
       const tileWidth = Math.floor(viewport.width);
       const tileHeight = Math.floor(viewport.height);
       if (!(tileWidth > 0 && tileHeight > 0)) return null;
-      const budget = DEFAULT_CAPTURE_LIMITS.maxSnapshotBytes;
+      const budget = limits.maxSnapshotBytes;
       // Even at one device pixel per CSS px the region would not fit the pixel budget.
       if ((clip.width + padLeft) * (clip.height + padTop) * 4 > budget)
         return null;
@@ -314,6 +371,10 @@ export function createWebViewCaptureHost(
     normalizeFont,
     async imageSize(dataUrl, maxPixels) {
       try {
+        // The page chose these bytes: refuse a declared size past the budget, or one that
+        // cannot be read, before anything decodes them in this process.
+        const declared = rasterHeaderSize(dataUrlBytes(dataUrl));
+        if (!declared || declared.width * declared.height > maxPixels) return null;
         const bitmap = await createImageBitmap(
           await (await fetch(dataUrl)).blob(),
         );
