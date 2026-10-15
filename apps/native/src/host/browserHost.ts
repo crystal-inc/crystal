@@ -1,16 +1,32 @@
 import {
   normalizeBrowserUrl,
   type BrowserCaptureError,
-  type BrowserPickerAction,
+  type BrowserCaptureRequest,
   type BrowserCaptureResult,
+  type BrowserPickerAction,
+  type BrowserSessionCaptureResult,
   type BrowserHost,
   type BrowserState,
   type BrowserViewRect,
 } from '@repo/product/platform';
+import {
+  assertCapturePixelBudget,
+  CaptureLimitError,
+  CaptureRootNotFoundError,
+  CaptureTimeoutError,
+  capturePage,
+  DEFAULT_CAPTURE_LIMITS,
+  type CaptureHost,
+} from '@repo/web-capture';
 import type {
   CaptureTarget,
   PickedElement,
 } from '@repo/web-capture/bridge/protocol';
+import { createWorkerFontNormalizer } from './fontNormalizerClient';
+import {
+  CaptureTooLargeError,
+  createWebViewCaptureHost,
+} from './webViewCaptureHost';
 
 type NativeInvoke = (
   command: string,
@@ -77,6 +93,10 @@ const CAPTURE_MESSAGES = {
   'capture-timeout': 'The page took too long to capture.',
   'capture-too-large': 'This page is too large to capture.',
   'capture-failed': 'This page could not be captured.',
+  'root-not-found': "This element isn't on a fresh load of the page.",
+  limit: 'This page exceeds the capture limits.',
+  unavailable: 'Page capture is not available.',
+  busy: 'Another capture is still running. Try again when it finishes.',
 } as const;
 
 const MAX_CAPTURE_MESSAGE = 512;
@@ -90,12 +110,12 @@ const BUNDLE_CAPTURE_ERRORS: Readonly<Record<string, BrowserCaptureError>> = {
 
 function captureFailure(
   error: keyof typeof CAPTURE_MESSAGES,
-): BrowserCaptureResult {
+): BrowserCaptureResult & { ok: false } {
   return { ok: false, error, message: CAPTURE_MESSAGES[error] };
 }
 
 /** Native rejections are plain strings; anything unrecognized is a failed capture. */
-function captureRejection(cause: unknown): BrowserCaptureResult {
+function captureRejection(cause: unknown): BrowserSessionCaptureResult {
   return captureFailure(
     cause === 'stale-document' ||
       cause === 'capture-timeout' ||
@@ -106,7 +126,7 @@ function captureRejection(cause: unknown): BrowserCaptureResult {
 }
 
 /** The bundle's `CaptureResponse` JSON, relayed verbatim by native. */
-function captureResponse(value: unknown): BrowserCaptureResult {
+function captureResponse(value: unknown): BrowserSessionCaptureResult {
   let parsed: unknown;
   try {
     parsed = typeof value === 'string' ? JSON.parse(value) : undefined;
@@ -145,6 +165,36 @@ function captureResponse(value: unknown): BrowserCaptureResult {
       ? response.message
       : CAPTURE_MESSAGES['capture-failed'];
   return { ok: false, error, message };
+}
+
+/** Hidden capture sessions native allows at once (`MAX_SESSIONS` in `capture_session.rs`). */
+const MAX_CAPTURE_SESSIONS = 2;
+
+/** Why native refused to open a capture session; anything unlisted is a failed capture. */
+const OPEN_FAILURES: Readonly<Record<string, keyof typeof CAPTURE_MESSAGES>> = {
+  'capture-session-limit': 'busy',
+  'capture-session-unsupported': 'unavailable',
+  'invalid-viewport': 'limit',
+};
+
+function hasCause(error: unknown, type: abstract new (...args: never[]) => Error) {
+  for (let at = error, depth = 0; at && depth < 8; depth++) {
+    if (at instanceof type) return true;
+    at = (at as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/** A `capturePage` rejection as the product's failure vocabulary. */
+function pageCaptureFailure(error: unknown): BrowserCaptureResult {
+  if (error instanceof CaptureRootNotFoundError)
+    return captureFailure('root-not-found');
+  if (error instanceof CaptureTimeoutError)
+    return captureFailure('capture-timeout');
+  if (error instanceof CaptureLimitError) return captureFailure('limit');
+  if (hasCause(error, CaptureTooLargeError))
+    return captureFailure('capture-too-large');
+  return captureFailure('capture-failed');
 }
 
 function browserState(value: unknown): BrowserWireState {
@@ -200,6 +250,17 @@ function browserBounds(rect: BrowserViewRect): BrowserViewRect {
   return rect;
 }
 
+export interface NativeBrowserHostOptions {
+  /** Font normalization for page captures; defaults to a Web Worker running the wasm. */
+  readonly normalizeFont?: CaptureHost['normalizeFont'];
+}
+
+function createFontWorker() {
+  return new Worker(new URL('./fontNormalizer.worker.ts', import.meta.url), {
+    type: 'module',
+  });
+}
+
 /** Browser IPC stays in the composition root; native owns the untrusted guest. */
 export function createNativeBrowserHost(
   invoke: NativeInvoke,
@@ -207,10 +268,70 @@ export function createNativeBrowserHost(
   openExternal: (url: string) => Promise<void> = async () => {
     throw new Error('System browser unavailable.');
   },
+  options: NativeBrowserHostOptions = {},
 ): BrowserHost {
+  const normalizeFont =
+    options.normalizeFont ?? createWorkerFontNormalizer(createFontWorker);
+  let activeCaptures = 0;
   return {
     async openExternal(url) {
       await openExternal(normalizeBrowserUrl(url));
+    },
+    // A fresh hidden load of the page, never the visible session: the user's scroll, state and
+    // open overlays stay out of the capture, and the guest is never restyled under them.
+    async capturePage(request: BrowserCaptureRequest) {
+      let url: string;
+      const viewport = {
+        width: Math.round(request.viewport.width),
+        height: Math.round(request.viewport.height),
+        pixelRatio: request.viewport.pixelRatio,
+      };
+      try {
+        url = normalizeBrowserUrl(request.url);
+        assertCapturePixelBudget(
+          viewport.width,
+          viewport.height,
+          viewport.pixelRatio,
+          DEFAULT_CAPTURE_LIMITS,
+        );
+      } catch (error) {
+        return error instanceof CaptureLimitError
+          ? captureFailure('limit')
+          : captureFailure('capture-failed');
+      }
+      if (activeCaptures >= MAX_CAPTURE_SESSIONS) return captureFailure('busy');
+      activeCaptures++;
+      try {
+        let sessionId: unknown;
+        try {
+          sessionId = await invoke('capture_session_open', { url, ...viewport });
+        } catch (cause) {
+          return captureFailure(
+            (typeof cause === 'string' && OPEN_FAILURES[cause]) ||
+              'capture-failed',
+          );
+        }
+        if (typeof sessionId !== 'string') return captureFailure('capture-failed');
+        try {
+          const { layerTree, warnings } = await capturePage(
+            createWebViewCaptureHost(invoke, sessionId, normalizeFont),
+            {
+              viewport: { ...viewport, fullHeight: true },
+              ...(request.rootPath ? { root: { path: request.rootPath } } : {}),
+            },
+          );
+          return { ok: true, layerTree, warnings };
+        } catch (error) {
+          return pageCaptureFailure(error);
+        } finally {
+          // Idempotent natively; a failed close leaves the session to its idle timeout.
+          await invoke('capture_session_close', { sessionId }).catch(
+            () => undefined,
+          );
+        }
+      } finally {
+        activeCaptures--;
+      }
     },
     create({ id, initialUrl = null, initialHtml, onOpenUrl, onFocusAddress }) {
       let state: BrowserState = {

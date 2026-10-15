@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
@@ -21,6 +22,14 @@ export const nativePlatformTarget: PlatformTarget = { host: 'tauri' };
 export { nativeDevServer };
 const nativeDevAuthority = `${nativeDevServer.host}:${nativeDevServer.port}`;
 const workspaceRoot = resolve(__dirname, '../..');
+// The harfbuzzjs build `@repo/web-capture` instances fonts with (its Node loaders read the same
+// `harfbuzz-subset.wasm`). harfbuzzjs exports no subpath for the wasm, so the font worker
+// imports it through this directory alias.
+const harfbuzzjsDist = dirname(
+  createRequire(
+    resolve(workspaceRoot, 'packages/web-capture/package.json'),
+  ).resolve('harfbuzzjs'),
+);
 
 /** Browser preview talks to its own origin (the proxy below) and to local documents. */
 export const browserPreviewEnv = {
@@ -102,6 +111,7 @@ export default defineConfig({
     alias: {
       '@': resolve(__dirname, '../../packages/client/product/src'),
       '@repo/render-core': resolve(__dirname, '../../packages/render-core'),
+      '@harfbuzzjs-dist': harfbuzzjsDist,
     },
     extensions: viteExtensions(nativePlatformTarget),
   },
@@ -125,6 +135,8 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
   ],
+  // The font worker lazy-loads wawoff2, and code-splitting needs ES module workers.
+  worker: { format: 'es' },
   optimizeDeps: {
     include: ['kiwi-schema', 'pako', 'jszip'],
     // HarfBuzz resolves its WASM beside import.meta.url. Prebundling moves the
