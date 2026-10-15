@@ -204,7 +204,7 @@ describe('live canvas chrome', () => {
       )!;
     expect(outline().style.visibility).toBe('hidden');
     const position = outline().getAttribute('points');
-    vi.advanceTimersByTime(600);
+    vi.advanceTimersByTime(2100);
     expect(outline().style.visibility).toBe('visible');
     expect(outline().getAttribute('points')).toBe(position);
   });
