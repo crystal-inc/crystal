@@ -129,7 +129,14 @@ export interface ShiftVisualRegionArgs {
  * out differently while photographed. So the first shift measures the region and every rendered
  * `absolute`/`fixed` descendant (shadow trees included) before and after, and refuses unless all
  * moved by exactly the offset at the same size. The before/after layouts happen inside this one
- * task, so a refused shift is never rendered and no ResizeObserver sees it. Self-contained.
+ * task, so a refused shift is never rendered and no ResizeObserver sees it.
+ *
+ * What cannot be measured is decided from computed styles, as isolation left them, and refused:
+ * a `::before`/`::after` that is `absolute` or `fixed` with no containing block between it and
+ * the region (inclusive); a negative `z-index` (element or pseudo) with no stacking context
+ * between it and the region — the translate would make the region one and paint it over the
+ * region's background; and a `fixed` background anywhere in the region, which a transform turns
+ * into `scroll`. Self-contained.
  */
 export function shiftVisualRegion({
   stateKey,
@@ -207,36 +214,167 @@ export function shiftVisualRegion({
   const x = scrollX;
   const y = scrollY;
   if (shift.neutral === null) {
+    settle();
     const probes: Element[] = [target];
-    const visit = (root: Element | ShadowRoot) => {
-      for (const el of Array.from(root.children)) {
-        const position = getComputedStyle(el).position;
+    // A translate makes the region a containing block (of `absolute` descendants when it is not
+    // positioned, of `fixed` ones always) and a stacking context. Out-of-flow elements are
+    // measured below; what cannot be measured — a pseudo-element's box, the paint order — is
+    // decided from the computed styles of the region as isolation left it.
+    const style = (el: Element, pseudo?: string) =>
+      getComputedStyle(el, pseudo);
+    const some = (value: string, words: readonly string[]) =>
+      value.split(/[\s,]+/).some((word) => words.includes(word));
+    const changed = (value: string | undefined, none: string) =>
+      value !== undefined && value !== '' && value !== none;
+    /** Contains `fixed` (and so `absolute`) descendants without being positioned. */
+    const containsFixed = (cs: CSSStyleDeclaration) =>
+      changed(cs.transform, 'none') ||
+      changed(cs.translate, 'none') ||
+      changed(cs.rotate, 'none') ||
+      changed(cs.scale, 'none') ||
+      changed(cs.perspective, 'none') ||
+      changed(cs.filter, 'none') ||
+      changed(cs.backdropFilter, 'none') ||
+      changed(
+        (cs as unknown as Record<string, string>).webkitBackdropFilter,
+        'none',
+      ) ||
+      some(cs.contain, ['layout', 'paint', 'strict', 'content']) ||
+      some(cs.containerType ?? '', ['size', 'inline-size']) ||
+      some(cs.contentVisibility ?? '', ['auto', 'hidden']) ||
+      some(cs.willChange, [
+        'transform',
+        'translate',
+        'rotate',
+        'scale',
+        'perspective',
+        'filter',
+        'backdrop-filter',
+        'contain',
+      ]);
+    const containsAbsolute = (cs: CSSStyleDeclaration) =>
+      cs.position !== 'static' || containsFixed(cs);
+    const zIndexApplies = (cs: CSSStyleDeclaration, parent: Element | null) =>
+      cs.position !== 'static' ||
+      (parent !== null && /(^|-)(flex|grid)$/.test(style(parent).display));
+    /** Forms a stacking context; `parent` is its box parent, for the flex/grid item rule. */
+    const stacks = (cs: CSSStyleDeclaration, parent: Element | null) =>
+      cs.position === 'fixed' ||
+      cs.position === 'sticky' ||
+      (cs.zIndex !== 'auto' && zIndexApplies(cs, parent)) ||
+      Number(cs.opacity) < 1 ||
+      changed(cs.mixBlendMode, 'normal') ||
+      cs.isolation === 'isolate' ||
+      changed(cs.clipPath, 'none') ||
+      changed(cs.maskImage, 'none') ||
+      changed(
+        (cs as unknown as Record<string, string>).webkitMaskImage,
+        'none',
+      ) ||
+      changed(
+        (cs as unknown as Record<string, string>).viewTransitionName,
+        'none',
+      ) ||
+      containsFixed(cs) ||
+      some(cs.willChange, [
+        'opacity',
+        'mix-blend-mode',
+        'isolation',
+        'clip-path',
+        'mask',
+        'mask-image',
+      ]);
+    const negative = (cs: CSSStyleDeclaration, parent: Element | null) =>
+      cs.zIndex !== 'auto' &&
+      Number(cs.zIndex) < 0 &&
+      zIndexApplies(cs, parent);
+    /**
+     * Inside the region: does some element from the region down to here already contain an
+     * `absolute` / a `fixed` box, or already stack its descendants? A box whose answer is no is
+     * re-parented onto the region by the translate.
+     */
+    interface Inside {
+      absolute: boolean;
+      fixed: boolean;
+      stacked: boolean;
+    }
+    const fixedBackground = (cs: CSSStyleDeclaration) =>
+      some(cs.backgroundAttachment, ['fixed']);
+    /** Whether `el` (with `inside` describing its ancestors in the region) keeps its paint. */
+    const keeps = (el: Element, own: CSSStyleDeclaration, inside: Inside) => {
+      if (fixedBackground(own)) return false;
+      for (const pseudo of ['::before', '::after']) {
+        const cs = style(el, pseudo);
         if (
-          (position === 'absolute' || position === 'fixed') &&
+          cs.display === 'none' ||
+          cs.content === 'none' ||
+          cs.content === 'normal'
+        )
+          continue;
+        if (fixedBackground(cs)) return false;
+        if (cs.position === 'absolute' && !inside.absolute) return false;
+        if (cs.position === 'fixed' && !inside.fixed) return false;
+        if (negative(cs, el) && !inside.stacked) return false;
+      }
+      return true;
+    };
+    const within = (
+      cs: CSSStyleDeclaration,
+      parent: Element | null,
+      inside: Inside,
+    ) => ({
+      absolute: inside.absolute || containsAbsolute(cs),
+      fixed: inside.fixed || containsFixed(cs),
+      stacked: inside.stacked || stacks(cs, parent),
+    });
+    const visit = (
+      root: Element | ShadowRoot,
+      parent: Element,
+      inside: Inside,
+    ): boolean => {
+      for (const el of Array.from(root.children)) {
+        const cs = style(el);
+        // Nothing under `display: none` is rendered, pseudo-elements included.
+        if (cs.display === 'none') continue;
+        if (negative(cs, parent) && !inside.stacked) return false;
+        if (
+          (cs.position === 'absolute' || cs.position === 'fixed') &&
           el.getClientRects().length > 0
         )
           probes.push(el);
-        if (el.shadowRoot) visit(el.shadowRoot);
-        visit(el);
+        const own = within(cs, parent, inside);
+        if (!keeps(el, cs, own)) return false;
+        if (el.shadowRoot && !visit(el.shadowRoot, el, own)) return false;
+        if (!visit(el, el, own)) return false;
       }
+      return true;
     };
-    if (target.shadowRoot) visit(target.shadowRoot);
-    visit(target);
-    settle();
-    const before = probes.map((el) => el.getBoundingClientRect());
-    move();
-    const near = (a: number, b: number) => Math.abs(a - b) <= 0.05;
-    shift.neutral = probes.every((el, at) => {
-      const was = before[at]!;
-      const now = el.getBoundingClientRect();
-      return (
-        near(now.x - was.x, dx) &&
-        near(now.y - was.y, dy) &&
-        near(now.width, was.width) &&
-        near(now.height, was.height)
-      );
+    const cs = style(target);
+    const inside = within(cs, target.parentElement, {
+      absolute: false,
+      fixed: false,
+      stacked: false,
     });
-  } else move();
+    const keepsPaint =
+      keeps(target, cs, inside) &&
+      (!target.shadowRoot || visit(target.shadowRoot, target, inside)) &&
+      visit(target, target, inside);
+    if (keepsPaint) {
+      const before = probes.map((el) => el.getBoundingClientRect());
+      move();
+      const near = (a: number, b: number) => Math.abs(a - b) <= 0.05;
+      shift.neutral = probes.every((el, at) => {
+        const was = before[at]!;
+        const now = el.getBoundingClientRect();
+        return (
+          near(now.x - was.x, dx) &&
+          near(now.y - was.y, dy) &&
+          near(now.width, was.width) &&
+          near(now.height, was.height)
+        );
+      });
+    } else shift.neutral = false;
+  } else if (shift.neutral) move();
   if (!shift.neutral || scrollX !== x || scrollY !== y) {
     settle();
     return false;

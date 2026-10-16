@@ -53,10 +53,14 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     out of view is brought under it by `shiftVisualRegion`, which composes an
     offset onto the region element's own `translate` (restored with the rest of
     its styles). A translate makes that element the containing block of its
-    out-of-flow descendants, so the shift first checks that the region and every
-    `absolute` / `fixed` descendant move by exactly the offset; a region with a
-    descendant laid out against an ancestor or the viewport refuses it, and that
-    region is scrolled to instead, the scroll put back afterwards. It reads an
+    out-of-flow descendants and a stacking context, so the shift first checks
+    that the region and every `absolute` / `fixed` descendant move by exactly
+    the offset, and refuses when a `::before` / `::after` in the region is laid
+    out against an ancestor or the viewport, when a negative `z-index` would be
+    pulled above the region's background (the region not already stacking it),
+    or when anything in the region has a `fixed` background. A refused region is
+    scrolled to instead — instantly, whatever the page's `scroll-behavior` — and
+    the scroll put back the same way before the grab answers. It reads an
     asset with the page's own fetch first and asks native only when that fails,
     and refuses an image whose header declares more pixels than the budget
     before decoding it.
