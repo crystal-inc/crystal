@@ -77,30 +77,152 @@ const button = (name: string) =>
     (b) => b.textContent === name || b.getAttribute('aria-label') === name,
   )!;
 
+const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+const key = (k: string) =>
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+const piece = (box: HTMLElement, part: 'padding' | 'content' | 'edge') =>
+  box.querySelector<HTMLElement>(`[data-part="${part}"]`)!;
+/** The alpha of an `rgba(17, 19, 24, a)` ink tint. */
+const inkAlpha = (css: string) => Number(/rgba\(17, 19, 24, ([\d.]+)\)/.exec(css)?.[1] ?? NaN);
+
 describe('picker overlay', () => {
-  it('draws the selection in ink with a white halo and a light wash, never blue', () => {
+  it('paints the selection on the element in ink, with a white halo, never as a bare frame', () => {
     const { picker, span } = setup();
     picker.setPicking(true);
     click(span);
-    move(span);
-    const { hover, selected, label, pill } = parts();
-    expect(selected.style.borderStyle).toBe('solid');
-    expect(selected.style.borderWidth).toBe('1.5px');
-    expect(selected.style.borderColor).toMatch(INK);
+    const { selected, label, pill } = parts();
+    expect(selected.style.display).toBe('block');
+    expect(piece(selected, 'content').style.backgroundColor).toMatch(/rgba\(17, 19, 24, /);
+    expect(piece(selected, 'edge').style.boxShadow).toMatch(/inset/);
+    expect(piece(selected, 'edge').style.boxShadow).toMatch(INK);
     expect(selected.style.boxShadow).toMatch(WHITE);
-    expect(selected.style.background).toMatch(/rgba\(17, 19, 24, 0?\.06\)/);
-    expect(hover.style.borderStyle).toBe('dashed');
-    expect(hover.style.borderWidth).toBe('1.5px');
-    expect(hover.style.borderColor).toMatch(INK);
-    expect(hover.style.boxShadow).toMatch(WHITE);
-    expect(hover.style.backgroundColor === '' || hover.style.background.includes('transparent')).toBe(true);
     expect(label.style.backgroundColor).toMatch(INK);
     expect(label.style.color).toMatch(WHITE);
     expect(label.style.borderRadius).toBe('6px');
-    expect(label.textContent).toBe('span · 200×50');
+    expect(label.textContent).toBe('span · text “Go” · 200×50');
     expect(pill.style.backgroundColor).toMatch(INK);
     expect(pill.style.color).toMatch(WHITE);
     expect(pill.style.borderRadius).toBe('8px');
+  });
+
+  it('fills the border box with its own corners, the padding band and the content box', () => {
+    const { picker, span } = setup({ x: 100, y: 100, width: 200, height: 50 });
+    span.style.cssText =
+      'padding:10px 20px;border:2px solid;border-top-left-radius:12px;border-bottom-right-radius:50%;clip-path:inset(1px round 4px)';
+    picker.setPicking(true);
+    click(span);
+    const { selected } = parts();
+    expect([selected.style.left, selected.style.top, selected.style.width, selected.style.height])
+      .toEqual(['100px', '100px', '200px', '50px']);
+    // Horizontal radii, then vertical; a percentage resolves against the box's own sides.
+    expect(selected.style.borderRadius).toBe('12px 0px 100px 0px / 12px 0px 25px 0px');
+    expect(selected.style.clipPath).toBe('inset(1px round 4px)');
+    const content = piece(selected, 'content');
+    expect([content.style.left, content.style.top, content.style.width, content.style.height])
+      .toEqual(['22px', '12px', '156px', '26px']);
+    // The content box's corners are the border box's minus the band.
+    expect(content.style.borderRadius).toBe('0px 0px 78px 0px / 0px 0px 13px 0px');
+    const band = piece(selected, 'padding');
+    expect(band.style.display).toBe('block');
+    expect(band.style.backgroundImage).toMatch(/repeating-linear-gradient/);
+    expect(band.style.clipPath).toContain('evenodd');
+    expect(band.style.clipPath).toContain('22px 12px, 22px 38px, 178px 38px, 178px 12px');
+  });
+
+  it('draws no band for an element without padding or border, and skips an SVG clip reference', () => {
+    const { picker, span } = setup();
+    span.style.cssText = 'clip-path:url(#mask)';
+    picker.setPicking(true);
+    click(span);
+    const { selected } = parts();
+    expect(piece(selected, 'padding').style.display).toBe('none');
+    expect(selected.style.clipPath).toBe('');
+    const content = piece(selected, 'content');
+    expect([content.style.width, content.style.height]).toEqual(['200px', '50px']);
+  });
+
+  it('tells hover from the selection: a lighter wash and a fainter edge', async () => {
+    const { picker, span } = setup();
+    document.body.insertAdjacentHTML('beforeend', '<p id="other">Other</p>');
+    const other = document.getElementById('other')!;
+    rects.set(other, { x: 10, y: 300, width: 300, height: 20 });
+    picker.setPicking(true);
+    click(span);
+    move(other);
+    await frame();
+    const { hover, selected } = parts();
+    expect(hover.style.display).toBe('block');
+    expect(hover.style.top).toBe('300px');
+    const hoverTint = inkAlpha(piece(hover, 'content').style.backgroundColor);
+    const selectedTint = inkAlpha(piece(selected, 'content').style.backgroundColor);
+    expect(hoverTint).toBeGreaterThan(0);
+    expect(selectedTint).toBeGreaterThan(hoverTint * 1.5);
+    expect(piece(selected, 'edge').style.boxShadow).toMatch(/^inset 0(px)? 0(px)? 0(px)? 1\.5px/);
+    expect(piece(hover, 'edge').style.boxShadow).toMatch(/^inset 0(px)? 0(px)? 0(px)? 1px rgba\(17, ?19, ?24, ?0?\.\d+\)/);
+    // Hovering the selection itself does not stack a second wash on it.
+    move(span);
+    await frame();
+    expect(hover.style.display).toBe('none');
+  });
+
+  it('redraws hover at most once per animation frame', async () => {
+    const { picker, span } = setup();
+    picker.setPicking(true);
+    await frame();
+    const raf = vi.spyOn(window, 'requestAnimationFrame');
+    move(span);
+    move(document.getElementById('b')!);
+    move(span);
+    expect(raf).toHaveBeenCalledTimes(1);
+    expect(parts().hover.style.display).toBe('none');
+    await frame();
+    expect(parts().hover.style.display).toBe('block');
+  });
+
+  it.each([
+    ['<img id="t" alt="Team photo at the offsite">', 'img · image “Team photo at the offsite” · 320×200', 320],
+    ['<p id="t">We build <b>tools</b> for people who make interfaces</p>', 'p · text “We build tools for people w…” · 320×200', 320],
+    ['<button id="t">Get started</button>', 'button · “Get started” · 320×200', 320],
+    ['<section id="t"><h2>Pricing</h2><div>Plans</div></section>', 'section · whole section · 1000×200', 1000],
+    ['<div id="t"><h2>Pricing</h2><div>Plans</div></div>', 'div · whole section · 1000×200', 1000],
+    ['<nav id="t"><a>Home</a><a>Docs</a></nav>', 'nav · navigation · 320×200', 320],
+    ['<div id="t"><div>a</div><div>b</div><div>c</div></div>', 'div · group of 3 · 320×200', 320],
+  ])('names what is hovered: %s', async (html, text, width) => {
+    document.body.innerHTML = html;
+    const picker = createPicker(() => {});
+    live.push(picker);
+    const target = document.getElementById('t')!;
+    rects.set(target, { x: 10, y: 100, width, height: 200 });
+    picker.setPicking(true);
+    move(target);
+    await frame();
+    expect(parts().label.textContent).toBe(text);
+  });
+
+  it('names the body as the whole page', async () => {
+    const { picker } = setup();
+    rects.set(document.body, { x: 0, y: 0, width: 1024, height: 768 });
+    picker.setPicking(true);
+    move(document.body);
+    await frame();
+    expect(parts().label.textContent).toBe('body · whole page · 1024×768');
+  });
+
+  it('moves the fill and the label with ArrowUp / ArrowDown', async () => {
+    const { picker, span } = setup({ x: 110, y: 110, width: 40, height: 20 });
+    const btn = document.getElementById('b')!;
+    rects.set(btn, { x: 100, y: 100, width: 120, height: 40 });
+    picker.setPicking(true);
+    move(span);
+    await frame();
+    click(span);
+    key('ArrowUp');
+    const { selected, label } = parts();
+    expect([selected.style.left, selected.style.width]).toEqual(['100px', '120px']);
+    expect(label.textContent).toBe('button · “Go” · 120×40');
+    key('ArrowDown');
+    expect([selected.style.left, selected.style.width]).toEqual(['110px', '40px']);
+    expect(label.textContent).toBe('span · text “Go” · 40×20');
   });
 
   it('carries no blue in the overlay source', () => {
@@ -186,7 +308,7 @@ describe('picker overlay', () => {
     expect((root().querySelector('[role="progressbar"]') as HTMLElement).style.display).toBe('none');
   });
 
-  it('hides the pill and label when the selection is scrolled out of view', () => {
+  it('hides the pill and label when the selection is scrolled out of view', async () => {
     const { picker, span } = setup({ x: 100, y: -400, width: 200, height: 50 });
     picker.setPicking(true);
     click(span);
@@ -196,6 +318,7 @@ describe('picker overlay', () => {
     expect(selected.style.display).toBe('block');
     rects.set(span, { x: 100, y: 100, width: 200, height: 50 });
     window.dispatchEvent(new Event('scroll'));
+    await frame();
     expect(pill.style.display).toBe('flex');
   });
 

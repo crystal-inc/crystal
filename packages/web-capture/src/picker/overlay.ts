@@ -1,4 +1,5 @@
 import { CAPTURE_IGNORE_ATTRIBUTE } from '../dom-snapshot';
+import { elementHint, targetLabel } from './describe';
 
 /** What the action pill asks for. `clear` stays in the page; the rest go to native. */
 export type OverlayAction = 'insert' | 'copy' | 'clear';
@@ -10,22 +11,45 @@ export interface Overlay {
   destroy(): void;
 }
 
-// The app's own ink, with a white halo so the line reads on light and dark pages.
+// The app's own ink, with a white halo so the edge reads on light and dark pages.
 const INK = '#111318';
-const HALO = '0 0 0 1px #fff';
-const WASH = 'rgba(17,19,24,.06)';
 const FONT = 'system-ui,-apple-system,sans-serif';
 /** Pill ↔ selection gap and the inset kept from the viewport edge, CSS px. */
 const GAP = 6;
 const MARGIN = 4;
 
+type Kind = 'hover' | 'selected';
+
 /**
- * Outlines, the size label and the action pill live in a closed shadow root on a
+ * How each target is painted ON the element rather than around it: a tint over its content
+ * box, a hatched band over its padding + border, and an edge. Hover is the lighter wash;
+ * the selection is stronger and carries a solid ink edge. The hatch alternates ink and
+ * white so the band reads on light and dark pages alike.
+ */
+const PAINT: Record<Kind, { content: string; band: string; edge: string; halo: string }> = {
+  hover: {
+    content: 'rgba(17,19,24,.16)',
+    band: hatch(0.22, 0.28),
+    edge: 'inset 0 0 0 1px rgba(17,19,24,.55)',
+    halo: '0 0 0 1px rgba(255,255,255,.7)',
+  },
+  selected: {
+    content: 'rgba(17,19,24,.26)',
+    band: hatch(0.36, 0.32),
+    edge: `inset 0 0 0 1.5px ${INK}`,
+    halo: '0 0 0 1px #fff',
+  },
+};
+
+/**
+ * Outlines, the label and the action pill live in a closed shadow root on a
  * capture-ignored host, fixed over the viewport. Only the pill takes pointer
  * input, and only from trusted events. A press stops propagating at the pill, so
  * the page's target and bubbling listeners never see it; a page listener in the
  * capture phase on `window`/`document` still observes the click retargeted to
  * the host (it cannot see inside the closed root, nor forge a trusted press).
+ *
+ * Hover redraws at most once per animation frame; a selection change draws at once.
  */
 export function createOverlay(onAction: (action: OverlayAction) => void): Overlay {
   const host = document.createElement('div');
@@ -34,12 +58,9 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
   host.style.cssText =
     'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647';
   const root = host.attachShadow({ mode: 'closed' });
-  const boxes = {
-    hover: box('dashed', 'transparent'),
-    selected: box('solid', WASH),
-  };
+  const boxes = { hover: highlight('hover'), selected: highlight('selected') };
   const label = document.createElement('div');
-  label.style.cssText = `position:absolute;display:none;font:500 11px/16px ${FONT};color:#fff;background-color:${INK};padding:2px 6px;border-radius:6px;box-shadow:0 0 0 1px rgba(255,255,255,.14);white-space:nowrap`;
+  label.style.cssText = `position:absolute;display:none;font:500 11px/16px ${FONT};color:#fff;background-color:${INK};padding:2px 6px;border-radius:6px;box-shadow:0 0 0 1px rgba(255,255,255,.14);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:calc(100vw - ${2 * MARGIN}px);box-sizing:border-box`;
 
   let busy = false;
   const pill = document.createElement('div');
@@ -66,36 +87,40 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
   for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'auxclick'])
     pill.addEventListener(type, (event) => event.stopPropagation());
 
-  root.append(boxes.hover, boxes.selected, label, pill);
+  root.append(boxes.hover.root, boxes.selected.root, label, pill);
   document.documentElement.append(host);
-  const tracked: Record<'hover' | 'selected', Element | null> = { hover: null, selected: null };
+  const tracked: Record<Kind, Element | null> = { hover: null, selected: null };
+  /** The focus's hint is the element's, not its size's: computed once per element. */
+  let hinted: { el: Element; hint: string } | null = null;
+  let frame = 0;
+  /** The label names whichever target changed last: the hover, or a keyboard ↑/↓ walk. */
+  let labelFor: Kind = 'hover';
 
   const place = () => {
-    for (const kind of ['hover', 'selected'] as const) {
-      const el = tracked[kind];
-      const b = boxes[kind];
-      if (!el || !el.isConnected) {
-        b.style.display = 'none';
-        continue;
-      }
-      const r = el.getBoundingClientRect();
-      Object.assign(b.style, {
-        display: 'block',
-        left: `${r.x}px`,
-        top: `${r.y}px`,
-        width: `${r.width}px`,
-        height: `${r.height}px`,
-      });
-    }
+    cancelFrame();
+    // Read everything first, then write: one style/layout pass per frame.
+    const geometry = {
+      hover:
+        tracked.hover && tracked.hover !== tracked.selected ? measure(tracked.hover) : null,
+      selected: tracked.selected ? measure(tracked.selected) : null,
+    };
     const vw = document.documentElement.clientWidth || innerWidth;
     const vh = document.documentElement.clientHeight || innerHeight;
     const onScreen = (r: DOMRect) =>
       r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw;
-    const focus = tracked.hover ?? tracked.selected;
-    const focusRect = focus?.isConnected ? focus.getBoundingClientRect() : null;
+    const focus =
+      labelFor === 'selected' ? (tracked.selected ?? tracked.hover) : (tracked.hover ?? tracked.selected);
+    const focusRect =
+      (focus === tracked.selected ? geometry.selected?.rect : geometry.hover?.rect) ?? null;
+    let focusText = '';
     if (focus && focusRect && onScreen(focusRect)) {
+      if (hinted?.el !== focus) hinted = { el: focus, hint: elementHint(focus, vw, focusRect.width) };
+      focusText = targetLabel(focus, hinted.hint, focusRect.width, focusRect.height);
+    }
+    for (const kind of ['hover', 'selected'] as const) boxes[kind].draw(geometry[kind]);
+    if (focus && focusRect && focusText) {
       const r = focusRect;
-      label.textContent = `${focus.tagName.toLowerCase()} · ${Math.round(r.width)}×${Math.round(r.height)}`;
+      label.textContent = focusText;
       label.style.display = 'block';
       const own = label.getBoundingClientRect();
       const height = own.height || 20;
@@ -107,8 +132,7 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
         top: `${inside ? Math.max(0, r.y + 4) : above}px`,
       });
     } else label.style.display = 'none';
-    const selected = tracked.selected;
-    const selectedRect = selected?.isConnected ? selected.getBoundingClientRect() : null;
+    const selectedRect = geometry.selected?.rect ?? null;
     // Scrolled entirely out of view: hide rather than pin to the edge, where it
     // would act on something the user cannot see.
     if (selectedRect && onScreen(selectedRect)) {
@@ -129,11 +153,32 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
       });
     } else pill.style.display = 'none';
   };
-  addEventListener('scroll', place, true);
-  addEventListener('resize', place);
+  const schedule = () => {
+    if (frame) return;
+    if (typeof requestAnimationFrame !== 'function') return place();
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      place();
+    });
+  };
+  const cancelFrame = () => {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+  };
+  addEventListener('scroll', schedule, true);
+  addEventListener('resize', schedule);
   return {
     show(kind, el) {
-      tracked[kind] = el;
+      if (kind === 'hover') {
+        // A pointer move inside the same element changes nothing to draw.
+        if (tracked.hover === el) return;
+        tracked.hover = el;
+        if (el) labelFor = 'hover';
+        schedule();
+        return;
+      }
+      if (el && el !== tracked.selected) labelFor = 'selected';
+      tracked.selected = el;
       place();
     },
     setBusy(next) {
@@ -148,8 +193,9 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
       place();
     },
     destroy() {
-      removeEventListener('scroll', place, true);
-      removeEventListener('resize', place);
+      cancelFrame();
+      removeEventListener('scroll', schedule, true);
+      removeEventListener('resize', schedule);
       host.remove();
     },
   };
@@ -180,13 +226,114 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
   }
 }
 
-function box(style: 'solid' | 'dashed', background: string): HTMLDivElement {
-  const el = document.createElement('div');
-  // `border-radius` first: jsdom's CSS parser drops the whole declaration list when it
-  // follows the border longhands.
-  el.style.cssText = `position:absolute;display:none;box-sizing:border-box;border-radius:2px;border-width:1.5px;border-style:${style};border-color:${INK};box-shadow:${HALO};background:${background}`;
-  return el;
+type Corner = readonly [number, number];
+type Radii = readonly [Corner, Corner, Corner, Corner];
+
+/** Where a target paints, measured once per draw: its border box, insets and corners. */
+interface Geometry {
+  rect: DOMRect;
+  /** Border + padding per side, CSS px: the band between the border box and the content box. */
+  inset: { top: number; right: number; bottom: number; left: number };
+  /** Per corner `[rx, ry]` in CSS px, order top-left, top-right, bottom-right, bottom-left. */
+  radii: Radii;
+  /** The element's own `clip-path` when it can be replayed on a same-size box, else `''`. */
+  clipPath: string;
 }
+
+function measure(el: Element): Geometry | null {
+  if (!el.isConnected) return null;
+  const rect = el.getBoundingClientRect();
+  const cs = getComputedStyle(el);
+  const side = (s: 'Top' | 'Right' | 'Bottom' | 'Left') =>
+    px(cs.getPropertyValue(`border-${s.toLowerCase()}-width`)) +
+    px(cs.getPropertyValue(`padding-${s.toLowerCase()}`));
+  const corner = (c: string): Corner => {
+    const [h = '0', v = h] = cs.getPropertyValue(`border-${c}-radius`).trim().split(/\s+/);
+    return [length(h, rect.width), length(v, rect.height)];
+  };
+  const clip = cs.getPropertyValue('clip-path').trim();
+  return {
+    rect,
+    inset: { top: side('Top'), right: side('Right'), bottom: side('Bottom'), left: side('Left') },
+    radii: [corner('top-left'), corner('top-right'), corner('bottom-right'), corner('bottom-left')],
+    // A `url(#…)` names an SVG in the page, which the shadow tree cannot reach.
+    clipPath: clip && clip !== 'none' && !clip.includes('url(') ? clip : '',
+  };
+}
+
+/**
+ * One target's paint: a box over the element's border box that follows its corners (and
+ * its clip-path), holding the hatched padding band, the content tint, and the edge on top.
+ */
+function highlight(kind: Kind) {
+  const paint = PAINT[kind];
+  const root = document.createElement('div');
+  root.dataset.kind = kind;
+  root.style.cssText = `position:absolute;display:none;box-sizing:border-box;overflow:hidden;box-shadow:${paint.halo}`;
+  const band = document.createElement('div');
+  band.dataset.part = 'padding';
+  band.style.cssText = `position:absolute;inset:0;background-image:${paint.band}`;
+  const content = document.createElement('div');
+  content.dataset.part = 'content';
+  content.style.cssText = `position:absolute;background-color:${paint.content}`;
+  const edge = document.createElement('div');
+  edge.dataset.part = 'edge';
+  edge.style.cssText = `position:absolute;inset:0;border-radius:inherit;box-shadow:${paint.edge}`;
+  root.append(band, content, edge);
+  return {
+    root,
+    draw(g: Geometry | null) {
+      if (!g) {
+        root.style.display = 'none';
+        return;
+      }
+      const { rect: r, inset: i, radii } = g;
+      const w = Math.max(0, r.width - i.left - i.right);
+      const h = Math.max(0, r.height - i.top - i.bottom);
+      Object.assign(root.style, {
+        display: 'block',
+        left: `${r.x}px`,
+        top: `${r.y}px`,
+        width: `${r.width}px`,
+        height: `${r.height}px`,
+        borderRadius: radiusCss(radii),
+        clipPath: g.clipPath,
+      });
+      const hasBand = i.top + i.right + i.bottom + i.left > 0;
+      band.style.display = hasBand ? 'block' : 'none';
+      // Even-odd: the border box minus the content box, so the hatch never lies under the tint.
+      if (hasBand)
+        band.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${i.left}px ${i.top}px, ${i.left}px ${i.top + h}px, ${i.left + w}px ${i.top + h}px, ${i.left + w}px ${i.top}px, ${i.left}px ${i.top}px)`;
+      // The content box's corners are the border box's, pulled in by the band.
+      const [tl, tr, br, bl] = radii;
+      Object.assign(content.style, {
+        left: `${i.left}px`,
+        top: `${i.top}px`,
+        width: `${w}px`,
+        height: `${h}px`,
+        borderRadius: radiusCss([
+          [tl[0] - i.left, tl[1] - i.top],
+          [tr[0] - i.right, tr[1] - i.top],
+          [br[0] - i.right, br[1] - i.bottom],
+          [bl[0] - i.left, bl[1] - i.bottom],
+        ]),
+      });
+    },
+  };
+}
+
+function hatch(ink: number, white: number): string {
+  return `repeating-linear-gradient(135deg,rgba(17,19,24,${ink}) 0 1.5px,rgba(255,255,255,${white}) 1.5px 3px,transparent 3px 6px)`;
+}
+
+function radiusCss(radii: Radii): string {
+  const n = (v: number) => `${Math.max(0, Math.round(v * 100) / 100)}px`;
+  return `${radii.map(([x]) => n(x)).join(' ')} / ${radii.map(([, y]) => n(y)).join(' ')}`;
+}
+
+const px = (value: string) => parseFloat(value) || 0;
+const length = (value: string, basis: number) =>
+  value.endsWith('%') ? (px(value) / 100) * basis : px(value);
 
 const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(value, Math.max(min, max)));
