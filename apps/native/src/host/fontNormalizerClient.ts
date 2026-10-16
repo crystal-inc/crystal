@@ -36,7 +36,11 @@ export interface FontWorkerLike {
 }
 
 export interface WorkerFontNormalizerOptions {
-  /** Per-request deadline; past it the worker is terminated and every pending request is null. */
+  /**
+   * Per-font deadline, counted from when the font is posted to its worker (not from when it was
+   * asked for): past it the worker is terminated, that font answers null, and the fonts queued
+   * behind it go on to a fresh worker.
+   */
   timeoutMs?: number;
   /** An idle worker is terminated after this long, releasing its wasm memory. */
   idleMs?: number;
@@ -50,26 +54,36 @@ export interface WorkerFontNormalizerOptions {
 
 const IDLE_MS = 60_000;
 
-interface Pending {
+type NormalizeFont = CaptureHost['normalizeFont'];
+
+/** One font asked of one worker: queued until it is posted, then running until it answers. */
+interface Job {
+  readonly bytes: Uint8Array;
+  readonly request: NormalizeFontRequest;
+  readonly signal: AbortSignal | undefined;
   resolve(font: NormalizedFont | null): void;
   reject(error: Error): void;
-  timer: ReturnType<typeof setTimeout>;
+  /** Set when the job is posted. */
+  id?: number;
+  timer?: ReturnType<typeof setTimeout>;
+  /** Answered already (an abort, a retirement): a later reply is ignored. */
+  settled: boolean;
 }
 
 /**
  * `CaptureHost.normalizeFont` on a pool of up to `options.workers` Web Workers (one by default),
  * each the worker described below. A request goes to an idle worker, a new one while the pool
- * has room, or else to the worker with the fewest requests in flight; every worker keeps its own
- * deadline, idle timeout and wasm.
+ * has room, or else to the worker with the fewest requests in flight (queued and running); every
+ * worker keeps its own queue, deadline, idle timeout and wasm.
  */
 export function createWorkerFontNormalizer(
   createWorker: () => FontWorkerLike,
   loadWasm: () => Promise<ArrayBuffer>,
   options: WorkerFontNormalizerOptions = {},
-): CaptureHost['normalizeFont'] {
+): NormalizeFont {
   const size = Math.max(1, Math.floor(options.workers ?? 1));
-  const pool: { normalize: CaptureHost['normalizeFont']; inFlight: number }[] = [];
-  return (bytes, request) => {
+  const pool: { normalize: NormalizeFont; inFlight: number }[] = [];
+  return (bytes, request, call) => {
     let member = pool.find((candidate) => candidate.inFlight === 0);
     if (!member && pool.length < size) {
       member = {
@@ -83,7 +97,7 @@ export function createWorkerFontNormalizer(
     );
     const chosen = member;
     chosen.inFlight++;
-    return chosen.normalize(bytes, request).finally(() => {
+    return chosen.normalize(bytes, request, call).finally(() => {
       chosen.inFlight--;
     });
   };
@@ -95,6 +109,11 @@ export function createWorkerFontNormalizer(
  * and a call that outlives its deadline is ended by terminating the worker. The worker is
  * created on the first font and terminated after `idleMs` without one.
  *
+ * Fonts are posted ONE AT A TIME, so a font's deadline measures its own normalization rather than
+ * the fonts queued ahead of it, and a font whose `signal` ends while it is queued is answered
+ * null without ever being posted. One that ends while it runs is answered null at once; the
+ * worker's reply for it is ignored when it comes.
+ *
  * `loadWasm` fetches harfbuzz-subset's bytes on the main thread — from the document's own
  * origin — once per worker, which receives them before its first font; a failed load answers
  * that worker's fonts `null` and the next font starts over with a fresh worker.
@@ -103,7 +122,7 @@ function createSingleWorkerFontNormalizer(
   createWorker: () => FontWorkerLike,
   loadWasm: () => Promise<ArrayBuffer>,
   options: WorkerFontNormalizerOptions,
-): CaptureHost['normalizeFont'] {
+): NormalizeFont {
   const timeoutMs = options.timeoutMs ?? DEFAULT_CAPTURE_LIMITS.maxEvaluateMs;
   const idleMs = options.idleMs ?? IDLE_MS;
   let worker: FontWorkerLike | null = null;
@@ -111,43 +130,54 @@ function createSingleWorkerFontNormalizer(
   let ready: Promise<boolean> = Promise.resolve(false);
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let nextId = 0;
-  const pending = new Map<number, Pending>();
+  const queue: Job[] = [];
+  /** The job posted to the worker and not yet answered by it. */
+  let running: Job | null = null;
 
-  /** Ends the current worker; whatever it still owed resolves null. */
+  const answer = (job: Job, font: NormalizedFont | null) => {
+    if (job.settled) return;
+    job.settled = true;
+    clearTimeout(job.timer);
+    job.resolve(font);
+  };
+
+  /** Ends the current worker. Whatever it was running answers null; the queue stays. */
   const retire = () => {
     worker?.terminate();
     worker = null;
     clearTimeout(idleTimer);
-    for (const entry of pending.values()) {
-      clearTimeout(entry.timer);
-      entry.resolve(null);
-    }
-    pending.clear();
+    const held = running;
+    running = null;
+    if (held) answer(held, null);
   };
 
   const settleIdle = () => {
     clearTimeout(idleTimer);
-    if (pending.size === 0) idleTimer = setTimeout(retire, idleMs);
+    if (!running && queue.length === 0)
+      idleTimer = setTimeout(retire, idleMs);
   };
 
   const ensureWorker = (): FontWorkerLike => {
     if (worker) return worker;
     const created = createWorker();
     created.onmessage = ({ data }) => {
-      // A reply from a retired worker finds nothing pending under its id.
-      if (created !== worker) return;
-      const entry = pending.get(data.id);
-      if (!entry) return;
-      pending.delete(data.id);
-      clearTimeout(entry.timer);
-      if (data.ok) entry.resolve(data.font);
-      else if (data.limit)
-        entry.reject(new CaptureLimitError('source font exceeds its byte budget'));
-      else entry.resolve(null);
-      settleIdle();
+      // A reply from a retired worker, or for a font already answered, changes nothing.
+      if (created !== worker || running?.id !== data.id) return;
+      const job = running;
+      running = null;
+      clearTimeout(job.timer);
+      if (data.ok) answer(job, data.font);
+      else if (data.limit && !job.settled) {
+        job.settled = true;
+        clearTimeout(job.timer);
+        job.reject(new CaptureLimitError('source font exceeds its byte budget'));
+      } else answer(job, null);
+      pump();
     };
     created.onerror = () => {
-      if (created === worker) retire();
+      if (created !== worker) return;
+      retire();
+      pump();
     };
     worker = created;
     ready = (async () => {
@@ -164,35 +194,78 @@ function createSingleWorkerFontNormalizer(
     return created;
   };
 
-  return (bytes, request) => {
+  /** Posts the next queued font once the worker is free and ready. */
+  const pump = () => {
+    if (running) return;
+    let job: Job | undefined;
+    while ((job = queue.shift()) && job.settled);
+    if (!job) return settleIdle();
     clearTimeout(idleTimer);
     let target: FontWorkerLike;
     try {
       target = ensureWorker();
     } catch {
-      return Promise.resolve(null);
+      answer(job, null);
+      return pump();
     }
-    const id = nextId++;
-    // A copy: transferring detaches the buffer, and capture reuses a source across faces.
-    const copy = bytes.slice();
+    running = job;
+    const posted = job;
+    void ready.then((loaded) => {
+      if (running !== posted) return;
+      if (!loaded || target !== worker) {
+        // The wasm never arrived: this font, and every one queued for this worker, has none.
+        running = null;
+        answer(posted, null);
+        for (const queued of queue.splice(0)) answer(queued, null);
+        return settleIdle();
+      }
+      // Answered meanwhile (its signal ended): the worker is free for the next font.
+      if (posted.settled) {
+        running = null;
+        return pump();
+      }
+      const id = nextId++;
+      posted.id = id;
+      // A copy: transferring detaches the buffer, and capture reuses a source across faces.
+      const copy = posted.bytes.slice();
+      try {
+        target.postMessage(
+          { type: 'normalize', id, bytes: copy, request: posted.request },
+          { transfer: [copy.buffer] },
+        );
+      } catch {
+        running = null;
+        answer(posted, null);
+        return pump();
+      }
+      // The deadline is this font's own: it starts now that the worker has it.
+      posted.timer = setTimeout(() => {
+        if (running !== posted) return;
+        retire();
+        pump();
+      }, timeoutMs);
+    });
+  };
+
+  return (bytes, request, call) => {
+    const signal = call?.signal;
+    if (signal?.aborted) return Promise.resolve(null);
+    clearTimeout(idleTimer);
     return new Promise<NormalizedFont | null>((resolve, reject) => {
-      const timer = setTimeout(retire, timeoutMs);
-      pending.set(id, { resolve, reject, timer });
-      void ready.then((loaded) => {
-        // Retiring (the deadline, a failed load, a crash) has already answered this request.
-        if (!loaded || target !== worker || !pending.has(id)) return;
-        try {
-          target.postMessage(
-            { type: 'normalize', id, bytes: copy, request },
-            { transfer: [copy.buffer] },
-          );
-        } catch {
-          pending.delete(id);
-          clearTimeout(timer);
-          resolve(null);
-          settleIdle();
-        }
-      });
+      const job: Job = { bytes, request, signal, resolve, reject, settled: false };
+      signal?.addEventListener(
+        'abort',
+        () => {
+          // Queued: never posted. Running: answered now, its reply ignored when it comes — its
+          // deadline still stands, so a worker stuck on it is retired all the same.
+          if (job.settled) return;
+          job.settled = true;
+          job.resolve(null);
+        },
+        { once: true },
+      );
+      queue.push(job);
+      pump();
     });
   };
 }

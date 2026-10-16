@@ -36,7 +36,12 @@ function fakeWorker() {
       .filter(({ message }) => message.type === 'normalize')
       .map(({ message }) => message as Normalize);
   };
-  return { worker, sent, reply, fonts };
+  /** The fonts sent so far, read now: under fake timers `vi.waitFor` would advance the clock. */
+  const posted = () =>
+    sent
+      .filter(({ message }) => message.type === 'normalize')
+      .map(({ message }) => message as Normalize);
+  return { worker, sent, reply, fonts, posted };
 }
 
 const wasm = () => vi.fn(async () => new Uint8Array([0, 97, 115, 109]).buffer);
@@ -88,10 +93,11 @@ describe('worker font normalizer', () => {
     const normalize = createWorkerFontNormalizer(() => fake.worker, wasm());
     const limited = normalize(new Uint8Array([1]), REQUEST);
     const failed = normalize(new Uint8Array([2]), REQUEST);
-    await vi.waitFor(() => expect(fake.sent).toHaveLength(3));
-    const [first, second] = await fake.fonts();
+    const [first] = await fake.fonts();
     fake.reply({ id: first!.id, ok: false, limit: true });
-    fake.reply({ id: second!.id, ok: false, limit: false });
+    await vi.waitFor(() => expect(fake.posted()).toHaveLength(2));
+    const second = fake.posted()[1]!;
+    fake.reply({ id: second.id, ok: false, limit: false });
     await expect(limited).rejects.toBeInstanceOf(CaptureLimitError);
     await expect(failed).resolves.toBeNull();
   });
@@ -117,7 +123,7 @@ describe('worker font normalizer', () => {
     expect(loadWasm).toHaveBeenCalledTimes(2);
   });
 
-  it('terminates a worker that misses the deadline and answers null for everything it held', async () => {
+  it('terminates a worker that misses the deadline, answers that font null, and moves on to a fresh worker', async () => {
     vi.useFakeTimers();
     const first = fakeWorker();
     const second = fakeWorker();
@@ -131,20 +137,83 @@ describe('worker font normalizer', () => {
     const a = normalize(new Uint8Array([1]), REQUEST);
     const b = normalize(new Uint8Array([2]), REQUEST);
     await vi.advanceTimersByTimeAsync(0);
-    const [held] = await first.fonts();
+    const [held] = first.posted();
+    // One font at a time: the second waits for the first rather than being posted with it.
+    expect(first.posted().map((font) => font.bytes[0])).toEqual([1]);
     await vi.advanceTimersByTimeAsync(100);
     await expect(a).resolves.toBeNull();
-    await expect(b).resolves.toBeNull();
     expect(first.worker.terminated).toBe(true);
     // A late reply from the terminated worker changes nothing.
     first.reply({ id: held!.id, ok: true, font: null });
-    // The next request gets a fresh worker.
-    const c = normalize(new Uint8Array([3]), REQUEST);
+    // The font queued behind it goes on, on a fresh worker.
     expect(create).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(0);
-    const [next] = await second.fonts();
-    second.reply({ id: next!.id, ok: true, font: null });
+    const [next] = second.posted();
+    expect([...next!.bytes]).toEqual([2]);
+    const font = { bytes: new Uint8Array([9]), format: 'ttf' as const, family: 'Inter' };
+    second.reply({ id: next!.id, ok: true, font });
+    await expect(b).resolves.toEqual(font);
+  });
+
+  it("starts a font's deadline when it is posted, not when it was asked for", async () => {
+    vi.useFakeTimers();
+    const fake = fakeWorker();
+    const normalize = createWorkerFontNormalizer(() => fake.worker, wasm(), {
+      timeoutMs: 100,
+    });
+    const font = { bytes: new Uint8Array([9]), format: 'ttf' as const, family: 'Inter' };
+    const a = normalize(new Uint8Array([1]), REQUEST);
+    const b = normalize(new Uint8Array([2]), REQUEST);
+    await vi.advanceTimersByTimeAsync(0);
+    const [first] = fake.posted();
+    await vi.advanceTimersByTimeAsync(80);
+    fake.reply({ id: first!.id, ok: true, font });
+    await expect(a).resolves.toEqual(font);
+    await vi.advanceTimersByTimeAsync(0);
+    const second = fake.posted().find((message) => message.bytes[0] === 2)!;
+    // 100 ms after it was asked for, 20 after it was posted: still within its own deadline.
+    await vi.advanceTimersByTimeAsync(20);
+    expect(fake.worker.terminated).toBe(false);
+    fake.reply({ id: second.id, ok: true, font });
+    await expect(b).resolves.toEqual(font);
+  });
+
+  it('never posts a font whose signal ends while it waits, and ignores the reply for one that ends while it runs', async () => {
+    const fake = fakeWorker();
+    const normalize = createWorkerFontNormalizer(() => fake.worker, wasm());
+    const running = new AbortController();
+    const waiting = new AbortController();
+    const a = normalize(new Uint8Array([1]), REQUEST, { signal: running.signal });
+    const b = normalize(new Uint8Array([2]), REQUEST, { signal: waiting.signal });
+    const c = normalize(new Uint8Array([3]), REQUEST);
+    const [first] = await fake.fonts();
+    waiting.abort();
+    running.abort();
+    await expect(a).resolves.toBeNull();
+    await expect(b).resolves.toBeNull();
+    // The worker's answer for the cancelled font arrives; it is not the next font's.
+    fake.reply({
+      id: first!.id,
+      ok: true,
+      font: { bytes: new Uint8Array([7]), format: 'ttf', family: 'Inter' },
+    });
+    await vi.waitFor(() =>
+      expect(
+        fake.sent.filter(({ message }) => message.type === 'normalize'),
+      ).toHaveLength(2),
+    );
+    const posted = (await fake.fonts()).map((message) => message.bytes[0]);
+    expect(posted).toEqual([1, 3]);
+    const third = (await fake.fonts())[1]!;
+    fake.reply({ id: third.id, ok: true, font: null });
     await expect(c).resolves.toBeNull();
+    // Already cancelled before asking: nothing is created or posted for it.
+    const done = new AbortController();
+    done.abort();
+    await expect(
+      normalize(new Uint8Array([4]), REQUEST, { signal: done.signal }),
+    ).resolves.toBeNull();
+    expect(fake.sent.filter(({ message }) => message.type === 'normalize')).toHaveLength(2);
   });
 
   it('terminates an idle worker after a minute and recreates it on demand', async () => {
@@ -215,6 +284,30 @@ describe('worker font normalizer pool', () => {
     // An idle worker takes the next request.
     void normalize(new Uint8Array([4]), REQUEST);
     expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives a request to the least busy worker, not merely the first', async () => {
+    const fakes: ReturnType<typeof fakeWorker>[] = [];
+    const normalize = createWorkerFontNormalizer(
+      () => {
+        const fake = fakeWorker();
+        fakes.push(fake);
+        return fake.worker;
+      },
+      wasm(),
+      { workers: 2 },
+    );
+    void normalize(new Uint8Array([1]), REQUEST); // the first worker
+    const second = normalize(new Uint8Array([2]), REQUEST); // the second
+    void normalize(new Uint8Array([3]), REQUEST); // a tie: the first, now two in flight
+    void normalize(new Uint8Array([4]), REQUEST); // the second has fewer: one
+    const [b] = await fakes[1]!.fonts();
+    fakes[1]!.reply({ id: b!.id, ok: true, font: null });
+    await second;
+    await vi.waitFor(async () =>
+      expect((await fakes[1]!.fonts()).map((message) => message.bytes[0])).toEqual([2, 4]),
+    );
+    expect((await fakes[0]!.fonts()).map((message) => message.bytes[0])).toEqual([1]);
   });
 
   it('is one worker by default', async () => {
