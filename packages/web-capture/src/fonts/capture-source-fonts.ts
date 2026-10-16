@@ -83,6 +83,7 @@ export async function captureSourceFonts(
   }[] = [];
   const warnings: CaptureWarning[] = [];
   const published = new Set<string>();
+  const synthesisWarned = new Set<string>(); // call-local; once per family, weight and style
   let decodedBytes = 0;
   let assetBytes = tree.assets.reduce(
     (total, asset) => total + asset.dataUrl.length,
@@ -127,21 +128,16 @@ export async function captureSourceFonts(
           face.italic === usage.italic,
       );
       const distance = (weight: string) => {
-        const values =
-          weight === 'normal'
-            ? [400]
-            : weight === 'bold'
-              ? [700]
-              : weight.split(/\s+/).map(Number).filter(Number.isFinite);
-        const min = values[0] ?? 400,
-          max = values[1] ?? min;
+        const [min, max] = declaredWeights(weight);
         return Math.max(min - usage.weight, usage.weight - max, 0);
       };
       candidates
         .reverse()
         .sort((a, b) => distance(a.weight) - distance(b.weight));
       let chosen: NormalizedFont | null = null;
+      let chosenFace: (typeof candidates)[number] | null = null;
       for (const face of candidates) {
+        chosenFace = face;
         for (const url of face.urls) {
           const key = `${url}\n${family}\n${variationKey}`;
           if (!normalized.has(key)) {
@@ -187,6 +183,27 @@ export async function captureSourceFonts(
                     )
                   : usage.weight,
               );
+        // A bold the matched face does not declare is drawn by the browser as a synthesized
+        // bold (WebKit does so even over a variable face whose wght axis covers it). Crystal
+        // cannot paint that: the run keeps its weight in a real instance, which is what
+        // Chromium itself draws for a variable face, so the warning only says where the
+        // page's own widths may differ from it.
+        const [, declaredMax] = declaredWeights(chosenFace?.weight ?? '400');
+        const synthesisKey = `${family.toLowerCase()}:${usage.weight}:${usage.italic}`;
+        if (
+          usage.weight >= SYNTHETIC_BOLD_FROM &&
+          declaredMax < SYNTHETIC_BOLD_FROM &&
+          !synthesisWarned.has(synthesisKey) &&
+          warnings.length < 100
+        ) {
+          synthesisWarned.add(synthesisKey);
+          warnings.push({
+            code: 'STYLE_UNSUPPORTED',
+            severity: 'warning',
+            message: `The page declares ${family} up to weight ${declaredMax}, so the browser may synthesize its ${usage.weight}; the text uses a real ${weight} instance, whose widths can differ from the page`,
+            path: [family],
+          });
+        }
         const capturedFamily = chosen.family;
         for (const node of usage.nodes)
           rewrites.push({ node, fontFamily: capturedFamily, fontWeight: weight });
@@ -229,6 +246,25 @@ export async function captureSourceFonts(
       if (fonts.length) tree.fonts = fonts;
     },
   };
+}
+
+/**
+ * The weight from which a browser synthesizes bold over a face declared lighter. MEASURED in
+ * WebKit over variable Inter declared `normal`: 600 is emboldened (777.5 px against the real
+ * 600's 732.2), 500 is not (715.7, the real 500).
+ */
+const SYNTHETIC_BOLD_FROM = 600;
+
+/** The `[min, max]` weights a `@font-face` declares (`normal`, `bold`, one value or a range). */
+function declaredWeights(weight: string): [number, number] {
+  const values =
+    weight === 'normal'
+      ? [400]
+      : weight === 'bold'
+        ? [700]
+        : weight.split(/\s+/).map(Number).filter(Number.isFinite);
+  const min = values[0] ?? 400;
+  return [min, values[1] ?? min];
 }
 
 /** The `fvar` axes of a normalized face; a face whose axes cannot be read has none. */

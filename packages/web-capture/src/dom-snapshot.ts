@@ -54,6 +54,11 @@ export interface DomSnapshot {
   layers: DomLayer[];
   /** Document position of the capture root (`{0,0}` for a page); layer rects are relative to it. */
   origin: { x: number; y: number };
+  /**
+   * The layer of an element capture's own root, when that element paints a box; `null` for a
+   * page, and for an element without a box of its own (its descendants then have parent -1).
+   */
+  rootLayer: number | null;
   width: number;
   height: number;
   background: string;
@@ -108,6 +113,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
   };
   // Document position of the capture root; every layer rect is relative to it.
   let origin = { x: 0, y: 0 };
+  let rootLayer: number | null = null;
   const rectOf = (el: Element) => {
     const r = el.getBoundingClientRect();
     return {
@@ -558,10 +564,37 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     const rect = rectOf(el);
     const own = transforms.get(el),
       paintScale = (contentScales.get(parent) ?? 1) * (own?.scale ?? 1);
-    const radius = (raw: string) =>
-      raw.includes('%')
-        ? (px(raw) * Math.min(rect.width, rect.height)) / 100
-        : px(raw);
+    // A radius as authored: `%` against the shorter side, and anything past this bound
+    // (Tailwind's `rounded-full` is 33554400 in Chromium and f32 max in WebKit) held finite so
+    // two of them cannot sum to Infinity below. No box reaches it, so CSS's own scaling still
+    // decides every radius a page can paint.
+    const authoredRadius = (raw: string) =>
+      Math.min(
+        1e12,
+        raw.includes('%')
+          ? (px(raw) * Math.min(rect.width, rect.height)) / 100
+          : px(raw),
+      ) || 0;
+    const authored = [
+      cs.borderTopLeftRadius,
+      cs.borderTopRightRadius,
+      cs.borderBottomRightRadius,
+      cs.borderBottomLeftRadius,
+    ].map(authoredRadius);
+    // The used radii (CSS Backgrounds 3 §5.5): when the radii on any side sum past its
+    // length, ALL of them scale by the one factor that makes the fullest side fit.
+    const [tl, tr, br, bl] = authored as [number, number, number, number];
+    const fit = Math.min(
+      1,
+      ...(
+        [
+          [rect.width, tl + tr],
+          [rect.height, tr + br],
+          [rect.width, br + bl],
+          [rect.height, bl + tl],
+        ] as const
+      ).map(([side, sum]) => (sum > 0 ? side / sum : 1)),
+    );
     const contentInset = [
       cs.paddingTop,
       cs.paddingRight,
@@ -602,12 +635,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       boxShadow: cs.boxShadow,
       filter: cs.filter,
       backdropFilter: cs.backdropFilter,
-      radius: [
-        cs.borderTopLeftRadius,
-        cs.borderTopRightRadius,
-        cs.borderBottomRightRadius,
-        cs.borderBottomLeftRadius,
-      ].map((raw) => radius(raw) * paintScale) as [
+      radius: authored.map((value) => value * fit * paintScale) as [
         number,
         number,
         number,
@@ -688,6 +716,29 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     }
     return Array.from(el.shadowRoot?.childNodes ?? el.childNodes);
   };
+  /**
+   * The children that render. A closed `<details>` renders only its summary: the rest keeps
+   * `display: block` in both engines, and WebKit even reports layout boxes for it, so neither
+   * computed style nor geometry can be the gate.
+   */
+  const renderedChildren = (el: Element): Node[] => {
+    if (!(el instanceof HTMLDetailsElement) || el.open)
+      return composedChildren(el);
+    const summary = Array.from(el.children).find(
+      (child) => child.tagName === 'SUMMARY',
+    );
+    return summary ? [summary] : [];
+  };
+  /**
+   * Content the engine skips although its own style says it renders: under a
+   * `content-visibility: hidden` ancestor, which is how a closed `<details>`,
+   * `hidden="until-found"` and author code hide it. `display: contents` has no box, so
+   * `checkVisibility` reports it hidden; its children are asked on their own.
+   */
+  const skippedContent = (el: Element, cs: CSSStyleDeclaration): boolean =>
+    cs.display !== 'contents' &&
+    typeof el.checkVisibility === 'function' &&
+    !el.checkVisibility();
   const svgMarkup = (el: SVGSVGElement): string => {
     const clone = el.cloneNode(true) as SVGSVGElement;
     const originals = [el, ...el.querySelectorAll('*')];
@@ -921,6 +972,38 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     flush();
   };
   try {
+    // Retire every frozen animation of a transform property before any transform is read.
+    // Measurement and every region grab neutralize transforms with an inline `!important`
+    // identity; an animation still attached to the property competes with it, and WebKit
+    // applies the override to a paused animation only after a later animation update
+    // (~500 ms), so the box would be measured at the animated pose and the pixels grabbed at
+    // the identity one. `commitStyles` writes the exact frozen value inline and `cancel`
+    // removes the competitor: the page keeps drawing the same pose, now as plain style, and
+    // the saved inline style restored below keeps that pose. Scroll and view timelines keep
+    // following the viewport, as preparation left them.
+    for (const animation of document.getAnimations()) {
+      const effect = animation.effect;
+      if (
+        !(effect instanceof KeyframeEffect) ||
+        !effect.target ||
+        effect.pseudoElement ||
+        (animation.timeline && 'axis' in animation.timeline) ||
+        !effect
+          .getKeyframes()
+          .some((keyframe) =>
+            ['transform', 'translate', 'rotate', 'scale'].some(
+              (property) => property in keyframe,
+            ),
+          )
+      )
+        continue;
+      try {
+        animation.commitStyles();
+        animation.cancel();
+      } catch {
+        /* An unrendered target cannot commit its style; it is not captured either. */
+      }
+    }
     // Materialize generated text before measuring, including pseudo elements inside open shadow roots.
     const pending: Element[] = [captureRoot];
     let visited = 0;
@@ -929,7 +1012,9 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       if (el.hasAttribute(ignoreAttr)) continue;
       if (++visited > options.maxNodes * 4)
         throw new Error('CRYSTAL_CAPTURE_NODE_LIMIT');
-      if (getComputedStyle(el).display === 'none') continue;
+      const pendingStyle = getComputedStyle(el);
+      if (pendingStyle.display === 'none' || skippedContent(el, pendingStyle))
+        continue;
       if (
         el instanceof HTMLElement &&
         ![
@@ -949,8 +1034,8 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           el.setAttribute(attr, '');
         }
       }
-      supportedTransform(el, getComputedStyle(el));
-      for (const child of composedChildren(el))
+      supportedTransform(el, pendingStyle);
+      for (const child of renderedChildren(el))
         if (child instanceof Element && !pseudoMembership.has(child))
           pending.push(child);
       if (pending.length + marked.length > options.maxNodes * 2)
@@ -1005,7 +1090,12 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       )
         continue;
       const cs = getComputedStyle(node);
-      if (cs.display === 'none' || Number(cs.opacity) === 0) continue;
+      if (
+        cs.display === 'none' ||
+        Number(cs.opacity) === 0 ||
+        skippedContent(node, cs)
+      )
+        continue;
       const layer = baseline(node, cs, parent);
       if (layer.rect.y >= options.maxHeight) continue;
       const rendered =
@@ -1085,9 +1175,10 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           terminal = true;
         }
         nextParent = add(layer, node);
+        if (options.rootKey && node === captureRoot) rootLayer = nextParent;
       }
       if (!terminal) {
-        const children = composedChildren(node);
+        const children = renderedChildren(node);
         for (let i = children.length - 1; i >= 0; i--)
           stack.push({
             node: children[i]!,
@@ -1103,6 +1194,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       return {
         layers,
         origin,
+        rootLayer,
         width: box.width,
         height: Math.min(options.maxHeight, box.height),
         background: color === 'rgba(0, 0, 0, 0)' ? 'transparent' : color,
@@ -1112,6 +1204,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     return {
       layers,
       origin,
+      rootLayer,
       width: innerWidth,
       height: Math.min(options.maxHeight, fullHeight),
       background: htmlColor === 'rgba(0, 0, 0, 0)' ? 'white' : htmlColor,

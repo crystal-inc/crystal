@@ -148,6 +148,79 @@ describe('capturePage', () => {
     ).rejects.toBeInstanceOf(CaptureRootNotFoundError);
   });
 
+  describe('an element capture is rooted at the picked element itself', () => {
+    /** Frames that would paint a square: no radius, a visible fill. */
+    const squareFilledFrames = (tree: WebImportLayerTree) =>
+      walk(tree).filter(
+        ({ node }) =>
+          node.kind === 'frame' &&
+          (Array.isArray(node.cornerRadius)
+            ? node.cornerRadius.every((r) => r === 0)
+            : !node.cornerRadius) &&
+          node.fills?.some((fill) => fill.type !== 'solid' || fill.color.a > 0),
+      );
+
+    it('keeps a rounded pill with its fill and an unclipped shadow', async () => {
+      const { host } = await open('element-root.html');
+      const r = await capturePage(host, { viewport: V, root: { path: 'nav > a', tag: 'a' } });
+      const root = r.layerTree.root;
+      expect(root.kind).toBe('frame');
+      expect(root.cornerRadius).toEqual([22, 22, 22, 22]);
+      expect(root.fills).toEqual([
+        { type: 'solid', color: { r: 11 / 255, g: 11 / 255, b: 11 / 255, a: 1 } },
+      ]);
+      expect(root.effects).toEqual([expect.objectContaining({ type: 'drop-shadow' })]);
+      expect(root.kind === 'frame' && root.clipsContent).toBe(false);
+      expect(textRuns(r.layerTree).map((t) => t.characters)).toEqual(['Join the waitlist']);
+      expect(squareFilledFrames(r.layerTree)).toEqual([]);
+    });
+
+    it('keeps a rounded card and its shadow', async () => {
+      const { host } = await open('element-root.html');
+      const r = await capturePage(host, {
+        viewport: V,
+        root: { path: 'section > article', tag: 'article' },
+      });
+      expect(r.layerTree.root.rect).toMatchObject({ width: 266, height: 160 });
+      expect(r.layerTree.root.cornerRadius).toEqual([14, 14, 14, 14]);
+      expect(r.layerTree.root.effects).toHaveLength(1);
+      expect(squareFilledFrames(r.layerTree)).toEqual([]);
+    });
+
+    it('gives an element that paints no box of its own a transparent, unclipped root', async () => {
+      const { host } = await open('element-root.html');
+      const r = await capturePage(host, { viewport: V, root: { path: 'div', tag: 'div' } });
+      const root = r.layerTree.root;
+      expect(root.kind).toBe('frame');
+      expect(root.fills).toEqual([]);
+      expect(root.kind === 'frame' && root.clipsContent).toBe(false);
+      expect(textRuns(r.layerTree).map((t) => t.characters)).toEqual([
+        'Shown inside a hidden box',
+      ]);
+    });
+  });
+
+  it('embeds the weight a page asks for and says when the page synthesizes it', async () => {
+    const { host } = await open('synthetic-weight.html');
+    const r = await capturePage(host, { viewport: V });
+    const runs = textRuns(r.layerTree).filter((t) => t.characters.trim());
+    // Both headings keep the weight the page asked for, set in a real instance of the face:
+    // Crystal cannot paint a synthesized bold, and the face's own wght axis covers 600.
+    expect(new Set(runs.map((t) => `${t.fontFamily} ${t.fontWeight}`))).toEqual(
+      new Set(['Declared 600', 'Ranged 600']),
+    );
+    expect(
+      new Set(r.layerTree.fonts?.map((f) => `${f.family} ${f.weight}`)),
+    ).toEqual(new Set(['Declared 600', 'Ranged 600']));
+    const synthesized = r.warnings.filter((w) => w.message.includes('synthesize'));
+    expect(synthesized).toHaveLength(1);
+    expect(synthesized[0]).toMatchObject({
+      code: 'STYLE_UNSUPPORTED',
+      path: ['Declared'],
+    });
+    expect(synthesized[0]!.message).toContain('600');
+  });
+
   it('throws CaptureRootNotFoundError for a missing path', async () => {
     const { host } = await open('webfont.html');
     await expect(capturePage(host, { viewport: V, root: { path: 'main > aside' } })).rejects.toBeInstanceOf(
