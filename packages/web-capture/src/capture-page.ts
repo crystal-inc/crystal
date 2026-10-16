@@ -45,11 +45,12 @@ export async function capturePage(
 ): Promise<CaptureResult> {
   const startedAt = Date.now();
   const limits = resolveLimits(options);
-  return underDeadline(limits, options.signal, options.log, async () => {
+  return underDeadline(limits, options.signal, options.log, async (deadline) => {
     const preparation = await prepare(host, options.viewport, limits);
     return captureContent(host, preparation, options.root, {
       limits,
       startedAt,
+      deadline,
       ...(options.log ? { log: options.log } : {}),
     });
   });
@@ -98,7 +99,7 @@ export async function preparePageCapture(
       // A root cancelled while it waits is answered at once; it never reaches the page.
       const waited = signal ? raceAbort(turn, signal) : turn;
       const result = waited.then(() =>
-        underDeadline(limits, signal, options.log, () => {
+        underDeadline(limits, signal, options.log, (deadline) => {
           work = (async () => {
             // The page may have scrolled itself since it was prepared.
             await withinMs(
@@ -109,6 +110,7 @@ export async function preparePageCapture(
             return captureContent(host, preparation, root, {
               limits,
               startedAt,
+              deadline,
               ...(options.log ? { log: options.log } : {}),
             });
           })();
@@ -179,10 +181,13 @@ async function captureContent(
   {
     limits,
     startedAt,
+    deadline,
     log,
   }: {
     limits: CaptureLimits;
     startedAt: number;
+    /** Aborts when the capture's deadline passes or its caller cancels it. */
+    deadline: AbortSignal;
     log?: CapturePageOptions['log'];
   },
 ): Promise<CaptureResult> {
@@ -205,6 +210,12 @@ async function captureContent(
   }
 
   const rootKey = root ? host.newStateKey() : undefined;
+  // Font jobs outlive nothing that wants them: the font step timing out, the capture's deadline
+  // or signal, and the capture ending (a job started ahead that the font step never consumed)
+  // each stop the jobs that have not started and tell the host about the running ones.
+  const fontJobs = new AbortController();
+  const stopFonts = (): void => fontJobs.abort(deadline.reason);
+  deadline.addEventListener('abort', stopFonts, { once: true });
   try {
     if (root && rootKey) {
       const found = await step(
@@ -234,9 +245,10 @@ async function captureContent(
     // step, the tree keeps its CSS families and the capture says so.
     const sourceFonts = await step(
       'capture exact source fonts',
-      captureSourceFonts(host, layerTree, limits),
+      captureSourceFonts(host, layerTree, limits, { signal: fontJobs.signal }),
     ).catch((error: unknown) => {
       if (!(error instanceof CaptureTimeoutError)) throw error;
+      fontJobs.abort(error);
       return null;
     });
     if (sourceFonts) {
@@ -261,6 +273,8 @@ async function captureContent(
       },
     };
   } finally {
+    deadline.removeEventListener('abort', stopFonts);
+    fontJobs.abort();
     if (rootKey)
       await step(
         'release the capture root',
@@ -277,7 +291,7 @@ async function underDeadline<T>(
   limits: CaptureLimits,
   signal: AbortSignal | undefined,
   log: CapturePageOptions['log'] | undefined,
-  work: () => Promise<T>,
+  work: (deadline: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const deadline = new AbortController();
   const timer = setTimeout(
@@ -295,7 +309,7 @@ async function underDeadline<T>(
   try {
     // Cancelled before it began: no host call is issued.
     if (deadline.signal.aborted) throw deadline.signal.reason;
-    return await raceAbort(work(), deadline.signal);
+    return await raceAbort(work(deadline.signal), deadline.signal);
   } catch (thrown) {
     // The deadline (or the caller) ended the capture: its reason is the answer, whatever the
     // host happened to surface first.

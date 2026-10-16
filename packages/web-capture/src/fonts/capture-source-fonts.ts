@@ -45,6 +45,7 @@ export async function captureSourceFonts(
   host: CaptureHost,
   tree: WebImportLayerTree,
   limits: CaptureLimits,
+  { signal }: { signal?: AbortSignal } = {},
 ) {
   const usages = new Map<string, FontUsage>();
   const stack: WebImportLayerNode[] = [tree.root];
@@ -130,7 +131,7 @@ export async function captureSourceFonts(
     }
     return read;
   };
-  const jobs = createFontJobs(host, limits, readSource);
+  const jobs = createFontJobs(host, limits, readSource, signal);
   /** The variation coordinates `usage` is normalized at. */
   const variationsOf = (usage: FontUsage) => {
     // Every rendered axis except the weight is pinned; an optically sized face renders at its size.
@@ -314,12 +315,15 @@ function requestKey(values: Readonly<Record<string, number>>): string {
  * A source whose axes never come back keeps one job per distinct request.
  *
  * `start` answers the same promise for the same request; it rejects only with a
- * `CaptureLimitError`, a budget the capture must fail on, at whichever consumer awaits it.
+ * `CaptureLimitError`, a budget the capture must fail on, at whichever consumer awaits it — or,
+ * once `signal` has aborted, with its reason: a job that has not taken its slot by then never
+ * starts, and a running one hands the signal on to `host.normalizeFont`.
  */
 function createFontJobs(
   host: CaptureHost,
   limits: CaptureLimits,
   readSource: (url: string) => Promise<Uint8Array | null>,
+  signal: AbortSignal | undefined,
 ) {
   // Call-local: bounded by this capture's sources, families and requests.
   const byRequest = new Map<string, Promise<NormalizedFont | null>>();
@@ -331,7 +335,16 @@ function createFontJobs(
   >();
   let running = 0;
   const waiting: (() => void)[] = [];
+  // Wake every queued job when the capture gives up, so each rejects instead of waiting on.
+  signal?.addEventListener(
+    'abort',
+    () => {
+      for (const wake of waiting.splice(0)) wake();
+    },
+    { once: true },
+  );
   const slot = async <T>(work: () => Promise<T>): Promise<T> => {
+    signal?.throwIfAborted();
     if (running >= MAX_CONCURRENT_FONT_JOBS)
       await new Promise<void>((resolve) => waiting.push(resolve));
     running++;
@@ -348,16 +361,23 @@ function createFontJobs(
     variations: Readonly<Record<string, number>>,
   ): Promise<NormalizedFont | null> =>
     slot(async () => {
+      signal?.throwIfAborted();
       const source = await readSource(url);
       if (!source) return null;
+      signal?.throwIfAborted();
       return host
-        .normalizeFont(source, {
-          family,
-          variations,
-          maxBytes: limits.maxSingleResourceBytes,
-        })
+        .normalizeFont(
+          source,
+          {
+            family,
+            variations,
+            maxBytes: limits.maxSingleResourceBytes,
+          },
+          signal ? { signal } : undefined,
+        )
         .catch((error: unknown) => {
           if (error instanceof CaptureLimitError) throw error;
+          signal?.throwIfAborted();
           return null;
         });
     });

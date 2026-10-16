@@ -42,10 +42,15 @@ export interface CaptureHost {
   readLoadedAsset(url: string, kind: LoadedAssetKind): Promise<string | null>;
   /** Stylesheet bodies the page loaded, including ones whose CSSOM is cross-origin protected. */
   readStyleSheets(): Promise<readonly LoadedStyleSheet[]>;
-  /** Font bytes → renderer-ready TrueType/OpenType (see `createFontNormalizer`). */
+  /**
+   * Font bytes → renderer-ready TrueType/OpenType (see `createFontNormalizer`). `signal` aborts
+   * when the capture no longer wants the answer (its font step timed out, or the capture ended);
+   * a host may stop the work then, or ignore it — the capture discards the answer either way.
+   */
   normalizeFont(
     bytes: Uint8Array,
     request: NormalizeFontRequest,
+    options?: { signal?: AbortSignal },
   ): Promise<NormalizedFont | null>;
   /** Pixel dimensions of a raster data URL, or null when it cannot be read within `maxPixels`. */
   imageSize(

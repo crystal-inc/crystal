@@ -43,7 +43,10 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   rest run concurrently, at most `MAX_CONCURRENT_FONT_JOBS` (4) at a time,
   while every decision — fallbacks, budgets (charged once per request, as
   before), warnings — is still made in the original order. crystal.design: 14
-  normalizations become 6, with byte-identical embeds.
+  normalizations become 6, with byte-identical embeds. The jobs stop when
+  nothing wants them: when the font step outlives its budget, the capture's
+  deadline or signal ends it, or the capture finishes with a job nobody
+  consumed, no queued job starts and running ones see an aborted signal.
 - Everything that needs a browser driver goes through the `CaptureHost` port
   (`src/capture-host.ts`), whose contracts every host keeps:
   - `evaluate(fn, arg)` runs a self-contained closure in the page and awaits its
@@ -55,8 +58,10 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   - `readStyleSheets()` answers `{ url, text }` bodies — including sheets whose
     CSSOM is cross-origin protected — with `url` the base their relative
     references resolve against.
-  - `normalizeFont(bytes, request)` turns font bytes into renderer-ready
-    TrueType/OpenType (both hosts wrap `createFontNormalizer`).
+  - `normalizeFont(bytes, request, { signal })` turns font bytes into
+    renderer-ready TrueType/OpenType (both hosts wrap `createFontNormalizer`).
+    `signal` aborts once the capture no longer wants the answer; a host may stop
+    the work then or ignore it.
   - `captureVisualRegion(request)` returns pixels for one region. The host
     isolates it with the shared `isolateVisualRegion` closure, grabs pixels in
     the `visualRegionClip` frame, and always runs `restoreVisualRegion` after —
