@@ -992,15 +992,27 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     // its end, WebKit commits the FROM keyframe although the element computes the end
     // values, which turned a finished fade-in back to `opacity: 0`. Scroll and view
     // timelines keep following the viewport, as preparation left them.
+    //
+    // `document.getAnimations()` is page-wide, not limited to the capture root: an element
+    // capture retires the transform animations of the whole page too. That is acceptable
+    // because a capture runs in a hidden session the user never sees, whose page is discarded
+    // (or captured again from the same frozen frame) afterwards; and the root's own pose can
+    // depend on an ancestor's animated transform, which a root-only walk would miss.
     const timingKeys = ['offset', 'computedOffset', 'easing', 'composite'];
-    const cssName = (key: string) =>
-      key.startsWith('--')
-        ? key
-        : key === 'cssFloat'
-          ? 'float'
-          : key === 'cssOffset'
-            ? 'offset'
-            : key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+    // Keyframe keys are IDL names: `webkitTextFillColor` is `-webkit-text-fill-color`, and
+    // `MozX` is `-moz-x` (aliases such as `-webkit-transform` arrive unprefixed already).
+    const cssName = (key: string) => {
+      if (key.startsWith('--')) return key;
+      if (key === 'cssFloat') return 'float';
+      if (key === 'cssOffset') return 'offset';
+      const vendor = /^(webkit|Webkit|Moz|ms)(?=[A-Z])/.exec(key)?.[0];
+      const rest = vendor ? key.slice(vendor.length) : key;
+      const kebab = rest.replace(
+        /[A-Z]/g,
+        (letter) => `-${letter.toLowerCase()}`,
+      );
+      return vendor ? `-${vendor.toLowerCase()}${kebab}` : kebab;
+    };
     for (const animation of document.getAnimations()) {
       const effect = animation.effect;
       if (
@@ -1027,8 +1039,14 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         (property) => [property, computed.getPropertyValue(property)] as const,
       );
       animation.cancel();
+      // An inline `!important` already outranked the animation: it keeps its rank.
       for (const [property, value] of frozen)
-        if (value) target.style.setProperty(property, value);
+        if (value)
+          target.style.setProperty(
+            property,
+            value,
+            target.style.getPropertyPriority(property),
+          );
     }
     // Materialize generated text before measuring, including pseudo elements inside open shadow roots.
     const pending: Element[] = [captureRoot];
