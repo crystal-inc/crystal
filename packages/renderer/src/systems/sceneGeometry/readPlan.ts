@@ -242,6 +242,45 @@ export function geometryDepth(read: GeometryReadView, id: string): number {
   return value;
 }
 
+/**
+ * Depths for one ordering pass. Each ancestor link is read once: a node's depth
+ * is its parent's plus one, so a sort compares memoized numbers instead of
+ * walking to the root on every comparison. Hierarchy is fixed for the reader's
+ * lifetime; a parent cycle falls back to {@link geometryDepth}'s distinct-ancestor
+ * count for the nodes on it.
+ */
+export function createGeometryDepthReader(
+  read: GeometryReadView,
+): (id: string) => number {
+  const depths = new Map<string, number>();
+  return (id) => {
+    const known = depths.get(id);
+    if (known !== undefined) return known;
+    const path: string[] = [];
+    const onPath = new Set<string>();
+    let current: string | null | undefined = id;
+    let base = -1;
+    while (current) {
+      const memo = depths.get(current);
+      if (memo !== undefined) {
+        base = memo;
+        break;
+      }
+      if (onPath.has(current)) {
+        for (const pending of path)
+          depths.set(pending, geometryDepth(read, pending));
+        return depths.get(id)!;
+      }
+      onPath.add(current);
+      path.push(current);
+      current = read.getParentId(current);
+    }
+    for (let index = path.length - 1; index >= 0; index -= 1)
+      depths.set(path[index]!, (base += 1));
+    return depths.get(id)!;
+  };
+}
+
 export function orderedGeometryIds(
   read: GeometryReadView,
   affectedIds: ReadonlySet<string>,
@@ -249,8 +288,9 @@ export function orderedGeometryIds(
   compareIds: (left: string, right: string) => number = (left, right) =>
     left.localeCompare(right),
 ): string[] {
+  const depth = createGeometryDepthReader(read);
   return [...affectedIds].sort((left, right) => {
-    const byDepth = geometryDepth(read, left) - geometryDepth(read, right);
+    const byDepth = depth(left) - depth(right);
     return (
       (direction === 'top-down' ? byDepth : -byDepth) || compareIds(left, right)
     );

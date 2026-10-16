@@ -18,6 +18,7 @@ import {
   SceneGraph,
   type ComponentIndexReader,
   type LocalScene,
+  type LocalSceneChange,
   type LocalSceneComponentPatch,
   type OverlayOwner,
   type OwnedLocalScene,
@@ -204,6 +205,13 @@ const TEXT_CONTENT_QUANTITIES = [
   'intrinsic-block',
   'baseline',
 ] as const satisfies readonly GeometryQuantityRef['quantity'][];
+
+/**
+ * How many owed text nodes one frame reopens. The byte ledger decides how
+ * many of them are measured; this bounds what the frame has to plan around
+ * them, so a frame costs one slice of the tail rather than the whole of it.
+ */
+const OWED_TEXT_REOPEN_LIMIT = 128;
 
 /** Re-open text sizing for nodes still owed a measurement, as a text edit would. */
 function textContentInvalidations(
@@ -547,6 +555,10 @@ export class SceneGeometryProjection {
         ? getActiveTextLayoutMetricsProvider()
         : this.textLayoutMetrics;
     const compareIds = this.environment?.compareCodeUnits ?? compareCodeUnits;
+    const maxTextBytes =
+      options.maxTextMeasurementBytes === undefined
+        ? this.maxTextMeasurementBytesPerPass
+        : assertTextMeasurementBudget(options.maxTextMeasurementBytes);
     const maxTasks = options.maxTasks ?? Number.MAX_SAFE_INTEGER;
     if (!Number.isSafeInteger(maxTasks) || maxTasks <= 0) {
       throw new RangeError('maxTasks must be a positive safe integer');
@@ -647,13 +659,14 @@ export class SceneGeometryProjection {
     let textExhausted = false;
     let textLimit: GeometryProjectionDiagnostic | null = null;
     const deferredTextIds = new Set<string>();
+    const admittedTextIds = new Set<string>();
     const reportTextLimit = (nodeId: string, encodedBytes: number): void => {
       textLimit ??= {
         kind: 'text-measurement-limit',
         passes,
         stages: ['text-intrinsic'],
         affectedIds: [nodeId],
-        maxBytes: this.maxTextMeasurementBytesPerPass,
+        maxBytes: maxTextBytes,
         admittedBytes: admittedTextBytes,
         firstRejectedNodeId: nodeId,
         firstRejectedBytes: encodedBytes,
@@ -668,23 +681,27 @@ export class SceneGeometryProjection {
       },
       refuse: reportTextLimit,
       admit: (nodeId, encodedBytes) => {
-        if (
-          textExhausted ||
-          admittedTextBytes + encodedBytes > this.maxTextMeasurementBytesPerPass
-        ) {
-          // A request within the per-request limit could be admitted by a
-          // fresh projection; one beyond it never can, and is not owed.
-          if (encodedBytes <= MAX_SYNC_TEXT_MEASUREMENT_BYTES) {
-            deferredTextIds.add(nodeId);
-          }
+        // One request past the synchronous limit is never measured, whatever
+        // the aggregate budget; it is reported, not charged against the rest.
+        if (encodedBytes > MAX_SYNC_TEXT_MEASUREMENT_BYTES) {
+          reportTextLimit(nodeId, encodedBytes);
+          throw new TextLayoutMetricsError(
+            `node ${nodeId} needs ${encodedBytes} document bytes, more than the synchronous ${MAX_SYNC_TEXT_MEASUREMENT_BYTES}-byte limit`,
+            'measurement-limit-exceeded',
+          );
+        }
+        if (textExhausted || admittedTextBytes + encodedBytes > maxTextBytes) {
+          // Within the per-request limit, a fresh projection can admit it.
+          deferredTextIds.add(nodeId);
           textExhausted = true;
           reportTextLimit(nodeId, encodedBytes);
           throw new TextLayoutMetricsError(
-            `the geometry projection admitted ${admittedTextBytes} document bytes; node ${nodeId} needs ${encodedBytes} more than the ${this.maxTextMeasurementBytesPerPass}-byte limit`,
+            `the geometry projection admitted ${admittedTextBytes} document bytes; node ${nodeId} needs ${encodedBytes} more than the ${maxTextBytes}-byte limit`,
             'measurement-limit-exceeded',
           );
         }
         admittedTextBytes += encodedBytes;
+        admittedTextIds.add(nodeId);
       },
     };
 
@@ -842,16 +859,23 @@ export class SceneGeometryProjection {
       // Assigned inside the ledger's closure, which flow analysis cannot see.
       const limit = textLimit as GeometryProjectionDiagnostic | null;
       if (limit !== null) {
-        passDiagnostics.unshift(
-          deferredTextIds.size === 0
-            ? limit
+        passDiagnostics.unshift({
+          ...limit,
+          ...(deferredTextIds.size === 0
+            ? {}
             : {
-                ...limit,
                 deferredIds: Object.freeze(
                   [...deferredTextIds].sort(compareIds),
                 ),
-              },
-        );
+              }),
+          ...(admittedTextIds.size === 0
+            ? {}
+            : {
+                admittedIds: Object.freeze(
+                  [...admittedTextIds].sort(compareIds),
+                ),
+              }),
+        });
       }
       if (geometryPlansEqual(beforePass, patches)) {
         return {
@@ -1037,6 +1061,8 @@ export class SceneGeometrySystem implements EngineSystem {
   private causalUnsubscribe: (() => void) | null = null;
   private localUnsubscribe: (() => void) | null = null;
   private readonly backgroundOwner = Symbol('derived-geometry-background');
+  /** Set while this frame's background batch is written and refed into its dirty flags. */
+  private refeedingBackground = false;
   private background: OwnedLocalScene | null = null;
   /** Sparse pending effective outputs, bounded by live canonical node fields. */
   private privatePatches = new Map<string, LocalSceneComponentPatch>();
@@ -1142,9 +1168,10 @@ export class SceneGeometrySystem implements EngineSystem {
     // Editing-node transitions carry old/new ids in dirty.nodes. A cursor or
     // range change alone does not change any geometry quantity.
     const hasGeometryDirty = !!dirty && dirty.nodes.size > 0;
-    const owedTextIds = [...this.deferredTextIds].filter((id) =>
-      graph.getNode(id),
-    );
+    const owedTextIds = [...this.deferredTextIds]
+      .filter((id) => graph.getNode(id))
+      .sort(compareCodeUnits);
+    const reopenedTextIds = owedTextIds.slice(0, OWED_TEXT_REOPEN_LIMIT);
     if (
       !versionChanged &&
       !hasGeometryDirty &&
@@ -1163,6 +1190,7 @@ export class SceneGeometrySystem implements EngineSystem {
     }
 
     const geometryDeferredBefore = this.geometryDeferred;
+    const projectionStartedAt = performance.now();
     const dirtyInvalidations =
       this.version < 0 || this.geometryDeferred
         ? undefined
@@ -1185,10 +1213,7 @@ export class SceneGeometrySystem implements EngineSystem {
     const invalidations =
       dirtyInvalidations === undefined || owedTextIds.length === 0
         ? dirtyInvalidations
-        : [
-            ...dirtyInvalidations,
-            ...textContentInvalidations(owedTextIds.sort(compareCodeUnits)),
-          ];
+        : [...dirtyInvalidations, ...textContentInvalidations(reopenedTextIds)];
     // Geometry dependencies follow topology, text membership, Flex configuration,
     // and child participation. A transform-only edit changes none of those, so
     // keep the same graph across drag commits instead of rebuilding every task
@@ -1266,7 +1291,9 @@ export class SceneGeometrySystem implements EngineSystem {
     const result = this.projection.project(
       graphGeometryRead(readGraph),
       {
-        ...(invalidations === undefined ? {} : { invalidations }),
+        ...(invalidations === undefined
+          ? { maxTextMeasurementBytes: MAX_TEXT_MEASUREMENT_BYTES_PER_PASS }
+          : { invalidations }),
         previousContainerSizes: previousSizes,
         outputTracking: outputs,
         constraintBaselines: this.pendingConstraints.read(),
@@ -1318,10 +1345,12 @@ export class SceneGeometrySystem implements EngineSystem {
       diagnostics: result.diagnostics.map(({ kind }) => kind),
       patches: result.patches.size,
       passes: result.passes,
+      durationMs: Math.round(performance.now() - projectionStartedAt),
     }));
     this.settleDeferredText(
       result,
       owedTextIds,
+      invalidations === undefined ? owedTextIds : reopenedTextIds,
       invalidations !== undefined &&
         !!dirty &&
         [...dirty.nodes].every((id) => this.deferredTextIds.has(id)),
@@ -1518,18 +1547,24 @@ export class SceneGeometrySystem implements EngineSystem {
       this.context.localScene?.forOwner(this.backgroundOwner, {
         role: 'derived-background',
       }) ?? null;
-    this.background?.batch(() => {
-      for (const id of new Set([
-        ...this.privatePatches.keys(),
-        ...next.keys(),
-      ])) {
-        const patch = next.get(id) ?? {};
-        if (geometryValueEqual(this.privatePatches.get(id) ?? {}, patch))
-          continue;
-        this.background!.replaceOverride(id, patch);
-        changed.set(id, patch);
-      }
-    });
+    // A whole-scene frame already hands every node to its later consumers.
+    this.refeedingBackground = dirty !== undefined;
+    try {
+      this.background?.batch(() => {
+        for (const id of new Set([
+          ...this.privatePatches.keys(),
+          ...next.keys(),
+        ])) {
+          const patch = next.get(id) ?? {};
+          if (geometryValueEqual(this.privatePatches.get(id) ?? {}, patch))
+            continue;
+          this.background!.replaceOverride(id, patch);
+          changed.set(id, patch);
+        }
+      });
+    } finally {
+      this.refeedingBackground = false;
+    }
     this.privatePatches = next;
     this.privateSizing.clear();
     for (const id of next.keys()) {
@@ -1551,6 +1586,17 @@ export class SceneGeometrySystem implements EngineSystem {
       ),
       this.deferredTextIds,
     );
+  }
+
+  /**
+   * Whether `change` is this system's own derived-background write, emitted
+   * inside a frame whose dirty flags it refeeds with exact touches. The
+   * frame's later systems and serializer already see those ids, so a listener
+   * forwarding LocalScene changes into the next frame would only echo them
+   * back here as unclassified full updates.
+   */
+  refeedsLocalSceneChange(change: LocalSceneChange): boolean {
+    return this.refeedingBackground && change.owner === this.backgroundOwner;
   }
 
   getDiagnostics(): readonly GeometryProjectionDiagnostic[] {
@@ -1578,26 +1624,37 @@ export class SceneGeometrySystem implements EngineSystem {
   private settleDeferredText(
     result: GeometryProjectionResult,
     owedTextIds: readonly string[],
+    reopenedTextIds: readonly string[],
     tailOnlyFrame: boolean,
   ): void {
     // A frame that could not write (a pending resource, a stale revision)
     // settled nothing: the tail stays owed to whichever frame runs next.
     if (!isWritableGeometry(result)) return;
-    const deferred =
-      result.diagnostics.find(({ kind }) => kind === 'text-measurement-limit')
-        ?.deferredIds ?? [];
+    const limit = result.diagnostics.find(
+      ({ kind }) => kind === 'text-measurement-limit',
+    );
+    const deferred = new Set(limit?.deferredIds ?? []);
+    // Owed text this frame neither reopened nor measured on the way (a layout
+    // re-reading the slice's siblings) is still owed, behind its slice.
+    const reopened = new Set(reopenedTextIds);
+    const admitted = new Set(limit?.admittedIds ?? []);
+    for (const id of owedTextIds)
+      if (!reopened.has(id) && !admitted.has(id)) deferred.add(id);
+    // Progress is any owed node settled, wherever in the tail the budget went.
     const stalled =
       tailOnlyFrame &&
       owedTextIds.length > 0 &&
-      deferred.length >= owedTextIds.length;
-    this.deferredTextIds = stalled ? new Set() : new Set(deferred);
-    const [first] = deferred;
+      owedTextIds.every((id) => deferred.has(id));
+    if (stalled) {
+      this.deferredTextIds = new Set();
+      return;
+    }
+    this.deferredTextIds = deferred;
+    const [first] = [...deferred].sort(compareCodeUnits);
     // Systems run only on a non-empty dirty set, and a frame whose admitted
     // prefix changed no box writes nothing that would wake the next one. The
     // first owed node is the honest mark: its box is exactly what is pending.
-    if (!stalled && first !== undefined) {
-      this.context.dirtyTracker?.markNode(first);
-    }
+    if (first !== undefined) this.context.dirtyTracker?.markNode(first);
   }
 
   /**
