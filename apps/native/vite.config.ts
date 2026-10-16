@@ -25,7 +25,7 @@ const workspaceRoot = resolve(__dirname, '../..');
 // The harfbuzzjs build `@repo/web-capture` instances fonts with (its Node loaders read the same
 // `harfbuzz-subset.wasm`). harfbuzzjs exports no subpath for the wasm, so the font normalizer
 // host imports it through this directory alias.
-const harfbuzzjsDist = dirname(
+export const harfbuzzjsDist = dirname(
   createRequire(
     resolve(workspaceRoot, 'packages/web-capture/package.json'),
   ).resolve('harfbuzzjs'),

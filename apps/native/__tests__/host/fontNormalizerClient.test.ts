@@ -175,3 +175,54 @@ describe('worker font normalizer', () => {
     await expect(normalize(new Uint8Array([1]), REQUEST)).resolves.toBeNull();
   });
 });
+
+describe('worker font normalizer pool', () => {
+  it('spreads requests over idle workers up to its size, then onto the least busy one', async () => {
+    const fakes: ReturnType<typeof fakeWorker>[] = [];
+    const create = vi.fn(() => {
+      const fake = fakeWorker();
+      fakes.push(fake);
+      return fake.worker;
+    });
+    const normalize = createWorkerFontNormalizer(create, wasm(), { workers: 2 });
+    const first = normalize(new Uint8Array([1]), REQUEST);
+    const second = normalize(new Uint8Array([2]), REQUEST);
+    expect(create).toHaveBeenCalledTimes(2);
+    const [a] = await fakes[0]!.fonts();
+    const [b] = await fakes[1]!.fonts();
+    expect([...a!.bytes]).toEqual([1]);
+    expect([...b!.bytes]).toEqual([2]);
+    // Both are busy and the pool is full: the third queues on one of them, no third worker.
+    const third = normalize(new Uint8Array([3]), REQUEST);
+    expect(create).toHaveBeenCalledTimes(2);
+    const font = (byte: number) => ({
+      bytes: new Uint8Array([byte]),
+      format: 'ttf' as const,
+      family: 'Inter',
+    });
+    fakes[0]!.reply({ id: a!.id, ok: true, font: font(10) });
+    fakes[1]!.reply({ id: b!.id, ok: true, font: font(20) });
+    await expect(first).resolves.toEqual(font(10));
+    await expect(second).resolves.toEqual(font(20));
+    const queued = (
+      await Promise.all(fakes.map((fake) => fake.fonts()))
+    ).flat().find((message) => message.bytes[0] === 3)!;
+    const owner = fakes.find((fake) =>
+      fake.sent.some(({ message }) => message === queued),
+    )!;
+    owner.reply({ id: queued.id, ok: true, font: font(30) });
+    await expect(third).resolves.toEqual(font(30));
+    // An idle worker takes the next request.
+    void normalize(new Uint8Array([4]), REQUEST);
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('is one worker by default', async () => {
+    const fake = fakeWorker();
+    const create = vi.fn(() => fake.worker);
+    const normalize = createWorkerFontNormalizer(create, wasm());
+    void normalize(new Uint8Array([1]), REQUEST);
+    void normalize(new Uint8Array([2]), REQUEST);
+    expect(create).toHaveBeenCalledOnce();
+  });
+});

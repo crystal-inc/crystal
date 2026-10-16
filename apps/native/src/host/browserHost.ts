@@ -1,11 +1,14 @@
 import {
   normalizeBrowserUrl,
+  type BrowserCaptureFailure,
   type BrowserCaptureRequest,
   type BrowserCaptureResult,
   type BrowserPickerAction,
   type BrowserHost,
+  type BrowserPrepareRequest,
   type BrowserState,
   type BrowserViewRect,
+  type PreparedBrowserCapture,
 } from '@repo/product/platform';
 import {
   assertCapturePixelBudget,
@@ -14,7 +17,9 @@ import {
   CaptureTimeoutError,
   capturePage,
   DEFAULT_CAPTURE_LIMITS,
+  preparePageCapture,
   type CaptureHost,
+  type CaptureResult,
 } from '@repo/web-capture';
 import {
   fitPickedPath,
@@ -106,11 +111,13 @@ const CAPTURE_MESSAGES = {
   limit: 'This page exceeds the capture limits.',
   unavailable: 'Page capture is not available.',
   busy: 'Another capture is still running. Try again when it finishes.',
+  cancelled: 'The capture was cancelled.',
+  expired: 'The prepared page is no longer open.',
 } as const;
 
 function captureFailure(
   error: keyof typeof CAPTURE_MESSAGES,
-): BrowserCaptureResult & { ok: false } {
+): BrowserCaptureFailure {
   return { ok: false, error, message: CAPTURE_MESSAGES[error] };
 }
 
@@ -134,8 +141,24 @@ function hasCause(error: unknown, type: abstract new (...args: never[]) => Error
   return false;
 }
 
+/** Native's answer for a call to a session that has closed (`capture_session.rs`). */
+const SESSION_CLOSED = 'capture-session-closed';
+
+function sessionClosed(error: unknown): boolean {
+  for (let at = error, depth = 0; at && depth < 8; depth++) {
+    if (at === SESSION_CLOSED || (at instanceof Error && at.message === SESSION_CLOSED))
+      return true;
+    at = (at as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 /** A `capturePage` rejection as the product's failure vocabulary. */
-function pageCaptureFailure(error: unknown): BrowserCaptureResult {
+function pageCaptureFailure(
+  error: unknown,
+  signal?: AbortSignal,
+): BrowserCaptureFailure {
+  if (signal?.aborted) return captureFailure('cancelled');
   if (error instanceof CaptureRootNotFoundError)
     return captureFailure('root-not-found');
   if (error instanceof CaptureTimeoutError)
@@ -207,6 +230,16 @@ export interface NativeBrowserHostOptions {
 /** The limits every browser capture runs under, for the pipeline and its host alike. */
 const CAPTURE_LIMITS = DEFAULT_CAPTURE_LIMITS;
 
+/**
+ * How often a prepared page is touched while it is held. Native closes a session after 60 s
+ * without a call (`SessionConfig::idle`); a prepared page lives as long as its owner keeps it.
+ */
+const PREPARED_KEEP_ALIVE_MS = 30_000;
+
+function capturedResult({ layerTree, warnings }: CaptureResult): BrowserCaptureResult {
+  return { ok: true, layerTree, warnings };
+}
+
 /** Browser IPC stays in the composition root; native owns the untrusted guest. */
 export function createNativeBrowserHost(
   invoke: NativeInvoke,
@@ -218,77 +251,181 @@ export function createNativeBrowserHost(
 ): BrowserHost {
   const normalizeFont = options.normalizeFont ?? createAppFontNormalizer();
   let activeCaptures = 0;
+  const captureHost = (sessionId: string) =>
+    createWebViewCaptureHost(invoke, sessionId, normalizeFont, {
+      limits: CAPTURE_LIMITS,
+    });
+  /**
+   * One hidden capture session on `url`, holding one of the host's slots until `release`
+   * (which closes it). Answers a failure, holding nothing, when it cannot open one.
+   */
+  const openSession = async (
+    requestUrl: string,
+    requestViewport: BrowserCaptureRequest['viewport'],
+    signal: AbortSignal | undefined,
+  ): Promise<
+    | {
+        ok: true;
+        sessionId: string;
+        viewport: { width: number; height: number; pixelRatio: number };
+        release: () => Promise<void>;
+      }
+    | BrowserCaptureFailure
+  > => {
+    let url: string;
+    const viewport = {
+      width: Math.round(requestViewport.width),
+      height: Math.round(requestViewport.height),
+      pixelRatio: requestViewport.pixelRatio,
+    };
+    try {
+      url = normalizeBrowserUrl(requestUrl);
+      assertCapturePixelBudget(
+        viewport.width,
+        viewport.height,
+        viewport.pixelRatio,
+        CAPTURE_LIMITS,
+      );
+    } catch (error) {
+      return error instanceof CaptureLimitError
+        ? captureFailure('limit')
+        : captureFailure('capture-failed');
+    }
+    if (signal?.aborted) return captureFailure('cancelled');
+    if (activeCaptures >= MAX_CAPTURE_SESSIONS) return captureFailure('busy');
+    activeCaptures++;
+    let released = false;
+    const free = () => {
+      if (released) return;
+      released = true;
+      activeCaptures--;
+    };
+    let sessionId: unknown;
+    try {
+      sessionId = await invoke('capture_session_open', { url, ...viewport });
+    } catch (cause) {
+      free();
+      return captureFailure(
+        (typeof cause === 'string' && OPEN_FAILURES[cause]) || 'capture-failed',
+      );
+    }
+    const close = async () => {
+      // Idempotent natively; a failed close leaves the session to its idle timeout.
+      await invoke('capture_session_close', { sessionId }).catch(() => undefined);
+      free();
+    };
+    if (typeof sessionId !== 'string') {
+      free();
+      return captureFailure('capture-failed');
+    }
+    // A load cannot be stopped natively once it began; a capture cancelled meanwhile closes it.
+    if (signal?.aborted) {
+      await close();
+      return captureFailure('cancelled');
+    }
+    return { ok: true, sessionId, viewport, release: close };
+  };
   return {
     async openExternal(url) {
       await openExternal(normalizeBrowserUrl(url));
     },
+    maxCaptureSessions: MAX_CAPTURE_SESSIONS,
     // A fresh hidden load of the page, never the visible session: the user's scroll, state and
     // open overlays stay out of the capture, and the guest is never restyled under them.
     async capturePage(request: BrowserCaptureRequest) {
-      let url: string;
-      const viewport = {
-        width: Math.round(request.viewport.width),
-        height: Math.round(request.viewport.height),
-        pixelRatio: request.viewport.pixelRatio,
-      };
+      const { signal } = request;
+      const opened = await openSession(request.url, request.viewport, signal);
+      if (!opened.ok) return opened;
+      const { sessionId, viewport, release } = opened;
       try {
-        url = normalizeBrowserUrl(request.url);
-        assertCapturePixelBudget(
-          viewport.width,
-          viewport.height,
-          viewport.pixelRatio,
-          CAPTURE_LIMITS,
+        return capturedResult(
+          await capturePage(captureHost(sessionId), {
+            viewport: { ...viewport, fullHeight: true },
+            limits: CAPTURE_LIMITS,
+            ...(signal ? { signal } : {}),
+            ...(request.rootPath
+              ? {
+                  root: {
+                    path: request.rootPath,
+                    ...(request.rootTag !== undefined
+                      ? { tag: request.rootTag }
+                      : {}),
+                  },
+                }
+              : {}),
+          }),
         );
       } catch (error) {
-        return error instanceof CaptureLimitError
-          ? captureFailure('limit')
-          : captureFailure('capture-failed');
-      }
-      if (activeCaptures >= MAX_CAPTURE_SESSIONS) return captureFailure('busy');
-      activeCaptures++;
-      try {
-        let sessionId: unknown;
-        try {
-          sessionId = await invoke('capture_session_open', { url, ...viewport });
-        } catch (cause) {
-          return captureFailure(
-            (typeof cause === 'string' && OPEN_FAILURES[cause]) ||
-              'capture-failed',
-          );
-        }
-        if (typeof sessionId !== 'string') return captureFailure('capture-failed');
-        try {
-          const { layerTree, warnings } = await capturePage(
-            createWebViewCaptureHost(invoke, sessionId, normalizeFont, {
-              limits: CAPTURE_LIMITS,
-            }),
-            {
-              viewport: { ...viewport, fullHeight: true },
-              limits: CAPTURE_LIMITS,
-              ...(request.rootPath
-                ? {
-                    root: {
-                      path: request.rootPath,
-                      ...(request.rootTag !== undefined
-                        ? { tag: request.rootTag }
-                        : {}),
-                    },
-                  }
-                : {}),
-            },
-          );
-          return { ok: true, layerTree, warnings };
-        } catch (error) {
-          return pageCaptureFailure(error);
-        } finally {
-          // Idempotent natively; a failed close leaves the session to its idle timeout.
-          await invoke('capture_session_close', { sessionId }).catch(
-            () => undefined,
-          );
-        }
+        return pageCaptureFailure(error, signal);
       } finally {
-        activeCaptures--;
+        await release();
       }
+    },
+    // The same fresh hidden load, prepared once and kept for element after element.
+    async prepareCapture(request: BrowserPrepareRequest) {
+      const { signal } = request;
+      const opened = await openSession(request.url, request.viewport, signal);
+      if (!opened.ok) return opened;
+      const { sessionId, viewport, release } = opened;
+      let page: Awaited<ReturnType<typeof preparePageCapture>>;
+      try {
+        page = await preparePageCapture(captureHost(sessionId), {
+          viewport: { ...viewport, fullHeight: true },
+          limits: CAPTURE_LIMITS,
+          ...(signal ? { signal } : {}),
+        });
+      } catch (error) {
+        await release();
+        return pageCaptureFailure(error, signal);
+      }
+      let closed = false;
+      let calls = Promise.resolve();
+      const close = async () => {
+        if (closed) return;
+        closed = true;
+        clearInterval(keepAlive);
+        await release();
+      };
+      // Held pages stay open: native would close an idle session after 60 s.
+      const keepAlive = setInterval(() => {
+        calls = calls.then(async () => {
+          if (closed) return;
+          try {
+            await invoke('capture_session_evaluate', {
+              sessionId,
+              source: '() => null',
+              argJson: 'null',
+              timeoutMs: CAPTURE_LIMITS.maxEvaluateMs,
+            });
+          } catch (cause) {
+            if (sessionClosed(cause)) await close();
+          }
+        });
+      }, PREPARED_KEEP_ALIVE_MS);
+      const prepared: PreparedBrowserCapture = {
+        async captureRoot(root, options = {}) {
+          if (closed) return captureFailure('expired');
+          try {
+            return capturedResult(
+              await page.captureRoot(
+                {
+                  path: root.path,
+                  ...(root.tag !== undefined ? { tag: root.tag } : {}),
+                },
+                options.signal ? { signal: options.signal } : {},
+              ),
+            );
+          } catch (error) {
+            if (sessionClosed(error)) {
+              await close();
+              return captureFailure('expired');
+            }
+            return pageCaptureFailure(error, options.signal);
+          }
+        },
+        close,
+      };
+      return { ok: true, prepared };
     },
     create({ id, initialUrl = null, initialHtml, onOpenUrl, onFocusAddress }) {
       let state: BrowserState = {

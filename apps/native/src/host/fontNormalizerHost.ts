@@ -12,6 +12,7 @@
 // harfbuzz-subset's wasm is fetched here, on the main thread (the app's own asset in a build;
 // Vite's, under CORS, in dev), and handed to each worker as bytes.
 import harfbuzzSubsetWasm from '@harfbuzzjs-dist/harfbuzz-subset.wasm?url';
+import { MAX_CONCURRENT_FONT_JOBS } from '@repo/web-capture';
 import InlineFontNormalizerWorker from './fontNormalizer.worker.ts?worker&inline';
 import { createWorkerFontNormalizer } from './fontNormalizerClient';
 
@@ -38,10 +39,15 @@ async function loadHarfbuzzSubsetWasm(): Promise<ArrayBuffer> {
   return response.arrayBuffer();
 }
 
-/** `CaptureHost.normalizeFont` for the app: a Blob worker fed the wasm by the main thread. */
+/**
+ * `CaptureHost.normalizeFont` for the app: Blob workers fed the wasm by the main thread, as many
+ * as one capture normalizes at once, leaving a core to the editor.
+ */
 export function createAppFontNormalizer() {
+  const cores = globalThis.navigator?.hardwareConcurrency ?? 2;
   return createWorkerFontNormalizer(
     createFontNormalizerWorker,
     loadHarfbuzzSubsetWasm,
+    { workers: Math.max(1, Math.min(MAX_CONCURRENT_FONT_JOBS, cores - 1)) },
   );
 }

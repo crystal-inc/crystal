@@ -40,6 +40,12 @@ export interface WorkerFontNormalizerOptions {
   timeoutMs?: number;
   /** An idle worker is terminated after this long, releasing its wasm memory. */
   idleMs?: number;
+  /**
+   * Most workers normalizing at once. A capture asks for up to `MAX_CONCURRENT_FONT_JOBS` fonts
+   * together; each request goes to the least busy worker, and a worker is created only when
+   * every existing one is busy.
+   */
+  workers?: number;
 }
 
 const IDLE_MS = 60_000;
@@ -48,6 +54,39 @@ interface Pending {
   resolve(font: NormalizedFont | null): void;
   reject(error: Error): void;
   timer: ReturnType<typeof setTimeout>;
+}
+
+/**
+ * `CaptureHost.normalizeFont` on a pool of up to `options.workers` Web Workers (one by default),
+ * each the worker described below. A request goes to an idle worker, a new one while the pool
+ * has room, or else to the worker with the fewest requests in flight; every worker keeps its own
+ * deadline, idle timeout and wasm.
+ */
+export function createWorkerFontNormalizer(
+  createWorker: () => FontWorkerLike,
+  loadWasm: () => Promise<ArrayBuffer>,
+  options: WorkerFontNormalizerOptions = {},
+): CaptureHost['normalizeFont'] {
+  const size = Math.max(1, Math.floor(options.workers ?? 1));
+  const pool: { normalize: CaptureHost['normalizeFont']; inFlight: number }[] = [];
+  return (bytes, request) => {
+    let member = pool.find((candidate) => candidate.inFlight === 0);
+    if (!member && pool.length < size) {
+      member = {
+        normalize: createSingleWorkerFontNormalizer(createWorker, loadWasm, options),
+        inFlight: 0,
+      };
+      pool.push(member);
+    }
+    member ??= pool.reduce((least, candidate) =>
+      candidate.inFlight < least.inFlight ? candidate : least,
+    );
+    const chosen = member;
+    chosen.inFlight++;
+    return chosen.normalize(bytes, request).finally(() => {
+      chosen.inFlight--;
+    });
+  };
 }
 
 /**
@@ -60,10 +99,10 @@ interface Pending {
  * origin — once per worker, which receives them before its first font; a failed load answers
  * that worker's fonts `null` and the next font starts over with a fresh worker.
  */
-export function createWorkerFontNormalizer(
+function createSingleWorkerFontNormalizer(
   createWorker: () => FontWorkerLike,
   loadWasm: () => Promise<ArrayBuffer>,
-  options: WorkerFontNormalizerOptions = {},
+  options: WorkerFontNormalizerOptions,
 ): CaptureHost['normalizeFont'] {
   const timeoutMs = options.timeoutMs ?? DEFAULT_CAPTURE_LIMITS.maxEvaluateMs;
   const idleMs = options.idleMs ?? IDLE_MS;
