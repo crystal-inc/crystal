@@ -36,8 +36,10 @@ export { releaseCaptureState } from './in-page/release-state';
 export {
   isolateVisualRegion,
   restoreVisualRegion,
+  shiftVisualRegion,
   visualRegionClip,
   type IsolateVisualRegionArgs,
+  type ShiftVisualRegionArgs,
   type VisualRegionClip,
 } from './in-page/visual-region';
 export {

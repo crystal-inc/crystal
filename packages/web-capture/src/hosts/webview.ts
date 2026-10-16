@@ -10,6 +10,7 @@ import { rasterHeaderSize } from '../raster-header-size';
 import {
   isolateVisualRegion,
   restoreVisualRegion,
+  shiftVisualRegion,
   visualRegionClip,
 } from '../in-page/visual-region';
 
@@ -82,11 +83,19 @@ const MAX_STYLESHEETS = 64;
 const IMPORT_URL = /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)["']?/gi;
 
 /**
- * Puts the page's scroll back where a region grab found it. Native snapshots bring a rect under
- * the viewport without scrolling, so this normally finds nothing to do and issues no scroll; it
- * holds the contract for a transport that does scroll, since the rest of the capture (scroll-state
- * discovery among it) reads the page from the position it measured at. Self-contained: it is
- * serialized into the page.
+ * Half a CSS px of the page's fractional layout: a rect that overshoots the viewport by less is
+ * still in view. The same tolerance as native's `SNAPSHOT_SLACK`, which refuses anything more.
+ */
+const SNAPSHOT_SLACK = 0.5;
+
+/** Scrolls the page to a document point. Self-contained: it is serialized into the page. */
+function scrollPageTo({ x, y }: { x: number; y: number }): void {
+  scrollTo(x, y);
+}
+
+/**
+ * Puts the page's scroll back where a region grab found it, and issues no scroll when nothing
+ * moved it. Self-contained: it is serialized into the page.
  */
 function restoreScroll({ x, y }: { x: number; y: number }): void {
   if (scrollX !== x || scrollY !== y) scrollTo(x, y);
@@ -305,7 +314,7 @@ export function createWebViewCaptureHost(
       const framed = visualRegionClip(documentRect);
       if (!framed) return null;
       const { clip, padLeft, padTop } = framed;
-      // Native snapshots only what fits in the viewport, so a larger region is tiled — in the
+      // Native snapshots only what is in the viewport, so a larger region is tiled — in the
       // layout viewport, which a classic scrollbar would leave narrower than the window. The
       // scroll is read in the same call: a grab leaves the page scrolled where it found it.
       const viewport = await evaluate(
@@ -339,6 +348,17 @@ export function createWebViewCaptureHost(
           y: number;
           width: number;
         }[] = [];
+        // Native photographs only the viewport, at the page's own scroll, and never scrolls. A
+        // tile out of view is brought under it by shifting the region element alone; a region
+        // whose layout that shift would change is scrolled to instead (and the scroll put back).
+        const inView = (rect: typeof clip) =>
+          rect.x - viewport.scrollX >= -SNAPSHOT_SLACK &&
+          rect.y - viewport.scrollY >= -SNAPSHOT_SLACK &&
+          rect.x + rect.width - viewport.scrollX <=
+            viewport.width + SNAPSHOT_SLACK &&
+          rect.y + rect.height - viewport.scrollY <=
+            viewport.height + SNAPSHOT_SLACK;
+        let placement: 'laid-out' | 'shifted' | 'scrolled' = 'laid-out';
         for (let y = clip.y; y < clip.y + clip.height; y += tileHeight)
           for (let x = clip.x; x < clip.x + clip.width; x += tileWidth) {
             const rect = {
@@ -347,9 +367,36 @@ export function createWebViewCaptureHost(
               width: Math.min(tileWidth, clip.x + clip.width - x),
               height: Math.min(tileHeight, clip.y + clip.height - y),
             };
+            let grab = rect;
+            if (placement !== 'scrolled' && inView(rect)) {
+              if (placement === 'shifted')
+                await evaluate(shiftVisualRegion, {
+                  stateKey,
+                  index,
+                  savedKey,
+                  dx: 0,
+                  dy: 0,
+                });
+              placement = 'laid-out';
+            } else if (
+              placement !== 'scrolled' &&
+              (await evaluate(shiftVisualRegion, {
+                stateKey,
+                index,
+                savedKey,
+                dx: viewport.scrollX - rect.x,
+                dy: viewport.scrollY - rect.y,
+              }))
+            ) {
+              placement = 'shifted';
+              grab = { ...rect, x: viewport.scrollX, y: viewport.scrollY };
+            } else {
+              placement = 'scrolled';
+              await evaluate(scrollPageTo, { x: rect.x, y: rect.y });
+            }
             const dataUrl = await invoke('capture_session_snapshot', {
               sessionId,
-              rect,
+              rect: grab,
             });
             // A missing tile would leave a hole in the region: no pixels at all instead.
             if (typeof dataUrl !== 'string' || !dataUrl) return null;

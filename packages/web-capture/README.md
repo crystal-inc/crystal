@@ -29,7 +29,9 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   - `captureVisualRegion(request)` returns pixels for one region. The host
     isolates it with the shared `isolateVisualRegion` closure, grabs pixels in
     the `visualRegionClip` frame, and always runs `restoreVisualRegion` after —
-    so the page looks the same before and after a region.
+    so the page looks the same before and after a region. A grab leaves the
+    page's scroll where it found it: a host may scroll while grabbing, but puts
+    the scroll back before it answers.
   - `newStateKey()` and `imageSize(dataUrl, maxPixels)` complete it.
 - Two hosts implement the port, and `capturePage` is the only pipeline either
   runs:
@@ -40,9 +42,17 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     through `createWebViewCaptureHost` (`./hosts/webview`). That host is
     transport-agnostic: the app injects its Tauri `invoke` for the session's
     commands and the capture's `limits`, and a `RegionRaster` composes tiled
-    regions. It reads an asset with the page's own fetch first and asks
-    native only when that fails, and refuses an image whose header declares
-    more pixels than the budget before decoding it.
+    regions. Native photographs only its viewport and never scrolls, so a tile
+    out of view is brought under it by `shiftVisualRegion`, which composes an
+    offset onto the region element's own `translate` (restored with the rest of
+    its styles). A translate makes that element the containing block of its
+    out-of-flow descendants, so the shift first checks that the region and every
+    `absolute` / `fixed` descendant move by exactly the offset; a region with a
+    descendant laid out against an ancestor or the viewport refuses it, and that
+    region is scrolled to instead, the scroll put back afterwards. It reads an
+    asset with the page's own fetch first and asks native only when that fails,
+    and refuses an image whose header declares more pixels than the budget
+    before decoding it.
   `__tests__/parity/server-vs-webview.test.ts` pins that the two agree: one
   fixture through a server-style Chromium host and through
   `createWebViewCaptureHost` driving WebKit must give the same text runs,
