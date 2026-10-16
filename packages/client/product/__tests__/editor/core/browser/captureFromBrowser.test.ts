@@ -109,6 +109,64 @@ describe('captureFromBrowser', () => {
       ).toBe('Get started');
   });
 
+  it('captures at the dashboard import density: a fractional display rounds up', async () => {
+    const pane = { width: 812, height: 640, pixelRatio: 1.5 };
+    const page = host(captured());
+    await captureFromBrowser(page, state(), 'page', pane);
+    expect(page.capturePage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        viewport: { width: 1440, height: 900, pixelRatio: 2 },
+      }),
+    );
+    const selection = host(captured());
+    await captureFromBrowser(selection, state(), 'selection', pane);
+    expect(selection.capturePage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        viewport: { width: 812, height: 640, pixelRatio: 2 },
+      }),
+    );
+  });
+
+  it('keeps a picked element as its own rounded root under the element name', async () => {
+    const pill = {
+      root: {
+        ...TREE.root,
+        name: 'a',
+        cornerRadius: [22, 22, 22, 22],
+        fills: [{ type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }],
+        effects: [
+          {
+            type: 'drop-shadow',
+            color: { r: 0, g: 0, b: 0, a: 0.25 },
+            offset: { x: 0, y: 4 },
+            blur: 12,
+            spread: 0,
+          },
+        ],
+        clipsContent: false,
+      },
+      assets: [],
+    };
+    const out = await captureFromBrowser(
+      host(captured(pill)),
+      state(),
+      'selection',
+      PANE,
+    );
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    const roots = out.ir.pages[0]!.nodes.filter((n) => n.parentId === null);
+    expect(roots).toHaveLength(1);
+    expect(roots[0]!.name).toBe('Get started');
+    expect(roots[0]!.components.cornerRadius).toEqual({
+      cornerRadius: {
+        kind: 'per-corner',
+        values: { topLeft: 22, topRight: 22, bottomRight: 22, bottomLeft: 22 },
+      },
+    });
+    expect(roots[0]!.components.effects?.effects).toHaveLength(1);
+  });
+
   it('names an untitled page capture after the host', async () => {
     const out = await captureFromBrowser(
       host(captured()),
