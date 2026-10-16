@@ -217,7 +217,7 @@ define_class!(
         }
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn terminated(&self, _view: &WKWebView) {
-            self.fail_open("navigation-failed:crashed".into());
+            self.web_process_ended();
         }
     }
     // A page nobody can see must not reach the user: every permission it asks
@@ -322,6 +322,18 @@ impl SessionDelegate {
             // torn down only after the WebKit callback this may run in returns.
             close_deferring_teardown(&self.ivars().id);
             done(Err(error));
+        }
+    }
+    /// The page's web content process ended (it crashed, or the system reclaimed
+    /// it). Before the first load that fails the open; after it the session is
+    /// closed, so calls in flight and every later call answer
+    /// `capture-session-closed` — a holder of a prepared page then learns it is
+    /// gone instead of capturing from a blank, reloaded view.
+    fn web_process_ended(&self) {
+        if self.ivars().opening.borrow().is_some() {
+            self.fail_open("navigation-failed:crashed".into());
+        } else {
+            close_deferring_teardown(&self.ivars().id);
         }
     }
     /// Registers one call in flight and returns its token.
@@ -735,6 +747,23 @@ pub(super) fn shutdown() {
     let closed: Vec<CaptureSession> =
         CAPTURE_SESSIONS.with(|sessions| sessions.borrow_mut().drain().map(|(_, s)| s).collect());
     drop(closed);
+}
+
+/// The pid of a session's web content process, for the native probe to end
+/// it as a crash would. Read through WebKit's private `_webProcessIdentifier`
+/// (probed with `respondsToSelector:`); `None` when this WebKit lacks it, the
+/// session is not open, or its page has no process yet.
+#[allow(dead_code)]
+pub(super) fn web_content_pid(id: &str) -> Option<i32> {
+    with_session(id, |session| {
+        let view: &WKWebView = &session.view;
+        if !view.respondsToSelector(sel!(_webProcessIdentifier)) {
+            return Ok(None);
+        }
+        let pid: i32 = unsafe { msg_send![view, _webProcessIdentifier] };
+        Ok((pid > 0).then_some(pid))
+    })
+    .unwrap_or(None)
 }
 
 /// How many sessions are open. Observed only by the native probe.
