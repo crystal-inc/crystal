@@ -1739,3 +1739,37 @@ describe('residual F5 first baseline provenance', () => {
     },
   );
 });
+
+describe('derived-background LocalScene echoes', () => {
+  it('recognises only its own in-frame background write as already refed', () => {
+    const f = fixture();
+    f.mutate(false, () =>
+      f.graph.updateComponent('text', 'text', { maxLines: 3 }),
+    );
+    f.metrics({ width: 153, height: 48 });
+    const seen: { owner: unknown; refed: boolean }[] = [];
+    const stop = f.localScene.subscribe((change) =>
+      seen.push({
+        owner: change.owner,
+        refed: f.system.refeedsLocalSceneChange(change),
+      }),
+    );
+    const dirty = {
+      nodes: new Set(['text']),
+      nodeTouches: new Map(),
+      editing: false,
+    };
+    f.system.update(dirty as never);
+    // The private resize reached this frame's consumers with its exact touch…
+    expect(dirty.nodeTouches.get('text')).toEqual(new Set(['transform']));
+    // …so forwarding its LocalScene change into the next frame is an echo.
+    expect(seen.filter((entry) => entry.refed)).toHaveLength(1);
+    // Another owner's edit is a real invalidation, inside or outside a frame.
+    f.localScene.forOwner('preview').overrideNode('text', {
+      appearance: { opacity: 0.5 },
+    });
+    expect(seen.at(-1)).toEqual({ owner: 'preview', refed: false });
+    stop();
+    f.system.destroy();
+  });
+});
