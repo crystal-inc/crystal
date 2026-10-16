@@ -63,6 +63,7 @@ import {
   mergeDesiredGeometry,
   mergeGeometryPlans,
   patchedGeometryRead,
+  resumeGeometryPlan,
   writeGeometryPlan,
 } from './sceneGeometry/readPlan';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../core/frameTiming';
@@ -622,7 +623,7 @@ export class SceneGeometryProjection {
     const affectedIds = new Set(worklist.map(({ nodeId }) => nodeId));
     const previousContainerSizes = options.previousContainerSizes ?? new Map();
     const sourceRevision = read.getRevision?.();
-    let patches: SceneGeometryPlan = new Map();
+    let patches: SceneGeometryPlan = options.initialPatches ?? new Map();
     let passes = 0;
     let executedTaskCount = 0;
     let changingStages: string[] = [];
@@ -1267,6 +1268,15 @@ export class SceneGeometrySystem implements EngineSystem {
       {
         ...(invalidations === undefined ? {} : { invalidations }),
         previousContainerSizes: previousSizes,
+        // Private results are the current geometry, not new authored inputs.
+        // Restarting from canonical widths would rewrap the admitted prefix
+        // on every frame and starve the deferred tail of its text budget.
+        initialPatches: versionChanged
+          ? undefined
+          : resumeGeometryPlan(
+              graphGeometryRead(readGraph),
+              this.privatePatches,
+            ),
         outputTracking: outputs,
         constraintBaselines: this.pendingConstraints.read(),
         measureStages: this.measureStages,
@@ -1425,8 +1435,15 @@ export class SceneGeometrySystem implements EngineSystem {
             this.inputLedger.acknowledge(id, field);
         }
       }
-      if (Object.keys(transform).length) next.set(id, { transform });
-      else next.delete(id);
+      if (Object.keys(transform).length) {
+        const retained = { transform };
+        next.set(
+          id,
+          isCurrentFlexFractionalTransform(patch)
+            ? markCurrentFlexFractionalTransform(retained)
+            : retained,
+        );
+      } else next.delete(id);
     }
     // An evaluated zero-diff field also supersedes the previous private value.
     for (const key of outputs.evaluatedFields()) {
@@ -1435,8 +1452,15 @@ export class SceneGeometrySystem implements EngineSystem {
       if (!previous?.transform) continue;
       const transform = { ...previous.transform };
       delete transform[field];
-      if (Object.keys(transform).length) next.set(id, { transform });
-      else next.delete(id);
+      if (Object.keys(transform).length) {
+        const retained = { transform };
+        next.set(
+          id,
+          isCurrentFlexFractionalTransform(previous)
+            ? markCurrentFlexFractionalTransform(retained)
+            : retained,
+        );
+      } else next.delete(id);
     }
     for (const [id, patch] of result.patches) {
       const node = graph.getNode(id);
@@ -1471,9 +1495,15 @@ export class SceneGeometrySystem implements EngineSystem {
             : ownedPatch,
         );
       }
-      if (Object.keys(privateTransform).length)
-        next.set(id, { transform: privateTransform });
-      else next.delete(id);
+      if (Object.keys(privateTransform).length) {
+        const retained = { transform: privateTransform };
+        next.set(
+          id,
+          isCurrentFlexFractionalTransform(patch)
+            ? markCurrentFlexFractionalTransform(retained)
+            : retained,
+        );
+      } else next.delete(id);
     }
     if (publish.size) {
       this.publishing = true;

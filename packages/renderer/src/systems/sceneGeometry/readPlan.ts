@@ -52,6 +52,29 @@ export function patchedGeometryRead(
   };
 }
 
+/** Rebase partial private transforms to the same canonical read without
+ * quantizing the last resolved Flex boxes or introducing authored inputs. */
+export function resumeGeometryPlan(
+  read: GeometryReadView,
+  previous: ReadonlyMap<string, LocalSceneComponentPatch>,
+): Map<string, NodeComponentOverride> {
+  const result = new Map<string, NodeComponentOverride>();
+  for (const [id, patch] of previous) {
+    const node = read.getNode(id);
+    if (!node || !patch.transform) continue;
+    const resumed = {
+      transform: { ...node.components.transform, ...patch.transform },
+    };
+    result.set(
+      id,
+      isCurrentFlexFractionalTransform(patch)
+        ? markCurrentFlexFractionalTransform(resumed)
+        : resumed,
+    );
+  }
+  return result;
+}
+
 export function graphGeometryRead(graph: SceneGraphLike): GeometryReadView {
   return {
     getNode: (id) => graph.getNode(id),
