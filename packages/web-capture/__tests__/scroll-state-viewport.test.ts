@@ -67,14 +67,18 @@ afterAll(async () => {
 
 /**
  * The scroll story, with region grabs that stand for real pixels: one PNG-shaped data URL per
- * element (its name and size, the same wherever and whenever it is grabbed), and every grab
- * recorded with the scroll it was made at.
+ * element (its name and size, the same wherever and whenever it is grabbed — or, with
+ * `pixelsFollowScroll`, different at every scroll, as a `background-attachment: fixed` paint
+ * is), and every grab recorded with the scroll it was made at.
  */
-async function openStory() {
+async function openStory(
+  fixture = 'scroll-story.html',
+  { pixelsFollowScroll = false }: { pixelsFollowScroll?: boolean } = {},
+) {
   const page = await newPage(VIEWPORT);
   const resources = await observeCaptureResources(page, DEFAULT_CAPTURE_LIMITS);
   opened.push({ page, resources });
-  await page.goto(`${origin}/pages/scroll-story.html`, {
+  await page.goto(`${origin}/pages/${fixture}`, {
     waitUntil: 'domcontentloaded',
   });
   const grabs: { name: string; documentY: number; scrollY: number }[] = [];
@@ -85,7 +89,7 @@ async function openStory() {
       documentY: request.documentRect.y,
       scrollY: scrolled,
     });
-    const body = `${request.layer.name}:${request.documentRect.width}x${request.documentRect.height}`;
+    const body = `${request.layer.name}:${request.documentRect.width}x${request.documentRect.height}${pixelsFollowScroll ? `@${scrolled}` : ''}`;
     return `data:image/png;base64,${Buffer.from(body).toString('base64')}`;
   };
   const host: CaptureHost = playwrightTestHost(page, resources, {
@@ -178,5 +182,27 @@ describe('a scroll state keeps only its viewport', () => {
           ? node.children.flatMap(images)
           : [];
     for (const state of states) expect(images(state)).toHaveLength(1);
+  });
+
+  it('keeps only the assets a state still shows', async () => {
+    const { host, grabs } = await openStory('scroll-orphans.html', { pixelsFollowScroll: true });
+    const result = await capturePage(host, {
+      viewport: { ...VIEWPORT, pixelRatio: 1, fullHeight: true },
+    });
+    const root = result.layerTree.root;
+    expect(
+      root.kind === 'frame' && root.children.some((frame) => frame.name.includes(' · scroll ')),
+    ).toBe(true);
+    // The states photographed the out-of-view backgrounds (a frame is never skipped)…
+    expect(grabs.filter((grab) => grab.scrollY > 0).length).toBeGreaterThan(0);
+    // …but carried none of them: every asset in the tree is one a node draws.
+    const referenced = new Set<string>();
+    const visit = (node: WebImportLayerNode): void => {
+      if (node.kind === 'image') referenced.add(node.assetId);
+      for (const fill of node.fills) if (fill.type === 'image') referenced.add(fill.assetId);
+      if (node.kind === 'frame') node.children.forEach(visit);
+    };
+    visit(root);
+    expect(result.layerTree.assets.map((asset) => asset.id).filter((id) => !referenced.has(id))).toEqual([]);
   });
 });
