@@ -269,12 +269,16 @@ describe('WebViewCaptureHost', () => {
     ]);
   });
 
-  /** A session whose viewport is `viewport` and whose snapshots answer `snapshot(rect)`. */
+  /**
+   * A session whose viewport is `viewport`, whose page is scrolled to `page`, and whose snapshots
+   * answer `snapshot(rect)`. The host's scroll-restoring closure runs for real against `page`.
+   */
   function regionSession(
     viewport: { width: number; height: number },
     snapshot: (rect: Record<string, number>) => string = () =>
       'data:image/png;base64,QQ==',
     onEvaluate: (source: string, arg: unknown) => void = () => {},
+    page = { x: 0, y: 0 },
   ) {
     const evaluated: string[] = [];
     const invoke = fakeInvoke((command, args) => {
@@ -285,7 +289,24 @@ describe('WebViewCaptureHost', () => {
       onEvaluate(source, arg);
       if (source.includes('clientWidth')) {
         evaluated.push('viewport');
-        return JSON.stringify(viewport);
+        return JSON.stringify({
+          ...viewport,
+          scrollX: page.x,
+          scrollY: page.y,
+        });
+      }
+      if (source.includes('scrollTo')) {
+        evaluated.push(`scroll ${JSON.stringify(arg)}`);
+        const fn = new Function(
+          'scrollX',
+          'scrollY',
+          'scrollTo',
+          `return (${source});`,
+        )(page.x, page.y, (x: number, y: number) => {
+          page.x = x;
+          page.y = y;
+        }) as (arg: unknown) => unknown;
+        return JSON.stringify(fn(arg) ?? null);
       }
       if (source.includes('Source element is unavailable')) {
         evaluated.push(`isolate ${JSON.stringify(arg)}`);
@@ -307,7 +328,7 @@ describe('WebViewCaptureHost', () => {
       invoke.mock.calls
         .filter(([command]) => command === 'capture_session_snapshot')
         .map(([, args]) => args!.rect);
-    return { host, invoke, evaluated, composed, raster, snapshots };
+    return { host, invoke, evaluated, composed, raster, snapshots, page };
   }
 
   it('isolates the region by its element, snapshots its document rect and restores the page', async () => {
@@ -324,6 +345,7 @@ describe('WebViewCaptureHost', () => {
       'viewport',
       'isolate {"stateKey":"__s","savedKey":"__s_styles","index":3,"backgroundOnly":false}',
       'restore {"savedKey":"__s_styles"}',
+      'scroll {"x":0,"y":0}',
     ]);
     expect(session.raster.compose).not.toHaveBeenCalled();
   });
@@ -394,7 +416,10 @@ describe('WebViewCaptureHost', () => {
         region({ x: 0, y: 0, width: 50, height: 100 }),
       ),
     ).resolves.toBeNull();
-    expect(missing.evaluated.at(-1)).toContain('restore');
+    expect(missing.evaluated.slice(-2)).toEqual([
+      'restore {"savedKey":"__s_styles"}',
+      'scroll {"x":0,"y":0}',
+    ]);
     expect(missing.raster.compose).not.toHaveBeenCalled();
 
     const outside = regionSession({ width: 100, height: 50 });
@@ -414,6 +439,69 @@ describe('WebViewCaptureHost', () => {
     expect(huge.snapshots()).toEqual([]);
   });
 
+  it('leaves the page scrolled where it found it, even when a snapshot moved it', async () => {
+    // A native snapshot that scrolls the page to the rect it grabs — the old native behaviour. The
+    // host owns the contract that a region grab leaves the viewport as it found it.
+    const scrolling =
+      (page: { x: number; y: number }) => (rect: Record<string, number>) => {
+        page.x = rect.x!;
+        page.y = rect.y!;
+        return rect.y === 950 ? '' : 'data:image/png;base64,QQ==';
+      };
+    const page = { x: 0, y: 120 };
+    const session = regionSession(
+      { width: 100, height: 50 },
+      scrolling(page),
+      undefined,
+      page,
+    );
+    await expect(
+      session.host.captureVisualRegion(
+        region({ x: 0, y: 0, width: 150, height: 40 }, { x: 10, y: 4500 }),
+      ),
+    ).resolves.toBe('data:image/png;base64,Q09NUA==');
+    expect(session.snapshots().length).toBe(2);
+    expect(session.page).toEqual({ x: 0, y: 120 });
+    expect(session.evaluated.at(-1)).toBe('scroll {"x":0,"y":120}');
+
+    // A grab that fails part-way puts the scroll back too.
+    const failing = { x: 0, y: 0 };
+    const failed = regionSession(
+      { width: 100, height: 50 },
+      scrolling(failing),
+      undefined,
+      failing,
+    );
+    await expect(
+      failed.host.captureVisualRegion(
+        region({ x: 0, y: 0, width: 50, height: 100 }, { x: 0, y: 900 }),
+      ),
+    ).resolves.toBeNull();
+    expect(failed.snapshots().length).toBe(2);
+    expect(failed.page).toEqual({ x: 0, y: 0 });
+  });
+
+  it('issues no scroll of its own when the snapshot left the page where it was', async () => {
+    const page = { x: 0, y: 300 };
+    const session = regionSession(
+      { width: 800, height: 600 },
+      undefined,
+      undefined,
+      page,
+    );
+    const scrollTo = vi.fn();
+    vi.stubGlobal('scrollTo', scrollTo);
+    try {
+      await session.host.captureVisualRegion(
+        region({ x: 0, y: 0, width: 30, height: 40 }, { x: 0, y: 3000 }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(session.page).toEqual({ x: 0, y: 300 });
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
   it('restores the page even when isolation fails', async () => {
     const session = regionSession(
       { width: 100, height: 50 },
@@ -428,7 +516,10 @@ describe('WebViewCaptureHost', () => {
         region({ x: 0, y: 0, width: 5, height: 5 }),
       ),
     ).rejects.toThrow('Source element is unavailable');
-    expect(session.evaluated.at(-1)).toContain('restore');
+    expect(session.evaluated.slice(-2)).toEqual([
+      'restore {"savedKey":"__s_styles"}',
+      'scroll {"x":0,"y":0}',
+    ]);
     expect(session.snapshots()).toEqual([]);
   });
 

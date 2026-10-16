@@ -81,6 +81,17 @@ function dataUrlBytes(dataUrl: string): Uint8Array {
 const MAX_STYLESHEETS = 64;
 const IMPORT_URL = /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)["']?/gi;
 
+/**
+ * Puts the page's scroll back where a region grab found it. Native snapshots bring a rect under
+ * the viewport without scrolling, so this normally finds nothing to do and issues no scroll; it
+ * holds the contract for a transport that does scroll, since the rest of the capture (scroll-state
+ * discovery among it) reads the page from the position it measured at. Self-contained: it is
+ * serialized into the page.
+ */
+function restoreScroll({ x, y }: { x: number; y: number }): void {
+  if (scrollX !== x || scrollY !== y) scrollTo(x, y);
+}
+
 /** Rasters the host composes regions from; injected so it can be exercised without a browser. */
 export interface RegionRaster {
   /** Pixel size of a PNG data URL. */
@@ -295,11 +306,14 @@ export function createWebViewCaptureHost(
       if (!framed) return null;
       const { clip, padLeft, padTop } = framed;
       // Native snapshots only what fits in the viewport, so a larger region is tiled — in the
-      // layout viewport, which a classic scrollbar would leave narrower than the window.
+      // layout viewport, which a classic scrollbar would leave narrower than the window. The
+      // scroll is read in the same call: a grab leaves the page scrolled where it found it.
       const viewport = await evaluate(
         () => ({
           width: document.documentElement.clientWidth,
           height: document.documentElement.clientHeight,
+          scrollX,
+          scrollY,
         }),
         undefined,
       );
@@ -366,6 +380,10 @@ export function createWebViewCaptureHost(
         await evaluate(restoreVisualRegion, { savedKey }).catch(
           () => undefined,
         );
+        await evaluate(restoreScroll, {
+          x: viewport.scrollX,
+          y: viewport.scrollY,
+        }).catch(() => undefined);
       }
     },
     normalizeFont,
